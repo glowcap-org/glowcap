@@ -41,6 +41,10 @@ async fn web_prepares_and_serves_without_a_source_tree_or_compiler() {
 		let prior = rooms_application::fields::lower_hex(&Sha256::digest(b"old module"));
 		let old = current.join("previous");
 		std::fs::create_dir(&old).unwrap();
+		let mounted = rooms_application::fields::lower_hex(&Sha256::digest(b"mounted module"));
+		let corrupt = format!("rooms-{}.wasm", "0".repeat(64));
+		std::fs::write(old.join(&corrupt), "damaged module").unwrap();
+		std::fs::write(old.join("rooms_browser_bg.wasm"), "mounted module").unwrap();
 		std::fs::write(old.join("page.js"), "old entry").unwrap();
 		std::fs::write(old.join("chunk-old.js"), "old chunk").unwrap();
 		std::fs::write(old.join(format!("rooms-{prior}.wasm")), "old module").unwrap();
@@ -57,6 +61,9 @@ async fn web_prepares_and_serves_without_a_source_tree_or_compiler() {
 		let module = web.request("HEAD", &format!("/{name}"), "").await;
 		assert!(module.starts_with("HTTP/1.1 200"));
 		assert!(module.to_lowercase().contains("content-type: application/wasm"));
+		assert!(web.request("GET", &format!("/{corrupt}"), "").await.starts_with("HTTP/1.1 404"));
+		assert!(web.request("GET", "/rooms_browser_bg.wasm", "").await.starts_with("HTTP/1.1 404"));
+		assert!(web.request("GET", &format!("/rooms-{mounted}.wasm"), "").await.ends_with("mounted module"));
 		assert!(web.request("GET", &format!("/rooms-{prior}.wasm"), "").await.ends_with("old module"));
 		assert!(web.request("GET", "/chunk-old.js", "").await.ends_with("old chunk"));
 		let revision = std::fs::read_to_string(current.join("revision")).unwrap();

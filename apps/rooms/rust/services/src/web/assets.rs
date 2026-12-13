@@ -389,40 +389,50 @@ impl Generation {
 			Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
 			Err(error) => return Err(error.to_string()),
 		};
+		// One unreadable or corrupt old file must not hide unrelated chunks.
+		// Report the first problem without retaining an unbounded error list.
+		let mut result = Ok(());
 		for entry in entries {
-			let entry = entry.map_err(|e| e.to_string())?;
-			let Ok(name) = entry.file_name().into_string() else {
-				continue;
-			};
-			if !leaf(&name)
-				|| ENTRIES.contains(&name.as_str())
-				|| !entry.file_type().map_err(|e| e.to_string())?.is_file()
-			{
-				continue;
-			}
-			let route = format!("/{name}");
-			if self.files.contains_key(&route) {
-				continue;
-			}
-			let wasm = name.starts_with("rooms-") && name.ends_with(".wasm");
-			if !wasm && !name.ends_with(".js") {
-				continue;
-			}
-			let body = read(&entry.path(), MAX_ASSET.min(MAX_GENERATION - self.bytes))?;
-			if wasm && name != application_name(&body) {
-				return Err("retained Wasm does not match its digest".into());
-			}
-			let mime = if wasm {
-				"application/wasm"
-			} else {
-				"text/javascript; charset=utf-8"
-			};
-			let mut asset = Asset::new(body.into(), mime)?;
-			let room = MAX_GENERATION - self.bytes - asset.body.len();
-			self.bytes += asset.compress(room, None)?;
-			self.insert(route, asset)?;
+			let retained = entry
+				.map_err(|e| e.to_string())
+				.and_then(|entry| self.retain_chunk(entry));
+			result = result.and(retained);
 		}
-		Ok(())
+		result
+	}
+	fn retain_chunk(&mut self, entry: std::fs::DirEntry) -> Result<(), String> {
+		let Ok(name) = entry.file_name().into_string() else {
+			return Ok(());
+		};
+		if !leaf(&name) || ENTRIES.contains(&name.as_str()) || !entry.file_type().map_err(|e| e.to_string())?.is_file()
+		{
+			return Ok(());
+		}
+		// Accept a mounted release as well as a directory of named chunks.
+		let original = name == "rooms_browser_bg.wasm";
+		let wasm = original || name.starts_with("rooms-") && name.ends_with(".wasm");
+		let mut route = format!("/{name}");
+		if self.files.contains_key(&route) || !wasm && !name.ends_with(".js") {
+			return Ok(());
+		}
+		let body = read(&entry.path(), MAX_ASSET.min(MAX_GENERATION - self.bytes))?;
+		let mime = if wasm {
+			let digest = application_name(&body);
+			if !original && name != digest {
+				return Err(format!("{name} does not match its digest"));
+			}
+			route = format!("/{digest}");
+			if self.files.contains_key(&route) {
+				return Ok(());
+			}
+			"application/wasm"
+		} else {
+			"text/javascript; charset=utf-8"
+		};
+		let mut asset = Asset::new(body.into(), mime)?;
+		let room = MAX_GENERATION - self.bytes - asset.body.len();
+		self.bytes += asset.compress(room, None)?;
+		self.insert(route, asset)
 	}
 	fn insert(&mut self, path: String, asset: Asset) -> Result<(), String> {
 		if asset.body.len() > MAX_GENERATION - self.bytes {

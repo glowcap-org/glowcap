@@ -243,6 +243,10 @@ async function awaitRuntime(boot: () => Promise<unknown>, reload: () => void): P
 				await boot();
 				ready = true;
 			} catch (err) {
+				// Either the generated bindings or their Wasm can retire first.
+				// A failed attempt owns one build check, even if both disappeared.
+				const target = await build?.served();
+				if (build != null && target != null && target !== build.current) build.reload(target, reload);
 				console.error("rooms: the runtime did not come up, retrying:", err);
 				reason = bootCodeMissing;
 				if (slow) noteBootDelay(reason, reload);
@@ -281,15 +285,13 @@ async function start(): Promise<void> {
 	await awaitRuntime(async () => {
 		const path = document.documentElement.dataset.roomsWasm;
 		invariant(path != null, "the Rooms page has no application module");
-		// Keep the generated bindings and module download concurrent.
-		const module = fetch(path).then(async (response) => {
-			if ((response.status === 404 || response.status === 410) && build != null) {
-				const target = await build.served();
-				if (target != null && target !== build.current) build.reload(target, reloadOpening);
-			}
-			return response;
-		});
-		await application.loadApplication(module);
+		// A missing bindings chunk can reject before the larger download ends.
+		const controller = new AbortController();
+		try {
+			await application.loadApplication(fetch(path, { signal: controller.signal }));
+		} finally {
+			controller.abort();
+		}
 	}, reloadOpening);
 	// Finish a previously requested deletion before opening workspace storage.
 	const deleted = await finishBrowserDataDeletion();
