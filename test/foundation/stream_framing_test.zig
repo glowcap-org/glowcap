@@ -182,3 +182,24 @@ test "a stream stops inside a frame only in a prefix or short of a promised body
         try std.testing.expectEqual(case.cut, stream_framing.endsMidFrame(case.parts, max));
     }
 }
+
+test "fragmented stream growth stays within the declared frame" {
+    const allocator = std.testing.allocator;
+    const body: [1024]u8 = @splat('x');
+    const input = "1024:".* ++ body;
+    for ([_]usize{ 1, 7, 127, 512, 900 }) |step| {
+        var spill: Spill = .{};
+        defer spill.deinit(allocator);
+        try spill.absorbBytes(allocator, input[0..step]);
+        var start = step;
+        while (start < input.len) {
+            const end = @min(input.len, start + step);
+            const result = try stream_framing.completeFirstFrame(&spill, allocator, input[start..end], body.len);
+            try std.testing.expect(spill.buf.len <= input.len);
+            if (end == input.len) {
+                try std.testing.expectEqualSlices(u8, &body, result.frame.body);
+            } else try std.testing.expect(result == .waiting);
+            start = end;
+        }
+    }
+}

@@ -380,3 +380,18 @@ test "feedBytes: frames behind the opening hello wait in the tail until the sess
     try std.testing.expectEqual(@as(usize, 0), rig.pair.b.feed_tail.len);
     try std.testing.expectEqual(2 * frames_per_fetch, try rig.takeReplies(null));
 }
+
+test "fragmented stream refusal never buffers the following bytes" {
+    const allocator = std.testing.allocator;
+    for ([_]u8{ 'x', '9' }) |last| {
+        var rig: Rig = undefined;
+        try rig.init(allocator, allocator);
+        defer rig.deinit();
+        try rig.server.feedBytes(rig.pair.b, "4096");
+        var chunk: [8192]u8 = @splat('a');
+        chunk[0] = last;
+        const expected = if (last == 'x') error.MalformedFrame else error.FrameTooLarge;
+        try std.testing.expectError(expected, rig.server.feedBytes(rig.pair.b, &chunk));
+        try std.testing.expect(rig.pair.b.feed_tail.buf.len <= stream_framing.prefix_buffer_bytes);
+    }
+}

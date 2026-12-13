@@ -8,8 +8,7 @@
 //! that pipelines deliveries behind its hello in one segment produces exactly
 //! that shape at the host's hello pause boundary. The scratch a record opens
 //! into is also pinned here: a record body shorter than its tag retires the
-//! channel, and the wipe before the next open covers the previous plaintext
-//! exactly.
+//! channel, and the end of a plaintext borrow wipes the written span.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -162,7 +161,7 @@ test "a record body shorter than its tag retires the channel" {
     try std.testing.expect(!responder.isOpen());
 }
 
-test "the wipe before the next open covers the previous plaintext exactly" {
+test "releasing or retiring a sealed record wipes its plaintext immediately" {
     const gpa = std.testing.allocator;
     var initiator: sealed.SealedChannel = undefined;
     var responder: sealed.SealedChannel = undefined;
@@ -178,18 +177,20 @@ test "the wipe before the next open covers the previous plaintext exactly" {
     try std.testing.expectEqual(wire.items.len, first.consumed);
     try std.testing.expectEqual(@as(usize, long_len), first.event.plaintext.len);
     try std.testing.expectEqual(@as(u32, long_len), responder.plain_used);
+    try std.testing.expectEqualSlices(u8, first.event.plaintext, responder.pendingPlaintext().?);
     responder.releasePlaintext();
+    try std.testing.expectEqual(@as(u32, 0), responder.plain_used);
+    for (responder.plain[0..long_len]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
 
     wire.clearRetainingCapacity();
     try initiator.sealBytes(gpa, &wire, "tiny");
     const second = try responder.ingest(gpa, wire.items);
     try std.testing.expectEqualStrings("tiny", second.event.plaintext);
-    responder.releasePlaintext();
-
-    // The long record's bytes past the short one are gone, and the written
-    // span now names only the short record.
     try std.testing.expectEqual(@as(u32, 4), responder.plain_used);
-    for (responder.plain[4..long_len]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+    responder.fail();
+    try std.testing.expect(responder.pendingPlaintext() == null);
+    try std.testing.expectEqual(@as(u32, 0), responder.plain_used);
+    for (responder.plain[0..long_len]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
 }
 
 test "a transport symbol past the prologue bound is refused before any key work" {
@@ -276,4 +277,31 @@ test "canMoveInbound is true for a lent record or a whole staged unit and false 
     // Only the front of the second record is staged now.
     try std.testing.expect(responder.hasStagedInbound());
     try std.testing.expect(!responder.canMoveInbound());
+}
+
+test "fragmented sealed records use bounded geometric storage" {
+    const gpa = std.testing.allocator;
+    var initiator: sealed.SealedChannel = undefined;
+    var responder: sealed.SealedChannel = undefined;
+    try openedPair(&initiator, &responder, .{ 21, 22, 23, 24 });
+    defer initiator.deinit(gpa);
+    var counting: @import("../support/alloc_metrics.zig").CountingAllocator = .{ .backing = gpa };
+    const allocator = counting.allocator();
+    defer responder.deinit(allocator);
+    var wire: std.ArrayList(u8) = .empty;
+    defer wire.deinit(gpa);
+    const body: [4096]u8 = @splat('x');
+    try initiator.sealBytes(gpa, &wire, &body);
+    for (wire.items, 0..) |_, i| {
+        const step = try responder.ingest(allocator, wire.items[i..][0..1]);
+        try std.testing.expectEqual(@as(usize, 1), step.consumed);
+        try std.testing.expect(responder.staged.buf.len <= wire.items.len);
+        if (i + 1 == wire.items.len) {
+            try std.testing.expectEqualSlices(u8, &body, step.event.plaintext);
+            responder.releasePlaintext();
+        } else try std.testing.expect(step.event == .need_input);
+    }
+    // Initial byte, at most one growth per doubling, one scratch allocation,
+    // and at most one shrink to the steady retention budget.
+    try std.testing.expect(counting.allocs <= std.math.log2_int_ceil(usize, wire.items.len) + 3);
 }

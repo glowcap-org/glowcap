@@ -87,6 +87,9 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
         },
         .parse => |used| {
             errdefer tail.truncate(mark);
+            // Only a complete, paused frame can own more input. Refuse a
+            // bad prefix before copying any bytes behind it into the tail.
+            if (used < bytes.len) _ = try nextFrame(session, tail.bytes());
             try tail.absorbBytes(gpa, bytes[used..]);
             const parsed = try parseOuterStreamPrefix(session, tail.bytes(), was_open, false);
             tail.consume(gpa, parsed.consumed, steady_feed_tail_bytes);

@@ -59,18 +59,21 @@ pub const Spill = struct {
     /// bounds the growth.
     pub fn absorbBytes(self: *Spill, allocator: std.mem.Allocator, incoming: []const u8) std.mem.Allocator.Error!void {
         if (incoming.len == 0) return;
-        const needed = std.math.add(usize, self.len, incoming.len) catch return error.OutOfMemory;
-        if (self.buf.len < needed) {
-            // Double, or take exactly what is asked when that is larger. No
-            // fixed floor: the tiers arrive with very different first absorbs.
-            // A stream reader hands over a whole read buffer at once and lands
-            // large on the first try, while a byte-fed host straddles a chunk
-            // boundary by a handful of bytes and would otherwise pay a
-            // kilobyte-scale floor on every connection that ever straddled,
-            // which is most of them, on that tier.
-            self.buf = try allocator.realloc(self.buf, @max(self.buf.len *| 2, needed));
-        }
+        try self.ensureUnusedCapacityBounded(allocator, incoming.len, std.math.maxInt(usize));
         self.absorbBytesAssumeCapacity(incoming);
+    }
+
+    /// Reserve space for an admitted fragment. Grow with the bytes received,
+    /// never past the end of the unit. An old allocation may already be larger
+    /// (a parked suffix can contain several units). No bytes are committed.
+    pub fn ensureUnusedCapacityBounded(self: *Spill, allocator: std.mem.Allocator, incoming_len: usize, limit: usize) std.mem.Allocator.Error!void {
+        const needed = std.math.add(usize, self.len, incoming_len) catch return error.OutOfMemory;
+        if (needed <= self.buf.len) return;
+        if (needed > limit) return error.OutOfMemory;
+        // No fixed floor: a byte-fed Host often holds just a handful of
+        // bytes, while the stream reader arrives with a full read buffer.
+        const geometric = @max(self.buf.len *| 2, needed);
+        self.buf = try allocator.realloc(self.buf, @min(geometric, limit));
     }
 
     /// The exact-growth sibling for a caller whose retained bytes are a hard
@@ -91,7 +94,7 @@ pub const Spill = struct {
         if (self.buf.len < needed) self.buf = try allocator.realloc(self.buf, needed);
     }
 
-    /// Commit bytes after `ensureUnusedCapacityPrecise` succeeds.
+    /// Commit bytes after reserving capacity.
     pub fn absorbBytesAssumeCapacity(self: *Spill, incoming: []const u8) void {
         std.debug.assert(incoming.len <= self.buf.len - self.len);
         @memcpy(self.buf[self.len..][0..incoming.len], incoming);
@@ -130,16 +133,14 @@ pub const Spill = struct {
         }
         self.len = 0;
         if (self.buf.len <= retain) return;
-        if (retain == 0) {
-            allocator.free(self.buf);
-            self.buf = &.{};
+        if (retain != 0 and allocator.resize(self.buf, retain)) {
+            self.buf = self.buf[0..retain];
             return;
         }
-        if (allocator.realloc(self.buf, retain)) |shrunk| {
-            self.buf = shrunk;
-        } else |_| {
-            // tolerant: the larger buffer stays valid, so the failed shrink loses only memory the next full drain returns.
-        }
+        // Nothing is live. Avoid copying consumed bytes into a replacement
+        // or holding the burst while asking for a smaller allocation.
+        allocator.free(self.buf);
+        self.buf = if (retain == 0) &.{} else allocator.alloc(u8, retain) catch &.{};
     }
 
     pub fn deinit(self: *Spill, allocator: std.mem.Allocator) void {
