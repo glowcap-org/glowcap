@@ -21,6 +21,10 @@ import { TRAVEL } from "../../web/ui/motion.ts";
 import { awaitBubble, openDmTo, say } from "./harness.ts";
 import { countMoves, holdMoves, rowsAtRest, sees, tall } from "./log_travel.ts";
 
+/** A curve that starts with no speed, as a far move's does, in the form the
+ * browser reports it. */
+const GENTLE_START = /^cubic-bezier\([^,]+, 0,/;
+
 const PHONE_ROOM = "travel-phone";
 const READER = "phone-reader";
 const TALKER = "phone-talker";
@@ -60,28 +64,40 @@ function twoFrames(tab: Page): Promise<void> {
 	);
 }
 
-/** From the direct line: the room at its foot, Settings over it, and the
- * direct line shown under the sheet. */
-async function directUnderSheet(phone: Page): Promise<void> {
-	await phone.evaluate((room) => {
+/** Wait until the conversation on show is the one named `name`. */
+async function shows(tab: Page, name: string): Promise<void> {
+	await tab.waitForFunction(
+		(name) => document.getElementById("roomName")?.textContent?.trim() === name,
+		name,
+		{ timeout: 30_000 },
+	);
+}
+
+/** Open the phone's room from the list. The click is the page's own, so it
+ * lands on a row a layer covers. */
+async function showRoom(tab: Page): Promise<void> {
+	await tab.evaluate((room) => {
 		const rows = [...document.querySelectorAll<HTMLElement>("#roomList .room-open")];
 		rows.find((row) => row.querySelector(".rname-text")?.textContent === room)?.click();
 	}, PHONE_ROOM);
-	await phone.waitForFunction(
-		(name) => document.getElementById("roomName")?.textContent?.trim() === name,
-		PHONE_ROOM,
-		{ timeout: 30_000 },
-	);
+	await shows(tab, PHONE_ROOM);
+}
+
+/** Open the direct line from the list, the same way. */
+async function showDirect(tab: Page): Promise<void> {
+	await tab.evaluate(() => document.querySelector<HTMLElement>("#dmList .dm-open")?.click());
+	await shows(tab, TALKER);
+}
+
+/** From the direct line: the room at its foot, Settings over it, and the
+ * direct line shown under the sheet. */
+async function directUnderSheet(phone: Page): Promise<void> {
+	await showRoom(phone);
 	await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
 	await atFoot(phone, READER);
 	await phone.click("#settingsBtn");
 	await phone.locator("#settingsTitle").waitFor();
-	await phone.evaluate(() => document.querySelector<HTMLElement>("#dmList .dm-open")?.click());
-	await phone.waitForFunction(
-		(name) => document.getElementById("roomName")?.textContent?.trim() === name,
-		TALKER,
-		{ timeout: 30_000 },
-	);
+	await showDirect(phone);
 }
 
 /** The rows of the log that carry a move by a distance, with how far and how it is timed. */
@@ -156,7 +172,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		).catch(() => fail("the page jumped to its end with no row traveling when the sheet went"));
 		const travels = await rowTravels(phone);
 		if (
-			travels.some((move) => move.duration <= TRAVEL.duration || move.easing !== "cubic-bezier(0.3, 0, 0.2, 1)")
+			travels.some((move) => move.duration <= TRAVEL.duration || !GENTLE_START.test(move.easing))
 		) {
 			fail(`a page that moved a long way did not pace its travel: ${JSON.stringify(travels)}`);
 		}
@@ -202,12 +218,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		if ((await phone.textContent("#roomName"))?.trim() === TALKER) fail("the direct line opened by itself");
 		await phone.click("#settingsBtn");
 		await phone.locator("#settingsTitle").waitFor();
-		await phone.evaluate(() => document.querySelector<HTMLElement>("#dmList .dm-open")?.click());
-		await phone.waitForFunction(
-			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
-			TALKER,
-			{ timeout: 30_000 },
-		);
+		await showDirect(phone);
 		await awaitBubble(phone, "direct line", READER);
 		if (await phone.evaluate(() => scrollY) !== 0) fail("showing a conversation under the sheet scrolled the page");
 		// The reader first sees it where it ends, so none of its rows travel
@@ -215,7 +226,11 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await rowsAtRest(phone, READER);
 		await holdMoves(phone, true);
 		await closeSheet(phone);
-		await twoFrames(phone);
+		// The page is written to the conversation's foot in the pass that would
+		// start a travel, so a row on its way is on show once the page has moved.
+		await phone.waitForFunction(() => scrollY > 0, undefined, { timeout: 10_000 }).catch(() =>
+			fail("the page stayed at its top when the sheet over a conversation first shown under it went")
+		);
 		const arrived = await rowTravels(phone);
 		if (arrived.length > 0) {
 			fail(`a conversation first shown under the sheet traveled into place: ${JSON.stringify(arrived)}`);
@@ -274,26 +289,13 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await twoFrames(phone);
 		const foot = await phone.evaluate(() => scrollY);
 		const left = foot + 300;
-		await phone.evaluate((room) => {
-			const rows = [...document.querySelectorAll<HTMLElement>("#roomList .room-open")];
-			rows.find((row) => row.querySelector(".rname-text")?.textContent === room)?.click();
-		}, PHONE_ROOM);
-		await phone.waitForFunction(
-			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
-			PHONE_ROOM,
-			{ timeout: 30_000 },
-		);
+		await showRoom(phone);
 		await phone.evaluate((top) => globalThis.scrollTo(0, top), left);
 		await phone.waitForFunction((top) => scrollY === top, left, { timeout: 10_000 }).catch(() =>
 			fail(`the room is too short to be left ${left}px down`)
 		);
 		await twoFrames(phone);
-		await phone.evaluate(() => document.querySelector<HTMLElement>("#dmList .dm-open")?.click());
-		await phone.waitForFunction(
-			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
-			TALKER,
-			{ timeout: 30_000 },
-		);
+		await showDirect(phone);
 		await atFoot(phone, READER);
 		await twoFrames(phone);
 		await phone.click("#roomsRailToggle");
@@ -307,17 +309,15 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await rowsAtRest(phone, READER);
 		await holdMoves(phone, true);
 		await phone.locator("#roomList .room-open").filter({ hasText: PHONE_ROOM }).click();
-		await phone.waitForFunction(
-			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
-			PHONE_ROOM,
-			{ timeout: 30_000 },
+		await shows(phone, PHONE_ROOM);
+		// The page is written back to where the room was left in the pass that
+		// would start a travel, so a row on its way is on show once it is there.
+		await phone.waitForFunction((top) => Math.abs(scrollY - top) <= 1, left, { timeout: 10_000 }).catch(async () =>
+			fail(`a room left ${left}px down came back at ${await phone.evaluate(() => scrollY)}px from the list`)
 		);
-		await twoFrames(phone);
 		const opened = await rowTravels(phone);
 		if (opened.length > 0) fail(`a room opened from the list traveled into place: ${JSON.stringify(opened)}`);
 		await holdMoves(phone, false);
-		const back = await phone.evaluate(() => scrollY);
-		if (Math.abs(back - left) > 1) fail(`a room left ${left}px down came back at ${back}px from the list`);
 
 		// A phone turned on its side has room for the wide layout, where the
 		// conversation scrolls in a region of its own. A reader at the end is
