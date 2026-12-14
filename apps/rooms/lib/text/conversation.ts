@@ -233,10 +233,11 @@ export const cannotSendNotInPrivateRoom = "You aren't in this private room. Rest
 export const cannotSendNotInRoom = "You aren't in this room.";
 export const cannotSendJoining = "Joining this room…";
 
-/** Leaving a conversation from its card. */
-export const leaveDmAsk = "Close this conversation";
 /** The part of the conversation card that loads after its head. */
 export const convBodyPart = "conversation details";
+
+/** Leaving a conversation from its card. */
+export const leaveDmAsk = "Close this conversation";
 
 export const leaveRoomAsk = "Leave this room";
 export const leaveDmCommit = "Close";

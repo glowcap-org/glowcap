@@ -69,6 +69,10 @@ export const LOCAL_REFUSALS = {
 		summary: "This browser couldn't copy the text. Select it and copy it yourself.",
 		retry: "never",
 	},
+	"conversation-details-unavailable": {
+		summary: "Rooms couldn't load this conversation's details. Check your connection and try again.",
+		retry: "soon",
+	},
 	"not-room-entry": {
 		summary: notARoomEntryLink,
 		retry: "after-request-change",

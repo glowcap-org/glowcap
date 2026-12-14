@@ -36,7 +36,7 @@ import { OPEN, still } from "../motion.ts";
 import { ScrollMemory } from "../scroll_memory.ts";
 import { phoneLayout } from "../store/projection.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
-import { useTopModalLayer } from "../modal.ts";
+import { useModalLayerUp } from "../modal.ts";
 import { type LogRow, LogRowContext } from "./log_row.ts";
 import {
 	awayFrom,
@@ -102,7 +102,7 @@ export function Stream(
 	const browser = useRoomsBrowser();
 	const accessBlocked = useSessionPaused();
 	const session = useRoomsSession();
-	const layer = useTopModalLayer();
+	const layered = useModalLayerUp(mobile);
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
@@ -210,7 +210,7 @@ export function Stream(
 	// skipped under the layer is owed: the page's end, or the position
 	// recalled for a conversation shown under it, and it is paid when the
 	// layer goes.
-	const covered = over || (mobile && layer !== null);
+	const covered = over || layered;
 	const coveredNow = useRef(covered);
 	coveredNow.current = covered;
 	const owed = useRef<"end" | number | null>(null);

@@ -130,6 +130,13 @@ export function useTopModalLayer(): HTMLDialogElement | null {
 	return useSyncExternalStore(coordinator.subscribe, coordinator.top, () => null);
 }
 
+/** Whether a modal layer is up, for a caller that only cares `when` it is
+ * true: it is not re-rendered by a layer otherwise. */
+export function useModalLayerUp(when: boolean): boolean {
+	const coordinator = useModalCoordinator();
+	return useSyncExternalStore(coordinator.subscribe, () => when && coordinator.top() !== null, () => false);
+}
+
 const unchanging = () => () => {};
 
 /** The end of the document, where a card drawn over the page is placed, or
