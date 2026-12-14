@@ -104,6 +104,26 @@ try {
 				"resume cannot duplicate timers",
 			);
 
+			await page.evaluate(() => {
+				const dialog = document.createElement("dialog");
+				dialog.style.background = "transparent";
+				document.body.append(dialog);
+				dialog.showModal();
+			});
+			const covered = await page.evaluate(() => myceliumFixture.read());
+			await page.evaluate(() => {
+				const backdrop = document.querySelector("dialog");
+				const pointer = { bubbles: true, pointerType: "mouse", clientX: 8, clientY: 8 };
+				backdrop?.dispatchEvent(new PointerEvent("pointermove", pointer));
+				backdrop?.dispatchEvent(new PointerEvent("pointerdown", pointer));
+			});
+			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0);
+			await page.clock.runFor(6500);
+			assertEquals((await page.evaluate(() => myceliumFixture.read())).submissions, covered.submissions);
+			await page.evaluate(() => document.querySelector("dialog")?.remove());
+			await page.mouse.move(12, 12);
+			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 1);
+
 			await page.evaluate(() => myceliumFixture.expectMotionChange());
 			await page.emulateMedia({ reducedMotion: "reduce" });
 			await page.evaluate(() => myceliumFixture.motionChanged());

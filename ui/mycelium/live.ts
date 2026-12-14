@@ -9,7 +9,7 @@ import { Activity } from "./activity.ts";
 import { readColors } from "../gpu/color.ts";
 import { FrameGate, keepOnPageDevice } from "../gpu/device.ts";
 import { grow, type Links, linksOf, type Network, READING } from "./network.ts";
-import { onOpenGround } from "./open_ground.ts";
+import { modalCoversGround, onOpenGround } from "./open_ground.ts";
 import { runAlong, TRAIL, WAVE_BAND, WAVE_REACH, WAVE_SPEED, waveAlong } from "./light.ts";
 import { GroundRenderer, type PlaneLook, type Sheet } from "./renderer.ts";
 import { RUN_SLOTS, WAVE_SLOTS } from "./shader.ts";
@@ -390,7 +390,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	};
 
 	const pulse = () => {
-		if (!lively() || renderer === null) return;
+		if (!lively() || renderer === null || modalCoversGround()) return;
 		const net = focus!;
 		const end = outskirt(net, RUN_WIDTH);
 		if (end < 0 || net.reach[end] < RUN.shortest) return;
@@ -406,7 +406,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	// A small wave that starts by itself, dimmer and shorter than one from a
 	// touch. Seeing one is how a reader learns that touching makes one.
 	const flicker = () => {
-		if (!lively()) return;
+		if (!lively() || modalCoversGround()) return;
 		const from = outskirt(focus!, FLICKER_WIDTH);
 		if (from >= 0) startWave(focus!, from, 220 + Math.random() * 160, 0.55);
 	};
@@ -552,7 +552,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 			breathe(performance.now());
 		},
 	});
-	rebuild(arrival && activity.active);
+	rebuild(arrival && activity.active && !modalCoversGround());
 	activity.scheduleAmbient(arrival ? GROW_MS + COOL_MS + 400 : 1200);
 
 	const arriving = {
@@ -577,7 +577,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		dimmed = false;
 		activity?.setDimmed(false);
 		const from = halt();
-		const growing = lively();
+		const growing = lively() && !modalCoversGround();
 		if (growing) replay();
 		fadeTo(from, 1, arriving);
 		activity?.scheduleAmbient(growing ? GROW_MS + COOL_MS + 400 : 1200);
