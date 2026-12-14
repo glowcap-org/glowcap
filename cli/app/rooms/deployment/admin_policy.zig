@@ -171,7 +171,7 @@ fn authorized(gpa: Allocator, owner_json: []const u8, admin_json: []const u8, dm
     return try authorizedOpening(gpa, owner_json, admin_json, dm) != null;
 }
 
-pub const Action = enum { help, list, history, status, create, role, give, start, stop, restart, remove, restore, confirm, cancel };
+pub const Action = enum { help, list, history, status, create, role, give, start, stop, restart, remove, restore, delete, confirm, cancel };
 
 pub const Command = struct {
     action: Action,

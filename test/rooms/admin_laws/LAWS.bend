@@ -11,6 +11,7 @@ type Command is Data:
 type Challenge is Data:
   Plain{}
   WithCode{code: Nat}
+  CodeOnly{code: Nat}
 
 type Proposal is Data:
   Proposal{command: Command, opening: Nat, barrier: Nat, challenge: Challenge}
@@ -41,6 +42,8 @@ type Pending is Data:
 
 def matches(challenge: Challenge, answer: Answer) -> Bool:
   match challenge answer:
+    case CodeOnly{_} Yes{}: False{}
+    case CodeOnly{code} Code{given}: Nat.is_eq(code, given)
     case _ Yes{}: True{}
     case WithCode{code} Code{given}: Nat.is_eq(code, given)
     case Plain{} Code{_}: False{}
@@ -160,8 +163,13 @@ law the_delivery_barrier_separates_queued_from_later_replies:
 # Delivery supersedes any earlier slot. This covers a revised plan and
 # a clarification that repeats the original command with a later barrier.
 # The lifetime at reply time still comes from the original expiry.
-# A later affirmative releases the exact command once.
-law a_later_owner_yes_executes_the_delivered_proposal_once:
+# An owner affirmative spends the slot even for a code-only operation.
+def accepts_yes(challenge: Challenge) -> Bool:
+  match challenge:
+    case CodeOnly{_}: False{}
+    case _: True{}
+
+law a_later_owner_yes_spends_the_proposal_but_never_releases_a_code_only_command:
   for prior: Pending
   for +command: Command
   for +opening: Nat
@@ -172,7 +180,7 @@ law a_later_owner_yes_executes_the_delivered_proposal_once:
   for +rest: List<&2, InboxRow>
   {run(Presented{True{}, Proposal{command,opening,barrier,challenge}} <>
        Reply{opening,Nat.add(barrier,1n+gap),1n+left,Yes{}} <> rest, prior) ==
-   command <> run(rest, Empty{}) : List<&2, Command>}
+   release(accepts_yes(challenge), Proposal{command,opening,barrier,challenge}, run(rest, Empty{})) : List<&2, Command>}
 
 law only_an_issued_matching_code_can_substitute_for_yes:
   for +command: Command
@@ -182,8 +190,9 @@ law only_an_issued_matching_code_can_substitute_for_yes:
   for +issued: Nat
   for +given: Nat
   {[authorize(Proposal{command,opening,barrier,Plain{}}, opening, 1n+left, Code{given}),
-    authorize(Proposal{command,opening,barrier,WithCode{issued}}, opening, 1n+left, Code{given})] ==
-   [False{}, Nat.is_eq(issued,given)] : List<&2, Bool>}
+    authorize(Proposal{command,opening,barrier,WithCode{issued}}, opening, 1n+left, Code{given}),
+    authorize(Proposal{command,opening,barrier,CodeOnly{issued}}, opening, 1n+left, Code{given})] ==
+   [False{}, Nat.is_eq(issued,given), Nat.is_eq(issued,given)] : List<&2, Bool>}
 
 # Stop, remove and restart require two observations, one on entry and
 # one immediately before down. These checks do not lock the remote bot.

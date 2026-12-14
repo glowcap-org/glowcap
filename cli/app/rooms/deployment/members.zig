@@ -252,7 +252,15 @@ fn checkProject(member: Config) !void {
     }
 }
 
+pub fn deleting(state: Config, nick: []const u8) !bool {
+    return state.exists(try state.gpa.print("bots/.deleting-{s}", .{nick}));
+}
+
 fn checkSaved(state: Config, nick: []const u8) !void {
+    if (try deleting(state, nick)) {
+        log.err(state.io, "finish deletion of bots/.deleting-{s} and its volumes before reusing this name", .{nick});
+        return error.BotDeletionIncomplete;
+    }
     const path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, "bots", nick });
     const dir = std.Io.Dir.cwd().openDir(state.io, path, .{}) catch |err| switch (err) {
         error.FileNotFound => return,

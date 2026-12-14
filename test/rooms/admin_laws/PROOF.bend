@@ -92,21 +92,22 @@ def later(+barrier: Nat, +gap: Nat) -> {Nat.is_lt(barrier, Nat.add(barrier, 1n+g
     case 1n+prev: later(prev, gap)
 
 def owner_yes(+opening: Nat, +challenge: L.Challenge) ->
-    {Bool.and(Nat.is_eq(opening,opening), L.matches(challenge,L.Yes{})) == True{} : Bool}:
+    {Bool.and(Nat.is_eq(opening,opening), L.matches(challenge,L.Yes{})) == L.accepts_yes(challenge) : Bool}:
   match opening:
     case 0n:
       match challenge:
         case L.Plain{}: {==}
         case L.WithCode{_}: {==}
+        case L.CodeOnly{_}: {==}
     case 1n+prev: owner_yes(prev, challenge)
 
-def L.a_later_owner_yes_executes_the_delivered_proposal_once(prior, command, opening, barrier, gap, left, challenge, rest):
+def L.a_later_owner_yes_spends_the_proposal_but_never_releases_a_code_only_command(prior, command, opening, barrier, gap, left, challenge, rest):
   +p: L.Proposal = L.Proposal{command,opening,barrier,challenge}
   +after = Nat.is_lt(barrier, Nat.add(barrier, 1n+gap))
   +ok = L.authorize(p,opening,1n+left,L.Yes{})
   %later(barrier, gap) : {
     L.release(Bool.and(after,ok),p,L.run(rest,L.after_reply(after,p))) ==
-    L.release(Bool.and(_,True{}),p,L.run(rest,L.after_reply(_,p))) : List<&2,L.Command>}
+    L.release(Bool.and(_,L.accepts_yes(challenge)),p,L.run(rest,L.after_reply(_,p))) : List<&2,L.Command>}
   %owner_yes(opening, challenge) : {
     L.release(Bool.and(after,ok),p,L.run(rest,L.after_reply(after,p))) ==
     L.release(Bool.and(after,_),p,L.run(rest,L.after_reply(after,p))) : List<&2,L.Command>}

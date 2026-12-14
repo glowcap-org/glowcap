@@ -21,7 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from deployment.admin import admin_inbox
+from deployment.admin import admin_deletion, admin_inbox
 from deployment.backup import backup
 from deployment.checkout import checkout_deployment
 from deployment.confirmation import reset_prompt
@@ -497,6 +497,7 @@ def main():
         "--deployment",
         "--deployment-members",
         "--deployment-admin",
+        "--deployment-deletion",
         "--deployment-backup",
         "--deployment-builds",
         "--deployment-reset",
@@ -534,6 +535,8 @@ def main():
             backup(Deployment(root / "bin/glowcap", scratch), scratch)
         elif mode == "--deployment-admin":
             admin_inbox(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-deletion":
+            admin_deletion(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-members":
             named_members(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-builds":

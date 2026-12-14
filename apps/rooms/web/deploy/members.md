@@ -7,6 +7,8 @@ sources:
   - resource: /cli/app/rooms/deployment/members.zig
   - resource: /cli/app/rooms/deployment/admin.zig
   - resource: /cli/app/rooms/deployment/admin_policy.zig
+  - resource: /cli/app/rooms/deployment/admin_delete.zig
+  - resource: /cli/app/rooms/deployment/admin_planner.zig
 ---
 
 # Run named bots together
@@ -232,6 +234,15 @@ The host owns `admin-access`. The controller records provisioning and archival s
 Withdrawing permission prevents later management even if a Docker command is finishing.
 Check the bot on the host after withdrawing access during an operation.
 
+The controller gives each bot it creates a separate deletion grant in `admin-delete`.
+Remove that file to keep the bot restorable. Older bots and members you enrolled yourself start without this grant.
+
+Only grant deletion if the entire member directory and all three volumes belong exclusively to that bot.
+After checking the [backup plan](backup.md), copy that member’s `project-id` to `admin-delete` in the same directory.
+Leave the grant off if you mount host data there.
+
+Use the host to delete members with a Compose override, a custom work directory, additional files in the project directory or shared storage.
+
 ### Start the inbox
 
 From the deployment directory on the Docker host, run the following command.
@@ -272,15 +283,20 @@ You can also set `GLOWCAP_ROOMS_ADMIN_PLANNER` to the absolute path of a trusted
 It runs as the host operator with the operator’s environment.
 
 It reads a JSON object on standard input with
-`message`, `bots`, `recent`, `last_target`, `previous` and `observation`. The last three fields can be null.
+`message`, `bots`, `recent`, `last_target`, `previous`, `observation` and `tools`. The last four fields can be null.
 A previous proposal contains `action`, `name` and `role`. Optional text can be empty to keep the request within 4 KiB.
+
+Read `tools` on every call. It lists the names available for ordinary changes in `active`, for restoration in `archived`
+and for permanent deletion in `delete`. The flags `create` and `check` allow creation and one lookup respectively.
+After a lookup, `check` becomes false. When `tools` is null, only `SAY` is available.
+
 Write one line to standard output within 60 seconds.
 
 - `SAY text` answers a question.
 - `CHECK iris` asks for a status lookup. The controller runs the planner once more with the result in `observation`.
 - `PLAN create iris as Review SQL migrations.` proposes a change. Other changes use the same commands as the table below.
 
-You can ask “Can I get its files back?” without starting over. The original five-minute deadline still applies. Reply with just `yes` or `cancel`.
+You can ask “Can I get its files back?” without starting over. The original five-minute deadline still applies. Reply with just `yes` or `cancel` for reversible changes.
 If you add a condition to your reply, the controller waits for a separate approval.
 
 The controller parses the proposal and asks you for approval. A planner cannot approve its own output.
@@ -289,7 +305,7 @@ If planning fails, use the direct commands below.
 ### Send a direct command
 
 Send one command per message. Direct creation, start, stop, restart and restore run immediately.
-Removal, instruction changes and stopping the controller require approval.
+Removal, permanent deletion, instruction changes and stopping the controller require approval.
 
 | Send | Result |
 | --- | --- |
@@ -302,8 +318,14 @@ Removal, instruction changes and stopping the controller require approval.
 | `stop iris`, `start iris`, `restart iris` | Change availability while keeping the bot’s identity. |
 | `remove iris` | Ask to take iris offline and archive it. |
 | `restore iris` | Start the archived bot with its saved files. |
+| `delete iris` | Ask to permanently delete iris, including its identity, memory and local files. |
 
-Reply `yes` or `cancel` in the same DM within five minutes. If a code appears, `confirm CODE` also works.
+For permanent deletion, send `confirm CODE` with the exact code in the proposal.
+A simple `yes` or a wrong code cancels that deletion. Ask again for a new code.
+
+For other changes, reply `yes` or use `confirm CODE` if a code appears.
+You can always reply `cancel`. Reply in the same DM within five minutes.
+
 A message already in the inbox when the proposal arrives cannot approve it.
 A new request replaces the proposal. Restarting the controller clears proposals and history.
 
@@ -311,6 +333,10 @@ Instruction changes restart a running agent and leave a stopped one offline.
 If a bot is busy or its status is unreadable, `bot-admin` leaves it running.
 
 ### Recover or stop
+
+Permanent deletion removes the member directory and the bot’s three private Docker volumes.
+Backups and messages held by other participants stay in place.
+If deletion stops partway through, check the host log for the retired directory under `bots/.deleting-NAME`. Check which volumes remain and finish cleanup on the host before reusing the name.
 
 If a reply is lost, send `list` before retrying. Each request is marked read before work begins.
 If a new bot fails to start, check its files, sign-in and room access on the host.

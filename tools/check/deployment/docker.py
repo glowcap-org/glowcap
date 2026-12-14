@@ -16,13 +16,44 @@ with open(os.environ['DOCKER_LOG'], 'a') as f:
     f.write(json.dumps(a) + '\\n')
 if a[:1] == ['compose'] and a[1:2] != ['version'] and 'EXPECT_SESSION_ENV_FILE' in os.environ:
     assert os.environ.get('GLOWCAP_ROOMS_SESSION_ENV_FILE') == os.environ['EXPECT_SESSION_ENV_FILE']
-if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
+if 'ADMIN_SCENARIO' in os.environ:
     scenario = pathlib.Path(os.environ['ADMIN_SCENARIO'])
     case = json.loads(scenario.read_text())
+    storage = case.get('storage', {}).get(str(case.get('current')))
+    if a[:2] == ['volume', 'inspect']:
+        volumes = []
+        for name in a[2:]:
+            project, key = name.split('_')
+            labels = {'com.docker.compose.project': project, 'com.docker.compose.volume': key}
+            volumes.append(dict(Name=name, Driver='local', Options=None, Labels=labels))
+        if storage == 'wrong-label':
+            volumes[-1]['Labels']['com.docker.compose.project'] = 'other'
+        print(json.dumps(volumes))
+        sys.exit(0)
+    if a[:2] == ['volume', 'rm'] and storage == 'lost':
+        sys.exit(1)
+    if a[:3] == ['ps', '--all', '--format'] and storage == 'attached':
+        print(a[-1].split('=')[1].split('_')[0] + '!')
+        sys.exit(0)
+    if a[:3] == ['ps', '--all', '--format'] and storage == 'shared':
+        print('other!')
+        sys.exit(0)
+if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
     project = pathlib.Path(a[a.index('--project-directory') + 1])
     member = project.name
     running = case.setdefault('running', {})
     current = case.get('current')
+    if a[-3:] == ['config', '--format', 'json']:
+        prefix = a[a.index('--project-name') + 1] + '_'
+        volumes = {}
+        services = {'bot': {'volumes': []}, 'member-session': {'volumes': []}}
+        for key, target in [('session-state','/session-state'), ('bot-state','/bot-state'), ('bot-home','/bot-state/home')]:
+            service = 'member-session' if key == 'session-state' else 'bot'
+            mount_type = 'bind' if storage == 'bind' else 'volume'
+            services[service]['volumes'].append(dict(source=key, target=target, type=mount_type))
+            volumes[key] = dict(name=prefix + key, external=storage == 'external')
+        print(json.dumps(dict(services=services, volumes=volumes)))
+        sys.exit(0)
     if a[-3:] == ['ps', '-q', 'bot']:
         if running.get(member): print('active')
         sys.exit(0)
@@ -73,6 +104,10 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
             row = case['inbox'].pop(0)
             assert '--id=' + str(row['id']) in a
             case['current'] = row['id']
+            rebind = case.get('rebind', {}).get(str(row['id']))
+            if rebind:
+                for marker in ('project-id', 'admin-delete'):
+                    (project.parent / rebind / marker).write_text('b' * 32)
             check = case.get('before_approval', {}).get(str(row['id']))
             if check:
                 name, expected = check

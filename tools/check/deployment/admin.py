@@ -6,9 +6,17 @@ from pathlib import Path
 
 from .members import missing_project
 
+TEMPLATE = "GLOWCAP_ROOMS_BOT_HARNESS=pi\n"
 
-def admin_inbox(deploy):
-    """Drive the foreground operator through the same CLI that runs a real deployment."""
+
+def line(number, text, target="remote", kind="direct"):
+    notice = dict(kind="line", author="peer", marker=dict(id=number, change="said"), text=text)
+    event = dict(target=dict(kind=kind, id=target), notice=notice)
+    return dict(id=number, event=event, files=[])
+
+
+def admin_case(deploy):
+    """Both host proofs share the same enrolled owner and untrusted peer."""
     deploy.call("up", "--image", "fixture:rooms")
     deploy.call("bots", "init", "scout")
     opening = "1ff942b2-8291-4baa-973b-528b9e546cdc"
@@ -28,24 +36,27 @@ def admin_inbox(deploy):
         home = dict(id="home", home=True, assignedNick=nick)
         return dict(ok=True, workspace=dict(directories=[home], conversations=rows))
 
-    def line(number, text, target="remote", kind="direct"):
-        notice = dict(kind="line", author="peer", marker=dict(id=number, change="said"), text=text)
-        event = dict(target=dict(kind=kind, id=target), notice=notice)
-        return dict(id=number, event=event, files=[])
-
-    # A room and a second peer using the same nickname both ask for a bot.
-    # Only the DM reached through the deployment session can grant that request.
-    case = {
+    (deploy.workspace / "bot-admin.env").write_text(TEMPLATE)
+    return {
         "owner": status("owner", route("local", "bot-admin", opening, False)),
         "admin": status(
             "bot-admin",
             route("remote", "owner", opening, True),
             route("impostor", "owner", "26d49131-8668-48ed-b0af-eaff14104cdd", True),
         ),
-        "fail_first_join": True,
-        "dismissed": [15],
-        "busy": [6],
-        "inbox": [
+        "dismissed": [],
+        "busy": [],
+    }
+
+
+def admin_inbox(deploy):
+    """Only the DM reached through the deployment session can grant an action."""
+    case = admin_case(deploy)
+    case.update(
+        fail_first_join=True,
+        dismissed=[15],
+        busy=[6],
+        inbox=[
             line(1, "create public", kind="room"),
             line(2, "create stranger", target="impostor"),
             line(3, "stop scout"),
@@ -64,13 +75,11 @@ def admin_inbox(deploy):
             line(16, "stop bot-admin"),
             line(17, "confirm"),
         ],
-    }
-    template = "GLOWCAP_ROOMS_BOT_HARNESS=pi\n"
-    (deploy.workspace / "bot-admin.env").write_text(template)
+    )
     replies, lifecycle, calls = run_admin(deploy, case)
     root = deploy.workspace / "bots"
     assert not (root / "public").exists() and not (root / "stranger").exists()
-    assert (root / "iris/bot.env").read_text() == template
+    assert (root / "iris/bot.env").read_text() == TEMPLATE
     assert (root / "iris/instructions/role.md").read_text() == "Review the implementation."
     assert (root / "iris/admin-access").read_text().strip() == "managed"
     assert not (root / "bot-admin/bot-link").exists()
@@ -99,8 +108,8 @@ def admin_inbox(deploy):
     # operated, but it must not block the planner or hide healthy peers.
     (root / "scout/admin-access").write_text("managed")
     (root / "scout/project-id").write_text("broken")
-    admin_plans(deploy, case, line)
-    admin_recovery(deploy, case, line)
+    admin_plans(deploy, case)
+    admin_recovery(deploy, case)
     missing_project(deploy, "bot-admin", "admin")
 
 
@@ -128,6 +137,7 @@ def run_admin(deploy, case, planner=None):
             if "Send confirm " in text:
                 code = text.split("Send confirm ")[1].split()[0]
                 assert code not in output.stdout + output.stderr
+                assert code not in codes
                 codes.add(code)
             replies[current] += text + "\n"
         if "down" in args or (args[-1] == "bot" and ("up" in args or "stop" in args)):
@@ -135,18 +145,17 @@ def run_admin(deploy, case, planner=None):
             member = Path(project).relative_to(deploy.workspace / "bots")
             verb = next(arg for arg in args if arg in ("up", "down", "stop"))
             lifecycle.append((current, str(member), verb))
-    assert len(codes) == sum(row["event"]["notice"]["text"] == "confirm" for row in case["inbox"])
     case["running"] = final["running"]
     return replies, lifecycle, calls
 
 
-def admin_plans(deploy, case, line):
+def admin_plans(deploy, case):
     """A planner proposes a single action. Only a later owner reply may authorize it."""
     root = deploy.workspace / "bots"
     (root / "iris/instructions/role.md").write_text("Private host note")
     planner = deploy.scratch / "proposal fixture"
     # Escaping this valid message leaves room for only part of the context.
-    follow_up = "What if I change my mind? " + '"' * 1900
+    follow_up = "What if I change my mind? " + '"' * 1930
     responses = {
         "Can you make me a writer?": "PLAN create quill as Draft notes.",
         "Actually, just summarize.": "PLAN create quill as Summarize notes.",
@@ -210,6 +219,11 @@ def admin_plans(deploy, case, line):
     assert "scout · unavailable" in requests[0]["bots"]
     assert requests[1]["previous"] == {"action": "create", "name": "quill", "role": "Draft notes."}
     assert requests[2]["previous"] is None
+    tools = requests[3]["tools"]
+    assert tools == {"create": True, "check": True, "active": ["iris"], "archived": [], "delete": ["iris"]}, tools
+    assert requests[4]["tools"] == {**tools, "check": False}
+    assert requests[-2]["tools"]["active"] == ["iris", "wren"]
+    assert requests[-1]["tools"] is None
     assert "Private host note" not in json.dumps([requests, replies])
     assert "Summarize notes." in replies[18] and "Cancelled" in replies[19], replies
     assert "Nothing changed" in replies[21] and "I can help with assignments." in replies[23], replies
@@ -245,7 +259,7 @@ def admin_plans(deploy, case, line):
     ], lifecycle
 
 
-def admin_recovery(deploy, case, line):
+def admin_recovery(deploy, case):
     case.update(
         started_without_receipt=[43],
         fail_first_join=False,
@@ -274,3 +288,105 @@ def admin_recovery(deploy, case, line):
     for name in ("finch", "wren"):
         assert not (deploy.workspace / "bots" / name / "admin-access").exists()
         assert name not in replies[49]
+
+
+def admin_deletion(deploy):
+    """Only a fresh exact code can retire the approved private project and its three volumes."""
+    root = deploy.workspace / "bots"
+    case = admin_case(deploy)
+    case["inbox"] = [line(1, "create iris"), line(2, "stop bot-admin"), line(3, "confirm")]
+    run_admin(deploy, case)
+    iris = root / "iris"
+    (iris / "agent-home" / "link").symlink_to(root / "scout", target_is_directory=True)
+    (root / "scout/admin-access").write_text("managed")
+    # Even an explicit grant cannot authorize an operator's own data.
+    protected = ("custom", "extra", "linked")
+    deploy.call("bots", "init", *protected)
+    for name in protected:
+        member = root / name
+        (member / "admin-access").write_text("managed")
+        (member / "admin-delete").write_bytes((member / "project-id").read_bytes())
+    (root / "custom/bot.env").write_text("GLOWCAP_ROOMS_BOT_WORKDIR=/project\n")
+    (root / "extra/notes").write_text("operator data")
+    (root / "linked/agent-home").rmdir()
+    (root / "linked/agent-home").symlink_to(root / "scout", target_is_directory=True)
+    # The CLI fixture rebinds the name before approval, then offers
+    # different untrusted storage configurations.
+    planner = deploy.scratch / "delete fixture"
+    planner.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "offer = json.load(sys.stdin)['tools']\n"
+        "assert offer['delete'] == ['iris'] and 'scout' in offer['active']\n"
+        "print('PLAN delete iris')\n"
+    )
+    planner.chmod(0o700)
+    case.update(
+        rebind={59: "iris"},
+        storage={61: "external", 63: "wrong-label", 65: "shared", 67: "bind"},
+        inbox=[
+            *[line(i, f"delete {name}") for i, name in enumerate(protected, 48)],
+            line(51, "delete iris"),
+            line(52, "confirm with a note"),
+            line(53, "delete bot-admin"),
+            line(54, "delete scout"),
+            line(55, "Permanently delete iris."),
+            line(56, "yes"),
+            line(57, "confirm"),  # The affirmative spent the code.
+            line(58, "delete iris"),
+            line(59, "confirm"),
+            line(60, "delete iris"),
+            line(61, "confirm"),
+            line(62, "delete iris"),
+            line(63, "confirm"),
+            line(64, "delete iris"),
+            line(65, "confirm"),
+            line(66, "delete iris"),
+            line(67, "confirm"),
+            line(68, "remove iris"),
+            line(69, "confirm"),
+            line(70, "Permanently delete iris."),
+            line(71, "confirm"),
+            line(72, "restore iris"),
+            line(73, "stop bot-admin"),
+            line(74, "confirm"),
+        ],
+    )
+    replies, lifecycle, calls = run_admin(deploy, case, planner)
+    assert all("host grant" in replies[i] for i in range(48, 51)), replies
+    assert "No matching" in replies[52] and all("Send confirm" not in replies[i] for i in (53, 54)), replies
+    assert "permanently" in replies[55] and "exact confirmation code" in replies[56], replies
+    assert "No matching" in replies[57] and "enrollment changed" in replies[59], replies
+    assert all("verify three private volumes" in replies[i] for i in case["storage"]), replies
+    assert "Archived iris" in replies[69] and "Permanently deleted iris" in replies[71], replies
+    assert "Unknown bot" in replies[72] and not iris.exists()
+    assert (root / "scout/project-id").exists()
+    assert lifecycle == [(69, "iris", "down"), (71, "iris", "down"), (74, "bot-admin", "down")], lifecycle
+    project = "glowcap-member-iris-" + "b" * 32
+    removed = [a for a in calls if a[:2] == ["volume", "rm"]]
+    assert removed == [["volume", "rm", f"{project}_{key}"] for key in ("bot-state", "bot-home", "session-state")]
+    interrupted_deletion(deploy, case)
+
+
+def interrupted_deletion(deploy, case):
+    """A lost volume receipt reserves the name until the host finishes cleanup."""
+    root = deploy.workspace / "bots"
+    case.update(
+        storage={77: "attached", 79: "lost"},
+        inbox=[
+            line(75, "create iris"),
+            line(76, "delete iris"),
+            line(77, "confirm"),
+            line(78, "delete iris"),
+            line(79, "confirm"),
+            line(80, "create iris"),
+            line(81, "stop bot-admin"),
+            line(82, "confirm"),
+        ],
+    )
+    replies, _, calls = run_admin(deploy, case)
+    assert "left the data in place" in replies[77] and "incomplete" in replies[79], replies
+    assert len([a for a in calls if a[:2] == ["volume", "rm"]]) == 1
+    assert "incomplete" in replies[80] and (root / ".deleting-iris/project-id").exists()
+    assert ".deleting-iris" in deploy.call("bots", "init", "iris", ok=False).stderr
+    assert not (root / "iris").exists()

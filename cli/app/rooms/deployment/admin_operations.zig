@@ -5,6 +5,7 @@ const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
 const admin = @import("admin.zig");
 const child = admin.child;
+const deletion = @import("admin_delete.zig");
 const assignments = @import("admin_assignment.zig");
 const members = @import("members.zig");
 const policy = @import("admin_policy.zig");
@@ -12,7 +13,7 @@ const log = @import("../../../operability/log.zig");
 const eql = std.mem.eql;
 const busy = "This bot is busy. Wait for its work to finish and try again.";
 const unavailable = "I could not verify the bot is idle. Check list before retrying.";
-const Mode = enum { provisioning, managed, archived };
+pub const Mode = enum { provisioning, managed, archived };
 const marker = "admin-access";
 const phase = "admin-state";
 const withdrawn = "The host changed this bot's management permissions. Send list to check.";
@@ -57,6 +58,7 @@ pub fn enroll(state: Config, name: []const u8, settings: ?[]const u8, role: []co
         try member.write("bot.env", template, true);
         try assignments.Assignment.replace(role).save(member);
         try member.write(phase, "provisioning", false);
+        try deletion.allow(member);
         try member.write(marker, "managed\n", false);
     } else try member.write("admin-inbox", "", false);
     try member.syncDirectory(".");
@@ -210,6 +212,76 @@ fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config,
     return receipt(state, docker, member, name, message);
 }
 
+pub const Target = struct {
+    project: []const u8,
+    access: Mode,
+    deletable: bool,
+};
+
+pub fn target(state: Config, name: []const u8) !?Target {
+    if (!members.validName(name) or eql(u8, name, "bot-admin")) return null;
+    const member = child(state, name) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
+        else => return err,
+    };
+    defer member.dir.close(state.io);
+    const access = try mode(member) orelse return null;
+    const project = members.projectName(state, name) catch |err| switch (err) {
+        error.InvalidBotProject, error.BotNotInitialized => return null,
+        else => return err,
+    };
+    return .{ .project = project, .access = access, .deletable = try deletion.granted(state, member) };
+}
+
+fn stillGranted(state: Config, name: []const u8, project: []const u8) !bool {
+    const item = try target(state, name) orelse return false;
+    return item.deletable and eql(u8, project, item.project);
+}
+
+/// The only path to permanent removal requires a project bound to an
+/// approved code. Keep ordinary commands unable to reach this operation.
+pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {
+    const state = inbox.state;
+    const docker = inbox.docker;
+    if (!try stillGranted(state, name, project)) return withdrawn;
+    const member = try child(state, name);
+    defer member.dir.close(state.io);
+    const initial = try health(state, docker, member, name);
+    switch (initial) {
+        .busy => return busy,
+        .unavailable => return unavailable,
+        .idle, .stopped => {},
+    }
+    try inbox.reply(dm, try state.gpa.print("Checking {s}’s storage before deletion…", .{name}));
+    _ = deletion.Storage.verify(state, docker, member, project, false) catch |err| {
+        if (err == error.Canceled or err == error.OutOfMemory) return err;
+        log.err(state.io, "cannot verify private volumes for {s} ({s})", .{ name, @errorName(err) });
+        return "I couldn’t verify three private volumes. Nothing changed. Ask the host operator to check the storage.";
+    };
+    switch (try health(state, docker, member, name)) {
+        .busy => return busy,
+        .unavailable => return unavailable,
+        .idle => if (initial == .stopped) return "This bot just started. Check its status before trying again.",
+        .stopped => {},
+    }
+    if (!try stillGranted(state, name, project)) return withdrawn;
+    try members.handle(state, docker, name, .down, &.{}, null, &.{});
+    if (!try stillGranted(state, name, project)) return "The bot stopped, but its permissions changed. I left the data in place.";
+    const storage = deletion.Storage.verify(state, docker, member, project, true) catch |err| {
+        if (err == error.Canceled) return err;
+        log.err(state.io, "cannot verify detached volumes for {s} ({s})", .{ name, @errorName(err) });
+        return "The bot stopped, but I couldn’t verify exclusive use of its volumes. I left the data in place.";
+    };
+    if (!try stillGranted(state, name, project)) return "This project changed after stopping. I left the data in place.";
+    storage.erase(state, docker, name, project) catch |err| {
+        if (err == error.Canceled) return err;
+        log.err(state.io, "deleting {s} failed ({s})", .{ name, @errorName(err) });
+        return "Deletion may be incomplete. Ask the host operator to check the remaining files and volumes before reusing the name.";
+    };
+    inbox.history.archived(name);
+    return state.gpa.print("Permanently deleted {s} and its local data. Backups and other people’s message history are unchanged.", .{name});
+}
+
 /// Both a direct status request and a planner lookup see the same public
 /// assignment. Local instructions and private conversations stay on the host.
 pub fn inspect(state: Config, docker: Docker, name: []const u8) ![]const u8 {
@@ -227,13 +299,14 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     const name = cmd.name;
     switch (cmd.action) {
         .list => return list(state, docker),
-        .help, .history, .confirm, .cancel => return error.InvalidAdminAction,
+        .help, .history, .confirm, .cancel, .delete => return error.InvalidAdminAction,
         .status => return inspect(state, docker, name),
         .create, .start, .stop, .restart, .remove, .restore, .role, .give => {},
     }
     const path = try state.gpa.print("bots/{s}", .{name});
     const exists = try state.exists(path);
     if (cmd.action == .create) {
+        if (try members.deleting(state, name)) return "Deletion is incomplete. Ask the host operator to finish cleanup before reusing the name.";
         if (exists) return "That name is already reserved. Send list to check your bots.";
         if (try duplicate(state, cmd.role)) |other| return state.gpa.print(
             "{s} already has that assignment. To add a second bot, send create {s} without a role, then role {s} as ROLE.",
