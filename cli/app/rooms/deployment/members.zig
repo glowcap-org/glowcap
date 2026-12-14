@@ -143,7 +143,10 @@ pub fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms
     const dir = if (verb == .init or verb == .up)
         try std.Io.Dir.cwd().createDirPathOpen(state.io, path, .{ .permissions = .fromMode(0o700) })
     else
-        try std.Io.Dir.cwd().openDir(state.io, path, .{});
+        std.Io.Dir.cwd().openDir(state.io, path, .{}) catch |err| switch (err) {
+            error.FileNotFound => return if (try deleting(state, nick)) refuseUnfinished(state, nick) else err,
+            else => return err,
+        };
     defer dir.close(state.io);
     const member: Config = .{ .io = state.io, .gpa = state.gpa, .dir = dir, .path = path, .templates = state.templates };
     // One member at a time, in the operator's order. Two lists can overlap
@@ -322,11 +325,15 @@ pub fn staged(state: Config) ![]const []const u8 {
     return names.items;
 }
 
+/// The host's refusal of a verb that needs `bots/NAME` while only the retired
+/// directory holds the name.
+fn refuseUnfinished(state: Config, nick: []const u8) error{BotDeletionIncomplete} {
+    log.err(state.io, "deleting {s} did not finish. Send delete {s} to bot-admin, or {s}", .{ nick, nick, delete_on_host });
+    return error.BotDeletionIncomplete;
+}
+
 fn checkSaved(state: Config, nick: []const u8) !void {
-    if (try deleting(state, nick)) {
-        log.err(state.io, "deleting {s} did not finish. Send delete {s} to bot-admin, or {s}", .{ nick, nick, delete_on_host });
-        return error.BotDeletionIncomplete;
-    }
+    if (try deleting(state, nick)) return refuseUnfinished(state, nick);
     const path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, "bots", nick });
     const dir = std.Io.Dir.cwd().openDir(state.io, path, .{}) catch |err| switch (err) {
         error.FileNotFound => return,

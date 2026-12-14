@@ -9,6 +9,7 @@ const members = @import("members.zig");
 const operations = @import("admin_operations.zig");
 const assignments = @import("admin_assignment.zig");
 const log = @import("../../../operability/log.zig");
+const tree = @import("admin_tree.zig");
 const eql = std.mem.eql;
 
 const grant = "admin-delete";
@@ -60,6 +61,10 @@ pub fn granted(state: Config, member: Config) !Grant {
     };
 }
 
+const Dir = std.Io.Dir;
+
+pub const Fatal = tree.Fatal;
+
 fn refuse(reason: Reason) Grant {
     return .{ .not_granted = reason };
 }
@@ -96,98 +101,6 @@ fn check(state: Config, member: Config) !Grant {
     return if (eql(u8, id, recorded)) .granted else refuse(.grant_mismatch);
 }
 
-const Dir = std.Io.Dir;
-
-const Identity = struct { mount: u64, owner: u32 };
-
-// A directory bind mount can share its parent's device on Linux. Check
-// the mount ID before descending, even inside the agent's writable home.
-// The owner decides whether the controller may make the directory writable.
-fn identity(dir: Dir, path: [:0]const u8) !Identity {
-    switch (@import("builtin").target.os.tag) {
-        .linux => {
-            const linux = std.os.linux;
-            var stat: linux.Statx = undefined;
-            if (linux.statx(dir.handle, path, linux.AT.SYMLINK_NOFOLLOW, .{ .MNT_ID = true, .UID = true }, &stat) != 0 or !stat.mask.MNT_ID or !stat.mask.UID) return error.UnverifiedMount;
-            return .{ .mount = stat.mnt_id, .owner = stat.uid };
-        },
-        .macos => {
-            var stat: std.c.Stat = undefined;
-            if (std.c.fstatat(dir.handle, path, &stat, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.UnverifiedMount;
-            return .{ .mount = @as(u32, @bitCast(stat.dev)), .owner = stat.uid };
-        },
-        else => return error.UnverifiedMount,
-    }
-}
-
-fn controllerId() u32 {
-    return switch (@import("builtin").target.os.tag) {
-        .linux => std.os.linux.geteuid(),
-        else => std.c.geteuid(),
-    };
-}
-
-/// Whether the controller can read, search and write the directory.
-fn usable(dir: Dir, io: std.Io, path: []const u8) !bool {
-    dir.access(io, path, .{ .read = true, .write = true, .execute = true, .follow_symlinks = false }) catch |err| switch (err) {
-        error.AccessDenied, error.PermissionDenied => return false,
-        else => return err,
-    };
-    return true;
-}
-
-/// What ends the request instead of answering the owner.
-const Fatal = error{ OutOfMemory, Canceled };
-
-/// The refusals of the member tree walk. `TreeUnreadable` stands for any
-/// filesystem error that stopped the walk, which the host log names.
-pub const TreeRefusal = error{ ForeignMount, UnverifiedMount, Unremovable, TreeUnreadable };
-pub const TreeError = TreeRefusal || Fatal;
-
-/// A directory is on this mount, and the controller can empty it: it can
-/// write and search it, or it owns the directory and can make it writable.
-fn checkDirectory(found: Identity, expected: u64, controller: u32, writable: bool) error{ ForeignMount, Unremovable }!void {
-    if (found.mount != expected) return error.ForeignMount;
-    if (found.owner != controller and !writable) return error.Unremovable;
-}
-
-fn inspectDirectory(dir: Dir, io: std.Io, path: [:0]const u8, expected: u64, controller: u32) !void {
-    const found = try identity(dir, path);
-    const writable = found.owner == controller or try usable(dir, io, path);
-    try checkDirectory(found, expected, controller, writable);
-}
-
-/// Every directory stays on the state mount and is one the controller can
-/// remove. Nothing changes: removal later makes read-only directories the
-/// controller owns writable, and this walk proves none of them is foreign.
-fn walkTree(state: Config, member: Config) !void {
-    const expected = (try identity(state.dir, ".")).mount;
-    if ((try identity(state.dir, "bots")).mount != expected) return error.ForeignMount;
-    const controller = controllerId();
-    try inspectDirectory(member.dir, member.io, ".", expected, controller);
-    const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
-    defer dir.close(member.io);
-    var walker = try dir.walkSelectively(state.gpa);
-    defer walker.deinit();
-    defer while (walker.stack.items.len > 0) walker.leave(state.io);
-    while (try walker.next(state.io)) |entry| {
-        if (entry.kind == .unknown) return error.UnverifiedMount;
-        if (entry.kind != .directory) continue;
-        try inspectDirectory(entry.dir, state.io, entry.basename, expected, controller);
-        try walker.enter(state.io, entry);
-    }
-}
-
-fn privateTree(state: Config, member: Config) TreeError!void {
-    walkTree(state, member) catch |err| switch (err) {
-        inline error.ForeignMount, error.UnverifiedMount, error.Unremovable, error.OutOfMemory, error.Canceled => |named| return named,
-        else => {
-            log.err(state.io, "could not read all of {s} ({s})", .{ member.path, @errorName(err) });
-            return error.TreeUnreadable;
-        },
-    };
-}
-
 const Volume = struct {
     Name: []const u8,
     Driver: []const u8,
@@ -218,10 +131,10 @@ pub const VolumeRefusal = error{
 };
 pub const VolumeError = VolumeRefusal || Fatal;
 
-pub const VerifyError = TreeError || VolumeError;
+pub const VerifyError = tree.TreeError || VolumeError;
 
 /// Every cause the owner reads words for.
-pub const Refusal = TreeRefusal || VolumeRefusal;
+pub const Refusal = tree.TreeRefusal || VolumeRefusal;
 
 fn dockerFailure(io: std.Io, err: anyerror) VolumeError {
     switch (err) {
@@ -266,9 +179,13 @@ pub const Words = struct {
 
 pub fn refusal(err: Refusal) Words {
     return switch (err) {
-        error.ForeignMount, error.UnverifiedMount => .{
+        error.ForeignMount => .{
             .cause = "A folder in this bot's files is a separate mount, so I can't confirm the files belong only to it.",
             .remedy = "Ask the host operator to check the bot's folder.",
+        },
+        error.UnverifiedMount => .{
+            .cause = "I couldn't check which mount every folder in this bot's files is on, so I can't confirm the files belong only to it.",
+            .remedy = "Ask the host operator to check the controller's log.",
         },
         error.TreeUnreadable => .{
             .cause = "I couldn't read all of this bot's files on the host.",
@@ -323,7 +240,7 @@ fn unlock(gpa: std.mem.Allocator, io: std.Io, dir: Dir) !void {
     defer while (walker.stack.items.len > 0) walker.leave(io);
     while (try walker.next(io)) |entry| {
         if (entry.kind != .directory) continue;
-        if (!try usable(entry.dir, io, entry.basename)) {
+        if (!try tree.usable(entry.dir, io, entry.basename)) {
             try entry.dir.setFilePermissions(io, entry.basename, .fromMode(0o700), .{ .follow_symlinks = false });
         }
         try walker.enter(io, entry);
@@ -334,7 +251,7 @@ fn unlock(gpa: std.mem.Allocator, io: std.Io, dir: Dir) !void {
 /// deletion, so it goes after everything else and before the directory.
 fn removeStage(gpa: std.mem.Allocator, io: std.Io, root: Dir, stage: []const u8) !void {
     {
-        if (!try usable(root, io, stage)) try root.setFilePermissions(io, stage, .fromMode(0o700), .{ .follow_symlinks = false });
+        if (!try tree.usable(root, io, stage)) try root.setFilePermissions(io, stage, .fromMode(0o700), .{ .follow_symlinks = false });
         const dir = try root.openDir(io, stage, .{ .iterate = true, .follow_symlinks = false });
         defer dir.close(io);
         try unlock(gpa, io, dir);
@@ -387,7 +304,7 @@ pub const Storage = struct {
     /// exists. A volume that does not exist is already gone. Resolve the
     /// model before stopping a working bot and refuse any foreign container.
     pub fn verify(state: Config, docker: Docker, member: Config, project: []const u8, detached: bool) VerifyError!Storage {
-        try privateTree(state, member);
+        try tree.privateTree(state, member);
         const names = modelNames(state, docker, member, project) catch |err| return dockerFailure(state.io, err);
         return checkVolumes(state, docker, project, &names, detached) catch |err| return dockerFailure(state.io, err);
     }
@@ -400,7 +317,7 @@ pub const Storage = struct {
     /// `project-id`, so Docker is read for volumes named for `name`'s projects
     /// and any it holds are `unrecorded`, left for the host.
     pub fn verifyRemaining(state: Config, docker: Docker, retired: Config, name: []const u8, project: []const u8) VerifyError!Remaining {
-        try privateTree(state, retired);
+        try tree.privateTree(state, retired);
         if (project.len == 0) {
             const held = unrecordedVolumes(state, docker, name) catch |err| return dockerFailure(state.io, err);
             if (held.len != 0) return .{ .unrecorded = held };
@@ -532,15 +449,6 @@ test "an outcome is deleted only when no volume is left and the directory is gon
     try std.testing.expectEqual(Verdict.incomplete, settle(2, false));
 }
 
-test "a directory is removable when it is the controller's or writable by it" {
-    const mine: Identity = .{ .mount = 7, .owner = 1000 };
-    const theirs: Identity = .{ .mount = 7, .owner = 0 };
-    try checkDirectory(mine, 7, 1000, false);
-    try checkDirectory(theirs, 7, 1000, true);
-    try std.testing.expectError(error.Unremovable, checkDirectory(theirs, 7, 1000, false));
-    try std.testing.expectError(error.ForeignMount, checkDirectory(mine, 8, 1000, true));
-}
-
 test "removal empties a read-only tree and its directory" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
@@ -625,4 +533,11 @@ test "a refused grant names the check that refused it" {
     try tmp.dir.deleteFile(io, "bots");
     try tmp.dir.rename("real-bots", tmp.dir, "bots", io);
     try std.testing.expectEqual(Grant.granted, try fixture.grant());
+}
+
+test "a foreign mount and an unverified mount answer different causes" {
+    const foreign = refusal(error.ForeignMount);
+    const unverified = refusal(error.UnverifiedMount);
+    try std.testing.expect(!eql(u8, foreign.cause, unverified.cause));
+    try std.testing.expect(!eql(u8, foreign.remedy.?, unverified.remedy.?));
 }

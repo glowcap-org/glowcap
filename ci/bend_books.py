@@ -127,6 +127,7 @@ INPUTS = (
     "cli/app/rooms/deployment/admin_operations.zig",
     "cli/app/rooms/deployment/admin_planner.zig",
     "cli/app/rooms/deployment/admin_policy.zig",
+    "cli/app/rooms/deployment/admin_tree.zig",
     "conformance/ocapn-conformance/handshake_abort_probe.py",
     "conformance/ocapn-conformance/next_cases.py",
     "conformance/ocapn-spec/upstream",

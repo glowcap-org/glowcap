@@ -49,6 +49,7 @@ comptime {
     // Zig runs a file's tests only when a reached file discards it in a `test` or `comptime` block, so each test file is discarded here.
     _ = @import("app/rooms/deployment/admin.zig");
     _ = @import("app/rooms/deployment/admin_delete.zig");
+    _ = @import("app/rooms/deployment/admin_tree.zig");
     _ = @import("app/rooms/deployment/admin_policy.zig");
     _ = repl_blocks;
     _ = repl_history;

@@ -410,7 +410,6 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     }
     if (try lapse(state, name, project)) |cause| return lapsedUntouched(state.gpa, name, cause);
     try members.handle(state, docker, name, .down, &.{}, null, &.{});
-    if (try lapse(state, name, project)) |cause| return lapsedWords(state, name, cause);
     const storage = deletion.Storage.verify(state, docker, member, project, true) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |fatal| return fatal,
         else => |refused| {
@@ -419,6 +418,7 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
             return keptStopped(state, name, try state.gpa.print("The bot stopped. {s} I left the data in place. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) }));
         },
     };
+    // The last read of the permission before the rename answers for the stop and the detached check.
     if (try lapse(state, name, project)) |cause| return lapsedWords(state, name, cause);
     return conclude(inbox, name, project, storage, false);
 }

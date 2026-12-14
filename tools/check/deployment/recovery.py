@@ -283,6 +283,9 @@ def directory_remains(deploy, case):
     assert "iris · deletion incomplete" in replies[185], replies
     assert "iris\n  deletion incomplete. Send delete iris to bot-admin" in status, status
     assert named.startswith("iris\n  deletion incomplete.") and status.endswith(named), (named, status)
+    # A host command on the retired name says why it has nothing to open.
+    down = deploy.call("bots", "down", "iris", ok=False)
+    assert down.returncode != 0 and "deleting iris did not finish" in down.stderr, down
     case.update(
         inbox=[
             line(188, "delete iris"),

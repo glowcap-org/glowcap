@@ -10,7 +10,7 @@ RESTART = " Send start iris to run it again."
 
 
 def withdrawn_grant(deploy, case, after_stop):
-    """Each point where the controller rereads the permission refuses with the words for its real cause and leaves the data."""
+    """The controller reads the permission before the stop and again after the detached check, the last read before the rename. Each read refuses with the words for its real cause and leaves the data."""
     root = deploy.workspace / "bots"
     # Only `admin-delete` goes, so the refusal is the grant's and not a changed project.
     grant = str(root / "iris/admin-delete")

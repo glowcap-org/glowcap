@@ -245,9 +245,9 @@ Use the host to delete members with a Compose override, a custom work directory,
 
 #### Delete a member on the host
 
-1. Stop it with `glowcap apps rooms deployment bots down --dir "$PWD" iris`. A deletion that bot-admin started has already stopped it.
-2. Read the id in its `project-id`. Remove the volumes named `PROJECT_bot-state`, `PROJECT_bot-home` and `PROJECT_session-state` with `docker volume rm`, where `PROJECT` is `glowcap-member-iris-` followed by that id. A volume that does not exist is already gone.
-3. Remove the member directory. It is `bots/iris`, or `bots/.deleting-iris` once bot-admin has retired it. Remove it last, because `project-id` is the only record of the project name.
+1. Stop it with `glowcap apps rooms deployment bots down --dir "$PWD" iris`. Skip this step for `bots/.deleting-iris`, because the deletion that retired it already stopped the bot.
+2. Remove its volumes with `docker volume rm`. For a live member, run `glowcap apps rooms deployment backup-plan --dir "$PWD"` and take the names from the last field of its rows, which follow any Compose override. Leave a volume that another member's rows also name, because it is shared. A retired member is not in the plan and always has standard storage, so read the id in its `project-id` and remove `PROJECT_bot-state`, `PROJECT_bot-home` and `PROJECT_session-state`, where `PROJECT` is `glowcap-member-iris-` followed by that id. A volume that does not exist is already gone.
+3. Remove the member directory, `bots/iris` or `bots/.deleting-iris`. Remove it last, because `project-id` is the only record of the project name.
 
 If a folder inside the member directory is a separate mount, the controller refuses a deletion for that reason. Unmount it first, because removing the directory would otherwise empty the mounted folder.
 
@@ -403,7 +403,7 @@ A member whose session no longer opens, such as after a release that cannot read
 
 ## Remove a member
 
-Run `bots down` for the member and remove its three volumes as `backup-plan` names them. Then remove `bots/<nickname>/`. Its session volume holds its identity, so removing it ends the membership for good. Back up its home volume for the agent's notes and its bot state volume for shared task checkpoints.
+Follow [Delete a member on the host](#delete-a-member-on-the-host). The session volume holds the member's identity, so removing it ends the membership for good. Back up its home volume for the agent's notes and its bot state volume for shared task checkpoints first.
 
 ## Recover a missing member link
 

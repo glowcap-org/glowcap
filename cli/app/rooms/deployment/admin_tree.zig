@@ -1,0 +1,134 @@
+//! Which folders of a member the controller may empty: every directory on
+//! the state mount and removable by the controller. The walk changes nothing.
+//! Removal later makes read-only directories the controller owns writable.
+const std = @import("std");
+const Config = @import("config.zig").Config;
+const log = @import("../../../operability/log.zig");
+
+const Dir = std.Io.Dir;
+
+pub const Identity = struct { mount: u64, owner: u32 };
+
+/// Reads which mount a directory is on and who owns it. The walk takes it as
+/// a parameter so a test can place a folder on another mount.
+const Reader = fn (Dir, [:0]const u8) error{UnverifiedMount}!Identity;
+
+// A directory bind mount can share its parent's device on Linux. Check
+// the mount ID before descending, even inside the agent's writable home.
+// The owner decides whether the controller may make the directory writable.
+fn identity(dir: Dir, path: [:0]const u8) error{UnverifiedMount}!Identity {
+    switch (@import("builtin").target.os.tag) {
+        .linux => {
+            const linux = std.os.linux;
+            var stat: linux.Statx = undefined;
+            if (linux.statx(dir.handle, path, linux.AT.SYMLINK_NOFOLLOW, .{ .MNT_ID = true, .UID = true }, &stat) != 0 or !stat.mask.MNT_ID or !stat.mask.UID) return error.UnverifiedMount;
+            return .{ .mount = stat.mnt_id, .owner = stat.uid };
+        },
+        .macos => {
+            var stat: std.c.Stat = undefined;
+            if (std.c.fstatat(dir.handle, path, &stat, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.UnverifiedMount;
+            return .{ .mount = @as(u32, @bitCast(stat.dev)), .owner = stat.uid };
+        },
+        else => return error.UnverifiedMount,
+    }
+}
+
+fn controllerId() u32 {
+    return switch (@import("builtin").target.os.tag) {
+        .linux => std.os.linux.geteuid(),
+        else => std.c.geteuid(),
+    };
+}
+
+/// Whether the controller can read, search and write the directory.
+pub fn usable(dir: Dir, io: std.Io, path: []const u8) !bool {
+    dir.access(io, path, .{ .read = true, .write = true, .execute = true, .follow_symlinks = false }) catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied => return false,
+        else => return err,
+    };
+    return true;
+}
+
+/// What ends the request instead of answering the owner.
+pub const Fatal = error{ OutOfMemory, Canceled };
+
+/// The refusals of the member tree walk. `TreeUnreadable` stands for any
+/// filesystem error that stopped the walk, which the host log names.
+pub const TreeRefusal = error{ ForeignMount, UnverifiedMount, Unremovable, TreeUnreadable };
+pub const TreeError = TreeRefusal || Fatal;
+
+/// A directory is on this mount, and the controller can empty it: it can
+/// write and search it, or it owns the directory and can make it writable.
+fn checkDirectory(found: Identity, expected: u64, controller: u32, writable: bool) error{ ForeignMount, Unremovable }!void {
+    if (found.mount != expected) return error.ForeignMount;
+    if (found.owner != controller and !writable) return error.Unremovable;
+}
+
+fn inspectDirectory(comptime read: Reader, dir: Dir, io: std.Io, path: [:0]const u8, expected: u64, controller: u32) !void {
+    const found = try read(dir, path);
+    const writable = found.owner == controller or try usable(dir, io, path);
+    try checkDirectory(found, expected, controller, writable);
+}
+
+/// Every directory stays on the state mount and is one the controller can
+/// remove. Nothing changes: removal later makes read-only directories the
+/// controller owns writable, and this walk proves none of them is foreign.
+fn walkTree(comptime read: Reader, state: Config, member: Config) !void {
+    const expected = (try read(state.dir, ".")).mount;
+    if ((try read(state.dir, "bots")).mount != expected) return error.ForeignMount;
+    const controller = controllerId();
+    try inspectDirectory(read, member.dir, member.io, ".", expected, controller);
+    const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
+    defer dir.close(member.io);
+    var walker = try dir.walkSelectively(state.gpa);
+    defer walker.deinit();
+    defer while (walker.stack.items.len > 0) walker.leave(state.io);
+    while (try walker.next(state.io)) |entry| {
+        if (entry.kind == .unknown) return error.UnverifiedMount;
+        if (entry.kind != .directory) continue;
+        try inspectDirectory(read, entry.dir, state.io, entry.basename, expected, controller);
+        try walker.enter(state.io, entry);
+    }
+}
+
+pub fn privateTree(state: Config, member: Config) TreeError!void {
+    walkTree(identity, state, member) catch |err| switch (err) {
+        inline error.ForeignMount, error.UnverifiedMount, error.Unremovable, error.OutOfMemory, error.Canceled => |named| return named,
+        else => {
+            log.err(state.io, "could not read all of {s} ({s})", .{ member.path, @errorName(err) });
+            return error.TreeUnreadable;
+        },
+    };
+}
+
+test "a directory is removable when it is the controller's or writable by it" {
+    const mine: Identity = .{ .mount = 7, .owner = 1000 };
+    const theirs: Identity = .{ .mount = 7, .owner = 0 };
+    try checkDirectory(mine, 7, 1000, false);
+    try checkDirectory(theirs, 7, 1000, true);
+    try std.testing.expectError(error.Unremovable, checkDirectory(theirs, 7, 1000, false));
+    try std.testing.expectError(error.ForeignMount, checkDirectory(mine, 8, 1000, true));
+}
+
+/// A reader that puts the directory named `apart` on its own mount.
+fn mounted(comptime apart: []const u8) Reader {
+    return struct {
+        fn read(_: Dir, path: [:0]const u8) error{UnverifiedMount}!Identity {
+            return .{ .mount = if (std.mem.eql(u8, std.fs.path.basename(path), apart)) 8 else 7, .owner = controllerId() };
+        }
+    }.read;
+}
+
+test "the walk refuses a folder on another mount at any depth" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "bots/iris/home/work/data");
+    const member = try tmp.dir.openDir(io, "bots/iris", .{ .iterate = true });
+    defer member.close(io);
+    const state: Config = .{ .io = io, .gpa = std.testing.allocator, .dir = tmp.dir, .path = "state", .templates = "" };
+    const iris: Config = .{ .io = io, .gpa = std.testing.allocator, .dir = member, .path = "state/bots/iris", .templates = "" };
+    try std.testing.expectError(error.ForeignMount, walkTree(mounted("data"), state, iris));
+    try std.testing.expectError(error.ForeignMount, walkTree(mounted("bots"), state, iris));
+    try walkTree(mounted("elsewhere"), state, iris);
+}
