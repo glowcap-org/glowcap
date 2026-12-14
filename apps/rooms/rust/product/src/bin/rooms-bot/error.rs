@@ -8,7 +8,7 @@ use super::{
 	words::{ASK_REFUSED, LINK_NOT_ACCEPTED, OLD_UNLISTED, REPLACEMENT_NOT_ACCEPTED, START_AGAIN},
 };
 use nix::errno::Errno;
-use rooms_application::documents::WriteFailure;
+use rooms_application::{documents::WriteFailure, failure::Retry};
 use rooms_platform::storage::StorageError;
 use std::{fmt, io, path::PathBuf};
 
@@ -43,8 +43,66 @@ pub enum LinkStage {
 	Stored,
 }
 
+/// A refusal whose cause is the state of the turn or the server, not the
+/// request. The words, class, and retry advice of each cause live here, so
+/// every route that meets the cause tells the model the same thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Declined {
+	/// The turn file names no live turn.
+	NoTurn,
+	/// The reader stopped the turn, on every route.
+	CalledOff,
+	/// The turn this call belonged to ended while it ran. Its result is
+	/// withheld because it may have acted there, and the new turn must not
+	/// repeat it.
+	Changed,
+	/// The turn is live, and this client has not listed its tools, so the
+	/// call did not act.
+	NotListed,
+	/// Earlier calls held the MCP server, so the call did not act.
+	Busy,
+}
+
+impl Declined {
+	pub fn words(self) -> &'static str {
+		match self {
+			Self::NoTurn => "No Rooms turn is running, so this tool did not act.",
+			Self::CalledOff => "The reader stopped this turn, so it can act no further.",
+			Self::Changed => {
+				"The turn this call belonged to ended while it ran, so its result is withheld and it may have acted there. Do not repeat it for the new turn."
+			}
+			Self::NotListed => {
+				"This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn."
+			}
+			Self::Busy => "Earlier Rooms calls kept the server busy, so this call did not act. Try it again.",
+		}
+	}
+
+	/// The class `session access` uses for the same cause.
+	pub fn class(self) -> &'static str {
+		match self {
+			Self::NoTurn => "closed",
+			Self::CalledOff => "cancelled",
+			Self::Changed => "uncertain",
+			Self::NotListed => "stale",
+			Self::Busy => "busy",
+		}
+	}
+
+	pub fn retry(self) -> Retry {
+		match self {
+			Self::Busy => Retry::Soon,
+			Self::Changed => Retry::Never,
+			Self::NoTurn | Self::CalledOff | Self::NotListed => Retry::AfterStateChange,
+		}
+	}
+}
+
 #[derive(Debug)]
 pub enum Error {
+	/// The turn or the server is in a state that refuses the call, whatever
+	/// the request says.
+	Declined(Declined),
 	/// A command line or request the bot cannot act on.
 	Usage(String),
 	/// The stored or supplied configuration is unusable.
@@ -106,6 +164,7 @@ impl fmt::Display for Error {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			Self::Usage(reason) | Self::Config(reason) | Self::NotReady(reason) => reason.fmt(f),
+			Self::Declined(declined) => declined.words().fmt(f),
 			Self::Access { stage, cause } => match stage {
 				LinkStage::First => write!(
 					f,
@@ -183,6 +242,7 @@ impl Error {
 			Self::Unlisted(cause) => cause.kind == RoomsErrorKind::Unreachable,
 			Self::Usage(_)
 			| Self::Config(_)
+			| Self::Declined(_)
 			| Self::NotReady(_)
 			| Self::Access { .. }
 			| Self::Asked(_)
@@ -297,6 +357,23 @@ mod tests {
 			!first.contains("--replace-link"),
 			"a first link has none stored to replace"
 		);
+	}
+
+	#[test]
+	fn each_declined_cause_has_one_class_and_advice() {
+		for (declined, class, retry) in [
+			(Declined::NoTurn, "closed", Retry::AfterStateChange),
+			(Declined::CalledOff, "cancelled", Retry::AfterStateChange),
+			(Declined::Changed, "uncertain", Retry::Never),
+			(Declined::NotListed, "stale", Retry::AfterStateChange),
+			(Declined::Busy, "busy", Retry::Soon),
+		] {
+			let line = crate::bot::failure_line(&Error::Declined(declined));
+			assert_eq!(line["ok"], false);
+			assert_eq!(line["error"]["class"], class);
+			assert_eq!(line["error"]["retry"], retry.wire());
+			assert_eq!(line["error"]["message"], declined.words());
+		}
 	}
 
 	#[test]

@@ -15,9 +15,13 @@
 //! [`MAX_ACTIONS_PER_TURN`](super::actions::MAX_ACTIONS_PER_TURN) times
 //! however its agent is prompted.
 mod background;
+mod budget;
 mod direct;
 mod failure;
 mod reminders;
+mod tools;
+pub use budget::{Budget, CLAUDE_BASH_DEFAULT_MS, Curtail, Curtailed, Step, VERB_BUDGET_MS, curtailing};
+pub use tools::{call_tool, catalog};
 pub mod turn_file;
 mod verbs;
 
@@ -38,9 +42,7 @@ use serde_json::Value;
 use std::{
 	future::Future,
 	path::{Path, PathBuf},
-	time::Duration,
 };
-use tokio::time::{Instant, timeout_at};
 
 /// One verb a harness runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +84,24 @@ impl Verb {
 		Self::Backgrounds,
 		Self::StopBackground,
 	];
+
+	/// Provider-independent discovery. A scheduled run starts with no tools.
+	pub fn tools(
+		kind: super::rooms::Kind,
+		permission: super::harness::Permission,
+		harness: &dyn super::harness::Harness,
+	) -> turn_file::Tools {
+		Self::ALL
+			.into_iter()
+			.filter(|verb| match verb {
+				Self::Members => kind == super::rooms::Kind::Room,
+				Self::Schedule => reminders::check_ins_offered(harness),
+				Self::Background => background::offered(permission),
+				_ => true,
+			})
+			.map(|verb| verb.name().to_owned())
+			.collect()
+	}
 
 	/// The verb a request names, or none when it names no turn verb.
 	pub fn named(name: &str) -> Option<Self> {
@@ -134,104 +154,40 @@ pub const TURN_BOT: &str = "GLOWCAP_ROOMS_TURN_BOT";
 /// The conversation of the turn a verb runs in.
 pub const TURN_CONVERSATION: &str = "GLOWCAP_ROOMS_TURN_CONVERSATION";
 pub use turn_file::TURN_FILE;
-/// How long a verb runs at most, from its own start: connecting, opening a
-/// `--dm`, sending, waiting, and keeping all draw from this one budget, and a
-/// verb that spends it prints what it knows and exits. It is below
-/// [`CLAUDE_BASH_DEFAULT_MS`], so a verb that keeps its budget prints before
-/// that harness ends it.
-pub const VERB_BUDGET_MS: u64 = 100_000;
-/// What a verb leaves of its budget for its last look at the session and its
-/// printed answer: every step before the look stops this long before the end.
-pub const SETTLE_TAIL_MS: u64 = 10_000;
-/// What a verb leaves of the turn after its budget, for the agent to read the
-/// answer and finish its reply.
-pub const SEND_RESERVE_MS: u64 = 30_000;
-/// The default foreground tool timeout the bot sets on every Claude run.
-pub const CLAUDE_BASH_DEFAULT_MS: u64 = 120_000;
+/// Every variable that carries a turn to a verb or an MCP server.
+pub const TURN_ENVIRONMENT: [&str; 4] = [TURN_BOT, TURN_CONVERSATION, TURN_FILE, super::home::TURN_HOME];
 
-const _: () = assert!(SETTLE_TAIL_MS < VERB_BUDGET_MS);
-const _: () = assert!(VERB_BUDGET_MS < CLAUDE_BASH_DEFAULT_MS);
-
-/// A step of a verb that draws from its [`Budget`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-	/// Dialing the session and attaching.
-	Attach,
-	/// Reaching the conversation `--dm` names.
-	Open,
-	/// The call to the session: preparing, sending, waiting, and keeping.
-	Call,
-	/// The one look at the session that settles an action the call left open.
-	Look,
+/// The environment a harness process runs with so its verbs find the turn.
+/// A shared agent's conversation comes from the turn file, so it has none
+/// here. This is the one place these values are set.
+pub fn turn_environment(
+	bot: &Path,
+	turn_file: &Path,
+	home: &Path,
+	conversation: Option<&str>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+	let mut environment = vec![
+		(TURN_BOT.into(), bot.into()),
+		(TURN_FILE.into(), turn_file.into()),
+		(super::home::TURN_HOME.into(), home.into()),
+	];
+	if let Some(conversation) = conversation {
+		environment.push((TURN_CONVERSATION.into(), conversation.into()));
+	}
+	environment
 }
-
-impl Step {
-	/// Whether a test armed this step's budget as spent.
-	fn spent(self) -> bool {
-		use fault::Fail;
-		fault::fails(match self {
-			Self::Attach => Fail::SpentAttach,
-			Self::Open => Fail::SpentOpen,
-			Self::Call => Fail::SpentCall,
-			Self::Look => Fail::SpentLook,
-		})
-	}
-}
-
-/// The one deadline of a verb. Every step but the look stops
-/// [`SETTLE_TAIL_MS`] before it, and the look and the close stop at it.
-#[derive(Clone, Copy, Debug)]
-pub struct Budget {
-	/// When the steps before the look stop.
-	main_end: Instant,
-	/// When the verb is spent.
-	end: Instant,
-	/// What the budget held at the start, in milliseconds.
-	held_ms: u64,
-}
-
-impl Budget {
-	/// The budget of a verb that starts now in a turn that ends at `ends`:
-	/// [`VERB_BUDGET_MS`], and what the turn has left less
-	/// [`SEND_RESERVE_MS`] when that is less.
-	fn starting(ends: Option<std::time::SystemTime>) -> Self {
-		let held_ms = match ends {
-			None => VERB_BUDGET_MS,
-			Some(ends) => ends
-				.duration_since(std::time::SystemTime::now())
-				.map_or(0, |left| left.as_millis() as u64)
-				.saturating_sub(SEND_RESERVE_MS)
-				.min(VERB_BUDGET_MS),
-		};
-		let end = Instant::now() + Duration::from_millis(held_ms);
-		let main_end = end.checked_sub(Duration::from_millis(SETTLE_TAIL_MS)).unwrap_or(end);
-		Self { main_end, end, held_ms }
-	}
-
-	/// Whether the budget held room for the tail and a step before it.
-	pub fn roomy(&self) -> bool {
-		self.held_ms > SETTLE_TAIL_MS
-	}
-
-	/// What the steps before the look have left, in milliseconds.
-	pub fn main_ms(&self) -> u64 {
-		self.main_end.saturating_duration_since(Instant::now()).as_millis() as u64
-	}
-
-	/// Run `work` as `step`, or none when the budget ends first. A test can arm
-	/// a step as spent, and then `work` is never polled.
-	pub async fn within<T>(&self, step: Step, work: impl Future<Output = T>) -> Option<T> {
-		if step.spent() {
-			return None;
-		}
-		let until = if step == Step::Look { self.end } else { self.main_end };
-		timeout_at(until, work).await.ok()
-	}
-
-	/// Run `work` until the budget is spent, with no step to arm.
-	pub async fn until_spent<T>(&self, work: impl Future<Output = T>) -> Option<T> {
-		timeout_at(self.end, work).await.ok()
-	}
+/// How a verb reached its turn.
+pub enum Entry<'a> {
+	/// The agent ran a shell command. It runs in the agent's own current
+	/// directory and, for a shared agent, names its turn by route token.
+	Command,
+	/// The agent called an MCP tool. `listed` is the generation this server
+	/// last listed during a live turn, if it has, and `curtailed` says when its
+	/// client stops waiting for the call.
+	Tool {
+		listed: Option<&'a str>,
+		curtailed: Curtailed,
+	},
 }
 
 /// The turn a verb runs in.
@@ -244,6 +200,7 @@ pub struct Turn {
 	workdir: Option<PathBuf>,
 	shared_route: Option<turn_file::Route>,
 	private_scope: Option<super::rooms::Scope>,
+	by_tool: bool,
 	/// What this verb may spend, from its own start.
 	pub budget: Budget,
 }
@@ -252,6 +209,33 @@ impl Turn {
 	/// The words every log line about this turn begins with.
 	fn said(&self, what: &str) -> String {
 		format!("a turn in conversation {} {what}", self.conversation)
+	}
+
+	/// Where a relative path in a verb resolves. A shell command runs in the
+	/// agent's current directory, so its own is the agent's. A tool server
+	/// starts where the client chose, so a tool resolves in the turn's
+	/// working directory.
+	fn base_directory(&self) -> Result<PathBuf, Error> {
+		if self.by_tool {
+			self.working_directory()
+		} else {
+			std::env::current_dir().map_err(Error::io("reading the working directory"))
+		}
+	}
+
+	/// The directory the turn's harness runs in, which bounds what `send`
+	/// may post.
+	fn working_directory(&self) -> Result<PathBuf, Error> {
+		Ok(match &self.workdir {
+			Some(workdir) => workdir.clone(),
+			None => store::work_dir(
+				&store::directory(&self.bot)?,
+				&store::data_stem(
+					&ConversationId::new(self.conversation.as_str()),
+					self.private_scope.as_ref(),
+				),
+			),
+		})
 	}
 
 	/// The bot's log, which every verb of the turn writes to.
@@ -276,44 +260,59 @@ impl Turn {
 	/// and [`Turn::require_running`] checks the turn against the ledger before an open's
 	/// note is written. A shared agent supplies the token of the turn that
 	/// launched its command, since its next turn may have a different audience.
-	fn current(request: &Request) -> Result<Self, Error> {
+	fn current(request: &Request, verb: Verb, entry: Entry<'_>) -> Result<Self, Error> {
 		let read = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
 		let routed = || {
 			Error::Usage(format!(
 				"bot action commands run only during a bot's turn, which sets {TURN_BOT}, writes the file {TURN_FILE} names, and sets {TURN_CONVERSATION} for a conversation agent"
 			))
 		};
-		let bot = read(TURN_BOT).ok_or_else(routed)?;
-		let current = turn_file::Current::read()?.ok_or_else(routed)?;
+		let (bot, current) = match entry {
+			Entry::Command => {
+				let bot = read(TURN_BOT).ok_or_else(routed)?;
+				(bot, turn_file::Current::read()?.ok_or_else(routed)?)
+			}
+			Entry::Tool { listed, .. } => tools::admitted(verb, listed)?,
+		};
 		let conversation = match &current.route {
 			Some(route) => {
-				if request.single("turn")? != Some(route.token.as_str()) {
-					return Err(Error::Usage(
-						"use the --turn token supplied for this turn of the shared agent session".into(),
-					));
+				if matches!(entry, Entry::Command) {
+					if request.single("turn")? != Some(route.token.as_str()) {
+						return Err(Error::Usage(
+							"use the --turn token supplied for this turn of the shared agent session".into(),
+						));
+					}
+					Self::require_serving(&store::directory(Path::new(&bot))?, &current)?;
 				}
-				Self::require_serving_route(&store::directory(Path::new(&bot))?, route)?;
 				route.conversation.clone()
 			}
 			None => read(TURN_CONVERSATION)
 				.and_then(|value| value.into_string().ok())
 				.ok_or_else(routed)?,
 		};
+		let mut budget = Budget::starting(current.deadline());
+		let by_tool = match entry {
+			Entry::Command => false,
+			Entry::Tool { curtailed, .. } => {
+				budget = budget.curtailed_by(curtailed);
+				true
+			}
+		};
 		Ok(Self {
 			bot: bot.into(),
 			conversation,
 			id: TurnId(current.id),
 			place: current.place,
-			budget: Budget::starting(current.deadline()),
+			budget,
 			workdir: current.workdir,
 			shared_route: current.route,
 			private_scope: None,
+			by_tool,
 		})
 	}
 
-	fn require_serving_route(root: &Path, route: &turn_file::Route) -> Result<(), Error> {
-		let pid = super::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
-		if pid != Some(u64::from(route.serving_pid)) {
+	fn require_serving(root: &Path, current: &turn_file::Current) -> Result<(), Error> {
+		if !current.serving(root)? {
 			return Err(Error::Usage(
 				"this shared agent turn's serving process has ended".into(),
 			));
@@ -327,13 +326,14 @@ impl Turn {
 		let Some(route) = &self.shared_route else {
 			return Ok(());
 		};
-		Self::require_serving_route(root, route)?;
-		if !turn_file::Current::read()?
-			.is_some_and(|current| current.id == self.id.0 && current.route.as_ref() == Some(route))
-		{
-			return Err(Error::Usage("this shared agent turn is no longer current".into()));
+		let current = turn_file::Current::read()?;
+		if let Some(current) = &current {
+			Self::require_serving(root, current)?;
 		}
-		Ok(())
+		if current.is_some_and(|current| current.id == self.id.0 && current.route.as_ref() == Some(route)) {
+			return Ok(());
+		}
+		Err(Error::Usage("this shared agent turn is no longer current".into()))
 	}
 
 	/// Refuse, before a place is taken or anything is sent, a verb that reaches
@@ -348,7 +348,8 @@ impl Turn {
 		))
 	}
 
-	/// Refuse when the turn has ended or received a saved Stop.
+	/// Refuse when the turn has ended, or received a saved Stop, which the
+	/// ledger words as its own refusal.
 	fn require_running(&self) -> Result<(), Error> {
 		let root = store::directory(&self.bot)?;
 		if self.accepts_actions(&root)? {
@@ -362,8 +363,9 @@ impl Turn {
 
 	fn accepts_actions(&self, root: &Path) -> Result<bool, Error> {
 		self.require_current_route(root)?;
-		Ok(Ledger::accepting_turn_in(root, self.id)?
-			.is_some_and(|conversation| conversation.as_str() == self.conversation))
+		Ok(Ledger::standing_in(root, self.id)?
+			.accepting()?
+			.is_some_and(|asked| asked.conversation.as_str() == self.conversation))
 	}
 
 	fn checkpoint_grant(&self, root: &Path, handle: Option<&str>) -> Result<String, Error> {
@@ -371,7 +373,8 @@ impl Turn {
 		if self.shared_route.is_none() && super::status::published(root)?.is_none() {
 			return Err(Error::Usage(words::ONLY_WHILE_TURN.into()));
 		}
-		let asked = Ledger::accepting_ask_in(root, self.id)?
+		let asked = Ledger::standing_in(root, self.id)?
+			.accepting()?
 			.filter(|asked| asked.conversation.as_str() == self.conversation)
 			.ok_or_else(|| Error::Usage(words::ONLY_WHILE_TURN.into()))?;
 		if let Some(handle) = handle
@@ -403,9 +406,7 @@ impl Turn {
 
 pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 	if verb.operator_schedule_control() {
-		let in_turn = [TURN_BOT, TURN_CONVERSATION, TURN_FILE, super::home::TURN_HOME]
-			.iter()
-			.any(|name| std::env::var_os(name).is_some());
+		let in_turn = TURN_ENVIRONMENT.iter().any(|name| std::env::var_os(name).is_some());
 		if !request.state.as_os_str().is_empty() {
 			if in_turn {
 				return Err(Error::Usage(
@@ -419,9 +420,17 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 			return Err(Error::Usage("outside a bot turn, pass --dir and --conversation".into()));
 		}
 	}
-	let mut turn = Turn::current(request)?;
+	let turn = Turn::current(request, verb, Entry::Command)?;
+	println!("{}", perform(verb, request, turn).await?);
+	Ok(())
+}
+
+async fn perform(verb: Verb, request: &Request, mut turn: Turn) -> Result<Value, Error> {
 	let mut flags = verb.flags().to_vec();
-	flags.push("turn");
+	// Only a shell command names a shared agent's turn by its route token.
+	if !turn.by_tool {
+		flags.push("turn");
+	}
 	request.only(&flags)?;
 	// A scheduled turn publishes one receipt-backed final answer. Interactive
 	// actions could escape its original route or repeat after an interruption.
@@ -449,8 +458,7 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 		}
 		Verb::Background | Verb::Backgrounds | Verb::StopBackground => background::run(request, verb, &turn).await?,
 	};
-	println!("{line}");
-	Ok(())
+	Ok(line)
 }
 
 /// The value of a flag the verb cannot go without.
@@ -463,7 +471,7 @@ fn required<'a>(request: &'a Request, flag: &str) -> Result<&'a str, Error> {
 
 /// The scope `conversation` holds for this access now: the grant and the
 /// route a post there takes.
-async fn held(live: &Live, conversation: &str, budget: Budget) -> Result<Scope, Error> {
+async fn held(live: &Live, conversation: &str, budget: &Budget) -> Result<Scope, Error> {
 	let snapshot = budget
 		.within(Step::Call, live.view.posting_snapshot())
 		.await
@@ -494,12 +502,12 @@ where
 	F: FnOnce(std::rc::Rc<Live>) -> Fut,
 	Fut: std::future::Future<Output = Result<Value, Error>>,
 {
-	with_bot_view(&turn.bot, turn.budget, turn.private_scope.clone(), action).await
+	with_bot_view(&turn.bot, &turn.budget, turn.private_scope.clone(), action).await
 }
 
 async fn with_bot_view<F, Fut>(
 	dir: &std::path::Path,
-	budget: Budget,
+	budget: &Budget,
 	scope: Option<super::rooms::Scope>,
 	action: F,
 ) -> Result<Value, Error>

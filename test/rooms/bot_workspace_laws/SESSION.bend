@@ -298,3 +298,92 @@ law a_replacement_inbox_is_not_the_admitted_posting_route:
   for +new: Nat
   for distinct: {Nat.is_eq(old, new) == False{} : Bool}
   {same_posting_route(True{}, Installed{old}, Installed{new}) == False{} : Bool}
+
+# A listed tool is only an offer. The tool route does not use a route token,
+# and a call names no turn. The server remembers the generation it last
+# listed, and it decides from the turn file and the ledger at the moment of
+# the call. The facts are whether the turn lists the tool, whether the
+# generation this server listed equals the turn file's, whether the serving
+# process still holds the live turn, and whether the turn was called off. A
+# call from a client that missed a list change, a dead turn, or a stopped turn
+# never acts. `admit` in act/tools.rs decides the first three, and
+# `Standing` in the ledger the last. Each verdict has its own refusal line.
+# The first three have an exhaustive Rust witness over this table in
+# act/tools.rs, and the called-off fact has its witness in the ledger test
+# `a_called_off_turn_admits_no_further_action`.
+type Facts is Data:
+  Seen{offered: Bool, listed_current: Bool, live: Bool, called_off: Bool}
+
+type Verdict is Data:
+  Accepted{}
+  NoTurn{}
+  Earlier{}
+  NotOffered{}
+  CalledOff{}
+
+def route(facts: Facts) -> Verdict:
+  match facts:
+    case Seen{_, _, False{}, _}: NoTurn{}
+    case Seen{_, False{}, True{}, _}: Earlier{}
+    case Seen{False{}, True{}, True{}, _}: NotOffered{}
+    case Seen{True{}, True{}, True{}, True{}}: CalledOff{}
+    case Seen{True{}, True{}, True{}, False{}}: Accepted{}
+
+def acts(verdict: Verdict) -> Bool:
+  match verdict:
+    case Accepted{}: True{}
+    case NoTurn{}: False{}
+    case Earlier{}: False{}
+    case NotOffered{}: False{}
+    case CalledOff{}: False{}
+
+def no_turn(verdict: Verdict) -> Bool:
+  match verdict:
+    case NoTurn{}: True{}
+    case Accepted{}: False{}
+    case Earlier{}: False{}
+    case NotOffered{}: False{}
+    case CalledOff{}: False{}
+
+def earlier(verdict: Verdict) -> Bool:
+  match verdict:
+    case Earlier{}: True{}
+    case Accepted{}: False{}
+    case NoTurn{}: False{}
+    case NotOffered{}: False{}
+    case CalledOff{}: False{}
+
+# Every fact must hold, so no single stale or withdrawn fact can be outvoted.
+law a_call_acts_only_when_every_fact_holds:
+  for +offered: Bool
+  for +listed_current: Bool
+  for +live: Bool
+  for +called_off: Bool
+  {acts(route(Seen{offered,listed_current,live,called_off})) ==
+    Bool.and(Bool.and(offered,listed_current),Bool.and(live,Bool.not(called_off))) : Bool}
+
+# A refusal says no turn is running exactly when the turn is not live, and
+# never for a tool the turn merely withdrew or a turn the reader stopped.
+law only_a_gone_turn_reads_as_no_turn:
+  for +offered: Bool
+  for +listed_current: Bool
+  for +live: Bool
+  for +called_off: Bool
+  {no_turn(route(Seen{offered,listed_current,live,called_off})) ==
+    Bool.not(live) : Bool}
+
+# A refusal says the client has not listed this turn exactly when the turn is
+# live and the generation this server listed is not the turn file's.
+law only_a_live_turn_with_an_old_list_reads_as_earlier:
+  for +offered: Bool
+  for +listed_current: Bool
+  for +live: Bool
+  for +called_off: Bool
+  {earlier(route(Seen{offered,listed_current,live,called_off})) ==
+    Bool.and(live,Bool.not(listed_current)) : Bool}
+
+law a_current_listed_running_call_is_accepted:
+  {route(Seen{True{},True{},True{},False{}}) == Accepted{} : Verdict}
+
+law a_stopped_turn_is_refused_as_called_off:
+  {route(Seen{True{},True{},True{},True{}}) == CalledOff{} : Verdict}

@@ -12,6 +12,8 @@ pub(in crate::bot::harness::acp) const OLD: &str = "9f0e1d2c-3b4a-4c5d-8e6f-7a8b
 /// A fresh run's setup, with a system prompt and no model.
 pub(in crate::bot::harness::acp) fn setup() -> Setup {
 	Setup {
+		rooms: None,
+		environment: Vec::new(),
 		cwd: "/w".into(),
 		resume: None,
 		system: "Be brief.".into(),

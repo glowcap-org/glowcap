@@ -18,6 +18,18 @@ hand-wired. The [prior-art review](../research/interface-goblins.md) covers
 Spritely's interface research and separately held inspection authority.
 It does not establish community endorsement of a glowcap convention.
 
+## Rooms as a candidate consumer
+
+A [Rooms bot](../rooms/bot.md#what-it-can-do-in-rooms) changes audiences while its agent stays connected.
+Its host can publish the current subset of known verbs through MCP using committed descriptions.
+A room can offer a roster and a direct conversation can withdraw it without inspecting any remote object.
+
+The unresolved case is a room delegating a tool whose interface the installed bot has never seen.
+For example, a member might share a restricted scheduling service for one meeting.
+The agent needs to learn what that particular facet offers without acquiring the calendar owner’s wider interface.
+Compare a description supplied alongside the grant with a separate capability for inspecting that facet.
+A change of description should refresh the tool list. Withdrawal must also stop calls made from a stale list.
+
 ## The decision
 
 Choose the mechanism only after establishing that consumer. Compare an opt-in

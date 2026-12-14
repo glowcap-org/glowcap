@@ -20,24 +20,30 @@ use std::time::Duration;
 const STARTS_WITHIN: Duration = Duration::from_secs(15);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
+/// Whether a bot with `permission` may start background commands. The tool
+/// list and the refusal in [`run`] both ask this one question.
+pub(super) fn offered(permission: Permission) -> bool {
+	permission == Permission::Full
+}
+
 pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Value, Error> {
 	turn.begin()?;
 	if verb == Verb::Background {
 		let config = Config::configured(&turn.bot)?
 			.ok_or_else(|| Error::Config("the bot has no stored harness settings".into()))?;
-		if config.permission != Permission::Full {
+		if !offered(config.permission) {
 			return Err(Error::Usage(
 				"this bot starts no background command, because its operator has not given it full permission".into(),
 			));
 		}
 	}
 	with_view(turn, |live| async move {
-		let scope = held(&live, &turn.conversation, turn.budget).await?;
+		let scope = held(&live, &turn.conversation, &turn.budget).await?;
 		turn.require_running()?;
 		let report = match verb {
 			Verb::Background => {
 				let id = required(request, "id")?;
-				let directory = std::env::current_dir().map_err(Error::io("reading the working directory"))?;
+				let directory = turn.base_directory()?;
 				let asking = Asking {
 					turn: turn.id,
 					id,

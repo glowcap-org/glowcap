@@ -25,6 +25,7 @@ mod inbox;
 mod install;
 mod ledger;
 mod link;
+mod mcp;
 mod opens;
 mod prompt;
 mod record;
@@ -41,7 +42,7 @@ mod table;
 mod thread_words;
 mod words;
 
-pub use error::Error;
+pub use error::{Declined, Error};
 use request::Request;
 use rooms_application::failure::Retry;
 use serde_json::Value;
@@ -54,6 +55,7 @@ pub fn failure_line(error: &Error) -> Value {
 		return response.clone();
 	}
 	let class = match error {
+		Error::Declined(declined) => declined.class(),
 		Error::Usage(_) => "invalid",
 		Error::Config(_) => "config",
 		Error::Access { .. } | Error::Asked(_) => "access",
@@ -70,6 +72,7 @@ pub fn failure_line(error: &Error) -> Value {
 		Error::Entropy(_) => "entropy",
 	};
 	let retry = match error {
+		Error::Declined(declined) => declined.retry(),
 		Error::Usage(_) | Error::Config(_) | Error::Access { .. } => Retry::AfterRequestChange,
 		_ if error.is_transient() => Retry::Soon,
 		_ => Retry::AfterStateChange,
@@ -92,6 +95,7 @@ impl From<Error> for Exit {
 /// `rooms-bot adapter <plug> [options]`.
 pub async fn run(args: Vec<String>) -> Result<(), Exit> {
 	let body = match args.as_slice() {
+		[verb] if verb == "mcp" => return mcp::serve().await.map_err(Exit::from),
 		[verb, body] if verb == "control" => body,
 		[verb, rest @ ..] if verb == "adapter" => return adapter::run(rest).await.map_err(Exit::from),
 		// A process test fills the stand-in's receipt window as another access

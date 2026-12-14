@@ -99,6 +99,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/store/roster_kind_test.ts",
         "apps/rooms/test/store/app_shell_test.ts",
         "apps/rooms/test/page_projection_test.ts",
+        "apps/rooms/test/bot/pi_rooms_extension_test.ts",
     },
     &.{
         "apps/rooms/test/session/setup_projection_test.ts",

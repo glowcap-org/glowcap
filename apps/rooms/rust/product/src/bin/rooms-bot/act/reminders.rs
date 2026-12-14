@@ -12,13 +12,19 @@ use crate::bot::{
 use serde_json::{Value, json};
 use std::path::Path;
 
+/// Whether the harness can start a tool-free check-in. The tool list and the
+/// refusal in [`run`] both ask this one question.
+pub(super) fn check_ins_offered(harness: &dyn harness::Harness) -> bool {
+	harness.scheduled().is_some()
+}
+
 pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Value, Error> {
 	turn.begin()?;
 	if verb == Verb::Schedule {
 		let config = Config::configured(&turn.bot)?
 			.ok_or_else(|| Error::Config("the bot has no stored harness settings".into()))?;
 		let adapter = harness::lookup(&config.harness, &config.glowcap).map_err(|e| Error::Config(e.to_string()))?;
-		if adapter.scheduled().is_none() {
+		if !check_ins_offered(adapter.as_ref()) {
 			return Err(Error::Usage(format!(
 				"{} cannot start a tool-free scheduled turn. Use a text reminder here, or configure a harness with tool-free check-ins",
 				config.harness
@@ -26,7 +32,7 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 		}
 	}
 	with_view(turn, |live| async move {
-		let scope = held(&live, &turn.conversation, turn.budget).await?;
+		let scope = held(&live, &turn.conversation, &turn.budget).await?;
 		turn.require_running()?;
 		match verb {
 			Verb::Remind | Verb::Schedule => {
@@ -79,7 +85,7 @@ pub(super) async fn operator(request: &Request, verb: Verb) -> Result<Value, Err
 	if verb == Verb::CancelReminder {
 		required(request, "id")?;
 	}
-	let budget = Budget::starting(None);
+	let budget = &Budget::starting(None);
 	with_bot_view(&request.state, budget, None, |live| async move {
 		let scope = held(&live, conversation, budget).await?;
 		control(&request.state, &scope, verb, request, || Ok(()))
@@ -143,6 +149,7 @@ mod tests {
 			workdir: None,
 			shared_route: None,
 			private_scope: None,
+			by_tool: false,
 			id: ledger.begin(&store, asked).unwrap(),
 			bot: store.root().into(),
 			conversation: "here".into(),
