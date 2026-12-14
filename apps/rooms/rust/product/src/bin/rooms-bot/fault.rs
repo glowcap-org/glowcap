@@ -175,7 +175,8 @@ points! {
 		HoldRetry = "hold-retry",
 		/// An agent's action after it claimed its operation and before it sends,
 		/// which holds until a proof writes `note-go`, so a proof acts on the
-		/// verb while its claim stands.
+		/// verb while its claim stands. The hold draws from the verb's budget
+		/// as the send does, so it also ends when the verb's wait ends.
 		HoldNote = "hold-note",
 		/// The list of the receipts this access holds, which answers
 		/// unreachable.

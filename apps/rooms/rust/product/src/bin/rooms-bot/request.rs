@@ -31,6 +31,16 @@ pub fn valid_id(what: &str, id: &str) -> Result<(), Error> {
 }
 
 impl Request {
+	pub fn tool(name: &str) -> Self {
+		Self {
+			verb: name.to_owned(),
+			state: PathBuf::new(),
+			named: BTreeMap::new(),
+			arguments: Vec::new(),
+			environment: Vec::new(),
+		}
+	}
+
 	pub fn parse(body: &str) -> Result<Self, Error> {
 		if body.len() > MAX_BODY_BYTES {
 			return Err(Error::Usage("the request exceeds 1 MiB".into()));

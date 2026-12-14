@@ -194,3 +194,20 @@ fn a_line_the_writer_has_not_finished_is_left_for_the_next_read() {
 		assert_eq!(whole_lines(text), whole, "{text:?}");
 	}
 }
+
+/// How many times a stand-in agent started in a conversation's directory.
+pub fn runs(workdir: &Path) -> usize {
+	logged_lines(workdir, "runs.log").len()
+}
+
+/// How many prompts the stand-in ACP agent took in a conversation's
+/// directory, over every process it ran there.
+pub fn prompts(workdir: &Path) -> usize {
+	logged_lines(workdir, "prompts.log").len()
+}
+
+/// How many prompts the stand-in ACP agent ended as cancelled in a
+/// conversation's directory.
+pub fn cancels(workdir: &Path) -> usize {
+	logged_lines(workdir, "cancelled.log").len()
+}

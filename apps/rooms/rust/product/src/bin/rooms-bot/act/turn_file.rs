@@ -21,17 +21,19 @@ pub const TURN_FILE: &str = "GLOWCAP_ROOMS_TURN_FILE";
 pub struct Route {
 	pub conversation: String,
 	pub token: String,
-	pub serving_pid: u32,
+}
+
+fn nonce() -> Result<String, Error> {
+	let mut bytes = [0; 16];
+	rooms_platform::entropy::fill(&mut bytes).map_err(|error| Error::Entropy(error.to_string()))?;
+	Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
 }
 
 impl Route {
 	pub fn new(conversation: &str) -> Result<Self, Error> {
-		let mut bytes = [0; 16];
-		rooms_platform::entropy::fill(&mut bytes).map_err(|error| Error::Entropy(error.to_string()))?;
 		Ok(Self {
 			conversation: conversation.into(),
-			token: format!("{:032x}", u128::from_be_bytes(bytes)),
-			serving_pid: std::process::id(),
+			token: nonce()?,
 		})
 	}
 
@@ -54,9 +56,18 @@ impl Route {
 	}
 }
 
+/// The action names a harness can expose for this turn.
+/// A listing supplies no credentials. Dispatch still checks the ledger, route
+/// and live session grant before acting.
+pub type Tools = std::collections::BTreeSet<String>;
+
 /// What the turn file holds.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Current {
+	pub tools: Tools,
+	/// Public tool generation, renewed even on retry of the same ledger id.
+	pub generation: String,
+	pub serving_pid: u32,
 	/// The ledger id of the turn.
 	pub id: u64,
 	/// When the turn's reply deadline passes, in milliseconds since the Unix
@@ -77,18 +88,37 @@ impl Current {
 	/// The turn `id`, which sends its lines to `place`, whose reply deadline passes `left` from now. A clock
 	/// before the epoch leaves the deadline unrecorded, and a verb then waits
 	/// its shortest time.
-	pub fn new(id: TurnId, place: Spot, left: Duration, workdir: Option<PathBuf>) -> Self {
+	pub fn new(id: TurnId, place: Spot, left: Duration, workdir: Option<PathBuf>) -> Result<Self, Error> {
 		let ends = SystemTime::now()
 			.checked_add(left)
 			.and_then(|at| at.duration_since(UNIX_EPOCH).ok())
 			.and_then(|ends| u64::try_from(ends.as_millis()).ok());
-		Self {
+		Ok(Self {
+			generation: nonce()?,
+			serving_pid: std::process::id(),
+			tools: Tools::new(),
 			id: id.0,
 			ends,
 			place,
 			workdir,
 			route: None,
+		})
+	}
+
+	/// A crash can leave the last turn file behind. The process that wrote it
+	/// must still hold the bot directory's published status.
+	pub fn serving(&self, root: &Path) -> Result<bool, Error> {
+		let pid = crate::bot::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
+		Ok(pid == Some(u64::from(self.serving_pid)))
+	}
+
+	/// The turn is serving and its reply deadline has not passed. A tool
+	/// call needs both.
+	pub fn live(&self, root: &Path) -> Result<bool, Error> {
+		if self.deadline().is_none_or(|deadline| deadline <= SystemTime::now()) {
+			return Ok(false);
 		}
+		self.serving(root)
 	}
 
 	/// When the turn's reply deadline passes.

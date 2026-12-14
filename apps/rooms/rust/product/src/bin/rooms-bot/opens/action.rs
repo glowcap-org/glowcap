@@ -19,19 +19,24 @@
 //! which is how many receipts the session keeps, and an action past that is
 //! refused before anything is written or sent.
 //!
-//! One keeper settles an action at a time: its verb while that verb runs, the
-//! loop once no verb holds it, and never both. [`holder`] is the one place that
-//! says which. A claim with an outcome is never asked. A claim with none names
-//! the process that wrote it, and the loop reads the claim as cut once that
-//! process is definitely gone: the harness ended the verb at its tool timeout,
-//! or it crashed. A gone process never runs again, so the loop's settling
-//! cannot race a live keeper. A process the loop cannot judge (a platform with
-//! no evidence, another process-number namespace, a failed read) keeps its
-//! claim with its verb and is shown in the status. A harness starts its tool
-//! commands in sessions of their own, so ending a harness's group does not end
-//! a verb, and neither does a restart: a verb runs on to its own budget and
-//! writes its own end, and a claim whose verb survived a restart stays with
-//! it.
+//! One keeper settles an action at a time: its verb while the claim's turn
+//! runs and the verb's process lives, and the loop from then on, whoever wrote
+//! the claim. A claim with an outcome is never asked. [`holder`] judges a claim
+//! with none by the process that wrote it. A shell-command verb is one process
+//! per command, so the loop reads its claim as cut once that process is
+//! definitely gone while the turn still runs: the harness ended the verb at its
+//! tool timeout, or it crashed. A gone process never runs again, so the loop's
+//! settling cannot race a live keeper. A process the loop cannot judge (a
+//! platform with no evidence, another process-number namespace, a failed read)
+//! keeps its claim with its verb and is shown in the status. A harness's tool
+//! server is one process the agent starts, and it outlives every call and stays
+//! alive when the agent is kept after a stop. Its claim reads as held by a live
+//! verb until the turn stops running, so a tool call hands its claim over
+//! itself when it stops working an action, and a call its client cancels does
+//! that within the settle tail. Once the turn stops running the loop settles
+//! the claim from the session's list. A call still at its closing look then
+//! and the loop may both give the receipt back, and the session answers the
+//! second give-back as it answered the first, so neither side is refused.
 //!
 //! The serving loop asks the session for the list, then reads who owns each
 //! operation: the ledger's lines, an open's note, or a claim of a turn still
@@ -226,6 +231,15 @@ struct Owners {
 	unjudged: Option<String>,
 }
 
+/// Log that the session's list decides an action whose claim is removed, and
+/// `why` the claim could not decide it.
+fn left(store: &Store, operation: &str, why: &str) {
+	store.log(&format!(
+		"{} {why}, so the session's list of held receipts decides it",
+		words::action(operation)
+	));
+}
+
 /// Read the owners. A claim whose turn stopped running, or that cannot be
 /// read, is removed and owns nothing, and a claim whose turn runs stays.
 fn owners(store: &Store, ledger: &RefCell<Ledger>, claims: Vec<Name>) -> Result<Owners, Error> {
@@ -258,18 +272,16 @@ fn owners(store: &Store, ledger: &RefCell<Ledger>, claims: Vec<Name>) -> Result<
 			Ok(Some(action)) => {
 				let unsettled = name.state != State::Live || action.held();
 				if ACTIONS.remove(root, &name)? && unsettled {
-					store.log(&format!(
-						"{} was left by a turn whose agent stopped before it settled, so the session's list of held receipts decides it",
-						words::action(&name.operation)
-					));
+					left(
+						store,
+						&name.operation,
+						"was left unsettled when its turn stopped running",
+					);
 				}
 			}
 			Err(_) => {
 				if ACTIONS.remove(root, &name)? {
-					store.log(&format!(
-						"{} was left by a turn whose agent stopped before it settled, so the session's list of held receipts decides it",
-						words::action(&name.operation)
-					));
+					left(store, &name.operation, "left a claim that could not be read");
 				}
 			}
 		}

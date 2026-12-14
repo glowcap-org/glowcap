@@ -265,6 +265,7 @@ test "Rooms bot rows offer exactly the flags rooms-bot reads" {
         .{ .verb = "ready", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "install", .flags = &.{ "dir", "path" }, .positionals = 0 },
         .{ .verb = "uninstall", .flags = &.{"dir"}, .positionals = 0 },
+        .{ .verb = "mcp", .flags = &.{}, .positionals = 0 },
         .{ .verb = "say", .flags = &.{ "turn", "text", "conversation", "dm", "operation", "base" }, .positionals = 0 },
         .{ .verb = "send", .flags = &.{ "turn", "text", "file", "conversation", "dm", "operation", "base" }, .positionals = 0 },
         .{ .verb = "command", .flags = &.{ "turn", "operation", "base" }, .positionals = 1 },

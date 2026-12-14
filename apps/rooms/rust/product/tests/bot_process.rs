@@ -73,6 +73,8 @@ mod captp_session;
 mod captp_shared_agent;
 #[path = "bot_process/captp_subagent.rs"]
 mod captp_subagent;
+#[path = "bot_process/captp_tools.rs"]
+mod captp_tools;
 #[path = "bot_process/captp_workspace.rs"]
 mod captp_workspace;
 #[path = "bot_process/control.rs"]
@@ -96,6 +98,8 @@ mod kills;
 mod leaks;
 #[path = "bot_process/lease.rs"]
 mod lease;
+#[path = "bot_process/mcp.rs"]
+mod mcp;
 #[path = "bot_process/opens.rs"]
 mod opens;
 #[path = "bot_process/operator.rs"]

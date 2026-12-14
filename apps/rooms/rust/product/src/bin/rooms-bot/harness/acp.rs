@@ -22,6 +22,7 @@ use std::{ffi::OsString, path::Path};
 /// takes words said while its agent works, and whether its agent asks before
 /// it leaves its working directory.
 pub struct Acp {
+	rooms: Option<super::mcp::Server>,
 	pub(super) name: &'static str,
 	program: fn() -> OsString,
 	/// Whether the pinned adapter steers a prompt sent while its agent works
@@ -40,6 +41,7 @@ pub struct Acp {
 
 /// The Claude Code adapter the protocol's organization publishes.
 pub const CLAUDE: Acp = Acp {
+	rooms: None,
 	name: "claude-acp",
 	program: || "claude-agent-acp".into(),
 	steers_busy: true,
@@ -49,6 +51,7 @@ pub const CLAUDE: Acp = Acp {
 
 /// The Codex adapter.
 pub const CODEX: Acp = Acp {
+	rooms: None,
 	name: "codex-acp",
 	program: || "codex-acp".into(),
 	steers_busy: true,
@@ -60,12 +63,22 @@ pub const CODEX: Acp = Acp {
 /// prompt delivery's `steer`. Its check-ins run the stand-in harness.
 #[cfg(any(test, feature = "test-support"))]
 pub const FAKE: Acp = Acp {
+	rooms: None,
 	name: "fake-acp",
 	program: || super::fake::companion("rooms-bot-fake-acp"),
 	steers_busy: false,
 	confined: true,
 	check_in: Some(&super::fake::Fake),
 };
+
+impl Acp {
+	pub(super) fn with_rooms(self, glowcap: &Path) -> Self {
+		Self {
+			rooms: super::mcp::Server::new(glowcap),
+			..self
+		}
+	}
+}
 
 impl Harness for Acp {
 	fn scheduled(&self) -> Option<&dyn super::ScheduledHarness> {
@@ -111,7 +124,14 @@ impl Harness for Acp {
 	}
 
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		thread(self.program(), Vec::new(), self.steers_busy, false, turn)
+		thread(
+			self.program(),
+			Vec::new(),
+			self.steers_busy,
+			false,
+			self.rooms.clone(),
+			turn,
+		)
 	}
 
 	fn text_is_delta(&self) -> bool {
@@ -149,7 +169,7 @@ pub fn own(plug: &str, turn: &Turn<'_>) -> Invocation {
 		]
 		.map(OsString::from),
 	);
-	let mut invocation = thread(program, args, false, true, turn);
+	let mut invocation = thread(program, args, false, true, None, turn);
 	invocation.prepare.push(Prepare::Dir(sessions));
 	invocation
 }
@@ -160,12 +180,15 @@ fn thread(
 	args: Vec<OsString>,
 	steers_busy: bool,
 	answer_receipts: bool,
+	rooms: Option<super::mcp::Server>,
 	turn: &Turn<'_>,
 ) -> Invocation {
 	// The id travels as JSON, never on a command line, so the stored id is
 	// asked for as the runner kept it.
 	let resume = turn.session.map(str::to_owned);
 	let setup = Setup {
+		rooms,
+		environment: Vec::new(),
 		// `supports` refused a home that is not UTF-8. The working directory
 		// shares the home's parent, under a name the bot makes.
 		cwd: turn.workdir.to_string_lossy().into_owned(),

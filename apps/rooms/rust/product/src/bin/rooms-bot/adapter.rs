@@ -30,8 +30,13 @@ pub async fn run(args: &[String]) -> Result<(), Error> {
 	let mut permission = Permission::Safe;
 	let mut extensions = Extensions::None;
 	let mut sessions = None;
+	let mut rooms_mcp = false;
 	let mut options = options.iter();
 	while let Some(option) = options.next() {
+		if option == "--rooms-mcp" {
+			rooms_mcp = true;
+			continue;
+		}
 		let value = options
 			.next()
 			.ok_or_else(|| Error::Usage(format!("adapter option {option} takes a value")))?;
@@ -47,11 +52,9 @@ pub async fn run(args: &[String]) -> Result<(), Error> {
 		"pi" => {
 			let sessions = sessions.ok_or_else(|| Error::Usage("adapter pi needs --sessions".into()))?;
 			let home = std::env::var_os("HOME").map(PathBuf::from);
-			io::serve(agent::Agent::new(
-				"pi",
-				pi::Pi::new(sessions, home, extensions, permission),
-			))
-			.await
+			let mut plug = pi::Pi::new(sessions, home, extensions, permission);
+			plug.rooms_mcp = rooms_mcp;
+			io::serve(agent::Agent::new("pi", plug)).await
 		}
 		other => Err(Error::Usage(format!("adapter has no plug named {other:?}"))),
 	}

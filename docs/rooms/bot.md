@@ -240,6 +240,48 @@ Two bots that answer each other each have their own limit for that conversation.
 
 ## What it can do in Rooms
 
+Rooms offers its actions as a separate MCP server. The command
+`glowcap apps rooms bot mcp` speaks JSON-RPC on standard input and output.
+It uses the bot’s current turn and does not open a listener or copy a session link.
+The general [Glowcap MCP server](../cli.md#use-glowcap-from-an-agent-mcp) has a separate CapTP catalog.
+
+Rooms adds this server for a full-permission agent on Codex, on a Pi version with MCP registration, and in an ACP session that advertises stdio MCP.
+A Pi too old to register an MCP server says so once on its error output, and its agent uses the shell commands below.
+ACP carries the server’s environment as text, so an ACP turn fails and names the variable when one of its paths is not UTF-8.
+It leaves other servers under the agent’s existing [extension settings](#choosing-the-agent-and-its-permission).
+Direct Claude Code uses the shell commands below because its safe mode ignores MCP configuration.
+
+Clients receive `notifications/tools/list_changed` when the turn changes.
+Replace the Rooms list with a fresh `tools/list` result, keeping other servers’ tools.
+For example, `members` appears in a room and disappears in a DM.
+Between turns and during scheduled check-ins the list is empty.
+A turn with the same grants lists the same tools, byte for byte, so a new turn does not change the model’s tool definitions.
+
+A tool takes no turn argument.
+The server remembers the turn its client last listed, and a call acts only for that turn, only while the turn is running, and only for a tool the turn offers.
+Each refusal names its cause and tells the model what it can do:
+
+- No turn is running, or the turn’s deadline has passed. Retrying helps only after the state changes.
+- The client has not listed the tools for the current turn. The call did not act, and the model uses the shell commands below for that turn until the client lists again.
+- The turn leaves that tool out, such as `members` in a DM.
+- The reader stopped the turn, which acts no further while its agent winds down. A stop that lands while a call runs reads the same way when the call has not yet taken its action, and retrying helps only after the state changes. A call already acting returns its own result, or the refusal in the next item when the turn has ended.
+- The turn the call belonged to ended while it ran. The result is withheld and the call may have acted there, so the model does not repeat it for the new turn.
+- The server was busy. The call did not act, and the model asks again soon.
+
+The server writes none of these refusals to `bot.log` or `status`. Each reaches the agent as the tool’s result, and `actions` lists what a call did.
+
+Calls run one at a time in the order they arrive.
+
+A call that has waited <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs CALL_WAIT_LIMIT seconds -->20 seconds<!-- /value --> for the server to reach it is refused without acting. So is a call that arrives when <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs MAX_WAITING_CALLS -->16<!-- /value --> calls already wait. The tool timeout Rooms registers with Codex and Pi is that wait, the verb’s budget of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value --> and <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs RECEIPT_RESERVE_SECONDS seconds -->20 seconds<!-- /value --> for the answer, so a call that waits the longest and then spends its whole budget still returns inside it. ACP’s stdio registration has no timeout field, so an ACP agent applies its own timeout to the call. After a client reports a timeout the action may have happened, so the model runs `actions` before it retries.
+
+A client that cancels a call that is still waiting gets no reply for it and the call never starts. The running call is never dropped, because it may be past its commit point. Cancelling it ends its wait, so it takes its closing look at the session and answers what it found. The look ends within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> of the cancel. A client that cancelled a call usually discards its answer, and the action may have happened, so the model runs `actions` before it repeats the action.
+
+When the client closes its input, the running call’s result is written and each waiting call is refused without acting.
+
+A relative path in `send`, or the directory of a `background` command, resolves in the turn’s working directory for a tool, because the client chose where the server started. For a shell command it resolves in the command’s own current directory.
+An ACP registration repeats the turn’s environment variables, because an adapter need not pass its own environment to the servers it starts.
+The server keeps the routing token local and uses the same action budget and live session grants as the command line.
+
 Rooms posts the agent’s final message in the conversation. During a turn triggered by a message, the agent can also use these commands as the bot’s member.
 
 | Command | What the agent can do with it |
@@ -263,9 +305,9 @@ During a turn, the bot supplies its directory and the turn’s conversation. An 
 
 The bot keeps that count in its own directory, outside the agent's working directory and home, so a `safe` Claude agent's file tools cannot reach it. A `full` agent can change it, as [Choosing the agent and its permission](#choosing-the-agent-and-its-permission) says. The bot's log records each line posted to another conversation and each new `command` before it is sent and again with its outcome. When the line before cannot be written, the verb refuses and sends nothing.
 
-Every verb runs on one budget, counted from its own start: reading `--text -`, dialing the session, a `--dm` open, sending, waiting for the room, and keeping the line all draw from it. The budget is the smaller of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value --> and what is left of the turn's deadline less <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act.rs SEND_RESERVE_MS milliseconds -->30 seconds<!-- /value -->, so the agent reads the answer and still finishes its reply. Every step but the last look stops <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> before the budget ends. A verb that finds no room for that tail refuses before it takes a place or sends anything. Once a verb has taken its place, a refusal or an attach that runs out of budget still spends that place, as every refusal after it does.
+Every verb runs on one budget, counted from its own start: reading `--text -`, dialing the session, a `--dm` open, sending, waiting for the room, and keeping the line all draw from it. The budget is the smaller of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value --> and what is left of the turn's deadline less <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SEND_RESERVE_MS milliseconds -->30 seconds<!-- /value -->, so the agent reads the answer and still finishes its reply. Every step but the last look stops <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> before the budget ends. A verb that finds no room for that tail refuses before it takes a place or sends anything. Once a verb has taken its place, a refusal or an attach that runs out of budget still spends that place, as every refusal after it does.
 
-The budget is below <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act.rs CLAUDE_BASH_DEFAULT_MS milliseconds -->120 seconds<!-- /value -->, the default timeout the bot sets for a foreground command in Claude Code. The harnesses differ in what happens to a verb that outlasts its own limit:
+The budget is below <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs CLAUDE_BASH_DEFAULT_MS milliseconds -->120 seconds<!-- /value -->, the default timeout the bot sets for a foreground command in Claude Code. The harnesses differ in what happens to a verb that outlasts its own limit:
 
 | Harness | A command that runs long |
 | --- | --- |
@@ -273,7 +315,7 @@ The budget is below <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/a
 | Codex | The call returns early with a session id while the command keeps running, and the agent reads the result later with `write_stdin`. Only a legacy one-shot mode, when managed requirements disable unified exec, ends the command. |
 | Pi | The bot sets no command timeout and Pi has none. |
 
-Each of the three harnesses runs the agent's tool commands in a session of its own (Claude Code and Codex measured, Pi read from its source and not run). Ending a turn, which ends the harness's own group, therefore ends no command the agent started. A verb ends by its own budget, at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value -->, and any other command the agent started ends by nothing the bot does.
+Each of the three harnesses runs the agent's tool commands in a session of its own (Claude Code and Codex measured, Pi read from its source and not run). Ending a turn, which ends the harness's own group, therefore ends no command the agent started. A verb ends by its own budget, at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value -->, and any other command the agent started ends by nothing the bot does.
 
 A verb the harness ended at its tool timeout, or one that crashed, printed nothing and may have acted. The agent runs `actions`, which lists this turn's `say`, `send`, and `command` calls and how each stands, from the bot's own record and with no call to the session, so it answers when the session does not.
 

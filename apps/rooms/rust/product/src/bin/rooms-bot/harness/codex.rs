@@ -15,25 +15,26 @@ const MODEL_REFUSAL: &str = "is not supported when using Codex with a ChatGPT ac
 pub struct Codex {
 	/// The operator's sign-in file, when its directory could be found.
 	auth: Option<PathBuf>,
+	rooms: Option<super::mcp::Server>,
 }
 
 impl Codex {
-	pub fn new(auth: Option<PathBuf>) -> Self {
-		Self { auth }
+	pub fn new(auth: Option<PathBuf>, rooms: Option<super::mcp::Server>) -> Self {
+		Self { auth, rooms }
 	}
 
 	/// Find the sign-in the way Codex does: `CODEX_HOME`, else `~/.codex`.
 	/// This reads the environment once when `serve` builds the adapter.
-	pub fn from_environment() -> Self {
+	pub fn from_environment(rooms: Option<super::mcp::Server>) -> Self {
 		let home = std::env::var_os("CODEX_HOME")
 			.map(PathBuf::from)
 			.or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex")));
-		Self::new(home.map(|home| home.join("auth.json")))
+		Self::new(home.map(|home| home.join("auth.json")), rooms)
 	}
 }
 
 /// A string as a TOML basic string, the form a `-c` override takes.
-fn toml_string(text: &str) -> String {
+pub(super) fn toml_string(text: &str) -> String {
 	// JSON escapes everything TOML requires except DEL.
 	serde_json::Value::from(text).to_string().replace('\u{7f}', "\\u007f")
 }
@@ -157,6 +158,11 @@ impl Harness for Codex {
 			"-c".into(),
 			format!("developer_instructions={}", toml_string(turn.system)).into(),
 		]);
+		if turn.permission == Permission::Full
+			&& let Some(rooms) = &self.rooms
+		{
+			args.extend(["-c".into(), rooms.codex().into()]);
+		}
 		if let Some(session) = &resume {
 			args.push(session.into());
 		}
