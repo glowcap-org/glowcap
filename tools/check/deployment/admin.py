@@ -147,6 +147,7 @@ def run_admin(deploy, case, planner=None):
             lifecycle.append((current, str(member), verb))
     case["running"] = final["running"]
     case["removed"] = final.get("removed", [])
+    deploy.controller_log = output.stderr
     return replies, lifecycle, calls
 
 

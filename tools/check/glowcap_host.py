@@ -28,7 +28,7 @@ from deployment.confirmation import reset_prompt
 from deployment.docker import docker_fixture
 from deployment.member_compose import member_compose
 from deployment.members import named_members
-from deployment.recovery import eligibility, refusal_recovery, retirement_recovery
+from deployment.recovery import eligibility, record_recovery, refusal_recovery, retirement_recovery
 from deployment.volumes import selected_volumes
 
 
@@ -502,6 +502,7 @@ def main():
         "--deployment-recovery",
         "--deployment-eligibility",
         "--deployment-retirement",
+        "--deployment-record",
         "--deployment-backup",
         "--deployment-builds",
         "--deployment-reset",
@@ -547,6 +548,8 @@ def main():
             eligibility(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-retirement":
             retirement_recovery(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-record":
+            record_recovery(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-members":
             named_members(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-builds":

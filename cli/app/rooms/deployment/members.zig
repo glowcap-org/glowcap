@@ -222,13 +222,16 @@ pub fn projectName(state: Config, nick: []const u8) ![]const u8 {
     return projectIn(state, nick, nick);
 }
 
+/// Every member's Compose project name starts with this, then its nickname.
+pub const project_prefix = "glowcap-member-";
+
 /// The project of `nick` whose files sit in `bots/DIRECTORY`, which is the
 /// staged directory while a deletion is unfinished.
 pub fn projectIn(state: Config, directory: []const u8, nick: []const u8) ![]const u8 {
     const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", directory, "project-id" });
     const id = try state.read(path) orelse return error.BotNotInitialized;
     if (id.len != 32 or !isHex(id)) return error.InvalidBotProject;
-    return state.gpa.print("glowcap-member-{s}-{s}", .{ nick, id });
+    return state.gpa.print("{s}{s}-{s}", .{ project_prefix, nick, id });
 }
 
 /// Docker reports all service states at one instant. Match its Compose
@@ -264,7 +267,7 @@ fn showMembers(state: Config, docker: Docker, names: []const []const u8) !void {
     }
 }
 
-fn isHex(bytes: []const u8) bool {
+pub fn isHex(bytes: []const u8) bool {
     for (bytes) |c| if (!std.ascii.isDigit(c) and (c < 'a' or c > 'f')) return false;
     return true;
 }
@@ -310,7 +313,7 @@ pub fn staged(state: Config) ![]const []const u8 {
 
 fn checkSaved(state: Config, nick: []const u8) !void {
     if (try deleting(state, nick)) {
-        log.err(state.io, "deleting {s} did not finish. Send delete {s} to bot-admin, or remove its volumes and bots/{s}{s} on the host, before reusing the name", .{ nick, nick, staged_prefix, nick });
+        log.err(state.io, "deleting {s} did not finish. Send delete {s} to bot-admin, or {s}", .{ nick, nick, delete_on_host });
         return error.BotDeletionIncomplete;
     }
     const path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, "bots", nick });

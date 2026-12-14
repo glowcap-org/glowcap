@@ -6,6 +6,8 @@ const Docker = @import("docker.zig").Client;
 const volumes = @import("volumes.zig");
 const Selected = volumes.Selected;
 const members = @import("members.zig");
+const operations = @import("admin_operations.zig");
+const assignments = @import("admin_assignment.zig");
 const log = @import("../../../operability/log.zig");
 const eql = std.mem.eql;
 
@@ -23,50 +25,71 @@ fn kind(config: Config, path: []const u8) !?std.Io.File.Kind {
     return stat.kind;
 }
 
+/// Why the host's files do not grant deletion, named for what the host
+/// would change.
+pub const Reason = enum {
+    /// `admin-delete` is not a regular file.
+    no_grant,
+    /// `admin-delete` records another project than `project-id`.
+    grant_mismatch,
+    /// `bots.override.yml` exists, or `bots` is not a directory.
+    override_file,
+    /// The member directory holds a file, folder or link the controller does not own.
+    foreign_entry,
+    /// `bot.env` sets a work directory.
+    workdir,
+    /// `bot.env`, `project-id` or a required folder is missing.
+    missing_file,
+};
+
 /// Whether the host granted deletion. `unreadable` means the controller could
 /// not read one of the bot's files, so it cannot confirm standard storage.
-pub const Grant = enum { granted, not_granted, unreadable };
+pub const Grant = union(enum) { granted, not_granted: Reason, unreadable };
 
 /// Management alone grants no deletion right. A host can opt an older
 /// project in by writing its own project-id to admin-delete. A trailing
 /// newline from `echo` is part of the file, never of the id. A file the host
 /// leaves unreadable to the controller makes only this bot undeletable.
 pub fn granted(state: Config, member: Config) !Grant {
-    const yes = check(state, member) catch |err| {
+    return check(state, member) catch |err| {
         if (err == error.AccessDenied or err == error.PermissionDenied) return .unreadable;
         return err;
     };
-    return if (yes) .granted else .not_granted;
 }
 
-fn check(state: Config, member: Config) !bool {
-    if (try kind(member, grant) != .file) return false;
-    if (try kind(state, "bots") != .directory or try kind(state, "bots.override.yml") != null) return false;
+fn refuse(reason: Reason) Grant {
+    return .{ .not_granted = reason };
+}
+
+fn check(state: Config, member: Config) !Grant {
+    if (try kind(member, grant) != .file) return refuse(.no_grant);
+    if (try kind(state, "bots") != .directory or try kind(state, "bots.override.yml") != null) return refuse(.override_file);
     const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
     defer dir.close(member.io);
     var entries = dir.iterate();
     while (try entries.next(member.io)) |entry| {
         if (entry.kind == .directory and (eql(u8, entry.name, "agent-home") or eql(u8, entry.name, "instructions"))) continue;
-        if (entry.kind != .file) return false;
-        for ([_][]const u8{ grant, "project-id", "admin-state", "admin-access", "admin-assignment", "bot.env", "bot-link", "lock" }) |allowed| {
+        if (entry.kind != .file) return refuse(.foreign_entry);
+        for ([_][]const u8{ grant, "project-id", operations.phase, operations.marker, assignments.recorded, "bot.env", "bot-link", "lock" }) |allowed| {
             if (eql(u8, entry.name, allowed)) break;
-        } else return false;
+        } else return refuse(.foreign_entry);
     }
-    for ([_][]const u8{ "agent-home", "instructions" }) |path| if (try kind(member, path) != .directory) return false;
+    for ([_][]const u8{ "agent-home", "instructions" }) |path| if (try kind(member, path) != .directory) return refuse(.missing_file);
     const instructions = try member.dir.openDir(member.io, "instructions", .{ .iterate = true, .follow_symlinks = false });
     defer instructions.close(member.io);
     var files = instructions.iterate();
     while (try files.next(member.io)) |file| {
-        if (file.kind != .file or !eql(u8, file.name, "role.md")) return false;
+        if (file.kind != .file or !eql(u8, file.name, "role.md")) return refuse(.foreign_entry);
     }
-    const settings = try member.read("bot.env") orelse return false;
+    const settings = try member.read("bot.env") orelse return refuse(.missing_file);
     var lines = std.mem.tokenizeAny(u8, settings, "\r\n");
     while (lines.next()) |line| {
         const trimmed = std.mem.trimStart(u8, line, " \t");
-        if (!std.mem.startsWith(u8, trimmed, "#") and std.mem.find(u8, trimmed, "GLOWCAP_ROOMS_BOT_WORKDIR") != null) return false;
+        if (!std.mem.startsWith(u8, trimmed, "#") and std.mem.find(u8, trimmed, "GLOWCAP_ROOMS_BOT_WORKDIR") != null) return refuse(.workdir);
     }
-    const id = try member.read("project-id") orelse return false;
-    return eql(u8, id, std.mem.trim(u8, try member.read(grant) orelse return false, " \t\r\n"));
+    const id = try member.read("project-id") orelse return refuse(.missing_file);
+    const recorded = std.mem.trim(u8, try member.read(grant) orelse return refuse(.no_grant), " \t\r\n");
+    return if (eql(u8, id, recorded)) .granted else refuse(.grant_mismatch);
 }
 
 const Dir = std.Io.Dir;
@@ -319,6 +342,24 @@ fn expectedName(gpa: std.mem.Allocator, project: []const u8, key: []const u8) ![
     return gpa.print("{s}_{s}", .{ project, key });
 }
 
+/// Whether `volume` is exactly one of the private volumes of a project of
+/// `nick`: the project prefix, the nickname, a hyphen, a 32 digit id, an
+/// underscore and a key of `volumes.member`.
+fn isProjectVolume(nick: []const u8, volume: []const u8) bool {
+    var rest = volume;
+    for ([_][]const u8{ members.project_prefix, nick, "-" }) |part| {
+        if (!std.mem.startsWith(u8, rest, part)) return false;
+        rest = rest[part.len..];
+    }
+    if (rest.len < 33 or !members.isHex(rest[0..32]) or rest[32] != '_') return false;
+    for (volumes.member) |slot| if (eql(u8, rest[33..], slot.key)) return true;
+    return false;
+}
+
+/// What `verifyRemaining` found: volumes to verify and remove, or volumes
+/// Docker holds that a retired directory without a `project-id` cannot name.
+pub const Remaining = union(enum) { storage: Storage, unrecorded: Names };
+
 pub const Storage = struct {
     /// The expected volumes that exist and passed verification. A bot whose
     /// creation failed can hold fewer than three, or none.
@@ -337,13 +378,30 @@ pub const Storage = struct {
     /// project. The directory is the record that the owner confirmed, so
     /// Compose and the contents of its files take no part. Its mounts and
     /// owners do, because the host can change the directory between attempts
-    /// and removal empties it. An empty `project` means every volume is gone.
-    pub fn verifyRemaining(state: Config, docker: Docker, retired: Config, project: []const u8) VerifyError!Storage {
+    /// and removal empties it. An empty `project` means the directory holds no
+    /// `project-id`, so Docker is read for volumes named for `name`'s projects
+    /// and any it holds are `unrecorded`, left for the host.
+    pub fn verifyRemaining(state: Config, docker: Docker, retired: Config, name: []const u8, project: []const u8) VerifyError!Remaining {
         try privateTree(state, retired);
-        if (project.len == 0) return .{ .present = &.{} };
+        if (project.len == 0) {
+            const held = unrecordedVolumes(state, docker, name) catch |err| return dockerFailure(state.io, err);
+            if (held.len != 0) return .{ .unrecorded = held };
+            return .{ .storage = .{ .present = &.{} } };
+        }
         var names: [volumes.member.len][]const u8 = undefined;
-        for (volumes.member, &names) |slot, *name| name.* = expectedName(state.gpa, project, slot.key) catch |err| return dockerFailure(state.io, err);
-        return checkVolumes(state, docker, project, &names, true) catch |err| return dockerFailure(state.io, err);
+        for (volumes.member, &names) |slot, *slot_name| slot_name.* = expectedName(state.gpa, project, slot.key) catch |err| return dockerFailure(state.io, err);
+        return .{ .storage = checkVolumes(state, docker, project, &names, true) catch |err| return dockerFailure(state.io, err) };
+    }
+
+    /// The private volumes Docker holds for a project of `nick`. Docker's name
+    /// filter matches substrings, so each listed name is matched in full.
+    fn unrecordedVolumes(state: Config, docker: Docker, nick: []const u8) !Names {
+        const filter = try state.gpa.print("name={s}{s}-", .{ members.project_prefix, nick });
+        const listed = try docker.query(&.{ "volume", "ls", "--quiet", "--filter", filter });
+        var held: std.ArrayList([]const u8) = .empty;
+        var lines = std.mem.tokenizeScalar(u8, listed, '\n');
+        while (lines.next()) |line| if (isProjectVolume(nick, line)) try held.append(state.gpa, line);
+        return held.items;
     }
 
     fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8) ![volumes.member.len][]const u8 {
@@ -470,4 +528,68 @@ test "removal empties a read-only tree and its directory" {
     }
     try removeStage(std.testing.allocator, io, tmp.dir, ".deleting-iris");
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, ".deleting-iris", .{}));
+}
+
+test "a volume belongs to a project of exactly this nickname" {
+    const id = "0123456789abcdef0123456789abcdef";
+    const t = std.testing;
+    try t.expect(isProjectVolume("iris", "glowcap-member-iris-" ++ id ++ "_bot-state"));
+    try t.expect(isProjectVolume("iris", "glowcap-member-iris-" ++ id ++ "_session-state"));
+    try t.expect(!isProjectVolume("iris", "glowcap-member-iris-2-" ++ id ++ "_bot-state"));
+    try t.expect(isProjectVolume("iris-2", "glowcap-member-iris-2-" ++ id ++ "_bot-home"));
+    try t.expect(!isProjectVolume("iris-2", "glowcap-member-iris-" ++ id ++ "_bot-home"));
+    try t.expect(!isProjectVolume("iris", "glowcap-member-iris-0123456789abcdef0123456789abcdeg_bot-state"));
+    try t.expect(!isProjectVolume("iris", "glowcap-member-iris-" ++ id ++ "_cache"));
+    try t.expect(!isProjectVolume("iris", "glowcap-member-iris-" ++ id));
+    try t.expect(!isProjectVolume("iris", "other-glowcap-member-iris-" ++ id ++ "_bot-state"));
+}
+
+const Fixture = struct {
+    state: Config,
+    member: Config,
+
+    fn grant(self: Fixture) !Grant {
+        return granted(self.state, self.member);
+    }
+
+    fn expect(self: Fixture, reason: Reason) !void {
+        try std.testing.expectEqual(Grant{ .not_granted = reason }, try self.grant());
+    }
+};
+
+test "a refused grant names the check that refused it" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const id = "0123456789abcdef0123456789abcdef";
+    try tmp.dir.createDirPath(io, "bots/iris/agent-home");
+    try tmp.dir.createDirPath(io, "bots/iris/instructions");
+    try tmp.dir.writeFile(io, .{ .sub_path = "bots/iris/project-id", .data = id });
+    try tmp.dir.writeFile(io, .{ .sub_path = "bots/iris/bot.env", .data = "A=b\n" });
+    const member = try tmp.dir.openDir(io, "bots/iris", .{ .iterate = true });
+    defer member.close(io);
+    const gpa = arena.allocator();
+    const fixture: Fixture = .{
+        .state = .{ .io = io, .gpa = gpa, .dir = tmp.dir, .path = "state", .templates = "" },
+        .member = .{ .io = io, .gpa = gpa, .dir = member, .path = "state/bots/iris", .templates = "" },
+    };
+    try fixture.expect(.no_grant);
+    try member.writeFile(io, .{ .sub_path = "admin-delete", .data = "ffffffffffffffffffffffffffffffff" });
+    try fixture.expect(.grant_mismatch);
+    try member.writeFile(io, .{ .sub_path = "admin-delete", .data = id });
+    try member.writeFile(io, .{ .sub_path = "bot.env", .data = "GLOWCAP_ROOMS_BOT_WORKDIR=/x\n" });
+    try fixture.expect(.workdir);
+    try member.writeFile(io, .{ .sub_path = "bot.env", .data = "A=b\n" });
+    try member.writeFile(io, .{ .sub_path = "notes", .data = "x" });
+    try fixture.expect(.foreign_entry);
+    try member.deleteFile(io, "notes");
+    try member.deleteFile(io, "bot.env");
+    try fixture.expect(.missing_file);
+    try member.writeFile(io, .{ .sub_path = "bot.env", .data = "A=b\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "bots.override.yml", .data = "" });
+    try fixture.expect(.override_file);
+    try tmp.dir.deleteFile(io, "bots.override.yml");
+    try std.testing.expectEqual(Grant.granted, try fixture.grant());
 }

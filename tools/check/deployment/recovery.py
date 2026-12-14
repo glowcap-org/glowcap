@@ -36,6 +36,17 @@ def retirement_recovery(deploy):
         scenario(deploy, case)
 
 
+def record_recovery(deploy):
+    """A retired directory's record, absent or unreadable, never breaks another request and is read against Docker."""
+    case = recovery_case(deploy)
+    case.update(
+        storage={}, missing=[], inbox=[line(250, "create wren"), line(251, "stop bot-admin"), line(252, "confirm")]
+    )
+    run_admin(deploy, case)
+    for scenario in (unreadable_record, invalid_record, held_without_record, neighbor_without_record):
+        scenario(deploy, case)
+
+
 def enroll_iris(deploy, case, first):
     """Create iris through the inbox and return its Compose project."""
     case.update(
@@ -86,6 +97,8 @@ def refused_removal(deploy, case):
     assert "did not finish" in replies[82] and "did not finish" in replies[83], replies
     assert "still incomplete" in replies[85] and "host operator" in replies[85] and "controller" in replies[85], replies
     assert "Permanently deleted iris" in replies[87], replies
+    # The refusal in the owner's words has its cause in the controller's log.
+    assert "refused to delete scout: no_grant" in deploy.controller_log, deploy.controller_log
     names = removals(calls)
     assert len(names) == 5 and names[0] == names[1] == names[2], names
     assert not (root / "iris").exists() and not (root / ".deleting-iris").exists()
@@ -289,12 +302,7 @@ def unreadable_grant(deploy, case):
     enroll_iris(deploy, case, 200)
     case.update(inbox=[line(203, "create wren"), line(204, "stop bot-admin"), line(205, "confirm")])
     run_admin(deploy, case)
-    seen = deploy.scratch / "unreadable-request.json"
-    planner = deploy.scratch / "unreadable fixture"
-    planner.write_text(
-        f"#!{sys.executable}\nimport sys\nopen({str(seen)!r}, 'w').write(sys.stdin.read())\nprint('SAY Nothing to change.')\n"
-    )
-    planner.chmod(0o700)
+    seen, planner = recording_planner(deploy)
     settings = root / "iris/bot.env"
     settings.chmod(0o000)
     case.update(
@@ -373,3 +381,112 @@ def fourth_volume(deploy, case):
     assert "private volumes named for its project" in replies[243] and "Nothing changed" in replies[243], replies
     assert "Permanently deleted iris" in replies[245], replies
     assert not (root / "iris").exists()
+
+
+def recording_planner(deploy):
+    """A planner that records the request it receives and proposes nothing."""
+    seen = deploy.scratch / "unreadable-request.json"
+    planner = deploy.scratch / "unreadable fixture"
+    planner.write_text(
+        f"#!{sys.executable}\nimport sys\nopen({str(seen)!r}, 'w').write(sys.stdin.read())\nprint('SAY Nothing to change.')\n"
+    )
+    planner.chmod(0o700)
+    return seen, planner
+
+
+def retire(deploy, case, first):
+    """Create iris and retire it as an interrupted deletion leaves it. Return its project."""
+    project = enroll_iris(deploy, case, first)
+    root = deploy.workspace / "bots"
+    (root / "iris").rename(root / ".deleting-iris")
+    return project
+
+
+def retired_record_refusal(deploy, case, first):
+    """The retired record cannot be read: other requests behave, and delete iris points the host."""
+    root = deploy.workspace / "bots"
+    seen, planner = recording_planner(deploy)
+    case.update(
+        inbox=[
+            line(first, "list"),
+            line(first + 1, "status wren"),
+            line(first + 2, "How are my bots?"),
+            line(first + 3, "delete wren"),
+            line(first + 4, "cancel"),
+            line(first + 5, "delete iris"),
+            line(first + 6, "stop bot-admin"),
+            line(first + 7, "confirm"),
+        ]
+    )
+    replies, _, calls = run_admin(deploy, case, planner)
+    assert "iris · deletion incomplete" in replies[first] and "wren · idle" in replies[first], replies
+    assert "wren · idle" in replies[first + 1], replies
+    assert json.loads(seen.read_text())["tools"]["delete"] == ["wren"], seen.read_text()
+    assert "Send confirm" in replies[first + 3], replies
+    words = replies[first + 5]
+    assert "can't read the project recorded for iris's unfinished deletion" in words, replies
+    assert "Delete a member on the host" in words and "Send confirm" not in words, replies
+    assert not removals(calls) and (root / ".deleting-iris").exists() and (root / "wren").exists(), calls
+
+
+def unreadable_record(deploy, case):
+    if os.geteuid() == 0:
+        return  # Root reads a mode 0000 file.
+    retire(deploy, case, 260)
+    staged = deploy.workspace / "bots/.deleting-iris"
+    (staged / "project-id").chmod(0o000)
+    try:
+        retired_record_refusal(deploy, case, 270)
+    finally:
+        if (staged / "project-id").exists():
+            (staged / "project-id").chmod(0o600)
+    shutil.rmtree(staged)
+
+
+def invalid_record(deploy, case):
+    retire(deploy, case, 280)
+    staged = deploy.workspace / "bots/.deleting-iris"
+    (staged / "project-id").write_text("not an id")
+    retired_record_refusal(deploy, case, 290)
+    shutil.rmtree(staged)
+
+
+def held_without_record(deploy, case):
+    """Docker still holds a volume a retired directory without project-id cannot name, so nothing is removed."""
+    root = deploy.workspace / "bots"
+    project = retire(deploy, case, 300)
+    staged = root / ".deleting-iris"
+    (staged / "project-id").unlink()
+    case.update(
+        held=[project + "_bot-state"],
+        inbox=[line(303, "delete iris"), line(304, "confirm"), line(305, "stop bot-admin"), line(306, "confirm")],
+    )
+    replies, _, calls = run_admin(deploy, case)
+    assert "still incomplete" in replies[304] and "Docker still holds " + project + "_bot-state" in replies[304], (
+        replies
+    )
+    assert "does not record its project" in replies[304] and "Delete a member on the host" in replies[304], replies
+    assert not removals(calls) and staged.exists(), calls
+    # The host removes the volume, and delete then ends.
+    case.update(
+        held=[],
+        inbox=[line(307, "delete iris"), line(308, "confirm"), line(309, "stop bot-admin"), line(310, "confirm")],
+    )
+    replies, _, _ = run_admin(deploy, case)
+    assert "Permanently deleted iris" in replies[308] and not staged.exists(), replies
+
+
+def neighbor_without_record(deploy, case):
+    """With no project-id and no volume of its own, the directory is removed, whatever a neighbor holds."""
+    root = deploy.workspace / "bots"
+    retire(deploy, case, 311)
+    staged = root / ".deleting-iris"
+    (staged / "project-id").unlink()
+    neighbor = "glowcap-member-iris-2-" + "0123456789abcdef" * 2 + "_bot-state"
+    case.update(
+        held=[neighbor],
+        inbox=[line(314, "delete iris"), line(315, "confirm"), line(316, "stop bot-admin"), line(317, "confirm")],
+    )
+    replies, _, calls = run_admin(deploy, case)
+    assert "Permanently deleted iris" in replies[315], replies
+    assert not removals(calls) and not staged.exists(), calls

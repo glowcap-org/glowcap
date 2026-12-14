@@ -14,9 +14,16 @@ const eql = std.mem.eql;
 const busy = "This bot is busy. Wait for its work to finish and try again.";
 const unavailable = "I could not verify the bot is idle. Check list before retrying.";
 pub const Mode = enum { provisioning, managed, archived };
-const marker = "admin-access";
-const phase = "admin-state";
+pub const marker = "admin-access";
+pub const phase = "admin-state";
 pub const unreadable = "I couldn't read this bot's files, so I can't confirm it uses standard private storage. Nothing changed. Ask the host operator to check their permissions.";
+/// What `delete` answers when the controller cannot read what finishes or
+/// permits the deletion. A retired directory names the host remedy.
+pub fn unreadableWords(gpa: std.mem.Allocator, item: Target, name: []const u8) ![]const u8 {
+    if (!item.staged) return unreadable;
+    return gpa.print("I can't read the project recorded for {s}'s unfinished deletion, so I can't finish it. The host operator can {s}", .{ name, members.delete_on_host });
+}
+
 const withdrawn = "The host changed this bot's management permissions. Send list to check.";
 
 fn mode(member: Config) !?Mode {
@@ -218,24 +225,26 @@ fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config,
 }
 
 pub const Target = struct {
-    /// Empty when the retired directory no longer holds its `project-id`.
-    /// Removal deletes that file after every volume, so none is left.
+    /// Empty when the retired directory holds no `project-id`, or one the
+    /// controller cannot read. Removal deletes that file after every volume.
     project: []const u8,
     access: Mode,
-    /// Only `delete` reads it. A retired directory holds a grant already.
+    /// Only `delete` reads it. A retired directory holds a grant already, and
+    /// is `unreadable` when its `project-id` cannot be read.
     deletion: deletion.Grant,
     /// Deletion started and left `bots/.deleting-NAME`. Only `delete` applies.
     staged: bool = false,
 };
 
 pub fn target(state: Config, name: []const u8) !?Target {
-    if (!members.validName(name) or eql(u8, name, "bot-admin")) return null;
+    if (!members.validName(name) or eql(u8, name, admin.admin)) return null;
     // The retired directory records that the owner confirmed this deletion
     // under a valid grant. Finishing it reads nothing but its project.
     if (try members.deleting(state, name)) {
         const project = members.projectIn(state, try members.stagedName(state.gpa, name), name) catch |err| switch (err) {
-            error.InvalidBotProject => return null,
             error.BotNotInitialized => "",
+            // A retired directory nobody can read blocks only its own name.
+            error.InvalidBotProject, error.AccessDenied, error.PermissionDenied => return .{ .project = "", .access = .managed, .deletion = .unreadable, .staged = true },
             else => return err,
         };
         return .{ .project = project, .access = .managed, .deletion = .granted, .staged = true };
@@ -247,7 +256,7 @@ pub fn target(state: Config, name: []const u8) !?Target {
     defer member.dir.close(state.io);
     const access = try mode(member) orelse return null;
     const project = members.projectName(state, name) catch |err| switch (err) {
-        error.InvalidBotProject, error.BotNotInitialized => return null,
+        error.InvalidBotProject, error.BotNotInitialized, error.AccessDenied, error.PermissionDenied => return null,
         else => return err,
     };
     return .{ .project = project, .access = access, .deletion = try deletion.granted(state, member) };
@@ -273,7 +282,7 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     const state = inbox.state;
     const docker = inbox.docker;
     const item = try target(state, name) orelse return withdrawn;
-    if (item.deletion == .unreadable) return unreadable;
+    if (item.deletion == .unreadable) return unreadableWords(state.gpa, item, name);
     if (item.deletion != .granted or !eql(u8, project, item.project)) return withdrawn;
     if (item.staged) return resumeErase(inbox, dm, name, project);
     const member = try child(state, name);
@@ -319,12 +328,19 @@ fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []
     try inbox.reply(dm, try state.gpa.print("Finishing the deletion of {s}…", .{name}));
     const retired = try child(state, try members.stagedName(state.gpa, name));
     defer retired.dir.close(state.io);
-    const storage = deletion.Storage.verifyRemaining(state, inbox.docker, retired, project) catch |err| switch (err) {
+    const remaining = deletion.Storage.verifyRemaining(state, inbox.docker, retired, name, project) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |fatal| return fatal,
         else => |refused| {
             log.err(state.io, "cannot verify the remaining volumes of {s} ({s})", .{ name, @errorName(refused) });
             const words = deletion.refusal(refused);
             return state.gpa.print("{s} Deletion is still incomplete and I left the data in place. {s}", .{ words.cause, words.remedy });
+        },
+    };
+    const storage = switch (remaining) {
+        .storage => |found| found,
+        .unrecorded => |held| {
+            log.err(state.io, "the retired directory of {s} records no project and Docker holds {s}", .{ name, try joined(state.gpa, held) });
+            return state.gpa.print("Deletion of {s} is still incomplete. Docker still holds {s}, and the retired directory does not record its project, so I can't remove them. I left the data in place. The host operator can {s}", .{ name, try joined(state.gpa, held), members.delete_on_host });
         },
     };
     return conclude(inbox, name, project, storage, true);

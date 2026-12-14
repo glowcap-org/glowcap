@@ -8,7 +8,7 @@ const policy = @import("admin_policy.zig");
 const locks = @import("../../../operability/state_lock.zig");
 const log = @import("../../../operability/log.zig");
 const eql = std.mem.eql;
-const admin = "bot-admin";
+pub const admin = "bot-admin";
 const recovery = "Run glowcap apps rooms deployment bots admin on the host with the same --dir and --room flags.";
 const operations = @import("admin_operations.zig");
 const planner = @import("admin_planner.zig");
@@ -162,8 +162,14 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     var project: ?[]const u8 = null;
     if (!self_stop and cmd.action != .create) {
         const item = try operations.target(state, cmd.name) orelse return inbox.reply(req.dm, "I can’t verify that managed bot. Send list to check its name and permissions.");
-        if (cmd.action == .delete and item.deletion == .unreadable) return inbox.reply(req.dm, operations.unreadable);
-        if (cmd.action == .delete and item.deletion != .granted) return inbox.reply(req.dm, "Permanent deletion requires a host grant and standard private storage. I can archive this bot instead.");
+        if (cmd.action == .delete) switch (item.deletion) {
+            .granted => {},
+            .unreadable => return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name)),
+            .not_granted => |reason| {
+                log.err(state.io, "refused to delete {s}: {s}", .{ cmd.name, @tagName(reason) });
+                return inbox.reply(req.dm, "Permanent deletion requires a host grant and standard private storage. I can archive this bot instead.");
+            },
+        };
         project = item.project;
     }
     const note: []const u8 = if (self_stop) "I cannot bring myself back after stopping. " ++ recovery else switch (cmd.action) {

@@ -78,8 +78,9 @@ const Offer = struct {
         // A deletion that did not finish offers only `delete`, which resumes it.
         for (try members.staged(state)) |name| {
             const item = try operations.target(state, name) orelse continue;
+            if (item.deletion != .granted) continue;
             try projects.put(state.gpa, name, item.project);
-            if (item.deletion == .granted) try deletable.append(state.gpa, name);
+            try deletable.append(state.gpa, name);
         }
         return .{ .projects = projects, .tools = .{
             .create = try creationEnabled(inbox),

@@ -25,7 +25,12 @@ if 'ADMIN_SCENARIO' in os.environ:
         return name not in removed and name.rsplit('_', 1)[1] not in case.get('missing', [])
     if a[:3] == ['volume', 'ls', '--quiet']:
         for expr in a[4::2]:
-            if present(expr.removeprefix('name=')): print(expr.removeprefix('name='))
+            value = expr.removeprefix('name=')
+            # A name filter without a key matches substrings of the volumes in `held`.
+            if '_' not in value:
+                for name in case.get('held', []):
+                    if value in name and name not in removed: print(name)
+            elif present(value): print(value)
         sys.exit(0)
     if a[:2] == ['volume', 'inspect']:
         if not all(present(name) for name in a[2:]):
