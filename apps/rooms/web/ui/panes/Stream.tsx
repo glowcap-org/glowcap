@@ -278,6 +278,8 @@ export function Stream(
 		if (e && last !== null && last !== e) {
 			const kept = pinned.current ? null : reading.current;
 			const by = kept && awayFrom(log.current, kept, mobile);
+			// A position owed was one in the region that scrolled before.
+			if (typeof owed.current === "number") owed.current = null;
 			if (by == null) keepLatestInView();
 			else if (covered) owed.current = e.scrollTop + by;
 			else e.scrollTop += by;
@@ -360,6 +362,7 @@ export function Stream(
 			// is not written, so what it owes is this conversation's. A
 			// conversation left at its end follows the lines that land in it.
 			pinned.current = saved === undefined || readingEnd(fromEnd(e, saved), false);
+			reading.current = null;
 			owed.current = null;
 			if (coveredNow.current) coveredOver.current = null;
 			if (saved === undefined) toEnd(e);

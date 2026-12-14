@@ -40,6 +40,7 @@ import * as fieldOffers from "../page/field_offers.ts";
 import * as files from "../page/files.ts";
 import * as layout from "../page/layout.ts";
 import * as logTravel from "../page/log_travel.ts";
+import * as phoneCover from "../page/phone_cover.ts";
 import * as touchTargets from "../page/touch_targets.ts";
 import * as foreign from "../page/foreign.ts";
 import * as directories from "../page/directories.ts";
@@ -217,6 +218,7 @@ try {
 	await phase("registration", () => registration.run(tab));
 	await phase("member card", () => memberCard.run(tab));
 	await phase("log travel", () => logTravel.run(activeBrowser, httpPort));
+	await phase("phone cover", () => phoneCover.run(activeBrowser, httpPort));
 	await phase("touch targets", () => touchTargets.run(activeBrowser, httpPort));
 	await phase("sign-in", () => proveProxySignIn(activeBrowser, httpPort));
 	if (invalidMarkup.length !== 0) {
