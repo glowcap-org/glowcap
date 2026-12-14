@@ -53,6 +53,17 @@ const Model = struct {
     configs: std.json.ArrayHashMap(Resource) = .{},
 };
 
+/// A private volume of one member: the service that mounts it, its mount
+/// point, and its key in the member's Compose file.
+pub const Private = struct { service: []const u8, target: []const u8, key: []const u8 };
+
+/// The only named volumes a member holds. Deletion and backup both read it.
+pub const member = [_]Private{
+    .{ .service = "bot", .target = "/bot-state", .key = "bot-state" },
+    .{ .service = "bot", .target = "/bot-state/home", .key = "bot-home" },
+    .{ .service = "member-session", .target = "/session-state", .key = "session-state" },
+};
+
 /// The named volumes that Docker holds now, in the order given. Docker's name
 /// filter matches substrings, so each listed line is compared exactly.
 pub fn existing(docker: Docker, names: []const []const u8) ![]const []const u8 {
@@ -96,6 +107,16 @@ pub const Selected = struct {
     /// External volumes may be inspected, never reset.
     pub fn name(self: Selected, kind: Kind, destructive: bool) ![]const u8 {
         return self.mountName(kind.service(), kind.target(), destructive);
+    }
+
+    /// Refuse a model that declares a named volume outside `allowed`, whose
+    /// data no deletion would verify or remove.
+    pub fn onlyVolumes(self: Selected, allowed: []const Private) !void {
+        for (self.parsed.value.volumes.map.keys()) |key| {
+            for (allowed) |slot| {
+                if (std.mem.eql(u8, slot.key, key)) break;
+            } else return error.UnsupportedDeploymentMount;
+        }
     }
 
     pub fn mountName(self: Selected, service_name: []const u8, target: []const u8, destructive: bool) ![]const u8 {

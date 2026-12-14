@@ -162,7 +162,8 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     var project: ?[]const u8 = null;
     if (!self_stop and cmd.action != .create) {
         const item = try operations.target(state, cmd.name) orelse return inbox.reply(req.dm, "I can’t verify that managed bot. Send list to check its name and permissions.");
-        if (cmd.action == .delete and !item.deletable) return inbox.reply(req.dm, "Permanent deletion requires a host grant and standard private storage. I can archive this bot instead.");
+        if (cmd.action == .delete and item.deletion == .unreadable) return inbox.reply(req.dm, operations.unreadable);
+        if (cmd.action == .delete and item.deletion != .granted) return inbox.reply(req.dm, "Permanent deletion requires a host grant and standard private storage. I can archive this bot instead.");
         project = item.project;
     }
     const note: []const u8 = if (self_stop) "I cannot bring myself back after stopping. " ++ recovery else switch (cmd.action) {

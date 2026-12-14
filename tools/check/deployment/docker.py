@@ -81,6 +81,9 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
             mount_type = 'bind' if storage == 'bind' else 'volume'
             services[service]['volumes'].append(dict(source=key, target=target, type=mount_type))
             volumes[key] = dict(name=prefix + key, external=storage == 'external')
+        # `extra` declares a named volume beyond the member's three.
+        if storage == 'extra':
+            volumes['cache'] = dict(name=prefix + 'cache', external=False)
         print(json.dumps(dict(services=services, volumes=volumes)))
         sys.exit(0)
     if a[-3:] == ['ps', '-q', 'bot']:

@@ -343,17 +343,17 @@ If a bot is busy or its status is unreadable, `bot-admin` leaves it running.
 Permanent deletion removes the member directory and the bot’s private Docker volumes. A bot whose creation failed can hold fewer than three, and deletion removes the ones that exist.
 Backups and messages held by other participants stay in place.
 
-The controller refuses a deletion, and changes nothing, when it cannot read every file in the bot's directory or cannot empty one of its folders.
+The controller refuses a deletion, and changes nothing, when it cannot read the bot's `bot.env` or its instructions, cannot read every file in the bot's directory, or cannot empty one of its folders. A bot it cannot read is not deletable, and every other bot and request is unaffected.
 A folder the controller owns can be read-only. A folder owned by another user, such as files a container wrote as a different uid, must be fixed on the host first.
 
-If Docker answers that it refuses to remove the first volume, nothing is deleted and the bot is back under its name, stopped.
-A timeout is not a refusal, because Docker may still finish the removal. Then the deletion is incomplete.
+Once the controller retires the bot's directory, a deletion only goes forward. If Docker fails to remove a volume for any reason, including a timeout or a killed client, the deletion is incomplete and the name stays retired. Docker's exit status cannot show that the daemon removed nothing.
 
-If deletion stops after the first volume, `list` and `status iris` show the name as deletion incomplete, and `create iris` refuses until it finishes.
-`bots status` on the host and `backup-plan` also name it, and `backup-plan` leaves its volumes out of the plan.
+`list` and `status iris` show the name as deletion incomplete, and `create iris` refuses until it finishes.
+`bots status` and `bots status iris` on the host and `backup-plan` also name it, and `backup-plan` leaves its volumes out of the plan.
 
-Send `delete iris` and confirm with the new code. The controller checks the volumes that remain and removes them. It then empties the retired directory and removes it.
+Send `delete iris` and confirm with the new code. The controller walks the retired directory first and refuses, before it removes any volume, when a folder in it is a separate mount or one it cannot empty. It then checks the volumes that remain and removes them, empties the directory and removes it.
 This needs only the retired directory's `project-id`, so it works after the host changed the bot's other files.
+If a resumed deletion still leaves volumes, the reply names them. The host operator can read Docker's error in the controller's log or finish on the host.
 
 If every volume is gone and the controller still cannot remove `bots/.deleting-iris`, it says so and logs the error.
 Remove that directory on the host. Sending `delete iris` again tries once more.

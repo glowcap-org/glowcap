@@ -34,8 +34,8 @@ the same opening can release the exact action, name and role once. Queued approv
 cannot release a new proposal. Cancellation, replacement, expiry and restart invalidate it.
 
 The same book settles a deletion: no volume left ends it, or leaves a directory the controller
-could not remove. Only Docker's refusal of a first attempt that removed nothing restores the
-name. A timeout, a killed client or any later refusal reports what may remain.
+could not remove. Any volume Docker may still hold leaves the deletion incomplete and the name
+retired, on a first attempt and a resumed one alike.
 
 Both health checks must rule out active work before a destructive action. The [host scenario](../tools/check/deployment/admin.py)
 checks session evidence, journal dismissal and which Compose projects change.

@@ -16,6 +16,7 @@ const unavailable = "I could not verify the bot is idle. Check list before retry
 pub const Mode = enum { provisioning, managed, archived };
 const marker = "admin-access";
 const phase = "admin-state";
+pub const unreadable = "I couldn't read this bot's files, so I can't confirm it uses standard private storage. Nothing changed. Ask the host operator to check their permissions.";
 const withdrawn = "The host changed this bot's management permissions. Send list to check.";
 
 fn mode(member: Config) !?Mode {
@@ -117,7 +118,7 @@ pub fn list(state: Config, docker: Docker) ![]const u8 {
 fn ready(state: Config, docker: Docker, member: Config, name: []const u8) !bool {
     const compose = try members.composeFor(state, member, docker, try members.projectName(state, name));
     _ = docker.privateQuery(try compose.args(&.{ "exec", "-T", "bot", "/runtime/bin/glowcap", "apps", "rooms", "bot", "ready", "--dir=/bot-state" })) catch |err| switch (err) {
-        error.DockerCommandFailed, error.DockerTerminated, error.DockerTimedOut => return false,
+        error.DockerCommandFailed, error.DockerTimedOut => return false,
         else => return err,
     };
     return true;
@@ -210,7 +211,7 @@ fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config,
     };
     if (!restart) return state.gpa.print("{s}The bot is still stopped. Send start {s} when you're ready.", .{ message, name });
     docker.run(try compose.args(&.{ "up", "-d", "--no-recreate", "--no-deps", "--wait", "--wait-timeout", "120", "bot" }), 150) catch |err| switch (err) {
-        error.DockerCommandFailed, error.DockerTerminated, error.DockerTimedOut => return state.gpa.print("{s}I couldn't confirm the restart. Send status {s}.", .{ message, name }),
+        error.DockerCommandFailed, error.DockerTimedOut => return state.gpa.print("{s}I couldn't confirm the restart. Send status {s}.", .{ message, name }),
         else => return err,
     };
     return receipt(state, docker, member, name, message);
@@ -221,7 +222,8 @@ pub const Target = struct {
     /// Removal deletes that file after every volume, so none is left.
     project: []const u8,
     access: Mode,
-    deletable: bool,
+    /// Only `delete` reads it. A retired directory holds a grant already.
+    deletion: deletion.Grant,
     /// Deletion started and left `bots/.deleting-NAME`. Only `delete` applies.
     staged: bool = false,
 };
@@ -236,7 +238,7 @@ pub fn target(state: Config, name: []const u8) !?Target {
             error.BotNotInitialized => "",
             else => return err,
         };
-        return .{ .project = project, .access = .managed, .deletable = true, .staged = true };
+        return .{ .project = project, .access = .managed, .deletion = .granted, .staged = true };
     }
     const member = child(state, name) catch |err| switch (err) {
         error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
@@ -248,12 +250,12 @@ pub fn target(state: Config, name: []const u8) !?Target {
         error.InvalidBotProject, error.BotNotInitialized => return null,
         else => return err,
     };
-    return .{ .project = project, .access = access, .deletable = try deletion.granted(state, member) };
+    return .{ .project = project, .access = access, .deletion = try deletion.granted(state, member) };
 }
 
 fn stillGranted(state: Config, name: []const u8, project: []const u8) !bool {
     const item = try target(state, name) orelse return false;
-    return item.deletable and eql(u8, project, item.project);
+    return item.deletion == .granted and eql(u8, project, item.project);
 }
 
 fn incomplete(state: Config, name: []const u8) ![]const u8 {
@@ -271,7 +273,8 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     const state = inbox.state;
     const docker = inbox.docker;
     const item = try target(state, name) orelse return withdrawn;
-    if (!item.deletable or !eql(u8, project, item.project)) return withdrawn;
+    if (item.deletion == .unreadable) return unreadable;
+    if (item.deletion != .granted or !eql(u8, project, item.project)) return withdrawn;
     if (item.staged) return resumeErase(inbox, dm, name, project);
     const member = try child(state, name);
     defer member.dir.close(state.io);
@@ -314,7 +317,9 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
 fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {
     const state = inbox.state;
     try inbox.reply(dm, try state.gpa.print("Finishing the deletion of {s}…", .{name}));
-    const storage: deletion.Storage = if (project.len == 0) .{ .present = &.{} } else deletion.Storage.verifyRemaining(state, inbox.docker, project) catch |err| switch (err) {
+    const retired = try child(state, try members.stagedName(state.gpa, name));
+    defer retired.dir.close(state.io);
+    const storage = deletion.Storage.verifyRemaining(state, inbox.docker, retired, project) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |fatal| return fatal,
         else => |refused| {
             log.err(state.io, "cannot verify the remaining volumes of {s} ({s})", .{ name, @errorName(refused) });
@@ -338,8 +343,11 @@ fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: 
             inbox.history.archived(name);
             return state.gpa.print("Permanently deleted {s} and its local data. Backups and other people’s message history are unchanged.", .{name});
         },
-        .unchanged => return state.gpa.print("Docker refused to remove {s}’s volumes, so nothing was deleted. {s} is back under its name and stopped. Send start {s} to run it, or try delete again.", .{ name, name, name }),
-        .incomplete => |left| return state.gpa.print("Deletion of {s} is incomplete. Docker may still hold {s}. Send delete {s} to finish it.", .{ name, try joined(state.gpa, left), name }),
+        .incomplete => |left| {
+            const volumes = try joined(state.gpa, left);
+            if (resumed) return state.gpa.print("Deletion of {s} is still incomplete. Docker still holds {s}. The host operator can read Docker’s error in the controller’s log or {s}", .{ name, volumes, members.delete_on_host });
+            return state.gpa.print("Deletion of {s} is incomplete. Docker may still hold {s}. Send delete {s} to finish it.", .{ name, volumes, name });
+        },
         .directory_remains => return state.gpa.print("{s}’s volumes are deleted, but I couldn't remove its folder bots/.deleting-{s} on the host. Ask the host operator to remove that folder. Send delete {s} to try again.", .{ name, name, name }),
     }
 }
@@ -437,7 +445,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     // agent. Let status, stop and start observe and recover the actual state.
     if (access == .archived) try setPhase(member, .managed);
     members.handle(state, docker, name, .up, if (access == .provisioning) rooms else &.{}, null, &.{}) catch |err| switch (err) {
-        error.DockerTimedOut, error.DockerCommandFailed, error.DockerTerminated, error.MemberSessionCommandFailed => {
+        error.DockerTimedOut, error.DockerCommandFailed, error.MemberSessionCommandFailed => {
             return state.gpa.print("I couldn't confirm that {s} started. Send status {s} to check. If it’s stopped, retry with start {s}.", .{ name, name, name });
         },
         else => return err,

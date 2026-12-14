@@ -45,7 +45,19 @@ pub fn perform(state: Config, docker: Docker, parsed: *Parsed, verb: Verb) !void
         }
         if ((try seen.getOrPut(state.gpa, nick)).found_existing) return error.DuplicateBotName;
     }
-    if (verb == .status) return showStatus(state, docker, names, if (parsed.positionals.len == 0) try staged(state) else &.{});
+    if (verb == .status) {
+        if (parsed.positionals.len == 0) return showStatus(state, docker, names, try staged(state));
+        // A name whose deletion is unfinished has no project to read, so it
+        // is shown as the bare form shows it.
+        var live: std.ArrayList([]const u8) = .empty;
+        var retired: std.ArrayList([]const u8) = .empty;
+        for (names) |nick| {
+            const unfinished = try deleting(state, nick);
+            if (unfinished) try retired.append(state.gpa, nick);
+            if (!unfinished or try state.exists(try std.Io.Dir.path.join(state.gpa, &.{ "bots", nick }))) try live.append(state.gpa, nick);
+        }
+        return showStatus(state, docker, live.items, retired.items);
+    }
     const rooms: []const []const u8 = if (parsed.repeated.get("room")) |values| values.items else &.{};
     for (rooms) |room| if (room.len == 0) return error.EmptyRoomName;
     const locator = parsed.flagString("locator");

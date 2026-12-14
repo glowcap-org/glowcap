@@ -73,13 +73,13 @@ const Offer = struct {
             try projects.put(state.gpa, name, item.project);
             const group = if (item.access == .archived) &archived else &active;
             try group.append(state.gpa, name);
-            if (item.deletable) try deletable.append(state.gpa, name);
+            if (item.deletion == .granted) try deletable.append(state.gpa, name);
         }
         // A deletion that did not finish offers only `delete`, which resumes it.
         for (try members.staged(state)) |name| {
             const item = try operations.target(state, name) orelse continue;
             try projects.put(state.gpa, name, item.project);
-            if (item.deletable) try deletable.append(state.gpa, name);
+            if (item.deletion == .granted) try deletable.append(state.gpa, name);
         }
         return .{ .projects = projects, .tools = .{
             .create = try creationEnabled(inbox),

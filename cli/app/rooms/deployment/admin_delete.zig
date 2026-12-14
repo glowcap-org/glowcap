@@ -23,10 +23,23 @@ fn kind(config: Config, path: []const u8) !?std.Io.File.Kind {
     return stat.kind;
 }
 
+/// Whether the host granted deletion. `unreadable` means the controller could
+/// not read one of the bot's files, so it cannot confirm standard storage.
+pub const Grant = enum { granted, not_granted, unreadable };
+
 /// Management alone grants no deletion right. A host can opt an older
 /// project in by writing its own project-id to admin-delete. A trailing
-/// newline from `echo` is part of the file, never of the id.
-pub fn granted(state: Config, member: Config) !bool {
+/// newline from `echo` is part of the file, never of the id. A file the host
+/// leaves unreadable to the controller makes only this bot undeletable.
+pub fn granted(state: Config, member: Config) !Grant {
+    const yes = check(state, member) catch |err| {
+        if (err == error.AccessDenied or err == error.PermissionDenied) return .unreadable;
+        return err;
+    };
+    return if (yes) .granted else .not_granted;
+}
+
+fn check(state: Config, member: Config) !bool {
     if (try kind(member, grant) != .file) return false;
     if (try kind(state, "bots") != .directory or try kind(state, "bots.override.yml") != null) return false;
     const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
@@ -148,12 +161,6 @@ fn privateTree(state: Config, member: Config) TreeError!void {
     };
 }
 
-const slots = [_]struct { service: []const u8, target: []const u8, key: []const u8 }{
-    .{ .service = "bot", .target = "/bot-state", .key = "bot-state" },
-    .{ .service = "bot", .target = "/bot-state/home", .key = "bot-home" },
-    .{ .service = "member-session", .target = "/session-state", .key = "session-state" },
-};
-
 const Volume = struct {
     Name: []const u8,
     Driver: []const u8,
@@ -253,22 +260,18 @@ pub fn refusal(err: Refusal) Words {
     };
 }
 
-/// What a deletion leaves behind. `unchanged` means the name is back and
-/// nothing was removed. `incomplete` lists the volumes Docker may still hold.
-/// `directory_remains` means every volume is gone and `bots/.deleting-NAME`
-/// could not be removed.
-pub const Finish = union(enum) { deleted, unchanged, incomplete: Names, directory_remains };
+/// What a deletion leaves behind. `incomplete` lists the volumes Docker may
+/// still hold. `directory_remains` means every volume is gone and
+/// `bots/.deleting-NAME` could not be removed.
+pub const Finish = union(enum) { deleted, incomplete: Names, directory_remains };
 
-const Verdict = enum { deleted, unchanged, incomplete, directory_remains };
+const Verdict = enum { deleted, incomplete, directory_remains };
 
-/// Decide the outcome. `refused` is Docker's definite refusal with a volume
-/// listing that confirms it. A timeout or a failed listing leaves the
-/// volumes unknown, so only a refusal on a first attempt that removed nothing
-/// can restore the name. A resumed deletion has already retired the bot.
-/// The directory is removed only once no volume is left.
-fn settle(resumed: bool, refused: bool, present: usize, remaining: usize, directory_removed: bool) Verdict {
-    if (remaining == 0) return if (directory_removed) .deleted else .directory_remains;
-    return if (!resumed and refused and remaining == present) .unchanged else .incomplete;
+/// Decide the outcome. The directory is removed only once no volume is left,
+/// and a volume left is incomplete whatever Docker's exit status said.
+fn settle(remaining: usize, directory_removed: bool) Verdict {
+    if (remaining != 0) return .incomplete;
+    return if (directory_removed) .deleted else .directory_remains;
 }
 
 /// Make every directory below `dir` searchable and writable when it is not
@@ -332,19 +335,24 @@ pub const Storage = struct {
 
     /// Verify the volumes that remain once the retired directory holds the
     /// project. The directory is the record that the owner confirmed, so
-    /// neither Compose nor the member's files take part.
-    pub fn verifyRemaining(state: Config, docker: Docker, project: []const u8) VolumeError!Storage {
-        var names: [slots.len][]const u8 = undefined;
-        for (slots, &names) |slot, *name| name.* = expectedName(state.gpa, project, slot.key) catch |err| return dockerFailure(state.io, err);
+    /// Compose and the contents of its files take no part. Its mounts and
+    /// owners do, because the host can change the directory between attempts
+    /// and removal empties it. An empty `project` means every volume is gone.
+    pub fn verifyRemaining(state: Config, docker: Docker, retired: Config, project: []const u8) VerifyError!Storage {
+        try privateTree(state, retired);
+        if (project.len == 0) return .{ .present = &.{} };
+        var names: [volumes.member.len][]const u8 = undefined;
+        for (volumes.member, &names) |slot, *name| name.* = expectedName(state.gpa, project, slot.key) catch |err| return dockerFailure(state.io, err);
         return checkVolumes(state, docker, project, &names, true) catch |err| return dockerFailure(state.io, err);
     }
 
-    fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8) ![slots.len][]const u8 {
+    fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8) ![volumes.member.len][]const u8 {
         const compose = try members.composeFor(state, member, docker, project);
         const model = try Selected.loadArgs(docker, try compose.args(&.{ "config", "--format", "json" }));
         defer model.deinit();
-        var names: [slots.len][]const u8 = undefined;
-        for (slots, &names) |slot, *name| {
+        try model.onlyVolumes(&volumes.member);
+        var names: [volumes.member.len][]const u8 = undefined;
+        for (volumes.member, &names) |slot, *name| {
             const resolved = try model.mountName(slot.service, slot.target, true);
             if (!eql(u8, resolved, try expectedName(state.gpa, project, slot.key))) return error.UnexpectedVolumeName;
             name.* = resolved;
@@ -364,7 +372,7 @@ pub const Storage = struct {
         var args: std.ArrayList([]const u8) = .empty;
         try args.appendSlice(state.gpa, &.{ "ps", "--all", "--format", "{{.Label \"com.docker.compose.project\"}}!" });
         for (found) |vol| {
-            const slot = for (slots, names) |candidate, name| {
+            const slot = for (volumes.member, names) |candidate, name| {
                 if (eql(u8, vol.Name, name)) break candidate;
             } else return error.ForeignVolume;
             if (!eql(u8, vol.Driver, "local") or
@@ -392,7 +400,7 @@ pub const Storage = struct {
         }
         const left = try self.removeVolumes(state, docker, name);
         var removed = false;
-        if (left.names.len == 0) {
+        if (left.len == 0) {
             removed = true;
             removeStage(state.gpa, state.io, root, stage) catch |err| {
                 if (err == error.Canceled or err == error.OutOfMemory) return err;
@@ -400,61 +408,42 @@ pub const Storage = struct {
                 removed = false;
             };
         }
-        switch (settle(resumed, left.refused, self.present.len, left.names.len, removed)) {
+        switch (settle(left.len, removed)) {
             .deleted => {
                 try state.syncDirectory("bots");
                 return .deleted;
             },
             .directory_remains => return .directory_remains,
-            .unchanged => {
-                try root.renamePreserve(stage, root, name, state.io);
-                try state.syncDirectory("bots");
-                return .unchanged;
-            },
-            .incomplete => return .{ .incomplete = left.names },
+            .incomplete => return .{ .incomplete = left },
         }
     }
 
-    /// The volumes Docker may still hold, and whether its answer to the
-    /// removal that failed was a refusal.
-    const Left = struct { refused: bool, names: Names };
-
-    /// Remove each volume in turn and stop at the first failure.
-    fn removeVolumes(self: Storage, state: Config, docker: Docker, name: []const u8) !Left {
+    /// Remove each volume in turn and stop at the first failure. The rename
+    /// to the retired directory is the commit point, so a failure never
+    /// returns the name: Docker's exit status cannot say the daemon removed
+    /// nothing. Return the volumes Docker may still hold.
+    fn removeVolumes(self: Storage, state: Config, docker: Docker, name: []const u8) !Names {
         // No --force and no compose down --volumes. Let Docker refuse an
         // attached volume even if a container appeared after verification.
         for (self.present) |volume| docker.run(&.{ "volume", "rm", volume }, 60) catch |err| {
             if (err == error.Canceled) return err;
-            const names = volumes.existing(docker, self.present) catch |cause| {
+            log.err(state.io, "docker volume rm {s} for {s} failed ({s})", .{ volume, name, @errorName(err) });
+            return volumes.existing(docker, self.present) catch |cause| {
                 if (cause == error.Canceled or cause == error.OutOfMemory) return cause;
                 log.err(state.io, "could not list the volumes of {s} after a failed removal ({s})", .{ name, @errorName(cause) });
-                return .{ .refused = false, .names = self.present };
+                return self.present;
             };
-            // A timeout or a killed client leaves the daemon free to finish
-            // the removal, and only an exit status is a refusal.
-            return .{ .refused = err == error.DockerCommandFailed, .names = names };
         };
-        return .{ .refused = false, .names = &.{} };
+        return &.{};
     }
 };
 
-test "an outcome restores the name only after a confirmed refusal that removed nothing on a first attempt" {
-    try std.testing.expectEqual(Verdict.deleted, settle(false, true, 3, 0, true));
-    try std.testing.expectEqual(Verdict.deleted, settle(true, false, 0, 0, true));
-    try std.testing.expectEqual(Verdict.unchanged, settle(false, true, 3, 3, true));
-    try std.testing.expectEqual(Verdict.unchanged, settle(false, true, 1, 1, true));
-    try std.testing.expectEqual(Verdict.incomplete, settle(false, true, 3, 2, true));
-    try std.testing.expectEqual(Verdict.incomplete, settle(true, true, 3, 3, true));
-    try std.testing.expectEqual(Verdict.incomplete, settle(true, true, 2, 1, true));
-    // A timeout or an unreadable listing never proves nothing was removed.
-    try std.testing.expectEqual(Verdict.incomplete, settle(false, false, 3, 3, true));
-    try std.testing.expectEqual(Verdict.incomplete, settle(false, false, 1, 1, true));
-}
-
-test "with every volume gone, a directory that stays is its own ending" {
-    try std.testing.expectEqual(Verdict.directory_remains, settle(false, true, 3, 0, false));
-    try std.testing.expectEqual(Verdict.directory_remains, settle(true, false, 0, 0, false));
-    try std.testing.expectEqual(Verdict.incomplete, settle(true, true, 2, 1, false));
+test "an outcome is deleted only when no volume is left and the directory is gone" {
+    try std.testing.expectEqual(Verdict.deleted, settle(0, true));
+    try std.testing.expectEqual(Verdict.directory_remains, settle(0, false));
+    try std.testing.expectEqual(Verdict.incomplete, settle(1, true));
+    try std.testing.expectEqual(Verdict.incomplete, settle(3, true));
+    try std.testing.expectEqual(Verdict.incomplete, settle(2, false));
 }
 
 test "a directory is removable when it is the controller's or writable by it" {

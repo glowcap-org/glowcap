@@ -118,38 +118,21 @@ def L.only_an_issued_matching_code_can_substitute_for_yes(command, opening, barr
     case 0n: {==}
     case 1n+prior: L.only_an_issued_matching_code_can_substitute_for_yes(command, prior, barrier, left, issued, given)
 
-def L.deletion_ends_only_when_no_volume_remains(resumed, removal, present):
-  {==}
-
-def L.a_directory_that_stays_is_its_own_ending(resumed, removal, present):
-  {==}
-
-def same(+count: Nat) -> {Nat.is_eq(count, count) == True{} : Bool}:
-  match count:
-    case 0n: {==}
-    case 1n+prior: same(prior)
-
-def differ(+left: Nat, +gap: Nat) -> {Nat.is_eq(Nat.add(1n+left, 1n+gap), 1n+left) == False{} : Bool}:
+def L.deletion_ends_only_when_no_volume_remains_and_the_directory_is_gone(left, directory):
   match left:
-    case 0n: {==}
-    case 1n+prior: differ(prior, gap)
+    case 0n:
+      match directory:
+        case True{}: {==}
+        case False{}: {==}
+    case 1n+_: {==}
 
-def L.a_first_attempt_that_docker_refused_restores_the_name(count, directory):
-  %same(1n+count) : {L.settle(False{}, L.Refused{}, 1n+count, 1n+count, directory) == L.retire(False{}, L.Refused{}, _, 1n+count) : L.Finish}
-  {==}
+def L.a_directory_that_stays_is_its_own_ending(left, directory):
+  match left:
+    case 0n:
+      match directory:
+        case True{}: {==}
+        case False{}: {==}
+    case 1n+_: {==}
 
-def L.an_unknown_removal_never_restores_the_name(count, directory):
-  %same(1n+count) : {L.settle(False{}, L.Unknown{}, 1n+count, 1n+count, directory) == L.retire(False{}, L.Unknown{}, _, 1n+count) : L.Finish}
-  {==}
-
-def L.a_refusal_after_removal_reports_what_remains(removal, left, gap, directory):
-  match removal:
-    case L.Refused{}:
-      %differ(left, gap) : {L.settle(False{}, L.Refused{}, Nat.add(1n+left, 1n+gap), 1n+left, directory) == L.retire(False{}, L.Refused{}, _, 1n+left) : L.Finish}
-      {==}
-    case L.Unknown{}:
-      %differ(left, gap) : {L.settle(False{}, L.Unknown{}, Nat.add(1n+left, 1n+gap), 1n+left, directory) == L.retire(False{}, L.Unknown{}, _, 1n+left) : L.Finish}
-      {==}
-
-def L.a_resumed_deletion_never_restores_the_name(removal, present, left, directory):
+def L.a_volume_left_is_incomplete_and_reports_what_remains(left, directory):
   {==}

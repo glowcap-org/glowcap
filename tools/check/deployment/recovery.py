@@ -1,7 +1,9 @@
 """Deletion that Docker, the host or a crash interrupts, and the recovery that finishes it."""
 
 import json
+import os
 import shutil
+import sys
 
 from .admin import admin_case, delete_planner, line, run_admin
 
@@ -20,10 +22,17 @@ def refusal_recovery(deploy):
         scenario(deploy, case)
 
 
+def eligibility(deploy):
+    """The controller refuses storage or files it cannot vouch for, and only for that bot."""
+    case = recovery_case(deploy)
+    for scenario in (fourth_volume, unreadable_grant):
+        scenario(deploy, case)
+
+
 def retirement_recovery(deploy):
     """The tree, the client or the directory interrupts a deletion, and delete finishes it."""
     case = recovery_case(deploy)
-    for scenario in (read_only_tree, killed_removal, stripped_directory, directory_remains):
+    for scenario in (read_only_tree, stripped_directory, unreadable_retirement, directory_remains):
         scenario(deploy, case)
 
 
@@ -43,11 +52,11 @@ def removals(calls):
 
 
 def refused_removal(deploy, case):
-    """A refusal that removed nothing restores the name. The owner reads why, and the retry finishes."""
+    """A failed removal retires the name for good. The owner reads where it stands, and a later delete finishes."""
     root = deploy.workspace / "bots"
     planner = delete_planner(deploy)
     case.update(
-        storage={78: "attached", 80: "lost"},
+        storage={78: "attached", 80: "lost", 85: "killed"},
         inbox=[
             line(75, "create iris"),
             line(76, "Permanently delete scout."),
@@ -55,22 +64,30 @@ def refused_removal(deploy, case):
             line(78, "confirm"),
             line(79, "delete iris"),
             line(80, "confirm"),
-            line(81, "status iris"),
-            line(82, "delete iris"),
-            line(83, "confirm"),
-            line(84, "stop bot-admin"),
+            line(81, "list"),
+            line(82, "create iris"),
+            line(83, "status iris"),
+            line(84, "delete iris"),
             line(85, "confirm"),
+            line(86, "delete iris"),
+            line(87, "confirm"),
+            line(88, "stop bot-admin"),
+            line(89, "confirm"),
         ],
     )
     replies, _, calls = run_admin(deploy, case, planner)
     # The planner's proposal reaches the owner's own refusal, never a planning failure.
     assert "host grant" in replies[76] and "couldn't make a plan" not in replies[76], replies
     assert "still uses" in replies[78] and "left the data in place" in replies[78], replies
-    assert "nothing was deleted" in replies[80] and "back under its name" in replies[80], replies
-    assert "iris · stopped" in replies[81], replies
-    assert "Permanently deleted iris" in replies[83], replies
+    # Docker's refusal and a killed client prove nothing about the daemon, so the name stays retired.
+    assert "Deletion of iris is incomplete" in replies[80] and "Send delete iris to finish it" in replies[80], replies
+    assert "back under its name" not in replies[80] and "nothing was deleted" not in replies[80], replies
+    assert "iris · deletion incomplete" in replies[81], replies
+    assert "did not finish" in replies[82] and "did not finish" in replies[83], replies
+    assert "still incomplete" in replies[85] and "host operator" in replies[85] and "controller" in replies[85], replies
+    assert "Permanently deleted iris" in replies[87], replies
     names = removals(calls)
-    assert len(names) == 4 and names[0] == names[1], names
+    assert len(names) == 5 and names[0] == names[1] == names[2], names
     assert not (root / "iris").exists() and not (root / ".deleting-iris").exists()
 
 
@@ -193,32 +210,6 @@ def read_only_tree(deploy, case):
     assert held["code"] != 0 and "Busy" in held["stderr"], held
 
 
-def killed_removal(deploy, case):
-    """A client killed in the first removal proves nothing was removed, so the name stays retired until delete finishes."""
-    root = deploy.workspace / "bots"
-    project = enroll_iris(deploy, case, 140)
-    case.update(
-        storage={142: "killed"},
-        inbox=[
-            line(141, "delete iris"),
-            line(142, "confirm"),
-            line(143, "list"),
-            line(144, "delete iris"),
-            line(145, "confirm"),
-            line(146, "stop bot-admin"),
-            line(147, "confirm"),
-        ],
-    )
-    replies, _, calls = run_admin(deploy, case)
-    assert "incomplete" in replies[142] and "back under its name" not in replies[142], replies
-    assert "iris · deletion incomplete" in replies[143], replies
-    assert "Permanently deleted iris" in replies[145], replies
-    assert removals(calls) == [
-        project + "_" + key for key in ("bot-state", "bot-state", "bot-home", "session-state")
-    ], calls
-    assert not (root / "iris").exists() and not (root / ".deleting-iris").exists()
-
-
 def stripped_directory(deploy, case):
     """A deletion resumes from project-id alone, however much else the host or an earlier attempt removed."""
     root = deploy.workspace / "bots"
@@ -267,6 +258,7 @@ def directory_remains(deploy, case):
     try:
         replies, _, _ = run_admin(deploy, case)
         status = deploy.call("bots", "status").stdout
+        named = deploy.call("bots", "status", "iris").stdout
     finally:
         root.chmod(0o700)
         case.pop("rm_chmod")
@@ -274,6 +266,7 @@ def directory_remains(deploy, case):
     assert "host operator" in replies[184] and "Send delete iris" in replies[184], replies
     assert "iris · deletion incomplete" in replies[185], replies
     assert "iris\n  deletion incomplete. Send delete iris to bot-admin" in status, status
+    assert named.startswith("iris\n  deletion incomplete.") and status.endswith(named), (named, status)
     case.update(
         inbox=[
             line(188, "delete iris"),
@@ -286,3 +279,97 @@ def directory_remains(deploy, case):
     replies, _, calls = run_admin(deploy, case)
     assert "Permanently deleted iris" in replies[189], replies
     assert not removals(calls) and not (root / ".deleting-iris").exists(), replies
+
+
+def unreadable_grant(deploy, case):
+    """A bot whose files the controller cannot read is not deletable, and every other request still works."""
+    if os.geteuid() == 0:
+        return  # Root reads a mode 0000 file.
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 200)
+    case.update(inbox=[line(203, "create wren"), line(204, "stop bot-admin"), line(205, "confirm")])
+    run_admin(deploy, case)
+    seen = deploy.scratch / "unreadable-request.json"
+    planner = deploy.scratch / "unreadable fixture"
+    planner.write_text(
+        f"#!{sys.executable}\nimport sys\nopen({str(seen)!r}, 'w').write(sys.stdin.read())\nprint('SAY Nothing to change.')\n"
+    )
+    planner.chmod(0o700)
+    settings = root / "iris/bot.env"
+    settings.chmod(0o000)
+    case.update(
+        inbox=[
+            line(206, "delete iris"),
+            line(207, "status iris"),
+            line(208, "list"),
+            line(209, "How are my bots?"),
+            line(210, "delete wren"),
+            line(211, "cancel"),
+            line(212, "remove iris"),
+            line(213, "confirm"),
+            line(214, "stop bot-admin"),
+            line(215, "confirm"),
+        ]
+    )
+    try:
+        replies, _, calls = run_admin(deploy, case, planner)
+    finally:
+        settings.chmod(0o600)
+    assert "couldn't read this bot" in replies[206] and "host operator" in replies[206], replies
+    assert "Send confirm" not in replies[206], replies
+    assert "iris · idle" in replies[207] and "iris · idle" in replies[208] and "wren · idle" in replies[208], replies
+    tools = json.loads(seen.read_text())["tools"]
+    assert tools["delete"] == ["wren"] and "iris" in tools["active"], tools
+    assert "Send confirm" in replies[210], replies
+    assert "Archived iris" in replies[213], replies
+    assert not removals(calls) and (root / "iris").exists() and (root / "wren").exists(), calls
+
+
+def unreadable_retirement(deploy, case):
+    """Resuming walks the retired directory before it removes anything, so a folder the host locked refuses first."""
+    if os.geteuid() == 0:
+        return  # Root searches a mode 0000 folder.
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 220)
+    staged = root / ".deleting-iris"
+    (root / "iris").rename(staged)
+    locked = staged / "agent-home/locked"
+    locked.mkdir(mode=0o000)
+    case.update(
+        inbox=[line(223, "delete iris"), line(224, "confirm"), line(225, "stop bot-admin"), line(226, "confirm")]
+    )
+    try:
+        replies, _, calls = run_admin(deploy, case)
+    finally:
+        if locked.exists():
+            locked.chmod(0o700)
+    assert "couldn't read all of this bot's files" in replies[224], replies
+    assert "still incomplete" in replies[224] and "host operator" in replies[224], replies
+    assert not removals(calls) and staged.exists(), calls
+    locked.rmdir()
+    case.update(
+        inbox=[line(227, "delete iris"), line(228, "confirm"), line(229, "stop bot-admin"), line(230, "confirm")]
+    )
+    replies, _, _ = run_admin(deploy, case)
+    assert "Permanently deleted iris" in replies[228] and not staged.exists(), replies
+
+
+def fourth_volume(deploy, case):
+    """A model that declares a named volume beyond the three private ones refuses before anything is removed."""
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 240)
+    case.update(
+        storage={243: "extra"},
+        inbox=[
+            line(242, "delete iris"),
+            line(243, "confirm"),
+            line(244, "delete iris"),
+            line(245, "confirm"),
+            line(246, "stop bot-admin"),
+            line(247, "confirm"),
+        ],
+    )
+    replies, _, _ = run_admin(deploy, case)
+    assert "private volumes named for its project" in replies[243] and "Nothing changed" in replies[243], replies
+    assert "Permanently deleted iris" in replies[245], replies
+    assert not (root / "iris").exists()

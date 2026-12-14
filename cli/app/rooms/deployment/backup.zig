@@ -81,13 +81,19 @@ pub fn plan(state: Config, docker: Docker, parsed: *Parsed) !void {
     }
 }
 
+const member_mounts = blk: {
+    var pairs: [volumes.member.len][2][]const u8 = undefined;
+    for (volumes.member, &pairs) |slot, *pair| pair.* = .{ slot.service, slot.target };
+    break :blk pairs;
+};
+
 fn describe(docker: Docker, project: Project, existing: std.StringHashMapUnmanaged(void), manifest: *std.ArrayList(u8)) !void {
     const model = project.selected.parsed.value;
     const owner = project.owner;
     const named = !std.mem.eql(u8, owner, "@base");
     if (named) try manifest.print(docker.gpa, "member\t{s}\t-\t-\t-\n", .{owner});
     const required: []const [2][]const u8 = if (named)
-        &.{ .{ "member-session", "/session-state" }, .{ "bot", "/bot-state" }, .{ "bot", "/bot-state/home" } }
+        &member_mounts
     else
         &.{ .{ "directory", "/state" }, .{ "session", "/session-state" } };
     for (required) |entry| {
