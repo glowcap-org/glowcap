@@ -146,6 +146,7 @@ def run_admin(deploy, case, planner=None):
             verb = next(arg for arg in args if arg in ("up", "down", "stop"))
             lifecycle.append((current, str(member), verb))
     case["running"] = final["running"]
+    case["removed"] = final.get("removed", [])
     return replies, lifecycle, calls
 
 
@@ -316,9 +317,10 @@ def admin_deletion(deploy):
     planner.write_text(
         f"#!{sys.executable}\n"
         "import json, sys\n"
-        "offer = json.load(sys.stdin)['tools']\n"
+        "request = json.load(sys.stdin)\n"
+        "offer = request['tools']\n"
         "assert offer['delete'] == ['iris'] and 'scout' in offer['active']\n"
-        "print('PLAN delete iris')\n"
+        "print('PLAN delete ' + ('scout' if 'scout' in request['message'] else 'iris'))\n"
     )
     planner.chmod(0o700)
     case.update(
@@ -357,7 +359,13 @@ def admin_deletion(deploy):
     assert "No matching" in replies[52] and all("Send confirm" not in replies[i] for i in (53, 54)), replies
     assert "permanently" in replies[55] and "exact confirmation code" in replies[56], replies
     assert "No matching" in replies[57] and "enrollment changed" in replies[59], replies
-    assert all("verify three private volumes" in replies[i] for i in case["storage"]), replies
+    causes = {
+        61: "private volumes named for its project",
+        63: "other labels",
+        65: "still uses",
+        67: "private volumes named",
+    }
+    assert all(causes[i] in replies[i] and "Nothing changed" in replies[i] for i in case["storage"]), replies
     assert "Archived iris" in replies[69] and "Permanently deleted iris" in replies[71], replies
     assert "Unknown bot" in replies[72] and not iris.exists()
     assert (root / "scout/project-id").exists()
@@ -365,28 +373,140 @@ def admin_deletion(deploy):
     project = "glowcap-member-iris-" + "b" * 32
     removed = [a for a in calls if a[:2] == ["volume", "rm"]]
     assert removed == [["volume", "rm", f"{project}_{key}"] for key in ("bot-state", "bot-home", "session-state")]
+    refused_removal(deploy, case)
+
+
+def enroll_iris(deploy, case, first):
+    """Create iris through the inbox and return its Compose project."""
+    case.update(
+        storage={},
+        missing=[],
+        inbox=[line(first, "create iris"), line(first + 1, "stop bot-admin"), line(first + 2, "confirm")],
+    )
+    run_admin(deploy, case)
+    return "glowcap-member-iris-" + (deploy.workspace / "bots/iris/project-id").read_text()
+
+
+def removals(calls):
+    return [a[2] for a in calls if a[:2] == ["volume", "rm"]]
+
+
+def refused_removal(deploy, case):
+    """A refusal that removed nothing restores the name. The owner reads why, and the retry finishes."""
+    root = deploy.workspace / "bots"
+    planner = deploy.scratch / "delete fixture"
+    case.update(
+        storage={78: "attached", 80: "lost"},
+        inbox=[
+            line(75, "create iris"),
+            line(76, "Permanently delete scout."),
+            line(77, "delete iris"),
+            line(78, "confirm"),
+            line(79, "delete iris"),
+            line(80, "confirm"),
+            line(81, "status iris"),
+            line(82, "delete iris"),
+            line(83, "confirm"),
+            line(84, "stop bot-admin"),
+            line(85, "confirm"),
+        ],
+    )
+    replies, _, calls = run_admin(deploy, case, planner)
+    # The planner's proposal reaches the owner's own refusal, never a planning failure.
+    assert "host grant" in replies[76] and "couldn't make a plan" not in replies[76], replies
+    assert "still uses" in replies[78] and "left the data in place" in replies[78], replies
+    assert "nothing was deleted" in replies[80] and "back under its name" in replies[80], replies
+    assert "iris · stopped" in replies[81], replies
+    assert "Permanently deleted iris" in replies[83], replies
+    names = removals(calls)
+    assert len(names) == 4 and names[0] == names[1], names
+    assert not (root / "iris").exists() and not (root / ".deleting-iris").exists()
+    one_volume(deploy, case)
+
+
+def one_volume(deploy, case):
+    """Creation can fail before Compose makes every volume. Only the volumes that exist are verified and removed."""
+    root = deploy.workspace / "bots"
+    project = enroll_iris(deploy, case, 86)
+    # A grant written with echo ends in a newline.
+    (root / "iris/admin-delete").write_text((root / "iris/project-id").read_text() + "\n")
+    case.update(
+        missing=["bot-home", "session-state"],
+        inbox=[line(89, "delete iris"), line(90, "confirm"), line(91, "stop bot-admin"), line(92, "confirm")],
+    )
+    replies, _, calls = run_admin(deploy, case)
+    assert "Permanently deleted iris" in replies[90], replies
+    assert removals(calls) == [project + "_bot-state"], calls
+    assert not (root / "iris").exists() and not (root / ".deleting-iris").exists()
+    no_volumes(deploy, case)
+
+
+def no_volumes(deploy, case):
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 93)
+    case.update(
+        missing=["bot-state", "bot-home", "session-state"],
+        inbox=[line(96, "delete iris"), line(97, "confirm"), line(98, "stop bot-admin"), line(99, "confirm")],
+    )
+    replies, _, calls = run_admin(deploy, case)
+    assert "Permanently deleted iris" in replies[97], replies
+    assert not removals(calls) and not (root / "iris").exists() and not (root / ".deleting-iris").exists()
     interrupted_deletion(deploy, case)
 
 
 def interrupted_deletion(deploy, case):
-    """A lost volume receipt reserves the name until the host finishes cleanup."""
+    """A deletion that stopped after retiring the directory shows in list and status, reserves the name, and finishes by delete."""
     root = deploy.workspace / "bots"
+    project = enroll_iris(deploy, case, 100)
+    # The process died after the rename and after removing one volume.
+    (root / "iris").rename(root / ".deleting-iris")
     case.update(
-        storage={77: "attached", 79: "lost"},
+        removed=[project + "_bot-state"],
         inbox=[
-            line(75, "create iris"),
-            line(76, "delete iris"),
-            line(77, "confirm"),
-            line(78, "delete iris"),
-            line(79, "confirm"),
-            line(80, "create iris"),
-            line(81, "stop bot-admin"),
-            line(82, "confirm"),
+            line(103, "list"),
+            line(104, "status iris"),
+            line(105, "create iris"),
+            line(106, "delete iris"),
+            line(107, "confirm"),
+            line(108, "list"),
+            line(109, "stop bot-admin"),
+            line(110, "confirm"),
+        ],
+    )
+    assert "delete iris" in deploy.call("bots", "init", "iris", ok=False).stderr
+    replies, lifecycle, calls = run_admin(deploy, case)
+    assert "iris · deletion incomplete. Send delete iris to finish it." in replies[103], replies
+    assert "did not finish" in replies[104] and "did not finish" in replies[105], replies
+    assert not (root / "iris").exists()
+    assert "Permanently deleted iris" in replies[107], replies
+    assert removals(calls) == [project + "_bot-home", project + "_session-state"], calls
+    assert "iris" not in replies[108] and not (root / ".deleting-iris").exists(), replies
+    assert lifecycle == [(110, "bot-admin", "down")], lifecycle
+    partial_removal(deploy, case)
+
+
+def partial_removal(deploy, case):
+    """A refusal after some volumes went reports what remains, and a later delete finishes."""
+    root = deploy.workspace / "bots"
+    project = enroll_iris(deploy, case, 111)
+    case.update(
+        storage={115: "partial"},
+        inbox=[
+            line(114, "delete iris"),
+            line(115, "confirm"),
+            line(116, "list"),
+            line(117, "delete iris"),
+            line(118, "confirm"),
+            line(119, "stop bot-admin"),
+            line(120, "confirm"),
         ],
     )
     replies, _, calls = run_admin(deploy, case)
-    assert "left the data in place" in replies[77] and "incomplete" in replies[79], replies
-    assert len([a for a in calls if a[:2] == ["volume", "rm"]]) == 1
-    assert "incomplete" in replies[80] and (root / ".deleting-iris/project-id").exists()
-    assert ".deleting-iris" in deploy.call("bots", "init", "iris", ok=False).stderr
-    assert not (root / "iris").exists()
+    assert "incomplete" in replies[115] and project + "_bot-home" in replies[115], replies
+    assert project + "_bot-state" not in replies[115], replies
+    assert "iris · deletion incomplete" in replies[116], replies
+    assert "Permanently deleted iris" in replies[118], replies
+    assert removals(calls) == [project + "_" + key for key in ("bot-state", "bot-home", "bot-home", "session-state")], (
+        calls
+    )
+    assert not (root / ".deleting-iris").exists()

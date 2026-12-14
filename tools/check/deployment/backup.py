@@ -1,5 +1,6 @@
 """Run the published backup recipe against stopped, prepared and restored members."""
 
+import fcntl
 import json
 import subprocess
 import sys
@@ -199,6 +200,7 @@ else:
     inbox = waiting / "admin-inbox"
     inbox.touch()
     assert "volume\twaiting\tmember-session:/session-state" in deploy.call("backup-plan").stdout
+    plan_under_lock(deploy)
     session_volume.rmdir()
     assert "MissingDeploymentVolume" in deploy.call("backup-plan", ok=False).stderr
     inbox.unlink()
@@ -207,3 +209,13 @@ else:
     assert "MemberAlreadyStarted" in deploy.call("backup-plan", "--files-only", "waiting", ok=False).stderr
     (scout / "project-id").unlink()
     assert "BotProjectMissing" in deploy.call("backup-plan", ok=False).stderr
+
+
+def plan_under_lock(deploy):
+    """The plan waits out an operation holding the deployment lock, such as a deletion."""
+    with (deploy.workspace / "lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        assert "member-session:/session-state" in deploy.call("backup-plan").stdout
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert "Busy" in deploy.call("backup-plan", ok=False).stderr
+    assert "member-session:/session-state" in deploy.call("backup-plan").stdout

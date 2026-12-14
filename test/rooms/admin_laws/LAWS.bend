@@ -237,3 +237,49 @@ law both_observations_must_establish_no_work:
   for +first: Snapshot
   for +last: Snapshot
   {take_down(first,last) == Bool.and(quiet(first),quiet(last)) : Bool}
+
+# Deletion renames the bot's directory out of its name, removes the volumes
+# that exist, then removes the directory. Present counts the volumes found
+# at verification. Left counts those Docker still holds after a refusal.
+# A resumed deletion starts from the renamed directory, so an earlier
+# attempt may already have removed volumes. Docker's answer is an input.
+type Finish is Data:
+  Deleted{}
+  Unchanged{}
+  Incomplete{left: Nat}
+
+def retire(resumed: Bool, +nothing_removed: Bool, +left: Nat) -> Finish:
+  match resumed nothing_removed:
+    case False{} True{}: Unchanged{}
+    case _ _: Incomplete{left}
+
+def settle(resumed: Bool, +present: Nat, +left: Nat) -> Finish:
+  match left:
+    case 0n: Deleted{}
+    case 1n+_: retire(resumed, Nat.is_eq(present, left), left)
+
+# A bot with no volume left is gone, however many were present and whether
+# or not this attempt resumed an earlier one.
+law deletion_ends_only_when_no_volume_remains:
+  for +resumed: Bool
+  for +present: Nat
+  {settle(resumed, present, 0n) == Deleted{} : Finish}
+
+# The name returns only when the first attempt removed nothing. A bot that
+# held fewer than three volumes restores the same way.
+law a_first_attempt_that_removed_nothing_restores_the_name:
+  for +count: Nat
+  {settle(False{}, 1n+count, 1n+count) == Unchanged{} : Finish}
+
+# After any removal the name stays retired and the owner reads what remains.
+law a_refusal_after_removal_reports_what_remains:
+  for +left: Nat
+  for +gap: Nat
+  {settle(False{}, Nat.add(1n+left, 1n+gap), 1n+left) == Incomplete{1n+left} : Finish}
+
+# A resumed deletion has no unchanged outcome. Restoring the name could
+# revive a bot whose volumes an earlier attempt already removed.
+law a_resumed_deletion_never_restores_the_name:
+  for +present: Nat
+  for +left: Nat
+  {settle(True{}, present, 1n+left) == Incomplete{1n+left} : Finish}

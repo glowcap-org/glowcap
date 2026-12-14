@@ -106,6 +106,10 @@ pub fn list(state: Config, docker: Docker) ![]const u8 {
         }
         try out.writer.print("{s} · {s}\n", .{ name, status });
     }
+    for (try members.staged(state)) |name| {
+        if (out.written().len > 8000) break;
+        try out.writer.print("{s} · deletion incomplete. Send delete {s} to finish it.\n", .{ name, name });
+    }
     if (out.written().len == 0) return "No managed bots. Send create NAME [as ROLE] to add one.";
     return out.written();
 }
@@ -216,21 +220,25 @@ pub const Target = struct {
     project: []const u8,
     access: Mode,
     deletable: bool,
+    /// Deletion started and left `bots/.deleting-NAME`. Only `delete` applies.
+    staged: bool = false,
 };
 
 pub fn target(state: Config, name: []const u8) !?Target {
     if (!members.validName(name) or eql(u8, name, "bot-admin")) return null;
-    const member = child(state, name) catch |err| switch (err) {
+    const staged = try members.deleting(state, name);
+    const directory = if (staged) try members.stagedName(state.gpa, name) else name;
+    const member = child(state, directory) catch |err| switch (err) {
         error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
         else => return err,
     };
     defer member.dir.close(state.io);
     const access = try mode(member) orelse return null;
-    const project = members.projectName(state, name) catch |err| switch (err) {
+    const project = members.projectIn(state, directory, name) catch |err| switch (err) {
         error.InvalidBotProject, error.BotNotInitialized => return null,
         else => return err,
     };
-    return .{ .project = project, .access = access, .deletable = try deletion.granted(state, member) };
+    return .{ .project = project, .access = access, .deletable = try deletion.granted(state, member), .staged = staged };
 }
 
 fn stillGranted(state: Config, name: []const u8, project: []const u8) !bool {
@@ -238,12 +246,23 @@ fn stillGranted(state: Config, name: []const u8, project: []const u8) !bool {
     return item.deletable and eql(u8, project, item.project);
 }
 
+fn incomplete(state: Config, name: []const u8) ![]const u8 {
+    return state.gpa.print("Deleting {s} did not finish. Send delete {s} to finish it.", .{ name, name });
+}
+
+fn joined(gpa: std.mem.Allocator, names: []const []const u8) ![]const u8 {
+    return std.mem.join(gpa, ", ", names);
+}
+
 /// The only path to permanent removal requires a project bound to an
 /// approved code. Keep ordinary commands unable to reach this operation.
+/// A name left half deleted resumes from its staged directory.
 pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {
     const state = inbox.state;
     const docker = inbox.docker;
-    if (!try stillGranted(state, name, project)) return withdrawn;
+    const item = try target(state, name) orelse return withdrawn;
+    if (!item.deletable or !eql(u8, project, item.project)) return withdrawn;
+    if (item.staged) return resumeErase(inbox, dm, name, project);
     const member = try child(state, name);
     defer member.dir.close(state.io);
     const initial = try health(state, docker, member, name);
@@ -256,7 +275,7 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     _ = deletion.Storage.verify(state, docker, member, project, false) catch |err| {
         if (err == error.Canceled or err == error.OutOfMemory) return err;
         log.err(state.io, "cannot verify private volumes for {s} ({s})", .{ name, @errorName(err) });
-        return "I couldn’t verify three private volumes. Nothing changed. Ask the host operator to check the storage.";
+        return state.gpa.print("{s} Nothing changed. Ask the host operator to check the storage.", .{deletion.refusal(err)});
     };
     switch (try health(state, docker, member, name)) {
         .busy => return busy,
@@ -270,23 +289,50 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     const storage = deletion.Storage.verify(state, docker, member, project, true) catch |err| {
         if (err == error.Canceled) return err;
         log.err(state.io, "cannot verify detached volumes for {s} ({s})", .{ name, @errorName(err) });
-        return "The bot stopped, but I couldn’t verify exclusive use of its volumes. I left the data in place.";
+        return state.gpa.print("The bot stopped. {s} I left the data in place.", .{deletion.refusal(err)});
     };
     if (!try stillGranted(state, name, project)) return "This project changed after stopping. I left the data in place.";
-    storage.erase(state, docker, name, project) catch |err| {
+    return conclude(inbox, name, storage, false);
+}
+
+fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {
+    const state = inbox.state;
+    try inbox.reply(dm, try state.gpa.print("Finishing the deletion of {s}…", .{name}));
+    const member = try child(state, try members.stagedName(state.gpa, name));
+    defer member.dir.close(state.io);
+    const storage = deletion.Storage.verify(state, inbox.docker, member, project, true) catch |err| {
+        if (err == error.Canceled or err == error.OutOfMemory) return err;
+        log.err(state.io, "cannot verify the remaining volumes of {s} ({s})", .{ name, @errorName(err) });
+        return state.gpa.print("{s} Deletion is still incomplete and I left the data in place. Ask the host operator to check the storage.", .{deletion.refusal(err)});
+    };
+    return conclude(inbox, name, storage, true);
+}
+
+fn conclude(inbox: admin.Inbox, name: []const u8, storage: deletion.Storage, resumed: bool) ![]const u8 {
+    const state = inbox.state;
+    const finish = storage.erase(state, inbox.docker, name, resumed) catch |err| {
         if (err == error.Canceled) return err;
         log.err(state.io, "deleting {s} failed ({s})", .{ name, @errorName(err) });
-        return "Deletion may be incomplete. Ask the host operator to check the remaining files and volumes before reusing the name.";
+        return state.gpa.print("Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it.", .{ name, name });
     };
-    inbox.history.archived(name);
-    return state.gpa.print("Permanently deleted {s} and its local data. Backups and other people’s message history are unchanged.", .{name});
+    switch (finish) {
+        .deleted => {
+            inbox.history.archived(name);
+            return state.gpa.print("Permanently deleted {s} and its local data. Backups and other people’s message history are unchanged.", .{name});
+        },
+        .unchanged => return state.gpa.print("Docker refused to remove {s}’s volumes, so nothing was deleted. {s} is back under its name and stopped. Send start {s} to run it, or try delete again.", .{ name, name, name }),
+        .incomplete => |left| return state.gpa.print("Deletion of {s} is incomplete. Docker still holds {s}. Send delete {s} to finish it.", .{ name, try joined(state.gpa, left), name }),
+    }
 }
 
 /// Both a direct status request and a planner lookup see the same public
 /// assignment. Local instructions and private conversations stay on the host.
 pub fn inspect(state: Config, docker: Docker, name: []const u8) ![]const u8 {
     if (!members.validName(name)) return error.InvalidAdminAction;
-    if (!try state.exists(try state.gpa.print("bots/{s}", .{name}))) return "Unknown bot. Send list to see managed names.";
+    if (!try state.exists(try state.gpa.print("bots/{s}", .{name}))) {
+        if (try members.deleting(state, name)) return incomplete(state, name);
+        return "Unknown bot. Send list to see managed names.";
+    }
     const member = try child(state, name);
     defer member.dir.close(state.io);
     const access = try mode(member) orelse return "This member is outside my management permissions.";
@@ -306,7 +352,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     const path = try state.gpa.print("bots/{s}", .{name});
     const exists = try state.exists(path);
     if (cmd.action == .create) {
-        if (try members.deleting(state, name)) return "Deletion is incomplete. Ask the host operator to finish cleanup before reusing the name.";
+        if (try members.deleting(state, name)) return incomplete(state, name);
         if (exists) return "That name is already reserved. Send list to check your bots.";
         if (try duplicate(state, cmd.role)) |other| return state.gpa.print(
             "{s} already has that assignment. To add a second bot, send create {s} without a role, then role {s} as ROLE.",
@@ -320,7 +366,10 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
         try enroll(state, name, template, cmd.role);
         // Registration owns the identity even if joining a room needs a retry.
         inbox.history.focus(name);
-    } else if (!exists) return "Unknown bot. Send list to see managed names.";
+    } else if (!exists) {
+        if (try members.deleting(state, name)) return incomplete(state, name);
+        return "Unknown bot. Send list to see managed names.";
+    }
     const member = try child(state, name);
     defer member.dir.close(state.io);
     const access = try mode(member) orelse return "This member is outside my management permissions.";

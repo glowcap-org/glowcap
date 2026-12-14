@@ -238,7 +238,7 @@ The controller gives each bot it creates a separate deletion grant in `admin-del
 Remove that file to keep the bot restorable. Older bots and members you enrolled yourself start without this grant.
 
 Only grant deletion if the entire member directory and all three volumes belong exclusively to that bot.
-After checking the [backup plan](backup.md), copy that member’s `project-id` to `admin-delete` in the same directory.
+After checking the [backup plan](backup.md), write that member’s `project-id` to `admin-delete` in the same directory. A trailing newline is fine.
 Leave the grant off if you mount host data there.
 
 Use the host to delete members with a Compose override, a custom work directory, additional files in the project directory or shared storage.
@@ -334,9 +334,17 @@ If a bot is busy or its status is unreadable, `bot-admin` leaves it running.
 
 ### Recover or stop
 
-Permanent deletion removes the member directory and the bot’s three private Docker volumes.
+Permanent deletion removes the member directory and the bot’s private Docker volumes. A bot whose creation failed can hold fewer than three, and deletion removes the ones that exist.
 Backups and messages held by other participants stay in place.
-If deletion stops partway through, check the host log for the retired directory under `bots/.deleting-NAME`. Check which volumes remain and finish cleanup on the host before reusing the name.
+
+If Docker refuses to remove the first volume, nothing is deleted and the bot is back under its name, stopped.
+If deletion stops after that point, `list` and `status iris` show the name as deletion incomplete, and `create iris` refuses until it finishes.
+Send `delete iris` and confirm with the new code. The controller checks the volumes that remain, removes them and then removes the retired directory.
+
+To finish on the host instead, remove the volumes named `PROJECT_bot-state`, `PROJECT_bot-home` and `PROJECT_session-state`
+where `PROJECT` is `glowcap-member-iris-` followed by the id in `bots/.deleting-iris/project-id`. Then remove `bots/.deleting-iris`.
+
+`backup-plan` reports the deployment busy while a deletion runs. Run it again afterward.
 
 If a reply is lost, send `list` before retrying. Each request is marked read before work begins.
 If a new bot fails to start, check its files, sign-in and room access on the host.

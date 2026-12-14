@@ -207,7 +207,13 @@ pub fn composeFor(state: Config, member: Config, docker: Docker, project: []cons
 }
 
 pub fn projectName(state: Config, nick: []const u8) ![]const u8 {
-    const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", nick, "project-id" });
+    return projectIn(state, nick, nick);
+}
+
+/// The project of `nick` whose files sit in `bots/DIRECTORY`, which is the
+/// staged directory while a deletion is unfinished.
+pub fn projectIn(state: Config, directory: []const u8, nick: []const u8) ![]const u8 {
+    const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", directory, "project-id" });
     const id = try state.read(path) orelse return error.BotNotInitialized;
     if (id.len != 32 or !isHex(id)) return error.InvalidBotProject;
     return state.gpa.print("glowcap-member-{s}-{s}", .{ nick, id });
@@ -252,13 +258,39 @@ fn checkProject(member: Config) !void {
     }
 }
 
+const staged_prefix = ".deleting-";
+
+/// A deletion renames `bots/NAME` to this directory before it removes any
+/// volume, so the directory is the durable record that deletion is unfinished.
+pub fn stagedName(gpa: std.mem.Allocator, nick: []const u8) ![]const u8 {
+    return std.mem.concat(gpa, u8, &.{ staged_prefix, nick });
+}
+
 pub fn deleting(state: Config, nick: []const u8) !bool {
-    return state.exists(try state.gpa.print("bots/.deleting-{s}", .{nick}));
+    return state.exists(try std.Io.Dir.path.join(state.gpa, &.{ "bots", try stagedName(state.gpa, nick) }));
+}
+
+/// The names whose deletion started and did not finish, in order.
+pub fn staged(state: Config) ![]const []const u8 {
+    const dir = state.dir.openDir(state.io, "bots", .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return &.{},
+        else => return err,
+    };
+    defer dir.close(state.io);
+    var entries = dir.iterate();
+    var names: std.ArrayList([]const u8) = .empty;
+    while (try entries.next(state.io)) |entry| {
+        if (entry.kind != .directory or !std.mem.startsWith(u8, entry.name, staged_prefix)) continue;
+        const nick = entry.name[staged_prefix.len..];
+        if (validName(nick)) try names.append(state.gpa, try state.gpa.dupe(u8, nick));
+    }
+    std.mem.sort([]const u8, names.items, {}, alphabetical);
+    return names.items;
 }
 
 fn checkSaved(state: Config, nick: []const u8) !void {
     if (try deleting(state, nick)) {
-        log.err(state.io, "finish deletion of bots/.deleting-{s} and its volumes before reusing this name", .{nick});
+        log.err(state.io, "deleting {s} did not finish. Send delete {s} to bot-admin, or remove its volumes and bots/{s}{s} on the host, before reusing the name", .{ nick, nick, staged_prefix, nick });
         return error.BotDeletionIncomplete;
     }
     const path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, "bots", nick });

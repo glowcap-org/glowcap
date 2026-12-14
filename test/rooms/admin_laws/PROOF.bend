@@ -117,3 +117,27 @@ def L.only_an_issued_matching_code_can_substitute_for_yes(command, opening, barr
   match opening:
     case 0n: {==}
     case 1n+prior: L.only_an_issued_matching_code_can_substitute_for_yes(command, prior, barrier, left, issued, given)
+
+def L.deletion_ends_only_when_no_volume_remains(resumed, present):
+  {==}
+
+def same(+count: Nat) -> {Nat.is_eq(count, count) == True{} : Bool}:
+  match count:
+    case 0n: {==}
+    case 1n+prior: same(prior)
+
+def differ(+left: Nat, +gap: Nat) -> {Nat.is_eq(Nat.add(1n+left, 1n+gap), 1n+left) == False{} : Bool}:
+  match left:
+    case 0n: {==}
+    case 1n+prior: differ(prior, gap)
+
+def L.a_first_attempt_that_removed_nothing_restores_the_name(count):
+  %same(1n+count) : {L.settle(False{}, 1n+count, 1n+count) == L.retire(False{}, _, 1n+count) : L.Finish}
+  {==}
+
+def L.a_refusal_after_removal_reports_what_remains(left, gap):
+  %differ(left, gap) : {L.settle(False{}, Nat.add(1n+left, 1n+gap), 1n+left) == L.retire(False{}, _, 1n+left) : L.Finish}
+  {==}
+
+def L.a_resumed_deletion_never_restores_the_name(present, left):
+  {==}

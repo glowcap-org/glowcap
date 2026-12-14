@@ -14,7 +14,7 @@ Releases before 0.1.7 are in the
 ### Added
 
 - Rooms bot operators can use `--workdir` to keep one project directory across rooms and DMs. Use `--session-scope bot` separately to carry the agent's session between conversations. Upgrade the bot, its Rooms session host, and the Rooms page together before enabling shared sessions. [Set up a shared agent](docs/rooms/bot.md#carry-one-agent-session)
-- `bots admin` can permanently delete a bot by DM, after the host grants deletion in `admin-delete` and the owner sends a fresh `confirm CODE`. The planner receives a `tools` field listing the names it may act on. [Manage bots from a DM](apps/rooms/web/deploy/members.md#manage-bots-from-a-dm)
+- `bots admin` can permanently delete a bot by DM with `delete NAME` and a fresh `confirm CODE`. Bots that bot-admin creates carry the deletion grant from creation. For any other bot, the host grants deletion by writing its `project-id` to `admin-delete`. A deletion that stops partway shows as deletion incomplete in `list` and finishes with `delete NAME`. The planner receives a `tools` field listing the names it may act on. [Manage bots from a DM](apps/rooms/web/deploy/members.md#manage-bots-from-a-dm)
 
 ### Changed
 

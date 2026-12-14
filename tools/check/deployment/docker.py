@@ -20,7 +20,17 @@ if 'ADMIN_SCENARIO' in os.environ:
     scenario = pathlib.Path(os.environ['ADMIN_SCENARIO'])
     case = json.loads(scenario.read_text())
     storage = case.get('storage', {}).get(str(case.get('current')))
+    removed = case.setdefault('removed', [])
+    def present(name):
+        return name not in removed and name.rsplit('_', 1)[1] not in case.get('missing', [])
+    if a[:3] == ['volume', 'ls', '--quiet']:
+        for expr in a[4::2]:
+            if present(expr.removeprefix('name=')): print(expr.removeprefix('name='))
+        sys.exit(0)
     if a[:2] == ['volume', 'inspect']:
+        if not all(present(name) for name in a[2:]):
+            print('Error: No such volume', file=sys.stderr)
+            sys.exit(1)
         volumes = []
         for name in a[2:]:
             project, key = name.split('_')
@@ -30,8 +40,14 @@ if 'ADMIN_SCENARIO' in os.environ:
             volumes[-1]['Labels']['com.docker.compose.project'] = 'other'
         print(json.dumps(volumes))
         sys.exit(0)
-    if a[:2] == ['volume', 'rm'] and storage == 'lost':
-        sys.exit(1)
+    if a[:2] == ['volume', 'rm']:
+        siblings = [name for name in removed if name.startswith(a[2].rsplit('_', 1)[0] + '_')]
+        # `lost` refuses every removal. `partial` refuses after the first.
+        if storage == 'lost' or (storage == 'partial' and siblings):
+            sys.exit(1)
+        removed.append(a[2])
+        scenario.write_text(json.dumps(case))
+        sys.exit(0)
     if a[:3] == ['ps', '--all', '--format'] and storage == 'attached':
         print(a[-1].split('=')[1].split('_')[0] + '!')
         sys.exit(0)

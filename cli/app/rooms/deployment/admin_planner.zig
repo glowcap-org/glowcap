@@ -17,6 +17,7 @@ const prompt =
     \\Remove archives a bot with its identity and files. Restore brings it back. Delete permanently erases managed bot state and needs a fresh owner code.
     \\Use only the current tools. With null tools, only SAY is available. CHECK requires check and an active or archived name.
     \\Create requires create. Restore applies to archived names, delete only to names in delete, and other changes only to active names.
+    \\A bot marked deletion incomplete is finished with delete.
     \\A reply with extra conditions is a question, not approval. Explain what is possible. Only the owner can approve.
     \\For changes use PLAN followed by one of these commands:
     \\create NAME as ROLE, role NAME as ROLE, give NAME NOTE, start NAME, stop NAME, restart NAME, remove NAME, restore NAME, delete NAME.
@@ -53,7 +54,9 @@ const Tools = struct {
 };
 
 /// The planner sees names. Only the controller holds their project identities.
-/// Recheck each call against both the offer and the current enrollment.
+/// A plan is well formed when its verb is known and its name is one the
+/// deployment manages. The operation that owns a verb decides whether the
+/// bot may take it and words any refusal for the owner.
 const Offer = struct {
     tools: Tools,
     projects: std.StringHashMapUnmanaged([]const u8),
@@ -66,9 +69,16 @@ const Offer = struct {
         var projects: std.StringHashMapUnmanaged([]const u8) = .empty;
         for (try members.inventory(state, false)) |name| {
             const item = try operations.target(state, name) orelse continue;
+            if (item.staged) continue;
             try projects.put(state.gpa, name, item.project);
             const group = if (item.access == .archived) &archived else &active;
             try group.append(state.gpa, name);
+            if (item.deletable) try deletable.append(state.gpa, name);
+        }
+        // A deletion that did not finish offers only `delete`, which resumes it.
+        for (try members.staged(state)) |name| {
+            const item = try operations.target(state, name) orelse continue;
+            try projects.put(state.gpa, name, item.project);
             if (item.deletable) try deletable.append(state.gpa, name);
         }
         return .{ .projects = projects, .tools = .{
@@ -85,22 +95,15 @@ const Offer = struct {
     }
 
     fn allows(self: Offer, inbox: Inbox, cmd: policy.Command) !bool {
-        if (cmd.action == .create) return self.tools.create and try creationEnabled(inbox);
+        switch (cmd.action) {
+            .create => return true,
+            .status => if (!self.tools.check) return false,
+            .start, .stop, .restart, .remove, .restore, .delete, .role, .give => {},
+            else => return false,
+        }
         const project = self.projects.get(cmd.name) orelse return false;
         const now = try operations.target(inbox.state, cmd.name) orelse return false;
-        if (!std.mem.eql(u8, project, now.project)) return false;
-        return switch (cmd.action) {
-            .status => self.tools.check,
-            .delete => now.deletable and contains(self.tools.delete, cmd.name),
-            .restore => now.access == .archived and contains(self.tools.archived, cmd.name),
-            .start, .stop, .restart, .remove, .role, .give => now.access != .archived and contains(self.tools.active, cmd.name),
-            else => false,
-        };
-    }
-
-    fn contains(names: Names, name: []const u8) bool {
-        for (names) |candidate| if (std.mem.eql(u8, name, candidate)) return true;
-        return false;
+        return std.mem.eql(u8, project, now.project);
     }
 };
 
