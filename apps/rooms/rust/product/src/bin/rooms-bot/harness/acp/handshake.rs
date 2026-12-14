@@ -14,6 +14,11 @@ pub(crate) const NO_SESSIONS: &str = "the adapter offers no sessions";
 /// takes none.
 pub(crate) const NO_SYSTEM_PROMPT: &str = "the adapter takes no system prompt, which the bot gives every turn";
 
+/// Why a check-in cannot open on an adapter that cannot replace its agent's
+/// instructions with the bot's.
+pub(crate) const NO_SYSTEM_OVERRIDE: &str =
+	"the adapter cannot replace its agent's system prompt, which a scheduled check-in needs";
+
 /// Why an opened session cannot be used when its answer names no id.
 pub(crate) const NO_SESSION_ID: &str = "the adapter opened a session with no id";
 
@@ -22,6 +27,8 @@ pub(crate) const NO_SESSION_ID: &str = "the adapter opened a session with no id"
 pub(crate) struct Offers {
 	/// Whether a session takes the bot's system prompt.
 	pub(crate) system_prompt: bool,
+	/// Whether that prompt may replace the agent's own instructions.
+	pub(crate) system_override: bool,
 	/// Whether a session starts the MCP servers it is given over stdio.
 	pub(crate) stdio: bool,
 	/// Whether a prompt can steer work under way, by prompt delivery's
@@ -38,6 +45,7 @@ impl Offers {
 		}
 		Ok(Self {
 			system_prompt: offered("/capabilities/session/systemPrompt"),
+			system_override: offered("/capabilities/session/systemPrompt/mode/override"),
 			stdio: offered("/capabilities/session/mcp/stdio"),
 			steer: offered("/capabilities/session/prompt/delivery/steer"),
 		})
@@ -63,7 +71,8 @@ pub(crate) fn version(initialized: &Value) -> Result<(), String> {
 }
 
 /// The `systemPrompt` of a session request that appends `text` to the
-/// agent's own instructions.
-pub(crate) fn system_prompt(text: &str) -> Value {
-	json!({"mode": "append", "content": [{"type": "text", "text": text}]})
+/// agent's own instructions, or replaces them with it when `replace`.
+pub(crate) fn system_prompt(text: &str, replace: bool) -> Value {
+	let mode = if replace { "override" } else { "append" };
+	json!({"mode": mode, "content": [{"type": "text", "text": text}]})
 }

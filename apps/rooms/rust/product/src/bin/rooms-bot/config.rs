@@ -230,19 +230,14 @@ impl Config {
 		executable(&glowcap)?;
 		let adapter = harness::lookup(&harness, &glowcap).map_err(|error| Error::Config(error.to_string()))?;
 		adapter
-			.supports(permission, &home::path(&store::directory(&request.state)?))
+			.supports(permission, extensions, &home::path(&store::directory(&request.state)?))
 			.map_err(|reason| {
 				Error::Config(format!(
-					"--harness {harness} cannot run with --permission {}: {reason}",
-					permission.as_str()
+					"--harness {harness} cannot run with --permission {} and --extensions {}: {reason}",
+					permission.as_str(),
+					extensions.as_str()
 				))
 			})?;
-		adapter.loads(extensions).map_err(|reason| {
-			Error::Config(format!(
-				"--harness {harness} cannot run with --extensions {}: {reason}",
-				extensions.as_str()
-			))
-		})?;
 		let instructions_path = Self::instructions_path(stored.as_ref(), request)?;
 		if let Some(path) = &instructions_path {
 			instructions(path)?;

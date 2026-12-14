@@ -3,7 +3,7 @@
 //! with lines for the harness and events in ACP's terms. A plug does no I/O:
 //! the agent writes the events to the client, and the adapter's loop runs
 //! the harness and carries the lines both ways.
-use crate::bot::harness::{Skipped, acp::rpc::Refusal};
+use crate::bot::harness::{Prepare, Skipped, acp::rpc::Refusal};
 use serde_json::Value;
 use std::{borrow::Cow, ffi::OsString, path::PathBuf};
 
@@ -12,7 +12,7 @@ pub struct Open {
 	/// The working directory the session runs in.
 	pub cwd: PathBuf,
 	/// The instructions the client gives every turn of the session.
-	pub system: Option<String>,
+	pub system: Option<System>,
 	/// The session to continue, or none for a new one.
 	pub resume: Option<String>,
 	/// The `mcpServers` the client's request gave the session, `[]` when it
@@ -23,13 +23,32 @@ pub struct Open {
 	pub client: Value,
 }
 
-/// How to start the harness for a session: its process, and the lines it
-/// reads first.
+/// A session's instructions, and whether they replace the harness's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct System {
+	pub text: String,
+	pub mode: SystemMode,
+}
+
+/// ACP's `systemPrompt.mode`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SystemMode {
+	/// After the harness's own instructions.
+	Append,
+	/// In place of them.
+	Override,
+}
+
+/// How to start the harness for a session: its process, the variables it
+/// runs with beside the adapter's own, the directory work it needs first,
+/// and the lines it reads first.
 #[derive(Debug)]
 pub struct Start {
 	pub program: OsString,
 	pub args: Vec<OsString>,
 	pub cwd: PathBuf,
+	pub env: Vec<(OsString, OsString)>,
+	pub prepare: Vec<Prepare>,
 	pub lines: Vec<String>,
 }
 

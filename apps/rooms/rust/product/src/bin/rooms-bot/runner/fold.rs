@@ -101,12 +101,7 @@ impl Fold {
 
 	pub(super) fn apply(&mut self, signal: &Signal) {
 		self.engaged |= match signal {
-			Signal::Failure(..)
-			| Signal::ResumeMissing { .. }
-			| Signal::Taken(_)
-			| Signal::Answered(_)
-			| Signal::Thread(_)
-			| Signal::SetAnswer { .. } => false,
+			Signal::Failure(..) | Signal::ResumeMissing { .. } | Signal::Thread(_) | Signal::SetAnswer { .. } => false,
 			Signal::Session(id) => plausible_session(id),
 			Signal::Step(Step {
 				act: Act::Raw { .. }, ..
@@ -128,8 +123,7 @@ impl Fold {
 				within: None,
 				act: Act::Prose(text),
 			}) => self.text = self.bounded(text.clone(), MAX_ANSWER_BYTES),
-			Signal::Step(_) | Signal::Taken(_) | Signal::Answered(_) | Signal::Thread(_) | Signal::SetAnswer { .. } => {
-			}
+			Signal::Step(_) | Signal::Thread(_) | Signal::SetAnswer { .. } => {}
 			Signal::Final(_) if self.withdrawn => {}
 			Signal::Final(answer) => {
 				// A harness that answers again, after a message said late, adds
@@ -199,8 +193,7 @@ pub(super) fn decide(harness: &dyn Harness, fold: Fold, code: Option<i32>, tail:
 	}
 	if let Some(asked) = asked
 		&& fold.session.is_none()
-		&& (fold.missing_session.as_deref() == Some(asked)
-			|| !fold.engaged && harness.resume_missing_at_exit(asked, code, tail))
+		&& fold.missing_session.as_deref() == Some(asked)
 	{
 		return Finish::ResumeMissing(format!("the provider could not find session {asked}"));
 	}

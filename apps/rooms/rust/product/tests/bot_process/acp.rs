@@ -345,7 +345,8 @@ fn the_tour_turn_records_a_step_of_every_kind() {
 
 /// Claude Code's published adapter runs through the bot's own adapter, so a
 /// bot in bot session scope shares one session with it. The stand-in ACP
-/// agent answers under the published program's name.
+/// agent answers under the published program's name and opens in the mode
+/// the plug asks for.
 #[test]
 fn a_published_adapter_answers_a_shared_turn_through_the_bot_adapter() {
 	let mut rig = hosting("bot-acp-published");
@@ -358,7 +359,7 @@ fn a_published_adapter_answers_a_shared_turn_through_the_bot_adapter() {
 	let current = std::env::var_os("PATH").unwrap_or_default();
 	let paths = std::iter::once(published.to_path_buf()).chain(std::env::split_paths(&current));
 	rig.path = Some(std::env::join_paths(paths).unwrap());
-	let flags = json!({"harness": ["claude-acp"], "permission": ["full"], "extensions": ["installed"],
+	let flags = json!({"harness": ["claude"], "permission": ["full"], "extensions": ["installed"],
 		"session-scope": ["bot"]});
 	let bot = rig.serve(flags, None);
 	rig.room(1, "r1", "reply:room one", true);

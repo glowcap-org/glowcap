@@ -94,13 +94,14 @@ glowcap_pins_require_hex64() {
 #   manual - a generation move; bump prints the procedure instead of editing
 # ---------------------------------------------------------------------------
 
-GLOWCAP_PINS_DEPS="debian distroless rooms-bot-base zig zls bend rust rustup-init deno node npm bun playwright uv python serena ruff mypy claude codex cursor-agent opencode pi devcontainer-cli racket goblins"
+GLOWCAP_PINS_DEPS="debian distroless rooms-bot-base claude-agent-acp zig zls bend rust rustup-init deno node npm bun playwright uv python serena ruff mypy claude codex cursor-agent opencode pi devcontainer-cli racket goblins"
 
 glowcap_pins_dep_var() {
     case "$1" in
         debian) echo DEBIAN_BASE_DIGEST ;;
         distroless) echo DISTROLESS_BASE_DIGEST ;;
         rooms-bot-base) echo ROOMS_BOT_BASE_DIGEST ;;
+        claude-agent-acp) echo CLAUDE_AGENT_ACP_VERSION ;;
         zig) echo ZIG_VERSION ;;
         zls) echo ZLS_SOURCE_REVISION ;;
         bend) echo BEND_VERSION ;;
@@ -145,7 +146,7 @@ glowcap_pins_dep_gate() {
     case "$1" in
         debian) echo "zig build check" ;;
         distroless) echo "release workflow Linux image proofs" ;;
-        rooms-bot-base) echo "${bot_image_check}" ;;
+        rooms-bot-base | claude-agent-acp) echo "${bot_image_check}" ;;
         zig) echo "zig build check with the new toolchain" ;;
         zls) echo "rebuild + post-create.sh (verify-toolchains)" ;;
         bend) echo ".agents/skills/work/bin/glowcap-dev python3 ci/gates.py run bend-proofs" ;;
@@ -155,8 +156,7 @@ glowcap_pins_dep_gate() {
         python) echo "rebuild (Serena installs against it, so its requires-python bounds the pin), then zig build ocapn-conformance" ;;
         ruff | mypy) echo "rebuild, then zig build python-check bindings-fmt-check site-python-examples-check" ;;
         racket | goblins) echo "zig build check-external" ;;
-        claude) printf '%s; %s\n' "${agent_check}" "${bot_image_check}" ;;
-        codex | opencode | cursor-agent | pi) echo "${agent_check}" ;;
+        claude | codex | opencode | cursor-agent | pi) echo "${agent_check}" ;;
         *) echo "rebuild + post-create.sh (verify-toolchains)" ;;
     esac
 }
@@ -168,7 +168,7 @@ glowcap_pins_dep_gate() {
 # on the next explicit ensure or a cold first use.
 glowcap_pins_dep_requires_devcontainer_rebuild() {
     case "$1" in
-        distroless | rooms-bot-base | bend | claude | codex | opencode | cursor-agent | pi) return 1 ;;
+        distroless | rooms-bot-base | claude-agent-acp | bend | claude | codex | opencode | cursor-agent | pi) return 1 ;;
         *) return 0 ;;
     esac
 }
@@ -224,6 +224,7 @@ glowcap_pins_query_version() {
         serena) glowcap_pins_fetch https://pypi.org/pypi/serena-agent/json | jq -r .info.version ;;
         ruff) glowcap_pins_fetch https://pypi.org/pypi/ruff/json | jq -r .info.version ;;
         mypy) glowcap_pins_fetch https://pypi.org/pypi/mypy/json | jq -r .info.version ;;
+        claude-agent-acp) glowcap_pins_npm_latest @agentclientprotocol/claude-agent-acp ;;
         claude) glowcap_pins_npm_latest @anthropic-ai/claude-code ;;
         codex) glowcap_pins_npm_latest @openai/codex ;;
         pi) glowcap_pins_npm_latest @earendil-works/pi-coding-agent ;;

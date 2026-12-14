@@ -473,8 +473,8 @@ fn quota_deferral_survives_restart_without_rewriting_the_clock_or_blocking_text_
 }
 
 /// A check-in for a conversation whose agent thread waits for its next turn
-/// closes that thread first, because a check-in runs tool-free and never on
-/// the session, and the next turn resumes the stored session.
+/// closes that thread first. The check-in opens a fresh session of its own,
+/// tool-free and never saved, and the next turn resumes the stored session.
 #[test]
 fn a_check_in_beside_a_waiting_thread_runs_and_the_next_turn_resumes_the_session() {
 	let world = World::new("bot-check-in-parked");
@@ -498,9 +498,15 @@ fn a_check_in_beside_a_waiting_thread_runs_and_the_next_turn_resumes_the_session
 		.find(|opens| !opens.is_empty())
 		.unwrap();
 	let session = opens[0].strip_prefix("new ").unwrap();
+	let check_in = opens[1].strip_prefix("new ").unwrap();
+	assert_ne!(check_in, session, "{opens:?}");
 	assert_eq!(
 		opens,
-		[format!("new {session}"), format!("resume {session}")],
+		[
+			format!("new {session}"),
+			format!("new {check_in}"),
+			format!("resume {session}")
+		],
 		"{opens:?}"
 	);
 	world.stopped(bot);

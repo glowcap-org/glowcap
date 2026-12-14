@@ -98,7 +98,7 @@ impl Client {
 			return self.fail(FailureKind::UnsupportedSessionScope, work_origins::NEEDED.into(), out);
 		}
 		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);
-		let mut params = match self.setup.opening(offers.system_prompt, offers.stdio) {
+		let mut params = match self.setup.opening(offers) {
 			Ok(params) => params,
 			Err((kind, detail)) => return self.fail(kind, detail, out),
 		};

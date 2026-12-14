@@ -1,6 +1,7 @@
-// The Rooms tool server for one Pi run. The bot prepares this file in the
-// conversation's private state and passes the server's registration in
-// GLOWCAP_ROOMS_MCP as JSON: name, command, args, timeout, isolated.
+// The tool server of one Pi session. The Pi plug of the bot's own adapter
+// writes this file beside the conversation's sessions and passes the
+// server's registration in GLOWCAP_ROOMS_MCP as JSON: name, command, args,
+// timeout, isolated.
 import { readFileSync } from "node:fs";
 import * as sdk from "@earendil-works/pi-coding-agent";
 

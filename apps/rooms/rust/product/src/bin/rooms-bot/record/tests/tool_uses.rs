@@ -61,9 +61,8 @@ fn an_end_with_no_begin_or_a_second_end_changes_nothing_and_is_counted() {
 #[test]
 fn an_edit_is_a_diff_of_the_exact_path_with_a_failure_noted_in_it() {
 	let mut record = record();
-	let edit = Edit::Replace {
-		old: "a\nb".into(),
-		new: "c".into(),
+	let edit = Edit::Patch {
+		hunks: "-a\n-b\n+c\n".into(),
 	};
 	act(
 		&mut record,
@@ -97,7 +96,9 @@ fn an_edit_is_a_diff_of_the_exact_path_with_a_failure_noted_in_it() {
 			"w",
 			Tool::Edit {
 				path: "/work/n.txt".into(),
-				edit: Edit::Write { content: "x\ny".into() },
+				edit: Edit::Patch {
+					hunks: "+x\n+y\n".into(),
+				},
 			},
 		),
 		3,
@@ -179,7 +180,7 @@ fn a_cut_edit_keeps_its_diff_and_a_failed_one_its_note() {
 	let mut record = record();
 	let edit = |path: &str| Tool::Edit {
 		path: path.into(),
-		edit: Edit::Write { content: "x".into() },
+		edit: Edit::Patch { hunks: "+x\n".into() },
 	};
 	act(&mut record, begin("w", edit("/work/n.txt")), 1);
 	act(&mut record, cut_end("w", false, "created"), 2);

@@ -2,20 +2,19 @@
 # deployment bots init` or `bots up` copies this file once to
 # `bot-image/Dockerfile` in the deployment's configuration directory, and
 # `bots up` builds every member's agent from that copy. Choose the agent with
-# the two arguments below, and add its ACP adapter's package to run a member
-# through that adapter.
+# the two arguments below. The bot runs Claude Code and Codex through their
+# ACP adapters, and each adapter's package brings the agent it runs.
 ARG GLOWCAP_ROOMS_IMAGE=glowcap-rooms:selected
 FROM ${GLOWCAP_ROOMS_IMAGE} AS rooms
 
 FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
-ARG AGENT_PACKAGE=@anthropic-ai/claude-code@2.1.330
+ARG AGENT_PACKAGE=@agentclientprotocol/claude-agent-acp@0.117.1
 ARG AGENT_DIR=.claude
-ARG ADAPTER_PACKAGE=
 RUN apt-get update \
  && apt-get install --yes --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=rooms /runtime /runtime
-RUN npm install --global "${AGENT_PACKAGE}" ${ADAPTER_PACKAGE} \
+RUN npm install --global "${AGENT_PACKAGE}" \
  && mkdir -p /bot-state/home "/home/node/${AGENT_DIR}" \
  && chown -R node:node /bot-state /home/node
 USER node

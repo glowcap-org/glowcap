@@ -19,7 +19,9 @@ impl Step {
 		Self { within: None, act }
 	}
 	/// This step as the work of the subagent that the tool use `parent` began.
-	/// A harness that names no parent leaves it the agent's own.
+	/// A harness that names no parent leaves it the agent's own. The stand-in
+	/// names parents this way, and an adapter's thread sets the field itself.
+	#[cfg(any(test, feature = "test-support"))]
 	pub fn within(self, parent: Option<&str>) -> Self {
 		Self {
 			within: parent.map(str::to_owned),
@@ -136,12 +138,8 @@ pub enum Tool {
 	},
 }
 
-/// What an edit changed, in the form the harness gave it: the text it replaced
-/// and its replacement, the whole content it wrote, or the hunks of a unified
-/// diff.
+/// What an edit changed: the hunks of a unified diff.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Edit {
-	Replace { old: String, new: String },
-	Write { content: String },
 	Patch { hunks: String },
 }

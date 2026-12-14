@@ -245,15 +245,21 @@ fn an_agent_loads_what_its_operator_installed_only_where_its_adapter_can() {
 	let kept = Config::resolve(Some(loads), &request("{}")).unwrap();
 	assert_eq!(kept.extensions, Extensions::Installed);
 	for harness in ["claude", "codex"] {
-		assert!(Config::resolve(None, &asked(harness, "none")).is_ok(), "{harness}");
-		let Err(Error::Config(reason)) = Config::resolve(None, &asked(harness, "installed")) else {
-			panic!("{harness} was let load what its adapter cannot");
-		};
-		assert!(
-			reason.starts_with(&format!("--harness {harness} cannot run with --extensions installed")),
-			"{reason}"
-		);
+		assert!(Config::resolve(None, &asked(harness, "installed")).is_ok(), "{harness}");
 	}
+	assert!(Config::resolve(None, &asked("claude", "none")).is_ok());
+	// What its operator installed can do anything, so a safe Claude Code
+	// loads none of it.
+	let safe = request(&format!(
+		r#"{{"harness":["claude"],"permission":["safe"],"extensions":["installed"],"glowcap":["{path}"]}}"#
+	));
+	let Err(Error::Config(reason)) = Config::resolve(None, &safe) else {
+		panic!("claude was let load what a safe run cannot hold");
+	};
+	assert!(
+		reason.starts_with("--harness claude cannot run with --permission safe and --extensions installed"),
+		"{reason}"
+	);
 }
 
 #[test]

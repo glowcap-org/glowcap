@@ -3,7 +3,7 @@
 //! directory, as Pi does when its operator starts it there. When the operator
 //! chose what they installed, Pi loads all of it and its own settings decide
 //! which working directory it trusts. Otherwise the run loads none of it. Pi
-//! has no sandbox, so a safe run is refused.
+//! has no sandbox, so a safe run is refused. How Pi starts is [`start`]'s.
 //!
 //! Pi names its session and settings in answers to the commands the plug
 //! writes first, and the session opens once they arrive. A prompt steers
@@ -13,28 +13,28 @@
 //! [`records`] says.
 mod paths;
 mod records;
+mod start;
 mod steers;
 
-pub use records::{ended, exited as exit_refusal, failure};
+pub use start::PROGRAM;
 
-use super::plug::{Event, Open, Out, Plug, Start, Stop};
+use super::{
+	Options,
+	plug::{Event, Open, Out, Plug, Start, Stop},
+};
 use crate::bot::harness::{
-	Extensions, Permission, Skipped,
+	Permission, Skipped,
 	acp::rpc::{self, Refusal},
-	lines::{self, resumable, str_at},
+	lines::{self, str_at},
 };
 use paths::Dirs;
 use records::{Dialog, Record, UnderWay};
 use serde_json::{Value, json};
 use std::{
 	collections::{BTreeMap, VecDeque},
-	ffi::OsString,
 	path::PathBuf,
 };
 use steers::Steers;
-
-/// Only the Rooms harness prepares this extension in its private state.
-pub const ROOMS_EXTENSION: &str = "rooms-mcp.js";
 
 /// What a run turns off when it loads nothing its operator installed.
 pub const NOTHING_INSTALLED: [&str; 5] = [
@@ -54,20 +54,13 @@ const OPENING: [(&str, &str); 4] = [
 	("commands", "get_commands"),
 ];
 
-/// Why a session given MCP servers is refused. The Rooms tools reach Pi
-/// through its extension instead.
-pub const NO_SERVERS: &str = "the Pi plug starts no MCP servers";
-
 /// Why a safe run is refused.
 pub const UNCONFINED: &str = "Pi has no sandbox or approval mode, so it cannot be held to its working directory. \
 	Use --permission full, in a container or as a separate user if the machine matters";
 
 pub struct Pi {
-	pub(super) rooms_mcp: bool,
-	/// Where Pi keeps the conversation's sessions.
-	sessions: PathBuf,
-	extensions: Extensions,
-	permission: Permission,
+	/// What the run may do, and where Pi keeps the conversation's sessions.
+	options: Options,
 	/// Whether the session opened.
 	open: bool,
 	settings: Settings,
@@ -112,13 +105,11 @@ struct Settings {
 }
 
 impl Pi {
-	/// A plug for Pi with its home at `home`, which `~` names in a path.
-	pub fn new(sessions: PathBuf, home: Option<PathBuf>, extensions: Extensions, permission: Permission) -> Self {
+	/// A plug for Pi run with `options`, whose user's home is `home`, which
+	/// `~` names in a path.
+	pub fn new(options: Options, home: Option<PathBuf>) -> Self {
 		Self {
-			rooms_mcp: false,
-			sessions,
-			extensions,
-			permission,
+			options,
 			open: false,
 			settings: Settings::default(),
 			steers: Steers::default(),
@@ -353,35 +344,14 @@ impl Plug for Pi {
 	/// names its sessions by UUID, so another name is refused before it
 	/// reaches a command line.
 	fn start(&mut self, open: &Open) -> Result<Start, Refusal> {
-		Self::supports(self.permission).map_err(|detail| Refusal::new(rpc::INVALID_PARAMS, detail))?;
-		if open.servers.as_array().is_none_or(|servers| !servers.is_empty()) {
-			return Err(Refusal::new(rpc::INVALID_PARAMS, NO_SERVERS));
-		}
+		let start = start::start(&self.options, open)?;
 		self.dirs.cwd = open.cwd.clone();
-		let mut args: Vec<OsString> = ["--mode", "rpc", "--session-dir"].map(OsString::from).into();
-		args.push(self.sessions.clone().into());
-		if let Some(asked) = &open.resume {
-			let session = resumable(Some(asked)).ok_or_else(|| {
-				let detail = format!("Pi names its sessions by UUID, and {asked} is not one");
-				Refusal::new(rpc::RESOURCE_NOT_FOUND, detail)
-			})?;
-			args.extend(["--session".into(), session.into()]);
-		}
-		if let Some(system) = &open.system {
-			args.extend(["--append-system-prompt".into(), system.into()]);
-		}
-		if self.extensions == Extensions::None {
-			args.extend(NOTHING_INSTALLED.map(OsString::from));
-		}
-		if self.rooms_mcp {
-			args.extend(["--extension".into(), self.sessions.join(ROOMS_EXTENSION).into()]);
-		}
-		Ok(Start {
-			program: "pi".into(),
-			args,
-			cwd: open.cwd.clone(),
-			lines: OPENING.iter().map(|(id, name)| command(id, name)).collect(),
-		})
+		Ok(start)
+	}
+
+	/// The session's one MCP server reaches Pi through the plug's extension.
+	fn relays_servers(&self) -> bool {
+		true
 	}
 
 	/// Pi's records. Every record this does not name repeats what these say

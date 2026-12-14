@@ -50,11 +50,11 @@ They can run a single assistant on their machine or use this deployment guide on
 
    | Agent | `AGENT_PACKAGE` | `AGENT_DIR` | Sign-in file to copy |
    | --- | --- | --- | --- |
-   | Claude Code | `@anthropic-ai/claude-code` | `.claude` | `.credentials.json` |
-   | Codex | `@openai/codex` | `.codex` | `auth.json` |
+   | Claude Code | `@agentclientprotocol/claude-agent-acp` | `.claude` | `.credentials.json` |
+   | Codex | `@agentclientprotocol/codex-acp` | `.codex` | `auth.json` |
    | Pi | `@earendil-works/pi-coding-agent` | `.pi/agent` | `auth.json` |
 
-   To run the agent through its ACP adapter, set `ADAPTER_PACKAGE` to the adapter's package from [Choosing the agent and its permission](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission), pinned the same way. If your Dockerfile predates this argument, copy its declaration and the npm install line from the installed `bot.Dockerfile.example` beside the skills directory printed by `glowcap apps rooms skills`, under `../deployment/`.
+   The bot runs Claude Code and Codex through their ACP adapters, so their rows name the adapter's package, which installs the agent it runs.
 
    Each member's `bot.env` names its agent as `GLOWCAP_ROOMS_BOT_HARNESS`, so set it to match in step 3. Keep only image build inputs in `bot-image/`. Member files stay under `bots/`, outside the build.
 

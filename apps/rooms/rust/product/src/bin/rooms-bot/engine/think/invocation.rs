@@ -10,7 +10,9 @@ use crate::bot::{harness::Stdin, harness_sessions::SHARED_STEM, runner::thread};
 struct Inputs<'a> {
 	shared: bool,
 	route_stem: &'a str,
-	scheduled: Option<&'a dyn crate::bot::harness::ScheduledHarness>,
+	/// Whether the turn is a scheduled check-in, which runs tool-free in a
+	/// fresh session that is never kept.
+	scheduled: bool,
 	id: TurnId,
 	conversation: &'a ConversationId,
 	/// The turn's prompt for a run that does or does not resume a session.
@@ -43,7 +45,7 @@ async fn invoke<R: Rooms>(
 		left,
 		project.then(|| inputs.place.workdir.to_path_buf()),
 	)?;
-	if inputs.scheduled.is_none() {
+	if !inputs.scheduled {
 		current.tools = act::Verb::tools(inputs.origin.kind, env.config.permission, env.harness);
 	}
 	if inputs.shared {
@@ -87,12 +89,11 @@ async fn invoke_with<R: Rooms>(
 	let save_shared = inputs.shared && session.is_none();
 	// A scheduled check-in is nobody's asking, so nothing is said to it.
 	let told = || {
-		let (open, said) = match inputs.scheduled {
-			Some(_) => (None, tokio::sync::mpsc::channel(1).1),
-			None => {
-				let (open, said) = env.steers.open(inputs.conversation, inputs.id, feed.clone());
-				(Some(open), said)
-			}
+		let (open, said) = if inputs.scheduled {
+			(None, tokio::sync::mpsc::channel(1).1)
+		} else {
+			let (open, said) = env.steers.open(inputs.conversation, inputs.id, feed.clone());
+			(Some(open), said)
 		};
 		let mut told = Told::new(said, feed.as_ref().map(|feed| feed.called_off()));
 		if save_shared {
@@ -121,14 +122,15 @@ async fn invoke_with<R: Rooms>(
 			}
 			() = thread::vacated(&env.threads, stem) => {}
 		}
-		if inputs.scheduled.is_none() || !env.threads.borrow_mut().let_go_parked(stem) {
+		if !inputs.scheduled || !env.threads.borrow_mut().let_go_parked(stem) {
 			break;
 		}
 	}
 	let _opening = thread::Threads::opening(&env.threads, stem);
-	let parked = match inputs.scheduled {
-		Some(_) => None,
-		None => env.threads.borrow_mut().take(stem),
+	let parked = if inputs.scheduled {
+		None
+	} else {
+		env.threads.borrow_mut().take(stem)
 	};
 	let parked = match parked {
 		// The session holds the instructions it opened with, so new ones need
@@ -221,11 +223,9 @@ async fn invoke_with<R: Rooms>(
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,
 		extensions: env.config.extensions,
+		check_in: inputs.scheduled,
 	};
-	let mut invocation = match inputs.scheduled {
-		Some(adapter) => adapter.scheduled_invocation(&turn),
-		None => env.harness.invocation(&turn),
-	};
+	let mut invocation = env.harness.invocation(&turn);
 	if inputs.shared && invocation.resume.as_deref() != session {
 		return Ok(Ran {
 			finish: Finish::LostSession("the adapter cannot resume the saved session ID".into()),
@@ -252,49 +252,56 @@ async fn invoke_with<R: Rooms>(
 	}
 	log_start(env, inputs, left);
 	let (_open, told) = told();
-	if matches!(invocation.stdin, Stdin::Thread { .. }) {
-		let opened = match thread::open_for_turn(
-			invocation,
-			crate::bot::fault::thread_idle(),
-			&inputs.place,
-			&mut *stop,
-			inputs.shared,
-		)? {
-			Ok(opened) => opened,
-			Err(ran) => return Ok(ran),
-		};
-		let shown = if inputs.shared {
-			turn_link::shared_view(
-				env,
-				opened.watch(),
-				inputs.origin,
-				inputs.route_stem,
-				feed.as_ref().map(|feed| (inputs.id, feed)),
-			);
-			None
-		} else {
-			let shown =
-				shown_threads::show(env, Some(opened.watch()), inputs.origin.clone(), inputs.route_stem, 0).await;
-			if let (Some(feed), Some(shown)) = (&feed, shown) {
-				turn_link::running(env, (inputs.id, inputs.conversation, inputs.origin.kind), feed, shown).await;
-			}
-			shown
-		};
-		// Showing and linking the thread took time.
-		left = inputs.ends.saturating_duration_since(Instant::now());
-		let hearing = thread::Hearing {
-			harness: env.harness,
-			told,
-			deadline: left,
-			shutdown: &mut *stop,
-			sink: &mut sink,
-		};
-		let (ran, kept) = opened.first(hearing).await;
-		park(env, inputs, kept, shown);
-		return Ok(ran);
+	// Only the stand-in of the process tests runs once and holds no thread.
+	#[cfg(any(test, feature = "test-support"))]
+	if !matches!(invocation.stdin, Stdin::Thread { .. }) {
+		let told = told.confirming_resume(inputs.shared && session.is_some());
+		return crate::bot::runner::run(env.harness, invocation, told, &inputs.place, left, stop, &mut sink).await;
 	}
-	let told = told.confirming_resume(inputs.shared && session.is_some());
-	runner::run(env.harness, invocation, told, &inputs.place, left, stop, &mut sink).await
+	let opened = match thread::open_for_turn(
+		invocation,
+		crate::bot::fault::thread_idle(),
+		&inputs.place,
+		&mut *stop,
+		inputs.shared,
+	)? {
+		Ok(opened) => opened,
+		Err(ran) => return Ok(ran),
+	};
+	let shown = if inputs.scheduled {
+		None
+	} else if inputs.shared {
+		turn_link::shared_view(
+			env,
+			opened.watch(),
+			inputs.origin,
+			inputs.route_stem,
+			feed.as_ref().map(|feed| (inputs.id, feed)),
+		);
+		None
+	} else {
+		let shown = shown_threads::show(env, Some(opened.watch()), inputs.origin.clone(), inputs.route_stem, 0).await;
+		if let (Some(feed), Some(shown)) = (&feed, shown) {
+			turn_link::running(env, (inputs.id, inputs.conversation, inputs.origin.kind), feed, shown).await;
+		}
+		shown
+	};
+	// Showing and linking the thread took time.
+	left = inputs.ends.saturating_duration_since(Instant::now());
+	let hearing = thread::Hearing {
+		harness: env.harness,
+		told,
+		deadline: left,
+		shutdown: &mut *stop,
+		sink: &mut sink,
+	};
+	let (ran, kept) = opened.first(hearing).await;
+	match kept {
+		// A check-in's session is never kept, so its agent closes with the turn.
+		Some(live) if inputs.scheduled => live.close().await,
+		kept => park(env, inputs, kept, shown),
+	}
+	Ok(ran)
 }
 
 fn log_start<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>, left: Duration) {
@@ -362,22 +369,18 @@ pub(super) async fn attempt<R: Rooms>(
 	let interrupted = before.progress != Progress::Ready;
 	let conversation = &asked.conversation;
 	let name = env.harness.name();
-	let scheduled = if env.ledger.borrow().scheduled(id).is_some() {
-		let Some(adapter) = env.harness.scheduled() else {
-			return Ok(Run::GiveUp(Cause::decided(
-				None,
-				&format!("{name} cannot run a tool-free scheduled check-in"),
-				None,
-			)));
-		};
-		Some(adapter)
-	} else {
-		None
-	};
+	let scheduled = env.ledger.borrow().scheduled(id).is_some();
+	if scheduled && !env.harness.checks_in() {
+		return Ok(Run::GiveUp(Cause::decided(
+			None,
+			&format!("{name} cannot run a tool-free scheduled check-in"),
+			None,
+		)));
+	}
 	if let Err(ended) = session::before_inbox(env, id, ends, stop) {
 		return Ok(ended);
 	}
-	let shared = scheduled.is_none() && env.config.shared_session();
+	let shared = !scheduled && env.config.shared_session();
 	let data_scope = env.ledger.borrow().scope(id).cloned();
 	let stem = store::data_stem(conversation, data_scope.as_ref());
 	let origin = shown_threads::Origin {
@@ -437,7 +440,7 @@ pub(super) async fn attempt<R: Rooms>(
 	let groups = env.store.groups()?;
 	let record = if shared { SHARED_STEM } else { &stem };
 	let state = env.store.harness_state(name, record);
-	let ring = if scheduled.is_some() {
+	let ring = if scheduled {
 		context::check_in(env.store, &stem)?
 	} else {
 		context::lines(env.store, &stem)?
@@ -510,7 +513,7 @@ pub(super) async fn attempt<R: Rooms>(
 		None => None,
 	};
 	let home = home::path(env.store.root());
-	let system = if scheduled.is_some() {
+	let system = if scheduled {
 		let mut system = String::from(
 			"You are answering a scheduled check-in in Rooms. Use the supplied conversation context and saved task. Only your final reply is delivered, to the original conversation.",
 		);
@@ -525,7 +528,7 @@ pub(super) async fn attempt<R: Rooms>(
 			home: &home,
 			conversation,
 			kind: asked.kind,
-			scheduled_check_ins: env.harness.scheduled().is_some(),
+			scheduled_check_ins: env.harness.checks_in(),
 			instructions: instructions.as_deref(),
 		})
 	};
@@ -552,7 +555,7 @@ pub(super) async fn attempt<R: Rooms>(
 		inbox: inbox.as_deref(),
 		ends,
 	};
-	let stored = if scheduled.is_none() {
+	let stored = if !scheduled {
 		actions::open(env.store.root(), conversation, id)?;
 		let sessions = env.harness_sessions.borrow();
 		let held = env.ledger.borrow();
@@ -572,7 +575,7 @@ pub(super) async fn attempt<R: Rooms>(
 	for note in &ran.notes {
 		env.store.log(&format!("{tag}: {note}"));
 	}
-	if scheduled.is_none() && !matches!(ran.finish, Finish::SessionNotSaved(_)) {
+	if !scheduled && !matches!(ran.finish, Finish::SessionNotSaved(_)) {
 		session::keep_session(
 			env,
 			(id, &stem),

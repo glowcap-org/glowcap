@@ -1,22 +1,25 @@
-//! The ACP plug: a published ACP adapter, such as Claude Code's
-//! `claude-agent-acp` or `codex-acp`, run as its own process for one
-//! session. The plug speaks the adapter's ACP version 2: it hands on the
-//! client's capabilities and MCP servers, opens or resumes the session with
-//! the bot's instructions, and gives each prompt as one text block, which
-//! steers work under way where the adapter offers that.
+//! The relay of a published ACP adapter, such as Claude Code's or Codex's,
+//! run as its own process for one session. The relay speaks the adapter's
+//! ACP version 2: it hands on the client's capabilities and MCP servers,
+//! opens or resumes the session with the bot's instructions and the
+//! [`Launch`] its agent's module built, and gives each prompt as one text
+//! block, which steers work under way where the adapter offers that.
+//!
+//! An adapter skips a setting it refuses at open without an error, so the
+//! session opens only when its answer reports the permission mode the
+//! launch asked for as current.
 //!
 //! The adapter's echo of a prompt says the prompt joined the work, as
 //! [`echoes`] ties it. The agent writes an echo of its own, so the
 //! adapter's is dropped. State, updates, and requests pass on as the
 //! adapter wrote them, and an update of a child session the adapter
-//! announced keeps that session's id. The agent behind a published adapter
-//! reads outside its working directory without asking and loads what its
-//! home installs, so a safe run and a run that loads nothing are refused.
+//! announced keeps that session's id.
 mod echoes;
 
 use super::plug::{Event, Open, Out, Plug, Start, Stop};
+use super::plug::{System, SystemMode};
 use crate::bot::harness::{
-	Extensions, Permission, Skipped,
+	Prepare, Skipped,
 	acp::{
 		self,
 		bounds::MAX_SUBAGENTS,
@@ -28,7 +31,10 @@ use crate::bot::harness::{
 };
 use echoes::{Echo, Echoes};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+	collections::{BTreeMap, VecDeque},
+	ffi::OsString,
+};
 
 /// The most requests of the adapter that wait for the client's answer. A
 /// request past them is refused at once.
@@ -38,11 +44,39 @@ const MAX_ASKS: usize = 256;
 /// none.
 pub const NO_SERVERS: &str = "the adapter starts no MCP servers";
 
-pub struct Published {
+/// How one agent's published adapter runs and opens its session, which the
+/// agent's own module builds from the adapter's options.
+#[derive(Debug, PartialEq)]
+pub struct Launch {
 	/// The adapter's program, found on `PATH`.
-	program: &'static str,
-	permission: Permission,
-	extensions: Extensions,
+	pub program: &'static str,
+	/// Variables the adapter runs with beside the bot's adapter's own.
+	pub env: Vec<(OsString, OsString)>,
+	/// Directory work the adapter needs before it starts.
+	pub prepare: Vec<Prepare>,
+	/// The value of the session's `mode` setting, which the request asks for
+	/// and the answer must report as current.
+	pub mode: &'static str,
+	/// The session request's `_meta`, for what the adapter takes nowhere
+	/// else.
+	pub meta: Option<Value>,
+	/// Whether the session is given the client's MCP servers.
+	pub servers: bool,
+}
+
+/// The `configId` of the setting that holds an adapter's permission mode.
+const MODE: &str = "mode";
+
+/// Why a session cannot open when its answer reports a mode other than the
+/// one asked.
+fn unconfirmed(asked: &str, reported: Option<&str>) -> String {
+	let reported = reported.map_or_else(|| "no mode".to_owned(), |mode| format!("mode {mode}"));
+	format!("the session asked for mode {asked}, and the adapter reports {reported}")
+}
+
+pub struct Published {
+	/// How the adapter runs, or why it cannot hold the run asked.
+	launch: Result<Launch, String>,
 	stage: Stage,
 	/// The id of the plug's next request.
 	next: u64,
@@ -67,9 +101,10 @@ enum Stage {
 	Fresh,
 	/// `initialize` is in flight, and the session waits to open.
 	Initializing(Pending),
-	/// The session request is in flight.
+	/// The session request is in flight, asking for `mode`.
 	Opening {
 		resume: Option<String>,
+		mode: &'static str,
 	},
 	Open {
 		session: String,
@@ -81,7 +116,7 @@ enum Stage {
 /// The session the agent asked for, until the adapter is initialized.
 struct Pending {
 	cwd: String,
-	system: Option<String>,
+	system: Option<System>,
 	resume: Option<String>,
 	servers: Value,
 }
@@ -97,13 +132,11 @@ enum Waiting {
 }
 
 impl Published {
-	/// A plug for the published adapter `program`, held to `permission` and
-	/// `extensions`.
-	pub fn new(program: &'static str, permission: Permission, extensions: Extensions) -> Self {
+	/// A relay of the adapter `launch` runs, or one that refuses every
+	/// session with why it cannot.
+	pub fn new(launch: Result<Launch, String>) -> Self {
 		Self {
-			program,
-			permission,
-			extensions,
+			launch,
 			stage: Stage::Fresh,
 			next: 0,
 			waiting: BTreeMap::new(),
@@ -137,7 +170,7 @@ impl Published {
 	fn root(&self, session: Option<&str>) -> bool {
 		match &self.stage {
 			Stage::Open { session: open } => session == Some(open),
-			Stage::Opening { resume } => resume.as_deref().is_none_or(|resume| session == Some(resume)),
+			Stage::Opening { resume, .. } => resume.as_deref().is_none_or(|resume| session == Some(resume)),
 			Stage::Fresh | Stage::Initializing(_) | Stage::Closed => false,
 		}
 	}
@@ -163,13 +196,29 @@ impl Published {
 		if pending.system.is_some() && !self.offers.system_prompt {
 			return refused(rpc::INVALID_PARAMS, handshake::NO_SYSTEM_PROMPT);
 		}
+		if pending
+			.system
+			.as_ref()
+			.is_some_and(|system| system.mode == SystemMode::Override)
+			&& !self.offers.system_override
+		{
+			return refused(rpc::INVALID_PARAMS, handshake::NO_SYSTEM_OVERRIDE);
+		}
 		let servers = pending.servers.as_array().is_some_and(|servers| !servers.is_empty());
 		if servers && !self.offers.stdio {
 			return refused(rpc::INVALID_PARAMS, NO_SERVERS);
 		}
-		let mut params = json!({"cwd": pending.cwd, "mcpServers": pending.servers});
+		let (mode, meta) = match &self.launch {
+			Ok(launch) => (launch.mode, launch.meta.clone()),
+			Err(reason) => return refused(rpc::INVALID_PARAMS, reason),
+		};
+		let mut params = json!({"cwd": pending.cwd, "mcpServers": pending.servers,
+			"configOptions": [{"configId": MODE, "type": "id", "value": mode}]});
+		if let Some(meta) = meta {
+			params["_meta"] = meta;
+		}
 		if let Some(system) = &pending.system {
-			params["systemPrompt"] = handshake::system_prompt(system);
+			params["systemPrompt"] = handshake::system_prompt(&system.text, system.mode == SystemMode::Override);
 		}
 		let method = match &pending.resume {
 			Some(session) => {
@@ -179,13 +228,17 @@ impl Published {
 			None => "session/new",
 		};
 		let (_, line) = self.request(method, params, Waiting::Open);
-		self.stage = Stage::Opening { resume: pending.resume };
+		self.stage = Stage::Opening {
+			resume: pending.resume,
+			mode,
+		};
 		Out::lines([line])
 	}
 
-	/// The adapter answered the session request.
+	/// The adapter answered the session request. The session opens when
+	/// the answer reports the mode asked for as current.
 	fn opened(&mut self, outcome: Result<Value, Refusal>) -> Out {
-		let Stage::Opening { resume } = std::mem::replace(&mut self.stage, Stage::Closed) else {
+		let Stage::Opening { resume, mode } = std::mem::replace(&mut self.stage, Stage::Closed) else {
 			return Out::default();
 		};
 		let opened = match outcome {
@@ -196,10 +249,21 @@ impl Published {
 			let refusal = Refusal::new(rpc::INTERNAL_ERROR, handshake::NO_SESSION_ID);
 			return Out::events([Event::NotOpened(refusal)]);
 		};
+		let options = opened.get("configOptions").cloned().unwrap_or(Value::Null);
+		let reported = options
+			.as_array()
+			.into_iter()
+			.flatten()
+			.find(|option| str_at(option, "/configId") == Some(MODE));
+		let reported = reported.and_then(|option| str_at(option, "/currentValue"));
+		if reported != Some(mode) {
+			// The adapter holds a session the relay will not use.
+			let refusal = Refusal::new(rpc::INVALID_PARAMS, unconfirmed(mode, reported));
+			return Out::events([Event::NotOpened(refusal)]);
+		}
 		self.stage = Stage::Open {
 			session: session.clone(),
 		};
-		let options = opened.get("configOptions").cloned().unwrap_or(Value::Null);
 		Out::events([Event::Opened { session, options }])
 	}
 
@@ -362,13 +426,13 @@ impl Published {
 impl Plug for Published {
 	fn start(&mut self, open: &Open) -> Result<Start, Refusal> {
 		let refused = |detail: String| Refusal::new(rpc::INVALID_PARAMS, detail);
-		if self.permission == Permission::Safe {
-			return Err(refused(acp::unconfined(self.program)));
-		}
-		if self.extensions == Extensions::None {
-			return Err(refused(acp::LOADS_INSTALLED.into()));
+		let launch = self.launch.as_ref().map_err(|reason| refused(reason.clone()))?;
+		let servers = open.servers.as_array().is_some_and(|servers| !servers.is_empty());
+		if servers && !launch.servers {
+			return Err(refused(NO_SERVERS.into()));
 		}
 		acp::text_home(&open.cwd).map_err(refused)?;
+		let (program, env, prepare) = (launch.program.into(), launch.env.clone(), launch.prepare.clone());
 		let cwd = open.cwd.to_string_lossy().into_owned();
 		let params = json!({"protocolVersion": handshake::VERSION, "info": handshake::info(),
 			"capabilities": open.client});
@@ -380,9 +444,11 @@ impl Plug for Published {
 			servers: open.servers.clone(),
 		});
 		Ok(Start {
-			program: self.program.into(),
+			program,
 			args: Vec::new(),
 			cwd: open.cwd.clone(),
+			env,
+			prepare,
 			lines: vec![line],
 		})
 	}
@@ -466,7 +532,7 @@ impl Plug for Published {
 	}
 
 	fn relays_servers(&self) -> bool {
-		true
+		self.launch.as_ref().is_ok_and(|launch| launch.servers)
 	}
 
 	fn reports_state(&self) -> bool {

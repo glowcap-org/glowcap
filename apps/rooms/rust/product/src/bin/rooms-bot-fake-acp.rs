@@ -57,7 +57,9 @@
 //! A `current-model-only` file withdraws the other model from the menu
 //! when `steps-then-wait:` resumes.
 //!
-//! It offers a system prompt and prompt delivery's `steer`. It echoes each
+//! It offers a system prompt, appended or in place of its own, and prompt
+//! delivery's `steer`. An opening that asks for a `mode` setting opens in
+//! that mode and reports it among its settings. It echoes each
 //! prompt as a `user_message`, reports a resumed session's state before
 //! answering the resume, refuses any other delivery as invalid params, and
 //! answers a steer only after the work it joined ends. State lives in the working directory: `runs.log` gains a line per
@@ -120,6 +122,7 @@ fn main() {
 		late: Vec::new(),
 		asking: false,
 		model: "small".into(),
+		mode: None,
 		prompts: 0,
 	};
 	loop {
@@ -163,6 +166,8 @@ struct Agent {
 	asking: bool,
 	/// The value of the session's `model` setting.
 	model: String,
+	/// The `mode` the opening asked for, when it asked for one.
+	mode: Option<String>,
 	/// How many prompts the open session has taken.
 	prompts: usize,
 }
@@ -182,7 +187,7 @@ impl Agent {
 				&id,
 				json!({"protocolVersion": 2, "info": {"name": "fake-acp", "version": "1"},
 					"_meta": {"rooms.glowcap.dev:workOrigins": true},
-					"capabilities": {"session": {"systemPrompt": {}, "mcp": {"stdio": {}},
+					"capabilities": {"session": {"systemPrompt": {"mode": {"override": {}}}, "mcp": {"stdio": {}},
 						"prompt": {"delivery": {"steer": {}}}}}}),
 			),
 			Some("session/new") => {
@@ -403,6 +408,11 @@ impl Agent {
 			.and_then(Value::as_str)
 			.unwrap_or_default();
 		write(&self.dir.join("settings.txt"), system);
+		let asked = params["configOptions"].as_array().into_iter().flatten();
+		self.mode = asked
+			.filter(|option| option["configId"] == "mode")
+			.find_map(|option| option["value"].as_str())
+			.map(str::to_owned);
 	}
 
 	fn ask_permission(&mut self, kind: &str, title: &str, path: &str, message_id: &str) {
@@ -515,8 +525,17 @@ impl Agent {
 
 	/// The session's settings.
 	fn options(&self) -> Value {
-		json!([{"configId": "model", "name": "Model", "category": "model", "type": "select", "currentValue": self.model, "options": [
-			{"value": "small", "name": "Small"}, {"value": "large", "name": "Large"}]}])
+		let mut options = vec![
+			json!({"configId": "model", "name": "Model", "category": "model", "type": "select", "currentValue": self.model, "options": [
+			{"value": "small", "name": "Small"}, {"value": "large", "name": "Large"}]}),
+		];
+		if let Some(mode) = &self.mode {
+			options.push(
+				json!({"configId": "mode", "name": "Mode", "category": "mode", "type": "select",
+				"currentValue": mode, "options": [{"value": mode, "name": mode}]}),
+			);
+		}
+		Value::Array(options)
 	}
 
 	/// A prompt inserted as `message`, echoed to the client.

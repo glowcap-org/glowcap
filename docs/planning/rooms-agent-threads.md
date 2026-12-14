@@ -24,30 +24,21 @@ whether or not its published adapter offers it.
 
 ## Where things stand
 
-For Claude Code and Codex, the bot starts a harness process for each run
-and resumes the conversation's thread by passing the harness its id. Each
-has its own driver in the bot: Claude Code through its streaming JSON
-output, and Codex through its JSON output. Each driver turns that harness's
-output into the steps a turn's card shows, and holds the harness to the
-operator's `safe` or `full` choice with that harness's own flags. A run of
-Claude Code takes what its asker says while it works, and a run of Codex
-reads its prompt alone.
+Every harness runs a turn through the bot's own adapter,
+`rooms-bot adapter claude`, `codex`, or `pi`, which speaks the profile the
+bot's version 2 client speaks. Any ACP client can run the adapter. The Pi
+plug runs Pi's RPC mode. One ACP plug runs Claude Code's and Codex's
+published ACP adapters, with a value for each agent that names its program,
+the mode a session opens in, and the options that adapter takes.
 
-`--harness pi` runs a turn through the bot's own adapter,
-`rooms-bot adapter pi`, which speaks the profile the bot's version 2
-client speaks and runs Pi's RPC mode through the Pi plug. Any ACP client
-can run the adapter. Pi's scheduled turn still runs Pi's JSON mode
-without tools.
-
-Beside those drivers, `--harness claude-acp` or `codex-acp` runs a turn
-through the bot's own adapter too, `rooms-bot adapter claude` or
-`rooms-bot adapter codex`, whose ACP plug relays that harness's published
-ACP adapter. The plug hands that adapter the bot's instructions and the
-Rooms tools as an MCP server, and passes on its updates, state, and
-requests, so a bot in bot session scope keeps one shared process with it.
-Such a bot needs `--permission full`, because each of these agents reads
-outside its working directory without asking, and the bot's answers bound
-only what it asks.
+The ACP plug hands the published adapter the bot's instructions and the Rooms
+tools as an MCP server, and passes on its updates, state, and requests, so
+a bot in bot session scope keeps one shared process with it. Claude Code
+holds a `safe` run with permission rules it takes through the session's
+options, and Codex and Pi need `--permission full`. A scheduled check-in of
+Claude Code or Pi opens a fresh session through the same adapter, with no
+tools, no saved session, and the bot's instructions in place of the
+agent's own.
 The [ACP manifest](../rooms/acp-conformance.md) records each message
 the client speaks.
 
@@ -95,8 +86,8 @@ The adapter speaks one profile: ACP version 2 with the proposals the bot
 adopts. Behind it, a plug speaks one harness. The Pi plug speaks Pi's RPC
 mode, and the ACP plug speaks a published adapter, which Claude Code and
 Codex run through, and carries what the adapter lacks up to the profile.
-Each harness's knowledge lives in its plug: the Pi driver's in the Pi plug,
-and the Claude Code and Codex drivers' in the ACP plug. The version 2
+Each harness's knowledge lives in its plug: Pi's in the Pi plug, and
+Claude Code's and Codex's in the ACP plug, one value for each agent. The version 2
 client is the bot's one client.
 
 ACP runs only between the bot and its adapter, so rooms, the page, and the wire
@@ -172,24 +163,20 @@ conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
    `pi-acp` are gone, and the version 2 client is the bot's only client.
    The client steers work under way only by the prompt delivery an adapter
    offers. All of it is done.
-8. **What only the drivers do.** `claude-acp` and `codex-acp` run through
-   the ACP plug, which relays a published adapter, hands it the client's
-   capabilities and MCP servers, and sends words for work under way as a
-   plain prompt where that adapter offers no prompt delivery. The bot's
-   adapter names the origin of each piece of work for every plug, so either
-   harness keeps one shared process in bot session scope, and all of that
-   is done. What remains is what only the drivers do: Claude Code's and
-   Codex's drivers hold a `safe` run with the agent's own flags, and Claude
-   Code's and Pi's drivers run a scheduled turn without tools. Each of
-   those moves into the harness's plug through whatever its published
-   adapter accepts, and the stand-in harness and the stand-in ACP agent
-   move into the scripted plug. Step 9 follows once those land.
-9. **One way.** A harness name moves from its driver to its plug once the
-   plug does everything the driver does, `safe` and scheduled turns
-   included, as step 1's recordings show. Each harness then has one name
-   and one plug, so `claude-acp` and `codex-acp` go as names. The agents'
-   image installs a published adapter beside its agent for the ACP plug,
-   and the bot guide, the deployment guide, and the changelog say how.
+8. **What only the drivers did.** The ACP plug hands a published
+   adapter the client's capabilities and MCP servers, and sends words for
+   work under way as a plain prompt where that adapter offers no prompt
+   delivery. Claude Code's `safe` run, its tool-free check-in, and Pi's
+   tool-free check-in run through their plugs. Codex runs no check-in,
+   because its adapter cannot replace Codex's instructions or drop its
+   tools. All of it is done.
+9. **One way.** Each harness has one name and one plug, and the agents'
+   image installs each agent's published adapter, as the bot guide, the
+   deployment guide, and the changelog say. What remains is the stand-in
+   harness: it still reads its prompt alone and answers once outside any
+   thread, so the runner keeps a one-shot path that only the process tests
+   build. The stand-in moves into the scripted plug, and the one-shot path
+   goes with it.
 
 ## Parallel work
 
@@ -211,16 +198,18 @@ None open.
 
 ## Where the code is
 
-- Harness drivers: `apps/rooms/rust/product/src/bin/rooms-bot/harness/`
-  (`claude.rs`, `codex.rs`, `pi.rs`, `fake.rs`, `step.rs`).
+- The bot's harnesses: `apps/rooms/rust/product/src/bin/rooms-bot/harness/`
+  (`mod.rs` for the table of names, `own.rs` for every agent run through
+  the bot's adapter, `fake.rs` for the stand-in, `step.rs`).
 - The turn runner and its process: `apps/rooms/rust/product/src/bin/rooms-bot/runner.rs`
   and `runner/`, with `runner/thread.rs` holding an adapter process across
-  turns.
+  turns, and `runner/once.rs` the stand-in's one-shot run.
 - The bot's adapter: `apps/rooms/rust/product/src/bin/rooms-bot/adapter/`
   (`agent.rs` for the profile's session, `io.rs` for the processes,
   `agent/origins.rs` for which prompt each piece of work came from,
   `plug.rs` for what a plug does, `pi.rs` with `pi/records.rs` for the
-  Pi plug, and `published.rs` with `published/echoes.rs` for the ACP plug),
+  Pi plug, `published.rs` with `published/echoes.rs` for the ACP plug,
+  and `claude.rs` and `codex.rs` for each agent's value),
   with its process tests in
   `apps/rooms/rust/product/tests/bot_process/adapter.rs`.
 - The ACP client: `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/`

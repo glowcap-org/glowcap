@@ -478,7 +478,8 @@ pub fn open_for_turn(
 	let confirm_session = shared && asked.is_none();
 	let plan = |stdin| match stdin {
 		Stdin::Thread { prompt, thread } => Ok((prompt, thread, Ids::new()?)),
-		Stdin::Prompt(_) | Stdin::Exchange { .. } => Err(Error::Usage("this harness holds no thread".into())),
+		#[cfg(any(test, feature = "test-support"))]
+		Stdin::Prompt(_) => Err(Error::Usage("this harness holds no thread".into())),
 	};
 	let receipts = matches!(&invocation.stdin, Stdin::Thread { thread, .. } if thread.provider_answer_receipts())
 		.then(Receipts::new);

@@ -1,32 +1,50 @@
-//! The ACP plug against scripted lines of a published adapter: the
-//! handshake and what it refuses, how prompts tie to their echoes, and how
-//! state, updates, requests, and the session's end pass on.
+//! The ACP plug against scripted lines of a published adapter once its
+//! session is open: how prompts tie to their echoes, and how state,
+//! updates, requests, and the session's end pass on.
 use super::*;
-use crate::bot::harness::Scanner;
+use crate::bot::harness::{Prepare, Scanner};
 use std::path::PathBuf;
 
 const SESSION: &str = "s-1";
 
-/// Each pinned adapter's answer to `initialize`, recorded offline.
-const RECORDED: [(&str, &str); 2] = [
-	(
-		"claude-agent-acp",
-		include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.113.0.initialize.jsonl"),
-	),
-	(
-		"codex-acp",
-		include_str!("../../../../../tests/bot_harness/acp/codex-acp-2.12.1.initialize.jsonl"),
-	),
-];
+/// The mode the scripted adapter is asked for.
+const ASKED: &str = "bypassPermissions";
+
+/// What the relay runs: Claude Code's adapter in the mode it is asked for,
+/// with the session's servers.
+fn launch() -> Launch {
+	Launch {
+		program: "claude-agent-acp",
+		env: vec![("BASH_DEFAULT_TIMEOUT_MS".into(), "1000".into())],
+		prepare: vec![Prepare::Dir("/s".into())],
+		mode: ASKED,
+		meta: None,
+		servers: true,
+	}
+}
 
 fn plug() -> Published {
-	Published::new("claude-agent-acp", Permission::Full, Extensions::Installed)
+	Published::new(Ok(launch()))
+}
+
+/// The session's settings as the adapter reports them, in mode `current`.
+fn modes(current: &str) -> Value {
+	json!([{"configId": "mode", "name": "Mode", "type": "select", "currentValue": current,
+		"options": [{"value": "default", "name": "Default"}, {"value": ASKED, "name": "Bypass"}]}])
+}
+
+/// The adapter's answer that opened session `SESSION` in the mode asked.
+fn session() -> Value {
+	json!({"sessionId": SESSION, "configOptions": modes(ASKED)})
 }
 
 fn open(resume: Option<&str>, servers: Value) -> Open {
 	Open {
 		cwd: PathBuf::from("/w"),
-		system: Some("be brief".into()),
+		system: Some(System {
+			text: "be brief".into(),
+			mode: SystemMode::Append,
+		}),
 		resume: resume.map(str::to_owned),
 		servers,
 		client: json!({"elicitation": {"form": {}}}),
@@ -80,12 +98,12 @@ fn opened_with(initialized: Value) -> (Published, Value) {
 	let mut plug = plug();
 	plug.start(&open(None, json!([]))).unwrap();
 	let lines = parsed(&read(&mut plug, answer(0, initialized)).lines);
-	let events = read(&mut plug, answer(1, json!({"sessionId": SESSION}))).events;
+	let events = read(&mut plug, answer(1, session())).events;
 	assert_eq!(
 		events,
 		[Event::Opened {
 			session: SESSION.into(),
-			options: Value::Null
+			options: modes(ASKED)
 		}]
 	);
 	(plug, lines[0].clone())
@@ -93,166 +111,6 @@ fn opened_with(initialized: Value) -> (Published, Value) {
 
 fn opened() -> Published {
 	opened_with(offering()).0
-}
-
-/// The plug starts the adapter with its own `initialize`, which carries the
-/// client's capabilities, and opens the session with the instructions and
-/// servers once the adapter offers them.
-#[test]
-fn the_plug_initializes_then_opens_the_session() {
-	let mut plug = plug();
-	let servers = json!([{"name": "rooms", "command": "/bin/rooms", "args": [], "env": []}]);
-	let start = plug.start(&open(None, servers.clone())).unwrap();
-	assert_eq!(start.program, "claude-agent-acp");
-	assert!(start.args.is_empty());
-	assert_eq!(start.cwd, PathBuf::from("/w"));
-	let initialize = &parsed(&start.lines)[0];
-	assert_eq!(initialize["method"], "initialize");
-	assert_eq!(initialize["params"]["protocolVersion"], 2);
-	assert_eq!(
-		initialize["params"]["capabilities"],
-		json!({"elicitation": {"form": {}}})
-	);
-	let opening = parsed(&read(&mut plug, answer(0, offering())).lines);
-	assert_eq!(opening[0]["method"], "session/new");
-	assert_eq!(
-		opening[0]["params"],
-		json!({"cwd": "/w", "mcpServers": servers, "systemPrompt": handshake::system_prompt("be brief")})
-	);
-	let opened = read(&mut plug, answer(1, json!({"sessionId": SESSION, "configOptions": []})));
-	assert_eq!(
-		opened.events,
-		[Event::Opened {
-			session: SESSION.into(),
-			options: json!([])
-		}]
-	);
-}
-
-/// A resume names its session, and an answer that names none keeps it. A
-/// missing session is refused as the adapter refused it.
-#[test]
-fn a_resume_continues_the_session_asked_for() {
-	let mut plug = plug();
-	plug.start(&open(Some(SESSION), json!([]))).unwrap();
-	let opening = parsed(&read(&mut plug, answer(0, offering())).lines);
-	assert_eq!(opening[0]["method"], "session/resume");
-	assert_eq!(opening[0]["params"]["sessionId"], SESSION);
-	let early = read(&mut plug, state("idle"));
-	assert_eq!(
-		early.events,
-		[Event::State(json!({"sessionUpdate": "state_update", "state": "idle"}))]
-	);
-	let opened = read(&mut plug, answer(1, json!({})));
-	assert_eq!(
-		opened.events,
-		[Event::Opened {
-			session: SESSION.into(),
-			options: Value::Null
-		}]
-	);
-
-	let mut plug = self::plug();
-	plug.start(&open(Some("gone"), json!([]))).unwrap();
-	read(&mut plug, answer(0, offering()));
-	let missing = read(&mut plug, refusal(1, rpc::RESOURCE_NOT_FOUND, "no such session"));
-	assert_eq!(
-		missing.events,
-		[Event::NotOpened(Refusal::new(
-			rpc::RESOURCE_NOT_FOUND,
-			"no such session"
-		))]
-	);
-}
-
-/// The session does not open on an adapter that speaks another version,
-/// offers no sessions, takes no instructions, or starts no MCP servers it
-/// is given, nor when its answer names no session.
-#[test]
-fn an_adapter_that_cannot_hold_the_session_is_refused() {
-	let refused = |line: Value, servers: Value| {
-		let mut plug = plug();
-		plug.start(&open(None, servers)).unwrap();
-		let out = read(&mut plug, line);
-		assert!(out.lines.is_empty(), "{out:?}");
-		match &out.events[..] {
-			[Event::NotOpened(refusal)] => refusal.clone(),
-			other => panic!("{other:?}"),
-		}
-	};
-	let old = refused(
-		answer(0, json!({"protocolVersion": 1, "capabilities": {"session": {}}})),
-		json!([]),
-	);
-	assert_eq!(old.code, rpc::UNSUPPORTED_VERSION);
-	assert_eq!(
-		old.message,
-		"the adapter speaks ACP version 1, and the bot speaks version 2"
-	);
-	assert_eq!(
-		refused(answer(0, json!({"protocolVersion": 2, "capabilities": {}})), json!([])),
-		Refusal::new(rpc::INVALID_PARAMS, handshake::NO_SESSIONS)
-	);
-	assert_eq!(
-		refused(answer(0, initialized(json!({"mcp": {"stdio": {}}}))), json!([])),
-		Refusal::new(rpc::INVALID_PARAMS, handshake::NO_SYSTEM_PROMPT)
-	);
-	assert_eq!(
-		refused(
-			answer(0, initialized(json!({"systemPrompt": {}}))),
-			json!([{"name": "rooms"}])
-		),
-		Refusal::new(rpc::INVALID_PARAMS, NO_SERVERS)
-	);
-	assert_eq!(
-		refused(refusal(0, rpc::AUTH_REQUIRED, "sign in"), json!([])),
-		Refusal::new(rpc::AUTH_REQUIRED, "sign in"),
-		"the adapter's own refusal"
-	);
-
-	let mut plug = plug();
-	plug.start(&open(None, json!([]))).unwrap();
-	read(&mut plug, answer(0, offering()));
-	let nameless = read(&mut plug, answer(1, json!({})));
-	assert_eq!(
-		nameless.events,
-		[Event::NotOpened(Refusal::new(
-			rpc::INTERNAL_ERROR,
-			handshake::NO_SESSION_ID
-		))]
-	);
-}
-
-/// A safe run and a run that loads nothing installed are refused before the
-/// adapter starts, in the words the harness row uses.
-#[test]
-fn a_safe_run_and_a_bare_run_are_refused_before_the_adapter_starts() {
-	let mut safe = Published::new("claude-agent-acp", Permission::Safe, Extensions::Installed);
-	let refused = safe.start(&open(None, json!([]))).unwrap_err();
-	assert_eq!(refused.message, acp::unconfined("claude-agent-acp"));
-	let mut bare = Published::new("codex-acp", Permission::Full, Extensions::None);
-	let refused = bare.start(&open(None, json!([]))).unwrap_err();
-	assert_eq!(refused.message, acp::LOADS_INSTALLED);
-}
-
-/// Each pinned adapter's recorded answer opens a session with the bot's
-/// instructions and the Rooms server. Neither offers prompt delivery, so a
-/// prompt while it works goes plain.
-#[test]
-fn each_pinned_adapter_opens_a_session_with_the_instructions_and_servers() {
-	for (program, recorded) in RECORDED {
-		let answered: Value = serde_json::from_str(recorded).unwrap_or_else(|error| panic!("{program}: {error}"));
-		let mut plug = plug();
-		plug.start(&open(None, json!([{"name": "rooms"}]))).unwrap();
-		let opening = parsed(&read(&mut plug, answer(0, answered["result"].clone())).lines);
-		assert_eq!(opening[0]["method"], "session/new", "{program}");
-		assert_eq!(opening[0]["params"]["systemPrompt"]["mode"], "append", "{program}");
-		assert_eq!(opening[0]["params"]["mcpServers"][0]["name"], "rooms", "{program}");
-		read(&mut plug, answer(1, json!({"sessionId": SESSION})));
-		read(&mut plug, state("running"));
-		let prompt = parsed(&plug.prompt(1, "also").lines);
-		assert_eq!(prompt[0]["params"].get("delivery"), None, "{program}");
-	}
 }
 
 /// A prompt is one text block. Its answer and its echo, in either order,
@@ -577,3 +435,5 @@ fn an_exit_and_a_skipped_line_end_the_session_unless_nothing_waits_on_them() {
 	plug.prompt(7, "x");
 	assert_eq!(plug.skipped(&skipped(answer(2, json!({"messageId": "a"})))), None);
 }
+
+mod opening;

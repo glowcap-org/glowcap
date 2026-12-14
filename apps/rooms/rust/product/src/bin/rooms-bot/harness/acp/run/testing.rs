@@ -20,6 +20,7 @@ pub(in crate::bot::harness::acp) fn setup() -> Setup {
 		model: None,
 		permission: crate::bot::harness::Permission::Full,
 		answer_receipts: false,
+		check_in: false,
 	}
 }
 

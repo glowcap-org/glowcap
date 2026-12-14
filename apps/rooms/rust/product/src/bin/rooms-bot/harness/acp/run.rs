@@ -27,16 +27,22 @@ pub struct Setup {
 	pub permission: Permission,
 	/// The built-in adapter can negotiate a receipt beyond its own input pipe.
 	pub answer_receipts: bool,
+	/// Whether the run is a scheduled check-in, whose system prompt replaces
+	/// the agent's own and which is given no Rooms tools.
+	pub check_in: bool,
 }
 
 impl Setup {
 	/// What every request that opens a session carries, or why the adapter
 	/// cannot open one for this run: the bot gives every turn a system prompt,
-	/// which an adapter that offers none would drop, and the Rooms tools need
-	/// the turn's paths, which ACP carries only as text.
-	pub(super) fn opening(&self, system_prompt: bool, stdio: bool) -> Result<Value, (FailureKind, String)> {
+	/// which an adapter that offers none would drop, a check-in's replaces
+	/// the agent's own, and the Rooms tools need the turn's paths, which ACP
+	/// carries only as text. The Rooms server goes to an adapter that offers
+	/// stdio servers, for a full run that is no check-in.
+	pub(super) fn opening(&self, offers: handshake::Offers) -> Result<Value, (FailureKind, String)> {
 		let mut params = json!({"cwd": self.cwd, "mcpServers": []});
-		if stdio
+		if offers.stdio
+			&& !self.check_in
 			&& self.permission == Permission::Full
 			&& let Some(rooms) = &self.rooms
 		{
@@ -51,10 +57,13 @@ impl Setup {
 		if self.system.is_empty() {
 			return Ok(params);
 		}
-		if !system_prompt {
+		if !offers.system_prompt {
 			return Err((FailureKind::Declined, handshake::NO_SYSTEM_PROMPT.into()));
 		}
-		params["systemPrompt"] = handshake::system_prompt(&self.system);
+		if self.check_in && !offers.system_override {
+			return Err((FailureKind::Declined, handshake::NO_SYSTEM_OVERRIDE.into()));
+		}
+		params["systemPrompt"] = handshake::system_prompt(&self.system, self.check_in);
 		Ok(params)
 	}
 

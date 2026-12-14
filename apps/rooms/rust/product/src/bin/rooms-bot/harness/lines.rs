@@ -1,7 +1,6 @@
 //! Reading helpers the adapters share: one JSON object per line, UUID checks
 //! for session ids, the hunks of a unified diff, and the one-line cut of an
 //! agent's error output.
-use super::{FailureKind, Signal};
 use serde_json::Value;
 
 /// The longest error line the bot quotes from an agent, in characters.
@@ -10,18 +9,6 @@ const LINE_CHARS: usize = 80;
 /// The JSON object a line holds. Anything else is not a harness event.
 pub fn parse(line: &str) -> Option<Value> {
 	serde_json::from_str::<Value>(line).ok().filter(Value::is_object)
-}
-
-/// A raw step for `text`, which is the line or the part of one that `value`
-/// holds. Its name is the `type` the harness wrote and the `subtype` after it,
-/// when it wrote them.
-pub fn raw(value: &Value, text: String) -> super::Act {
-	let name = [str_at(value, "/type"), str_at(value, "/subtype")]
-		.into_iter()
-		.flatten()
-		.collect::<Vec<_>>()
-		.join(" ");
-	super::Act::Raw { name, line: text }
 }
 
 /// One JSON value as a line of a harness's input.
@@ -77,12 +64,6 @@ pub fn is_uuid(id: &str) -> bool {
 		})
 }
 
-/// A session signal for an id a harness reported, when it has the expected
-/// form. A malformed id is dropped so it can never be stored and resumed.
-pub fn session(id: Option<&str>) -> Option<Signal> {
-	id.filter(|id| is_uuid(id)).map(|id| Signal::Session(id.to_owned()))
-}
-
 /// The session to resume, when the stored one is well formed. A damaged
 /// sessions file starts a fresh conversation instead of reaching a command line.
 pub fn resumable(session: Option<&str>) -> Option<String> {
@@ -98,12 +79,6 @@ fn shorten(text: &str) -> String {
 	let mut cut: String = flat.chars().take(LINE_CHARS - 3).collect();
 	cut.push_str("...");
 	cut
-}
-
-/// What an HTTP status in a provider error means for the turn. Other
-/// statuses carry no fixed meaning, so they stay unclassified.
-pub fn status_kind(status: u64) -> Option<FailureKind> {
-	super::acp::provider_refusal(status, "").map(|refusal| super::acp::refusal_kind(&refusal))
 }
 
 /// The line a failed exit reports. A signal explains itself, so stderr is not
@@ -131,16 +106,6 @@ pub fn words(invocation: &super::Invocation) -> Vec<String> {
 		.iter()
 		.map(|arg| arg.to_string_lossy().into_owned())
 		.collect()
-}
-
-#[cfg(test)]
-pub fn prose(text: &str) -> Signal {
-	Signal::Step(super::Step::of(super::Act::Prose(text.to_owned())))
-}
-
-#[cfg(test)]
-pub fn replay(harness: &dyn super::Harness, fixture: &str) -> Vec<Signal> {
-	fixture.lines().flat_map(|line| harness.read(line)).collect()
 }
 
 #[cfg(test)]

@@ -6,12 +6,12 @@
 //! send it to the harness while its standard output is backpressured.
 use super::{
 	agent::{Agent, Turned},
-	plug::Plug,
+	plug::{Plug, Start},
 };
 use crate::bot::{
 	Error,
 	harness::{
-		Scanner, Skipped,
+		Prepare, Scanner, Skipped,
 		acp::{
 			answer_delivery,
 			rpc::{self, Refusal},
@@ -227,13 +227,9 @@ fn apply<P: Plug>(
 		closed,
 	} = turned;
 	if let Some(start) = start {
-		let spawned = Command::new(&start.program)
-			.args(&start.args)
-			.current_dir(&start.cwd)
-			.stdin(Stdio::piped())
-			.stdout(Stdio::piped())
-			.stderr(Stdio::piped())
-			.spawn();
+		let spawned = Prepare::all(&start.prepare)
+			.map_err(|reason| format!("could not be prepared: {reason}"))
+			.and_then(|()| spawn(&start).map_err(|error| format!("did not start: {error}")));
 		match spawned {
 			Ok(child) => {
 				// Give the loop ownership before starting any worker so a
@@ -275,9 +271,9 @@ fn apply<P: Plug>(
 					.map(|input| writer(input, send.clone()))
 					.transpose()?;
 			}
-			Err(error) => {
+			Err(reason) => {
 				let program = start.program.to_string_lossy();
-				let detail = format!("{program} did not start: {error}");
+				let detail = format!("{program} {reason}");
 				client.extend(agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail)).client);
 			}
 		}
@@ -292,6 +288,19 @@ fn apply<P: Plug>(
 		drop(harness.input.take());
 	}
 	Ok(())
+}
+
+/// Start the harness `start` names, with its input, output, and error
+/// piped to the adapter.
+fn spawn(start: &Start) -> io::Result<Child> {
+	Command::new(&start.program)
+		.args(&start.args)
+		.current_dir(&start.cwd)
+		.envs(start.env.iter().map(|(name, value)| (name, value)))
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::piped())
+		.spawn()
 }
 
 fn write_provider(

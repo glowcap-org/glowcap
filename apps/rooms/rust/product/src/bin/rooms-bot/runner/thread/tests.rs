@@ -206,6 +206,7 @@ fn invocation(dirs: &Dirs, prompt: &str) -> Invocation {
 		model: None,
 		permission: crate::bot::harness::Permission::Full,
 		extensions: crate::bot::harness::Extensions::Installed,
+		check_in: false,
 	})
 }
 

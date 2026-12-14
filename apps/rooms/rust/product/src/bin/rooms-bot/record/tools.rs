@@ -189,14 +189,10 @@ impl Record {
 		let line = |text: &str| text::title(text).text;
 		match tool {
 			Tool::Read { path } => (Label::Read, line(&self.places.shown(&path)), exchange(path)),
-			Tool::Edit { path, edit } => {
-				let patch = match edit {
-					Edit::Replace { old, new } => text::patch(&old, &new),
-					Edit::Write { content } => text::patch("", &content),
-					Edit::Patch { hunks } => hunks,
-				};
-				(Label::Edit, line(&self.places.shown(&path)), Body::Diff { path, patch })
-			}
+			Tool::Edit {
+				path,
+				edit: Edit::Patch { hunks: patch },
+			} => (Label::Edit, line(&self.places.shown(&path)), Body::Diff { path, patch }),
 			Tool::Search { pattern } => (Label::Search, line(&pattern), exchange(pattern)),
 			Tool::Run { command } => (Label::Run, line(&command), exchange(command)),
 			Tool::Fetch { target } => (Label::Fetch, line(&target), exchange(target)),

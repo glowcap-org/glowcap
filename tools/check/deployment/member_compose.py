@@ -63,13 +63,15 @@ def dockerfile(path):
     """The agents' Dockerfile builds on the selected image `bots up` tags."""
     text = Path(path).read_text()
     declared = dict(re.findall(r"^ARG (\w+)=(\S*)$", text, re.M))
-    for name in ("GLOWCAP_ROOMS_IMAGE", "AGENT_PACKAGE", "AGENT_DIR", "ADAPTER_PACKAGE"):
+    for name in ("GLOWCAP_ROOMS_IMAGE", "AGENT_PACKAGE", "AGENT_DIR"):
         assert name in declared, f"{path} declares no ARG {name}"
     assert declared["GLOWCAP_ROOMS_IMAGE"] == "glowcap-rooms:selected"
     assert "FROM ${GLOWCAP_ROOMS_IMAGE} AS rooms" in text and "COPY --from=rooms /runtime /runtime" in text
     assert "/bot-state/home" in text and "USER node" in text, "the home and user the member file mounts need"
-    assert 'npm install --global "${AGENT_PACKAGE}" ${ADAPTER_PACKAGE}' in text and "${AGENT_DIR}" in text
-    assert declared["ADAPTER_PACKAGE"] == "", "a member runs its agent directly unless the operator adds an adapter"
+    assert 'npm install --global "${AGENT_PACKAGE}" \\' in text and "${AGENT_DIR}" in text
+    assert declared["AGENT_PACKAGE"].startswith("@agentclientprotocol/claude-agent-acp@"), (
+        "the default agent is Claude Code's adapter"
+    )
 
 
 def member_compose(directory):

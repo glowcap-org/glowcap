@@ -21,6 +21,10 @@ DISTROLESS_BASE_DIGEST="sha256:809d04afa1be033c441f76bb0051878c342fb76d0ea236bc6
 ROOMS_BOT_BASE_TAG="24-trixie-slim"
 ROOMS_BOT_BASE_DIGEST="sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4"
 
+# dep claude-agent-acp: Claude Code's ACP adapter, the default agent of the
+#   members' image, which brings the Claude Code it runs.
+CLAUDE_AGENT_ACP_VERSION="0.117.1"
+
 # --- Zig ---
 # dep Zig: Builds the library, the C archives, the CLI and every check.
 ZIG_VERSION="0.17.1"

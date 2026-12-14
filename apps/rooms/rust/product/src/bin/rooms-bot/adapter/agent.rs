@@ -12,7 +12,7 @@
 mod events;
 mod origins;
 
-use super::plug::{Event, Open, Out, Plug, Start, Stop};
+use super::plug::{Event, Open, Out, Plug, Start, Stop, System, SystemMode};
 use crate::bot::harness::{
 	Skipped,
 	acp::{
@@ -265,7 +265,8 @@ impl<P: Plug> Agent<P> {
 
 	/// Agree on the protocol version: the agent's, when the client speaks it
 	/// or a later one. What the agent offers is sessions that take the
-	/// client's system prompt and prompts that steer work under way.
+	/// client's system prompt, appended to the harness's own instructions or
+	/// in place of them, and prompts that steer work under way.
 	fn initialize(&mut self, id: Value, params: &Value, turned: &mut Turned) {
 		let Some(requested) = params.get("protocolVersion").and_then(Value::as_u64) else {
 			return refuse(
@@ -289,7 +290,8 @@ impl<P: Plug> Agent<P> {
 		let mut result = json!({
 			"protocolVersion": VERSION,
 			"info": {"name": format!("rooms-bot adapter {}", self.name), "version": env!("CARGO_PKG_VERSION")},
-			"capabilities": {"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}},
+			"capabilities": {"session": {"systemPrompt": {"mode": {"override": {}}},
+				"prompt": {"delivery": {"steer": {}}}}},
 		});
 		if self.plug.relays_servers() {
 			result["capabilities"]["session"]["mcp"] = json!({"stdio": {}});
@@ -375,21 +377,29 @@ impl<P: Plug> Agent<P> {
 		}
 	}
 
-	/// Start the harness for the session the client asked for. The agent
-	/// appends the system prompt to the harness's own instructions, and a
-	/// resumed session names the one to continue.
+	/// Start the harness for the session the client asked for. The plug
+	/// gives the harness the system prompt in the mode asked, and a resumed
+	/// session names the one to continue.
 	fn open(&mut self, id: Value, method: &str, params: &Value, turned: &mut Turned) {
 		let Some(cwd) = str_at(params, "/cwd") else {
 			return refuse(turned, &id, rpc::INVALID_PARAMS, "a session needs its cwd");
 		};
 		let system = match params.get("systemPrompt") {
 			None | Some(Value::Null) => None,
-			Some(system) if str_at(system, "/mode") == Some("append") => {
+			Some(system) => {
+				let mode = match str_at(system, "/mode") {
+					Some("append") => SystemMode::Append,
+					Some("override") => SystemMode::Override,
+					_ => {
+						let detail = "a system prompt's mode is append or override";
+						return refuse(turned, &id, rpc::INVALID_PARAMS, detail);
+					}
+				};
 				let blocks = system.get("content").and_then(Value::as_array);
-				Some(lines::texts(blocks.into_iter().flatten()))
-			}
-			Some(_) => {
-				return refuse(turned, &id, rpc::INVALID_PARAMS, "the adapter appends a system prompt");
+				Some(System {
+					text: lines::texts(blocks.into_iter().flatten()),
+					mode,
+				})
 			}
 		};
 		let resume = match (method, str_at(params, "/sessionId")) {

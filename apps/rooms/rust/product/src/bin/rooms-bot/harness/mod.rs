@@ -2,19 +2,17 @@
 //! parser. The turn runner owns the process, the deadline, and the kill, so
 //! an adapter is testable from recorded output with no process.
 pub(crate) mod acp;
-mod claude;
-mod codex;
 #[cfg(any(test, feature = "test-support"))]
 mod fake;
 pub(crate) mod lines;
 mod mcp;
-pub(crate) use mcp::CALL_WAIT_LIMIT;
-mod messages;
-mod pi;
+pub(crate) use mcp::{CALL_WAIT_LIMIT, TIMEOUT_SECONDS as MCP_TIMEOUT_SECONDS};
+mod own;
+mod prepare;
 mod skipped;
 mod step;
 
-pub use messages::Messages;
+pub use prepare::Prepare;
 use rooms_application::live::transcript::Answer;
 use serde::{Deserialize, Serialize};
 pub use skipped::{Scanner, Skipped};
@@ -24,6 +22,8 @@ use std::{
 	path::{Path, PathBuf},
 };
 pub use step::{Act, Ask, Asking, Edit, QuestionStatus, Step, Tool};
+
+use crate::bot::adapter::PlugName;
 
 /// What a harness may touch. `Safe` lets it read and write inside its working
 /// directory and its home, and run the bot's own glowcap actions, and an adapter that cannot
@@ -100,35 +100,9 @@ pub struct Turn<'a> {
 	pub model: Option<&'a str>,
 	pub permission: Permission,
 	pub extensions: Extensions,
-}
-
-/// Directory work a harness needs before it starts. The runner does it, so an
-/// adapter stays free of file system effects.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Prepare {
-	/// Create the directory and its parents.
-	Dir(PathBuf),
-	/// Make `at` a symbolic link to `target`. The target must exist.
-	Link { target: PathBuf, at: PathBuf },
-	/// Write `contents` to `at`, replacing what was there.
-	File { at: PathBuf, contents: String },
-}
-
-/// The conversation one run holds with a harness whose input stays open
-/// while it works. The runner names each message, writes the lines the
-/// exchange returns, and ends the input once the exchange is settled and
-/// nothing waits to be said. An exchange does no I/O, so it is tested from
-/// recorded output with no process.
-pub trait Exchange: Send {
-	/// The lines that start the harness's input, with the prompt named `id`.
-	fn open(&mut self, id: &str, prompt: &str) -> Vec<String>;
-	/// The lines that tell the working harness `text`, named `id`.
-	fn say(&mut self, id: &str, text: &str) -> Vec<String>;
-	/// Read one line of the harness's output.
-	fn read(&mut self, harness: &dyn Harness, line: &str) -> Vec<Signal>;
-	/// Whether the harness has answered everything said and nothing is held.
-	/// The run has no answer until it is.
-	fn settled(&self) -> bool;
+	/// Whether the turn is a scheduled check-in: a fresh, unsaved session
+	/// with no tools, whose system prompt replaces the agent's own.
+	pub check_in: bool,
 }
 
 /// The conversation a harness holds with the bot over one process, across
@@ -219,14 +193,10 @@ pub struct Exchanged {
 
 /// What a harness reads on standard input.
 pub enum Stdin {
-	/// The prompt, then the end of input.
+	/// The prompt, then the end of input. Only the stand-in of the process
+	/// tests reads its input this way.
+	#[cfg(any(test, feature = "test-support"))]
 	Prompt(String),
-	/// The prompt as the first message of an exchange, whose input stays open
-	/// so more can be said while the harness works.
-	Exchange {
-		prompt: String,
-		exchange: Box<dyn Exchange>,
-	},
 	/// The prompt as the first turn of a thread, whose process stays to take
 	/// the conversation's later turns.
 	Thread { prompt: String, thread: Box<dyn Thread> },
@@ -339,12 +309,6 @@ pub enum Signal {
 		session: String,
 		detail: String,
 	},
-	/// The harness took the message with this name.
-	Taken(String),
-	/// The harness finished answering, with an answer or a failure. It names
-	/// the messages it answered, or names none when it answered every
-	/// message it took.
-	Answered(Option<Vec<String>>),
 	/// What the harness reports of its thread rather than of the turn: its
 	/// settings, its commands, or how much of its context it uses.
 	Thread(rooms_application::agents::thread::Change),
@@ -356,102 +320,66 @@ pub enum Signal {
 	},
 }
 
-/// A tool-free, fresh invocation. A harness implements this capability only
-/// when its executable can enforce it independently of the model's prompt.
-pub trait ScheduledHarness {
-	fn scheduled_invocation(&self, turn: &Turn<'_>) -> Invocation;
-}
 /// One coding agent's adapter.
 pub trait Harness {
-	fn scheduled(&self) -> Option<&dyn ScheduledHarness> {
-		None
+	/// Whether a scheduled check-in can run: a fresh, unsaved session with no
+	/// tools, which the agent's own adapter enforces apart from the prompt.
+	fn checks_in(&self) -> bool {
+		false
 	}
 	/// The name `--harness` takes.
 	fn name(&self) -> &'static str;
-	/// The program every invocation runs: a bare name found on `PATH`, or a
-	/// path.
+	/// The program the agent runs: a bare name found on `PATH`, or a path.
 	fn program(&self) -> OsString;
-	/// Refuse a permission this harness cannot enforce, with the reason an
-	/// operator needs. `serve` asks before any turn runs, so a harness never
-	/// runs with less confinement than was requested. `home` is the bot's
-	/// home, which a safe run may write as well as its working directory.
-	fn supports(&self, _permission: Permission, _home: &Path) -> Result<(), String> {
-		Ok(())
-	}
-	/// Refuse a choice of extensions this adapter cannot give, with the
-	/// reason an operator needs. `serve` asks before any turn runs. An adapter
-	/// runs its agent as it ships unless it says here that it loads more.
-	fn loads(&self, extensions: Extensions) -> Result<(), String> {
+	/// Refuse a permission or a choice of extensions this harness cannot
+	/// hold, with the reason an operator needs. `serve` asks before any turn
+	/// runs, so a harness never runs with less confinement than was
+	/// requested. `home` is the bot's home, which a safe run may write as
+	/// well as its working directory. A harness runs its agent as it ships
+	/// unless it says here that it loads more.
+	fn supports(&self, _permission: Permission, extensions: Extensions, _home: &Path) -> Result<(), String> {
 		match extensions {
 			Extensions::None => Ok(()),
 			Extensions::Installed => Err("the bot runs this agent only as it ships".into()),
 		}
 	}
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation;
-	/// Classify one stdout line. A line that is no event of the harness yields
-	/// nothing, and so does one an adapter documents as carrying nothing a
-	/// reader needs.
-	fn read(&self, line: &str) -> Vec<Signal>;
+	/// Classify one stdout line of a run that holds no thread. A thread
+	/// reads every line its process writes, so only the stand-in, which runs
+	/// without one, reads here.
+	#[cfg(any(test, feature = "test-support"))]
+	fn read(&self, _line: &str) -> Vec<Signal> {
+		Vec::new()
+	}
 	/// Whether [`Act::Prose`] and [`Act::Reasoning`] carry a delta to append or
 	/// a whole message, which replaces the one before as the text so far.
 	fn text_is_delta(&self) -> bool {
 		false
 	}
-	/// Classify an exit that produced no final answer.
-	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)>;
-	/// Some providers report a missing session only on their diagnostic stream.
-	fn resume_missing_at_exit(&self, _asked: &str, _code: Option<i32>, _stderr_tail: &str) -> bool {
-		false
+	/// Classify an exit that produced no final answer. An adapter reports
+	/// failures in its answers, so an exit is classified only by its status.
+	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
+		(code != Some(0)).then(|| (FailureKind::Crash, lines::exit_detail(code, stderr_tail)))
 	}
 }
 
-/// One registry row. Adding an adapter is one file and one row here. `build`
-/// receives the absolute path of the `glowcap` executable a safe harness may run.
-struct Adapter {
-	name: &'static str,
-	build: fn(&Path) -> Box<dyn Harness>,
-}
+/// A stand-in's name and how to build it.
+type StandIn = (&'static str, fn() -> Box<dyn Harness>);
 
-const ADAPTERS: &[Adapter] = &[
-	Adapter {
-		name: "claude",
-		build: |glowcap| Box::new(claude::Claude::new(glowcap)),
-	},
-	Adapter {
-		name: "codex",
-		build: |glowcap| Box::new(codex::Codex::from_environment(mcp::Server::new(glowcap))),
-	},
-	Adapter {
-		name: "pi",
-		build: |glowcap| {
-			Box::new(pi::Pi {
-				rooms: mcp::Server::new(glowcap),
-			})
-		},
-	},
-	Adapter {
-		name: acp::CLAUDE.name,
-		build: |glowcap| Box::new(acp::CLAUDE.with_rooms(glowcap)),
-	},
-	Adapter {
-		name: acp::CODEX.name,
-		build: |glowcap| Box::new(acp::CODEX.with_rooms(glowcap)),
-	},
-	#[cfg(any(test, feature = "test-support"))]
-	Adapter {
-		name: "fake",
-		build: |_| Box::new(fake::Fake),
-	},
-	#[cfg(any(test, feature = "test-support"))]
-	Adapter {
-		name: acp::FAKE.name,
-		build: |_| Box::new(acp::FAKE),
-	},
+/// The stand-ins of a test build, which `--harness` names beside the plugs
+/// of the bot's own adapter.
+#[cfg(any(test, feature = "test-support"))]
+const STAND_INS: &[StandIn] = &[
+	("fake", || Box::new(fake::Fake)),
+	("fake-acp", || Box::new(acp::FakeAcp)),
 ];
+#[cfg(not(any(test, feature = "test-support")))]
+const STAND_INS: &[StandIn] = &[];
 
 /// The name of every harness this build can run.
 pub fn names() -> impl Iterator<Item = &'static str> {
-	ADAPTERS.iter().map(|adapter| adapter.name)
+	let plugs = PlugName::ALL.into_iter().map(PlugName::name);
+	plugs.chain(STAND_INS.iter().map(|(name, _)| *name))
 }
 
 /// A `--harness` name no adapter has.
@@ -500,13 +428,16 @@ pub fn present(harness: &dyn Harness, path: Option<&std::ffi::OsStr>) -> Result<
 		})
 }
 
-/// The adapter `--harness` names, built for the `glowcap` executable a safe
-/// run may use.
+/// The harness `--harness` names: a plug of the bot's own adapter, built
+/// for the `glowcap` executable a safe run may use, or a stand-in.
 pub fn lookup(name: &str, glowcap: &Path) -> Result<Box<dyn Harness>, UnknownHarness> {
-	ADAPTERS
+	if let Some(plug) = PlugName::parse(name) {
+		return Ok(Box::new(own::Own::new(plug, glowcap)));
+	}
+	STAND_INS
 		.iter()
-		.find(|adapter| adapter.name == name)
-		.map(|adapter| (adapter.build)(glowcap))
+		.find(|(stand_in, _)| *stand_in == name)
+		.map(|(_, build)| build())
 		.ok_or_else(|| UnknownHarness(name.into()))
 }
 
@@ -544,40 +475,26 @@ mod tests {
 		assert_eq!(FailureKind::of_label("the work was cut off"), None);
 	}
 
-	/// A refusal of the agent's sign-in reaches the bot as the words of its
-	/// error output or its stream, and each adapter reads it as a sign-in
-	/// failure. The words hold a credential here, and the log line of the
-	/// failure holds none of them, whichever adapter and stream carried them.
+	/// A refusal of the agent's sign-in reaches the bot's client as a refusal
+	/// its adapter reports: one that says so, or a provider's status. Each reads as a sign-in failure.
+	/// The words hold a credential here, and the log line of the failure
+	/// holds none of them, whichever way they came.
 	#[test]
 	fn a_sign_in_refusal_from_any_adapter_reaches_the_log_as_its_label_alone() {
+		use acp::rpc::{AUTH_REQUIRED, Refusal};
 		const SECRET: &str = "sk-secret-credential";
-		let glowcap = Path::new("/opt/glowcap");
-		let stream =
-			format!(r#"{{"type":"result","subtype":"success","is_error":true,"result":"{SECRET} Please run /login"}}"#);
-		let refusals: Vec<(&str, FailureKind, String)> = vec![
-			{
-				let (kind, detail) = lookup("pi", glowcap)
-					.unwrap()
-					.exit(Some(1), &format!("No API key found for {SECRET}"))
-					.unwrap();
-				("pi's error output", kind, detail)
-			},
-			{
-				let (kind, detail) = lookup("codex", glowcap)
-					.unwrap()
-					.exit(Some(1), &format!("unexpected status 401 Unauthorized: {SECRET}"))
-					.unwrap();
-				("codex's error output", kind, detail)
-			},
-			{
-				let signals = lookup("claude", glowcap).unwrap().read(&stream);
-				let Some(Signal::Failure(kind, detail)) = signals.into_iter().next() else {
-					panic!("claude's refusal was not a failure");
-				};
-				("claude's stream", kind, detail)
-			},
+		let refusals = [
+			(
+				"an adapter's refusal",
+				Refusal::new(AUTH_REQUIRED, format!("{SECRET} Please run /login")),
+			),
+			(
+				"a provider's status",
+				acp::provider_refusal(401, &format!("401: Unauthorized {SECRET}")).unwrap(),
+			),
 		];
-		for (from, kind, detail) in refusals {
+		for (from, refusal) in refusals {
+			let (kind, detail) = (acp::refusal_kind(&refusal), refusal.message);
 			assert_eq!(kind, FailureKind::SignIn, "{from}");
 			assert!(detail.contains(SECRET), "{from}: the words no longer reach the failure");
 			let line = kind.logged(&detail);
@@ -597,9 +514,9 @@ mod tests {
 	}
 
 	#[test]
-	fn every_adapter_answers_to_the_name_its_row_gives_it() {
-		for adapter in ADAPTERS {
-			assert_eq!((adapter.build)(Path::new("/bin/glowcap")).name(), adapter.name);
+	fn every_harness_answers_to_the_name_it_is_found_by() {
+		for name in names() {
+			assert_eq!(lookup(name, Path::new("/bin/glowcap")).unwrap().name(), name);
 		}
 	}
 
@@ -613,19 +530,17 @@ mod tests {
 		let path = std::env::join_paths([&empty, &holder]).unwrap();
 		let refused = present(&*claude, Some(&path)).unwrap_err();
 		assert!(
-			refused.contains("--harness claude runs claude") && refused.contains(&holder.display().to_string()),
+			refused.contains("--harness claude runs claude-agent-acp")
+				&& refused.contains(&holder.display().to_string()),
 			"{refused}"
 		);
-		std::fs::write(holder.join("claude"), "").unwrap();
+		std::fs::write(holder.join("claude-agent-acp"), "").unwrap();
 		assert!(
 			present(&*claude, Some(&path)).is_err(),
 			"a file that is not executable is no agent"
 		);
-		std::fs::set_permissions(holder.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
-		assert_eq!(present(&*claude, Some(&path)).unwrap(), holder.join("claude"));
+		std::fs::set_permissions(holder.join("claude-agent-acp"), std::fs::Permissions::from_mode(0o755)).unwrap();
+		assert_eq!(present(&*claude, Some(&path)).unwrap(), holder.join("claude-agent-acp"));
 		assert!(present(&*claude, None).is_err());
 	}
 }
-
-#[cfg(test)]
-mod scheduled_tests;

@@ -76,7 +76,7 @@ Deno.test("the dev bot runs the stand-in unless the build names an agent or none
 		harness: "fake-acp",
 		crowd: 0,
 	});
-	assertEquals(devBotLaunch(from({ ...built, GLOWCAP_ROOMS_DEV_BOT: "claude-acp" }))?.harness, "claude-acp");
+	assertEquals(devBotLaunch(from({ ...built, GLOWCAP_ROOMS_DEV_BOT: "claude" }))?.harness, "claude");
 	assertEquals(devBotLaunch(from({ GLOWCAP_ROOMS_DEV_BOT: "none" })), null);
 	// A front started outside the build names what it lacks, and how to run
 	// without a bot.
@@ -132,7 +132,7 @@ Deno.test("the dev bot hands its link over once, shares full detail, and runs a 
 		arguments: [],
 	});
 	assertEquals(serve("fake-acp", false).named, shared("fake-acp"));
-	assertEquals(serve("claude-acp", false).named, { ...shared("claude-acp"), permission: ["full"] });
+	assertEquals(serve("claude", false).named, { ...shared("claude"), permission: ["full"] });
 });
 
 Deno.test("the backend is found at the port it announces, never at the address it tells browsers", () => {

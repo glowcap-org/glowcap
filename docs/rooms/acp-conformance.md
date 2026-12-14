@@ -153,6 +153,41 @@ installed Pi extension's can, carries no origin and no turn shows it. The
 adapter remembers a bounded number of recent pieces of work, and a late
 update of one it forgot takes the current origin.
 
+## What the bot asks of a published adapter
+
+The bot's own adapter opens each session of Claude Code's and Codex's
+published adapters with a `mode` setting in the request's `configOptions`.
+It uses the session only when the adapter reports that mode as the
+setting's `currentValue`, and otherwise refuses the turn before any prompt
+and names both modes.
+
+| Agent | Permission | Mode |
+| --- | --- | --- |
+| Claude Code | `safe` | `default` |
+| Claude Code | `full` | `bypassPermissions` |
+| Codex | `full` | `agent-full-access` |
+
+Claude Code's adapter also takes options for Claude Code in
+`_meta.claudeCode.options` and hands them to Claude Code's SDK:
+
+- A `safe` run sends `tools` (`Read`, `Write`, `Edit`, and `Bash`),
+  `allowedTools` with the rules that hold each tool to the bot's directories
+  and commands, `disallowedTools` for the working directory's `.claude`
+  settings, `settingSources: ["user"]`, `permissionPrompts: "none"`, and
+  `extraArgs: {"safe-mode": null}`.
+- A `full` run with `--extensions none` sends `settingSources: ["user"]` and
+  the same `extraArgs`. A `full` run with `installed` sends no options.
+- A scheduled check-in sends `tools: []`, `persistSession: false`,
+  `strictMcpConfig: true`, `settings: {"disableAllHooks": true}`,
+  `permissionPrompts: "none"`, and the same `extraArgs`.
+
+A turn gives the bot's instructions as a `systemPrompt` with mode `append`,
+after the agent's own. A scheduled check-in gives them with mode `override`,
+in place of the agent's own, and opens no MCP server. The bot's own adapter
+offers both modes, and it refuses an `override` the published adapter does
+not offer in its `initialize` result. Codex's adapter takes only `append`
+and has no per-session options, so a Codex bot runs no check-in.
+
 ## Proposals
 
 | Proposal | Profile | State | Evidence | Decision | Text |

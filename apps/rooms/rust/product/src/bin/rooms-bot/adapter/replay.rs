@@ -9,7 +9,7 @@ use super::{
 	agent::{Agent, Turned},
 	pi::Pi,
 };
-use crate::bot::harness::{Exchanged, Extensions, Permission, Signal, Thread, lines::str_at};
+use crate::bot::harness::{Exchanged, Permission, Signal, Thread, lines::str_at};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
@@ -31,7 +31,17 @@ pub fn replay(thread: &mut dyn Thread, prompt: &str, recording: &str) -> Vec<Vec
 		.expect("a recording names its session");
 	let answered = lines.iter().any(|line| str_at(line, "/command") == Some("prompt"));
 	let mut pump = Pump {
-		agent: Agent::new("pi", Pi::new("/s".into(), None, Extensions::None, Permission::Full)),
+		agent: Agent::new(
+			"pi",
+			Pi::new(
+				super::Options {
+					permission: Permission::Full,
+					sessions: Some("/s".into()),
+					..super::Options::default()
+				},
+				None,
+			),
+		),
 		prompts: VecDeque::new(),
 		signals: Vec::new(),
 	};

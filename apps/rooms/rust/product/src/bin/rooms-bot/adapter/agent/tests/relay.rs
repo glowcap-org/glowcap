@@ -2,8 +2,7 @@
 //! client's capabilities and MCP servers, the adapter's state as written,
 //! a child session's updates, and the adapter's own questions.
 use super::*;
-use crate::bot::adapter::published::Published;
-use crate::bot::harness::{Extensions, Permission};
+use crate::bot::adapter::published::{Launch, Published};
 
 /// A plug that relays MCP servers makes the agent offer stdio servers, and
 /// the session it opens carries the client's capabilities and servers.
@@ -21,7 +20,7 @@ fn the_client_capabilities_and_servers_reach_the_plug() {
 	let answered = lines(&agent.client(&request(0, "initialize", initialize)));
 	assert_eq!(
 		answered[0]["result"]["capabilities"]["session"],
-		json!({"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}, "mcp": {"stdio": {}}})
+		json!({"systemPrompt": {"mode": {"override": {}}}, "prompt": {"delivery": {"steer": {}}}, "mcp": {"stdio": {}}})
 	);
 	let servers = json!([{"name": "rooms", "command": "/bin/rooms", "args": [], "env": []}]);
 	agent.client(&request(1, "session/new", json!({"cwd": "/w", "mcpServers": servers})));
@@ -174,7 +173,14 @@ fn a_withdrawn_question_is_withdrawn_from_the_client() {
 fn a_prompt_to_a_published_adapter_reports_running_once() {
 	let mut agent = Agent::new(
 		"claude",
-		Published::new("claude-agent-acp", Permission::Full, Extensions::Installed),
+		Published::new(Ok(Launch {
+			program: "claude-agent-acp",
+			env: Vec::new(),
+			prepare: Vec::new(),
+			mode: "bypassPermissions",
+			meta: None,
+			servers: true,
+		})),
 	);
 	let reply = |id: u64, result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();
 	let update = |update: Value| {
@@ -192,7 +198,10 @@ fn a_prompt_to_a_published_adapter_reports_running_once() {
 		0,
 		json!({"protocolVersion": 2, "capabilities": {"session": {}}}),
 	));
-	let opened = lines(&agent.harness(&reply(1, json!({"sessionId": SESSION}))));
+	let opened = lines(&agent.harness(&reply(
+		1,
+		json!({"sessionId": SESSION, "configOptions": [{"configId": "mode", "currentValue": "bypassPermissions"}]}),
+	)));
 	assert_eq!(opened[0]["result"]["sessionId"], SESSION);
 
 	let mut said = lines(&agent.client(&prompt(2, "hi")));

@@ -3,12 +3,18 @@
 //! feature, or a test build, has it.
 use super::{
 	Act, FailureKind, Harness, Invocation, Signal, Stdin, Step, Tool, Turn,
-	lines::{resumable, session},
+	lines::{is_uuid, resumable},
 };
 use serde_json::Value;
 
 /// The scripted adapter.
 pub struct Fake;
+
+/// A session signal for an id the stand-in reported, when it has the expected
+/// form. A malformed id is dropped so it can never be stored and resumed.
+fn session(id: Option<&str>) -> Option<Signal> {
+	id.filter(|id| is_uuid(id)).map(|id| Signal::Session(id.to_owned()))
+}
 
 /// The stand-in program `name`, built beside this executable.
 pub fn companion(name: &str) -> std::ffi::OsString {
@@ -18,15 +24,10 @@ pub fn companion(name: &str) -> std::ffi::OsString {
 		.map_or_else(|| name.into(), Into::into)
 }
 
-impl super::ScheduledHarness for Fake {
-	fn scheduled_invocation(&self, turn: &Turn<'_>) -> Invocation {
-		self.invocation(&Turn { session: None, ..*turn })
-	}
-}
-
 impl Harness for Fake {
-	fn scheduled(&self) -> Option<&dyn super::ScheduledHarness> {
-		Some(self)
+	/// A check-in runs the stand-in once, fresh, as any turn does.
+	fn checks_in(&self) -> bool {
+		true
 	}
 	fn name(&self) -> &'static str {
 		"fake"
@@ -163,6 +164,7 @@ mod tests {
 			model: None,
 			permission: super::super::Permission::Full,
 			extensions: super::super::Extensions::None,
+			check_in: false,
 		});
 		assert!(!invocation.args.iter().any(|arg| arg == "--resume"));
 		assert_eq!(invocation.resume, None);

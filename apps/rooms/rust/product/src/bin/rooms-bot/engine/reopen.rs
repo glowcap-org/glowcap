@@ -92,7 +92,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		home: &home,
 		conversation,
 		kind: origin.kind,
-		scheduled_check_ins: env.harness.scheduled().is_some(),
+		scheduled_check_ins: env.harness.checks_in(),
 		instructions: instructions.as_deref(),
 	});
 	let mut invocation = env.harness.invocation(&Turn {
@@ -106,6 +106,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,
 		extensions: env.config.extensions,
+		check_in: false,
 	});
 	if !matches!(invocation.stdin, Stdin::Thread { .. }) {
 		return Err(Reopened::Gone);
