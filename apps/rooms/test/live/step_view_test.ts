@@ -98,8 +98,12 @@ Deno.test("a step named by a title cut short opens to its whole first line, and 
 	ok(next.includes('aria-expanded="true"') && next.includes(line), "the opened row names the whole line");
 	ok(next.includes("Then the commands."), next);
 	assertEquals(count(next, rest), 1, "the end of the line is never a paragraph of its own");
+	// Shown whole, the name is the clamp that fades only where it scrolls.
+	const whole = 'class="clamp live-entry-title" data-whole=""';
+	ok(next.includes(whole), "an opened step's name is not marked as shown whole");
 	const alone = shown(line);
 	ok(alone.includes('aria-expanded="false"'), "a cut name opens even with nothing to fold");
+	ok(alone.includes("live-entry-title") && !alone.includes(whole), "a closed step's name is marked as shown whole");
 	ok(alone.includes(title) && !alone.includes(line), "a closed row shows the name the producer gave it");
 	ok(!alone.includes("live-fold"), "the whole line leaves nothing to fold");
 	// The producer shows a tab as a space in the name, and the text keeps it.
