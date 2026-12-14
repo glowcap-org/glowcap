@@ -4,7 +4,7 @@
 use super::{Invocation, Stdin};
 use crate::bot::act;
 use serde_json::{Value, json};
-use std::{ffi::OsString, path::Path};
+use std::{ffi::OsString, path::Path, time::Duration};
 
 impl Invocation {
 	/// Run the process with the turn's environment, and let its thread repeat
@@ -24,7 +24,7 @@ const RECEIPT_RESERVE_SECONDS: u64 = 20;
 /// The longest a queued call may wait for the server to reach it. A call that
 /// starts after this could outlast the client's tool timeout, so the server
 /// refuses it without acting.
-pub const CALL_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+pub const CALL_WAIT_LIMIT: Duration = Duration::from_secs(20);
 /// The tool timeout Codex and Pi get. A call that waited the whole
 /// [`CALL_WAIT_LIMIT`] and then spent its whole verb budget still has the
 /// receipt reserve left.

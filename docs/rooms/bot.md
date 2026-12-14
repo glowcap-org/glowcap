@@ -246,6 +246,8 @@ It uses the bot’s current turn and does not open a listener or copy a session 
 The general [Glowcap MCP server](../cli.md#use-glowcap-from-an-agent-mcp) has a separate CapTP catalog.
 
 Rooms adds this server for a full-permission agent on Codex, on a Pi version with MCP registration, and in an ACP session that advertises stdio MCP.
+A Pi too old to register an MCP server says so once on its error output, and its agent uses the shell commands below.
+ACP carries the server’s environment as text, so an ACP turn fails and names the variable when one of its paths is not UTF-8.
 It leaves other servers under the agent’s existing [extension settings](#choosing-the-agent-and-its-permission).
 Direct Claude Code uses the shell commands below because its safe mode ignores MCP configuration.
 
@@ -266,9 +268,11 @@ Each refusal names its cause and tells the model what it can do:
 - The turn the call belonged to ended while it ran. The result is withheld and the call may have acted there, so the model does not repeat it for the new turn.
 - The server was busy. The call did not act, and the model asks again soon.
 
+The server writes none of these refusals to `bot.log` or `status`. Each reaches the agent as the tool’s result, and `actions` lists what a call did.
+
 Calls run one at a time in the order they arrive.
 
-A call that has waited past the server’s wait limit is refused without acting, so a call that then spends its whole budget still returns inside the tool timeout Rooms registers with Codex and Pi. So is a call that arrives when <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs MAX_WAITING_CALLS -->16<!-- /value --> calls already wait. ACP’s stdio registration has no timeout field, so an ACP agent applies its own timeout to the call. After a client reports a timeout the action may have happened, so the model runs `actions` before it retries.
+A call that has waited <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs CALL_WAIT_LIMIT seconds -->20 seconds<!-- /value --> for the server to reach it is refused without acting. So is a call that arrives when <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs MAX_WAITING_CALLS -->16<!-- /value --> calls already wait. The tool timeout Rooms registers with Codex and Pi is that wait, the verb’s budget of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value --> and <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs RECEIPT_RESERVE_SECONDS seconds -->20 seconds<!-- /value --> for the answer, so a call that waits the longest and then spends its whole budget still returns inside it. ACP’s stdio registration has no timeout field, so an ACP agent applies its own timeout to the call. After a client reports a timeout the action may have happened, so the model runs `actions` before it retries.
 
 A client that cancels a call that is still waiting gets no reply for it and the call never starts. The running call is never dropped, because it may be past its commit point. Cancelling it ends its wait, so it takes its closing look at the session and answers what it found. The look ends within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> of the cancel. A client that cancelled a call usually discards its answer, and the action may have happened, so the model runs `actions` before it repeats the action.
 
