@@ -219,6 +219,38 @@ async function closeSheet(tab: Page): Promise<void> {
 	await tab.locator("#settingsTitle").waitFor({ state: "hidden" });
 }
 
+/** Two frames on. The page hears of a scroll a frame after it, and that is
+ * when it records where the conversation was left. */
+function twoFrames(tab: Page): Promise<void> {
+	return tab.evaluate(() =>
+		new Promise<void>((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn())))
+	);
+}
+
+/** From the direct line: the room at its foot, Settings over it, and the
+ * direct line shown under the sheet. */
+async function directUnderSheet(phone: Page): Promise<void> {
+	await phone.evaluate((room) => {
+		const rows = [...document.querySelectorAll<HTMLElement>("#roomList .room-open")];
+		rows.find((row) => row.querySelector(".rname-text")?.textContent === room)?.click();
+	}, PHONE_ROOM);
+	await phone.waitForFunction(
+		(name) => document.getElementById("roomName")?.textContent?.trim() === name,
+		PHONE_ROOM,
+		{ timeout: 30_000 },
+	);
+	await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
+	await atFoot(phone, READER);
+	await phone.click("#settingsBtn");
+	await phone.locator("#settingsTitle").waitFor();
+	await phone.evaluate(() => document.querySelector<HTMLElement>("#dmList .dm-open")?.click());
+	await phone.waitForFunction(
+		(name) => document.getElementById("roomName")?.textContent?.trim() === name,
+		TALKER,
+		{ timeout: 30_000 },
+	);
+}
+
 /** The rows of the log that carry a move by a distance, with how it is timed. */
 function rowTravels(tab: Page): Promise<{ duration: number; easing: string }[]> {
 	return tab.evaluate(() =>
@@ -263,10 +295,8 @@ async function phoneUnderSheet(browser: Browser, port: number): Promise<void> {
 			await say(talker, `covered line ${at}`);
 			await awaitBubble(phone, `covered line ${at}`, READER);
 		}
-		const under = await phone.evaluate(async () => {
-			await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
-			return { top: scrollY, height: document.documentElement.scrollHeight };
-		});
+		await twoFrames(phone);
+		const under = await phone.evaluate(() => ({ top: scrollY, height: document.documentElement.scrollHeight }));
 		if (under.height <= covered.height) {
 			fail(`no line landed under the sheet: ${JSON.stringify({ covered, under })}`);
 		}
@@ -299,6 +329,19 @@ async function phoneUnderSheet(browser: Browser, port: number): Promise<void> {
 		await holdMoves(phone, false);
 		await atFoot(phone, READER);
 
+		// The members sheet covers the page as a dialog does.
+		await phone.click("#membersToggle");
+		await phone.waitForSelector(".app.members-open");
+		const sheeted = await phone.evaluate(() => scrollY);
+		await say(talker, tall("a line under the members"));
+		await awaitBubble(phone, "a line under the members", READER);
+		await twoFrames(phone);
+		const moved = await phone.evaluate(() => scrollY);
+		if (moved !== sheeted) fail(`the page was scrolled from ${sheeted} to ${moved} under the members sheet`);
+		await phone.keyboard.press("Escape");
+		await phone.waitForSelector(".app:not(.members-open)");
+		await atFoot(phone, READER);
+
 		// A conversation shown under the sheet ends at its own foot, though the
 		// reader had left the end of the one before it.
 		await openDmTo(talker, READER);
@@ -327,35 +370,24 @@ async function phoneUnderSheet(browser: Browser, port: number): Promise<void> {
 			fail(`the conversation shown under the sheet did not show its end: ${JSON.stringify(newest)}`);
 		}
 
+		// A conversation the reader left at its end follows a line that lands
+		// in it under the sheet.
+		await twoFrames(phone);
+		await directUnderSheet(phone);
+		await say(talker, tall("a second direct line"));
+		await awaitBubble(phone, "a second direct line", READER);
+		await closeSheet(phone);
+		await atFoot(phone, READER);
+
 		// A conversation the reader left away from its end keeps that place
 		// when it is shown under the sheet and a line lands in it, though the
 		// reader was at the end of the one before it.
 		await phone.evaluate(() => globalThis.scrollTo(0, 0));
 		await phone.waitForFunction(() => scrollY === 0);
-		// The page hears of the scroll a frame later, and that is when it
-		// records where this conversation was left.
-		await phone.evaluate(() => new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard))));
-		await phone.evaluate((room) => {
-			const rows = [...document.querySelectorAll<HTMLElement>("#roomList .room-open")];
-			rows.find((row) => row.querySelector(".rname-text")?.textContent === room)?.click();
-		}, PHONE_ROOM);
-		await phone.waitForFunction(
-			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
-			PHONE_ROOM,
-			{ timeout: 30_000 },
-		);
-		await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
-		await atFoot(phone, READER);
-		await phone.click("#settingsBtn");
-		await phone.locator("#settingsTitle").waitFor();
-		await phone.evaluate(() => document.querySelector<HTMLElement>("#dmList .dm-open")?.click());
-		await phone.waitForFunction(
-			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
-			TALKER,
-			{ timeout: 30_000 },
-		);
-		await say(talker, "a second direct line");
-		await awaitBubble(phone, "a second direct line", READER);
+		await twoFrames(phone);
+		await directUnderSheet(phone);
+		await say(talker, "a third direct line");
+		await awaitBubble(phone, "a third direct line", READER);
 		await closeSheet(phone);
 		await rowsAtRest(phone, READER);
 		await phone.waitForFunction(() => scrollY === 0, undefined, { timeout: 10_000 }).catch(async () =>

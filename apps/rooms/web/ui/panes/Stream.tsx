@@ -42,7 +42,6 @@ import {
 	followsLogEnd,
 	type LogStanding,
 	LogStood,
-	NEAR_END,
 	overhang,
 	readingEnd,
 	stand,
@@ -68,6 +67,7 @@ export function Stream(
 		ignored,
 		sendControls,
 		mobile,
+		over,
 	}: {
 		canInteract: boolean;
 		conv: Conv | null;
@@ -91,6 +91,8 @@ export function Stream(
 		ignored: ReadonlySet<string>;
 		sendControls: SendControlPolicy;
 		mobile: boolean;
+		/** The shell has drawn its list or a sheet over the page on a phone. */
+		over: boolean;
 	},
 ) {
 	const browser = useRoomsBrowser();
@@ -176,27 +178,32 @@ export function Stream(
 		return mobile ? document.scrollingElement ?? document.documentElement : region.current;
 	}, [mobile]);
 
-	// The end of the conversation leaves out what a row of the log on its way
-	// to its place is drawn past it (`overhang`).
+	// How far a scroll position is from the end of the conversation, which
+	// leaves out what a row of the log on its way to its place is drawn past
+	// it (`overhang`).
+	const fromEnd = useCallback((e: Element, top: number): number => {
+		return e.scrollHeight - overhang(log.current) - top - e.clientHeight;
+	}, []);
 	const atBottom = useCallback((): boolean => {
 		const e = scroller();
-		return !e || e.scrollHeight - overhang(log.current) - e.scrollTop - e.clientHeight < NEAR_END;
-	}, [scroller]);
+		return !e || readingEnd(fromEnd(e, e.scrollTop), false);
+	}, [scroller, fromEnd]);
 
 	// Whether the scroll the reader just made leaves them reading the end.
 	const scrolledToEnd = useCallback((e: Element): boolean => {
 		const movedUp = e.scrollTop < lastTop.current;
 		lastTop.current = e.scrollTop;
-		return readingEnd(e.scrollHeight - overhang(log.current) - e.scrollTop - e.clientHeight, movedUp);
-	}, []);
+		return readingEnd(fromEnd(e, e.scrollTop), movedUp);
+	}, [fromEnd]);
 
 	// On a phone the page is the scroll region, and a layer drawn over it is as
-	// tall as the window. A write to the page's scroll under that layer moves
-	// the browser's toolbar, which resizes the window and so the layer. The
+	// tall as the window: a dialog, or the list or sheet the shell says is
+	// `over` it. A write to the page's scroll under that layer moves the
+	// browser's toolbar, which resizes the window and so the layer. The
 	// layer's own record follows its end. A write skipped under the layer is
 	// owed: the page's end, or the position recalled for a conversation shown
 	// under it, and it is paid when the layer goes.
-	const covered = mobile && layer !== null;
+	const covered = over || (mobile && layer !== null);
 	const coveredNow = useRef(covered);
 	coveredNow.current = covered;
 	const owed = useRef<"end" | number | null>(null);
@@ -230,14 +237,16 @@ export function Stream(
 
 	// Where the layer's going puts the page's end back, the rows glide there
 	// from where they stood, as they do for a line that lands. This runs before
-	// the effect that answers `stood`, so each row is read where it ends.
+	// the effect that answers `stood`, so each row is read where it ends. A
+	// conversation that arrives as the layer goes owes nothing: what was owed
+	// was the last one's, and arriving places this one.
 	const wasCovered = useRef(false);
 	useLayoutEffect(() => {
 		if (wasCovered.current && !covered) {
 			const due = owed.current;
 			owed.current = null;
 			const e = scroller();
-			if (e && latest.current !== null) {
+			if (e && latest.current !== null && seen.current.key === latest.current.key) {
 				stood.current ??= stand(log.current);
 				if (typeof due === "number") {
 					e.scrollTop = due;
@@ -305,8 +314,9 @@ export function Stream(
 		if (seen.current.key !== key) {
 			const saved = positions.current.recall(key);
 			// The pin belongs to this conversation, and under a layer the page
-			// is not written, so what it owes is this conversation's.
-			pinned.current = saved === undefined;
+			// is not written, so what it owes is this conversation's. A
+			// conversation left at its end follows the lines that land in it.
+			pinned.current = saved === undefined || readingEnd(fromEnd(e, saved), false);
 			owed.current = null;
 			if (saved === undefined) toEnd(e);
 			else if (coveredNow.current) owed.current = saved;
@@ -343,7 +353,7 @@ export function Stream(
 		if (!coveredNow.current) pinned.current = atBottom();
 		lastTop.current = e.scrollTop;
 		setShowJump(!pinned.current && count > 0);
-	}, [key, count, history, scroller, atBottom, toEnd, keepLatestInView]);
+	}, [key, count, history, scroller, atBottom, fromEnd, toEnd, keepLatestInView]);
 
 	// What the log is given to draw. Its rows are read before a commit that
 	// replaces one of these values, and before no other.

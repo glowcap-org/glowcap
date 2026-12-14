@@ -352,8 +352,10 @@ export function App() {
 	// the rules that draw it; this says only that one is up, which is all the
 	// page needs to know to hold still underneath. A new overlay adds itself
 	// here and inherits that without going looking for what covering entails:
-	// `settings.css`, beside the cover's own paint, is where that is decided.
-	if (mobile && (state.listScreen || rosterSheet)) appClass.push("covered");
+	// `settings.css`, beside the cover's own paint, decides what the page does,
+	// and the conversation holds its own scroll writes until the cover goes.
+	const over = mobile && (state.listScreen || rosterSheet);
+	if (over) appClass.push("covered");
 	// With no conversation open the join card is the workarea, and its own top
 	// stripe stands in for the topbar's; the stylesheet reads this to put the
 	// topbar's away rather than draw the same flourish twice on one screen.
@@ -532,6 +534,7 @@ export function App() {
 										ignored={state.ignored}
 										sendControls={sendControls}
 										mobile={mobile}
+										over={over}
 									/>
 									<ErrorBoundary part="member list">
 										<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
