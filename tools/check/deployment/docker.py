@@ -23,9 +23,11 @@ if 'ADMIN_SCENARIO' in os.environ:
     removed = case.setdefault('removed', [])
     def withdraw(default):
         # The host removes the file at `grant_path`, or at `default` without one.
-        # `grant_text` makes it write that text there instead.
+        # `grant_text` makes it write that text there instead, and `grant_mode`
+        # makes it change that file's mode instead.
         path = pathlib.Path(case.get('grant_path', default))
-        if 'grant_text' in case: path.write_text(case['grant_text'])
+        if 'grant_mode' in case: os.chmod(path, case['grant_mode'])
+        elif 'grant_text' in case: path.write_text(case['grant_text'])
         else: path.unlink(missing_ok=True)
     def present(name):
         return name not in removed and name.rsplit('_', 1)[1] not in case.get('missing', [])

@@ -9,27 +9,41 @@ from .recovery import neighbor_case, retired_record_refusal, skipped_as_root
 RESTART = " Send start iris to run it again."
 
 
-def withdrawn_grant(deploy, case):
+def withdrawn_grant(deploy, case, after_stop):
     """Each point where the controller rereads the permission refuses with the words for its real cause and leaves the data."""
     root = deploy.workspace / "bots"
     # Only `admin-delete` goes, so the refusal is the grant's and not a changed project.
     grant = str(root / "iris/admin-delete")
     access = str(root / "iris/admin-access")
     project_id = str(root / "iris/project-id")
-    gone = "The host withdrew the deletion permission for iris, so nothing changed. Send list to check."
+    ungranted = "iris no longer meets what permanent deletion requires, a host grant and standard private storage, so nothing changed. Send delete iris again to check."
+    unreadable = (
+        "I can no longer read the files of iris, so nothing changed. Ask the host operator to check their permissions."
+    )
     untaken = "The host has taken iris out of my management, so nothing changed. Send list to check."
     renamed = "The project of iris changed after you asked, so nothing changed. Send delete iris again for a new code."
-    withdrawn = "The bot stopped, but its deletion permission was withdrawn. I left the data in place." + RESTART
+    withdrawn = (
+        "The bot stopped, but it no longer meets what permanent deletion requires, a host grant and standard private storage. I left the data in place."
+        + RESTART
+    )
     changed = "The bot stopped, but its project changed. I left the data in place."
     unmanaged = "The bot stopped, but the host has taken iris out of my management. I left the data in place. Ask the host operator to start it again."
     stages = (
-        (400, {"on_dismiss": {"404": ["iris/admin-delete"]}}, gone, False, "admin-delete"),
-        (430, {"ungrant_when": {"434": "before_stop"}, "grant_path": grant}, gone, False, "admin-delete"),
+        (400, {"on_dismiss": {"404": ["iris/admin-delete"]}}, ungranted, False, "admin-delete"),
+        (430, {"ungrant_when": {"434": "before_stop"}, "grant_path": grant}, ungranted, False, "admin-delete"),
         (520, {"ungrant_when": {"524": "before_stop"}, "grant_path": access}, untaken, False, "admin-access"),
         (
             530,
             {"ungrant_when": {"534": "before_stop"}, "grant_path": project_id, "grant_text": "c" * 32},
             renamed,
+            False,
+            None,
+        ),
+        # A file the controller reads for the grant becomes unreadable before the bot stops.
+        (
+            550,
+            {"ungrant_when": {"554": "before_stop"}, "grant_path": str(root / "iris/bot.env"), "grant_mode": 0},
+            unreadable,
             False,
             None,
         ),
@@ -46,6 +60,8 @@ def withdrawn_grant(deploy, case):
         ),
     )
     for first, fault, words, stopped, lost in stages:
+        if stopped != after_stop:
+            continue
         enroll_iris(deploy, case, first)
         gone = list(case["removed"])
         confirm = first + 4
@@ -75,6 +91,7 @@ def withdrawn_grant(deploy, case):
         assert not (root / ".deleting-iris").exists(), replies
         assert not removals(calls) and case["removed"] == gone, calls
         assert ((confirm, "iris", "down") in lifecycle) == stopped, lifecycle
+        (root / "iris/bot.env").chmod(0o600)
         shutil.rmtree(root / "iris")
 
 
@@ -101,7 +118,7 @@ def refused_rename(deploy, case):
         root.chmod(0o700)
         case.pop("lock_after_stop")
     assert "its folder on the host could not be retired, so nothing was removed" in replies[444], replies
-    assert "Ask the host operator to check the permissions of the bots folder." + RESTART in replies[444], replies
+    assert "Ask the host operator to check the bots folder." + RESTART in replies[444], replies
     assert "Deletion did not finish" not in replies[444], replies
     assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
     assert not removals(calls) and case["removed"] == gone, calls
@@ -220,6 +237,28 @@ def restarted_after_stop(deploy, case):
     shutil.rmtree(root / "iris")
 
 
+def unmanaged_refusal(deploy, case):
+    """A refusal after the bot stopped, once the host took it out of management, sends the owner to the host operator and not to `start`."""
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 580)
+    gone = list(case["removed"])
+    case.update(
+        start_after_stop="iris",
+        ungrant_when={"584": "after_stop"},
+        grant_path=str(root / "iris/admin-access"),
+        inbox=[line(583, "delete iris"), line(584, "confirm"), line(585, "stop bot-admin"), line(586, "confirm")],
+    )
+    replies, _, calls = run_admin(deploy, case)
+    for key in ("start_after_stop", "ungrant_when", "grant_path"):
+        case.pop(key)
+    assert "A container still uses one of this bot's volumes." in replies[584], replies
+    assert "I left the data in place." in replies[584], replies
+    assert replies[584].strip().endswith("Ask the host operator to start it again."), replies
+    assert "Send start" not in replies[584], replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    shutil.rmtree(root / "iris")
+
+
 def oversized_record(deploy, case):
     """A retired project-id past the read limit blocks only its own name."""
     retire(deploy, case, 380)
@@ -262,7 +301,7 @@ def live_record_directory(deploy, case):
     shutil.rmtree(root / "iris")
 
 
-TWIN = "A bot directory named iris exists beside its unfinished deletion"
+TWIN = "A bot directory named iris exists beside its unfinished deletion. I remove nothing while both exist."
 
 
 def restored_twin(deploy, case):
@@ -317,9 +356,14 @@ def twin_after_proposal(deploy, case):
     shutil.rmtree(root / ".deleting-iris")
 
 
-def host_change(deploy):
-    """The host withdraws the grant or management, or changes the project, while a deletion runs."""
-    withdrawn_grant(deploy, neighbor_case(deploy))
+def host_change_before_stop(deploy):
+    """The host withdraws the grant or management, hides the bot's files or changes the project before a deletion stops the bot."""
+    withdrawn_grant(deploy, neighbor_case(deploy), False)
+
+
+def host_change_after_stop(deploy):
+    """The host withdraws the grant or management, or changes the project, after a deletion stopped the bot."""
+    withdrawn_grant(deploy, neighbor_case(deploy), True)
 
 
 def host_files(deploy):
@@ -332,5 +376,12 @@ def host_files(deploy):
 def bot_activity(deploy):
     """The bot works, starts or loses a volume while its deletion is checked, or its retirement is refused or not durable, and nothing is removed."""
     case = neighbor_case(deploy)
-    for scenario in (retry_words, restarted_during_check, restarted_after_stop, refused_rename, unsynced_rename):
+    for scenario in (
+        retry_words,
+        restarted_during_check,
+        restarted_after_stop,
+        unmanaged_refusal,
+        refused_rename,
+        unsynced_rename,
+    ):
         scenario(deploy, case)

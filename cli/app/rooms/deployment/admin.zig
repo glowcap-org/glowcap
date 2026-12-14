@@ -330,8 +330,8 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
     const project = if (approving) previous.?.project else null;
     if (project) |id| {
         const current = try operations.target(state, cmd.name);
-        // A live directory that appeared beside a retired one is answered by `erase`.
-        if (current == null or (!current.?.twin and !eql(u8, id, current.?.project))) {
+        // `erase` answers a deletion's own changes with their cause.
+        if (cmd.action != .delete and (current == null or (!current.?.twin and !eql(u8, id, current.?.project)))) {
             try inbox.reply(req.dm, "This bot or its enrollment changed. Nothing changed on my end. Send list to check.");
             return true;
         }

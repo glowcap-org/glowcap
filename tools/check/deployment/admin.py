@@ -399,7 +399,7 @@ def admin_deletion(deploy):
     assert all("host grant" in replies[i] for i in range(48, 51)), replies
     assert "No matching" in replies[52] and all("Send confirm" not in replies[i] for i in (53, 54)), replies
     assert "permanently" in replies[55] and "exact confirmation code" in replies[56], replies
-    assert "No matching" in replies[57] and "enrollment changed" in replies[59], replies
+    assert "No matching" in replies[57] and "project of iris changed after you asked" in replies[59], replies
     causes = {
         61: "private volumes named for its project",
         63: "other labels",

@@ -93,7 +93,7 @@ def refused_removal(deploy, case):
     assert "Deletion of iris is incomplete" in replies[80] and "Send delete iris to finish it" in replies[80], replies
     assert "back under its name" not in replies[80] and "nothing was deleted" not in replies[80], replies
     assert "iris · deletion incomplete" in replies[81], replies
-    assert "did not finish" in replies[82] and "did not finish" in replies[83], replies
+    assert "is incomplete" in replies[82] and "is incomplete" in replies[83], replies
     assert "still incomplete" in replies[85] and "host operator" in replies[85] and "controller" in replies[85], replies
     assert "Permanently deleted iris" in replies[87], replies
     # The refusal in the owner's words has its cause in the controller's log.
@@ -154,10 +154,10 @@ def interrupted_deletion(deploy, case):
     assert "delete iris" in deploy.call("bots", "init", "iris", ok=False).stderr
     replies, lifecycle, calls = run_admin(deploy, case)
     assert "iris · deletion incomplete. Send delete iris to finish it." in replies[103], replies
-    assert "did not finish" in replies[104] and "did not finish" in replies[105], replies
+    assert "is incomplete" in replies[104] and "is incomplete" in replies[105], replies
     assert not (root / "iris").exists()
     # A retired name takes only delete, and a refused verb issues no code.
-    assert "did not finish" in replies[106] and "Send delete iris" in replies[106], replies
+    assert "is incomplete" in replies[106] and "Send delete iris" in replies[106], replies
     assert "Send confirm" not in replies[106], replies
     assert "Permanently deleted iris" in replies[108], replies
     assert removals(calls) == [project + "_bot-home", project + "_session-state"], calls
@@ -355,7 +355,10 @@ def unreadable_retirement(deploy, case):
         if locked.exists():
             locked.chmod(0o700)
     assert "couldn't read all of this bot's files" in replies[224], replies
-    assert "still incomplete" in replies[224] and "host operator" in replies[224], replies
+    assert "still incomplete, and I removed nothing this time" in replies[224], replies
+    assert "Ask the host operator to check their permissions. Then send delete iris to finish it." in replies[224], (
+        replies
+    )
     assert not removals(calls) and staged.exists(), calls
     locked.rmdir()
     case.update(
@@ -414,7 +417,7 @@ def retired_record_refusal(deploy, case, first):
     assert "can't read the project recorded for iris's unfinished deletion" in words, replies
     assert "Delete a member on the host" in words and "Send confirm" not in words, replies
     for reply in (replies[first + 6], replies[first + 7]):
-        assert "did not finish" in reply and "Delete a member on the host" in reply, replies
+        assert "is incomplete" in reply and "Delete a member on the host" in reply, replies
         assert "Send delete iris" not in reply and "Send confirm" not in reply, replies
     assert not removals(calls) and (root / ".deleting-iris").exists() and (root / "wren").exists(), calls
 

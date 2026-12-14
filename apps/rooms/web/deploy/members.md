@@ -355,6 +355,8 @@ Permanent deletion removes the member directory and the bot’s private Docker v
 Backups and messages held by other participants stay in place.
 
 The controller refuses a deletion, and changes nothing, when it cannot read the bot's `bot.env`, `project-id` or `admin-delete`, cannot list one of the bot's folders, or cannot empty one. A bot it cannot read is not deletable, and every other bot and request is unaffected.
+
+A refusal that comes after the bot stopped, such as a container that still uses one of its volumes, leaves the bot stopped with its data. The reply says how to start it again.
 When the controller refuses `delete` for a missing or mismatched grant or for an entry outside the standard layout, its log names which check refused.
 A folder the controller owns can be read-only. A folder owned by another user, such as files a container wrote as a different uid, must be fixed on the host first.
 

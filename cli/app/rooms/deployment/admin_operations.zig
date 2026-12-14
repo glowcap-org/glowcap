@@ -40,9 +40,10 @@ fn sendDelete(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
 }
 
 /// A bot directory and a retired directory of one name: removing either one's
-/// volumes could destroy the other's data, so nothing is removed.
+/// volumes could destroy the other's data, so the controller removes nothing
+/// while both exist.
 fn twinWords(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
-    return gpa.print("A bot directory named {s} exists beside its unfinished deletion, so I removed nothing. The host operator must finish or remove one of them, and can {s}", .{ name, members.delete_on_host });
+    return gpa.print("A bot directory named {s} exists beside its unfinished deletion. I remove nothing while both exist. The host operator must finish or remove one of them, and can {s}", .{ name, members.delete_on_host });
 }
 
 const withdrawn = "The host changed this bot's management permissions. Send list to check.";
@@ -316,8 +317,11 @@ const Lapse = enum {
     unmanaged,
     /// The bot's project is not the one the owner confirmed.
     project_changed,
-    /// The host withdrew the deletion grant.
-    grant_gone,
+    /// The bot no longer meets what deletion requires: the host's grant and
+    /// standard private storage.
+    ungranted,
+    /// The controller can no longer read the bot's files.
+    unreadable,
 };
 
 /// The cause when the bot is no longer one the owner's confirmation covers,
@@ -331,25 +335,31 @@ fn lapse(state: Config, name: []const u8, project: []const u8) !?Lapse {
 /// while the permission holds. This body owns the order of the causes.
 fn lapseOf(item: Target, project: []const u8) ?Lapse {
     if (!eql(u8, project, item.project)) return .project_changed;
-    if (item.deletion != .granted) return .grant_gone;
-    return null;
+    return switch (item.deletion) {
+        .granted => null,
+        .not_granted => .ungranted,
+        .unreadable => .unreadable,
+    };
 }
 
 /// What the owner reads when the permission lapsed after the bot stopped. The
-/// start tail is offered only when `start` works.
-fn lapsedWords(gpa: std.mem.Allocator, name: []const u8, cause: Lapse) ![]const u8 {
+/// reply ends with the way to run the bot again that works.
+fn lapsedWords(state: Config, name: []const u8, cause: Lapse) ![]const u8 {
+    const gpa = state.gpa;
     return switch (cause) {
-        .grant_gone => keptStopped(gpa, name, "The bot stopped, but its deletion permission was withdrawn. I left the data in place."),
-        .project_changed => keptStopped(gpa, name, "The bot stopped, but its project changed. I left the data in place."),
-        .unmanaged => gpa.print("The bot stopped, but the host has taken {s} out of my management. I left the data in place. Ask the host operator to start it again.", .{name}),
+        .ungranted => keptStopped(state, name, "The bot stopped, but it no longer meets what permanent deletion requires, a host grant and standard private storage. I left the data in place."),
+        .unreadable => keptStopped(state, name, "The bot stopped, but I can no longer read its files. I left the data in place. Ask the host operator to check their permissions."),
+        .project_changed => keptStopped(state, name, "The bot stopped, but its project changed. I left the data in place."),
+        .unmanaged => keptStopped(state, name, try gpa.print("The bot stopped, but the host has taken {s} out of my management. I left the data in place.", .{name})),
     };
 }
 
 /// What the owner reads when the permission lapsed before the bot stopped.
-/// Nothing changed, and only the project changing needs a new code.
+/// Nothing changed, and each cause names its own next step.
 fn lapsedUntouched(gpa: std.mem.Allocator, name: []const u8, cause: Lapse) ![]const u8 {
     return switch (cause) {
-        .grant_gone => gpa.print("The host withdrew the deletion permission for {s}, so nothing changed. Send list to check.", .{name}),
+        .ungranted => gpa.print("{s} no longer meets what permanent deletion requires, a host grant and standard private storage, so nothing changed. Send delete {s} again to check.", .{ name, name }),
+        .unreadable => gpa.print("I can no longer read the files of {s}, so nothing changed. Ask the host operator to check their permissions.", .{name}),
         .project_changed => gpa.print("The project of {s} changed after you asked, so nothing changed. Send delete {s} again for a new code.", .{ name, name }),
         .unmanaged => gpa.print("The host has taken {s} out of my management, so nothing changed. Send list to check.", .{name}),
     };
@@ -358,7 +368,7 @@ fn lapsedUntouched(gpa: std.mem.Allocator, name: []const u8, cause: Lapse) ![]co
 /// What every request but `delete` answers for a retired name.
 pub fn incomplete(state: Config, name: []const u8) ![]const u8 {
     const item = try target(state, name) orelse return unknown;
-    return state.gpa.print("Deleting {s} did not finish. {s}", .{ name, try finishWords(state.gpa, item, name) });
+    return state.gpa.print("Deletion of {s} is incomplete. {s}", .{ name, try finishWords(state.gpa, item, name) });
 }
 
 fn joined(gpa: std.mem.Allocator, names: []const []const u8) ![]const u8 {
@@ -400,16 +410,16 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     }
     if (try lapse(state, name, project)) |cause| return lapsedUntouched(state.gpa, name, cause);
     try members.handle(state, docker, name, .down, &.{}, null, &.{});
-    if (try lapse(state, name, project)) |cause| return lapsedWords(state.gpa, name, cause);
+    if (try lapse(state, name, project)) |cause| return lapsedWords(state, name, cause);
     const storage = deletion.Storage.verify(state, docker, member, project, true) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |fatal| return fatal,
         else => |refused| {
             log.err(state.io, "cannot verify detached volumes for {s} ({s})", .{ name, @errorName(refused) });
             const words = deletion.refusal(refused);
-            return keptStopped(state.gpa, name, try state.gpa.print("The bot stopped. {s} I left the data in place. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) }));
+            return keptStopped(state, name, try state.gpa.print("The bot stopped. {s} I left the data in place. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) }));
         },
     };
-    if (try lapse(state, name, project)) |cause| return lapsedWords(state.gpa, name, cause);
+    if (try lapse(state, name, project)) |cause| return lapsedWords(state, name, cause);
     return conclude(inbox, name, project, storage, false);
 }
 
@@ -432,9 +442,11 @@ fn startedDuringCheck(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
 }
 
 /// A refusal after the bot stopped leaves it stopped with its live directory,
-/// so every such reply ends with the one way to run it again.
-fn keptStopped(gpa: std.mem.Allocator, name: []const u8, refusal: []const u8) ![]const u8 {
-    return gpa.print("{s} Send start {s} to run it again.", .{ refusal, name });
+/// and the reply ends with the way to run it again that works: `start` while
+/// the controller manages the bot, otherwise the host operator.
+fn keptStopped(state: Config, name: []const u8, refusal: []const u8) ![]const u8 {
+    if (try target(state, name) == null) return state.gpa.print("{s} Ask the host operator to start it again.", .{refusal});
+    return state.gpa.print("{s} Send start {s} to run it again.", .{ refusal, name });
 }
 
 fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {
@@ -447,14 +459,14 @@ fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []
         else => |refused| {
             log.err(state.io, "cannot verify the remaining volumes of {s} ({s})", .{ name, @errorName(refused) });
             const words = deletion.refusal(refused);
-            return state.gpa.print("{s} Deletion is still incomplete and I left the data in place. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) });
+            return state.gpa.print("{s} Deletion is still incomplete, and I removed nothing this time. {s}", .{ words.cause, try words.finishFor(state.gpa, name) });
         },
     };
     const storage = switch (remaining) {
         .storage => |found| found,
         .unrecorded => |held| {
             log.err(state.io, "the retired directory of {s} records no project and Docker holds {s}", .{ name, try joined(state.gpa, held) });
-            return state.gpa.print("Deletion of {s} is still incomplete. Docker still holds {s}, and the retired directory does not record its project, so I can't remove them. I left the data in place. The host operator can {s}", .{ name, try joined(state.gpa, held), members.delete_on_host });
+            return state.gpa.print("Deletion of {s} is still incomplete. Docker still holds {s}, and the retired directory does not record its project, so I can't remove them. The host operator can {s}", .{ name, try joined(state.gpa, held), members.delete_on_host });
         },
     };
     return conclude(inbox, name, project, storage, true);
@@ -470,7 +482,7 @@ fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: 
     switch (finish) {
         .not_retired => {
             std.debug.assert(!resumed);
-            return keptStopped(state.gpa, name, "The bot stopped, but its folder on the host could not be retired, so nothing was removed. Ask the host operator to check the permissions of the bots folder.");
+            return keptStopped(state, name, "The bot stopped, but its folder on the host could not be retired, so nothing was removed. Ask the host operator to check the bots folder.");
         },
         .deleted => {
             if (project.len == 0) log.info(state.io, "permanently deleted {s}", .{name}) else log.info(state.io, "permanently deleted {s} (project {s})", .{ name, project });

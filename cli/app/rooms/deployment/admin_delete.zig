@@ -256,6 +256,12 @@ pub const Words = struct {
     pub fn remedyFor(self: Words, gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
         return self.remedy orelse gpa.print("Send delete {s} again.", .{name});
     }
+
+    /// How to finish a deletion this refusal interrupted: the remedy, then `delete`.
+    pub fn finishFor(self: Words, gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
+        const remedy = self.remedy orelse return self.remedyFor(gpa, name);
+        return gpa.print("{s} Then send delete {s} to finish it.", .{ remedy, name });
+    }
 };
 
 pub fn refusal(err: Refusal) Words {
