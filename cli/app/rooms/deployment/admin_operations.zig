@@ -272,7 +272,21 @@ pub const Target = struct {
     /// `bots/NAME` exists beside `bots/.deleting-NAME`, so the host settles
     /// the name. The deletion is `unreadable`, which blocks every effect.
     twin: bool = false,
+    /// What keeps the controller from using the retired directory, for the host log.
+    fault: []const u8 = "",
 };
+
+/// The host log's line when `delete` meets a bot the controller may not or
+/// cannot delete. Other requests read the same state and log nothing.
+pub fn logRefusal(state: Config, item: Target, name: []const u8) void {
+    switch (item.deletion) {
+        .granted => {},
+        .not_granted => |withheld| log.err(state.io, "refused to delete {s}: {s}{s}{s}", .{ name, withheld.reason.found(), if (withheld.entry.len == 0) "" else ": ", withheld.entry }),
+        .unreadable => if (item.staged) {
+            log.err(state.io, "refused to finish deleting {s}: {s}/bots/{s}{s} {s}", .{ name, state.path, members.staged_prefix, name, item.fault });
+        } else log.err(state.io, "refused to delete {s}: the controller cannot read one of its files under {s}/bots, or one is over the read limit", .{ name, state.path }),
+    }
+}
 
 pub fn target(state: Config, name: []const u8) !?Target {
     if (!members.validName(name) or eql(u8, name, admin.admin)) return null;
@@ -283,18 +297,20 @@ pub fn target(state: Config, name: []const u8) !?Target {
         // it can open, blocks only its own name. So does a live directory
         // beside it, which the owner may have restored before the deletion
         // finished.
-        const blocked: Target = .{ .project = "", .access = .managed, .deletion = .unreadable, .staged = true };
+        var blocked: Target = .{ .project = "", .access = .managed, .deletion = .unreadable, .staged = true };
         if (try members.occupied(state, name)) {
-            var twin = blocked;
-            twin.twin = true;
-            return twin;
+            blocked.twin = true;
+            blocked.fault = "has a bot directory of the same name beside it";
+            return blocked;
         }
+        blocked.fault = "is not a directory the controller can open";
         const retired = child(state, try members.stagedName(state.gpa, name)) catch |err| switch (err) {
             error.FileNotFound => return null,
             error.NotDir, error.SymLinkLoop, error.AccessDenied, error.PermissionDenied => return blocked,
             else => return err,
         };
         retired.dir.close(state.io);
+        blocked.fault = "holds a project-id the controller cannot read, or one that is not a project id";
         const project = members.projectIn(state, try members.stagedName(state.gpa, name), name) catch |err| switch (err) {
             error.BotNotInitialized => "",
             error.InvalidBotProject, error.AccessDenied, error.PermissionDenied, error.IsDir, error.StreamTooLong => return blocked,

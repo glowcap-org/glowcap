@@ -403,8 +403,11 @@ def fourth_volume(deploy, case):
     assert not (root / "iris").exists()
 
 
-def retired_record_refusal(deploy, case, first):
-    """The retired record cannot be read: other requests behave, and delete iris points the host."""
+UNUSABLE_RECORD = "holds a project-id the controller cannot read, or one that is not a project id"
+
+
+def retired_record_refusal(deploy, case, first, fault=UNUSABLE_RECORD):
+    """The retired record cannot be read: other requests behave, and delete iris points the host. The log says `fault`."""
     root = deploy.workspace / "bots"
     seen, planner = recording_planner(deploy)
     case.update(
@@ -430,6 +433,8 @@ def retired_record_refusal(deploy, case, first):
     words = replies[first + 5]
     assert "can't read the project recorded for iris's unfinished deletion" in words, replies
     assert "Delete a member on the host" in words and "Send confirm" not in words, replies
+    logged = [row for row in deploy.controller_log.splitlines() if "refused to" in row]
+    assert len(logged) == 1 and logged[0].endswith("bots/.deleting-iris " + fault), deploy.controller_log
     for reply in (replies[first + 6], replies[first + 7]):
         assert "is incomplete" in reply and "Delete a member on the host" in reply, replies
         assert "Send delete iris" not in reply and "Send confirm" not in reply, replies
@@ -464,7 +469,7 @@ def retirement_file(deploy, case):
     retire(deploy, case, 320)
     shutil.rmtree(staged)
     staged.write_text("not a directory")
-    retired_record_refusal(deploy, case, 330)
+    retired_record_refusal(deploy, case, 330, "is not a directory the controller can open")
     assert staged.is_file() and (deploy.workspace / "bots/wren").is_dir()
     staged.unlink()
 

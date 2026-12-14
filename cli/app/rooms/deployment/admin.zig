@@ -167,14 +167,11 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     if (!self_stop and cmd.action != .create) {
         const item = try operations.target(state, cmd.name) orelse return inbox.reply(req.dm, "I can’t verify that managed bot. Send list to check its name and permissions.");
         if (item.staged and cmd.action != .delete) return inbox.reply(req.dm, try erase.incomplete(state, cmd.name));
+        if (cmd.action == .delete) operations.logRefusal(state, item, cmd.name);
         if (cmd.action == .delete) switch (item.deletion) {
             .granted => {},
-            .unreadable => {
-                deletion.logUnreadable(state, cmd.name);
-                return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name));
-            },
-            .not_granted => |withheld| {
-                log.err(state.io, "refused to delete {s}: {s}{s}{s}", .{ cmd.name, withheld.reason.found(), if (withheld.entry.len == 0) "" else ": ", withheld.entry });
+            .unreadable => return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name)),
+            .not_granted => {
                 const requires = "Permanent deletion requires " ++ deletion.requires ++ ", which the host operator sets up. ";
                 return inbox.reply(req.dm, if (item.access == .archived) requires ++ "This bot stays archived." else try gpa.print(requires ++ "Send remove {s} to archive it instead.", .{cmd.name}));
             },

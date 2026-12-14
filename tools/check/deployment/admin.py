@@ -460,7 +460,7 @@ def admin_deletion(deploy):
     # The log names the volume or the other project for the host operator.
     assert "the volume glowcap-member-iris-" in deploy.controller_log
     assert " lacks this project's Compose labels, the local driver or plain options\n" in deploy.controller_log
-    assert 'a container of the Compose project "other" uses a volume of glowcap-member-iris-' in deploy.controller_log
+    assert 'the container stray (Compose project "") uses a volume of glowcap-member-iris-' in deploy.controller_log
     assert "Archived iris" in replies[69] and "Permanently deleted iris" in replies[71], replies
     assert "Unknown bot" in replies[72] and not iris.exists()
     # A proposal names a bot the controller can verify, and its approval holds only for that project.

@@ -82,11 +82,6 @@ pub fn granted(state: Config, member: Config) error{ Canceled, OutOfMemory }!Gra
     };
 }
 
-/// The host log's line when a deletion meets files the controller cannot read.
-pub fn logUnreadable(state: Config, name: []const u8) void {
-    log.err(state.io, "refused to delete {s}: the controller cannot read one of its files under {s}/bots, or one is over the read limit", .{ name, state.path });
-}
-
 const Dir = std.Io.Dir;
 
 pub const Fatal = tree.Fatal;
@@ -412,7 +407,7 @@ pub const Storage = struct {
         const found = try std.json.parseFromSliceLeaky([]const Volume, state.gpa, data, .{ .ignore_unknown_fields = true });
         if (found.len != present.len) return error.VolumeVanished;
         var args: std.ArrayList([]const u8) = .empty;
-        try args.appendSlice(state.gpa, &.{ "ps", "--all", "--format", "{{.Label \"com.docker.compose.project\"}}!" });
+        try args.appendSlice(state.gpa, &.{ "ps", "--all", "--format", "{{.Label \"com.docker.compose.project\"}}!{{.Names}}" });
         for (found) |vol| {
             const slot = for (volumes.member, names) |candidate, name| {
                 if (eql(u8, vol.Name, name)) break candidate;
@@ -420,12 +415,15 @@ pub const Storage = struct {
             if (!vol.belongsTo(project, slot.key)) return foreign(state, vol.Name);
             try args.appendSlice(state.gpa, &.{ "--filter", try state.gpa.print("volume={s}", .{vol.Name}) });
         }
-        var owners = std.mem.tokenizeScalar(u8, try docker.query(args.items), '\n');
-        const own = try state.gpa.print("{s}!", .{project});
-        while (owners.next()) |owner| if (detached or !eql(u8, owner, own)) {
-            log.err(state.io, "a container of the Compose project \"{s}\" uses a volume of {s}", .{ std.mem.trimEnd(u8, owner, "!"), project });
+        var holders = std.mem.tokenizeScalar(u8, try docker.query(args.items), '\n');
+        while (holders.next()) |holder| {
+            // A Compose project name holds no `!`, so the first one ends the label.
+            var parts = std.mem.splitScalar(u8, holder, '!');
+            const owner = parts.first();
+            if (!detached and eql(u8, owner, project)) continue;
+            log.err(state.io, "the container {s} (Compose project \"{s}\") uses a volume of {s}", .{ parts.rest(), owner, project });
             return error.SharedVolume;
-        };
+        }
         return .{ .present = present };
     }
 

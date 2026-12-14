@@ -96,6 +96,8 @@ def withdrawn_grant(deploy, case, after_stop):
         # Only the lapse the owner cannot see a cause for is in the host log.
         logged = "refused to delete iris: the controller cannot read one of its files under " in deploy.controller_log
         assert logged == hides, deploy.controller_log
+        missing = "refused to delete iris: admin-delete is missing or is not a file\n" in deploy.controller_log
+        assert missing == (lost == "admin-delete"), deploy.controller_log
         assert stopped or "nothing changed" in replies[confirm], replies
         assert ("Send start iris" in replies[confirm]) == (stopped and not out_of_management), replies
         if out_of_management:
@@ -406,6 +408,10 @@ def restored_twin(deploy, case):
         assert TWIN in reply and "Delete a member on the host" in reply, replies
         assert "Send delete iris" not in reply and "Send confirm" not in reply, replies
     assert json.loads(seen.read_text())["tools"]["delete"] == ["wren"], seen.read_text()
+    # The log gives the host operator the same cause, and no other.
+    twin = "bots/.deleting-iris has a bot directory of the same name beside it\n"
+    assert "refused to finish deleting iris: " in deploy.controller_log and twin in deploy.controller_log
+    assert "cannot read one of its files" not in deploy.controller_log, deploy.controller_log
     assert not removals(calls) and all(name != "iris" for _, name, _ in lifecycle), calls
     assert (root / "iris").is_dir() and (root / ".deleting-iris").is_dir() and case["removed"] == gone, replies
     shutil.rmtree(root / "iris")

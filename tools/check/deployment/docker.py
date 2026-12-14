@@ -102,13 +102,14 @@ if 'ADMIN_SCENARIO' in os.environ:
         # `start_after_stop` names a member that starts as a volume check follows its stop.
         case['running'][case['start_after_stop']] = True
         scenario.write_text(json.dumps(case))
-        print(a[-1].split('=')[1].split('_')[0] + '!')
+        print(a[-1].split('=')[1].split('_')[0] + '!bot-1')
         sys.exit(0)
     if a[:3] == ['ps', '--all', '--format'] and storage == 'attached':
-        print(a[-1].split('=')[1].split('_')[0] + '!')
+        print(a[-1].split('=')[1].split('_')[0] + '!bot-1')
         sys.exit(0)
+    # `shared` has a container Compose did not start hold a volume, as `docker run -v` leaves one.
     if a[:3] == ['ps', '--all', '--format'] and storage == 'shared':
-        print('other!')
+        print('!stray')
         sys.exit(0)
 if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
     project = pathlib.Path(a[a.index('--project-directory') + 1])
