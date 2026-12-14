@@ -274,11 +274,11 @@ export function Stream(
 	// arriving places this one.
 	const wasCovered = useRef(false);
 	const coveredOver = useRef<string | null>(null);
-	const scrolled = useRef<Element | null>(null);
+	const lastScroller = useRef<Element | null>(null);
 	useLayoutEffect(() => {
 		const e = scroller();
-		const last = scrolled.current;
-		scrolled.current = e;
+		const last = lastScroller.current;
+		lastScroller.current = e;
 		if (e && last !== null && last !== e) {
 			const kept = pinned.current ? null : reading.current;
 			const by = kept && awayFrom(log.current, kept, mobile);

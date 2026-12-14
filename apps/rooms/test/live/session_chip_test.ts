@@ -398,7 +398,10 @@ Deno.test("a cut always shows: whole text scrolls in its bound with a fading edg
 	assert(whole.includes("max-height: calc(var(--clamp-whole-lines, 10) * 1lh)"), whole);
 	assert(whole.includes("overflow-y: auto"), whole);
 	// Only text measured as scrolling draws the edge, so text that fits draws none.
-	assert(rule(controls, ".clamp[data-whole][data-scrolls]").includes("mask-image: var(--clamp-fade)"), "the edge");
+	assert(
+		rule(controls, ".clamp[data-whole][data-scrolls]").includes("mask-image: var(--clamp-fade)"),
+		"step text marked as scrolling draws the fading edge",
+	);
 	assert(controls.includes("animation-timeline: scroll(self)"), "the fade follows the reader's scroll");
 });
 

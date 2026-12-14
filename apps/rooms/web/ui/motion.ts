@@ -22,18 +22,23 @@ export const TRAVEL = { duration: 200, easing: "cubic-bezier(.22, 1, .36, 1)" } 
 
 /** The distance in pixels, about two lines of text, up to which a move keeps
  * the page's travel exactly. */
-export const NEAR = 48;
+export const NEAR_MOVE = 48;
+
+/** What a far move adds to the page's travel for each pixel past `NEAR_MOVE`,
+ * in milliseconds, and the longest a move takes. */
+const PER_PIXEL = 1.2;
+const LONGEST = 420;
 
 /** Something already on the page going to where the page now puts it by
- * `distance`. A near move (within `NEAR`) takes the page's travel. A far move
+ * `distance`. A near move (within `NEAR_MOVE`) takes the page's travel. A far move
  * takes longer and starts gently, so no frame carries more than a short step
  * of it and a reader follows it with the eye instead of seeing the page jump.
- * Its duration grows from the page's travel at `NEAR`, so it is continuous. */
+ * Its duration grows from the page's travel at `NEAR_MOVE`, so it is continuous. */
 export function pace(distance: number): { duration: number; easing: string } {
 	const far = Math.abs(distance);
-	if (far <= NEAR) return TRAVEL;
+	if (far <= NEAR_MOVE) return TRAVEL;
 	return {
-		duration: Math.min(420, TRAVEL.duration + (far - NEAR) * 1.2),
+		duration: Math.min(LONGEST, TRAVEL.duration + (far - NEAR_MOVE) * PER_PIXEL),
 		easing: "cubic-bezier(.3, 0, .2, 1)",
 	};
 }
