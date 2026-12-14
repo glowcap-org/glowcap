@@ -528,8 +528,10 @@ const binding_families = [_]BindingFamily{
 pub fn register(b: *std.Build, pin_port: ?u16, iroh_abi_step: *std.Build.Step, webrtc: WebrtcSteps) void {
     // The process-owned harnesses share this injected-timeout regression. A
     // family declares that dependency beside its rows, so the table remains
-    // the authority when another harness adopts the owner.
-    const harness_test = commands.addRootedSystemCommand(b, .{ .deterministic = 5 }, &.{
+    // the authority when another harness adopts the owner. Its tests wait on
+    // real timers for about four seconds, so the deadline leaves a slow
+    // runner room to start Deno around them.
+    const harness_test = commands.addRootedSystemCommand(b, .{ .deterministic = 15 }, &.{
         "deno", "test", "-A", "bindings/proofs/_support/harness_test.ts",
     });
     for (binding_families) |family| {
