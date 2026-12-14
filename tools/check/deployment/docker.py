@@ -90,6 +90,12 @@ if 'ADMIN_SCENARIO' in os.environ:
         if after and a[2].endswith('_' + after['after']):
             os.chmod(after['path'], after['mode'])
         sys.exit(0)
+    if a[:3] == ['ps', '--all', '--format'] and case.get('start_after_stop') and case.get('stopped'):
+        # `start_after_stop` names a member that starts as a volume check follows its stop.
+        case['running'][case['start_after_stop']] = True
+        scenario.write_text(json.dumps(case))
+        print(a[-1].split('=')[1].split('_')[0] + '!')
+        sys.exit(0)
     if a[:3] == ['ps', '--all', '--format'] and storage == 'attached':
         print(a[-1].split('=')[1].split('_')[0] + '!')
         sys.exit(0)
@@ -124,7 +130,13 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
     if a[-3:] == ['bot', 'status', '--dir=/bot-state']:
         assert running[member]
         busy = int(current in case['busy'])
-        print(json.dumps(dict(running=True, status=dict(open_turns=busy, sending=0, queued=0))))
+        # `unreported` maps a request to the one status read, counted from 1,
+        # that the bot does not report as running.
+        reads = case.setdefault('status_reads', {})
+        reads[str(current)] = reads.get(str(current), 0) + 1
+        scenario.write_text(json.dumps(case))
+        reports = case.get('unreported', {}).get(str(current)) != reads[str(current)]
+        print(json.dumps(dict(running=reports, status=dict(open_turns=busy, sending=0, queued=0))))
         sys.exit(0)
     if ('up' in a and a[-1] == 'bot') or a[-2:] == ['stop', 'bot'] or 'down' in a:
         running[member] = 'up' in a

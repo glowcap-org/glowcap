@@ -324,6 +324,12 @@ const Lapse = enum {
 /// or null while the permission holds.
 fn lapse(state: Config, name: []const u8, project: []const u8) !?Lapse {
     const item = try target(state, name) orelse return .unmanaged;
+    return lapseOf(item, project);
+}
+
+/// The cause when `item` is not one the owner's confirmation covers, or null
+/// while the permission holds. This body owns the order of the causes.
+fn lapseOf(item: Target, project: []const u8) ?Lapse {
     if (!eql(u8, project, item.project)) return .project_changed;
     if (item.deletion != .granted) return .grant_gone;
     return null;
@@ -336,6 +342,16 @@ fn lapsedWords(gpa: std.mem.Allocator, name: []const u8, cause: Lapse) ![]const 
         .grant_gone => keptStopped(gpa, name, "The bot stopped, but its deletion permission was withdrawn. I left the data in place."),
         .project_changed => keptStopped(gpa, name, "The bot stopped, but its project changed. I left the data in place."),
         .unmanaged => gpa.print("The bot stopped, but the host has taken {s} out of my management. I left the data in place. Ask the host operator to start it again.", .{name}),
+    };
+}
+
+/// What the owner reads when the permission lapsed before the bot stopped.
+/// Nothing changed, and only the project changing needs a new code.
+fn lapsedUntouched(gpa: std.mem.Allocator, name: []const u8, cause: Lapse) ![]const u8 {
+    return switch (cause) {
+        .grant_gone => gpa.print("The host withdrew the deletion permission for {s}, so nothing changed. Send list to check.", .{name}),
+        .project_changed => gpa.print("The project of {s} changed after you asked, so nothing changed. Send delete {s} again for a new code.", .{ name, name }),
+        .unmanaged => gpa.print("The host has taken {s} out of my management, so nothing changed. Send list to check.", .{name}),
     };
 }
 
@@ -355,16 +371,16 @@ fn joined(gpa: std.mem.Allocator, names: []const []const u8) ![]const u8 {
 pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {
     const state = inbox.state;
     const docker = inbox.docker;
-    const item = try target(state, name) orelse return withdrawn;
+    const item = try target(state, name) orelse return lapsedUntouched(state.gpa, name, .unmanaged);
     if (item.deletion == .unreadable) return unreadableWords(state.gpa, item, name);
-    if (item.deletion != .granted or !eql(u8, project, item.project)) return withdrawn;
+    if (lapseOf(item, project)) |cause| return lapsedUntouched(state.gpa, name, cause);
     if (item.staged) return resumeErase(inbox, dm, name, project);
     const member = try child(state, name);
     defer member.dir.close(state.io);
     const initial = try health(state, docker, member, name);
     switch (initial) {
         .busy => return busyDeleting(state.gpa, name),
-        .unavailable => return unavailable,
+        .unavailable => return unverifiedIdle(state.gpa, name),
         .idle, .stopped => {},
     }
     try inbox.reply(dm, try state.gpa.print("Checking {s}’s storage before deletion…", .{name}));
@@ -378,11 +394,11 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     };
     switch (try health(state, docker, member, name)) {
         .busy => return busyDeleting(state.gpa, name),
-        .unavailable => return unavailable,
-        .idle => if (initial == .stopped) return "This bot just started. Check its status before trying again.",
+        .unavailable => return unverifiedIdle(state.gpa, name),
+        .idle => if (initial == .stopped) return startedDuringCheck(state.gpa, name),
         .stopped => {},
     }
-    if (try lapse(state, name, project) != null) return withdrawn;
+    if (try lapse(state, name, project)) |cause| return lapsedUntouched(state.gpa, name, cause);
     try members.handle(state, docker, name, .down, &.{}, null, &.{});
     if (try lapse(state, name, project)) |cause| return lapsedWords(state.gpa, name, cause);
     const storage = deletion.Storage.verify(state, docker, member, project, true) catch |err| switch (err) {
@@ -401,6 +417,18 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
 /// because the confirmation code is spent.
 fn busyDeleting(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
     return gpa.print("This bot is busy. Wait for its work to finish, then send delete {s} again.", .{name});
+}
+
+/// What `delete` answers when the bot's idleness cannot be read. Only `delete`
+/// is repeated, because the confirmation code is spent.
+fn unverifiedIdle(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
+    return gpa.print("I could not verify {s} is idle, so nothing changed. Check list, then send delete {s} again.", .{ name, name });
+}
+
+/// What `delete` answers when a stopped bot started during the storage check.
+/// Only `delete` is repeated, because the confirmation code is spent.
+fn startedDuringCheck(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
+    return gpa.print("{s} just started, so nothing changed. Send delete {s} again if you still want it deleted.", .{ name, name });
 }
 
 /// A refusal after the bot stopped leaves it stopped with its live directory,

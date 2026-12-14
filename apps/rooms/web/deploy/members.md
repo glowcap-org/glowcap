@@ -249,13 +249,16 @@ Use the host to delete members with a Compose override, a custom work directory,
 2. Read the id in its `project-id`. Remove the volumes named `PROJECT_bot-state`, `PROJECT_bot-home` and `PROJECT_session-state` with `docker volume rm`, where `PROJECT` is `glowcap-member-iris-` followed by that id. A volume that does not exist is already gone.
 3. Remove the member directory. It is `bots/iris`, or `bots/.deleting-iris` once bot-admin has retired it. Remove it last, because `project-id` is the only record of the project name.
 
+If a folder inside the member directory is a separate mount, the controller refuses a deletion for that reason. Unmount it first, because removing the directory would otherwise empty the mounted folder.
+
 If `project-id` is gone, list the volumes with `docker volume ls --quiet --filter name=glowcap-member-iris-`. A bot's volumes are named `glowcap-member-iris-`, then a 32-digit hex id, then `_bot-state`, `_bot-home` or `_session-state`. A Docker host that serves another deployment can hold a bot named iris there with volumes of the same form, so compare the id with that deployment's `project-id` before you remove any.
 
 A retired directory with no `project-id` holds no id to compare, so `delete iris` keeps naming every volume Docker lists for iris, including another deployment's. Volumes whose id matches that deployment's live `bots/iris/project-id` are its own and stay, and removing `bots/.deleting-iris` then frees the name here.
 
-If `bots/iris` exists beside `bots/.deleting-iris`, the controller removes nothing until you settle it. To keep the bot, remove `bots/.deleting-iris` and the bot is live again. The deletion may already have removed its volumes, and the bot then starts with new empty ones, so restore the volumes from the backup first. If both `project-id` files hold the same id, leave the volumes, since they are the kept bot's. If the ids differ, the retired id's volumes can go by step 2.
+If `bots/iris` exists beside `bots/.deleting-iris`, the controller removes nothing until you settle it. Compare the two `project-id` files first, because removing a directory removes its id.
 
-To finish the deletion when both hold the same id, stop the bot, remove `bots/iris` and send `delete iris`. When the ids differ they are two bots, so follow the steps above for each directory.
+- If both hold the same id, they are one bot. To keep it, remove `bots/.deleting-iris` and leave the volumes, since they are the kept bot's. The deletion may already have removed some, and the bot then starts with new empty ones, so restore them from the backup before starting it. To finish the deletion instead, stop the bot, remove `bots/iris` and send `delete iris`.
+- If the ids differ, they are two bots, and the deletion never touched the live bot's volumes. Remove the retired id's volumes by step 2, then remove `bots/.deleting-iris`. To delete the live bot too, follow the steps above for it.
 
 ### Start the inbox
 

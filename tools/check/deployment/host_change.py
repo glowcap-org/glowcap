@@ -16,13 +16,23 @@ def withdrawn_grant(deploy, case):
     grant = str(root / "iris/admin-delete")
     access = str(root / "iris/admin-access")
     project_id = str(root / "iris/project-id")
-    before = "management permissions"
+    gone = "The host withdrew the deletion permission for iris, so nothing changed. Send list to check."
+    untaken = "The host has taken iris out of my management, so nothing changed. Send list to check."
+    renamed = "The project of iris changed after you asked, so nothing changed. Send delete iris again for a new code."
     withdrawn = "The bot stopped, but its deletion permission was withdrawn. I left the data in place." + RESTART
     changed = "The bot stopped, but its project changed. I left the data in place."
     unmanaged = "The bot stopped, but the host has taken iris out of my management. I left the data in place. Ask the host operator to start it again."
     stages = (
-        (400, {"on_dismiss": {"404": ["iris/admin-delete"]}}, before, False, "admin-delete"),
-        (430, {"ungrant_when": {"434": "before_stop"}, "grant_path": grant}, before, False, "admin-delete"),
+        (400, {"on_dismiss": {"404": ["iris/admin-delete"]}}, gone, False, "admin-delete"),
+        (430, {"ungrant_when": {"434": "before_stop"}, "grant_path": grant}, gone, False, "admin-delete"),
+        (520, {"ungrant_when": {"524": "before_stop"}, "grant_path": access}, untaken, False, "admin-access"),
+        (
+            530,
+            {"ungrant_when": {"534": "before_stop"}, "grant_path": project_id, "grant_text": "c" * 32},
+            renamed,
+            False,
+            None,
+        ),
         (410, {"ungrant_when": {"414": "down"}}, withdrawn, True, "admin-delete"),
         (420, {"ungrant_when": {"424": "after_stop"}, "grant_path": grant}, withdrawn, True, "admin-delete"),
         (470, {"ungrant_when": {"474": "down"}, "grant_path": access}, unmanaged, True, "admin-access"),
@@ -55,6 +65,7 @@ def withdrawn_grant(deploy, case):
         for key in fault:
             case.pop(key)
         assert words in replies[confirm], replies
+        assert stopped or "nothing changed" in replies[confirm], replies
         assert ("Send start iris" in replies[confirm]) == (stopped and not out_of_management), replies
         if out_of_management:
             assert "outside my management permissions" in replies[first + 5], replies
@@ -134,27 +145,35 @@ def unsynced_rename(deploy, case):
 
 
 def retry_words(deploy, case):
-    """A deletion refused for a busy bot or a volume that changed names `delete iris` as the retry, since its code is spent."""
+    """A deletion refused for a busy bot, a volume that changed or a status it cannot read names `delete iris` as the retry, since its code is spent."""
     root = deploy.workspace / "bots"
-    enroll_iris(deploy, case, 500)
+    enroll_iris(deploy, case, 560)
     gone = list(case["removed"])
     case.update(
-        busy=[504],
-        storage={"506": "vanished"},
+        busy=[564],
+        storage={"566": "vanished"},
+        unreported={"568": 1, "570": 2},
         inbox=[
-            line(503, "delete iris"),
-            line(504, "confirm"),
-            line(505, "delete iris"),
-            line(506, "confirm"),
-            line(507, "stop bot-admin"),
-            line(508, "confirm"),
+            line(563, "delete iris"),
+            line(564, "confirm"),
+            line(565, "delete iris"),
+            line(566, "confirm"),
+            line(567, "delete iris"),
+            line(568, "confirm"),
+            line(569, "delete iris"),
+            line(570, "confirm"),
+            line(571, "stop bot-admin"),
+            line(572, "confirm"),
         ],
     )
     replies, lifecycle, calls = run_admin(deploy, case)
     case["busy"] = []
-    assert "This bot is busy. Wait for its work to finish, then send delete iris again." in replies[504], replies
-    assert "A volume changed while I was checking it. Nothing changed. Send delete iris again." in replies[506], replies
-    assert "the request" not in replies[504] + replies[506], replies
+    case.pop("unreported")
+    unverified = "I could not verify iris is idle, so nothing changed. Check list, then send delete iris again."
+    assert unverified in replies[568] and unverified in replies[570], replies
+    assert "This bot is busy. Wait for its work to finish, then send delete iris again." in replies[564], replies
+    assert "A volume changed while I was checking it. Nothing changed. Send delete iris again." in replies[566], replies
+    assert "the request" not in replies[564] + replies[566], replies
     assert not removals(calls) and case["removed"] == gone, calls
     assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
     assert all(name != "iris" for _, name, _ in lifecycle), lifecycle
@@ -173,10 +192,31 @@ def restarted_during_check(deploy, case):
     )
     replies, lifecycle, calls = run_admin(deploy, case)
     case.pop("start_on_check")
-    assert "This bot just started. Check its status before trying again." in replies[464], replies
+    assert (
+        "iris just started, so nothing changed. Send delete iris again if you still want it deleted." in replies[464]
+    ), replies
     assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
     assert not removals(calls) and case["removed"] == gone, calls
     assert all(name != "iris" for _, name, _ in lifecycle), lifecycle
+    shutil.rmtree(root / "iris")
+
+
+def restarted_after_stop(deploy, case):
+    """A bot that starts while the detached volumes are checked keeps its data, and nothing is removed."""
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 540)
+    gone = list(case["removed"])
+    case.update(
+        start_after_stop="iris",
+        inbox=[line(543, "delete iris"), line(544, "confirm"), line(545, "stop bot-admin"), line(546, "confirm")],
+    )
+    replies, lifecycle, calls = run_admin(deploy, case)
+    case.pop("start_after_stop")
+    assert "A container still uses one of this bot's volumes." in replies[544], replies
+    assert "I left the data in place." in replies[544], replies
+    assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    assert [verb for _, name, verb in lifecycle if name == "iris"] == ["down"], lifecycle
     shutil.rmtree(root / "iris")
 
 
@@ -278,10 +318,8 @@ def twin_after_proposal(deploy, case):
 
 
 def host_change(deploy):
-    """The host withdraws the grant or management, changes the project or locks the bots directory while a deletion runs."""
-    case = neighbor_case(deploy)
-    for scenario in (withdrawn_grant, refused_rename):
-        scenario(deploy, case)
+    """The host withdraws the grant or management, or changes the project, while a deletion runs."""
+    withdrawn_grant(deploy, neighbor_case(deploy))
 
 
 def host_files(deploy):
@@ -292,7 +330,7 @@ def host_files(deploy):
 
 
 def bot_activity(deploy):
-    """The bot works, starts or loses a volume while its deletion is checked, or its retirement is not durable, and nothing is removed."""
+    """The bot works, starts or loses a volume while its deletion is checked, or its retirement is refused or not durable, and nothing is removed."""
     case = neighbor_case(deploy)
-    for scenario in (retry_words, restarted_during_check, unsynced_rename):
+    for scenario in (retry_words, restarted_during_check, restarted_after_stop, refused_rename, unsynced_rename):
         scenario(deploy, case)
