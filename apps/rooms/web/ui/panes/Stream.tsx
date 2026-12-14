@@ -235,19 +235,37 @@ export function Stream(
 		setShowJump(false);
 	}, [scroller, toEnd]);
 
+	// What the reader's scroll says: whether they are still at the end, and
+	// where this conversation has been left.
+	const heard = useCallback((e: Element) => {
+		pinned.current = scrolledToEnd(e);
+		if (seen.current.key) positions.current.remember(seen.current.key, e.scrollTop);
+		if (pinned.current) setShowJump(false);
+	}, [scrolledToEnd]);
+
+	// A layer that rises takes the reader's last scroll with it: the browser
+	// reports a scroll a frame later, and under the layer no scroll is heard.
+	//
 	// Where the layer's going puts the page's end back, the rows glide there
 	// from where they stood, as they do for a line that lands. This runs before
 	// the effect that answers `stood`, so each row is read where it ends. A
-	// conversation that arrives as the layer goes owes nothing: what was owed
-	// was the last one's, and arriving places this one.
+	// conversation first shown under the layer is placed with no travel, since
+	// the reader never saw it anywhere else. One that arrives as the layer
+	// goes owes nothing: what was owed was the last one's, and arriving
+	// places this one.
 	const wasCovered = useRef(false);
+	const coveredOver = useRef<string | null>(null);
 	useLayoutEffect(() => {
+		const e = scroller();
+		if (!wasCovered.current && covered) {
+			coveredOver.current = seen.current.key;
+			if (e && e.scrollTop !== lastTop.current) heard(e);
+		}
 		if (wasCovered.current && !covered) {
 			const due = owed.current;
 			owed.current = null;
-			const e = scroller();
 			if (e && latest.current !== null && seen.current.key === latest.current.key) {
-				stood.current ??= stand(log.current);
+				if (coveredOver.current === seen.current.key) stood.current ??= stand(log.current);
 				if (typeof due === "number") {
 					e.scrollTop = due;
 					pinned.current = atBottom();
@@ -257,7 +275,7 @@ export function Stream(
 			}
 		}
 		wasCovered.current = covered;
-	}, [covered, scroller, atBottom, keepLatestInView]);
+	}, [covered, scroller, heard, atBottom, keepLatestInView]);
 
 	// One listener for both scroll regions. It records where this conversation has
 	// been left and whether the reader is still at the end. Under a layer the
@@ -266,10 +284,7 @@ export function Stream(
 	useLayoutEffect(() => {
 		const onScroll = () => {
 			const e = scroller();
-			if (!e || coveredNow.current) return;
-			pinned.current = scrolledToEnd(e);
-			if (seen.current.key) positions.current.remember(seen.current.key, e.scrollTop);
-			if (pinned.current) setShowJump(false);
+			if (e && !coveredNow.current) heard(e);
 		};
 		const own = region.current;
 		own?.addEventListener("scroll", onScroll, { passive: true });
@@ -278,7 +293,7 @@ export function Stream(
 			own?.removeEventListener("scroll", onScroll);
 			removeEventListener("scroll", onScroll);
 		};
-	}, [scroller, scrolledToEnd]);
+	}, [scroller, heard]);
 
 	// Arriving at a conversation, and every line that lands while you are in one.
 	// Both are the same question, what should be on screen now, so they are one

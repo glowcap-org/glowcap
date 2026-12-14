@@ -39,8 +39,10 @@ const LAST = "a line after both tall ones";
 const AFTER = "a line for a reader who scrolled up a little";
 /** A line that wraps taller than the room the composer leaves under the log,
  * and well short of a screen. */
-function tall(what: string): string {
-	return Array.from({ length: 20 }, (_, at) => `part ${at + 1} of ${what} long enough to wrap many times`).join(" ");
+function tall(what: string, parts = 20): string {
+	return Array.from({ length: parts }, (_, at) => `part ${at + 1} of ${what} long enough to wrap many times`).join(
+		" ",
+	);
 }
 const TALL = tall("a line");
 const BEHIND = tall("the line behind it");
@@ -251,18 +253,19 @@ async function directUnderSheet(phone: Page): Promise<void> {
 	);
 }
 
-/** The rows of the log that carry a move by a distance, with how it is timed. */
-function rowTravels(tab: Page): Promise<{ duration: number; easing: string }[]> {
+/** The rows of the log that carry a move by a distance, with how far and how it is timed. */
+function rowTravels(tab: Page): Promise<{ by: number; duration: number; easing: string }[]> {
 	return tab.evaluate(() =>
 		[...document.querySelectorAll("#log > *")].flatMap((row) =>
 			row.getAnimations().flatMap((move) => {
 				const timing = move.effect?.getTiming();
-				const shifted = move.effect instanceof KeyframeEffect &&
-					move.effect.getKeyframes().some((frame) =>
-						typeof frame.transform === "string" && /translateY\((?!0px)/.test(frame.transform)
-					);
-				return shifted && timing != null
-					? [{ duration: Number(timing.duration), easing: String(timing.easing) }]
+				const frames = move.effect instanceof KeyframeEffect ? move.effect.getKeyframes() : [];
+				const by = frames.map((frame) =>
+					Number(/translateY\((-?[\d.]+)px\)/.exec(String(frame.transform))?.[1] ?? 0)
+				)
+					.find((px) => px !== 0);
+				return by != null && timing != null
+					? [{ by, duration: Number(timing.duration), easing: String(timing.easing) }]
 					: [];
 			})
 		)
@@ -342,10 +345,26 @@ async function phoneUnderSheet(browser: Browser, port: number): Promise<void> {
 		await phone.waitForSelector(".app:not(.members-open)");
 		await atFoot(phone, READER);
 
+		// A reader who scrolls away and raises the sheet before the page has
+		// heard of the scroll keeps that place when a line lands under it.
+		await phone.evaluate(() => {
+			globalThis.scrollTo(0, 0);
+			document.getElementById("membersToggle")?.click();
+		});
+		await phone.waitForSelector(".app.members-open");
+		await say(talker, tall("a line after the scroll"));
+		await awaitBubble(phone, "a line after the scroll", READER);
+		await phone.keyboard.press("Escape");
+		await phone.waitForSelector(".app:not(.members-open)");
+		await rowsAtRest(phone, READER);
+		const kept = await phone.evaluate(() => scrollY);
+		if (kept !== 0) fail(`a reader who scrolled to the top and raised the members sheet came back ${kept}px down`);
+
 		// A conversation shown under the sheet ends at its own foot, though the
 		// reader had left the end of the one before it.
 		await openDmTo(talker, READER);
-		await say(talker, tall("direct line"));
+		// Short enough that its foot is within a glide of its top.
+		await say(talker, tall("direct line", 10));
 		await phone.waitForSelector("#dmList .dm-open", { state: "attached", timeout: 30_000 });
 		await phone.evaluate(() => globalThis.scrollTo(0, 0));
 		await phone.waitForFunction(() => scrollY === 0);
@@ -360,7 +379,23 @@ async function phoneUnderSheet(browser: Browser, port: number): Promise<void> {
 		);
 		await awaitBubble(phone, "direct line", READER);
 		if (await phone.evaluate(() => scrollY) !== 0) fail("showing a conversation under the sheet scrolled the page");
+		// The reader first sees it where it ends, so none of its rows travel
+		// once the moves of its own arrival have ended.
+		await rowsAtRest(phone, READER);
+		await holdMoves(phone, true);
 		await closeSheet(phone);
+		await twoFrames(phone);
+		const arrived = await rowTravels(phone);
+		if (arrived.length > 0) {
+			fail(`a conversation first shown under the sheet traveled into place: ${JSON.stringify(arrived)}`);
+		}
+		const placed = await phone.evaluate(() => ({ by: scrollY, screen: innerHeight }));
+		if (placed.by <= 0 || placed.by >= placed.screen / 2) {
+			fail(
+				`the direct line was placed ${placed.by}px on, which is not within a glide on a ${placed.screen}px screen`,
+			);
+		}
+		await holdMoves(phone, false);
 		await atFoot(phone, READER);
 		const newest = await phone.evaluate(() => {
 			const row = document.querySelector("#log > :last-child")?.getBoundingClientRect();
