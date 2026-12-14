@@ -266,6 +266,10 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	// light canvas is left empty when it rests.
 	const frame = (now: number) => {
 		if (renderer === null || device === null || focus === null) return false;
+		// A dialog covers the ground, so no frame is drawn and none is asked
+		// for. Waves and runs alight stay where they are until the dialog
+		// closes and `uncover` asks for the frame that draws them on.
+		if (modalCoversGround()) return false;
 		// The light waits a display frame for the device rather than queue
 		// behind it. Asking again is the same as still being busy.
 		if (gate.busy) return true;
@@ -600,6 +604,11 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	addEventListener("resize", onResize);
 	addEventListener("pointermove", hover, { passive: true });
 	addEventListener("pointerdown", touch, { passive: true });
+	// A dialog's `close` does not bubble, so it is heard on the way down.
+	const uncover = (e: Event) => {
+		if (e.target instanceof HTMLDialogElement) wake();
+	};
+	document.addEventListener("close", uncover, true);
 	if (drifts) {
 		addEventListener("scroll", onScroll, { passive: true });
 		still.addEventListener("change", lift);
@@ -619,6 +628,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 			removeEventListener("resize", onResize);
 			removeEventListener("pointermove", hover);
 			removeEventListener("pointerdown", touch);
+			document.removeEventListener("close", uncover, true);
 			removeEventListener("scroll", onScroll);
 			still.removeEventListener("change", lift);
 			cancelAnimationFrame(liftFrame);

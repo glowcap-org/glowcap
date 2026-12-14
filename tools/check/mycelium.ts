@@ -104,13 +104,26 @@ try {
 				"resume cannot duplicate timers",
 			);
 
+			// A wave is alight when the dialog opens, and it stops drawing there.
+			await page.mouse.click(40, 40);
+			await page.clock.runFor(64);
+			await page.evaluate(() => myceliumFixture.settled());
+			const waving = (await page.evaluate(() => myceliumFixture.read())).submissions;
+			await page.clock.runFor(64);
+			assert(
+				(await page.evaluate(() => myceliumFixture.read())).submissions > waving,
+				"a wave draws while no dialog covers the ground",
+			);
 			await page.evaluate(() => {
 				const dialog = document.createElement("dialog");
 				dialog.style.background = "transparent";
 				document.body.append(dialog);
 				dialog.showModal();
 			});
+			await page.clock.runFor(100);
+			await page.evaluate(() => myceliumFixture.settled());
 			const covered = await page.evaluate(() => myceliumFixture.read());
+			assertEquals(covered.frames, 0, "no frame is asked for under a dialog");
 			await page.evaluate(() => {
 				const backdrop = document.querySelector("dialog");
 				const pointer = { bubbles: true, pointerType: "mouse", clientX: 8, clientY: 8 };
@@ -118,8 +131,27 @@ try {
 				backdrop?.dispatchEvent(new PointerEvent("pointerdown", pointer));
 			});
 			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0);
+			// The wave has most of its run left, and still draws nothing.
+			await page.clock.runFor(300);
+			assertEquals(
+				(await page.evaluate(() => myceliumFixture.read())).submissions,
+				covered.submissions,
+				"a running wave draws nothing under a dialog",
+			);
 			await page.clock.runFor(6500);
 			assertEquals((await page.evaluate(() => myceliumFixture.read())).submissions, covered.submissions);
+			// Closing the dialog asks for the next frame without a pointer move.
+			await page.evaluate(() => {
+				const dialog = document.querySelector("dialog");
+				const closed = new Promise((done) => dialog?.addEventListener("close", done, { once: true }));
+				dialog?.close();
+				return closed;
+			});
+			assertEquals(
+				(await page.evaluate(() => myceliumFixture.read())).frames,
+				1,
+				"a closed dialog wakes the ground",
+			);
 			await page.evaluate(() => document.querySelector("dialog")?.remove());
 			await page.mouse.move(12, 12);
 			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 1);

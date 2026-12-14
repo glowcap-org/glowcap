@@ -188,3 +188,45 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 	await tab.waitForSelector(listed, { state: "detached", timeout: 5_000 })
 		.catch(() => fail("the rooms list could not be left from its own header"));
 }
+
+// The page, not the stream, scrolls on a phone, so the bar follows it. Opening
+// the rooms list clips the conversation's sideways peek without turning the
+// stream into a scroller, so the bar stays stuck and the peek adds no width.
+export async function stickyBarUnderList(tab: Page): Promise<void> {
+	await tab.setViewportSize({ width: 390, height: 844 });
+	const listed = ".app.show-list";
+	if (await tab.locator(listed).count() > 0) await tab.click("#roomsRailToggle");
+	await tab.waitForSelector(listed, { state: "detached", timeout: 5_000 });
+	// Rows enough for the page to scroll, whatever the room holds.
+	await tab.evaluate(() => {
+		const rows = document.createElement("div");
+		rows.id = "stickyProofRows";
+		rows.style.cssText = "height:3000px;flex:none";
+		document.querySelector(".app")!.append(rows);
+	});
+	const scrolled = await tab.evaluate(() => {
+		globalThis.scrollTo(0, 400);
+		return globalThis.scrollY;
+	});
+	if (scrolled < 100) fail(`the phone page did not scroll for the sticky bar proof: scrollY=${scrolled}`);
+	await tab.click("#roomsRailToggle");
+	await tab.waitForSelector(listed, { timeout: 5_000 })
+		.catch(() => fail("the menu button did not open the rooms list for the sticky bar proof"));
+	const bar = await tab.evaluate(() => ({
+		top: document.querySelector(".topbar")!.getBoundingClientRect().top,
+		scrollY: globalThis.scrollY,
+		scrollWidth: document.documentElement.scrollWidth,
+		view: globalThis.innerWidth,
+	}));
+	if (bar.scrollY < 100) fail(`opening the rooms list scrolled the page back to ${bar.scrollY}`);
+	if (Math.abs(bar.top) > 0.5) fail(`the phone bar left the top while the rooms list is open: top=${bar.top}`);
+	if (bar.scrollWidth > bar.view) {
+		fail(`the peek widened the page to ${bar.scrollWidth}px on a ${bar.view}px screen`);
+	}
+	await tab.click("#roomsRailToggle");
+	await tab.waitForSelector(listed, { state: "detached", timeout: 5_000 });
+	await tab.evaluate(() => {
+		document.querySelector("#stickyProofRows")?.remove();
+		globalThis.scrollTo(0, 0);
+	});
+}

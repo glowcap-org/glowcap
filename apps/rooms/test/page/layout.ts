@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 import { openLineMenu } from "./harness.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { fail } from "../support/fail.ts";
-import { run as narrow } from "./layout/narrow.ts";
+import { run as narrow, stickyBarUnderList } from "./layout/narrow.ts";
 
 export async function run(
 	tab: Page,
@@ -11,6 +11,7 @@ export async function run(
 	descendersIntact: (where: string) => Promise<void>,
 ): Promise<void> {
 	await narrow(tab, descendersIntact);
+	await stickyBarUnderList(tab);
 	// Both popovers live outside the rail's DOM. A closed phone rail must
 	// dismiss them and hand keyboard focus to the control that survives.
 	await tab.setViewportSize({ width: 390, height: 844 });
