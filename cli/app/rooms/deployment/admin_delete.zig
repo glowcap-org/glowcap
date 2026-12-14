@@ -1,5 +1,6 @@
 //! The owner approves one project. Its enrollment, resolved Compose mounts
-//! and Docker volume labels must still agree when the controller acts.
+//! and Docker volume labels must still agree when the controller acts. It also
+//! owns whether the host granted deletion for a bot and its standard file layout.
 const std = @import("std");
 const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
@@ -45,6 +46,9 @@ pub const Reason = enum {
     /// `bot.env`, `project-id` or a required folder is missing.
     missing_file,
 };
+
+/// What permanent deletion requires of a bot, in the owner's words.
+pub const requires = "a host grant and standard private storage";
 
 /// Whether the host granted deletion. `unreadable` means the controller could
 /// not read one of the bot's files, so it cannot confirm standard storage.

@@ -123,6 +123,7 @@ INPUTS = (
     "cli/app/rooms/deployment/admin.zig",
     "cli/app/rooms/deployment/admin_assignment.zig",
     "cli/app/rooms/deployment/admin_delete.zig",
+    "cli/app/rooms/deployment/admin_erase.zig",
     "cli/app/rooms/deployment/admin_history.zig",
     "cli/app/rooms/deployment/admin_operations.zig",
     "cli/app/rooms/deployment/admin_planner.zig",

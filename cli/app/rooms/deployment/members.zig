@@ -1,6 +1,7 @@
 //! A named bot is a Compose project alongside the Rooms deployment. Only its
 //! session joins the directory network. The project id stays with its private
 //! host files so moving a deployment retains the same containers and volumes.
+//! A deletion in progress holds the bot's name under its retired directory.
 const std = @import("std");
 const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
@@ -242,11 +243,13 @@ pub fn projectIn(state: Config, directory: []const u8, nick: []const u8) ![]cons
 fn showStatus(state: Config, docker: Docker, names: []const []const u8, unfinished: []const []const u8) !void {
     if (names.len == 0 and unfinished.len == 0) return stdout(state.io, "No named bots initialized.\n");
     if (names.len != 0) try showMembers(state, docker, names);
-    for (unfinished) |nick| try stdout(state.io, try state.gpa.print("{s}\n  deletion incomplete. Send delete {s} to bot-admin, or {s}\n", .{ nick, nick, delete_on_host }));
+    for (unfinished) |nick| try stdout(state.io, try state.gpa.print("{s}\n  deletion incomplete. " ++ finish_on_host ++ "\n", .{ nick, nick }));
 }
 
 /// The deployment guide section that finishes a deletion without bot-admin.
 pub const delete_on_host = "follow Delete a member on the host in the deployment members guide.";
+/// How an unfinished deletion is finished, for a host message that names the bot twice.
+pub const finish_on_host = "Send delete {s} to bot-admin, or " ++ delete_on_host;
 
 fn showMembers(state: Config, docker: Docker, names: []const []const u8) !void {
     const Status = struct { bot: ?[]const u8 = null, session: ?[]const u8 = null };
@@ -328,7 +331,7 @@ pub fn staged(state: Config) ![]const []const u8 {
 /// The host's refusal of a verb that needs `bots/NAME` while only the retired
 /// directory holds the name.
 fn refuseUnfinished(state: Config, nick: []const u8) error{BotDeletionIncomplete} {
-    log.err(state.io, "deleting {s} did not finish. Send delete {s} to bot-admin, or {s}", .{ nick, nick, delete_on_host });
+    log.err(state.io, "deleting {s} did not finish. " ++ finish_on_host, .{ nick, nick });
     return error.BotDeletionIncomplete;
 }
 

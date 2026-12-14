@@ -11,6 +11,8 @@ const eql = std.mem.eql;
 pub const admin = "bot-admin";
 const recovery = "Run glowcap apps rooms deployment bots admin on the host with the same --dir and --room flags.";
 const operations = @import("admin_operations.zig");
+const erase = @import("admin_erase.zig");
+const deletion = @import("admin_delete.zig");
 const planner = @import("admin_planner.zig");
 const help = "I manage this deployment’s bots. Send list to see them, status NAME to check one or history for recent results. I can create NAME as ROLE, give NAME NOTE, replace a role with role NAME as ROLE, start, stop, restart, remove or restore a bot. Removal archives the bot. For permanent deletion use delete NAME and confirm with the code I send.";
 // Confirmation belongs to one opening and expires with the process.
@@ -162,13 +164,13 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     var project: ?[]const u8 = null;
     if (!self_stop and cmd.action != .create) {
         const item = try operations.target(state, cmd.name) orelse return inbox.reply(req.dm, "I can’t verify that managed bot. Send list to check its name and permissions.");
-        if (item.staged and cmd.action != .delete) return inbox.reply(req.dm, try operations.incomplete(state, cmd.name));
+        if (item.staged and cmd.action != .delete) return inbox.reply(req.dm, try erase.incomplete(state, cmd.name));
         if (cmd.action == .delete) switch (item.deletion) {
             .granted => {},
             .unreadable => return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name)),
             .not_granted => |reason| {
                 log.err(state.io, "refused to delete {s}: {s}", .{ cmd.name, @tagName(reason) });
-                return inbox.reply(req.dm, "Permanent deletion requires a host grant and standard private storage. I can archive this bot instead.");
+                return inbox.reply(req.dm, "Permanent deletion requires " ++ deletion.requires ++ ". I can archive this bot instead.");
             },
         };
         project = item.project;
@@ -337,7 +339,7 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
         }
     }
     const message = if (cmd.action == .delete)
-        try operations.erase(inbox, req.dm, cmd.name, project orelse return error.InvalidAdminAction)
+        try erase.erase(inbox, req.dm, cmd.name, project orelse return error.InvalidAdminAction)
     else
         try operations.operate(inbox, req.dm, cmd, rooms);
     if (cmd.action != .list and cmd.action != .status) challenge.history.remember(cmd, message);

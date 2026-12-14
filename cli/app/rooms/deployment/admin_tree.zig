@@ -114,7 +114,7 @@ test "a directory is removable when it is the controller's or writable by it" {
 fn mounted(comptime apart: []const u8) Reader {
     return struct {
         fn read(_: Dir, path: [:0]const u8) error{UnverifiedMount}!Identity {
-            return .{ .mount = if (std.mem.eql(u8, std.fs.path.basename(path), apart)) 8 else 7, .owner = controllerId() };
+            return .{ .mount = if (std.mem.eql(u8, Dir.path.basename(path), apart)) 8 else 7, .owner = controllerId() };
         }
     }.read;
 }
