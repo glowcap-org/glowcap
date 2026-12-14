@@ -36,13 +36,19 @@ def retirement_recovery(deploy):
         scenario(deploy, case)
 
 
-def record_recovery(deploy):
-    """A retired directory's record, absent or unreadable, never breaks another request and is read against Docker."""
+def neighbor_case(deploy):
+    """A deployment that already holds wren, so each scenario can show a refusal left the neighbor alone."""
     case = recovery_case(deploy)
     case.update(
         storage={}, missing=[], inbox=[line(250, "create wren"), line(251, "stop bot-admin"), line(252, "confirm")]
     )
     run_admin(deploy, case)
+    return case
+
+
+def record_recovery(deploy):
+    """A retired directory's record, absent or unreadable, never breaks another request and is read against Docker."""
+    case = neighbor_case(deploy)
     for scenario in (unreadable_record, invalid_record, retirement_file, held_without_record, neighbor_without_record):
         scenario(deploy, case)
 

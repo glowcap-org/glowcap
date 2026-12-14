@@ -360,17 +360,23 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     }
     if (!try stillGranted(state, name, project)) return withdrawn;
     try members.handle(state, docker, name, .down, &.{}, null, &.{});
-    if (!try stillGranted(state, name, project)) return "The bot stopped, but its permissions changed. I left the data in place.";
+    if (!try stillGranted(state, name, project)) return keptStopped(state.gpa, name, "The bot stopped, but its permissions changed. I left the data in place.");
     const storage = deletion.Storage.verify(state, docker, member, project, true) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |fatal| return fatal,
         else => |refused| {
             log.err(state.io, "cannot verify detached volumes for {s} ({s})", .{ name, @errorName(refused) });
             const words = deletion.refusal(refused);
-            return state.gpa.print("The bot stopped. {s} I left the data in place. {s}", .{ words.cause, words.remedy });
+            return keptStopped(state.gpa, name, try state.gpa.print("The bot stopped. {s} I left the data in place. {s}", .{ words.cause, words.remedy }));
         },
     };
-    if (!try stillGranted(state, name, project)) return "This project changed after stopping. I left the data in place.";
+    if (!try stillGranted(state, name, project)) return keptStopped(state.gpa, name, "This project changed after stopping. I left the data in place.");
     return conclude(inbox, name, project, storage, false);
+}
+
+/// A refusal after the bot stopped leaves it stopped with its live directory,
+/// so every such reply ends with the one way to run it again.
+fn keptStopped(gpa: std.mem.Allocator, name: []const u8, refusal: []const u8) ![]const u8 {
+    return gpa.print("{s} Send start {s} to run it again.", .{ refusal, name });
 }
 
 fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {
@@ -401,7 +407,7 @@ fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: 
     const finish = storage.erase(state, inbox.docker, name, resumed) catch |err| {
         if (err == error.Canceled) return err;
         log.err(state.io, "deleting {s} failed ({s})", .{ name, @errorName(err) });
-        return state.gpa.print("Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it.", .{ name, name });
+        return state.gpa.print("Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it. If it says stopped, send start {s} to run it again.", .{ name, name, name });
     };
     switch (finish) {
         .deleted => {

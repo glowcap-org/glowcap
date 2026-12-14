@@ -26,7 +26,7 @@ from deployment.backup import backup
 from deployment.checkout import checkout_deployment
 from deployment.confirmation import reset_prompt
 from deployment.docker import docker_fixture
-from deployment.host_change import host_change
+from deployment.host_change import host_change, host_files
 from deployment.member_compose import member_compose
 from deployment.members import named_members
 from deployment.recovery import eligibility, record_recovery, refusal_recovery, retirement_recovery
@@ -505,6 +505,7 @@ def main():
         "--deployment-retirement",
         "--deployment-record",
         "--deployment-host-change",
+        "--deployment-host-files",
         "--deployment-backup",
         "--deployment-builds",
         "--deployment-reset",
@@ -554,6 +555,8 @@ def main():
             record_recovery(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-host-change":
             host_change(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-host-files":
+            host_files(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-members":
             named_members(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-builds":

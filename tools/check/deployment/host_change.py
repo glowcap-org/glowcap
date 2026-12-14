@@ -4,7 +4,9 @@ import json
 import shutil
 
 from .admin import enroll_iris, line, recording_planner, removals, retire, run_admin
-from .recovery import recovery_case, retired_record_refusal
+from .recovery import neighbor_case, retired_record_refusal, skipped_as_root
+
+RESTART = " Send start iris to run it again."
 
 
 def withdrawn_grant(deploy, case):
@@ -19,13 +21,13 @@ def withdrawn_grant(deploy, case):
         (
             410,
             {"ungrant_when": {"414": "down"}},
-            "The bot stopped, but its permissions changed. I left the data in place.",
+            "The bot stopped, but its permissions changed. I left the data in place." + RESTART,
             True,
         ),
         (
             420,
             {"ungrant_when": {"424": "after_stop"}, "grant_path": grant},
-            "This project changed after stopping. I left the data in place.",
+            "This project changed after stopping. I left the data in place." + RESTART,
             True,
         ),
     )
@@ -46,11 +48,61 @@ def withdrawn_grant(deploy, case):
         for key in fault:
             case.pop(key)
         assert words in replies[confirm], replies
+        assert ("Send start iris to run it again." in replies[confirm]) == stopped, replies
         assert not (root / "iris/admin-delete").exists() and (root / "iris/project-id").exists(), replies
         assert not (root / ".deleting-iris").exists(), replies
         assert not removals(calls) and case["removed"] == gone, calls
         assert ((confirm, "iris", "down") in lifecycle) == stopped, lifecycle
         shutil.rmtree(root / "iris")
+
+
+def refused_rename(deploy, case):
+    """A bots directory the controller cannot rename in leaves the bot stopped, and the reply says nothing was removed."""
+    if skipped_as_root("refused_rename", "root renames in a mode 0500 directory"):
+        return
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 440)
+    gone = list(case["removed"])
+    case.update(
+        lock_after_stop=dict(path=str(root), mode=0o500),
+        inbox=[
+            line(443, "delete iris"),
+            line(444, "confirm"),
+            line(445, "list"),
+            line(446, "stop bot-admin"),
+            line(447, "confirm"),
+        ],
+    )
+    try:
+        replies, _, calls = run_admin(deploy, case)
+    finally:
+        root.chmod(0o700)
+        case.pop("lock_after_stop")
+    assert "Deletion did not finish. Send list to check iris." in replies[444], replies
+    assert "If it says stopped, send start iris to run it again." in replies[444], replies
+    assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    assert "iris · stopped" in replies[445] and "deletion incomplete" not in replies[445], replies
+    shutil.rmtree(root / "iris")
+
+
+def restarted_during_check(deploy, case):
+    """A bot that starts while its volumes are checked is not stopped, so nothing is removed."""
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 460)
+    gone = list(case["removed"])
+    case["running"]["iris"] = False
+    case.update(
+        start_on_check={"464": "iris"},
+        inbox=[line(463, "delete iris"), line(464, "confirm"), line(465, "stop bot-admin"), line(466, "confirm")],
+    )
+    replies, lifecycle, calls = run_admin(deploy, case)
+    case.pop("start_on_check")
+    assert "This bot just started. Check its status before trying again." in replies[464], replies
+    assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    assert all(name != "iris" for _, name, _ in lifecycle), lifecycle
+    shutil.rmtree(root / "iris")
 
 
 def oversized_record(deploy, case):
@@ -128,11 +180,14 @@ def twin_after_proposal(deploy, case):
 
 
 def host_change(deploy):
-    """The host withdraws the deletion grant, damages a retired record, or restores a bot directory beside a retired one."""
-    case = recovery_case(deploy)
-    case.update(
-        storage={}, missing=[], inbox=[line(250, "create wren"), line(251, "stop bot-admin"), line(252, "confirm")]
-    )
-    run_admin(deploy, case)
-    for scenario in (withdrawn_grant, oversized_record, record_directory, restored_twin, twin_after_proposal):
+    """The host withdraws the grant, locks the bots directory or starts the bot while a deletion runs."""
+    case = neighbor_case(deploy)
+    for scenario in (withdrawn_grant, refused_rename, restarted_during_check):
+        scenario(deploy, case)
+
+
+def host_files(deploy):
+    """The host damages a retired record or restores a bot directory beside a retired one."""
+    case = neighbor_case(deploy)
+    for scenario in (oversized_record, record_directory, restored_twin, twin_after_proposal):
         scenario(deploy, case)

@@ -29,6 +29,10 @@ if 'ADMIN_SCENARIO' in os.environ:
         late = case.get('ungrant_when', {}).get(str(case.get('current')))
         if late == 'before_stop' and not case.get('stopped') or late == 'after_stop' and case.get('stopped'):
             pathlib.Path(case['grant_path']).unlink(missing_ok=True)
+        # `lock_after_stop` changes a mode once a volume check follows the stop.
+        lock = case.get('lock_after_stop')
+        if lock and case.get('stopped'):
+            os.chmod(lock['path'], lock['mode'])
         for expr in a[4::2]:
             value = expr.removeprefix('name=')
             # Docker matches a name filter as a substring of each volume's name.
@@ -39,6 +43,11 @@ if 'ADMIN_SCENARIO' in os.environ:
                 if value in name: print(name)
         sys.exit(0)
     if a[:2] == ['volume', 'inspect']:
+        # `start_on_check` maps a request to a member that starts as its volumes are inspected.
+        started = case.get('start_on_check', {}).pop(str(case.get('current')), None)
+        if started:
+            case.setdefault('running', {})[started] = True
+            scenario.write_text(json.dumps(case))
         if not all(present(name) for name in a[2:]):
             print('Error: No such volume', file=sys.stderr)
             sys.exit(1)
