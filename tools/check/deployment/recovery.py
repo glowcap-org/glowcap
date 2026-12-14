@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+from pathlib import Path
 
 from .admin import admin_case, delete_planner, enroll_iris, line, recording_planner, removals, retire, run_admin
 
@@ -472,6 +473,9 @@ def held_without_record(deploy, case):
     assert "still incomplete" in replies[304] and "Docker holds " + project + "_bot-state" in replies[304], replies
     assert "can't tell whether they are this bot's and I removed nothing" in replies[304], replies
     assert "does not record its project" in replies[304] and "Delete a member on the host" in replies[304], replies
+    # The reply names a section of the members guide, so the guide holds that heading.
+    guide = Path(__file__).resolve().parents[3] / "apps/rooms/web/deploy/members.md"
+    assert "\n#### Delete a member on the host\n" in guide.read_text(), guide
     assert not removals(calls) and staged.exists(), calls
     # The host removes the volume, and delete then ends.
     case.update(

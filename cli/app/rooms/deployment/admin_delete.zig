@@ -1,6 +1,8 @@
 //! The owner approves one project. Its enrollment, resolved Compose mounts
 //! and Docker volume labels must still agree when the controller acts. It also
-//! owns whether the host granted deletion for a bot and its standard file layout.
+//! owns whether the host granted deletion for a bot and its standard file layout,
+//! the words for each refusal, and the removal itself: the rename that retires
+//! the directory, then its volumes, then the directory.
 const std = @import("std");
 const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
@@ -394,7 +396,7 @@ pub const Storage = struct {
     /// `resumed` is true when `bots/.deleting-NAME` already exists. Every
     /// attempt syncs `bots` before removing a volume, so a rename an earlier
     /// attempt could not sync is durable first.
-    pub fn erase(self: Storage, state: Config, docker: Docker, name: []const u8, resumed: bool) !Finish {
+    pub fn remove(self: Storage, state: Config, docker: Docker, name: []const u8, resumed: bool) !Finish {
         const root = try state.dir.openDir(state.io, "bots", .{ .follow_symlinks = false });
         defer root.close(state.io);
         const stage = try members.stagedName(state.gpa, name);

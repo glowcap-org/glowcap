@@ -38,12 +38,9 @@ fn lapse(state: Config, name: []const u8, project: []const u8) !?Lapse {
 /// The cause when `item` is not one the owner's confirmation covers, or null
 /// while the permission holds. This body owns the order of the causes.
 fn lapseOf(item: operations.Target, project: []const u8) ?Lapse {
+    if (item.deletion == .unreadable) return .unreadable;
     if (!eql(u8, project, item.project)) return .project_changed;
-    return switch (item.deletion) {
-        .granted => null,
-        .not_granted => .ungranted,
-        .unreadable => .unreadable,
-    };
+    return if (item.deletion == .granted) null else .ungranted;
 }
 
 /// What the owner reads when the permission lapsed after the bot stopped.
@@ -186,7 +183,7 @@ fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []
 
 fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: deletion.Storage, stood: Stood, resumed: bool) ![]const u8 {
     const state = inbox.state;
-    const finish = storage.erase(state, inbox.docker, name, resumed) catch |err| {
+    const finish = storage.remove(state, inbox.docker, name, resumed) catch |err| {
         if (err == error.Canceled) return err;
         log.err(state.io, "deleting {s} failed ({s})", .{ name, @errorName(err) });
         const unfinished = "Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it. ";
@@ -211,6 +208,6 @@ fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: 
             if (resumed) return state.gpa.print("Deletion of {s} is still incomplete. Docker may still hold {s}. {s} If it keeps failing, the host operator can read Docker’s error in the controller’s log or {s}", .{ name, volumes, retry, members.delete_on_host });
             return state.gpa.print("Deletion of {s} is incomplete. Docker may still hold {s}. {s}", .{ name, volumes, retry });
         },
-        .directory_remains => return state.gpa.print("{s}’s volumes are deleted, but I couldn't remove its folder bots/.deleting-{s} on the host. Ask the host operator to remove that folder. Send delete {s} to try again.", .{ name, name, name }),
+        .directory_remains => return state.gpa.print("{s}’s volumes are deleted, but I couldn't remove its folder bots/{s} on the host. Ask the host operator to remove that folder. Send delete {s} to try again.", .{ name, try members.stagedName(state.gpa, name), name }),
     }
 }

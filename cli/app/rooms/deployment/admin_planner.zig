@@ -119,22 +119,22 @@ const Context = struct {
 
     // Escaping and optional fields share the planner's pipe budget. Keep
     // the owner's exact words and the target even on a crowded deployment.
+    // A field dropped here stays dropped, and without tools the planner can
+    // only answer.
     fn encode(self: *Context, gpa: std.mem.Allocator) ![]const u8 {
-        var data = self;
         while (true) {
-            const json = try std.json.Stringify.valueAlloc(gpa, data, .{});
+            const json = try std.json.Stringify.valueAlloc(gpa, self.*, .{});
             if (json.len <= @import("docker.zig").Client.plan_limit) return json;
             gpa.free(json);
-            if (data.recent.len != 0) {
-                data.recent = "";
-            } else if (data.bots.len != 0) {
-                data.bots = "";
-            } else if (data.previous != null and data.previous.?.role.len != 0) {
-                data.previous.?.role = "";
-            } else if (data.observation != null and data.observation.?.len != 0) {
-                data.observation = "";
-            } else if (data.tools != null) {
-                data.tools = null;
+            if (self.recent.len != 0) {
+                self.recent = "";
+            } else if (self.bots.len != 0) {
+                self.bots = "";
+            } else if (self.previous != null and self.previous.?.role.len != 0) {
+                self.previous.?.role = "";
+            } else if (self.observation != null and self.observation.?.len != 0) {
+                self.observation = "";
+            } else if (self.tools != null) {
                 self.tools = null;
             } else return error.PlannerRequestTooLarge;
         }
