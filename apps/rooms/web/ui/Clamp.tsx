@@ -40,7 +40,8 @@ import { clampEllipsis, clampLess, clampMore } from "../../lib/text/controls.ts"
  * sits on is closed under another layer, says nothing, so the answer it gave
  * while visible stands: flipping to "not cut" there would swap the control
  * for plain text and lose the focus a closing layer returns to it. The same
- * holds while the text is shown `whole`, when nothing cuts it to measure. */
+ * holds while the text is shown `whole`, when nothing cuts it to measure and
+ * the element only says whether it scrolls (`data-scrolls`). */
 export function useClamped(
 	content: ReactNode,
 	whole = false,
@@ -50,7 +51,11 @@ export function useClamped(
 	const element = useRef<HTMLElement | null>(null);
 	const measure = useCallback(() => {
 		const current = element.current;
-		if (whole || current === null || current.clientHeight === 0) return;
+		if (current === null || current.clientHeight === 0) return;
+		// Shown whole, nothing cuts the text to measure, but it may scroll
+		// inside its place's bound, and only then does it draw a fading edge.
+		current.toggleAttribute("data-scrolls", whole && current.scrollHeight > current.clientHeight + 1);
+		if (whole) return;
 		setClamped(
 			current.scrollHeight > current.clientHeight + 1 || current.scrollWidth > current.clientWidth + 1,
 		);

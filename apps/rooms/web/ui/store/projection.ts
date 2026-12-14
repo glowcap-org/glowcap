@@ -42,6 +42,12 @@ import type { ToastNotice } from "../toast.ts";
 // decides which layout's field a control writes.
 const mobileQuery = matchMedia("(max-width: 820px)");
 
+/** Whether the page is laid out for a phone now. The state's `mobile` says
+ * the same once the page has drawn the change. */
+export function phoneLayout(): boolean {
+	return mobileQuery.matches;
+}
+
 /** How a browser's registration at its Rooms server's relay stands. */
 export type RelayReach = "connecting" | "reached" | { away: string };
 /** Whether the registration closed, as opposed to open or still opening. */

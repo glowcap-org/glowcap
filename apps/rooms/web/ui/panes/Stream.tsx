@@ -35,14 +35,14 @@ import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../motion.ts";
 import { ScrollMemory } from "../scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
+import { useModalLayerUp } from "../modal.ts";
 import { type LogRow, LogRowContext } from "./log_row.ts";
+import { useLogPlace } from "./log_place.ts";
 import {
 	fadeAppendedMessages,
 	followsLogEnd,
 	type LogStanding,
 	LogStood,
-	NEAR_END,
-	overhang,
 	readingEnd,
 	stand,
 	travel,
@@ -67,6 +67,7 @@ export function Stream(
 		ignored,
 		sendControls,
 		mobile,
+		over,
 	}: {
 		canInteract: boolean;
 		conv: Conv | null;
@@ -90,11 +91,14 @@ export function Stream(
 		ignored: ReadonlySet<string>;
 		sendControls: SendControlPolicy;
 		mobile: boolean;
+		/** The shell has drawn its list or a sheet over the page on a phone. */
+		over: boolean;
 	},
 ) {
 	const browser = useRoomsBrowser();
 	const accessBlocked = useSessionPaused();
 	const session = useRoomsSession();
+	const layered = useModalLayerUp(mobile);
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
@@ -133,15 +137,6 @@ export function Stream(
 	// The region the log scrolls in on a wide screen, which ends where the
 	// composer's band begins.
 	const region = useRef<HTMLDivElement>(null);
-	// Whether the reader was at the end of the conversation before whatever just
-	// happened. Content growing does not raise a scroll event, so this is read at
-	// scroll time and consulted afterwards: it answers "were they pinned", which is
-	// the question, rather than "are they pinned now", which is always false the
-	// moment a message lands.
-	const pinned = useRef(true);
-	// Where the last scroll left the region, so the next one says which way the
-	// reader moved.
-	const lastTop = useRef(0);
 	// The conversation on screen, read through a ref rather than depended on.
 	// A member coming online replaces it; a typing flag and a composer
 	// keystroke do not. Its readers below measure the scroll region, which forces
@@ -170,65 +165,21 @@ export function Stream(
 		conv?.key,
 	);
 
-	const scroller = useCallback((): Element | null => {
-		return mobile ? document.scrollingElement ?? document.documentElement : region.current;
-	}, [mobile]);
-
-	// The end of the conversation leaves out what a row of the log on its way
-	// to its place is drawn past it (`overhang`).
-	const atBottom = useCallback((): boolean => {
-		const e = scroller();
-		return !e || e.scrollHeight - overhang(log.current) - e.scrollTop - e.clientHeight < NEAR_END;
-	}, [scroller]);
-
-	// Whether the scroll the reader just made leaves them reading the end.
-	const scrolledToEnd = useCallback((e: Element): boolean => {
-		const movedUp = e.scrollTop < lastTop.current;
-		lastTop.current = e.scrollTop;
-		return readingEnd(e.scrollHeight - overhang(log.current) - e.scrollTop - e.clientHeight, movedUp);
-	}, []);
-
-	const toEnd = useCallback((e: Element): void => {
-		const reach = overhang(log.current);
-		e.scrollTop = reach === 0 ? e.scrollHeight : e.scrollHeight - reach - e.clientHeight;
-	}, []);
-
-	// Everything that puts the end of the conversation back on screen comes
-	// through here: the composer changing height, the keyboard settling, the jump
-	// button, arriving somewhere new, and a row that grew where it stands.
-	//
-	// With no conversation there is no end to go to, and this must do nothing at
-	// all. The composer's own resize observer calls it as the composer goes away
-	// with the room being left, and on the phone the scroll region is the page
-	// itself, so the join screen standing in for the conversation was sent to the
-	// end of a document taller than the window and its card started above the
-	// fold.
-	const keepLatestInView = useCallback((force?: boolean) => {
-		const e = scroller();
-		if (!e || latest.current === null || !(force || pinned.current)) return;
-		toEnd(e);
-		pinned.current = true;
-		setShowJump(false);
-	}, [scroller, toEnd]);
-
-	// One listener for both scroll regions. It records where this conversation has
-	// been left and whether the reader is still at the end.
-	useLayoutEffect(() => {
-		const onScroll = () => {
-			const e = scroller();
-			if (!e) return;
-			pinned.current = scrolledToEnd(e);
-			if (seen.current.key) positions.current.remember(seen.current.key, e.scrollTop);
-			if (pinned.current) setShowJump(false);
-		};
-		const own = region.current;
-		own?.addEventListener("scroll", onScroll, { passive: true });
-		addEventListener("scroll", onScroll, { passive: true });
-		return () => {
-			own?.removeEventListener("scroll", onScroll);
-			removeEventListener("scroll", onScroll);
-		};
-	}, [scroller, scrolledToEnd]);
+	// The reader's place in the log and what the page owes them under a layer or a
+	// turn. Its cover effect runs before the one below that answers `stood`.
+	const {
+		pinned,
+		lastTop,
+		reading,
+		scroller,
+		fromEnd,
+		atBottom,
+		owed,
+		coveredNow,
+		coveredOver,
+		toEnd,
+		keepLatestInView,
+	} = useLogPlace({ log, region, mobile, over, layered, latest, seen, positions, stood, setShowJump });
 
 	// Arriving at a conversation, and every line that lands while you are in one.
 	// Both are the same question, what should be on screen now, so they are one
@@ -256,13 +207,22 @@ export function Stream(
 			logReveal.current = undefined;
 			seen.current = { key, count, lastId: undefined };
 			pinned.current = true;
+			owed.current = null;
 			setShowJump(false);
 			return;
 		}
 		const last = history[count - 1];
 		if (seen.current.key !== key) {
 			const saved = positions.current.recall(key);
+			// The pin belongs to this conversation, and under a layer the page
+			// is not written, so what it owes is this conversation's. A
+			// conversation left at its end follows the lines that land in it.
+			pinned.current = saved === undefined || readingEnd(fromEnd(e, saved), false);
+			reading.current = null;
+			owed.current = null;
+			if (coveredNow.current) coveredOver.current = null;
 			if (saved === undefined) toEnd(e);
+			else if (coveredNow.current) owed.current = saved;
 			else e.scrollTop = saved;
 			// A long conversation may not have finished laying out yet, especially
 			// on the phone's page scroll, so a second pass on the next frame actually
@@ -291,10 +251,12 @@ export function Stream(
 			}
 		}
 		seen.current = { key, count, lastId: last?.id };
-		pinned.current = atBottom();
+		// A reader pinned to the end stays pinned under a layer, which kept the
+		// page from following it.
+		if (!coveredNow.current) pinned.current = atBottom();
 		lastTop.current = e.scrollTop;
 		setShowJump(!pinned.current && count > 0);
-	}, [key, count, history, scroller, atBottom, toEnd, keepLatestInView]);
+	}, [key, count, history, scroller, atBottom, fromEnd, toEnd, keepLatestInView]);
 
 	// What the log is given to draw. Its rows are read before a commit that
 	// replaces one of these values, and before no other.

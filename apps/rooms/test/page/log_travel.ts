@@ -31,8 +31,10 @@ const LAST = "a line after both tall ones";
 const AFTER = "a line for a reader who scrolled up a little";
 /** A line that wraps taller than the room the composer leaves under the log,
  * and well short of a screen. */
-function tall(what: string): string {
-	return Array.from({ length: 20 }, (_, at) => `part ${at + 1} of ${what} long enough to wrap many times`).join(" ");
+export function tall(what: string, parts = 20): string {
+	return Array.from({ length: parts }, (_, at) => `part ${at + 1} of ${what} long enough to wrap many times`).join(
+		" ",
+	);
 }
 const TALL = tall("a line");
 const BEHIND = tall("the line behind it");
@@ -41,7 +43,7 @@ type Moves = { rows: number; bubbles: number; rolls: number; members: number; al
 
 /** Count the moves the page starts from script from here on, by what moves,
  * and hold each at its start while the reader's moves are held. */
-async function countMoves(tab: Page): Promise<void> {
+export async function countMoves(tab: Page): Promise<void> {
 	await tab.evaluate(() => {
 		const counted = document.documentElement.dataset;
 		const count = (name: string) => counted[name] = String(Number(counted[name] ?? 0) + 1);
@@ -60,7 +62,7 @@ async function countMoves(tab: Page): Promise<void> {
 }
 
 /** Hold every move this reader is started at its start, or let them all run. */
-async function holdMoves(tab: Page, held: boolean): Promise<void> {
+export async function holdMoves(tab: Page, held: boolean): Promise<void> {
 	await tab.evaluate((held) => {
 		document.documentElement.dataset.proofHeld = held ? "1" : "0";
 		if (held) return;
@@ -96,7 +98,7 @@ async function moves(tab: Page): Promise<Moves> {
 }
 
 /** The reader's member list has this many rows. */
-async function sees(tab: Page, who: string, members: number): Promise<void> {
+export async function sees(tab: Page, who: string, members: number): Promise<void> {
 	await tab.waitForFunction(
 		(count) => document.querySelectorAll("#members li").length === count,
 		members,
@@ -121,7 +123,7 @@ async function underComposer(tab: Page): Promise<number> {
 
 /** No row of the log is moving. A move ends where the log put the row, so one
  * still listed long after the last change is holding the row somewhere else. */
-async function rowsAtRest(tab: Page, who: string): Promise<void> {
+export async function rowsAtRest(tab: Page, who: string): Promise<void> {
 	await tab.waitForFunction(
 		() => [...document.querySelectorAll("#log > *")].every((row) => row.getAnimations().length === 0),
 		undefined,
