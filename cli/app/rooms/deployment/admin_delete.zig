@@ -121,11 +121,21 @@ fn check(state: Config, member: Config) !Grant {
 const Volume = struct {
     Name: []const u8,
     Driver: []const u8,
-    Options: ?std.json.ArrayHashMap([]const u8),
-    Labels: struct {
-        @"com.docker.compose.project": []const u8,
-        @"com.docker.compose.volume": []const u8,
-    },
+    Options: ?std.json.ArrayHashMap([]const u8) = null,
+    /// Docker reports no labels, or an empty set, for a volume Compose did not create.
+    Labels: ?struct {
+        @"com.docker.compose.project": ?[]const u8 = null,
+        @"com.docker.compose.volume": ?[]const u8 = null,
+    } = null,
+
+    /// A local volume that Compose created for `key` in `project`, with no options.
+    fn belongsTo(self: Volume, project: []const u8, key: []const u8) bool {
+        const labels = self.Labels orelse return false;
+        if (self.Options) |options| if (options.map.count() != 0) return false;
+        return eql(u8, self.Driver, "local") and
+            eql(u8, labels.@"com.docker.compose.project" orelse return false, project) and
+            eql(u8, labels.@"com.docker.compose.volume" orelse return false, key);
+    }
 };
 
 const Names = []const []const u8;
@@ -394,10 +404,7 @@ pub const Storage = struct {
             const slot = for (volumes.member, names) |candidate, name| {
                 if (eql(u8, vol.Name, name)) break candidate;
             } else return error.ForeignVolume;
-            if (!eql(u8, vol.Driver, "local") or
-                !eql(u8, vol.Labels.@"com.docker.compose.project", project) or
-                !eql(u8, vol.Labels.@"com.docker.compose.volume", slot.key)) return error.ForeignVolume;
-            if (vol.Options) |options| if (options.map.count() != 0) return error.ForeignVolume;
+            if (!vol.belongsTo(project, slot.key)) return error.ForeignVolume;
             try args.appendSlice(state.gpa, &.{ "--filter", try state.gpa.print("volume={s}", .{vol.Name}) });
         }
         var owners = std.mem.tokenizeScalar(u8, try docker.query(args.items), '\n');
@@ -492,6 +499,23 @@ test "removal empties a read-only tree and its directory" {
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, ".deleting-iris", .{}));
     // The host removed the directory first: nothing is left to remove.
     try removeStage(std.testing.allocator, io, tmp.dir, ".deleting-iris");
+}
+
+test "a volume without this project's Compose labels, driver and plain options is foreign" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const listed = try std.json.parseFromSliceLeaky([]const Volume, arena.allocator(),
+        \\[{"Name":"p_home","Driver":"local","Options":null,"Labels":{"com.docker.compose.project":"p","com.docker.compose.volume":"home","com.docker.compose.version":"5"}},
+        \\{"Name":"p_home","Driver":"local","Options":{},"Labels":{"com.docker.compose.project":"p","com.docker.compose.volume":"home"}},
+        \\{"Name":"p_home","Driver":"local","Options":null,"Labels":null},
+        \\{"Name":"p_home","Driver":"local","Options":{},"Labels":{}},
+        \\{"Name":"p_home","Driver":"local","Options":{"type":"nfs"},"Labels":{"com.docker.compose.project":"p","com.docker.compose.volume":"home"}},
+        \\{"Name":"p_home","Driver":"nfs","Options":null,"Labels":{"com.docker.compose.project":"p","com.docker.compose.volume":"home"}}]
+    , .{ .ignore_unknown_fields = true });
+    for (listed, [_]bool{ true, true, false, false, false, false }) |volume, expected| {
+        try std.testing.expectEqual(expected, volume.belongsTo("p", "home"));
+    }
+    try std.testing.expect(!listed[0].belongsTo("p", "state") and !listed[0].belongsTo("q", "home"));
 }
 
 test "a volume belongs to a project of exactly this nickname" {

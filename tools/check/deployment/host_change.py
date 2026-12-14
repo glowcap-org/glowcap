@@ -222,7 +222,7 @@ def unsynced_archived(deploy, case):
 
 
 def retry_words(deploy, case):
-    """A deletion refused for a busy bot, a volume that changed or a status it cannot read names `delete iris` as the retry, since its code is spent."""
+    """A deletion refused for a busy bot, a volume that changed, a status it cannot read or a stop that failed names `delete iris` as the retry, since its code is spent."""
     root = deploy.workspace / "bots"
     enroll_iris(deploy, case, 560)
     gone = list(case["removed"])
@@ -230,6 +230,7 @@ def retry_words(deploy, case):
         busy=[564],
         storage={"566": "vanished"},
         unreported={"568": 1, "570": 2},
+        down_fails=[572],
         inbox=[
             line(563, "delete iris"),
             line(564, "confirm"),
@@ -239,21 +240,27 @@ def retry_words(deploy, case):
             line(568, "confirm"),
             line(569, "delete iris"),
             line(570, "confirm"),
-            line(571, "stop bot-admin"),
+            line(571, "delete iris"),
             line(572, "confirm"),
+            line(573, "stop bot-admin"),
+            line(574, "confirm"),
         ],
     )
     replies, lifecycle, calls = run_admin(deploy, case)
     case["busy"] = []
     case.pop("unreported")
+    case.pop("down_fails")
     unverified = "I could not verify iris is idle, so nothing changed. Check list, then send delete iris again."
     assert unverified in replies[568] and unverified in replies[570], replies
     assert "This bot is busy. Wait for its work to finish, then send delete iris again." in replies[564], replies
     assert "A volume changed while I was checking it. Nothing changed. Send delete iris again." in replies[566], replies
     assert "the request" not in replies[564] + replies[566], replies
+    unstopped = "I couldn't stop iris, so I removed nothing. Send list to check it, then send delete iris again."
+    assert unstopped in replies[572] and "couldn't confirm completion" not in replies[572], replies
     assert not removals(calls) and case["removed"] == gone, calls
     assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
-    assert all(name != "iris" for _, name, _ in lifecycle), lifecycle
+    # The only stop the controller tried is the one Compose refused.
+    assert [entry for entry in lifecycle if entry[1] == "iris"] == [(572, "iris", "down")], lifecycle
     shutil.rmtree(root / "iris")
 
 

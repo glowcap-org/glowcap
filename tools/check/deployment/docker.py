@@ -147,6 +147,10 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
         print(json.dumps(dict(running=reports, status=dict(open_turns=busy, sending=0, queued=0))))
         sys.exit(0)
     if ('up' in a and a[-1] == 'bot') or a[-2:] == ['stop', 'bot'] or 'down' in a:
+        # `down_fails` lists the requests whose `down` Compose refuses, with the bot still up.
+        if 'down' in a and current in case.get('down_fails', []):
+            print('Error response from daemon: network has active endpoints', file=sys.stderr)
+            sys.exit(1)
         running[member] = 'up' in a
         # `ungrant_when` maps a request to `down`: the host changes the file
         # while the bot stops. It is `admin-delete` unless `grant_path` names one.

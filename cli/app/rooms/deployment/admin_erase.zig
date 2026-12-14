@@ -114,7 +114,11 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
         .stopped => {},
     }
     if (try lapse(state, name, project)) |cause| return lapsedUntouched(state.gpa, name, cause);
-    try members.handle(state, docker, name, .down, &.{}, null, &.{});
+    members.handle(state, docker, name, .down, &.{}, null, &.{}) catch |err| {
+        if (err == error.Canceled or err == error.OutOfMemory or err == error.Busy) return err;
+        log.err(state.io, "could not stop {s} before its deletion ({s})", .{ name, @errorName(err) });
+        return state.gpa.print("I couldn't stop {s}, so I removed nothing. Send list to check it, then send delete {s} again. The host operator can check the deployment log.", .{ name, name });
+    };
     const storage = deletion.Storage.verify(state, docker, member, project, true) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |fatal| return fatal,
         else => |refused| {
