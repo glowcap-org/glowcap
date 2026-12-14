@@ -83,12 +83,48 @@ pub fn catalog() -> Result<Value, Error> {
 	))
 }
 
+/// Why the tool route refuses a call whose tool and generation it found.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Refusal {
+	/// The generation differs from the turn file's, or the turn is no longer live.
+	Ended,
+	/// The turn's tool list leaves this tool out.
+	NotOffered,
+}
+
+impl Refusal {
+	pub(super) fn error(self, verb: Verb) -> Error {
+		Error::Usage(match self {
+			Self::Ended => "This Rooms turn has ended. Refresh the tool list.".into(),
+			Self::NotOffered => format!("{} is unavailable in this Rooms turn", verb.name()),
+		})
+	}
+}
+
+/// The tool route's decision from the facts it read: the call's generation
+/// equals the turn file's, the serving process still holds the live turn, and
+/// the turn's list offers the tool. The ledger refuses a called-off turn
+/// afterward, in `Ledger::turn_scopes_in`.
+pub(super) fn admit(same_generation: bool, live: bool, offered: bool) -> Result<(), Refusal> {
+	if !same_generation || !live {
+		return Err(Refusal::Ended);
+	}
+	if !offered {
+		return Err(Refusal::NotOffered);
+	}
+	Ok(())
+}
+
 pub async fn call_tool(name: &str, args: &Value) -> Result<Value, Error> {
-	let stale = || Error::Usage("This Rooms tool or turn has ended. Refresh the tool list.".into());
-	let verb = Verb::named(name).ok_or_else(stale)?;
-	let generation = args["turn"].as_str().ok_or_else(stale)?;
+	let verb = Verb::named(name).ok_or_else(|| Error::Usage(format!("{name} is not a Rooms tool")))?;
+	let generation = args["turn"].as_str().ok_or_else(|| {
+		Error::Usage("The turn argument is missing. Supply the turn value from the tool list.".into())
+	})?;
 	let mut request = Request::tool(name);
-	for (key, value) in args.as_object().ok_or_else(stale)? {
+	let arguments = args
+		.as_object()
+		.ok_or_else(|| Error::Usage("Expected an object for arguments".into()))?;
+	for (key, value) in arguments {
 		if key == "turn" {
 			continue;
 		}
@@ -121,4 +157,52 @@ pub async fn call_tool(name: &str, args: &Value) -> Result<Value, Error> {
 		));
 	}
 	reply
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	async fn refusal(name: &str, args: Value) -> String {
+		match call_tool(name, &args).await {
+			Err(Error::Usage(line)) => line,
+			other => panic!("expected a refusal, got {other:?}"),
+		}
+	}
+
+	#[tokio::test]
+	async fn an_unknown_tool_is_named_as_not_a_rooms_tool() {
+		assert_eq!(refusal("shell", json!({"turn":"t"})).await, "shell is not a Rooms tool");
+	}
+
+	#[tokio::test]
+	async fn a_call_without_a_turn_says_the_argument_is_missing() {
+		let line = refusal("say", json!({"text":"hi"})).await;
+		assert!(line.contains("turn argument is missing"), "{line}");
+		assert!(!line.contains("ended"), "{line}");
+	}
+
+	#[test]
+	fn the_route_admits_exactly_the_live_offered_call_of_the_current_generation() {
+		for bits in 0..8u8 {
+			let (same, live, offered) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+			let expected = match (same && live, offered) {
+				(false, _) => Err(Refusal::Ended),
+				(true, false) => Err(Refusal::NotOffered),
+				(true, true) => Ok(()),
+			};
+			assert_eq!(admit(same, live, offered), expected, "{same} {live} {offered}");
+		}
+	}
+
+	#[test]
+	fn only_a_real_generation_mismatch_says_the_turn_ended() {
+		let ended = Refusal::Ended.error(Verb::Say).to_string();
+		let withdrawn = Refusal::NotOffered.error(Verb::Members).to_string();
+		assert!(ended.contains("turn has ended") && ended.contains("Refresh"), "{ended}");
+		assert!(
+			withdrawn.contains("members is unavailable") && !withdrawn.contains("ended"),
+			"{withdrawn}"
+		);
+	}
 }

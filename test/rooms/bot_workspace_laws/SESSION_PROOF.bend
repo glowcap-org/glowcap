@@ -135,15 +135,99 @@ def S.callback_installation_never_admits_a_different_outbound_route(prior, now):
 def S.a_replacement_inbox_is_not_the_admitted_posting_route(old, new, distinct):
   distinct
 
-def S.a_withdrawn_tool_is_unusable_on_every_route(agent, token, route):
+def S.a_call_acts_only_when_every_fact_holds(offered, same_generation, live, called_off):
+  match offered:
+    case True{}:
+      match same_generation:
+        case True{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+        case False{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+    case False{}:
+      match same_generation:
+        case True{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+        case False{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+
+def S.only_a_gone_turn_reads_as_ended(offered, same_generation, live, called_off):
+  match offered:
+    case True{}:
+      match same_generation:
+        case True{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+        case False{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+    case False{}:
+      match same_generation:
+        case True{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+        case False{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+
+def S.a_current_listed_running_call_is_accepted():
   {==}
-
-def S.a_tool_that_remains_available_cannot_follow_a_stale_turn(id, held, owner, token, route, available, stale):
-  match available:
-    case False{}: {==}
-    case True{}: S.a_stale_token_cannot_publish(id, held, owner, token, route, stale)
-
-def S.a_current_turn_dispatches_exactly_the_available_tools(id, held, owner, available):
-  match available:
-    case False{}: {==}
-    case True{}: S.a_current_turn_can_publish_to_its_own_view(id, held, owner)

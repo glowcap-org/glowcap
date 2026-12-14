@@ -81,6 +81,24 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 	);
 	let invalid = client.request("tools/call", json!({"name":"say","arguments":{"turn":turn,"text":"-"}}));
 	assert_eq!(invalid["isError"], true);
+	// An ACP agent that forwards no environment still sees the turn's tools,
+	// and a relative path resolves in the turn's directory, not the server's.
+	let mut acp = mcp::Client::start_acp(&world.rig.dir, &file, &world.rig.dir.join("elsewhere"));
+	assert_eq!(acp.request("tools/list", json!({}))["tools"], offered["tools"]);
+	std::fs::write(work.join("note.txt"), "a relative file").unwrap();
+	let sent = acp.request(
+		"tools/call",
+		json!({"name":"send","arguments":{"turn":turn,"file":["note.txt"]}}),
+	);
+	assert_eq!(sent["isError"], false, "{sent}");
+	acp.finish();
+	// A line past the limit is refused and skipped, and the server keeps serving.
+	client.write_raw(&vec![b'x'; 4 * 1024 * 1024 + 2]);
+	client.write_raw(b"\n");
+	let refused = client.next_line();
+	assert_eq!(refused["error"]["code"], -32700, "{refused}");
+	assert_eq!(refused["id"], Value::Null);
+	assert_eq!(client.request("ping", json!({})), json!({}));
 	let (landscape, ok) = world.rig.run_shared_turn(&file, "workspace", json!({"turn":[token]}));
 	assert!(ok, "{landscape}");
 	let conversations = landscape["workspace"]["conversations"].to_string();
@@ -124,6 +142,10 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 		json!({"name":"say","arguments":{"turn":turn,"text":"stale room action"}}),
 	);
 	assert_eq!(stale["isError"], true, "{stale}");
+	assert!(
+		stale["content"][0]["text"].as_str().unwrap().contains("turn has ended"),
+		"{stale}"
+	);
 	let actions = client.request(
 		"tools/call",
 		json!({"name":"actions","arguments":{"turn":direct["generation"]}}),

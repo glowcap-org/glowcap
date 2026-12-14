@@ -256,6 +256,10 @@ Between turns and during scheduled check-ins the list is empty.
 
 Use the exact `turn` value in the tool’s input schema.
 A stale call fails even if the same tool is available in the new conversation.
+A turn the reader stopped acts no further, and its calls are refused while its agent winds down.
+One call runs at a time. A second call while one runs returns a tool error the model reads, and nothing is queued.
+A relative path in `send`, or the directory of a `background` command, resolves in the turn’s working directory, the directory a shell command in the turn runs in.
+An ACP registration repeats the turn’s environment variables, because an adapter need not pass its own environment to the servers it starts.
 The server keeps the routing token local and uses the same action budget and live session grants as the command line.
 If a client misses a change, refresh its list before making another call.
 

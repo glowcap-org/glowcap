@@ -299,32 +299,64 @@ law a_replacement_inbox_is_not_the_admitted_posting_route:
   for distinct: {Nat.is_eq(old, new) == False{} : Bool}
   {same_posting_route(True{}, Installed{old}, Installed{new}) == False{} : Bool}
 
-# A listed tool is only an offer. The server checks the current audience,
-# turn and action, even if the client missed every list-change notification.
-def dispatch(agent: Agent, token: Nat, route: Nat, available: Bool) -> Bool:
-  match available:
-    case False{}: False{}
-    case True{}: publishes(agent, token, route)
+# A listed tool is only an offer. The tool route does not use a route token.
+# Each call names the generation it was listed under, and the server decides
+# from the turn file and the ledger at the moment of the call. The facts are
+# whether this generation lists the tool, whether the call's generation equals
+# the turn file's, whether the serving process still holds the live turn, and
+# whether the turn was called off. A call from an earlier turn, a dead turn, or
+# a stopped turn never acts, even if the client missed every list change.
+# `admit` in act/tools.rs decides the first three, `Ledger::turn_scopes_in`
+# the last, and each has an exhaustive Rust witness over the same table.
+type Facts is Data:
+  Seen{offered: Bool, same_generation: Bool, live: Bool, called_off: Bool}
 
-law a_withdrawn_tool_is_unusable_on_every_route:
-  for +agent: Agent
-  for +token: Nat
-  for +route: Nat
-  {dispatch(agent, token, route, False{}) == False{} : Bool}
+type Verdict is Data:
+  Accepted{}
+  Ended{}
+  NotOffered{}
+  CalledOff{}
 
-law a_tool_that_remains_available_cannot_follow_a_stale_turn:
-  for +id: Nat
-  for +held: Nat
-  for +owner: Nat
-  for +token: Nat
-  for +route: Nat
-  for +available: Bool
-  for stale: {Nat.is_eq(token, owner) == False{} : Bool}
-  {dispatch(Active{id, held, owner}, token, route, available) == False{} : Bool}
+def route(facts: Facts) -> Verdict:
+  match facts:
+    case Seen{_, False{}, _, _}: Ended{}
+    case Seen{_, True{}, False{}, _}: Ended{}
+    case Seen{False{}, True{}, True{}, _}: NotOffered{}
+    case Seen{True{}, True{}, True{}, True{}}: CalledOff{}
+    case Seen{True{}, True{}, True{}, False{}}: Accepted{}
 
-law a_current_turn_dispatches_exactly_the_available_tools:
-  for +id: Nat
-  for +held: Nat
-  for +owner: Nat
-  for +available: Bool
-  {dispatch(Active{id, held, owner}, owner, held, available) == available : Bool}
+def acts(verdict: Verdict) -> Bool:
+  match verdict:
+    case Accepted{}: True{}
+    case Ended{}: False{}
+    case NotOffered{}: False{}
+    case CalledOff{}: False{}
+
+def stale(verdict: Verdict) -> Bool:
+  match verdict:
+    case Ended{}: True{}
+    case Accepted{}: False{}
+    case NotOffered{}: False{}
+    case CalledOff{}: False{}
+
+# Every fact must hold, so no single stale or withdrawn fact can be outvoted.
+law a_call_acts_only_when_every_fact_holds:
+  for +offered: Bool
+  for +same_generation: Bool
+  for +live: Bool
+  for +called_off: Bool
+  {acts(route(Seen{offered,same_generation,live,called_off})) ==
+    Bool.and(Bool.and(offered,same_generation),Bool.and(live,Bool.not(called_off))) : Bool}
+
+# A refusal says the turn ended exactly when the generation or the live turn
+# is gone, and never for a tool the turn merely withdrew or a stopped turn.
+law only_a_gone_turn_reads_as_ended:
+  for +offered: Bool
+  for +same_generation: Bool
+  for +live: Bool
+  for +called_off: Bool
+  {stale(route(Seen{offered,same_generation,live,called_off})) ==
+    Bool.not(Bool.and(same_generation,live)) : Bool}
+
+law a_current_listed_running_call_is_accepted:
+  {route(Seen{True{},True{},True{},False{}}) == Accepted{} : Verdict}

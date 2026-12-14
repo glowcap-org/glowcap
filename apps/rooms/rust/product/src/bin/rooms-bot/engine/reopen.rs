@@ -113,16 +113,12 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	if shared && let Stdin::Thread { thread, .. } = &mut invocation.stdin {
 		thread.separate_audience();
 	}
-	invocation.env.extend([
-		(act::TURN_BOT.into(), env.store.root().into()),
-		(act::TURN_FILE.into(), turn_file.into()),
-		(home::TURN_HOME.into(), home.clone().into()),
-	]);
-	if !shared {
-		invocation
-			.env
-			.push((act::TURN_CONVERSATION.into(), conversation.as_str().into()));
-	}
+	invocation.carry_turn(act::turn_environment(
+		env.store.root(),
+		&turn_file,
+		&home,
+		(!shared).then(|| conversation.as_str()),
+	));
 	let place = Place {
 		workdir: &workdir,
 		groups: &groups,

@@ -188,6 +188,7 @@ fn thread(
 	let resume = turn.session.map(str::to_owned);
 	let setup = Setup {
 		rooms,
+		environment: Vec::new(),
 		// `supports` refused a home that is not UTF-8. The working directory
 		// shares the home's parent, under a name the bot makes.
 		cwd: turn.workdir.to_string_lossy().into_owned(),

@@ -505,6 +505,15 @@ fn a_scheduled_occurrence_survives_lost_acknowledgement_and_never_covers_a_messa
 }
 
 #[test]
+fn a_called_off_turn_admits_no_further_action() {
+	let (_scratch, store, mut ledger) = fresh("called-off-admission");
+	let incoming = ledger.begin(&store, asked(&[1])).unwrap();
+	assert_eq!(Ledger::scheduled_turn_in(store.root(), incoming, "c1").unwrap(), None);
+	assert!(ledger.call_off(&store, incoming).unwrap());
+	assert!(Ledger::turn_scopes_in(store.root(), incoming, "c1").is_err());
+}
+
+#[test]
 fn a_line_turn_names_each_line_that_asked_it_in_the_order_they_were_said() {
 	use rooms_application::{agents::thread, room::line_ref::LineRef};
 	let (_dir, store, mut ledger) = fresh("bot-ledger-askers");

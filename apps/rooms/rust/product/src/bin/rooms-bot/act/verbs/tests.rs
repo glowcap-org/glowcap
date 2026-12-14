@@ -1,6 +1,7 @@
 //! `send` opens only regular files beneath the turn's working directory,
 //! reached without following a link.
 use super::*;
+use crate::bot::rooms::ConversationId;
 use rooms_testing::scratch::Scratch;
 
 #[test]

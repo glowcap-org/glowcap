@@ -89,14 +89,14 @@ impl Verb {
 	pub fn tools(
 		kind: super::rooms::Kind,
 		permission: super::harness::Permission,
-		check_ins: bool,
+		harness: &dyn super::harness::Harness,
 	) -> turn_file::Tools {
 		Self::ALL
 			.into_iter()
 			.filter(|verb| match verb {
 				Self::Members => kind == super::rooms::Kind::Room,
-				Self::Schedule => check_ins,
-				Self::Background => permission == super::harness::Permission::Full,
+				Self::Schedule => reminders::check_ins_offered(harness),
+				Self::Background => background::offered(permission),
 				_ => true,
 			})
 			.map(|verb| verb.name().to_owned())
@@ -154,6 +154,28 @@ pub const TURN_BOT: &str = "GLOWCAP_ROOMS_TURN_BOT";
 /// The conversation of the turn a verb runs in.
 pub const TURN_CONVERSATION: &str = "GLOWCAP_ROOMS_TURN_CONVERSATION";
 pub use turn_file::TURN_FILE;
+/// Every variable that carries a turn to a verb or an MCP server.
+pub const TURN_ENVIRONMENT: [&str; 4] = [TURN_BOT, TURN_CONVERSATION, TURN_FILE, super::home::TURN_HOME];
+
+/// The environment a harness process runs with so its verbs find the turn.
+/// A shared agent's conversation comes from the turn file, so it has none
+/// here. This is the one place these values are set.
+pub fn turn_environment(
+	bot: &Path,
+	turn_file: &Path,
+	home: &Path,
+	conversation: Option<&str>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+	let mut environment = vec![
+		(TURN_BOT.into(), bot.into()),
+		(TURN_FILE.into(), turn_file.into()),
+		(super::home::TURN_HOME.into(), home.into()),
+	];
+	if let Some(conversation) = conversation {
+		environment.push((TURN_CONVERSATION.into(), conversation.into()));
+	}
+	environment
+}
 /// How long a verb runs at most, from its own start: connecting, opening a
 /// `--dm`, sending, waiting, and keeping all draw from this one budget, and a
 /// verb that spends it prints what it knows and exits. It is below
@@ -274,6 +296,21 @@ impl Turn {
 		format!("a turn in conversation {} {what}", self.conversation)
 	}
 
+	/// The directory the turn's harness runs in. A relative path in a verb
+	/// resolves here, whatever directory the verb's own process started in.
+	fn working_directory(&self) -> Result<PathBuf, Error> {
+		Ok(match &self.workdir {
+			Some(workdir) => workdir.clone(),
+			None => store::work_dir(
+				&store::directory(&self.bot)?,
+				&store::data_stem(
+					&ConversationId::new(self.conversation.as_str()),
+					self.private_scope.as_ref(),
+				),
+			),
+		})
+	}
+
 	/// The bot's log, which every verb of the turn writes to.
 	pub fn journal(&self) -> Result<store::Log, Error> {
 		Ok(store::Log::in_directory(&store::directory(&self.bot)?))
@@ -305,11 +342,13 @@ impl Turn {
 		};
 		let bot = read(TURN_BOT).ok_or_else(routed)?;
 		let current = turn_file::Current::read()?.ok_or_else(routed)?;
-		if generation.is_some_and(|value| value != current.generation)
-			|| ((generation.is_some() || current.route.is_some())
-				&& !current.live(&store::directory(Path::new(&bot))?)?)
-		{
-			return Err(Error::Usage("This Rooms turn has ended. Refresh the tool list.".into()));
+		let live = |current: &turn_file::Current| current.live(&store::directory(Path::new(&bot))?);
+		if let Some(generation) = generation {
+			let same = generation == current.generation;
+			let live = same && live(&current)?;
+			tools::admit(same, live, current.tools.contains(verb.name())).map_err(|refusal| refusal.error(verb))?;
+		} else if current.route.is_some() && !live(&current)? {
+			return Err(tools::Refusal::Ended.error(verb));
 		}
 		let conversation = match &current.route {
 			Some(route) => {
@@ -324,12 +363,6 @@ impl Turn {
 				.and_then(|value| value.into_string().ok())
 				.ok_or_else(routed)?,
 		};
-		if generation.is_some() && !current.tools.contains(verb.name()) {
-			return Err(Error::Usage(format!(
-				"{} is unavailable in this Rooms turn",
-				verb.name()
-			)));
-		}
 		Ok(Self {
 			bot: bot.into(),
 			conversation,
@@ -425,9 +458,7 @@ impl Turn {
 
 pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 	if verb.operator_schedule_control() {
-		let in_turn = [TURN_BOT, TURN_CONVERSATION, TURN_FILE, super::home::TURN_HOME]
-			.iter()
-			.any(|name| std::env::var_os(name).is_some());
+		let in_turn = TURN_ENVIRONMENT.iter().any(|name| std::env::var_os(name).is_some());
 		if !request.state.as_os_str().is_empty() {
 			if in_turn {
 				return Err(Error::Usage(

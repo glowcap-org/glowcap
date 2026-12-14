@@ -26,7 +26,7 @@ use crate::bot::harness::{Exchanged, FailureKind, Signal, Skipped, Thread, lines
 use open::Open;
 use rooms_application::live::transcript::Answer;
 use serde_json::{Value, json};
-use std::collections::VecDeque;
+use std::{collections::VecDeque, ffi::OsString};
 use work::Work;
 
 /// The protocol version this client speaks.
@@ -330,6 +330,10 @@ impl Client {
 }
 
 impl Thread for Client {
+	fn carry_environment(&mut self, environment: &[(OsString, OsString)]) {
+		self.setup.environment = environment.to_vec();
+	}
+
 	fn separate_audience(&mut self) -> bool {
 		self.work.separate_audience()
 	}

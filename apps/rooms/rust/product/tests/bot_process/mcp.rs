@@ -17,10 +17,33 @@ pub struct Client {
 
 impl Client {
 	pub fn start(root: &Path, file: &Path) -> Self {
-		let child = Command::new(env!("CARGO_BIN_EXE_rooms-bot"))
-			.arg("mcp")
+		let mut command = Command::new(env!("CARGO_BIN_EXE_rooms-bot"));
+		command
+			.env("GLOWCAP_ROOMS_TURN_BOT", root)
+			.env("GLOWCAP_ROOMS_TURN_FILE", file);
+		Self::spawn(command)
+	}
+
+	/// An ACP agent that passes no environment to its MCP children starts the
+	/// server with only the variables its registration carries. The server
+	/// runs in the directory `elsewhere`, not the turn's. Only the dynamic
+	/// loader's path survives the scrub, so the binary can start.
+	pub fn start_acp(root: &Path, file: &Path, elsewhere: &Path) -> Self {
+		std::fs::create_dir_all(elsewhere).unwrap();
+		let mut command = Command::new(env!("CARGO_BIN_EXE_rooms-bot"));
+		command
+			.env_clear()
+			.current_dir(elsewhere)
+			.envs(std::env::var_os("LD_LIBRARY_PATH").map(|path| ("LD_LIBRARY_PATH", path)))
 			.env("GLOWCAP_ROOMS_TURN_BOT", root)
 			.env("GLOWCAP_ROOMS_TURN_FILE", file)
+			.env("GLOWCAP_ROOMS_TURN_HOME", root.join("home"));
+		Self::spawn(command)
+	}
+
+	fn spawn(mut command: Command) -> Self {
+		let child = command
+			.arg("mcp")
 			.stdin(Stdio::piped())
 			.stdout(Stdio::piped())
 			.spawn()
@@ -51,6 +74,18 @@ impl Client {
 
 	fn write(&mut self, request: Value) {
 		writeln!(self.process.child.stdin.as_mut().unwrap(), "{request}").unwrap();
+	}
+
+	/// Send bytes as they are, with no framing added.
+	pub fn write_raw(&mut self, bytes: &[u8]) {
+		let stdin = self.process.child.stdin.as_mut().unwrap();
+		stdin.write_all(bytes).unwrap();
+		stdin.flush().unwrap();
+	}
+
+	/// The next line the server wrote, whatever it is.
+	pub fn next_line(&self) -> Value {
+		self.next()
 	}
 
 	fn next(&self) -> Value {

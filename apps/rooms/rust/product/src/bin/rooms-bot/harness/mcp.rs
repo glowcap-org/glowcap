@@ -1,9 +1,21 @@
 //! A process-local Rooms server. The server reads the live turn file from
 //! its environment on every call. No route or credential enters a command
 //! line, the agent's project, or its installed configuration.
-use crate::bot::{act, home};
+use super::{Invocation, Stdin};
+use crate::bot::act;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{ffi::OsString, path::Path};
+
+impl Invocation {
+	/// Run the process with the turn's environment, and let its thread repeat
+	/// that environment to the servers it registers.
+	pub fn carry_turn(&mut self, environment: Vec<(OsString, OsString)>) {
+		if let Stdin::Thread { thread, .. } = &mut self.stdin {
+			thread.carry_environment(&environment);
+		}
+		self.env.extend(environment);
+	}
+}
 
 // Leave room for the command to return its receipt after its own budget.
 const TIMEOUT_SECONDS: u64 = act::VERB_BUDGET_MS / 1_000 + 20;
@@ -21,14 +33,23 @@ impl Server {
 		Some(Self(glowcap.to_str()?.to_owned()))
 	}
 
-	pub fn acp(&self) -> Value {
-		json!({"type":"stdio", "name": NAME, "command": self.0, "args": ARGS})
+	/// ACP's stdio registration. An adapter may start the server without its
+	/// own environment, so the turn's variables travel in the registration.
+	/// ACP carries text, so a value that is not UTF-8 refuses with its name.
+	pub fn acp(&self, environment: &[(OsString, OsString)]) -> Result<Value, &'static str> {
+		let mut env = Vec::new();
+		for name in act::TURN_ENVIRONMENT {
+			if let Some((_, value)) = environment.iter().find(|(key, _)| key == name) {
+				env.push(json!({"name": name, "value": value.to_str().ok_or(name)?}));
+			}
+		}
+		Ok(json!({"type":"stdio", "name": NAME, "command": self.0, "args": ARGS, "env": env}))
 	}
 
 	/// Codex forwards an allowlist of environment names to stdio servers.
 	/// Only add this entry to the isolated CODEX_HOME used for this run.
 	pub fn codex(&self) -> String {
-		let env = [act::TURN_BOT, act::TURN_CONVERSATION, act::TURN_FILE, home::TURN_HOME];
+		let env = act::TURN_ENVIRONMENT;
 		let command = super::codex::toml_string(&self.0);
 		format!(
 			"mcp_servers.{NAME}={{command={command},args={},env_vars={},tool_timeout_sec={TIMEOUT_SECONDS}}}",

@@ -139,6 +139,9 @@ pub trait Exchange: Send {
 /// process. A thread does no I/O, so it is tested from recorded output with
 /// no process.
 pub trait Thread: Send {
+	/// The turn environment the process runs with, for a thread that hands it
+	/// to the servers it registers.
+	fn carry_environment(&mut self, _environment: &[(OsString, OsString)]) {}
 	/// End the prior turn's projection before another audience uses this process.
 	/// None of the provider's conversation history is reset.
 	fn separate_audience(&mut self) -> bool {
