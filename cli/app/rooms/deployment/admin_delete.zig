@@ -247,8 +247,16 @@ fn dockerFailure(io: std.Io, err: anyerror) VolumeError {
 }
 
 /// What the owner reads: the cause and who can act. The caller adds what
-/// changed between them.
-pub const Words = struct { cause: []const u8, remedy: []const u8 };
+/// changed between them. A null `remedy` means the cause clears on its own,
+/// so the owner sends `delete NAME` again.
+pub const Words = struct {
+    cause: []const u8,
+    remedy: ?[]const u8 = null,
+
+    pub fn remedyFor(self: Words, gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
+        return self.remedy orelse gpa.print("Send delete {s} again.", .{name});
+    }
+};
 
 pub fn refusal(err: Refusal) Words {
     return switch (err) {
@@ -278,7 +286,6 @@ pub fn refusal(err: Refusal) Words {
         },
         error.VolumeVanished => .{
             .cause = "A volume changed while I was checking it.",
-            .remedy = "Send the request again.",
         },
         error.DockerUnreadable => .{
             .cause = "I couldn't read this bot's storage from Docker.",
@@ -287,10 +294,11 @@ pub fn refusal(err: Refusal) Words {
     };
 }
 
-/// What a deletion leaves behind. `incomplete` lists the volumes Docker may
-/// still hold. `directory_remains` means every volume is gone and
+/// What a deletion leaves behind. `not_retired` means `bots/NAME` could not
+/// be renamed, so nothing was removed, and only a deletion that is not resumed
+/// returns it. `incomplete` lists the volumes Docker may still hold. `directory_remains` means every volume is gone and
 /// `bots/.deleting-NAME` could not be removed.
-pub const Finish = union(enum) { deleted, incomplete: Names, directory_remains };
+pub const Finish = union(enum) { deleted, not_retired, incomplete: Names, directory_remains };
 
 const Verdict = enum { deleted, incomplete, directory_remains };
 
@@ -451,15 +459,15 @@ pub const Storage = struct {
 
     /// Retire the project before touching data. An interruption must never
     /// let restore mint a fresh identity over partially removed storage.
-    /// `resumed` is true when `bots/.deleting-NAME` already exists.
+    /// `resumed` is true when `bots/.deleting-NAME` already exists. Every
+    /// attempt syncs `bots` before removing a volume, so a rename an earlier
+    /// attempt could not sync is durable first.
     pub fn erase(self: Storage, state: Config, docker: Docker, name: []const u8, resumed: bool) !Finish {
         const root = try state.dir.openDir(state.io, "bots", .{ .follow_symlinks = false });
         defer root.close(state.io);
         const stage = try members.stagedName(state.gpa, name);
-        if (!resumed) {
-            try root.renamePreserve(name, root, stage, state.io);
-            try state.syncDirectory("bots");
-        }
+        if (!resumed) root.renamePreserve(name, root, stage, state.io) catch |err| return notRetired(state, name, err);
+        try state.syncDirectory("bots");
         const left = try self.removeVolumes(state, docker, name);
         var removed = false;
         if (left.len == 0) {
@@ -472,12 +480,22 @@ pub const Storage = struct {
         }
         switch (settle(left.len, removed)) {
             .deleted => {
-                try state.syncDirectory("bots");
+                state.syncDirectory("bots") catch |err| {
+                    if (err == error.Canceled) return err;
+                    // tolerant: everything is already deleted. After a crash the emptied retired folder can reappear, list shows the deletion incomplete, and delete NAME finishes it.
+                };
                 return .deleted;
             },
             .directory_remains => return .directory_remains,
             .incomplete => return .{ .incomplete = left },
         }
+    }
+
+    /// The rename never happened, so nothing was removed.
+    fn notRetired(state: Config, name: []const u8, err: anyerror) !Finish {
+        if (err == error.Canceled or err == error.OutOfMemory) return err;
+        log.err(state.io, "could not retire bots/{s} ({s})", .{ name, @errorName(err) });
+        return .not_retired;
     }
 
     /// Remove each volume in turn and stop at the first failure. The rename

@@ -21,14 +21,20 @@ if 'ADMIN_SCENARIO' in os.environ:
     case = json.loads(scenario.read_text())
     storage = case.get('storage', {}).get(str(case.get('current')))
     removed = case.setdefault('removed', [])
+    def withdraw(default):
+        # The host removes the file at `grant_path`, or at `default` without one.
+        # `grant_text` makes it write that text there instead.
+        path = pathlib.Path(case.get('grant_path', default))
+        if 'grant_text' in case: path.write_text(case['grant_text'])
+        else: path.unlink(missing_ok=True)
     def present(name):
         return name not in removed and name.rsplit('_', 1)[1] not in case.get('missing', [])
     if a[:3] == ['volume', 'ls', '--quiet']:
-        # `ungrant_when` maps a request to the volume check that withdraws the
-        # grant at `grant_path`: `before_stop` or `after_stop` of the bot.
+        # `ungrant_when` maps a request to the volume check that changes the
+        # file at `grant_path`: `before_stop` or `after_stop` of the bot.
         late = case.get('ungrant_when', {}).get(str(case.get('current')))
         if late == 'before_stop' and not case.get('stopped') or late == 'after_stop' and case.get('stopped'):
-            pathlib.Path(case['grant_path']).unlink(missing_ok=True)
+            withdraw(case['grant_path'])
         # `lock_after_stop` changes a mode once a volume check follows the stop.
         lock = case.get('lock_after_stop')
         if lock and case.get('stopped'):
@@ -56,6 +62,9 @@ if 'ADMIN_SCENARIO' in os.environ:
             project, key = name.split('_')
             labels = {'com.docker.compose.project': project, 'com.docker.compose.volume': key}
             volumes.append(dict(Name=name, Driver='local', Options=None, Labels=labels))
+        # `vanished` leaves out the last volume, as if one went away between listing and inspecting.
+        if storage == 'vanished':
+            volumes.pop()
         if storage == 'wrong-label':
             volumes[-1]['Labels']['com.docker.compose.project'] = 'other'
         print(json.dumps(volumes))
@@ -119,11 +128,11 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
         sys.exit(0)
     if ('up' in a and a[-1] == 'bot') or a[-2:] == ['stop', 'bot'] or 'down' in a:
         running[member] = 'up' in a
-        # `ungrant_when` maps a request to `down`: the host withdraws the grant
-        # while the bot stops.
+        # `ungrant_when` maps a request to `down`: the host changes the file
+        # while the bot stops. It is `admin-delete` unless `grant_path` names one.
         when = case.get('ungrant_when', {}).get(str(current))
         if when == 'down' and 'down' in a:
-            (project / 'admin-delete').unlink()
+            withdraw(project / 'admin-delete')
         if 'down' in a:
             case['stopped'] = True
         if current in case.get('revoke', []):

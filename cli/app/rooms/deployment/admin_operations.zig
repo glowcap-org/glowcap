@@ -304,15 +304,39 @@ pub fn target(state: Config, name: []const u8) !?Target {
     defer member.dir.close(state.io);
     const access = try mode(member) orelse return null;
     const project = members.projectName(state, name) catch |err| switch (err) {
-        error.InvalidBotProject, error.BotNotInitialized, error.AccessDenied, error.PermissionDenied => return null,
+        error.InvalidBotProject, error.BotNotInitialized, error.AccessDenied, error.PermissionDenied, error.IsDir, error.StreamTooLong => return null,
         else => return err,
     };
     return .{ .project = project, .access = access, .deletion = try deletion.granted(state, member) };
 }
 
-fn stillGranted(state: Config, name: []const u8, project: []const u8) !bool {
-    const item = try target(state, name) orelse return false;
-    return item.deletion == .granted and eql(u8, project, item.project);
+/// Why the owner's confirmed deletion no longer holds.
+const Lapse = enum {
+    /// The controller no longer manages the bot.
+    unmanaged,
+    /// The bot's project is not the one the owner confirmed.
+    project_changed,
+    /// The host withdrew the deletion grant.
+    grant_gone,
+};
+
+/// The cause when the bot is no longer one the owner's confirmation covers,
+/// or null while the permission holds.
+fn lapse(state: Config, name: []const u8, project: []const u8) !?Lapse {
+    const item = try target(state, name) orelse return .unmanaged;
+    if (!eql(u8, project, item.project)) return .project_changed;
+    if (item.deletion != .granted) return .grant_gone;
+    return null;
+}
+
+/// What the owner reads when the permission lapsed after the bot stopped. The
+/// start tail is offered only when `start` works.
+fn lapsedWords(gpa: std.mem.Allocator, name: []const u8, cause: Lapse) ![]const u8 {
+    return switch (cause) {
+        .grant_gone => keptStopped(gpa, name, "The bot stopped, but its deletion permission was withdrawn. I left the data in place."),
+        .project_changed => keptStopped(gpa, name, "The bot stopped, but its project changed. I left the data in place."),
+        .unmanaged => gpa.print("The bot stopped, but the host has taken {s} out of my management. I left the data in place. Ask the host operator to start it again.", .{name}),
+    };
 }
 
 /// What every request but `delete` answers for a retired name.
@@ -339,7 +363,7 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     defer member.dir.close(state.io);
     const initial = try health(state, docker, member, name);
     switch (initial) {
-        .busy => return busy,
+        .busy => return busyDeleting(state.gpa, name),
         .unavailable => return unavailable,
         .idle, .stopped => {},
     }
@@ -349,28 +373,34 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
         else => |refused| {
             log.err(state.io, "cannot verify private volumes for {s} ({s})", .{ name, @errorName(refused) });
             const words = deletion.refusal(refused);
-            return state.gpa.print("{s} Nothing changed. {s}", .{ words.cause, words.remedy });
+            return state.gpa.print("{s} Nothing changed. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) });
         },
     };
     switch (try health(state, docker, member, name)) {
-        .busy => return busy,
+        .busy => return busyDeleting(state.gpa, name),
         .unavailable => return unavailable,
         .idle => if (initial == .stopped) return "This bot just started. Check its status before trying again.",
         .stopped => {},
     }
-    if (!try stillGranted(state, name, project)) return withdrawn;
+    if (try lapse(state, name, project) != null) return withdrawn;
     try members.handle(state, docker, name, .down, &.{}, null, &.{});
-    if (!try stillGranted(state, name, project)) return keptStopped(state.gpa, name, "The bot stopped, but its permissions changed. I left the data in place.");
+    if (try lapse(state, name, project)) |cause| return lapsedWords(state.gpa, name, cause);
     const storage = deletion.Storage.verify(state, docker, member, project, true) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |fatal| return fatal,
         else => |refused| {
             log.err(state.io, "cannot verify detached volumes for {s} ({s})", .{ name, @errorName(refused) });
             const words = deletion.refusal(refused);
-            return keptStopped(state.gpa, name, try state.gpa.print("The bot stopped. {s} I left the data in place. {s}", .{ words.cause, words.remedy }));
+            return keptStopped(state.gpa, name, try state.gpa.print("The bot stopped. {s} I left the data in place. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) }));
         },
     };
-    if (!try stillGranted(state, name, project)) return keptStopped(state.gpa, name, "This project changed after stopping. I left the data in place.");
+    if (try lapse(state, name, project)) |cause| return lapsedWords(state.gpa, name, cause);
     return conclude(inbox, name, project, storage, false);
+}
+
+/// What `delete` answers while the bot is working. Only `delete` is repeated,
+/// because the confirmation code is spent.
+fn busyDeleting(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
+    return gpa.print("This bot is busy. Wait for its work to finish, then send delete {s} again.", .{name});
 }
 
 /// A refusal after the bot stopped leaves it stopped with its live directory,
@@ -389,7 +419,7 @@ fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []
         else => |refused| {
             log.err(state.io, "cannot verify the remaining volumes of {s} ({s})", .{ name, @errorName(refused) });
             const words = deletion.refusal(refused);
-            return state.gpa.print("{s} Deletion is still incomplete and I left the data in place. {s}", .{ words.cause, words.remedy });
+            return state.gpa.print("{s} Deletion is still incomplete and I left the data in place. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) });
         },
     };
     const storage = switch (remaining) {
@@ -410,6 +440,10 @@ fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: 
         return state.gpa.print("Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it. If it says stopped, send start {s} to run it again.", .{ name, name, name });
     };
     switch (finish) {
+        .not_retired => {
+            std.debug.assert(!resumed);
+            return keptStopped(state.gpa, name, "The bot stopped, but its folder on the host could not be retired, so nothing was removed. Ask the host operator to check the permissions of the bots folder.");
+        },
         .deleted => {
             if (project.len == 0) log.info(state.io, "permanently deleted {s}", .{name}) else log.info(state.io, "permanently deleted {s} (project {s})", .{ name, project });
             inbox.history.archived(name);

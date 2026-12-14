@@ -10,46 +10,57 @@ RESTART = " Send start iris to run it again."
 
 
 def withdrawn_grant(deploy, case):
-    """Each point where the controller rereads the grant refuses with its own words and leaves the data."""
+    """Each point where the controller rereads the permission refuses with the words for its real cause and leaves the data."""
     root = deploy.workspace / "bots"
     # Only `admin-delete` goes, so the refusal is the grant's and not a changed project.
     grant = str(root / "iris/admin-delete")
+    access = str(root / "iris/admin-access")
+    project_id = str(root / "iris/project-id")
     before = "management permissions"
+    withdrawn = "The bot stopped, but its deletion permission was withdrawn. I left the data in place." + RESTART
+    changed = "The bot stopped, but its project changed. I left the data in place."
+    unmanaged = "The bot stopped, but the host has taken iris out of my management. I left the data in place. Ask the host operator to start it again."
     stages = (
-        (400, {"on_dismiss": {"404": ["iris/admin-delete"]}}, before, False),
-        (430, {"ungrant_when": {"434": "before_stop"}, "grant_path": grant}, before, False),
+        (400, {"on_dismiss": {"404": ["iris/admin-delete"]}}, before, False, "admin-delete"),
+        (430, {"ungrant_when": {"434": "before_stop"}, "grant_path": grant}, before, False, "admin-delete"),
+        (410, {"ungrant_when": {"414": "down"}}, withdrawn, True, "admin-delete"),
+        (420, {"ungrant_when": {"424": "after_stop"}, "grant_path": grant}, withdrawn, True, "admin-delete"),
+        (470, {"ungrant_when": {"474": "down"}, "grant_path": access}, unmanaged, True, "admin-access"),
+        (480, {"ungrant_when": {"484": "after_stop"}, "grant_path": access}, unmanaged, True, "admin-access"),
         (
-            410,
-            {"ungrant_when": {"414": "down"}},
-            "The bot stopped, but its permissions changed. I left the data in place." + RESTART,
+            490,
+            {"ungrant_when": {"494": "after_stop"}, "grant_path": project_id, "grant_text": "c" * 32},
+            changed + RESTART,
             True,
-        ),
-        (
-            420,
-            {"ungrant_when": {"424": "after_stop"}, "grant_path": grant},
-            "This project changed after stopping. I left the data in place." + RESTART,
-            True,
+            None,
         ),
     )
-    for first, fault, words, stopped in stages:
+    for first, fault, words, stopped, lost in stages:
         enroll_iris(deploy, case, first)
         gone = list(case["removed"])
         confirm = first + 4
+        # A bot the host took out of management answers `start` with its own refusal.
+        out_of_management = lost == "admin-access"
         case.update(
             fault,
             inbox=[
                 line(first + 3, "delete iris"),
                 line(confirm, "confirm"),
-                line(first + 5, "stop bot-admin"),
-                line(first + 6, "confirm"),
+                *([line(first + 5, "start iris")] if out_of_management else []),
+                line(first + 6, "stop bot-admin"),
+                line(first + 7, "confirm"),
             ],
         )
         replies, lifecycle, calls = run_admin(deploy, case)
         for key in fault:
             case.pop(key)
         assert words in replies[confirm], replies
-        assert ("Send start iris to run it again." in replies[confirm]) == stopped, replies
-        assert not (root / "iris/admin-delete").exists() and (root / "iris/project-id").exists(), replies
+        assert ("Send start iris" in replies[confirm]) == (stopped and not out_of_management), replies
+        if out_of_management:
+            assert "outside my management permissions" in replies[first + 5], replies
+            assert all(name != "iris" or verb != "up" for _, name, verb in lifecycle), lifecycle
+        assert (root / "iris/project-id").exists(), replies
+        assert lost is None or not (root / "iris" / lost).exists(), replies
         assert not (root / ".deleting-iris").exists(), replies
         assert not removals(calls) and case["removed"] == gone, calls
         assert ((confirm, "iris", "down") in lifecycle) == stopped, lifecycle
@@ -78,11 +89,40 @@ def refused_rename(deploy, case):
     finally:
         root.chmod(0o700)
         case.pop("lock_after_stop")
-    assert "Deletion did not finish. Send list to check iris." in replies[444], replies
-    assert "If it says stopped, send start iris to run it again." in replies[444], replies
+    assert "its folder on the host could not be retired, so nothing was removed" in replies[444], replies
+    assert "Ask the host operator to check the permissions of the bots folder." + RESTART in replies[444], replies
+    assert "Deletion did not finish" not in replies[444], replies
     assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
     assert not removals(calls) and case["removed"] == gone, calls
     assert "iris · stopped" in replies[445] and "deletion incomplete" not in replies[445], replies
+    shutil.rmtree(root / "iris")
+
+
+def retry_words(deploy, case):
+    """A deletion refused for a busy bot or a volume that changed names `delete iris` as the retry, since its code is spent."""
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 500)
+    gone = list(case["removed"])
+    case.update(
+        busy=[504],
+        storage={"506": "vanished"},
+        inbox=[
+            line(503, "delete iris"),
+            line(504, "confirm"),
+            line(505, "delete iris"),
+            line(506, "confirm"),
+            line(507, "stop bot-admin"),
+            line(508, "confirm"),
+        ],
+    )
+    replies, lifecycle, calls = run_admin(deploy, case)
+    case["busy"] = []
+    assert "This bot is busy. Wait for its work to finish, then send delete iris again." in replies[504], replies
+    assert "A volume changed while I was checking it. Nothing changed. Send delete iris again." in replies[506], replies
+    assert "the request" not in replies[504] + replies[506], replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
+    assert all(name != "iris" for _, name, _ in lifecycle), lifecycle
     shutil.rmtree(root / "iris")
 
 
@@ -122,6 +162,29 @@ def record_directory(deploy, case):
     (staged / "project-id").mkdir()
     retired_record_refusal(deploy, case, 410)
     shutil.rmtree(staged)
+
+
+def live_record_directory(deploy, case):
+    """A live project-id that is a directory takes only its own bot out of management, and list and the planner still serve iris."""
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 510)
+    record = root / "wren/project-id"
+    saved = record.read_text()
+    record.unlink()
+    record.mkdir()
+    seen, planner = recording_planner(deploy)
+    case.update(
+        inbox=[line(513, "list"), line(514, "How are my bots?"), line(515, "stop bot-admin"), line(516, "confirm")]
+    )
+    try:
+        replies, _, _ = run_admin(deploy, case, planner)
+    finally:
+        record.rmdir()
+        record.write_text(saved)
+    assert "iris · idle" in replies[513], replies
+    assert "Nothing to change." in replies[514] and "couldn't make a plan" not in replies[514], replies
+    assert json.loads(seen.read_text())["tools"]["delete"] == ["iris"], seen.read_text()
+    shutil.rmtree(root / "iris")
 
 
 TWIN = "A bot directory named iris exists beside its unfinished deletion"
@@ -180,14 +243,21 @@ def twin_after_proposal(deploy, case):
 
 
 def host_change(deploy):
-    """The host withdraws the grant, locks the bots directory or starts the bot while a deletion runs."""
+    """The host withdraws the grant or management, changes the project or locks the bots directory while a deletion runs."""
     case = neighbor_case(deploy)
-    for scenario in (withdrawn_grant, refused_rename, restarted_during_check):
+    for scenario in (withdrawn_grant, refused_rename):
         scenario(deploy, case)
 
 
 def host_files(deploy):
-    """The host damages a retired record or restores a bot directory beside a retired one."""
+    """The host damages a record or restores a bot directory beside a retired one."""
     case = neighbor_case(deploy)
-    for scenario in (oversized_record, record_directory, restored_twin, twin_after_proposal):
+    for scenario in (oversized_record, record_directory, live_record_directory, restored_twin, twin_after_proposal):
+        scenario(deploy, case)
+
+
+def bot_activity(deploy):
+    """The bot works, starts or loses a volume while its deletion is checked, and nothing is removed."""
+    case = neighbor_case(deploy)
+    for scenario in (retry_words, restarted_during_check):
         scenario(deploy, case)

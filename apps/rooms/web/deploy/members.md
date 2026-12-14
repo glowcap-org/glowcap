@@ -251,7 +251,9 @@ Use the host to delete members with a Compose override, a custom work directory,
 
 If `project-id` is gone, list the volumes with `docker volume ls --quiet --filter name=glowcap-member-iris-`. A bot's volumes are named `glowcap-member-iris-`, then a 32-digit hex id, then `_bot-state`, `_bot-home` or `_session-state`. A Docker host that serves another deployment can hold a bot named iris there with volumes of the same form, so compare the id with that deployment's `project-id` before you remove any.
 
-If `bots/iris` exists beside `bots/.deleting-iris`, the controller removes nothing until you settle it. To keep the bot, remove `bots/.deleting-iris` and the bot is live again. If both `project-id` files hold the same id, leave the volumes, since they are the kept bot's. If the ids differ, the retired id's volumes can go by step 2. To finish the deletion when both hold the same id, stop the bot, remove `bots/iris` and send `delete iris`. When the ids differ they are two bots, so follow the steps above for each directory.
+If `bots/iris` exists beside `bots/.deleting-iris`, the controller removes nothing until you settle it. To keep the bot, remove `bots/.deleting-iris` and the bot is live again. The deletion may already have removed its volumes, and the bot then starts with new empty ones, so restore the volumes from the backup first. If both `project-id` files hold the same id, leave the volumes, since they are the kept bot's. If the ids differ, the retired id's volumes can go by step 2.
+
+To finish the deletion when both hold the same id, stop the bot, remove `bots/iris` and send `delete iris`. When the ids differ they are two bots, so follow the steps above for each directory.
 
 ### Start the inbox
 
