@@ -22,6 +22,7 @@ const COOL_MS = 500;
  * when it is one more page in a tab that has seen them. */
 const ARRIVE_MS = 1200;
 const RETURN_MS = 300;
+const RETURNING = { duration: RETURN_MS, easing: "cubic-bezier(.4, 0, .2, 1)" };
 /** One slow breath of the threads, in and out, in ms. */
 const BREATH_MS = 18000;
 const GROWN_KEY = "glowcap.mycelium.grown";
@@ -258,7 +259,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	const drawPlanes = (upTo: number[]) => renderer?.paint(sheets(), looks, upTo, colors.thread, scale);
 	const paint = () => drawPlanes(planes.map((plane) => plane.steps));
 
-	const lively = () => activity?.active === true && focus !== null;
+	const lively = () => activity?.lively === true && focus !== null;
 	const wake = () => activity?.wake();
 
 	// One frame of light: the mouse's, the growing front's, and every wave
@@ -418,12 +419,13 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	};
 
 	const hover = (event: PointerEvent) => {
-		if (event.pointerType !== "mouse" || !lively()) return;
+		if (event.pointerType !== "mouse") return;
 		const now = performance.now();
-		// Over content the light is left to fade where it was, and it rises
-		// again, not all at once, when the mouse comes back to open ground.
-		// The near plane holds still too, so reading never moves it.
-		if (!onOpenGround(event.target)) {
+		// Over content or behind a dialog the light is left to fade where it
+		// was, and it rises again, not all at once, when the mouse comes back
+		// to open ground. The near plane holds still too, so reading never
+		// moves it.
+		if (!lively() || !onOpenGround(event.target)) {
 			mouse.away = true;
 			return;
 		}
@@ -504,7 +506,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 			if (still.matches || stopped || dimmed || fades !== mine) return;
 			breathe(performance.now());
 		}, () => {
-			// tolerant: a fade cancelled by stop(), dim(), or regrow() leaves nothing to breathe
+			// tolerant: a cancelled fade leaves nothing to breathe
 		});
 	};
 	// Stop every fade and the breath, and say where each canvas stood.
@@ -547,12 +549,15 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 				);
 			}
 		},
+		// Each canvas eases to rest from where its breath or fade stood.
+		settle: () => fadeTo(halt(), dimmed ? DIM : 1, RETURNING),
 		resume: () => {
 			activity?.scheduleAmbient();
-			breathe(performance.now());
+			// A fade still running starts the breath itself when it ends.
+			if (fades[0]?.playState !== "running") breathe(performance.now());
 		},
 	});
-	rebuild(arrival && activity.active);
+	rebuild(arrival && activity.lively);
 	activity.scheduleAmbient(arrival ? GROW_MS + COOL_MS + 400 : 1200);
 
 	const arriving = {
@@ -562,7 +567,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	fadeTo(
 		shown.map(() => 0),
 		1,
-		arrival ? arriving : { duration: RETURN_MS, easing: "cubic-bezier(.4, 0, .2, 1)" },
+		arrival ? arriving : RETURNING,
 	);
 
 	const dim = () => {
@@ -577,6 +582,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		dimmed = false;
 		activity?.setDimmed(false);
 		const from = halt();
+		// Behind a dialog the ground brightens and the threads do not grow in.
 		const growing = lively();
 		if (growing) replay();
 		fadeTo(from, 1, arriving);

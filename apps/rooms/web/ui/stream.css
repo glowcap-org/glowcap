@@ -323,7 +323,9 @@
 		touch-action: none;
 	}
 	.app.show-list {
-		overflow: hidden;
+		/* `clip` and not `hidden`, which would make this box the scroller the
+		   sticky header follows. */
+		overflow: clip;
 	}
 
 	/* The list keeps its base vertical layout and gains touch-sized rows and add

@@ -104,6 +104,151 @@ try {
 				"resume cannot duplicate timers",
 			);
 
+			// A wave is alight when a dialog opens. It finishes its run, and then
+			// the ground holds still.
+			await page.mouse.click(40, 40);
+			await page.clock.runFor(64);
+			await page.evaluate(() => myceliumFixture.settled());
+			const waving = (await page.evaluate(() => myceliumFixture.read())).submissions;
+			await page.clock.runFor(64);
+			assert(
+				(await page.evaluate(() => myceliumFixture.read())).submissions > waving,
+				"a wave draws while no dialog covers the ground",
+			);
+			// Each depth stands where a breath would have it partway through
+			// its swell, and its fade starts from there.
+			const began = await page.evaluate(async () => {
+				const canvases = [...document.querySelectorAll<HTMLCanvasElement>("canvas:not(.mycelium-light)")];
+				for (const canvas of canvases) canvas.style.opacity = "0.9";
+				const dialog = document.createElement("dialog");
+				dialog.style.background = "transparent";
+				document.body.append(dialog);
+				dialog.showModal();
+				await Promise.resolve();
+				return canvases.map((canvas) =>
+					canvas.getAnimations().map((fade) =>
+						fade.effect instanceof KeyframeEffect ? fade.effect.getKeyframes()[0]?.opacity : null
+					)
+				);
+			});
+			assert(began.length > 0);
+			assertEquals(began, began.map(() => ["0.9"]), "each depth eases from where it stood");
+			await page.evaluate(() => myceliumFixture.settled());
+			const opened = await page.evaluate(() => myceliumFixture.read());
+			assertEquals(opened.timers, 0, "no breath or ambient timer runs under a dialog");
+			// The breath moved each depth by its style alone. Under a dialog one
+			// fade carries each depth from where it stood to rest.
+			const depths = await page.evaluate(async () => {
+				const canvases = [...document.querySelectorAll("canvas:not(.mycelium-light)")];
+				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
+				return canvases.map((canvas) => ({
+					fades: canvas.getAnimations().length,
+					opacity: getComputedStyle(canvas).opacity,
+				}));
+			});
+			assert(depths.length > 0);
+			assertEquals(depths, depths.map(() => ({ fades: 1, opacity: "0.82" })), "each depth eases to rest");
+			// Longer than a wave runs and than the mouse's light lingers. A frame
+			// that waited for the device draws the light gone on the next tick.
+			await page.clock.runFor(2000);
+			await page.evaluate(() => myceliumFixture.settled());
+			await page.clock.runFor(64);
+			await page.evaluate(() => myceliumFixture.settled());
+			const covered = await page.evaluate(() => myceliumFixture.read());
+			assert(covered.submissions > opened.submissions, "a wave alight when a dialog opens finishes its run");
+			assertEquals(covered.frames, 0, "no frame is asked for once that light has run out");
+			assertEquals(covered.timers, 0, "the breath stays at rest once its fade ends");
+			await page.evaluate(() => {
+				const backdrop = document.querySelector("dialog");
+				const pointer = { bubbles: true, pointerType: "mouse", clientX: 8, clientY: 8 };
+				backdrop?.dispatchEvent(new PointerEvent("pointermove", pointer));
+				backdrop?.dispatchEvent(new PointerEvent("pointerdown", pointer));
+			});
+			await page.clock.runFor(6500);
+			assertEquals(
+				await page.evaluate(() => myceliumFixture.read()),
+				covered,
+				"a dialog holds every buffer, plane, timer, frame and submission still",
+			);
+			// Connections that return behind a dialog brighten the ground, and
+			// the threads do not grow in again behind it.
+			const returned = await page.evaluate(async () => {
+				myceliumFixture.dim();
+				myceliumFixture.regrow();
+				const canvases = [...document.querySelectorAll("canvas:not(.mycelium-light)")];
+				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
+				return canvases.map((canvas) => getComputedStyle(canvas).opacity);
+			});
+			assertEquals(returned, returned.map(() => "0.82"), "the ground is back to its full light");
+			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0);
+			await page.evaluate(() => {
+				const dialog = document.querySelector("dialog");
+				const closed = new Promise((done) => dialog?.addEventListener("close", done, { once: true }));
+				dialog?.close();
+				return closed;
+			});
+			await page.evaluate(() => myceliumFixture.settled());
+			assertEquals(
+				(await page.evaluate(() => myceliumFixture.read())).timers,
+				2,
+				"a closed dialog resumes one ambient and one breath timer",
+			);
+			await page.evaluate(() => document.querySelector("dialog")?.remove());
+			const open = (await page.evaluate(() => myceliumFixture.read())).submissions;
+			await page.mouse.click(40, 40);
+			await page.clock.runFor(64);
+			assert(
+				(await page.evaluate(() => myceliumFixture.read())).submissions > open,
+				"a wave draws again once the dialog closes",
+			);
+			// A dialog removed from the page without close() uncovers the ground
+			// too. It goes while the ground is still easing to rest, so the ease
+			// runs out and the breath starts from rest when it ends.
+			const easing = await page.evaluate(async () => {
+				const dialog = document.createElement("dialog");
+				document.body.append(dialog);
+				dialog.showModal();
+				await Promise.resolve();
+				dialog.remove();
+				await Promise.resolve();
+				const canvases = [...document.querySelectorAll("canvas:not(.mycelium-light)")];
+				const running = canvases.map((canvas) => canvas.getAnimations().map((fade) => fade.playState));
+				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
+				return running;
+			});
+			assert(easing.length > 0);
+			assertEquals(easing, easing.map(() => ["running"]), "a dialog gone at once leaves the ease running");
+			assertEquals(
+				(await page.evaluate(() => myceliumFixture.read())).timers,
+				2,
+				"a dialog removed without close() uncovers the ground",
+			);
+			// The same move over a transparent dialog that is open and not modal
+			// reaches the ground, so the stillness above is the cover's and not
+			// the dialog element's. The dialog is shown in a step of its own, so
+			// the ground has heard of it before the move.
+			await page.clock.runFor(1800);
+			await page.evaluate(() => myceliumFixture.settled());
+			await page.clock.runFor(64);
+			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0);
+			await page.evaluate(() => {
+				const dialog = document.createElement("dialog");
+				dialog.style.background = "transparent";
+				document.body.append(dialog);
+				dialog.show();
+			});
+			await page.evaluate(() => {
+				const dialog = document.querySelector("dialog");
+				const pointer = { bubbles: true, pointerType: "mouse", clientX: 8, clientY: 8 };
+				dialog?.dispatchEvent(new PointerEvent("pointermove", pointer));
+				dialog?.remove();
+			});
+			assertEquals(
+				(await page.evaluate(() => myceliumFixture.read())).frames,
+				1,
+				"a move over a dialog that is not modal asks for a frame",
+			);
+
 			await page.evaluate(() => myceliumFixture.expectMotionChange());
 			await page.emulateMedia({ reducedMotion: "reduce" });
 			await page.evaluate(() => myceliumFixture.motionChanged());
