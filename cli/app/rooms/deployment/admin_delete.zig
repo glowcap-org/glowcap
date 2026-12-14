@@ -253,9 +253,14 @@ fn unlock(gpa: std.mem.Allocator, io: std.Io, dir: Dir) !void {
 
 /// Remove `root/stage`. Its `project-id` is the record that resumes a
 /// deletion, so it goes after everything else and before the directory.
+/// A stage that is already gone is removed.
 fn removeStage(gpa: std.mem.Allocator, io: std.Io, root: Dir, stage: []const u8) !void {
     {
-        if (!try tree.usable(root, io, stage)) try root.setFilePermissions(io, stage, .fromMode(0o700), .{ .follow_symlinks = false });
+        const writable = tree.usable(root, io, stage) catch |err| switch (err) {
+            error.FileNotFound => return,
+            else => return err,
+        };
+        if (!writable) try root.setFilePermissions(io, stage, .fromMode(0o700), .{ .follow_symlinks = false });
         const dir = try root.openDir(io, stage, .{ .iterate = true, .follow_symlinks = false });
         defer dir.close(io);
         try unlock(gpa, io, dir);
@@ -468,6 +473,8 @@ test "removal empties a read-only tree and its directory" {
     }
     try removeStage(std.testing.allocator, io, tmp.dir, ".deleting-iris");
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, ".deleting-iris", .{}));
+    // The host removed the directory first: nothing is left to remove.
+    try removeStage(std.testing.allocator, io, tmp.dir, ".deleting-iris");
 }
 
 test "a volume belongs to a project of exactly this nickname" {

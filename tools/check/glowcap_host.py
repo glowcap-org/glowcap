@@ -26,7 +26,13 @@ from deployment.backup import backup
 from deployment.checkout import checkout_deployment
 from deployment.confirmation import reset_prompt
 from deployment.docker import docker_fixture
-from deployment.host_change import bot_activity, host_change_after_stop, host_change_before_stop, host_files
+from deployment.host_change import (
+    archived_bot,
+    bot_activity,
+    host_change_after_stop,
+    host_change_before_stop,
+    host_files,
+)
 from deployment.member_compose import member_compose
 from deployment.members import named_members
 from deployment.recovery import eligibility, record_recovery, refusal_recovery, retirement_recovery
@@ -507,6 +513,7 @@ def main():
         "--deployment-host-change-before-stop",
         "--deployment-host-change-after-stop",
         "--deployment-host-files",
+        "--deployment-archived-bot",
         "--deployment-bot-activity",
         "--deployment-backup",
         "--deployment-builds",
@@ -561,6 +568,8 @@ def main():
             host_change_after_stop(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-host-files":
             host_files(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-archived-bot":
+            archived_bot(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-bot-activity":
             bot_activity(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-members":

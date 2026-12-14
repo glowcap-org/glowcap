@@ -27,6 +27,7 @@ def withdrawn_grant(deploy, case, after_stop):
         + RESTART
     )
     changed = "The bot stopped, but its project changed. I left the data in place."
+    hidden = "The bot stopped, but I can no longer read its files. I left the data in place. Ask the host operator to check their permissions."
     unmanaged = "The bot stopped, but the host has taken iris out of my management. I left the data in place. Ask the host operator to start it again."
     stages = (
         (400, {"on_dismiss": {"404": ["iris/admin-delete"]}}, ungranted, False, "admin-delete"),
@@ -55,6 +56,14 @@ def withdrawn_grant(deploy, case, after_stop):
             490,
             {"ungrant_when": {"494": "after_stop"}, "grant_path": project_id, "grant_text": "c" * 32},
             changed + RESTART,
+            True,
+            None,
+        ),
+        # A file the controller reads for the grant becomes unreadable after the bot stopped.
+        (
+            500,
+            {"ungrant_when": {"504": "down"}, "grant_path": str(root / "iris/bot.env"), "grant_mode": 0},
+            hidden + RESTART,
             True,
             None,
         ),
@@ -143,7 +152,8 @@ def unsynced_rename(deploy, case):
     finally:
         root.chmod(0o700)
         case.pop("lock_after_stop")
-    assert "Deletion did not finish. Send list to check iris." in replies[454], replies
+    unfinished = "Deletion did not finish. Send list to check iris. If it says deletion incomplete, send delete iris to finish it. "
+    assert replies[454].strip().endswith(unfinished + "If it says stopped, send start iris to run it again."), replies
     assert not removals(calls) and case["removed"] == gone, calls
     assert (root / ".deleting-iris").is_dir() and not (root / "iris").exists(), replies
     case.update(
@@ -159,6 +169,40 @@ def unsynced_rename(deploy, case):
     assert "iris · deletion incomplete" in replies[460], replies
     assert "Permanently deleted iris" in replies[462], replies
     assert len(removals(calls)) == 3 and not (root / ".deleting-iris").exists(), calls
+
+
+def unsynced_archived(deploy, case):
+    """An archived bot whose deletion does not finish is told what `list` will say, and never to start it."""
+    if skipped_as_root("unsynced_archived", "root reads a directory with no read bit"):
+        return
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 700)
+    case.update(
+        inbox=[line(703, "remove iris"), line(704, "confirm"), line(705, "stop bot-admin"), line(706, "confirm")]
+    )
+    replies, _, _ = run_admin(deploy, case)
+    assert "Archived iris" in replies[704], replies
+    gone = list(case["removed"])
+    case.update(
+        lock_after_stop=dict(path=str(root), mode=0o300),
+        inbox=[line(713, "delete iris"), line(714, "confirm"), line(715, "stop bot-admin"), line(716, "confirm")],
+    )
+    try:
+        replies, _, calls = run_admin(deploy, case)
+    finally:
+        root.chmod(0o700)
+        case.pop("lock_after_stop")
+    unfinished = "Deletion did not finish. Send list to check iris. If it says deletion incomplete, send delete iris to finish it. "
+    assert replies[714].strip().endswith(unfinished + "If it still says archived, nothing was removed."), replies
+    assert "start" not in replies[714], replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    assert (root / ".deleting-iris").is_dir() and not (root / "iris").exists(), replies
+    case.update(
+        inbox=[line(721, "delete iris"), line(722, "confirm"), line(723, "stop bot-admin"), line(724, "confirm")]
+    )
+    replies, _, calls = run_admin(deploy, case)
+    assert "Permanently deleted iris" in replies[722], replies
+    assert not (root / ".deleting-iris").exists(), calls
 
 
 def retry_words(deploy, case):
@@ -420,16 +464,19 @@ def archived_withdrawn_grant(deploy, case):
 
 def host_change_before_stop(deploy):
     """The host withdraws the grant or management, hides the bot's files or changes the project before a deletion stops the bot."""
-    case = neighbor_case(deploy)
-    withdrawn_grant(deploy, case, False)
-    archived_without_grant(deploy, case)
+    withdrawn_grant(deploy, neighbor_case(deploy), False)
 
 
 def host_change_after_stop(deploy):
-    """The host withdraws the grant or management, or changes the project, after a deletion stopped the bot."""
+    """The host withdraws the grant or management, hides the bot's files or changes the project after a deletion stopped the bot."""
+    withdrawn_grant(deploy, neighbor_case(deploy), True)
+
+
+def archived_bot(deploy):
+    """A deletion of an archived bot that is refused or does not finish says how the bot is left, and never to start it."""
     case = neighbor_case(deploy)
-    withdrawn_grant(deploy, case, True)
-    archived_withdrawn_grant(deploy, case)
+    for scenario in (archived_without_grant, archived_withdrawn_grant, unsynced_archived):
+        scenario(deploy, case)
 
 
 def host_files(deploy):

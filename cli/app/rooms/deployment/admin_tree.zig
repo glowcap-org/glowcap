@@ -73,6 +73,7 @@ fn inspectDirectory(comptime read: Reader, dir: Dir, io: std.Io, path: [:0]const
 /// Every directory stays on the state mount and is one the controller can
 /// remove. Nothing changes: removal later makes read-only directories the
 /// controller owns writable, and this walk proves none of them is foreign.
+/// The log names the folder that refuses, for the host operator.
 fn walkTree(comptime read: Reader, state: Config, member: Config) !void {
     const expected = (try read(state.dir, ".")).mount;
     if ((try read(state.dir, "bots")).mount != expected) return error.ForeignMount;
@@ -84,11 +85,19 @@ fn walkTree(comptime read: Reader, state: Config, member: Config) !void {
     defer walker.deinit();
     defer while (walker.stack.items.len > 0) walker.leave(state.io);
     while (try walker.next(state.io)) |entry| {
-        if (entry.kind == .unknown) return error.UnverifiedMount;
+        if (entry.kind == .unknown) return refused(state, member, entry.path, error.UnverifiedMount);
         if (entry.kind != .directory) continue;
-        try inspectDirectory(read, entry.dir, state.io, entry.basename, expected, controller);
+        inspectDirectory(read, entry.dir, state.io, entry.basename, expected, controller) catch |err| switch (err) {
+            inline error.ForeignMount, error.UnverifiedMount, error.Unremovable => |named| return refused(state, member, entry.path, named),
+            else => return err,
+        };
         try walker.enter(state.io, entry);
     }
+}
+
+fn refused(state: Config, member: Config, path: []const u8, comptime err: TreeRefusal) TreeRefusal {
+    log.err(state.io, "{s}/{s} cannot be deleted ({s})", .{ member.path, path, @errorName(err) });
+    return err;
 }
 
 pub fn privateTree(state: Config, member: Config) TreeError!void {
@@ -128,7 +137,9 @@ test "the walk refuses a folder on another mount at any depth" {
     defer member.close(io);
     const state: Config = .{ .io = io, .gpa = std.testing.allocator, .dir = tmp.dir, .path = "state", .templates = "" };
     const iris: Config = .{ .io = io, .gpa = std.testing.allocator, .dir = member, .path = "state/bots/iris", .templates = "" };
+    log.test_capture.reset();
     try std.testing.expectError(error.ForeignMount, walkTree(mounted("data"), state, iris));
+    try std.testing.expect(std.mem.find(u8, log.test_capture.captured(), "state/bots/iris/home/work/data cannot be deleted (ForeignMount)") != null);
     try std.testing.expectError(error.ForeignMount, walkTree(mounted("bots"), state, iris));
     try walkTree(mounted("elsewhere"), state, iris);
 }
