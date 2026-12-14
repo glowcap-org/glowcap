@@ -178,7 +178,7 @@ fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []
         .storage => |found| found,
         .unrecorded => |held| {
             log.err(state.io, "the retired directory of {s} records no project and Docker holds {s}", .{ name, try joined(state.gpa, held) });
-            return state.gpa.print("Deletion of {s} is still incomplete. Docker still holds {s}, and the retired directory does not record its project, so I can't remove them. The host operator can {s}", .{ name, try joined(state.gpa, held), members.delete_on_host });
+            return state.gpa.print("Deletion of {s} is still incomplete. Docker holds {s}, and the retired directory does not record its project, so I can't tell whether they are this bot's and I removed nothing. The host operator can {s}", .{ name, try joined(state.gpa, held), members.delete_on_host });
         },
     };
     return conclude(inbox, name, project, storage, .managed, true);
@@ -208,7 +208,7 @@ fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: 
         .incomplete => |left| {
             const volumes = try joined(state.gpa, left);
             const retry = try operations.sendDelete(state.gpa, name);
-            if (resumed) return state.gpa.print("Deletion of {s} is still incomplete. Docker still holds {s}. {s} If it keeps failing, the host operator can read Docker’s error in the controller’s log or {s}", .{ name, volumes, retry, members.delete_on_host });
+            if (resumed) return state.gpa.print("Deletion of {s} is still incomplete. Docker may still hold {s}. {s} If it keeps failing, the host operator can read Docker’s error in the controller’s log or {s}", .{ name, volumes, retry, members.delete_on_host });
             return state.gpa.print("Deletion of {s} is incomplete. Docker may still hold {s}. {s}", .{ name, volumes, retry });
         },
         .directory_remains => return state.gpa.print("{s}’s volumes are deleted, but I couldn't remove its folder bots/.deleting-{s} on the host. Ask the host operator to remove that folder. Send delete {s} to try again.", .{ name, name, name }),

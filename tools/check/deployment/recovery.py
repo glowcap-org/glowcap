@@ -459,7 +459,7 @@ def retirement_file(deploy, case):
 
 
 def held_without_record(deploy, case):
-    """Docker still holds a volume a retired directory without project-id cannot name, so nothing is removed."""
+    """Docker holds a volume a retired directory without project-id cannot name, so nothing is removed."""
     root = deploy.workspace / "bots"
     project = retire(deploy, case, 300)
     staged = root / ".deleting-iris"
@@ -469,9 +469,8 @@ def held_without_record(deploy, case):
         inbox=[line(303, "delete iris"), line(304, "confirm"), line(305, "stop bot-admin"), line(306, "confirm")],
     )
     replies, _, calls = run_admin(deploy, case)
-    assert "still incomplete" in replies[304] and "Docker still holds " + project + "_bot-state" in replies[304], (
-        replies
-    )
+    assert "still incomplete" in replies[304] and "Docker holds " + project + "_bot-state" in replies[304], replies
+    assert "can't tell whether they are this bot's and I removed nothing" in replies[304], replies
     assert "does not record its project" in replies[304] and "Delete a member on the host" in replies[304], replies
     assert not removals(calls) and staged.exists(), calls
     # The host removes the volume, and delete then ends.

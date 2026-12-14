@@ -251,7 +251,7 @@ Use the host to delete members with a Compose override, a custom work directory,
 
 If a folder inside the member directory is a separate mount, the controller refuses a deletion for that reason. Unmount it first, because removing the directory would otherwise empty the mounted folder.
 
-If `project-id` is gone, list the volumes with `docker volume ls --quiet --filter name=glowcap-member-iris-`. A bot's volumes are named `glowcap-member-iris-`, then a 32-digit hex id, then `_bot-state`, `_bot-home` or `_session-state`. A Docker host that serves another deployment can hold a bot named iris there with volumes of the same form, so compare the id with that deployment's `project-id` before you remove any.
+If `project-id` is gone, list the volumes with `docker volume ls --quiet --filter name=glowcap-member-iris-`. A bot's volumes are named `glowcap-member-iris-`, then a 32-digit hex id, then `_bot-state`, `_bot-home` or `_session-state`. The list also shows the volumes of any bot whose name starts with `iris-`, such as `iris-2`, and those are not iris's. A Docker host that serves another deployment can hold a bot named iris there with volumes of the same form, so compare the id with that deployment's `project-id` before you remove any.
 
 A retired directory with no `project-id` holds no id to compare, so `delete iris` keeps naming every volume Docker lists for iris, including another deployment's. Volumes whose id matches that deployment's live `bots/iris/project-id` are its own and stay, and removing `bots/.deleting-iris` then frees the name here.
 
@@ -354,13 +354,13 @@ If a bot is busy or its status is unreadable, `bot-admin` leaves it running.
 Permanent deletion removes the member directory and the bot’s private Docker volumes. A bot whose creation failed can hold fewer than three, and deletion removes the ones that exist.
 Backups and messages held by other participants stay in place.
 
-The controller refuses a deletion, and changes nothing, when it cannot read the bot's `bot.env`, `project-id` or `admin-delete`, cannot list one of the bot's folders, or cannot empty one. A bot it cannot read is not deletable, and every other bot and request is unaffected.
+The controller refuses a deletion, and removes nothing, when it cannot read the bot's `bot.env`, `project-id` or `admin-delete`, cannot list one of the bot's folders, or cannot empty one. A bot it cannot read is not deletable, and every other bot and request is unaffected.
 
 A refusal that comes after the bot stopped, such as a container that still uses one of its volumes, leaves the bot stopped with its data. The reply says how to start it again. An archived bot stays archived, and its reply says so.
 When the controller refuses `delete` for a missing or mismatched grant or for an entry outside the standard layout, its log names which check refused.
 A folder the controller owns can be read-only. A folder owned by another user, such as files a container wrote as a different uid, must be fixed on the host first.
 
-Once the controller retires the bot's directory, a deletion only goes forward. If Docker fails to remove a volume for any reason, including a timeout or a killed client, the deletion is incomplete and the name stays retired. Docker's exit status cannot show that the daemon removed nothing.
+The controller retires the bot's directory by renaming it to `bots/.deleting-NAME` before it removes anything. From then on a deletion only goes forward. If Docker fails to remove a volume for any reason, including a timeout or a killed client, the deletion is incomplete and the name stays retired. Docker's exit status cannot show that the daemon removed nothing.
 Withdrawing `admin-delete` or `admin-access` after that point does not stop it.
 
 `list` and `status iris` show the name as deletion incomplete, and `create iris` refuses until it finishes.
