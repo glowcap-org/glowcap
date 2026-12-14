@@ -94,7 +94,9 @@ details where people read, work, and make decisions.
 - **Mycelium:** `ui/mycelium/` grows the network of threads
   behind both surfaces on devices with a fine pointer and hover. Touch-first
   devices and browsers without WebGPU use the plain background. Hidden tabs
-  and reduced motion stop recurring animation work. On the site, which
+  and reduced motion stop recurring animation work, and a modal dialog over
+  the ground stops its ambient light, breathing and pointer light. On the
+  site, which
   scrolls, `startMycelium({ drift: true })` lets each plane rise a little
   with the scroll, nearer ones more, moved by the compositor without
   redrawing. Rooms does not scroll, so its ground holds still. A
