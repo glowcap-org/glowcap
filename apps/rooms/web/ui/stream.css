@@ -324,8 +324,8 @@
 	}
 	.app.show-list {
 		/* Clip the sideways peek without making this a scroller, so the sticky
-		   header still follows the document, alongside the fixed toggle. The
-		   first line is the fallback for a browser without `clip`. */
+		   header still follows the document. The first line is the fallback
+		   for a browser without `clip`. */
 		overflow: hidden;
 		overflow: clip;
 	}

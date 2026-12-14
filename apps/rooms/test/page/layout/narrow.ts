@@ -197,18 +197,21 @@ export async function stickyBarUnderList(tab: Page): Promise<void> {
 	const listed = ".app.show-list";
 	if (await tab.locator(listed).count() > 0) await tab.click("#roomsRailToggle");
 	await tab.waitForSelector(listed, { state: "detached", timeout: 5_000 });
-	// Rows enough for the page to scroll, whatever the room holds.
+	// Rows enough for a long conversation, whatever the room holds. They sit
+	// in the box the bar sticks within, so the bar's range is the whole scroll.
 	await tab.evaluate(() => {
 		const rows = document.createElement("div");
 		rows.id = "stickyProofRows";
 		rows.style.cssText = "height:3000px;flex:none";
-		document.querySelector(".app")!.append(rows);
+		document.querySelector(".topbar")!.parentElement!.append(rows);
 	});
 	const scrolled = await tab.evaluate(() => {
-		globalThis.scrollTo(0, 400);
-		return globalThis.scrollY;
+		globalThis.scrollTo(0, 1500);
+		return { y: globalThis.scrollY, screen: globalThis.innerHeight };
 	});
-	if (scrolled < 100) fail(`the phone page did not scroll for the sticky bar proof: scrollY=${scrolled}`);
+	if (scrolled.y <= scrolled.screen) {
+		fail(`the phone page did not scroll past one screen for the sticky bar proof: scrollY=${scrolled.y}`);
+	}
 	await tab.click("#roomsRailToggle");
 	await tab.waitForSelector(listed, { timeout: 5_000 })
 		.catch(() => fail("the menu button did not open the rooms list for the sticky bar proof"));
@@ -218,7 +221,7 @@ export async function stickyBarUnderList(tab: Page): Promise<void> {
 		scrollWidth: document.documentElement.scrollWidth,
 		view: globalThis.innerWidth,
 	}));
-	if (bar.scrollY < 100) fail(`opening the rooms list scrolled the page back to ${bar.scrollY}`);
+	if (bar.scrollY <= scrolled.screen) fail(`opening the rooms list scrolled the page back to ${bar.scrollY}`);
 	if (Math.abs(bar.top) > 0.5) fail(`the phone bar left the top while the rooms list is open: top=${bar.top}`);
 	if (bar.scrollWidth > bar.view) {
 		fail(`the peek widened the page to ${bar.scrollWidth}px on a ${bar.view}px screen`);

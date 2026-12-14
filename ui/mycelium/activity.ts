@@ -3,10 +3,10 @@
 // loss cancel every scheduled tick. Dimming stops ambient light and breathing
 // but keeps pointer responses.
 // One MutationObserver watches every `open` attribute in the document, so
-// each `<details>` toggle costs one selector query. While a modal dialog is
-// open it also watches for removed nodes, and with none open it watches only
-// attributes, so page changes cost nothing. Under a dialog each batch of
-// page changes costs one query.
+// a `<details>` or `<dialog>` that opens or closes costs one selector query.
+// With no modal dialog open, other page changes cost nothing. With one open
+// it also watches for removed nodes, and each batch of page changes costs
+// one query.
 
 /** Whether this browser answers `:modal`. Without it the selector throws,
  * so there the ground is never covered. */

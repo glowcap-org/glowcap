@@ -175,6 +175,24 @@ try {
 				2,
 				"a dialog removed without close() uncovers the ground",
 			);
+			// The same move over a transparent dialog that is open and not modal
+			// reaches the ground, so the stillness above is the cover's and not
+			// the dialog element's.
+			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0);
+			await page.evaluate(() => {
+				const dialog = document.createElement("dialog");
+				dialog.style.background = "transparent";
+				document.body.append(dialog);
+				dialog.show();
+				const pointer = { bubbles: true, pointerType: "mouse", clientX: 8, clientY: 8 };
+				dialog.dispatchEvent(new PointerEvent("pointermove", pointer));
+				dialog.remove();
+			});
+			assertEquals(
+				(await page.evaluate(() => myceliumFixture.read())).frames,
+				1,
+				"a move over a dialog that is not modal asks for a frame",
+			);
 
 			await page.evaluate(() => myceliumFixture.expectMotionChange());
 			await page.emulateMedia({ reducedMotion: "reduce" });
