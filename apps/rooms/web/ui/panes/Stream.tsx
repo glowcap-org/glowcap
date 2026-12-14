@@ -35,6 +35,7 @@ import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../motion.ts";
 import { ScrollMemory } from "../scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
+import { useTopModalLayer } from "../modal.ts";
 import { type LogRow, LogRowContext } from "./log_row.ts";
 import {
 	fadeAppendedMessages,
@@ -95,6 +96,7 @@ export function Stream(
 	const browser = useRoomsBrowser();
 	const accessBlocked = useSessionPaused();
 	const session = useRoomsSession();
+	const layer = useTopModalLayer();
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
@@ -188,7 +190,17 @@ export function Stream(
 		return readingEnd(e.scrollHeight - overhang(log.current) - e.scrollTop - e.clientHeight, movedUp);
 	}, []);
 
+	// On a phone the page is the scroll region, and a layer drawn over it is as
+	// tall as the window. A write to the page's scroll under that layer moves
+	// the browser's toolbar, which resizes the window and so the layer. The
+	// layer's own record follows its end, and the page's end is put back when
+	// the layer goes.
+	const covered = mobile && layer !== null;
+	const coveredNow = useRef(covered);
+	coveredNow.current = covered;
+
 	const toEnd = useCallback((e: Element): void => {
+		if (coveredNow.current) return;
 		const reach = overhang(log.current);
 		e.scrollTop = reach === 0 ? e.scrollHeight : e.scrollHeight - reach - e.clientHeight;
 	}, []);
@@ -210,6 +222,12 @@ export function Stream(
 		pinned.current = true;
 		setShowJump(false);
 	}, [scroller, toEnd]);
+
+	const wasCovered = useRef(false);
+	useLayoutEffect(() => {
+		if (wasCovered.current && !covered) keepLatestInView();
+		wasCovered.current = covered;
+	}, [covered, keepLatestInView]);
 
 	// One listener for both scroll regions. It records where this conversation has
 	// been left and whether the reader is still at the end.
@@ -291,7 +309,9 @@ export function Stream(
 			}
 		}
 		seen.current = { key, count, lastId: last?.id };
-		pinned.current = atBottom();
+		// A reader pinned to the end stays pinned under a layer, which kept the
+		// page from following it.
+		if (!coveredNow.current) pinned.current = atBottom();
 		lastTop.current = e.scrollTop;
 		setShowJump(!pinned.current && count > 0);
 	}, [key, count, history, scroller, atBottom, toEnd, keepLatestInView]);

@@ -3,7 +3,7 @@
 // takes the same moves.
 import { followsLogEnd, NEAR_END, planTravel, readingEnd, type TravelRow } from "../web/ui/panes/log_travel.tsx";
 import { arrivals } from "../web/ui/conversation.ts";
-import { ARRIVAL, OPEN, TRAVEL } from "../web/ui/motion.ts";
+import { ARRIVAL, OPEN, pace, TRAVEL } from "../web/ui/motion.ts";
 import { recordMoves } from "../web/ui/live/record_travel.ts";
 import { assert, assertEquals } from "./assert.ts";
 
@@ -201,6 +201,30 @@ Deno.test("an opened view reads its record before a change and answers it once t
 	for (const step of ["transcript/Step.tsx", "transcript/Asked.tsx", "transcript/Beneath.tsx"]) {
 		assert(!source(`live/${step}`).includes("data-arrived"), step);
 	}
+});
+
+Deno.test("a far move takes longer than a near one and starts gently, so no frame jumps", () => {
+	assertEquals(pace(0).duration, TRAVEL.duration, "a move of nothing keeps the page's travel");
+	assert(pace(180).duration > pace(20).duration, "a far move takes longer");
+	assert(pace(10_000).duration <= 420, "and never longer than a reader waits");
+	assertEquals(pace(-180), pace(180), "up and down are paced alike");
+	assert(pace(180).easing.startsWith("cubic-bezier(.3, 0,"), "the easing starts with no jump");
+});
+
+Deno.test("a text shown whole draws its fading edge only where it scrolls, and a page under a layer is not scrolled", () => {
+	const css = source("clamp.css");
+	assert(!css.includes(".clamp[data-whole] {\n\tanimation"), "the edge is not drawn by the whole text alone");
+	assert(css.includes(".clamp[data-whole][data-scrolls]"), "it is drawn for text marked as scrolling");
+	assert(css.split("data-scrolls").length >= 4, "the mask, the timeline, and reduced motion all wait for the mark");
+	assert(
+		source("Clamp.tsx").includes(
+			'toggleAttribute("data-scrolls", whole && current.scrollHeight > current.clientHeight + 1)',
+		),
+		"the mark is measured on the element",
+	);
+	const stream = source("panes/Stream.tsx");
+	assert(stream.includes("if (coveredNow.current) return;"), "the page's end is not written under a layer");
+	assert(stream.includes("wasCovered.current && !covered"), "and is put back when the layer goes");
 });
 
 Deno.test("a status that changes is filled in where it stands, and a step folds at the log's pace", () => {

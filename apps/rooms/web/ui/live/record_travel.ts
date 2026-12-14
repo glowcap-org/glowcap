@@ -5,8 +5,8 @@
 // its field, travels down with the card's edge and lets out the record's new
 // end on the way, so the foot of the card is never seen to jump.
 import { Component, type RefObject } from "react";
-import { still, TRAVEL } from "../motion.ts";
-import { type LogStanding, move, stand, travel } from "../panes/log_travel.tsx";
+import { pace, still } from "../motion.ts";
+import { type LogStanding, move, stand, type Timing, travel } from "../panes/log_travel.tsx";
 
 /** Where the record and its card stood before a change: the rows the record
  * draws, the parts of the card, how far below the record's top its foot
@@ -75,20 +75,24 @@ export function travelRecord(scroll: Element, stood: RecordStanding): void {
 	// Read before any move starts, since a move draws the record elsewhere.
 	const now = edges(scroll, card, foot);
 	const moves = recordMoves(stood, now);
-	if (moves.parts && parts != null && stood.parts != null) travel(parts, stood.parts);
-	if (moves.parts && foot != null && now.foot != null && stood.foot != null) move(foot, stood.foot - now.foot);
+	const footBy = now.foot != null && stood.foot != null ? stood.foot - now.foot : 0;
+	// The card's parts, its foot and its edge answer one change, so they keep
+	// one pace, or the edge would open ahead of the foot it is let down with.
+	const timing = pace(Math.max(Math.abs(footBy), moves.edge));
+	if (moves.parts && parts != null && stood.parts != null) travel(parts, stood.parts, timing);
+	if (moves.parts && foot != null) move(foot, footBy, timing);
 	if (moves.rows && rows != null && stood.rows != null) travel(rows, stood.rows);
-	if (card != null) letDown(card, moves.edge);
+	if (card != null) letDown(card, moves.edge, timing);
 }
 
 /** Draw the card's edge `by` above where it now stands, and let it down as
  * its foot travels, its corners rounded as the card's are. */
-function letDown(card: Element, by: number): void {
+function letDown(card: Element, by: number, timing: Timing): void {
 	if (by < 1) return;
 	const style = getComputedStyle(card);
 	const round = `round 0 0 ${style.borderBottomRightRadius} ${style.borderBottomLeftRadius}`;
 	const edge = (at: number) => `inset(-100vmax 0 ${at}px 0 ${round})`;
-	card.animate([{ clipPath: edge(by) }, { clipPath: edge(0) }], TRAVEL);
+	card.animate([{ clipPath: edge(by) }, { clipPath: edge(0) }], timing);
 }
 
 /** Reads the record at the one moment before React changes it, which only a

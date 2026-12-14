@@ -20,6 +20,17 @@ export function still(): boolean {
 /** Something already on the page going to where the page now puts it. */
 export const TRAVEL = { duration: 200, easing: "cubic-bezier(.22, 1, .36, 1)" } as const;
 
+/** Something already on the page going to where the page now puts it by
+ * `distance`. A far move takes longer and starts gently, so no frame carries
+ * more than a short step of it and a reader follows it with the eye instead of
+ * seeing the page jump. */
+export function pace(distance: number): { duration: number; easing: string } {
+	return {
+		duration: Math.min(420, TRAVEL.duration + Math.abs(distance) * 1.2),
+		easing: "cubic-bezier(.3, 0, .2, 1)",
+	};
+}
+
 /** One new thing taking its place: a line, a mark, a menu. */
 export const ARRIVAL = { duration: 160, easing: "ease-out" } as const;
 export const OPEN = { duration: 240, easing: TRAVEL.easing } as const;

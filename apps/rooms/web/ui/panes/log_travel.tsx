@@ -15,7 +15,7 @@
 // drawn over the row after it either: it is let out as the two part.
 
 import { Component, type RefObject } from "react";
-import { fillIn, still, TRAVEL } from "../motion.ts";
+import { fillIn, pace, still } from "../motion.ts";
 import { outOfMain } from "../../../lib/room/thread_line.ts";
 import type { Item } from "../conversation.ts";
 
@@ -24,6 +24,9 @@ import type { Item } from "../conversation.ts";
 export function followsLogEnd(pinned: boolean, grew: boolean, latest: Item | undefined): boolean {
 	return pinned || (grew && latest?.kind === "chat" && latest.mine && !outOfMain(latest.place));
 }
+
+/** How long a move takes and how it eases. */
+export type Timing = ReturnType<typeof pace>;
 
 /** One row as it stood, and what each of its parts said. */
 type Stood = { box: DOMRect; said: readonly string[] };
@@ -219,7 +222,7 @@ export function fadeAppendedMessages(log: HTMLElement, appended: readonly Item[]
 }
 
 /** Send each row from where it stood to where the log now puts it. */
-export function travel(log: Element, stood: LogStanding): void {
+export function travel(log: Element, stood: LogStanding, paced?: Timing): void {
 	const { top, bottom } = view(log);
 	const rows = rowsNear(log);
 	const end = endOf(log);
@@ -231,21 +234,25 @@ export function travel(log: Element, stood: LogStanding): void {
 		bottom - top,
 		end,
 	);
+	// Every part of one answer to a change keeps one pace: the caller's, when
+	// these rows are part of a larger move, or else the far move's here.
+	const timing = paced ??
+		pace(Math.max(...starts.map((start) => Math.max(Math.abs(start.by), start.covered, start.under))));
 	rows.forEach(([row, box], at) => {
 		const { by, covered, until, under } = starts[at];
-		move(row, by);
-		uncover(row, "top", covered, until);
-		uncover(row, "bottom", under, 1);
+		move(row, by, timing);
+		uncover(row, "top", covered, until, timing);
+		uncover(row, "bottom", under, 1, timing);
 		const was = stood.get(row);
-		if (was != null && reflows(row)) reveal(row, was, box);
+		if (was != null && reflows(row)) reveal(row, was, box, timing);
 	});
 }
 
 /** Draw `row` `by` from where it stands, and let it travel there. */
-export function move(row: Element, by: number): void {
+export function move(row: Element, by: number, timing = pace(by)): void {
 	if (Math.abs(by) < 1) return;
 	row.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], {
-		...TRAVEL,
+		...timing,
 		composite: "add",
 	});
 }
@@ -256,7 +263,7 @@ const REACH = "-100vmax";
 
 /** Draw `row` with `covered` of it hidden at `edge`, let out evenly until the
  * move is `until` of the way there. */
-function uncover(row: Element, edge: "top" | "bottom", covered: number, until: number): void {
+function uncover(row: Element, edge: "top" | "bottom", covered: number, until: number, timing: Timing): void {
 	if (covered < 1) return;
 	const inset = (by: number) =>
 		edge === "top" ? `inset(${by}px ${REACH} ${REACH} ${REACH})` : `inset(${REACH} ${REACH} ${by}px ${REACH})`;
@@ -267,25 +274,25 @@ function uncover(row: Element, edge: "top" | "bottom", covered: number, until: n
 			...(until < 1 ? [{ ...open, offset: until }] : []),
 			{ ...open, offset: 1 },
 		],
-		TRAVEL,
+		timing,
 	);
 }
 
 /** A row that grew where it stands opens from the box it was, and a part of
  * it that says something new fades in. A row that shrank is drawn as it is. */
-function reveal(row: Element, was: Stood, box: DOMRect): void {
+function reveal(row: Element, was: Stood, box: DOMRect, timing: Timing): void {
 	const up = Math.max(0, box.height - was.box.height);
 	const out = Math.max(0, box.width - was.box.width);
 	if (up >= 1 || out >= 1) {
 		const round = getComputedStyle(row).borderRadius;
 		row.animate(
 			[{ clipPath: `inset(${up}px ${out}px 0 0 round ${round})` }, { clipPath: `inset(0 round ${round})` }],
-			TRAVEL,
+			timing,
 		);
 	}
 	[...row.children].forEach((part, at) => {
 		const said = was.said[at];
-		if (said != null && said !== (part.textContent ?? "")) part.animate([{ opacity: 0 }, { opacity: 1 }], TRAVEL);
+		if (said != null && said !== (part.textContent ?? "")) part.animate([{ opacity: 0 }, { opacity: 1 }], timing);
 	});
 }
 
