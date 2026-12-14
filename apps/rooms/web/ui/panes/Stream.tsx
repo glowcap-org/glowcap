@@ -282,11 +282,16 @@ export function Stream(
 		if (e && last !== null && last !== e) {
 			const kept = pinned.current ? null : reading.current;
 			const by = kept && awayFrom(log.current, kept, mobile);
-			// A position owed was one in the region that scrolled before.
-			if (typeof owed.current === "number") owed.current = null;
-			if (by == null) keepLatestInView(true);
-			else if (covered) owed.current = e.scrollTop + by;
-			else e.scrollTop += by;
+			// A recalled position this visit has not shown yet stays owed, and
+			// goes to the new region as one recalled after the turn would. Any
+			// other position owed was one in the region that scrolled before.
+			const recalled = kept === null && !pinned.current && typeof owed.current === "number";
+			if (!recalled) {
+				if (typeof owed.current === "number") owed.current = null;
+				if (by == null) keepLatestInView(true);
+				else if (covered) owed.current = e.scrollTop + by;
+				else e.scrollTop += by;
+			}
 			lastTop.current = e.scrollTop;
 		}
 		if (!wasCovered.current && covered) {

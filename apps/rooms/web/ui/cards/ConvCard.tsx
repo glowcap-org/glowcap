@@ -36,14 +36,19 @@ import { ModalCard } from "../ModalCard.tsx";
 
 type Body = Awaited<ReturnType<typeof loadConvBody>>["default"];
 
-/** The card's body graph: on its way, arrived, or failed with the cause. */
-type BodyLoad =
+/** The card's body graph: not asked for, on its way, arrived, or failed with
+ * the cause. Only an open card holds a failure: the reader who opens the
+ * card later meets a fresh fetch, not an old refusal. */
+export type BodyLoad =
+	| { state: "unfetched" }
 	| { state: "loading" }
 	| { state: "ready"; Part: Body }
 	| { state: "failed"; cause: Error };
 
-/** A load that did not arrive, with the cause attached. */
-export function bodyFailed(cause: unknown): BodyLoad {
+/** A load that did not arrive: the card's refusal with the cause attached
+ * while the card is open, and nothing fetched while it is closed. */
+export function bodyFailed(cause: unknown, open: boolean): BodyLoad {
+	if (!open) return { state: "unfetched" };
 	return { state: "failed", cause: new LocalRefusal("conversation-details-unavailable", { cause }) };
 }
 
@@ -53,29 +58,35 @@ export function settleBody(current: BodyLoad, attempt: number, latest: number, o
 	return attempt === latest ? outcome : current;
 }
 
+/** What the card opening or closing asks of the load: a fetch when nothing
+ * is fetched or on its way, and a failure forgotten once the card closes. */
+export function bodyStep(load: BodyLoad, open: boolean): "fetch" | "forget" | null {
+	if (load.state === "unfetched") return "fetch";
+	return !open && load.state === "failed" ? "forget" : null;
+}
+
 // The body is held state and not `lazy()`: a module that has arrived draws in
 // the dialog's own first frame, and a failed fetch can be tried again. The
 // fetch starts with the card so a first open finds the body.
 function useConvBody(open: boolean): { load: BodyLoad; again: () => void } {
-	const [load, setLoad] = useState<BodyLoad>({ state: "loading" });
+	const [load, setLoad] = useState<BodyLoad>({ state: "unfetched" });
 	const latest = useRef(0);
-	const held = useRef(load);
-	held.current = load;
+	const now = useRef({ load, open });
+	now.current = { load, open };
 	const again = useCallback(() => {
 		const attempt = ++latest.current;
+		const settle = (outcome: BodyLoad) =>
+			setLoad((current) => settleBody(current, attempt, latest.current, outcome));
 		setLoad({ state: "loading" });
 		loadConvBody().then(
-			(module) =>
-				setLoad((current) =>
-					settleBody(current, attempt, latest.current, { state: "ready", Part: module.default })
-				),
-			(cause) => setLoad((current) => settleBody(current, attempt, latest.current, bodyFailed(cause))),
+			(module) => settle({ state: "ready", Part: module.default }),
+			(cause) => settle(bodyFailed(cause, now.current.open)),
 		);
 	}, []);
-	useEffect(() => again(), [again]);
-	// A failed fetch ahead is not the open's own failure, so opening tries again.
 	useEffect(() => {
-		if (open && held.current.state === "failed") again();
+		const step = bodyStep(now.current.load, open);
+		if (step === "fetch") again();
+		if (step === "forget") setLoad({ state: "unfetched" });
 	}, [open, again]);
 	return { load, again };
 }
@@ -84,8 +95,8 @@ function useConvBody(open: boolean): { load: BodyLoad; again: () => void } {
  * way, and its failure handed to the boundary above. */
 function LoadedBody({ load, ...props }: { load: BodyLoad } & ComponentProps<Body>) {
 	if (load.state === "failed") throw load.cause;
-	if (load.state === "loading") return <LoadingSurface what={convBodyPart} layout="pane" />;
-	return <load.Part {...props} />;
+	if (load.state === "ready") return <load.Part {...props} />;
+	return <LoadingSurface what={convBodyPart} layout="pane" />;
 }
 
 export const ConvCard = memo(function ConvCard(
