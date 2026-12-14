@@ -199,10 +199,10 @@ export function Stream(
 	// On a phone the page is the scroll region, and a layer drawn over it is as
 	// tall as the window: a dialog, or the list or sheet the shell says is
 	// `over` it. A write to the page's scroll under that layer moves the
-	// browser's toolbar, which resizes the window and so the layer. The
-	// layer's own record follows its end. A write skipped under the layer is
-	// owed: the page's end, or the position recalled for a conversation shown
-	// under it, and it is paid when the layer goes.
+	// browser's toolbar, which resizes the window and so the layer. A write
+	// skipped under the layer is owed: the page's end, or the position
+	// recalled for a conversation shown under it, and it is paid when the
+	// layer goes.
 	const covered = over || (mobile && layer !== null);
 	const coveredNow = useRef(covered);
 	coveredNow.current = covered;
@@ -243,20 +243,32 @@ export function Stream(
 		if (pinned.current) setShowJump(false);
 	}, [scrolledToEnd]);
 
+	// A phone turned on its side or upright changes which region scrolls. The
+	// new one starts wherever the browser put it, which is no scroll of the
+	// reader's, and a reader at the end is still at the end.
+	//
 	// A layer that rises takes the reader's last scroll with it: the browser
 	// reports a scroll a frame later, and under the layer no scroll is heard.
 	//
 	// Where the layer's going puts the page's end back, the rows glide there
 	// from where they stood, as they do for a line that lands. This runs before
-	// the effect that answers `stood`, so each row is read where it ends. A
-	// conversation first shown under the layer is placed with no travel, since
-	// the reader never saw it anywhere else. One that arrives as the layer
-	// goes owes nothing: what was owed was the last one's, and arriving
-	// places this one.
+	// the effect that answers `stood`, so each row is read where it ends. Only
+	// the conversation on show since the layer rose glides: one shown under
+	// the layer is placed with no travel, since the reader never saw it
+	// anywhere else, or saw it where another left the page. One that arrives
+	// as the layer goes owes nothing: what was owed was the last one's, and
+	// arriving places this one.
 	const wasCovered = useRef(false);
 	const coveredOver = useRef<string | null>(null);
+	const scrolled = useRef<Element | null>(null);
 	useLayoutEffect(() => {
 		const e = scroller();
+		const last = scrolled.current;
+		scrolled.current = e;
+		if (e && last !== null && last !== e) {
+			keepLatestInView();
+			lastTop.current = e.scrollTop;
+		}
 		if (!wasCovered.current && covered) {
 			coveredOver.current = seen.current.key;
 			if (e && e.scrollTop !== lastTop.current) heard(e);
@@ -279,8 +291,8 @@ export function Stream(
 
 	// One listener for both scroll regions. It records where this conversation has
 	// been left and whether the reader is still at the end. Under a layer the
-	// page moves only when the browser clamps it to a shorter conversation, and
-	// that is not the reader's doing.
+	// reader cannot scroll the page, so a move there is the browser's, as
+	// when it clamps the page to a shorter conversation.
 	useLayoutEffect(() => {
 		const onScroll = () => {
 			const e = scroller();
@@ -333,6 +345,7 @@ export function Stream(
 			// conversation left at its end follows the lines that land in it.
 			pinned.current = saved === undefined || readingEnd(fromEnd(e, saved), false);
 			owed.current = null;
+			if (coveredNow.current) coveredOver.current = null;
 			if (saved === undefined) toEnd(e);
 			else if (coveredNow.current) owed.current = saved;
 			else e.scrollTop = saved;

@@ -15,12 +15,15 @@
 // lands. Back at the end, a draft that grows by lines moves the log up with
 // it, so the newest line stays clear of the field.
 //
-// On a phone the page is the scroll region, and a sheet drawn over it must not
+// On a phone the page is the scroll region, and a layer drawn over it must not
 // have the page scrolled under it. The last scene covers the page with
-// Settings while lines land, and then while another conversation is shown.
-// The page stays where it was, and when the sheet goes it ends at its foot
-// with its rows traveling there. A conversation the reader had left away from
-// its end comes back where they left it.
+// Settings, the members sheet and the room list while lines land, and shows
+// other conversations under them. The page stays where it was. When the layer
+// goes, the conversation that was on show ends at its foot with its rows
+// traveling there, and one shown under the layer or opened from the list is
+// placed with no travel. A conversation the reader had left away from its end
+// comes back where they left it, and so does a scroll made as the layer rose.
+// A phone turned upright under Settings still follows its end.
 
 import type { Browser, Page } from "playwright";
 import { describePresence } from "../../lib/text/admission.ts";
@@ -433,6 +436,88 @@ async function phoneUnderSheet(browser: Browser, port: number): Promise<void> {
 					.evaluate(() => document.documentElement.scrollHeight - innerHeight)}px`,
 			)
 		);
+
+		// The room list covers the page as a sheet does. A room opened from it
+		// arrives as the list goes, so none of its rows travel from where the
+		// conversation before it left the page. The room is left a short glide
+		// from that place, so a row that did travel would show.
+		await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
+		await atFoot(phone, READER);
+		await twoFrames(phone);
+		const foot = await phone.evaluate(() => scrollY);
+		const left = foot + 300;
+		await phone.evaluate((room) => {
+			const rows = [...document.querySelectorAll<HTMLElement>("#roomList .room-open")];
+			rows.find((row) => row.querySelector(".rname-text")?.textContent === room)?.click();
+		}, PHONE_ROOM);
+		await phone.waitForFunction(
+			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
+			PHONE_ROOM,
+			{ timeout: 30_000 },
+		);
+		await phone.evaluate((top) => globalThis.scrollTo(0, top), left);
+		await phone.waitForFunction((top) => scrollY === top, left, { timeout: 10_000 }).catch(() =>
+			fail(`the room is too short to be left ${left}px down`)
+		);
+		await twoFrames(phone);
+		await phone.evaluate(() => document.querySelector<HTMLElement>("#dmList .dm-open")?.click());
+		await phone.waitForFunction(
+			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
+			TALKER,
+			{ timeout: 30_000 },
+		);
+		await atFoot(phone, READER);
+		await twoFrames(phone);
+		await phone.click("#roomsRailToggle");
+		await phone.waitForSelector(".app.show-list");
+		const listed = await phone.evaluate(() => scrollY);
+		await say(talker, tall("a line under the list"));
+		await awaitBubble(phone, "a line under the list", READER);
+		await twoFrames(phone);
+		const underList = await phone.evaluate(() => scrollY);
+		if (underList !== listed) fail(`the page was scrolled from ${listed} to ${underList} under the room list`);
+		await rowsAtRest(phone, READER);
+		await holdMoves(phone, true);
+		await phone.locator("#roomList .room-open").filter({ hasText: PHONE_ROOM }).click();
+		await phone.waitForFunction(
+			(name) => document.getElementById("roomName")?.textContent?.trim() === name,
+			PHONE_ROOM,
+			{ timeout: 30_000 },
+		);
+		await twoFrames(phone);
+		const opened = await rowTravels(phone);
+		if (opened.length > 0) fail(`a room opened from the list traveled into place: ${JSON.stringify(opened)}`);
+		await holdMoves(phone, false);
+		const back = await phone.evaluate(() => scrollY);
+		if (Math.abs(back - left) > 1) fail(`a room left ${left}px down came back at ${back}px from the list`);
+
+		// A phone turned on its side has room for the wide layout, where the
+		// conversation scrolls in a region of its own. A reader at the end is
+		// at the end of whichever region scrolls, and turning the phone
+		// upright under Settings is no scroll of theirs.
+		await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
+		await atFoot(phone, READER);
+		await twoFrames(phone);
+		await phone.setViewportSize({ width: 900, height: 414 });
+		await phone.waitForFunction(
+			() => {
+				const region = document.querySelector(".log-scroll");
+				return region != null && region.scrollHeight > region.clientHeight &&
+					region.scrollHeight - region.scrollTop - region.clientHeight <= 2;
+			},
+			undefined,
+			{ timeout: 10_000 },
+		).catch(() => fail("a reader at the end did not stay there when the phone was turned on its side"));
+		await twoFrames(phone);
+		await phone.click("#settingsBtn");
+		await phone.locator("#settingsTitle").waitFor();
+		await phone.setViewportSize({ width: 360, height: 640 });
+		await phone.waitForFunction(() =>
+			document.documentElement.scrollHeight > document.documentElement.clientHeight
+		);
+		await twoFrames(phone);
+		await closeSheet(phone);
+		await atFoot(phone, READER);
 	} finally {
 		for (const tab of [phone, talker]) await tab.context().close();
 	}
