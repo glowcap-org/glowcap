@@ -9,7 +9,7 @@ import { Activity } from "./activity.ts";
 import { readColors } from "../gpu/color.ts";
 import { FrameGate, keepOnPageDevice } from "../gpu/device.ts";
 import { grow, type Links, linksOf, type Network, READING } from "./network.ts";
-import { modalCoversGround, onOpenGround } from "./open_ground.ts";
+import { onOpenGround } from "./open_ground.ts";
 import { runAlong, TRAIL, WAVE_BAND, WAVE_REACH, WAVE_SPEED, waveAlong } from "./light.ts";
 import { GroundRenderer, type PlaneLook, type Sheet } from "./renderer.ts";
 import { RUN_SLOTS, WAVE_SLOTS } from "./shader.ts";
@@ -266,10 +266,6 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	// light canvas is left empty when it rests.
 	const frame = (now: number) => {
 		if (renderer === null || device === null || focus === null) return false;
-		// A dialog covers the ground, so no frame is drawn and none is asked
-		// for. Waves and runs alight stay where they are until the dialog
-		// closes and `uncover` asks for the frame that draws them on.
-		if (modalCoversGround()) return false;
 		// The light waits a display frame for the device rather than queue
 		// behind it. Asking again is the same as still being busy.
 		if (gate.busy) return true;
@@ -394,7 +390,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	};
 
 	const pulse = () => {
-		if (!lively() || renderer === null || modalCoversGround()) return;
+		if (!lively() || renderer === null) return;
 		const net = focus!;
 		const end = outskirt(net, RUN_WIDTH);
 		if (end < 0 || net.reach[end] < RUN.shortest) return;
@@ -410,7 +406,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	// A small wave that starts by itself, dimmer and shorter than one from a
 	// touch. Seeing one is how a reader learns that touching makes one.
 	const flicker = () => {
-		if (!lively() || modalCoversGround()) return;
+		if (!lively()) return;
 		const from = outskirt(focus!, FLICKER_WIDTH);
 		if (from >= 0) startWave(focus!, from, 220 + Math.random() * 160, 0.55);
 	};
@@ -556,7 +552,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 			breathe(performance.now());
 		},
 	});
-	rebuild(arrival && activity.active && !modalCoversGround());
+	rebuild(arrival && activity.active);
 	activity.scheduleAmbient(arrival ? GROW_MS + COOL_MS + 400 : 1200);
 
 	const arriving = {
@@ -581,7 +577,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		dimmed = false;
 		activity?.setDimmed(false);
 		const from = halt();
-		const growing = lively() && !modalCoversGround();
+		const growing = lively();
 		if (growing) replay();
 		fadeTo(from, 1, arriving);
 		activity?.scheduleAmbient(growing ? GROW_MS + COOL_MS + 400 : 1200);
@@ -604,11 +600,6 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	addEventListener("resize", onResize);
 	addEventListener("pointermove", hover, { passive: true });
 	addEventListener("pointerdown", touch, { passive: true });
-	// A dialog's `close` does not bubble, so it is heard on the way down.
-	const uncover = (e: Event) => {
-		if (e.target instanceof HTMLDialogElement) wake();
-	};
-	document.addEventListener("close", uncover, true);
 	if (drifts) {
 		addEventListener("scroll", onScroll, { passive: true });
 		still.addEventListener("change", lift);
@@ -628,7 +619,6 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 			removeEventListener("resize", onResize);
 			removeEventListener("pointermove", hover);
 			removeEventListener("pointerdown", touch);
-			document.removeEventListener("close", uncover, true);
 			removeEventListener("scroll", onScroll);
 			still.removeEventListener("change", lift);
 			cancelAnimationFrame(liftFrame);

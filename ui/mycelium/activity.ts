@@ -1,6 +1,21 @@
 // Mycelium's drawing and recurring light share one activity lifetime.
-// Hidden pages, reduced motion, and device loss cancel every scheduled tick.
-// Dimming stops ambient light and breathing but keeps pointer responses.
+// Hidden pages, reduced motion, a modal dialog over the ground, and device
+// loss cancel every scheduled tick. Dimming stops ambient light and breathing
+// but keeps pointer responses.
+// One MutationObserver watches every `open` attribute in the document, so
+// each `<details>` toggle costs one selector query. While a modal dialog is
+// open it also watches for removed nodes, and with none open it watches only
+// attributes, so page changes cost nothing. Under a dialog each batch of
+// page changes costs one query.
+
+/** Whether this browser answers `:modal`. Without it the selector throws,
+ * so there the ground is never covered. */
+const HAS_MODAL = typeof CSS !== "undefined" && CSS.supports("selector(:modal)");
+
+/** A modal dialog owns the viewport, including its unpainted backdrop. */
+function modalOpen(): boolean {
+	return document.querySelector("dialog:modal") !== null;
+}
 
 interface Effects {
 	ready(): boolean;
@@ -15,6 +30,8 @@ export class Activity {
 	readonly #motion = matchMedia("(prefers-reduced-motion: reduce)");
 	#stopped = false;
 	#dimmed = false;
+	#covered = false;
+	readonly #dialogs: MutationObserver | undefined;
 	#frame = 0;
 	#ambient: ReturnType<typeof setTimeout> | undefined;
 	#breathing: ReturnType<typeof setTimeout> | undefined;
@@ -22,10 +39,32 @@ export class Activity {
 	constructor(private readonly effects: Effects) {
 		document.addEventListener("visibilitychange", this.refresh);
 		this.#motion.addEventListener("change", this.refresh);
+		if (HAS_MODAL) {
+			this.#covered = modalOpen();
+			this.#dialogs = new MutationObserver(this.#reread);
+			this.#watch();
+		}
 	}
 
+	#watch(): void {
+		this.#dialogs?.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["open"],
+			subtree: true,
+			childList: this.#covered,
+		});
+	}
+
+	readonly #reread = () => {
+		const covered = modalOpen();
+		if (covered === this.#covered) return;
+		this.#covered = covered;
+		this.#watch();
+		this.refresh();
+	};
+
 	get active(): boolean {
-		return !this.#stopped && !document.hidden && !this.#motion.matches && this.effects.ready();
+		return !this.#stopped && !document.hidden && !this.#covered && !this.#motion.matches && this.effects.ready();
 	}
 
 	readonly refresh = () => {
@@ -88,5 +127,6 @@ export class Activity {
 		clearTimeout(this.#ambient);
 		document.removeEventListener("visibilitychange", this.refresh);
 		this.#motion.removeEventListener("change", this.refresh);
+		this.#dialogs?.disconnect();
 	}
 }

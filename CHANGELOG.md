@@ -22,7 +22,8 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
-- On a phone, the Rooms header stays in place while the room list is open. The animated background no longer moves behind an open dialog.
+- On a phone, the Rooms header stays in place while the room list is open.
+- The animated background rests behind an open dialog and takes no pointer input through it.
 
 ## [0.1.10] - 2026-12-11
 

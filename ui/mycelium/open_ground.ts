@@ -22,32 +22,16 @@ const KEEP_MS = 150;
 // them. The reference is weak, so a removed element is not held.
 let last: { el: WeakRef<Element>; at: number; open: boolean } | null = null;
 
-/** Whether this browser answers `:modal`. A browser without it throws a
- * SyntaxError from the selector, so there the ground is never covered. */
-const HAS_MODAL = typeof CSS !== "undefined" && CSS.supports("selector(:modal)");
-
-/** A native modal owns the viewport, including its unpainted backdrop. One
- * selector query on the document, run on every pointer move and animation
- * frame while the ground is lively. It sees a modal `<dialog>` in the
- * document, not one in a shadow root and not a popover. */
-export function modalCoversGround(): boolean {
-	return HAS_MODAL && document.querySelector("dialog:modal") !== null;
-}
-
 /** Whether a pointer over `target` is over open ground. Anything a reader
  * can act on, any text, and any surface that paints a background is the
  * page's. A layout box that paints nothing and holds no text of its own is
- * ground. The element checks come first, and the document-wide modal query
- * runs only for a target that would otherwise be open. Its cost and
- * boundary are `modalCoversGround`'s. */
+ * ground. */
 export function onOpenGround(target: EventTarget | null): boolean {
-	if (!(target instanceof Element)) return !modalCoversGround();
+	if (!(target instanceof Element)) return true;
 	const now = performance.now();
-	if (last !== null && last.el.deref() === target && now - last.at < KEEP_MS) {
-		return last.open && !modalCoversGround();
-	}
+	if (last !== null && last.el.deref() === target && now - last.at < KEEP_MS) return last.open;
 	last = { el: new WeakRef(target), at: now, open: isOpen(target) };
-	return last.open && !modalCoversGround();
+	return last.open;
 }
 
 function isOpen(target: Element): boolean {
