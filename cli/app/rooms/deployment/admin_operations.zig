@@ -256,13 +256,16 @@ fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config,
     return receipt(state, docker, member, name, message);
 }
 
+/// The settings every bot created by DM starts from. Creation is off without it.
+pub const creation_template = "bot-admin.env";
+
 pub const Target = struct {
     /// Empty when the retired directory holds no `project-id`, or one the
     /// controller cannot read. Removal deletes that file after every volume.
     project: []const u8,
     access: Mode,
-    /// Only `delete` reads it. A retired directory holds a grant already, and
-    /// is `unreadable` when its `project-id` cannot be read.
+    /// A retired directory holds a grant already, and is `unreadable` when
+    /// its `project-id` cannot be read.
     deletion: deletion.Grant,
     /// Deletion started and left `bots/.deleting-NAME`. Only `delete` applies.
     staged: bool = false,
@@ -345,7 +348,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
         );
         // Only an operator can supply a harness, model or permission. Never
         // copy an existing member's secrets, home or Compose override.
-        const template = try state.read("bot-admin.env") orelse return "Creation is disabled. Ask the host operator to install bot-admin.env.";
+        const template = try state.read(creation_template) orelse return "Creation is disabled. Ask the host operator to install bot-admin.env.";
         if (template.len == 0) return "The host operator must configure bot-admin.env before creating bots.";
         try members.agentDockerfile(state);
         try enroll(state, name, template, cmd.role);

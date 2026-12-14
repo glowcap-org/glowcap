@@ -288,7 +288,7 @@ A previous proposal contains `action`, `name` and `role`. Optional text can be e
 
 Read `tools` on every call. It lists the names available for ordinary changes in `active`, for restoration in `archived`
 and for permanent deletion in `delete`. The flags `create` and `check` allow creation and one lookup respectively.
-After a lookup, `check` becomes false. When `tools` is null, only `SAY` is available.
+After a lookup, `check` becomes false. `tools` is null when the lists do not fit in the request. The controller still accepts a proposal for a bot it manages, so act only on a name the owner gave.
 
 Write one line to standard output within 60 seconds.
 

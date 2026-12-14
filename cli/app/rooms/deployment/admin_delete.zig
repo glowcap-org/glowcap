@@ -65,11 +65,16 @@ pub const Grant = union(enum) { granted, not_granted: Reason, unreadable };
 /// project in by writing its own project-id to admin-delete. A trailing
 /// newline from `echo` is part of the file, never of the id. A file the host
 /// leaves unreadable to the controller, or one past the read limit, makes
-/// only this bot undeletable.
-pub fn granted(state: Config, member: Config) !Grant {
+/// only this bot undeletable. So does any other failure to read its files,
+/// which the host log names, because every request reads this grant.
+pub fn granted(state: Config, member: Config) error{ Canceled, OutOfMemory }!Grant {
     return check(state, member) catch |err| switch (err) {
+        error.Canceled, error.OutOfMemory => |fatal| fatal,
         error.AccessDenied, error.PermissionDenied, error.StreamTooLong => .unreadable,
-        else => err,
+        else => |unread| {
+            log.err(state.io, "cannot read {s} for its deletion grant ({s})", .{ member.path, @errorName(unread) });
+            return .unreadable;
+        },
     };
 }
 

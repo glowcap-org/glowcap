@@ -192,6 +192,7 @@ def admin_plans(deploy, case):
     planner = deploy.scratch / "proposal fixture"
     # Escaping this valid message leaves room for only part of the context.
     follow_up = "What if I change my mind? " + '"' * 1930
+    crowded = "Please stop iris for now. " + '"' * 1930
     responses = {
         "Can you make me a writer?": "PLAN create quill as Draft notes.",
         "Actually, just summarize.": "PLAN create quill as Summarize notes.",
@@ -200,6 +201,8 @@ def admin_plans(deploy, case):
         "I need someone to check the docs.": "PLAN create wren as Review the docs.",
         "Yes, go ahead. I don't need the files.": "PLAN remove wren",
         follow_up: "SAY You can restore wren later.",
+        crowded: "PLAN stop iris",
+        "Stop yourself.": "PLAN stop bot-admin",
     }
     planner.write_text(
         f"#!{sys.executable}\n"
@@ -242,15 +245,25 @@ def admin_plans(deploy, case):
             line(37, "tear it down"),
             line(38, "Yes, go ahead. I don't need the files."),
             line(39, follow_up),
-            line(40, "cancel"),
-            line(41, "stop bot-admin"),
-            line(42, "confirm"),
+            line(40, crowded),  # The same context as the follow-up, so its tools do not fit either.
+            line(41, "cancel"),
+            line(42, "Stop yourself."),
+            line(43, "cancel"),
+            line(44, "stop bot-admin"),
+            line(45, "confirm"),
         ],
     )
     replies, lifecycle, calls = run_admin(deploy, case, planner)
     requests = [json.loads(row) for row in planner.with_suffix(".jsonl").read_text().splitlines()]
     assert [request["message"] for request in requests if request["observation"] is None] == list(responses)
     assert len(requests) == len(responses) + 1
+    # A planner whose tools did not fit still proposes for a bot the owner named, and it can propose stopping the controller.
+    assert requests.pop()["message"] == "Stop yourself."
+    assert requests.pop()["tools"] is None
+    assert "stop iris" in replies[40] and "Should I go ahead?" in replies[40], replies
+    assert (
+        "stop bot-admin" in replies[42] and "couldn’t make a plan" not in replies[42] and "Cancelled" in replies[43]
+    ), replies
     assert requests[0]["previous"] is None and "iris" in requests[0]["bots"]
     assert "scout · unavailable" in requests[0]["bots"]
     assert requests[1]["previous"] == {"action": "create", "name": "quill", "role": "Draft notes."}
@@ -280,7 +293,7 @@ def admin_plans(deploy, case):
         assert request["previous"] == {"action": "remove", "name": "wren", "role": ""}
     assert "remove wren" in replies[37] and "permanently" in replies[38]
     assert "restore wren later" in replies[39] and "archive wren" in replies[39]
-    assert "Cancelled" in replies[40]
+    assert "Cancelled" in replies[41]
     assert not (root / "quill").exists() and not (root / "stray").exists()
     assert (root / "wren/instructions/role.md").read_text() == "Explain the findings.\n\nInclude next steps."
     assert (root / "wren/admin-access").read_text().strip() == "managed"
@@ -291,7 +304,7 @@ def admin_plans(deploy, case):
         (29, "wren", "up"),
         (31, "wren", "stop"),
         (31, "wren", "up"),
-        (42, "bot-admin", "down"),
+        (45, "bot-admin", "down"),
     ], lifecycle
 
 

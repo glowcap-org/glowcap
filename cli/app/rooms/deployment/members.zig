@@ -312,7 +312,7 @@ pub fn occupied(state: Config, name: []const u8) !bool {
 
 /// The names whose deletion started and did not finish, in order.
 pub fn staged(state: Config) ![]const []const u8 {
-    const dir = state.dir.openDir(state.io, "bots", .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
+    const dir = state.dir.openDir(state.io, "bots", .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return &.{},
         else => return err,
     };

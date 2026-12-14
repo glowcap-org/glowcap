@@ -67,6 +67,13 @@ def named_members(deploy):
     assert status.index("editor") < status.index("scout")
     assert "bot: Up 2 hours (unhealthy)" in status and "Exited" not in status, status
     assert status.count("stopped") == 3 and "foreign-marker" not in status
+    # An operator can keep `bots` on another disk behind a link.
+    disk = deploy.workspace / "bots-disk"
+    root.rename(disk)
+    root.symlink_to(disk, target_is_directory=True)
+    assert call("bots", "status", env={"MEMBER_ROWS": statuses, "MEMBER_ONEOFF_ROW": oneoff}).stdout == status
+    root.unlink()
+    disk.rename(root)
     call("bots", "down", "editor")
     inspect_start = len(deploy.log.read_text())
     report = json.loads(call("bots", "inspect", "scout").stdout)
