@@ -14,7 +14,7 @@ const operations = @import("admin_operations.zig");
 const erase = @import("admin_erase.zig");
 const deletion = @import("admin_delete.zig");
 const planner = @import("admin_planner.zig");
-const help = "I manage this deployment’s bots. Send list to see them, status NAME to check one or history for recent results. I can create NAME as ROLE, give NAME NOTE, replace a role with role NAME as ROLE, start, stop, restart, remove or restore a bot. Removal archives the bot. For permanent deletion use delete NAME and confirm with the code I send.";
+const help = "I manage this deployment’s bots. Send list to see them, status NAME to check one or history for recent results. I can create NAME as ROLE, give NAME NOTE, replace a role with role NAME as ROLE, start, stop, restart, remove or restore a bot. Removal archives the bot. For permanent deletion use delete NAME and confirm with the code I send. Start each command with a lowercase word.";
 // Confirmation belongs to one opening and expires with the process.
 // Keep at most one challenge, independent of the per-poll arena.
 const Challenge = struct {
@@ -173,7 +173,7 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
             .not_granted => |reason| {
                 log.err(state.io, "refused to delete {s}: {s}", .{ cmd.name, reason.found() });
                 const requires = "Permanent deletion requires " ++ deletion.requires ++ ", which the host operator sets up. ";
-                return inbox.reply(req.dm, if (item.access == .archived) requires ++ "This bot stays archived." else requires ++ "I can archive this bot instead.");
+                return inbox.reply(req.dm, if (item.access == .archived) requires ++ "This bot stays archived." else try gpa.print(requires ++ "Send remove {s} to archive it instead.", .{cmd.name}));
             },
         };
         project = item.project;

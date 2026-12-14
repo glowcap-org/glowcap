@@ -242,8 +242,9 @@ def retry_words(deploy, case):
             line(570, "confirm"),
             line(571, "delete iris"),
             line(572, "confirm"),
-            line(573, "stop bot-admin"),
-            line(574, "confirm"),
+            line(573, "help"),
+            line(574, "stop bot-admin"),
+            line(575, "confirm"),
         ],
     )
     replies, lifecycle, calls = run_admin(deploy, case)
@@ -257,6 +258,7 @@ def retry_words(deploy, case):
     assert "the request" not in replies[564] + replies[566], replies
     unstopped = "I couldn't stop iris, so I removed nothing. Send list to check it, then send delete iris again."
     assert unstopped in replies[572] and "couldn't confirm completion" not in replies[572], replies
+    assert "use delete NAME" in replies[573] and "Start each command with a lowercase word." in replies[573], replies
     assert not removals(calls) and case["removed"] == gone, calls
     assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
     # The only stop the controller tried is the one Compose refused.
@@ -443,7 +445,7 @@ def archived_without_grant(deploy, case):
     requires = (
         "Permanent deletion requires a host grant and standard private storage, which the host operator sets up. "
     )
-    assert replies[603].strip() == requires + "I can archive this bot instead.", replies
+    assert replies[603].strip() == requires + "Send remove iris to archive it instead.", replies
     assert "iris" in replies[605] and "Archived iris" in replies[605], replies
     assert replies[606].strip() == requires + "This bot stays archived.", replies
     assert not removals(calls) and case["removed"] == gone, calls
