@@ -24,7 +24,7 @@ Releases before 0.1.7 are in the
 
 - On a phone, the Rooms header stays in place while the room list is open.
 - The animated background on the site and in Rooms rests behind a modal dialog and takes no pointer input through it.
-- On a phone, a conversation and an agent's steps no longer jump while a reply arrives, and the page behind an open sheet or the room list stays put. Turning the phone keeps the line you were reading. On any screen, a row that moves a long way takes longer to glide there. Step text that fits no longer shows a fading edge.
+- On a phone, a conversation and an agent's steps no longer jump while a reply arrives, and the page behind an open sheet or the room list stays put. A turn of the phone that switches between the phone and wide layouts keeps the line you were reading. On any screen, a row that moves a long way takes longer to glide there. Step text that fits no longer shows a fading edge.
 
 ## [0.1.10] - 2026-12-11
 

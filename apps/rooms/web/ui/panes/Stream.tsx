@@ -252,13 +252,14 @@ export function Stream(
 		if (pinned.current) setShowJump(false);
 	}, [scrolledToEnd]);
 
-	// A phone turned on its side or upright changes which region scrolls. The
-	// new one starts wherever the browser put it, which is no scroll of the
-	// reader's. A reader at the end is still at the end, and one reading
-	// earlier lines is put back on the line they were on. When that line has
-	// left the log, or no scroll here ever said where they were, the page has
-	// no place to put back, so they arrive at the end as at a conversation
-	// they have not read.
+	// A phone turned across the width where the layout changes swaps which
+	// region scrolls. A turn that stays inside one layout keeps its region,
+	// and nothing here runs. The new region starts wherever the browser put
+	// it, which is no scroll of the reader's. A reader at the end is still at
+	// the end, and one reading earlier lines is put back on the line they
+	// were on. When that line has left the log, or no scroll here ever said
+	// where they were, the page has no place to put back, so they arrive at
+	// the end as at a conversation they have not read.
 	//
 	// A layer that rises takes the reader's last scroll with it: the browser
 	// reports a scroll a frame later, and under the layer no scroll is heard.
