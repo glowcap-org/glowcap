@@ -98,6 +98,41 @@ def refused_rename(deploy, case):
     shutil.rmtree(root / "iris")
 
 
+def unsynced_rename(deploy, case):
+    """A rename the controller cannot make durable removes no volume, and a later session finishes the deletion."""
+    if skipped_as_root("unsynced_rename", "root reads a directory with no read bit"):
+        return
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 450)
+    gone = list(case["removed"])
+    # Mode 0o300 lets the rename succeed and refuses the read the directory sync needs.
+    case.update(
+        lock_after_stop=dict(path=str(root), mode=0o300),
+        inbox=[line(453, "delete iris"), line(454, "confirm"), line(455, "stop bot-admin"), line(456, "confirm")],
+    )
+    try:
+        replies, _, calls = run_admin(deploy, case)
+    finally:
+        root.chmod(0o700)
+        case.pop("lock_after_stop")
+    assert "Deletion did not finish. Send list to check iris." in replies[454], replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    assert (root / ".deleting-iris").is_dir() and not (root / "iris").exists(), replies
+    case.update(
+        inbox=[
+            line(460, "list"),
+            line(461, "delete iris"),
+            line(462, "confirm"),
+            line(463, "stop bot-admin"),
+            line(464, "confirm"),
+        ]
+    )
+    replies, _, calls = run_admin(deploy, case)
+    assert "iris · deletion incomplete" in replies[460], replies
+    assert "Permanently deleted iris" in replies[462], replies
+    assert len(removals(calls)) == 3 and not (root / ".deleting-iris").exists(), calls
+
+
 def retry_words(deploy, case):
     """A deletion refused for a busy bot or a volume that changed names `delete iris` as the retry, since its code is spent."""
     root = deploy.workspace / "bots"
@@ -257,7 +292,7 @@ def host_files(deploy):
 
 
 def bot_activity(deploy):
-    """The bot works, starts or loses a volume while its deletion is checked, and nothing is removed."""
+    """The bot works, starts or loses a volume while its deletion is checked, or its retirement is not durable, and nothing is removed."""
     case = neighbor_case(deploy)
-    for scenario in (retry_words, restarted_during_check):
+    for scenario in (retry_words, restarted_during_check, unsynced_rename):
         scenario(deploy, case)
