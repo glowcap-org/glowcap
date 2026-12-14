@@ -19,6 +19,7 @@ Releases before 0.1.7 are in the
 
 - A Rooms bot that runs Pi reads the context files of its working directory, such as `AGENTS.md`, and with `--extensions installed` it loads prompt templates and follows Pi's own project trust for the files a working directory holds. Bot session scope accepts `--extensions installed` for Pi. To keep a bot from loading what you installed, use `--extensions none`. [What the agent loads](docs/rooms/bot.md#choosing-the-agent-and-its-permission)
 - Rooms can recover a pending bot question when you reconnect to a DM from a browser-owned or hosted workspace. This writes new private workspace records. Back up the Rooms session state before upgrading and restore the pre-upgrade backup if you need to run an older build.
+- A returning Rooms visit downloads about 9 KB less before it draws. What a conversation's card shows under its title loads when the card first opens.
 
 ### Fixed
 

@@ -33,6 +33,11 @@ export function loadSettingsSession() {
 	return import("./settings/Session.tsx").then((module) => ({ default: module.SessionSettings }));
 }
 
+/** The conversation card's body, which loads inside its open dialog. */
+export function loadConvBody() {
+	return import("./cards/ConvBody.tsx").then((m) => ({ default: m.ConvBody }));
+}
+
 export function loadOpsPage(): Promise<typeof import("./ops/OpsPage.tsx")> {
 	return import("./ops/OpsPage.tsx");
 }

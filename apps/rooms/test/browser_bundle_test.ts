@@ -38,6 +38,7 @@ const NAMED_CHUNKS = [
 	"LiveLine-",
 	"Holdings-",
 	"Session-",
+	"ConvBody-",
 ] as const;
 
 /** Payload ceilings protect the two waits visible on an ordinary visit: boot

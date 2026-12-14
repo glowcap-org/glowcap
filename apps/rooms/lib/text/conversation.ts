@@ -235,6 +235,9 @@ export const cannotSendJoining = "Joining this room…";
 
 /** Leaving a conversation from its card. */
 export const leaveDmAsk = "Close this conversation";
+/** The part of the conversation card that loads after its head. */
+export const convBodyPart = "conversation details";
+
 export const leaveRoomAsk = "Leave this room";
 export const leaveDmCommit = "Close";
 export const leaveRoomCommit = "Leave";

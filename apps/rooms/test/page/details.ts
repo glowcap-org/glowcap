@@ -140,6 +140,7 @@ export async function run(tab: Page): Promise<void> {
 	// ── The title is the way into this conversation ──────────────────────
 	await tab.click("#roomAbout");
 	await tab.waitForSelector("#convcardTitle").catch(() => fail("the room title did not open what is known about it"));
+	await tab.waitForSelector("#convcardShared").catch(() => fail("the conversation card body did not load"));
 	const about = await tab.evaluate(() => ({
 		title: document.getElementById("convcardTitle")?.textContent?.trim() ?? "",
 		shared: document.getElementById("convcardShared")?.textContent?.trim() ?? "",
