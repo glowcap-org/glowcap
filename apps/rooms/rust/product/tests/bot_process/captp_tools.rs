@@ -1,6 +1,7 @@
 //! A conversation agent's MCP tools act in its own conversation, each tool
-//! enforces exactly the arguments its schema requires, and a call its client
-//! cancels stops waiting.
+//! enforces exactly the arguments its schema requires, a call its client
+//! cancels stops waiting, and a call that outlives its turn answers that the
+//! turn changed.
 use super::captp::World;
 use super::mcp::Client;
 use super::rig::eventually;
@@ -106,6 +107,50 @@ fn a_cancelled_tool_call_stops_waiting_and_answers_without_sending() {
 		0,
 		"the cancelled call never sent"
 	);
+	world.finish();
+}
+
+/// A call whose turn file names another generation by the time it ends
+/// answers that the turn changed in place of its result, which may belong to
+/// another audience. The call is held after its claim, the turn file is given
+/// a new generation, and the cancel ends the wait, so the reply is the one the
+/// second read of the turn file decides.
+#[test]
+fn a_tool_call_that_outlives_its_turn_answers_that_the_turn_changed() {
+	let world = World::new("bot-changed-tool");
+	let bot = world.serve();
+	let (file, conversation) = held_turn(&world);
+	let mut client = Client::start_in_at(&world.rig.dir, &file, &conversation, "hold-note");
+	client.request("tools/list", json!({}));
+	let call = client.send(
+		"tools/call",
+		json!({"name":"say","arguments":{"text":"said as the turn changed"}}),
+	);
+	eventually("the call to hold its claim", || {
+		world.rig.dir.join("note-held").exists().then_some(())
+	});
+	let listed = std::fs::read(&file).unwrap();
+	let mut renewed: Value = serde_json::from_slice(&listed).unwrap();
+	let generation = renewed["generation"].as_str().unwrap().to_owned();
+	renewed["generation"] = json!(format!("{generation}-renewed"));
+	let beside = file.with_extension("renewed");
+	std::fs::write(&beside, renewed.to_string()).unwrap();
+	std::fs::rename(&beside, &file).unwrap();
+	client.notify("notifications/cancelled", json!({"requestId": call}));
+	let answered = client.result(call);
+	assert_eq!(answered["isError"], true, "{answered}");
+	let refusal: Value = serde_json::from_str(text(&answered)).unwrap();
+	assert_eq!(refusal["error"]["class"], "uncertain", "{refusal}");
+	assert!(
+		refusal["error"]["message"].as_str().unwrap().contains("may have acted"),
+		"{refusal}"
+	);
+	std::fs::write(&beside, listed).unwrap();
+	std::fs::rename(&beside, &file).unwrap();
+	client.finish();
+	release(&world);
+	world.stopped(bot);
+	assert_eq!(world.count("direct", "said as the turn changed"), 0);
 	world.finish();
 }
 

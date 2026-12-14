@@ -245,7 +245,7 @@ Rooms offers its actions as a separate MCP server. The command
 It uses the bot’s current turn and does not open a listener or copy a session link.
 The general [Glowcap MCP server](../cli.md#use-glowcap-from-an-agent-mcp) has a separate CapTP catalog.
 
-Rooms adds this server to full-permission Codex runs, Pi versions with MCP registration, and ACP sessions that advertise stdio MCP.
+Rooms adds this server for a full-permission agent on Codex, on a Pi version with MCP registration, and in an ACP session that advertises stdio MCP.
 It leaves other servers under the agent’s existing [extension settings](#choosing-the-agent-and-its-permission).
 Direct Claude Code uses the shell commands below because its safe mode ignores MCP configuration.
 

@@ -311,9 +311,9 @@ fn hand_over(turn: &Turn, root: &std::path::Path, operation: &str) {
 }
 
 fn unwritten(turn: &Turn, root: &std::path::Path, operation: &str, error: &Error) {
-	// tolerant: a claim left as it was belongs to its verb until the turn
-	// stops running, and the serving loop then settles it from the session's
-	// list, so the action is never lost.
+	// tolerant: a claim left as it was becomes the serving loop's once its
+	// turn stops running or its verb's process is gone, and the loop settles
+	// it from the session's list, so the action is never lost.
 	turn.log(
 		&store::Log::in_directory(root),
 		&format!("{} could not settle its claim: {error}", words::action(operation)),

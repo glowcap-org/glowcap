@@ -17,8 +17,9 @@ impl Invocation {
 	}
 }
 
-/// What a call leaves after its verb's budget ends: admission, the verb's
-/// closing look at the session, and the write of its result.
+/// What a call needs beside its wait and its verb's budget: admission before
+/// the budget starts, the second read of the turn file, and the write of its
+/// result. The verb's closing look runs inside its budget.
 const RECEIPT_RESERVE_SECONDS: u64 = 20;
 /// The longest a queued call may wait for the server to reach it. A call that
 /// starts after this could outlast the client's tool timeout, so the server

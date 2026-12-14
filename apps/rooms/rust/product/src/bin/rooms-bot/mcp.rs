@@ -329,6 +329,8 @@ fn requests() -> Result<mpsc::Receiver<io::Result<Input>>, Error> {
 	std::thread::Builder::new()
 		.spawn(move || {
 			if let Err(error) = read(&send) {
+				// tolerant: the send fails only once the server has stopped
+				// reading requests, and then nothing is left to tell.
 				let _ = send.blocking_send(Err(error));
 			}
 		})

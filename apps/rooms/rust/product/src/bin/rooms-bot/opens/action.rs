@@ -20,8 +20,8 @@
 //! refused before anything is written or sent.
 //!
 //! One keeper settles an action at a time: its verb while the claim's turn
-//! runs, the loop from the moment the turn stops running, whoever wrote the
-//! claim. A claim with an outcome is never asked. [`holder`] judges a claim
+//! runs and the verb's process lives, and the loop from then on, whoever wrote
+//! the claim. A claim with an outcome is never asked. [`holder`] judges a claim
 //! with none by the process that wrote it. A shell-command verb is one process
 //! per command, so the loop reads its claim as cut once that process is
 //! definitely gone while the turn still runs: the harness ended the verb at its
@@ -231,6 +231,15 @@ struct Owners {
 	unjudged: Option<String>,
 }
 
+/// Log that the session's list decides an action whose claim is removed, and
+/// `why` the claim could not decide it.
+fn left(store: &Store, operation: &str, why: &str) {
+	store.log(&format!(
+		"{} {why}, so the session's list of held receipts decides it",
+		words::action(operation)
+	));
+}
+
 /// Read the owners. A claim whose turn stopped running, or that cannot be
 /// read, is removed and owns nothing, and a claim whose turn runs stays.
 fn owners(store: &Store, ledger: &RefCell<Ledger>, claims: Vec<Name>) -> Result<Owners, Error> {
@@ -263,18 +272,16 @@ fn owners(store: &Store, ledger: &RefCell<Ledger>, claims: Vec<Name>) -> Result<
 			Ok(Some(action)) => {
 				let unsettled = name.state != State::Live || action.held();
 				if ACTIONS.remove(root, &name)? && unsettled {
-					store.log(&format!(
-						"{} was left unsettled when its turn stopped running, so the session's list of held receipts decides it",
-						words::action(&name.operation)
-					));
+					left(
+						store,
+						&name.operation,
+						"was left unsettled when its turn stopped running",
+					);
 				}
 			}
 			Err(_) => {
 				if ACTIONS.remove(root, &name)? {
-					store.log(&format!(
-						"{} was left unsettled when its turn stopped running, so the session's list of held receipts decides it",
-						words::action(&name.operation)
-					));
+					left(store, &name.operation, "left a claim that could not be read");
 				}
 			}
 		}
