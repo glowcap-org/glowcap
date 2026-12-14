@@ -31,9 +31,9 @@ const LONGEST = 420;
 
 /** Something already on the page going to where the page now puts it by
  * `distance`. A near move (within `NEAR_MOVE`) takes the page's travel. A far move
- * takes longer and starts gently, so no frame carries more than a short step
- * of it and a reader follows it with the eye instead of seeing the page jump.
- * Its duration grows from the page's travel at `NEAR_MOVE`, so it is continuous. */
+ * takes longer and starts gently, so a reader follows it with the eye. Its
+ * duration grows from the page's travel at `NEAR_MOVE`, so it is continuous,
+ * and stops at `LONGEST`: a move past a few hundred pixels is a fast glide. */
 export function pace(distance: number): { duration: number; easing: string } {
 	const far = Math.abs(distance);
 	if (far <= NEAR_MOVE) return TRAVEL;

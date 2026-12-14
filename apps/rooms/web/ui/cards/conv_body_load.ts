@@ -1,6 +1,8 @@
 // How the conversation card's body arrives. The body is its own chunk, and
 // the card holds its load as state: not asked for, on its way, arrived, or
-// failed. The helpers decide each step and the hook runs them.
+// failed. The helpers decide each step and the hook runs them. React's `lazy`
+// keeps a rejected load for as long as the page lives, so a load the reader
+// can ask for again is held here.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { loadConvBody } from "../chunks.ts";
