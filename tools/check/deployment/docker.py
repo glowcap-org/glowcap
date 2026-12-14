@@ -10,19 +10,126 @@ def docker_fixture(scratch):
     docker.write_text(
         f"#!{sys.executable}\n"
         + """
-import hashlib, json, os, pathlib, signal, sys, time
+import hashlib, json, os, pathlib, shutil, signal, subprocess, sys, time
 a = sys.argv[1:]
 with open(os.environ['DOCKER_LOG'], 'a') as f:
     f.write(json.dumps(a) + '\\n')
 if a[:1] == ['compose'] and a[1:2] != ['version'] and 'EXPECT_SESSION_ENV_FILE' in os.environ:
     assert os.environ.get('GLOWCAP_ROOMS_SESSION_ENV_FILE') == os.environ['EXPECT_SESSION_ENV_FILE']
-if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
+if 'ADMIN_SCENARIO' in os.environ:
     scenario = pathlib.Path(os.environ['ADMIN_SCENARIO'])
     case = json.loads(scenario.read_text())
+    storage = case.get('storage', {}).get(str(case.get('current')))
+    removed = case.setdefault('removed', [])
+    def withdraw(default):
+        # The host removes the file at `grant_path`, or at `default` without one.
+        # `grant_text` makes it write that text there instead, and `grant_mode`
+        # makes it change that file's mode instead.
+        path = pathlib.Path(case.get('grant_path', default))
+        if 'grant_mode' in case: os.chmod(path, case['grant_mode'])
+        elif 'grant_text' in case: path.write_text(case['grant_text'])
+        else: path.unlink(missing_ok=True)
+    def present(name):
+        if name == case.get('gone', {}).get(str(case.get('current'))): return False
+        return name not in removed and name.rsplit('_', 1)[1] not in case.get('missing', [])
+    if a[:3] == ['volume', 'ls', '--quiet']:
+        # `ungrant_when` maps a request to the volume check that changes the
+        # file at `grant_path`: `before_stop` or `after_stop` of the bot.
+        late = case.get('ungrant_when', {}).get(str(case.get('current')))
+        if late == 'before_stop' and not case.get('stopped') or late == 'after_stop' and case.get('stopped'):
+            withdraw(case['grant_path'])
+        # `lock_after_stop` changes a mode once a volume check follows the stop.
+        lock = case.get('lock_after_stop')
+        if lock and case.get('stopped'):
+            os.chmod(lock['path'], lock['mode'])
+        for expr in a[4::2]:
+            value = expr.removeprefix('name=')
+            # Docker matches a name filter as a substring of each volume's name.
+            # The volumes are those in `held` and the one the filter names whole.
+            volumes = [name for name in case.get('held', []) if name not in removed]
+            if '_' in value and present(value) and value not in volumes: volumes.append(value)
+            for name in volumes:
+                if value in name: print(name)
+        sys.exit(0)
+    if a[:2] == ['volume', 'inspect']:
+        # `start_on_check` maps a request to a member that starts as its volumes are inspected.
+        started = case.get('start_on_check', {}).pop(str(case.get('current')), None)
+        if started:
+            case.setdefault('running', {})[started] = True
+            scenario.write_text(json.dumps(case))
+        if not all(present(name) for name in a[2:]):
+            print('Error: No such volume', file=sys.stderr)
+            sys.exit(1)
+        volumes = []
+        for name in a[2:]:
+            project, key = name.split('_')
+            labels = {'com.docker.compose.project': project, 'com.docker.compose.volume': key}
+            volumes.append(dict(Name=name, Driver='local', Options=None, Labels=labels))
+        # `vanished` takes the last volume away between listing and inspecting. Docker
+        # then prints the volumes it found, fails, and lists one fewer for this request.
+        if storage == 'vanished':
+            case.setdefault('gone', {})[str(case.get('current'))] = volumes.pop()['Name']
+            scenario.write_text(json.dumps(case))
+            print(json.dumps(volumes))
+            print('Error response from daemon: get volume: no such volume', file=sys.stderr)
+            sys.exit(1)
+        if storage == 'wrong-label':
+            volumes[-1]['Labels']['com.docker.compose.project'] = 'other'
+        print(json.dumps(volumes))
+        sys.exit(0)
+    if a[:2] == ['volume', 'rm']:
+        siblings = [name for name in removed if name.startswith(a[2].rsplit('_', 1)[0] + '_')]
+        # A hook runs one command while the controller holds the deployment lock.
+        hook = case.pop('rm_hook', None)
+        if hook:
+            env = {k: v for k, v in os.environ.items() if k != 'ADMIN_SCENARIO'}
+            hooked = subprocess.run(hook['argv'], env=env, capture_output=True, text=True, timeout=10)
+            pathlib.Path(hook['result']).write_text(json.dumps(dict(code=hooked.returncode, stderr=hooked.stderr)))
+        # `lost` refuses every removal. `partial` refuses after the first.
+        if storage == 'lost' or (storage == 'partial' and siblings):
+            sys.exit(1)
+        # `killed` ends the client before the first removal, as a timeout does.
+        if storage == 'killed' and not siblings:
+            os.kill(os.getpid(), signal.SIGKILL)
+        removed.append(a[2])
+        scenario.write_text(json.dumps(case))
+        # `rm_chmod` changes a mode once the named volume is gone.
+        after = case.get('rm_chmod')
+        if after and a[2].endswith('_' + after['after']):
+            os.chmod(after['path'], after['mode'])
+        sys.exit(0)
+    if a[:3] == ['ps', '--all', '--format'] and case.get('start_after_stop') and case.get('stopped'):
+        # `start_after_stop` names a member that starts as a volume check follows its stop.
+        case['running'][case['start_after_stop']] = True
+        scenario.write_text(json.dumps(case))
+        print(a[-1].split('=')[1].split('_')[0] + '!bot-1')
+        sys.exit(0)
+    if a[:3] == ['ps', '--all', '--format'] and storage == 'attached':
+        print(a[-1].split('=')[1].split('_')[0] + '!bot-1')
+        sys.exit(0)
+    # `shared` has a container Compose did not start hold a volume, as `docker run -v` leaves one.
+    if a[:3] == ['ps', '--all', '--format'] and storage == 'shared':
+        print('!stray')
+        sys.exit(0)
+if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
     project = pathlib.Path(a[a.index('--project-directory') + 1])
     member = project.name
     running = case.setdefault('running', {})
     current = case.get('current')
+    if a[-3:] == ['config', '--format', 'json']:
+        prefix = a[a.index('--project-name') + 1] + '_'
+        volumes = {}
+        services = {'bot': {'volumes': []}, 'member-session': {'volumes': []}}
+        for key, target in [('session-state','/session-state'), ('bot-state','/bot-state'), ('bot-home','/bot-state/home')]:
+            service = 'member-session' if key == 'session-state' else 'bot'
+            mount_type = 'bind' if storage == 'bind' else 'volume'
+            services[service]['volumes'].append(dict(source=key, target=target, type=mount_type))
+            volumes[key] = dict(name=prefix + key, external=storage == 'external')
+        # `extra` declares a named volume beyond the member's three.
+        if storage == 'extra':
+            volumes['cache'] = dict(name=prefix + 'cache', external=False)
+        print(json.dumps(dict(services=services, volumes=volumes)))
+        sys.exit(0)
     if a[-3:] == ['ps', '-q', 'bot']:
         if running.get(member): print('active')
         sys.exit(0)
@@ -32,10 +139,27 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
     if a[-3:] == ['bot', 'status', '--dir=/bot-state']:
         assert running[member]
         busy = int(current in case['busy'])
-        print(json.dumps(dict(running=True, status=dict(open_turns=busy, sending=0, queued=0))))
+        # `unreported` maps a request to the one status read, counted from 1,
+        # that the bot does not report as running.
+        reads = case.setdefault('status_reads', {})
+        reads[str(current)] = reads.get(str(current), 0) + 1
+        scenario.write_text(json.dumps(case))
+        reports = case.get('unreported', {}).get(str(current)) != reads[str(current)]
+        print(json.dumps(dict(running=reports, status=dict(open_turns=busy, sending=0, queued=0))))
         sys.exit(0)
     if ('up' in a and a[-1] == 'bot') or a[-2:] == ['stop', 'bot'] or 'down' in a:
+        # `down_fails` lists the requests whose `down` Compose refuses, with the bot still up.
+        if 'down' in a and current in case.get('down_fails', []):
+            print('Error response from daemon: network has active endpoints', file=sys.stderr)
+            sys.exit(1)
         running[member] = 'up' in a
+        # `ungrant_when` maps a request to `down`: the host changes the file
+        # while the bot stops. It is `admin-delete` unless `grant_path` names one.
+        when = case.get('ungrant_when', {}).get(str(current))
+        if when == 'down' and 'down' in a:
+            withdraw(project / 'admin-delete')
+        if 'down' in a:
+            case['stopped'] = True
         if current in case.get('revoke', []):
             (project / 'admin-access').unlink()
         if current in case.get('started_without_receipt', []) and running[member]:
@@ -52,6 +176,9 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
             elif member == 'bot-admin':
                 print(json.dumps(case['admin']))
             else:
+                # `swap_on_lookup` maps a request to a bot the host replaces while its rooms are read.
+                if case.get('swap_on_lookup', {}).get(str(case.get('current'))) == member:
+                    (project / 'project-id').write_text('b' * 32)
                 rooms = [dict(kind='room', name='workshop', seat='seat-token'),
                          dict(kind='room', name='departed', seat=None),
                          dict(kind='direct', peer='private-peer')]
@@ -67,12 +194,25 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
             notice = row['event']['notice']
             if notice['text'] == 'confirm':
                 notice['text'] += ' ' + case['code']
+            # A phone capitalizes the first word and may capitalize the code.
+            if notice['text'] == 'Confirm':
+                notice['text'] += ' ' + case['code'].upper()
             print(json.dumps(dict(ok=True, gap=None, pending=[row])))
             sys.exit(0)
         if verb == 'dismiss':
             row = case['inbox'].pop(0)
             assert '--id=' + str(row['id']) in a
             case['current'] = row['id']
+            rebind = case.get('rebind', {}).get(str(row['id']))
+            if rebind:
+                for marker in ('project-id', 'admin-delete'):
+                    (project.parent / rebind / marker).write_text('b' * 32)
+            # `on_dismiss` maps a request to files the host removes as it is read.
+            for path in case.get('on_dismiss', {}).get(str(row['id']), []):
+                (project.parent / path).unlink()
+            # `copy_on_dismiss` maps a request to directories the host copies as it is read.
+            for source, target in case.get('copy_on_dismiss', {}).get(str(row['id']), []):
+                shutil.copytree(project.parent / source, project.parent / target)
             check = case.get('before_approval', {}).get(str(row['id']))
             if check:
                 name, expected = check

@@ -5,6 +5,8 @@ const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
 const admin = @import("admin.zig");
 const child = admin.child;
+const deletion = @import("admin_delete.zig");
+const erase = @import("admin_erase.zig");
 const assignments = @import("admin_assignment.zig");
 const members = @import("members.zig");
 const policy = @import("admin_policy.zig");
@@ -12,9 +14,39 @@ const log = @import("../../../operability/log.zig");
 const eql = std.mem.eql;
 const busy = "This bot is busy. Wait for its work to finish and try again.";
 const unavailable = "I could not verify the bot is idle. Check list before retrying.";
-const Mode = enum { provisioning, managed, archived };
-const marker = "admin-access";
-const phase = "admin-state";
+pub const unknown = "Unknown bot. Send list to see managed names.";
+pub const Mode = enum { provisioning, managed, archived };
+pub const marker = "admin-access";
+pub const phase = "admin-state";
+pub const unreadable = "I couldn't read this bot's files, so I can't confirm it uses standard private storage. Nothing changed. Ask the host operator to check their permissions.";
+/// What `delete` answers when the controller cannot read what finishes or
+/// permits the deletion. A retired directory names the host remedy.
+pub fn unreadableWords(gpa: std.mem.Allocator, item: Target, name: []const u8) ![]const u8 {
+    if (!item.staged) return unreadable;
+    if (item.twin) return twinWords(gpa, name);
+    return gpa.print("I can't read the project recorded for {s}'s unfinished deletion, so I can't finish it. {s}", .{ name, try finishWords(gpa, item, name) });
+}
+
+/// The one remedy for a retired name: `delete` finishes it, unless the
+/// controller cannot read the retired record or a live directory of the same
+/// name exists, which only the host can settle.
+pub fn finishWords(gpa: std.mem.Allocator, item: Target, name: []const u8) ![]const u8 {
+    if (item.twin) return twinWords(gpa, name);
+    if (item.deletion == .unreadable) return gpa.print("The host operator can {s}", .{members.delete_on_host});
+    return sendDelete(gpa, name);
+}
+
+pub fn sendDelete(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
+    return gpa.print("Send delete {s} to finish it.", .{name});
+}
+
+/// A bot directory and a retired directory of one name: removing either one's
+/// volumes could destroy the other's data, so the controller removes nothing
+/// while both exist.
+fn twinWords(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
+    return gpa.print("A bot directory named {s} exists beside its unfinished deletion. I remove nothing while both exist. The host operator must finish or remove one of them, and can {s}", .{ name, members.delete_on_host });
+}
+
 const withdrawn = "The host changed this bot's management permissions. Send list to check.";
 
 fn mode(member: Config) !?Mode {
@@ -57,6 +89,7 @@ pub fn enroll(state: Config, name: []const u8, settings: ?[]const u8, role: []co
         try member.write("bot.env", template, true);
         try assignments.Assignment.replace(role).save(member);
         try member.write(phase, "provisioning", false);
+        try deletion.allow(member);
         try member.write(marker, "managed\n", false);
     } else try member.write("admin-inbox", "", false);
     try member.syncDirectory(".");
@@ -65,9 +98,9 @@ pub fn enroll(state: Config, name: []const u8, settings: ?[]const u8, role: []co
     try state.syncDirectory(".");
 }
 
-const Health = enum { stopped, busy, idle, unavailable };
+pub const Health = enum { stopped, busy, idle, unavailable };
 
-fn health(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
+pub fn health(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
     // tolerant: a failed probe blocks changes to this bot without hiding its peers.
     return probe(state, docker, member, name) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => return err,
@@ -91,17 +124,30 @@ fn probe(state: Config, docker: Docker, member: Config, name: []const u8) !Healt
     return if (s.open_turns != 0 or s.sending != 0 or s.queued != 0) .busy else .idle;
 }
 
+/// Appends the closing line and returns true once the reply holds as much as
+/// one Rooms message carries.
+fn full(out: *std.Io.Writer.Allocating) !bool {
+    if (out.written().len <= 8000) return false;
+    try out.writer.writeAll("More bots are managed here. Send status NAME to check one.");
+    return true;
+}
+
+/// Unfinished deletions come first, so the cap never hides one.
 pub fn list(state: Config, docker: Docker) ![]const u8 {
     var out: std.Io.Writer.Allocating = .init(state.gpa);
+    for (try members.staged(state)) |name| {
+        const item = try target(state, name) orelse continue;
+        if (try full(&out)) return out.written();
+        try out.writer.print("{s} · deletion incomplete. {s}\n", .{ name, try finishWords(state.gpa, item, name) });
+    }
     for (try members.inventory(state, false)) |name| {
+        // A live directory beside a retired one is listed above, as one name.
+        if (try members.deleting(state, name)) continue;
         const member = try child(state, name);
         defer member.dir.close(state.io);
         const access = try mode(member) orelse continue;
+        if (try full(&out)) return out.written();
         const status = if (access == .archived) "archived" else @tagName(try health(state, docker, member, name));
-        if (out.written().len > 8000) {
-            try out.writer.writeAll("More bots are managed here. Send status NAME to check one.");
-            break;
-        }
         try out.writer.print("{s} · {s}\n", .{ name, status });
     }
     if (out.written().len == 0) return "No managed bots. Send create NAME [as ROLE] to add one.";
@@ -210,11 +256,87 @@ fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config,
     return receipt(state, docker, member, name, message);
 }
 
+/// The settings every bot created by DM starts from. Creation is off without it.
+pub const creation_template = "bot-admin.env";
+
+pub const Target = struct {
+    /// Empty when the retired directory holds no `project-id`, or one the
+    /// controller cannot read. Removal deletes that file after every volume.
+    project: []const u8,
+    access: Mode,
+    /// A retired directory holds a grant already, and is `unreadable` when
+    /// its `project-id` cannot be read.
+    deletion: deletion.Grant,
+    /// Deletion started and left `bots/.deleting-NAME`. Only `delete` applies.
+    staged: bool = false,
+    /// `bots/NAME` exists beside `bots/.deleting-NAME`, so the host settles
+    /// the name. The deletion is `unreadable`, which blocks every effect.
+    twin: bool = false,
+    /// What keeps the controller from using the retired directory, for the host log.
+    fault: []const u8 = "",
+};
+
+/// The host log's line when `delete` meets a bot the controller may not or
+/// cannot delete. Other requests read the same state and log nothing.
+pub fn logRefusal(state: Config, item: Target, name: []const u8) void {
+    switch (item.deletion) {
+        .granted => {},
+        .not_granted => |withheld| log.err(state.io, "refused to delete {s}: {s}{s}{s}", .{ name, withheld.reason.found(), if (withheld.entry.len == 0) "" else ": ", withheld.entry }),
+        .unreadable => if (item.staged) {
+            log.err(state.io, "refused to finish deleting {s}: {s}/bots/{s}{s} {s}", .{ name, state.path, members.staged_prefix, name, item.fault });
+        } else log.err(state.io, "refused to delete {s}: the controller cannot read one of its files under {s}/bots, or one is over the read limit", .{ name, state.path }),
+    }
+}
+
+pub fn target(state: Config, name: []const u8) !?Target {
+    if (!members.validName(name) or eql(u8, name, admin.admin)) return null;
+    // The retired directory records that the owner confirmed this deletion
+    // under a valid grant. Finishing it reads nothing but its project.
+    if (try members.deleting(state, name)) {
+        // A retired entry the controller cannot read, or that is no directory
+        // it can open, blocks only its own name. So does a live directory
+        // beside it, which the owner may have restored before the deletion
+        // finished.
+        var blocked: Target = .{ .project = "", .access = .managed, .deletion = .unreadable, .staged = true };
+        if (try members.occupied(state, name)) {
+            blocked.twin = true;
+            blocked.fault = "has a bot directory of the same name beside it";
+            return blocked;
+        }
+        blocked.fault = "is not a directory the controller can open";
+        const retired = child(state, try members.stagedName(state.gpa, name)) catch |err| switch (err) {
+            error.FileNotFound => return null,
+            error.NotDir, error.SymLinkLoop, error.AccessDenied, error.PermissionDenied => return blocked,
+            else => return err,
+        };
+        retired.dir.close(state.io);
+        blocked.fault = "holds a project-id the controller cannot read, or one that is not a project id";
+        const project = members.projectIn(state, try members.stagedName(state.gpa, name), name) catch |err| switch (err) {
+            error.BotNotInitialized => "",
+            error.InvalidBotProject, error.AccessDenied, error.PermissionDenied, error.IsDir, error.StreamTooLong => return blocked,
+            else => return err,
+        };
+        return .{ .project = project, .access = .managed, .deletion = .granted, .staged = true };
+    }
+    const member = child(state, name) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
+        else => return err,
+    };
+    defer member.dir.close(state.io);
+    const access = try mode(member) orelse return null;
+    const project = members.projectName(state, name) catch |err| switch (err) {
+        error.InvalidBotProject, error.BotNotInitialized, error.AccessDenied, error.PermissionDenied, error.IsDir, error.StreamTooLong => return null,
+        else => return err,
+    };
+    return .{ .project = project, .access = access, .deletion = try deletion.granted(state, member) };
+}
+
 /// Both a direct status request and a planner lookup see the same public
 /// assignment. Local instructions and private conversations stay on the host.
 pub fn inspect(state: Config, docker: Docker, name: []const u8) ![]const u8 {
     if (!members.validName(name)) return error.InvalidAdminAction;
-    if (!try state.exists(try state.gpa.print("bots/{s}", .{name}))) return "Unknown bot. Send list to see managed names.";
+    if (try members.deleting(state, name)) return erase.incomplete(state, name);
+    if (!try state.exists(try state.gpa.print("bots/{s}", .{name}))) return unknown;
     const member = try child(state, name);
     defer member.dir.close(state.io);
     const access = try mode(member) orelse return "This member is outside my management permissions.";
@@ -227,10 +349,11 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     const name = cmd.name;
     switch (cmd.action) {
         .list => return list(state, docker),
-        .help, .history, .confirm, .cancel => return error.InvalidAdminAction,
+        .help, .history, .confirm, .cancel, .delete => return error.InvalidAdminAction,
         .status => return inspect(state, docker, name),
         .create, .start, .stop, .restart, .remove, .restore, .role, .give => {},
     }
+    if (try members.deleting(state, name)) return erase.incomplete(state, name);
     const path = try state.gpa.print("bots/{s}", .{name});
     const exists = try state.exists(path);
     if (cmd.action == .create) {
@@ -241,13 +364,13 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
         );
         // Only an operator can supply a harness, model or permission. Never
         // copy an existing member's secrets, home or Compose override.
-        const template = try state.read("bot-admin.env") orelse return "Creation is disabled. Ask the host operator to install bot-admin.env.";
-        if (template.len == 0) return "The host operator must configure bot-admin.env before creating bots.";
+        const template = try state.read(creation_template) orelse return "Creation is disabled. Ask the host operator to install " ++ creation_template ++ ".";
+        if (template.len == 0) return "The host operator must configure " ++ creation_template ++ " before creating bots.";
         try members.agentDockerfile(state);
         try enroll(state, name, template, cmd.role);
         // Registration owns the identity even if joining a room needs a retry.
         inbox.history.focus(name);
-    } else if (!exists) return "Unknown bot. Send list to see managed names.";
+    } else if (!exists) return unknown;
     const member = try child(state, name);
     defer member.dir.close(state.io);
     const access = try mode(member) orelse return "This member is outside my management permissions.";

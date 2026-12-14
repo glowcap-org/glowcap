@@ -4,7 +4,8 @@ const std = @import("std");
 const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
 const members = @import("members.zig");
-const Selected = @import("volumes.zig").Selected;
+const volumes = @import("volumes.zig");
+const Selected = volumes.Selected;
 const Parsed = @import("../../../cmd/types.zig").Parsed;
 const log = @import("../../../operability/log.zig");
 const stdout = @import("../../../argv.zig").writeStdout;
@@ -38,11 +39,7 @@ const Inventory = struct {
     fn existing(self: Inventory, docker: Docker) !std.StringHashMapUnmanaged(void) {
         var found: std.StringHashMapUnmanaged(void) = .empty;
         if (self.volumes.count() == 0) return found;
-        var args: std.ArrayList([]const u8) = .empty;
-        try args.appendSlice(docker.gpa, &.{ "volume", "ls", "--quiet" });
-        for (self.volumes.keys()) |name| try args.appendSlice(docker.gpa, &.{ "--filter", try docker.gpa.print("name={s}", .{name}) });
-        var lines = std.mem.tokenizeScalar(u8, try docker.query(args.items), '\n');
-        while (lines.next()) |line| try found.put(docker.gpa, line, {});
+        for (try volumes.existing(docker, self.volumes.keys())) |name| try found.put(docker.gpa, name, {});
         return found;
     }
 };
@@ -78,7 +75,17 @@ pub fn plan(state: Config, docker: Docker, parsed: *Parsed) !void {
     var manifest: std.ArrayList(u8) = .empty;
     for (inventory.projects.items) |project| try describe(docker, project, existing, &manifest);
     try stdout(state.io, manifest.items);
+    // The rows are a machine contract, so the notes go to the diagnostic stream.
+    for (try members.staged(state)) |nick| {
+        log.writeMsg(state.io, try state.gpa.print("note: bots/" ++ members.staged_prefix ++ "{s} is an unfinished deletion, and this plan does not cover it. " ++ members.finish_on_host ++ "\n", .{ nick, nick }));
+    }
 }
+
+const member_mounts = blk: {
+    var pairs: [volumes.member.len][2][]const u8 = undefined;
+    for (volumes.member, &pairs) |slot, *pair| pair.* = .{ slot.service, slot.target };
+    break :blk pairs;
+};
 
 fn describe(docker: Docker, project: Project, existing: std.StringHashMapUnmanaged(void), manifest: *std.ArrayList(u8)) !void {
     const model = project.selected.parsed.value;
@@ -86,7 +93,7 @@ fn describe(docker: Docker, project: Project, existing: std.StringHashMapUnmanag
     const named = !std.mem.eql(u8, owner, "@base");
     if (named) try manifest.print(docker.gpa, "member\t{s}\t-\t-\t-\n", .{owner});
     const required: []const [2][]const u8 = if (named)
-        &.{ .{ "member-session", "/session-state" }, .{ "bot", "/bot-state" }, .{ "bot", "/bot-state/home" } }
+        &member_mounts
     else
         &.{ .{ "directory", "/state" }, .{ "session", "/session-state" } };
     for (required) |entry| {

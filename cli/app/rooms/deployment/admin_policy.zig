@@ -171,7 +171,7 @@ fn authorized(gpa: Allocator, owner_json: []const u8, admin_json: []const u8, dm
     return try authorizedOpening(gpa, owner_json, admin_json, dm) != null;
 }
 
-pub const Action = enum { help, list, history, status, create, role, give, start, stop, restart, remove, restore, confirm, cancel };
+pub const Action = enum { help, list, history, status, create, role, give, start, stop, restart, remove, restore, delete, confirm, cancel };
 
 pub const Command = struct {
     action: Action,
@@ -184,7 +184,8 @@ pub fn parse(text: []const u8) ?Command {
     if (!std.unicode.utf8ValidateSlice(text)) return null;
     for (text) |c| if (std.ascii.isControl(c)) return null;
     var words = std.mem.tokenizeScalar(u8, text, ' ');
-    const action = std.meta.stringToEnum(Action, words.next() orelse return null) orelse return null;
+    const word = words.next() orelse return null;
+    const action = std.meta.stringToEnum(Action, word) orelse answer(word) orelse return null;
     if (action == .help or action == .list or action == .history or action == .cancel) return if (words.next() == null) .{ .action = action } else null;
     const name = words.next() orelse return null;
     if (action == .confirm) {
@@ -281,12 +282,23 @@ test "management requires an owner-initiated opening on both home registrations"
     }) |wrong_admin| try std.testing.expect(!try authorized(gpa, owner, wrong_admin, "remote"));
 }
 
+/// The words that answer a proposal match in any letter case, as `yes` and
+/// `no` do, because a phone capitalizes the first word of a line. A verb that
+/// names a bot stays exact, so a sentence such as "Stop it" reaches the planner.
+fn answer(word: []const u8) ?Action {
+    for ([_]Action{ .confirm, .cancel }) |action| if (std.ascii.eqlIgnoreCase(word, @tagName(action))) return action;
+    return null;
+}
+
 test "admin commands take one bot name and keep the role as data" {
     const create = parse("create iris as Review   Zig patches").?;
     try std.testing.expectEqual(Action.create, create.action);
     try std.testing.expectEqualStrings("iris", create.name);
     try std.testing.expectEqualStrings("Review   Zig patches", create.role);
     try std.testing.expectEqualStrings("f001a002b003c004", parse("confirm f001a002b003c004").?.name);
+    try std.testing.expectEqual(Action.confirm, parse("Confirm F001A002B003C004").?.action);
+    try std.testing.expectEqual(Action.cancel, parse("Cancel").?.action);
+    for ([_][]const u8{ "Delete iris", "Stop it", "Status update", "List" }) |sentence| try std.testing.expect(parse(sentence) == null);
     for ([_][]const u8{ "create iris as", "stop --help", "remove ../bot", "start room", "list all", "restart a b", "confirm bad", "help\nstop iris" }) |bad|
         try std.testing.expect(parse(bad) == null);
 }

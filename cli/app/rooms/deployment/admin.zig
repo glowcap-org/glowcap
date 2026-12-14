@@ -8,23 +8,25 @@ const policy = @import("admin_policy.zig");
 const locks = @import("../../../operability/state_lock.zig");
 const log = @import("../../../operability/log.zig");
 const eql = std.mem.eql;
-const admin = "bot-admin";
+pub const admin = "bot-admin";
 const recovery = "Run glowcap apps rooms deployment bots admin on the host with the same --dir and --room flags.";
 const operations = @import("admin_operations.zig");
+const erase = @import("admin_erase.zig");
+const deletion = @import("admin_delete.zig");
 const planner = @import("admin_planner.zig");
-const help = "I manage this deployment’s bots. Send list to see them, status NAME to check one or history for recent results. I can create NAME as ROLE, give NAME NOTE, replace a role with role NAME as ROLE, start, stop, restart, remove or restore a bot. Removal keeps its files and identity.";
+const help = "I manage this deployment’s bots. Send list to see them, status NAME to check one or history for recent results. I can create NAME as ROLE, give NAME NOTE, replace a role with role NAME as ROLE, start, stop, restart, remove or restore a bot. Removal archives the bot. For permanent deletion use delete NAME and confirm with the code I send. Start each command with a lowercase word.";
 // Confirmation belongs to one opening and expires with the process.
 // Keep at most one challenge, independent of the per-poll arena.
 const Challenge = struct {
     history: @import("admin_history.zig").History = .{},
     storage: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
-    pending: ?struct { opening: []const u8, command: policy.Command, code: ?[16]u8, expires: i96, through: u64 } = null,
+    pending: ?struct { opening: []const u8, command: policy.Command, project: ?[]const u8, code: ?[16]u8, expires: i96, through: u64 } = null,
 
-    fn issue(self: *Challenge, opening: []const u8, cmd: policy.Command, now: i96, through: u64, code: ?[16]u8) !void {
+    fn issue(self: *Challenge, opening: []const u8, cmd: policy.Command, now: i96, through: u64, code: ?[16]u8, project: ?[]const u8) !void {
         self.pending = null;
         _ = self.storage.reset(.retain_capacity);
         const gpa = self.storage.allocator();
-        self.pending = .{ .opening = try gpa.dupe(u8, opening), .command = .{ .action = cmd.action, .name = try gpa.dupe(u8, cmd.name), .role = try gpa.dupe(u8, cmd.role) }, .through = through, .code = code, .expires = now + 300 * std.time.ns_per_s };
+        self.pending = .{ .opening = try gpa.dupe(u8, opening), .command = .{ .action = cmd.action, .name = try gpa.dupe(u8, cmd.name), .role = try gpa.dupe(u8, cmd.role) }, .through = through, .code = code, .project = if (project) |id| try gpa.dupe(u8, id) else null, .expires = now + 300 * std.time.ns_per_s };
     }
 
     // Only a later turn in the same opening can answer. A pre-existing
@@ -103,7 +105,7 @@ pub const Inbox = struct {
         };
     }
 
-    fn owner(self: Inbox, dm: []const u8) !?[]const u8 {
+    pub fn owner(self: Inbox, dm: []const u8) !?[]const u8 {
         const args = try self.docker.composeArgs(&.{ "exec", "-T", "session", "/runtime/bin/glowcap", "apps", "rooms", "session", "status", "--dir=/session-state" });
         const a = try self.docker.sessionResult(args, 15);
         const b = try self.session(&.{ "status", "--dir=/session-state" });
@@ -135,8 +137,9 @@ fn poll(state: Config, docker: Docker, rooms: []const []const u8, challenge: *Ch
         // Never replay a dismissed command or retry a reply to a closed DM.
         if (err == error.AdminReplyFailed) return true;
         log.err(state.io, "admin request {d} failed ({s})", .{ req.id, @errorName(err) });
+        // The lock is taken before any effect, and an approval is spent by then.
         const message = if (err == error.Busy)
-            "Another deployment operation is in progress. Try again when it finishes."
+            "Another deployment operation is in progress, so nothing changed. When it finishes, send the request again from the start."
         else
             "I couldn't confirm completion. Send list before retrying. The host operator can check the deployment log.";
         inbox.reply(req.dm, message) catch |cause| switch (cause) {
@@ -159,20 +162,42 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     const state = inbox.state;
     const gpa = state.gpa;
     const self_stop = eql(u8, cmd.name, admin) and (cmd.action == .stop or cmd.action == .remove);
+    var project: ?[]const u8 = null;
+    if (cmd.action == .delete and eql(u8, cmd.name, admin)) return inbox.reply(req.dm, "I can’t delete myself. Send stop " ++ admin ++ " to stop me.");
+    if (!self_stop and cmd.action != .create) {
+        const item = try operations.target(state, cmd.name) orelse return inbox.reply(req.dm, "I can’t verify that managed bot. Send list to check its name and permissions.");
+        if (item.staged and cmd.action != .delete) return inbox.reply(req.dm, try erase.incomplete(state, cmd.name));
+        if (cmd.action == .delete) operations.logRefusal(state, item, cmd.name);
+        if (cmd.action == .delete) switch (item.deletion) {
+            .granted => {},
+            .unreadable => return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name)),
+            .not_granted => {
+                const requires = "Permanent deletion requires " ++ deletion.requires ++ ", which the host operator sets up. ";
+                return inbox.reply(req.dm, if (item.access == .archived) requires ++ "This bot stays archived." else try gpa.print(requires ++ "Send remove {s} to archive it instead.", .{cmd.name}));
+            },
+        };
+        project = item.project;
+    }
     const note: []const u8 = if (self_stop) "I cannot bring myself back after stopping. " ++ recovery else switch (cmd.action) {
-        .remove => "I’ll archive the bot so you can restore its identity and files. I can’t permanently erase them.",
+        .remove => "I’ll archive the bot so you can restore its identity and files.",
+        .delete => "This permanently removes its identity, session, agent memory and local files. I can’t restore them. Backups and messages held by others stay.",
         .role => "This replaces the current instructions and restarts a running bot.",
         .give => "This adds to the current instructions and restarts a running bot.",
         else => "",
     };
-    const code = if (coded) blk: {
+    const code = if (coded or cmd.action == .delete) blk: {
         var nonce: [8]u8 = undefined;
         try state.io.randomSecure(&nonce);
         break :blk std.fmt.bytesToHex(nonce, .lower);
     } else null;
-    try challenge.issue(opening, cmd, std.Io.Clock.boot.now(state.io).nanoseconds, req.id, code);
+    try challenge.issue(opening, cmd, std.Io.Clock.boot.now(state.io).nanoseconds, req.id, code, project);
     errdefer challenge.pending = null;
-    const question: []const u8 = if (code) |value| try gpa.print("Send confirm {s} within five minutes, or reply yes or cancel.", .{value}) else "Should I go ahead? Reply with just yes or cancel within five minutes.";
+    const question: []const u8 = if (cmd.action == .delete)
+        try gpa.print("Send confirm {s} within five minutes to delete permanently, or cancel. A simple yes won’t delete anything.", .{code.?})
+    else if (code) |value|
+        try gpa.print("Send confirm {s} within five minutes, or reply yes or cancel.", .{value})
+    else
+        "Should I go ahead? Reply with just yes or cancel within five minutes.";
     const title: []const u8 = switch (cmd.action) {
         .role => "I can replace the instructions for",
         .give => "I can add instructions for",
@@ -203,9 +228,20 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
     const approving = cmd.action == .confirm or affirmative(req.text);
     const previous = challenge.take(opening, req.id, std.Io.Clock.boot.now(state.io).nanoseconds);
     if (!approving) challenge.pending = null;
-    if (approving) {
-        if (previous == null or (cmd.action == .confirm and (previous.?.code == null or !eql(u8, &previous.?.code.?, cmd.name)))) {
+    if (parsed == null) {
+        var words = std.mem.tokenizeAny(u8, req.text, " \t\r\n");
+        if (std.ascii.eqlIgnoreCase(words.next() orelse "", "confirm")) {
             try inbox.reply(req.dm, "No matching confirmation. Repeat the original request.");
+            return true;
+        }
+    }
+    if (approving) {
+        if (previous == null or (cmd.action == .confirm and (previous.?.code == null or !std.ascii.eqlIgnoreCase(&previous.?.code.?, cmd.name)))) {
+            try inbox.reply(req.dm, "No matching confirmation. Repeat the original request.");
+            return true;
+        }
+        if (previous.?.command.action == .delete and cmd.action != .confirm) {
+            try inbox.reply(req.dm, "Deletion requires the exact confirmation code. Nothing changed. Ask again for a fresh code.");
             return true;
         }
         cmd = previous.?.command;
@@ -224,8 +260,9 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
             return true;
         }
         const prior = if (previous) |saved| saved.command else null;
-        const plan = planner.ask(inbox, req.text, prior, target) catch |err| {
+        const plan = planner.ask(inbox, req, opening, prior, target) catch |err| {
             if (err == error.Canceled) return err;
+            if (err == error.AdminReplyFailed) return true;
             try inbox.reply(req.dm, "I couldn’t make a plan. Nothing changed. Send help for direct commands.");
             return true;
         };
@@ -246,11 +283,15 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
                 return true;
             }
             const why = explanation orelse if (pending.action == .remove)
-                "I can archive a bot for later restoration, but I can’t permanently erase its identity or files."
+                "Archiving keeps the bot’s identity and files. To permanently erase them, ask for deletion separately."
             else
                 "I haven’t made a change. Send any new instructions separately from your approval.";
             const verb = if (pending.action == .remove) "archive" else @tagName(pending.action);
-            const message = try state.gpa.print("{s}\n\nStill pending: {s} {s}. Reply with just yes to proceed or cancel to leave it as it is.", .{ why, verb, pending.name });
+            const instructions = if (pending.action == .delete)
+                try state.gpa.print("Use confirm {s} to delete permanently, or cancel. The original deadline still applies.", .{saved.code.?})
+            else
+                "Reply with just yes to proceed or cancel to leave it as it is.";
+            const message = try state.gpa.print("{s}\n\nStill pending: {s} {s}. {s}", .{ why, verb, pending.name, instructions });
             challenge.pending = saved;
             try deliver(inbox, req, challenge, message);
             return true;
@@ -262,7 +303,7 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
             }
             return true;
         }
-    } else if (cmd.action == .remove or (cmd.action == .stop and eql(u8, cmd.name, admin)) or cmd.action == .role or cmd.action == .give) {
+    } else if (cmd.action == .delete or cmd.action == .remove or (cmd.action == .stop and eql(u8, cmd.name, admin)) or cmd.action == .role or cmd.action == .give) {
         try propose(inbox, req, challenge, opening, cmd, cmd.action == .remove or cmd.action == .stop);
         return true;
     }
@@ -291,7 +332,19 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
         };
         return false;
     }
-    const message = try operations.operate(inbox, req.dm, cmd, rooms);
+    const project = if (approving) previous.?.project else null;
+    if (project) |id| {
+        const current = try operations.target(state, cmd.name);
+        // `erase` answers a deletion's own changes with their cause.
+        if (cmd.action != .delete and (current == null or (!current.?.twin and !eql(u8, id, current.?.project)))) {
+            try inbox.reply(req.dm, "This bot or its enrollment changed. Nothing changed on my end. Send list to check.");
+            return true;
+        }
+    }
+    const message = if (cmd.action == .delete)
+        try erase.erase(inbox, req.dm, cmd.name, project orelse return error.InvalidAdminAction)
+    else
+        try operations.operate(inbox, req.dm, cmd, rooms);
     if (cmd.action != .list and cmd.action != .status) challenge.history.remember(cmd, message);
     try inbox.reply(req.dm, message);
     return true;
@@ -305,15 +358,15 @@ test "the proposal owns its role and only a later request in the same opening ca
     const expiry = 300 * std.time.ns_per_s;
     for ([_]u64{ 1, 2, 100 }) |through| {
         role = "Review code".*;
-        try challenge.issue("first", cmd, 0, through, null);
+        try challenge.issue("first", cmd, 0, through, null, null);
         role[0] = 'X';
         try std.testing.expect(challenge.take("first", through, 0) == null);
         const agreed = challenge.take("first", through + 1, expiry - 1).?;
         try std.testing.expectEqualStrings("Review code", agreed.command.role);
         try std.testing.expect(challenge.take("first", through + 2, expiry - 1) == null);
-        try challenge.issue("first", cmd, 0, through, null);
+        try challenge.issue("first", cmd, 0, through, null, null);
         try std.testing.expect(challenge.take("other", through + 1, 1) == null);
-        try challenge.issue("first", cmd, 0, through, null);
+        try challenge.issue("first", cmd, 0, through, null, null);
         try std.testing.expect(challenge.take("first", through + 1, expiry) == null);
     }
 }

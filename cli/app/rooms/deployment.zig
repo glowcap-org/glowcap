@@ -66,9 +66,12 @@ const Verb = union(enum) {
     }
     /// A member owns its own writer lock. Reading the selected base under a
     /// shared lease keeps a base reset or image change out of its rollout.
+    /// A backup plan reads under the same lease, so it cannot describe a
+    /// deployment while the controller deletes a member.
     fn lock(verb: Verb) Io.File.Lock {
         return switch (verb) {
             .up, .down, .restart, .reset => .exclusive,
+            .backup_plan => .shared,
             .bots => |member| if (member.mutating()) .shared else .none,
             else => .none,
         };

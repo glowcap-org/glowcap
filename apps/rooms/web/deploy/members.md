@@ -7,6 +7,8 @@ sources:
   - resource: /cli/app/rooms/deployment/members.zig
   - resource: /cli/app/rooms/deployment/admin.zig
   - resource: /cli/app/rooms/deployment/admin_policy.zig
+  - resource: /cli/app/rooms/deployment/admin_delete.zig
+  - resource: /cli/app/rooms/deployment/admin_planner.zig
 ---
 
 # Run named bots together
@@ -232,6 +234,15 @@ The host owns `admin-access`. The controller records provisioning and archival s
 Withdrawing permission prevents later management even if a Docker command is finishing.
 Check the bot on the host after withdrawing access during an operation.
 
+The controller gives each bot it creates a separate deletion grant in `admin-delete`.
+Remove that file to keep the bot restorable. Older bots and members you enrolled yourself start without this grant.
+
+Only grant deletion if the entire member directory and all three volumes belong exclusively to that bot.
+After checking the [backup plan](backup.md), write that member’s `project-id` to `admin-delete` in the same directory. A trailing newline is fine.
+Leave the grant off if you mount host data there.
+
+A member with a Compose override, a custom work directory, additional files in the project directory or shared storage is [deleted on the host](#delete-a-member-on-the-host).
+
 ### Start the inbox
 
 From the deployment directory on the Docker host, run the following command.
@@ -272,15 +283,20 @@ You can also set `GLOWCAP_ROOMS_ADMIN_PLANNER` to the absolute path of a trusted
 It runs as the host operator with the operator’s environment.
 
 It reads a JSON object on standard input with
-`message`, `bots`, `recent`, `last_target`, `previous` and `observation`. The last three fields can be null.
+`message`, `bots`, `recent`, `last_target`, `previous`, `observation` and `tools`. The last four fields can be null.
 A previous proposal contains `action`, `name` and `role`. Optional text can be empty to keep the request within 4 KiB.
+
+Read `tools` on every call. It lists the names available for ordinary changes in `active`, for restoration in `archived`
+and for permanent deletion in `delete`. The flags `create` and `check` allow creation and one lookup respectively.
+After a lookup, `check` becomes false. `tools` is null when the lists do not fit in the request. The controller still accepts a proposal for a bot it manages, so act only on a name the owner gave.
+
 Write one line to standard output within 60 seconds.
 
 - `SAY text` answers a question.
 - `CHECK iris` asks for a status lookup. The controller runs the planner once more with the result in `observation`.
 - `PLAN create iris as Review SQL migrations.` proposes a change. Other changes use the same commands as the table below.
 
-You can ask “Can I get its files back?” without starting over. The original five-minute deadline still applies. Reply with just `yes` or `cancel`.
+You can ask “Can I get its files back?” without starting over. The original five-minute deadline still applies. Reply with just `yes` or `cancel` for reversible changes.
 If you add a condition to your reply, the controller waits for a separate approval.
 
 The controller parses the proposal and asks you for approval. A planner cannot approve its own output.
@@ -288,8 +304,8 @@ If planning fails, use the direct commands below.
 
 ### Send a direct command
 
-Send one command per message. Direct creation, start, stop, restart and restore run immediately.
-Removal, instruction changes and stopping the controller require approval.
+Send one command per message, with its first word in lowercase. A line that starts any other way, such as `Stop iris`, is read as a sentence and not as a command. Direct creation, start, stop, restart and restore run immediately.
+Removal, permanent deletion, instruction changes and stopping the controller require approval.
 
 | Send | Result |
 | --- | --- |
@@ -302,13 +318,53 @@ Removal, instruction changes and stopping the controller require approval.
 | `stop iris`, `start iris`, `restart iris` | Change availability while keeping the bot’s identity. |
 | `remove iris` | Ask to take iris offline and archive it. |
 | `restore iris` | Start the archived bot with its saved files. |
+| `delete iris` | Ask to permanently delete iris, including its identity, memory and local files. |
 
-Reply `yes` or `cancel` in the same DM within five minutes. If a code appears, `confirm CODE` also works.
+For permanent deletion, send `confirm CODE` with the exact code in the proposal. The letter case of `confirm` and of the code does not matter, so a phone that capitalizes the line still confirms.
+A simple `yes` or a wrong code cancels that deletion. Ask again for a new code.
+
+For other changes, reply `yes` or use `confirm CODE` if a code appears.
+A reply that starts with `confirm` and adds anything else, or leaves out a code the proposal gave, cancels the proposal. Bot-admin answers "No matching confirmation", and you make the request again.
+You can always reply `cancel`. Reply in the same DM within five minutes.
+
 A message already in the inbox when the proposal arrives cannot approve it.
 A new request replaces the proposal. Restarting the controller clears proposals and history.
 
 Instruction changes restart a running agent and leave a stopped one offline.
 If a bot is busy or its status is unreadable, `bot-admin` leaves it running.
+
+### Permanently delete a bot
+
+Send `delete iris` and approve it with the code, as [Send a direct command](#send-a-direct-command) describes. Only a bot with the host's [deletion grant](#choose-what-to-allow) can be deleted this way.
+
+Permanent deletion removes the member directory and the bot’s private Docker volumes. A bot whose creation failed can hold fewer than three, and deletion removes the ones that exist.
+Backups and messages held by other participants stay in place.
+
+The controller refuses a deletion, and removes nothing, when it cannot read the bot's `bot.env`, `project-id` or `admin-delete`, cannot list one of the bot's folders, or cannot empty one. A bot it cannot read is not deletable, and every other bot and request is unaffected.
+
+A refusal that comes after the bot stopped, such as a container that still uses one of its volumes, leaves the bot stopped with its data. The reply says how to start it again. An archived bot stays archived, and its reply says so.
+When the controller refuses `delete`, its log names what refused it: the grant check and any entry outside the standard layout, the volume, the container that holds one, or the folder it cannot read.
+A folder the controller owns can be read-only. A folder owned by another user, such as files a container wrote as a different uid, must be fixed on the host first.
+
+#### An unfinished deletion
+
+The controller retires the bot's directory by renaming it to `bots/.deleting-NAME` before it removes anything. From then on a deletion only goes forward. If Docker fails to remove a volume for any reason, including a timeout or a killed client, the deletion is incomplete and the name stays retired.
+Withdrawing `admin-delete` or `admin-access` after that point does not stop it.
+
+`list` and `status iris` show the name as deletion incomplete, and `create iris` refuses until it finishes.
+`bots status` and `bots status iris` on the host also name it, and the [backup plan](backup.md#check-what-will-be-saved) does not cover it.
+If `bots/iris` exists again beside `bots/.deleting-iris`, for example restored from a backup, `delete iris` removes nothing and the host operator must finish or remove one of them.
+
+Send `delete iris` and confirm with the new code. The controller walks the retired directory first and refuses, before it removes any volume, when a folder in it is a separate mount or one it cannot empty. It then checks the volumes that remain and removes them, empties the directory and removes it.
+This needs only the retired directory's `project-id`, so it works after the host changed the bot's other files.
+
+If that file is gone, the controller reads Docker for volumes named for the bot's projects. It finishes when there are none, and otherwise names them and leaves them for the host. If the file is unreadable or not a valid id, or the retired entry is not a directory the controller can open, the controller says so, `list` names the host operator instead of offering `delete`, and the deletion is left for the host.
+If a resumed deletion still leaves volumes, the reply names them and offers `delete iris` again. If it keeps failing, the host operator can read Docker's error in the controller's log or finish on the host.
+
+If every volume is gone and the controller still cannot remove `bots/.deleting-iris`, it says so and logs the error.
+Remove that directory on the host. Sending `delete iris` again tries once more.
+
+To finish on the host instead, follow [Delete a member on the host](#delete-a-member-on-the-host).
 
 ### Recover or stop
 
@@ -333,9 +389,26 @@ A member whose session no longer opens, such as after a release that cannot read
 3. Move `bots/scout/bot-link` to the backup, so the next setup can write a new one.
 4. Run `glowcap apps rooms deployment bots init --dir "$PWD" --room workshop scout`, then `bots up` for it. It answers only lines sent after it starts.
 
-## Remove a member
+## Delete a member on the host
 
-Run `bots down` for the member and remove its three volumes as `backup-plan` names them. Then remove `bots/<nickname>/`. Its session volume holds its identity, so removing it ends the membership for good. Back up its home volume for the agent's notes and its bot state volume for shared task checkpoints.
+The session volume holds the member's identity, so removing it ends the membership for good. Back up its home volume for the agent's notes and its bot state volume for shared task checkpoints first.
+
+1. Stop it with `glowcap apps rooms deployment bots down --dir "$PWD" iris`. Skip this step for `bots/.deleting-iris`, because the deletion that retired it already stopped the bot.
+2. Remove its volumes with `docker volume rm`. For a live member, run `glowcap apps rooms deployment backup-plan --dir "$PWD"` and take the names from the last field of its rows, which follow any Compose override. Leave a volume that another member's rows also name, because it is shared. A retired member is not in the plan and always has standard storage, so read the id in its `project-id` and remove `PROJECT_bot-state`, `PROJECT_bot-home` and `PROJECT_session-state`, where `PROJECT` is `glowcap-member-iris-` followed by that id. A volume that does not exist is already gone.
+3. Remove the member directory, `bots/iris` or `bots/.deleting-iris`. Remove it last, because `project-id` is the only record of the project name.
+
+If Docker says a volume is in use, `docker ps --all --filter volume=VOLUME` shows the container that holds it.
+
+If a folder inside the member directory is a separate mount, the controller refuses a deletion for that reason. Unmount it first, because removing the directory would otherwise empty the mounted folder.
+
+If `project-id` is gone or does not hold a 32-digit hex id, list the volumes with `docker volume ls --quiet --filter name=glowcap-member-iris-`. A bot's volumes are named `glowcap-member-iris-`, then a 32-digit hex id, then `_bot-state`, `_bot-home` or `_session-state`. The list also shows the volumes of any bot whose name starts with `iris-`, such as `iris-2`, and those are not iris's. A Docker host that serves another deployment can hold a bot named iris there with volumes of the same form, so compare the id with that deployment's `project-id` before you remove any.
+
+A retired directory with no `project-id` holds no id to compare, so `delete iris` keeps naming every volume Docker lists for iris, including another deployment's. Volumes whose id matches that deployment's live `bots/iris/project-id` are its own and stay, and removing `bots/.deleting-iris` then frees the name here.
+
+If `bots/iris` exists beside `bots/.deleting-iris`, the controller removes nothing until you settle it. Compare the two `project-id` files first, because removing a directory removes its id.
+
+- If both hold the same id, they are one bot. To keep it, remove `bots/.deleting-iris` and leave the volumes, since they are the kept bot's. The deletion may already have removed some, and the bot then starts with new empty ones, so restore them from the backup before starting it. To finish the deletion instead, stop the bot, remove `bots/iris` and send `delete iris`.
+- If the ids differ, they are two bots, and the deletion never touched the live bot's volumes. Remove the retired id's volumes by step 2, then remove `bots/.deleting-iris`. To delete the live bot too, follow the steps above for it.
 
 ## Recover a missing member link
 

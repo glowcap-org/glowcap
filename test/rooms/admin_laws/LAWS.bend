@@ -11,6 +11,7 @@ type Command is Data:
 type Challenge is Data:
   Plain{}
   WithCode{code: Nat}
+  CodeOnly{code: Nat}
 
 type Proposal is Data:
   Proposal{command: Command, opening: Nat, barrier: Nat, challenge: Challenge}
@@ -41,6 +42,8 @@ type Pending is Data:
 
 def matches(challenge: Challenge, answer: Answer) -> Bool:
   match challenge answer:
+    case CodeOnly{_} Yes{}: False{}
+    case CodeOnly{code} Code{given}: Nat.is_eq(code, given)
     case _ Yes{}: True{}
     case WithCode{code} Code{given}: Nat.is_eq(code, given)
     case Plain{} Code{_}: False{}
@@ -160,8 +163,13 @@ law the_delivery_barrier_separates_queued_from_later_replies:
 # Delivery supersedes any earlier slot. This covers a revised plan and
 # a clarification that repeats the original command with a later barrier.
 # The lifetime at reply time still comes from the original expiry.
-# A later affirmative releases the exact command once.
-law a_later_owner_yes_executes_the_delivered_proposal_once:
+# An owner affirmative spends the slot even for a code-only operation.
+def accepts_yes(challenge: Challenge) -> Bool:
+  match challenge:
+    case CodeOnly{_}: False{}
+    case _: True{}
+
+law a_later_owner_yes_spends_the_proposal_but_never_releases_a_code_only_command:
   for prior: Pending
   for +command: Command
   for +opening: Nat
@@ -172,7 +180,7 @@ law a_later_owner_yes_executes_the_delivered_proposal_once:
   for +rest: List<&2, InboxRow>
   {run(Presented{True{}, Proposal{command,opening,barrier,challenge}} <>
        Reply{opening,Nat.add(barrier,1n+gap),1n+left,Yes{}} <> rest, prior) ==
-   command <> run(rest, Empty{}) : List<&2, Command>}
+   release(accepts_yes(challenge), Proposal{command,opening,barrier,challenge}, run(rest, Empty{})) : List<&2, Command>}
 
 law only_an_issued_matching_code_can_substitute_for_yes:
   for +command: Command
@@ -182,8 +190,9 @@ law only_an_issued_matching_code_can_substitute_for_yes:
   for +issued: Nat
   for +given: Nat
   {[authorize(Proposal{command,opening,barrier,Plain{}}, opening, 1n+left, Code{given}),
-    authorize(Proposal{command,opening,barrier,WithCode{issued}}, opening, 1n+left, Code{given})] ==
-   [False{}, Nat.is_eq(issued,given)] : List<&2, Bool>}
+    authorize(Proposal{command,opening,barrier,WithCode{issued}}, opening, 1n+left, Code{given}),
+    authorize(Proposal{command,opening,barrier,CodeOnly{issued}}, opening, 1n+left, Code{given})] ==
+   [False{}, Nat.is_eq(issued,given), Nat.is_eq(issued,given)] : List<&2, Bool>}
 
 # Stop, remove and restart require two observations, one on entry and
 # one immediately before down. These checks do not lock the remote bot.
@@ -228,3 +237,59 @@ law both_observations_must_establish_no_work:
   for +first: Snapshot
   for +last: Snapshot
   {take_down(first,last) == Bool.and(quiet(first),quiet(last)) : Bool}
+
+# Deletion renames the bot's directory out of its name, removes the volumes
+# that exist, then removes the directory. The rename is the commit point, so
+# no outcome returns the name. Left counts the volumes Docker may still hold
+# after a failed removal, whatever its exit status said and whether this
+# attempt resumed an earlier one. The directory's removal is an input too.
+# Only the last volume's removal makes it matter.
+type Finish is Data:
+  Deleted{}
+  Incomplete{left: Nat}
+  DirectoryRemains{}
+
+def gone(directory: Bool) -> Finish:
+  match directory:
+    case True{}: Deleted{}
+    case False{}: DirectoryRemains{}
+
+def settle(+left: Nat, directory: Bool) -> Finish:
+  match left:
+    case 0n: gone(directory)
+    case 1n+_: Incomplete{left}
+
+def is_deleted(finish: Finish) -> Bool:
+  match finish:
+    case Deleted{}: True{}
+    case _: False{}
+
+def is_stuck(finish: Finish) -> Bool:
+  match finish:
+    case DirectoryRemains{}: True{}
+    case _: False{}
+
+def stays(directory: Bool) -> Bool:
+  match directory:
+    case True{}: False{}
+    case False{}: True{}
+
+# A bot is deleted only when no volume is left and its directory is removed.
+law deletion_ends_only_when_no_volume_remains_and_the_directory_is_gone:
+  for +left: Nat
+  for directory: Bool
+  {is_deleted(settle(left, directory)) == Bool.and(Nat.is_eq(left, 0n), directory) : Bool}
+
+# Every volume gone does not end the deletion while its directory stays.
+# The owner reads that the data is deleted and the directory is not.
+law a_directory_that_stays_is_its_own_ending:
+  for +left: Nat
+  for directory: Bool
+  {is_stuck(settle(left, directory)) == Bool.and(Nat.is_eq(left, 0n), stays(directory)) : Bool}
+
+# A volume left is incomplete and names what remains, whether or not the
+# directory is gone, on a first attempt and on a resumed one alike.
+law a_volume_left_is_incomplete_and_reports_what_remains:
+  for +left: Nat
+  for directory: Bool
+  {settle(1n+left, directory) == Incomplete{1n+left} : Finish}

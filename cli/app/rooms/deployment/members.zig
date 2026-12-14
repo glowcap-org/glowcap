@@ -1,6 +1,7 @@
 //! A named bot is a Compose project alongside the Rooms deployment. Only its
 //! session joins the directory network. The project id stays with its private
 //! host files so moving a deployment retains the same containers and volumes.
+//! A deletion in progress holds the bot's name under its retired directory.
 const std = @import("std");
 const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
@@ -45,7 +46,19 @@ pub fn perform(state: Config, docker: Docker, parsed: *Parsed, verb: Verb) !void
         }
         if ((try seen.getOrPut(state.gpa, nick)).found_existing) return error.DuplicateBotName;
     }
-    if (verb == .status) return showStatus(state, docker, names);
+    if (verb == .status) {
+        if (parsed.positionals.len == 0) return showStatus(state, docker, names, try staged(state));
+        // A name whose deletion is unfinished has no project to read, so it
+        // is shown as the bare form shows it.
+        var live: std.ArrayList([]const u8) = .empty;
+        var retired: std.ArrayList([]const u8) = .empty;
+        for (names) |nick| {
+            const unfinished = try deleting(state, nick);
+            if (unfinished) try retired.append(state.gpa, nick);
+            if (!unfinished or try state.exists(try std.Io.Dir.path.join(state.gpa, &.{ "bots", nick }))) try live.append(state.gpa, nick);
+        }
+        return showStatus(state, docker, live.items, retired.items);
+    }
     const rooms: []const []const u8 = if (parsed.repeated.get("room")) |values| values.items else &.{};
     for (rooms) |room| if (room.len == 0) return error.EmptyRoomName;
     const locator = parsed.flagString("locator");
@@ -131,7 +144,10 @@ pub fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms
     const dir = if (verb == .init or verb == .up)
         try std.Io.Dir.cwd().createDirPathOpen(state.io, path, .{ .permissions = .fromMode(0o700) })
     else
-        try std.Io.Dir.cwd().openDir(state.io, path, .{});
+        std.Io.Dir.cwd().openDir(state.io, path, .{}) catch |err| switch (err) {
+            error.FileNotFound => return if (try deleting(state, nick)) refuseUnfinished(state, nick) else err,
+            else => return err,
+        };
     defer dir.close(state.io);
     const member: Config = .{ .io = state.io, .gpa = state.gpa, .dir = dir, .path = path, .templates = state.templates };
     // One member at a time, in the operator's order. Two lists can overlap
@@ -207,16 +223,35 @@ pub fn composeFor(state: Config, member: Config, docker: Docker, project: []cons
 }
 
 pub fn projectName(state: Config, nick: []const u8) ![]const u8 {
-    const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", nick, "project-id" });
+    return projectIn(state, nick, nick);
+}
+
+/// Every member's Compose project name starts with this, then its nickname.
+pub const project_prefix = "glowcap-member-";
+
+/// The project of `nick` whose files sit in `bots/DIRECTORY`, which is the
+/// staged directory while a deletion is unfinished.
+pub fn projectIn(state: Config, directory: []const u8, nick: []const u8) ![]const u8 {
+    const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", directory, "project-id" });
     const id = try state.read(path) orelse return error.BotNotInitialized;
     if (id.len != 32 or !isHex(id)) return error.InvalidBotProject;
-    return state.gpa.print("glowcap-member-{s}-{s}", .{ nick, id });
+    return state.gpa.print("{s}{s}-{s}", .{ project_prefix, nick, id });
 }
 
 /// Docker reports all service states at one instant. Match its Compose
 /// project labels against the selected deployment's saved identities.
-fn showStatus(state: Config, docker: Docker, names: []const []const u8) !void {
-    if (names.len == 0) return stdout(state.io, "No named bots initialized.\n");
+fn showStatus(state: Config, docker: Docker, names: []const []const u8, unfinished: []const []const u8) !void {
+    if (names.len == 0 and unfinished.len == 0) return stdout(state.io, "No named bots initialized.\n");
+    if (names.len != 0) try showMembers(state, docker, names);
+    for (unfinished) |nick| try stdout(state.io, try state.gpa.print("{s}\n  deletion incomplete. " ++ finish_on_host ++ "\n", .{ nick, nick }));
+}
+
+/// The deployment guide section that finishes a deletion without bot-admin.
+pub const delete_on_host = "follow Delete a member on the host in the deployment members guide.";
+/// How an unfinished deletion is finished, for a host message that names the bot twice.
+pub const finish_on_host = "Send delete {s} to bot-admin, or " ++ delete_on_host;
+
+fn showMembers(state: Config, docker: Docker, names: []const []const u8) !void {
     const Status = struct { bot: ?[]const u8 = null, session: ?[]const u8 = null };
     const statuses = try state.gpa.alloc(Status, names.len);
     @memset(statuses, .{});
@@ -238,7 +273,7 @@ fn showStatus(state: Config, docker: Docker, names: []const []const u8) !void {
     }
 }
 
-fn isHex(bytes: []const u8) bool {
+pub fn isHex(bytes: []const u8) bool {
     for (bytes) |c| if (!std.ascii.isDigit(c) and (c < 'a' or c > 'f')) return false;
     return true;
 }
@@ -252,7 +287,56 @@ fn checkProject(member: Config) !void {
     }
 }
 
+pub const staged_prefix = ".deleting-";
+
+/// A deletion renames `bots/NAME` to this directory before it removes any
+/// volume, so the directory is the durable record that deletion is unfinished.
+pub fn stagedName(gpa: std.mem.Allocator, nick: []const u8) ![]const u8 {
+    return std.mem.concat(gpa, u8, &.{ staged_prefix, nick });
+}
+
+/// Whether any entry, of any kind, holds `bots/.deleting-NAME`. Such an entry
+/// reserves the name and marks its deletion unfinished, as `staged` lists it.
+pub fn deleting(state: Config, nick: []const u8) !bool {
+    return occupied(state, try stagedName(state.gpa, nick));
+}
+
+/// Whether any entry, of any kind, holds `bots/NAME`. A link is not followed.
+pub fn occupied(state: Config, name: []const u8) !bool {
+    _ = state.dir.statFile(state.io, try std.Io.Dir.path.join(state.gpa, &.{ "bots", name }), .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+/// The names whose deletion started and did not finish, in order.
+pub fn staged(state: Config) ![]const []const u8 {
+    const dir = state.dir.openDir(state.io, "bots", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return &.{},
+        else => return err,
+    };
+    defer dir.close(state.io);
+    var entries = dir.iterate();
+    var names: std.ArrayList([]const u8) = .empty;
+    while (try entries.next(state.io)) |entry| {
+        if (!std.mem.startsWith(u8, entry.name, staged_prefix)) continue;
+        const nick = entry.name[staged_prefix.len..];
+        if (validName(nick)) try names.append(state.gpa, try state.gpa.dupe(u8, nick));
+    }
+    std.mem.sort([]const u8, names.items, {}, alphabetical);
+    return names.items;
+}
+
+/// The host's refusal of a verb that needs `bots/NAME` while only the retired
+/// directory holds the name.
+fn refuseUnfinished(state: Config, nick: []const u8) error{BotDeletionIncomplete} {
+    log.err(state.io, "deleting {s} did not finish. " ++ finish_on_host, .{ nick, nick });
+    return error.BotDeletionIncomplete;
+}
+
 fn checkSaved(state: Config, nick: []const u8) !void {
+    if (try deleting(state, nick)) return refuseUnfinished(state, nick);
     const path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, "bots", nick });
     const dir = std.Io.Dir.cwd().openDir(state.io, path, .{}) catch |err| switch (err) {
         error.FileNotFound => return,

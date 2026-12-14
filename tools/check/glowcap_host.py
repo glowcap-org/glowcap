@@ -21,13 +21,21 @@ import tempfile
 import time
 from pathlib import Path
 
-from deployment.admin import admin_inbox
+from deployment.admin import admin_deletion, admin_inbox
 from deployment.backup import backup
 from deployment.checkout import checkout_deployment
 from deployment.confirmation import reset_prompt
 from deployment.docker import docker_fixture
+from deployment.host_change import (
+    archived_bot,
+    bot_activity,
+    host_change_after_stop,
+    host_change_before_stop,
+    host_files,
+)
 from deployment.member_compose import member_compose
 from deployment.members import named_members
+from deployment.recovery import eligibility, record_recovery, refusal_recovery, retirement_recovery
 from deployment.volumes import selected_volumes
 
 
@@ -497,6 +505,16 @@ def main():
         "--deployment",
         "--deployment-members",
         "--deployment-admin",
+        "--deployment-deletion",
+        "--deployment-recovery",
+        "--deployment-eligibility",
+        "--deployment-retirement",
+        "--deployment-record",
+        "--deployment-host-change-before-stop",
+        "--deployment-host-change-after-stop",
+        "--deployment-host-files",
+        "--deployment-archived-bot",
+        "--deployment-bot-activity",
         "--deployment-backup",
         "--deployment-builds",
         "--deployment-reset",
@@ -534,6 +552,26 @@ def main():
             backup(Deployment(root / "bin/glowcap", scratch), scratch)
         elif mode == "--deployment-admin":
             admin_inbox(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-deletion":
+            admin_deletion(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-recovery":
+            refusal_recovery(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-eligibility":
+            eligibility(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-retirement":
+            retirement_recovery(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-record":
+            record_recovery(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-host-change-before-stop":
+            host_change_before_stop(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-host-change-after-stop":
+            host_change_after_stop(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-host-files":
+            host_files(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-archived-bot":
+            archived_bot(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-bot-activity":
+            bot_activity(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-members":
             named_members(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-builds":

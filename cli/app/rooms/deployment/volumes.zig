@@ -53,6 +53,36 @@ const Model = struct {
     configs: std.json.ArrayHashMap(Resource) = .{},
 };
 
+/// A private volume of one member: the service that mounts it, its mount
+/// point, and its key in the member's Compose file.
+pub const Private = struct { service: []const u8, target: []const u8, key: []const u8 };
+
+/// The only named volumes a member holds. Deletion and backup both read it.
+pub const member = [_]Private{
+    .{ .service = "bot", .target = "/bot-state", .key = "bot-state" },
+    .{ .service = "bot", .target = "/bot-state/home", .key = "bot-home" },
+    .{ .service = "member-session", .target = "/session-state", .key = "session-state" },
+};
+
+/// The named volumes that Docker holds now, in the order given. Docker's name
+/// filter matches substrings, so each listed line is compared exactly.
+pub fn existing(docker: Docker, names: []const []const u8) ![]const []const u8 {
+    if (names.len == 0) return names;
+    var args: std.ArrayList([]const u8) = .empty;
+    try args.appendSlice(docker.gpa, &.{ "volume", "ls", "--quiet" });
+    for (names) |name| try args.appendSlice(docker.gpa, &.{ "--filter", try docker.gpa.print("name={s}", .{name}) });
+    const listed = try docker.query(args.items);
+    var found: std.ArrayList([]const u8) = .empty;
+    for (names) |name| {
+        var lines = std.mem.tokenizeScalar(u8, listed, '\n');
+        while (lines.next()) |line| if (std.mem.eql(u8, line, name)) {
+            try found.append(docker.gpa, name);
+            break;
+        };
+    }
+    return found.items;
+}
+
 pub const Selected = struct {
     docker: Docker,
     parsed: std.json.Parsed(Model),
@@ -76,10 +106,24 @@ pub const Selected = struct {
     /// Return a copied Docker volume name, after checking its service mount.
     /// External volumes may be inspected, never reset.
     pub fn name(self: Selected, kind: Kind, destructive: bool) ![]const u8 {
-        const service = self.parsed.value.services.map.get(kind.service()) orelse return error.MissingDeploymentMount;
+        return self.mountName(kind.service(), kind.target(), destructive);
+    }
+
+    /// Refuse a model that declares a named volume outside `allowed`, whose
+    /// data no deletion would verify or remove.
+    pub fn onlyVolumes(self: Selected, allowed: []const Private) !void {
+        for (self.parsed.value.volumes.map.keys()) |key| {
+            for (allowed) |slot| {
+                if (std.mem.eql(u8, slot.key, key)) break;
+            } else return error.UnsupportedDeploymentMount;
+        }
+    }
+
+    pub fn mountName(self: Selected, service_name: []const u8, target: []const u8, destructive: bool) ![]const u8 {
+        const service = self.parsed.value.services.map.get(service_name) orelse return error.MissingDeploymentMount;
         var source: ?[]const u8 = null;
         for (service.volumes) |mount| {
-            if (!std.mem.eql(u8, mount.target, kind.target())) continue;
+            if (!std.mem.eql(u8, mount.target, target)) continue;
             if (source != null) return error.AmbiguousDeploymentMount;
             if (!std.mem.eql(u8, mount.type, "volume")) return error.UnsupportedDeploymentMount;
             source = mount.source orelse return error.MissingDeploymentMount;
@@ -91,7 +135,7 @@ pub const Selected = struct {
             var services = self.parsed.value.services.map.iterator();
             while (services.next()) |entry| {
                 for (entry.value_ptr.volumes) |mount| {
-                    if (std.mem.eql(u8, entry.key_ptr.*, kind.service()) and std.mem.eql(u8, mount.target, kind.target())) continue;
+                    if (std.mem.eql(u8, entry.key_ptr.*, service_name) and std.mem.eql(u8, mount.target, target)) continue;
                     if (!std.mem.eql(u8, mount.type, "volume")) continue;
                     const other = self.parsed.value.volumes.map.get(mount.source orelse continue) orelse continue;
                     if (std.mem.eql(u8, volume.name, other.name)) return error.AmbiguousDeploymentVolume;

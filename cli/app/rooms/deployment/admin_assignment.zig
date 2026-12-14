@@ -4,7 +4,7 @@ const std = @import("std");
 const Config = @import("config.zig").Config;
 const Command = @import("admin_policy.zig").Command;
 const eql = std.mem.eql;
-const recorded = "admin-assignment";
+pub const recorded = "admin-assignment";
 const role = "instructions/role.md";
 // rooms-bot/config.rs MAX_INSTRUCTIONS_BYTES, including appended notes.
 pub const limit = 16_384;

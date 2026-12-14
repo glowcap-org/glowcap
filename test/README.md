@@ -33,6 +33,10 @@ over arbitrary histories with the proposals the owner approved. A later reply in
 the same opening can release the exact action, name and role once. Queued approvals
 cannot release a new proposal. Cancellation, replacement, expiry and restart invalidate it.
 
+The same book settles a deletion: no volume left ends it, or leaves a directory the controller
+could not remove. Any volume Docker may still hold leaves the deletion incomplete and the name
+retired, on a first attempt and a resumed one alike.
+
 Both health checks must rule out active work before a destructive action. The [host scenario](../tools/check/deployment/admin.py)
 checks session evidence, journal dismissal and which Compose projects change.
 
