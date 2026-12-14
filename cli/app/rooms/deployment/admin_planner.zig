@@ -97,7 +97,8 @@ const Offer = struct {
     fn allows(self: Offer, inbox: Inbox, cmd: policy.Command) !bool {
         switch (cmd.action) {
             .create => return true,
-            .status => if (!self.tools.check) return false,
+            // A lookup of a name outside the offer answers that it is unknown or unmanaged.
+            .status => if (!self.tools.check) return false else if (self.projects.get(cmd.name) == null) return true,
             // The controller is no managed bot, and the proposal owns its own stop.
             .stop, .remove => if (std.mem.eql(u8, cmd.name, admin)) return true,
             .start, .restart, .restore, .delete, .role, .give => {},

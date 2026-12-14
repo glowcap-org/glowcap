@@ -7,7 +7,8 @@ const log = @import("../../../operability/log.zig");
 
 const Dir = std.Io.Dir;
 
-pub const Identity = struct { mount: u64, owner: u32 };
+/// `sticky` means only an entry's owner, or the directory's, may remove the entry.
+pub const Identity = struct { mount: u64, owner: u32, sticky: bool = false };
 
 /// Reads which mount a directory is on and who owns it. The walk takes it as
 /// a parameter so a test can place a folder on another mount.
@@ -21,13 +22,13 @@ fn identity(dir: Dir, path: [:0]const u8) error{UnverifiedMount}!Identity {
         .linux => {
             const linux = std.os.linux;
             var stat: linux.Statx = undefined;
-            if (linux.statx(dir.handle, path, linux.AT.SYMLINK_NOFOLLOW, .{ .MNT_ID = true, .UID = true }, &stat) != 0 or !stat.mask.MNT_ID or !stat.mask.UID) return error.UnverifiedMount;
-            return .{ .mount = stat.mnt_id, .owner = stat.uid };
+            if (linux.statx(dir.handle, path, linux.AT.SYMLINK_NOFOLLOW, .{ .MNT_ID = true, .UID = true, .MODE = true }, &stat) != 0 or !stat.mask.MNT_ID or !stat.mask.UID or !stat.mask.MODE) return error.UnverifiedMount;
+            return .{ .mount = stat.mnt_id, .owner = stat.uid, .sticky = stat.mode & linux.S.ISVTX != 0 };
         },
         .macos => {
             var stat: std.c.Stat = undefined;
             if (std.c.fstatat(dir.handle, path, &stat, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.UnverifiedMount;
-            return .{ .mount = @as(u32, @bitCast(stat.dev)), .owner = stat.uid };
+            return .{ .mount = @as(u32, @bitCast(stat.dev)), .owner = stat.uid, .sticky = stat.mode & std.c.S.ISVTX != 0 };
         },
         else => return error.UnverifiedMount,
     }
@@ -59,9 +60,10 @@ pub const TreeError = TreeRefusal || Fatal;
 
 /// A directory is on this mount, and the controller can empty it: it can
 /// write and search it, or it owns the directory and can make it writable.
+/// Another user's sticky directory can hold entries the controller cannot remove.
 fn checkDirectory(found: Identity, expected: u64, controller: u32, writable: bool) error{ ForeignMount, Unremovable }!void {
     if (found.mount != expected) return error.ForeignMount;
-    if (found.owner != controller and !writable) return error.Unremovable;
+    if (found.owner != controller and (!writable or found.sticky)) return error.Unremovable;
 }
 
 fn inspectDirectory(comptime read: Reader, dir: Dir, io: std.Io, path: [:0]const u8, expected: u64, controller: u32) !void {
@@ -117,6 +119,22 @@ test "a directory is removable when it is the controller's or writable by it" {
     try checkDirectory(theirs, 7, 1000, true);
     try std.testing.expectError(error.Unremovable, checkDirectory(theirs, 7, 1000, false));
     try std.testing.expectError(error.ForeignMount, checkDirectory(mine, 8, 1000, true));
+    try checkDirectory(.{ .mount = 7, .owner = 1000, .sticky = true }, 7, 1000, true);
+    try std.testing.expectError(error.Unremovable, checkDirectory(.{ .mount = 7, .owner = 0, .sticky = true }, 7, 1000, true));
+}
+
+test "the reader reports a sticky directory as the controller's own" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "plain");
+    try tmp.dir.createDirPath(io, "shared");
+    try tmp.dir.setFilePermissions(io, "shared", .fromMode(0o1777), .{});
+    const plain = try identity(tmp.dir, "plain");
+    const shared = try identity(tmp.dir, "shared");
+    try std.testing.expect(!plain.sticky and shared.sticky);
+    try std.testing.expectEqual(controllerId(), shared.owner);
+    try std.testing.expectEqual(plain.mount, shared.mount);
 }
 
 /// A reader that puts the directory named `apart` on its own mount.

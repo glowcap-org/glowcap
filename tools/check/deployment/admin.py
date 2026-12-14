@@ -203,6 +203,7 @@ def admin_plans(deploy, case):
         follow_up: "SAY You can restore wren later.",
         crowded: "PLAN stop iris",
         "Stop yourself.": "PLAN stop bot-admin",
+        "How is irs?": "CHECK irs",
     }
     planner.write_text(
         f"#!{sys.executable}\n"
@@ -210,6 +211,9 @@ def admin_plans(deploy, case):
         "request = json.load(sys.stdin)\n"
         "with pathlib.Path(__file__).with_suffix('.jsonl').open('a') as log:\n"
         "    print(json.dumps(request), file=log)\n"
+        "if request['observation'] is not None and request['message'] == 'How is irs?':\n"
+        "    print('SAY ' + request['observation'])\n"
+        "    sys.exit(0)\n"
         "if request['observation'] is not None:\n"
         "    assert 'iris' in request['observation'] and '#workshop' in request['observation']\n"
         "    print('SAY I can help with assignments.')\n"
@@ -249,14 +253,20 @@ def admin_plans(deploy, case):
             line(41, "cancel"),
             line(42, "Stop yourself."),
             line(43, "cancel"),
-            line(44, "stop bot-admin"),
-            line(45, "confirm"),
+            line(44, "How is irs?"),
+            line(45, "stop bot-admin"),
+            line(46, "confirm"),
         ],
     )
     replies, lifecycle, calls = run_admin(deploy, case, planner)
     requests = [json.loads(row) for row in planner.with_suffix(".jsonl").read_text().splitlines()]
     assert [request["message"] for request in requests if request["observation"] is None] == list(responses)
-    assert len(requests) == len(responses) + 1
+    assert len(requests) == len(responses) + 2
+    # A lookup of a name the controller does not manage answers that, as a direct `status` does.
+    looked_up = requests.pop()
+    assert looked_up["observation"] == "Unknown bot. Send list to see managed names.", looked_up
+    assert requests.pop()["message"] == "How is irs?"
+    assert "Unknown bot. Send list to see managed names." in replies[44], replies
     # A planner whose tools did not fit still proposes for a bot the owner named, and it can propose stopping the controller.
     assert requests.pop()["message"] == "Stop yourself."
     assert requests.pop()["tools"] is None
@@ -304,7 +314,7 @@ def admin_plans(deploy, case):
         (29, "wren", "up"),
         (31, "wren", "stop"),
         (31, "wren", "up"),
-        (45, "bot-admin", "down"),
+        (46, "bot-admin", "down"),
     ], lifecycle
 
 
