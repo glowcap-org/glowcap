@@ -27,7 +27,7 @@ Each row gives the mount type, the owner (`@base` or a nickname), the service an
 A stopped member keeps its volumes. If a member lost its `project-id`, restore that file before continuing.
 
 `backup-plan` exits with `Busy` and prints no rows while `up`, `down`, `restart`, `reset` or a bot-admin request holds the deployment. Run it again afterward.
-It leaves out the volumes of a bot whose [deletion is unfinished](members.md#delete-a-member-on-the-host) and names that bot on the error stream.
+The rows do not cover a bot whose [deletion is unfinished](members.md#an-unfinished-deletion). `backup-plan` names its retired directory on the error stream.
 
 A member prepared with `bots init` can have a session and link before its agent first starts. File-only setup has no volumes yet.
 

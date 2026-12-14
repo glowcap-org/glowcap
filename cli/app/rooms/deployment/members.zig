@@ -287,7 +287,7 @@ fn checkProject(member: Config) !void {
     }
 }
 
-const staged_prefix = ".deleting-";
+pub const staged_prefix = ".deleting-";
 
 /// A deletion renames `bots/NAME` to this directory before it removes any
 /// volume, so the directory is the durable record that deletion is unfinished.

@@ -219,7 +219,9 @@ def unfinished_deletion(deploy):
     (staged / "project-id").write_text("c" * 32)
     plan = deploy.call("backup-plan")
     assert "gone" not in plan.stdout, plan.stdout
-    assert "note: gone's volumes are not in this plan because its deletion is unfinished" in plan.stderr, plan.stderr
+    assert "note: bots/.deleting-gone is an unfinished deletion, and this plan does not cover it." in plan.stderr, (
+        plan.stderr
+    )
     assert "Send delete gone to bot-admin" in plan.stderr, plan.stderr
     (staged / "project-id").unlink()
     staged.rmdir()

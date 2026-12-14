@@ -77,7 +77,7 @@ pub fn plan(state: Config, docker: Docker, parsed: *Parsed) !void {
     try stdout(state.io, manifest.items);
     // The rows are a machine contract, so the notes go to the diagnostic stream.
     for (try members.staged(state)) |nick| {
-        log.writeMsg(state.io, try state.gpa.print("note: {s}'s volumes are not in this plan because its deletion is unfinished. " ++ members.finish_on_host ++ "\n", .{ nick, nick }));
+        log.writeMsg(state.io, try state.gpa.print("note: bots/" ++ members.staged_prefix ++ "{s} is an unfinished deletion, and this plan does not cover it. " ++ members.finish_on_host ++ "\n", .{ nick, nick }));
     }
 }
 

@@ -171,7 +171,7 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
             .granted => {},
             .unreadable => return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name)),
             .not_granted => |reason| {
-                log.err(state.io, "refused to delete {s}: {s}", .{ cmd.name, @tagName(reason) });
+                log.err(state.io, "refused to delete {s}: {s}", .{ cmd.name, reason.found() });
                 const requires = "Permanent deletion requires " ++ deletion.requires ++ ", which the host operator sets up. ";
                 return inbox.reply(req.dm, if (item.access == .archived) requires ++ "This bot stays archived." else requires ++ "I can archive this bot instead.");
             },

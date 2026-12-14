@@ -32,21 +32,26 @@ fn kind(config: Config, path: []const u8) !?std.Io.File.Kind {
 /// Why the host's files do not grant deletion, named for what the host
 /// would change.
 pub const Reason = enum {
-    /// `admin-delete` is not a regular file.
     no_grant,
-    /// `admin-delete` records another project than `project-id`.
     grant_mismatch,
-    /// `bots.override.yml` exists.
     override_file,
-    /// `bots` is a link or file, not a directory.
     bots_not_directory,
-    /// The member directory or its `instructions` folder holds a name or kind
-    /// outside the standard set.
     foreign_entry,
-    /// `bot.env` sets a work directory.
     workdir,
-    /// `bot.env`, `project-id` or a required folder is missing.
     missing_file,
+
+    /// What the host log says refused, in the names the host operator edits.
+    pub fn found(self: Reason) []const u8 {
+        return switch (self) {
+            .no_grant => "admin-delete is missing or is not a file",
+            .grant_mismatch => "admin-delete does not hold the id in project-id",
+            .override_file => "bots.override.yml exists",
+            .bots_not_directory => "bots is a link or a file and not a directory",
+            .foreign_entry => "the member directory or its instructions folder holds an entry outside the standard set",
+            .workdir => "bot.env sets GLOWCAP_ROOMS_BOT_WORKDIR",
+            .missing_file => "bot.env or project-id is missing, or agent-home or instructions is not a directory",
+        };
+    }
 };
 
 /// What permanent deletion requires of a bot, in the owner's words.

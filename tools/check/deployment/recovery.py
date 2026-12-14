@@ -98,7 +98,9 @@ def refused_removal(deploy, case):
     assert "still incomplete" in replies[85] and "host operator" in replies[85] and "controller" in replies[85], replies
     assert "Permanently deleted iris" in replies[87], replies
     # The refusal in the owner's words has its cause in the controller's log.
-    assert "refused to delete scout: no_grant" in deploy.controller_log, deploy.controller_log
+    assert "refused to delete scout: admin-delete is missing or is not a file" in deploy.controller_log, (
+        deploy.controller_log
+    )
     names = removals(calls)
     assert len(names) == 5 and names[0] == names[1] == names[2], names
     assert not (root / "iris").exists() and not (root / ".deleting-iris").exists()
@@ -475,7 +477,7 @@ def held_without_record(deploy, case):
     assert "does not record its project" in replies[304] and "Delete a member on the host" in replies[304], replies
     # The reply names a section of the members guide, so the guide holds that heading.
     guide = Path(__file__).resolve().parents[3] / "apps/rooms/web/deploy/members.md"
-    assert "\n#### Delete a member on the host\n" in guide.read_text(), guide
+    assert "\n## Delete a member on the host\n" in guide.read_text(), guide
     assert not removals(calls) and staged.exists(), calls
     # The host removes the volume, and delete then ends.
     case.update(
