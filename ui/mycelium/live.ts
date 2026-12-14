@@ -22,6 +22,7 @@ const COOL_MS = 500;
  * when it is one more page in a tab that has seen them. */
 const ARRIVE_MS = 1200;
 const RETURN_MS = 300;
+const RETURNING = { duration: RETURN_MS, easing: "cubic-bezier(.4, 0, .2, 1)" };
 /** One slow breath of the threads, in and out, in ms. */
 const BREATH_MS = 18000;
 const GROWN_KEY = "glowcap.mycelium.grown";
@@ -258,7 +259,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	const drawPlanes = (upTo: number[]) => renderer?.paint(sheets(), looks, upTo, colors.thread, scale);
 	const paint = () => drawPlanes(planes.map((plane) => plane.steps));
 
-	const lively = () => activity?.active === true && focus !== null;
+	const lively = () => activity?.lively === true && focus !== null;
 	const wake = () => activity?.wake();
 
 	// One frame of light: the mouse's, the growing front's, and every wave
@@ -547,12 +548,14 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 				);
 			}
 		},
+		// Each canvas eases to rest from where its breath or fade stood.
+		settle: () => fadeTo(halt(), dimmed ? DIM : 1, RETURNING),
 		resume: () => {
 			activity?.scheduleAmbient();
 			breathe(performance.now());
 		},
 	});
-	rebuild(arrival && activity.active);
+	rebuild(arrival && activity.lively);
 	activity.scheduleAmbient(arrival ? GROW_MS + COOL_MS + 400 : 1200);
 
 	const arriving = {
@@ -562,7 +565,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	fadeTo(
 		shown.map(() => 0),
 		1,
-		arrival ? arriving : { duration: RETURN_MS, easing: "cubic-bezier(.4, 0, .2, 1)" },
+		arrival ? arriving : RETURNING,
 	);
 
 	const dim = () => {

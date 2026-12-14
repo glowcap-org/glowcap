@@ -1,7 +1,9 @@
 // Mycelium's drawing and recurring light share one activity lifetime.
-// Hidden pages, reduced motion, a modal dialog over the ground, and device
-// loss cancel every scheduled tick. Dimming stops ambient light and breathing
-// but keeps pointer responses.
+// Hidden pages, reduced motion, and device loss cancel every scheduled tick.
+// Dimming stops ambient light and breathing but keeps pointer responses.
+// A modal dialog over the ground stops ambient light, breathing and pointer
+// responses. Light already alight finishes its run, so the ground settles
+// behind the dialog's cover instead of cutting off.
 // One MutationObserver watches every `open` attribute in the document, so
 // a `<details>` or `<dialog>` that opens or closes costs one selector query.
 // With no modal dialog open, other page changes cost nothing. With one open
@@ -22,6 +24,8 @@ interface Effects {
 	frame(now: number): boolean;
 	ambient(): void;
 	breath(now: number): void;
+	/** A dialog has covered the ground. */
+	settle(): void;
 	suspend(): void;
 	resume(): void;
 }
@@ -60,11 +64,21 @@ export class Activity {
 		if (covered === this.#covered) return;
 		this.#covered = covered;
 		this.#watch();
-		this.refresh();
+		if (!this.active) return;
+		if (covered) {
+			clearTimeout(this.#ambient);
+			this.cancelBreath();
+			this.effects.settle();
+		} else this.effects.resume();
 	};
 
 	get active(): boolean {
-		return !this.#stopped && !document.hidden && !this.#covered && !this.#motion.matches && this.effects.ready();
+		return !this.#stopped && !document.hidden && !this.#motion.matches && this.effects.ready();
+	}
+
+	/** Whether new light may start: ambient, breathing, or a pointer's. */
+	get lively(): boolean {
+		return this.active && !this.#covered;
 	}
 
 	readonly refresh = () => {
@@ -91,9 +105,9 @@ export class Activity {
 
 	scheduleAmbient(delay = 2200 + Math.random() * 3800): void {
 		clearTimeout(this.#ambient);
-		if (!this.active || this.#dimmed) return;
+		if (!this.lively || this.#dimmed) return;
 		this.#ambient = setTimeout(() => {
-			if (!this.active || this.#dimmed) return;
+			if (!this.lively || this.#dimmed) return;
 			this.effects.ambient();
 			this.scheduleAmbient();
 		}, delay);
@@ -101,7 +115,7 @@ export class Activity {
 
 	breathe(): void {
 		this.cancelBreath();
-		if (!this.active || this.#dimmed) return;
+		if (!this.lively || this.#dimmed) return;
 		this.effects.breath(performance.now());
 		// At the steepest part of a breath, opacity changes by one 8-bit
 		// channel step in 125 ms. Faster ticks would repeat the same shade.

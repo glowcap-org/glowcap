@@ -104,7 +104,8 @@ try {
 				"resume cannot duplicate timers",
 			);
 
-			// A wave is alight when a dialog opens, and the ground holds still.
+			// A wave is alight when a dialog opens. It finishes its run, and then
+			// the ground holds still.
 			await page.mouse.click(40, 40);
 			await page.clock.runFor(64);
 			await page.evaluate(() => myceliumFixture.settled());
@@ -121,9 +122,17 @@ try {
 				dialog.showModal();
 			});
 			await page.evaluate(() => myceliumFixture.settled());
+			const opened = await page.evaluate(() => myceliumFixture.read());
+			assertEquals(opened.timers, 0, "no breath or ambient timer runs under a dialog");
+			// Longer than a wave runs and than the mouse's light lingers. A frame
+			// that waited for the device draws the light gone on the next tick.
+			await page.clock.runFor(2000);
+			await page.evaluate(() => myceliumFixture.settled());
+			await page.clock.runFor(64);
+			await page.evaluate(() => myceliumFixture.settled());
 			const covered = await page.evaluate(() => myceliumFixture.read());
-			assertEquals(covered.frames, 0, "no frame is asked for under a dialog");
-			assertEquals(covered.timers, 0, "no breath or ambient timer runs under a dialog");
+			assert(covered.submissions > opened.submissions, "a wave alight when a dialog opens finishes its run");
+			assertEquals(covered.frames, 0, "no frame is asked for once that light has run out");
 			await page.evaluate(() => {
 				const backdrop = document.querySelector("dialog");
 				const pointer = { bubbles: true, pointerType: "mouse", clientX: 8, clientY: 8 };
@@ -177,16 +186,23 @@ try {
 			);
 			// The same move over a transparent dialog that is open and not modal
 			// reaches the ground, so the stillness above is the cover's and not
-			// the dialog element's.
+			// the dialog element's. The dialog is shown in a step of its own, so
+			// the ground has heard of it before the move.
+			await page.clock.runFor(1800);
+			await page.evaluate(() => myceliumFixture.settled());
+			await page.clock.runFor(64);
 			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0);
 			await page.evaluate(() => {
 				const dialog = document.createElement("dialog");
 				dialog.style.background = "transparent";
 				document.body.append(dialog);
 				dialog.show();
+			});
+			await page.evaluate(() => {
+				const dialog = document.querySelector("dialog");
 				const pointer = { bubbles: true, pointerType: "mouse", clientX: 8, clientY: 8 };
-				dialog.dispatchEvent(new PointerEvent("pointermove", pointer));
-				dialog.remove();
+				dialog?.dispatchEvent(new PointerEvent("pointermove", pointer));
+				dialog?.remove();
 			});
 			assertEquals(
 				(await page.evaluate(() => myceliumFixture.read())).frames,
