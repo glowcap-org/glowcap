@@ -32,6 +32,7 @@
     "@glowcap/relay": "../../bindings/ts/relay/mod.ts",
     "@glowcap/web": "../../bindings/ts/web/mod.ts",
     "@glowcap/webrtc": "../../bindings/ts/webrtc/mod.ts",
+    "@earendil-works/pi-coding-agent": "./test/support/pi_sdk.ts",
     // dep react: The UI library for the Rooms web client.
     "react": "npm:react@19.3.1",
     // dep @types/react: React's types for the type checker.

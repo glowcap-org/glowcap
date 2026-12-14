@@ -21,7 +21,10 @@ fn read() -> Value {
 /// wait for that list to remove it. The removal's log line is the proof that
 /// a list answered and read its owners.
 pub(super) fn listed_once_more(world: &World, operation: &str) {
-	let removed = format!("{} was left by a turn whose agent stopped", words::action(operation));
+	let removed = format!(
+		"{} was left unsettled when its turn stopped running",
+		words::action(operation)
+	);
 	let before = world.rig.log().matches(&removed).count();
 	let held = world.rig.dir.join("turn-actions");
 	std::fs::create_dir_all(&held).unwrap();
@@ -139,7 +142,7 @@ fn a_claim_is_written_before_its_request_leaves() {
 		let log = world.rig.log();
 		let line = log
 			.lines()
-			.find(|line| line.contains("was left by a turn whose agent stopped"))?;
+			.find(|line| line.contains("was left unsettled when its turn stopped running"))?;
 		Some(line.split("operation ").nth(1)?.split(' ').next()?.to_owned())
 	});
 	assert!(!operation.is_empty(), "the claim named no operation");

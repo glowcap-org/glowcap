@@ -4,7 +4,7 @@ use crate::bot::{
 	error::Error,
 	opens::action::{self, Label, Place, What},
 	request::Request,
-	rooms::{ConversationId, captp::Live},
+	rooms::captp::Live,
 	store, words,
 };
 use claim::{Report, act, decided, looked_spent};
@@ -343,23 +343,16 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	let dm = direct::ask(request)?;
 	turn.begin()?;
 	let caption = text::read(request, turn).await?.unwrap_or_default();
-	let work = match &turn.workdir {
-		Some(workdir) => workdir.clone(),
-		None => store::work_dir(
-			&store::directory(&turn.bot)?,
-			&store::data_stem(
-				&ConversationId::new(turn.conversation.as_str()),
-				turn.private_scope.as_ref(),
-			),
-		),
-	};
-	let files = request
-		.named
-		.get("file")
-		.map(Vec::as_slice)
-		.unwrap_or_default()
+	let work = turn.working_directory()?;
+	let paths = request.named.get("file").map(Vec::as_slice).unwrap_or_default();
+	let max = rooms_application::room::line::MAX_MESSAGE_FILES;
+	if paths.len() > max {
+		return Err(Error::Usage(format!("send accepts at most {max} files")));
+	}
+	let base = turn.base_directory()?;
+	let files = paths
 		.iter()
-		.map(|path| confined(&work, Path::new(path)))
+		.map(|path| confined(&work, &base.join(path)))
 		.collect::<Result<Vec<Outgoing>, _>>()?;
 	if files.is_empty() {
 		return Err(Error::Usage("send needs at least one --file".into()));
@@ -383,7 +376,7 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 		dm,
 		conversation,
 		(&what, &standing),
-		&(caption, files, turn.budget, &standing, sends),
+		&(caption, files, &turn.budget, &standing, sends),
 		&|live, conversation, operation, (caption, files, budget, standing, sends)| {
 			Box::pin(async move {
 				// The room gets what the budget leaves when the call starts.

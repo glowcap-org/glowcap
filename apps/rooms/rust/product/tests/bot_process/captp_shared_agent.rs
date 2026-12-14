@@ -1,5 +1,6 @@
 //! The provider session follows the bot, while local tool authority follows a turn.
 use super::captp::{BOT, FRIEND, World};
+use super::mcp;
 use super::rig::{eventually, logged_lines};
 use super::session_rig::{call, call_when_paced, run_within};
 use serde_json::{Value, json};
@@ -61,6 +62,39 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 
 	let token = prompt_token(&work).unwrap();
 	assert_eq!(before["route"]["token"], token);
+	let mut client = mcp::Client::start(&world.rig.dir, &file);
+	let offered = client.request("tools/list", json!({}));
+	assert!(!offered.to_string().contains(&token));
+	let members = offered["tools"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.find(|tool| tool["name"] == "members")
+		.unwrap();
+	assert!(members["inputSchema"]["properties"].get("turn").is_none(), "{members}");
+	let roster = client.request("tools/call", json!({"name":"members","arguments":{}}));
+	assert_eq!(roster["isError"], false, "{roster}");
+	assert!(
+		roster["content"][0]["text"].as_str().unwrap().contains(FRIEND),
+		"{roster}"
+	);
+	let invalid = client.request("tools/call", json!({"name":"say","arguments":{"text":"-"}}));
+	assert_eq!(invalid["isError"], true);
+	// An ACP agent that forwards no environment still sees the turn's tools,
+	// and a relative path resolves in the turn's directory, not the server's.
+	let mut acp = mcp::Client::start_acp(&world.rig.dir, &file, &world.rig.dir.join("elsewhere"));
+	assert_eq!(acp.request("tools/list", json!({}))["tools"], offered["tools"]);
+	std::fs::write(work.join("note.txt"), "a relative file").unwrap();
+	let sent = acp.request("tools/call", json!({"name":"send","arguments":{"file":["note.txt"]}}));
+	assert_eq!(sent["isError"], false, "{sent}");
+	acp.finish();
+	// A line past the limit is refused and skipped, and the server keeps serving.
+	client.write_raw(&vec![b'x'; 4 * 1024 * 1024 + 2]);
+	client.write_raw(b"\n");
+	let refused = client.next_line();
+	assert_eq!(refused["error"]["code"], -32700, "{refused}");
+	assert_eq!(refused["id"], Value::Null);
+	assert_eq!(client.request("ping", json!({})), json!({}));
 	let (landscape, ok) = world.rig.run_shared_turn(&file, "workspace", json!({"turn":[token]}));
 	assert!(ok, "{landscape}");
 	let conversations = landscape["workspace"]["conversations"].to_string();
@@ -90,6 +124,42 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 	});
 	assert_eq!(text(work.join("harness.pid")), pid);
 	assert_eq!(logged_lines(&work, "opens.log"), opens);
+	client.changed();
+	// The client has not listed again, so its tools are still the room turn's.
+	let stale = client.request(
+		"tools/call",
+		json!({"name":"say","arguments":{"text":"stale room action"}}),
+	);
+	assert_eq!(stale["isError"], true, "{stale}");
+	let refusal: Value = serde_json::from_str(stale["content"][0]["text"].as_str().unwrap()).unwrap();
+	assert!(
+		refusal["error"]["message"]
+			.as_str()
+			.unwrap()
+			.contains("has not listed the Rooms tools for the current turn"),
+		"{stale}"
+	);
+	assert_eq!(refusal["error"]["class"], "stale", "{stale}");
+	assert_eq!(refusal["error"]["retry"], "after-state-change", "{stale}");
+	let changed = client.request("tools/list", json!({}));
+	assert!(
+		changed["tools"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.all(|tool| tool["name"] != "members")
+	);
+	let actions = client.request("tools/call", json!({"name":"actions","arguments":{}}));
+	assert_eq!(actions["isError"], false, "{actions}");
+	let denied = client.request("tools/call", json!({"name":"members","arguments":{}}));
+	assert_eq!(denied["isError"], true, "{denied}");
+	assert!(
+		denied["content"][0]["text"]
+			.as_str()
+			.unwrap()
+			.contains("members is unavailable in this Rooms turn"),
+		"{denied}"
+	);
 	let (refusal, ok) = world.rig.run_shared_turn(
 		&file,
 		"say",
@@ -102,8 +172,22 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 			.run_shared_turn(&file, "say", json!({"turn":[direct_token],"text":["only in the DM"]}));
 	assert!(ok, "{posted}");
 	world.await_line("direct", "only in the DM");
+	// A shell command's relative path resolves in the command's own directory.
+	std::fs::create_dir_all(work.join("nested")).unwrap();
+	std::fs::write(work.join("nested/inner.txt"), "a nested file").unwrap();
+	let (nested, ok) = world.rig.run_shared_turn_in(
+		&file,
+		Some(&work.join("nested")),
+		"send",
+		json!({"turn":[direct_token],"text":["from a subdirectory"],"file":["inner.txt"]}),
+	);
+	assert!(ok, "{nested}");
+	world.await_line("direct", "from a subdirectory");
 	std::fs::write(work.join("finish-direct"), "").unwrap();
 	world.await_line("direct", "after");
+	client.changed();
+	assert_eq!(client.request("tools/list", json!({}))["tools"], json!([]));
+	client.finish();
 	assert_eq!(world.count("room", "only in the DM"), 0);
 	assert_eq!(world.count("direct", "stale room action"), 0);
 	let sent = call_when_paced(
@@ -183,6 +267,13 @@ fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
 	eventually("the first prompt to reach the provider", || {
 		work.join("waiting.marker").exists().then_some(())
 	});
+	let mut client = mcp::Client::start(&world.rig.dir, &file);
+	assert!(
+		!client.request("tools/list", json!({}))["tools"]
+			.as_array()
+			.unwrap()
+			.is_empty()
+	);
 	let opens = logged_lines(&work, "opens.log");
 	let [opened] = opens.as_slice() else {
 		panic!("the provider did not open exactly one session: {opens:?}");
@@ -203,6 +294,24 @@ fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
 	assert!(!ok, "{refusal}");
 
 	let bot = world.serve();
+	let restored = eventually("recovery to replace the tool generation", || {
+		current(&file).filter(|new| new["generation"] != active["generation"])
+	});
+	assert_eq!(restored["id"], active["id"]);
+	// The client listed the interrupted turn's tools, and the recovered turn has a new generation.
+	let stale = client.request(
+		"tools/call",
+		json!({"name":"say","arguments":{"text":"post after the crash"}}),
+	);
+	assert_eq!(stale["isError"], true);
+	let refusal: Value = serde_json::from_str(stale["content"][0]["text"].as_str().unwrap()).unwrap();
+	assert!(
+		refusal["error"]["message"].as_str().unwrap().contains("has not listed"),
+		"{stale}"
+	);
+	assert_eq!(refusal["error"]["class"], "stale", "{stale}");
+	assert_eq!(refusal["error"]["retry"], "after-state-change", "{stale}");
+	client.finish();
 	let (refusal, ok) = world.rig.run_shared_turn(&file, "say", old);
 	assert!(!ok, "{refusal}");
 	std::fs::write(work.join("release"), []).unwrap();

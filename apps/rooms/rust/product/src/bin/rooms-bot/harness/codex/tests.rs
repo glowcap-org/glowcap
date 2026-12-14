@@ -15,7 +15,10 @@ const THREAD: &str = "01a1fcd3-8dff-72f3-987e-070caf3d1096";
 const WORKDIR: &str = "/w/bot/work/c1";
 
 fn codex() -> Codex {
-	Codex::new(Some("/home/op/.codex/auth.json".into()))
+	Codex::new(
+		Some("/home/op/.codex/auth.json".into()),
+		super::super::mcp::Server::new(Path::new("/opt/glowcap")),
+	)
 }
 
 fn turn(session: Option<&'static str>, model: Option<&'static str>, permission: Permission) -> Invocation {
@@ -58,6 +61,8 @@ fn full_bypasses_the_sandbox_first_and_on_resume() {
 			"--dangerously-bypass-approvals-and-sandbox",
 			"-c",
 			INSTRUCTIONS,
+			"-c",
+			r#"mcp_servers.glowcap_rooms={command="/opt/glowcap",args=["apps","rooms","bot","mcp"],env_vars=["GLOWCAP_ROOMS_TURN_BOT","GLOWCAP_ROOMS_TURN_CONVERSATION","GLOWCAP_ROOMS_TURN_FILE","GLOWCAP_ROOMS_TURN_HOME"],tool_timeout_sec=140}"#,
 			THREAD,
 		])
 	);
@@ -91,7 +96,7 @@ fn a_session_that_is_not_a_uuid_never_reaches_the_command_line() {
 #[test]
 fn a_missing_sign_in_is_refused_before_any_turn() {
 	assert!(codex().supports(Permission::Full, Path::new("/w/bot/home")).is_ok());
-	let lost = Codex::new(None);
+	let lost = Codex::new(None, None);
 	assert!(lost.supports(Permission::Full, Path::new("/w/bot/home")).is_err());
 }
 

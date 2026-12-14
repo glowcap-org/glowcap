@@ -10,6 +10,10 @@ use serde_json::{Value, json};
 
 /// What a run asks of its adapter, from the turn.
 pub struct Setup {
+	pub rooms: Option<super::super::mcp::Server>,
+	/// The turn's environment, which the Rooms server registration repeats
+	/// because an adapter need not pass its own to the servers it starts.
+	pub environment: Vec<(std::ffi::OsString, std::ffi::OsString)>,
 	/// The working directory, as an absolute path.
 	pub cwd: String,
 	/// The session to continue.
@@ -30,9 +34,22 @@ pub struct Setup {
 impl Setup {
 	/// What every request that opens a session carries, or why the adapter
 	/// cannot open one for this run: the bot gives every turn a system prompt,
-	/// which an adapter that offers none would drop.
-	pub(super) fn opening(&self, system_prompt: bool) -> Result<Value, (FailureKind, String)> {
+	/// which an adapter that offers none would drop, and the Rooms tools need
+	/// the turn's paths, which ACP carries only as text.
+	pub(super) fn opening(&self, system_prompt: bool, stdio: bool) -> Result<Value, (FailureKind, String)> {
 		let mut params = json!({"cwd": self.cwd, "mcpServers": []});
+		if stdio
+			&& self.permission == Permission::Full
+			&& let Some(rooms) = &self.rooms
+		{
+			let server = rooms.acp(&self.environment).map_err(|name| {
+				(
+					FailureKind::Declined,
+					format!("{name} is not UTF-8, so the Rooms tools cannot reach this turn through ACP"),
+				)
+			})?;
+			params["mcpServers"] = json!([server]);
+		}
 		if self.system.is_empty() {
 			return Ok(params);
 		}

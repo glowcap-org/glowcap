@@ -48,6 +48,8 @@ fn initialized(steers: bool) -> Value {
 
 mod answers;
 
+mod mcp;
+
 /// A run whose first prompt is inserted as `u1` and whose work is running.
 fn working(steers: bool) -> Run {
 	let (mut run, _) = Run::open(setup());

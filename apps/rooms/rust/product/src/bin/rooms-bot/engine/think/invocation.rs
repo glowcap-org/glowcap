@@ -42,7 +42,10 @@ async fn invoke<R: Rooms>(
 		inputs.sends,
 		left,
 		project.then(|| inputs.place.workdir.to_path_buf()),
-	);
+	)?;
+	if inputs.scheduled.is_none() {
+		current.tools = act::Verb::tools(inputs.origin.kind, env.config.permission, env.harness);
+	}
 	if inputs.shared {
 		current.route = Some(act::turn_file::Route::new(inputs.conversation.as_str())?);
 	}
@@ -236,16 +239,12 @@ async fn invoke_with<R: Rooms>(
 	{
 		thread.separate_audience();
 	}
-	invocation.env.extend([
-		(act::TURN_BOT.into(), env.store.root().into()),
-		(act::TURN_FILE.into(), turn_file.into()),
-		(home::TURN_HOME.into(), inputs.home.into()),
-	]);
-	if !inputs.shared {
-		invocation
-			.env
-			.push((act::TURN_CONVERSATION.into(), inputs.conversation.as_str().into()));
-	}
+	invocation.carry_turn(act::turn_environment(
+		env.store.root(),
+		turn_file,
+		inputs.home,
+		(!inputs.shared).then(|| inputs.conversation.as_str()),
+	));
 	if inputs.shared
 		&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.ends, stop)
 	{

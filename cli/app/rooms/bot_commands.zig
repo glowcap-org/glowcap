@@ -15,6 +15,9 @@ fn run(comptime verb: []const u8) *const fn (*@import("../../ctx.zig").Ctx, *typ
 fn during_turn(comptime verb: []const u8) *const fn (*@import("../../ctx.zig").Ctx, *types.Parsed) anyerror!u8 {
     return front("rooms-bot", null, verb);
 }
+fn mcp(ctx: *@import("../../ctx.zig").Ctx, _: *types.Parsed) anyerror!u8 {
+    return @import("../../operability/installation.zig").replace(ctx, "rooms-bot", &.{"mcp"});
+}
 /// A setting `serve` also reads from `GLOWCAP_ROOMS_BOT_<NAME>`.
 fn setting(comptime name: []const u8, comptime variable: []const u8, comptime help: []const u8) Flag {
     return value(name, help ++ " (or GLOWCAP_ROOMS_BOT_" ++ variable ++ ")");
@@ -67,6 +70,7 @@ pub const commands = [_]types.Command{
         value("path", "Executable search path for the service, using absolute directories (defaults to this command's PATH)"),
     }, .run = run("install") },
     .{ .name = "uninstall", .short_help = "Remove the generated login service file after stopping the service", .flags = &.{dir}, .run = run("uninstall") },
+    .{ .name = "mcp", .short_help = "Serve the current bot turn’s Rooms tools over MCP on standard input and output", .run = mcp },
     .{ .name = "say", .short_help = "During a turn, post a message as the bot in its conversation, another, or directly to a member", .flags = &.{
         turn,
         text,
