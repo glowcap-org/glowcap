@@ -19,6 +19,11 @@ impl Invocation {
 
 // Leave room for the command to return its receipt after its own budget.
 const TIMEOUT_SECONDS: u64 = act::VERB_BUDGET_MS / 1_000 + 20;
+/// The longest a queued call may wait for the server to reach it. A call that
+/// starts after this could outlive the client's tool timeout, so the server
+/// refuses it without acting.
+pub const CALL_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(TIMEOUT_SECONDS)
+	.saturating_sub(std::time::Duration::from_millis(act::VERB_BUDGET_MS));
 const NAME: &str = "glowcap_rooms";
 const ARGS: [&str; 4] = ["apps", "rooms", "bot", "mcp"];
 /// The Pi extension that registers the server and trims a stale tool list.
@@ -51,7 +56,8 @@ impl Server {
 	}
 
 	/// Codex forwards an allowlist of environment names to stdio servers.
-	/// Only add this entry to the isolated CODEX_HOME used for this run.
+	/// The entry is a `-c` override for this one invocation, so it never
+	/// enters a Codex configuration file.
 	pub fn codex(&self) -> String {
 		let env = act::TURN_ENVIRONMENT;
 		let command = super::codex::toml_string(&self.0);

@@ -437,7 +437,8 @@ impl Turn {
 		))
 	}
 
-	/// Refuse when the turn has ended or received a saved Stop.
+	/// Refuse when the turn has ended, or received a saved Stop, which the
+	/// ledger words as its own refusal.
 	fn require_running(&self) -> Result<(), Error> {
 		let root = store::directory(&self.bot)?;
 		if self.accepts_actions(&root)? {
@@ -451,8 +452,9 @@ impl Turn {
 
 	fn accepts_actions(&self, root: &Path) -> Result<bool, Error> {
 		self.require_current_route(root)?;
-		Ok(Ledger::accepting_turn_in(root, self.id)?
-			.is_some_and(|conversation| conversation.as_str() == self.conversation))
+		Ok(Ledger::standing_in(root, self.id)?
+			.accepting()?
+			.is_some_and(|asked| asked.conversation.as_str() == self.conversation))
 	}
 
 	fn checkpoint_grant(&self, root: &Path, handle: Option<&str>) -> Result<String, Error> {
@@ -460,7 +462,8 @@ impl Turn {
 		if self.shared_route.is_none() && super::status::published(root)?.is_none() {
 			return Err(Error::Usage(words::ONLY_WHILE_TURN.into()));
 		}
-		let asked = Ledger::accepting_ask_in(root, self.id)?
+		let asked = Ledger::standing_in(root, self.id)?
+			.accepting()?
 			.filter(|asked| asked.conversation.as_str() == self.conversation)
 			.ok_or_else(|| Error::Usage(words::ONLY_WHILE_TURN.into()))?;
 		if let Some(handle) = handle

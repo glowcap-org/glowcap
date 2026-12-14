@@ -2,6 +2,7 @@
 //! server remembers the generation it last listed, and a call acts only for
 //! that generation. A shared route token stays local.
 use super::{Entry, Error, Request, Turn, Verb, perform, turn_file::Current};
+use crate::bot::Declined;
 use serde_json::{Value, json};
 
 impl Verb {
@@ -112,18 +113,18 @@ pub(super) enum Refusal {
 
 impl Refusal {
 	pub(super) fn error(self, verb: Verb) -> Error {
-		Error::Usage(match self {
-			Self::NoTurn => "No Rooms turn is running, so this tool did not act.".into(),
-			Self::Earlier => "This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn.".into(),
-			Self::NotOffered => format!("{} is unavailable in this Rooms turn", verb.name()),
-		})
+		match self {
+			Self::NoTurn => Error::Declined(Declined::NoTurn),
+			Self::Earlier => Error::Usage("This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn.".into()),
+			Self::NotOffered => Error::Usage(format!("{} is unavailable in this Rooms turn", verb.name())),
+		}
 	}
 }
 
 /// The tool route's decision from the facts it read: the turn file names a
 /// live turn, the generation this server listed equals the turn file's, and
 /// the turn's list offers the tool. The ledger refuses a called-off turn
-/// afterward, in `Ledger::turn_scopes_in`.
+/// afterward, from `Ledger::standing_in`.
 pub(super) fn admit(live: bool, listed_current: bool, offered: bool) -> Result<(), Refusal> {
 	if !live {
 		return Err(Refusal::NoTurn);
@@ -190,9 +191,7 @@ pub async fn call_tool(name: &str, args: &Value, listed: Option<&str>) -> Result
 	if !Current::read()?
 		.is_some_and(|current| Some(current.generation.as_str()) == listed && current.tools.contains(name))
 	{
-		return Err(Error::Usage(
-			"The turn changed during this call. Check its outcome before retrying.".into(),
-		));
+		return Err(Error::Declined(Declined::Changed));
 	}
 	reply
 }
@@ -252,6 +251,39 @@ mod tests {
 				(true, true, true) => Ok(()),
 			};
 			assert_eq!(admit(live, listed, offered), expected, "{live} {listed} {offered}");
+		}
+	}
+
+	#[test]
+	fn each_refusal_carries_the_class_and_advice_of_its_cause() {
+		let rendered = |error: Error| {
+			let line = crate::bot::failure_line(&error);
+			(
+				line["error"]["class"].as_str().unwrap().to_owned(),
+				line["error"]["retry"].as_str().unwrap().to_owned(),
+			)
+		};
+		let row = |class: &str, retry: &str| (class.to_owned(), retry.to_owned());
+		assert_eq!(
+			rendered(Refusal::NoTurn.error(Verb::Say)),
+			row("closed", "after-state-change")
+		);
+		assert_eq!(
+			rendered(Error::Declined(Declined::CalledOff)),
+			row("cancelled", "after-state-change")
+		);
+		assert_eq!(
+			rendered(Error::Declined(Declined::Changed)),
+			row("uncertain", "after-state-change")
+		);
+		assert_eq!(rendered(Error::Declined(Declined::Busy)), row("busy", "soon"));
+		for error in [
+			Refusal::Earlier.error(Verb::Say),
+			Refusal::NotOffered.error(Verb::Say),
+			Error::Usage("shell is not a Rooms tool".into()),
+			Error::Usage("text needs a string".into()),
+		] {
+			assert_eq!(rendered(error), row("invalid", "after-request-change"));
 		}
 	}
 

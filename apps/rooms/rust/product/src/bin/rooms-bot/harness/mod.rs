@@ -8,6 +8,7 @@ mod codex;
 mod fake;
 pub(crate) mod lines;
 mod mcp;
+pub(crate) use mcp::CALL_WAIT_LIMIT;
 mod messages;
 mod pi;
 mod skipped;

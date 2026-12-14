@@ -3,6 +3,7 @@
 //! (`../ledger.rs`) owns the document and every change to it, and these are
 //! the values it stores.
 use crate::bot::{
+	Declined, Error,
 	classify::{Asker, Seq, Trigger},
 	rooms::{Base, ConversationId, Cursor, Kind},
 };
@@ -142,6 +143,38 @@ impl Covered {
 			opening_until: None,
 			events: triggers.iter().map(|trigger| trigger.event.clone()).collect(),
 			last: triggers.iter().map(|trigger| trigger.seq).max().unwrap_or_default(),
+		}
+	}
+}
+
+/// Where a turn stands for the actions its agent takes. Every refusal of an
+/// action on a stopped turn is worded from this one answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+	/// The turn runs and takes actions.
+	Accepting(Asked),
+	/// A reader stopped the turn, which acts no further.
+	CalledOff,
+	/// The turn is missing, answering, or done.
+	NotRunning,
+}
+
+impl Standing {
+	pub(super) fn of(phase: Option<Phase>) -> Self {
+		match phase {
+			Some(Phase::Running { called_off: true, .. }) => Self::CalledOff,
+			Some(Phase::Running { asked, .. }) => Self::Accepting(asked),
+			_ => Self::NotRunning,
+		}
+	}
+
+	/// The ask of a turn that takes actions, or none when it is not running.
+	/// A called-off turn refuses with its own words and advice.
+	pub fn accepting(self) -> Result<Option<Asked>, Error> {
+		match self {
+			Self::Accepting(asked) => Ok(Some(asked)),
+			Self::CalledOff => Err(Error::Declined(Declined::CalledOff)),
+			Self::NotRunning => Ok(None),
 		}
 	}
 }

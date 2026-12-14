@@ -307,8 +307,10 @@ law a_replacement_inbox_is_not_the_admitted_posting_route:
 # process still holds the live turn, and whether the turn was called off. A
 # call from a client that missed a list change, a dead turn, or a stopped turn
 # never acts. `admit` in act/tools.rs decides the first three, and
-# `Ledger::turn_scopes_in` the last. Each verdict has its own refusal line,
-# and each has an exhaustive Rust witness over the same table.
+# `Standing` in the ledger the last. Each verdict has its own refusal line.
+# The first three have an exhaustive Rust witness over this table in
+# act/tools.rs, and the called-off fact has its witness in the ledger test
+# `a_called_off_turn_admits_no_further_action`.
 type Facts is Data:
   Seen{offered: Bool, listed_current: Bool, live: Bool, called_off: Bool}
 

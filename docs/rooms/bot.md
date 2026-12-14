@@ -259,11 +259,16 @@ A tool takes no turn argument.
 The server remembers the turn its client last listed, and a call acts only for that turn, only while the turn is running, and only for a tool the turn offers.
 Each refusal names its cause and tells the model what it can do:
 
-- No turn is running, or the turn’s deadline has passed.
+- No turn is running, or the turn’s deadline has passed. Retrying helps only after the state changes.
 - The client has not listed the tools for the current turn. The call did not act, and the model uses the shell commands below for that turn until the client lists again.
 - The turn leaves that tool out, such as `members` in a DM.
-- The reader stopped the turn, which acts no further while its agent winds down.
-- A second call arrives while one runs. Nothing is queued, so the model tries again when the first has finished.
+- The reader stopped the turn, which acts no further while its agent winds down. A stop that lands while a call runs reads the same way, and retrying helps only after the state changes.
+- The turn changed during the call, so its outcome is unknown. The model checks the outcome before retrying.
+- The server was busy. The call did not act, and the model asks again soon.
+
+Calls run one at a time in the order they arrive, so the parallel calls of one step all act.
+A call that has waited so long that running it could outlast the client’s tool timeout is refused without acting. So is a call that arrives when <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs MAX_WAITING_CALLS -->16<!-- /value --> calls already wait.
+When the client closes its input, the running call’s result is written and each waiting call is refused without acting.
 
 A relative path in `send`, or the directory of a `background` command, resolves in the turn’s working directory for a tool, because the client chose where the server started. For a shell command it resolves in the command’s own current directory.
 An ACP registration repeats the turn’s environment variables, because an adapter need not pass its own environment to the servers it starts.

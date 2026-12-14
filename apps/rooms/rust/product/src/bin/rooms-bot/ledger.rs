@@ -32,7 +32,7 @@ pub use flight::{AgentLine, Flight, Slot};
 mod phase;
 mod replaced;
 mod reply_route;
-pub use phase::{Asked, Attempt, Content, Covered, Part, Phase, Progress, Runs, TurnId};
+pub use phase::{Asked, Attempt, Content, Covered, Part, Phase, Progress, Runs, Standing, TurnId};
 pub use replaced::{MAX_REPLACED, Replaced, Unlisted};
 
 pub const FILE: &str = "turns.json";
@@ -214,25 +214,15 @@ impl Ledger {
 		}))
 	}
 
-	/// The conversation of a running turn that can still admit new effects.
-	/// A saved Stop closes admission before the harness settles cancellation.
-	pub fn accepting_turn_in(root: &std::path::Path, id: TurnId) -> Result<Option<ConversationId>, Error> {
-		Ok(Self::accepting_ask_in(root, id)?.map(|asked| asked.conversation))
-	}
-
-	/// Read the ask while its turn can still use its authority.
-	pub fn accepting_ask_in(root: &std::path::Path, id: TurnId) -> Result<Option<Asked>, Error> {
+	/// Where turn `id` stands for new effects. A saved Stop closes admission
+	/// before the harness settles cancellation.
+	pub fn standing_in(root: &std::path::Path, id: TurnId) -> Result<Standing, Error> {
 		let Some(document) = store::read_unleased_bounded::<Document>(root, FILE, MAX_LEDGER_BYTES)? else {
-			return Ok(None);
+			return Ok(Standing::NotRunning);
 		};
-		Ok(document.turns.into_iter().find_map(|row| match row.phase {
-			Phase::Running {
-				asked,
-				called_off: false,
-				..
-			} if row.id == id => Some(asked),
-			_ => None,
-		}))
+		Ok(Standing::of(
+			document.turns.into_iter().find(|row| row.id == id).map(|row| row.phase),
+		))
 	}
 
 	/// A first ledger whose cursor is the head of activity, written before the

@@ -161,11 +161,19 @@ fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 
 	assert!(ledger.call_off(&store, id).unwrap());
 	let update = json!({"handle": [created["handle"]], "revision": ["1"], "text": ["after Stop"]});
-	assert!(matches!(run(update), Err(Error::Usage(_))));
-	let Err(Error::Usage(refusal)) = turn.spend() else {
-		panic!("the stopped turn admitted another action");
+	let called_off = |outcome: Result<_, Error>| {
+		let Err(Error::Declined(declined)) = outcome else {
+			panic!("the stopped turn admitted another action");
+		};
+		assert_eq!(declined, crate::bot::Declined::CalledOff);
+		assert_eq!(
+			declined.words(),
+			"The reader stopped this turn, so it can act no further."
+		);
 	};
-	assert_eq!(refusal, crate::bot::words::ONLY_WHILE_TURN);
+	called_off(run(update).map(drop));
+	called_off(turn.spend());
+	called_off(turn.require_running());
 	assert_eq!(std::fs::read(checkpoint).unwrap(), saved);
 	assert!(
 		actions::spend(store.root(), &conversation, id).is_ok(),
