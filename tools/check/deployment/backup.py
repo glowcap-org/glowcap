@@ -201,6 +201,7 @@ else:
     inbox.touch()
     assert "volume\twaiting\tmember-session:/session-state" in deploy.call("backup-plan").stdout
     plan_under_lock(deploy)
+    unfinished_deletion(deploy)
     session_volume.rmdir()
     assert "MissingDeploymentVolume" in deploy.call("backup-plan", ok=False).stderr
     inbox.unlink()
@@ -209,6 +210,19 @@ else:
     assert "MemberAlreadyStarted" in deploy.call("backup-plan", "--files-only", "waiting", ok=False).stderr
     (scout / "project-id").unlink()
     assert "BotProjectMissing" in deploy.call("backup-plan", ok=False).stderr
+
+
+def unfinished_deletion(deploy):
+    """A retired directory keeps its volumes out of the plan, and the plan says so on the diagnostic stream."""
+    staged = deploy.workspace / "bots/.deleting-gone"
+    staged.mkdir()
+    (staged / "project-id").write_text("c" * 32)
+    plan = deploy.call("backup-plan")
+    assert "gone" not in plan.stdout, plan.stdout
+    assert "note: gone's volumes are not in this plan because its deletion is unfinished" in plan.stderr, plan.stderr
+    assert "Send delete gone to bot-admin" in plan.stderr, plan.stderr
+    (staged / "project-id").unlink()
+    staged.rmdir()
 
 
 def plan_under_lock(deploy):

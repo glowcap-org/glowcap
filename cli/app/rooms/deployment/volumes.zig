@@ -53,6 +53,25 @@ const Model = struct {
     configs: std.json.ArrayHashMap(Resource) = .{},
 };
 
+/// The named volumes that Docker holds now, in the order given. Docker's name
+/// filter matches substrings, so each listed line is compared exactly.
+pub fn existing(docker: Docker, names: []const []const u8) ![]const []const u8 {
+    if (names.len == 0) return names;
+    var args: std.ArrayList([]const u8) = .empty;
+    try args.appendSlice(docker.gpa, &.{ "volume", "ls", "--quiet" });
+    for (names) |name| try args.appendSlice(docker.gpa, &.{ "--filter", try docker.gpa.print("name={s}", .{name}) });
+    const listed = try docker.query(args.items);
+    var found: std.ArrayList([]const u8) = .empty;
+    for (names) |name| {
+        var lines = std.mem.tokenizeScalar(u8, listed, '\n');
+        while (lines.next()) |line| if (std.mem.eql(u8, line, name)) {
+            try found.append(docker.gpa, name);
+            break;
+        };
+    }
+    return found.items;
+}
+
 pub const Selected = struct {
     docker: Docker,
     parsed: std.json.Parsed(Model),

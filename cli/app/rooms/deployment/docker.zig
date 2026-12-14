@@ -28,7 +28,7 @@ pub const Client = struct {
     /// Compose configuration can expand credentials. Never print its output.
     pub fn privateQuery(self: Client, operands: []const []const u8) ![]const u8 {
         const result = try self.readOutput(operands, true, 15);
-        if (!result.term.success()) return error.DockerCommandFailed;
+        if (!result.term.success()) return failure(result.term);
         return result.stdout;
     }
 
@@ -134,7 +134,13 @@ pub const Client = struct {
     fn checkTerm(self: Client, operands: []const []const u8, term: std.process.Child.Term) !void {
         if (term.success()) return;
         log.err(self.io, "{f}: {f}", .{ term, Command{ .operands = operands } });
-        return error.DockerCommandFailed;
+        return failure(term);
+    }
+
+    /// Only an exit status is Docker's answer. A signal ends the client, and
+    /// the daemon may still finish the request.
+    fn failure(term: std.process.Child.Term) error{ DockerCommandFailed, DockerTerminated } {
+        return if (term == .exited) error.DockerCommandFailed else error.DockerTerminated;
     }
 
     pub fn composeArgs(self: Client, operands: []const []const u8) ![]const []const u8 {

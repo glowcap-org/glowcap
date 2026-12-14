@@ -45,7 +45,7 @@ pub fn perform(state: Config, docker: Docker, parsed: *Parsed, verb: Verb) !void
         }
         if ((try seen.getOrPut(state.gpa, nick)).found_existing) return error.DuplicateBotName;
     }
-    if (verb == .status) return showStatus(state, docker, names);
+    if (verb == .status) return showStatus(state, docker, names, if (parsed.positionals.len == 0) try staged(state) else &.{});
     const rooms: []const []const u8 = if (parsed.repeated.get("room")) |values| values.items else &.{};
     for (rooms) |room| if (room.len == 0) return error.EmptyRoomName;
     const locator = parsed.flagString("locator");
@@ -221,8 +221,16 @@ pub fn projectIn(state: Config, directory: []const u8, nick: []const u8) ![]cons
 
 /// Docker reports all service states at one instant. Match its Compose
 /// project labels against the selected deployment's saved identities.
-fn showStatus(state: Config, docker: Docker, names: []const []const u8) !void {
-    if (names.len == 0) return stdout(state.io, "No named bots initialized.\n");
+fn showStatus(state: Config, docker: Docker, names: []const []const u8, unfinished: []const []const u8) !void {
+    if (names.len == 0 and unfinished.len == 0) return stdout(state.io, "No named bots initialized.\n");
+    if (names.len != 0) try showMembers(state, docker, names);
+    for (unfinished) |nick| try stdout(state.io, try state.gpa.print("{s}\n  deletion incomplete. Send delete {s} to bot-admin, or {s}\n", .{ nick, nick, delete_on_host }));
+}
+
+/// The deployment guide section that finishes a deletion without bot-admin.
+pub const delete_on_host = "follow Delete a member on the host in the deployment members guide.";
+
+fn showMembers(state: Config, docker: Docker, names: []const []const u8) !void {
     const Status = struct { bot: ?[]const u8 = null, session: ?[]const u8 = null };
     const statuses = try state.gpa.alloc(Status, names.len);
     @memset(statuses, .{});

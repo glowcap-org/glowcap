@@ -240,46 +240,80 @@ law both_observations_must_establish_no_work:
 
 # Deletion renames the bot's directory out of its name, removes the volumes
 # that exist, then removes the directory. Present counts the volumes found
-# at verification. Left counts those Docker still holds after a refusal.
-# A resumed deletion starts from the renamed directory, so an earlier
-# attempt may already have removed volumes. Docker's answer is an input.
+# at verification. Left counts those Docker may still hold after a failed
+# removal. A resumed deletion starts from the renamed directory, so an
+# earlier attempt may already have removed volumes. Docker's answer is an
+# input. Refused is an exit status with a listing that confirms what remains.
+# A timeout, a killed client and an unreadable listing leave Unknown, because
+# the daemon may still finish the removal. The directory's removal is an
+# input too. Only the last volume's removal makes it matter.
 type Finish is Data:
   Deleted{}
   Unchanged{}
   Incomplete{left: Nat}
+  DirectoryRemains{}
 
-def retire(resumed: Bool, +nothing_removed: Bool, +left: Nat) -> Finish:
-  match resumed nothing_removed:
-    case False{} True{}: Unchanged{}
-    case _ _: Incomplete{left}
+type Removal is Data:
+  Refused{}
+  Unknown{}
 
-def settle(resumed: Bool, +present: Nat, +left: Nat) -> Finish:
+def retire(resumed: Bool, removal: Removal, +nothing_removed: Bool, +left: Nat) -> Finish:
+  match resumed removal nothing_removed:
+    case False{} Refused{} True{}: Unchanged{}
+    case _ _ _: Incomplete{left}
+
+def gone(directory: Bool) -> Finish:
+  match directory:
+    case True{}: Deleted{}
+    case False{}: DirectoryRemains{}
+
+def settle(resumed: Bool, removal: Removal, +present: Nat, +left: Nat, directory: Bool) -> Finish:
   match left:
-    case 0n: Deleted{}
-    case 1n+_: retire(resumed, Nat.is_eq(present, left), left)
+    case 0n: gone(directory)
+    case 1n+_: retire(resumed, removal, Nat.is_eq(present, left), left)
 
 # A bot with no volume left is gone, however many were present and whether
 # or not this attempt resumed an earlier one.
 law deletion_ends_only_when_no_volume_remains:
   for +resumed: Bool
+  for removal: Removal
   for +present: Nat
-  {settle(resumed, present, 0n) == Deleted{} : Finish}
+  {settle(resumed, removal, present, 0n, True{}) == Deleted{} : Finish}
 
-# The name returns only when the first attempt removed nothing. A bot that
-# held fewer than three volumes restores the same way.
-law a_first_attempt_that_removed_nothing_restores_the_name:
+# Every volume gone does not end the deletion while its directory stays.
+# The owner reads that the data is deleted and the directory is not.
+law a_directory_that_stays_is_its_own_ending:
+  for +resumed: Bool
+  for removal: Removal
+  for +present: Nat
+  {settle(resumed, removal, present, 0n, False{}) == DirectoryRemains{} : Finish}
+
+# The name returns only when Docker refused a first attempt that removed
+# nothing. A bot that held fewer than three volumes restores the same way.
+law a_first_attempt_that_docker_refused_restores_the_name:
   for +count: Nat
-  {settle(False{}, 1n+count, 1n+count) == Unchanged{} : Finish}
+  for directory: Bool
+  {settle(False{}, Refused{}, 1n+count, 1n+count, directory) == Unchanged{} : Finish}
+
+# A removal whose result is unknown never proves that nothing was removed.
+law an_unknown_removal_never_restores_the_name:
+  for +count: Nat
+  for directory: Bool
+  {settle(False{}, Unknown{}, 1n+count, 1n+count, directory) == Incomplete{1n+count} : Finish}
 
 # After any removal the name stays retired and the owner reads what remains.
 law a_refusal_after_removal_reports_what_remains:
+  for removal: Removal
   for +left: Nat
   for +gap: Nat
-  {settle(False{}, Nat.add(1n+left, 1n+gap), 1n+left) == Incomplete{1n+left} : Finish}
+  for directory: Bool
+  {settle(False{}, removal, Nat.add(1n+left, 1n+gap), 1n+left, directory) == Incomplete{1n+left} : Finish}
 
 # A resumed deletion has no unchanged outcome. Restoring the name could
 # revive a bot whose volumes an earlier attempt already removed.
 law a_resumed_deletion_never_restores_the_name:
+  for removal: Removal
   for +present: Nat
   for +left: Nat
-  {settle(True{}, present, 1n+left) == Incomplete{1n+left} : Finish}
+  for directory: Bool
+  {settle(True{}, removal, present, 1n+left, directory) == Incomplete{1n+left} : Finish}

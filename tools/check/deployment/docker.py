@@ -10,7 +10,7 @@ def docker_fixture(scratch):
     docker.write_text(
         f"#!{sys.executable}\n"
         + """
-import hashlib, json, os, pathlib, signal, sys, time
+import hashlib, json, os, pathlib, signal, subprocess, sys, time
 a = sys.argv[1:]
 with open(os.environ['DOCKER_LOG'], 'a') as f:
     f.write(json.dumps(a) + '\\n')
@@ -42,11 +42,24 @@ if 'ADMIN_SCENARIO' in os.environ:
         sys.exit(0)
     if a[:2] == ['volume', 'rm']:
         siblings = [name for name in removed if name.startswith(a[2].rsplit('_', 1)[0] + '_')]
+        # A hook runs one command while the controller holds the deployment lock.
+        hook = case.pop('rm_hook', None)
+        if hook:
+            env = {k: v for k, v in os.environ.items() if k != 'ADMIN_SCENARIO'}
+            hooked = subprocess.run(hook['argv'], env=env, capture_output=True, text=True, timeout=10)
+            pathlib.Path(hook['result']).write_text(json.dumps(dict(code=hooked.returncode, stderr=hooked.stderr)))
         # `lost` refuses every removal. `partial` refuses after the first.
         if storage == 'lost' or (storage == 'partial' and siblings):
             sys.exit(1)
+        # `killed` ends the client before the first removal, as a timeout does.
+        if storage == 'killed' and not siblings:
+            os.kill(os.getpid(), signal.SIGKILL)
         removed.append(a[2])
         scenario.write_text(json.dumps(case))
+        # `rm_chmod` changes a mode once the named volume is gone.
+        after = case.get('rm_chmod')
+        if after and a[2].endswith('_' + after['after']):
+            os.chmod(after['path'], after['mode'])
         sys.exit(0)
     if a[:3] == ['ps', '--all', '--format'] and storage == 'attached':
         print(a[-1].split('=')[1].split('_')[0] + '!')

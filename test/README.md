@@ -32,8 +32,10 @@ The [confirmation laws](rooms/admin_laws/LAWS.bend) compare the commands release
 over arbitrary histories with the proposals the owner approved. A later reply in
 the same opening can release the exact action, name and role once. Queued approvals
 cannot release a new proposal. Cancellation, replacement, expiry and restart invalidate it.
-The same book settles a deletion: no volume left ends it, a first attempt that removed
-nothing restores the name, and any later refusal reports what remains.
+
+The same book settles a deletion: no volume left ends it, or leaves a directory the controller
+could not remove. Only Docker's refusal of a first attempt that removed nothing restores the
+name. A timeout, a killed client or any later refusal reports what may remain.
 
 Both health checks must rule out active work before a destructive action. The [host scenario](../tools/check/deployment/admin.py)
 checks session evidence, journal dismissal and which Compose projects change.
