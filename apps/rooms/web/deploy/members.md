@@ -341,6 +341,7 @@ For permanent deletion, send `confirm CODE` with the exact code in the proposal.
 A simple `yes` or a wrong code cancels that deletion. Ask again for a new code.
 
 For other changes, reply `yes` or use `confirm CODE` if a code appears.
+A reply that starts with `confirm` and adds anything else, or leaves out a code the proposal gave, cancels the proposal. Bot-admin answers "No matching confirmation", and you make the request again.
 You can always reply `cancel`. Reply in the same DM within five minutes.
 
 A message already in the inbox when the proposal arrives cannot approve it.
@@ -378,7 +379,7 @@ Remove that directory on the host. Sending `delete iris` again tries once more.
 
 To finish on the host instead, follow [Delete a member on the host](#delete-a-member-on-the-host).
 
-`backup-plan` reports the deployment busy while bot-admin carries out a request, such as a deletion. Run it again afterward.
+`backup-plan` exits with `Busy` while bot-admin carries out any request, and while `up`, `down`, `restart` or `reset` runs. Run it again afterward.
 
 If a reply is lost, send `list` before retrying. Each request is marked read before work begins.
 If a new bot fails to start, check its files, sign-in and room access on the host.

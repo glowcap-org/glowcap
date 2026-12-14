@@ -59,11 +59,12 @@ pub const Grant = union(enum) { granted, not_granted: Reason, unreadable };
 /// Management alone grants no deletion right. A host can opt an older
 /// project in by writing its own project-id to admin-delete. A trailing
 /// newline from `echo` is part of the file, never of the id. A file the host
-/// leaves unreadable to the controller makes only this bot undeletable.
+/// leaves unreadable to the controller, or one past the read limit, makes
+/// only this bot undeletable.
 pub fn granted(state: Config, member: Config) !Grant {
-    return check(state, member) catch |err| {
-        if (err == error.AccessDenied or err == error.PermissionDenied) return .unreadable;
-        return err;
+    return check(state, member) catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied, error.StreamTooLong => .unreadable,
+        else => err,
     };
 }
 
@@ -546,6 +547,10 @@ test "a refused grant names the check that refused it" {
     try tmp.dir.deleteFile(io, "bots");
     try tmp.dir.rename("real-bots", tmp.dir, "bots", io);
     try std.testing.expectEqual(Grant.granted, try fixture.grant());
+    const oversized = try gpa.alloc(u8, 1024 * 1024 + 1);
+    @memset(oversized, 'a');
+    try member.writeFile(io, .{ .sub_path = "bot.env", .data = oversized });
+    try std.testing.expectEqual(Grant.unreadable, try fixture.grant());
 }
 
 test "a foreign mount and an unverified mount answer different causes" {

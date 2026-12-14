@@ -26,6 +26,9 @@ glowcap apps rooms deployment backup-plan --dir "$PWD" > "$backup/mounts" &&
 Each row gives the mount type, the owner (`@base` or a nickname), the service and container path, the Compose volume key and the Docker volume name or host path.
 A stopped member keeps its volumes. If a member lost its `project-id`, restore that file before continuing.
 
+`backup-plan` exits with `Busy` and prints no rows while `up`, `down`, `restart`, `reset` or a bot-admin request holds the deployment. Run it again afterward.
+It leaves out the volumes of a bot whose [deletion is unfinished](members.md#delete-a-member-on-the-host) and names that bot on the error stream.
+
 A member prepared with `bots init` can have a session and link before its agent first starts. File-only setup has no volumes yet.
 
 If the plan reports a missing volume, check the member’s history. Use `--unstarted <nickname>` when its session started but its agent never did. This still requires the session store, including after a failed enrollment.

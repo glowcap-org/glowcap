@@ -150,12 +150,21 @@ fn startedDuringCheck(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
 /// directory. `refusal` follows the opening. An archived bot is still
 /// archived and needs no way to run again. Any other bot ends with the way
 /// that works: `start` while the controller manages it, otherwise the host
-/// operator.
+/// operator. Out of management, the controller cannot say how an archived
+/// bot stands, so it says how the bot stood and that the host took it.
 fn afterStop(state: Config, name: []const u8, stood: Stood, refusal: []const u8) ![]const u8 {
     const gpa = state.gpa;
-    if (stood == .archived) return gpa.print("The bot is still archived{s}", .{refusal});
-    if (try operations.target(state, name) == null) return gpa.print("The bot stopped{s} Ask the host operator to start it again.", .{refusal});
-    return gpa.print("The bot stopped{s} Send start {s} to run it again.", .{ refusal, name });
+    const managed = try operations.target(state, name) != null;
+    return switch (stood) {
+        .archived => if (managed)
+            gpa.print("The bot is still archived{s}", .{refusal})
+        else
+            gpa.print("The bot was archived when you asked{s} The host has since taken it out of my management.", .{refusal}),
+        .managed => if (managed)
+            gpa.print("The bot stopped{s} Send start {s} to run it again.", .{ refusal, name })
+        else
+            gpa.print("The bot stopped{s} Ask the host operator to start it again.", .{refusal}),
+    };
 }
 
 fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {

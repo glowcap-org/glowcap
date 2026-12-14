@@ -226,7 +226,7 @@ def unfinished_deletion(deploy):
 
 
 def plan_under_lock(deploy):
-    """The plan waits out an operation holding the deployment lock, such as a deletion."""
+    """The plan reads beside another reader and refuses as busy while an operation, such as a deletion, holds the deployment."""
     with (deploy.workspace / "lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         assert "member-session:/session-state" in deploy.call("backup-plan").stdout

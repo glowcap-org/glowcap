@@ -365,7 +365,7 @@ def admin_deletion(deploy):
     # different untrusted storage configurations.
     planner = delete_planner(deploy)
     case.update(
-        rebind={59: "iris"},
+        rebind={59: "iris", 92: "scout"},
         storage={61: "external", 63: "wrong-label", 65: "shared", 67: "bind"},
         inbox=[
             *[line(i, f"delete {name}") for i, name in enumerate(protected, 48)],
@@ -391,6 +391,9 @@ def admin_deletion(deploy):
             line(70, "Permanently delete iris."),
             line(71, "Confirm"),  # As a phone sends it.
             line(72, "restore iris"),
+            line(90, "remove ghost"),
+            line(91, "remove scout"),
+            line(92, "yes"),  # The fixture rebinds scout as this approval is read.
             line(73, "stop bot-admin"),
             line(74, "confirm"),
         ],
@@ -410,6 +413,9 @@ def admin_deletion(deploy):
     assert all(causes[i] in replies[i] and "Nothing changed" in replies[i] for i in case["storage"]), replies
     assert "Archived iris" in replies[69] and "Permanently deleted iris" in replies[71], replies
     assert "Unknown bot" in replies[72] and not iris.exists()
+    # A proposal names a bot the controller can verify, and its approval holds only for that project.
+    assert "can’t verify that managed bot" in replies[90] and "yes" not in replies[90], replies
+    assert "This bot or its enrollment changed. Nothing changed on my end." in replies[92], replies
     assert (root / "scout/project-id").exists()
     assert lifecycle == [(69, "iris", "down"), (71, "iris", "down"), (74, "bot-admin", "down")], lifecycle
     project = "glowcap-member-iris-" + "b" * 32

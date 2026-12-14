@@ -462,6 +462,33 @@ def archived_withdrawn_grant(deploy, case):
         shutil.rmtree(root / "iris")
 
 
+def archived_unmanaged_refusal(deploy, case):
+    """An archived bot the host takes out of management while a refused deletion stops it is not called archived."""
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 740)
+    case.update(
+        inbox=[line(743, "remove iris"), line(744, "confirm"), line(745, "stop bot-admin"), line(746, "confirm")]
+    )
+    replies, _, _ = run_admin(deploy, case)
+    assert "Archived iris" in replies[744], replies
+    gone = list(case["removed"])
+    case.update(
+        start_after_stop="iris",
+        ungrant_when={"754": "after_stop"},
+        grant_path=str(root / "iris/admin-access"),
+        inbox=[line(753, "delete iris"), line(754, "confirm"), line(755, "stop bot-admin"), line(756, "confirm")],
+    )
+    replies, _, calls = run_admin(deploy, case)
+    for key in ("start_after_stop", "ungrant_when", "grant_path"):
+        case.pop(key)
+    assert replies[754].startswith("Checking") and "The bot was archived when you asked. " in replies[754], replies
+    assert "A container still uses one of this bot's volumes." in replies[754], replies
+    assert replies[754].strip().endswith("The host has since taken it out of my management."), replies
+    assert "still archived" not in replies[754] and "start" not in replies[754], replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    shutil.rmtree(root / "iris")
+
+
 def host_change_before_stop(deploy):
     """The host withdraws the grant or management, hides the bot's files or changes the project before a deletion stops the bot."""
     withdrawn_grant(deploy, neighbor_case(deploy), False)
@@ -475,7 +502,7 @@ def host_change_after_stop(deploy):
 def archived_bot(deploy):
     """A deletion of an archived bot that is refused or does not finish says how the bot is left, and never to start it."""
     case = neighbor_case(deploy)
-    for scenario in (archived_without_grant, archived_withdrawn_grant, unsynced_archived):
+    for scenario in (archived_without_grant, archived_withdrawn_grant, archived_unmanaged_refusal, unsynced_archived):
         scenario(deploy, case)
 
 
