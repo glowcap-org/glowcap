@@ -156,18 +156,34 @@ def unsynced_rename(deploy, case):
     assert replies[454].strip().endswith(unfinished + "If it says stopped, send start iris to run it again."), replies
     assert not removals(calls) and case["removed"] == gone, calls
     assert (root / ".deleting-iris").is_dir() and not (root / "iris").exists(), replies
+    # A second attempt that meets the same refusal has no bot left to start, and its reply offers none.
+    case.update(
+        stopped=True,
+        lock_after_stop=dict(path=str(root), mode=0o300),
+        inbox=[line(457, "delete iris"), line(458, "confirm"), line(459, "stop bot-admin"), line(460, "confirm")],
+    )
+    try:
+        replies, _, calls = run_admin(deploy, case)
+    finally:
+        root.chmod(0o700)
+        case.pop("lock_after_stop")
+        case.pop("stopped")
+    assert "Finishing the deletion of iris" in replies[458] and replies[458].strip().endswith(unfinished.strip()), (
+        replies
+    )
+    assert "start" not in replies[458] and not removals(calls) and (root / ".deleting-iris").is_dir(), replies
     case.update(
         inbox=[
-            line(460, "list"),
-            line(461, "delete iris"),
-            line(462, "confirm"),
-            line(463, "stop bot-admin"),
-            line(464, "confirm"),
+            line(470, "list"),
+            line(471, "delete iris"),
+            line(472, "confirm"),
+            line(473, "stop bot-admin"),
+            line(474, "confirm"),
         ]
     )
     replies, _, calls = run_admin(deploy, case)
-    assert "iris · deletion incomplete" in replies[460], replies
-    assert "Permanently deleted iris" in replies[462], replies
+    assert "iris · deletion incomplete" in replies[470], replies
+    assert "Permanently deleted iris" in replies[472], replies
     assert len(removals(calls)) == 3 and not (root / ".deleting-iris").exists(), calls
 
 

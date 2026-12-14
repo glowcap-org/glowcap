@@ -7,6 +7,7 @@ const Inbox = @import("admin.zig").Inbox;
 const admin = @import("admin.zig").admin;
 
 const members = @import("members.zig");
+const log = @import("../../../operability/log.zig");
 
 const prompt =
     \\You are bot-admin, the owner's administrative partner for Rooms. Understand the goal, recommend a concrete next step and explain tradeoffs briefly.
@@ -195,8 +196,11 @@ pub fn ask(inbox: Inbox, request: policy.Request, opening: []const u8, previous:
 /// A slow planner or lookup can outlive the direct opening that supplied its
 /// tools. A result never carries into a closed or replacement DM.
 fn stillOpen(inbox: Inbox, request: policy.Request, opening: []const u8) !void {
-    const current = try inbox.owner(request.dm) orelse return error.AdminReplyFailed;
-    if (!std.mem.eql(u8, current, opening)) return error.AdminReplyFailed;
+    if (try inbox.owner(request.dm)) |current| {
+        if (std.mem.eql(u8, current, opening)) return;
+    }
+    log.info(inbox.state.io, "dropped a planner result because its direct message closed or was replaced while the planner ran", .{});
+    return error.AdminReplyFailed;
 }
 
 // Some Pi providers append an italic attribution after a blank line.

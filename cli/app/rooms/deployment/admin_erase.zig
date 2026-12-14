@@ -125,7 +125,7 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     };
     // The last read of the permission before the rename answers for the stop and the detached check.
     if (try lapse(state, name, project)) |cause| return lapsedWords(state, name, stood, cause);
-    return conclude(inbox, name, project, storage, stood, false);
+    return conclude(inbox, name, project, storage, stood);
 }
 
 /// What `delete` answers while the bot is working. Only `delete` is repeated,
@@ -187,25 +187,26 @@ fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []
             return state.gpa.print("Deletion of {s} is still incomplete. Docker holds {s}, and the retired directory does not record its project, so I can't tell whether they are this bot's and I removed nothing. The host operator can {s}", .{ name, try joined(state.gpa, held), members.delete_on_host });
         },
     };
-    return conclude(inbox, name, project, storage, .managed, true);
+    return conclude(inbox, name, project, storage, null);
 }
 
-fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: deletion.Storage, stood: Stood, resumed: bool) ![]const u8 {
+/// `stood` is null when this finishes an earlier deletion. That bot's folder
+/// is already retired, so no reply offers to start it or calls it archived.
+fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: deletion.Storage, stood: ?Stood) ![]const u8 {
     const state = inbox.state;
+    const resumed = stood == null;
     const finish = storage.remove(state, inbox.docker, name, resumed) catch |err| {
         if (err == error.Canceled) return err;
         log.err(state.io, "deleting {s} failed ({s})", .{ name, @errorName(err) });
-        const unfinished = "Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it. ";
-        return switch (stood) {
-            .managed => state.gpa.print(unfinished ++ "If it says stopped, send start {s} to run it again.", .{ name, name, name }),
-            .archived => state.gpa.print(unfinished ++ "If it still says archived, nothing was removed.", .{ name, name }),
+        const unfinished = "Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it.";
+        return switch (stood orelse return state.gpa.print(unfinished, .{ name, name })) {
+            .managed => state.gpa.print(unfinished ++ " If it says stopped, send start {s} to run it again.", .{ name, name, name }),
+            .archived => state.gpa.print(unfinished ++ " If it still says archived, nothing was removed.", .{ name, name }),
         };
     };
     switch (finish) {
-        .not_retired => {
-            std.debug.assert(!resumed);
-            return afterStop(state, name, stood, ", but its folder on the host could not be retired, so nothing was removed. Ask the host operator to check the bots folder.");
-        },
+        // Only a first attempt renames the folder, so it always has a standing.
+        .not_retired => return afterStop(state, name, stood.?, ", but its folder on the host could not be retired, so nothing was removed. Ask the host operator to check the bots folder."),
         .deleted => {
             if (project.len == 0) log.info(state.io, "permanently deleted {s}", .{name}) else log.info(state.io, "permanently deleted {s} (project {s})", .{ name, project });
             inbox.history.archived(name);
