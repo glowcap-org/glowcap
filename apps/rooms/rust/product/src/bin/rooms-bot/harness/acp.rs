@@ -124,7 +124,14 @@ impl Harness for Acp {
 	}
 
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		thread(self.program(), Vec::new(), self.steers_busy, false, self.rooms.clone(), turn)
+		thread(
+			self.program(),
+			Vec::new(),
+			self.steers_busy,
+			false,
+			self.rooms.clone(),
+			turn,
+		)
 	}
 
 	fn text_is_delta(&self) -> bool {
