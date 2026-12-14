@@ -150,6 +150,7 @@ fn initialize_offers_the_system_prompt_and_steering() {
 		answered[0]["result"]["capabilities"],
 		json!({"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}})
 	);
+	assert!(work_origins::offered(&answered[0]["result"]));
 	let again = lines(&agent.client(&request(1, "initialize", json!({"protocolVersion": 2}))));
 	assert_eq!(again[0]["error"]["code"], rpc::INVALID_REQUEST);
 
@@ -637,3 +638,5 @@ fn a_harness_that_exits_while_closing_answers_the_close() {
 	assert_eq!(gone[1], json!({"jsonrpc": "2.0", "id": 6, "result": {}}));
 	assert_eq!(gone.len(), 2);
 }
+
+mod origins;

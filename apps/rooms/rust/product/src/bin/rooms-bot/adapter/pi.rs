@@ -1,9 +1,9 @@
 //! The Pi plug: Pi run as `pi --mode rpc`, one process per session. Every
-//! run keeps the sign-in and turns off prompt templates, context files, and
-//! whatever its working directory would add, because a conversation fills
-//! that directory. It loads the extensions, skills, and MCP servers its
-//! operator installed only when the operator chose that. Pi has no sandbox,
-//! so a safe run is refused.
+//! run keeps the sign-in and reads the context files of its working
+//! directory, as Pi does when its operator starts it there. When the operator
+//! chose what they installed, Pi loads all of it and its own settings decide
+//! which working directory it trusts. Otherwise the run loads none of it. Pi
+//! has no sandbox, so a safe run is refused.
 //!
 //! Pi names its session and settings in answers to the commands the plug
 //! writes first, and the session opens once they arrive. A prompt steers
@@ -33,10 +33,14 @@ use std::{
 };
 use steers::Steers;
 
-/// What every run turns off.
-pub const ALWAYS: [&str; 3] = ["--no-prompt-templates", "--no-context-files", "--no-approve"];
 /// What a run turns off when it loads nothing its operator installed.
-pub const NOTHING_INSTALLED: [&str; 3] = ["--no-extensions", "--no-skills", "--no-mcp"];
+pub const NOTHING_INSTALLED: [&str; 5] = [
+	"--no-extensions",
+	"--no-skills",
+	"--no-mcp",
+	"--no-prompt-templates",
+	"--no-approve",
+];
 
 /// The commands that answer what the session is, by the id each is sent
 /// with, which also names its answer.
@@ -354,7 +358,6 @@ impl Plug for Pi {
 		if let Some(system) = &open.system {
 			args.extend(["--append-system-prompt".into(), system.into()]);
 		}
-		args.extend(ALWAYS.map(OsString::from));
 		if self.extensions == Extensions::None {
 			args.extend(NOTHING_INSTALLED.map(OsString::from));
 		}
@@ -543,9 +546,8 @@ impl Pi {
 	/// An extension asked its client for something. A dialog is a question
 	/// for the client, and a notification is a notice. Every other request
 	/// sets something only a terminal shows.
-	/// Pi's extension UI requests name the dialog alone. A late extension
-	/// request can arrive during the next turn, so the bridge cannot attach
-	/// the currently running prompt's ID as its origin.
+	/// Pi's extension UI requests name the dialog alone, so the agent gives
+	/// each the origin of the work under way when it arrives.
 	fn requested(&mut self, line: &Value) -> Out {
 		if str_at(line, "/method") == Some("notify") {
 			let severity = str_at(line, "/notifyType").unwrap_or("info");

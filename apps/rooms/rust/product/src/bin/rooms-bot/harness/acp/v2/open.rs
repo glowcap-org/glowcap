@@ -1,4 +1,4 @@
-use super::{Client, Exchanged, Session, audience::ORIGIN_PROMPT, lines, run};
+use super::{Client, Exchanged, Session, lines, run, work_origins};
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 
@@ -157,7 +157,7 @@ impl Open {
 				// the adapter acknowledges that candidate echo. A child's
 				// session needs a current announcement first.
 				let params = &frame["params"];
-				let candidate = params.pointer(ORIGIN_PROMPT).and_then(Value::as_str);
+				let candidate = work_origins::of(params).and_then(Value::as_str);
 				if params["sessionId"].as_str() != Some(self.session.id.as_str())
 					|| !candidate.is_some_and(|id| self.deferred.echoes.contains(id))
 				{

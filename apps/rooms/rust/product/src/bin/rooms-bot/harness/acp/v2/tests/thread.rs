@@ -87,41 +87,60 @@ fn a_background_call_runs_on_into_the_next_turn() {
 fn a_shared_process_does_not_project_a_previous_turns_tool_to_the_new_audience() {
 	let mut run = working(false);
 	assert!(run.client.separate_audience());
-	run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "prior",
-		"title": "private work", "kind": "execute", "status": "in_progress"}));
-	run.update(
+	run.update(from(
+		"u1",
+		json!({"sessionUpdate": "tool_call_update", "toolCallId": "prior",
+		"title": "private work", "kind": "execute", "status": "in_progress"}),
+	));
+	run.update(from(
+		"u1",
 		json!({"sessionUpdate": "agent_message_chunk", "messageId": "prior-image",
 		"content": {"type":"image","data":"AQID","mimeType":"image/png"}}),
-	);
-	run.chunk("a1", "Started.");
+	));
+	run.chunk_from("u1", "a1", "Started.");
 	run.ended("end_turn");
 	assert!(run.client.separate_audience());
 	next(&mut run, "another conversation");
 	run.inserted(3, "u2");
 	run.state("running");
-	let (signals, _) = run.update(json!({
-		"sessionUpdate": "tool_call_update", "toolCallId": "prior", "status": "completed"
-	}));
+	let (signals, _) = run.update(from(
+		"u2",
+		json!({
+			"sessionUpdate": "tool_call_update", "toolCallId": "prior", "status": "completed"
+		}),
+	));
 	assert!(signals.is_empty(), "{signals:?}");
-	let (signals, _) = run.update(json!({
-		"sessionUpdate": "agent_message_chunk", "messageId": "prior-image",
-		"content": {"type":"image","data":"BAUG","mimeType":"image/png"}
-	}));
+	let (signals, _) = run.update(from(
+		"u2",
+		json!({
+			"sessionUpdate": "agent_message_chunk", "messageId": "prior-image",
+			"content": {"type":"image","data":"BAUG","mimeType":"image/png"}
+		}),
+	));
 	assert!(signals.is_empty(), "{signals:?}");
-	let (signals, _) = run.update(json!({
-		"sessionUpdate": "agent_message_chunk", "messageId": "a1",
-		"content": {"type":"text","text":"more private words"}
-	}));
+	let (signals, _) = run.update(from(
+		"u2",
+		json!({
+			"sessionUpdate": "agent_message_chunk", "messageId": "a1",
+			"content": {"type":"text","text":"more private words"}
+		}),
+	));
 	assert!(signals.is_empty(), "{signals:?}");
-	let (signals, _) = run.update(json!({
-		"sessionUpdate": "agent_message_chunk", "messageId": "a1",
-		"content": {"type":"image","data":"AQID","mimeType":"image/png"}
-	}));
+	let (signals, _) = run.update(from(
+		"u2",
+		json!({
+			"sessionUpdate": "agent_message_chunk", "messageId": "a1",
+			"content": {"type":"image","data":"AQID","mimeType":"image/png"}
+		}),
+	));
 	assert!(signals.is_empty(), "{signals:?}");
-	let (signals, _) = run.update(json!({
-		"sessionUpdate": "tool_call_update", "toolCallId": "current",
-		"kind": "execute", "title": "current work", "status": "in_progress"
-	}));
+	let (signals, _) = run.update(from(
+		"u2",
+		json!({
+			"sessionUpdate": "tool_call_update", "toolCallId": "current",
+			"kind": "execute", "title": "current work", "status": "in_progress"
+		}),
+	));
 	assert!(signals.iter().any(|signal| matches!(signal, Signal::Step(_))));
 }
 
@@ -140,7 +159,7 @@ fn a_shared_turn_waits_for_the_providers_own_work_to_end() {
 
 	run.inserted(3, "u2");
 	run.state("running");
-	run.chunk("a2", "For this conversation.");
+	run.chunk_from("u2", "a2", "For this conversation.");
 	assert_eq!(
 		run.ended("end_turn").0,
 		[Signal::Final("For this conversation.".into())]
@@ -185,7 +204,7 @@ fn a_shared_turn_waits_for_its_own_prompt_echo_in_either_order() {
 		}
 		run.echo("user_message_chunk", "u2");
 		run.state("running");
-		let words = run.chunk("a2", "For this conversation.");
+		let words = run.chunk_from("u2", "a2", "For this conversation.");
 		let (finish, _) = run.ended("end_turn");
 		let said = prose("For this conversation.");
 		let answered = Signal::Final("For this conversation.".into());
@@ -378,11 +397,21 @@ fn a_new_shared_audience_cancels_an_unscoped_pi_dialog_and_stale_root_work() {
 		assert_eq!(lines, [cancelled(id)]);
 	}
 
-	run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "current",
-		"kind": "execute", "title": "Current tool", "status": "pending"}));
-	let (signals, lines) = run.read(ask("tool-dialog", json!({"toolCallId": "current"})));
-	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
-	assert!(lines.is_empty());
+	run.update(from(
+		"u2",
+		json!({"sessionUpdate": "tool_call_update", "toolCallId": "current",
+		"kind": "execute", "title": "Current tool", "status": "pending"}),
+	));
+	// A dialog of the work this turn's prompt joined is asked, by its tool
+	// call or by the origin the built-in adapter gives it.
+	for (id, scope) in [
+		("tool-dialog", json!({"toolCallId": "current"})),
+		("pi-dialog-now", from("u2", json!({}))),
+	] {
+		let (signals, lines) = run.read(ask(id, scope));
+		assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
+		assert!(lines.is_empty());
+	}
 }
 
 #[test]

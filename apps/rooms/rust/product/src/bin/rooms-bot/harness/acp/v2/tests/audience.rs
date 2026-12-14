@@ -9,11 +9,7 @@ const ORIGINS: &str = "rooms.glowcap.dev:workOrigins";
 const ORIGIN: &str = "rooms.glowcap.dev:userMessageId";
 
 fn opening() -> Run {
-	let (run, _) = Run::open_shared(Setup {
-		foreground_only: false,
-		..setup()
-	});
-	run
+	Run::open_shared(setup()).0
 }
 
 fn first_turn() -> Run {

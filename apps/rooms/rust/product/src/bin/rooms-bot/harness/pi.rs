@@ -41,12 +41,12 @@ impl super::ScheduledHarness for Pi {
 			"--exclude-tools",
 			"*",
 			"--no-themes",
+			"--no-context-files",
 			"--system-prompt",
 			turn.system,
 		]
 		.map(OsString::from)
 		.into();
-		args.extend(plug::ALWAYS.map(OsString::from));
 		args.extend(plug::NOTHING_INSTALLED.map(OsString::from));
 		if let Some(model) = turn.model {
 			args.extend(["--model".into(), model.into()]);
