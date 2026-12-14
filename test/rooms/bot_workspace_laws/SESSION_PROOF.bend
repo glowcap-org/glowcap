@@ -135,10 +135,10 @@ def S.callback_installation_never_admits_a_different_outbound_route(prior, now):
 def S.a_replacement_inbox_is_not_the_admitted_posting_route(old, new, distinct):
   distinct
 
-def S.a_call_acts_only_when_every_fact_holds(offered, same_generation, live, called_off):
+def S.a_call_acts_only_when_every_fact_holds(offered, listed_current, live, called_off):
   match offered:
     case True{}:
-      match same_generation:
+      match listed_current:
         case True{}:
           match live:
             case True{}:
@@ -160,7 +160,7 @@ def S.a_call_acts_only_when_every_fact_holds(offered, same_generation, live, cal
                 case True{}: {==}
                 case False{}: {==}
     case False{}:
-      match same_generation:
+      match listed_current:
         case True{}:
           match live:
             case True{}:
@@ -182,10 +182,10 @@ def S.a_call_acts_only_when_every_fact_holds(offered, same_generation, live, cal
                 case True{}: {==}
                 case False{}: {==}
 
-def S.only_a_gone_turn_reads_as_ended(offered, same_generation, live, called_off):
+def S.only_a_gone_turn_reads_as_no_turn(offered, listed_current, live, called_off):
   match offered:
     case True{}:
-      match same_generation:
+      match listed_current:
         case True{}:
           match live:
             case True{}:
@@ -207,7 +207,54 @@ def S.only_a_gone_turn_reads_as_ended(offered, same_generation, live, called_off
                 case True{}: {==}
                 case False{}: {==}
     case False{}:
-      match same_generation:
+      match listed_current:
+        case True{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+        case False{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+
+def S.only_a_live_turn_with_an_old_list_reads_as_earlier(offered, listed_current, live, called_off):
+  match offered:
+    case True{}:
+      match listed_current:
+        case True{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+        case False{}:
+          match live:
+            case True{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}:
+              match called_off:
+                case True{}: {==}
+                case False{}: {==}
+    case False{}:
+      match listed_current:
         case True{}:
           match live:
             case True{}:
@@ -230,4 +277,7 @@ def S.only_a_gone_turn_reads_as_ended(offered, same_generation, live, called_off
                 case False{}: {==}
 
 def S.a_current_listed_running_call_is_accepted():
+  {==}
+
+def S.a_stopped_turn_is_refused_as_called_off():
   {==}

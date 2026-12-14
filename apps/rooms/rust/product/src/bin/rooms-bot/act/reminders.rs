@@ -149,6 +149,7 @@ mod tests {
 			workdir: None,
 			shared_route: None,
 			private_scope: None,
+			by_tool: false,
 			id: ledger.begin(&store, asked).unwrap(),
 			bot: store.root().into(),
 			conversation: "here".into(),

@@ -21,6 +21,10 @@ impl Invocation {
 const TIMEOUT_SECONDS: u64 = act::VERB_BUDGET_MS / 1_000 + 20;
 const NAME: &str = "glowcap_rooms";
 const ARGS: [&str; 4] = ["apps", "rooms", "bot", "mcp"];
+/// The Pi extension that registers the server and trims a stale tool list.
+const PI_EXTENSION: &str = include_str!("mcp/pi.js");
+/// The variable that carries the server's registration to that extension.
+const PI_REGISTRATION: &str = "GLOWCAP_ROOMS_MCP";
 
 #[derive(Clone)]
 pub(crate) struct Server(String);
@@ -58,50 +62,18 @@ impl Server {
 		)
 	}
 
-	/// Pi loads explicit extensions even with discovery off. In that mode
-	/// use the SDK's empty configuration so no installed servers can connect.
-	/// Installed mode adds just the registration to Pi's existing client.
-	pub fn pi(&self, extensions: super::Extensions) -> String {
-		let config = json!({"command": self.0, "args": ARGS, "exposure": "direct", "timeout": TIMEOUT_SECONDS});
-		let isolated = extensions == super::Extensions::None;
-		format!(
-			r#"import {{ readFileSync }} from "node:fs"
-import * as sdk from "@earendil-works/pi-coding-agent"
-export default function(pi) {{
-  if (!pi.registerMcpServer || process.argv.includes("--no-tools")) return
-  if ({isolated}) {{
-    if (!sdk.createMcpExtension) return
-    sdk.createMcpExtension({{ loadConfig: () => ({{ servers: [], errors: [], autoEnableCodemode: false }}) }})(pi)
-  }}
-  pi.registerMcpServer("{NAME}", {config})
-  // A parked session may still have the previous list when the next prompt
-  // arrives. Give the MCP watcher one bounded chance per stale generation.
-  let timedOut
-  pi.on("before_agent_start", async (event) => {{
-    const file = process.env.GLOWCAP_ROOMS_TURN_FILE
-    if (!file || !pi.getAllTools || !event.prompt) return
-    let turn
-    try {{ turn = JSON.parse(readFileSync(file, "utf8")) }} catch {{}}
-    const prefix = "mcp__{NAME}__"
-    const deadline = performance.now() + 750
-    while (turn?.generation && turn.tools?.length) {{
-      const current = pi.getAllTools().filter(t => t.name.startsWith(prefix) && t.exposure !== "hidden")
-      const observed = current[0]?.parameters?.properties?.turn?.enum?.[0] ?? null
-      if (observed === turn.generation) {{
-        timedOut = undefined
-        return
-      }}
-      if (observed === timedOut || performance.now() >= deadline) {{
-        timedOut = observed
-        break
-      }}
-      await new Promise(resolve => setTimeout(resolve, 20))
-    }}
-    const options = event.systemPromptOptions
-    if (options?.selectedTools) options.selectedTools = options.selectedTools.filter(name => !name.startsWith(prefix))
-  }})
-}}
-"#
-		)
+	/// Pi loads explicit extensions even with discovery off. The extension is
+	/// one committed file. Its registration travels in the environment, so
+	/// no value is spliced into the script. In an isolated run the extension
+	/// uses the SDK's empty configuration, so no installed servers connect.
+	pub fn pi(&self, extensions: super::Extensions) -> (&'static str, (OsString, OsString)) {
+		let registration = json!({
+			"name": NAME,
+			"command": self.0,
+			"args": ARGS,
+			"timeout": TIMEOUT_SECONDS,
+			"isolated": extensions == super::Extensions::None,
+		});
+		(PI_EXTENSION, (PI_REGISTRATION.into(), registration.to_string().into()))
 	}
 }

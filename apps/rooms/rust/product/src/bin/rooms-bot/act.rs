@@ -276,6 +276,17 @@ impl Budget {
 	}
 }
 
+/// How a verb reached its turn.
+#[derive(Clone, Copy)]
+pub enum Entry<'a> {
+	/// The agent ran a shell command. It runs in the agent's own current
+	/// directory and, for a shared agent, names its turn by route token.
+	Command,
+	/// The agent called an MCP tool. `listed` is the generation this server
+	/// last listed during a live turn, if it has.
+	Tool { listed: Option<&'a str> },
+}
+
 /// The turn a verb runs in.
 pub struct Turn {
 	pub bot: PathBuf,
@@ -286,6 +297,7 @@ pub struct Turn {
 	workdir: Option<PathBuf>,
 	shared_route: Option<turn_file::Route>,
 	private_scope: Option<super::rooms::Scope>,
+	by_tool: bool,
 	/// What this verb may spend, from its own start.
 	pub budget: Budget,
 }
@@ -296,8 +308,20 @@ impl Turn {
 		format!("a turn in conversation {} {what}", self.conversation)
 	}
 
-	/// The directory the turn's harness runs in. A relative path in a verb
-	/// resolves here, whatever directory the verb's own process started in.
+	/// Where a relative path in a verb resolves. A shell command runs in the
+	/// agent's current directory, so its own is the agent's. A tool server
+	/// starts where the client chose, so a tool resolves in the turn's
+	/// working directory.
+	fn base_directory(&self) -> Result<PathBuf, Error> {
+		if self.by_tool {
+			self.working_directory()
+		} else {
+			std::env::current_dir().map_err(Error::io("reading the working directory"))
+		}
+	}
+
+	/// The directory the turn's harness runs in, which bounds what `send`
+	/// may post.
 	fn working_directory(&self) -> Result<PathBuf, Error> {
 		Ok(match &self.workdir {
 			Some(workdir) => workdir.clone(),
@@ -333,29 +357,29 @@ impl Turn {
 	/// and [`Turn::require_running`] checks the turn against the ledger before an open's
 	/// note is written. A shared agent supplies the token of the turn that
 	/// launched its command, since its next turn may have a different audience.
-	fn current(request: &Request, verb: Verb, generation: Option<&str>) -> Result<Self, Error> {
+	fn current(request: &Request, verb: Verb, entry: Entry<'_>) -> Result<Self, Error> {
 		let read = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
 		let routed = || {
 			Error::Usage(format!(
 				"bot action commands run only during a bot's turn, which sets {TURN_BOT}, writes the file {TURN_FILE} names, and sets {TURN_CONVERSATION} for a conversation agent"
 			))
 		};
-		let bot = read(TURN_BOT).ok_or_else(routed)?;
-		let current = turn_file::Current::read()?.ok_or_else(routed)?;
-		let live = |current: &turn_file::Current| current.live(&store::directory(Path::new(&bot))?);
-		if let Some(generation) = generation {
-			let same = generation == current.generation;
-			let live = same && live(&current)?;
-			tools::admit(same, live, current.tools.contains(verb.name())).map_err(|refusal| refusal.error(verb))?;
-		} else if current.route.is_some() && !live(&current)? {
-			return Err(tools::Refusal::Ended.error(verb));
-		}
+		let (bot, current) = match entry {
+			Entry::Command => {
+				let bot = read(TURN_BOT).ok_or_else(routed)?;
+				(bot, turn_file::Current::read()?.ok_or_else(routed)?)
+			}
+			Entry::Tool { listed } => tools::admitted(verb, listed)?,
+		};
 		let conversation = match &current.route {
 			Some(route) => {
-				if generation.is_none() && request.single("turn")? != Some(route.token.as_str()) {
-					return Err(Error::Usage(
-						"use the --turn token supplied for this turn of the shared agent session".into(),
-					));
+				if matches!(entry, Entry::Command) {
+					if request.single("turn")? != Some(route.token.as_str()) {
+						return Err(Error::Usage(
+							"use the --turn token supplied for this turn of the shared agent session".into(),
+						));
+					}
+					Self::require_serving(&store::directory(Path::new(&bot))?, &current)?;
 				}
 				route.conversation.clone()
 			}
@@ -372,7 +396,17 @@ impl Turn {
 			workdir: current.workdir,
 			shared_route: current.route,
 			private_scope: None,
+			by_tool: matches!(entry, Entry::Tool { .. }),
 		})
+	}
+
+	fn require_serving(root: &Path, current: &turn_file::Current) -> Result<(), Error> {
+		if !current.serving(root)? {
+			return Err(Error::Usage(
+				"this shared agent turn's serving process has ended".into(),
+			));
+		}
+		Ok(())
 	}
 
 	/// Before admitting an effect, prove that a shared turn still holds the
@@ -381,11 +415,11 @@ impl Turn {
 		let Some(route) = &self.shared_route else {
 			return Ok(());
 		};
-		if let Some(current) = turn_file::Current::read()?
-			&& current.id == self.id.0
-			&& current.route.as_ref() == Some(route)
-			&& current.live(root)?
-		{
+		let current = turn_file::Current::read()?;
+		if let Some(current) = &current {
+			Self::require_serving(root, current)?;
+		}
+		if current.is_some_and(|current| current.id == self.id.0 && current.route.as_ref() == Some(route)) {
 			return Ok(());
 		}
 		Err(Error::Usage("this shared agent turn is no longer current".into()))
@@ -472,14 +506,17 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 			return Err(Error::Usage("outside a bot turn, pass --dir and --conversation".into()));
 		}
 	}
-	let turn = Turn::current(request, verb, None)?;
+	let turn = Turn::current(request, verb, Entry::Command)?;
 	println!("{}", perform(verb, request, turn).await?);
 	Ok(())
 }
 
 async fn perform(verb: Verb, request: &Request, mut turn: Turn) -> Result<Value, Error> {
 	let mut flags = verb.flags().to_vec();
-	flags.push("turn");
+	// Only a shell command names a shared agent's turn by its route token.
+	if !turn.by_tool {
+		flags.push("turn");
+	}
 	request.only(&flags)?;
 	// A scheduled turn publishes one receipt-backed final answer. Interactive
 	// actions could escape its original route or repeat after an interruption.

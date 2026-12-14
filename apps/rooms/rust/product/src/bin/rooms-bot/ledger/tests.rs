@@ -510,7 +510,10 @@ fn a_called_off_turn_admits_no_further_action() {
 	let incoming = ledger.begin(&store, asked(&[1])).unwrap();
 	assert_eq!(Ledger::scheduled_turn_in(store.root(), incoming, "c1").unwrap(), None);
 	assert!(ledger.call_off(&store, incoming).unwrap());
-	assert!(Ledger::turn_scopes_in(store.root(), incoming, "c1").is_err());
+	let Err(Error::Usage(line)) = Ledger::turn_scopes_in(store.root(), incoming, "c1") else {
+		panic!("a called-off turn admitted an action");
+	};
+	assert_eq!(line, "The reader stopped this turn, so it can act no further.");
 }
 
 #[test]

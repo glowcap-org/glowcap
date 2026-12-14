@@ -349,9 +349,10 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	if paths.len() > max {
 		return Err(Error::Usage(format!("send accepts at most {max} files")));
 	}
+	let base = turn.base_directory()?;
 	let files = paths
 		.iter()
-		.map(|path| confined(&work, &work.join(path)))
+		.map(|path| confined(&work, &base.join(path)))
 		.collect::<Result<Vec<Outgoing>, _>>()?;
 	if files.is_empty() {
 		return Err(Error::Usage("send needs at least one --file".into()));

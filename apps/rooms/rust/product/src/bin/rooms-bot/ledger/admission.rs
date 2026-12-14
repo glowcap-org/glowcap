@@ -5,6 +5,9 @@ use crate::bot::{gate, identity};
 use crate::bot::{reminders, rooms::Scope};
 use std::path::Path;
 
+/// What a turn the reader stopped refuses an action with, on every route.
+const CALLED_OFF: &str = "The reader stopped this turn, so it can act no further.";
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scheduled {
 	pub scope: Scope,
@@ -90,13 +93,12 @@ impl Ledger {
 		let inactive = || Error::Usage(crate::bot::words::ONLY_WHILE_TURN.into());
 		let doc = store::read_unleased_bounded::<Document>(root, FILE, MAX_LEDGER_BYTES)?.ok_or_else(inactive)?;
 		let phase = doc.turns.into_iter().find(|r| r.id == id).map(|r| r.phase);
-		let Some(Phase::Running {
-			asked,
-			called_off: false,
-			..
-		}) = phase
-		else {
-			return Err(inactive());
+		let asked = match phase {
+			Some(Phase::Running { called_off: true, .. }) => {
+				return Err(Error::Usage(CALLED_OFF.into()));
+			}
+			Some(Phase::Running { asked, .. }) => asked,
+			_ => return Err(inactive()),
 		};
 		let scope = doc
 			.scheduled

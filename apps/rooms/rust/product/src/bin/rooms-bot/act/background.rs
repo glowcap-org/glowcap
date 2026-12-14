@@ -43,7 +43,7 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 		let report = match verb {
 			Verb::Background => {
 				let id = required(request, "id")?;
-				let directory = turn.working_directory()?;
+				let directory = turn.base_directory()?;
 				let asking = Asking {
 					turn: turn.id,
 					id,

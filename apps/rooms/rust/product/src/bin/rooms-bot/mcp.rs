@@ -1,6 +1,8 @@
 //! A stdio MCP server for one harness process. Its lifetime may span many
 //! turns. File metadata only tells the client to refresh its list. The action
-//! layer reads the current grant for every list and every invocation.
+//! layer reads the current grant for every list and every invocation. The
+//! server remembers the generation it last listed, and a call acts only when
+//! that generation is the turn's.
 use super::{Error, act, failure_line, harness::acp::rpc, runner::MAX_LINE_BYTES};
 use serde_json::{Value, json};
 use std::{
@@ -30,10 +32,22 @@ fn stamp() -> Option<Stamp> {
 enum Phase {
 	New,
 	Initializing,
-	Ready(Option<Stamp>),
+	Ready {
+		stamp: Option<Stamp>,
+		/// The generation of the live turn the last list followed.
+		listed: Option<String>,
+	},
 }
 
 impl Phase {
+	#[cfg(test)]
+	fn ready() -> Self {
+		Self::Ready {
+			stamp: None,
+			listed: None,
+		}
+	}
+
 	fn answer(&mut self, raw: &[u8], running: &mut Option<Call>) -> Option<String> {
 		let Ok(request) = serde_json::from_slice::<Value>(raw) else {
 			return Some(rpc::error(
@@ -53,7 +67,10 @@ impl Phase {
 		}
 		let Some(id) = request.get("id") else {
 			if method == "notifications/initialized" && matches!(self, Self::Initializing) {
-				*self = Self::Ready(stamp());
+				*self = Self::Ready {
+					stamp: stamp(),
+					listed: None,
+				};
 			}
 			// Notifications never invoke tools, even if named tools/call.
 			return None;
@@ -89,22 +106,30 @@ impl Phase {
 				)
 			}
 			"initialize" => rpc::error(id, rpc::INVALID_REQUEST, "Already initialized"),
-			_ if !matches!(self, Self::Ready(_)) => {
+			_ if !matches!(self, Self::Ready { .. }) => {
 				rpc::error(id, rpc::INVALID_REQUEST, "Complete initialization first")
 			}
 			"tools/list" => match act::catalog() {
-				Ok(tools) => rpc::result(id, json!({"tools": tools})),
+				Ok(listing) => {
+					if let Self::Ready { listed, .. } = self {
+						*listed = listing.generation;
+					}
+					rpc::result(id, json!({"tools": listing.tools}))
+				}
 				Err(error) => rpc::error(id, rpc::INTERNAL_ERROR, &error.to_string()),
 			},
 			"tools/call" if running.is_some() => rpc::result(
 				id,
 				json!({
-					"content":[{"type":"text", "text":"A Rooms action is still running. Wait for its result before trying again."}],
+					"content":[{"type":"text", "text":"A Rooms action is still running. Try again when it has finished."}],
 					"isError":true,
 				}),
 			),
 			"tools/call" => {
-				*running = Some(Box::pin(call(request)));
+				let Self::Ready { listed, .. } = self else {
+					return Some(rpc::error(id, rpc::INVALID_REQUEST, "Complete initialization first"));
+				};
+				*running = Some(Box::pin(call(request, listed.clone())));
 				return None;
 			}
 			_ => rpc::error(id, rpc::METHOD_NOT_FOUND, "Unknown method"),
@@ -114,7 +139,7 @@ impl Phase {
 
 type Call = std::pin::Pin<Box<dyn std::future::Future<Output = String>>>;
 
-async fn call(request: Value) -> String {
+async fn call(request: Value, listed: Option<String>) -> String {
 	let id = &request["id"];
 	let params = &request["params"];
 	let Some(name) = params["name"].as_str().filter(|s| !s.is_empty()) else {
@@ -125,7 +150,7 @@ async fn call(request: Value) -> String {
 	if !args.is_object() {
 		return rpc::error(id, rpc::INVALID_PARAMS, "Expected an object for arguments");
 	}
-	let (failed, result) = match act::call_tool(name, args).await {
+	let (failed, result) = match act::call_tool(name, args, listed.as_deref()).await {
 		Ok(result) => (false, result),
 		Err(error) => (true, failure_line(&error)),
 	};
@@ -284,7 +309,7 @@ async fn pump(
 					}
 					Input::Oversized => rpc::error(&Value::Null, rpc::PARSE_ERROR, "The line is too long"),
 					Input::Refresh => {
-						let Phase::Ready(previous) = &mut *phase else { continue };
+						let Phase::Ready { stamp: previous, .. } = &mut *phase else { continue };
 						let current = stamp();
 						if current == *previous {continue}
 						*previous = current;
@@ -329,14 +354,14 @@ mod tests {
 	fn a_second_call_while_one_runs_is_a_tool_error_the_model_reads() {
 		let mut running = Some(slow("first"));
 		let call = br#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"say","arguments":{}}}"#;
-		let reply = Phase::Ready(None).answer(call, &mut running).unwrap();
+		let reply = Phase::ready().answer(call, &mut running).unwrap();
 		let reply: Value = serde_json::from_str(&reply).unwrap();
 		assert_eq!(reply["id"], 7);
 		assert!(reply.get("error").is_none(), "{reply}");
 		assert_eq!(reply["result"]["isError"], true);
 		assert_eq!(
 			reply["result"]["content"][0]["text"],
-			"A Rooms action is still running. Wait for its result before trying again."
+			"A Rooms action is still running. Try again when it has finished."
 		);
 		assert!(running.is_some(), "the running call stays");
 	}
@@ -348,15 +373,10 @@ mod tests {
 			.await
 			.unwrap();
 		let mut written = Vec::new();
-		let ended = pump(
-			&mut recv,
-			&mut Phase::Ready(None),
-			&mut Some(slow("result")),
-			&mut |line| {
-				written.push(line.to_owned());
-				Ok(())
-			},
-		)
+		let ended = pump(&mut recv, &mut Phase::ready(), &mut Some(slow("result")), &mut |line| {
+			written.push(line.to_owned());
+			Ok(())
+		})
 		.await;
 		assert!(ended.is_err());
 		assert_eq!(written, ["result"]);
@@ -371,7 +391,7 @@ mod tests {
 			.unwrap();
 		drop(send);
 		let mut written = Vec::new();
-		let mut phase = Phase::Ready(None);
+		let mut phase = Phase::ready();
 		pump(&mut recv, &mut phase, &mut None, &mut |line| {
 			written.push(serde_json::from_str::<Value>(line).unwrap());
 			Ok(())

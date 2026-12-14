@@ -1,6 +1,7 @@
-//! Present only the current turn's Rooms verbs to a tool client. The public
-//! generation distinguishes stale calls. A shared route token stays local.
-use super::{Error, Request, Turn, Verb, perform, turn_file::Current};
+//! Present only the current turn's Rooms verbs to a tool client. A tool
+//! server remembers the generation it last listed, and a call acts only for
+//! that generation. A shared route token stays local.
+use super::{Entry, Error, Request, Turn, Verb, perform, turn_file::Current};
 use serde_json::{Value, json};
 
 impl Verb {
@@ -44,9 +45,8 @@ impl Verb {
 		}
 	}
 
-	fn schema(self, turn: &str) -> Value {
-		let mut properties =
-			json!({"turn":{"type":"string","enum":[turn],"description":"Current Rooms turn. Use this exact value."}});
+	fn schema(self) -> Value {
+		let mut properties = json!({});
 		for flag in self.flags() {
 			properties[*flag] = json!({"type":"string"});
 		}
@@ -57,37 +57,55 @@ impl Verb {
 		if self == Self::Send {
 			properties["file"]["maxItems"] = json!(rooms_application::room::line::MAX_MESSAGE_FILES);
 		}
-		let mut required = vec!["turn"];
-		required.extend(self.required_flags());
 		json!({"name":self.name(),"description":self.description(),
-			"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
+			"inputSchema":{"type":"object","properties":properties,"required":self.required_flags(),"additionalProperties":false}})
 	}
 }
 
-pub fn catalog() -> Result<Value, Error> {
-	let Some(current) = Current::read()? else {
-		return Ok(json!([]));
-	};
-	let Some(bot) = std::env::var_os(super::TURN_BOT) else {
-		return Ok(json!([]));
-	};
-	if !current.live(&super::store::directory(std::path::Path::new(&bot))?)? {
-		return Ok(json!([]));
-	}
-	Ok(Value::Array(
+/// What a tool list holds and the turn it was made for.
+pub struct Listing {
+	pub tools: Value,
+	/// The generation of the live turn the list follows, or none when no
+	/// live turn offers a tool.
+	pub generation: Option<String>,
+}
+
+/// The tools `current` offers. A list depends on which tools the turn grants
+/// and on nothing else, so a turn with the same grants lists the same bytes.
+fn offered(current: &Current) -> Value {
+	Value::Array(
 		Verb::ALL
 			.into_iter()
 			.filter(|verb| current.tools.contains(verb.name()))
-			.map(|verb| verb.schema(&current.generation))
+			.map(Verb::schema)
 			.collect(),
-	))
+	)
 }
 
-/// Why the tool route refuses a call whose tool and generation it found.
+pub fn catalog() -> Result<Listing, Error> {
+	let none = || Listing {
+		tools: json!([]),
+		generation: None,
+	};
+	let (Some(current), Some(bot)) = (Current::read()?, std::env::var_os(super::TURN_BOT)) else {
+		return Ok(none());
+	};
+	if !current.live(&super::store::directory(std::path::Path::new(&bot))?)? {
+		return Ok(none());
+	}
+	Ok(Listing {
+		tools: offered(&current),
+		generation: Some(current.generation),
+	})
+}
+
+/// Why the tool route refuses a call before any verb runs.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
-	/// The generation differs from the turn file's, or the turn is no longer live.
-	Ended,
+	/// The turn file is missing, past its deadline, or not held by the serving process.
+	NoTurn,
+	/// The turn is live, and this server listed no tools for its generation.
+	Earlier,
 	/// The turn's tool list leaves this tool out.
 	NotOffered,
 }
@@ -95,19 +113,23 @@ pub(super) enum Refusal {
 impl Refusal {
 	pub(super) fn error(self, verb: Verb) -> Error {
 		Error::Usage(match self {
-			Self::Ended => "This Rooms turn has ended. Refresh the tool list.".into(),
+			Self::NoTurn => "No Rooms turn is running, so this tool did not act.".into(),
+			Self::Earlier => "This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn.".into(),
 			Self::NotOffered => format!("{} is unavailable in this Rooms turn", verb.name()),
 		})
 	}
 }
 
-/// The tool route's decision from the facts it read: the call's generation
-/// equals the turn file's, the serving process still holds the live turn, and
+/// The tool route's decision from the facts it read: the turn file names a
+/// live turn, the generation this server listed equals the turn file's, and
 /// the turn's list offers the tool. The ledger refuses a called-off turn
 /// afterward, in `Ledger::turn_scopes_in`.
-pub(super) fn admit(same_generation: bool, live: bool, offered: bool) -> Result<(), Refusal> {
-	if !same_generation || !live {
-		return Err(Refusal::Ended);
+pub(super) fn admit(live: bool, listed_current: bool, offered: bool) -> Result<(), Refusal> {
+	if !live {
+		return Err(Refusal::NoTurn);
+	}
+	if !listed_current {
+		return Err(Refusal::Earlier);
 	}
 	if !offered {
 		return Err(Refusal::NotOffered);
@@ -115,19 +137,33 @@ pub(super) fn admit(same_generation: bool, live: bool, offered: bool) -> Result<
 	Ok(())
 }
 
-pub async fn call_tool(name: &str, args: &Value) -> Result<Value, Error> {
+/// The bot directory and turn file a tool call acts in, once `admit` allows
+/// the call of `verb` after `listed`.
+pub(super) fn admitted(verb: Verb, listed: Option<&str>) -> Result<(std::ffi::OsString, Current), Error> {
+	let no_turn = || Refusal::NoTurn.error(verb);
+	let bot = std::env::var_os(super::TURN_BOT)
+		.filter(|value| !value.is_empty())
+		.ok_or_else(no_turn)?;
+	let current = Current::read()?.ok_or_else(no_turn)?;
+	let live = current.live(&super::store::directory(std::path::Path::new(&bot))?)?;
+	admit(
+		live,
+		listed == Some(current.generation.as_str()),
+		current.tools.contains(verb.name()),
+	)
+	.map_err(|refusal| refusal.error(verb))?;
+	Ok((bot, current))
+}
+
+/// Run the tool `name` for the generation this server `listed`, if it has
+/// listed one for a live turn.
+pub async fn call_tool(name: &str, args: &Value, listed: Option<&str>) -> Result<Value, Error> {
 	let verb = Verb::named(name).ok_or_else(|| Error::Usage(format!("{name} is not a Rooms tool")))?;
-	let generation = args["turn"].as_str().ok_or_else(|| {
-		Error::Usage("The turn argument is missing. Supply the turn value from the tool list.".into())
-	})?;
 	let mut request = Request::tool(name);
 	let arguments = args
 		.as_object()
 		.ok_or_else(|| Error::Usage("Expected an object for arguments".into()))?;
 	for (key, value) in arguments {
-		if key == "turn" {
-			continue;
-		}
 		if (key == "arguments" && verb == Verb::Command) || (key == "file" && verb == Verb::Send) {
 			let values: Vec<String> = serde::Deserialize::deserialize(value)
 				.map_err(|_| Error::Usage(format!("{key} needs an array of strings")))?;
@@ -148,10 +184,12 @@ pub async fn call_tool(name: &str, args: &Value) -> Result<Value, Error> {
 			request.named.insert(key.clone(), vec![value.to_owned()]);
 		}
 	}
-	let turn = Turn::current(&request, verb, Some(generation))?;
+	let turn = Turn::current(&request, verb, Entry::Tool { listed })?;
 	let reply = perform(verb, &request, turn).await;
 	// Do not deliver the previous audience's result into a new turn.
-	if !Current::read()?.is_some_and(|current| current.generation == generation && current.tools.contains(name)) {
+	if !Current::read()?
+		.is_some_and(|current| Some(current.generation.as_str()) == listed && current.tools.contains(name))
+	{
 		return Err(Error::Usage(
 			"The turn changed during this call. Check its outcome before retrying.".into(),
 		));
@@ -162,47 +200,76 @@ pub async fn call_tool(name: &str, args: &Value) -> Result<Value, Error> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::bot::{ledger::TurnId, rooms::Spot};
+	use std::time::Duration;
 
 	async fn refusal(name: &str, args: Value) -> String {
-		match call_tool(name, &args).await {
+		match call_tool(name, &args, Some("listed")).await {
 			Err(Error::Usage(line)) => line,
 			other => panic!("expected a refusal, got {other:?}"),
 		}
 	}
 
-	#[tokio::test]
-	async fn an_unknown_tool_is_named_as_not_a_rooms_tool() {
-		assert_eq!(refusal("shell", json!({"turn":"t"})).await, "shell is not a Rooms tool");
+	fn turn_granting(tools: &[&str]) -> Current {
+		let mut current = Current::new(TurnId(1), Spot::default(), Duration::from_secs(60), None).unwrap();
+		current.tools = tools.iter().map(|name| (*name).to_owned()).collect();
+		current
 	}
 
 	#[tokio::test]
-	async fn a_call_without_a_turn_says_the_argument_is_missing() {
-		let line = refusal("say", json!({"text":"hi"})).await;
-		assert!(line.contains("turn argument is missing"), "{line}");
-		assert!(!line.contains("ended"), "{line}");
+	async fn an_unknown_tool_is_named_as_not_a_rooms_tool() {
+		assert_eq!(refusal("shell", json!({})).await, "shell is not a Rooms tool");
 	}
 
 	#[test]
-	fn the_route_admits_exactly_the_live_offered_call_of_the_current_generation() {
-		for bits in 0..8u8 {
-			let (same, live, offered) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
-			let expected = match (same && live, offered) {
-				(false, _) => Err(Refusal::Ended),
-				(true, false) => Err(Refusal::NotOffered),
-				(true, true) => Ok(()),
-			};
-			assert_eq!(admit(same, live, offered), expected, "{same} {live} {offered}");
+	fn a_turn_with_the_same_grants_lists_the_same_bytes() {
+		let first = turn_granting(&["say", "send", "members", "command"]);
+		let second = turn_granting(&["say", "send", "members", "command"]);
+		assert_ne!(first.generation, second.generation);
+		assert_eq!(offered(&first).to_string(), offered(&second).to_string());
+		assert!(!offered(&first).to_string().contains(&first.generation));
+	}
+
+	#[test]
+	fn the_list_holds_exactly_the_granted_tools_and_refuses_unknown_arguments() {
+		let listed = offered(&turn_granting(&["say", "members"]));
+		let names: Vec<_> = listed.as_array().unwrap().iter().map(|tool| &tool["name"]).collect();
+		assert_eq!(names, ["say", "members"]);
+		for tool in listed.as_array().unwrap() {
+			assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+			assert!(tool["inputSchema"]["properties"].get("turn").is_none());
 		}
 	}
 
 	#[test]
-	fn only_a_real_generation_mismatch_says_the_turn_ended() {
-		let ended = Refusal::Ended.error(Verb::Say).to_string();
-		let withdrawn = Refusal::NotOffered.error(Verb::Members).to_string();
-		assert!(ended.contains("turn has ended") && ended.contains("Refresh"), "{ended}");
-		assert!(
-			withdrawn.contains("members is unavailable") && !withdrawn.contains("ended"),
-			"{withdrawn}"
+	fn the_route_admits_exactly_the_live_listed_offered_call() {
+		for bits in 0..8u8 {
+			let (live, listed, offered) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+			let expected = match (live, listed, offered) {
+				(false, _, _) => Err(Refusal::NoTurn),
+				(true, false, _) => Err(Refusal::Earlier),
+				(true, true, false) => Err(Refusal::NotOffered),
+				(true, true, true) => Ok(()),
+			};
+			assert_eq!(admit(live, listed, offered), expected, "{live} {listed} {offered}");
+		}
+	}
+
+	#[test]
+	fn each_refusal_names_its_own_cause() {
+		let line = |refusal: Refusal, verb| refusal.error(verb).to_string();
+		assert_eq!(
+			line(Refusal::NoTurn, Verb::Say),
+			"No Rooms turn is running, so this tool did not act."
 		);
+		let earlier = line(Refusal::Earlier, Verb::Say);
+		assert!(earlier.contains("has not listed") && earlier.contains("Rooms action commands"));
+		assert_eq!(
+			line(Refusal::NotOffered, Verb::Members),
+			"members is unavailable in this Rooms turn"
+		);
+		for text in [line(Refusal::NoTurn, Verb::Say), earlier] {
+			assert!(!text.contains("GLOWCAP") && !text.contains("Refresh"), "{text}");
+		}
 	}
 }

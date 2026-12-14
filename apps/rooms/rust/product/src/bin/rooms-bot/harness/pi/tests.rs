@@ -63,8 +63,17 @@ fn a_turn_runs_the_bots_own_adapter_with_the_pi_plug() {
 		};
 		assert_eq!(dir, Path::new("/w/bot/harness/pi/c1"));
 		assert_eq!(*at, dir.join(plug::ROOMS_EXTENSION));
-		assert!(contents.contains(r#""args":["apps","rooms","bot","mcp"]"#));
-		assert!(contents.contains(&format!("if ({})", extensions == Extensions::None)));
+		assert_eq!(contents, include_str!("../mcp/pi.js"));
+		let (_, registration) = invocation
+			.env
+			.iter()
+			.find(|(name, _)| name == "GLOWCAP_ROOMS_MCP")
+			.expect("the registration travels in the environment");
+		let registration: serde_json::Value = serde_json::from_str(registration.to_str().unwrap()).unwrap();
+		assert_eq!(registration["name"], "glowcap_rooms");
+		assert_eq!(registration["command"], "/opt/glowcap");
+		assert_eq!(registration["args"], json!(["apps", "rooms", "bot", "mcp"]));
+		assert_eq!(registration["isolated"], extensions == Extensions::None);
 		assert_eq!(invocation.resume.as_deref(), Some(SESSION));
 		let Stdin::Thread { prompt, mut thread } = invocation.stdin else {
 			panic!("a turn holds a thread");

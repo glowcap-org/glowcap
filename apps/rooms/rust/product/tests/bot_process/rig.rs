@@ -29,7 +29,7 @@ pub fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
 
 #[path = "rig/stand_in.rs"]
 mod stand_in;
-pub use stand_in::logged_lines;
+pub use stand_in::{cancels, logged_lines, prompts, runs};
 
 pub struct Rig {
 	_temp: Scratch,
@@ -526,11 +526,26 @@ impl Rig {
 	}
 
 	pub fn run_shared_turn(&self, file: &std::path::Path, verb: &str, named: Value) -> (Value, bool) {
+		self.run_shared_turn_in(file, None, verb, named)
+	}
+
+	/// Run a shared agent's verb as a shell command started in `directory`,
+	/// the agent's own current directory, when it names one.
+	pub fn run_shared_turn_in(
+		&self,
+		file: &std::path::Path,
+		directory: Option<&std::path::Path>,
+		verb: &str,
+		named: Value,
+	) -> (Value, bool) {
 		let body = json!({"verb": verb, "state": "", "named": named, "arguments": []}).to_string();
 		let mut command = self.command(&body);
 		command
 			.env("GLOWCAP_ROOMS_TURN_BOT", &self.dir)
 			.env("GLOWCAP_ROOMS_TURN_FILE", file);
+		if let Some(directory) = directory {
+			command.current_dir(directory);
+		}
 		finish(command, None, &self.secrets.borrow())
 	}
 
@@ -621,23 +636,6 @@ pub fn gone(pid: i32) -> bool {
 		std::thread::sleep(Duration::from_millis(20));
 	}
 	false
-}
-
-/// How many times a stand-in agent started in a conversation's directory.
-pub fn runs(workdir: &std::path::Path) -> usize {
-	logged_lines(workdir, "runs.log").len()
-}
-
-/// How many prompts the stand-in ACP agent took in a conversation's
-/// directory, over every process it ran there.
-pub fn prompts(workdir: &std::path::Path) -> usize {
-	logged_lines(workdir, "prompts.log").len()
-}
-
-/// How many prompts the stand-in ACP agent ended as cancelled in a
-/// conversation's directory.
-pub fn cancels(workdir: &std::path::Path) -> usize {
-	logged_lines(workdir, "cancelled.log").len()
 }
 
 /// The text of each of `sent`, the lines the session accepted.

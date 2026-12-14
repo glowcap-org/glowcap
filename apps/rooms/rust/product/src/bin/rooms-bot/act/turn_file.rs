@@ -105,14 +105,20 @@ impl Current {
 		})
 	}
 
-	/// A crash can leave the last turn file behind. The serving process
-	/// must still hold its published status before a tool can use it.
+	/// A crash can leave the last turn file behind. The process that wrote it
+	/// must still hold the bot directory's published status.
+	pub fn serving(&self, root: &Path) -> Result<bool, Error> {
+		let pid = crate::bot::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
+		Ok(pid == Some(u64::from(self.serving_pid)))
+	}
+
+	/// The turn is serving and its reply deadline has not passed. A tool
+	/// call needs both.
 	pub fn live(&self, root: &Path) -> Result<bool, Error> {
 		if self.deadline().is_none_or(|deadline| deadline <= SystemTime::now()) {
 			return Ok(false);
 		}
-		let pid = crate::bot::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
-		Ok(pid == Some(u64::from(self.serving_pid)))
+		self.serving(root)
 	}
 
 	/// When the turn's reply deadline passes.

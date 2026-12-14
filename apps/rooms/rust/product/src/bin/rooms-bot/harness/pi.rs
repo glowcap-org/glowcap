@@ -93,10 +93,12 @@ impl Harness for Pi {
 		if turn.permission == Permission::Full
 			&& let Some(rooms) = &self.rooms
 		{
+			let (contents, registration) = rooms.pi(turn.extensions);
 			invocation.args.push("--rooms-mcp".into());
+			invocation.env.push(registration);
 			invocation.prepare.push(super::Prepare::File {
 				at: turn.state.join(plug::ROOMS_EXTENSION),
-				contents: rooms.pi(turn.extensions),
+				contents: contents.into(),
 			});
 		}
 		invocation

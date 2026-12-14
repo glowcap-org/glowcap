@@ -253,15 +253,21 @@ Clients receive `notifications/tools/list_changed` when the turn changes.
 Replace the Rooms list with a fresh `tools/list` result, keeping other servers’ tools.
 For example, `members` appears in a room and disappears in a DM.
 Between turns and during scheduled check-ins the list is empty.
+A turn with the same grants lists the same tools, byte for byte, so a new turn does not change the model’s tool definitions.
 
-Use the exact `turn` value in the tool’s input schema.
-A stale call fails even if the same tool is available in the new conversation.
-A turn the reader stopped acts no further, and its calls are refused while its agent winds down.
-One call runs at a time. A second call while one runs returns a tool error the model reads, and nothing is queued.
-A relative path in `send`, or the directory of a `background` command, resolves in the turn’s working directory, the directory a shell command in the turn runs in.
+A tool takes no turn argument.
+The server remembers the turn its client last listed, and a call acts only for that turn, only while the turn is running, and only for a tool the turn offers.
+Each refusal names its cause and tells the model what it can do:
+
+- No turn is running, or the turn’s deadline has passed.
+- The client has not listed the tools for the current turn. The call did not act, and the model uses the shell commands below for that turn until the client lists again.
+- The turn leaves that tool out, such as `members` in a DM.
+- The reader stopped the turn, which acts no further while its agent winds down.
+- A second call arrives while one runs. Nothing is queued, so the model tries again when the first has finished.
+
+A relative path in `send`, or the directory of a `background` command, resolves in the turn’s working directory for a tool, because the client chose where the server started. For a shell command it resolves in the command’s own current directory.
 An ACP registration repeats the turn’s environment variables, because an adapter need not pass its own environment to the servers it starts.
 The server keeps the routing token local and uses the same action budget and live session grants as the command line.
-If a client misses a change, refresh its list before making another call.
 
 Rooms posts the agent’s final message in the conversation. During a turn triggered by a message, the agent can also use these commands as the bot’s member.
 

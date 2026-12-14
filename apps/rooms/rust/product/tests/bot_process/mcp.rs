@@ -24,6 +24,17 @@ impl Client {
 		Self::spawn(command)
 	}
 
+	/// A conversation agent's server, which takes its conversation from its
+	/// environment.
+	pub fn start_in(root: &Path, file: &Path, conversation: &str) -> Self {
+		let mut command = Command::new(env!("CARGO_BIN_EXE_rooms-bot"));
+		command
+			.env("GLOWCAP_ROOMS_TURN_BOT", root)
+			.env("GLOWCAP_ROOMS_TURN_FILE", file)
+			.env("GLOWCAP_ROOMS_TURN_CONVERSATION", conversation);
+		Self::spawn(command)
+	}
+
 	/// An ACP agent that passes no environment to its MCP children starts the
 	/// server with only the variables its registration carries. The server
 	/// runs in the directory `elsewhere`, not the turn's. Only the dynamic

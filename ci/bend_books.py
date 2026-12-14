@@ -87,6 +87,7 @@ INPUTS = (
     "apps/rooms/rust/product/src/bin/rooms-bot/harness_sessions.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/home.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/ledger.rs",
+    "apps/rooms/rust/product/src/bin/rooms-bot/ledger/admission.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/prompt/shared_session.txt",
     "apps/rooms/rust/product/src/bin/rooms-bot/prompt/system.rs",

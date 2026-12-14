@@ -27,6 +27,31 @@ fn send_opens_only_regular_files_beneath_the_work_directories_without_links() {
 	}
 }
 
+/// A shell command runs in the agent's own directory, so a relative path
+/// resolves there. A tool's server starts where its client chose, so a tool
+/// resolves in the turn's working directory.
+#[test]
+fn a_relative_path_resolves_in_the_directory_its_route_names() {
+	use super::super::{Budget, Turn};
+	let base = |by_tool| {
+		Turn {
+			place: Default::default(),
+			workdir: Some("/the/turns/directory".into()),
+			shared_route: None,
+			private_scope: None,
+			by_tool,
+			bot: "unused".into(),
+			conversation: "c".into(),
+			id: crate::bot::ledger::TurnId(1),
+			budget: Budget::starting(None),
+		}
+		.base_directory()
+		.unwrap()
+	};
+	assert_eq!(base(true), Path::new("/the/turns/directory"));
+	assert_eq!(base(false), std::env::current_dir().unwrap());
+}
+
 /// A turn with no more time than the send reserve and the settle tail leaves
 /// a verb no room for its first step, so the verb refuses before it takes a
 /// place or sends anything, and a turn with room for a step does not.
@@ -39,6 +64,7 @@ fn a_verb_with_no_room_for_a_step_before_its_tail_refuses_at_the_start() {
 		workdir: None,
 		shared_route: None,
 		private_scope: None,
+		by_tool: false,
 		bot: "unused".into(),
 		conversation: "c".into(),
 		id: crate::bot::ledger::TurnId(1),
@@ -117,6 +143,7 @@ fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 		workdir: None,
 		shared_route: None,
 		private_scope: None,
+		by_tool: false,
 		budget: Budget::starting(None),
 	};
 	let run = |named: Value| {
