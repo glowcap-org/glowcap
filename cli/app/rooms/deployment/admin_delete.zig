@@ -59,7 +59,11 @@ pub const requires = "a host grant and standard private storage";
 
 /// Whether the host granted deletion. `unreadable` means the controller could
 /// not read one of the bot's files, so it cannot confirm standard storage.
-pub const Grant = union(enum) { granted, not_granted: Reason, unreadable };
+pub const Grant = union(enum) { granted, not_granted: Withheld, unreadable };
+
+/// The check that refused, and the path under the member directory of an
+/// entry outside the standard set.
+pub const Withheld = struct { reason: Reason, entry: []const u8 = "" };
 
 /// Management alone grants no deletion right. A host can opt an older
 /// project in by writing its own project-id to admin-delete. A trailing
@@ -83,7 +87,7 @@ const Dir = std.Io.Dir;
 pub const Fatal = tree.Fatal;
 
 fn refuse(reason: Reason) Grant {
-    return .{ .not_granted = reason };
+    return .{ .not_granted = .{ .reason = reason } };
 }
 
 fn check(state: Config, member: Config) !Grant {
@@ -95,17 +99,18 @@ fn check(state: Config, member: Config) !Grant {
     var entries = dir.iterate();
     while (try entries.next(member.io)) |entry| {
         if (entry.kind == .directory and (eql(u8, entry.name, "agent-home") or eql(u8, entry.name, "instructions"))) continue;
-        if (entry.kind != .file) return refuse(.foreign_entry);
+        const outside: Grant = .{ .not_granted = .{ .reason = .foreign_entry, .entry = try member.gpa.dupe(u8, entry.name) } };
+        if (entry.kind != .file) return outside;
         for ([_][]const u8{ grant, "project-id", operations.phase, operations.marker, assignments.recorded, "bot.env", "bot-link", "lock" }) |allowed| {
             if (eql(u8, entry.name, allowed)) break;
-        } else return refuse(.foreign_entry);
+        } else return outside;
     }
     for ([_][]const u8{ "agent-home", "instructions" }) |path| if (try kind(member, path) != .directory) return refuse(.missing_file);
     const instructions = try member.dir.openDir(member.io, "instructions", .{ .iterate = true, .follow_symlinks = false });
     defer instructions.close(member.io);
     var files = instructions.iterate();
     while (try files.next(member.io)) |file| {
-        if (file.kind != .file or !eql(u8, file.name, "role.md")) return refuse(.foreign_entry);
+        if (file.kind != .file or !eql(u8, file.name, "role.md")) return .{ .not_granted = .{ .reason = .foreign_entry, .entry = try member.gpa.print("instructions/{s}", .{file.name}) } };
     }
     const settings = try member.read("bot.env") orelse return refuse(.missing_file);
     var lines = std.mem.tokenizeAny(u8, settings, "\r\n");
@@ -541,7 +546,13 @@ const Fixture = struct {
     }
 
     fn expect(self: Fixture, reason: Reason) !void {
-        try std.testing.expectEqual(Grant{ .not_granted = reason }, try self.grant());
+        try self.expectEntry(reason, "");
+    }
+
+    fn expectEntry(self: Fixture, reason: Reason, entry: []const u8) !void {
+        const withheld = (try self.grant()).not_granted;
+        try std.testing.expectEqual(reason, withheld.reason);
+        try std.testing.expectEqualStrings(entry, withheld.entry);
     }
 };
 
@@ -571,8 +582,11 @@ test "a refused grant names the check that refused it" {
     try fixture.expect(.workdir);
     try member.writeFile(io, .{ .sub_path = "bot.env", .data = "A=b\n" });
     try member.writeFile(io, .{ .sub_path = "notes", .data = "x" });
-    try fixture.expect(.foreign_entry);
+    try fixture.expectEntry(.foreign_entry, "notes");
     try member.deleteFile(io, "notes");
+    try member.writeFile(io, .{ .sub_path = "instructions/draft.md", .data = "x" });
+    try fixture.expectEntry(.foreign_entry, "instructions/draft.md");
+    try member.deleteFile(io, "instructions/draft.md");
     try member.deleteFile(io, "bot.env");
     try fixture.expect(.missing_file);
     try member.writeFile(io, .{ .sub_path = "bot.env", .data = "A=b\n" });

@@ -170,8 +170,8 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
         if (cmd.action == .delete) switch (item.deletion) {
             .granted => {},
             .unreadable => return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name)),
-            .not_granted => |reason| {
-                log.err(state.io, "refused to delete {s}: {s}", .{ cmd.name, reason.found() });
+            .not_granted => |withheld| {
+                log.err(state.io, "refused to delete {s}: {s}{s}{s}", .{ cmd.name, withheld.reason.found(), if (withheld.entry.len == 0) "" else ": ", withheld.entry });
                 const requires = "Permanent deletion requires " ++ deletion.requires ++ ", which the host operator sets up. ";
                 return inbox.reply(req.dm, if (item.access == .archived) requires ++ "This bot stays archived." else try gpa.print(requires ++ "Send remove {s} to archive it instead.", .{cmd.name}));
             },

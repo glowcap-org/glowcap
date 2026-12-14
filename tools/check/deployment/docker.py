@@ -175,6 +175,9 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
             elif member == 'bot-admin':
                 print(json.dumps(case['admin']))
             else:
+                # `swap_on_lookup` maps a request to a bot the host replaces while its rooms are read.
+                if case.get('swap_on_lookup', {}).get(str(case.get('current'))) == member:
+                    (project / 'project-id').write_text('b' * 32)
                 rooms = [dict(kind='room', name='workshop', seat='seat-token'),
                          dict(kind='room', name='departed', seat=None),
                          dict(kind='direct', peer='private-peer')]

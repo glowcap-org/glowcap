@@ -15,11 +15,15 @@ def line(number, text, target="remote", kind="direct"):
     return dict(id=number, event=event, files=[])
 
 
+OPENING = "1ff942b2-8291-4baa-973b-528b9e546cdc"
+REOPENED = "7c1d4a52-0d43-4a8e-9f0b-3f2a6f1f6f10"
+
+
 def admin_case(deploy):
     """Both host proofs share the same enrolled owner and untrusted peer."""
     deploy.call("up", "--image", "fixture:rooms")
     deploy.call("bots", "init", "scout")
-    opening = "1ff942b2-8291-4baa-973b-528b9e546cdc"
+    opening = OPENING
 
     def route(dm, peer, token, received):
         return dict(
@@ -204,13 +208,19 @@ def admin_plans(deploy, case):
         crowded: "PLAN stop iris",
         "Stop yourself.": "PLAN stop bot-admin",
         "How is irs?": "CHECK irs",
+        "Think it over.": "PLAN stop iris",
+        "Look again.": "CHECK iris",
     }
+    scenario = deploy.scratch / "admin.json"
     planner.write_text(
         f"#!{sys.executable}\n"
         "import json, pathlib, sys\n"
         "request = json.load(sys.stdin)\n"
         "with pathlib.Path(__file__).with_suffix('.jsonl').open('a') as log:\n"
         "    print(json.dumps(request), file=log)\n"
+        "if request['message'] == 'Think it over.':\n"
+        f"    scenario = pathlib.Path({str(scenario)!r})\n"
+        f"    scenario.write_text(scenario.read_text().replace({OPENING!r}, {REOPENED!r}))\n"
         "if request['observation'] is not None and request['message'] == 'How is irs?':\n"
         "    print('SAY ' + request['observation'])\n"
         "    sys.exit(0)\n"
@@ -225,6 +235,7 @@ def admin_plans(deploy, case):
         queued=[25],
         unready=[31],
         before_approval={26: ("wren", None), 29: ("wren", "Review the docs."), 31: ("wren", "Explain the findings.")},
+        swap_on_lookup={47: "iris"},
         inbox=[
             line(17, "Can you make me a writer?"),
             line(18, "Actually, just summarize."),
@@ -254,14 +265,25 @@ def admin_plans(deploy, case):
             line(42, "Stop yourself."),
             line(43, "cancel"),
             line(44, "How is irs?"),
-            line(45, "stop bot-admin"),
-            line(46, "confirm"),
+            line(45, "Think it over."),  # The owner's DM is replaced while the planner runs.
+            line(46, "yes"),
+            line(47, "Look again."),  # Another bot takes the name while the lookup runs.
+            line(48, "stop bot-admin"),
+            line(49, "confirm"),
         ],
     )
     replies, lifecycle, calls = run_admin(deploy, case, planner)
     requests = [json.loads(row) for row in planner.with_suffix(".jsonl").read_text().splitlines()]
     assert [request["message"] for request in requests if request["observation"] is None] == list(responses)
     assert len(requests) == len(responses) + 2
+    # A lookup that ends on another bot under the same name never reaches the planner.
+    looked_again = requests.pop()
+    assert looked_again["message"] == "Look again." and looked_again["observation"] is None, looked_again
+    assert "couldn’t make a plan" in replies[47], replies
+    # A plan that outlives the owner's DM is dropped unanswered, and nothing waits for a confirmation.
+    assert requests.pop()["message"] == "Think it over."
+    assert not replies[45] and "No matching confirmation" in replies[46], replies
+    assert "dropped a planner result because its direct message closed or was replaced" in deploy.controller_log
     # A lookup of a name the controller does not manage answers that, as a direct `status` does.
     looked_up = requests.pop()
     assert looked_up["observation"] == "Unknown bot. Send list to see managed names.", looked_up
@@ -314,7 +336,7 @@ def admin_plans(deploy, case):
         (29, "wren", "up"),
         (31, "wren", "stop"),
         (31, "wren", "up"),
-        (46, "bot-admin", "down"),
+        (49, "bot-admin", "down"),
     ], lifecycle
 
 

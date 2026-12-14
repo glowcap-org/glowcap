@@ -430,22 +430,29 @@ def archived_without_grant(deploy, case):
     root = deploy.workspace / "bots"
     enroll_iris(deploy, case, 600)
     gone = list(case["removed"])
-    (root / "iris/admin-delete").unlink()
+    (root / "iris/notes").write_text("the host operator's own file")
     case.update(
+        on_dismiss={603: ["iris/notes", "iris/admin-delete"]},
         inbox=[
+            line(602, "delete iris"),
             line(603, "delete iris"),
             line(604, "remove iris"),
             line(605, "confirm"),
             line(606, "delete iris"),
             line(607, "stop bot-admin"),
             line(608, "confirm"),
-        ]
+        ],
     )
     replies, _, calls = run_admin(deploy, case)
     requires = (
         "Permanent deletion requires a host grant and standard private storage, which the host operator sets up. "
     )
     assert replies[603].strip() == requires + "Send remove iris to archive it instead.", replies
+    # A granted bot with a file of the host operator's own is refused in the same words, and the log names the file.
+    assert replies[602] == replies[603], replies
+    outside = "refused to delete iris: the member directory or its instructions folder holds an entry outside the standard set: notes\n"
+    assert outside in deploy.controller_log, deploy.controller_log
+    assert "refused to delete iris: admin-delete is missing or is not a file\n" in deploy.controller_log
     assert "iris" in replies[605] and "Archived iris" in replies[605], replies
     assert replies[606].strip() == requires + "This bot stays archived.", replies
     assert not removals(calls) and case["removed"] == gone, calls
