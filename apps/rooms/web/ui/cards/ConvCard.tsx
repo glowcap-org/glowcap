@@ -12,7 +12,7 @@
 // already asked. `/invite` and `/join` stay commands: they are destinations and offers, not
 // facts about this conversation.
 
-import { type ComponentProps, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import { awayOf, awayWords, type SessionConv } from "../conversation.ts";
@@ -27,19 +27,8 @@ import { Avatar, PresenceAvatar, presenceState } from "../Avatar.tsx";
 import { directoryName, roomCalled } from "../text.ts";
 import type { ArchiveShareView } from "../archive_model.ts";
 import { useCommitments } from "../commitment.tsx";
-import { convBodyPart } from "../../../lib/text/conversation.ts";
-import { type Body, type BodyLoad, useConvBody } from "./conv_body_load.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { LoadingSurface } from "../Loading.tsx";
+import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
 import { ModalCard } from "../ModalCard.tsx";
-
-/** The body once it has arrived, the loading surface while it is on its
- * way, and its failure handed to the boundary above. */
-function LoadedBody({ load, ...props }: { load: BodyLoad } & ComponentProps<Body>) {
-	if (load.state === "failed") throw load.cause;
-	if (load.state === "ready") return <load.Part {...props} />;
-	return <LoadingSurface what={convBodyPart} layout="pane" />;
-}
 
 export const ConvCard = memo(function ConvCard(
 	{
@@ -128,7 +117,7 @@ export const ConvCard = memo(function ConvCard(
 	const away = useRoomsState((state) =>
 		shown?.conv.type === "dm" ? awayOf(awayWords(state.convs, state.members), shown.conv.dir, shown.conv.id) : null
 	);
-	const { load, attempt, again } = useConvBody(open);
+	const { load, again } = useConvBody(open);
 	const { held, onExited } = useHeldModal(open, retain);
 	useLayoutEffect(() => {
 		onLayer(held);
@@ -144,7 +133,6 @@ export const ConvCard = memo(function ConvCard(
 			away={away}
 			askingLeave={askingLeave}
 			load={load}
-			attempt={attempt}
 			again={again}
 		/>
 	);
@@ -196,11 +184,9 @@ function ConvDialog(
 		canInteract,
 		askingLeave,
 		load,
-		attempt,
 		again,
 	}: {
 		load: BodyLoad;
-		attempt: number;
 		again: () => void;
 		open: boolean;
 		retain: boolean;
@@ -251,29 +237,24 @@ function ConvDialog(
 						closeRef={close}
 						onClose={requestClose}
 					/>
-					{
-						/* Each fetch gets its own boundary, so a failure the
-						last one caught never stands over what this one brings. */
-					}
-					<ErrorBoundary key={attempt} part={convBodyPart} retry={again}>
-						<LoadedBody
-							load={load}
-							conv={conv}
-							archiveShares={archiveShares}
-							dir={dir}
-							directory={directory}
-							named={named}
-							standing={standing}
-							follows={follows}
-							asking={asking}
-							setAsking={setAsking}
-							askingLeave={askingLeave}
-							initialPane={initialPane}
-							request={request}
-							administeredBridge={administeredBridge}
-							canInteract={canInteract}
-						/>
-					</ErrorBoundary>
+					<LoadedBody
+						load={load}
+						again={again}
+						conv={conv}
+						archiveShares={archiveShares}
+						dir={dir}
+						directory={directory}
+						named={named}
+						standing={standing}
+						follows={follows}
+						asking={asking}
+						setAsking={setAsking}
+						askingLeave={askingLeave}
+						initialPane={initialPane}
+						request={request}
+						administeredBridge={administeredBridge}
+						canInteract={canInteract}
+					/>
 				</div>
 			</ModalCard>
 		</dialog>

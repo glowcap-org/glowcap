@@ -1,11 +1,14 @@
 // How the conversation card's body arrives. The body is its own chunk, and
 // the card holds its load as state: not asked for, on its way, arrived, or
-// failed. The helpers decide each step and the hook runs them. React's `lazy`
-// keeps a rejected load for as long as the page lives, so a load the reader
-// can ask for again is held here.
-import { useCallback, useEffect, useRef, useState } from "react";
+// failed. The helpers decide each step, the hook runs them, and `LoadedBody`
+// draws each state. React's `lazy` keeps a rejected load for as long as the
+// page lives, so a load the reader can ask for again is held here.
+import { type ComponentProps, useCallback, useEffect, useRef, useState } from "react";
+import { convBodyPart } from "../../../lib/text/conversation.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { loadConvBody } from "../chunks.ts";
+import { CrashCard } from "../ErrorBoundary.tsx";
+import { LoadingSurface } from "../Loading.tsx";
 
 /** The card's body component, as its chunk exports it. */
 export type Body = Awaited<ReturnType<typeof loadConvBody>>["default"];
@@ -42,15 +45,13 @@ export function bodyStep(load: BodyLoad, open: boolean): "fetch" | "forget" | nu
 // The body is held state and not `lazy()`: a module that has arrived draws in
 // the dialog's own first frame, and a failed fetch can be tried again. The
 // fetch starts with the card so a first open finds the body.
-export function useConvBody(open: boolean): { load: BodyLoad; attempt: number; again: () => void } {
+export function useConvBody(open: boolean): { load: BodyLoad; again: () => void } {
 	const [load, setLoad] = useState<BodyLoad>({ state: "unfetched" });
-	const [attempt, setAttempt] = useState(0);
 	const latest = useRef(0);
 	const now = useRef({ load, open });
 	now.current = { load, open };
 	const again = useCallback(() => {
 		const attempt = ++latest.current;
-		setAttempt(attempt);
 		const settle = (outcome: BodyLoad) =>
 			setLoad((current) => settleBody(current, attempt, latest.current, outcome));
 		setLoad({ state: "loading" });
@@ -64,5 +65,13 @@ export function useConvBody(open: boolean): { load: BodyLoad; attempt: number; a
 		if (step === "fetch") again();
 		if (step === "forget") setLoad({ state: "unfetched" });
 	}, [open, again]);
-	return { load, attempt, again };
+	return { load, again };
+}
+
+/** The body once it has arrived, the loading surface while it is on its
+ * way, and the card that says a load failed and asks for it again. */
+export function LoadedBody({ load, again, ...props }: { load: BodyLoad; again: () => void } & ComponentProps<Body>) {
+	if (load.state === "failed") return <CrashCard part={convBodyPart} message={load.cause.message} onRetry={again} />;
+	if (load.state === "ready") return <load.Part {...props} />;
+	return <LoadingSurface what={convBodyPart} layout="pane" />;
 }

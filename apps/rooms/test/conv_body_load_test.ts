@@ -1,9 +1,15 @@
 // The conversation card's body load: a settle from an attempt that is no
 // longer the latest leaves the state alone, a failure is the card's own
-// refusal with the cause attached, and only an open card holds one.
-import { assertEquals } from "./assert.ts";
-import { bodyFailed, type BodyLoad, bodyStep, settleBody } from "../web/ui/cards/conv_body_load.ts";
+// refusal with the cause attached, only an open card holds one, and a held
+// failure draws its words with the way to ask again.
+import "./support/match_media.ts";
+import { type ComponentProps, createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { assert, assertEquals } from "./assert.ts";
+import { bodyFailed, type BodyLoad, bodyStep, LoadedBody, settleBody } from "../web/ui/cards/conv_body_load.tsx";
+import { LOCAL_REFUSALS } from "../lib/text/local_refusals.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
+import { partTryAgain } from "../lib/text/page.ts";
 
 const unfetched: BodyLoad = { state: "unfetched" };
 const loading: BodyLoad = { state: "loading" };
@@ -32,4 +38,19 @@ Deno.test("a failure while the card is closed leaves nothing fetched, and an unf
 	assertEquals(bodyStep(seen, false), "forget");
 	assertEquals(bodyStep(loading, true), null);
 	assertEquals(bodyStep(loading, false), null);
+});
+
+Deno.test("a failed load draws the refusal's words and a way to ask again, and a load on its way draws neither", () => {
+	// The body's own props are read only once it has arrived.
+	const draw = (load: BodyLoad) =>
+		renderToStaticMarkup(
+			createElement(LoadedBody, { load, again: () => undefined } as unknown as ComponentProps<typeof LoadedBody>),
+		);
+	const failed = draw(bodyFailed(new Error("the chunk did not arrive"), true));
+	const words = LOCAL_REFUSALS["conversation-details-unavailable"].summary;
+	assert(failed.includes(words.replaceAll("'", "&#x27;")), failed);
+	assert(failed.includes(`>${partTryAgain}<`), failed);
+	for (const load of [unfetched, loading]) {
+		assert(!draw(load).includes(partTryAgain), "a load on its way offers nothing to retry");
+	}
 });
