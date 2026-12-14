@@ -34,15 +34,19 @@ import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../motion.ts";
 import { ScrollMemory } from "../scroll_memory.ts";
+import { phoneLayout } from "../store/projection.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { useTopModalLayer } from "../modal.ts";
 import { type LogRow, LogRowContext } from "./log_row.ts";
 import {
+	awayFrom,
 	fadeAppendedMessages,
 	followsLogEnd,
 	type LogStanding,
 	LogStood,
 	overhang,
+	type Place,
+	place,
 	readingEnd,
 	stand,
 	travel,
@@ -163,6 +167,9 @@ export function Stream(
 	});
 	// Where the log's rows stood before the commit that just changed it.
 	const stood = useRef<LogStanding | null>(null);
+	// What a reader away from the end is reading. A scroll position is a
+	// place only in the region and at the width it was read in.
+	const reading = useRef<Place | null>(null);
 	const [showJump, setShowJump] = useState(false);
 	// A read of earlier history says so once it has run long enough to be a
 	// wait, as every other wait on the page does. A read that ends sooner
@@ -236,16 +243,19 @@ export function Stream(
 	}, [scroller, toEnd]);
 
 	// What the reader's scroll says: whether they are still at the end, and
-	// where this conversation has been left.
+	// where this conversation has been left. Away from the end it also says
+	// what they are reading, found by halving the log's rows.
 	const heard = useCallback((e: Element) => {
 		pinned.current = scrolledToEnd(e);
+		reading.current = pinned.current ? null : place(log.current);
 		if (seen.current.key) positions.current.remember(seen.current.key, e.scrollTop);
 		if (pinned.current) setShowJump(false);
 	}, [scrolledToEnd]);
 
 	// A phone turned on its side or upright changes which region scrolls. The
 	// new one starts wherever the browser put it, which is no scroll of the
-	// reader's, and a reader at the end is still at the end.
+	// reader's. A reader at the end is still at the end, and one reading
+	// earlier lines is put back on the line they were on.
 	//
 	// A layer that rises takes the reader's last scroll with it: the browser
 	// reports a scroll a frame later, and under the layer no scroll is heard.
@@ -266,7 +276,11 @@ export function Stream(
 		const last = scrolled.current;
 		scrolled.current = e;
 		if (e && last !== null && last !== e) {
-			keepLatestInView();
+			const kept = pinned.current ? null : reading.current;
+			const by = kept && awayFrom(log.current, kept, mobile);
+			if (by == null) keepLatestInView();
+			else if (covered) owed.current = e.scrollTop + by;
+			else e.scrollTop += by;
 			lastTop.current = e.scrollTop;
 		}
 		if (!wasCovered.current && covered) {
@@ -287,16 +301,18 @@ export function Stream(
 			}
 		}
 		wasCovered.current = covered;
-	}, [covered, scroller, heard, atBottom, keepLatestInView]);
+	}, [covered, scroller, mobile, heard, atBottom, keepLatestInView]);
 
 	// One listener for both scroll regions. It records where this conversation has
 	// been left and whether the reader is still at the end. Under a layer the
 	// reader cannot scroll the page, so a move there is the browser's, as
-	// when it clamps the page to a shorter conversation.
+	// when it clamps the page to a shorter conversation. So is a move while
+	// the layout has turned and the page has not yet drawn it: the region
+	// read here no longer scrolls, and would say the reader is at its end.
 	useLayoutEffect(() => {
 		const onScroll = () => {
 			const e = scroller();
-			if (e && !coveredNow.current) heard(e);
+			if (e && !coveredNow.current && phoneLayout() === mobile) heard(e);
 		};
 		const own = region.current;
 		own?.addEventListener("scroll", onScroll, { passive: true });
@@ -305,7 +321,7 @@ export function Stream(
 			own?.removeEventListener("scroll", onScroll);
 			removeEventListener("scroll", onScroll);
 		};
-	}, [scroller, heard]);
+	}, [scroller, heard, mobile]);
 
 	// Arriving at a conversation, and every line that lands while you are in one.
 	// Both are the same question, what should be on screen now, so they are one

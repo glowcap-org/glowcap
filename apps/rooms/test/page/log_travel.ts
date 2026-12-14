@@ -23,7 +23,9 @@
 // traveling there, and one shown under the layer or opened from the list is
 // placed with no travel. A conversation the reader had left away from its end
 // comes back where they left it, and so does a scroll made as the layer rose.
-// A phone turned upright under Settings still follows its end.
+// A phone turned upright under Settings still follows its end, and a reader
+// on an earlier line stays on that line each way the phone turns, under
+// Settings too.
 
 import type { Browser, Page } from "playwright";
 import { describePresence } from "../../lib/text/admission.ts";
@@ -518,6 +520,71 @@ async function phoneUnderSheet(browser: Browser, port: number): Promise<void> {
 		await twoFrames(phone);
 		await closeSheet(phone);
 		await atFoot(phone, READER);
+
+		// A reader on an earlier line is on that line in whichever region
+		// scrolls, though the lines wrap anew at each width: the same share
+		// of the same line is above what they see.
+		await phone.evaluate(() => globalThis.scrollTo(0, Math.round(document.documentElement.scrollHeight / 3)));
+		await twoFrames(phone);
+		const reads = () => {
+			const log = document.querySelector("#log");
+			if (log == null || log.parentElement == null) return null;
+			const top = Math.max(log.parentElement.getBoundingClientRect().top, 0);
+			const line = [...log.querySelectorAll("[data-chat-line]")]
+				.find((each) => each.getBoundingClientRect().bottom >= top + 1);
+			if (line == null) return null;
+			const box = line.getBoundingClientRect();
+			return { line: line.getAttribute("data-chat-line"), above: Math.max(0, top - box.top) / box.height };
+		};
+		const read = await phone.evaluate(reads);
+		if (read == null || read.line == null) fail("the reader is on no line a third of the way down the room");
+		const last = await phone.evaluate(() =>
+			[...document.querySelectorAll("#log [data-chat-line]")].at(-1)?.getAttribute("data-chat-line")
+		);
+		if (read.line === last) fail("the reader a third of the way down the room is on its last line");
+		const stays = (wide: boolean, turned: string) =>
+			phone.waitForFunction(
+				({ line, above, wide }) => {
+					const log = document.querySelector("#log");
+					const region = document.querySelector(".log-scroll");
+					if (log == null || log.parentElement == null || region == null) return false;
+					if ((region.scrollHeight > region.clientHeight) !== wide) return false;
+					const top = Math.max(log.parentElement.getBoundingClientRect().top, 0);
+					const box = [...log.querySelectorAll("[data-chat-line]")]
+						.find((each) => each.getAttribute("data-chat-line") === line)?.getBoundingClientRect();
+					return box != null && Math.abs(box.top + above * box.height - top) <= 2;
+				},
+				{ ...read, wide },
+				{ timeout: 10_000 },
+			).catch(async () =>
+				fail(
+					`a reader ${Math.round(read.above * 100)}% into line ${read.line} was at ${
+						JSON.stringify(await phone.evaluate(reads))
+					} with the phone turned ${turned}`,
+				)
+			);
+		for (
+			const [size, turned] of [
+				[{ width: 900, height: 414 }, "on its side"],
+				[{ width: 360, height: 640 }, "upright"],
+				[{ width: 900, height: 414 }, "on its side again"],
+			] as const
+		) {
+			await phone.setViewportSize(size);
+			await stays(size.width > 820, turned);
+			await twoFrames(phone);
+		}
+		// Turned upright under Settings the page is not written until the
+		// sheet goes, and the reader is on their line then.
+		await phone.click("#settingsBtn");
+		await phone.locator("#settingsTitle").waitFor();
+		await phone.setViewportSize({ width: 360, height: 640 });
+		await phone.waitForFunction(() =>
+			document.documentElement.scrollHeight > document.documentElement.clientHeight
+		);
+		await twoFrames(phone);
+		await closeSheet(phone);
+		await stays(false, "upright under Settings");
 	} finally {
 		for (const tab of [phone, talker]) await tab.context().close();
 	}

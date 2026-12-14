@@ -40,21 +40,55 @@ function view(log: Element): { top: number; bottom: number } {
 	return { top: Math.max(box.top, 0), bottom: Math.min(box.bottom, globalThis.innerHeight) };
 }
 
-/** The rows within one screen of what the reader sees, first to last. A row
- * farther off cannot travel into view. The rows stand in order down the log,
- * so the first of them is found by halving, and a long log costs no more
- * than a short one. */
-function rowsNear(log: Element): [Element, DOMRect][] {
-	const { top, bottom } = view(log);
-	const screen = bottom - top;
-	const all = log.children;
+/** The first of `all` that ends at or below `line`. They stand in order down
+ * the log, so it is found by halving, and a long log costs no more than a
+ * short one. */
+function firstEndingFrom(all: ArrayLike<Element>, line: number): number {
 	let first = 0;
 	let after = all.length;
 	while (first < after) {
 		const middle = (first + after) >> 1;
-		if (all[middle].getBoundingClientRect().bottom < top - screen) first = middle + 1;
+		if (all[middle].getBoundingClientRect().bottom < line) first = middle + 1;
 		else after = middle;
 	}
+	return first;
+}
+
+/** Where a reader is in a log: the first thing they can see, and what share
+ * of it is above what they see. It is a chat line where the row holds
+ * lines, and the row otherwise. A share holds when the text wraps anew at
+ * another width, where a distance would not. */
+export type Place = { at: Element; above: number };
+
+/** The reader's place in `log`, or null when no row is in view. */
+export function place(log: Element | null): Place | null {
+	if (log == null) return null;
+	const { top } = view(log);
+	const row = log.children[firstEndingFrom(log.children, top + 1)];
+	if (row == null) return null;
+	const lines = row.querySelectorAll("[data-chat-line]");
+	const at = lines[firstEndingFrom(lines, top + 1)] ?? row;
+	const box = at.getBoundingClientRect();
+	return { at, above: box.height > 0 ? Math.max(0, top - box.top) / box.height : 0 };
+}
+
+/** How far `log` must scroll to put the reader back at `kept`, or null when
+ * what they were reading has left the log. `page` says the page is what
+ * scrolls: the log's region then rises with its lines, and the reader sees
+ * the log from the top of the window once it has. */
+export function awayFrom(log: Element | null, kept: Place, page: boolean): number | null {
+	if (log == null || !kept.at.isConnected) return null;
+	const box = kept.at.getBoundingClientRect();
+	return box.top + kept.above * box.height - (page ? 0 : view(log).top);
+}
+
+/** The rows within one screen of what the reader sees, first to last. A row
+ * farther off cannot travel into view. */
+function rowsNear(log: Element): [Element, DOMRect][] {
+	const { top, bottom } = view(log);
+	const screen = bottom - top;
+	const all = log.children;
+	const first = firstEndingFrom(all, top - screen);
 	const rows: [Element, DOMRect][] = [];
 	for (let at = first; at < all.length; at++) {
 		const box = all[at].getBoundingClientRect();
