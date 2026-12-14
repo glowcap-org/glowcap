@@ -61,11 +61,10 @@ export function useLogPlace(
 
 	// On a phone the page is the scroll region, and a layer drawn over it is as
 	// tall as the window: a dialog, or the list or sheet the shell says is
-	// `over` it. A write to the page's scroll under that layer moves the
-	// browser's toolbar, which resizes the window and so the layer. A write
-	// skipped under the layer is owed: the page's end, or the position
-	// recalled for a conversation shown under it, and it is paid when the
-	// layer goes.
+	// `over` it. A write to the page's scroll under that layer moves a page
+	// the reader is not looking at. A write skipped under the layer is owed:
+	// the page's end, or the position recalled for a conversation shown under
+	// it, and it is paid when the layer goes.
 	const covered = over || layered;
 	const coveredNow = useRef(covered);
 	coveredNow.current = covered;

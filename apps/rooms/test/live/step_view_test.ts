@@ -98,7 +98,7 @@ Deno.test("a step named by a title cut short opens to its whole first line, and 
 	ok(next.includes('aria-expanded="true"') && next.includes(line), "the opened row names the whole line");
 	ok(next.includes("Then the commands."), next);
 	assertEquals(count(next, rest), 1, "the end of the line is never a paragraph of its own");
-	// Shown whole, the name is the clamp that fades only where it scrolls.
+	// Shown whole, the name carries the mark the clamp reads for its whole form.
 	const whole = 'class="clamp live-entry-title" data-whole=""';
 	ok(next.includes(whole), "an opened step's name is not marked as shown whole");
 	const alone = shown(line);
