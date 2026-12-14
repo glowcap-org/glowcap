@@ -193,14 +193,19 @@ export function Stream(
 	// On a phone the page is the scroll region, and a layer drawn over it is as
 	// tall as the window. A write to the page's scroll under that layer moves
 	// the browser's toolbar, which resizes the window and so the layer. The
-	// layer's own record follows its end, and the page's end is put back when
-	// the layer goes.
+	// layer's own record follows its end. A write skipped under the layer is
+	// owed: the page's end, or the position recalled for a conversation shown
+	// under it, and it is paid when the layer goes.
 	const covered = mobile && layer !== null;
 	const coveredNow = useRef(covered);
 	coveredNow.current = covered;
+	const owed = useRef<"end" | number | null>(null);
 
 	const toEnd = useCallback((e: Element): void => {
-		if (coveredNow.current) return;
+		if (coveredNow.current) {
+			owed.current = "end";
+			return;
+		}
 		const reach = overhang(log.current);
 		e.scrollTop = reach === 0 ? e.scrollHeight : e.scrollHeight - reach - e.clientHeight;
 	}, []);
@@ -223,18 +228,36 @@ export function Stream(
 		setShowJump(false);
 	}, [scroller, toEnd]);
 
+	// Where the layer's going puts the page's end back, the rows glide there
+	// from where they stood, as they do for a line that lands. This runs before
+	// the effect that answers `stood`, so each row is read where it ends.
 	const wasCovered = useRef(false);
 	useLayoutEffect(() => {
-		if (wasCovered.current && !covered) keepLatestInView();
+		if (wasCovered.current && !covered) {
+			const due = owed.current;
+			owed.current = null;
+			const e = scroller();
+			if (e && latest.current !== null) {
+				stood.current ??= stand(log.current);
+				if (typeof due === "number") {
+					e.scrollTop = due;
+					pinned.current = atBottom();
+					lastTop.current = e.scrollTop;
+					setShowJump(!pinned.current && seen.current.count > 0);
+				} else keepLatestInView(due === "end");
+			}
+		}
 		wasCovered.current = covered;
-	}, [covered, keepLatestInView]);
+	}, [covered, scroller, atBottom, keepLatestInView]);
 
 	// One listener for both scroll regions. It records where this conversation has
-	// been left and whether the reader is still at the end.
+	// been left and whether the reader is still at the end. Under a layer the
+	// page moves only when the browser clamps it to a shorter conversation, and
+	// that is not the reader's doing.
 	useLayoutEffect(() => {
 		const onScroll = () => {
 			const e = scroller();
-			if (!e) return;
+			if (!e || coveredNow.current) return;
 			pinned.current = scrolledToEnd(e);
 			if (seen.current.key) positions.current.remember(seen.current.key, e.scrollTop);
 			if (pinned.current) setShowJump(false);
@@ -274,13 +297,19 @@ export function Stream(
 			logReveal.current = undefined;
 			seen.current = { key, count, lastId: undefined };
 			pinned.current = true;
+			owed.current = null;
 			setShowJump(false);
 			return;
 		}
 		const last = history[count - 1];
 		if (seen.current.key !== key) {
 			const saved = positions.current.recall(key);
+			// The pin belongs to this conversation, and under a layer the page
+			// is not written, so what it owes is this conversation's.
+			pinned.current = saved === undefined;
+			owed.current = null;
 			if (saved === undefined) toEnd(e);
+			else if (coveredNow.current) owed.current = saved;
 			else e.scrollTop = saved;
 			// A long conversation may not have finished laying out yet, especially
 			// on the phone's page scroll, so a second pass on the next frame actually

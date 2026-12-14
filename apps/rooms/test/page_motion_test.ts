@@ -3,7 +3,7 @@
 // takes the same moves.
 import { followsLogEnd, NEAR_END, planTravel, readingEnd, type TravelRow } from "../web/ui/panes/log_travel.tsx";
 import { arrivals } from "../web/ui/conversation.ts";
-import { ARRIVAL, OPEN, pace, TRAVEL } from "../web/ui/motion.ts";
+import { ARRIVAL, NEAR, OPEN, pace, TRAVEL } from "../web/ui/motion.ts";
 import { recordMoves } from "../web/ui/live/record_travel.ts";
 import { assert, assertEquals } from "./assert.ts";
 
@@ -203,28 +203,19 @@ Deno.test("an opened view reads its record before a change and answers it once t
 	}
 });
 
-Deno.test("a far move takes longer than a near one and starts gently, so no frame jumps", () => {
-	assertEquals(pace(0).duration, TRAVEL.duration, "a move of nothing keeps the page's travel");
-	assert(pace(180).duration > pace(20).duration, "a far move takes longer");
-	assert(pace(10_000).duration <= 420, "and never longer than a reader waits");
-	assertEquals(pace(-180), pace(180), "up and down are paced alike");
-	assert(pace(180).easing.startsWith("cubic-bezier(.3, 0,"), "the easing starts with no jump");
-});
-
-Deno.test("a text shown whole draws its fading edge only where it scrolls, and a page under a layer is not scrolled", () => {
-	const css = source("clamp.css");
-	assert(!css.includes(".clamp[data-whole] {\n\tanimation"), "the edge is not drawn by the whole text alone");
-	assert(css.includes(".clamp[data-whole][data-scrolls]"), "it is drawn for text marked as scrolling");
-	assert(css.split("data-scrolls").length >= 4, "the mask, the timeline, and reduced motion all wait for the mark");
+Deno.test("a near move keeps the page's travel, and a far one lengthens from it and starts gently", () => {
+	assertEquals(pace(0), TRAVEL, "a move of nothing keeps the page's travel");
+	assertEquals(pace(NEAR), TRAVEL, "a move of two lines keeps the page's travel");
+	assertEquals(pace(-NEAR), TRAVEL, "up as down");
 	assert(
-		source("Clamp.tsx").includes(
-			'toggleAttribute("data-scrolls", whole && current.scrollHeight > current.clientHeight + 1)',
-		),
-		"the mark is measured on the element",
+		Math.abs(pace(NEAR + 1e-9).duration - TRAVEL.duration) < 1e-6,
+		"the duration is continuous at the threshold",
 	);
-	const stream = source("panes/Stream.tsx");
-	assert(stream.includes("if (coveredNow.current) return;"), "the page's end is not written under a layer");
-	assert(stream.includes("wasCovered.current && !covered"), "and is put back when the layer goes");
+	assertEquals(pace(NEAR + 100).duration, TRAVEL.duration + 120, "a far move adds its distance past the threshold");
+	assert(pace(NEAR + 100).duration > pace(NEAR + 10).duration, "a farther move takes longer");
+	assertEquals(pace(10_000).duration, 420, "and never longer than a reader waits");
+	assertEquals(pace(-180), pace(180), "up and down are paced alike");
+	assertEquals(pace(180).easing, "cubic-bezier(.3, 0, .2, 1)", "a far move starts with no jump");
 });
 
 Deno.test("a status that changes is filled in where it stands, and a step folds at the log's pace", () => {

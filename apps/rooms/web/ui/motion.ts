@@ -20,13 +20,20 @@ export function still(): boolean {
 /** Something already on the page going to where the page now puts it. */
 export const TRAVEL = { duration: 200, easing: "cubic-bezier(.22, 1, .36, 1)" } as const;
 
+/** The distance in pixels, about two lines of text, up to which a move keeps
+ * the page's travel exactly. */
+export const NEAR = 48;
+
 /** Something already on the page going to where the page now puts it by
- * `distance`. A far move takes longer and starts gently, so no frame carries
- * more than a short step of it and a reader follows it with the eye instead of
- * seeing the page jump. */
+ * `distance`. A near move (within `NEAR`) takes the page's travel. A far move
+ * takes longer and starts gently, so no frame carries more than a short step
+ * of it and a reader follows it with the eye instead of seeing the page jump.
+ * Its duration grows from the page's travel at `NEAR`, so it is continuous. */
 export function pace(distance: number): { duration: number; easing: string } {
+	const far = Math.abs(distance);
+	if (far <= NEAR) return TRAVEL;
 	return {
-		duration: Math.min(420, TRAVEL.duration + Math.abs(distance) * 1.2),
+		duration: Math.min(420, TRAVEL.duration + (far - NEAR) * 1.2),
 		easing: "cubic-bezier(.3, 0, .2, 1)",
 	};
 }
