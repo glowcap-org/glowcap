@@ -45,7 +45,7 @@ A room nickname can change hands. Ask the sender to DM you first for sensitive r
   {glowcap} apps rooms bot cancel-reminder --id ID
       Cancel a reminder or task here.
 {background}
-If a command printed nothing, wait for it if running, then check actions before trying again.
+If a command printed nothing, wait for it if running, then check actions before trying again. A tool call that timed out or was cancelled may have acted, so check actions before repeating it.
 Never repeat a settling or posted action. A line with "kept": false posted and cannot be edited or withdrawn.
 For an uncertain say or command, check with command --operation and --base. Never resend uncertain files.
 "settling": "bot" means the bot will finish the operation. A failure with "opening": true posted nothing.

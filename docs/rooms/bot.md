@@ -270,7 +270,8 @@ Calls run one at a time in the order they arrive.
 
 A call that has waited past the server’s wait limit is refused without acting, so a call that then spends its whole budget still returns inside the tool timeout Rooms registers with Codex and Pi. So is a call that arrives when <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs MAX_WAITING_CALLS -->16<!-- /value --> calls already wait. ACP’s stdio registration has no timeout field, so an ACP agent applies its own timeout to the call. After a client reports a timeout the action may have happened, so the model runs `actions` before it retries.
 
-A client that cancels a call that is still waiting gets no reply for it and the call never starts. The running call is never dropped, because it may be past its commit point. Cancelling it ends its wait, so it takes its closing look at the session and answers what it found.
+A client that cancels a call that is still waiting gets no reply for it and the call never starts. The running call is never dropped, because it may be past its commit point. Cancelling it ends its wait, so it takes its closing look at the session and answers what it found. The look ends within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> of the cancel. A client that cancelled a call usually discards its answer, and the action may have happened, so the model runs `actions` before it repeats the action.
+
 When the client closes its input, the running call’s result is written and each waiting call is refused without acting.
 
 A relative path in `send`, or the directory of a `background` command, resolves in the turn’s working directory for a tool, because the client chose where the server started. For a shell command it resolves in the command’s own current directory.
