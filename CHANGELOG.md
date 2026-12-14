@@ -23,11 +23,16 @@ Releases before 0.1.7 are in the
 
 - A Rooms bot that runs Pi reads the context files of its working directory, such as `AGENTS.md`, and with `--extensions installed` it loads prompt templates and follows Pi's own project trust for the files a working directory holds. Bot session scope accepts `--extensions installed` for Pi. To keep a bot from loading what you installed, use `--extensions none`. [What the agent loads](docs/rooms/bot.md#choosing-the-agent-and-its-permission)
 - Rooms can recover a pending bot question when you reconnect to a DM from a browser-owned or hosted workspace. This writes new private workspace records. Back up the Rooms session state before upgrading and restore the pre-upgrade backup if you need to run an older build.
+- A returning Rooms visit downloads less before it draws. What a conversation's card shows under its title is fetched once the page has drawn.
 
 ### Fixed
 
 - On a phone, the Rooms header stays in place while the room list is open.
 - The animated background on the site and in Rooms rests behind a modal dialog and takes no pointer input through it.
+- On a phone, the lines of a conversation and of an agent's steps glide to their places while a reply arrives, and the page behind an open sheet or the room list stays put.
+- Turning a phone keeps the line you were reading when the turn switches between the phone and wide layouts.
+- On any screen, a change that moves part of a conversation a long way takes longer, and everything that moves with it keeps the same pace.
+- Text in an opened step that fits its box no longer shows a fading edge.
 
 ## [0.1.10] - 2026-12-11
 

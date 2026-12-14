@@ -14,8 +14,10 @@
 	max-width: 100%;
 }
 /* Shown whole, text that runs past its place's bound scrolls inside it, and
-   the edge with more beyond it fades, so the bound reads as a cut too. The
-   fade follows the scroll, so text that fits draws none. */
+   the edge with more beyond it fades, so the bound reads as a cut too.
+   `Clamp.tsx` marks the text that scrolls with `data-scrolls`, measured on
+   the element, so text that fits draws no fade whatever the browser does
+   with a scroll timeline that has nothing to scroll. */
 .clamp[data-whole] {
 	display: block;
 	-webkit-line-clamp: none;
@@ -23,6 +25,8 @@
 	max-height: calc(var(--clamp-whole-lines, 10) * 1lh);
 	overflow-y: auto;
 	overscroll-behavior: contain;
+}
+.clamp[data-whole][data-scrolls] {
 	-webkit-mask-image: var(--clamp-fade);
 	mask-image: var(--clamp-fade);
 	--clamp-fade: linear-gradient(
@@ -44,14 +48,14 @@
 	initial-value: 0px;
 }
 @supports (animation-timeline: scroll()) {
-	.clamp[data-whole] {
+	.clamp[data-whole][data-scrolls] {
 		animation: clamp-edges linear both;
 		animation-timeline: scroll(self);
 	}
 	/* The fade follows the reader's own scroll and nothing moves on its own,
 	   so reduced motion keeps it whole. */
 	@media (prefers-reduced-motion: reduce) {
-		.clamp[data-whole] {
+		.clamp[data-whole][data-scrolls] {
 			animation-duration: auto !important;
 			animation-delay: 0s !important;
 		}

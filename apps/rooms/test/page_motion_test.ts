@@ -3,7 +3,7 @@
 // takes the same moves.
 import { followsLogEnd, NEAR_END, planTravel, readingEnd, type TravelRow } from "../web/ui/panes/log_travel.tsx";
 import { arrivals } from "../web/ui/conversation.ts";
-import { ARRIVAL, OPEN, TRAVEL } from "../web/ui/motion.ts";
+import { ARRIVAL, NEAR_MOVE, OPEN, pace, TRAVEL } from "../web/ui/motion.ts";
 import { recordMoves } from "../web/ui/live/record_travel.ts";
 import { assert, assertEquals } from "./assert.ts";
 
@@ -201,6 +201,25 @@ Deno.test("an opened view reads its record before a change and answers it once t
 	for (const step of ["transcript/Step.tsx", "transcript/Asked.tsx", "transcript/Beneath.tsx"]) {
 		assert(!source(`live/${step}`).includes("data-arrived"), step);
 	}
+});
+
+Deno.test("a near move keeps the page's travel, and a far one lengthens from it and starts gently", () => {
+	assertEquals(pace(0), TRAVEL, "a move of nothing keeps the page's travel");
+	assertEquals(pace(NEAR_MOVE), TRAVEL, "a move of two lines keeps the page's travel");
+	assertEquals(pace(-NEAR_MOVE), TRAVEL, "up as down");
+	assert(
+		Math.abs(pace(NEAR_MOVE + 1e-9).duration - TRAVEL.duration) < 1e-6,
+		"the duration is continuous at the threshold",
+	);
+	assertEquals(
+		pace(NEAR_MOVE + 100).duration,
+		TRAVEL.duration + 120,
+		"a far move adds its distance past the threshold",
+	);
+	assert(pace(NEAR_MOVE + 100).duration > pace(NEAR_MOVE + 10).duration, "a farther move takes longer");
+	assertEquals(pace(10_000).duration, 420, "and never longer than a reader waits");
+	assertEquals(pace(-180), pace(180), "up and down are paced alike");
+	assert(/^cubic-bezier\([^,]+, 0,/.test(pace(180).easing), "a far move starts with no jump");
 });
 
 Deno.test("a status that changes is filled in where it stands, and a step folds at the log's pace", () => {

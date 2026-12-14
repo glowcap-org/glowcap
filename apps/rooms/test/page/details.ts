@@ -94,6 +94,34 @@ export async function run(tab: Page): Promise<void> {
 		fail("the refusal shown whole did not carry the locator it named");
 	}
 	if (rest.overflows) fail("the refusal shown whole ran out of its sample");
+	// Shown whole, the text marks itself as scrolling and draws its fading edge
+	// only where it scrolls inside its bound. The bound is set to one line, then
+	// to more than the text needs, and the element is read once it has settled.
+	const edge = (scrolls: boolean) =>
+		tab.waitForFunction(
+			(scrolls) => {
+				const text = document.querySelector("#kitchenLongSaid .clamp[data-whole]");
+				if (!(text instanceof HTMLElement)) return false;
+				const masked = getComputedStyle(text).maskImage !== "none";
+				return text.hasAttribute("data-scrolls") === scrolls && masked === scrolls &&
+					(text.scrollHeight > text.clientHeight + 1) === scrolls;
+			},
+			scrolls,
+			{ timeout: 10_000 },
+		);
+	const bound = (lines: number | null) =>
+		tab.locator("#kitchenLongSaid .clamp[data-whole]").evaluate(
+			(text, lines) =>
+				lines === null
+					? text.style.removeProperty("--clamp-whole-lines")
+					: text.style.setProperty("--clamp-whole-lines", String(lines)),
+			lines,
+		);
+	await bound(1);
+	await edge(true).catch(() => fail("a refusal that scrolls in its bound has no mark or no fading edge"));
+	await bound(1000);
+	await edge(false).catch(() => fail("a refusal that fits its bound kept its mark or its fading edge"));
+	await bound(null);
 	await tab.keyboard.press("Enter");
 	await tab.waitForSelector('#kitchenLongSaid .clamp-more[aria-expanded="false"]')
 		.catch(() => fail("Less did not hold the refusal to its lines again"));

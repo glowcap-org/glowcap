@@ -15,7 +15,7 @@
 // drawn over the row after it either: it is let out as the two part.
 
 import { Component, type RefObject } from "react";
-import { fillIn, still, TRAVEL } from "../motion.ts";
+import { fillIn, pace, still } from "../motion.ts";
 import { outOfMain } from "../../../lib/room/thread_line.ts";
 import type { Item } from "../conversation.ts";
 
@@ -24,6 +24,9 @@ import type { Item } from "../conversation.ts";
 export function followsLogEnd(pinned: boolean, grew: boolean, latest: Item | undefined): boolean {
 	return pinned || (grew && latest?.kind === "chat" && latest.mine && !outOfMain(latest.place));
 }
+
+/** How long a move takes and how it eases. */
+export type Timing = ReturnType<typeof pace>;
 
 /** One row as it stood, and what each of its parts said. */
 type Stood = { box: DOMRect; said: readonly string[] };
@@ -37,21 +40,55 @@ function view(log: Element): { top: number; bottom: number } {
 	return { top: Math.max(box.top, 0), bottom: Math.min(box.bottom, globalThis.innerHeight) };
 }
 
-/** The rows within one screen of what the reader sees, first to last. A row
- * farther off cannot travel into view. The rows stand in order down the log,
- * so the first of them is found by halving, and a long log costs no more
- * than a short one. */
-function rowsNear(log: Element): [Element, DOMRect][] {
-	const { top, bottom } = view(log);
-	const screen = bottom - top;
-	const all = log.children;
+/** The first of `all` that ends at or below `line`. They stand in order down
+ * the log, so it is found by halving, and a long log costs no more than a
+ * short one. */
+function firstEndingFrom(all: ArrayLike<Element>, line: number): number {
 	let first = 0;
 	let after = all.length;
 	while (first < after) {
 		const middle = (first + after) >> 1;
-		if (all[middle].getBoundingClientRect().bottom < top - screen) first = middle + 1;
+		if (all[middle].getBoundingClientRect().bottom < line) first = middle + 1;
 		else after = middle;
 	}
+	return first;
+}
+
+/** Where a reader is in a log: the first thing they can see, and what share
+ * of it is above what they see. It is a chat line where the row holds
+ * lines, and the row otherwise. A share holds when the text wraps anew at
+ * another width, where a distance would not. */
+export type Place = { at: Element; above: number };
+
+/** The reader's place in `log`, or null when no row is in view. */
+export function place(log: Element | null): Place | null {
+	if (log == null) return null;
+	const { top } = view(log);
+	const row = log.children[firstEndingFrom(log.children, top + 1)];
+	if (row == null) return null;
+	const lines = row.querySelectorAll("[data-chat-line]");
+	const at = lines[firstEndingFrom(lines, top + 1)] ?? row;
+	const box = at.getBoundingClientRect();
+	return { at, above: box.height > 0 ? Math.max(0, top - box.top) / box.height : 0 };
+}
+
+/** How far `log` must scroll to put the reader back at `kept`, or null when
+ * what they were reading has left the log. `page` says the page is what
+ * scrolls: the log's region then rises with its lines, and the reader sees
+ * the log from the top of the window once it has. */
+export function awayFrom(log: Element | null, kept: Place, page: boolean): number | null {
+	if (log == null || !kept.at.isConnected) return null;
+	const box = kept.at.getBoundingClientRect();
+	return box.top + kept.above * box.height - (page ? 0 : view(log).top);
+}
+
+/** The rows within one screen of what the reader sees, first to last. A row
+ * farther off cannot travel into view. */
+function rowsNear(log: Element): [Element, DOMRect][] {
+	const { top, bottom } = view(log);
+	const screen = bottom - top;
+	const all = log.children;
+	const first = firstEndingFrom(all, top - screen);
 	const rows: [Element, DOMRect][] = [];
 	for (let at = first; at < all.length; at++) {
 		const box = all[at].getBoundingClientRect();
@@ -220,6 +257,19 @@ export function fadeAppendedMessages(log: HTMLElement, appended: readonly Item[]
 
 /** Send each row from where it stood to where the log now puts it. */
 export function travel(log: Element, stood: LogStanding): void {
+	const moves = planned(log, stood);
+	moves.run(pace(moves.far));
+}
+
+/** The moves that take the rows of `log` from where they stood to where it
+ * now puts them: how far the farthest goes, and `run`, which starts them all. */
+export type Planned = { far: number; run: (timing: Timing) => void };
+
+/** Read the moves of `log`'s rows before any of them starts. Every part of
+ * one answer to a change keeps one pace, so a caller that moves more than
+ * these rows reads each part's `far` first and runs them all at the pace of
+ * the farthest. */
+export function planned(log: Element, stood: LogStanding): Planned {
 	const { top, bottom } = view(log);
 	const rows = rowsNear(log);
 	const end = endOf(log);
@@ -231,21 +281,26 @@ export function travel(log: Element, stood: LogStanding): void {
 		bottom - top,
 		end,
 	);
-	rows.forEach(([row, box], at) => {
-		const { by, covered, until, under } = starts[at];
-		move(row, by);
-		uncover(row, "top", covered, until);
-		uncover(row, "bottom", under, 1);
-		const was = stood.get(row);
-		if (was != null && reflows(row)) reveal(row, was, box);
-	});
+	const far = Math.max(0, ...starts.map((start) => Math.max(Math.abs(start.by), start.covered, start.under)));
+	return {
+		far,
+		run: (timing) =>
+			rows.forEach(([row, box], at) => {
+				const { by, covered, until, under } = starts[at];
+				move(row, by, timing);
+				uncover(row, "top", covered, until, timing);
+				uncover(row, "bottom", under, 1, timing);
+				const was = stood.get(row);
+				if (was != null && reflows(row)) reveal(row, was, box, timing);
+			}),
+	};
 }
 
 /** Draw `row` `by` from where it stands, and let it travel there. */
-export function move(row: Element, by: number): void {
+export function move(row: Element, by: number, timing: Timing): void {
 	if (Math.abs(by) < 1) return;
 	row.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], {
-		...TRAVEL,
+		...timing,
 		composite: "add",
 	});
 }
@@ -256,7 +311,7 @@ const REACH = "-100vmax";
 
 /** Draw `row` with `covered` of it hidden at `edge`, let out evenly until the
  * move is `until` of the way there. */
-function uncover(row: Element, edge: "top" | "bottom", covered: number, until: number): void {
+function uncover(row: Element, edge: "top" | "bottom", covered: number, until: number, timing: Timing): void {
 	if (covered < 1) return;
 	const inset = (by: number) =>
 		edge === "top" ? `inset(${by}px ${REACH} ${REACH} ${REACH})` : `inset(${REACH} ${REACH} ${by}px ${REACH})`;
@@ -267,25 +322,25 @@ function uncover(row: Element, edge: "top" | "bottom", covered: number, until: n
 			...(until < 1 ? [{ ...open, offset: until }] : []),
 			{ ...open, offset: 1 },
 		],
-		TRAVEL,
+		timing,
 	);
 }
 
 /** A row that grew where it stands opens from the box it was, and a part of
  * it that says something new fades in. A row that shrank is drawn as it is. */
-function reveal(row: Element, was: Stood, box: DOMRect): void {
+function reveal(row: Element, was: Stood, box: DOMRect, timing: Timing): void {
 	const up = Math.max(0, box.height - was.box.height);
 	const out = Math.max(0, box.width - was.box.width);
 	if (up >= 1 || out >= 1) {
 		const round = getComputedStyle(row).borderRadius;
 		row.animate(
 			[{ clipPath: `inset(${up}px ${out}px 0 0 round ${round})` }, { clipPath: `inset(0 round ${round})` }],
-			TRAVEL,
+			timing,
 		);
 	}
 	[...row.children].forEach((part, at) => {
 		const said = was.said[at];
-		if (said != null && said !== (part.textContent ?? "")) part.animate([{ opacity: 0 }, { opacity: 1 }], TRAVEL);
+		if (said != null && said !== (part.textContent ?? "")) part.animate([{ opacity: 0 }, { opacity: 1 }], timing);
 	});
 }
 

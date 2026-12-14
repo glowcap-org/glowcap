@@ -38,6 +38,7 @@ const NAMED_CHUNKS = [
 	"LiveLine-",
 	"Holdings-",
 	"Session-",
+	"ConvBody-",
 ] as const;
 
 /** Payload ceilings protect the two waits visible on an ordinary visit: boot
@@ -174,6 +175,11 @@ for (const compiler of ["configured", "deno"] as const) {
 			const returning = new Set([...boot, ...closure(established, graph)]);
 			if ([...returning].some((name) => name.startsWith("Holdings-") || name.startsWith("Session-"))) {
 				throw new Error("the returning session graph includes a deferred Settings panel");
+			}
+			if ([...returning].some((name) => name.startsWith("ConvBody-"))) {
+				throw new Error(
+					"the returning session graph includes the conversation card's body before a card opens",
+				);
 			}
 			if ([...returning].some((name) => name.startsWith("DirectConversationSessions-"))) {
 				throw new Error("the returning session graph includes direct turn recovery before opening a DM");

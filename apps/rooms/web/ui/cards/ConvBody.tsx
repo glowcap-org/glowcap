@@ -1,0 +1,327 @@
+// Everything the conversation card draws under its head: the facts, the room's
+// tabs, archive history, and the leave question. The card's dialog shell stays
+// in the shell graph and this body loads inside it, so the dialog opens at
+// once and a slow or failed load is explained within it.
+
+import { useState } from "react";
+import type { AdministeredBridge } from "../ops/capabilities.ts";
+import type { RoomConv, SessionConv } from "../conversation.ts";
+import type { DirView } from "../directory.ts";
+import { useConversationMembers } from "../hooks.ts";
+import { useRoomsBrowser } from "../controller/browser.ts";
+import { useRoomsSession } from "../controller/session.ts";
+import { Confirm } from "../Confirm.tsx";
+import { Button } from "../Button.tsx";
+import { StandingMenu } from "../Standing.tsx";
+import { ConvFacts } from "./ConvFacts.tsx";
+import { RoomCapabilities } from "./RoomCapabilities.tsx";
+import { RoomModeration } from "./RoomModeration.tsx";
+import { BridgeIdentityForm } from "./BridgeIdentityForm.tsx";
+import { roomCalled } from "../text.ts";
+import { type TabFace, Tabs } from "../Tabs.tsx";
+import type { ArchiveShareView } from "../archive_model.ts";
+import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
+import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
+import { useCommitments } from "../commitment.tsx";
+import { useAsyncAction } from "../async_action.ts";
+import { memberStanding } from "../../../lib/text/conversation.ts";
+import { directoryLeaveKeep } from "../../../lib/text/conversation.ts";
+import { roomAboutTab, roomBridgeDefault, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
+import {
+	leaveDmAsk,
+	leaveDmCommit,
+	leaveDmSay,
+	leavePrivateRoomSay,
+	leaveRoomAsk,
+	leaveRoomCommit,
+	leaveRoomSay,
+} from "../../../lib/text/conversation.ts";
+
+function leaveAsk(conv: SessionConv): string {
+	return conv.type === "dm" ? leaveDmAsk : leaveRoomAsk;
+}
+
+function leaveCommit(conv: SessionConv): string {
+	return conv.type === "dm" ? leaveDmCommit : leaveRoomCommit;
+}
+
+function leaveSaid(conv: SessionConv): string {
+	if (conv.type === "dm") return leaveDmSay(conv.id);
+	if (conv.held) return leavePrivateRoomSay(conv.id);
+	return leaveRoomSay(roomCalled(conv.id, false));
+}
+
+type RoomPane = "about" | "bridge" | "capabilities" | "moderation";
+
+// The fixed room panes. The bridge pane is not among them because its tab
+// wears the bridge's own word for itself (its seat badge), which is a live
+// value, not a constant: a second bridge names its own tab without a change
+// here.
+const ABOUT_TAB: TabFace<RoomPane> = {
+	id: "about",
+	domId: "convcardAboutTab",
+	label: roomAboutTab,
+	panelId: "convcardAboutPanel",
+};
+const CAPABILITIES_TAB: TabFace<RoomPane> = {
+	id: "capabilities",
+	domId: "convcardCapabilitiesTab",
+	label: roomLinksTab,
+	panelId: "convcardCapabilitiesPanel",
+};
+const MODERATION_TAB: TabFace<RoomPane> = {
+	id: "moderation",
+	domId: "convcardModerationTab",
+	label: roomModerationTab,
+	panelId: "convcardModerationPanel",
+};
+
+/** The bridge-identity tab for a member holding a foreign seat, labeled by the
+ * bridge's own service badge so it reads as that service rather than as IRC.
+ * The label is the room's bridge word (`conv.bridge.badge`), not the seat's
+ * state badge, which is the link phase and belongs on the member chip. */
+function bridgeTab(serviceBadge: string): TabFace<RoomPane> {
+	return { id: "bridge", domId: "convcardBridgeTab", label: serviceBadge, panelId: "convcardBridgePanel" };
+}
+
+function RoomCardBody(
+	{
+		conv,
+		dir,
+		directory,
+		named,
+		standing,
+		follows,
+		asking,
+		setAsking,
+		askingLeave,
+		initialPane,
+		administeredBridge,
+		canInteract,
+	}: {
+		conv: RoomConv;
+		dir: DirView | null;
+		directory: string;
+		named: string;
+		standing: string;
+		follows: string;
+		asking: boolean;
+		setAsking: (asking: boolean) => void;
+		askingLeave: boolean;
+		initialPane: "about" | "bridge" | "capabilities";
+		administeredBridge: AdministeredBridge | null;
+		canInteract: boolean;
+	},
+) {
+	const session = useRoomsSession();
+	const roster = useConversationMembers(conv.key);
+	const held = conv.grants.has("steward");
+	const roomAvailable = conv.membership === "joined";
+	const canModerate = (held && roomAvailable) || administeredBridge !== null;
+	const ownSeat = dir === null ? undefined : roster.get(dir.nick)?.seat;
+	const bridgeOrigin = bridgedOrigin(dir ?? undefined, conv.publicationId);
+	const publication = roomPublication(dir ?? undefined, conv.publicationId);
+	const authoritySource = conv.publicationId === undefined ? "local" : publication?.kind ?? "unknown";
+	const tabs: TabFace<RoomPane>[] = [
+		ABOUT_TAB,
+		...(canInteract && ownSeat !== undefined ? [bridgeTab(conv.bridge?.badge ?? roomBridgeDefault)] : []),
+		...(canInteract ? [CAPABILITIES_TAB] : []),
+		...(canInteract && canModerate ? [MODERATION_TAB] : []),
+	];
+	const [chosen, setChosen] = useState<RoomPane>(
+		initialPane === "bridge" && ownSeat !== undefined
+			? "bridge"
+			: initialPane === "capabilities" && canInteract
+			? "capabilities"
+			: "about",
+	);
+	const pane = !canInteract
+		? "about"
+		: chosen === "moderation" && !canModerate
+		? "capabilities"
+		: chosen === "bridge" && ownSeat === undefined
+		? "about"
+		: chosen;
+	const tabbed = tabs.length > 1;
+	return (
+		<>
+			{tabbed && (
+				<Tabs
+					id="convcardTabs"
+					tabs={tabs}
+					selected={pane}
+					labelledBy="convcardTitle"
+					onSelect={setChosen}
+				/>
+			)}
+			<div
+				id="convcardAboutPanel"
+				hidden={pane !== "about"}
+				role={tabbed ? "tabpanel" : undefined}
+				aria-labelledby={tabbed ? "convcardAboutTab" : undefined}
+			>
+				<ConvFacts conv={conv} dir={dir} directory={directory} bridgeOrigin={bridgeOrigin} />
+				<div className="group well">
+					<div className="dircard-standing">
+						<span>{memberStanding}</span>
+						<StandingMenu
+							id="convcardStanding"
+							own={conv.standing}
+							effective={standing}
+							follows={follows}
+							about={named}
+							up
+							onSay={(said) => session.setRoomStanding(conv.key, said)}
+							pending={conv.standingPending}
+							disabled={!canInteract}
+						/>
+					</div>
+				</div>
+				{canInteract && <RoomArchiveHistory conv={conv} you={dir?.nick ?? ""} />}
+				{canInteract && (
+					<LeaveControls conv={conv} asking={asking} setAsking={setAsking} askingLeave={askingLeave} />
+				)}
+			</div>
+			{canInteract && (
+				<div
+					id="convcardCapabilitiesPanel"
+					hidden={pane !== "capabilities"}
+					role="tabpanel"
+					aria-labelledby="convcardCapabilitiesTab"
+				>
+					<RoomCapabilities conv={conv} available={roomAvailable} authoritySource={authoritySource} />
+				</div>
+			)}
+			{ownSeat !== undefined && (
+				<div
+					id="convcardBridgePanel"
+					hidden={pane !== "bridge"}
+					role="tabpanel"
+					aria-labelledby="convcardBridgeTab"
+				>
+					<BridgeIdentityForm
+						conv={conv}
+						connected={roomAvailable}
+						stateKey={`${ownSeat.state}\u0000${ownSeat.nick}`}
+					/>
+				</div>
+			)}
+			{canModerate && (
+				<div
+					id="convcardModerationPanel"
+					hidden={pane !== "moderation"}
+					role="tabpanel"
+					aria-labelledby="convcardModerationTab"
+				>
+					<RoomModeration
+						conv={conv}
+						you={dir?.nick ?? ""}
+						available={roomAvailable}
+						administeredBridge={administeredBridge}
+					/>
+				</div>
+			)}
+		</>
+	);
+}
+
+function LeaveControls(
+	{ conv, asking, setAsking, askingLeave }: {
+		conv: SessionConv;
+		asking: boolean;
+		setAsking: (asking: boolean) => void;
+		askingLeave: boolean;
+	},
+) {
+	const browser = useRoomsBrowser();
+	const session = useRoomsSession();
+	const commitments = useCommitments();
+	const leaving = useAsyncAction(() => session.endConv());
+	return asking
+		? (
+			<Confirm
+				id="convcardLeaveSaid"
+				label={leaveAsk(conv)}
+				say={leaveSaid(conv)}
+				keep={directoryLeaveKeep}
+				commit={leaveCommit(conv)}
+				keepId="convcardLeaveStay"
+				commitId="convcardLeave"
+				busy={leaving.busy}
+				onKeep={() => {
+					setAsking(false);
+					if (askingLeave) browser.aboutConversation();
+				}}
+				onCommit={() => commitments.request(() => leaving.run())}
+			/>
+		)
+		: (
+			<div className="actions">
+				<Button id="convcardLeaveAsk" variant="quiet" onClick={() => setAsking(true)}>
+					{leaveAsk(conv)}…
+				</Button>
+			</div>
+		);
+}
+
+export function ConvBody(
+	{
+		conv,
+		archiveShares,
+		dir,
+		directory,
+		named,
+		standing,
+		follows,
+		asking,
+		setAsking,
+		askingLeave,
+		initialPane,
+		request,
+		administeredBridge,
+		canInteract,
+	}: {
+		conv: SessionConv;
+		archiveShares: readonly ArchiveShareView[];
+		dir: DirView | null;
+		directory: string;
+		named: string;
+		standing: string;
+		follows: string;
+		asking: boolean;
+		setAsking: (asking: boolean) => void;
+		askingLeave: boolean;
+		initialPane: "about" | "bridge" | "capabilities";
+		request: number;
+		administeredBridge: AdministeredBridge | null;
+		canInteract: boolean;
+	},
+) {
+	return conv.type === "room"
+		? (
+			<RoomCardBody
+				key={`${conv.key}:${request}`}
+				conv={conv}
+				dir={dir}
+				directory={directory}
+				named={named}
+				standing={standing}
+				follows={follows}
+				asking={asking}
+				setAsking={setAsking}
+				askingLeave={askingLeave}
+				initialPane={initialPane}
+				administeredBridge={administeredBridge}
+				canInteract={canInteract}
+			/>
+		)
+		: (
+			<>
+				<ConvFacts conv={conv} dir={dir} directory={directory} />
+				{canInteract && conv.type === "dm" && <DmArchiveHistory conv={conv} shares={archiveShares} />}
+				{canInteract && (
+					<LeaveControls conv={conv} asking={asking} setAsking={setAsking} askingLeave={askingLeave} />
+				)}
+			</>
+		);
+}
