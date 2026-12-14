@@ -355,7 +355,7 @@ Once the controller retires the bot's directory, a deletion only goes forward. I
 Send `delete iris` and confirm with the new code. The controller walks the retired directory first and refuses, before it removes any volume, when a folder in it is a separate mount or one it cannot empty. It then checks the volumes that remain and removes them, empties the directory and removes it.
 This needs only the retired directory's `project-id`, so it works after the host changed the bot's other files.
 
-If that file is gone, the controller reads Docker for volumes named for the bot's projects. It finishes when there are none, and otherwise names them and leaves them for the host. If the file is unreadable or not a valid id, the controller says so and leaves the deletion for the host.
+If that file is gone, the controller reads Docker for volumes named for the bot's projects. It finishes when there are none, and otherwise names them and leaves them for the host. If the file is unreadable or not a valid id, or the retired entry is not a directory the controller can open, the controller says so, `list` names the host operator instead of offering `delete`, and the deletion is left for the host.
 If a resumed deletion still leaves volumes, the reply names them. The host operator can read Docker's error in the controller's log or finish on the host.
 
 If every volume is gone and the controller still cannot remove `bots/.deleting-iris`, it says so and logs the error.

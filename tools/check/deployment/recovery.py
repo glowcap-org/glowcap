@@ -43,8 +43,16 @@ def record_recovery(deploy):
         storage={}, missing=[], inbox=[line(250, "create wren"), line(251, "stop bot-admin"), line(252, "confirm")]
     )
     run_admin(deploy, case)
-    for scenario in (unreadable_record, invalid_record, held_without_record, neighbor_without_record):
+    for scenario in (unreadable_record, invalid_record, retirement_file, held_without_record, neighbor_without_record):
         scenario(deploy, case)
+
+
+def skipped_as_root(scenario, reason):
+    """Say on stderr that root cannot exercise this scenario, and return whether to skip it."""
+    if os.geteuid() != 0:
+        return False
+    print(f"skipped {scenario}: {reason}", file=sys.stderr)
+    return True
 
 
 def enroll_iris(deploy, case, first):
@@ -144,11 +152,12 @@ def interrupted_deletion(deploy, case):
             line(103, "list"),
             line(104, "status iris"),
             line(105, "create iris"),
-            line(106, "delete iris"),
-            line(107, "confirm"),
-            line(108, "list"),
-            line(109, "stop bot-admin"),
-            line(110, "confirm"),
+            line(106, "remove iris"),
+            line(107, "delete iris"),
+            line(108, "confirm"),
+            line(109, "list"),
+            line(110, "stop bot-admin"),
+            line(111, "confirm"),
         ],
     )
     assert "delete iris" in deploy.call("bots", "init", "iris", ok=False).stderr
@@ -156,10 +165,13 @@ def interrupted_deletion(deploy, case):
     assert "iris · deletion incomplete. Send delete iris to finish it." in replies[103], replies
     assert "did not finish" in replies[104] and "did not finish" in replies[105], replies
     assert not (root / "iris").exists()
-    assert "Permanently deleted iris" in replies[107], replies
+    # A retired name takes only delete, and a refused verb issues no code.
+    assert "did not finish" in replies[106] and "Send delete iris" in replies[106], replies
+    assert "Send confirm" not in replies[106], replies
+    assert "Permanently deleted iris" in replies[108], replies
     assert removals(calls) == [project + "_bot-home", project + "_session-state"], calls
-    assert "iris" not in replies[108] and not (root / ".deleting-iris").exists(), replies
-    assert lifecycle == [(110, "bot-admin", "down")], lifecycle
+    assert "iris" not in replies[109] and not (root / ".deleting-iris").exists(), replies
+    assert lifecycle == [(111, "bot-admin", "down")], lifecycle
 
 
 def partial_removal(deploy, case):
@@ -296,8 +308,8 @@ def directory_remains(deploy, case):
 
 def unreadable_grant(deploy, case):
     """A bot whose files the controller cannot read is not deletable, and every other request still works."""
-    if os.geteuid() == 0:
-        return  # Root reads a mode 0000 file.
+    if skipped_as_root("unreadable_grant", "root reads a mode 0000 file"):
+        return
     root = deploy.workspace / "bots"
     enroll_iris(deploy, case, 200)
     case.update(inbox=[line(203, "create wren"), line(204, "stop bot-admin"), line(205, "confirm")])
@@ -335,8 +347,8 @@ def unreadable_grant(deploy, case):
 
 def unreadable_retirement(deploy, case):
     """Resuming walks the retired directory before it removes anything, so a folder the host locked refuses first."""
-    if os.geteuid() == 0:
-        return  # Root searches a mode 0000 folder.
+    if skipped_as_root("unreadable_retirement", "root searches a mode 0000 folder"):
+        return
     root = deploy.workspace / "bots"
     enroll_iris(deploy, case, 220)
     staged = root / ".deleting-iris"
@@ -414,24 +426,30 @@ def retired_record_refusal(deploy, case, first):
             line(first + 3, "delete wren"),
             line(first + 4, "cancel"),
             line(first + 5, "delete iris"),
-            line(first + 6, "stop bot-admin"),
-            line(first + 7, "confirm"),
+            line(first + 6, "create iris"),
+            line(first + 7, "remove iris"),
+            line(first + 8, "stop bot-admin"),
+            line(first + 9, "confirm"),
         ]
     )
     replies, _, calls = run_admin(deploy, case, planner)
-    assert "iris · deletion incomplete" in replies[first] and "wren · idle" in replies[first], replies
+    assert "iris · deletion incomplete. The host operator can" in replies[first], replies
+    assert "Send delete iris" not in replies[first] and "wren · idle" in replies[first], replies
     assert "wren · idle" in replies[first + 1], replies
     assert json.loads(seen.read_text())["tools"]["delete"] == ["wren"], seen.read_text()
     assert "Send confirm" in replies[first + 3], replies
     words = replies[first + 5]
     assert "can't read the project recorded for iris's unfinished deletion" in words, replies
     assert "Delete a member on the host" in words and "Send confirm" not in words, replies
+    for reply in (replies[first + 6], replies[first + 7]):
+        assert "did not finish" in reply and "Delete a member on the host" in reply, replies
+        assert "Send delete iris" not in reply and "Send confirm" not in reply, replies
     assert not removals(calls) and (root / ".deleting-iris").exists() and (root / "wren").exists(), calls
 
 
 def unreadable_record(deploy, case):
-    if os.geteuid() == 0:
-        return  # Root reads a mode 0000 file.
+    if skipped_as_root("unreadable_record", "root reads a mode 0000 file"):
+        return
     retire(deploy, case, 260)
     staged = deploy.workspace / "bots/.deleting-iris"
     (staged / "project-id").chmod(0o000)
@@ -449,6 +467,17 @@ def invalid_record(deploy, case):
     (staged / "project-id").write_text("not an id")
     retired_record_refusal(deploy, case, 290)
     shutil.rmtree(staged)
+
+
+def retirement_file(deploy, case):
+    """A regular file at the retired name still reserves it as an unfinished deletion, which only the host can finish."""
+    staged = deploy.workspace / "bots/.deleting-iris"
+    retire(deploy, case, 320)
+    shutil.rmtree(staged)
+    staged.write_text("not a directory")
+    retired_record_refusal(deploy, case, 330)
+    assert staged.is_file() and (deploy.workspace / "bots/wren").is_dir()
+    staged.unlink()
 
 
 def held_without_record(deploy, case):

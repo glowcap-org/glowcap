@@ -289,8 +289,14 @@ pub fn stagedName(gpa: std.mem.Allocator, nick: []const u8) ![]const u8 {
     return std.mem.concat(gpa, u8, &.{ staged_prefix, nick });
 }
 
+/// Whether any entry, of any kind, holds `bots/.deleting-NAME`. Such an entry
+/// reserves the name and marks its deletion unfinished, as `staged` lists it.
 pub fn deleting(state: Config, nick: []const u8) !bool {
-    return state.exists(try std.Io.Dir.path.join(state.gpa, &.{ "bots", try stagedName(state.gpa, nick) }));
+    _ = state.dir.statFile(state.io, try std.Io.Dir.path.join(state.gpa, &.{ "bots", try stagedName(state.gpa, nick) }), .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
 }
 
 /// The names whose deletion started and did not finish, in order.
@@ -303,7 +309,7 @@ pub fn staged(state: Config) ![]const []const u8 {
     var entries = dir.iterate();
     var names: std.ArrayList([]const u8) = .empty;
     while (try entries.next(state.io)) |entry| {
-        if (entry.kind != .directory or !std.mem.startsWith(u8, entry.name, staged_prefix)) continue;
+        if (!std.mem.startsWith(u8, entry.name, staged_prefix)) continue;
         const nick = entry.name[staged_prefix.len..];
         if (validName(nick)) try names.append(state.gpa, try state.gpa.dupe(u8, nick));
     }

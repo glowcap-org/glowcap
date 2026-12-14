@@ -162,6 +162,7 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     var project: ?[]const u8 = null;
     if (!self_stop and cmd.action != .create) {
         const item = try operations.target(state, cmd.name) orelse return inbox.reply(req.dm, "I can’t verify that managed bot. Send list to check its name and permissions.");
+        if (item.staged and cmd.action != .delete) return inbox.reply(req.dm, try operations.incomplete(state, cmd.name));
         if (cmd.action == .delete) switch (item.deletion) {
             .granted => {},
             .unreadable => return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name)),

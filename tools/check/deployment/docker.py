@@ -26,11 +26,12 @@ if 'ADMIN_SCENARIO' in os.environ:
     if a[:3] == ['volume', 'ls', '--quiet']:
         for expr in a[4::2]:
             value = expr.removeprefix('name=')
-            # A name filter without a key matches substrings of the volumes in `held`.
-            if '_' not in value:
-                for name in case.get('held', []):
-                    if value in name and name not in removed: print(name)
-            elif present(value): print(value)
+            # Docker matches a name filter as a substring of each volume's name.
+            # The volumes are those in `held` and the one the filter names whole.
+            volumes = [name for name in case.get('held', []) if name not in removed]
+            if '_' in value and present(value) and value not in volumes: volumes.append(value)
+            for name in volumes:
+                if value in name: print(name)
         sys.exit(0)
     if a[:2] == ['volume', 'inspect']:
         if not all(present(name) for name in a[2:]):

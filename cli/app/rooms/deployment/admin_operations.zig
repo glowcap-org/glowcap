@@ -13,6 +13,7 @@ const log = @import("../../../operability/log.zig");
 const eql = std.mem.eql;
 const busy = "This bot is busy. Wait for its work to finish and try again.";
 const unavailable = "I could not verify the bot is idle. Check list before retrying.";
+const unknown = "Unknown bot. Send list to see managed names.";
 pub const Mode = enum { provisioning, managed, archived };
 pub const marker = "admin-access";
 pub const phase = "admin-state";
@@ -21,7 +22,14 @@ pub const unreadable = "I couldn't read this bot's files, so I can't confirm it 
 /// permits the deletion. A retired directory names the host remedy.
 pub fn unreadableWords(gpa: std.mem.Allocator, item: Target, name: []const u8) ![]const u8 {
     if (!item.staged) return unreadable;
-    return gpa.print("I can't read the project recorded for {s}'s unfinished deletion, so I can't finish it. The host operator can {s}", .{ name, members.delete_on_host });
+    return gpa.print("I can't read the project recorded for {s}'s unfinished deletion, so I can't finish it. {s}", .{ name, try finishWords(gpa, item, name) });
+}
+
+/// The one remedy for a retired name: `delete` finishes it, unless the
+/// controller cannot read the retired record, which only the host can finish.
+pub fn finishWords(gpa: std.mem.Allocator, item: Target, name: []const u8) ![]const u8 {
+    if (item.deletion == .unreadable) return gpa.print("The host operator can {s}", .{members.delete_on_host});
+    return gpa.print("Send delete {s} to finish it.", .{name});
 }
 
 const withdrawn = "The host changed this bot's management permissions. Send list to check.";
@@ -101,22 +109,29 @@ fn probe(state: Config, docker: Docker, member: Config, name: []const u8) !Healt
     return if (s.open_turns != 0 or s.sending != 0 or s.queued != 0) .busy else .idle;
 }
 
+/// Appends the closing line and returns true once the reply holds as much as
+/// one Rooms message carries.
+fn full(out: *std.Io.Writer.Allocating) !bool {
+    if (out.written().len <= 8000) return false;
+    try out.writer.writeAll("More bots are managed here. Send status NAME to check one.");
+    return true;
+}
+
+/// Unfinished deletions come first, so the cap never hides one.
 pub fn list(state: Config, docker: Docker) ![]const u8 {
     var out: std.Io.Writer.Allocating = .init(state.gpa);
+    for (try members.staged(state)) |name| {
+        const item = try target(state, name) orelse continue;
+        if (try full(&out)) return out.written();
+        try out.writer.print("{s} · deletion incomplete. {s}\n", .{ name, try finishWords(state.gpa, item, name) });
+    }
     for (try members.inventory(state, false)) |name| {
         const member = try child(state, name);
         defer member.dir.close(state.io);
         const access = try mode(member) orelse continue;
+        if (try full(&out)) return out.written();
         const status = if (access == .archived) "archived" else @tagName(try health(state, docker, member, name));
-        if (out.written().len > 8000) {
-            try out.writer.writeAll("More bots are managed here. Send status NAME to check one.");
-            break;
-        }
         try out.writer.print("{s} · {s}\n", .{ name, status });
-    }
-    for (try members.staged(state)) |name| {
-        if (out.written().len > 8000) break;
-        try out.writer.print("{s} · deletion incomplete. Send delete {s} to finish it.\n", .{ name, name });
     }
     if (out.written().len == 0) return "No managed bots. Send create NAME [as ROLE] to add one.";
     return out.written();
@@ -241,10 +256,18 @@ pub fn target(state: Config, name: []const u8) !?Target {
     // The retired directory records that the owner confirmed this deletion
     // under a valid grant. Finishing it reads nothing but its project.
     if (try members.deleting(state, name)) {
+        // A retired entry the controller cannot read, or that is no directory
+        // it can open, blocks only its own name.
+        const blocked: Target = .{ .project = "", .access = .managed, .deletion = .unreadable, .staged = true };
+        const retired = child(state, try members.stagedName(state.gpa, name)) catch |err| switch (err) {
+            error.FileNotFound => return null,
+            error.NotDir, error.SymLinkLoop, error.AccessDenied, error.PermissionDenied => return blocked,
+            else => return err,
+        };
+        retired.dir.close(state.io);
         const project = members.projectIn(state, try members.stagedName(state.gpa, name), name) catch |err| switch (err) {
             error.BotNotInitialized => "",
-            // A retired directory nobody can read blocks only its own name.
-            error.InvalidBotProject, error.AccessDenied, error.PermissionDenied => return .{ .project = "", .access = .managed, .deletion = .unreadable, .staged = true },
+            error.InvalidBotProject, error.AccessDenied, error.PermissionDenied => return blocked,
             else => return err,
         };
         return .{ .project = project, .access = .managed, .deletion = .granted, .staged = true };
@@ -267,8 +290,10 @@ fn stillGranted(state: Config, name: []const u8, project: []const u8) !bool {
     return item.deletion == .granted and eql(u8, project, item.project);
 }
 
-fn incomplete(state: Config, name: []const u8) ![]const u8 {
-    return state.gpa.print("Deleting {s} did not finish. Send delete {s} to finish it.", .{ name, name });
+/// What every request but `delete` answers for a retired name.
+pub fn incomplete(state: Config, name: []const u8) ![]const u8 {
+    const item = try target(state, name) orelse return unknown;
+    return state.gpa.print("Deleting {s} did not finish. {s}", .{ name, try finishWords(state.gpa, item, name) });
 }
 
 fn joined(gpa: std.mem.Allocator, names: []const []const u8) ![]const u8 {
@@ -374,7 +399,7 @@ pub fn inspect(state: Config, docker: Docker, name: []const u8) ![]const u8 {
     if (!members.validName(name)) return error.InvalidAdminAction;
     if (!try state.exists(try state.gpa.print("bots/{s}", .{name}))) {
         if (try members.deleting(state, name)) return incomplete(state, name);
-        return "Unknown bot. Send list to see managed names.";
+        return unknown;
     }
     const member = try child(state, name);
     defer member.dir.close(state.io);
@@ -411,7 +436,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
         inbox.history.focus(name);
     } else if (!exists) {
         if (try members.deleting(state, name)) return incomplete(state, name);
-        return "Unknown bot. Send list to see managed names.";
+        return unknown;
     }
     const member = try child(state, name);
     defer member.dir.close(state.io);
