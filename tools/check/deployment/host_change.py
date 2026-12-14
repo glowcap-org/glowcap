@@ -135,6 +135,7 @@ def refused_rename(deploy, case):
         root.chmod(0o700)
         case.pop("lock_after_stop")
     assert "its folder on the host could not be retired, so nothing was removed" in replies[444], replies
+    assert "could not retire bots/iris (" in deploy.controller_log, deploy.controller_log
     assert "Ask the host operator to check the bots folder." + RESTART in replies[444], replies
     assert "Deletion did not finish" not in replies[444], replies
     assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
@@ -266,6 +267,7 @@ def retry_words(deploy, case):
     assert "the request" not in replies[564] + replies[566], replies
     unstopped = "I couldn't stop iris, so I removed nothing. Send list to check it, then send delete iris again."
     assert unstopped in replies[572] and "couldn't confirm completion" not in replies[572], replies
+    assert "could not stop iris before its deletion (" in deploy.controller_log, deploy.controller_log
     assert "use delete NAME" in replies[573] and "Start each command with a lowercase word." in replies[573], replies
     assert not removals(calls) and case["removed"] == gone, calls
     assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies

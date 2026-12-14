@@ -186,6 +186,8 @@ def partial_removal(deploy, case):
     )
     replies, _, calls = run_admin(deploy, case)
     assert "incomplete" in replies[115] and project + "_bot-home" in replies[115], replies
+    # The reply sends the host operator to the log, which names the volume Docker refused.
+    assert f"docker volume rm {project}_bot-home for iris failed (" in deploy.controller_log, deploy.controller_log
     assert project + "_bot-state" not in replies[115], replies
     assert "iris · deletion incomplete" in replies[116], replies
     assert "Permanently deleted iris" in replies[118], replies
@@ -289,6 +291,8 @@ def directory_remains(deploy, case):
         root.chmod(0o700)
         case.pop("rm_chmod")
     assert "volumes are deleted" in replies[184] and "bots/.deleting-iris" in replies[184], replies
+    stuck = [row for row in deploy.controller_log.splitlines() if "could not remove " in row]
+    assert len(stuck) == 1 and "/bots/.deleting-iris (" in stuck[0], deploy.controller_log
     assert "host operator" in replies[184] and "Send delete iris" in replies[184], replies
     assert "iris · deletion incomplete" in replies[185], replies
     assert "iris\n  deletion incomplete. Send delete iris to bot-admin" in status, status
