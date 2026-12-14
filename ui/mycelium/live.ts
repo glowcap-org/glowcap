@@ -552,7 +552,8 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		settle: () => fadeTo(halt(), dimmed ? DIM : 1, RETURNING),
 		resume: () => {
 			activity?.scheduleAmbient();
-			breathe(performance.now());
+			// A fade still running starts the breath itself when it ends.
+			if (fades[0]?.playState !== "running") breathe(performance.now());
 		},
 	});
 	rebuild(arrival && activity.lively);

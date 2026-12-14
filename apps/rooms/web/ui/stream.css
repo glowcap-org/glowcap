@@ -323,10 +323,8 @@
 		touch-action: none;
 	}
 	.app.show-list {
-		/* Clip the sideways peek without making this a scroller, so the sticky
-		   header still follows the document. The first line is the fallback
-		   for a browser without `clip`. */
-		overflow: hidden;
+		/* `clip` and not `hidden`, which would make this box the scroller the
+		   sticky header follows. */
 		overflow: clip;
 	}
 

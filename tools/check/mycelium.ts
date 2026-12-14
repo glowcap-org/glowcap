@@ -160,10 +160,14 @@ try {
 			);
 			// Connections that return behind a dialog brighten the ground, and
 			// the threads do not grow in again behind it.
-			await page.evaluate(() => {
+			const returned = await page.evaluate(async () => {
 				myceliumFixture.dim();
 				myceliumFixture.regrow();
+				const canvases = [...document.querySelectorAll("canvas:not(.mycelium-light)")];
+				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
+				return canvases.map((canvas) => getComputedStyle(canvas).opacity);
 			});
+			assertEquals(returned, returned.map(() => "0.82"), "the ground is back to its full light");
 			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0);
 			await page.evaluate(() => {
 				const dialog = document.querySelector("dialog");
@@ -185,20 +189,23 @@ try {
 				(await page.evaluate(() => myceliumFixture.read())).submissions > open,
 				"a wave draws again once the dialog closes",
 			);
-			// A dialog removed from the page without close() uncovers the ground too.
-			await page.evaluate(() => {
+			// A dialog removed from the page without close() uncovers the ground
+			// too. It goes while the ground is still easing to rest, so the ease
+			// runs out and the breath starts from rest when it ends.
+			const easing = await page.evaluate(async () => {
 				const dialog = document.createElement("dialog");
 				document.body.append(dialog);
 				dialog.showModal();
+				await Promise.resolve();
+				dialog.remove();
+				await Promise.resolve();
+				const canvases = [...document.querySelectorAll("canvas:not(.mycelium-light)")];
+				const running = canvases.map((canvas) => canvas.getAnimations().map((fade) => fade.playState));
+				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
+				return running;
 			});
-			await page.evaluate(() => myceliumFixture.settled());
-			assertEquals(
-				(await page.evaluate(() => myceliumFixture.read())).timers,
-				0,
-				"a second dialog covers the ground",
-			);
-			await page.evaluate(() => document.querySelector("dialog")?.remove());
-			await page.evaluate(() => myceliumFixture.settled());
+			assert(easing.length > 0);
+			assertEquals(easing, easing.map(() => ["running"]), "a dialog gone at once leaves the ease running");
 			assertEquals(
 				(await page.evaluate(() => myceliumFixture.read())).timers,
 				2,

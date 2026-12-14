@@ -10,10 +10,6 @@
 // it also watches for removed nodes, and each batch of page changes costs
 // one query.
 
-/** Whether this browser answers `:modal`. Without it the selector throws,
- * so there the ground is never covered. */
-const HAS_MODAL = typeof CSS !== "undefined" && CSS.supports("selector(:modal)");
-
 /** A modal dialog owns the viewport, including its unpainted backdrop. */
 function modalOpen(): boolean {
 	return document.querySelector("dialog:modal") !== null;
@@ -35,7 +31,7 @@ export class Activity {
 	#stopped = false;
 	#dimmed = false;
 	#covered = false;
-	readonly #dialogs: MutationObserver | undefined;
+	readonly #dialogs = new MutationObserver(() => this.#reread());
 	#frame = 0;
 	#ambient: ReturnType<typeof setTimeout> | undefined;
 	#breathing: ReturnType<typeof setTimeout> | undefined;
@@ -43,15 +39,12 @@ export class Activity {
 	constructor(private readonly effects: Effects) {
 		document.addEventListener("visibilitychange", this.refresh);
 		this.#motion.addEventListener("change", this.refresh);
-		if (HAS_MODAL) {
-			this.#covered = modalOpen();
-			this.#dialogs = new MutationObserver(this.#reread);
-			this.#watch();
-		}
+		this.#covered = modalOpen();
+		this.#watch();
 	}
 
 	#watch(): void {
-		this.#dialogs?.observe(document.documentElement, {
+		this.#dialogs.observe(document.documentElement, {
 			attributes: true,
 			attributeFilter: ["open"],
 			subtree: true,
@@ -59,7 +52,7 @@ export class Activity {
 		});
 	}
 
-	readonly #reread = () => {
+	#reread(): void {
 		const covered = modalOpen();
 		if (covered === this.#covered) return;
 		this.#covered = covered;
@@ -70,7 +63,7 @@ export class Activity {
 			this.cancelBreath();
 			this.effects.settle();
 		} else this.effects.resume();
-	};
+	}
 
 	get active(): boolean {
 		return !this.#stopped && !document.hidden && !this.#motion.matches && this.effects.ready();
