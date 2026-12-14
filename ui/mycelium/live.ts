@@ -419,12 +419,13 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	};
 
 	const hover = (event: PointerEvent) => {
-		if (event.pointerType !== "mouse" || !lively()) return;
+		if (event.pointerType !== "mouse") return;
 		const now = performance.now();
-		// Over content the light is left to fade where it was, and it rises
-		// again, not all at once, when the mouse comes back to open ground.
-		// The near plane holds still too, so reading never moves it.
-		if (!onOpenGround(event.target)) {
+		// Over content or behind a dialog the light is left to fade where it
+		// was, and it rises again, not all at once, when the mouse comes back
+		// to open ground. The near plane holds still too, so reading never
+		// moves it.
+		if (!lively() || !onOpenGround(event.target)) {
 			mouse.away = true;
 			return;
 		}
@@ -505,7 +506,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 			if (still.matches || stopped || dimmed || fades !== mine) return;
 			breathe(performance.now());
 		}, () => {
-			// tolerant: a fade cancelled by stop(), dim(), or regrow() leaves nothing to breathe
+			// tolerant: a cancelled fade leaves nothing to breathe
 		});
 	};
 	// Stop every fade and the breath, and say where each canvas stood.

@@ -115,12 +115,24 @@ try {
 				(await page.evaluate(() => myceliumFixture.read())).submissions > waving,
 				"a wave draws while no dialog covers the ground",
 			);
-			await page.evaluate(() => {
+			// Each depth stands where a breath would have it partway through
+			// its swell, and its fade starts from there.
+			const began = await page.evaluate(async () => {
+				const canvases = [...document.querySelectorAll<HTMLCanvasElement>("canvas:not(.mycelium-light)")];
+				for (const canvas of canvases) canvas.style.opacity = "0.9";
 				const dialog = document.createElement("dialog");
 				dialog.style.background = "transparent";
 				document.body.append(dialog);
 				dialog.showModal();
+				await Promise.resolve();
+				return canvases.map((canvas) =>
+					canvas.getAnimations().map((fade) =>
+						fade.effect instanceof KeyframeEffect ? fade.effect.getKeyframes()[0]?.opacity : null
+					)
+				);
 			});
+			assert(began.length > 0);
+			assertEquals(began, began.map(() => ["0.9"]), "each depth eases from where it stood");
 			await page.evaluate(() => myceliumFixture.settled());
 			const opened = await page.evaluate(() => myceliumFixture.read());
 			assertEquals(opened.timers, 0, "no breath or ambient timer runs under a dialog");

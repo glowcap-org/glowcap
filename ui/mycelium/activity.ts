@@ -20,7 +20,7 @@ interface Effects {
 	frame(now: number): boolean;
 	ambient(): void;
 	breath(now: number): void;
-	/** A dialog has covered the ground. */
+	/** A dialog has covered the ground: stop the breath and ease to rest. */
 	settle(): void;
 	suspend(): void;
 	resume(): void;
@@ -60,7 +60,6 @@ export class Activity {
 		if (!this.active) return;
 		if (covered) {
 			clearTimeout(this.#ambient);
-			this.cancelBreath();
 			this.effects.settle();
 		} else this.effects.resume();
 	}
@@ -134,6 +133,6 @@ export class Activity {
 		clearTimeout(this.#ambient);
 		document.removeEventListener("visibilitychange", this.refresh);
 		this.#motion.removeEventListener("change", this.refresh);
-		this.#dialogs?.disconnect();
+		this.#dialogs.disconnect();
 	}
 }

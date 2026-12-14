@@ -2,6 +2,18 @@
 import type { Page } from "playwright";
 import { fail } from "../../support/fail.ts";
 
+/** Resolves once the conversation has finished sliding aside for the rooms
+ * list: it stands at the strip that covers it, fully dimmed. */
+function slidAside(tab: Page): Promise<unknown> {
+	return tab.waitForFunction(() => {
+		const chat = document.querySelector(".workarea")?.getBoundingClientRect();
+		const strip = document.querySelector("#cover")?.getBoundingClientRect();
+		const dim = getComputedStyle(document.querySelector(".workarea")!, "::after");
+		return chat != null && strip != null && Math.abs(chat.left - strip.left) < 2 &&
+			Number(dim.opacity) > 0.95;
+	}, { timeout: 5_000 });
+}
+
 export async function run(tab: Page, descendersIntact: (where: string) => Promise<void>): Promise<void> {
 	// ── The narrow layout ────────────────────────────────────────────────
 	// On a phone the rooms list covers most of the screen and leaves a peek of
@@ -117,13 +129,7 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 		.catch(() => fail("the rooms list leaves no peek of the conversation it covers"));
 	await tab.waitForSelector("#roomsRailToggle", { state: "visible", timeout: 5_000 })
 		.catch(() => fail("the rooms list offers no way back to the conversation it covers"));
-	await tab.waitForFunction(() => {
-		const chat = document.querySelector(".workarea")?.getBoundingClientRect();
-		const strip = document.querySelector("#cover")?.getBoundingClientRect();
-		const dim = getComputedStyle(document.querySelector(".workarea")!, "::after");
-		return chat != null && strip != null && Math.abs(chat.left - strip.left) < 2 &&
-			Number(dim.opacity) > 0.95;
-	}, { timeout: 5_000 }).catch(() => fail("the conversation did not slide with the rooms list"));
+	await slidAside(tab).catch(() => fail("the conversation did not slide with the rooms list"));
 	const peek = await tab.evaluate(() => {
 		const strip = document.querySelector("#cover")!.getBoundingClientRect();
 		const chat = document.querySelector(".workarea")!.getBoundingClientRect();
@@ -215,6 +221,8 @@ export async function stickyBarUnderList(tab: Page): Promise<void> {
 	await tab.click("#roomsRailToggle");
 	await tab.waitForSelector(listed, { timeout: 5_000 })
 		.catch(() => fail("the menu button did not open the rooms list for the sticky bar proof"));
+	// The peek is widest once the conversation has finished sliding aside.
+	await slidAside(tab).catch(() => fail("the conversation did not slide aside for the sticky bar proof"));
 	const bar = await tab.evaluate(() => ({
 		top: document.querySelector(".topbar")!.getBoundingClientRect().top,
 		scrollY: globalThis.scrollY,
