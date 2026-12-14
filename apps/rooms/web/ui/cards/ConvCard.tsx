@@ -68,13 +68,15 @@ export function bodyStep(load: BodyLoad, open: boolean): "fetch" | "forget" | nu
 // The body is held state and not `lazy()`: a module that has arrived draws in
 // the dialog's own first frame, and a failed fetch can be tried again. The
 // fetch starts with the card so a first open finds the body.
-function useConvBody(open: boolean): { load: BodyLoad; again: () => void } {
+function useConvBody(open: boolean): { load: BodyLoad; attempt: number; again: () => void } {
 	const [load, setLoad] = useState<BodyLoad>({ state: "unfetched" });
+	const [attempt, setAttempt] = useState(0);
 	const latest = useRef(0);
 	const now = useRef({ load, open });
 	now.current = { load, open };
 	const again = useCallback(() => {
 		const attempt = ++latest.current;
+		setAttempt(attempt);
 		const settle = (outcome: BodyLoad) =>
 			setLoad((current) => settleBody(current, attempt, latest.current, outcome));
 		setLoad({ state: "loading" });
@@ -88,7 +90,7 @@ function useConvBody(open: boolean): { load: BodyLoad; again: () => void } {
 		if (step === "fetch") again();
 		if (step === "forget") setLoad({ state: "unfetched" });
 	}, [open, again]);
-	return { load, again };
+	return { load, attempt, again };
 }
 
 /** The body once it has arrived, the loading surface while it is on its
@@ -186,7 +188,7 @@ export const ConvCard = memo(function ConvCard(
 	const away = useRoomsState((state) =>
 		shown?.conv.type === "dm" ? awayOf(awayWords(state.convs, state.members), shown.conv.dir, shown.conv.id) : null
 	);
-	const { load, again } = useConvBody(open);
+	const { load, attempt, again } = useConvBody(open);
 	const { held, onExited } = useHeldModal(open, retain);
 	useLayoutEffect(() => {
 		onLayer(held);
@@ -202,6 +204,7 @@ export const ConvCard = memo(function ConvCard(
 			away={away}
 			askingLeave={askingLeave}
 			load={load}
+			attempt={attempt}
 			again={again}
 		/>
 	);
@@ -253,9 +256,11 @@ function ConvDialog(
 		canInteract,
 		askingLeave,
 		load,
+		attempt,
 		again,
 	}: {
 		load: BodyLoad;
+		attempt: number;
 		again: () => void;
 		open: boolean;
 		retain: boolean;
@@ -306,13 +311,11 @@ function ConvDialog(
 						closeRef={close}
 						onClose={requestClose}
 					/>
-					<ErrorBoundary
-						part={convBodyPart}
-						retry={(_failure, reset) => {
-							again();
-							reset();
-						}}
-					>
+					{
+						/* Each fetch gets its own boundary, so a failure the
+						last one caught never stands over what this one brings. */
+					}
+					<ErrorBoundary key={attempt} part={convBodyPart} retry={again}>
 						<LoadedBody
 							load={load}
 							conv={conv}
