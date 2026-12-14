@@ -6,7 +6,7 @@
 // end on the way, so the foot of the card is never seen to jump.
 import { Component, type RefObject } from "react";
 import { pace, still } from "../motion.ts";
-import { type LogStanding, move, stand, type Timing, travel } from "../panes/log_travel.tsx";
+import { type LogStanding, move, planned, stand, type Timing } from "../panes/log_travel.tsx";
 
 /** Where the record and its card stood before a change: the rows the record
  * draws, the parts of the card, how far below the record's top its foot
@@ -76,12 +76,15 @@ export function travelRecord(scroll: Element, stood: RecordStanding): void {
 	const now = edges(scroll, card, foot);
 	const moves = recordMoves(stood, now);
 	const footBy = now.foot != null && stood.foot != null ? stood.foot - now.foot : 0;
-	// The card's parts, its foot and its edge answer one change, so they keep
-	// one pace, or the edge would open ahead of the foot it is let down with.
-	const timing = pace(Math.max(Math.abs(footBy), moves.edge));
-	if (moves.parts && parts != null && stood.parts != null) travel(parts, stood.parts, timing);
+	const partMoves = moves.parts && parts != null && stood.parts != null ? planned(parts, stood.parts) : null;
+	const rowMoves = moves.rows && rows != null && stood.rows != null ? planned(rows, stood.rows) : null;
+	// The card's parts, its foot, its edge and the record's rows answer one
+	// change, so they keep the pace of the farthest move, or the edge would
+	// open ahead of the foot it is let down with.
+	const timing = pace(Math.max(Math.abs(footBy), moves.edge, partMoves?.far ?? 0, rowMoves?.far ?? 0));
+	partMoves?.run(timing);
 	if (moves.parts && foot != null) move(foot, footBy, timing);
-	if (moves.rows && rows != null && stood.rows != null) travel(rows, stood.rows);
+	rowMoves?.run(timing);
 	if (card != null) letDown(card, moves.edge, timing);
 }
 

@@ -256,7 +256,20 @@ export function fadeAppendedMessages(log: HTMLElement, appended: readonly Item[]
 }
 
 /** Send each row from where it stood to where the log now puts it. */
-export function travel(log: Element, stood: LogStanding, paced?: Timing): void {
+export function travel(log: Element, stood: LogStanding): void {
+	const moves = planned(log, stood);
+	moves.run(pace(moves.far));
+}
+
+/** The moves that take the rows of `log` from where they stood to where it
+ * now puts them: how far the farthest goes, and `run`, which starts them all. */
+export type Planned = { far: number; run: (timing: Timing) => void };
+
+/** Read the moves of `log`'s rows before any of them starts. Every part of
+ * one answer to a change keeps one pace, so a caller that moves more than
+ * these rows reads each part's `far` first and runs them all at the pace of
+ * the farthest. */
+export function planned(log: Element, stood: LogStanding): Planned {
 	const { top, bottom } = view(log);
 	const rows = rowsNear(log);
 	const end = endOf(log);
@@ -268,18 +281,19 @@ export function travel(log: Element, stood: LogStanding, paced?: Timing): void {
 		bottom - top,
 		end,
 	);
-	// Every part of one answer to a change keeps one pace: the caller's, when
-	// these rows are part of a larger move, or else the far move's here.
-	const timing = paced ??
-		pace(Math.max(...starts.map((start) => Math.max(Math.abs(start.by), start.covered, start.under))));
-	rows.forEach(([row, box], at) => {
-		const { by, covered, until, under } = starts[at];
-		move(row, by, timing);
-		uncover(row, "top", covered, until, timing);
-		uncover(row, "bottom", under, 1, timing);
-		const was = stood.get(row);
-		if (was != null && reflows(row)) reveal(row, was, box, timing);
-	});
+	const far = Math.max(0, ...starts.map((start) => Math.max(Math.abs(start.by), start.covered, start.under)));
+	return {
+		far,
+		run: (timing) =>
+			rows.forEach(([row, box], at) => {
+				const { by, covered, until, under } = starts[at];
+				move(row, by, timing);
+				uncover(row, "top", covered, until, timing);
+				uncover(row, "bottom", under, 1, timing);
+				const was = stood.get(row);
+				if (was != null && reflows(row)) reveal(row, was, box, timing);
+			}),
+	};
 }
 
 /** Draw `row` `by` from where it stands, and let it travel there. */
