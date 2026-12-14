@@ -71,6 +71,9 @@ def withdrawn_grant(deploy, case, after_stop):
     for first, fault, words, stopped, lost in stages:
         if stopped != after_stop:
             continue
+        hides = "grant_mode" in fault
+        if hides and skipped_as_root(f"lapse {first}", "root reads a mode 0000 file"):
+            continue
         enroll_iris(deploy, case, first)
         gone = list(case["removed"])
         confirm = first + 4
@@ -90,6 +93,9 @@ def withdrawn_grant(deploy, case, after_stop):
         for key in fault:
             case.pop(key)
         assert words in replies[confirm], replies
+        # Only the lapse the owner cannot see a cause for is in the host log.
+        logged = "refused to delete iris: the controller cannot read one of its files under " in deploy.controller_log
+        assert logged == hides, deploy.controller_log
         assert stopped or "nothing changed" in replies[confirm], replies
         assert ("Send start iris" in replies[confirm]) == (stopped and not out_of_management), replies
         if out_of_management:

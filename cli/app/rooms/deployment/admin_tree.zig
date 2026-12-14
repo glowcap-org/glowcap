@@ -93,7 +93,12 @@ fn walkTree(comptime read: Reader, state: Config, member: Config) !void {
             inline error.ForeignMount, error.UnverifiedMount, error.Unremovable => |named| return refused(state, member, entry.path, named),
             else => return err,
         };
-        try walker.enter(state.io, entry);
+        walker.enter(state.io, entry) catch |err| {
+            const cause: anyerror = err;
+            if (cause == error.Canceled or cause == error.OutOfMemory) return err;
+            log.err(state.io, "could not read {s}/{s} ({s})", .{ member.path, entry.path, @errorName(err) });
+            return error.TreeUnreadable;
+        };
     }
 }
 
@@ -104,7 +109,7 @@ fn refused(state: Config, member: Config, path: []const u8, comptime err: TreeRe
 
 pub fn privateTree(state: Config, member: Config) TreeError!void {
     walkTree(identity, state, member) catch |err| switch (err) {
-        inline error.ForeignMount, error.UnverifiedMount, error.Unremovable, error.OutOfMemory, error.Canceled => |named| return named,
+        inline error.ForeignMount, error.UnverifiedMount, error.Unremovable, error.TreeUnreadable, error.OutOfMemory, error.Canceled => |named| return named,
         else => {
             log.err(state.io, "could not read all of {s} ({s})", .{ member.path, @errorName(err) });
             return error.TreeUnreadable;

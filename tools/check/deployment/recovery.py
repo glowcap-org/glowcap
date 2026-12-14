@@ -197,6 +197,8 @@ def partial_removal(deploy, case):
 
 def read_only_tree(deploy, case):
     """A folder the controller cannot read refuses at once. A read-only one it owns is removed, and a plan reads busy meanwhile."""
+    if skipped_as_root("read_only_tree", "root reads a mode 0000 folder"):
+        return
     root = deploy.workspace / "bots"
     enroll_iris(deploy, case, 121)
     cache = root / "iris/agent-home/cache"
@@ -213,6 +215,8 @@ def read_only_tree(deploy, case):
         locked.chmod(0o700)
     assert "couldn't read all of this bot's files" in replies[125] and "Nothing changed" in replies[125], replies
     assert "host operator" in replies[125] and not removals(calls) and (root / "iris").exists(), replies
+    # The log names the folder for the host operator.
+    assert "bots/iris/agent-home/locked (AccessDenied)\n" in deploy.controller_log, deploy.controller_log
     locked.rmdir()
     (cache / "pkg").chmod(0o555)
     cache.chmod(0o555)
@@ -223,6 +227,7 @@ def read_only_tree(deploy, case):
         inbox=[line(128, "delete iris"), line(129, "confirm"), line(130, "stop bot-admin"), line(131, "confirm")],
     )
     replies, _, _ = run_admin(deploy, case)
+    case.pop("rm_hook")
     assert "Permanently deleted iris" in replies[129], replies
     assert not (root / "iris").exists() and not (root / ".deleting-iris").exists()
     held = json.loads(result.read_text())
@@ -261,6 +266,8 @@ def stripped_directory(deploy, case):
 
 def directory_remains(deploy, case):
     """With every volume gone and the directory stuck, the owner reads exactly that, the host sees it, and delete finishes."""
+    if skipped_as_root("directory_remains", "root removes an entry from a mode 0500 directory"):
+        return
     root = deploy.workspace / "bots"
     enroll_iris(deploy, case, 180)
     # The last removal leaves the bots directory unwritable, so its entry stays.
@@ -333,6 +340,7 @@ def unreadable_grant(deploy, case):
     finally:
         settings.chmod(0o600)
     assert "couldn't read this bot" in replies[206] and "host operator" in replies[206], replies
+    assert "refused to delete iris: the controller cannot read one of its files under " in deploy.controller_log
     assert "Send confirm" not in replies[206], replies
     assert "iris · idle" in replies[207] and "iris · idle" in replies[208] and "wren · idle" in replies[208], replies
     tools = json.loads(seen.read_text())["tools"]

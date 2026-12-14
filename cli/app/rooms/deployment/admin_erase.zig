@@ -32,7 +32,9 @@ const Stood = enum { managed, archived };
 /// or null while the permission holds.
 fn lapse(state: Config, name: []const u8, project: []const u8) !?Lapse {
     const item = try operations.target(state, name) orelse return .unmanaged;
-    return lapseOf(item, project);
+    const cause = lapseOf(item, project) orelse return null;
+    if (cause == .unreadable) deletion.logUnreadable(state, name);
+    return cause;
 }
 
 /// The cause when `item` is not one the owner's confirmation covers, or null
@@ -86,7 +88,10 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     const state = inbox.state;
     const docker = inbox.docker;
     const item = try operations.target(state, name) orelse return lapsedUntouched(state.gpa, name, .unmanaged);
-    if (item.deletion == .unreadable) return operations.unreadableWords(state.gpa, item, name);
+    if (item.deletion == .unreadable) {
+        deletion.logUnreadable(state, name);
+        return operations.unreadableWords(state.gpa, item, name);
+    }
     if (lapseOf(item, project)) |cause| return lapsedUntouched(state.gpa, name, cause);
     if (item.staged) return resumeErase(inbox, dm, name, project);
     const stood: Stood = if (item.access == .archived) .archived else .managed;

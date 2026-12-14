@@ -169,7 +169,10 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
         if (item.staged and cmd.action != .delete) return inbox.reply(req.dm, try erase.incomplete(state, cmd.name));
         if (cmd.action == .delete) switch (item.deletion) {
             .granted => {},
-            .unreadable => return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name)),
+            .unreadable => {
+                deletion.logUnreadable(state, cmd.name);
+                return inbox.reply(req.dm, try operations.unreadableWords(gpa, item, cmd.name));
+            },
             .not_granted => |withheld| {
                 log.err(state.io, "refused to delete {s}: {s}{s}{s}", .{ cmd.name, withheld.reason.found(), if (withheld.entry.len == 0) "" else ": ", withheld.entry });
                 const requires = "Permanent deletion requires " ++ deletion.requires ++ ", which the host operator sets up. ";

@@ -173,6 +173,7 @@ def removals(calls):
 def recording_planner(deploy):
     """A planner that records the request it receives and proposes nothing."""
     seen = deploy.scratch / "unreadable-request.json"
+    seen.unlink(missing_ok=True)
     planner = deploy.scratch / "unreadable fixture"
     planner.write_text(
         f"#!{sys.executable}\nimport sys\nopen({str(seen)!r}, 'w').write(sys.stdin.read())\nprint('SAY Nothing to change.')\n"
@@ -456,6 +457,10 @@ def admin_deletion(deploy):
         67: "private volumes named",
     }
     assert all(causes[i] in replies[i] and "Nothing changed" in replies[i] for i in case["storage"]), replies
+    # The log names the volume or the other project for the host operator.
+    assert "the volume glowcap-member-iris-" in deploy.controller_log
+    assert " lacks this project's Compose labels, the local driver or plain options\n" in deploy.controller_log
+    assert 'a container of the Compose project "other" uses a volume of glowcap-member-iris-' in deploy.controller_log
     assert "Archived iris" in replies[69] and "Permanently deleted iris" in replies[71], replies
     assert "Unknown bot" in replies[72] and not iris.exists()
     # A proposal names a bot the controller can verify, and its approval holds only for that project.
