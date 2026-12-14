@@ -282,7 +282,7 @@ impl FailureKind {
 		match self {
 			Self::SignIn => "Sign the agent in again as the user that runs serve",
 			Self::UsageLimit => "Wait for the usage limit to reset, or give the agent another plan or model",
-			Self::Declined => "Check --model and the agent's own settings",
+			Self::Declined => "Read the refusal in bot.log, then check --model and the agent's own settings",
 			Self::UnsupportedSessionScope => {
 				"Restart with --session-scope conversation or choose a shared-compatible agent"
 			}
@@ -423,10 +423,10 @@ pub fn present(harness: &dyn Harness, path: Option<&std::ffi::OsStr>) -> Result<
 		.find(|candidate| runnable(candidate))
 		.ok_or_else(|| {
 			format!(
-				"--harness {} runs {}, and no executable of that name is on this process's PATH ({}). Install the agent where the bot runs, in the container image for a container, and sign it in",
+				"--harness {} runs {program}, and no executable of that name is on this process's PATH ({}). Install {program} where the bot runs, in the container image for a container, and sign the agent in",
 				harness.name(),
-				program.display(),
-				path.to_string_lossy()
+				path.to_string_lossy(),
+				program = program.display()
 			)
 		})
 }

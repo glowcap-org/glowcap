@@ -284,7 +284,7 @@ impl Published {
 			.find(|option| str_at(option, "/configId") == Some(MODE));
 		let reported = reported.and_then(|option| str_at(option, "/currentValue"));
 		if reported != Some(mode) {
-			// The adapter holds a session the relay will not use.
+			// The refusal closes the agent, and the session ends with the adapter's process.
 			let refusal = Refusal::new(rpc::INVALID_PARAMS, unconfirmed(mode, reported, withheld));
 			return Out::events([Event::NotOpened(refusal)]);
 		}

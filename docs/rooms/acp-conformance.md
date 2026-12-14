@@ -196,6 +196,9 @@ from the thread too.
 one of Claude Code's own commands, such as `/config`, which changes its
 settings and its permission mode without a tool.
 
+Codex's adapter ends work with error `-32003` when the account has no
+allowance left, and the bot reads that code as a usage limit.
+
 A turn gives the bot's instructions as a `systemPrompt` with mode `append`,
 after the agent's own. A scheduled check-in gives them with mode `override`,
 in place of the agent's own, and opens no MCP server. The bot's own adapter

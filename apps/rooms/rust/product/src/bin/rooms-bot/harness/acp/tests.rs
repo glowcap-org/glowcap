@@ -81,6 +81,23 @@ fn a_refused_turn_fails_by_its_class() {
 	assert_eq!(kind(rpc::AUTH_REQUIRED, Some("rate_limited")), FailureKind::SignIn);
 	assert_eq!(kind(rpc::INTERNAL_ERROR, Some("internal")), FailureKind::Crash);
 	assert_eq!(kind(rpc::UNSUPPORTED_VERSION, None), FailureKind::Declined);
+	assert_eq!(kind(rpc::QUOTA_EXCEEDED, None), FailureKind::UsageLimit);
+}
+
+/// Recorded from `codex-acp` 2.15.0 on an account with no credit left: the
+/// work ends with the quota error, which names no class and is a usage
+/// limit by its code.
+#[test]
+fn an_account_out_of_credit_is_a_usage_limit() {
+	let frame: serde_json::Value = serde_json::from_str(include_str!(
+		"../../../../../tests/bot_harness/acp/codex-acp-2.15.0.out-of-credit.jsonl"
+	))
+	.unwrap();
+	let update = &frame["params"]["update"];
+	assert_eq!(update["stopReason"], "error");
+	let refusal = rpc::refusal(&update["error"]);
+	assert_eq!(refusal.kind, None);
+	assert_eq!(run::refusal_kind(&refusal), FailureKind::UsageLimit);
 }
 
 /// An initialize answer that offers stdio servers and a system prompt of

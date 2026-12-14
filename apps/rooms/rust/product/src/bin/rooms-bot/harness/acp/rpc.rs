@@ -14,6 +14,8 @@ pub const INVALID_PARAMS: i64 = -32602;
 pub const AUTH_REQUIRED: i64 = -32000;
 /// The session or other resource a request names does not exist.
 pub const RESOURCE_NOT_FOUND: i64 = -32002;
+/// The agent's account reached a limit of its plan, credit, or spending.
+pub const QUOTA_EXCEEDED: i64 = -32003;
 /// The request is not one the receiver can take now.
 pub const INVALID_REQUEST: i64 = -32600;
 /// The receiver failed while handling the request.

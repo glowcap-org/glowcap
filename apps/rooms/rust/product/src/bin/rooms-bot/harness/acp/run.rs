@@ -110,9 +110,10 @@ pub(super) fn ends_thread(kind: FailureKind) -> bool {
 /// own, whatever class the error names. Otherwise the class the error
 /// classification proposal gives decides: a limit the agent's account or
 /// provider set, an outage of the service behind it, or a request that a
-/// second try would send again, which the run declines. Params or a
-/// protocol version the adapter refuses decline too. Every other error is a
-/// crash the turn may try again.
+/// second try would send again, which the run declines. An error that
+/// names no class fails by its code: a quota the account used up is a usage
+/// limit, and params or a protocol version the adapter refuses decline.
+/// Every other error is a crash the turn may try again.
 pub(crate) fn refusal_kind(refusal: &Refusal) -> FailureKind {
 	if refusal.code == rpc::AUTH_REQUIRED {
 		return FailureKind::SignIn;
@@ -127,6 +128,7 @@ pub(crate) fn refusal_kind(refusal: &Refusal) -> FailureKind {
 		_ => {}
 	}
 	match refusal.code {
+		rpc::QUOTA_EXCEEDED => FailureKind::UsageLimit,
 		rpc::INVALID_PARAMS | rpc::UNSUPPORTED_VERSION => FailureKind::Declined,
 		_ => FailureKind::Crash,
 	}

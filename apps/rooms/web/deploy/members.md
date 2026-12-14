@@ -159,7 +159,7 @@ A member that has already run as safe requires an explicit `--permission=full` o
 For example, build a Codex image from your Dockerfile, and build it again after each upgrade:
 
 ```sh
-docker build --tag rooms-codex --build-arg AGENT_PACKAGE=@openai/codex --build-arg AGENT_DIR=.codex bot-image
+docker build --tag rooms-codex --build-arg AGENT_PACKAGE=@agentclientprotocol/codex-acp --build-arg AGENT_DIR=.codex bot-image
 ```
 
 Put its sign-in in `bots/editor/agent-home/.codex/auth.json`.
