@@ -52,8 +52,13 @@ pub enum Declined {
 	NoTurn,
 	/// The reader stopped the turn, on every route.
 	CalledOff,
-	/// The turn changed while the call ran, so its outcome is unknown.
+	/// The turn this call belonged to ended while it ran. Its result is
+	/// withheld because it may have acted there, and the new turn must not
+	/// repeat it.
 	Changed,
+	/// The turn is live, and this client has not listed its tools, so the
+	/// call did not act.
+	NotListed,
 	/// Earlier calls held the MCP server, so the call did not act.
 	Busy,
 }
@@ -63,7 +68,12 @@ impl Declined {
 		match self {
 			Self::NoTurn => "No Rooms turn is running, so this tool did not act.",
 			Self::CalledOff => "The reader stopped this turn, so it can act no further.",
-			Self::Changed => "The turn changed during this call. Check its outcome before retrying.",
+			Self::Changed => {
+				"The turn this call belonged to ended while it ran, so its result is withheld and it may have acted there. Do not repeat it for the new turn."
+			}
+			Self::NotListed => {
+				"This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn."
+			}
 			Self::Busy => "Earlier Rooms calls kept the server busy, so this call did not act. Try it again.",
 		}
 	}
@@ -74,6 +84,7 @@ impl Declined {
 			Self::NoTurn => "closed",
 			Self::CalledOff => "cancelled",
 			Self::Changed => "uncertain",
+			Self::NotListed => "stale",
 			Self::Busy => "busy",
 		}
 	}
@@ -81,7 +92,8 @@ impl Declined {
 	pub fn retry(self) -> Retry {
 		match self {
 			Self::Busy => Retry::Soon,
-			Self::NoTurn | Self::CalledOff | Self::Changed => Retry::AfterStateChange,
+			Self::Changed => Retry::Never,
+			Self::NoTurn | Self::CalledOff | Self::NotListed => Retry::AfterStateChange,
 		}
 	}
 }
@@ -352,7 +364,8 @@ mod tests {
 		for (declined, class, retry) in [
 			(Declined::NoTurn, "closed", Retry::AfterStateChange),
 			(Declined::CalledOff, "cancelled", Retry::AfterStateChange),
-			(Declined::Changed, "uncertain", Retry::AfterStateChange),
+			(Declined::Changed, "uncertain", Retry::Never),
+			(Declined::NotListed, "stale", Retry::AfterStateChange),
 			(Declined::Busy, "busy", Retry::Soon),
 		] {
 			let line = crate::bot::failure_line(&Error::Declined(declined));

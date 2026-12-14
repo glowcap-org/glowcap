@@ -5,6 +5,51 @@ use super::{Entry, Error, Request, Turn, Verb, perform, turn_file::Current};
 use crate::bot::Declined;
 use serde_json::{Value, json};
 
+/// What each flag is, in one place: a flag means the same on every verb that
+/// takes it. Static text, so equal grants list the same bytes.
+const FLAG_DESCRIPTIONS: &[(&str, &str)] = &[
+	(
+		"conversation",
+		"ID of the conversation to act in, instead of this turn’s.",
+	),
+	("text", "The text of the message, reminder, or checkpoint."),
+	("file", "Paths of the files to send, relative to the working directory."),
+	("dm", "Nickname of the member to message privately."),
+	(
+		"operation",
+		"With base, the earlier uncertain action to look at again, as a previous result named it.",
+	),
+	("base", "With operation, the base number the uncertain result reported."),
+	("label", "A name for the new checkpoint."),
+	("handle", "The handle an earlier checkpoint returned."),
+	(
+		"revision",
+		"The checkpoint revision the update replaces, as the last read showed it.",
+	),
+	("room", "Exact name of the room to join."),
+	("id", "The unique ID naming this schedule or background command."),
+	("at", "UTC time to run at, as 2026-01-31T09:30:00Z. Use this or in."),
+	(
+		"in",
+		"How long from now to run, as a whole number and a unit of s, m, h, or d, such as 20m. Use this or at.",
+	),
+	(
+		"every",
+		"With count, the gap between runs, written like in and at least 1m.",
+	),
+	("count", "With every, how many times to run in all, from 2 to 32."),
+	("task", "What the scheduled check-in is to do."),
+	("command", "The shell command to start."),
+	("arguments", "The command name first, then its arguments."),
+];
+
+fn flag_description(flag: &str) -> &'static str {
+	FLAG_DESCRIPTIONS
+		.iter()
+		.find(|(name, _)| *name == flag)
+		.map_or("", |(_, text)| text)
+}
+
 impl Verb {
 	fn description(self) -> &'static str {
 		match self {
@@ -62,10 +107,11 @@ impl Verb {
 	fn schema(self) -> Value {
 		let mut properties = json!({});
 		for flag in self.flags() {
-			properties[*flag] = json!({"type":"string"});
+			properties[*flag] = json!({"type":"string","description":flag_description(flag)});
 		}
 		if let Some(field) = self.list_flag() {
-			properties[field] = json!({"type":"array","items":{"type":"string"},"minItems":1});
+			properties[field] =
+				json!({"type":"array","items":{"type":"string"},"minItems":1,"description":flag_description(field)});
 		}
 		if self == Self::Send {
 			properties["file"]["maxItems"] = json!(rooms_application::room::line::MAX_MESSAGE_FILES);
@@ -146,7 +192,7 @@ impl Refusal {
 	pub(super) fn error(self, verb: Verb) -> Error {
 		match self {
 			Self::NoTurn => Error::Declined(Declined::NoTurn),
-			Self::Earlier => Error::Usage("This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn.".into()),
+			Self::Earlier => Error::Declined(Declined::NotListed),
 			Self::NotOffered => Error::Usage(format!("{} is unavailable in this Rooms turn", verb.name())),
 		}
 	}
@@ -283,6 +329,22 @@ mod tests {
 	}
 
 	#[test]
+	fn every_flag_of_every_verb_says_what_it_is() {
+		for verb in Verb::ALL {
+			for flag in verb.flags() {
+				assert!(
+					!flag_description(flag).is_empty(),
+					"{} flag {flag} has no description",
+					verb.name()
+				);
+			}
+			for (flag, property) in verb.schema()["inputSchema"]["properties"].as_object().unwrap() {
+				assert_eq!(property["description"], flag_description(flag), "{}", verb.name());
+			}
+		}
+	}
+
+	#[test]
 	fn the_list_holds_exactly_the_granted_tools_and_refuses_unknown_arguments() {
 		let listed = offered(&turn_granting(&["say", "members"]));
 		let names: Vec<_> = listed.as_array().unwrap().iter().map(|tool| &tool["name"]).collect();
@@ -325,13 +387,13 @@ mod tests {
 			rendered(Error::Declined(Declined::CalledOff)),
 			row("cancelled", "after-state-change")
 		);
+		assert_eq!(rendered(Error::Declined(Declined::Changed)), row("uncertain", "never"));
 		assert_eq!(
-			rendered(Error::Declined(Declined::Changed)),
-			row("uncertain", "after-state-change")
+			rendered(Refusal::Earlier.error(Verb::Say)),
+			row("stale", "after-state-change")
 		);
 		assert_eq!(rendered(Error::Declined(Declined::Busy)), row("busy", "soon"));
 		for error in [
-			Refusal::Earlier.error(Verb::Say),
 			Refusal::NotOffered.error(Verb::Say),
 			Error::Usage("shell is not a Rooms tool".into()),
 			Error::Usage("text needs a string".into()),
@@ -349,6 +411,11 @@ mod tests {
 		);
 		let earlier = line(Refusal::Earlier, Verb::Say);
 		assert!(earlier.contains("has not listed") && earlier.contains("Rooms action commands"));
+		let changed = Error::Declined(Declined::Changed).to_string();
+		assert!(
+			changed.contains("may have acted") && changed.contains("Do not repeat"),
+			"{changed}"
+		);
 		assert_eq!(
 			line(Refusal::NotOffered, Verb::Members),
 			"members is unavailable in this Rooms turn"

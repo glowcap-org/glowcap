@@ -131,13 +131,16 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 		json!({"name":"say","arguments":{"text":"stale room action"}}),
 	);
 	assert_eq!(stale["isError"], true, "{stale}");
+	let refusal: Value = serde_json::from_str(stale["content"][0]["text"].as_str().unwrap()).unwrap();
 	assert!(
-		stale["content"][0]["text"]
+		refusal["error"]["message"]
 			.as_str()
 			.unwrap()
 			.contains("has not listed the Rooms tools for the current turn"),
 		"{stale}"
 	);
+	assert_eq!(refusal["error"]["class"], "stale", "{stale}");
+	assert_eq!(refusal["error"]["retry"], "after-state-change", "{stale}");
 	let changed = client.request("tools/list", json!({}));
 	assert!(
 		changed["tools"]
@@ -301,10 +304,13 @@ fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
 		json!({"name":"say","arguments":{"text":"post after the crash"}}),
 	);
 	assert_eq!(stale["isError"], true);
+	let refusal: Value = serde_json::from_str(stale["content"][0]["text"].as_str().unwrap()).unwrap();
 	assert!(
-		stale["content"][0]["text"].as_str().unwrap().contains("has not listed"),
+		refusal["error"]["message"].as_str().unwrap().contains("has not listed"),
 		"{stale}"
 	);
+	assert_eq!(refusal["error"]["class"], "stale", "{stale}");
+	assert_eq!(refusal["error"]["retry"], "after-state-change", "{stale}");
 	client.finish();
 	let (refusal, ok) = world.rig.run_shared_turn(&file, "say", old);
 	assert!(!ok, "{refusal}");

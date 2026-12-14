@@ -263,7 +263,7 @@ Each refusal names its cause and tells the model what it can do:
 - The client has not listed the tools for the current turn. The call did not act, and the model uses the shell commands below for that turn until the client lists again.
 - The turn leaves that tool out, such as `members` in a DM.
 - The reader stopped the turn, which acts no further while its agent winds down. A stop that lands while a call runs reads the same way, and retrying helps only after the state changes.
-- The turn changed during the call, so its outcome is unknown. The model checks the outcome before retrying.
+- The turn the call belonged to ended while it ran. The result is withheld and the call may have acted there, so the model does not repeat it for the new turn.
 - The server was busy. The call did not act, and the model asks again soon.
 
 Calls run one at a time in the order they arrive.
