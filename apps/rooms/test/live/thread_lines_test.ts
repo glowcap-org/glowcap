@@ -377,6 +377,7 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 			joinResolution: fakeHandle<JoinResolution>({}),
 			dirs: new Map(),
 			directoryContext: fakeHandle<DirectoryDestinationContext>({}),
+			over: false,
 		}),
 		at("bo"),
 	);
