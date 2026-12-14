@@ -137,8 +137,9 @@ fn poll(state: Config, docker: Docker, rooms: []const []const u8, challenge: *Ch
         // Never replay a dismissed command or retry a reply to a closed DM.
         if (err == error.AdminReplyFailed) return true;
         log.err(state.io, "admin request {d} failed ({s})", .{ req.id, @errorName(err) });
+        // The lock is taken before any effect, and an approval is spent by then.
         const message = if (err == error.Busy)
-            "Another deployment operation is in progress. Try again when it finishes."
+            "Another deployment operation is in progress, so nothing changed. When it finishes, send the request again from the start."
         else
             "I couldn't confirm completion. Send list before retrying. The host operator can check the deployment log.";
         inbox.reply(req.dm, message) catch |cause| switch (cause) {

@@ -378,7 +378,7 @@ Remove that directory on the host. Sending `delete iris` again tries once more.
 
 To finish on the host instead, follow [Delete a member on the host](#delete-a-member-on-the-host).
 
-`backup-plan` reports the deployment busy while a deletion runs. Run it again afterward.
+`backup-plan` reports the deployment busy while bot-admin carries out a request, such as a deletion. Run it again afterward.
 
 If a reply is lost, send `list` before retrying. Each request is marked read before work begins.
 If a new bot fails to start, check its files, sign-in and room access on the host.
