@@ -23,6 +23,11 @@ const Lapse = enum {
     unreadable,
 };
 
+/// How the bot stood when the owner confirmed. A refusal after the stop opens
+/// with what the bot is left as, and only a bot that ran is told how to run
+/// again.
+const Stood = enum { managed, archived };
+
 /// The cause when the bot is no longer one the owner's confirmation covers,
 /// or null while the permission holds.
 fn lapse(state: Config, name: []const u8, project: []const u8) !?Lapse {
@@ -41,15 +46,18 @@ fn lapseOf(item: operations.Target, project: []const u8) ?Lapse {
     };
 }
 
-/// What the owner reads when the permission lapsed after the bot stopped. The
-/// reply ends with the way to run the bot again that works.
-fn lapsedWords(state: Config, name: []const u8, cause: Lapse) ![]const u8 {
+/// What the owner reads when the permission lapsed after the bot stopped.
+fn lapsedWords(state: Config, name: []const u8, stood: Stood, cause: Lapse) ![]const u8 {
     const gpa = state.gpa;
     return switch (cause) {
-        .ungranted => keptStopped(state, name, "The bot stopped, but it no longer meets what permanent deletion requires, " ++ deletion.requires ++ ". I left the data in place."),
-        .unreadable => keptStopped(state, name, "The bot stopped, but I can no longer read its files. I left the data in place. Ask the host operator to check their permissions."),
-        .project_changed => keptStopped(state, name, "The bot stopped, but its project changed. I left the data in place."),
-        .unmanaged => keptStopped(state, name, try gpa.print("The bot stopped, but the host has taken {s} out of my management. I left the data in place.", .{name})),
+        .ungranted => afterStop(state, name, stood, ", but it no longer meets what permanent deletion requires, " ++ deletion.requires ++ ". I left the data in place."),
+        .unreadable => afterStop(state, name, stood, ", but I can no longer read its files. I left the data in place. Ask the host operator to check their permissions."),
+        .project_changed => afterStop(state, name, stood, ", but its project changed. I left the data in place."),
+        // Out of management, the controller cannot say how an archived bot stands.
+        .unmanaged => switch (stood) {
+            .managed => afterStop(state, name, stood, try gpa.print(", but the host has taken {s} out of my management. I left the data in place.", .{name})),
+            .archived => gpa.print("The host has taken {s} out of my management. I left the data in place.", .{name}),
+        },
     };
 }
 
@@ -84,6 +92,7 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     if (item.deletion == .unreadable) return operations.unreadableWords(state.gpa, item, name);
     if (lapseOf(item, project)) |cause| return lapsedUntouched(state.gpa, name, cause);
     if (item.staged) return resumeErase(inbox, dm, name, project);
+    const stood: Stood = if (item.access == .archived) .archived else .managed;
     const member = try child(state, name);
     defer member.dir.close(state.io);
     const initial = try operations.health(state, docker, member, name);
@@ -114,12 +123,12 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
         else => |refused| {
             log.err(state.io, "cannot verify detached volumes for {s} ({s})", .{ name, @errorName(refused) });
             const words = deletion.refusal(refused);
-            return keptStopped(state, name, try state.gpa.print("The bot stopped. {s} I left the data in place. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) }));
+            return afterStop(state, name, stood, try state.gpa.print(". {s} I left the data in place. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) }));
         },
     };
     // The last read of the permission before the rename answers for the stop and the detached check.
-    if (try lapse(state, name, project)) |cause| return lapsedWords(state, name, cause);
-    return conclude(inbox, name, project, storage, false);
+    if (try lapse(state, name, project)) |cause| return lapsedWords(state, name, stood, cause);
+    return conclude(inbox, name, project, storage, stood, false);
 }
 
 /// What `delete` answers while the bot is working. Only `delete` is repeated,
@@ -140,12 +149,16 @@ fn startedDuringCheck(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
     return gpa.print("{s} just started, so nothing changed. Send delete {s} again if you still want it deleted.", .{ name, name });
 }
 
-/// A refusal after the bot stopped leaves it stopped with its live directory,
-/// and the reply ends with the way to run it again that works: `start` while
-/// the controller manages the bot, otherwise the host operator.
-fn keptStopped(state: Config, name: []const u8, refusal: []const u8) ![]const u8 {
-    if (try operations.target(state, name) == null) return state.gpa.print("{s} Ask the host operator to start it again.", .{refusal});
-    return state.gpa.print("{s} Send start {s} to run it again.", .{ refusal, name });
+/// The reply to a refusal after the stop, which left the bot with its live
+/// directory. `refusal` follows the opening. An archived bot is still
+/// archived and needs no way to run again. Any other bot ends with the way
+/// that works: `start` while the controller manages it, otherwise the host
+/// operator.
+fn afterStop(state: Config, name: []const u8, stood: Stood, refusal: []const u8) ![]const u8 {
+    const gpa = state.gpa;
+    if (stood == .archived) return gpa.print("The bot is still archived{s}", .{refusal});
+    if (try operations.target(state, name) == null) return gpa.print("The bot stopped{s} Ask the host operator to start it again.", .{refusal});
+    return gpa.print("The bot stopped{s} Send start {s} to run it again.", .{ refusal, name });
 }
 
 fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []const u8) ![]const u8 {
@@ -168,20 +181,24 @@ fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []
             return state.gpa.print("Deletion of {s} is still incomplete. Docker still holds {s}, and the retired directory does not record its project, so I can't remove them. The host operator can {s}", .{ name, try joined(state.gpa, held), members.delete_on_host });
         },
     };
-    return conclude(inbox, name, project, storage, true);
+    return conclude(inbox, name, project, storage, .managed, true);
 }
 
-fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: deletion.Storage, resumed: bool) ![]const u8 {
+fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: deletion.Storage, stood: Stood, resumed: bool) ![]const u8 {
     const state = inbox.state;
     const finish = storage.erase(state, inbox.docker, name, resumed) catch |err| {
         if (err == error.Canceled) return err;
         log.err(state.io, "deleting {s} failed ({s})", .{ name, @errorName(err) });
-        return state.gpa.print("Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it. If it says stopped, send start {s} to run it again.", .{ name, name, name });
+        const unfinished = "Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it. ";
+        return switch (stood) {
+            .managed => state.gpa.print(unfinished ++ "If it says stopped, send start {s} to run it again.", .{ name, name, name }),
+            .archived => state.gpa.print(unfinished ++ "If it still says archived, nothing was removed.", .{ name, name }),
+        };
     };
     switch (finish) {
         .not_retired => {
             std.debug.assert(!resumed);
-            return keptStopped(state, name, "The bot stopped, but its folder on the host could not be retired, so nothing was removed. Ask the host operator to check the bots folder.");
+            return afterStop(state, name, stood, ", but its folder on the host could not be retired, so nothing was removed. Ask the host operator to check the bots folder.");
         },
         .deleted => {
             if (project.len == 0) log.info(state.io, "permanently deleted {s}", .{name}) else log.info(state.io, "permanently deleted {s} (project {s})", .{ name, project });

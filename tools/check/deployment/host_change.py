@@ -356,14 +356,80 @@ def twin_after_proposal(deploy, case):
     shutil.rmtree(root / ".deleting-iris")
 
 
+def archived_without_grant(deploy, case):
+    """A bot without the grant is refused with the words for what it is: an archived bot stays archived and is not offered archiving."""
+    root = deploy.workspace / "bots"
+    enroll_iris(deploy, case, 600)
+    gone = list(case["removed"])
+    (root / "iris/admin-delete").unlink()
+    case.update(
+        inbox=[
+            line(603, "delete iris"),
+            line(604, "remove iris"),
+            line(605, "confirm"),
+            line(606, "delete iris"),
+            line(607, "stop bot-admin"),
+            line(608, "confirm"),
+        ]
+    )
+    replies, _, calls = run_admin(deploy, case)
+    requires = (
+        "Permanent deletion requires a host grant and standard private storage, which the host operator sets up. "
+    )
+    assert replies[603].strip() == requires + "I can archive this bot instead.", replies
+    assert "iris" in replies[605] and "Archived iris" in replies[605], replies
+    assert replies[606].strip() == requires + "This bot stays archived.", replies
+    assert not removals(calls) and case["removed"] == gone, calls
+    shutil.rmtree(root / "iris")
+
+
+def archived_withdrawn_grant(deploy, case):
+    """The host withdraws the grant or management while a deletion stops an archived bot. The reply says how the bot is left and offers no `start`."""
+    root = deploy.workspace / "bots"
+    still = "The bot is still archived, but it no longer meets what permanent deletion requires, a host grant and standard private storage. I left the data in place."
+    taken = "The host has taken iris out of my management. I left the data in place."
+    for first, lost, words in ((620, "admin-delete", still), (640, "admin-access", taken)):
+        enroll_iris(deploy, case, first)
+        gone = list(case["removed"])
+        confirm = first + 6
+        case.update(
+            ungrant_when={str(confirm): "down"},
+            grant_path=str(root / "iris" / lost),
+            inbox=[
+                line(first + 3, "remove iris"),
+                line(first + 4, "confirm"),
+                line(first + 5, "delete iris"),
+                line(confirm, "confirm"),
+                line(first + 7, "list"),
+                line(first + 8, "stop bot-admin"),
+                line(first + 9, "confirm"),
+            ],
+        )
+        replies, lifecycle, calls = run_admin(deploy, case)
+        case.pop("ungrant_when")
+        case.pop("grant_path")
+        assert replies[confirm].strip().endswith(words), replies
+        assert "Send start" not in replies[confirm] and "Ask the host operator" not in replies[confirm], replies
+        assert (confirm, "iris", "down") in lifecycle, lifecycle
+        assert (root / "iris/project-id").exists() and not (root / ".deleting-iris").exists(), replies
+        assert not removals(calls) and case["removed"] == gone, calls
+        if lost == "admin-delete":
+            assert "iris · archived" in replies[first + 7], replies
+        shutil.rmtree(root / "iris")
+
+
 def host_change_before_stop(deploy):
     """The host withdraws the grant or management, hides the bot's files or changes the project before a deletion stops the bot."""
-    withdrawn_grant(deploy, neighbor_case(deploy), False)
+    case = neighbor_case(deploy)
+    withdrawn_grant(deploy, case, False)
+    archived_without_grant(deploy, case)
 
 
 def host_change_after_stop(deploy):
     """The host withdraws the grant or management, or changes the project, after a deletion stopped the bot."""
-    withdrawn_grant(deploy, neighbor_case(deploy), True)
+    case = neighbor_case(deploy)
+    withdrawn_grant(deploy, case, True)
+    archived_withdrawn_grant(deploy, case)
 
 
 def host_files(deploy):
