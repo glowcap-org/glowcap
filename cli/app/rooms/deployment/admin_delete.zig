@@ -381,7 +381,11 @@ pub const Storage = struct {
         const present = try volumes.existing(docker, names);
         if (present.len == 0) return .{ .present = present };
         const inspect = try std.mem.concat(state.gpa, []const u8, &.{ &.{ "volume", "inspect" }, present });
-        const data = try docker.privateQuery(inspect);
+        const data = docker.privateQuery(inspect) catch |err| {
+            // Docker fails the whole inspect when one of the named volumes is gone.
+            if (err == error.DockerCommandFailed and (try volumes.existing(docker, present)).len != present.len) return error.VolumeVanished;
+            return err;
+        };
         const found = try std.json.parseFromSliceLeaky([]const Volume, state.gpa, data, .{ .ignore_unknown_fields = true });
         if (found.len != present.len) return error.VolumeVanished;
         var args: std.ArrayList([]const u8) = .empty;

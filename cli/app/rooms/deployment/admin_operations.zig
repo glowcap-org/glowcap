@@ -348,8 +348,8 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
         );
         // Only an operator can supply a harness, model or permission. Never
         // copy an existing member's secrets, home or Compose override.
-        const template = try state.read(creation_template) orelse return "Creation is disabled. Ask the host operator to install bot-admin.env.";
-        if (template.len == 0) return "The host operator must configure bot-admin.env before creating bots.";
+        const template = try state.read(creation_template) orelse return "Creation is disabled. Ask the host operator to install " ++ creation_template ++ ".";
+        if (template.len == 0) return "The host operator must configure " ++ creation_template ++ " before creating bots.";
         try members.agentDockerfile(state);
         try enroll(state, name, template, cmd.role);
         // Registration owns the identity even if joining a room needs a retry.

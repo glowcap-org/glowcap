@@ -30,6 +30,7 @@ if 'ADMIN_SCENARIO' in os.environ:
         elif 'grant_text' in case: path.write_text(case['grant_text'])
         else: path.unlink(missing_ok=True)
     def present(name):
+        if name == case.get('gone', {}).get(str(case.get('current'))): return False
         return name not in removed and name.rsplit('_', 1)[1] not in case.get('missing', [])
     if a[:3] == ['volume', 'ls', '--quiet']:
         # `ungrant_when` maps a request to the volume check that changes the
@@ -64,9 +65,14 @@ if 'ADMIN_SCENARIO' in os.environ:
             project, key = name.split('_')
             labels = {'com.docker.compose.project': project, 'com.docker.compose.volume': key}
             volumes.append(dict(Name=name, Driver='local', Options=None, Labels=labels))
-        # `vanished` leaves out the last volume, as if one went away between listing and inspecting.
+        # `vanished` takes the last volume away between listing and inspecting. Docker
+        # then prints the volumes it found, fails, and lists one fewer for this request.
         if storage == 'vanished':
-            volumes.pop()
+            case.setdefault('gone', {})[str(case.get('current'))] = volumes.pop()['Name']
+            scenario.write_text(json.dumps(case))
+            print(json.dumps(volumes))
+            print('Error response from daemon: get volume: no such volume', file=sys.stderr)
+            sys.exit(1)
         if storage == 'wrong-label':
             volumes[-1]['Labels']['com.docker.compose.project'] = 'other'
         print(json.dumps(volumes))
