@@ -162,6 +162,7 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     const gpa = state.gpa;
     const self_stop = eql(u8, cmd.name, admin) and (cmd.action == .stop or cmd.action == .remove);
     var project: ?[]const u8 = null;
+    if (cmd.action == .delete and eql(u8, cmd.name, admin)) return inbox.reply(req.dm, "I can’t delete myself. Send stop " ++ admin ++ " to stop me.");
     if (!self_stop and cmd.action != .create) {
         const item = try operations.target(state, cmd.name) orelse return inbox.reply(req.dm, "I can’t verify that managed bot. Send list to check its name and permissions.");
         if (item.staged and cmd.action != .delete) return inbox.reply(req.dm, try erase.incomplete(state, cmd.name));
@@ -234,7 +235,7 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
         }
     }
     if (approving) {
-        if (previous == null or (cmd.action == .confirm and (previous.?.code == null or !eql(u8, &previous.?.code.?, cmd.name)))) {
+        if (previous == null or (cmd.action == .confirm and (previous.?.code == null or !std.ascii.eqlIgnoreCase(&previous.?.code.?, cmd.name)))) {
             try inbox.reply(req.dm, "No matching confirmation. Repeat the original request.");
             return true;
         }

@@ -389,7 +389,7 @@ def admin_deletion(deploy):
             line(68, "remove iris"),
             line(69, "confirm"),
             line(70, "Permanently delete iris."),
-            line(71, "confirm"),
+            line(71, "Confirm"),  # As a phone sends it.
             line(72, "restore iris"),
             line(73, "stop bot-admin"),
             line(74, "confirm"),
@@ -398,6 +398,7 @@ def admin_deletion(deploy):
     replies, lifecycle, calls = run_admin(deploy, case, planner)
     assert all("host grant" in replies[i] for i in range(48, 51)), replies
     assert "No matching" in replies[52] and all("Send confirm" not in replies[i] for i in (53, 54)), replies
+    assert "can’t delete myself" in replies[53] and "stop bot-admin" in replies[53], replies
     assert "permanently" in replies[55] and "exact confirmation code" in replies[56], replies
     assert "No matching" in replies[57] and "project of iris changed after you asked" in replies[59], replies
     causes = {

@@ -180,6 +180,9 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
             notice = row['event']['notice']
             if notice['text'] == 'confirm':
                 notice['text'] += ' ' + case['code']
+            # A phone capitalizes the first word and may capitalize the code.
+            if notice['text'] == 'Confirm':
+                notice['text'] += ' ' + case['code'].upper()
             print(json.dumps(dict(ok=True, gap=None, pending=[row])))
             sys.exit(0)
         if verb == 'dismiss':

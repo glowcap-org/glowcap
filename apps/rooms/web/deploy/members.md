@@ -337,7 +337,7 @@ Removal, permanent deletion, instruction changes and stopping the controller req
 | `restore iris` | Start the archived bot with its saved files. |
 | `delete iris` | Ask to permanently delete iris, including its identity, memory and local files. |
 
-For permanent deletion, send `confirm CODE` with the exact code in the proposal.
+For permanent deletion, send `confirm CODE` with the exact code in the proposal. Letter case does not matter, so a phone that capitalizes the line still confirms.
 A simple `yes` or a wrong code cancels that deletion. Ask again for a new code.
 
 For other changes, reply `yes` or use `confirm CODE` if a code appears.

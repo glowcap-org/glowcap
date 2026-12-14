@@ -179,12 +179,14 @@ pub const Command = struct {
     role: []const u8 = "",
 };
 
-/// A single line carries one verb. Only a role may contain spaces.
+/// A single line carries one verb. Only a role may contain spaces. The verb
+/// and a confirmation code match in any letter case, because a phone
+/// capitalizes the first word of a line.
 pub fn parse(text: []const u8) ?Command {
     if (!std.unicode.utf8ValidateSlice(text)) return null;
     for (text) |c| if (std.ascii.isControl(c)) return null;
     var words = std.mem.tokenizeScalar(u8, text, ' ');
-    const action = std.meta.stringToEnum(Action, words.next() orelse return null) orelse return null;
+    const action = verb(words.next() orelse return null) orelse return null;
     if (action == .help or action == .list or action == .history or action == .cancel) return if (words.next() == null) .{ .action = action } else null;
     const name = words.next() orelse return null;
     if (action == .confirm) {
@@ -281,12 +283,20 @@ test "management requires an owner-initiated opening on both home registrations"
     }) |wrong_admin| try std.testing.expect(!try authorized(gpa, owner, wrong_admin, "remote"));
 }
 
+fn verb(word: []const u8) ?Action {
+    for (std.enums.values(Action)) |action| if (std.ascii.eqlIgnoreCase(word, @tagName(action))) return action;
+    return null;
+}
+
 test "admin commands take one bot name and keep the role as data" {
     const create = parse("create iris as Review   Zig patches").?;
     try std.testing.expectEqual(Action.create, create.action);
     try std.testing.expectEqualStrings("iris", create.name);
     try std.testing.expectEqualStrings("Review   Zig patches", create.role);
     try std.testing.expectEqualStrings("f001a002b003c004", parse("confirm f001a002b003c004").?.name);
+    try std.testing.expectEqual(Action.confirm, parse("Confirm F001A002B003C004").?.action);
+    try std.testing.expectEqual(Action.delete, parse("Delete iris").?.action);
+    try std.testing.expect(parse("Delete Iris") == null);
     for ([_][]const u8{ "create iris as", "stop --help", "remove ../bot", "start room", "list all", "restart a b", "confirm bad", "help\nstop iris" }) |bad|
         try std.testing.expect(parse(bad) == null);
 }
