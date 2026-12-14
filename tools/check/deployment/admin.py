@@ -151,6 +151,40 @@ def run_admin(deploy, case, planner=None):
     return replies, lifecycle, calls
 
 
+def enroll_iris(deploy, case, first):
+    """Create iris through the inbox and return its Compose project."""
+    case.update(
+        storage={},
+        missing=[],
+        inbox=[line(first, "create iris"), line(first + 1, "stop bot-admin"), line(first + 2, "confirm")],
+    )
+    run_admin(deploy, case)
+    return "glowcap-member-iris-" + (deploy.workspace / "bots/iris/project-id").read_text()
+
+
+def removals(calls):
+    return [a[2] for a in calls if a[:2] == ["volume", "rm"]]
+
+
+def recording_planner(deploy):
+    """A planner that records the request it receives and proposes nothing."""
+    seen = deploy.scratch / "unreadable-request.json"
+    planner = deploy.scratch / "unreadable fixture"
+    planner.write_text(
+        f"#!{sys.executable}\nimport sys\nopen({str(seen)!r}, 'w').write(sys.stdin.read())\nprint('SAY Nothing to change.')\n"
+    )
+    planner.chmod(0o700)
+    return seen, planner
+
+
+def retire(deploy, case, first):
+    """Create iris and retire it as an interrupted deletion leaves it. Return its project."""
+    project = enroll_iris(deploy, case, first)
+    root = deploy.workspace / "bots"
+    (root / "iris").rename(root / ".deleting-iris")
+    return project
+
+
 def admin_plans(deploy, case):
     """A planner proposes a single action. Only a later owner reply may authorize it."""
     root = deploy.workspace / "bots"

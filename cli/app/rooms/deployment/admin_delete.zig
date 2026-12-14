@@ -32,9 +32,12 @@ pub const Reason = enum {
     no_grant,
     /// `admin-delete` records another project than `project-id`.
     grant_mismatch,
-    /// `bots.override.yml` exists, or `bots` is not a directory.
+    /// `bots.override.yml` exists.
     override_file,
-    /// The member directory holds a file, folder or link the controller does not own.
+    /// `bots` is a link or file, not a directory.
+    bots_not_directory,
+    /// The member directory or its `instructions` folder holds a name or kind
+    /// outside the standard set.
     foreign_entry,
     /// `bot.env` sets a work directory.
     workdir,
@@ -63,7 +66,8 @@ fn refuse(reason: Reason) Grant {
 
 fn check(state: Config, member: Config) !Grant {
     if (try kind(member, grant) != .file) return refuse(.no_grant);
-    if (try kind(state, "bots") != .directory or try kind(state, "bots.override.yml") != null) return refuse(.override_file);
+    if (try kind(state, "bots") != .directory) return refuse(.bots_not_directory);
+    if (try kind(state, "bots.override.yml") != null) return refuse(.override_file);
     const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
     defer dir.close(member.io);
     var entries = dir.iterate();
@@ -277,7 +281,7 @@ pub fn refusal(err: Refusal) Words {
             .remedy = "Send the request again.",
         },
         error.DockerUnreadable => .{
-            .cause = "I couldn't read this bot's Compose configuration or its volumes from Docker.",
+            .cause = "I couldn't read this bot's storage from Docker.",
             .remedy = "Ask the host operator to check Docker.",
         },
     };
@@ -591,5 +595,10 @@ test "a refused grant names the check that refused it" {
     try tmp.dir.writeFile(io, .{ .sub_path = "bots.override.yml", .data = "" });
     try fixture.expect(.override_file);
     try tmp.dir.deleteFile(io, "bots.override.yml");
+    try tmp.dir.rename("bots", tmp.dir, "real-bots", io);
+    try tmp.dir.symLink(io, "real-bots", "bots", .{ .is_directory = true });
+    try fixture.expect(.bots_not_directory);
+    try tmp.dir.deleteFile(io, "bots");
+    try tmp.dir.rename("real-bots", tmp.dir, "bots", io);
     try std.testing.expectEqual(Grant.granted, try fixture.grant());
 }

@@ -10,7 +10,7 @@ def docker_fixture(scratch):
     docker.write_text(
         f"#!{sys.executable}\n"
         + """
-import hashlib, json, os, pathlib, signal, subprocess, sys, time
+import hashlib, json, os, pathlib, shutil, signal, subprocess, sys, time
 a = sys.argv[1:]
 with open(os.environ['DOCKER_LOG'], 'a') as f:
     f.write(json.dumps(a) + '\\n')
@@ -24,6 +24,11 @@ if 'ADMIN_SCENARIO' in os.environ:
     def present(name):
         return name not in removed and name.rsplit('_', 1)[1] not in case.get('missing', [])
     if a[:3] == ['volume', 'ls', '--quiet']:
+        # `ungrant_when` maps a request to the volume check that withdraws the
+        # grant at `grant_path`: `before_stop` or `after_stop` of the bot.
+        late = case.get('ungrant_when', {}).get(str(case.get('current')))
+        if late == 'before_stop' and not case.get('stopped') or late == 'after_stop' and case.get('stopped'):
+            pathlib.Path(case['grant_path']).unlink(missing_ok=True)
         for expr in a[4::2]:
             value = expr.removeprefix('name=')
             # Docker matches a name filter as a substring of each volume's name.
@@ -105,6 +110,13 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
         sys.exit(0)
     if ('up' in a and a[-1] == 'bot') or a[-2:] == ['stop', 'bot'] or 'down' in a:
         running[member] = 'up' in a
+        # `ungrant_when` maps a request to `down`: the host withdraws the grant
+        # while the bot stops.
+        when = case.get('ungrant_when', {}).get(str(current))
+        if when == 'down' and 'down' in a:
+            (project / 'admin-delete').unlink()
+        if 'down' in a:
+            case['stopped'] = True
         if current in case.get('revoke', []):
             (project / 'admin-access').unlink()
         if current in case.get('started_without_receipt', []) and running[member]:
@@ -146,6 +158,12 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
             if rebind:
                 for marker in ('project-id', 'admin-delete'):
                     (project.parent / rebind / marker).write_text('b' * 32)
+            # `on_dismiss` maps a request to files the host removes as it is read.
+            for path in case.get('on_dismiss', {}).get(str(row['id']), []):
+                (project.parent / path).unlink()
+            # `copy_on_dismiss` maps a request to directories the host copies as it is read.
+            for source, target in case.get('copy_on_dismiss', {}).get(str(row['id']), []):
+                shutil.copytree(project.parent / source, project.parent / target)
             check = case.get('before_approval', {}).get(str(row['id']))
             if check:
                 name, expected = check

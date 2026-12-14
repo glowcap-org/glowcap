@@ -5,7 +5,7 @@ import os
 import shutil
 import sys
 
-from .admin import admin_case, delete_planner, line, run_admin
+from .admin import admin_case, delete_planner, enroll_iris, line, recording_planner, removals, retire, run_admin
 
 
 def recovery_case(deploy):
@@ -53,21 +53,6 @@ def skipped_as_root(scenario, reason):
         return False
     print(f"skipped {scenario}: {reason}", file=sys.stderr)
     return True
-
-
-def enroll_iris(deploy, case, first):
-    """Create iris through the inbox and return its Compose project."""
-    case.update(
-        storage={},
-        missing=[],
-        inbox=[line(first, "create iris"), line(first + 1, "stop bot-admin"), line(first + 2, "confirm")],
-    )
-    run_admin(deploy, case)
-    return "glowcap-member-iris-" + (deploy.workspace / "bots/iris/project-id").read_text()
-
-
-def removals(calls):
-    return [a[2] for a in calls if a[:2] == ["volume", "rm"]]
 
 
 def refused_removal(deploy, case):
@@ -393,25 +378,6 @@ def fourth_volume(deploy, case):
     assert "private volumes named for its project" in replies[243] and "Nothing changed" in replies[243], replies
     assert "Permanently deleted iris" in replies[245], replies
     assert not (root / "iris").exists()
-
-
-def recording_planner(deploy):
-    """A planner that records the request it receives and proposes nothing."""
-    seen = deploy.scratch / "unreadable-request.json"
-    planner = deploy.scratch / "unreadable fixture"
-    planner.write_text(
-        f"#!{sys.executable}\nimport sys\nopen({str(seen)!r}, 'w').write(sys.stdin.read())\nprint('SAY Nothing to change.')\n"
-    )
-    planner.chmod(0o700)
-    return seen, planner
-
-
-def retire(deploy, case, first):
-    """Create iris and retire it as an interrupted deletion leaves it. Return its project."""
-    project = enroll_iris(deploy, case, first)
-    root = deploy.workspace / "bots"
-    (root / "iris").rename(root / ".deleting-iris")
-    return project
 
 
 def retired_record_refusal(deploy, case, first):

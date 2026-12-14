@@ -292,7 +292,12 @@ pub fn stagedName(gpa: std.mem.Allocator, nick: []const u8) ![]const u8 {
 /// Whether any entry, of any kind, holds `bots/.deleting-NAME`. Such an entry
 /// reserves the name and marks its deletion unfinished, as `staged` lists it.
 pub fn deleting(state: Config, nick: []const u8) !bool {
-    _ = state.dir.statFile(state.io, try std.Io.Dir.path.join(state.gpa, &.{ "bots", try stagedName(state.gpa, nick) }), .{ .follow_symlinks = false }) catch |err| switch (err) {
+    return occupied(state, try stagedName(state.gpa, nick));
+}
+
+/// Whether any entry, of any kind, holds `bots/NAME`. A link is not followed.
+pub fn occupied(state: Config, name: []const u8) !bool {
+    _ = state.dir.statFile(state.io, try std.Io.Dir.path.join(state.gpa, &.{ "bots", name }), .{ .follow_symlinks = false }) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return err,
     };
