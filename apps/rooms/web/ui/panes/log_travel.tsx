@@ -297,7 +297,7 @@ export function planned(log: Element, stood: LogStanding): Planned {
 }
 
 /** Draw `row` `by` from where it stands, and let it travel there. */
-export function move(row: Element, by: number, timing = pace(by)): void {
+export function move(row: Element, by: number, timing: Timing): void {
 	if (Math.abs(by) < 1) return;
 	row.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], {
 		...timing,

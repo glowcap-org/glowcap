@@ -219,7 +219,7 @@ Deno.test("a near move keeps the page's travel, and a far one lengthens from it 
 	assert(pace(NEAR_MOVE + 100).duration > pace(NEAR_MOVE + 10).duration, "a farther move takes longer");
 	assertEquals(pace(10_000).duration, 420, "and never longer than a reader waits");
 	assertEquals(pace(-180), pace(180), "up and down are paced alike");
-	assertEquals(pace(180).easing, "cubic-bezier(.3, 0, .2, 1)", "a far move starts with no jump");
+	assert(/^cubic-bezier\([^,]+, 0,/.test(pace(180).easing), "a far move starts with no jump");
 });
 
 Deno.test("a status that changes is filled in where it stands, and a step folds at the log's pace", () => {

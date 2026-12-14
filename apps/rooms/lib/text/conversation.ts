@@ -88,6 +88,9 @@ export function presenceTitle(state: string, reason?: string): string {
 	return reason === undefined || reason === "" ? state : `${presenceAway}: ${reason}`;
 }
 
+/** The part of the conversation card that loads after its head. */
+export const convBodyPart = "conversation details";
+
 /** The facts on a conversation card. */
 export const factPrivateRoom = "Private room";
 export const factPublicRoom = "Public room";
@@ -233,12 +236,8 @@ export const cannotSendNotInPrivateRoom = "You aren't in this private room. Rest
 export const cannotSendNotInRoom = "You aren't in this room.";
 export const cannotSendJoining = "Joining this room…";
 
-/** The part of the conversation card that loads after its head. */
-export const convBodyPart = "conversation details";
-
 /** Leaving a conversation from its card. */
 export const leaveDmAsk = "Close this conversation";
-
 export const leaveRoomAsk = "Leave this room";
 export const leaveDmCommit = "Close";
 export const leaveRoomCommit = "Leave";

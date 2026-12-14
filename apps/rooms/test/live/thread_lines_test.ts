@@ -1,9 +1,8 @@
 // An agent's session in its dialog is its conversation seen at the bot's
-// thread: the conversation's own log draws the thread's lines, the lines that
-// asked its turns wherever they were said, and its acts as quiet lines worded
-// by their verb, while the main chat leaves the thread's lines out. Stop, an
-// answer, and a setting post acts on the line's public link for a reader whose
-// copy holds no control, and stop and answers only for the turn's askers.
+// thread: the conversation's own log draws the thread's lines and the lines
+// that asked its turns wherever they were said, while the main chat leaves the
+// thread's lines out. The session's composer is the conversation's, and each
+// composer's band follows the region its conversation scrolls in.
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { createElement as h } from "react";

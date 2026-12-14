@@ -1,9 +1,8 @@
 // The conversation card's body load: a settle from an attempt that is no
 // longer the latest leaves the state alone, a failure is the card's own
 // refusal with the cause attached, and only an open card holds one.
-import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
-import { bodyFailed, type BodyLoad, bodyStep, settleBody } from "../web/ui/cards/ConvCard.tsx";
+import { bodyFailed, type BodyLoad, bodyStep, settleBody } from "../web/ui/cards/conv_body_load.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
 
 const unfetched: BodyLoad = { state: "unfetched" };
@@ -23,7 +22,7 @@ Deno.test("a failure under an open card is the card's refusal with the cause", (
 	assertEquals(failed.cause.cause, cause);
 });
 
-Deno.test("a card that opens after a failed fetch ahead fetches again and never draws that failure", () => {
+Deno.test("a failure while the card is closed leaves nothing fetched, and an unfetched load asks to fetch", () => {
 	const ahead = bodyFailed(new Error("the fetch ahead failed"), false);
 	assertEquals(ahead, unfetched);
 	assertEquals(bodyStep(ahead, true), "fetch");
