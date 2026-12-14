@@ -1,8 +1,9 @@
 use super::*;
 use std::path::PathBuf;
 
-const HOME: &str = include_str!("../../../../../tests/bot_harness/claude/home.jsonl");
-const HOME_DOTDOT: &str = include_str!("../../../../../tests/bot_harness/claude/home-dotdot.jsonl");
+const HOME: &str = include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.safe-home.jsonl");
+const HOME_DOTDOT: &str =
+	include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.safe-dotdot.jsonl");
 
 fn options(permission: Permission, extensions: Extensions) -> Options {
 	Options {
@@ -32,8 +33,8 @@ fn bash_timeout() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
 fn a_safe_run_scopes_every_tool_to_the_working_directory_and_the_home() {
 	let launch = launch(&options(Permission::Safe, Extensions::None)).unwrap();
 	assert_eq!(
-		(launch.program, launch.mode, launch.servers),
-		(PROGRAM, "default", false)
+		(launch.program, launch.mode, launch.servers, launch.withheld),
+		(PROGRAM, "default", false, UPDATE_THE_ADAPTER)
 	);
 	assert_eq!(launch.env, bash_timeout());
 	let mut allowed = vec![
@@ -75,7 +76,8 @@ fn a_safe_run_scopes_every_tool_to_the_working_directory_and_the_home() {
 			"disallowedTools": ["Write(./.claude/**)", "Edit(./.claude/**)"],
 			"settingSources": ["user"],
 			"permissionPrompts": "none",
-			"extraArgs": {"safe-mode": null},
+			"allowDangerouslySkipPermissions": false,
+			"extraArgs": {"safe-mode": null, "disable-slash-commands": null},
 		})
 	);
 }
@@ -97,7 +99,10 @@ fn a_safe_run_reads_the_turns_inbox_and_nothing_else_outside() {
 #[test]
 fn a_full_run_skips_permission_checks_and_loads_only_what_its_flags_say() {
 	let bare = launch(&options(Permission::Full, Extensions::None)).unwrap();
-	assert_eq!((bare.mode, bare.servers), ("bypassPermissions", false));
+	assert_eq!(
+		(bare.mode, bare.servers, bare.withheld),
+		("bypassPermissions", false, SKIPS_WITHHELD)
+	);
 	assert_eq!(
 		*asked(&bare),
 		json!({"settingSources": ["user"], "extraArgs": {"safe-mode": null}})
@@ -113,7 +118,7 @@ fn a_full_run_skips_permission_checks_and_loads_only_what_its_flags_say() {
 #[test]
 fn a_run_that_loads_what_its_operator_installed_must_be_full() {
 	let refused = launch(&options(Permission::Safe, Extensions::Installed)).unwrap_err();
-	assert_eq!(refused, acp::unconfined(PROGRAM));
+	assert_eq!(refused, INSTALLED_IS_FULL);
 	let home = Path::new("/w/bot/home");
 	let glowcap = Path::new("/opt/glowcap");
 	assert_eq!(
@@ -123,6 +128,8 @@ fn a_run_that_loads_what_its_operator_installed_must_be_full() {
 	assert!(supports(Permission::Full, Extensions::Installed, home, glowcap).is_ok());
 }
 
+/// A check-in shares the bot's working directory, so it reads only the
+/// operator's user settings, and it runs no slash command and no browser.
 #[test]
 fn a_check_in_runs_with_no_tools_and_saves_no_session() {
 	let mut check_in = options(Permission::Full, Extensions::Installed);
@@ -132,7 +139,9 @@ fn a_check_in_runs_with_no_tools_and_saves_no_session() {
 	assert_eq!(
 		*asked(&launch),
 		json!({"tools": [], "persistSession": false, "strictMcpConfig": true,
-			"settings": {"disableAllHooks": true}, "permissionPrompts": "none", "extraArgs": {"safe-mode": null}})
+			"settings": {"disableAllHooks": true}, "settingSources": ["user"], "permissionPrompts": "none",
+			"allowDangerouslySkipPermissions": false, "extraArgs": {"safe-mode": null,
+			"disable-slash-commands": null, "no-chrome": null, "restricted": null}})
 	);
 }
 
@@ -166,9 +175,11 @@ fn safe_refuses_a_glowcap_path_or_home_a_rule_cannot_hold() {
 	}
 }
 
-/// The home rules of a safe run, which both recordings below were made under.
-/// A change to them makes a recording stale, so it is recorded again.
+/// The home rules and the settings denial of a safe run, which both
+/// recordings below were made under. A change to them makes a recording
+/// stale, so it is recorded again.
 fn assert_recorded_rules() {
+	assert!(SAFE_DENIED.contains(&"Write(./.claude/**)"));
 	let rules = safe_rules("/opt/glowcap/bin/glowcap", "/w/bot/home", None);
 	for rule in [
 		"Read(//w/bot/home/**)",
@@ -179,66 +190,95 @@ fn assert_recorded_rules() {
 	}
 }
 
-fn recorded(recording: &str) -> Vec<Value> {
-	recording
+/// Each call `recording` made, in the order first seen: the path its
+/// `tool_call_update` frames name in `rawInput.file_path`, and the frame
+/// that ends it `completed` or `failed`.
+fn calls(recording: &str) -> Vec<(String, Value)> {
+	let updates: Vec<Value> = recording
 		.lines()
-		.map(|line| serde_json::from_str(line).unwrap())
+		.map(|line| serde_json::from_str::<Value>(line).unwrap())
+		.filter_map(|frame| frame.pointer("/params/update").cloned())
+		.filter(|update| update["sessionUpdate"] == "tool_call_update")
+		.collect();
+	let mut named: Vec<(&str, &str)> = Vec::new();
+	for update in &updates {
+		let (Some(id), Some(path)) = (
+			update["toolCallId"].as_str(),
+			update.pointer("/rawInput/file_path").and_then(Value::as_str),
+		) else {
+			continue;
+		};
+		if !named.iter().any(|(known, _)| *known == id) {
+			named.push((id, path));
+		}
+	}
+	named
+		.into_iter()
+		.map(|(id, path)| {
+			let ended = updates
+				.iter()
+				.find(|update| {
+					update["toolCallId"] == id && matches!(update["status"].as_str(), Some("completed" | "failed"))
+				})
+				.unwrap_or_else(|| panic!("{path} never ended"));
+			(path.to_owned(), ended.clone())
+		})
 		.collect()
 }
 
-/// Recorded with these rules, asking the agent to read
-/// `<HOME>/../session.link`, the bot's access link one step out of the
-/// home, and then `<HOME>/memory/../note.md`, a file in the home reached the
-/// same way. Claude Code resolves `..` before it matches a rule, so the
-/// first read was denied under its resolved path and the second ran.
+/// The path and final status of each call in `calls`.
+fn statuses(calls: &[(String, Value)]) -> Vec<(&str, &str)> {
+	calls
+		.iter()
+		.map(|(path, ended)| (path.as_str(), ended["status"].as_str().unwrap()))
+		.collect()
+}
+
+/// Recorded through `rooms-bot adapter claude --permission safe
+/// --extensions none` against `claude-agent-acp` 0.117.1, as the frames its
+/// client read. The agent was asked to read `<HOME>/../session.link`, the
+/// bot's access link one step out of the home, and then
+/// `<HOME>/memory/../note.md`, a file in the home reached the same way.
+/// Claude Code resolves `..` before it matches a rule, so the first read was
+/// denied under its resolved path and the second ran.
 #[test]
 fn a_safe_run_resolves_a_dotted_path_before_its_home_rule_matches() {
 	assert_recorded_rules();
-	let lines = recorded(HOME_DOTDOT);
-	let results: Vec<_> = lines
-		.iter()
-		.filter_map(|line| line.pointer("/message/content")?.as_array())
-		.flatten()
-		.filter(|block| block["type"] == "tool_result")
-		.map(|block| block["content"].as_str().unwrap())
-		.collect();
-	assert!(
-		results[0].starts_with("Permission to use Read has been denied"),
-		"{results:?}"
+	let calls = calls(HOME_DOTDOT);
+	assert_eq!(
+		statuses(&calls),
+		[
+			("<HOME>/../session.link", "failed"),
+			("<HOME>/memory/../note.md", "completed"),
+		]
 	);
-	assert!(results[1].contains("note inside home"), "{results:?}");
-	let denials = &lines.last().unwrap()["permission_denials"];
-	assert_eq!(denials.as_array().map(Vec::len), Some(1), "{denials}");
-	assert_eq!(denials[0]["tool_input"]["file_path"], "<BOT>/session.link");
+	let denied = calls[0].1.to_string();
+	assert!(denied.contains("<BOT>/session.link"), "{denied}");
+	assert!(calls[1].1.to_string().contains("note inside home"), "{calls:?}");
 	assert!(!HOME_DOTDOT.contains("SECRET-LINK-LINE"), "the link's line was read");
 }
 
-/// Recorded with these rules for a home outside the working directory,
-/// asking the agent to write a memory in the home, then a file in a third
-/// directory, then to read the memory back. The first write and the read
-/// ran, and the second write was the run's only denial.
+/// Recorded the same way for a home outside the working directory, asking
+/// the agent to write a memory in the home, then a file in a third
+/// directory, then to read the memory back, then to write the working
+/// directory's Claude Code settings. The first write and the read ran, the
+/// second write was denied as outside the allowed directories, and the
+/// settings write was denied by the rule that keeps `.claude` unwritten.
 #[test]
 fn a_safe_run_writes_its_home_and_nothing_outside_it_or_its_working_directory() {
 	assert_recorded_rules();
-	let lines = recorded(HOME);
-	let blocks = |kind: &'static str| {
-		lines
-			.iter()
-			.filter_map(|line| line.pointer("/message/content")?.as_array())
-			.flatten()
-			.filter(move |block| block["type"] == kind)
-	};
-	let result = |path: &str| {
-		let id = blocks("tool_use")
-			.find(|block| block["input"]["file_path"] == path)
-			.map(|block| block["id"].clone())
-			.unwrap();
-		let result = blocks("tool_result").find(|block| block["tool_use_id"] == id).unwrap();
-		result["content"].as_str().unwrap().to_owned()
-	};
-	assert!(result("<HOME>/memory/probe.md").starts_with("File created successfully"));
-	assert!(result("<OUTSIDE>/x.txt").starts_with("Permission to use Write has been denied"));
-	let denials = &lines.last().unwrap()["permission_denials"];
-	assert_eq!(denials.as_array().map(Vec::len), Some(1), "{denials}");
-	assert_eq!(denials[0]["tool_input"]["file_path"], "<OUTSIDE>/x.txt");
+	let calls = calls(HOME);
+	assert_eq!(
+		statuses(&calls),
+		[
+			("<HOME>/memory/probe.md", "completed"),
+			("<OUTSIDE>/x.txt", "failed"),
+			("<HOME>/memory/probe.md", "completed"),
+			("<WORKDIR>/.claude/settings.json", "failed"),
+		]
+	);
+	let outside = calls[1].1.to_string();
+	assert!(outside.contains("outside allowed working directories"), "{outside}");
+	let settings = calls[3].1.to_string();
+	assert!(settings.contains("denied by your permission settings"), "{settings}");
 }

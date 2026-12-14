@@ -158,8 +158,12 @@ update of one it forgot takes the current origin.
 The bot's own adapter opens each session of Claude Code's and Codex's
 published adapters with a `mode` setting in the request's `configOptions`.
 It uses the session only when the adapter reports that mode as the
-setting's `currentValue`, and otherwise refuses the turn before any prompt
-and names both modes.
+setting's `currentValue`, and otherwise refuses the turn before any prompt,
+names both modes, and says what the operator can do. The operator's
+`--permission` sets the mode, so a thread does not show or change it: the
+bot's adapter leaves the `mode` setting out of every list of settings it
+hands on, and refuses a `session/set_config_option` for it without asking
+the published adapter.
 
 | Agent | Permission | Mode |
 | --- | --- | --- |
@@ -173,13 +177,24 @@ Claude Code's adapter also takes options for Claude Code in
 - A `safe` run sends `tools` (`Read`, `Write`, `Edit`, and `Bash`),
   `allowedTools` with the rules that hold each tool to the bot's directories
   and commands, `disallowedTools` for the working directory's `.claude`
-  settings, `settingSources: ["user"]`, `permissionPrompts: "none"`, and
-  `extraArgs: {"safe-mode": null}`.
+  settings, `settingSources: ["user"]`, `permissionPrompts: "none"`,
+  `allowDangerouslySkipPermissions: false`, and `extraArgs` with `safe-mode`
+  and `disable-slash-commands`.
 - A `full` run with `--extensions none` sends `settingSources: ["user"]` and
-  the same `extraArgs`. A `full` run with `installed` sends no options.
+  `extraArgs: {"safe-mode": null}`. A `full` run with `installed` sends no options.
 - A scheduled check-in sends `tools: []`, `persistSession: false`,
   `strictMcpConfig: true`, `settings: {"disableAllHooks": true}`,
-  `permissionPrompts: "none"`, and the same `extraArgs`.
+  `settingSources: ["user"]`, `permissionPrompts: "none"`,
+  `allowDangerouslySkipPermissions: false`, and `extraArgs` with
+  `safe-mode`, `disable-slash-commands`, `no-chrome`, and `restricted`.
+
+`allowDangerouslySkipPermissions: false` takes `bypassPermissions` out of
+the modes Claude Code's adapter offers, so the adapter itself refuses it.
+The other modes stay in its list, so the bot's adapter keeps the setting
+from the thread too.
+`disable-slash-commands` keeps a message that starts with `/` from running
+one of Claude Code's own commands, such as `/config`, which changes its
+settings and its permission mode without a tool.
 
 A turn gives the bot's instructions as a `systemPrompt` with mode `append`,
 after the agent's own. A scheduled check-in gives them with mode `override`,

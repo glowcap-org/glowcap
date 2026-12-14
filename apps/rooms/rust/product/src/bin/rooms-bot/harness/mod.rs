@@ -1,6 +1,9 @@
-//! A coding harness as the bot sees it: an argument builder and a line
-//! parser. The turn runner owns the process, the deadline, and the kill, so
-//! an adapter is testable from recorded output with no process.
+//! The bot's side of a coding harness: the registry `--harness` names, a
+//! harness's invocation and the thread that speaks to its process, what a
+//! run may touch and load, and what a turn's work means once read. Each
+//! plug of the bot's own adapter runs through one harness here, beside the
+//! test stand-ins. The turn runner owns the process, the deadline, and the
+//! kill, so a thread is testable from recorded output with no process.
 pub(crate) mod acp;
 #[cfg(any(test, feature = "test-support"))]
 mod fake;

@@ -51,7 +51,7 @@ pub const commands = [_]types.Command{
         setting("harness", "HARNESS", "The coding agent to run: claude, codex, or pi. Claude Code and Codex run through their ACP adapters, claude-agent-acp and codex-acp, which must be on PATH and signed in on this machine (required the first time)"),
         setting("model", "MODEL", "The model the agent uses (the agent's own default when left out)"),
         setting("permission", "PERMISSION", "What the agent may do: safe keeps it to its own working directory and the bot's actions, full lets it do anything you can (safe unless set, and codex and pi need full)"),
-        setting("extensions", "EXTENSIONS", "What the agent loads of what you installed in it yourself, such as extensions, skills, and MCP servers: none runs the agent as it ships, installed loads them (none unless set, claude and codex take only none, and an ACP adapter takes only installed)"),
+        setting("extensions", "EXTENSIONS", "What the agent loads of what you installed in it yourself, such as extensions, skills, and MCP servers: none runs the agent as it ships, installed loads them (none unless set, claude takes installed only with --permission full, and codex and pi take either)"),
         setting("watch-detail", "WATCH_DETAIL", "What each turn's card shows every reader: outline shows what the agent did one title to a step, full adds each step's commands, diffs, and results (outline unless set)"),
         setting("deadline", "DEADLINE", "Seconds one reply may take before it is stopped, from 1 up to a day (600 unless set)"),
         setting("glowcap", "GLOWCAP", "Path of the glowcap program the agent runs, when this one was not installed as a package"),

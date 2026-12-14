@@ -2,7 +2,7 @@
 //! client's capabilities and MCP servers, the adapter's state as written,
 //! a child session's updates, and the adapter's own questions.
 use super::*;
-use crate::bot::adapter::published::{Launch, Published};
+use crate::bot::adapter::published::{Launch, MODE_IS_THE_OPERATORS, Published, UPDATE_THE_ADAPTER};
 
 /// A plug that relays MCP servers makes the agent offer stdio servers, and
 /// the session it opens carries the client's capabilities and servers.
@@ -168,7 +168,8 @@ fn a_withdrawn_question_is_withdrawn_from_the_client() {
 
 /// Behind a plug that reports the harness's state, one prompt makes one
 /// `running` state, the harness's own: the published adapter echoes the
-/// prompt, answers it, then reports that it runs.
+/// prompt, answers it, then reports that it runs. The permission mode the
+/// session opened in is neither shown to the client nor changed by it.
 #[test]
 fn a_prompt_to_a_published_adapter_reports_running_once() {
 	let mut agent = Agent::new(
@@ -178,6 +179,7 @@ fn a_prompt_to_a_published_adapter_reports_running_once() {
 			env: Vec::new(),
 			prepare: Vec::new(),
 			mode: "bypassPermissions",
+			withheld: UPDATE_THE_ADAPTER,
 			meta: None,
 			servers: true,
 		})),
@@ -203,6 +205,17 @@ fn a_prompt_to_a_published_adapter_reports_running_once() {
 		json!({"sessionId": SESSION, "configOptions": [{"configId": "mode", "currentValue": "bypassPermissions"}]}),
 	)));
 	assert_eq!(opened[0]["result"]["sessionId"], SESSION);
+	assert_eq!(
+		opened[0]["result"]["configOptions"],
+		json!([]),
+		"the client is never offered the permission mode"
+	);
+	let set = json!({"sessionId": SESSION, "configId": "mode", "type": "id", "value": "default"});
+	let refused = agent.client(&request(9, "session/set_config_option", set));
+	assert!(refused.harness.is_empty(), "{:?}", refused.harness);
+	let refused = lines(&refused);
+	assert_eq!(refused[0]["id"], 9);
+	assert_eq!(refused[0]["error"]["message"], MODE_IS_THE_OPERATORS);
 
 	let mut said = lines(&agent.client(&prompt(2, "hi")));
 	let echo = json!({"sessionUpdate": "user_message", "messageId": "m",

@@ -67,15 +67,6 @@ impl super::Harness for FakeAcp {
 	}
 }
 
-/// Why a `safe` run of the agent behind `name` is refused: it reads outside
-/// its working directory without asking.
-pub(crate) fn unconfined(name: &str) -> String {
-	format!(
-		"the agent behind {name} reads outside its working directory without asking, so the bot cannot hold it \
-		 there. Use --permission full, in a container or as a separate user if the machine matters"
-	)
-}
-
 /// Why the stand-in refuses a run that loads nothing installed: an ACP
 /// adapter runs its agent with whatever the agent's home installs.
 #[cfg(any(test, feature = "test-support"))]

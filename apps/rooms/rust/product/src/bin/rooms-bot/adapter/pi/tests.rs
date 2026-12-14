@@ -2,7 +2,7 @@
 //! and how each recording reads in the profile's terms.
 use super::*;
 use crate::bot::{
-	adapter::plug::{System, SystemMode},
+	adapter::plug::{NO_SERVERS, System, SystemMode},
 	harness::{Extensions, Permission, Prepare, Scanner},
 };
 use serde_json::json;
@@ -288,6 +288,24 @@ fn a_check_in_runs_pi_with_nothing_but_its_system_prompt() {
 	expected.extend(NOTHING_INSTALLED.map(str::to_owned));
 	assert_eq!(words(&start), expected);
 	assert!(start.prepare.is_empty() && start.env.is_empty());
+}
+
+/// A check-in cannot hold a session to continue or an MCP server, so it
+/// refuses both before Pi starts.
+#[test]
+fn a_check_in_refuses_a_session_to_continue_and_any_server() {
+	let mut check_in = Pi::new(
+		Options {
+			check_in: true,
+			..options(Extensions::Installed)
+		},
+		None,
+	);
+	let resumed = check_in.start(&open(Some(SESSION))).unwrap_err();
+	assert_eq!(resumed, Refusal::new(rpc::INVALID_PARAMS, start::FRESH_CHECK_IN));
+	let servers = json!([{"name": "glowcap_rooms", "command": "/opt/glowcap", "args": []}]);
+	let served = check_in.start(&Open { servers, ..open(None) }).unwrap_err();
+	assert_eq!(served, Refusal::new(rpc::INVALID_PARAMS, NO_SERVERS));
 }
 
 /// Recorded with a second prompt sent while the first one's command ran.

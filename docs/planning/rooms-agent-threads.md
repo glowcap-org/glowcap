@@ -132,9 +132,9 @@ conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
    and `$/cancel_request` withdraws it. The bot shares one reference by a
    secret it keeps, which lists each open turn at operate, and writes its
    link to `operator.link` for the operator to add under Settings, where
-   the workspace keeps it as a bot row of its own. A `safe` run
-   stays refused for the published adapters until one asks before it reads
-   outside its working directory.
+   the workspace keeps it as a bot row of its own. Of the published
+   adapters, only Claude Code's plug holds a `safe` run (step 8), because
+   Codex's sandbox confines writes and not reads.
 4. **The thread kind.** A live object holds the thread's harness, its
    settings, its context use, and its commands, and each turn's head links
    it. The page draws it as the dialog's head and foot. A setting changes

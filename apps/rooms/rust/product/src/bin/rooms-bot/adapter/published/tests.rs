@@ -18,6 +18,7 @@ fn launch() -> Launch {
 		env: vec![("BASH_DEFAULT_TIMEOUT_MS".into(), "1000".into())],
 		prepare: vec![Prepare::Dir("/s".into())],
 		mode: ASKED,
+		withheld: UPDATE_THE_ADAPTER,
 		meta: None,
 		servers: true,
 	}
@@ -27,10 +28,26 @@ fn plug() -> Published {
 	Published::new(Ok(launch()))
 }
 
+/// The permission mode as the adapter reports it, current in `current`.
+fn mode(current: &str) -> Value {
+	json!({"configId": "mode", "name": "Mode", "type": "select", "currentValue": current,
+		"options": [{"value": "default", "name": "Default"}, {"value": ASKED, "name": "Bypass"}]})
+}
+
+/// A setting the relay hands on, current in `current`.
+fn model(current: &str) -> Value {
+	json!({"configId": "model", "name": "Model", "type": "select", "currentValue": current,
+		"options": [{"value": "fast", "name": "Fast"}, {"value": "deep", "name": "Deep"}]})
+}
+
 /// The session's settings as the adapter reports them, in mode `current`.
 fn modes(current: &str) -> Value {
-	json!([{"configId": "mode", "name": "Mode", "type": "select", "currentValue": current,
-		"options": [{"value": "default", "name": "Default"}, {"value": ASKED, "name": "Bypass"}]}])
+	json!([mode(current), model("fast")])
+}
+
+/// The session's settings as the relay hands them on: all but the mode.
+fn handed_on() -> Value {
+	json!([model("fast")])
 }
 
 /// The adapter's answer that opened session `SESSION` in the mode asked.
@@ -103,7 +120,7 @@ fn opened_with(initialized: Value) -> (Published, Value) {
 		events,
 		[Event::Opened {
 			session: SESSION.into(),
-			options: modes(ASKED)
+			options: handed_on()
 		}]
 	);
 	(plug, lines[0].clone())
@@ -194,18 +211,20 @@ fn a_prompt_steers_only_where_the_adapter_offers_it() {
 	assert_eq!(sent[0]["params"].get("delivery"), None);
 }
 
-/// Settings changes become the session's settings, an announced child
-/// session's updates keep its id, and an update of a session never
-/// announced is dropped.
+/// Settings changes become the session's settings without the mode, an
+/// announced child session's updates keep its id, and an update of a
+/// session never announced is dropped.
 #[test]
 fn updates_pass_on_by_the_session_they_name() {
 	let mut plug = opened();
-	let options = json!([{"id": "model"}]);
 	let changed = update(
 		SESSION,
-		json!({"sessionUpdate": "config_option_update", "configOptions": options}),
+		json!({"sessionUpdate": "config_option_update", "configOptions": [mode("default"), model("deep")]}),
 	);
-	assert_eq!(read(&mut plug, changed).events, [Event::Options(options)]);
+	assert_eq!(
+		read(&mut plug, changed).events,
+		[Event::Options(json!([model("deep")]))]
+	);
 	let announced = json!({"sessionUpdate": "subagent_update", "sessionId": "child", "status": "running"});
 	assert_eq!(
 		read(&mut plug, update(SESSION, announced.clone())).events,
@@ -336,7 +355,8 @@ fn a_withdrawn_request_leaves_the_client() {
 	assert_eq!(read(&mut plug, cancel(json!(9))), Out::default());
 }
 
-/// A setting change settles on the adapter's answer.
+/// A setting change settles on the adapter's answer, whose settings pass
+/// on without the mode.
 #[test]
 fn a_setting_change_settles_on_its_answer() {
 	let mut plug = opened();
@@ -345,10 +365,10 @@ fn a_setting_change_settles_on_its_answer() {
 		sent[0]["params"],
 		json!({"sessionId": SESSION, "configId": "model", "type": "id", "value": "deep"})
 	);
-	let options = json!([{"id": "model", "currentValue": "deep"}]);
+	let options = json!([mode(ASKED), model("deep")]);
 	assert_eq!(
 		read(&mut plug, answer(2, json!({"configOptions": options}))).events,
-		[Event::Settled(4, Ok(options))]
+		[Event::Settled(4, Ok(json!([model("deep")])))]
 	);
 	let toggled = parsed(&plug.set(5, "fast", &json!(true)).unwrap().lines);
 	assert_eq!(
@@ -367,6 +387,21 @@ fn a_setting_change_settles_on_its_answer() {
 			Err(Refusal::new(rpc::INVALID_PARAMS, "no such value"))
 		)]
 	);
+}
+
+/// The permission mode is the launch's: a change to it is refused with who
+/// sets it, and nothing reaches the adapter.
+#[test]
+fn the_permission_mode_cannot_be_set_from_the_session() {
+	let mut plug = opened();
+	for value in [json!("default"), json!(ASKED)] {
+		assert_eq!(
+			plug.set(4, "mode", &value),
+			Err(Refusal::new(rpc::INVALID_PARAMS, MODE_IS_THE_OPERATORS))
+		);
+	}
+	let next = parsed(&plug.prompt(7, "x").lines);
+	assert_eq!(next[0]["id"], 2, "no request was written for the mode");
 }
 
 /// A cancel stops the work under way. A close cancels it and closes the

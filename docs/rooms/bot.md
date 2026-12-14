@@ -391,7 +391,7 @@ The bot refuses a combination it cannot enforce before it serves, so no agent ru
 | `codex` | Refused. Codex's sandbox limits where it writes but not what it reads, so it could read the bot's session link. | Allowed. With `--extensions none` it needs a Codex sign-in the bot can find through `HOME` or `CODEX_HOME`. |
 | `pi` | Refused. Pi has no sandbox or approval mode. | Allowed. |
 
-The bot gives the agent its instructions as the session's system prompt, after the agent's own. The bot's adapter opens Claude Code's and Codex's sessions in the mode your permission asks for: `default` for a `safe` Claude Code, `bypassPermissions` for a `full` one, and `agent-full-access` for Codex. A turn whose adapter reports another mode fails before the agent works, and `bot.log` names both modes.
+The bot gives the agent its instructions as the session's system prompt, after the agent's own. The bot's adapter opens Claude Code's and Codex's sessions in the [permission mode](acp-conformance.md#what-the-bot-asks-of-a-published-adapter) your `--permission` asks for. A turn whose adapter reports another mode fails before the agent works, and `bot.log` names both modes and what you can do.
 
 So a first run with `--harness codex` or `--harness pi` also needs `--permission full`. With `--extensions none`, Claude Code runs with its safe mode on, which drops your hooks, MCP servers, plugins, and instruction files and keeps your sign-in. It reads settings only from your user settings, and a safe run may not write a `.claude` directory in its working directory, so the agent cannot change what a later run allows. A safe Claude bot also refuses a `glowcap` path or a bot directory that holds any of `()*?[]{}\!#`, because a permission rule reads those as pattern syntax and would reach past the path.
 
@@ -399,7 +399,8 @@ For a `safe` Claude agent, the bot sets these limits when it opens the session, 
 
 - The agent has four tools: reading, writing, and editing files, and a shell.
 - The file tools can read and write under its working directory and its home. With a shared working directory, they can also read the current conversation's attachment inbox.
-- The shell runs only a command that starts with the bot's `glowcap` and one of the bot's own commands.
+- The shell runs a command that starts with the bot's `glowcap` and one of the bot's own commands. Claude Code also runs its own read-only commands, such as `ls` and `cat`, on the files the file tools can read, and `echo`, which can print a variable of the agent's environment.
+- The agent runs none of Claude Code's slash commands, because they change its settings and its permission mode.
 
 The shell limit matches only how a command starts, so what else the command may carry is up to Claude Code.
 
@@ -407,7 +408,7 @@ The bot speaks ACP version 2, which the protocol publishes as a beta, and a turn
 
 The agent's process stays between a conversation's turns, so the next turn continues the same session without starting the agent again. Stop, or a pause of the bot's access, cancels the agent's work, and the process stays for the next turn when the agent stops within a few seconds. The bot closes the session and ends the process when it shuts down, when the conversation has been quiet a while, or when too many conversations' processes wait. An agent that crashed is started again on the next turn and resumes the session.
 
-A turn's card shows the agent's session as a chip under the turn's title, which says how full the agent's context is. The chip opens the session, whose head shows the agent's harness and settings, such as its model, as the agent last reported them. Any member of the conversation changes a setting there: a setting with choices opens a menu of them, and one that is on or off turns over when pressed. The session shows the new value once the agent accepts it, and says why beside the settings when the agent refuses.
+A turn's card shows the agent's session as a chip under the turn's title, which says how full the agent's context is. The chip opens the session, whose head shows the agent's harness and settings, such as its model, as the agent last reported them. Any member of the conversation changes a setting there: a setting with choices opens a menu of them, and one that is on or off turns over when pressed. The permission mode is not among them, because your `--permission` sets it and the session neither shows nor changes it. The session shows the new value once the agent accepts it, and says why beside the settings when the agent refuses.
 
 The agent may ask before it acts, or ask a question. A `full` bot allows each action the agent asks about. Any other action waits as an approval in the turn's card for you, the operator, and the person who asked cannot answer it. A question appears in the turn's card, where whoever asked the work answers with one of its choices, a line of text, or **Decline**, and the answer is posted in the session. The bot declines a question nobody answers within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/runner/thread.rs REQUEST_WAIT seconds -->300 seconds<!-- /value -->, and a question in a form the card cannot show, such as several fields or a link to open. Stop declines every question and approval still waiting.
 

@@ -91,12 +91,12 @@ fn a_run_a_plug_cannot_hold_is_refused_before_any_turn() {
 			"{name}"
 		);
 	}
-	for name in ["codex", "pi"] {
+	for name in ["claude", "codex", "pi"] {
 		let refused = supports(name, Permission::Safe, Extensions::Installed).unwrap_err();
 		assert!(refused.contains("--permission full"), "{name}: {refused}");
 	}
 	let refused = supports("claude", Permission::Safe, Extensions::Installed).unwrap_err();
-	assert!(refused.contains("claude-agent-acp"), "{refused}");
+	assert!(refused.contains("--extensions none"), "{refused}");
 	use std::os::unix::ffi::OsStrExt;
 	let binary = Path::new(std::ffi::OsStr::from_bytes(b"/bot/\xff"));
 	for plug in PlugName::ALL {

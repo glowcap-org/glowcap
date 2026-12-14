@@ -8,12 +8,18 @@
 //! because Claude Code then reads whatever that home installs.
 //!
 //! A safe run holds each tool to the bot's directories with permission
-//! rules, and a full run skips Claude Code's permission checks. A check-in
-//! runs with no tools and saves no session. The adapter takes these through
-//! `_meta.claudeCode.options`, which it hands to Claude Code's SDK, and the
-//! permission mode through the session's `mode` setting.
-use super::{Options, published::Launch};
-use crate::bot::harness::{Extensions, Permission, acp};
+//! rules, and a full run skips Claude Code's permission checks. A safe run
+//! and a check-in also tell Claude Code it may never skip them, and run none
+//! of its slash commands, which change its settings and its permission mode
+//! without a tool. A check-in runs with no tools and no browser, reads only
+//! the operator's user settings, and saves no session. The adapter takes these
+//! through `_meta.claudeCode.options`, which it hands to Claude Code's SDK,
+//! and the permission mode through the session's `mode` setting.
+use super::{
+	Options,
+	published::{Launch, UPDATE_THE_ADAPTER},
+};
+use crate::bot::harness::{Extensions, Permission};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -30,6 +36,15 @@ const SAFE_DENIED: [&str; 2] = ["Write(./.claude/**)", "Edit(./.claude/**)"];
 /// that skips every check.
 const ASKS: &str = "default";
 const SKIPS: &str = "bypassPermissions";
+
+/// What the operator can do when the adapter withholds the mode that skips
+/// every check. For the other mode it is [`UPDATE_THE_ADAPTER`].
+const SKIPS_WITHHELD: &str = "Claude Code skips permission checks only for a user other than root, and only when \
+	its settings allow that mode, so run the bot as another user or allow the mode";
+
+/// Why a run that loads what its operator installed must be full.
+const INSTALLED_IS_FULL: &str = "a run that loads what its operator installed reads that configuration, which a \
+	safe run cannot hold. Use --extensions none or --permission full";
 
 /// Characters a permission rule reads as more than a path: parentheses end
 /// the rule, and the rest are pattern syntax that widens it, so a home at
@@ -75,7 +90,7 @@ fn safe_rules(glowcap: &str, home: &str, inbox: Option<&Path>) -> Vec<String> {
 /// a bot whose home is `home` and whose actions run `glowcap`.
 pub fn supports(permission: Permission, extensions: Extensions, home: &Path, glowcap: &Path) -> Result<(), String> {
 	if extensions == Extensions::Installed && permission == Permission::Safe {
-		return Err(acp::unconfined(PROGRAM));
+		return Err(INSTALLED_IS_FULL.into());
 	}
 	if permission == Permission::Safe {
 		rule_path("glowcap path", glowcap)?;
@@ -96,17 +111,24 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 		env: env.clone(),
 		prepare: Vec::new(),
 		mode,
+		withheld: if mode == SKIPS {
+			SKIPS_WITHHELD
+		} else {
+			UPDATE_THE_ADAPTER
+		},
 		meta: meta.map(|options| json!({"claudeCode": {"options": options}})),
 		servers,
 	};
 	if options.check_in {
 		let check_in = json!({"tools": [], "persistSession": false, "strictMcpConfig": true,
-			"settings": {"disableAllHooks": true}, "permissionPrompts": "none", "extraArgs": {"safe-mode": null}});
+			"settings": {"disableAllHooks": true}, "settingSources": ["user"], "permissionPrompts": "none",
+			"allowDangerouslySkipPermissions": false, "extraArgs": {"safe-mode": null,
+			"disable-slash-commands": null, "no-chrome": null, "restricted": null}});
 		return Ok(launch(ASKS, Some(check_in), false));
 	}
 	match (options.extensions, options.permission) {
 		(Extensions::Installed, Permission::Full) => Ok(launch(SKIPS, None, true)),
-		(Extensions::Installed, Permission::Safe) => Err(acp::unconfined(PROGRAM)),
+		(Extensions::Installed, Permission::Safe) => Err(INSTALLED_IS_FULL.into()),
 		(Extensions::None, Permission::Full) => {
 			let bare = json!({"settingSources": ["user"], "extraArgs": {"safe-mode": null}});
 			Ok(launch(SKIPS, Some(bare), false))
@@ -122,7 +144,8 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 				options.inbox.as_deref(),
 			);
 			let safe = json!({"tools": SAFE_TOOLS, "allowedTools": rules, "disallowedTools": SAFE_DENIED,
-				"settingSources": ["user"], "permissionPrompts": "none", "extraArgs": {"safe-mode": null}});
+				"settingSources": ["user"], "permissionPrompts": "none", "allowDangerouslySkipPermissions": false,
+				"extraArgs": {"safe-mode": null, "disable-slash-commands": null}});
 			Ok(launch(ASKS, Some(safe), false))
 		}
 	}

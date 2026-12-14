@@ -7,7 +7,9 @@
 //!
 //! An adapter skips a setting it refuses at open without an error, so the
 //! session opens only when its answer reports the permission mode the
-//! launch asked for as current.
+//! launch asked for as current. The mode is the launch's alone: the relay
+//! refuses to change it and leaves it out of every report of settings it
+//! hands on, so no reader of the session is offered it.
 //!
 //! The adapter's echo of a prompt says the prompt joined the work, as
 //! [`echoes`] ties it. The agent writes an echo of its own, so the
@@ -16,7 +18,7 @@
 //! announced keeps that session's id.
 mod echoes;
 
-use super::plug::{Event, Open, Out, Plug, Start, Stop};
+use super::plug::{Event, NO_SERVERS, Open, Out, Plug, Start, Stop};
 use super::plug::{System, SystemMode};
 use crate::bot::harness::{
 	Prepare, Skipped,
@@ -40,10 +42,6 @@ use std::{
 /// request past them is refused at once.
 const MAX_ASKS: usize = 256;
 
-/// Why a session given MCP servers is refused by an adapter that starts
-/// none.
-pub const NO_SERVERS: &str = "the adapter starts no MCP servers";
-
 /// How one agent's published adapter runs and opens its session, which the
 /// agent's own module builds from the adapter's options.
 #[derive(Debug, PartialEq)]
@@ -57,6 +55,9 @@ pub struct Launch {
 	/// The value of the session's `mode` setting, which the request asks for
 	/// and the answer must report as current.
 	pub mode: &'static str,
+	/// What the operator can do when the answer does not report `mode` as
+	/// current, as one sentence.
+	pub withheld: &'static str,
 	/// The session request's `_meta`, for what the adapter takes nowhere
 	/// else.
 	pub meta: Option<Value>,
@@ -67,11 +68,33 @@ pub struct Launch {
 /// The `configId` of the setting that holds an adapter's permission mode.
 const MODE: &str = "mode";
 
+/// What the operator can do when an adapter does not report the mode a
+/// launch asks for and the launch knows no other cause.
+pub const UPDATE_THE_ADAPTER: &str = "Update the adapter to a version that offers this mode";
+
+/// Why a session's permission mode cannot change once it opens.
+pub const MODE_IS_THE_OPERATORS: &str =
+	"the bot's operator sets the permission mode with --permission, so the session cannot change it";
+
 /// Why a session cannot open when its answer reports a mode other than the
-/// one asked.
-fn unconfirmed(asked: &str, reported: Option<&str>) -> String {
+/// one asked, ending with what the operator can do.
+fn unconfirmed(asked: &str, reported: Option<&str>, withheld: &str) -> String {
 	let reported = reported.map_or_else(|| "no mode".to_owned(), |mode| format!("mode {mode}"));
-	format!("the session asked for mode {asked}, and the adapter reports {reported}")
+	format!("the session asked for mode {asked}, and the adapter reports {reported}. {withheld}")
+}
+
+/// The settings `options` reports, without the permission mode, which no
+/// reader of the session is offered.
+fn offered(options: Value) -> Value {
+	match options {
+		Value::Array(options) => Value::Array(
+			options
+				.into_iter()
+				.filter(|option| str_at(option, "/configId") != Some(MODE))
+				.collect(),
+		),
+		other => other,
+	}
 }
 
 pub struct Published {
@@ -101,10 +124,12 @@ enum Stage {
 	Fresh,
 	/// `initialize` is in flight, and the session waits to open.
 	Initializing(Pending),
-	/// The session request is in flight, asking for `mode`.
+	/// The session request is in flight, asking for `mode`, and `withheld`
+	/// says what the operator can do when the answer does not report it.
 	Opening {
 		resume: Option<String>,
 		mode: &'static str,
+		withheld: &'static str,
 	},
 	Open {
 		session: String,
@@ -208,8 +233,8 @@ impl Published {
 		if servers && !self.offers.stdio {
 			return refused(rpc::INVALID_PARAMS, NO_SERVERS);
 		}
-		let (mode, meta) = match &self.launch {
-			Ok(launch) => (launch.mode, launch.meta.clone()),
+		let (mode, withheld, meta) = match &self.launch {
+			Ok(launch) => (launch.mode, launch.withheld, launch.meta.clone()),
 			Err(reason) => return refused(rpc::INVALID_PARAMS, reason),
 		};
 		let mut params = json!({"cwd": pending.cwd, "mcpServers": pending.servers,
@@ -231,14 +256,16 @@ impl Published {
 		self.stage = Stage::Opening {
 			resume: pending.resume,
 			mode,
+			withheld,
 		};
 		Out::lines([line])
 	}
 
 	/// The adapter answered the session request. The session opens when
-	/// the answer reports the mode asked for as current.
+	/// the answer reports the mode asked for as current, and the settings it
+	/// reports pass on without the mode.
 	fn opened(&mut self, outcome: Result<Value, Refusal>) -> Out {
-		let Stage::Opening { resume, mode } = std::mem::replace(&mut self.stage, Stage::Closed) else {
+		let Stage::Opening { resume, mode, withheld } = std::mem::replace(&mut self.stage, Stage::Closed) else {
 			return Out::default();
 		};
 		let opened = match outcome {
@@ -258,13 +285,16 @@ impl Published {
 		let reported = reported.and_then(|option| str_at(option, "/currentValue"));
 		if reported != Some(mode) {
 			// The adapter holds a session the relay will not use.
-			let refusal = Refusal::new(rpc::INVALID_PARAMS, unconfirmed(mode, reported));
+			let refusal = Refusal::new(rpc::INVALID_PARAMS, unconfirmed(mode, reported, withheld));
 			return Out::events([Event::NotOpened(refusal)]);
 		}
 		self.stage = Stage::Open {
 			session: session.clone(),
 		};
-		Out::events([Event::Opened { session, options }])
+		Out::events([Event::Opened {
+			session,
+			options: offered(options),
+		}])
 	}
 
 	/// The adapter answered the close. Work still under way ended cancelled,
@@ -291,7 +321,7 @@ impl Published {
 			// the agent lets the adapter's process go once the close settles.
 			Some(Waiting::Close) => self.closed(),
 			Some(Waiting::Set(token)) => {
-				let outcome = outcome.map(|set| set.get("configOptions").cloned().unwrap_or(Value::Null));
+				let outcome = outcome.map(|set| offered(set.get("configOptions").cloned().unwrap_or(Value::Null)));
 				Out::events([Event::Settled(token, outcome)])
 			}
 			Some(Waiting::Prompt) => {
@@ -399,7 +429,7 @@ impl Published {
 				Out::events([Event::State(update)])
 			}
 			Some("config_option_update") if update.get("configOptions").is_some() => {
-				Out::events(update.get("configOptions").cloned().map(Event::Options))
+				Out::events(update.get("configOptions").cloned().map(offered).map(Event::Options))
 			}
 			Some("subagent_update") => {
 				self.announced(&update);
@@ -508,7 +538,11 @@ impl Plug for Published {
 		out
 	}
 
+	/// The permission mode is refused before anything reaches the adapter.
 	fn set(&mut self, token: u64, config: &str, value: &Value) -> Result<Out, Refusal> {
+		if config == MODE {
+			return Err(Refusal::new(rpc::INVALID_PARAMS, MODE_IS_THE_OPERATORS));
+		}
 		let Some(session) = self.session() else {
 			return Err(Refusal::new(rpc::INVALID_REQUEST, "no session is open"));
 		};

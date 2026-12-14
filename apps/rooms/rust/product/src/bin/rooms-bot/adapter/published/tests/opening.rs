@@ -2,15 +2,16 @@
 //! and what it refuses, the mode it confirms, and the system prompt.
 use super::*;
 
-/// Each pinned adapter's answer to `initialize`, recorded offline.
+/// Each published adapter's answer to `initialize`, recorded from
+/// `claude-agent-acp` 0.117.1 and `codex-acp` 2.15.0.
 const RECORDED: [(&str, &str); 2] = [
 	(
 		"claude-agent-acp",
-		include_str!("../../../../../../tests/bot_harness/acp/claude-agent-acp-0.113.0.initialize.jsonl"),
+		include_str!("../../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.initialize.jsonl"),
 	),
 	(
 		"codex-acp",
-		include_str!("../../../../../../tests/bot_harness/acp/codex-acp-2.12.1.initialize.jsonl"),
+		include_str!("../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.initialize.jsonl"),
 	),
 ];
 
@@ -46,7 +47,7 @@ fn the_plug_initializes_then_opens_the_session() {
 		opened.events,
 		[Event::Opened {
 			session: SESSION.into(),
-			options: modes(ASKED)
+			options: handed_on()
 		}]
 	);
 }
@@ -70,7 +71,7 @@ fn a_resume_continues_the_session_asked_for() {
 		opened.events,
 		[Event::Opened {
 			session: SESSION.into(),
-			options: modes(ASKED)
+			options: handed_on()
 		}]
 	);
 
@@ -182,7 +183,9 @@ fn the_session_opens_only_in_the_mode_asked() {
 		refused.events,
 		[Event::NotOpened(Refusal::new(
 			rpc::INVALID_PARAMS,
-			"the session asked for mode bypassPermissions, and the adapter reports mode default"
+			format!(
+				"the session asked for mode bypassPermissions, and the adapter reports mode default. {UPDATE_THE_ADAPTER}"
+			)
 		))]
 	);
 	let mut plug = self::plug();
@@ -193,7 +196,9 @@ fn the_session_opens_only_in_the_mode_asked() {
 		silent.events,
 		[Event::NotOpened(Refusal::new(
 			rpc::INVALID_PARAMS,
-			"the session asked for mode bypassPermissions, and the adapter reports no mode"
+			format!(
+				"the session asked for mode bypassPermissions, and the adapter reports no mode. {UPDATE_THE_ADAPTER}"
+			)
 		))]
 	);
 }
@@ -228,11 +233,11 @@ fn a_system_prompt_that_replaces_the_agents_needs_the_adapters_offer() {
 	);
 }
 
-/// Each pinned adapter's recorded answer opens a session with the bot's
+/// The answer recorded from each adapter opens a session with the bot's
 /// instructions and the Rooms server. Neither offers prompt delivery, so a
 /// prompt while it works goes plain.
 #[test]
-fn each_pinned_adapter_opens_a_session_with_the_instructions_and_servers() {
+fn each_recorded_adapter_opens_a_session_with_the_instructions_and_servers() {
 	for (program, recorded) in RECORDED {
 		let answered: Value = serde_json::from_str(recorded).unwrap_or_else(|error| panic!("{program}: {error}"));
 		let mut plug = plug();

@@ -6,7 +6,10 @@
 //! A run that loads what its operator installed uses the operator's own
 //! home. Codex takes the bot's instructions after its own and runs no
 //! scheduled check-in, because its adapter cannot replace them.
-use super::{Options, published::Launch};
+use super::{
+	Options,
+	published::{Launch, UPDATE_THE_ADAPTER},
+};
 use crate::bot::harness::{Extensions, Permission, Prepare};
 use std::path::PathBuf;
 
@@ -61,6 +64,7 @@ pub fn launch(options: &Options, auth: Option<PathBuf>) -> Result<Launch, String
 		env: vec![("INITIAL_AGENT_MODE".into(), FULL_ACCESS.into())],
 		prepare: Vec::new(),
 		mode: FULL_ACCESS,
+		withheld: UPDATE_THE_ADAPTER,
 		meta: None,
 		servers: true,
 	};

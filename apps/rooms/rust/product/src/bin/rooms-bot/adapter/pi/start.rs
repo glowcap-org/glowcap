@@ -9,12 +9,13 @@
 //! the extension connects no installed server either.
 //!
 //! A check-in runs with no session, no tools, nothing installed, and its
-//! own system prompt in place of Pi's.
+//! own system prompt in place of Pi's, so it refuses a session to continue
+//! and any MCP server.
 use super::{NOTHING_INSTALLED, OPENING, command};
 use crate::bot::{
 	adapter::{
 		Options,
-		plug::{Open, Start, SystemMode},
+		plug::{NO_SERVERS, Open, Start, SystemMode},
 	},
 	harness::{
 		Extensions, Prepare,
@@ -46,6 +47,9 @@ const CHECK_IN: [&str; 6] = [
 	"--no-context-files",
 ];
 
+/// Why a check-in cannot continue a session.
+pub(super) const FRESH_CHECK_IN: &str = "a check-in opens a fresh session and continues none";
+
 /// How to start Pi for `open` under `options`, or why it cannot be.
 pub(super) fn start(options: &Options, open: &Open) -> Result<Start, Refusal> {
 	let invalid = |detail: &str| Refusal::new(rpc::INVALID_PARAMS, detail);
@@ -53,6 +57,12 @@ pub(super) fn start(options: &Options, open: &Open) -> Result<Start, Refusal> {
 	let mut args: Vec<OsString> = ["--mode", "rpc"].map(OsString::from).into();
 	let (mut env, mut prepare) = (Vec::new(), Vec::new());
 	if options.check_in {
+		if open.resume.is_some() {
+			return Err(invalid(FRESH_CHECK_IN));
+		}
+		if open.servers.as_array().is_some_and(|servers| !servers.is_empty()) {
+			return Err(invalid(NO_SERVERS));
+		}
 		args.extend(CHECK_IN.map(OsString::from));
 	} else {
 		let sessions = options

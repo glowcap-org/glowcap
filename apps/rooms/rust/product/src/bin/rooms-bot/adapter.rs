@@ -183,22 +183,23 @@ impl Options {
 /// Run the adapter `args` names until its client closes its input.
 pub async fn run(args: &[String]) -> Result<(), Error> {
 	let [name, options @ ..] = args else {
-		return Err(Error::Usage("adapter names its plug: pi, claude, or codex".into()));
+		let names: Vec<&str> = PlugName::ALL.map(PlugName::name).into();
+		return Err(Error::Usage(format!("adapter names its plug: {}", names.join(", "))));
 	};
 	let plug = PlugName::parse(name).ok_or_else(|| Error::Usage(format!("adapter has no plug named {name:?}")))?;
 	let options = Options::parse(options).map_err(Error::Usage)?;
 	match plug {
 		PlugName::Pi => {
 			let user_home = std::env::var_os("HOME").map(PathBuf::from);
-			io::serve(agent::Agent::new("pi", pi::Pi::new(options, user_home))).await
+			io::serve(agent::Agent::new(plug.name(), pi::Pi::new(options, user_home))).await
 		}
 		PlugName::Claude => {
 			let relay = published::Published::new(claude::launch(&options));
-			io::serve(agent::Agent::new("claude", relay)).await
+			io::serve(agent::Agent::new(plug.name(), relay)).await
 		}
 		PlugName::Codex => {
 			let relay = published::Published::new(codex::launch(&options, codex::sign_in()));
-			io::serve(agent::Agent::new("codex", relay)).await
+			io::serve(agent::Agent::new(plug.name(), relay)).await
 		}
 	}
 }

@@ -7,6 +7,9 @@ use crate::bot::harness::{Prepare, Skipped, acp::rpc::Refusal};
 use serde_json::Value;
 use std::{borrow::Cow, ffi::OsString, path::PathBuf};
 
+/// Why a session given MCP servers is refused by a run that starts none.
+pub const NO_SERVERS: &str = "the adapter starts no MCP servers";
+
 /// The session the client asked to open.
 pub struct Open {
 	/// The working directory the session runs in.
