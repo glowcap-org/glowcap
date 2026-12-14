@@ -255,7 +255,10 @@ export function Stream(
 	// A phone turned on its side or upright changes which region scrolls. The
 	// new one starts wherever the browser put it, which is no scroll of the
 	// reader's. A reader at the end is still at the end, and one reading
-	// earlier lines is put back on the line they were on.
+	// earlier lines is put back on the line they were on. When that line has
+	// left the log, or no scroll here ever said where they were, the page has
+	// no place to put back, so they arrive at the end as at a conversation
+	// they have not read.
 	//
 	// A layer that rises takes the reader's last scroll with it: the browser
 	// reports a scroll a frame later, and under the layer no scroll is heard.
@@ -280,7 +283,7 @@ export function Stream(
 			const by = kept && awayFrom(log.current, kept, mobile);
 			// A position owed was one in the region that scrolled before.
 			if (typeof owed.current === "number") owed.current = null;
-			if (by == null) keepLatestInView();
+			if (by == null) keepLatestInView(true);
 			else if (covered) owed.current = e.scrollTop + by;
 			else e.scrollTop += by;
 			lastTop.current = e.scrollTop;
