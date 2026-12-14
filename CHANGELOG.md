@@ -14,7 +14,7 @@ Releases before 0.1.7 are in the
 ### Added
 
 - Rooms bot operators can use `--workdir` to keep one project directory across rooms and DMs. Use `--session-scope bot` separately to carry the agent's session between conversations. Upgrade the bot, its Rooms session host, and the Rooms page together before enabling shared sessions. [Set up a shared agent](docs/rooms/bot.md#carry-one-agent-session)
-- Rooms bots offer their actions to full-permission Codex, Pi and ACP agents as an MCP server, run by `glowcap apps rooms bot mcp`. The tool list follows the current turn. A call acts only for the turn its client last listed, and each refusal names its cause. A turn the reader stopped acts no further. A call its client cancels while it waits never starts. [What a bot can do](docs/rooms/bot.md#what-it-can-do-in-rooms)
+- Rooms bots offer their actions to full-permission Codex, Pi and ACP agents as an MCP server, run by `glowcap apps rooms bot mcp`. The tool list follows the current turn. A call acts only for the turn its client last listed, and each refusal names its cause. A turn the reader stopped acts no further. A call its client cancels while it waits never starts, and one it cancels while it runs stops waiting and answers what its closing look found. [What a bot can do](docs/rooms/bot.md#what-it-can-do-in-rooms)
 
 ### Changed
 

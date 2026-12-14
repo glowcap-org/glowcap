@@ -15,10 +15,12 @@
 //! [`MAX_ACTIONS_PER_TURN`](super::actions::MAX_ACTIONS_PER_TURN) times
 //! however its agent is prompted.
 mod background;
+mod budget;
 mod direct;
 mod failure;
 mod reminders;
 mod tools;
+pub use budget::{Budget, CLAUDE_BASH_DEFAULT_MS, Curtail, Curtailed, Step, VERB_BUDGET_MS, curtailing};
 pub use tools::{call_tool, catalog};
 pub mod turn_file;
 mod verbs;
@@ -40,9 +42,7 @@ use serde_json::Value;
 use std::{
 	future::Future,
 	path::{Path, PathBuf},
-	time::Duration,
 };
-use tokio::time::{Instant, timeout_at};
 
 /// One verb a harness runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,115 +176,18 @@ pub fn turn_environment(
 	}
 	environment
 }
-/// How long a verb runs at most, from its own start: connecting, opening a
-/// `--dm`, sending, waiting, and keeping all draw from this one budget, and a
-/// verb that spends it prints what it knows and exits. It is below
-/// [`CLAUDE_BASH_DEFAULT_MS`], so a verb that keeps its budget prints before
-/// that harness ends it.
-pub const VERB_BUDGET_MS: u64 = 100_000;
-/// What a verb leaves of its budget for its last look at the session and its
-/// printed answer: every step before the look stops this long before the end.
-pub const SETTLE_TAIL_MS: u64 = 10_000;
-/// What a verb leaves of the turn after its budget, for the agent to read the
-/// answer and finish its reply.
-pub const SEND_RESERVE_MS: u64 = 30_000;
-/// The default foreground tool timeout the bot sets on every Claude run.
-pub const CLAUDE_BASH_DEFAULT_MS: u64 = 120_000;
-
-const _: () = assert!(SETTLE_TAIL_MS < VERB_BUDGET_MS);
-const _: () = assert!(VERB_BUDGET_MS < CLAUDE_BASH_DEFAULT_MS);
-
-/// A step of a verb that draws from its [`Budget`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-	/// Dialing the session and attaching.
-	Attach,
-	/// Reaching the conversation `--dm` names.
-	Open,
-	/// The call to the session: preparing, sending, waiting, and keeping.
-	Call,
-	/// The one look at the session that settles an action the call left open.
-	Look,
-}
-
-impl Step {
-	/// Whether a test armed this step's budget as spent.
-	fn spent(self) -> bool {
-		use fault::Fail;
-		fault::fails(match self {
-			Self::Attach => Fail::SpentAttach,
-			Self::Open => Fail::SpentOpen,
-			Self::Call => Fail::SpentCall,
-			Self::Look => Fail::SpentLook,
-		})
-	}
-}
-
-/// The one deadline of a verb. Every step but the look stops
-/// [`SETTLE_TAIL_MS`] before it, and the look and the close stop at it.
-#[derive(Clone, Copy, Debug)]
-pub struct Budget {
-	/// When the steps before the look stop.
-	main_end: Instant,
-	/// When the verb is spent.
-	end: Instant,
-	/// What the budget held at the start, in milliseconds.
-	held_ms: u64,
-}
-
-impl Budget {
-	/// The budget of a verb that starts now in a turn that ends at `ends`:
-	/// [`VERB_BUDGET_MS`], and what the turn has left less
-	/// [`SEND_RESERVE_MS`] when that is less.
-	fn starting(ends: Option<std::time::SystemTime>) -> Self {
-		let held_ms = match ends {
-			None => VERB_BUDGET_MS,
-			Some(ends) => ends
-				.duration_since(std::time::SystemTime::now())
-				.map_or(0, |left| left.as_millis() as u64)
-				.saturating_sub(SEND_RESERVE_MS)
-				.min(VERB_BUDGET_MS),
-		};
-		let end = Instant::now() + Duration::from_millis(held_ms);
-		let main_end = end.checked_sub(Duration::from_millis(SETTLE_TAIL_MS)).unwrap_or(end);
-		Self { main_end, end, held_ms }
-	}
-
-	/// Whether the budget held room for the tail and a step before it.
-	pub fn roomy(&self) -> bool {
-		self.held_ms > SETTLE_TAIL_MS
-	}
-
-	/// What the steps before the look have left, in milliseconds.
-	pub fn main_ms(&self) -> u64 {
-		self.main_end.saturating_duration_since(Instant::now()).as_millis() as u64
-	}
-
-	/// Run `work` as `step`, or none when the budget ends first. A test can arm
-	/// a step as spent, and then `work` is never polled.
-	pub async fn within<T>(&self, step: Step, work: impl Future<Output = T>) -> Option<T> {
-		if step.spent() {
-			return None;
-		}
-		let until = if step == Step::Look { self.end } else { self.main_end };
-		timeout_at(until, work).await.ok()
-	}
-
-	/// Run `work` until the budget is spent, with no step to arm.
-	pub async fn until_spent<T>(&self, work: impl Future<Output = T>) -> Option<T> {
-		timeout_at(self.end, work).await.ok()
-	}
-}
-
 /// How a verb reached its turn.
-#[derive(Clone, Copy)]
 pub enum Entry<'a> {
 	/// The agent ran a shell command. It runs in the agent's own current
 	/// directory and, for a shared agent, names its turn by route token.
 	Command,
 	/// The agent called an MCP tool. `listed` is the generation this server
-	/// last listed during a live turn, if it has.
-	Tool { listed: Option<&'a str> },
+	/// last listed during a live turn, if it has, and `curtailed` says when its
+	/// client stops waiting for the call.
+	Tool {
+		listed: Option<&'a str>,
+		curtailed: Curtailed,
+	},
 }
 
 /// The turn a verb runs in.
@@ -369,7 +272,7 @@ impl Turn {
 				let bot = read(TURN_BOT).ok_or_else(routed)?;
 				(bot, turn_file::Current::read()?.ok_or_else(routed)?)
 			}
-			Entry::Tool { listed } => tools::admitted(verb, listed)?,
+			Entry::Tool { listed, .. } => tools::admitted(verb, listed)?,
 		};
 		let conversation = match &current.route {
 			Some(route) => {
@@ -387,16 +290,24 @@ impl Turn {
 				.and_then(|value| value.into_string().ok())
 				.ok_or_else(routed)?,
 		};
+		let mut budget = Budget::starting(current.deadline());
+		let by_tool = match entry {
+			Entry::Command => false,
+			Entry::Tool { curtailed, .. } => {
+				budget = budget.curtailed_by(curtailed);
+				true
+			}
+		};
 		Ok(Self {
 			bot: bot.into(),
 			conversation,
 			id: TurnId(current.id),
 			place: current.place,
-			budget: Budget::starting(current.deadline()),
+			budget,
 			workdir: current.workdir,
 			shared_route: current.route,
 			private_scope: None,
-			by_tool: matches!(entry, Entry::Tool { .. }),
+			by_tool,
 		})
 	}
 
@@ -560,7 +471,7 @@ fn required<'a>(request: &'a Request, flag: &str) -> Result<&'a str, Error> {
 
 /// The scope `conversation` holds for this access now: the grant and the
 /// route a post there takes.
-async fn held(live: &Live, conversation: &str, budget: Budget) -> Result<Scope, Error> {
+async fn held(live: &Live, conversation: &str, budget: &Budget) -> Result<Scope, Error> {
 	let snapshot = budget
 		.within(Step::Call, live.view.posting_snapshot())
 		.await
@@ -591,12 +502,12 @@ where
 	F: FnOnce(std::rc::Rc<Live>) -> Fut,
 	Fut: std::future::Future<Output = Result<Value, Error>>,
 {
-	with_bot_view(&turn.bot, turn.budget, turn.private_scope.clone(), action).await
+	with_bot_view(&turn.bot, &turn.budget, turn.private_scope.clone(), action).await
 }
 
 async fn with_bot_view<F, Fut>(
 	dir: &std::path::Path,
-	budget: Budget,
+	budget: &Budget,
 	scope: Option<super::rooms::Scope>,
 	action: F,
 ) -> Result<Value, Error>

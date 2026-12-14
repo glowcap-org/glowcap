@@ -1,5 +1,6 @@
-//! A conversation agent's MCP tools act in its own conversation, and each
-//! tool enforces exactly the arguments its schema requires.
+//! A conversation agent's MCP tools act in its own conversation, each tool
+//! enforces exactly the arguments its schema requires, and a call its client
+//! cancels stops waiting.
 use super::captp::World;
 use super::mcp::Client;
 use super::rig::eventually;
@@ -70,6 +71,41 @@ fn a_conversation_agent_lists_and_calls_its_tools_in_its_own_conversation() {
 	client.finish();
 	release(&world);
 	world.stopped(bot);
+	world.finish();
+}
+
+/// A client that cancels the call that runs ends its wait. The bot fault
+/// `hold-note` holds the call after its claim and before it sends, and
+/// nothing here writes `note-go`, so the reply comes only because the cancel
+/// ended the wait. The line was never sent, and the reply says the action is
+/// not known to have posted.
+#[test]
+fn a_cancelled_tool_call_stops_waiting_and_answers_without_sending() {
+	let world = World::new("bot-cancelled-tool");
+	let bot = world.serve();
+	let (file, conversation) = held_turn(&world);
+	let mut client = Client::start_in_at(&world.rig.dir, &file, &conversation, "hold-note");
+	client.request("tools/list", json!({}));
+	let call = client.send(
+		"tools/call",
+		json!({"name":"say","arguments":{"text":"cancelled before it was said"}}),
+	);
+	eventually("the call to hold its claim", || {
+		world.rig.dir.join("note-held").exists().then_some(())
+	});
+	client.notify("notifications/cancelled", json!({"requestId": call}));
+	let answered = client.result(call);
+	assert_eq!(answered["isError"], false, "{answered}");
+	let line: Value = serde_json::from_str(text(&answered)).unwrap();
+	assert_eq!(line["settling"], "bot", "the bot settles what the call left: {line}");
+	client.finish();
+	release(&world);
+	world.stopped(bot);
+	assert_eq!(
+		world.count("direct", "cancelled before it was said"),
+		0,
+		"the cancelled call never sent"
+	);
 	world.finish();
 }
 

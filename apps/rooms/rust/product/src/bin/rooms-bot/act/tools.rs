@@ -1,7 +1,7 @@
 //! Present only the current turn's Rooms verbs to a tool client. A tool
 //! server remembers the generation it last listed, and a call acts only for
 //! that generation. A shared route token stays local.
-use super::{Entry, Error, Request, Turn, Verb, perform, turn_file::Current};
+use super::{Curtailed, Entry, Error, Request, Turn, Verb, perform, turn_file::Current};
 use crate::bot::Declined;
 use serde_json::{Value, json};
 
@@ -229,8 +229,9 @@ pub(super) fn admitted(verb: Verb, listed: Option<&str>) -> Result<(std::ffi::Os
 }
 
 /// Run the tool `name` for the generation this server `listed`, if it has
-/// listed one for a live turn.
-pub async fn call_tool(name: &str, args: &Value, listed: Option<&str>) -> Result<Value, Error> {
+/// listed one for a live turn. The call stops waiting when `curtailed` is set
+/// and answers what its closing look found.
+pub async fn call_tool(name: &str, args: &Value, listed: Option<&str>, curtailed: Curtailed) -> Result<Value, Error> {
 	let verb = Verb::named(name).ok_or_else(|| Error::Usage(format!("{name} is not a Rooms tool")))?;
 	let mut request = Request::tool(name);
 	let arguments = args
@@ -257,7 +258,7 @@ pub async fn call_tool(name: &str, args: &Value, listed: Option<&str>) -> Result
 			request.named.insert(key.clone(), vec![value.to_owned()]);
 		}
 	}
-	let turn = Turn::current(&request, verb, Entry::Tool { listed })?;
+	let turn = Turn::current(&request, verb, Entry::Tool { listed, curtailed })?;
 	let reply = perform(verb, &request, turn).await;
 	// A look that fails leaves the outcome as unknown as a turn that changed.
 	let same = Current::read()
@@ -281,12 +282,12 @@ fn closing(reply: Result<Value, Error>, same: bool) -> Result<Value, Error> {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use super::{super::curtailing, *};
 	use crate::bot::{ledger::TurnId, rooms::Spot};
 	use std::time::Duration;
 
 	async fn refusal(name: &str, args: Value) -> String {
-		match call_tool(name, &args, Some("listed")).await {
+		match call_tool(name, &args, Some("listed"), curtailing().1).await {
 			Err(Error::Usage(line)) => line,
 			other => panic!("expected a refusal, got {other:?}"),
 		}

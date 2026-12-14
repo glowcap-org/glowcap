@@ -32,7 +32,7 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 		}
 	}
 	with_view(turn, |live| async move {
-		let scope = held(&live, &turn.conversation, turn.budget).await?;
+		let scope = held(&live, &turn.conversation, &turn.budget).await?;
 		turn.require_running()?;
 		match verb {
 			Verb::Remind | Verb::Schedule => {
@@ -85,7 +85,7 @@ pub(super) async fn operator(request: &Request, verb: Verb) -> Result<Value, Err
 	if verb == Verb::CancelReminder {
 		required(request, "id")?;
 	}
-	let budget = Budget::starting(None);
+	let budget = &Budget::starting(None);
 	with_bot_view(&request.state, budget, None, |live| async move {
 		let scope = held(&live, conversation, budget).await?;
 		control(&request.state, &scope, verb, request, || Ok(()))

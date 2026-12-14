@@ -41,7 +41,7 @@ fn claimed_and_died(world: &World, link: &str) -> (Bot, String) {
 		let log = world.rig.log();
 		let line = log
 			.lines()
-			.find(|line| line.contains("was left by a turn whose agent stopped"))?;
+			.find(|line| line.contains("was left unsettled when its turn stopped running"))?;
 		let operation = line.split("operation ").nth(1)?.split(' ').next()?;
 		Some(operation.to_owned())
 	});
@@ -171,7 +171,7 @@ fn a_first_start_removes_a_claim_and_serves() {
 	stopped(&world, bot);
 	let log = world.rig.log();
 	assert!(
-		log.contains("was left by a turn whose agent stopped"),
+		log.contains("was left unsettled when its turn stopped running"),
 		"the loop never met the claim: {log}"
 	);
 	world.finish();

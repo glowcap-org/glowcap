@@ -38,7 +38,7 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 		}
 	}
 	with_view(turn, |live| async move {
-		let scope = held(&live, &turn.conversation, turn.budget).await?;
+		let scope = held(&live, &turn.conversation, &turn.budget).await?;
 		turn.require_running()?;
 		let report = match verb {
 			Verb::Background => {

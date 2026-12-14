@@ -9,7 +9,7 @@ use std::{
 
 /// A call that gives up its turn to the loop `yields` times, so the requests
 /// behind it are read while it runs.
-fn slow(result: &'static str, yields: usize) -> Call {
+fn slow(result: &'static str, yields: usize) -> Reply {
 	Box::pin(async move {
 		for _ in 0..yields {
 			tokio::task::yield_now().await;
@@ -61,10 +61,14 @@ struct Stage {
 	/// How far a stub moves the clock when it ends.
 	advance: Duration,
 	yields: usize,
+	/// The call that ends only once its client curtails it.
+	held_until_curtailed: Option<u64>,
+	/// Each call as it ended, with whether its wait had been curtailed.
+	ended: Rc<RefCell<Vec<(u64, bool)>>>,
 }
 
 impl Stage {
-	fn start(&self, request: Value, listed: Option<String>) -> Call {
+	fn start(&self, request: Value, listed: Option<String>, curtailed: act::Curtailed) -> Reply {
 		let id = request["id"].as_u64().unwrap();
 		self.started.borrow_mut().push((id, listed));
 		let stage = self.clone();
@@ -72,6 +76,10 @@ impl Stage {
 			for _ in 0..stage.yields {
 				tokio::task::yield_now().await;
 			}
+			if stage.held_until_curtailed == Some(id) {
+				curtailed.when().await;
+			}
+			stage.ended.borrow_mut().push((id, curtailed.at().is_some()));
 			stage.elapsed.set(stage.elapsed.get() + stage.advance);
 			stage.finished.set(true);
 			rpc::result(&json!(id), json!({"ran": id}))
@@ -98,7 +106,7 @@ impl Stage {
 			Host {
 				write,
 				now: &move || base + elapsed.get(),
-				start: &|request, listed| self.start(request, listed),
+				start: &|request, listed, curtailed| self.start(request, listed, curtailed),
 			},
 		)
 		.await
@@ -210,22 +218,38 @@ async fn a_cancelled_waiting_call_never_starts_and_gets_no_reply() {
 }
 
 #[tokio::test]
-async fn cancelling_the_running_call_changes_nothing() {
+async fn cancelling_the_running_call_ends_its_wait_and_it_still_answers() {
 	let stage = Stage {
 		yields: 5,
+		held_until_curtailed: Some(1),
 		..Stage::default()
 	};
 	let inputs = [call_line(1), call_line(2), cancel_line(1), cancel_line(99)]
 		.into_iter()
 		.chain(pings(10))
 		.collect();
-	let written = stage.replies(inputs, &mut Phase::ready()).await;
+	let written = tokio::time::timeout(Duration::from_secs(5), stage.replies(inputs, &mut Phase::ready()))
+		.await
+		.expect("the cancelled call ends its wait, so the pump finishes");
 	let ids: Vec<_> = written
 		.iter()
 		.filter(|reply| ran(reply))
 		.map(|reply| reply["id"].as_u64().unwrap())
 		.collect();
-	assert_eq!(ids, [1, 2], "{written:?}");
+	assert_eq!(
+		ids,
+		[1, 2],
+		"call 1 answers, then call 2 starts and answers: {written:?}"
+	);
+	assert!(
+		written.iter().all(|reply| reply["id"] != 99),
+		"nothing answers for the unknown id: {written:?}"
+	);
+	assert_eq!(
+		*stage.ended.borrow(),
+		[(1, true), (2, false)],
+		"only the cancelled call was curtailed"
+	);
 }
 
 #[tokio::test]
@@ -283,7 +307,11 @@ async fn a_reader_failure_still_writes_the_running_calls_result() {
 		.unwrap();
 	let mut written = Vec::new();
 	let mut calls = Calls {
-		running: Some(slow("result", 3)),
+		running: Some(Call {
+			id: json!(1),
+			curtail: act::curtailing().0,
+			reply: slow("result", 3),
+		}),
 		waiting: VecDeque::new(),
 	};
 	let ended = pump(
@@ -296,7 +324,7 @@ async fn a_reader_failure_still_writes_the_running_calls_result() {
 				Ok(())
 			},
 			now: &Instant::now,
-			start: &|_, _| unreachable!("no call waits"),
+			start: &|_, _, _| unreachable!("no call waits"),
 		},
 	)
 	.await;
@@ -322,7 +350,7 @@ async fn an_oversized_line_gets_a_parse_error_and_the_next_request_is_answered()
 				Ok(())
 			},
 			now: &Instant::now,
-			start: &|request, listed| stage.start(request, listed),
+			start: &|request, listed, curtailed| stage.start(request, listed, curtailed),
 		},
 	)
 	.await

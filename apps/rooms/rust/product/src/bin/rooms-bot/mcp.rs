@@ -83,13 +83,20 @@ impl Phase {
 				};
 			}
 			// A client that cancels a call that has not started gets no reply for
-			// it. A call that runs, or that is unknown, is at or past its commit
-			// point and still answers. Notifications never invoke tools, even if
-			// named tools/call.
+			// it. A call that runs is never dropped, because it may be past its
+			// commit point. Its client no longer waits, so the call stops waiting
+			// on the session, takes its closing look, and answers what it found.
+			// A cancel for an unknown id changes nothing. Notifications never
+			// invoke tools, even if named tools/call.
 			if method == "notifications/cancelled"
 				&& let Some(target) = request["params"].get("requestId")
 			{
 				calls.waiting.retain(|waiting| waiting.request["id"] != *target);
+				if let Some(running) = &calls.running
+					&& running.id == *target
+				{
+					running.curtail.now();
+				}
 			}
 			return None;
 		};
@@ -153,7 +160,15 @@ impl Phase {
 	}
 }
 
-type Call = std::pin::Pin<Box<dyn std::future::Future<Output = String>>>;
+type Reply = std::pin::Pin<Box<dyn std::future::Future<Output = String>>>;
+
+/// The `tools/call` that runs: its request id, the curtailing that ends its
+/// wait when its client cancels it, and the future that answers it.
+struct Call {
+	id: Value,
+	curtail: act::Curtail,
+	reply: Reply,
+}
 
 /// A `tools/call` the server has accepted and not yet started. It acts for
 /// the generation listed when it arrived.
@@ -175,7 +190,7 @@ struct Calls {
 struct Host<'a> {
 	write: &'a mut dyn FnMut(&str) -> Result<(), Error>,
 	now: &'a dyn Fn() -> Instant,
-	start: &'a dyn Fn(Value, Option<String>) -> Call,
+	start: &'a dyn Fn(Value, Option<String>, act::Curtailed) -> Reply,
 }
 
 /// The reply that tells the model a call did not act because the server was
@@ -191,7 +206,7 @@ fn tool_reply(id: &Value, failed: bool, result: &Value) -> String {
 	)
 }
 
-async fn call(request: Value, listed: Option<String>) -> String {
+async fn call(request: Value, listed: Option<String>, curtailed: act::Curtailed) -> String {
 	let id = &request["id"];
 	let params = &request["params"];
 	let Some(name) = params["name"].as_str().filter(|s| !s.is_empty()) else {
@@ -202,7 +217,7 @@ async fn call(request: Value, listed: Option<String>) -> String {
 	if !args.is_object() {
 		return rpc::error(id, rpc::INVALID_PARAMS, "Expected an object for arguments");
 	}
-	let (failed, result) = match act::call_tool(name, args, listed.as_deref()).await {
+	let (failed, result) = match act::call_tool(name, args, listed.as_deref(), curtailed).await {
 		Ok(result) => (false, result),
 		Err(error) => (true, failure_line(&error)),
 	};
@@ -325,7 +340,9 @@ fn requests() -> Result<mpsc::Receiver<io::Result<Input>>, Error> {
 /// time in the order they arrive. A call
 /// starts only if it has waited no longer than [`CALL_WAIT_LIMIT`], which
 /// keeps its result inside the client's tool timeout. A call that waited
-/// longer, or that arrives to a full queue, is refused without acting.
+/// longer, or that arrives to a full queue, is refused without acting. A
+/// client that cancels the call that runs ends its wait: the call takes its
+/// closing look at the session and answers what it found.
 pub async fn serve() -> Result<(), Error> {
 	let mut requests = requests()?;
 	pump(
@@ -335,7 +352,7 @@ pub async fn serve() -> Result<(), Error> {
 		Host {
 			write: &mut |line| write(line),
 			now: &Instant::now,
-			start: &|request, listed| Box::pin(call(request, listed)),
+			start: &|request, listed, curtailed| Box::pin(call(request, listed, curtailed)),
 		},
 	)
 	.await
@@ -361,7 +378,12 @@ async fn pump(
 			if (host.now)().saturating_duration_since(next.arrived) > CALL_WAIT_LIMIT {
 				(host.write)(&busy(&next.request["id"]))?;
 			} else {
-				calls.running = Some((host.start)(next.request, next.listed));
+				let (curtail, curtailed) = act::curtailing();
+				calls.running = Some(Call {
+					id: next.request["id"].clone(),
+					curtail,
+					reply: (host.start)(next.request, next.listed, curtailed),
+				});
 			}
 		}
 		let line = tokio::select! {
@@ -370,7 +392,7 @@ async fn pump(
 					Some(Ok(raw)) => raw,
 					ended => {
 						if let Some(call) = calls.running.take() {
-							(host.write)(&call.await)?;
+							(host.write)(&call.reply.await)?;
 						}
 						while let Some(next) = calls.waiting.pop_front() {
 							(host.write)(&busy(&next.request["id"]))?;
@@ -398,7 +420,7 @@ async fn pump(
 			}
 			reply = async {
 				match calls.running.as_mut() {
-					Some(call) => call.await,
+					Some(call) => (&mut call.reply).await,
 					None => std::future::pending().await,
 				}
 			} => {
@@ -410,7 +432,7 @@ async fn pump(
 			if let Some(call) = calls.running.take() {
 				// The client cannot take its result, and the action is done
 				// when the call returns.
-				drop(call.await);
+				drop(call.reply.await);
 			}
 			return Err(error);
 		}

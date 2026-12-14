@@ -311,8 +311,9 @@ fn hand_over(turn: &Turn, root: &std::path::Path, operation: &str) {
 }
 
 fn unwritten(turn: &Turn, root: &std::path::Path, operation: &str, error: &Error) {
-	// tolerant: a claim left as it was owns nothing once the turn ends, and
-	// the serving loop settles it from the session's list then.
+	// tolerant: a claim left as it was belongs to its verb until the turn
+	// stops running, and the serving loop then settles it from the session's
+	// list, so the action is never lost.
 	turn.log(
 		&store::Log::in_directory(root),
 		&format!("{} could not settle its claim: {error}", words::action(operation)),
@@ -335,8 +336,13 @@ pub(super) async fn act(
 	let root = store::directory(&turn.bot)?;
 	action::note(&root, operation, &Action::new(turn.id, what.clone()))?;
 	fault::hit(Kill::AfterNote);
-	fault::held_note(&root).await;
-	let answered = turn.budget.within(Step::Call, call).await;
+	let answered = turn
+		.budget
+		.within(Step::Call, async {
+			fault::held_note(&root).await;
+			call.await
+		})
+		.await;
 	decided(turn, live, operation, what, files, answered, report).await
 }
 

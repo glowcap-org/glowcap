@@ -35,6 +35,17 @@ impl Client {
 		Self::spawn(command)
 	}
 
+	/// A conversation agent's server armed at the bot fault `fault`.
+	pub fn start_in_at(root: &Path, file: &Path, conversation: &str, fault: &str) -> Self {
+		let mut command = Command::new(env!("CARGO_BIN_EXE_rooms-bot"));
+		command
+			.env("GLOWCAP_ROOMS_TURN_BOT", root)
+			.env("GLOWCAP_ROOMS_TURN_FILE", file)
+			.env("GLOWCAP_ROOMS_TURN_CONVERSATION", conversation)
+			.env("GLOWCAP_ROOMS_BOT_FAULT", fault);
+		Self::spawn(command)
+	}
+
 	/// An ACP agent that passes no environment to its MCP children starts the
 	/// server with only the variables its registration carries. The server
 	/// runs in the directory `elsewhere`, not the turn's. Only the dynamic
@@ -108,14 +119,31 @@ impl Client {
 	}
 
 	pub fn request(&mut self, method: &str, params: Value) -> Value {
+		let id = self.send(method, params);
+		self.result(id)
+	}
+
+	/// Send a request and answer its id, without waiting for its reply.
+	pub fn send(&mut self, method: &str, params: Value) -> u64 {
 		self.id += 1;
 		self.write(json!({"jsonrpc":"2.0","id":self.id,"method":method,"params":params}));
+		self.id
+	}
+
+	/// Send a notification, which gets no reply.
+	pub fn notify(&mut self, method: &str, params: Value) {
+		self.write(json!({"jsonrpc":"2.0","method":method,"params":params}));
+	}
+
+	/// The result of the request `id`, which is the next reply the server
+	/// writes.
+	pub fn result(&self, id: u64) -> Value {
 		loop {
 			let line = self.next();
 			if line["method"] == "notifications/tools/list_changed" {
 				continue;
 			}
-			assert_eq!(line["id"], self.id, "{line}");
+			assert_eq!(line["id"], id, "{line}");
 			assert!(line.get("result").is_some(), "{line}");
 			return line["result"].clone();
 		}

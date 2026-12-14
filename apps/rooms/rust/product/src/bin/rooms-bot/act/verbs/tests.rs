@@ -57,7 +57,10 @@ fn a_relative_path_resolves_in_the_directory_its_route_names() {
 /// place or sends anything, and a turn with room for a step does not.
 #[test]
 fn a_verb_with_no_room_for_a_step_before_its_tail_refuses_at_the_start() {
-	use super::super::{Budget, SEND_RESERVE_MS, SETTLE_TAIL_MS, Turn};
+	use super::super::{
+		Budget, Turn,
+		budget::{SEND_RESERVE_MS, SETTLE_TAIL_MS},
+	};
 	use std::time::{Duration, SystemTime};
 	let turn_ending = |left_ms: u64| Turn {
 		place: Default::default(),
@@ -179,4 +182,86 @@ fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 		actions::spend(store.root(), &conversation, id).is_ok(),
 		"the old budget is still open"
 	);
+}
+
+/// A budget whose client can curtail its wait, and the curtail that does it.
+fn curtailable() -> (super::super::Curtail, super::super::Budget) {
+	use super::super::{Budget, curtailing};
+	let (curtail, curtailed) = curtailing();
+	(curtail, Budget::starting(None).curtailed_by(curtailed))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_curtailed_budget_stops_every_step_before_the_look() {
+	use super::super::Step;
+	use std::{cell::Cell, time::Duration};
+	use tokio::time::{Instant, sleep};
+	for step in [Step::Attach, Step::Open, Step::Call] {
+		let (curtail, budget) = curtailable();
+		curtail.now();
+		let polled = Cell::new(false);
+		let stopped = budget
+			.within(step, async {
+				polled.set(true);
+				std::future::pending::<()>().await;
+			})
+			.await;
+		assert!(
+			stopped.is_none() && !polled.get(),
+			"{step:?} curtailed before it started"
+		);
+		assert_eq!(budget.main_ms(), 0);
+
+		let (curtail, budget) = curtailable();
+		let begun = Instant::now();
+		let (stopped, ()) = tokio::join!(budget.within(step, std::future::pending::<()>()), async {
+			sleep(Duration::from_secs(1)).await;
+			curtail.now();
+		});
+		assert!(stopped.is_none(), "{step:?} curtailed during the step");
+		assert_eq!(begun.elapsed(), Duration::from_secs(1));
+	}
+	let (_, budget) = curtailable();
+	assert!(budget.main_ms() > 0, "an uncurtailed budget keeps its main time");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_curtailed_look_still_answers_and_a_stuck_one_ends_within_the_settle_tail() {
+	use super::super::{Step, budget::SETTLE_TAIL_MS};
+	use std::time::Duration;
+	use tokio::time::{Instant, sleep};
+	let (curtail, budget) = curtailable();
+	curtail.now();
+	assert_eq!(budget.within(Step::Look, async { 7 }).await, Some(7));
+	assert_eq!(budget.until_spent(async { 8 }).await, Some(8));
+
+	let (curtail, budget) = curtailable();
+	let begun = Instant::now();
+	let tail = Duration::from_millis(SETTLE_TAIL_MS);
+	let (stuck, ()) = tokio::join!(budget.within(Step::Look, std::future::pending::<()>()), async {
+		sleep(Duration::from_secs(1)).await;
+		curtail.now();
+	});
+	assert!(stuck.is_none());
+	assert_eq!(begun.elapsed(), Duration::from_secs(1) + tail);
+
+	let (curtail, budget) = curtailable();
+	let begun = Instant::now();
+	curtail.now();
+	curtail.now();
+	assert!(budget.until_spent(std::future::pending::<()>()).await.is_none());
+	assert_eq!(begun.elapsed(), tail, "a second curtail does not move the look's end");
+}
+
+#[test]
+fn a_look_ends_at_the_budget_or_the_settle_tail_after_a_curtail_whichever_is_first() {
+	use super::super::budget::{SETTLE_TAIL_MS, look_end};
+	use std::time::Duration;
+	use tokio::time::Instant;
+	let now = Instant::now();
+	let end = now + Duration::from_secs(100);
+	let tail = Duration::from_millis(SETTLE_TAIL_MS);
+	assert_eq!(look_end(end, None), end);
+	assert_eq!(look_end(end, Some(now)), now + tail);
+	assert_eq!(look_end(end, Some(end - Duration::from_secs(1))), end);
 }
