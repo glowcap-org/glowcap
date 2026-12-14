@@ -111,10 +111,11 @@ without asking. The ceiling answers an ACP permission request first, and only
 a request it leaves open becomes an approval. An approval offers only the
 options the operator's settings allow, and none wider than that ceiling.
 
-A question the agent asks becomes a question entry only in a form the page
-shows: a prompt with one field, which offers choices or takes a line of
-text. The bot declines any other form at once, and it declines a request to
-open a link, so `elicitation/complete`, which names only such a request,
+A question the agent asks becomes question entries the page shows. The bot
+asks a form one field at a time, each as a prompt that offers choices, takes
+a line of text, or both, and answers the adapter once with every value. The
+bot declines at once a form with a field it cannot ask that way, and it
+declines a request to open a link, so `elicitation/complete`, which names only such a request,
 never names one the bot holds. A safe run needs a harness that asks before
 it reads outside its working directory, or a plug that holds it there with
 the harness's own flags, because the bot's answers bound only what the agent

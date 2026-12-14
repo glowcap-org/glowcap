@@ -4,7 +4,7 @@
 //! output. The bot speaks ACP version 2 with the proposals it adopts, which
 //! `docs/rooms/acp-conformance.md` records.
 pub(crate) mod answer_delivery;
-mod asked;
+pub(crate) mod asked;
 pub(crate) mod bounds;
 mod ceiling;
 pub(crate) mod handshake;

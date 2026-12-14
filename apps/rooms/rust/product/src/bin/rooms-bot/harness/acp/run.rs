@@ -285,8 +285,6 @@ fn settle_held(client: &mut Client, out: &mut Exchanged) {
 	}
 }
 
-/// The refusal of a request of the adapter's too long to read.
-pub(super) const TOO_LONG_REQUEST: &str = "the request is longer than the bot reads";
 /// The failure of the bot's request whose answer is too long to read.
 pub(super) const TOO_LONG_ANSWER: &str = "the adapter's answer is longer than the bot reads";
 
@@ -298,7 +296,8 @@ pub(super) fn skipped(client: &mut Client, skipped: &Skipped) -> Exchanged {
 	match (skipped.member("id"), skipped.member("method")) {
 		(Some(id), Some(_)) => {
 			if let Ok(id) = serde_json::from_str::<Value>(id) {
-				out.lines.push(rpc::error(&id, rpc::INVALID_REQUEST, TOO_LONG_REQUEST));
+				out.lines
+					.push(rpc::error(&id, rpc::INVALID_REQUEST, rpc::TOO_LONG_REQUEST));
 			}
 		}
 		(Some(id), None) => {

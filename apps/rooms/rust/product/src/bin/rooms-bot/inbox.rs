@@ -85,6 +85,42 @@ pub fn path(workdir: &Path) -> PathBuf {
 	workdir.join(DIRECTORY)
 }
 
+/// The inboxes an agent working outside its conversation's managed directory
+/// reads the turn's attachments from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+	/// One conversation's inbox directory.
+	One(PathBuf),
+	/// Every conversation's inbox under the bot's work directory, which this
+	/// names, for a session that serves every conversation.
+	Every(PathBuf),
+}
+
+impl Reach {
+	/// The path every file the reach holds lies under: the one inbox, or
+	/// each conversation's inbox with `*` in place of its directory under the
+	/// work directory.
+	pub fn pattern(&self) -> PathBuf {
+		match self {
+			Reach::One(inbox) => inbox.clone(),
+			Reach::Every(work) => work.join("*").join(DIRECTORY),
+		}
+	}
+}
+
+/// The inboxes a turn's agent reads, for a bot whose store is at `root`: a
+/// session `shared` by every conversation reads each one, and an agent that
+/// works in `workdir` outside its conversation's `managed` directory reads
+/// that conversation's. An agent that works in its managed directory reads
+/// its inbox there, so it needs none.
+pub fn reach(root: &Path, shared: bool, workdir: &Path, managed: &Path) -> Option<Reach> {
+	if shared {
+		Some(Reach::Every(store::work_root(root)))
+	} else {
+		(workdir != managed).then(|| Reach::One(path(managed)))
+	}
+}
+
 /// Name fetched files from an agent working outside the managed directory.
 pub fn use_absolute_paths(workdir: &Path, files: &mut [Fetched]) {
 	for file in files {

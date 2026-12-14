@@ -25,7 +25,7 @@ struct Inputs<'a> {
 	origin: &'a super::super::shown_threads::Origin,
 	state: &'a std::path::Path,
 	home: &'a std::path::Path,
-	inbox: Option<&'a std::path::Path>,
+	inbox: Option<&'a inbox::Reach>,
 	/// When the reply's deadline passes.
 	ends: Instant,
 }
@@ -436,7 +436,7 @@ pub(super) async fn attempt<R: Rooms>(
 		None
 	};
 	let workdir = env.config.prepare_agent_directory(env.store.root(), &managed_workdir)?;
-	let inbox = (workdir.as_ref() != managed_workdir).then(|| inbox::path(&managed_workdir));
+	let inbox = inbox::reach(env.store.root(), shared, &workdir, &managed_workdir);
 	let groups = env.store.groups()?;
 	let record = if shared { SHARED_STEM } else { &stem };
 	let state = env.store.harness_state(name, record);
@@ -552,7 +552,7 @@ pub(super) async fn attempt<R: Rooms>(
 		origin: &origin,
 		state: &state,
 		home: &home,
-		inbox: inbox.as_deref(),
+		inbox: inbox.as_ref(),
 		ends,
 	};
 	let stored = if !scheduled {

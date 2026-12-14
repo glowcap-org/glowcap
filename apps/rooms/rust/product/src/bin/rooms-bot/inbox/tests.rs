@@ -412,3 +412,24 @@ async fn a_fetch_out_of_time_while_it_waits_to_clear_clears_nothing() {
 	drop(writing);
 	assert_eq!(names(&work.join("inbox/1")), ["1-image.png"]);
 }
+
+/// A conversation's agent working outside its managed directory reads that
+/// conversation's inbox, one working in it reads its inbox in place, and a
+/// session every conversation shares reads every conversation's inbox.
+#[test]
+fn a_turns_inbox_reach_follows_where_its_agent_works() {
+	let root = Path::new("/w/bot");
+	let managed = store::work_dir(root, "c1");
+	assert_eq!(
+		reach(root, false, Path::new("/repo"), &managed),
+		Some(Reach::One(PathBuf::from("/w/bot/work/c1/inbox")))
+	);
+	assert_eq!(reach(root, false, &managed, &managed), None);
+	let shared = reach(root, true, Path::new("/w/bot/agent-workspace"), &managed);
+	assert_eq!(shared, Some(Reach::Every(PathBuf::from("/w/bot/work"))));
+	assert_eq!(
+		shared.map(|every| every.pattern()),
+		Some(PathBuf::from("/w/bot/work/*/inbox"))
+	);
+	assert_eq!(path(&managed), Reach::One(path(&managed)).pattern());
+}

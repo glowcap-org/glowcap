@@ -15,11 +15,19 @@
 //! the operator's user settings, and saves no session. The adapter takes these
 //! through `_meta.claudeCode.options`, which it hands to Claude Code's SDK,
 //! and the permission mode through the session's `mode` setting.
+//!
+//! The adapter asks Claude Code's questions as a form whose question `n` is
+//! the choice field `question_<n>` with the written field
+//! `question_<n>_custom` beside it, and [`questions`] hands the bot that
+//! form as one that reads as the questions Claude Code asked.
 use super::{
 	Options,
 	published::{Launch, UPDATE_THE_ADAPTER},
 };
-use crate::bot::harness::{Extensions, Permission};
+use crate::bot::{
+	harness::{Extensions, Permission, acp::asked::form},
+	inbox::Reach,
+};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -68,7 +76,7 @@ fn rule_path(what: &str, path: &Path) -> Result<(), String> {
 /// `./**` is the working directory, and `//<path>/**` the absolute home.
 /// The shell may run only the bot's own actions, never another glowcap
 /// command, because those can reach other sessions and other files.
-fn safe_rules(glowcap: &str, home: &str, inbox: Option<&Path>) -> Vec<String> {
+fn safe_rules(glowcap: &str, home: &str, inbox: Option<&Reach>) -> Vec<String> {
 	let mut rules = Vec::new();
 	for tool in ["Read", "Write", "Edit"] {
 		rules.push(format!("{tool}(./**)"));
@@ -77,13 +85,89 @@ fn safe_rules(glowcap: &str, home: &str, inbox: Option<&Path>) -> Vec<String> {
 		rules.push(format!("{tool}(/{home}/**)"));
 	}
 	if let Some(inbox) = inbox {
-		rules.push(format!("Read(/{}/**)", inbox.display()));
+		rules.push(format!("Read(/{}/**)", inbox.pattern().display()));
 	}
 	for verb in crate::bot::act::Verb::ALL.map(crate::bot::act::Verb::name) {
 		rules.push(format!("Bash({glowcap} apps rooms bot {verb})"));
 		rules.push(format!("Bash({glowcap} apps rooms bot {verb} *)"));
 	}
 	rules
+}
+
+/// The sentence the adapter gives as the `message` of a form that asks
+/// several questions, each in its own field's `description`.
+const ANSWER_EACH: &str = "Please answer the following questions.";
+
+/// Make an `elicitation/create` request's `params` that carry Claude Code's
+/// questions read as those questions:
+///
+/// - Each choice field `question_<n>` names its sibling
+///   `question_<n>_custom` as the field a written answer to it goes in, when
+///   that sibling is a plain string field.
+/// - A form that asks one question asks it in its `message`, so that field
+///   loses its `title`, the short tag Claude Code's own screen shows beside
+///   the question.
+/// - A form that asks several loses a `message` that is [`ANSWER_EACH`],
+///   which says nothing the questions do not.
+///
+/// A form with no such pair is not Claude Code's question and passes
+/// through unchanged.
+pub fn questions(params: &mut Value) {
+	let Some(properties) = params
+		.pointer_mut("/requestedSchema/properties")
+		.and_then(Value::as_object_mut)
+	else {
+		return;
+	};
+	let paired: Vec<(String, String)> = properties
+		.iter()
+		.filter_map(|(field, property)| {
+			let number = field.strip_prefix("question_")?;
+			if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) || !choice(property) {
+				return None;
+			}
+			let written = format!("{field}_custom");
+			let sibling = properties.get(&written)?;
+			let plain = property_type(sibling) == Some("string") && !listed(sibling);
+			plain.then(|| (field.clone(), written))
+		})
+		.collect();
+	for (field, written) in &paired {
+		if let Some(property) = properties.get_mut(field) {
+			form::name_written_answer(property, written);
+		}
+	}
+	match &paired[..] {
+		[] => {}
+		[(only, _)] => {
+			if let Some(asked) = properties.get_mut(only).and_then(Value::as_object_mut) {
+				asked.remove("title");
+			}
+		}
+		_ => {
+			if params.get("message").and_then(Value::as_str) == Some(ANSWER_EACH) {
+				params["message"] = "".into();
+			}
+		}
+	}
+}
+
+fn property_type(property: &Value) -> Option<&str> {
+	property.get("type").and_then(Value::as_str)
+}
+
+/// Whether a schema lists values to choose from.
+fn listed(schema: &Value) -> bool {
+	["oneOf", "anyOf", "enum"].iter().any(|key| schema.get(key).is_some())
+}
+
+/// Whether a property chooses from a list, one value or several.
+fn choice(property: &Value) -> bool {
+	match property_type(property) {
+		Some("string") => listed(property),
+		Some("array") => property.get("items").is_some_and(listed),
+		_ => false,
+	}
 }
 
 /// Why Claude Code cannot hold a run with `permission` and `extensions` for
@@ -118,6 +202,7 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 		},
 		meta: meta.map(|options| json!({"claudeCode": {"options": options}})),
 		servers,
+		forms: Some(questions),
 	};
 	if options.check_in {
 		let check_in = json!({"tools": [], "persistSession": false, "strictMcpConfig": true,
@@ -141,7 +226,7 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 			let rules = safe_rules(
 				&glowcap.to_string_lossy(),
 				&home.to_string_lossy(),
-				options.inbox.as_deref(),
+				options.inbox.as_ref(),
 			);
 			let safe = json!({"tools": SAFE_TOOLS, "allowedTools": rules, "disallowedTools": SAFE_DENIED,
 				"settingSources": ["user"], "permissionPrompts": "none", "allowDangerouslySkipPermissions": false,

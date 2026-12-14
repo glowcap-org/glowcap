@@ -44,7 +44,7 @@ const MAX_ASKS: usize = 256;
 
 /// How one agent's published adapter runs and opens its session, which the
 /// agent's own module builds from the adapter's options.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Launch {
 	/// The adapter's program, found on `PATH`.
 	pub program: &'static str,
@@ -63,6 +63,10 @@ pub struct Launch {
 	pub meta: Option<Value>,
 	/// Whether the session is given the client's MCP servers.
 	pub servers: bool,
+	/// How the agent's module rewrites an `elicitation/create` request's
+	/// params on their way to the client, so the form reads as the adapter
+	/// means it where its schema alone does not say.
+	pub forms: Option<fn(&mut Value)>,
 }
 
 /// The `configId` of the setting that holds an adapter's permission mode.
@@ -336,7 +340,7 @@ impl Published {
 	}
 
 	/// The adapter asks the client something.
-	fn asked(&mut self, id: Value, method: String, params: Value) -> Out {
+	fn asked(&mut self, id: Value, method: String, mut params: Value) -> Out {
 		let key = id.to_string();
 		if self.asks.contains_key(&key) {
 			let detail = "the adapter reused the id of a request that waits";
@@ -347,6 +351,11 @@ impl Published {
 			return Out::lines([rpc::error(&id, rpc::INTERNAL_ERROR, detail)]);
 		}
 		self.asks.insert(key.clone(), id);
+		if method == "elicitation/create"
+			&& let Ok(Launch { forms: Some(forms), .. }) = &self.launch
+		{
+			forms(&mut params);
+		}
 		Out::events([Event::Ask {
 			key,
 			method: method.into(),
@@ -440,14 +449,14 @@ impl Published {
 	}
 
 	/// Hold `line` behind the echo that waits. Past the bound the prompts
-	/// that wait fail, and the work under way is cancelled.
+	/// that wait fail, each request of the adapter's that the hold dropped is
+	/// refused, and the work under way is cancelled.
 	fn hold(&mut self, line: &str) -> Out {
 		match self.echoes.hold(line) {
 			Ok(()) => Out::default(),
-			Err(refused) => {
-				let mut out = Out::events(refused);
-				out.extend(self.cancel());
-				out
+			Err(mut dropped) => {
+				dropped.extend(self.cancel());
+				dropped
 			}
 		}
 	}
@@ -501,10 +510,23 @@ impl Plug for Published {
 		}
 	}
 
-	/// Only a notification can be skipped: the adapter waits for an answer
-	/// to a request of its own, and the plug for an answer to one of its.
+	/// A notification too long to read is lost, and a request of the
+	/// adapter's is refused by its id, so the session goes on. A response
+	/// ends the session, because the plug's request it answers can never
+	/// settle, and so does a request whose id cannot be read.
 	fn skipped(&mut self, skipped: &Skipped) -> Option<Out> {
-		(skipped.member("method").is_some() && skipped.member("id").is_none()).then(Out::default)
+		match (skipped.member("method"), skipped.member("id")) {
+			(Some(_), None) => Some(Out::default()),
+			(Some(_), Some(id)) => {
+				let id = serde_json::from_str::<Value>(id).ok()?;
+				Some(Out::lines([rpc::error(
+					&id,
+					rpc::INVALID_REQUEST,
+					rpc::TOO_LONG_REQUEST,
+				)]))
+			}
+			(None, _) => None,
+		}
 	}
 
 	fn prompt(&mut self, token: u64, text: &str) -> Out {

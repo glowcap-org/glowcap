@@ -27,7 +27,8 @@ pub(super) fn transcript(rig: &Rig, nth: usize) -> u64 {
 	eventually("the transcript", || transcripts(rig).get(nth - 1).copied())
 }
 
-/// The request entry the transcript of the `nth` turn holds, once it is there.
+/// The request entry of the `nth` turn's transcript that waits for its
+/// answer, once it is there.
 pub(super) fn request(rig: &Rig, nth: usize) -> Value {
 	eventually("the request entry", || {
 		let object = transcripts(rig).get(nth - 1).copied()?;
@@ -36,7 +37,7 @@ pub(super) fn request(rig: &Rig, nth: usize) -> Value {
 		let entries = state["entries"].as_array()?;
 		entries
 			.iter()
-			.find(|entry| entry["content"]["body"].get("request").is_some())
+			.find(|entry| entry["content"]["body"].get("request").is_some() && entry["status"] == "active")
 			.cloned()
 	})
 }
@@ -149,6 +150,37 @@ fn the_asker_answers_a_question_by_its_control_and_an_answer_it_does_not_offer_i
 		answered["content"]["body"]["request"]["answer"],
 		json!({"choice": 1, "text": ""})
 	);
+	assert!(bot.stop().success());
+}
+
+/// A form of two fields asks the first, then, once its asker answers, the
+/// second, and the agent reads one answer holding both.
+#[test]
+fn a_form_is_asked_one_field_at_a_time_and_answered_once() {
+	let rig = hosting("bot-acp-form");
+	let bot = rig.serve(serving("full"), None);
+	rig.direct(1, "c1", "ask-form:");
+	let first = request(&rig, 1);
+	let prompt = |entry: &Value| entry["content"]["body"]["request"]["prompt"].clone();
+	assert_eq!(prompt(&first), "Describe the release\n\nWhich color?");
+	let turn = transcript(&rig, 1);
+	call(
+		&rig,
+		&format!(r#"{turn} {} answer {{"choice":0,"text":""}}"#, control(&first)),
+	);
+	let second = eventually("the second question", || {
+		let asked = request(&rig, 1);
+		(control(&asked) != control(&first)).then_some(asked)
+	});
+	assert_eq!(prompt(&second), "Name the release");
+	assert!(answers(&rig, "c1").is_empty(), "the agent has no answer yet");
+	call(
+		&rig,
+		&format!(r#"{turn} {} answer {{"choice":null,"text":"v1"}}"#, control(&second)),
+	);
+	rig.wait_for_cursor(1);
+	assert_eq!(answers(&rig, "c1"), [r#"accept {"a_color":"red","b_name":"v1"}"#]);
+	assert_eq!(settled(&rig), ["answer done", "answer done"]);
 	assert!(bot.stop().success());
 }
 

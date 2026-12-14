@@ -483,6 +483,35 @@ fn a_harness_that_exits_while_idle_refuses_the_next_prompt_with_its_reason() {
 	assert_eq!(closed[0]["result"], json!({}));
 }
 
+/// The session is over once its harness exits or its client closes it, so
+/// the adapter's process can end. Before the harness starts it is not.
+#[test]
+fn the_session_is_over_once_its_harness_exits_or_it_closes() {
+	let mut opening = agent();
+	assert!(!opening.over());
+	opening.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	assert!(!opening.over());
+	opening.client(&request(1, "session/new", json!({"cwd": "/w"})));
+	assert!(!opening.over(), "a session that is opening is not over");
+	opening.exited(Some(1), "");
+	assert!(opening.over(), "a harness that exited while opening ends the session");
+
+	let mut idle = opened(None);
+	assert!(!idle.over());
+	idle.exited(Some(0), "");
+	assert!(idle.over(), "a harness that exited while idle ends the session");
+
+	let mut closed = opened(None);
+	closed.client(&request(4, "session/close", json!({"sessionId": SESSION})));
+	assert!(closed.over(), "a closed session is over");
+
+	let mut unstarted = agent();
+	unstarted.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	unstarted.client(&request(1, "session/new", json!({"cwd": "/w"})));
+	unstarted.failed(Refusal::new(rpc::INTERNAL_ERROR, "pi did not start"));
+	assert!(unstarted.over(), "a harness that did not start ends the session");
+}
+
 fn ask(key: &str) -> Event {
 	Event::Ask {
 		key: key.into(),

@@ -23,6 +23,7 @@ pub mod replay;
 use super::{
 	Error,
 	harness::{Extensions, Permission, acp},
+	inbox::Reach,
 };
 use std::{
 	ffi::OsString,
@@ -83,10 +84,21 @@ impl PlugName {
 	/// Whether the plug opens a scheduled check-in: a fresh, unsaved
 	/// session with no tools, whose system prompt replaces the agent's own.
 	pub fn checks_in(self) -> bool {
+		self.no_check_in().is_none()
+	}
+
+	/// Why the plug opens no scheduled check-in, or `None` when it opens one.
+	fn no_check_in(self) -> Option<&'static str> {
 		match self {
-			PlugName::Claude | PlugName::Pi => true,
-			PlugName::Codex => false,
+			PlugName::Claude | PlugName::Pi => None,
+			PlugName::Codex => Some(codex::NO_CHECK_IN),
 		}
+	}
+
+	/// Why the plug refuses every session of a run with `options`: they ask
+	/// for a scheduled check-in the plug does not open.
+	fn refuses(self, options: &Options) -> Option<&'static str> {
+		self.no_check_in().filter(|_| options.check_in)
 	}
 }
 
@@ -105,9 +117,11 @@ pub struct Options {
 	/// `--glowcap <path>`: the executable whose bot actions a safe run may
 	/// run.
 	pub glowcap: Option<PathBuf>,
-	/// `--inbox <dir>`: the files the turn's messages attach, which a safe
-	/// run may read.
-	pub inbox: Option<PathBuf>,
+	/// `--inbox <dir>` or `--inboxes <work-dir>`: the files the turn's
+	/// messages attach, which a safe run may read. The first names one
+	/// conversation's inbox, and the second every conversation's inbox under
+	/// the bot's work directory, for a session that serves them all.
+	pub inbox: Option<Reach>,
 	/// `--check-in`: the session is a scheduled check-in.
 	pub check_in: bool,
 }
@@ -146,7 +160,11 @@ impl Options {
 				"--sessions" => options.sessions = Some(value.into()),
 				"--home" => options.home = Some(value.into()),
 				"--glowcap" => options.glowcap = Some(value.into()),
-				"--inbox" => options.inbox = Some(value.into()),
+				"--inbox" | "--inboxes" if options.inbox.is_some() => {
+					return Err("adapter takes one of --inbox and --inboxes, once".into());
+				}
+				"--inbox" => options.inbox = Some(Reach::One(value.into())),
+				"--inboxes" => options.inbox = Some(Reach::Every(value.into())),
 				_ => return Err(format!("unknown adapter option {option}")),
 			}
 		}
@@ -167,11 +185,15 @@ impl Options {
 			("--sessions", &self.sessions),
 			("--home", &self.home),
 			("--glowcap", &self.glowcap),
-			("--inbox", &self.inbox),
 		] {
 			if let Some(path) = path {
 				args.extend([option.into(), path.into()]);
 			}
+		}
+		match &self.inbox {
+			Some(Reach::One(inbox)) => args.extend(["--inbox".into(), inbox.into()]),
+			Some(Reach::Every(work)) => args.extend(["--inboxes".into(), work.into()]),
+			None => {}
 		}
 		if self.check_in {
 			args.push("--check-in".into());
@@ -180,7 +202,8 @@ impl Options {
 	}
 }
 
-/// Run the adapter `args` names until its client closes its input.
+/// Run the adapter `args` names until its client closes its input or its
+/// session is over.
 pub async fn run(args: &[String]) -> Result<(), Error> {
 	let [name, options @ ..] = args else {
 		let names: Vec<&str> = PlugName::ALL.map(PlugName::name).into();
@@ -188,6 +211,12 @@ pub async fn run(args: &[String]) -> Result<(), Error> {
 	};
 	let plug = PlugName::parse(name).ok_or_else(|| Error::Usage(format!("adapter has no plug named {name:?}")))?;
 	let options = Options::parse(options).map_err(Error::Usage)?;
+	if let Some(reason) = plug.refuses(&options) {
+		// A relay with no launch starts no harness and refuses every session
+		// with the reason, whichever plug was named.
+		let refusing = published::Published::new(Err(reason.into()));
+		return io::serve(agent::Agent::new(plug.name(), refusing)).await;
+	}
 	match plug {
 		PlugName::Pi => {
 			let user_home = std::env::var_os("HOME").map(PathBuf::from);
@@ -213,15 +242,29 @@ fn options_read_back_from_their_command_line() {
 		sessions: Some("/w/bot/harness/c1".into()),
 		home: Some("/w/bot/home".into()),
 		glowcap: Some("/opt/glowcap".into()),
-		inbox: Some("/w/bot/inbox/c1".into()),
+		inbox: Some(Reach::One("/w/bot/work/c1/inbox".into())),
 		check_in: true,
 	};
-	let args: Vec<String> = options
-		.args()
-		.iter()
-		.map(|arg| arg.to_string_lossy().into_owned())
-		.collect();
-	assert_eq!(Options::parse(&args), Ok(options));
+	let line = |options: &Options| -> Vec<String> {
+		options
+			.args()
+			.iter()
+			.map(|arg| arg.to_string_lossy().into_owned())
+			.collect()
+	};
+	assert_eq!(Options::parse(&line(&options)), Ok(options.clone()));
+	let shared = Options {
+		inbox: Some(Reach::Every("/w/bot/work".into())),
+		..options
+	};
+	let args = line(&shared);
+	assert!(
+		args.windows(2).any(|pair| pair == ["--inboxes", "/w/bot/work"]),
+		"{args:?}"
+	);
+	assert_eq!(Options::parse(&args), Ok(shared));
+	let both = ["--inbox", "/w/bot/work/c1/inbox", "--inboxes", "/w/bot/work"].map(String::from);
+	assert!(Options::parse(&both).is_err());
 	assert_eq!(Options::parse(&[]), Ok(Options::default()));
 	assert!(Options::parse(&["--permission".into()]).is_err());
 	assert!(Options::parse(&["--rooms-mcp".into()]).is_err());
@@ -229,4 +272,22 @@ fn options_read_back_from_their_command_line() {
 		assert_eq!(PlugName::parse(plug.name()), Some(plug));
 	}
 	assert_eq!(PlugName::parse("fake"), None);
+}
+
+#[cfg(test)]
+#[test]
+fn a_check_in_is_refused_by_the_plug_that_opens_none() {
+	let check_in = Options {
+		check_in: true,
+		..Options::default()
+	};
+	for plug in PlugName::ALL {
+		assert_eq!(plug.refuses(&Options::default()), None, "{}", plug.name());
+		let refused = plug.refuses(&check_in);
+		assert_eq!(refused.is_none(), plug.checks_in(), "{}", plug.name());
+	}
+	assert_eq!(
+		PlugName::Codex.refuses(&check_in),
+		Some("Codex runs no scheduled check-in, because its adapter cannot replace Codex's own instructions")
+	);
 }

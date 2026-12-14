@@ -78,7 +78,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		.config
 		.prepare_agent_directory(env.store.root(), &managed_workdir)
 		.map_err(failed)?;
-	let inbox = (workdir.as_ref() != managed_workdir).then(|| crate::bot::inbox::path(&managed_workdir));
+	let inbox = crate::bot::inbox::reach(env.store.root(), shared, &workdir, &managed_workdir);
 	let groups = env.store.groups().map_err(failed)?;
 	let state = env.store.harness_state(name, agent_stem);
 	let turn_file = env.store.turn_file(agent_stem).map_err(failed)?;
@@ -101,7 +101,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		session: Some(&session),
 		workdir: &workdir,
 		home: &home,
-		inbox: inbox.as_deref(),
+		inbox: inbox.as_ref(),
 		state: &state,
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,

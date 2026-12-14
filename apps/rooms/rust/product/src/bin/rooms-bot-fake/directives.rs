@@ -39,6 +39,7 @@ const KEYS: &[&str] = &[
 	"ask-read:",
 	"ask-color:",
 	"ask-name:",
+	"ask-form:",
 	"tour:",
 ];
 

@@ -23,6 +23,10 @@ const FULL_ACCESS: &str = "agent-full-access";
 const UNCONFINED: &str = "Codex cannot be held to its working directory, because its sandbox confines writes but \
 	not reads. Use --permission full, in a container or as a separate user if the machine matters";
 
+/// Why a scheduled check-in is refused.
+pub const NO_CHECK_IN: &str =
+	"Codex runs no scheduled check-in, because its adapter cannot replace Codex's own instructions";
+
 /// Why a run that loads nothing installed cannot start.
 const NO_SIGN_IN: &str = "the Codex sign-in cannot be found. Set HOME or CODEX_HOME";
 
@@ -56,9 +60,6 @@ pub fn launch(options: &Options, auth: Option<PathBuf>) -> Result<Launch, String
 	if options.permission == Permission::Safe {
 		return Err(UNCONFINED.into());
 	}
-	if options.check_in {
-		return Err("Codex runs no scheduled check-in".into());
-	}
 	let mut launch = Launch {
 		program: PROGRAM,
 		env: vec![("INITIAL_AGENT_MODE".into(), FULL_ACCESS.into())],
@@ -67,6 +68,7 @@ pub fn launch(options: &Options, auth: Option<PathBuf>) -> Result<Launch, String
 		withheld: UPDATE_THE_ADAPTER,
 		meta: None,
 		servers: true,
+		forms: None,
 	};
 	if options.extensions == Extensions::None {
 		let home = options
@@ -137,14 +139,11 @@ mod tests {
 	}
 
 	#[test]
-	fn a_safe_run_and_a_check_in_are_refused() {
+	fn a_safe_run_is_refused() {
 		for extensions in [Extensions::None, Extensions::Installed] {
 			let refused = launch(&options(Permission::Safe, extensions), None).unwrap_err();
 			assert_eq!(refused, UNCONFINED);
 			assert_eq!(supports(Permission::Safe, extensions), Err(UNCONFINED.into()));
 		}
-		let mut check_in = options(Permission::Full, Extensions::Installed);
-		check_in.check_in = true;
-		assert!(launch(&check_in, None).is_err());
 	}
 }

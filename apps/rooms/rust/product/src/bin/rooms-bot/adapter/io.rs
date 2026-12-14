@@ -4,6 +4,10 @@
 //! standard error passes through to the adapter's, and its end tells the
 //! plug why the harness exited. The adapter can receive client input and
 //! send it to the harness while its standard output is backpressured.
+//!
+//! The adapter serves one session over one harness. Once the agent says the
+//! session is over and no harness runs, the loop ends and the adapter writes
+//! what is pending before its process exits.
 use super::{
 	agent::{Agent, Turned},
 	plug::{Plug, Start},
@@ -186,7 +190,7 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 		if let Err(error) = apply(turned, &mut agent, &mut harness, &send, &mut pending) {
 			break Err(error);
 		}
-		if ending.is_some() && harness.is_none() {
+		if harness.is_none() && (ending.is_some() || agent.over()) {
 			break Ok(());
 		}
 	};

@@ -95,8 +95,9 @@ pub struct Turn<'a> {
 	/// The bot's home, shared by every conversation, which a safe run may
 	/// read and write as well as its working directory.
 	pub home: &'a Path,
-	/// The conversation's managed inbox when it lives outside the working directory.
-	pub inbox: Option<&'a Path>,
+	/// The inboxes the agent reads the turn's attachments from, when they
+	/// lie outside its working directory.
+	pub inbox: Option<&'a crate::bot::inbox::Reach>,
 	/// Where the adapter keeps its own state for this conversation, beside the
 	/// working directory and outside what a safe run may read.
 	pub state: &'a Path,

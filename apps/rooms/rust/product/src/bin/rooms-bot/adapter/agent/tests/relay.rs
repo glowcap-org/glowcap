@@ -182,6 +182,7 @@ fn a_prompt_to_a_published_adapter_reports_running_once() {
 			withheld: UPDATE_THE_ADAPTER,
 			meta: None,
 			servers: true,
+			forms: None,
 		})),
 	);
 	let reply = |id: u64, result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();

@@ -2,6 +2,7 @@
 Write your reply in your final message. Rooms posts it here. Using say for the same text posts it twice.
 Progress stays private. Rooms splits long replies at paragraph breaks up to {limit} bytes per line and truncates after {parts} lines.
 When the exchange is complete or you already answered privately, your final message is {no_reply} alone. Rooms posts nothing from a final message that ends with it.
+Your final message ends the turn, and nothing you write after it reaches anyone. For work that outlives the turn or starts later, use the Rooms commands below instead of your harness's own background tasks and timers.
 
 Your harness is {harness} with Rooms permission {permission}. {model}
 {workspace} Attached files list a saved path or the reason they were skipped.

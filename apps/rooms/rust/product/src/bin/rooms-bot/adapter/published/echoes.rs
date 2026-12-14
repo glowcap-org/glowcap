@@ -5,11 +5,11 @@
 //! one prompt waited for its answer as the echo arrived. An echo that comes
 //! while several prompts wait is held, with every line after it, until an
 //! answer names it or no prompt waits.
-use super::super::plug::Event;
+use super::super::plug::{Event, Out};
 use crate::bot::harness::{
 	acp::{
 		bounds::Held,
-		rpc::{self, Refusal},
+		rpc::{self, Message, Refusal},
 	},
 	lines::str_at,
 };
@@ -96,16 +96,27 @@ impl Echoes {
 	}
 
 	/// Hold `line`, written after the echo held. When the line would pass
-	/// the bound, every prompt that waits fails, with these refusals, and
-	/// the lines held are dropped, because no prompt they could belong to
-	/// waits any more.
-	pub(super) fn hold(&mut self, line: &str) -> Result<(), Vec<Event>> {
+	/// the bound, the lines held and `line` are dropped, because no prompt
+	/// they could belong to waits any more. Every prompt that waits fails,
+	/// and each request of the adapter's among the dropped lines is refused
+	/// by its id, both with the same reason, so nothing waits on a line no
+	/// one reads.
+	pub(super) fn hold(&mut self, line: &str) -> Result<(), Out> {
 		if self.held.hold(line).is_ok() {
 			return Ok(());
 		}
 		self.holding = None;
-		self.held = Held::default();
-		Err(self.abandon(&too_many()))
+		let refusal = too_many();
+		let held = self.held.take();
+		let dropped = held.iter().map(String::as_str).chain([line]);
+		let refused = dropped.filter_map(|line| match rpc::parse(line) {
+			Some(Message::Request { id, .. }) => Some(rpc::refused(&id, &refusal)),
+			_ => None,
+		});
+		Err(Out {
+			lines: refused.collect(),
+			events: self.abandon(&refusal),
+		})
 	}
 
 	/// The adapter answered request `id`. What the answer settles, and the

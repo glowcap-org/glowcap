@@ -77,10 +77,10 @@ enum Stage {
 		working: bool,
 		closing: Option<Value>,
 	},
-	/// The client closed the session.
+	/// The client closed the session, or it did not open.
 	Closed,
-	/// The harness exited, for the reason every later request is refused
-	/// with.
+	/// The harness exited, for the reason a request the agent reads after it
+	/// is refused with.
 	Exited(Refusal),
 }
 
@@ -114,6 +114,14 @@ impl<P: Plug> Agent<P> {
 
 	pub fn answer_receipts(&self) -> bool {
 		self.answer_receipts
+	}
+
+	/// Whether the session is over: the client closed it, it did not open, or
+	/// its harness exited. The adapter serves one session, so its process
+	/// ends once the session is over and no harness runs. Before the harness
+	/// starts, the session is not over.
+	pub fn over(&self) -> bool {
+		matches!(self.stage, Stage::Closed | Stage::Exited(_))
 	}
 
 	/// One line the client wrote.
@@ -177,7 +185,7 @@ impl<P: Plug> Agent<P> {
 
 	/// The harness is gone for `refusal`: it did not start, or it exited.
 	/// Work under way fails with it, or ends cancelled when the session was
-	/// closing, and every later request for the session is refused with it.
+	/// closing, and the session is [over](Self::over).
 	pub fn failed(&mut self, refusal: Refusal) -> Turned {
 		let mut turned = Turned::default();
 		self.withdraw(false, &mut turned);

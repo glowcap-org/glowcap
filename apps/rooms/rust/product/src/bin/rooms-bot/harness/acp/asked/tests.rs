@@ -122,10 +122,8 @@ fn a_free_text_question_takes_what_was_written_and_an_empty_answer_declines() {
 #[test]
 fn a_question_the_bot_cannot_show_is_declined_at_once() {
 	let mut asked = asked(Permission::Full);
-	let string = json!({"type": "string"});
 	for params in [
 		json!({"mode": "url", "message": "Sign in", "url": "https://example.com", "elicitationId": "e"}),
-		json!({"message": "Two", "requestedSchema": {"type": "object", "properties": {"a": string, "b": string}}}),
 		json!({"message": "Count", "requestedSchema": {"type": "object", "properties": {"n": {"type": "number"}}}}),
 		json!({"message": "None", "requestedSchema": {"type": "object", "properties": {}}}),
 	] {
@@ -329,3 +327,5 @@ fn a_reused_id_gets_a_new_key_and_the_old_key_answers_nothing() {
 	assert_eq!(parsed(&out)[0]["id"], json!(5));
 	assert_eq!(parsed(&out)[0]["result"]["action"], "accept");
 }
+
+mod forms;

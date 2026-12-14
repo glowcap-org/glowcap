@@ -76,7 +76,7 @@ relies on.
 | `auth/logout` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | f4c41f9dc00b |
 | `session/request_permission` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/ceiling/tests.rs` | none | 6fcf3548c77f |
 | `session/update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 6028c9d3e8bf |
-| `elicitation/create` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs` | none | f57e3e74cc2b |
+| `elicitation/create` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests/forms.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/adapter/claude/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs` | none | f57e3e74cc2b |
 | `elicitation/complete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 8743d02611cc |
 | `$/cancel_request` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs` | none | e23e9ea2d50b |
 
@@ -152,6 +152,35 @@ current origin, and work that starts while no prompt is in it, as an
 installed Pi extension's can, carries no origin and no turn shows it. The
 adapter remembers a bounded number of recent pieces of work, and a late
 update of one it forgot takes the current origin.
+
+## Question forms
+
+The bot asks a form-mode `elicitation/create` one field at a time, in the
+order of the field names, and answers once with every value. A declined
+field declines the form. Each question shows its field's `description`, or
+its `title` when it has none, and the form's `message` leads the first.
+
+| Field | The bot asks | Value in the answer |
+| --- | --- | --- |
+| `string` with `oneOf` or `enum` | Its choices | The chosen value |
+| `string` with neither | A written answer | The text |
+| `boolean` | Yes or no | `true` or `false` |
+| `array` whose `items` list options | Its choices | An array with the chosen value |
+
+The bot declines a form with a field of any other type.
+
+A choice field can name a plain `string` field of the same form in
+`_meta["rooms.glowcap.dev:writtenAnswerField"]`. The bot asks the two as one
+question that takes a choice, a written answer, or both, and puts the written
+answer in the named field.
+
+Claude Code's adapter pairs each `question_<n>` field with
+`question_<n>_custom`, and the bot's own adapter names that pair this way. It
+also makes the form read as the questions Claude Code asked. One question is
+asked in the `message`, so its field loses the `title`, a short tag for Claude
+Code's own screen. Several questions are each asked in a field's
+`description`, so the `message` is emptied when it is the adapter's fixed
+`Please answer the following questions.`
 
 ## What the bot asks of a published adapter
 

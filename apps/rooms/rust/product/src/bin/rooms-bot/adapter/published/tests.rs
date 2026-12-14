@@ -21,6 +21,7 @@ fn launch() -> Launch {
 		withheld: UPDATE_THE_ADAPTER,
 		meta: None,
 		servers: true,
+		forms: None,
 	}
 }
 
@@ -112,7 +113,12 @@ fn offering() -> Value {
 /// A plug whose adapter answered `initialize` with `initialized` and opened
 /// the session, and what it wrote for the session request.
 fn opened_with(initialized: Value) -> (Published, Value) {
-	let mut plug = plug();
+	launched(launch(), initialized)
+}
+
+/// A relay of `launch` opened as [`opened_with`] opens one.
+fn launched(launch: Launch, initialized: Value) -> (Published, Value) {
+	let mut plug = Published::new(Ok(launch));
 	plug.start(&open(None, json!([]))).unwrap();
 	let lines = parsed(&read(&mut plug, answer(0, initialized)).lines);
 	let events = read(&mut plug, answer(1, session())).events;
@@ -323,6 +329,29 @@ fn a_request_is_a_question_answered_or_withdrawn() {
 	assert_eq!(withdrawn[0]["error"]["code"], rpc::REQUEST_CANCELLED);
 }
 
+/// The agent's module adds what it knows to a form on its way to the
+/// client, and to nothing else the adapter asks.
+#[test]
+fn a_form_carries_what_the_agent_module_adds() {
+	fn marked(params: &mut Value) {
+		params["marked"] = json!(true);
+	}
+	let launch = Launch {
+		forms: Some(marked),
+		..launch()
+	};
+	let mut plug = launched(launch, offering()).0;
+	let request = |id: u64, method: &str| json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {}});
+	let asked = |out: Out| match out.events.as_slice() {
+		[Event::Ask { params, .. }] => params.clone(),
+		other => panic!("not one question: {other:?}"),
+	};
+	let form = read(&mut plug, request(1, "elicitation/create"));
+	assert_eq!(asked(form), json!({"marked": true}));
+	let permission = read(&mut plug, request(2, "session/request_permission"));
+	assert_eq!(asked(permission), json!({}));
+}
+
 /// A request whose id another waiting request holds is the adapter's protocol
 /// error, refused at once without a question.
 #[test]
@@ -451,10 +480,12 @@ fn an_error_answer_after_the_echo_changes_nothing() {
 	assert_eq!(read(&mut plug, refusal(2, rpc::INTERNAL_ERROR, "boom")).events, []);
 }
 
-/// An exit is an internal error that says how the adapter ended, and only
-/// a notification too long to read lets the session go on.
+/// An exit is an internal error that says how the adapter ended. A
+/// notification too long to read lets the session go on, and so does a
+/// request, which is refused by its id. A response too long to read ends the
+/// session, because the request it answers can never settle.
 #[test]
-fn an_exit_and_a_skipped_line_end_the_session_unless_nothing_waits_on_them() {
+fn an_exit_and_a_skipped_response_end_the_session() {
 	let mut plug = opened();
 	assert_eq!(
 		plug.exited(Some(2), "boom"),
@@ -467,8 +498,57 @@ fn an_exit_and_a_skipped_line_end_the_session_unless_nothing_waits_on_them() {
 	};
 	let notice = skipped(update(SESSION, json!({"sessionUpdate": "notice"})));
 	assert_eq!(plug.skipped(&notice), Some(Out::default()));
+	let request = json!({"jsonrpc": "2.0", "id": "p1", "method": "session/request_permission",
+		"params": {"sessionId": SESSION, "options": []}});
+	let refused = plug.skipped(&skipped(request)).expect("the session goes on");
+	assert_eq!(refused.events, []);
+	assert_eq!(
+		parsed(&refused.lines),
+		[json!({"jsonrpc": "2.0", "id": "p1",
+			"error": {"code": rpc::INVALID_REQUEST, "message": rpc::TOO_LONG_REQUEST}})]
+	);
 	plug.prompt(7, "x");
 	assert_eq!(plug.skipped(&skipped(answer(2, json!({"messageId": "a"})))), None);
+}
+
+/// Past the bound on what an echo holds, every prompt that waits fails, a
+/// request of the adapter's that the hold dropped is refused by its id so
+/// the adapter does not wait on it, and the work under way is cancelled.
+#[test]
+fn a_request_the_hold_drops_is_refused() {
+	let mut plug = opened();
+	plug.prompt(7, "first");
+	plug.prompt(8, "second");
+	assert_eq!(read(&mut plug, echo("b")), Out::default());
+	let permission = json!({"jsonrpc": "2.0", "id": "p1", "method": "session/request_permission",
+		"params": {"sessionId": SESSION, "toolCall": {"toolCallId": "t1"}, "options": []}});
+	assert_eq!(read(&mut plug, permission), Out::default(), "held behind the echo");
+	let chunk = update(
+		SESSION,
+		json!({"sessionUpdate": "agent_message_chunk", "messageId": "r", "content": {"type": "text", "text": "hi"}}),
+	);
+	let dropped = std::iter::repeat_with(|| read(&mut plug, chunk.clone()))
+		.take(8192)
+		.find(|out| *out != Out::default())
+		.expect("the hold has a bound");
+	let too_many = crate::bot::harness::acp::bounds::TOO_MANY_HELD;
+	let refusal = Refusal::new(rpc::INTERNAL_ERROR, too_many);
+	assert_eq!(
+		dropped.events,
+		[Event::Refused(7, refusal.clone()), Event::Refused(8, refusal)]
+	);
+	assert_eq!(
+		parsed(&dropped.lines),
+		[
+			json!({"jsonrpc": "2.0", "id": "p1", "error": {"code": rpc::INTERNAL_ERROR, "message": too_many}}),
+			json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": SESSION}}),
+		]
+	);
+	assert_eq!(
+		plug.answer("\"p1\"", None),
+		Out::default(),
+		"the client was never asked"
+	);
 }
 
 mod opening;

@@ -58,7 +58,7 @@ impl Harness for Own {
 			sessions: Some(sessions.clone()),
 			home: Some(turn.home.to_owned()),
 			glowcap: Some(self.glowcap.clone()),
-			inbox: turn.inbox.map(Path::to_owned),
+			inbox: turn.inbox.cloned(),
 			check_in: turn.check_in,
 		};
 		let mut args: Vec<OsString> = ["adapter", self.plug.name()].map(OsString::from).into();

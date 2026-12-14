@@ -112,7 +112,8 @@ pub struct RequestedAnswer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnswerDelivery {
-	/// The transport write was confirmed and recorded in the originating turn.
+	/// The originating turn recorded the answer, and the response it gave,
+	/// when it gave one, was written and its write confirmed.
 	Sent,
 	/// The request had already settled. No response was written.
 	Settled,

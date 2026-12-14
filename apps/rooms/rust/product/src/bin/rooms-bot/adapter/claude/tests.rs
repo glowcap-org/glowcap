@@ -4,6 +4,11 @@ use std::path::PathBuf;
 const HOME: &str = include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.safe-home.jsonl");
 const HOME_DOTDOT: &str =
 	include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.safe-dotdot.jsonl");
+const ASK_QUESTION: &str =
+	include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.ask-question.jsonl");
+/// The request the same adapter made for two questions asked at once.
+const ASK_QUESTIONS: &str =
+	include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.ask-questions.jsonl");
 
 fn options(permission: Permission, extensions: Extensions) -> Options {
 	Options {
@@ -82,18 +87,34 @@ fn a_safe_run_scopes_every_tool_to_the_working_directory_and_the_home() {
 	);
 }
 
+/// A safe run reads one conversation's inbox, or every conversation's inbox
+/// under the work directory for a session that serves them all, and writes
+/// none of them.
 #[test]
 fn a_safe_run_reads_the_turns_inbox_and_nothing_else_outside() {
-	let mut with_inbox = options(Permission::Safe, Extensions::None);
-	with_inbox.inbox = Some(PathBuf::from("/w/bot/inbox/c1"));
-	let launch = launch(&with_inbox).unwrap();
-	let rules = asked(&launch)["allowedTools"].as_array().unwrap().clone();
-	assert!(rules.contains(&json!("Read(//w/bot/inbox/c1/**)")));
-	assert!(
-		!rules
-			.iter()
-			.any(|rule| rule.as_str().unwrap().starts_with("Write(//w/bot/inbox"))
-	);
+	let reaches = [
+		(
+			Reach::One(PathBuf::from("/w/bot/work/c1/inbox")),
+			"Read(//w/bot/work/c1/inbox/**)",
+		),
+		(
+			Reach::Every(PathBuf::from("/w/bot/work")),
+			"Read(//w/bot/work/*/inbox/**)",
+		),
+	];
+	for (reach, read) in reaches {
+		let mut with_inbox = options(Permission::Safe, Extensions::None);
+		with_inbox.inbox = Some(reach);
+		let launch = launch(&with_inbox).unwrap();
+		let rules = asked(&launch)["allowedTools"].as_array().unwrap().clone();
+		assert!(rules.contains(&json!(read)), "{rules:?}");
+		assert!(
+			!rules
+				.iter()
+				.any(|rule| rule.as_str().unwrap().starts_with("Write(//w/bot/work")),
+			"{rules:?}"
+		);
+	}
 }
 
 #[test]
@@ -281,4 +302,67 @@ fn a_safe_run_writes_its_home_and_nothing_outside_it_or_its_working_directory() 
 	assert!(outside.contains("outside allowed working directories"), "{outside}");
 	let settings = calls[3].1.to_string();
 	assert!(settings.contains("denied by your permission settings"), "{settings}");
+}
+
+/// The recorded question gains the field its written answer goes in and
+/// loses the tag beside the question its message asks, and nothing else
+/// changes.
+#[test]
+fn a_recorded_question_names_its_written_answer_and_asks_in_its_message() {
+	let recorded = serde_json::from_str::<Value>(ASK_QUESTION).unwrap()["params"].take();
+	let mut params = recorded.clone();
+	questions(&mut params);
+	let mut expected = recorded;
+	let asked = &mut expected["requestedSchema"]["properties"]["question_0"];
+	assert_eq!(asked.as_object_mut().unwrap().remove("title"), Some(json!("Color")));
+	asked["_meta"] = json!({"rooms.glowcap.dev:writtenAnswerField": "question_0_custom"});
+	assert_eq!(params, expected);
+}
+
+/// The recorded form of two questions pairs each with its written answer
+/// and loses the adapter's sentence, so each field's own question is what
+/// the bot asks. A message that says something else stays.
+#[test]
+fn recorded_questions_ask_in_their_own_fields() {
+	let recorded = serde_json::from_str::<Value>(ASK_QUESTIONS).unwrap()["params"].take();
+	assert_eq!(recorded["message"], ANSWER_EACH);
+	let mut params = recorded.clone();
+	questions(&mut params);
+	let mut expected = recorded.clone();
+	expected["message"] = json!("");
+	for n in 0..2 {
+		expected["requestedSchema"]["properties"][format!("question_{n}")]["_meta"] =
+			json!({"rooms.glowcap.dev:writtenAnswerField": format!("question_{n}_custom")});
+	}
+	assert_eq!(params, expected);
+
+	let mut said = recorded;
+	said["message"] = json!("Two things before the deploy.");
+	let mut kept = said.clone();
+	questions(&mut kept);
+	assert_eq!(kept["message"], said["message"]);
+}
+
+/// A form without a plain written `_custom` field beside a choice field
+/// passes through untouched.
+#[test]
+fn a_form_without_a_written_sibling_is_unchanged() {
+	let forms = [
+		json!({"message": "Pick", "requestedSchema": {"type": "object", "properties": {
+			"question_0": {"type": "string", "enum": ["a", "b"]}}}}),
+		json!({"message": "Pick", "requestedSchema": {"type": "object", "properties": {
+			"question_0": {"type": "string", "enum": ["a", "b"]},
+			"question_0_custom": {"type": "string", "enum": ["c"]}}}}),
+		json!({"message": "Write", "requestedSchema": {"type": "object", "properties": {
+			"question_0": {"type": "string"}, "question_0_custom": {"type": "string"}}}}),
+		json!({"message": "Pick", "requestedSchema": {"type": "object", "properties": {
+			"question_0": {"type": "string", "enum": ["a", "b"], "_meta": "kept"},
+			"question_0_custom": {"type": "string"}}}}),
+		json!({"message": "Sign in", "mode": "url", "url": "https://example.com"}),
+	];
+	for form in forms {
+		let mut params = form.clone();
+		questions(&mut params);
+		assert_eq!(params, form);
+	}
 }
