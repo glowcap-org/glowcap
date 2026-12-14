@@ -17,13 +17,17 @@ impl Invocation {
 	}
 }
 
-// Leave room for the command to return its receipt after its own budget.
-const TIMEOUT_SECONDS: u64 = act::VERB_BUDGET_MS / 1_000 + 20;
+/// What a call leaves after its verb's budget ends: admission, the verb's
+/// closing look at the session, and the write of its result.
+const RECEIPT_RESERVE_SECONDS: u64 = 20;
 /// The longest a queued call may wait for the server to reach it. A call that
-/// starts after this could outlive the client's tool timeout, so the server
+/// starts after this could outlast the client's tool timeout, so the server
 /// refuses it without acting.
-pub const CALL_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(TIMEOUT_SECONDS)
-	.saturating_sub(std::time::Duration::from_millis(act::VERB_BUDGET_MS));
+pub const CALL_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+/// The tool timeout Codex and Pi get. A call that waited the whole
+/// [`CALL_WAIT_LIMIT`] and then spent its whole verb budget still has the
+/// receipt reserve left.
+const TIMEOUT_SECONDS: u64 = act::VERB_BUDGET_MS / 1_000 + CALL_WAIT_LIMIT.as_secs() + RECEIPT_RESERVE_SECONDS;
 const NAME: &str = "glowcap_rooms";
 const ARGS: [&str; 4] = ["apps", "rooms", "bot", "mcp"];
 /// The Pi extension that registers the server and trims a stale tool list.
@@ -42,7 +46,9 @@ impl Server {
 		Some(Self(glowcap.to_str()?.to_owned()))
 	}
 
-	/// ACP's stdio registration. An adapter may start the server without its
+	/// ACP's stdio registration. It has no timeout field, so an ACP agent
+	/// applies its own tool timeout and the wait bound cannot follow it.
+	/// An adapter may start the server without its
 	/// own environment, so the turn's variables travel in the registration.
 	/// ACP carries text, so a value that is not UTF-8 refuses with its name.
 	pub fn acp(&self, environment: &[(OsString, OsString)]) -> Result<Value, &'static str> {

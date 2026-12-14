@@ -26,6 +26,14 @@ fn call_line(id: u64) -> Input {
 	)
 }
 
+fn cancel_line(id: u64) -> Input {
+	Input::Line(
+		json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":id}})
+			.to_string()
+			.into_bytes(),
+	)
+}
+
 fn ping_line(id: u64) -> Input {
 	Input::Line(
 		json!({"jsonrpc":"2.0","id":id,"method":"ping"})
@@ -178,6 +186,46 @@ async fn a_call_that_waited_exactly_the_bound_still_runs() {
 	let inputs = [call_line(1), call_line(2)].into_iter().chain(pings(10)).collect();
 	let written = stage.replies(inputs, &mut Phase::ready()).await;
 	assert_eq!(stage.started_ids(), [1, 2], "{written:?}");
+}
+
+#[tokio::test]
+async fn a_cancelled_waiting_call_never_starts_and_gets_no_reply() {
+	let stage = Stage {
+		yields: 5,
+		..Stage::default()
+	};
+	let inputs = [call_line(1), call_line(2), call_line(3), cancel_line(2)]
+		.into_iter()
+		.chain(pings(10))
+		.collect();
+	let written = stage.replies(inputs, &mut Phase::ready()).await;
+	let ids: Vec<_> = written
+		.iter()
+		.filter(|reply| ran(reply))
+		.map(|reply| reply["id"].as_u64().unwrap())
+		.collect();
+	assert_eq!(ids, [1, 3], "{written:?}");
+	assert!(written.iter().all(|reply| reply["id"] != 2), "{written:?}");
+	assert_eq!(stage.started_ids(), [1, 3]);
+}
+
+#[tokio::test]
+async fn cancelling_the_running_call_changes_nothing() {
+	let stage = Stage {
+		yields: 5,
+		..Stage::default()
+	};
+	let inputs = [call_line(1), call_line(2), cancel_line(1), cancel_line(99)]
+		.into_iter()
+		.chain(pings(10))
+		.collect();
+	let written = stage.replies(inputs, &mut Phase::ready()).await;
+	let ids: Vec<_> = written
+		.iter()
+		.filter(|reply| ran(reply))
+		.map(|reply| reply["id"].as_u64().unwrap())
+		.collect();
+	assert_eq!(ids, [1, 2], "{written:?}");
 }
 
 #[tokio::test]

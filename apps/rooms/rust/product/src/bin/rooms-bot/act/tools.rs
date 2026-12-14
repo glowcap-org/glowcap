@@ -188,9 +188,12 @@ pub async fn call_tool(name: &str, args: &Value, listed: Option<&str>) -> Result
 	let turn = Turn::current(&request, verb, Entry::Tool { listed })?;
 	let reply = perform(verb, &request, turn).await;
 	// Do not deliver the previous audience's result into a new turn.
-	if !Current::read()?
-		.is_some_and(|current| Some(current.generation.as_str()) == listed && current.tools.contains(name))
-	{
+	// A look that fails leaves the outcome as unknown as a turn that changed.
+	let same = Current::read()
+		.ok()
+		.flatten()
+		.is_some_and(|current| Some(current.generation.as_str()) == listed && current.tools.contains(name));
+	if !same {
 		return Err(Error::Declined(Declined::Changed));
 	}
 	reply

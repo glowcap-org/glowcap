@@ -9,7 +9,7 @@ const REGISTRATION = {
 	name: "glowcap_rooms",
 	command: "/opt/glowcap",
 	args: ["apps", "rooms", "bot", "mcp"],
-	timeout: 120,
+	timeout: 140,
 	isolated: false,
 };
 
@@ -59,7 +59,7 @@ Deno.test("the extension registers the Rooms server with the command and argumen
 	await withEnvironment({ GLOWCAP_ROOMS_MCP: JSON.stringify(REGISTRATION) }, () => rooms(pi));
 	assertEquals(pi.registered, [[
 		"glowcap_rooms",
-		{ command: "/opt/glowcap", args: ["apps", "rooms", "bot", "mcp"], exposure: "direct", timeout: 120 },
+		{ command: "/opt/glowcap", args: ["apps", "rooms", "bot", "mcp"], exposure: "direct", timeout: 140 },
 	]]);
 	assert(pi.handlers.has("before_agent_start"), "the extension watches each prompt");
 });

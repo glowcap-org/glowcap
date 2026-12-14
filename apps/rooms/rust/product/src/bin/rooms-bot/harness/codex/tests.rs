@@ -62,7 +62,7 @@ fn full_bypasses_the_sandbox_first_and_on_resume() {
 			"-c",
 			INSTRUCTIONS,
 			"-c",
-			r#"mcp_servers.glowcap_rooms={command="/opt/glowcap",args=["apps","rooms","bot","mcp"],env_vars=["GLOWCAP_ROOMS_TURN_BOT","GLOWCAP_ROOMS_TURN_CONVERSATION","GLOWCAP_ROOMS_TURN_FILE","GLOWCAP_ROOMS_TURN_HOME"],tool_timeout_sec=120}"#,
+			r#"mcp_servers.glowcap_rooms={command="/opt/glowcap",args=["apps","rooms","bot","mcp"],env_vars=["GLOWCAP_ROOMS_TURN_BOT","GLOWCAP_ROOMS_TURN_CONVERSATION","GLOWCAP_ROOMS_TURN_FILE","GLOWCAP_ROOMS_TURN_HOME"],tool_timeout_sec=140}"#,
 			THREAD,
 		])
 	);

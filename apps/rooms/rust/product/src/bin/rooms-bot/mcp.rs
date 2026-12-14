@@ -82,7 +82,15 @@ impl Phase {
 					listed: None,
 				};
 			}
-			// Notifications never invoke tools, even if named tools/call.
+			// A client that cancels a call that has not started gets no reply for
+			// it. A call that runs, or that is unknown, is at or past its commit
+			// point and still answers. Notifications never invoke tools, even if
+			// named tools/call.
+			if method == "notifications/cancelled"
+				&& let Some(target) = request["params"].get("requestId")
+			{
+				calls.waiting.retain(|waiting| waiting.request["id"] != *target);
+			}
 			return None;
 		};
 		if !(id.is_string() || id.is_i64() || id.is_u64()) {
