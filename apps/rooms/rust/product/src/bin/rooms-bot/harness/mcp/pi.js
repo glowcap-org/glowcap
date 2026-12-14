@@ -4,12 +4,18 @@
 import { readFileSync } from "node:fs";
 import * as sdk from "@earendil-works/pi-coding-agent";
 
+// A Pi without the MCP API gives its bot no Rooms tools, so say why once.
+function unavailable(api) {
+	console.error(`This Pi has no ${api}, so the agent has no Rooms tools and uses the Rooms shell commands.`);
+}
+
 export default async function (pi) {
 	const server = JSON.parse(process.env.GLOWCAP_ROOMS_MCP ?? "null");
-	if (!server || !pi.registerMcpServer || process.argv.includes("--no-tools")) return;
+	if (!server || process.argv.includes("--no-tools")) return;
+	if (!pi.registerMcpServer) return unavailable("pi.registerMcpServer");
 	// An isolated run loads no installed server. Give Pi's client an empty configuration.
 	if (server.isolated) {
-		if (!sdk.createMcpExtension) return;
+		if (!sdk.createMcpExtension) return unavailable("createMcpExtension");
 		sdk.createMcpExtension({
 			loadConfig: () => ({ servers: [], errors: [], autoEnableCodemode: false }),
 		})(pi);

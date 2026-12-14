@@ -83,6 +83,23 @@ Deno.test("an environment without a registration registers nothing", async () =>
 	assertEquals(pi.calls, []);
 });
 
+Deno.test("a Pi without the MCP API says so on standard error and registers nothing", async () => {
+	const pi = stubPi([]);
+	const withoutApi = { ...pi, registerMcpServer: undefined };
+	const lines: string[] = [];
+	const error = console.error;
+	console.error = (line: string) => lines.push(line);
+	try {
+		await withEnvironment({ GLOWCAP_ROOMS_MCP: JSON.stringify(REGISTRATION) }, () => rooms(withoutApi));
+	} finally {
+		console.error = error;
+	}
+	assertEquals(lines.length, 1);
+	assert(lines[0].includes("registerMcpServer") && lines[0].includes("Rooms shell commands"), lines[0]);
+	assertEquals(pi.calls, []);
+	assertEquals(withoutApi.handlers.size, 0);
+});
+
 Deno.test("a tool list that never catches up with the turn loses the Rooms tools for that prompt", async () => {
 	const file = await turnFile(["say"]);
 	const pi = stubPi(["mcp__glowcap_rooms__members"]);

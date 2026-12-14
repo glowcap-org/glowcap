@@ -266,7 +266,7 @@ Each refusal names its cause and tells the model what it can do:
 - The turn changed during the call, so its outcome is unknown. The model checks the outcome before retrying.
 - The server was busy. The call did not act, and the model asks again soon.
 
-Calls run one at a time in the order they arrive, so the parallel calls of one step all act.
+Calls run one at a time in the order they arrive.
 
 A call that has waited past the server’s wait limit is refused without acting, so a call that then spends its whole budget still returns inside the tool timeout Rooms registers with Codex and Pi. So is a call that arrives when <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs MAX_WAITING_CALLS -->16<!-- /value --> calls already wait. ACP’s stdio registration has no timeout field, so an ACP agent applies its own timeout to the call. After a client reports a timeout the action may have happened, so the model runs `actions` before it retries.
 

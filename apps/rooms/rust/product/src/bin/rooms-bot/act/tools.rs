@@ -32,6 +32,9 @@ impl Verb {
 		}
 	}
 
+	/// The flags the schema requires. The verbs enforce them with `required`,
+	/// which reads a request, so a process test holds each list against the
+	/// verb in both directions.
 	fn required_flags(self) -> &'static [&'static str] {
 		match self {
 			Self::Say => &["text"],
@@ -46,13 +49,22 @@ impl Verb {
 		}
 	}
 
+	/// The one flag whose value is a list of strings, where every other flag
+	/// takes one string.
+	fn list_flag(self) -> Option<&'static str> {
+		match self {
+			Self::Command => Some("arguments"),
+			Self::Send => Some("file"),
+			_ => None,
+		}
+	}
+
 	fn schema(self) -> Value {
 		let mut properties = json!({});
 		for flag in self.flags() {
 			properties[*flag] = json!({"type":"string"});
 		}
-		if matches!(self, Self::Command | Self::Send) {
-			let field = if self == Self::Command { "arguments" } else { "file" };
+		if let Some(field) = self.list_flag() {
 			properties[field] = json!({"type":"array","items":{"type":"string"},"minItems":1});
 		}
 		if self == Self::Send {
@@ -83,20 +95,39 @@ fn offered(current: &Current) -> Value {
 	)
 }
 
+/// The bot directory and turn file a tool route reads, and whether the turn
+/// is live: held by the serving process and inside its deadline.
+struct TurnRead {
+	bot: std::ffi::OsString,
+	current: Current,
+	live: bool,
+}
+
+/// Read the turn under way. An unset or empty bot variable and a missing
+/// turn file both mean no turn.
+fn read_turn() -> Result<Option<TurnRead>, Error> {
+	let Some(bot) = std::env::var_os(super::TURN_BOT).filter(|value| !value.is_empty()) else {
+		return Ok(None);
+	};
+	let Some(current) = Current::read()? else {
+		return Ok(None);
+	};
+	let live = current.live(&super::store::directory(std::path::Path::new(&bot))?)?;
+	Ok(Some(TurnRead { bot, current, live }))
+}
+
 pub fn catalog() -> Result<Listing, Error> {
-	let none = || Listing {
-		tools: json!([]),
-		generation: None,
-	};
-	let (Some(current), Some(bot)) = (Current::read()?, std::env::var_os(super::TURN_BOT)) else {
-		return Ok(none());
-	};
-	if !current.live(&super::store::directory(std::path::Path::new(&bot))?)? {
-		return Ok(none());
-	}
-	Ok(Listing {
-		tools: offered(&current),
-		generation: Some(current.generation),
+	Ok(match read_turn()? {
+		Some(TurnRead {
+			current, live: true, ..
+		}) => Listing {
+			tools: offered(&current),
+			generation: Some(current.generation),
+		},
+		_ => Listing {
+			tools: json!([]),
+			generation: None,
+		},
 	})
 }
 
@@ -141,12 +172,7 @@ pub(super) fn admit(live: bool, listed_current: bool, offered: bool) -> Result<(
 /// The bot directory and turn file a tool call acts in, once `admit` allows
 /// the call of `verb` after `listed`.
 pub(super) fn admitted(verb: Verb, listed: Option<&str>) -> Result<(std::ffi::OsString, Current), Error> {
-	let no_turn = || Refusal::NoTurn.error(verb);
-	let bot = std::env::var_os(super::TURN_BOT)
-		.filter(|value| !value.is_empty())
-		.ok_or_else(no_turn)?;
-	let current = Current::read()?.ok_or_else(no_turn)?;
-	let live = current.live(&super::store::directory(std::path::Path::new(&bot))?)?;
+	let TurnRead { bot, current, live } = read_turn()?.ok_or_else(|| Refusal::NoTurn.error(verb))?;
 	admit(
 		live,
 		listed == Some(current.generation.as_str()),
@@ -165,7 +191,7 @@ pub async fn call_tool(name: &str, args: &Value, listed: Option<&str>) -> Result
 		.as_object()
 		.ok_or_else(|| Error::Usage("Expected an object for arguments".into()))?;
 	for (key, value) in arguments {
-		if (key == "arguments" && verb == Verb::Command) || (key == "file" && verb == Verb::Send) {
+		if verb.list_flag() == Some(key.as_str()) {
 			let values: Vec<String> = serde::Deserialize::deserialize(value)
 				.map_err(|_| Error::Usage(format!("{key} needs an array of strings")))?;
 			if key == "arguments" {
@@ -187,16 +213,24 @@ pub async fn call_tool(name: &str, args: &Value, listed: Option<&str>) -> Result
 	}
 	let turn = Turn::current(&request, verb, Entry::Tool { listed })?;
 	let reply = perform(verb, &request, turn).await;
-	// Do not deliver the previous audience's result into a new turn.
 	// A look that fails leaves the outcome as unknown as a turn that changed.
 	let same = Current::read()
 		.ok()
 		.flatten()
 		.is_some_and(|current| Some(current.generation.as_str()) == listed && current.tools.contains(name));
-	if !same {
-		return Err(Error::Declined(Declined::Changed));
+	closing(reply, same)
+}
+
+/// What a call returns once the turn file is read again. A result or error
+/// may carry the previous audience's content, so a changed turn replaces it
+/// with `Changed`. A refusal the bot words itself names its cause and carries
+/// nothing of the audience, so it stands.
+fn closing(reply: Result<Value, Error>, same: bool) -> Result<Value, Error> {
+	match reply {
+		reply if same => reply,
+		Err(Error::Declined(declined)) => Err(Error::Declined(declined)),
+		_ => Err(Error::Declined(Declined::Changed)),
 	}
-	reply
 }
 
 #[cfg(test)]
@@ -221,6 +255,22 @@ mod tests {
 	#[tokio::test]
 	async fn an_unknown_tool_is_named_as_not_a_rooms_tool() {
 		assert_eq!(refusal("shell", json!({})).await, "shell is not a Rooms tool");
+	}
+
+	#[test]
+	fn a_changed_turn_keeps_only_the_refusals_the_bot_words_itself() {
+		let kind = |reply: Result<Value, Error>, same| match closing(reply, same) {
+			Ok(_) => "result",
+			Err(Error::Declined(Declined::Changed)) => "changed",
+			Err(Error::Declined(Declined::CalledOff)) => "called off",
+			Err(_) => "other",
+		};
+		assert_eq!(kind(Ok(json!({})), true), "result");
+		assert_eq!(kind(Ok(json!({})), false), "changed");
+		assert_eq!(kind(Err(Error::Declined(Declined::CalledOff)), false), "called off");
+		assert_eq!(kind(Err(Error::Declined(Declined::CalledOff)), true), "called off");
+		assert_eq!(kind(Err(Error::Usage("text needs a string".into())), false), "changed");
+		assert_eq!(kind(Err(Error::Usage("text needs a string".into())), true), "other");
 	}
 
 	#[test]

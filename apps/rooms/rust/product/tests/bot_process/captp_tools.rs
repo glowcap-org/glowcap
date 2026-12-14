@@ -1,5 +1,5 @@
 //! A conversation agent's MCP tools act in its own conversation, and each
-//! tool enforces the arguments its schema requires.
+//! tool enforces exactly the arguments its schema requires.
 use super::captp::World;
 use super::mcp::Client;
 use super::rig::eventually;
@@ -59,6 +59,14 @@ fn a_conversation_agent_lists_and_calls_its_tools_in_its_own_conversation() {
 	);
 	assert_eq!(said["isError"], false, "{said}");
 	world.await_line("direct", "said by a conversation tool");
+	let left_out = client.request("tools/call", json!({"name":"members","arguments":{}}));
+	assert_eq!(left_out["isError"], true, "{left_out}");
+	let refusal: Value = serde_json::from_str(text(&left_out)).unwrap();
+	assert_eq!(refusal["error"]["class"], "invalid", "{refusal}");
+	assert!(
+		text(&left_out).contains("members is unavailable in this Rooms turn"),
+		"{left_out}"
+	);
 	client.finish();
 	release(&world);
 	world.stopped(bot);
@@ -85,7 +93,7 @@ fn given(verb: &str, flag: &str) -> Value {
 }
 
 #[test]
-fn every_required_argument_a_schema_lists_is_enforced_by_its_verb() {
+fn a_schema_requires_exactly_the_arguments_its_verb_enforces() {
 	let world = World::new("bot-required-tools");
 	let bot = world.serve();
 	let (file, conversation) = held_turn(&world);
@@ -100,6 +108,25 @@ fn every_required_argument_a_schema_lists_is_enforced_by_its_verb() {
 			.iter()
 			.map(|flag| flag.as_str().unwrap())
 			.collect();
+		let optional: Vec<&str> = tool["inputSchema"]["properties"]
+			.as_object()
+			.unwrap()
+			.keys()
+			.map(String::as_str)
+			.filter(|flag| !required.contains(flag))
+			.collect();
+		let supplied: serde_json::Map<String, Value> = required
+			.iter()
+			.map(|flag| ((*flag).to_owned(), given(verb, flag)))
+			.collect();
+		let bare = client.request("tools/call", json!({"name":verb,"arguments":supplied}));
+		for flag in &optional {
+			let refused_for_it = bare["isError"] == true && text(&bare).contains(&format!("--{flag} is required"));
+			assert!(
+				!refused_for_it,
+				"{verb} enforces {flag}, which its schema leaves optional: {bare}"
+			);
+		}
 		if required.is_empty() {
 			continue;
 		}

@@ -322,7 +322,7 @@ fn requests() -> Result<mpsc::Receiver<io::Result<Input>>, Error> {
 }
 
 /// Keep discovery and pings responsive during an action. Calls run one at a
-/// time in the order they arrive, so a step's parallel calls all act. A call
+/// time in the order they arrive. A call
 /// starts only if it has waited no longer than [`CALL_WAIT_LIMIT`], which
 /// keeps its result inside the client's tool timeout. A call that waited
 /// longer, or that arrives to a full queue, is refused without acting.
