@@ -124,6 +124,18 @@ try {
 			await page.evaluate(() => myceliumFixture.settled());
 			const opened = await page.evaluate(() => myceliumFixture.read());
 			assertEquals(opened.timers, 0, "no breath or ambient timer runs under a dialog");
+			// The breath moved each depth by its style alone. Under a dialog one
+			// fade carries each depth from where it stood to rest.
+			const depths = await page.evaluate(async () => {
+				const canvases = [...document.querySelectorAll("canvas:not(.mycelium-light)")];
+				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
+				return canvases.map((canvas) => ({
+					fades: canvas.getAnimations().length,
+					opacity: getComputedStyle(canvas).opacity,
+				}));
+			});
+			assert(depths.length > 0);
+			assertEquals(depths, depths.map(() => ({ fades: 1, opacity: "0.82" })), "each depth eases to rest");
 			// Longer than a wave runs and than the mouse's light lingers. A frame
 			// that waited for the device draws the light gone on the next tick.
 			await page.clock.runFor(2000);
@@ -133,6 +145,7 @@ try {
 			const covered = await page.evaluate(() => myceliumFixture.read());
 			assert(covered.submissions > opened.submissions, "a wave alight when a dialog opens finishes its run");
 			assertEquals(covered.frames, 0, "no frame is asked for once that light has run out");
+			assertEquals(covered.timers, 0, "the breath stays at rest once its fade ends");
 			await page.evaluate(() => {
 				const backdrop = document.querySelector("dialog");
 				const pointer = { bubbles: true, pointerType: "mouse", clientX: 8, clientY: 8 };
@@ -145,6 +158,13 @@ try {
 				covered,
 				"a dialog holds every buffer, plane, timer, frame and submission still",
 			);
+			// Connections that return behind a dialog brighten the ground, and
+			// the threads do not grow in again behind it.
+			await page.evaluate(() => {
+				myceliumFixture.dim();
+				myceliumFixture.regrow();
+			});
+			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0);
 			await page.evaluate(() => {
 				const dialog = document.querySelector("dialog");
 				const closed = new Promise((done) => dialog?.addEventListener("close", done, { once: true }));

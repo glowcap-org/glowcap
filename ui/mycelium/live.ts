@@ -580,6 +580,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		dimmed = false;
 		activity?.setDimmed(false);
 		const from = halt();
+		// Behind a dialog the ground brightens and the threads do not grow in.
 		const growing = lively();
 		if (growing) replay();
 		fadeTo(from, 1, arriving);
