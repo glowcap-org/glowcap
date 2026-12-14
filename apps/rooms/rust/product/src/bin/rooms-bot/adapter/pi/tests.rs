@@ -20,6 +20,8 @@ fn open(resume: Option<&str>) -> Open {
 		cwd: "/w/c1".into(),
 		system: Some("be brief".into()),
 		resume: resume.map(str::to_owned),
+		servers: json!([]),
+		client: json!({}),
 	}
 }
 
@@ -171,6 +173,15 @@ fn a_session_that_is_not_a_uuid_and_a_safe_run_are_refused_before_pi_starts() {
 	let refused = safe.start(&open(None)).unwrap_err();
 	assert!(refused.message.contains("--permission full"), "{refused:?}");
 	assert!(Pi::supports(Permission::Full).is_ok());
+}
+
+/// Pi's Rooms tools arrive by its extension, so a session given MCP servers
+/// is refused before Pi starts.
+#[test]
+fn a_session_given_mcp_servers_is_refused_before_pi_starts() {
+	let servers = json!([{"name": "rooms", "command": "/bin/rooms", "args": [], "env": []}]);
+	let refused = pi(Extensions::None).start(&Open { servers, ..open(None) }).unwrap_err();
+	assert_eq!(refused, Refusal::new(rpc::INVALID_PARAMS, NO_SERVERS));
 }
 
 /// The session opens once Pi has named it, its model, and its thinking

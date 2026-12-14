@@ -2,6 +2,7 @@
 //! its session's stages: how a line reaches the client, how an error or a
 //! stop reason ends the run, and which setting holds the model.
 use super::{
+	handshake,
 	rpc::{self, Message, Refusal},
 	v2::Client,
 };
@@ -24,9 +25,6 @@ pub struct Setup {
 	pub model: Option<String>,
 	/// The operator's ceiling over what the agent does without asking.
 	pub permission: Permission,
-	/// Whether the adapter steers a prompt sent while its agent works into
-	/// that work, though it advertises no prompt delivery.
-	pub steers_busy: bool,
 	/// The built-in adapter can negotiate a receipt beyond its own input pipe.
 	pub answer_receipts: bool,
 }
@@ -54,15 +52,9 @@ impl Setup {
 			return Ok(params);
 		}
 		if !system_prompt {
-			return Err((
-				FailureKind::Declined,
-				"the adapter takes no system prompt, which the bot gives every turn".into(),
-			));
+			return Err((FailureKind::Declined, handshake::NO_SYSTEM_PROMPT.into()));
 		}
-		params["systemPrompt"] = json!({
-			"mode": "append",
-			"content": [{"type": "text", "text": self.system}],
-		});
+		params["systemPrompt"] = handshake::system_prompt(&self.system);
 		Ok(params)
 	}
 
@@ -103,25 +95,6 @@ impl Requests {
 /// turn's alone.
 pub(super) fn ends_thread(kind: FailureKind) -> bool {
 	matches!(kind, FailureKind::Crash)
-}
-
-/// How the bot names itself in `initialize`.
-pub(super) fn info() -> Value {
-	json!({"name": "rooms-bot", "version": env!("CARGO_PKG_VERSION")})
-}
-
-/// Why an adapter that answered `initialize` with `initialized` does not
-/// speak `version`, the one the bot speaks.
-pub(super) fn version(initialized: &Value, version: u64) -> Result<(), (FailureKind, String)> {
-	let named = initialized.get("protocolVersion").and_then(Value::as_u64);
-	if named == Some(version) {
-		return Ok(());
-	}
-	let named = named.map_or_else(|| "no version".to_owned(), |named| format!("version {named}"));
-	Err((
-		FailureKind::Declined,
-		format!("the adapter speaks ACP {named}, and the bot speaks version {version}"),
-	))
 }
 
 /// How an error response fails the run. A missing sign-in has a code of its

@@ -5,7 +5,7 @@
 //! the harness and carries the lines both ways.
 use crate::bot::harness::{Skipped, acp::rpc::Refusal};
 use serde_json::Value;
-use std::{ffi::OsString, path::PathBuf};
+use std::{borrow::Cow, ffi::OsString, path::PathBuf};
 
 /// The session the client asked to open.
 pub struct Open {
@@ -15,6 +15,12 @@ pub struct Open {
 	pub system: Option<String>,
 	/// The session to continue, or none for a new one.
 	pub resume: Option<String>,
+	/// The `mcpServers` the client's request gave the session, `[]` when it
+	/// gave none.
+	pub servers: Value,
+	/// The `capabilities` the client's `initialize` named, `{}` when it named
+	/// none.
+	pub client: Value,
 }
 
 /// How to start the harness for a session: its process, and the lines it
@@ -52,6 +58,11 @@ pub enum Event {
 	/// A `session/update`'s `update`, which the agent sends with the
 	/// session's id.
 	Update(Value),
+	/// A `state_update` the harness wrote, which the agent sends as written.
+	State(Value),
+	/// An update of the child session `session`, which the harness announced
+	/// with a `subagent_update`, and which the agent sends with that id.
+	ChildUpdate { session: String, update: Value },
 	/// The harness took the prompt, which joins its work.
 	Taken(u64),
 	/// The harness refused the prompt before taking it.
@@ -61,13 +72,16 @@ pub enum Event {
 	/// The harness's work ended.
 	Idle(Stop),
 	/// The harness asks the client `method` with `params`, which the agent
-	/// sends with the session's id. The client's answer comes back to
-	/// [`Plug::answer`] under `key`.
+	/// sends with the session's id when they name none. The client's answer
+	/// comes back to [`Plug::answer`] under `key`.
 	Ask {
 		key: String,
-		method: &'static str,
+		method: Cow<'static, str>,
 		params: Value,
 	},
+	/// The harness withdrew the question it asked under `key`, so the client
+	/// stops waiting on it.
+	Withdrawn(String),
 	/// A setting change ended: the settings it left, or why it failed.
 	Settled(u64, Result<Value, Refusal>),
 }
@@ -130,4 +144,15 @@ pub trait Plug {
 	/// Why the harness exited with `code`, given the end of what it wrote to
 	/// standard error.
 	fn exited(&mut self, code: Option<i32>, stderr: &str) -> Refusal;
+	/// Whether the plug hands the harness the MCP servers a session is
+	/// given, so the agent offers stdio servers.
+	fn relays_servers(&self) -> bool {
+		false
+	}
+	/// Whether the plug reports the harness's state as `Event::State`, so the
+	/// state the client reads is the harness's alone. Otherwise the agent
+	/// reports work under way when a prompt is taken.
+	fn reports_state(&self) -> bool {
+		false
+	}
 }

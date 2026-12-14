@@ -1,0 +1,162 @@
+//! Which prompt each echo of a published adapter answers. The adapter
+//! answers a prompt with the message id it inserted the prompt as, and
+//! echoes the prompt as a user message of that id, in either order. An
+//! echo ties to a prompt when an answer named its message, or when exactly
+//! one prompt waited for its answer as the echo arrived. An echo that comes
+//! while several prompts wait is held, with every line after it, until an
+//! answer names it or no prompt waits.
+use super::super::plug::Event;
+use crate::bot::harness::{
+	acp::{
+		bounds::Held,
+		rpc::{self, Refusal},
+	},
+	lines::str_at,
+};
+use serde_json::Value;
+use std::collections::{BTreeMap, VecDeque};
+
+/// The most tied messages the plug remembers, so that a later chunk of one
+/// is dropped. A chunk of a message older than these is relayed as the
+/// adapter wrote it.
+const MAX_TIED: usize = 64;
+
+/// Why the prompts that wait fail when the adapter writes past what the
+/// plug holds behind an echo.
+fn too_many() -> Refusal {
+	Refusal::new(rpc::INTERNAL_ERROR, crate::bot::harness::acp::bounds::TOO_MANY_HELD)
+}
+
+#[derive(Default)]
+pub(super) struct Echoes {
+	/// The prompts the adapter has not answered, by request id: the token
+	/// the agent gave each, and whether an echo already tied it.
+	sent: BTreeMap<u64, (u64, bool)>,
+	/// The prompts answered whose echo has not arrived, by the message id
+	/// the answer named.
+	named: BTreeMap<String, u64>,
+	/// The messages tied most recently, oldest first.
+	tied: VecDeque<String>,
+	/// The message of the echo held until an answer names it.
+	holding: Option<String>,
+	held: Held,
+}
+
+/// What the plug does with an echo.
+pub(super) enum Echo {
+	/// It tied the prompt of this token, and the agent writes the echo.
+	Taken(u64),
+	/// It repeats a message already tied.
+	Drop,
+	/// It ties to no prompt of the plug's, so the client reads it as written.
+	Relay,
+	/// It waits, with the lines after it, for an answer to name it.
+	Hold,
+}
+
+impl Echoes {
+	/// The prompt of `token` went to the adapter as request `id`.
+	pub(super) fn sent(&mut self, id: u64, token: u64) {
+		self.sent.insert(id, (token, false));
+	}
+
+	/// Whether an echo waits for an answer to name it.
+	pub(super) fn holding(&self) -> bool {
+		self.holding.is_some()
+	}
+
+	/// The adapter echoed `message`.
+	pub(super) fn echo(&mut self, message: Option<&str>) -> Echo {
+		if let Some(message) = message {
+			if self.tied.iter().any(|tied| tied == message) {
+				return Echo::Drop;
+			}
+			if let Some(token) = self.named.remove(message) {
+				self.tie(message);
+				return Echo::Taken(token);
+			}
+		}
+		let mut waiting = self.sent.values_mut().filter(|(_, echoed)| !*echoed);
+		match (waiting.next(), waiting.next(), message) {
+			(None, _, _) => Echo::Relay,
+			(Some((token, echoed)), None, _) => {
+				*echoed = true;
+				let token = *token;
+				if let Some(message) = message {
+					self.tie(message);
+				}
+				Echo::Taken(token)
+			}
+			(Some(_), Some(_), Some(message)) => {
+				self.holding = Some(message.to_owned());
+				Echo::Hold
+			}
+			(Some(_), Some(_), None) => Echo::Relay,
+		}
+	}
+
+	/// Hold `line`, written after the echo held. When the line would pass
+	/// the bound, every prompt that waits fails, with these refusals, and
+	/// the lines held are dropped, because no prompt they could belong to
+	/// waits any more.
+	pub(super) fn hold(&mut self, line: &str) -> Result<(), Vec<Event>> {
+		if self.held.hold(line).is_ok() {
+			return Ok(());
+		}
+		self.holding = None;
+		self.held = Held::default();
+		Err(self.abandon(&too_many()))
+	}
+
+	/// The adapter answered request `id`. What the answer settles, and the
+	/// lines held behind an echo that no longer waits, to read again.
+	pub(super) fn answered(&mut self, id: u64, outcome: Result<Value, Refusal>) -> (Vec<Event>, Vec<String>) {
+		let mut events = Vec::new();
+		if let Some((token, echoed)) = self.sent.remove(&id) {
+			match (outcome, echoed) {
+				// tolerant: the prompt already joined the work, and the work's
+				// own state reports how it ended.
+				(_, true) => {}
+				(Err(refusal), false) => events.push(Event::Refused(token, refusal)),
+				(Ok(answer), false) => match str_at(&answer, "/messageId") {
+					Some(message) if self.holding.as_deref() == Some(message) => {
+						self.holding = None;
+						self.tie(message);
+						events.push(Event::Taken(token));
+					}
+					Some(message) => {
+						self.named.insert(message.to_owned(), token);
+					}
+					None => events.push(Event::Taken(token)),
+				},
+			}
+		}
+		if self.holding.is_some() && self.sent.values().all(|(_, echoed)| *echoed) {
+			self.holding = None;
+		}
+		let release = if self.holding.is_none() {
+			self.held.take()
+		} else {
+			Vec::new()
+		};
+		(events, release)
+	}
+
+	/// Refuse with `refusal` every prompt no echo tied, and forget them.
+	pub(super) fn abandon(&mut self, refusal: &Refusal) -> Vec<Event> {
+		let sent = std::mem::take(&mut self.sent).into_values();
+		let waiting = sent.filter(|(_, echoed)| !*echoed).map(|(token, _)| token);
+		let named = std::mem::take(&mut self.named).into_values();
+		waiting
+			.chain(named)
+			.map(|token| Event::Refused(token, refusal.clone()))
+			.collect()
+	}
+
+	fn tie(&mut self, message: &str) {
+		if self.tied.len() == MAX_TIED {
+			self.tied.pop_front();
+		}
+		self.tied.push_back(message.to_owned());
+	}
+}

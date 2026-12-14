@@ -1,6 +1,5 @@
 //! What an ACP adapter row runs, refuses, and reads on its own.
 use super::*;
-use run::testing::{Run, setup};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -22,8 +21,8 @@ fn turn<'a>(workdir: &'a Path, session: Option<&'a str>) -> Turn<'a> {
 #[test]
 fn an_adapter_runs_bare_and_opens_with_initialize() {
 	let workdir = PathBuf::from("/bot/work/x");
-	let invocation = CLAUDE.invocation(&turn(&workdir, None));
-	assert_eq!(invocation.program, "claude-agent-acp");
+	let invocation = FAKE.invocation(&turn(&workdir, None));
+	assert_eq!(invocation.program, FAKE.program());
 	assert!(invocation.args.is_empty() && invocation.env.is_empty() && invocation.prepare.is_empty());
 	let Stdin::Thread { prompt, mut thread } = invocation.stdin else {
 		panic!("an adapter holds a thread");
@@ -96,30 +95,30 @@ fn a_refused_turn_fails_by_its_class() {
 	assert_eq!(kind(rpc::UNSUPPORTED_VERSION, None), FailureKind::Declined);
 }
 
-/// Each pinned adapter's answer to `initialize`, recorded offline.
-const RECORDED: [(Acp, &str); 2] = [
-	(
-		CLAUDE,
-		include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.113.0.initialize.jsonl"),
-	),
-	(
-		CODEX,
-		include_str!("../../../../../tests/bot_harness/acp/codex-acp-2.12.1.initialize.jsonl"),
-	),
-];
-
-/// A pinned adapter takes the bot's instructions, and its entry says it
-/// steers a busy prompt because its answer advertises no prompt delivery.
+/// A published adapter runs through the bot's own adapter, by the plug
+/// of its name, and the session opens with the Rooms server once that
+/// adapter offers stdio servers.
 #[test]
-fn each_pinned_adapter_opens_a_session_with_the_instructions_and_steers_a_busy_prompt() {
-	for (adapter, recorded) in RECORDED {
-		let answer: Value = serde_json::from_str(recorded).unwrap_or_else(|error| panic!("{}: {error}", adapter.name));
-		let delivery = answer.pointer("/result/capabilities/session/prompt/delivery/steer");
-		assert!(adapter.steers_busy && delivery.is_none(), "{}", adapter.name);
-		let (mut run, _) = Run::open(setup());
-		let (signals, lines) = run.respond(0, answer["result"].clone());
-		assert_eq!(signals, [], "{}", adapter.name);
-		assert_eq!(lines[0]["method"], "session/new", "{}", adapter.name);
-		assert_eq!(lines[0]["params"]["systemPrompt"]["mode"], "append", "{}", adapter.name);
+fn a_published_adapter_runs_through_the_bot_adapter_with_the_rooms_server() {
+	let workdir = PathBuf::from("/bot/work/x");
+	for (adapter, plug) in [(CLAUDE, "claude"), (CODEX, "codex")] {
+		let adapter = adapter.with_rooms(Path::new("/bin/glowcap"));
+		let invocation = adapter.invocation(&turn(&workdir, None));
+		let args: Vec<String> = invocation
+			.args
+			.iter()
+			.map(|arg| arg.to_string_lossy().into_owned())
+			.collect();
+		assert_eq!(args[..2], ["adapter", plug]);
+		let Stdin::Thread { prompt, mut thread } = invocation.stdin else {
+			panic!("an adapter holds a thread");
+		};
+		thread.open("m1", &prompt);
+		let initialized = serde_json::json!({"jsonrpc": "2.0", "id": 0, "result": {"protocolVersion": 2,
+			"capabilities": {"session": {"systemPrompt": {}, "mcp": {"stdio": {}}}}}});
+		let opening = thread.read(&initialized.to_string()).lines;
+		let opening: Value = serde_json::from_str(&opening[0]).unwrap_or_else(|error| panic!("{plug}: {error}"));
+		assert_eq!(opening["method"], "session/new", "{plug}");
+		assert_eq!(opening["params"]["mcpServers"][0]["command"], "/bin/glowcap", "{plug}");
 	}
 }

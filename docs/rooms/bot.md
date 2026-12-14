@@ -124,7 +124,7 @@ glowcap apps rooms bot serve --dir "$HOME/.rooms/my-bot" --session-scope bot
 
 The agent takes one message turn at a time. A message from another conversation waits for its turn. Its card tells you when it’s waiting and when the agent starts, and lets you stop the queued turn. Waiting uses part of the reply deadline. If the deadline passes in the queue, Rooms ends the queued turn and the agent keeps working on its active turn.
 
-Pi keeps one process running between turns, with or without what you installed in it. External ACP adapters can keep a shared process running when they declare support for identifying which turn produced each update or request. The Claude Code and Codex CLI adapters resume a saved agent session when they start a new process. [Shared agent requests and updates](acp-conformance.md#requests-and-updates-in-a-shared-workspace)
+Pi keeps one process running between turns, with or without what you installed in it. So do `claude-acp` and `codex-acp`, because the bot runs Claude Code's and Codex's published adapters through its own adapter, which names the turn that produced each update or request. Another ACP adapter can keep a shared process running when it declares support for identifying that turn. The Claude Code and Codex CLI adapters resume a saved agent session when they start a new process. [Shared agent requests and updates](acp-conformance.md#requests-and-updates-in-a-shared-workspace)
 
 Rooms saves a new live provider session before it sends the first message. Claude Code and Codex report their session after the process starts. If Rooms cannot save the session, it ends the run without retrying it.
 

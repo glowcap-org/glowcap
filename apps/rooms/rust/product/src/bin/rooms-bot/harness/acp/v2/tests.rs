@@ -188,7 +188,7 @@ fn an_adapter_that_speaks_version_one_or_offers_no_sessions_or_system_prompt_is_
 		signals,
 		[Signal::Failure(
 			FailureKind::Declined,
-			"the adapter offers no sessions".into()
+			super::handshake::NO_SESSIONS.into()
 		)]
 	);
 
@@ -350,29 +350,6 @@ fn words_said_while_the_agent_works_steer_it_where_the_adapter_steers() {
 	run.chunk("a1", "All three.");
 	let (signals, _) = run.ended("end_turn");
 	assert_eq!(signals, [Signal::Final("All three.".into())]);
-	assert!(run.client.settled());
-}
-
-#[test]
-fn words_said_while_the_agent_works_go_as_a_plain_prompt_to_an_adapter_known_to_steer_one() {
-	let (mut run, _) = Run::open(Setup {
-		steers_busy: true,
-		..setup()
-	});
-	run.respond(0, initialized(false));
-	run.respond(1, json!({"sessionId": SESSION}));
-	run.inserted(2, "u1");
-	run.state("running");
-	let lines = run.say("also this");
-	assert_eq!(
-		lines[0]["params"],
-		json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "also this"}]}),
-		"no delivery the adapter did not advertise"
-	);
-	run.inserted(3, "u2");
-	run.chunk("a1", "Both.");
-	let (signals, _) = run.ended("end_turn");
-	assert_eq!(signals, [Signal::Final("Both.".into())]);
 	assert!(run.client.settled());
 }
 

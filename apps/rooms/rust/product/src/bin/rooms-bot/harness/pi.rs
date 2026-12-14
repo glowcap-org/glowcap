@@ -89,7 +89,7 @@ impl Harness for Pi {
 	}
 
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		let mut invocation = acp::own("pi", turn);
+		let mut invocation = acp::own("pi", turn, None);
 		if turn.permission == Permission::Full
 			&& let Some(rooms) = &self.rooms
 		{

@@ -17,6 +17,14 @@ use rooms_application::agents::thread::{
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
 
+/// The params of `session/set_config_option` that set `config` of `session`
+/// to `value`, tagged with the value's kind: `boolean` for a toggle, and `id`
+/// for a choice.
+pub(crate) fn set_config_option(session: &str, config: &str, value: &Value) -> Value {
+	let tag = if value.is_boolean() { "boolean" } else { "id" };
+	json!({"sessionId": session, "configId": config, "type": tag, "value": value})
+}
+
 /// The most setting changes that wait for the adapter's answer. A change past
 /// it is refused before it is asked.
 const MAX_CHANGING: usize = 8;
@@ -38,11 +46,11 @@ impl Changing {
 		if self.waiting.len() == MAX_CHANGING {
 			return None;
 		}
-		let (tag, value) = match &set.value {
-			SetValue::Choice(value) => ("id", json!(value)),
-			SetValue::Toggle(on) => ("boolean", json!(on)),
+		let value = match &set.value {
+			SetValue::Choice(value) => json!(value),
+			SetValue::Toggle(on) => json!(on),
 		};
-		let params = json!({"sessionId": session, "configId": set.id, "value": value, "type": tag});
+		let params = set_config_option(session, &set.id, &value);
 		let (id, line) = requests.line("session/set_config_option", params);
 		self.waiting.insert(id);
 		Some((id, line))

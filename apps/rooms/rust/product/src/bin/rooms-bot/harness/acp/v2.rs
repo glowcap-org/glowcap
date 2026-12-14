@@ -17,6 +17,7 @@ use super::{
 	answer_delivery,
 	asked::Asked,
 	ceiling::Ceiling,
+	handshake::{self, Offers, VERSION},
 	reported,
 	rpc::{self, Refusal},
 	run::{self, Requests, Setup},
@@ -28,9 +29,6 @@ use rooms_application::live::transcript::Answer;
 use serde_json::{Value, json};
 use std::{collections::VecDeque, ffi::OsString};
 use work::Work;
-
-/// The protocol version this client speaks.
-const VERSION: u64 = 2;
 
 /// The exchange with one ACP version 2 adapter process.
 pub struct Client {
@@ -44,28 +42,6 @@ pub struct Client {
 	work: Work,
 	changing: reported::Changing,
 	answer_receipts: bool,
-}
-
-/// What the adapter offers, from its answer to `initialize`.
-#[derive(Clone, Copy, Debug)]
-struct Offers {
-	/// Whether a session takes the bot's system prompt.
-	system_prompt: bool,
-	stdio: bool,
-	/// Whether a prompt can steer work under way, by prompt delivery's
-	/// `steer`.
-	steer: bool,
-}
-
-impl Offers {
-	fn of(initialized: &Value) -> Self {
-		let offered = |pointer: &str| initialized.pointer(pointer).is_some_and(Value::is_object);
-		Self {
-			system_prompt: offered("/capabilities/session/systemPrompt"),
-			stdio: offered("/capabilities/session/mcp/stdio"),
-			steer: offered("/capabilities/session/prompt/delivery/steer"),
-		}
-	}
 }
 
 /// A session the adapter opened. Version 2 resumes every session, so a later
@@ -111,19 +87,16 @@ impl Client {
 			Ok(initialized) => initialized,
 			Err(refusal) => return self.fail(run::refusal_kind(&refusal), refusal.message, out),
 		};
-		if let Err((kind, detail)) = run::version(&initialized, VERSION) {
-			return self.fail(kind, detail, out);
+		if let Err(detail) = handshake::version(&initialized) {
+			return self.fail(FailureKind::Declined, detail, out);
 		}
-		if !initialized
-			.pointer("/capabilities/session")
-			.is_some_and(Value::is_object)
-		{
-			return self.fail(FailureKind::Declined, "the adapter offers no sessions".into(), out);
-		}
+		let offers = match Offers::of(&initialized) {
+			Ok(offers) => offers,
+			Err(detail) => return self.fail(FailureKind::Declined, detail.into(), out),
+		};
 		if self.shared_audiences() && !work_origins::offered(&initialized) {
 			return self.fail(FailureKind::UnsupportedSessionScope, work_origins::NEEDED.into(), out);
 		}
-		let offers = Offers::of(&initialized);
 		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);
 		let mut params = match self.setup.opening(offers.system_prompt, offers.stdio) {
 			Ok(params) => params,
@@ -165,11 +138,7 @@ impl Client {
 			}
 		};
 		let Some(id) = self.setup.session_id(&opened) else {
-			return self.fail(
-				FailureKind::Crash,
-				"the adapter opened a session with no id".into(),
-				out,
-			);
+			return self.fail(FailureKind::Crash, handshake::NO_SESSION_ID.into(), out);
 		};
 		out.signals.push(Signal::Session(id.clone()));
 		if self.setup.resume.as_ref().is_some_and(|asked| asked != &id) {
@@ -220,7 +189,7 @@ impl Client {
 			}
 			let quiet = open.quiet();
 			let delivery = open.session.offers.steer;
-			if !quiet && !delivery && !self.setup.steers_busy {
+			if !quiet && !delivery {
 				return;
 			}
 			let mut params = json!({"sessionId": open.session.id, "prompt": [{"type": "text", "text": text}]});
@@ -353,7 +322,7 @@ impl Thread for Client {
 		}
 		let mut params = json!({
 			"protocolVersion": VERSION,
-			"info": run::info(),
+			"info": handshake::info(),
 			"capabilities": {"elicitation": {"form": {}}},
 		});
 		if self.setup.answer_receipts {
@@ -380,13 +349,9 @@ impl Thread for Client {
 		let mut out = match deferred {
 			Ok(true) => Exchanged::default(),
 			Ok(false) => self.read_now(line, parsed),
-			Err(()) => {
+			Err(detail) => {
 				let mut out = Exchanged::default();
-				self.fail(
-					FailureKind::Crash,
-					"too many updates before the adapter confirmed the prompt".into(),
-					&mut out,
-				);
+				self.fail(FailureKind::Crash, detail.into(), &mut out);
 				return out;
 			}
 		};

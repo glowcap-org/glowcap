@@ -54,6 +54,10 @@ const OPENING: [(&str, &str); 4] = [
 	("commands", "get_commands"),
 ];
 
+/// Why a session given MCP servers is refused. The Rooms tools reach Pi
+/// through its extension instead.
+pub const NO_SERVERS: &str = "the Pi plug starts no MCP servers";
+
 /// Why a safe run is refused.
 pub const UNCONFINED: &str = "Pi has no sandbox or approval mode, so it cannot be held to its working directory. \
 	Use --permission full, in a container or as a separate user if the machine matters";
@@ -350,6 +354,9 @@ impl Plug for Pi {
 	/// reaches a command line.
 	fn start(&mut self, open: &Open) -> Result<Start, Refusal> {
 		Self::supports(self.permission).map_err(|detail| Refusal::new(rpc::INVALID_PARAMS, detail))?;
+		if open.servers.as_array().is_none_or(|servers| !servers.is_empty()) {
+			return Err(Refusal::new(rpc::INVALID_PARAMS, NO_SERVERS));
+		}
 		self.dirs.cwd = open.cwd.clone();
 		let mut args: Vec<OsString> = ["--mode", "rpc", "--session-dir"].map(OsString::from).into();
 		args.push(self.sessions.clone().into());
@@ -570,7 +577,7 @@ impl Pi {
 		self.dialogs.insert(id.to_owned(), dialog);
 		Out::events([Event::Ask {
 			key: id.to_owned(),
-			method: "elicitation/create",
+			method: "elicitation/create".into(),
 			params,
 		}])
 	}

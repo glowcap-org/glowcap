@@ -9,7 +9,7 @@
 //! its diff says what changed, which an agent may send only as the edit
 //! ends, or once anything else happens first, so no step comes before the
 //! edit that began earlier.
-use super::super::updates;
+use super::super::{bounds::MAX_SUBAGENTS, updates};
 use crate::bot::harness::{
 	Act, Edit, Signal, Step, Tool,
 	lines::{self, str_at},
@@ -32,8 +32,6 @@ pub(super) use text::MAX_CURRENT_TEXT_BYTES;
 /// the transcript shows its body as trimmed.
 const MAX_CALL_CONTENT_BYTES: usize = MAX_BODY_BYTES;
 
-/// The most subagents a session announces that the work remembers.
-const MAX_SUBAGENTS: usize = 256;
 pub(super) const MAX_PRIOR_UPDATES: usize = 4096;
 pub(super) const MAX_PRIOR_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
 

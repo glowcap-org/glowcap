@@ -1,0 +1,478 @@
+//! The ACP plug: a published ACP adapter, such as Claude Code's
+//! `claude-agent-acp` or `codex-acp`, run as its own process for one
+//! session. The plug speaks the adapter's ACP version 2: it hands on the
+//! client's capabilities and MCP servers, opens or resumes the session with
+//! the bot's instructions, and gives each prompt as one text block, which
+//! steers work under way where the adapter offers that.
+//!
+//! The adapter's echo of a prompt says the prompt joined the work, as
+//! [`echoes`] ties it. The agent writes an echo of its own, so the
+//! adapter's is dropped. State, updates, and requests pass on as the
+//! adapter wrote them, and an update of a child session the adapter
+//! announced keeps that session's id. The agent behind a published adapter
+//! reads outside its working directory without asking and loads what its
+//! home installs, so a safe run and a run that loads nothing are refused.
+mod echoes;
+
+use super::plug::{Event, Open, Out, Plug, Start, Stop};
+use crate::bot::harness::{
+	Extensions, Permission, Skipped,
+	acp::{
+		self,
+		bounds::MAX_SUBAGENTS,
+		handshake::{self, Offers},
+		reported,
+		rpc::{self, Message, Refusal},
+	},
+	lines::{self, str_at},
+};
+use echoes::{Echo, Echoes};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, VecDeque};
+
+/// The most requests of the adapter that wait for the client's answer. A
+/// request past them is refused at once.
+const MAX_ASKS: usize = 256;
+
+/// Why a session given MCP servers is refused by an adapter that starts
+/// none.
+pub const NO_SERVERS: &str = "the adapter starts no MCP servers";
+
+pub struct Published {
+	/// The adapter's program, found on `PATH`.
+	program: &'static str,
+	permission: Permission,
+	extensions: Extensions,
+	stage: Stage,
+	/// The id of the plug's next request.
+	next: u64,
+	/// The plug's requests the adapter has not answered, by id.
+	waiting: BTreeMap<u64, Waiting>,
+	/// What the adapter's answer to `initialize` offers.
+	offers: Offers,
+	/// Whether the adapter last reported work under way.
+	working: bool,
+	/// The child sessions the adapter announced, oldest first, at a child or
+	/// the root: the newest [`MAX_SUBAGENTS`] of them. The oldest is
+	/// forgotten first, and a forgotten child's late update is dropped.
+	children: VecDeque<String>,
+	echoes: Echoes,
+	/// The adapter's requests the client has not answered: each request's
+	/// id, by the key the agent answers it under.
+	asks: BTreeMap<String, Value>,
+}
+
+enum Stage {
+	/// Waiting for the agent to start the adapter.
+	Fresh,
+	/// `initialize` is in flight, and the session waits to open.
+	Initializing(Pending),
+	/// The session request is in flight.
+	Opening {
+		resume: Option<String>,
+	},
+	Open {
+		session: String,
+	},
+	/// The session closed or did not open.
+	Closed,
+}
+
+/// The session the agent asked for, until the adapter is initialized.
+struct Pending {
+	cwd: String,
+	system: Option<String>,
+	resume: Option<String>,
+	servers: Value,
+}
+
+/// What an answer of the adapter settles. [`Echoes`] keeps the token of
+/// each prompt.
+enum Waiting {
+	Initialize,
+	Open,
+	Prompt,
+	Set(u64),
+	Close,
+}
+
+impl Published {
+	/// A plug for the published adapter `program`, held to `permission` and
+	/// `extensions`.
+	pub fn new(program: &'static str, permission: Permission, extensions: Extensions) -> Self {
+		Self {
+			program,
+			permission,
+			extensions,
+			stage: Stage::Fresh,
+			next: 0,
+			waiting: BTreeMap::new(),
+			offers: Offers::default(),
+			working: false,
+			children: VecDeque::new(),
+			echoes: Echoes::default(),
+			asks: BTreeMap::new(),
+		}
+	}
+
+	/// A request line that waits for `waiting`, and the id its answer names.
+	fn request(&mut self, method: &str, params: Value, waiting: Waiting) -> (u64, String) {
+		let id = self.next;
+		self.next += 1;
+		self.waiting.insert(id, waiting);
+		(id, rpc::request(id, method, params))
+	}
+
+	/// The open session's id.
+	fn session(&self) -> Option<&str> {
+		match &self.stage {
+			Stage::Open { session } => Some(session),
+			Stage::Fresh | Stage::Initializing(_) | Stage::Opening { .. } | Stage::Closed => None,
+		}
+	}
+
+	/// Whether `session` is the session the plug holds. Before a resume opens
+	/// it is the session asked for, and before a new session opens it is any
+	/// session, because the adapter has opened no other.
+	fn root(&self, session: Option<&str>) -> bool {
+		match &self.stage {
+			Stage::Open { session: open } => session == Some(open),
+			Stage::Opening { resume } => resume.as_deref().is_none_or(|resume| session == Some(resume)),
+			Stage::Fresh | Stage::Initializing(_) | Stage::Closed => false,
+		}
+	}
+
+	/// The adapter answered `initialize`. The session request follows when
+	/// the adapter speaks the bot's version and takes what the session needs.
+	fn initialized(&mut self, outcome: Result<Value, Refusal>) -> Out {
+		let Stage::Initializing(pending) = std::mem::replace(&mut self.stage, Stage::Closed) else {
+			return Out::default();
+		};
+		let refused = |code: i64, detail: &str| Out::events([Event::NotOpened(Refusal::new(code, detail))]);
+		let initialized = match outcome {
+			Ok(initialized) => initialized,
+			Err(refusal) => return Out::events([Event::NotOpened(refusal)]),
+		};
+		if let Err(detail) = handshake::version(&initialized) {
+			return refused(rpc::UNSUPPORTED_VERSION, &detail);
+		}
+		self.offers = match Offers::of(&initialized) {
+			Ok(offers) => offers,
+			Err(detail) => return refused(rpc::INVALID_PARAMS, detail),
+		};
+		if pending.system.is_some() && !self.offers.system_prompt {
+			return refused(rpc::INVALID_PARAMS, handshake::NO_SYSTEM_PROMPT);
+		}
+		let servers = pending.servers.as_array().is_some_and(|servers| !servers.is_empty());
+		if servers && !self.offers.stdio {
+			return refused(rpc::INVALID_PARAMS, NO_SERVERS);
+		}
+		let mut params = json!({"cwd": pending.cwd, "mcpServers": pending.servers});
+		if let Some(system) = &pending.system {
+			params["systemPrompt"] = handshake::system_prompt(system);
+		}
+		let method = match &pending.resume {
+			Some(session) => {
+				params["sessionId"] = json!(session);
+				"session/resume"
+			}
+			None => "session/new",
+		};
+		let (_, line) = self.request(method, params, Waiting::Open);
+		self.stage = Stage::Opening { resume: pending.resume };
+		Out::lines([line])
+	}
+
+	/// The adapter answered the session request.
+	fn opened(&mut self, outcome: Result<Value, Refusal>) -> Out {
+		let Stage::Opening { resume } = std::mem::replace(&mut self.stage, Stage::Closed) else {
+			return Out::default();
+		};
+		let opened = match outcome {
+			Ok(opened) => opened,
+			Err(refusal) => return Out::events([Event::NotOpened(refusal)]),
+		};
+		let Some(session) = str_at(&opened, "/sessionId").map(str::to_owned).or(resume) else {
+			let refusal = Refusal::new(rpc::INTERNAL_ERROR, handshake::NO_SESSION_ID);
+			return Out::events([Event::NotOpened(refusal)]);
+		};
+		self.stage = Stage::Open {
+			session: session.clone(),
+		};
+		let options = opened.get("configOptions").cloned().unwrap_or(Value::Null);
+		Out::events([Event::Opened { session, options }])
+	}
+
+	/// The adapter answered the close. Work still under way ended cancelled,
+	/// and each prompt no echo tied is refused as cancelled.
+	fn closed(&mut self) -> Out {
+		self.stage = Stage::Closed;
+		let mut events = Vec::new();
+		if std::mem::take(&mut self.working) {
+			events.push(Event::Idle(Stop::Cancelled));
+		}
+		let cancelled = Refusal::new(rpc::REQUEST_CANCELLED, "the session closed");
+		events.extend(self.echoes.abandon(&cancelled));
+		Out::events(events)
+	}
+
+	/// The adapter answered request `id`, and the lines an echo held are
+	/// read again once no answer is waited for to tie it.
+	fn answered(&mut self, id: u64, outcome: Result<Value, Refusal>) -> Out {
+		match self.waiting.remove(&id) {
+			None => Out::default(),
+			Some(Waiting::Initialize) => self.initialized(outcome),
+			Some(Waiting::Open) => self.opened(outcome),
+			// tolerant: a refused close ends the session the same way, because
+			// the agent lets the adapter's process go once the close settles.
+			Some(Waiting::Close) => self.closed(),
+			Some(Waiting::Set(token)) => {
+				let outcome = outcome.map(|set| set.get("configOptions").cloned().unwrap_or(Value::Null));
+				Out::events([Event::Settled(token, outcome)])
+			}
+			Some(Waiting::Prompt) => {
+				let (events, release) = self.echoes.answered(id, outcome);
+				let mut out = Out::events(events);
+				for line in release {
+					out.extend(self.read(&line));
+				}
+				out
+			}
+		}
+	}
+
+	/// The adapter asks the client something.
+	fn asked(&mut self, id: Value, method: String, params: Value) -> Out {
+		let key = id.to_string();
+		if self.asks.contains_key(&key) {
+			let detail = "the adapter reused the id of a request that waits";
+			return Out::lines([rpc::error(&id, rpc::INVALID_REQUEST, detail)]);
+		}
+		if self.asks.len() >= MAX_ASKS {
+			let detail = "too many of the adapter's requests wait for the client";
+			return Out::lines([rpc::error(&id, rpc::INTERNAL_ERROR, detail)]);
+		}
+		self.asks.insert(key.clone(), id);
+		Out::events([Event::Ask {
+			key,
+			method: method.into(),
+			params,
+		}])
+	}
+
+	/// The adapter withdrew its request `requestId` with `$/cancel_request`.
+	/// It still hears an answer, with the code for a cancelled request, and
+	/// the client stops waiting on the question. A request that does not wait
+	/// changes nothing.
+	fn withdrawn(&mut self, params: &Value) -> Out {
+		let Some(key) = params.get("requestId").map(Value::to_string) else {
+			return Out::default();
+		};
+		let Some(id) = self.asks.remove(&key) else {
+			return Out::default();
+		};
+		Out {
+			events: vec![Event::Withdrawn(key)],
+			lines: vec![rpc::error(
+				&id,
+				rpc::REQUEST_CANCELLED,
+				"the agent withdrew the request",
+			)],
+		}
+	}
+
+	/// Remember the child session a `subagent_update` announces.
+	fn announced(&mut self, update: &Value) {
+		if str_at(update, "/sessionUpdate") != Some("subagent_update") {
+			return;
+		}
+		let Some(child) = str_at(update, "/sessionId") else {
+			return;
+		};
+		if self.children.iter().any(|known| known == child) {
+			return;
+		}
+		if self.children.len() == MAX_SUBAGENTS {
+			self.children.pop_front();
+		}
+		self.children.push_back(child.to_owned());
+	}
+
+	/// A `session/update` the adapter wrote as `line`.
+	fn updated(&mut self, line: &str, params: Value) -> Out {
+		let Value::Object(mut params) = params else {
+			return Out::default();
+		};
+		let Some(update) = params.remove("update") else {
+			return Out::default();
+		};
+		let session = params.get("sessionId").and_then(Value::as_str);
+		if !self.root(session) {
+			return match session {
+				Some(child) if self.children.iter().any(|known| known == child) => {
+					let session = child.to_owned();
+					self.announced(&update);
+					Out::events([Event::ChildUpdate { session, update }])
+				}
+				// An update of a session the adapter never announced belongs
+				// to no work of this session.
+				_ => Out::default(),
+			};
+		}
+		match str_at(&update, "/sessionUpdate") {
+			Some("user_message" | "user_message_chunk") => match self.echoes.echo(str_at(&update, "/messageId")) {
+				Echo::Taken(token) => Out::events([Event::Taken(token)]),
+				Echo::Drop => Out::default(),
+				Echo::Relay => Out::events([Event::Update(update)]),
+				Echo::Hold => self.hold(line),
+			},
+			Some("state_update") => {
+				match str_at(&update, "/state") {
+					Some("running" | "requires_action") => self.working = true,
+					Some("idle") => self.working = false,
+					_ => {}
+				}
+				Out::events([Event::State(update)])
+			}
+			Some("config_option_update") if update.get("configOptions").is_some() => {
+				Out::events(update.get("configOptions").cloned().map(Event::Options))
+			}
+			Some("subagent_update") => {
+				self.announced(&update);
+				Out::events([Event::Update(update)])
+			}
+			_ => Out::events([Event::Update(update)]),
+		}
+	}
+
+	/// Hold `line` behind the echo that waits. Past the bound the prompts
+	/// that wait fail, and the work under way is cancelled.
+	fn hold(&mut self, line: &str) -> Out {
+		match self.echoes.hold(line) {
+			Ok(()) => Out::default(),
+			Err(refused) => {
+				let mut out = Out::events(refused);
+				out.extend(self.cancel());
+				out
+			}
+		}
+	}
+}
+
+impl Plug for Published {
+	fn start(&mut self, open: &Open) -> Result<Start, Refusal> {
+		let refused = |detail: String| Refusal::new(rpc::INVALID_PARAMS, detail);
+		if self.permission == Permission::Safe {
+			return Err(refused(acp::unconfined(self.program)));
+		}
+		if self.extensions == Extensions::None {
+			return Err(refused(acp::LOADS_INSTALLED.into()));
+		}
+		acp::text_home(&open.cwd).map_err(refused)?;
+		let cwd = open.cwd.to_string_lossy().into_owned();
+		let params = json!({"protocolVersion": handshake::VERSION, "info": handshake::info(),
+			"capabilities": open.client});
+		let (_, line) = self.request("initialize", params, Waiting::Initialize);
+		self.stage = Stage::Initializing(Pending {
+			cwd,
+			system: open.system.clone(),
+			resume: open.resume.clone(),
+			servers: open.servers.clone(),
+		});
+		Ok(Start {
+			program: self.program.into(),
+			args: Vec::new(),
+			cwd: open.cwd.clone(),
+			lines: vec![line],
+		})
+	}
+
+	fn read(&mut self, line: &str) -> Out {
+		// tolerant: a line that is not JSON-RPC is the adapter's own output,
+		// which says nothing to the client.
+		let Some(message) = rpc::parse(line) else {
+			return Out::default();
+		};
+		if self.echoes.holding() && !matches!(message, Message::Response { .. }) {
+			return self.hold(line);
+		}
+		match message {
+			Message::Response { id, outcome } => self.answered(id, outcome),
+			Message::Request { id, method, params } => self.asked(id, method, params),
+			Message::Notification { method, params } if method == "session/update" => self.updated(line, params),
+			Message::Notification { method, params } if method == "$/cancel_request" => self.withdrawn(&params),
+			Message::Notification { .. } | Message::Unread(_) => Out::default(),
+		}
+	}
+
+	/// Only a notification can be skipped: the adapter waits for an answer
+	/// to a request of its own, and the plug for an answer to one of its.
+	fn skipped(&mut self, skipped: &Skipped) -> Option<Out> {
+		(skipped.member("method").is_some() && skipped.member("id").is_none()).then(Out::default)
+	}
+
+	fn prompt(&mut self, token: u64, text: &str) -> Out {
+		let Some(session) = self.session() else {
+			let refusal = Refusal::new(rpc::INVALID_REQUEST, "no session is open");
+			return Out::events([Event::Refused(token, refusal)]);
+		};
+		let mut params = json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]});
+		if self.working && self.offers.steer {
+			params["delivery"] = json!("steer");
+		}
+		let (id, line) = self.request("session/prompt", params, Waiting::Prompt);
+		self.echoes.sent(id, token);
+		Out::lines([line])
+	}
+
+	fn cancel(&mut self) -> Out {
+		let Some(session) = self.session() else {
+			return Out::default();
+		};
+		Out::lines([rpc::notification("session/cancel", json!({"sessionId": session}))])
+	}
+
+	fn close(&mut self) -> Out {
+		let Some(session) = self.session().map(str::to_owned) else {
+			return Out::default();
+		};
+		let mut out = self.cancel();
+		let (_, close) = self.request("session/close", json!({"sessionId": session}), Waiting::Close);
+		out.lines.push(close);
+		out
+	}
+
+	fn set(&mut self, token: u64, config: &str, value: &Value) -> Result<Out, Refusal> {
+		let Some(session) = self.session() else {
+			return Err(Refusal::new(rpc::INVALID_REQUEST, "no session is open"));
+		};
+		let params = reported::set_config_option(session, config, value);
+		let (_, line) = self.request("session/set_config_option", params, Waiting::Set(token));
+		Ok(Out::lines([line]))
+	}
+
+	fn answer(&mut self, key: &str, result: Option<&Value>) -> Out {
+		let Some(id) = self.asks.remove(key) else {
+			return Out::default();
+		};
+		Out::lines([match result {
+			Some(result) => rpc::result(&id, result.clone()),
+			None => rpc::error(&id, rpc::REQUEST_CANCELLED, "the client withdrew the request"),
+		}])
+	}
+
+	fn exited(&mut self, code: Option<i32>, stderr: &str) -> Refusal {
+		Refusal::new(rpc::INTERNAL_ERROR, lines::exit_detail(code, stderr))
+	}
+
+	fn relays_servers(&self) -> bool {
+		true
+	}
+
+	fn reports_state(&self) -> bool {
+		true
+	}
+}
+
+#[cfg(test)]
+mod tests;

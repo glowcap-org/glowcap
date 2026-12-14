@@ -6,6 +6,7 @@
 use super::feed::{hosted, hosting, lines, transcripts};
 use super::rig::{HARNESS, Rig, eventually, logged_lines};
 use super::words;
+use rooms_testing::scratch::Scratch;
 use serde_json::{Value, json};
 
 fn acp() -> Value {
@@ -340,4 +341,30 @@ fn the_tour_turn_records_a_step_of_every_kind() {
 	let statuses: Vec<&Value> = runs.iter().map(|entry| &entry["status"]).collect();
 	assert_eq!(statuses, [&json!("failed"), &json!("done")]);
 	assert!(bot.stop().success(), "the bot exited with a failure");
+}
+
+/// Claude Code's published adapter runs through the bot's own adapter, so a
+/// bot in bot session scope shares one session with it. The stand-in ACP
+/// agent answers under the published program's name.
+#[test]
+fn a_published_adapter_answers_a_shared_turn_through_the_bot_adapter() {
+	let mut rig = hosting("bot-acp-published");
+	let published = Scratch::create("bot-acp-published-program");
+	std::os::unix::fs::symlink(
+		env!("CARGO_BIN_EXE_rooms-bot-fake-acp"),
+		published.join("claude-agent-acp"),
+	)
+	.unwrap();
+	let current = std::env::var_os("PATH").unwrap_or_default();
+	let paths = std::iter::once(published.to_path_buf()).chain(std::env::split_paths(&current));
+	rig.path = Some(std::env::join_paths(paths).unwrap());
+	let flags = json!({"harness": ["claude-acp"], "permission": ["full"], "extensions": ["installed"],
+		"session-scope": ["bot"]});
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_cursor(1);
+	assert_eq!(lines(&rig), ["room one"]);
+	let runs = logged_lines(&rig.dir.join("agent-workspace"), "runs.log");
+	assert_eq!(runs.len(), 1, "the stand-in ran as the published program");
+	assert!(bot.stop().success());
 }

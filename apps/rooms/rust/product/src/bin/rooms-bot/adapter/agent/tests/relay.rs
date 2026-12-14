@@ -1,0 +1,219 @@
+//! What the agent hands on for a plug that relays a published adapter: the
+//! client's capabilities and MCP servers, the adapter's state as written,
+//! a child session's updates, and the adapter's own questions.
+use super::*;
+use crate::bot::adapter::published::Published;
+use crate::bot::harness::{Extensions, Permission};
+
+/// A plug that relays MCP servers makes the agent offer stdio servers, and
+/// the session it opens carries the client's capabilities and servers.
+#[test]
+fn the_client_capabilities_and_servers_reach_the_plug() {
+	let mut agent = Agent::new(
+		"script",
+		Script {
+			relays: true,
+			..Script::default()
+		},
+	);
+	let capabilities = json!({"elicitation": {"form": {}}});
+	let initialize = json!({"protocolVersion": 2, "capabilities": capabilities});
+	let answered = lines(&agent.client(&request(0, "initialize", initialize)));
+	assert_eq!(
+		answered[0]["result"]["capabilities"]["session"],
+		json!({"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}, "mcp": {"stdio": {}}})
+	);
+	let servers = json!([{"name": "rooms", "command": "/bin/rooms", "args": [], "env": []}]);
+	agent.client(&request(1, "session/new", json!({"cwd": "/w", "mcpServers": servers})));
+	assert_eq!(agent.plug.opened[0].client, capabilities);
+	assert_eq!(agent.plug.opened[0].servers, servers);
+
+	let mut agent = super::agent();
+	agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	agent.client(&request(1, "session/new", json!({"cwd": "/w"})));
+	assert_eq!(agent.plug.opened[0].client, json!({}), "no capabilities named");
+	assert_eq!(agent.plug.opened[0].servers, json!([]), "no servers given");
+
+	let mut agent = super::agent();
+	agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	let refused = lines(&agent.client(&request(1, "session/new", json!({"cwd": "/w", "mcpServers": {}}))));
+	assert_eq!(
+		refused[0]["error"]["code"],
+		rpc::INVALID_PARAMS,
+		"servers that are not a list"
+	);
+}
+
+/// The harness's state goes to the client as written, so what it says of
+/// background work and failure survives. Running and waiting on the client
+/// are work under way, and idle ends it and the origin with it.
+#[test]
+fn the_harness_state_goes_to_the_client_as_written() {
+	let mut agent = opened(None);
+	let running = json!({"sessionUpdate": "state_update", "state": "running", "background": {"toolCalls": []}});
+	let said = harness(&mut agent, [Event::State(running.clone())]);
+	assert_eq!(said[0]["params"]["update"], running);
+	agent.client(&prompt(5, "first"));
+	let taken = harness(&mut agent, [Event::Taken(1)]);
+	assert_eq!(taken.len(), 2, "no second running state: {taken:?}");
+	let waiting = json!({"sessionUpdate": "state_update", "state": "requires_action"});
+	assert_eq!(
+		harness(&mut agent, [Event::State(waiting.clone())])[0]["params"]["update"],
+		waiting
+	);
+	let failed = json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": "error",
+		"error": {"code": -32603, "message": "boom"}});
+	let ended = harness(
+		&mut agent,
+		[
+			Event::State(failed.clone()),
+			Event::Update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "late"})),
+		],
+	);
+	assert_eq!(ended[0]["params"]["update"], failed);
+	assert_eq!(
+		work_origins::of(&ended[1]["params"]["update"]),
+		None,
+		"idle ends the origin"
+	);
+	let closed = lines(&agent.client(&request(6, "session/close", json!({"sessionId": SESSION}))));
+	assert_eq!(closed.last().unwrap()["result"], json!({}), "idle work closes at once");
+}
+
+/// A resumed session reports the state the harness gave as it resumed
+/// before the answer, in place of the agent's own idle.
+#[test]
+fn a_resumed_session_reports_the_harness_state_before_its_answer() {
+	let mut agent = agent();
+	agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	agent.client(&request(
+		1,
+		"session/resume",
+		json!({"cwd": "/w", "sessionId": SESSION}),
+	));
+	let idle = json!({"sessionUpdate": "state_update", "state": "idle"});
+	let history = json!({"sessionUpdate": "agent_message", "messageId": "old"});
+	assert!(harness(&mut agent, [Event::State(idle.clone()), Event::Update(history.clone())]).is_empty());
+	let answered = harness(
+		&mut agent,
+		[Event::Opened {
+			session: SESSION.into(),
+			options: Value::Null,
+		}],
+	);
+	assert_eq!(answered[0]["params"]["update"], idle);
+	assert_eq!(answered[1]["params"]["update"], history);
+	assert_eq!(answered[2]["result"], json!({}), "no settings named");
+	assert_eq!(answered.len(), 3);
+}
+
+/// A child session's update goes to the client under the child's id.
+#[test]
+fn a_child_update_keeps_its_session() {
+	let mut agent = opened(None);
+	let update = json!({"sessionUpdate": "agent_message_chunk", "messageId": "c1"});
+	let said = harness(
+		&mut agent,
+		[Event::ChildUpdate {
+			session: "child".into(),
+			update: update.clone(),
+		}],
+	);
+	assert_eq!(
+		said[0],
+		json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child", "update": update}})
+	);
+}
+
+/// A question of any method goes to the client as the harness asked it,
+/// with the open session's id only where it names none.
+#[test]
+fn a_question_keeps_its_method_and_session() {
+	let mut agent = opened(None);
+	let asked = harness(
+		&mut agent,
+		[Event::Ask {
+			key: "7".into(),
+			method: "session/request_permission".to_owned().into(),
+			params: json!({"sessionId": "child", "title": "Run it?"}),
+		}],
+	);
+	assert_eq!(asked[0]["method"], "session/request_permission");
+	assert_eq!(asked[0]["params"]["sessionId"], "child");
+}
+
+/// A question the harness withdraws is withdrawn from the client under the
+/// id the agent gave it, and the client's late answer reaches no plug. A
+/// withdrawal of no waiting question says nothing.
+#[test]
+fn a_withdrawn_question_is_withdrawn_from_the_client() {
+	let mut agent = opened(None);
+	let asked = harness(
+		&mut agent,
+		[Event::Ask {
+			key: "7".into(),
+			method: "session/request_permission".into(),
+			params: json!({"title": "Run it?"}),
+		}],
+	);
+	let id = asked[0]["id"].clone();
+	assert_eq!(
+		harness(&mut agent, [Event::Withdrawn("7".into())]),
+		[json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": id}})]
+	);
+	let late = json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": {"outcome": "cancelled"}}});
+	agent.client(&late.to_string());
+	assert!(agent.plug.answers.is_empty(), "{:?}", agent.plug.answers);
+	assert!(harness(&mut agent, [Event::Withdrawn("7".into())]).is_empty());
+}
+
+/// Behind a plug that reports the harness's state, one prompt makes one
+/// `running` state, the harness's own: the published adapter echoes the
+/// prompt, answers it, then reports that it runs.
+#[test]
+fn a_prompt_to_a_published_adapter_reports_running_once() {
+	let mut agent = Agent::new(
+		"claude",
+		Published::new("claude-agent-acp", Permission::Full, Extensions::Installed),
+	);
+	let reply = |id: u64, result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();
+	let update = |update: Value| {
+		json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SESSION, "update": update}})
+			.to_string()
+	};
+	agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	assert!(
+		agent
+			.client(&request(1, "session/new", json!({"cwd": "/w"})))
+			.start
+			.is_some()
+	);
+	agent.harness(&reply(
+		0,
+		json!({"protocolVersion": 2, "capabilities": {"session": {}}}),
+	));
+	let opened = lines(&agent.harness(&reply(1, json!({"sessionId": SESSION}))));
+	assert_eq!(opened[0]["result"]["sessionId"], SESSION);
+
+	let mut said = lines(&agent.client(&prompt(2, "hi")));
+	let echo = json!({"sessionUpdate": "user_message", "messageId": "m",
+		"content": [{"type": "text", "text": "hi"}]});
+	let running = json!({"sessionUpdate": "state_update", "state": "running", "background": {"toolCalls": []}});
+	for line in [
+		update(echo),
+		reply(2, json!({"messageId": "m"})),
+		update(running.clone()),
+	] {
+		said.extend(lines(&agent.harness(&line)));
+	}
+	let states: Vec<&Value> = said
+		.iter()
+		.map(|line| &line["params"]["update"])
+		.filter(|update| update["sessionUpdate"] == "state_update")
+		.collect();
+	assert_eq!(states, [&running], "{said:?}");
+	assert!(
+		said.iter().any(|line| line["id"] == 2),
+		"the prompt is answered: {said:?}"
+	);
+}

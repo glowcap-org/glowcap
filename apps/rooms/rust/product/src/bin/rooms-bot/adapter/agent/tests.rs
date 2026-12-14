@@ -18,6 +18,8 @@ struct Script {
 	answers: Vec<(String, Option<Value>)>,
 	/// Each answer, cancel, and close the agent handed the plug, in order.
 	calls: Vec<String>,
+	/// Whether the plug hands its harness the session's MCP servers.
+	relays: bool,
 }
 
 impl Script {
@@ -33,6 +35,8 @@ impl Plug for Script {
 			cwd: open.cwd.clone(),
 			system: open.system.clone(),
 			resume: open.resume.clone(),
+			servers: open.servers.clone(),
+			client: open.client.clone(),
 		});
 		Ok(Start {
 			program: "harness".into(),
@@ -74,6 +78,9 @@ impl Plug for Script {
 	}
 	fn exited(&mut self, code: Option<i32>, _stderr: &str) -> Refusal {
 		Refusal::new(rpc::INTERNAL_ERROR, format!("exited {code:?}"))
+	}
+	fn relays_servers(&self) -> bool {
+		self.relays
 	}
 }
 
@@ -371,7 +378,7 @@ fn a_question_goes_to_the_client_and_its_answer_to_the_plug() {
 		&mut agent,
 		[Event::Ask {
 			key: "d1".into(),
-			method: "elicitation/create",
+			method: "elicitation/create".into(),
 			params: json!({"mode": "form"}),
 		}],
 	);
@@ -471,7 +478,7 @@ fn a_harness_that_exits_while_idle_refuses_the_next_prompt_with_its_reason() {
 fn ask(key: &str) -> Event {
 	Event::Ask {
 		key: key.into(),
-		method: "elicitation/create",
+		method: "elicitation/create".into(),
 		params: json!({"mode": "form"}),
 	}
 }
@@ -640,3 +647,4 @@ fn a_harness_that_exits_while_closing_answers_the_close() {
 }
 
 mod origins;
+mod relay;

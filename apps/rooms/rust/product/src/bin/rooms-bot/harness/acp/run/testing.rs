@@ -19,7 +19,6 @@ pub(in crate::bot::harness::acp) fn setup() -> Setup {
 		system: "Be brief.".into(),
 		model: None,
 		permission: crate::bot::harness::Permission::Full,
-		steers_busy: false,
 		answer_receipts: false,
 	}
 }

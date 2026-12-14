@@ -140,11 +140,18 @@ that matches a candidate echo. A child needs its announcement confirmed
 first. Rooms cancels requests it cannot place and declines requests from
 work the turn has stopped.
 
-The built-in Pi bridge declares work origins. Pi runs one piece of work at a
-time, so the bridge gives each work update and extension dialog the
-`messageId` of the prompt Pi last drew into the work under way. Work an
-installed extension starts while no prompt is in it carries no origin, and
-no turn shows it.
+The bot's own adapter, `rooms-bot adapter`, declares work origins for each
+harness it runs: Pi through its Pi plug, and Claude Code's and Codex's
+published adapters through its ACP plug. The current origin is the
+`messageId` of the prompt the harness last drew into the work under way,
+until that work reports idle. A tool call, an agent message or thought, a
+terminal, and a child session keep the origin that was current when the
+adapter first saw them, so their later updates and requests name that
+prompt even after another prompt joined the work. Anything else takes the
+current origin, and work that starts while no prompt is in it, as an
+installed Pi extension's can, carries no origin and no turn shows it. The
+adapter remembers a bounded number of recent pieces of work, and a late
+update of one it forgot takes the current origin.
 
 ## Proposals
 

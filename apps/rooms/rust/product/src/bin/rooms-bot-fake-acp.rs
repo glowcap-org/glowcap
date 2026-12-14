@@ -182,7 +182,8 @@ impl Agent {
 				&id,
 				json!({"protocolVersion": 2, "info": {"name": "fake-acp", "version": "1"},
 					"_meta": {"rooms.glowcap.dev:workOrigins": true},
-					"capabilities": {"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}}}),
+					"capabilities": {"session": {"systemPrompt": {}, "mcp": {"stdio": {}},
+						"prompt": {"delivery": {"steer": {}}}}}}),
 			),
 			Some("session/new") => {
 				self.session = format!("fa4e0000-0000-4000-8000-{:012x}", self.run);
