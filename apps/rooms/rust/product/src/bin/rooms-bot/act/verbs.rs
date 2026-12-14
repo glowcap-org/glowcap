@@ -353,11 +353,12 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 			),
 		),
 	};
-	let files = request
-		.named
-		.get("file")
-		.map(Vec::as_slice)
-		.unwrap_or_default()
+	let paths = request.named.get("file").map(Vec::as_slice).unwrap_or_default();
+	let max = rooms_application::room::line::MAX_MESSAGE_FILES;
+	if paths.len() > max {
+		return Err(Error::Usage(format!("send accepts at most {max} files")));
+	}
+	let files = paths
 		.iter()
 		.map(|path| confined(&work, Path::new(path)))
 		.collect::<Result<Vec<Outgoing>, _>>()?;

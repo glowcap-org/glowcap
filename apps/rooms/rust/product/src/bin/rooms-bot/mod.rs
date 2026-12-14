@@ -25,6 +25,7 @@ mod inbox;
 mod install;
 mod ledger;
 mod link;
+mod mcp;
 mod opens;
 mod prompt;
 mod record;
@@ -92,6 +93,7 @@ impl From<Error> for Exit {
 /// `rooms-bot adapter <plug> [options]`.
 pub async fn run(args: Vec<String>) -> Result<(), Exit> {
 	let body = match args.as_slice() {
+		[verb] if verb == "mcp" => return mcp::serve().await.map_err(Exit::from),
 		[verb, body] if verb == "control" => body,
 		[verb, rest @ ..] if verb == "adapter" => return adapter::run(rest).await.map_err(Exit::from),
 		// A process test fills the stand-in's receipt window as another access

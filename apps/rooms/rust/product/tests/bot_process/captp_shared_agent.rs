@@ -1,4 +1,6 @@
 //! The provider session follows the bot, while local tool authority follows a turn.
+#[path = "mcp.rs"]
+mod mcp;
 use super::captp::{BOT, FRIEND, World};
 use super::rig::{eventually, logged_lines};
 use super::session_rig::{call, call_when_paced, run_within};
@@ -61,6 +63,24 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 
 	let token = prompt_token(&work).unwrap();
 	assert_eq!(before["route"]["token"], token);
+	let mut client = mcp::Client::start(&world.rig.dir, &file);
+	let offered = client.request("tools/list", json!({}));
+	assert!(!offered.to_string().contains(&token));
+	let members = offered["tools"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.find(|tool| tool["name"] == "members")
+		.unwrap();
+	let turn = &members["inputSchema"]["properties"]["turn"]["enum"][0];
+	let roster = client.request("tools/call", json!({"name":"members","arguments":{"turn":turn}}));
+	assert_eq!(roster["isError"], false, "{roster}");
+	assert!(
+		roster["content"][0]["text"].as_str().unwrap().contains(FRIEND),
+		"{roster}"
+	);
+	let invalid = client.request("tools/call", json!({"name":"say","arguments":{"turn":turn,"text":"-"}}));
+	assert_eq!(invalid["isError"], true);
 	let (landscape, ok) = world.rig.run_shared_turn(&file, "workspace", json!({"turn":[token]}));
 	assert!(ok, "{landscape}");
 	let conversations = landscape["workspace"]["conversations"].to_string();
@@ -90,6 +110,30 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 	});
 	assert_eq!(text(work.join("harness.pid")), pid);
 	assert_eq!(logged_lines(&work, "opens.log"), opens);
+	client.changed();
+	let changed = client.request("tools/list", json!({}));
+	assert!(
+		changed["tools"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.all(|tool| tool["name"] != "members")
+	);
+	let stale = client.request(
+		"tools/call",
+		json!({"name":"say","arguments":{"turn":turn,"text":"stale room action"}}),
+	);
+	assert_eq!(stale["isError"], true, "{stale}");
+	let actions = client.request(
+		"tools/call",
+		json!({"name":"actions","arguments":{"turn":direct["generation"]}}),
+	);
+	assert_eq!(actions["isError"], false, "{actions}");
+	let denied = client.request(
+		"tools/call",
+		json!({"name":"members","arguments":{"turn":direct["generation"]}}),
+	);
+	assert_eq!(denied["isError"], true, "{denied}");
 	let (refusal, ok) = world.rig.run_shared_turn(
 		&file,
 		"say",
@@ -104,6 +148,9 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 	world.await_line("direct", "only in the DM");
 	std::fs::write(work.join("finish-direct"), "").unwrap();
 	world.await_line("direct", "after");
+	client.changed();
+	assert_eq!(client.request("tools/list", json!({}))["tools"], json!([]));
+	client.finish();
 	assert_eq!(world.count("room", "only in the DM"), 0);
 	assert_eq!(world.count("direct", "stale room action"), 0);
 	let sent = call_when_paced(
@@ -203,6 +250,17 @@ fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
 	assert!(!ok, "{refusal}");
 
 	let bot = world.serve();
+	let restored = eventually("recovery to replace the tool generation", || {
+		current(&file).filter(|new| new["generation"] != active["generation"])
+	});
+	assert_eq!(restored["id"], active["id"]);
+	let mut client = mcp::Client::start(&world.rig.dir, &file);
+	let stale = client.request(
+		"tools/call",
+		json!({"name":"say","arguments":{"turn":active["generation"],"text":"post after the crash"}}),
+	);
+	assert_eq!(stale["isError"], true);
+	client.finish();
 	let (refusal, ok) = world.rig.run_shared_turn(&file, "say", old);
 	assert!(!ok, "{refusal}");
 	std::fs::write(work.join("release"), []).unwrap();

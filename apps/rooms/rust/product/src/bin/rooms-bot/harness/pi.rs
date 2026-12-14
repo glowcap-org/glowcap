@@ -12,7 +12,9 @@ use serde_json::Value;
 use std::ffi::OsString;
 
 /// The Pi harness.
-pub struct Pi;
+pub struct Pi {
+	pub(super) rooms: Option<super::mcp::Server>,
+}
 
 /// A failure Pi reported, as the run's failure.
 fn failed(refusal: &acp::rpc::Refusal) -> Signal {
@@ -87,7 +89,17 @@ impl Harness for Pi {
 	}
 
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		acp::own("pi", turn)
+		let mut invocation = acp::own("pi", turn);
+		if turn.permission == Permission::Full
+			&& let Some(rooms) = &self.rooms
+		{
+			invocation.args.push("--rooms-mcp".into());
+			invocation.prepare.push(super::Prepare::File {
+				at: turn.state.join(plug::ROOMS_EXTENSION),
+				contents: rooms.pi(turn.extensions),
+			});
+		}
+		invocation
 	}
 
 	fn text_is_delta(&self) -> bool {

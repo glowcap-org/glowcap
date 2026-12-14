@@ -42,7 +42,14 @@ async fn invoke<R: Rooms>(
 		inputs.sends,
 		left,
 		project.then(|| inputs.place.workdir.to_path_buf()),
-	);
+	)?;
+	if inputs.scheduled.is_none() {
+		current.tools = act::Verb::tools(
+			inputs.origin.kind,
+			env.config.permission,
+			env.harness.scheduled().is_some(),
+		);
+	}
 	if inputs.shared {
 		current.route = Some(act::turn_file::Route::new(inputs.conversation.as_str())?);
 	}

@@ -7,6 +7,7 @@ mod codex;
 #[cfg(any(test, feature = "test-support"))]
 mod fake;
 pub(crate) mod lines;
+mod mcp;
 mod messages;
 mod pi;
 mod skipped;
@@ -414,19 +415,23 @@ const ADAPTERS: &[Adapter] = &[
 	},
 	Adapter {
 		name: "codex",
-		build: |_| Box::new(codex::Codex::from_environment()),
+		build: |glowcap| Box::new(codex::Codex::from_environment(mcp::Server::new(glowcap))),
 	},
 	Adapter {
 		name: "pi",
-		build: |_| Box::new(pi::Pi),
+		build: |glowcap| {
+			Box::new(pi::Pi {
+				rooms: mcp::Server::new(glowcap),
+			})
+		},
 	},
 	Adapter {
 		name: acp::CLAUDE.name,
-		build: |_| Box::new(acp::CLAUDE),
+		build: |glowcap| Box::new(acp::CLAUDE.with_rooms(glowcap)),
 	},
 	Adapter {
 		name: acp::CODEX.name,
-		build: |_| Box::new(acp::CODEX),
+		build: |glowcap| Box::new(acp::CODEX.with_rooms(glowcap)),
 	},
 	#[cfg(any(test, feature = "test-support"))]
 	Adapter {

@@ -134,3 +134,16 @@ def S.callback_installation_never_admits_a_different_outbound_route(prior, now):
 
 def S.a_replacement_inbox_is_not_the_admitted_posting_route(old, new, distinct):
   distinct
+
+def S.a_withdrawn_tool_is_unusable_on_every_route(agent, token, route):
+  {==}
+
+def S.a_tool_that_remains_available_cannot_follow_a_stale_turn(id, held, owner, token, route, available, stale):
+  match available:
+    case False{}: {==}
+    case True{}: S.a_stale_token_cannot_publish(id, held, owner, token, route, stale)
+
+def S.a_current_turn_dispatches_exactly_the_available_tools(id, held, owner, available):
+  match available:
+    case False{}: {==}
+    case True{}: S.a_current_turn_can_publish_to_its_own_view(id, held, owner)

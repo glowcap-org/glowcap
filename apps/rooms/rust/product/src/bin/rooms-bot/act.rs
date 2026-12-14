@@ -18,6 +18,8 @@ mod background;
 mod direct;
 mod failure;
 mod reminders;
+mod tools;
+pub use tools::{call_tool, catalog};
 pub mod turn_file;
 mod verbs;
 
@@ -82,6 +84,24 @@ impl Verb {
 		Self::Backgrounds,
 		Self::StopBackground,
 	];
+
+	/// Provider-independent discovery. A scheduled run starts with no tools.
+	pub fn tools(
+		kind: super::rooms::Kind,
+		permission: super::harness::Permission,
+		check_ins: bool,
+	) -> turn_file::Tools {
+		Self::ALL
+			.into_iter()
+			.filter(|verb| match verb {
+				Self::Members => kind == super::rooms::Kind::Room,
+				Self::Schedule => check_ins,
+				Self::Background => permission == super::harness::Permission::Full,
+				_ => true,
+			})
+			.map(|verb| verb.name().to_owned())
+			.collect()
+	}
 
 	/// The verb a request names, or none when it names no turn verb.
 	pub fn named(name: &str) -> Option<Self> {
@@ -276,7 +296,7 @@ impl Turn {
 	/// and [`Turn::require_running`] checks the turn against the ledger before an open's
 	/// note is written. A shared agent supplies the token of the turn that
 	/// launched its command, since its next turn may have a different audience.
-	fn current(request: &Request) -> Result<Self, Error> {
+	fn current(request: &Request, verb: Verb, generation: Option<&str>) -> Result<Self, Error> {
 		let read = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
 		let routed = || {
 			Error::Usage(format!(
@@ -285,20 +305,31 @@ impl Turn {
 		};
 		let bot = read(TURN_BOT).ok_or_else(routed)?;
 		let current = turn_file::Current::read()?.ok_or_else(routed)?;
+		if generation.is_some_and(|value| value != current.generation)
+			|| ((generation.is_some() || current.route.is_some())
+				&& !current.live(&store::directory(Path::new(&bot))?)?)
+		{
+			return Err(Error::Usage("This Rooms turn has ended. Refresh the tool list.".into()));
+		}
 		let conversation = match &current.route {
 			Some(route) => {
-				if request.single("turn")? != Some(route.token.as_str()) {
+				if generation.is_none() && request.single("turn")? != Some(route.token.as_str()) {
 					return Err(Error::Usage(
 						"use the --turn token supplied for this turn of the shared agent session".into(),
 					));
 				}
-				Self::require_serving_route(&store::directory(Path::new(&bot))?, route)?;
 				route.conversation.clone()
 			}
 			None => read(TURN_CONVERSATION)
 				.and_then(|value| value.into_string().ok())
 				.ok_or_else(routed)?,
 		};
+		if generation.is_some() && !current.tools.contains(verb.name()) {
+			return Err(Error::Usage(format!(
+				"{} is unavailable in this Rooms turn",
+				verb.name()
+			)));
+		}
 		Ok(Self {
 			bot: bot.into(),
 			conversation,
@@ -311,29 +342,20 @@ impl Turn {
 		})
 	}
 
-	fn require_serving_route(root: &Path, route: &turn_file::Route) -> Result<(), Error> {
-		let pid = super::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
-		if pid != Some(u64::from(route.serving_pid)) {
-			return Err(Error::Usage(
-				"this shared agent turn's serving process has ended".into(),
-			));
-		}
-		Ok(())
-	}
-
 	/// Before admitting an effect, prove that a shared turn still holds the
 	/// route and serving incarnation the verb authenticated when it started.
 	fn require_current_route(&self, root: &Path) -> Result<(), Error> {
 		let Some(route) = &self.shared_route else {
 			return Ok(());
 		};
-		Self::require_serving_route(root, route)?;
-		if !turn_file::Current::read()?
-			.is_some_and(|current| current.id == self.id.0 && current.route.as_ref() == Some(route))
+		if let Some(current) = turn_file::Current::read()?
+			&& current.id == self.id.0
+			&& current.route.as_ref() == Some(route)
+			&& current.live(root)?
 		{
-			return Err(Error::Usage("this shared agent turn is no longer current".into()));
+			return Ok(());
 		}
-		Ok(())
+		Err(Error::Usage("this shared agent turn is no longer current".into()))
 	}
 
 	/// Refuse, before a place is taken or anything is sent, a verb that reaches
@@ -419,7 +441,12 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 			return Err(Error::Usage("outside a bot turn, pass --dir and --conversation".into()));
 		}
 	}
-	let mut turn = Turn::current(request)?;
+	let turn = Turn::current(request, verb, None)?;
+	println!("{}", perform(verb, request, turn).await?);
+	Ok(())
+}
+
+async fn perform(verb: Verb, request: &Request, mut turn: Turn) -> Result<Value, Error> {
 	let mut flags = verb.flags().to_vec();
 	flags.push("turn");
 	request.only(&flags)?;
@@ -449,8 +476,7 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 		}
 		Verb::Background | Verb::Backgrounds | Verb::StopBackground => background::run(request, verb, &turn).await?,
 	};
-	println!("{line}");
-	Ok(())
+	Ok(line)
 }
 
 /// The value of a flag the verb cannot go without.

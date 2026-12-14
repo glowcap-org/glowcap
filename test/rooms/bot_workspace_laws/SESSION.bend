@@ -298,3 +298,33 @@ law a_replacement_inbox_is_not_the_admitted_posting_route:
   for +new: Nat
   for distinct: {Nat.is_eq(old, new) == False{} : Bool}
   {same_posting_route(True{}, Installed{old}, Installed{new}) == False{} : Bool}
+
+# A listed tool is only an offer. The server checks the current audience,
+# turn and action, even if the client missed every list-change notification.
+def dispatch(agent: Agent, token: Nat, route: Nat, available: Bool) -> Bool:
+  match available:
+    case False{}: False{}
+    case True{}: publishes(agent, token, route)
+
+law a_withdrawn_tool_is_unusable_on_every_route:
+  for +agent: Agent
+  for +token: Nat
+  for +route: Nat
+  {dispatch(agent, token, route, False{}) == False{} : Bool}
+
+law a_tool_that_remains_available_cannot_follow_a_stale_turn:
+  for +id: Nat
+  for +held: Nat
+  for +owner: Nat
+  for +token: Nat
+  for +route: Nat
+  for +available: Bool
+  for stale: {Nat.is_eq(token, owner) == False{} : Bool}
+  {dispatch(Active{id, held, owner}, token, route, available) == False{} : Bool}
+
+law a_current_turn_dispatches_exactly_the_available_tools:
+  for +id: Nat
+  for +held: Nat
+  for +owner: Nat
+  for +available: Bool
+  {dispatch(Active{id, held, owner}, owner, held, available) == available : Bool}

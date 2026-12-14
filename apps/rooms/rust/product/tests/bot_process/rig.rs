@@ -512,7 +512,11 @@ impl Rig {
 		// serving loop's at once.
 		let turn = self.dir.join("rig-turn.json");
 		std::fs::create_dir_all(&self.dir).unwrap();
-		std::fs::write(&turn, json!({"id": u64::MAX, "ends": null}).to_string()).unwrap();
+		std::fs::write(
+			&turn,
+			json!({"id": u64::MAX, "ends": null, "tools": [verb], "generation":"fixture","serving_pid":0}).to_string(),
+		)
+		.unwrap();
 		let mut command = self.command(&body);
 		command
 			.env("GLOWCAP_ROOMS_TURN_BOT", &self.dir)

@@ -6,6 +6,12 @@ use crate::bot::harness::{
 use serde_json::json;
 use std::path::Path;
 
+fn pi() -> Pi {
+	Pi {
+		rooms: super::super::mcp::Server::new(Path::new("/opt/glowcap")),
+	}
+}
+
 const FIRST: &str = include_str!("../../../../../tests/bot_harness/pi/first.jsonl");
 const RESUME: &str = include_str!("../../../../../tests/bot_harness/pi/resume.jsonl");
 const DENIED: &str = include_str!("../../../../../tests/bot_harness/pi/denied.jsonl");
@@ -15,7 +21,7 @@ const FAIL_ENDPOINT: &str = include_str!("../../../../../tests/bot_harness/pi/fa
 const SESSION: &str = "01a1fcd4-8519-7681-b1e9-f3bdca4296f6";
 
 fn turn(session: Option<&'static str>, extensions: Extensions) -> Invocation {
-	Pi.invocation(&Turn {
+	pi().invocation(&Turn {
 		prompt: "hello",
 		system: "be brief",
 		session,
@@ -48,10 +54,17 @@ fn a_turn_runs_the_bots_own_adapter_with_the_pi_plug() {
 				"--extensions",
 				named,
 				"--permission",
-				"full"
+				"full",
+				"--rooms-mcp",
 			]
 		);
-		assert_eq!(invocation.prepare, vec![Prepare::Dir("/w/bot/harness/pi/c1".into())]);
+		let [Prepare::Dir(dir), Prepare::File { at, contents }] = invocation.prepare.as_slice() else {
+			panic!("the adapter prepares only the state directory and its private extension");
+		};
+		assert_eq!(dir, Path::new("/w/bot/harness/pi/c1"));
+		assert_eq!(*at, dir.join(plug::ROOMS_EXTENSION));
+		assert!(contents.contains(r#""args":["apps","rooms","bot","mcp"]"#));
+		assert!(contents.contains(&format!("if ({})", extensions == Extensions::None)));
 		assert_eq!(invocation.resume.as_deref(), Some(SESSION));
 		let Stdin::Thread { prompt, mut thread } = invocation.stdin else {
 			panic!("a turn holds a thread");
@@ -67,7 +80,7 @@ fn a_turn_runs_the_bots_own_adapter_with_the_pi_plug() {
 /// The turn names no model, because the recording's Pi offers none.
 #[test]
 fn a_turn_reads_the_subagent_tools_tasks_as_handed_over() {
-	let invocation = Pi.invocation(&Turn {
+	let invocation = pi().invocation(&Turn {
 		prompt: "hello",
 		system: "be brief",
 		session: None,
@@ -124,14 +137,14 @@ fn a_turn_reads_the_subagent_tools_tasks_as_handed_over() {
 
 #[test]
 fn a_safe_run_and_a_home_that_is_not_text_are_refused_by_name() {
-	assert!(Pi.supports(Permission::Full, Path::new("/w/bot/home")).is_ok());
-	let reason = Pi.supports(Permission::Safe, Path::new("/w/bot/home")).unwrap_err();
+	assert!(pi().supports(Permission::Full, Path::new("/w/bot/home")).is_ok());
+	let reason = pi().supports(Permission::Safe, Path::new("/w/bot/home")).unwrap_err();
 	assert!(reason.contains("Pi") && reason.contains("--permission full"));
 	use std::os::unix::ffi::OsStrExt;
 	let binary = Path::new(std::ffi::OsStr::from_bytes(b"/bot/\xff"));
-	assert!(Pi.supports(Permission::Full, binary).is_err());
-	assert!(Pi.loads(Extensions::None).is_ok());
-	assert!(Pi.loads(Extensions::Installed).is_ok());
+	assert!(pi().supports(Permission::Full, binary).is_err());
+	assert!(pi().loads(Extensions::None).is_ok());
+	assert!(pi().loads(Extensions::Installed).is_ok());
 }
 
 /// A check-in runs Pi alone, with no tools, session, or anything its
@@ -139,7 +152,7 @@ fn a_safe_run_and_a_home_that_is_not_text_are_refused_by_name() {
 #[test]
 fn a_check_in_runs_pi_with_nothing_but_the_model() {
 	let invocation = super::super::ScheduledHarness::scheduled_invocation(
-		&Pi,
+		&pi(),
 		&Turn {
 			prompt: "check",
 			system: "be brief",
@@ -172,12 +185,12 @@ fn a_check_in_runs_pi_with_nothing_but_the_model() {
 
 #[test]
 fn text_deltas_stream_and_the_stopped_message_is_the_answer() {
-	assert!(Pi.text_is_delta());
+	assert!(pi().text_is_delta());
 	assert_eq!(
-		replay(&Pi, FIRST),
+		replay(&pi(), FIRST),
 		vec![prose("\n\npong"), Signal::Final("pong".into()), Signal::Answered(None)]
 	);
-	let resumed = replay(&Pi, RESUME);
+	let resumed = replay(&pi(), RESUME);
 	assert!(
 		matches!(&resumed[..], [.., Signal::Final(text), Signal::Answered(None)] if !text.is_empty() && text == text.trim())
 	);
@@ -186,7 +199,7 @@ fn text_deltas_stream_and_the_stopped_message_is_the_answer() {
 /// A check-in has no tools, so a recorded tool use says nothing to it.
 #[test]
 fn a_check_in_reads_no_tool_use() {
-	let signals = replay(&Pi, DENIED);
+	let signals = replay(&pi(), DENIED);
 	assert!(
 		!signals.iter().any(
 			|signal| matches!(signal, Signal::Step(step) if !matches!(step.act, Act::Prose(_) | Act::Reasoning(_)))
@@ -197,7 +210,7 @@ fn a_check_in_reads_no_tool_use() {
 
 #[test]
 fn an_expired_sign_in_in_a_clean_exit_stream_is_an_auth_failure() {
-	let signals = replay(&Pi, FAIL_OAUTH);
+	let signals = replay(&pi(), FAIL_OAUTH);
 	assert!(
 		matches!(&signals[..], [Signal::Failure(FailureKind::SignIn, text), Signal::Answered(None)] if text.contains("Invalid refresh token")),
 		"{signals:?}"
@@ -206,7 +219,7 @@ fn an_expired_sign_in_in_a_clean_exit_stream_is_an_auth_failure() {
 
 #[test]
 fn retries_are_not_failures_until_the_last_one_gives_up() {
-	let signals = replay(&Pi, FAIL_ENDPOINT);
+	let signals = replay(&pi(), FAIL_ENDPOINT);
 	let failures: Vec<_> = signals
 		.iter()
 		.filter(|signal| matches!(signal, Signal::Failure(..)))
@@ -219,13 +232,13 @@ fn retries_are_not_failures_until_the_last_one_gives_up() {
 			.all(|signal| matches!(signal, Signal::Failure(FailureKind::Outage, text) if text.starts_with("500:")))
 	);
 	let retrying = r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"500: x"}],"willRetry":true}"#;
-	assert!(Pi.read(retrying).is_empty());
+	assert!(pi().read(retrying).is_empty());
 }
 
 #[test]
 fn an_aborted_run_and_noise_lines() {
 	assert!(matches!(
-		Pi.read(r#"{"type":"agent_settled","aborted":true}"#)[..],
+		pi().read(r#"{"type":"agent_settled","aborted":true}"#)[..],
 		[Signal::Failure(FailureKind::Crash, _), Signal::Answered(None)]
 	));
 	for line in [
@@ -237,13 +250,13 @@ fn an_aborted_run_and_noise_lines() {
 		r#"{"type":"queue_update","steering":["x"],"followUp":[]}"#,
 		r#"{"type":"tool_execution_start","toolCallId":"k","toolName":"bash","args":{"command":"ls"}}"#,
 	] {
-		assert!(Pi.read(line).is_empty(), "{line}");
+		assert!(pi().read(line).is_empty(), "{line}");
 	}
 }
 
 #[test]
 fn an_exit_is_classified_from_its_status_and_stderr() {
-	let exit = |code, tail| Pi.exit(code, tail).map(|(kind, _)| kind);
+	let exit = |code, tail| pi().exit(code, tail).map(|(kind, _)| kind);
 	assert_eq!(exit(Some(0), ""), None);
 	assert_eq!(
 		exit(Some(1), "No API key found for openai.\n\nUse /login"),

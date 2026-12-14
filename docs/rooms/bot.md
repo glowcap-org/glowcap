@@ -240,6 +240,25 @@ Two bots that answer each other each have their own limit for that conversation.
 
 ## What it can do in Rooms
 
+Rooms offers its actions as a separate MCP server. The command
+`glowcap apps rooms bot mcp` speaks JSON-RPC on standard input and output.
+It uses the bot’s current turn and does not open a listener or copy a session link.
+The general [Glowcap MCP server](../cli.md#use-glowcap-from-an-agent-mcp) has a separate CapTP catalog.
+
+Rooms adds this server to full-permission Codex runs, Pi versions with MCP registration, and ACP sessions that advertise stdio MCP.
+It leaves other servers under the agent’s existing [extension settings](#choosing-the-agent-and-its-permission).
+Direct Claude Code uses the shell commands below because its safe mode ignores MCP configuration.
+
+Clients receive `notifications/tools/list_changed` when the turn changes.
+Replace the Rooms list with a fresh `tools/list` result, keeping other servers’ tools.
+For example, `members` appears in a room and disappears in a DM.
+Between turns and during scheduled check-ins the list is empty.
+
+Use the exact `turn` value in the tool’s input schema.
+A stale call fails even if the same tool is available in the new conversation.
+The server keeps the routing token local and uses the same action budget and live session grants as the command line.
+If a client misses a change, refresh its list before making another call.
+
 Rooms posts the agent’s final message in the conversation. During a turn triggered by a message, the agent can also use these commands as the bot’s member.
 
 | Command | What the agent can do with it |

@@ -33,6 +33,9 @@ use std::{
 };
 use steers::Steers;
 
+/// Only the Rooms harness prepares this extension in its private state.
+pub const ROOMS_EXTENSION: &str = "rooms-mcp.js";
+
 /// What a run turns off when it loads nothing its operator installed.
 pub const NOTHING_INSTALLED: [&str; 5] = [
 	"--no-extensions",
@@ -56,6 +59,7 @@ pub const UNCONFINED: &str = "Pi has no sandbox or approval mode, so it cannot b
 	Use --permission full, in a container or as a separate user if the machine matters";
 
 pub struct Pi {
+	pub(super) rooms_mcp: bool,
 	/// Where Pi keeps the conversation's sessions.
 	sessions: PathBuf,
 	extensions: Extensions,
@@ -107,6 +111,7 @@ impl Pi {
 	/// A plug for Pi with its home at `home`, which `~` names in a path.
 	pub fn new(sessions: PathBuf, home: Option<PathBuf>, extensions: Extensions, permission: Permission) -> Self {
 		Self {
+			rooms_mcp: false,
 			sessions,
 			extensions,
 			permission,
@@ -360,6 +365,9 @@ impl Plug for Pi {
 		}
 		if self.extensions == Extensions::None {
 			args.extend(NOTHING_INSTALLED.map(OsString::from));
+		}
+		if self.rooms_mcp {
+			args.extend(["--extension".into(), self.sessions.join(ROOMS_EXTENSION).into()]);
 		}
 		Ok(Start {
 			program: "pi".into(),

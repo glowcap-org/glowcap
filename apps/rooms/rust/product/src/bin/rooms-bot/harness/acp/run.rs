@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 /// What a run asks of its adapter, from the turn.
 pub struct Setup {
+	pub rooms: Option<super::super::mcp::Server>,
 	/// The working directory, as an absolute path.
 	pub cwd: String,
 	/// The session to continue.
@@ -31,8 +32,14 @@ impl Setup {
 	/// What every request that opens a session carries, or why the adapter
 	/// cannot open one for this run: the bot gives every turn a system prompt,
 	/// which an adapter that offers none would drop.
-	pub(super) fn opening(&self, system_prompt: bool) -> Result<Value, (FailureKind, String)> {
+	pub(super) fn opening(&self, system_prompt: bool, stdio: bool) -> Result<Value, (FailureKind, String)> {
 		let mut params = json!({"cwd": self.cwd, "mcpServers": []});
+		if stdio
+			&& self.permission == Permission::Full
+			&& let Some(rooms) = &self.rooms
+		{
+			params["mcpServers"] = json!([rooms.acp()]);
+		}
 		if self.system.is_empty() {
 			return Ok(params);
 		}

@@ -51,6 +51,7 @@ pub struct Client {
 struct Offers {
 	/// Whether a session takes the bot's system prompt.
 	system_prompt: bool,
+	stdio: bool,
 	/// Whether a prompt can steer work under way, by prompt delivery's
 	/// `steer`.
 	steer: bool,
@@ -61,6 +62,7 @@ impl Offers {
 		let offered = |pointer: &str| initialized.pointer(pointer).is_some_and(Value::is_object);
 		Self {
 			system_prompt: offered("/capabilities/session/systemPrompt"),
+			stdio: offered("/capabilities/session/mcp/stdio"),
 			steer: offered("/capabilities/session/prompt/delivery/steer"),
 		}
 	}
@@ -123,7 +125,7 @@ impl Client {
 		}
 		let offers = Offers::of(&initialized);
 		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);
-		let mut params = match self.setup.opening(offers.system_prompt) {
+		let mut params = match self.setup.opening(offers.system_prompt, offers.stdio) {
 			Ok(params) => params,
 			Err((kind, detail)) => return self.fail(kind, detail, out),
 		};
