@@ -101,10 +101,15 @@ impl Fold {
 
 	pub(super) fn apply(&mut self, signal: &Signal) {
 		self.engaged |= match signal {
-			Signal::Failure(..) | Signal::ResumeMissing { .. } | Signal::Thread(_) | Signal::SetAnswer { .. } => false,
+			Signal::Failure(..)
+			| Signal::ResumeMissing { .. }
+			| Signal::Thread(_)
+			| Signal::SetAnswer { .. }
+			| Signal::Chosen { .. } => false,
 			Signal::Session(id) => plausible_session(id),
 			Signal::Step(Step {
-				act: Act::Raw { .. }, ..
+				act: Act::Raw { .. } | Act::Unrestored { .. },
+				..
 			}) => false,
 			Signal::Step(_) | Signal::Final(_) => true,
 		};
@@ -123,7 +128,7 @@ impl Fold {
 				within: None,
 				act: Act::Prose(text),
 			}) => self.text = self.bounded(text.clone(), MAX_ANSWER_BYTES),
-			Signal::Step(_) | Signal::Thread(_) | Signal::SetAnswer { .. } => {}
+			Signal::Step(_) | Signal::Thread(_) | Signal::SetAnswer { .. } | Signal::Chosen { .. } => {}
 			Signal::Final(_) if self.withdrawn => {}
 			Signal::Final(answer) => {
 				// A harness that answers again, after a message said late, adds

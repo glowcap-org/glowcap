@@ -10,7 +10,7 @@ use super::{
 use crate::bot::{
 	act,
 	error::Error,
-	harness::{Stdin, Turn},
+	harness::{Resume, Stdin, Turn},
 	home, prompt,
 	rooms::{Handle, Rooms},
 	runner::{
@@ -73,6 +73,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	let Some(session) = session else {
 		return Err(Reopened::Gone);
 	};
+	let chosen = env.chosen_in(&session);
 	let failed = |error: Error| Reopened::Failed(error.to_string());
 	let managed_workdir = env.store.workdir(stem).map_err(failed)?;
 	let workdir = env
@@ -99,7 +100,10 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	let mut invocation = env.harness.invocation(&Turn {
 		prompt: "",
 		system: &system,
-		session: Some(&session),
+		session: Some(Resume {
+			id: session.clone(),
+			chosen,
+		}),
 		workdir: &workdir,
 		home: &home,
 		inbox: inbox.as_ref(),
@@ -127,6 +131,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		groups: &groups,
 		whose,
 		log: &log,
+		chosen: &env.chosen,
 		exit: env.harness.exit(),
 	};
 	// No turn is under way to stop it: the bot's stop closes it as a parked

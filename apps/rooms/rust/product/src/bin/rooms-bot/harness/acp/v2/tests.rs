@@ -208,7 +208,7 @@ fn an_adapter_that_speaks_version_one_or_offers_no_sessions_or_system_prompt_is_
 #[test]
 fn a_stored_session_is_resumed_without_replay_and_a_failed_resume_names_nothing_the_agent_did() {
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	let (_, lines) = run.respond(0, initialized(false));
@@ -234,7 +234,7 @@ fn a_stored_session_is_resumed_without_replay_and_a_failed_resume_names_nothing_
 	);
 
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(false));
@@ -251,7 +251,7 @@ fn a_stored_session_is_resumed_without_replay_and_a_failed_resume_names_nothing_
 #[test]
 fn only_an_explicit_missing_session_refusal_retires_the_saved_session() {
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(false));
@@ -266,7 +266,7 @@ fn only_an_explicit_missing_session_refusal_retires_the_saved_session() {
 	);
 
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(false));
@@ -280,7 +280,7 @@ fn only_an_explicit_missing_session_refusal_retires_the_saved_session() {
 #[test]
 fn a_resume_reporting_a_different_id_sends_no_prompt() {
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(false));
@@ -294,7 +294,7 @@ fn a_resume_reporting_a_different_id_sends_no_prompt() {
 #[test]
 fn a_resume_that_reports_unknown_keeps_the_session_idle() {
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(false));
@@ -310,7 +310,7 @@ fn a_resume_that_reports_unknown_keeps_the_session_idle() {
 fn a_session_resumed_busy_is_steered_or_waited_for_and_its_own_work_answers_nothing() {
 	for steers in [true, false] {
 		let (mut run, _) = Run::open(Setup {
-			resume: Some(OLD.into()),
+			resume: Some(testing::resume(OLD)),
 			..setup()
 		});
 		run.respond(0, initialized(steers));
@@ -386,7 +386,7 @@ fn a_steer_the_work_ends_before_taking_starts_the_next_work() {
 	// The answer to a steer may come before the end of the work that never
 	// took it, and the steer still joins the next work.
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(true));
@@ -567,7 +567,7 @@ fn a_subagent_session_says_nothing_about_the_run() {
 #[test]
 fn a_steer_into_work_the_agent_began_answers_with_what_follows_it() {
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(true));
@@ -584,7 +584,7 @@ fn a_steer_into_work_the_agent_began_answers_with_what_follows_it() {
 
 	// The adapter may answer the prompt before it echoes it.
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(true));
@@ -633,6 +633,7 @@ mod announced;
 mod audience;
 mod model;
 mod recorded;
+mod restore;
 mod terminals;
 mod thread;
 mod unread;

@@ -9,7 +9,7 @@ use crate::bot::{
 	config::Config,
 	conversations::Conversations,
 	harness::Harness,
-	harness_sessions::HarnessSessions,
+	harness_sessions::{Dropped, HarnessSessions},
 	ledger::{Ledger, TurnId},
 	rooms::{Rooms, RoomsError, RoomsErrorKind},
 	status::{Access, Activity, Facts},
@@ -141,6 +141,9 @@ pub struct Env<'a, R: Rooms> {
 	pub config: &'a Config,
 	pub harness: &'a dyn Harness,
 	pub harness_sessions: RefCell<HarnessSessions>,
+	/// The settings members chose in live sessions, waiting for
+	/// [`Env::keep_chosen`] to keep them with their sessions.
+	pub chosen: crate::bot::harness::Choices,
 	/// Serializes access to the bot-wide provider session and its active turn.
 	pub shared_agent: tokio::sync::Mutex<()>,
 	pub conversations: RefCell<Conversations>,
@@ -189,6 +192,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 			config,
 			harness,
 			harness_sessions: harness_sessions.into(),
+			chosen: crate::bot::harness::Choices::default(),
 			shared_agent: tokio::sync::Mutex::new(()),
 			conversations: conversations.into(),
 			replies: RefCell::default(),
@@ -219,6 +223,64 @@ impl<'a, R: Rooms> Env<'a, R> {
 			.keep_shared(self.store, self.harness.name(), None)?;
 		self.shown_threads.forget_shared();
 		Ok(())
+	}
+
+	/// Keep what members chose in each live session with its saved session,
+	/// and log what that lets go of: each earlier choice the session no
+	/// longer keeps, whether the agent could not take it back, set it
+	/// otherwise, or a newer choice pushed it out, and the choices of an
+	/// unsaved session newer ones pushed out. A report whose write fails is
+	/// logged and waits again, unless a newer report of its session came, so
+	/// the next report, session start, or drain tries it again, and the
+	/// session runs on meanwhile.
+	pub fn keep_chosen(&self) {
+		let name = self.harness.name();
+		for (session, chosen) in self.chosen.take() {
+			let kept = self
+				.harness_sessions
+				.borrow_mut()
+				.keep_chosen(self.store, name, &session, chosen.clone());
+			match kept {
+				Ok(dropped) => {
+					for dropped in dropped {
+						self.store.log(&match dropped {
+							Dropped::Choice(set) => {
+								let set = crate::bot::harness::chosen::logged(&set);
+								format!("session {session} no longer keeps {set}, as a member chose")
+							}
+							Dropped::Unsaved(id) => {
+								format!(
+									"session {id} is not saved, and newer unsaved sessions pushed out the settings members chose in it"
+								)
+							}
+						});
+					}
+				}
+				Err(error) => {
+					self.store.log(&format!(
+						"keeping the settings chosen in session {session} failed: {error}. The bot tries again at the \
+						 session's next change or start"
+					));
+					self.chosen.put_back(session, chosen);
+				}
+			}
+		}
+	}
+
+	/// The settings a member chose in the saved session `id`, with every
+	/// report that waits kept first.
+	pub fn chosen_in(&self, id: &str) -> crate::bot::harness::Chosen {
+		self.keep_chosen();
+		self.harness_sessions.borrow().chosen(self.harness.name(), id)
+	}
+
+	/// Keep what members choose as live sessions report it, for as long as
+	/// the bot serves.
+	pub async fn keep_chosen_while_serving(&self) -> std::convert::Infallible {
+		loop {
+			self.chosen.told().await;
+			self.keep_chosen();
+		}
 	}
 
 	/// Whether the link has answered and is stored: see [`Env::new`].
@@ -351,5 +413,37 @@ mod tests {
 		core.ledger.borrow_mut().durable(&store).unwrap();
 		core.publish();
 		assert_eq!(open_turns(), 2);
+	}
+
+	/// A choice whose write fails waits again, and the session's next start
+	/// keeps it.
+	#[cfg(feature = "test-support")]
+	#[test]
+	fn a_choice_the_store_refuses_is_kept_by_the_next_try() {
+		use crate::bot::{harness::Chosen, rooms::ConversationId};
+		use rooms_application::agents::thread::{Set, SetValue};
+		let parts = super::super::fixture::parts("bot-env-chosen-retry");
+		let env = parts.env();
+		let name = env.harness.name();
+		let conversation = ConversationId::new("c1");
+		env.harness_sessions
+			.borrow_mut()
+			.remember(&parts.store, name, &conversation, "s1")
+			.unwrap();
+		let mut large = Chosen::default();
+		large.chose(Set {
+			id: "model".into(),
+			value: SetValue::Choice("large".into()),
+		});
+		// A directory where the session map goes makes its rename fail.
+		let file = parts.store.root().join("sessions.json");
+		std::fs::remove_file(&file).unwrap();
+		std::fs::create_dir_all(file.join("block")).unwrap();
+		env.chosen.tell("s1".into(), large.clone());
+		env.keep_chosen();
+		std::fs::remove_dir_all(&file).unwrap();
+		assert_eq!(env.chosen_in("s1"), large);
+		let stored = std::fs::read_to_string(&file).unwrap();
+		assert!(stored.contains(r#""large""#), "{stored}");
 	}
 }

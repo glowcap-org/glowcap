@@ -17,8 +17,8 @@ pub struct Setup {
 	pub environment: Vec<(std::ffi::OsString, std::ffi::OsString)>,
 	/// The working directory, as an absolute path.
 	pub cwd: String,
-	/// The session to continue.
-	pub resume: Option<String>,
+	/// The session to continue, with the settings a member chose in it.
+	pub resume: Option<crate::bot::harness::Resume>,
 	/// What the bot adds to the agent's own instructions.
 	pub system: String,
 	/// The model the agent runs, by the adapter's name for it.
@@ -71,14 +71,14 @@ impl Setup {
 	pub(super) fn session_id(&self, opened: &Value) -> Option<String> {
 		lines::str_at(opened, "/sessionId")
 			.map(str::to_owned)
-			.or_else(|| self.resume.clone())
+			.or_else(|| self.resume.as_ref().map(|resume| resume.id.clone()))
 	}
 
 	/// A generic resume refusal leaves the stored session available for retry.
 	pub(super) fn not_opened(&self, refusal: Refusal, out: &mut Exchanged) -> (FailureKind, String) {
 		match &self.resume {
-			Some(session) => {
-				out.signals.push(Signal::Session(session.clone()));
+			Some(resume) => {
+				out.signals.push(Signal::Session(resume.id.clone()));
 				(refusal_kind(&refusal), refusal.message)
 			}
 			None => (refusal_kind(&refusal), refusal.message),
@@ -199,21 +199,39 @@ pub(super) fn model_option(opened: &Value, model: &str) -> Result<Option<String>
 			lines::str_at(option, "/category") == Some("model") && lines::str_at(option, "/type") == Some("select")
 		})
 		.ok_or("the adapter offers no model setting")?;
-	if lines::str_at(setting, "/currentValue") == Some(model) {
-		return Ok(None);
+	match needs_change(setting, &Value::from(model)) {
+		None => Err(format!("the adapter offers no model named {model}")),
+		Some(false) => Ok(None),
+		Some(true) => {
+			let config = lines::str_at(setting, "/configId").ok_or("the adapter's model setting has no id")?;
+			Ok(Some(config.to_owned()))
+		}
 	}
+}
+
+/// Whether `setting`, one of a session's `configOptions`, must change to
+/// hold `value`: not when it holds it already, and none when it offers no
+/// such value. A choice is one of the setting's values, which may stand in
+/// groups, and a toggle takes either state.
+pub(super) fn needs_change(setting: &Value, value: &Value) -> Option<bool> {
+	if setting.get("currentValue") == Some(value) {
+		return Some(false);
+	}
+	let offered = match lines::str_at(setting, "/type")? {
+		"select" => value.is_string() && choices(setting).any(|choice| choice.get("value") == Some(value)),
+		"boolean" => value.is_boolean(),
+		_ => false,
+	};
+	offered.then_some(true)
+}
+
+/// Every value `setting` offers, out of the groups they may stand in.
+pub(super) fn choices(setting: &Value) -> impl Iterator<Item = &Value> {
 	let values = setting.get("options").and_then(Value::as_array).into_iter().flatten();
-	let offered = values
-		.flat_map(|value| match value.get("options").and_then(Value::as_array) {
-			Some(grouped) => grouped.iter().collect(),
-			None => vec![value],
-		})
-		.any(|value| lines::str_at(value, "/value") == Some(model));
-	if !offered {
-		return Err(format!("the adapter offers no model named {model}"));
-	}
-	let config = lines::str_at(setting, "/configId").ok_or("the adapter's model setting has no id")?;
-	Ok(Some(config.to_owned()))
+	values.flat_map(|value| match value.get("options").and_then(Value::as_array) {
+		Some(grouped) => grouped.iter().collect(),
+		None => vec![value],
+	})
 }
 
 /// A running conversation can receive requests from itself and its announced

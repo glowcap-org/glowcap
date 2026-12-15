@@ -11,6 +11,8 @@
 //! `session/close`.
 mod audience;
 mod open;
+mod opening;
+mod restore;
 mod work;
 
 use super::{
@@ -23,8 +25,9 @@ use super::{
 	run::{self, Requests, Setup},
 	work_origins,
 };
-use crate::bot::harness::{Exchanged, FailureKind, Signal, Skipped, Thread, lines};
+use crate::bot::harness::{Ending, Exchanged, FailureKind, Signal, Skipped, Thread, lines};
 use open::Open;
+use restore::{Remembered, Restoring};
 use rooms_application::{agents::thread::Change, live::transcript::Answer};
 use serde_json::{Value, json};
 use std::{collections::VecDeque, ffi::OsString};
@@ -41,6 +44,7 @@ pub struct Client {
 	held: VecDeque<String>,
 	work: Work,
 	changing: reported::Changing,
+	remembered: Remembered,
 	answer_receipts: bool,
 }
 
@@ -64,8 +68,13 @@ enum Stage {
 		busy: bool,
 		listed: bool,
 	},
-	/// The model is being set.
-	Choosing { id: u64, session: Session, busy: bool },
+	/// The model, then each setting a member chose, is being set.
+	Choosing {
+		id: u64,
+		session: Session,
+		busy: bool,
+		restoring: Box<Restoring>,
+	},
 	/// The session is open, and prompts go to it.
 	Open(Box<Open>),
 	/// `session/close`, by request id, is in flight.
@@ -78,6 +87,7 @@ impl Client {
 	pub fn new(setup: Setup) -> Self {
 		Self {
 			asked: Asked::new(Ceiling::new(setup.permission, &setup.cwd)),
+			remembered: Remembered::of(&setup),
 			setup,
 			requests: Requests::default(),
 			stage: Stage::Done,
@@ -85,99 +95,6 @@ impl Client {
 			work: Work::default(),
 			changing: reported::Changing::default(),
 			answer_receipts: false,
-		}
-	}
-
-	fn started(&mut self, outcome: Result<Value, Refusal>, out: &mut Exchanged) {
-		let initialized = match outcome {
-			Ok(initialized) => initialized,
-			Err(refusal) => return self.fail(run::refusal_kind(&refusal), refusal.message, out),
-		};
-		if let Err(detail) = handshake::version(&initialized) {
-			return self.fail(FailureKind::Declined, detail, out);
-		}
-		let offers = match Offers::of(&initialized) {
-			Ok(offers) => offers,
-			Err(detail) => return self.fail(FailureKind::Declined, detail.into(), out),
-		};
-		if self.shared_audiences() && !work_origins::offered(&initialized) {
-			return self.fail(FailureKind::UnsupportedSessionScope, work_origins::NEEDED.into(), out);
-		}
-		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);
-		let mut params = match self.setup.opening(offers) {
-			Ok(params) => params,
-			Err((kind, detail)) => return self.fail(kind, detail, out),
-		};
-		let method = match &self.setup.resume {
-			None => "session/new",
-			Some(session) => {
-				params["sessionId"] = Value::String(session.clone());
-				"session/resume"
-			}
-		};
-		let (id, line) = self.requests.line(method, params);
-		out.lines.push(line);
-		self.stage = Stage::Opening {
-			id,
-			offers,
-			busy: false,
-			listed: false,
-		};
-	}
-
-	/// The adapter answered the request that opens the session. The commands
-	/// the answer names replace those of an earlier process, and an answer
-	/// that names none leaves a list the adapter reported while it opened.
-	fn opened(
-		&mut self,
-		outcome: Result<Value, Refusal>,
-		offers: Offers,
-		busy: bool,
-		listed: bool,
-		out: &mut Exchanged,
-	) {
-		let opened = match outcome {
-			Ok(opened) => opened,
-			Err(refusal) => {
-				if refusal.code == rpc::RESOURCE_NOT_FOUND
-					&& let Some(session) = self.setup.resume.clone()
-				{
-					out.signals.push(Signal::ResumeMissing {
-						session,
-						detail: refusal.message,
-					});
-					self.held.clear();
-					self.stage = Stage::Done;
-					return;
-				}
-				let (kind, detail) = self.setup.not_opened(refusal, out);
-				return self.fail(kind, detail, out);
-			}
-		};
-		let Some(id) = self.setup.session_id(&opened) else {
-			return self.fail(FailureKind::Crash, handshake::NO_SESSION_ID.into(), out);
-		};
-		out.signals.push(Signal::Session(id.clone()));
-		if self.setup.resume.as_ref().is_some_and(|asked| asked != &id) {
-			return self.fail(FailureKind::Crash, "the adapter opened a different session".into(), out);
-		}
-		out.signals.extend(reported::settings(&opened).map(Signal::Thread));
-		if !listed || opened.get("availableCommands").is_some() {
-			out.signals.push(Signal::Thread(reported::opened_commands(&opened)));
-		}
-		let session = Session { id, offers };
-		let Some(model) = self.setup.model.clone() else {
-			return self.enter(Open::new(session, busy), out);
-		};
-		match run::model_option(&opened, &model) {
-			Err(detail) => self.fail(FailureKind::Declined, detail, out),
-			Ok(None) => self.enter(Open::new(session, busy), out),
-			Ok(Some(config)) => {
-				let params = json!({"sessionId": session.id, "configId": config, "type": "id", "value": model});
-				let (id, line) = self.requests.line("session/set_config_option", params);
-				out.lines.push(line);
-				self.stage = Stage::Choosing { id, session, busy };
-			}
 		}
 	}
 
@@ -311,7 +228,7 @@ impl Client {
 	/// The session the run's updates name, once it is known.
 	pub(super) fn session(&self) -> Option<&str> {
 		match &self.stage {
-			Stage::Opening { .. } => self.setup.resume.as_deref(),
+			Stage::Opening { .. } => self.setup.resume.as_ref().map(|resume| resume.id.as_str()),
 			Stage::Choosing { session, .. } => Some(&session.id),
 			Stage::Open(open) => Some(&open.session.id),
 			Stage::Starting(_) | Stage::Closing(_) | Stage::Done => None,
@@ -470,16 +387,15 @@ impl Thread for Client {
 	}
 
 	fn set(&mut self, set: &rooms_application::agents::thread::Set) -> Option<(u64, String)> {
-		let session = match &self.stage {
-			Stage::Choosing { session, .. } => session.id.clone(),
-			Stage::Open(open) => open.session.id.clone(),
-			_ => return None,
-		};
-		self.changing.ask(&mut self.requests, &session, set)
+		self.change(set)
 	}
 
 	fn withdraw_set(&mut self, request: u64) -> Option<String> {
 		self.changing.withdraw(request)
+	}
+
+	fn ended(&mut self) -> Ending {
+		self.restoring_ended()
 	}
 }
 
@@ -487,7 +403,10 @@ impl Thread for Client {
 impl Client {
 	/// The adapter answered the bot's request `id`.
 	pub(super) fn respond(&mut self, id: u64, outcome: Result<Value, Refusal>, out: &mut Exchanged) {
-		if let Some(signals) = self.changing.answered(id, &outcome) {
+		let remembered = &mut self.remembered;
+		if let Some(signals) = self.changing.answered(id, &outcome, |asked, answer| {
+			remembered.chose(asked.session, asked.set, answer)
+		}) {
 			return out.signals.extend(signals);
 		}
 		match std::mem::replace(&mut self.stage, Stage::Done) {
@@ -502,22 +421,15 @@ impl Client {
 				id: waits,
 				session,
 				busy,
-			} if waits == id => match outcome {
-				Ok(chosen) => {
-					out.signals.extend(reported::settings(&chosen).map(Signal::Thread));
-					self.enter(Open::new(session, busy), out);
-				}
-				Err(refusal) => {
-					let (kind, detail) = run::not_chosen(refusal);
-					self.fail(kind, detail, out);
-				}
-			},
+				restoring,
+			} if waits == id => self.restored(outcome, session, busy, *restoring, out),
 			Stage::Open(mut open) if open.inserting.contains(&id) => {
 				open.inserting.remove(&id);
 				let inserted = outcome.map(|answer| lines::str_at(&answer, "/messageId").map(str::to_owned));
 				let dropped = open.dropped;
 				if let Ok(Some(message)) = &inserted {
 					open.answered(message);
+					out.signals.extend(self.remembered.tell(&open.session.id));
 				}
 				self.stage = Stage::Open(open);
 				match inserted {
@@ -547,15 +459,22 @@ impl Client {
 		let Some(update) = params.get("update") else {
 			return;
 		};
-		match (lines::str_at(params, "/sessionId"), self.session()) {
-			(Some(named), Some(open)) if named == open => {}
-			_ => return,
-		}
+		let Some(session) = lines::str_at(params, "/sessionId").filter(|named| self.session() == Some(named)) else {
+			return;
+		};
 		if let Some(change) = reported::update(params) {
 			if let (Stage::Opening { listed, .. }, Change::Commands(_)) = (&mut self.stage, &change) {
 				*listed = true;
 			}
-			return out.signals.push(Signal::Thread(change));
+			// An update names every setting, as an answer does.
+			let chosen = matches!(change, Change::Settings(_)).then(|| {
+				if let Stage::Choosing { restoring, .. } = &mut self.stage {
+					restoring.named(update);
+				}
+				self.remembered.named(session, update)
+			});
+			out.signals.push(Signal::Thread(change));
+			return out.signals.extend(chosen.flatten());
 		}
 		let kind = lines::str_at(update, "/sessionUpdate");
 		// State describes the aggregate session. The provider still owes

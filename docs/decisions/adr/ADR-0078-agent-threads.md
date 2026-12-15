@@ -189,7 +189,8 @@ bound, leaves that part as the object holds it. A reader's setting change
 settles once the adapter answers it. The call is refused when the session
 cannot take a change now, when the adapter refuses it, or when no answer
 comes within the bound every hosting call has, and a refused change leaves
-the setting as it stands.
+the setting as it stands. A change the adapter accepts lasts as long as its
+session, and each process that resumes the session sets it again.
 
 ## The harness boundary
 

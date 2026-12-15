@@ -8,18 +8,28 @@ use crate::bot::harness::{
 
 /// A model choice in groups and a toggle.
 fn options(model: &str) -> Value {
+	thinking(model, false)
+}
+
+/// The options a session lists with `model` and thinking `think`.
+fn thinking(model: &str, think: bool) -> Value {
 	json!([
 		{"configId": "model", "name": "Model", "type": "select", "currentValue": model, "options": [
 			{"group": "fast", "name": "Fast", "options": [{"value": "haiku", "name": "Haiku"}]},
 			{"group": "deep", "name": "Deep", "options": [{"value": "opus", "name": "Opus"}]},
 		]},
-		{"configId": "think", "name": "Thinking", "type": "boolean", "currentValue": false},
+		{"configId": "think", "name": "Thinking", "type": "boolean", "currentValue": think},
 		{"configId": "odd", "name": "Odd", "type": "slider", "currentValue": 3},
 		{"name": "No id", "type": "boolean", "currentValue": true},
 	])
 }
 
 fn settings(model: &str) -> Change {
+	thought(model, false)
+}
+
+/// The settings a session shows with `model` and thinking `think`.
+fn thought(model: &str, think: bool) -> Change {
 	let choice = |value: &str, name: &str, group: &str| Choice {
 		value: value.into(),
 		name: name.into(),
@@ -37,7 +47,7 @@ fn settings(model: &str) -> Change {
 		Setting {
 			id: "think".into(),
 			name: "Thinking".into(),
-			value: SettingValue::Toggle(false),
+			value: SettingValue::Toggle(think),
 		},
 	])
 }
@@ -80,6 +90,18 @@ fn a_session_reports_settings_commands_and_context_and_skips_what_it_cannot_read
 	assert_eq!(super::update(&partial), None);
 }
 
+/// What a member chose in the session, in the order of `sets`.
+fn chosen(sets: &[&Set]) -> Signal {
+	let mut chosen = crate::bot::harness::Chosen::default();
+	for set in sets {
+		chosen.chose((*set).clone());
+	}
+	Signal::Chosen {
+		session: SESSION.into(),
+		chosen,
+	}
+}
+
 /// Open a run whose session reports its settings, and check the report.
 fn opened(initialized: Value) -> Run {
 	let (mut run, _) = Run::open(setup());
@@ -90,8 +112,9 @@ fn opened(initialized: Value) -> Run {
 }
 
 /// A reader's change goes out tagged with its kind, a changed setting comes
-/// back whole before its answer, a refusal answers in the adapter's words,
-/// and no more than [`MAX_CHANGING`] wait.
+/// back whole and is remembered before its answer, a refusal answers in the
+/// adapter's words, and no more than [`MAX_CHANGING`] wait. A change the
+/// adapter makes after nobody waits for it is still remembered.
 #[test]
 fn a_session_reports_its_settings_and_takes_a_change() {
 	let initialized = json!({"protocolVersion": 2, "info": {"name": "agent", "version": "1"},
@@ -114,7 +137,7 @@ fn a_session_reports_its_settings_and_takes_a_change() {
 		request,
 		outcome: Ok(()),
 	};
-	assert_eq!(signals, [Signal::Thread(settings("haiku")), made]);
+	assert_eq!(signals, [Signal::Thread(settings("haiku")), chosen(&[&haiku]), made]);
 
 	let think = Set {
 		id: "think".into(),
@@ -144,12 +167,29 @@ fn a_session_reports_its_settings_and_takes_a_change() {
 		run.client.set(&think).is_some(),
 		"a change nobody waits for no longer holds a place"
 	);
-	let (signals, _) = run.respond(first, json!({"configOptions": options("haiku")}));
+	let (signals, _) = run.respond(first, json!({"configOptions": thinking("haiku", true)}));
 	assert_eq!(
 		signals,
-		[Signal::Thread(settings("haiku"))],
-		"a late answer still shows what the adapter made, and settles no one"
+		[Signal::Thread(thought("haiku", true)), chosen(&[&haiku, &think])],
+		"a late answer still shows and remembers what the adapter made, and settles no one"
 	);
+}
+
+/// A change the adapter accepts after the session began closing is still
+/// remembered for the session it was asked of.
+#[test]
+fn a_change_accepted_while_the_session_closes_is_remembered() {
+	let initialized = json!({"protocolVersion": 2, "info": {"name": "agent", "version": "1"},
+		"capabilities": {"session": {"systemPrompt": {}}}});
+	let mut run = opened(initialized);
+	let haiku = Set {
+		id: "model".into(),
+		value: SetValue::Choice("haiku".into()),
+	};
+	let (request, _) = run.client.set(&haiku).expect("an open session takes a change");
+	assert!(!run.client.close().is_empty(), "the session closes");
+	let (signals, _) = run.respond(request, json!({"configOptions": options("haiku")}));
+	assert!(signals.contains(&chosen(&[&haiku])), "{signals:?}");
 }
 
 /// The client remembers no more than [`MAX_CHANGING`] withdrawn changes, and
@@ -172,19 +212,23 @@ fn a_late_answer_to_a_forgotten_setting_change_is_ignored() {
 		.collect();
 	let (signals, lines) = run.respond(lapsed[0], json!({"configOptions": options("haiku")}));
 	assert_eq!((signals, lines), (Vec::new(), Vec::new()));
-	let (signals, _) = run.respond(lapsed[1], json!({"configOptions": options("haiku")}));
+	let (signals, _) = run.respond(lapsed[1], json!({"configOptions": thinking("haiku", true)}));
 	assert_eq!(
 		signals,
-		[Signal::Thread(settings("haiku"))],
+		[Signal::Thread(thought("haiku", true)), chosen(&[&think])],
 		"the change after the forgotten one is still remembered"
 	);
 	let (request, _) = run.client.set(&think).expect("the session still takes a change");
-	let (signals, _) = run.respond(request, json!({"configOptions": options("opus")}));
+	let (signals, _) = run.respond(request, json!({"configOptions": thinking("opus", true)}));
 	let made = Signal::SetAnswer {
 		request,
 		outcome: Ok(()),
 	};
-	assert_eq!(signals, [Signal::Thread(settings("opus")), made]);
+	assert_eq!(
+		signals,
+		[Signal::Thread(thought("opus", true)), made],
+		"a choice already remembered is not reported again"
+	);
 }
 
 #[test]

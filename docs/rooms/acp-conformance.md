@@ -73,7 +73,7 @@ relies on.
 | `session/cancel` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/thread.rs` | none | 78d14fcfbe2a |
 | `session/list` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 0a2da3c08990 |
 | `session/delete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | e16cfb4ec5c3 |
-| `session/resume` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 402be2cfcf69 |
+| `session/resume` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/restore.rs` | none | 402be2cfcf69 |
 | `session/close` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/thread.rs` | none | f34d10b9da9d |
 | `tool_call/cancel` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 91409f0a1b34 |
 | `terminal/cancel` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | e3c086aeefff |

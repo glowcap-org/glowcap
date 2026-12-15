@@ -51,6 +51,7 @@ struct Dirs {
 	groups: Scratch,
 	log: Log,
 	conversation: ConversationId,
+	chosen: crate::bot::harness::Choices,
 }
 
 impl Dirs {
@@ -61,6 +62,7 @@ impl Dirs {
 			log: Log::in_directory(&groups),
 			groups,
 			conversation: ConversationId::new("c1"),
+			chosen: crate::bot::harness::Choices::default(),
 		}
 	}
 	fn place(&self) -> Place<'_> {
@@ -72,6 +74,7 @@ impl Dirs {
 				stem: "c1",
 			},
 			log: &self.log,
+			chosen: &self.chosen,
 			exit: Script("").exit(),
 		}
 	}

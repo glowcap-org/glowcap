@@ -24,7 +24,9 @@ use super::{
 use crate::bot::{
 	engine::stopping,
 	error::Error,
-	harness::{Act, Asking, ExitRule, FailureKind, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread},
+	harness::{
+		Act, Asking, Choices, ExitRule, FailureKind, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread,
+	},
 	store::Log,
 };
 use answers::Answers;
@@ -161,6 +163,7 @@ struct Held {
 	whose: String,
 	log: Log,
 	exit: ExitRule,
+	chosen: Choices,
 }
 
 fn write(input: Option<&Writer>, lines: Vec<String>) {
@@ -214,10 +217,11 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		whose,
 		log,
 		exit: exit_rule,
+		chosen,
 	} = held;
 	let mut input_failed = input.failures();
 	let mut input = Some(input);
-	let mut kept = reported::Kept::new(reported);
+	let mut kept = reported::Kept::new(reported, chosen);
 	// best-effort: a turn that left hears no event, and the bot hears the end
 	// from the reaped group.
 	let tell = async |event: Event| events.tell(event).await;
@@ -403,6 +407,15 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		exited
 	};
 	drop(input);
+	if exited {
+		let ending = thread.ended();
+		for line in &ending.logged {
+			log.line(line);
+		}
+		// tolerant: an ending holds only what the thread keeps, and no turn
+		// hears the rest.
+		drop(kept.keep(ending.signals));
+	}
 	if reading.skipped_any() {
 		notes.push(LONG_LINE.into());
 	}
@@ -544,6 +557,7 @@ pub fn open_for_turn(
 		whose: place.whose.to_string(),
 		log: place.log.clone(),
 		exit: place.exit,
+		chosen: place.chosen.clone(),
 	};
 	let live = Live {
 		commands,

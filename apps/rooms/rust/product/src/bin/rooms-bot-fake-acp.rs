@@ -58,7 +58,8 @@
 //! answered with the settings it leaves, or refused for a value not offered.
 //! A `lose-set-answer` file makes it exit after taking a setting change.
 //! A `current-model-only` file withdraws the other model from the menu
-//! when `steps-then-wait:` resumes.
+//! when `steps-then-wait:` resumes. A `small-only` file offers only `small`
+//! and refuses `large`.
 //!
 //! It offers a system prompt, appended or in place of its own, and prompt
 //! delivery's `steer`. An opening that asks for a `mode` setting opens in
@@ -213,7 +214,9 @@ impl Agent {
 					),
 				);
 				match params["value"].as_str() {
-					Some(value @ ("small" | "large")) if params["configId"] == "model" => {
+					Some(value @ ("small" | "large"))
+						if params["configId"] == "model" && (value == "small" || !self.small_only()) =>
+					{
 						self.model = value.to_owned();
 						if self.dir.join("lose-set-answer").exists() {
 							crash();
@@ -480,11 +483,19 @@ impl Agent {
 			"content": {"type": "text", "text": text}}));
 	}
 
+	fn small_only(&self) -> bool {
+		self.dir.join("small-only").exists()
+	}
+
 	/// The session's settings.
 	fn options(&self) -> Value {
+		let mut models = vec![json!({"value": "small", "name": "Small"})];
+		if !self.small_only() {
+			models.push(json!({"value": "large", "name": "Large"}));
+		}
 		let mut options = vec![
-			json!({"configId": "model", "name": "Model", "category": "model", "type": "select", "currentValue": self.model, "options": [
-			{"value": "small", "name": "Small"}, {"value": "large", "name": "Large"}]}),
+			json!({"configId": "model", "name": "Model", "category": "model", "type": "select",
+			"currentValue": self.model, "options": models}),
 		];
 		if let Some(mode) = &self.mode {
 			options.push(

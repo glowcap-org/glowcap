@@ -69,6 +69,10 @@ pub enum Act {
 	QuestionStatus(QuestionStatus),
 	/// Whether the bot is waiting to start this turn on an available agent.
 	AgentAvailability { waiting: bool },
+	/// The agent started again on a saved session and could not take back
+	/// `value` of `setting`, both as the session names them, which a member
+	/// chose earlier. The bot forgets that choice.
+	Unrestored { setting: String, value: String },
 }
 
 #[derive(Debug, PartialEq, Eq)]

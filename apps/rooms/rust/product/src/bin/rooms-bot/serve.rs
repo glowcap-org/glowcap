@@ -531,6 +531,7 @@ async fn serve<R: Rooms>(
 			never = engine::run_background(&env) => match never {},
 			never = engine::settle_replaced(&env, mine) => match never {},
 			never = engine::declare(&env) => match never {},
+			never = env.keep_chosen_while_serving() => match never {},
 		};
 		// Each waiting thread closes its session, and its process ends within
 		// its exit grace.
@@ -539,6 +540,8 @@ async fn serve<R: Rooms>(
 			// tolerant: a task that panicked dropped its process, which ended its group.
 			let _ = task.await;
 		}
+		// What a closing session reported last is kept before the bot ends.
+		env.keep_chosen();
 		drop(closed);
 		served
 	};

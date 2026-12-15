@@ -215,7 +215,10 @@ async fn invoke_with<R: Rooms>(
 	let turn = Turn {
 		prompt: &prompt,
 		system: inputs.system,
-		session,
+		session: session.map(|id| crate::bot::harness::Resume {
+			id: id.to_owned(),
+			chosen: env.chosen_in(id),
+		}),
 		workdir: inputs.place.workdir,
 		home: inputs.home,
 		inbox: inputs.inbox,
@@ -553,6 +556,7 @@ pub(super) async fn attempt<R: Rooms>(
 			groups: &groups,
 			whose,
 			log: &log,
+			chosen: &env.chosen,
 			exit: env.harness.exit(),
 		},
 		sends: asked

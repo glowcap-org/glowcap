@@ -205,7 +205,7 @@ fn the_answer_that_opens_a_session_reports_the_commands_it_names() {
 	);
 
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(false));
@@ -219,7 +219,7 @@ fn the_answer_that_opens_a_session_reports_the_commands_it_names() {
 	);
 
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(false));

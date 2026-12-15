@@ -120,6 +120,8 @@ mod start;
 mod steer_files;
 #[path = "bot_process/thread_acts.rs"]
 mod thread_acts;
+#[path = "bot_process/thread_chosen.rs"]
+mod thread_chosen;
 #[path = "bot_process/thread_files.rs"]
 mod thread_files;
 #[path = "bot_process/thread_gone.rs"]

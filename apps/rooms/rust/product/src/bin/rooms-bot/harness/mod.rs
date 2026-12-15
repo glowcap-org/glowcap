@@ -5,6 +5,7 @@
 //! test stand-ins. The turn runner owns the process, the deadline, and the
 //! kill, so a thread is testable from recorded output with no process.
 pub(crate) mod acp;
+pub mod chosen;
 #[cfg(any(test, feature = "test-support"))]
 mod fake;
 pub(crate) mod lines;
@@ -15,6 +16,7 @@ mod prepare;
 mod skipped;
 mod step;
 
+pub use chosen::{Choices, Chosen, Resume};
 pub use prepare::Prepare;
 use rooms_application::live::transcript::Answer;
 use serde::{Deserialize, Serialize};
@@ -89,8 +91,8 @@ impl Extensions {
 pub struct Turn<'a> {
 	pub prompt: &'a str,
 	pub system: &'a str,
-	/// The harness session to resume.
-	pub session: Option<&'a str>,
+	/// The harness session to resume, with the settings a member chose in it.
+	pub session: Option<Resume>,
 	pub workdir: &'a Path,
 	/// The bot's home, shared by every conversation, which a safe run may
 	/// read and write as well as its working directory.
@@ -186,6 +188,11 @@ pub trait Thread: Send {
 	/// may answer the change anyway, and the thread shows the settings that
 	/// answer names.
 	fn withdraw_set(&mut self, request: u64) -> Option<String>;
+	/// The process ended on its own, with the thread as it stood. What the
+	/// thread lets go of because of that.
+	fn ended(&mut self) -> Ending {
+		Ending::default()
+	}
 }
 
 /// What one line of output means, and the lines to write in answer.
@@ -193,6 +200,14 @@ pub trait Thread: Send {
 pub struct Exchanged {
 	pub signals: Vec<Signal>,
 	pub lines: Vec<String>,
+}
+
+/// What a thread lets go of because its process ended on its own: what the
+/// bot keeps of the thread, and the lines `bot.log` hears about why.
+#[derive(Debug, Default, PartialEq)]
+pub struct Ending {
+	pub signals: Vec<Signal>,
+	pub logged: Vec<String>,
 }
 
 /// What a harness reads on standard input.
@@ -323,6 +338,12 @@ pub enum Signal {
 	SetAnswer {
 		request: u64,
 		outcome: Result<(), String>,
+	},
+	/// The settings a member chose in `session` as they now stand, for the
+	/// bot to keep with the saved session.
+	Chosen {
+		session: String,
+		chosen: Chosen,
 	},
 }
 

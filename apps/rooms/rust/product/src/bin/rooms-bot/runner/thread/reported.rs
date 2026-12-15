@@ -3,9 +3,10 @@
 //! latest report in every phase, between turns as during one, and a
 //! [`Watch`] reads it from outside the turns. A report replaces what it
 //! names, so a reader that falls behind reads only the latest of each. A
-//! setting change waits for the harness's answer under its request id.
+//! setting change waits for the harness's answer under its request id, and
+//! the settings members chose go to the bot to keep with the session.
 use super::{Command, Live};
-use crate::bot::harness::{Signal, Thread};
+use crate::bot::harness::{Choices, Signal, Thread};
 use rooms_application::agents::thread::{
 	Change, Command as Offered, Context, Set, Setting, Thread as Shown, check_commands,
 };
@@ -81,17 +82,20 @@ pub enum Unset {
 }
 
 /// What the task that holds the process keeps of the thread: the latest
-/// report, and the changes that wait for the harness's answer.
+/// report, the changes that wait for the harness's answer, and where the
+/// settings members chose go.
 pub(super) struct Kept {
 	reported: watch::Sender<Reported>,
 	asked: BTreeMap<u64, oneshot::Sender<Result<(), Unset>>>,
+	chosen: Choices,
 }
 
 impl Kept {
-	pub(super) fn new(reported: watch::Sender<Reported>) -> Self {
+	pub(super) fn new(reported: watch::Sender<Reported>, chosen: Choices) -> Self {
 		Self {
 			reported,
 			asked: BTreeMap::new(),
+			chosen,
 		}
 	}
 
@@ -102,6 +106,7 @@ impl Kept {
 		for signal in signals {
 			match signal {
 				Signal::Thread(change) => self.reported.send_modify(|reported| reported.take(change)),
+				Signal::Chosen { session, chosen } => self.chosen.tell(session, chosen),
 				Signal::SetAnswer { request, outcome } => {
 					if let Some(settled) = self.asked.remove(&request) {
 						// tolerant: a caller that stopped waiting was answered
@@ -265,7 +270,7 @@ mod tests {
 	#[test]
 	fn a_dropped_waiter_lapses() {
 		let (reported, _) = watch::channel(Reported::default());
-		let mut kept = Kept::new(reported);
+		let mut kept = Kept::new(reported, Choices::default());
 		let (settled, answer) = oneshot::channel();
 		kept.ask(Some((7, "line".into())), settled);
 		assert_eq!(kept.lapsed(), Vec::<u64>::new(), "a change someone waits for stands");

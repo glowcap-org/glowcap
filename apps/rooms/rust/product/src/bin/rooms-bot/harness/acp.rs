@@ -84,7 +84,7 @@ pub(super) fn thread(
 ) -> Invocation {
 	// The id travels as JSON, never on a command line, so the stored id is
 	// asked for as the runner kept it.
-	let resume = turn.session.map(str::to_owned);
+	let resume = turn.session.clone();
 	let setup = Setup {
 		rooms,
 		environment: Vec::new(),
@@ -108,7 +108,7 @@ pub(super) fn thread(
 			thread,
 		},
 		prepare: Vec::new(),
-		resume,
+		resume: resume.map(|resume| resume.id),
 	}
 }
 
