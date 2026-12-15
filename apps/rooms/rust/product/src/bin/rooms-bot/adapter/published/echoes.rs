@@ -9,9 +9,11 @@
 //! A prompt that starts work, because none was under way as it went, owns
 //! what the adapter writes before its echo. Every line but an echo waits
 //! until that prompt is tied or refused, so the work's first steps pass on
-//! after the echo that ties them to the prompt, in the order written. Past
-//! the bound on what waits, those lines pass on at once in the order
-//! written, and the prompt still waits for its echo.
+//! after the echo that ties them to the prompt, in the order written. The
+//! hold ends early at a request of the adapter's, because the adapter echoes
+//! the prompt only once that request is answered, and past the bound on what
+//! waits. Either way the lines held pass on at once in the order written,
+//! and the prompt still waits for its echo.
 use super::super::plug::{Event, Out};
 use crate::bot::harness::{
 	acp::{
@@ -128,23 +130,25 @@ impl Echoes {
 	}
 
 	/// Hold `line`, written after the echo held or before the echo of the
-	/// prompt that starts work. When the line would pass the bound behind a
-	/// prompt that starts work, the hold ends, and the lines held and `line`
-	/// come back to read again in the order written, while the prompt waits
-	/// on for its echo. Behind an echo that waits for an answer to name it,
-	/// the lines held and `line` are dropped, because no prompt they could
-	/// belong to waits any more. Every prompt that waits fails, and each
-	/// request of the adapter's among the dropped lines is refused by its id,
-	/// both with the same reason, so nothing waits on a line no one reads.
-	pub(super) fn hold(&mut self, line: &str) -> Result<Vec<String>, Out> {
+	/// prompt that starts work, and a `request` of the adapter's when it is
+	/// one. Behind a prompt that starts work, a request or a line that would
+	/// pass the bound ends the hold, as [`Echoes::let_go`] says. Behind an
+	/// echo that waits for an answer to name it, a request waits like any
+	/// line, and a line past the bound drops the lines held and `line`, because
+	/// no prompt they could belong to waits any more. Every prompt that waits
+	/// fails, and each request of the adapter's among the dropped lines is
+	/// refused by its id, both with the same reason, so nothing waits on a
+	/// line no one reads.
+	pub(super) fn hold(&mut self, line: &str, request: bool) -> Result<Vec<String>, Out> {
+		let starting_only = self.holding.is_none();
+		if starting_only && request {
+			return Ok(self.let_go(line));
+		}
 		if self.held.hold(line).is_ok() {
 			return Ok(Vec::new());
 		}
-		if self.holding.is_none() {
-			self.starting = None;
-			let mut release = self.held.take();
-			release.push(line.to_owned());
-			return Ok(release);
+		if starting_only {
+			return Ok(self.let_go(line));
 		}
 		self.holding = None;
 		self.starting = None;
@@ -159,6 +163,16 @@ impl Echoes {
 			lines: refused.collect(),
 			events: self.abandon(&refusal),
 		})
+	}
+
+	/// End the hold of the prompt that starts work: the lines held, then
+	/// `line`, to read again in the order written. The prompt waits on for
+	/// its echo.
+	fn let_go(&mut self, line: &str) -> Vec<String> {
+		self.starting = None;
+		let mut release = self.held.take();
+		release.push(line.to_owned());
+		release
 	}
 
 	/// The adapter answered request `id`. What the answer settles, and the

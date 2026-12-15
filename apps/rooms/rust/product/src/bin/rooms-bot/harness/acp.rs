@@ -17,9 +17,9 @@ pub(crate) mod work_origins;
 
 use super::{Invocation, Stdin, Thread, Turn};
 use run::Setup;
-pub(crate) use run::provider_refusal;
 #[cfg(test)]
 pub(crate) use run::refusal_kind;
+pub(crate) use run::{provider_refusal, status_kind};
 use std::{ffi::OsString, path::Path};
 
 /// The stand-in ACP agent of the bot's process tests, which the bot's

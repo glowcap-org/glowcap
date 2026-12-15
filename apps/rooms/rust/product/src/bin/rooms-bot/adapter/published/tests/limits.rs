@@ -1,6 +1,7 @@
 //! What the relay does with lines it cannot hold or tie: the lines past the
-//! bound on what waits for a prompt's echo, an error it cannot tie to a
-//! request, and an answer too long to read.
+//! bound on what waits for a prompt's echo, a request of the adapter's that
+//! the echo waits on, an error it cannot tie to a request, and an answer too
+//! long to read.
 use super::*;
 
 /// A chunk of the reply, saying `text`.
@@ -42,6 +43,39 @@ fn too_much_before_a_starting_prompts_echo_passes_on_in_order() {
 		[Event::Update(chunk("after"))]
 	);
 	assert_eq!(read(&mut plug, echo("a")).events, [Event::Taken(7)]);
+}
+
+/// A request of the adapter's ends the hold of a prompt that starts work,
+/// because the adapter echoes that prompt only once the request is answered.
+/// What was held passes on in the order written, then the request, and the
+/// echo ties the prompt when it comes.
+#[test]
+fn a_request_before_a_starting_prompts_echo_passes_on_with_what_was_held() {
+	let mut plug = opened();
+	plug.prompt(7, "hello");
+	let running = json!({"sessionUpdate": "state_update", "state": "running"});
+	let tool = json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit"});
+	for held in [running.clone(), tool.clone()] {
+		assert_eq!(read(&mut plug, update(SESSION, held)), Out::default());
+	}
+	let permission = json!({"jsonrpc": "2.0", "id": "p1", "method": "session/request_permission",
+		"params": {"sessionId": SESSION, "toolCall": {"toolCallId": "t1"}, "options": []}});
+	let passed = read(&mut plug, permission.clone());
+	assert_eq!(passed.lines, Vec::<String>::new());
+	assert_eq!(
+		passed.events,
+		[
+			Event::State(running),
+			Event::Update(tool),
+			Event::Ask {
+				key: "\"p1\"".into(),
+				method: "session/request_permission".into(),
+				params: permission["params"].clone(),
+			},
+		]
+	);
+	assert_eq!(read(&mut plug, echo("a")).events, [Event::Taken(7)]);
+	assert_eq!(read(&mut plug, answer(2, json!({"messageId": "a"}))).events, []);
 }
 
 /// An error the adapter ties to no request says it could not read a line

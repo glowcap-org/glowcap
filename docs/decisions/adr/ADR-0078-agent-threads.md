@@ -116,10 +116,10 @@ asks a form one field at a time, each as a prompt that offers choices, takes
 a line of text, or both, and answers the adapter once with every value. The
 bot declines at once a form with a field it cannot ask that way, and it
 declines a request to open a link, so `elicitation/complete`, which names
-only such a request, never names one the bot holds. A safe run needs a harness that asks before
-it reads outside its working directory, or a plug that holds it there with
-the harness's own flags, because the bot's answers bound only what the agent
-asks.
+only such a request, never names one the bot holds. A safe run needs a
+harness that asks before it reads outside its working directory, or a plug
+that holds it there with the harness's own flags, because the bot's answers
+bound only what the agent asks.
 
 ## The operator's reference
 
@@ -202,8 +202,9 @@ never change with the harness. Each harness's knowledge lives in one plug:
 - **The Pi plug** speaks Pi's RPC mode.
 - **The Claude Code plug and the Codex plug** each run their harness's
   published adapter through one relay they share. The relay passes the
-  adapter's version 2 on and advertises prompt delivery for one that steers
-  a plain prompt sent while its agent works. Each plug holds what its
+  adapter's version 2 on, and a prompt sent while the agent works goes as
+  the adapter takes one: with prompt delivery's `steer` where the adapter
+  offers it, and as a plain prompt otherwise. Each plug holds what its
   harness alone needs: how it starts, how it holds `safe`, how its question
   forms read, and how its failures are classed.
 - **The scripted plug** stands in for a harness in the bot's tests.
@@ -227,7 +228,7 @@ would. The adapter also speaks to any other ACP client, such as an editor.
 Four layers separate the harness from the transcript. The adapter and the
 runner do the I/O.
 
-- **The plug.** It is the codec for one harness, as above.
+- **The plug.** It holds one harness's knowledge, as above.
 - **The adapter.** It owns the harness process, or the published adapter's
   process for the Claude Code and Codex plugs, with its pipes and the ACP
   session. It names each message and reports the work's state as the

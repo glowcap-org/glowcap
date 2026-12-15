@@ -135,16 +135,25 @@ pub(crate) fn refusal_kind(refusal: &Refusal) -> FailureKind {
 }
 
 /// The refusal a model provider's HTTP `status` means, with `message` as its
-/// words, or none for a status with no fixed meaning.
+/// words, or none for a status with no fixed meaning. Pi reads a 401 and a
+/// 403 as a sign-in.
 pub(crate) fn provider_refusal(status: u64, message: &str) -> Option<Refusal> {
-	let kind = match status {
-		401 | 403 => return Some(Refusal::new(rpc::AUTH_REQUIRED, message)),
+	if matches!(status, 401 | 403) {
+		return Some(Refusal::new(rpc::AUTH_REQUIRED, message));
+	}
+	let kind = status_kind(status)?;
+	Some(Refusal::new(rpc::INTERNAL_ERROR, message).of_kind(kind))
+}
+
+/// The class a model provider's HTTP `status` names whatever the agent: a
+/// rate limit, an overload, or another failure of the provider's own.
+pub(crate) fn status_kind(status: u64) -> Option<&'static str> {
+	Some(match status {
 		429 => "rate_limited",
 		503 | 529 => "overloaded",
 		500..=599 => "provider_error",
 		_ => return None,
-	};
-	Some(Refusal::new(rpc::INTERNAL_ERROR, message).of_kind(kind))
+	})
 }
 
 /// How a refused model choice fails the run: the session cannot run the

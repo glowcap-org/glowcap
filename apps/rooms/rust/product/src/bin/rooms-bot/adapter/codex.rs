@@ -10,7 +10,8 @@ use super::{
 	Options,
 	published::{Launch, UPDATE_THE_ADAPTER},
 };
-use crate::bot::harness::{Extensions, Permission, Prepare};
+use crate::bot::harness::{Extensions, Permission, Prepare, acp::status_kind};
+use serde_json::Value;
 use std::path::PathBuf;
 
 /// The program of the adapter, found on `PATH`.
@@ -29,6 +30,44 @@ pub const NO_CHECK_IN: &str =
 
 /// Why a run that loads nothing installed cannot start.
 const NO_SIGN_IN: &str = "the Codex sign-in cannot be found. Set HOME or CODEX_HOME";
+
+/// What Codex says when its own service fails inside.
+const HIGH_DEMAND: &str = "We’re currently experiencing high demand, which may cause temporary errors.";
+
+/// The class a client reads of a turn the adapter failed with an internal
+/// `error`, from its message, because Codex's adapter gives no `data`. The
+/// first `status` a number follows names a model service's answer: 403 is a
+/// policy refusal, and any 4xx past the classes every agent shares is an
+/// invalid request. The adapter fails a 401 as a sign-in itself, so one that
+/// arrives here has no class. Codex's sentence for its service's own failure
+/// is an overload, and a stream that ended early is a lost connection.
+pub fn failure_kind(error: &Value) -> Option<&'static str> {
+	let message = error.get("message")?.as_str()?;
+	if let Some(status) = status(message) {
+		return match status {
+			401 => None,
+			403 => Some("policy"),
+			status => status_kind(status).or_else(|| (400..500).contains(&status).then_some("invalid_request")),
+		};
+	}
+	if message.contains(HIGH_DEMAND) {
+		return Some("overloaded");
+	}
+	message
+		.starts_with("stream disconnected before completion")
+		.then_some("connection")
+}
+
+/// The number after the first `status` in `message` that one follows, past
+/// an optional `:` and spaces.
+fn status(message: &str) -> Option<u64> {
+	message.match_indices("status").find_map(|(at, word)| {
+		let rest = &message[at + word.len()..];
+		let rest = rest.strip_prefix(':').unwrap_or(rest).trim_start_matches(' ');
+		let digits = &rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())];
+		digits.parse().ok()
+	})
+}
 
 /// The operator's sign-in file, found the way Codex finds it: in
 /// `CODEX_HOME`, else in `~/.codex`.
@@ -69,7 +108,7 @@ pub fn launch(options: &Options, auth: Option<PathBuf>) -> Result<Launch, String
 		meta: None,
 		servers: true,
 		forms: None,
-		failures: None,
+		failures: Some(failure_kind),
 		confined: false,
 	};
 	if options.extensions == Extensions::None {
@@ -138,6 +177,53 @@ mod tests {
 		assert_eq!(launch.prepare, vec![]);
 		assert_eq!(launch.env, vec![("INITIAL_AGENT_MODE".into(), FULL_ACCESS.into())]);
 		assert_eq!(launch.meta, None);
+	}
+
+	/// Codex's adapter recorded failing a turn for a model service that
+	/// answered 429, 503, 500, 400, 403, and 401, and for one it could not
+	/// reach. Its sign-in failure carries the protocol's own code, which this
+	/// class never reads.
+	#[test]
+	fn each_recorded_failure_reads_as_its_class() {
+		let recorded = include_str!("../../../../tests/bot_harness/acp/codex-acp-2.15.0.failed-turns.jsonl");
+		let classes: Vec<(i64, Option<&str>)> = recorded
+			.lines()
+			.map(|line| {
+				let line: Value = serde_json::from_str(line).unwrap();
+				let error = &line["params"]["update"]["error"];
+				(error["code"].as_i64().unwrap(), failure_kind(error))
+			})
+			.collect();
+		assert_eq!(
+			classes,
+			[
+				(-32603, Some("rate_limited")),
+				(-32603, Some("overloaded")),
+				(-32603, Some("overloaded")),
+				(-32603, None),
+				(-32603, Some("policy")),
+				(-32000, None),
+				(-32603, Some("connection")),
+			]
+		);
+	}
+
+	/// The first `status` a number follows decides the class.
+	#[test]
+	fn a_status_in_the_message_names_the_class() {
+		let read = |message: &str| failure_kind(&serde_json::json!({"code": -32603, "message": message}));
+		let table = [
+			("status: 429", Some("rate_limited")),
+			("status 529", Some("overloaded")),
+			("status 502", Some("provider_error")),
+			("status 404", Some("invalid_request")),
+			("status 401", None),
+			("statuses 500, then status 429", Some("rate_limited")),
+			("no status here", None),
+		];
+		for (message, class) in table {
+			assert_eq!(read(message), class, "{message}");
+		}
 	}
 
 	#[test]

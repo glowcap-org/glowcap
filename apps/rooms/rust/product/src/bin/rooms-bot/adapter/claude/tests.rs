@@ -499,13 +499,13 @@ fn each_claude_error_kind_names_its_class() {
 	];
 	for (error_kind, kind) in table {
 		assert_eq!(
-			failure_kind(&json!({"errorKind": error_kind})),
+			failure_kind(&json!({"code": -32603, "data": {"errorKind": error_kind}})),
 			Some(kind),
 			"{error_kind}"
 		);
 	}
 	for data in [json!({}), json!({"errorKind": 7}), json!(null), json!("rate_limit")] {
-		assert_eq!(failure_kind(&data), None, "{data}");
+		assert_eq!(failure_kind(&json!({"code": -32603, "data": data})), None, "{data}");
 	}
 }
 

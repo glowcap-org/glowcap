@@ -126,7 +126,8 @@ conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
    harness: it still reads its prompt alone and answers once outside any
    thread, so the runner keeps a one-shot path that only the process tests
    build. The stand-in moves into the scripted plug, and the one-shot path
-   goes with it.
+   goes with it. So does folding prose as whole messages, which only the
+   stand-in writes.
 
 ## Questions for you
 

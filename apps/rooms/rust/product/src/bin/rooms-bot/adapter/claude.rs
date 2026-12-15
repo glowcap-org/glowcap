@@ -179,10 +179,12 @@ fn choice(property: &Value) -> bool {
 }
 
 /// The class a client reads of a turn the adapter failed with an internal
-/// error carrying `data`, by Claude Code's `errorKind`. An error with no
-/// `errorKind` has no class.
-pub fn failure_kind(data: &Value) -> Option<&'static str> {
-	Some(match data.get("errorKind")?.as_str()? {
+/// `error`, by the `errorKind` in its `data`. An error with no `errorKind`
+/// has no class. The adapter fails a sign-in problem with the protocol's own
+/// sign-in error itself, so an `authentication_failed` that arrives here is
+/// a refusal a new sign-in does not clear, such as a gateway's.
+pub fn failure_kind(error: &Value) -> Option<&'static str> {
+	Some(match error.pointer("/data/errorKind")?.as_str()? {
 		"rate_limit" => "rate_limited",
 		"billing_error" | "account_on_hold" => "budget_exceeded",
 		"overloaded" => "overloaded",

@@ -32,8 +32,7 @@ pub struct Launch {
 	/// means it where its schema alone does not say.
 	pub forms: Option<fn(&mut Value)>,
 	/// How the agent's module reads the class of a failed prompt or turn, as
-	/// the `kind` a client reads, from the `data` of the adapter's internal
-	/// error.
+	/// the `kind` a client reads, from the adapter's internal error.
 	pub failures: Option<fn(&Value) -> Option<&'static str>>,
 	/// Whether the run offers none of the adapter's commands, which the
 	/// adapter serves whatever the agent's own settings allow, and not its
@@ -90,8 +89,9 @@ impl Launch {
 		}
 	}
 
-	/// Write the class `failures` reads from an internal `error`'s `data` as
-	/// its `kind`. Other codes name their class themselves.
+	/// Write the class `failures` reads from an internal `error` as the
+	/// `kind` in its `data`, which is added when the error has none. Other
+	/// codes name their class themselves.
 	pub(super) fn classify(&self, error: &mut Value) {
 		let Some(failures) = self.failures else {
 			return;
@@ -99,10 +99,17 @@ impl Launch {
 		if error.get("code").and_then(Value::as_i64) != Some(rpc::INTERNAL_ERROR) {
 			return;
 		}
-		let Some(kind) = error.get("data").and_then(failures) else {
+		let Some(kind) = failures(error) else {
 			return;
 		};
-		if let Some(data) = error.get_mut("data").and_then(Value::as_object_mut) {
+		let Some(error) = error.as_object_mut() else {
+			return;
+		};
+		let data = error.entry("data").or_insert(Value::Null);
+		if data.is_null() {
+			*data = Value::Object(Default::default());
+		}
+		if let Some(data) = data.as_object_mut() {
 			data.insert("kind".into(), kind.into());
 		}
 	}

@@ -2,7 +2,7 @@
 //! with an internal error, by the launch's `failures`, and how the client
 //! reads that class.
 use super::*;
-use crate::bot::adapter::{Options, claude};
+use crate::bot::adapter::{Options, claude, codex};
 use crate::bot::harness::{Extensions, FailureKind, Permission, acp};
 
 /// Three turns `claude-agent-acp` 0.117.1 failed, recorded through the bot's
@@ -10,6 +10,11 @@ use crate::bot::harness::{Extensions, FailureKind, Permission, acp};
 /// 429, and 529 in that order.
 const FAILED_TURNS: &str =
 	include_str!("../../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.failed-turns.jsonl");
+
+/// The failed turns `codex-acp` 2.15.0 recorded through the bot's relay
+/// while a stand-in model service refused each request.
+const CODEX_FAILED_TURNS: &str =
+	include_str!("../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.failed-turns.jsonl");
 
 /// The relay of Claude Code's adapter for a full run, with its session open.
 fn claude() -> Published {
@@ -23,6 +28,25 @@ fn claude() -> Published {
 		check_in: false,
 	};
 	launched(claude::launch(&options).unwrap(), offering()).0
+}
+
+/// The relay of Codex's adapter for a full run, with its session open in
+/// the mode the launch asks for.
+fn codex() -> Published {
+	let options = Options {
+		permission: Permission::Full,
+		extensions: Extensions::Installed,
+		..Options::default()
+	};
+	let launch = codex::launch(&options, None).unwrap();
+	let mode = launch.mode;
+	let mut plug = Published::new(Ok(launch));
+	plug.start(&open(None, json!([]))).unwrap();
+	read(&mut plug, answer(0, offering()));
+	let session = json!({"sessionId": SESSION, "configOptions": [{"configId": "mode", "currentValue": mode}]});
+	let opened = read(&mut plug, answer(1, session)).events;
+	assert!(matches!(opened[..], [Event::Opened { .. }]), "{opened:?}");
+	plug
 }
 
 /// The class the client reads from the error an idle state carries.
@@ -54,6 +78,32 @@ fn recorded_failed_turns_reach_the_client_with_their_class() {
 			(json!("provider_error"), FailureKind::Outage),
 			(json!("rate_limited"), FailureKind::UsageLimit),
 			(json!("provider_error"), FailureKind::Outage),
+		]
+	);
+}
+
+/// Each failed turn recorded from Codex's adapter, whose internal errors
+/// carry no `data`, reaches the client with the class Codex's module reads
+/// from its message.
+#[test]
+fn recorded_codex_failed_turns_reach_the_client_with_their_class() {
+	let mut classes = Vec::new();
+	for line in CODEX_FAILED_TURNS.lines() {
+		let mut plug = codex();
+		let mut recorded: Value = serde_json::from_str(line).unwrap();
+		recorded["params"]["sessionId"] = json!(SESSION);
+		classes.push(turn_failure(&plug.read(&recorded.to_string())));
+	}
+	assert_eq!(
+		classes,
+		[
+			(json!("rate_limited"), FailureKind::UsageLimit),
+			(json!("overloaded"), FailureKind::Outage),
+			(json!("overloaded"), FailureKind::Outage),
+			(Value::Null, FailureKind::Crash),
+			(json!("policy"), FailureKind::Declined),
+			(Value::Null, FailureKind::SignIn),
+			(json!("connection"), FailureKind::Outage),
 		]
 	);
 }

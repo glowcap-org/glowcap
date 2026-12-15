@@ -253,11 +253,21 @@ not read. The bot's adapter writes the proposal's `data.kind` beside it, so
 the bot reads a rate limit or a billing hold as a usage limit, an overload,
 a server error, or a cause Claude Code does not name as an outage, and an
 invalid request, an unknown model, or an access refusal that a new sign-in
-does not repair as a request it declines. A failed sign-in keeps the protocol's own `-32000`.
-`claude-agent-acp-0.117.1.failed-turns.jsonl` records three such endings.
+does not repair as a request it declines. A failed sign-in keeps the
+protocol's own `-32000`. `claude-agent-acp-0.117.1.failed-turns.jsonl`
+records three such endings.
 
 Codex's adapter ends work with error `-32003` when the account has no
-allowance left, and the bot reads that code as a usage limit.
+allowance left, and the bot reads that code as a usage limit. It ends other
+failed work with error `-32603` and only a message, so the bot's adapter
+writes `data.kind` from the message's recorded wording. The HTTP status
+Codex names decides: 429 is a rate limit, 403 a refusal, another 4xx an
+invalid request, 503 or 529 an overload, and another 5xx a server error.
+Codex's own sentence for its service's internal error is an overload, and a
+stream that disconnected is a lost connection. A message with none of these
+has no class, and the turn fails as a crash.
+`codex-acp-2.15.0.failed-turns.jsonl` records one ending of each.
+
 `codex-acp-2.15.0.steered-turn.jsonl` records a Codex turn that runs a
 command and takes a prompt sent while the command runs. Codex and its
 adapter ran it against a stand-in for the model service, which scripted the

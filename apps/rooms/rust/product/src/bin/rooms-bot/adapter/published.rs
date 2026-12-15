@@ -14,7 +14,7 @@
 //! the commands the adapter offers.
 //!
 //! An internal error that ends a prompt or a turn names its class as the
-//! launch's `failures` reads it from the adapter's error `data`.
+//! launch's `failures` reads it from the adapter's error.
 //!
 //! The adapter's echo of a prompt says the prompt joined the work, as
 //! [`echoes`] ties it. The agent writes an echo of its own, so the
@@ -364,7 +364,7 @@ impl Published {
 				}
 				Echo::Drop => Out::default(),
 				Echo::Relay => Out::events([Event::Update(update)]),
-				Echo::Hold => self.hold(line),
+				Echo::Hold => self.hold(line, false),
 			},
 			Some("state_update") => {
 				let mut update = update;
@@ -424,13 +424,14 @@ impl Published {
 		}
 	}
 
-	/// Hold `line` behind the echo that waits. Past the bound before the
-	/// echo of a prompt that starts work, what was held passes on. Past it
-	/// behind an echo no answer named, the prompts that wait fail, each
-	/// request of the adapter's that the hold dropped is refused, and the
-	/// work under way is cancelled.
-	fn hold(&mut self, line: &str) -> Out {
-		match self.echoes.hold(line) {
+	/// Hold `line`, a `request` of the adapter's when it is one, behind the
+	/// echo that waits. Before the echo of a prompt that starts work, a
+	/// request or a line past the bound passes on with what was held. Past
+	/// the bound behind an echo no answer named, the prompts that wait fail,
+	/// each request of the adapter's that the hold dropped is refused, and
+	/// the work under way is cancelled.
+	fn hold(&mut self, line: &str, request: bool) -> Out {
+		match self.echoes.hold(line, request) {
 			Ok(release) => self.reread(release),
 			Err(mut dropped) => {
 				dropped.extend(self.cancel());
@@ -507,7 +508,7 @@ impl Plug for Published {
 		};
 		if !matches!(message, Message::Response { .. } | Message::Unread(_)) && self.echoes.holds(self.echo(&message)) {
 			self.track(&message);
-			return self.hold(line);
+			return self.hold(line, matches!(message, Message::Request { .. }));
 		}
 		match message {
 			Message::Response { id, outcome } => self.answered(id, outcome),
