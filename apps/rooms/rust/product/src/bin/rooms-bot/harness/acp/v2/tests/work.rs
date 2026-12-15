@@ -86,7 +86,7 @@ fn a_thought_and_a_message_may_share_an_id() {
 #[test]
 fn a_background_call_from_before_the_run_leaves_the_answer_and_a_new_call_starts_it_again() {
 	let (mut run, _) = Run::open(Setup {
-		resume: Some(OLD.into()),
+		resume: Some(testing::resume(OLD)),
 		..setup()
 	});
 	run.respond(0, initialized(false));

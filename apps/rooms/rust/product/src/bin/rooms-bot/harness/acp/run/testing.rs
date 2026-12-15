@@ -9,6 +9,14 @@ pub(in crate::bot::harness::acp) const SESSION: &str = "0b6c2b0e-8a8e-4b8e-9f3a-
 /// The session a stored thread names.
 pub(in crate::bot::harness::acp) const OLD: &str = "9f0e1d2c-3b4a-4c5d-8e6f-7a8b9c0d1e2f";
 
+/// A resume of `id` in which no member chose a setting.
+pub(in crate::bot::harness::acp) fn resume(id: &str) -> crate::bot::harness::Resume {
+	crate::bot::harness::Resume {
+		id: id.into(),
+		chosen: crate::bot::harness::Chosen::default(),
+	}
+}
+
 /// A fresh run's setup, with a system prompt and no model.
 pub(in crate::bot::harness::acp) fn setup() -> Setup {
 	Setup {

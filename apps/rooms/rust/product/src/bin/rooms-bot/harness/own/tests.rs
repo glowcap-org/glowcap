@@ -7,7 +7,10 @@ fn turn(session: Option<&'static str>, check_in: bool) -> Turn<'static> {
 	Turn {
 		prompt: "hello",
 		system: "be brief",
-		session: session.map(crate::bot::harness::Resume::of),
+		session: session.map(|id| crate::bot::harness::Resume {
+			id: id.into(),
+			chosen: crate::bot::harness::Chosen::default(),
+		}),
 		workdir: Path::new("/w/bot/work/c1"),
 		home: Path::new("/w/bot/home"),
 		inbox: None,

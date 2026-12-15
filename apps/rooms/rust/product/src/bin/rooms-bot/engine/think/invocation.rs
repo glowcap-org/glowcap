@@ -212,13 +212,13 @@ async fn invoke_with<R: Rooms>(
 		left = inputs.ends.saturating_duration_since(Instant::now());
 	}
 	let prompt = prompt_for(session.is_some())?;
-	let chosen = session.map(|id| env.chosen_in(id));
 	let turn = Turn {
 		prompt: &prompt,
 		system: inputs.system,
-		session: session
-			.zip(chosen.as_ref())
-			.map(|(id, chosen)| crate::bot::harness::Resume { id, chosen }),
+		session: session.map(|id| crate::bot::harness::Resume {
+			id: id.to_owned(),
+			chosen: env.chosen_in(id),
+		}),
 		workdir: inputs.place.workdir,
 		home: inputs.home,
 		inbox: inputs.inbox,

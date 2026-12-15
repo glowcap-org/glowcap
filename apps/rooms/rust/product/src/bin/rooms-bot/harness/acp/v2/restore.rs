@@ -8,6 +8,10 @@
 //! value it already holds or no longer offers. The first turn says which
 //! choices the session could not take back and forgets them, and a member's
 //! own accepted choice of a setting replaces the remembered one in any phase.
+//! A held choice stops standing once the session's settings show another
+//! value for it, whoever changed it, and a choice whose change was in flight
+//! when the adapter's process ended is forgotten, since it may be what ended
+//! it.
 use super::{
 	super::{
 		reported,
@@ -16,7 +20,7 @@ use super::{
 	},
 	Client, Open, Session, Stage,
 };
-use crate::bot::harness::{Act, Chosen, Exchanged, Signal, Step, lines};
+use crate::bot::harness::{Act, Chosen, Ending, Exchanged, FailureKind, Signal, Step, chosen, lines};
 use rooms_application::agents::thread::{Set, SetValue};
 use serde_json::Value;
 
@@ -76,27 +80,42 @@ impl Remembered {
 	}
 
 	/// The agent accepted `set` in `session` and answered `answer`: the
-	/// choices as they now stand, when they changed. A held choice the
-	/// answer no longer holds, because the agent changed or withdrew its
-	/// setting along with this one, no longer stands. An answer that names no
-	/// settings changes no other choice, and a choice the session does not
-	/// hold yet is not the agent's to change.
+	/// choices as they now stand, when they changed.
 	pub(super) fn chose(&mut self, session: String, set: Set, answer: &Value) -> Option<Signal> {
 		let before = self.chosen();
-		if let Some(options) = answer.get("configOptions").and_then(Value::as_array) {
-			self.choices.retain(|remembering| {
+		self.overridden(answer);
+		self.hold(set);
+		(self.chosen() != before).then(|| self.standing(session))
+	}
+
+	/// `session` named every one of its settings in `named`, an answer or a
+	/// `config_option_update`: the choices as they now stand, when that
+	/// changed them.
+	pub(super) fn named(&mut self, session: &str, named: &Value) -> Option<Signal> {
+		let before = self.chosen();
+		self.overridden(named);
+		(self.chosen() != before).then(|| self.standing(session.to_owned()))
+	}
+
+	/// A held choice the settings `named` lists no longer show as current
+	/// no longer stands, because the agent changed or withdrew its setting,
+	/// so a later start leaves that setting where the session puts it. A list
+	/// that names no settings changes nothing, and a choice the session does
+	/// not hold yet is not the agent's to change.
+	fn overridden(&mut self, named: &Value) {
+		let Some(options) = named.get("configOptions").and_then(Value::as_array) else {
+			return;
+		};
+		self.choices.retain(|remembering| {
+			let current = || {
 				let setting = options
 					.iter()
 					.find(|option| lines::str_at(option, "/configId") == Some(&remembering.set.id));
-				let current = || {
-					let value = reported::value(&remembering.set.value);
-					setting.and_then(|setting| run::needs_change(setting, &value)) == Some(false)
-				};
-				!matches!(remembering.phase, Phase::Held) || current()
-			});
-		}
-		self.hold(set);
-		(self.chosen() != before).then(|| self.standing(session))
+				let value = reported::value(&remembering.set.value);
+				setting.and_then(|setting| run::needs_change(setting, &value)) == Some(false)
+			};
+			!matches!(remembering.phase, Phase::Held) || current()
+		});
 	}
 
 	/// The session holds `set`, a member's choice, which replaces any earlier
@@ -186,6 +205,14 @@ impl Restoring {
 		}
 	}
 
+	/// The adapter named the session's settings again, in an answer or an
+	/// update `named`.
+	pub(super) fn named(&mut self, named: &Value) {
+		if let Some(options) = named.get("configOptions") {
+			self.options = options.clone();
+		}
+	}
+
 	/// The setting `set` names, as the adapter last named it.
 	fn setting(&self, set: &Set) -> Option<&Value> {
 		let options = self.options.as_array()?;
@@ -197,9 +224,11 @@ impl Restoring {
 
 impl Client {
 	/// The adapter answered the change in flight while the session opens. A
-	/// model the session cannot run fails the run, and a remembered choice
-	/// it refuses waits for a turn to tell it.
-	pub(super) fn chosen(
+	/// refusal for a missing sign-in fails the run, whatever the change set,
+	/// and a remembered choice stays stored for the next start. Otherwise a
+	/// model the session cannot run fails the run, and a remembered choice it
+	/// refuses waits for a turn to tell it.
+	pub(super) fn restored(
 		&mut self,
 		outcome: Result<Value, Refusal>,
 		session: Session,
@@ -210,20 +239,39 @@ impl Client {
 		match (std::mem::replace(&mut restoring.putting, Putting::Model), outcome) {
 			(putting, Ok(answer)) => {
 				out.signals.extend(reported::settings(&answer).map(Signal::Thread));
-				if let Some(options) = answer.get("configOptions") {
-					restoring.options = options.clone();
-				}
+				out.signals.extend(self.remembered.named(&session.id, &answer));
+				restoring.named(&answer);
 				if let Putting::Chosen(set) = putting {
 					self.remembered.now(&set, Phase::Held);
 				}
 			}
-			(Putting::Model, Err(refusal)) => {
-				let (kind, detail) = run::not_chosen(refusal);
-				return self.fail(kind, detail, out);
-			}
-			(Putting::Chosen(set), Err(_)) => self.unrestored(&restoring, &set),
+			(putting, Err(refusal)) => match (putting, run::not_chosen(refusal)) {
+				(Putting::Chosen(set), (kind, _)) if kind != FailureKind::SignIn => self.unrestored(&restoring, &set),
+				(_, (kind, detail)) => return self.fail(kind, detail, out),
+			},
 		}
 		self.restore(session, busy, restoring, out);
+	}
+
+	/// The adapter's process ended. A remembered choice whose change was in
+	/// flight may be what ended it, so no later start sends it: the session
+	/// forgets it, and the log says why. A member can choose it again.
+	pub(super) fn restoring_ended(&mut self) -> Ending {
+		let Stage::Choosing { session, restoring, .. } = std::mem::replace(&mut self.stage, Stage::Done) else {
+			return Ending::default();
+		};
+		let Putting::Chosen(set) = restoring.putting else {
+			return Ending::default();
+		};
+		self.remembered.choices.retain(|remembering| remembering.set != set);
+		Ending {
+			logged: vec![format!(
+				"session {}: the agent stopped while taking back {}, so the bot no longer sets it",
+				session.id,
+				chosen::logged(&set)
+			)],
+			signals: vec![self.remembered.standing(session.id)],
+		}
 	}
 
 	/// Take back the next remembered choice the session does not already
@@ -262,8 +310,7 @@ impl Client {
 		let name = setting.and_then(|setting| lines::str_at(setting, "/name"));
 		let value = match &set.value {
 			SetValue::Choice(value) => setting.and_then(|setting| choice_name(setting, value)).unwrap_or(value),
-			SetValue::Toggle(true) => "on",
-			SetValue::Toggle(false) => "off",
+			SetValue::Toggle(on) => chosen::toggle_word(*on),
 		};
 		let untold = Phase::Untold {
 			setting: name.unwrap_or(&set.id).to_owned(),

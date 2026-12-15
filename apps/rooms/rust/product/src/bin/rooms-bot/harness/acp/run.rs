@@ -18,7 +18,7 @@ pub struct Setup {
 	/// The working directory, as an absolute path.
 	pub cwd: String,
 	/// The session to continue, with the settings a member chose in it.
-	pub resume: Option<Resume>,
+	pub resume: Option<crate::bot::harness::Resume>,
 	/// What the bot adds to the agent's own instructions.
 	pub system: String,
 	/// The model the agent runs, by the adapter's name for it.
@@ -30,24 +30,6 @@ pub struct Setup {
 	/// Whether the run is a scheduled check-in, whose system prompt replaces
 	/// the agent's own and which is given no Rooms tools.
 	pub check_in: bool,
-}
-
-/// A saved session a run continues, and the settings a member chose in it,
-/// which the run puts back before its first prompt.
-#[derive(Clone, Debug)]
-pub struct Resume {
-	pub id: String,
-	pub chosen: crate::bot::harness::Chosen,
-}
-
-#[cfg(test)]
-impl From<&str> for Resume {
-	fn from(id: &str) -> Self {
-		Self {
-			id: id.to_owned(),
-			chosen: crate::bot::harness::Chosen::default(),
-		}
-	}
 }
 
 impl Setup {

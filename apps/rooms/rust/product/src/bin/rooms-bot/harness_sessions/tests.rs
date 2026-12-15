@@ -162,9 +162,9 @@ fn an_unreadable_session_map_says_why_and_what_to_do() {
 		line,
 		format!(
 			"sessions.json in the bot directory is unreadable: a saved session holds more than {MAX_SETTINGS} \
-			 chosen settings. To keep the other sessions, remove entries from that session's \"chosen\" list \
-			 until it holds at most {MAX_SETTINGS} in sessions.json. To start every conversation's agent session over, move sessions.json aside as a \
-			 backup and restart"
+			 chosen settings. To keep the other sessions, remove entries from the \"chosen\" list of session s1, \
+			 under the conversation key \"c1\", until it holds at most {MAX_SETTINGS} in sessions.json. To start \
+			 every conversation's agent session over, move sessions.json aside as a backup and restart"
 		)
 	);
 	store.write_bytes(FILE, b"[1]").unwrap();
@@ -173,6 +173,29 @@ fn an_unreadable_session_map_says_why_and_what_to_do() {
 	};
 	assert!(line.starts_with("sessions.json in the bot directory is unreadable: it is not the bot's session map ("));
 	assert!(line.ends_with(START_FRESH), "{line}");
+}
+
+/// A shared session whose choices are past a thread's bounds stops the bot
+/// with the cause, and the remedy names the list to remove and what moving
+/// the file aside costs.
+#[test]
+fn a_shared_session_with_a_refused_chosen_list_says_to_remove_the_list() {
+	let dir = Scratch::create("bot-shared-unreadable");
+	let store = Store::open(&dir).unwrap();
+	let set = serde_json::json!({"id": "model", "value": "large"});
+	let shared = serde_json::json!({"harness": "pi", "id": "s1", "chosen": [set, set]});
+	store.write_bytes(SHARED_FILE, shared.to_string().as_bytes()).unwrap();
+	let sessions = HarnessSessions::load(&store).unwrap();
+	let Err(Error::Config(line)) = sessions.load_shared(&store, None) else {
+		panic!("a stored set chosen twice is refused");
+	};
+	assert_eq!(
+		line,
+		"shared-session.json in the bot directory is unreadable: a saved session chooses the setting model \
+		 twice. To keep the shared agent session, remove its \"chosen\" list from shared-session.json and \
+		 restart. Moving shared-session.json aside as a backup instead starts the shared agent session over. \
+		 Use --session-scope conversation to serve with the saved conversation sessions"
+	);
 }
 
 /// Past [`MAX_UNSAVED_CHOICES`], the oldest unsaved session's choices go

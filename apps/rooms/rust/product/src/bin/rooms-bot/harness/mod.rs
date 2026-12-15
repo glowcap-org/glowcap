@@ -92,7 +92,7 @@ pub struct Turn<'a> {
 	pub prompt: &'a str,
 	pub system: &'a str,
 	/// The harness session to resume, with the settings a member chose in it.
-	pub session: Option<Resume<'a>>,
+	pub session: Option<Resume>,
 	pub workdir: &'a Path,
 	/// The bot's home, shared by every conversation, which a safe run may
 	/// read and write as well as its working directory.
@@ -188,6 +188,11 @@ pub trait Thread: Send {
 	/// may answer the change anyway, and the thread shows the settings that
 	/// answer names.
 	fn withdraw_set(&mut self, request: u64) -> Option<String>;
+	/// The process ended on its own, with the thread as it stood. What the
+	/// thread lets go of because of that.
+	fn ended(&mut self) -> Ending {
+		Ending::default()
+	}
 }
 
 /// What one line of output means, and the lines to write in answer.
@@ -195,6 +200,14 @@ pub trait Thread: Send {
 pub struct Exchanged {
 	pub signals: Vec<Signal>,
 	pub lines: Vec<String>,
+}
+
+/// What a thread lets go of because its process ended on its own: what the
+/// bot keeps of the thread, and the lines `bot.log` hears about why.
+#[derive(Debug, Default, PartialEq)]
+pub struct Ending {
+	pub signals: Vec<Signal>,
+	pub logged: Vec<String>,
 }
 
 /// What a harness reads on standard input.

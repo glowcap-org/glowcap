@@ -140,10 +140,12 @@ fn a_value_the_agent_no_longer_offers_is_told_once_then_forgotten() {
 	let told = ["The agent started again and could not set Model back to large.".to_owned()];
 	eventually("the turn to say so", || (unrestored(&rig) == told).then_some(()));
 	eventually("the told value to be forgotten", || (!keeps_large(&rig)).then_some(()));
-	assert!(
-		read(rig.dir.join("bot.log")).contains(r#"no longer keeps model set to "large", as a member chose"#),
-		"bot.log names the setting and its value"
-	);
+	// The log hears what the bot let go of once the session map holds it.
+	eventually("bot.log to name the setting and its value", || {
+		rig.log()
+			.contains(r#"no longer keeps model set to "large", as a member chose"#)
+			.then_some(())
+	});
 	assert_eq!(set_lines(&workdir).len(), 1, "nothing goes out for a value not offered");
 	all_closed(&workdir);
 	rig.room(4, "r1", "reply:turn 4", true);
@@ -173,6 +175,34 @@ fn a_value_not_set_back_by_a_reopen_waits_for_a_turn_to_tell_it() {
 	let told = ["The agent started again and could not set Model back to large.".to_owned()];
 	eventually("the turn to say so", || (unrestored(&rig) == told).then_some(()));
 	eventually("the told value to be forgotten", || (!keeps_large(&rig)).then_some(()));
+	assert!(bot.stop().success());
+}
+
+/// A remembered value whose change stops the agent is sent once. The bot
+/// forgets it and says why in `bot.log`, and the turn's next try resumes the
+/// session without it, as every later start does.
+#[test]
+fn a_value_that_stops_the_agent_is_forgotten_and_not_sent_again() {
+	let (rig, bot, _, _, workdir) = chose_large("bot-chosen-stops");
+	std::fs::write(workdir.join("lose-set-answer"), []).unwrap();
+	rig.room(3, "r1", "reply:turn 3", true);
+	rig.wait_for_cursor(3);
+	assert_eq!(set_lines(&workdir).len(), 2, "the change went out once");
+	eventually("the value to be forgotten", || (!keeps_large(&rig)).then_some(()));
+	let session = read(workdir.join("opens.log"));
+	let session = session
+		.lines()
+		.next()
+		.and_then(|line| line.split(' ').nth(1))
+		.unwrap_or_default();
+	let stopped = format!("session {session}: the agent stopped while taking back model set to \"large\"");
+	eventually("bot.log to name the session, the setting, and the value", || {
+		rig.log().contains(&stopped).then_some(())
+	});
+	rig.room(4, "r1", "reply:turn 4", true);
+	rig.wait_for_cursor(4);
+	assert!(read(workdir.join("opened.txt")).starts_with("resume"));
+	assert_eq!(set_lines(&workdir).len(), 2, "no later start sends it");
 	assert!(bot.stop().success());
 }
 

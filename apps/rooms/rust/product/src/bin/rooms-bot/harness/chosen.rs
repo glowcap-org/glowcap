@@ -111,20 +111,26 @@ impl From<Chosen> for Vec<Set> {
 	}
 }
 
-/// A saved session a run resumes, with the settings a member chose in it.
-#[derive(Clone, Copy, Debug)]
-pub struct Resume<'a> {
-	pub id: &'a str,
-	pub chosen: &'a Chosen,
+/// The words a line uses for a toggle's value.
+pub fn toggle_word(on: bool) -> &'static str {
+	if on { "on" } else { "off" }
 }
 
-#[cfg(test)]
-impl<'a> Resume<'a> {
-	/// A resume of `id` in which no member chose a setting.
-	pub fn of(id: &'a str) -> Self {
-		static NONE: Chosen = Chosen(Vec::new());
-		Self { id, chosen: &NONE }
+/// How `bot.log` names a choice: its setting's id and its value, a choice
+/// in quotes and a toggle as on or off.
+pub fn logged(set: &Set) -> String {
+	match &set.value {
+		SetValue::Choice(value) => format!("{} set to \"{value}\"", set.id),
+		SetValue::Toggle(on) => format!("{} set to {}", set.id, toggle_word(*on)),
 	}
+}
+
+/// A saved session a run resumes, with the settings a member chose in it,
+/// which the run puts back before its first prompt.
+#[derive(Clone, Debug)]
+pub struct Resume {
+	pub id: String,
+	pub chosen: Chosen,
 }
 
 /// The choices each live session last reported, by session id, until the
@@ -154,6 +160,14 @@ impl Choices {
 	/// Every report that waits, taken.
 	pub fn take(&self) -> BTreeMap<String, Chosen> {
 		std::mem::take(&mut *self.0.latest.lock().unwrap_or_else(PoisonError::into_inner))
+	}
+
+	/// A report of `session` taken and not kept waits again, unless a newer
+	/// one came meanwhile. It wakes no waiter, so the next report, start, or
+	/// drain tries it again.
+	pub fn put_back(&self, session: String, chosen: Chosen) {
+		let mut latest = self.0.latest.lock().unwrap_or_else(PoisonError::into_inner);
+		latest.entry(session).or_insert(chosen);
 	}
 
 	/// Wait until a report comes after the last wait.
@@ -198,5 +212,22 @@ mod tests {
 		let read = |sets: Vec<Set>| serde_json::from_value::<Chosen>(serde_json::to_value(sets).unwrap());
 		assert!(read(vec![set("model", "a"), set("model", "b")]).is_err());
 		assert!(read((0..=MAX_SETTINGS).map(|n| set(&format!("s{n}"), "v")).collect()).is_err());
+	}
+
+	/// A report put back waits again under a newer one, and wakes no one.
+	#[tokio::test]
+	async fn a_report_put_back_yields_to_a_newer_one_and_wakes_no_one() {
+		let choices = Choices::default();
+		let mut small = Chosen::default();
+		small.chose(set("model", "small"));
+		let mut large = Chosen::default();
+		large.chose(set("model", "large"));
+		choices.put_back("s1".into(), small.clone());
+		let woken = tokio::time::timeout(std::time::Duration::from_millis(20), choices.told()).await;
+		assert!(woken.is_err(), "a put-back wakes no keeper");
+		assert_eq!(choices.take(), BTreeMap::from([("s1".to_owned(), small.clone())]));
+		choices.tell("s1".into(), large.clone());
+		choices.put_back("s1".into(), small);
+		assert_eq!(choices.take(), BTreeMap::from([("s1".to_owned(), large)]));
 	}
 }

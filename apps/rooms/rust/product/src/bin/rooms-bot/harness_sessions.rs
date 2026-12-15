@@ -76,6 +76,14 @@ enum Read {
 	},
 }
 
+impl Read {
+	fn id(&self) -> &str {
+		match self {
+			Self::Id(id) | Self::Saved { id, .. } => id,
+		}
+	}
+}
+
 impl TryFrom<Read> for Saved {
 	type Error = Invalid;
 
@@ -115,14 +123,45 @@ pub enum Dropped {
 	Unsaved(String),
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize)]
 struct Shared {
+	harness: String,
+	id: String,
+	grant: Option<String>,
+	#[serde(skip_serializing_if = "Chosen::is_empty")]
+	chosen: Chosen,
+}
+
+/// The shared session as the bot reads it, its choices a plain list first,
+/// so a list past a thread's bounds is refused with its own cause.
+#[derive(Deserialize)]
+struct SharedRead {
 	harness: String,
 	id: String,
 	#[serde(default)]
 	grant: Option<String>,
-	#[serde(default, skip_serializing_if = "Chosen::is_empty")]
-	chosen: Chosen,
+	#[serde(default)]
+	chosen: Vec<Set>,
+}
+
+impl TryFrom<SharedRead> for Shared {
+	type Error = Invalid;
+
+	fn try_from(
+		SharedRead {
+			harness,
+			id,
+			grant,
+			chosen,
+		}: SharedRead,
+	) -> Result<Self, Invalid> {
+		Ok(Self {
+			harness,
+			id,
+			grant,
+			chosen: Chosen::try_from(chosen)?,
+		})
+	}
 }
 
 #[derive(Clone, Default)]
@@ -161,22 +200,22 @@ impl HarnessSessions {
 			.unwrap_or_default()
 			.into_iter()
 			.map(|(harness, saved)| {
-				let saved = saved
-					.into_iter()
-					.map(|(conversation, read)| Ok((conversation, read.try_into()?)));
-				Ok((harness, saved.collect::<Result<_, Invalid>>()?))
+				let saved = saved.into_iter().map(|(conversation, read)| {
+					let id = read.id().to_owned();
+					let saved = Saved::try_from(read).map_err(|invalid| (conversation.clone(), id, invalid))?;
+					Ok((conversation, saved))
+				});
+				Ok((harness, saved.collect::<Result<_, _>>()?))
 			})
-			.collect::<Result<_, Invalid>>()
-			.map_err(|invalid| {
+			.collect::<Result<_, (ConversationId, String, Invalid)>>()
+			.map_err(|(conversation, id, invalid)| {
+				let list = format!(
+					"the \"chosen\" list of session {id}, under the conversation key \"{}\",",
+					conversation.as_str()
+				);
 				let fix = match invalid {
-					Invalid::TooMany => {
-						format!(
-							"remove entries from that session's \"chosen\" list until it holds at most {MAX_SETTINGS}"
-						)
-					}
-					Invalid::TooLong(_) | Invalid::Twice(_) => {
-						"remove that setting from its session's \"chosen\" list".to_owned()
-					}
+					Invalid::TooMany => format!("remove entries from {list} until it holds at most {MAX_SETTINGS}"),
+					Invalid::TooLong(_) | Invalid::Twice(_) => format!("remove that setting from {list}"),
 				};
 				let remedy = format!("To keep the other sessions, {fix} in {FILE}. {START_FRESH}");
 				unreadable(invalid.to_string(), &remedy)
@@ -191,21 +230,33 @@ impl HarnessSessions {
 
 	/// Load the shared slot only when serving with bot scope.
 	pub fn load_shared(mut self, store: &Store, grant: Option<String>) -> Result<Self, Error> {
-		let saved = store
-			.read_bounded::<Option<Shared>>(SHARED_FILE, MAX_STORE_BYTES)
+		let unreadable = |reason: String, remedy: &str| {
+			Error::Config(format!(
+				"{SHARED_FILE} in the bot directory is unreadable: {reason}. {remedy}Use --session-scope conversation \
+				 to serve with the saved conversation sessions"
+			))
+		};
+		let read = store
+			.read_bounded::<Option<SharedRead>>(SHARED_FILE, MAX_STORE_BYTES)
 			.map_err(|error| {
 				let reason = match error {
 					Error::Unreadable { reason, .. } => reason,
 					error if error.is_transient() => return error,
 					error => error.to_string(),
 				};
-				Error::Config(format!(
-					"{SHARED_FILE} in the bot directory is unreadable: {reason}. To start a fresh shared agent session, \
-					 move {SHARED_FILE} aside as a backup and restart. Use --session-scope conversation to serve with \
-					 the saved conversation sessions"
-				))
+				let remedy = format!(
+					"To start a fresh shared agent session, move {SHARED_FILE} aside as a backup and restart. "
+				);
+				unreadable(reason, &remedy)
 			})?
 			.flatten();
+		let saved = read.map(Shared::try_from).transpose().map_err(|invalid| {
+			let remedy = format!(
+				"To keep the shared agent session, remove its \"chosen\" list from {SHARED_FILE} and restart. Moving \
+				 {SHARED_FILE} aside as a backup instead starts the shared agent session over. "
+			);
+			unreadable(invalid.to_string(), &remedy)
+		})?;
 		self.shared_agent = SharedSlot { grant, saved };
 		Ok(self)
 	}

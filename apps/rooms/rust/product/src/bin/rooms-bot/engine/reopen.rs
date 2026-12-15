@@ -101,8 +101,8 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		prompt: "",
 		system: &system,
 		session: Some(Resume {
-			id: &session,
-			chosen: &chosen,
+			id: session.clone(),
+			chosen,
 		}),
 		workdir: &workdir,
 		home: &home,

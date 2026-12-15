@@ -1,10 +1,7 @@
 //! How a resumed session takes back the settings a member chose in it: after
 //! the operator's model, before the prompt, one at a time and in order.
 use super::*;
-use crate::bot::harness::{
-	Chosen,
-	acp::run::{Resume, testing::parsed},
-};
+use crate::bot::harness::{Chosen, Resume, acp::run::testing::parsed};
 use rooms_application::agents::thread::{Set, SetValue};
 
 fn choice(id: &str, value: &str) -> Set {
@@ -325,4 +322,98 @@ fn a_members_change_while_restoring_wins() {
 		signals.contains(&remembered(&[toggle("think", true), low])),
 		"{signals:?}"
 	);
+}
+
+/// A `config_option_update` that shows a held setting at another value, as
+/// when the agent changes it itself, ends that choice, so no later start sets
+/// it back. An update that leaves every choice standing tells nothing.
+#[test]
+fn an_update_that_changes_a_held_setting_ends_the_choice() {
+	let think = toggle("think", true);
+	let (mut run, _, lines) = resumed(
+		None,
+		&[think.clone(), choice("effort", "high")],
+		options("sonnet", "high", true),
+	);
+	assert_eq!(lines[0]["method"], "session/prompt", "both are held: {lines:?}");
+	let lowered = json!({"sessionUpdate": "config_option_update", "configOptions": options("sonnet", "low", true)});
+	let (signals, _) = run.update(lowered.clone());
+	assert!(signals.contains(&remembered(&[think])), "{signals:?}");
+	let (signals, _) = run.update(lowered);
+	assert!(!told(&signals), "{signals:?}");
+}
+
+/// An update that comes while a change is in flight names the settings the
+/// next choice is judged by, so a value the session took in the meantime is
+/// not sent.
+#[test]
+fn an_update_while_restoring_names_the_settings_the_next_choice_is_judged_by() {
+	let (mut run, _, lines) = resumed(
+		None,
+		&[choice("model", "opus"), choice("effort", "high")],
+		options("sonnet", "low", false),
+	);
+	assert_eq!(lines[0]["params"], set_line("model", json!("opus")));
+	run.update(json!({"sessionUpdate": "config_option_update", "configOptions": options("opus", "high", false)}));
+	let (_, lines) = run.respond(2, json!({}));
+	assert_eq!(
+		lines[0]["method"], "session/prompt",
+		"effort is already high: {lines:?}"
+	);
+}
+
+/// The answer to a remembered change that shows an earlier restored setting
+/// at another value, as when a model lowers its level, ends that choice.
+#[test]
+fn a_restore_answer_that_changes_an_earlier_restored_setting_ends_that_choice() {
+	let opus = choice("model", "opus");
+	let (mut run, _, lines) = resumed(
+		None,
+		&[choice("effort", "high"), opus.clone()],
+		options("sonnet", "low", false),
+	);
+	assert_eq!(lines[0]["params"], set_line("effort", json!("high")));
+	let (signals, lines) = run.respond(2, json!({"configOptions": options("sonnet", "high", false)}));
+	assert_eq!(lines[0]["params"], set_line("model", json!("opus")));
+	assert!(!told(&signals), "{signals:?}");
+	let (signals, lines) = run.respond(3, json!({"configOptions": options("opus", "low", false)}));
+	assert_eq!(lines[0]["method"], "session/prompt");
+	assert!(signals.contains(&remembered(&[opus])), "{signals:?}");
+}
+
+/// A remembered change refused for a missing sign-in fails the run as the
+/// operator's model does. Nothing is told, and the stored choice stands for
+/// the next start.
+#[test]
+fn a_sign_in_refusal_while_restoring_fails_the_run_and_keeps_the_choice() {
+	let (mut run, _, lines) = resumed(None, &[toggle("think", true)], options("sonnet", "low", false));
+	assert_eq!(lines[0]["params"], set_line("think", json!(true)));
+	let (signals, lines) = run.refuse(2, rpc::AUTH_REQUIRED, "sign in");
+	assert_eq!(signals, [Signal::Failure(FailureKind::SignIn, "sign in".into())]);
+	assert_eq!(lines, Vec::<Value>::new());
+}
+
+/// The process ending while a remembered change is in flight forgets that
+/// choice, since the change may be what ended it, and the log says so. A
+/// process that ends at any other point forgets nothing.
+#[test]
+fn a_change_in_flight_when_the_process_ends_is_forgotten() {
+	let high = choice("effort", "high");
+	let (mut run, _, lines) = resumed(
+		None,
+		&[toggle("think", true), high.clone()],
+		options("sonnet", "low", false),
+	);
+	assert_eq!(lines[0]["params"], set_line("think", json!(true)));
+	let ending = run.client.ended();
+	assert_eq!(ending.signals, [remembered(std::slice::from_ref(&high))]);
+	assert_eq!(
+		ending.logged,
+		[format!(
+			"session {OLD}: the agent stopped while taking back think set to on, so the bot no longer sets it"
+		)]
+	);
+	let (mut run, _, lines) = resumed(None, &[high], options("sonnet", "high", false));
+	assert_eq!(lines[0]["method"], "session/prompt");
+	assert_eq!(run.client.ended(), Ending::default());
 }

@@ -16,7 +16,6 @@ use crate::bot::{
 	store::Store,
 	thread_words::ThreadWords,
 };
-use rooms_application::agents::thread::{Set, SetValue};
 use std::{
 	cell::{Cell, RefCell, RefMut},
 	collections::{BTreeMap, BTreeSet},
@@ -230,26 +229,24 @@ impl<'a, R: Rooms> Env<'a, R> {
 	/// and log what that lets go of: each earlier choice the session no
 	/// longer keeps, whether the agent could not take it back, set it
 	/// otherwise, or a newer choice pushed it out, and the choices of an
-	/// unsaved session newer ones pushed out. A choice that cannot be kept is
-	/// logged and lost, and the session runs on.
+	/// unsaved session newer ones pushed out. A report whose write fails is
+	/// logged and waits again, unless a newer report of its session came, so
+	/// the next report, session start, or drain tries it again, and the
+	/// session runs on meanwhile.
 	pub fn keep_chosen(&self) {
 		let name = self.harness.name();
 		for (session, chosen) in self.chosen.take() {
 			let kept = self
 				.harness_sessions
 				.borrow_mut()
-				.keep_chosen(self.store, name, &session, chosen);
+				.keep_chosen(self.store, name, &session, chosen.clone());
 			match kept {
 				Ok(dropped) => {
 					for dropped in dropped {
 						self.store.log(&match dropped {
-							Dropped::Choice(Set { id, value }) => {
-								let value = match value {
-									SetValue::Choice(value) => format!("\"{value}\""),
-									SetValue::Toggle(true) => "on".into(),
-									SetValue::Toggle(false) => "off".into(),
-								};
-								format!("session {session} no longer keeps {id} set to {value}, as a member chose")
+							Dropped::Choice(set) => {
+								let set = crate::bot::harness::chosen::logged(&set);
+								format!("session {session} no longer keeps {set}, as a member chose")
 							}
 							Dropped::Unsaved(id) => {
 								format!(
@@ -259,9 +256,13 @@ impl<'a, R: Rooms> Env<'a, R> {
 						});
 					}
 				}
-				Err(error) => self.store.log(&format!(
-					"keeping the settings chosen in session {session} failed: {error}"
-				)),
+				Err(error) => {
+					self.store.log(&format!(
+						"keeping the settings chosen in session {session} failed: {error}. The bot tries again at the \
+						 session's next change or start"
+					));
+					self.chosen.put_back(session, chosen);
+				}
 			}
 		}
 	}
@@ -412,5 +413,37 @@ mod tests {
 		core.ledger.borrow_mut().durable(&store).unwrap();
 		core.publish();
 		assert_eq!(open_turns(), 2);
+	}
+
+	/// A choice whose write fails waits again, and the session's next start
+	/// keeps it.
+	#[cfg(feature = "test-support")]
+	#[test]
+	fn a_choice_the_store_refuses_is_kept_by_the_next_try() {
+		use crate::bot::{harness::Chosen, rooms::ConversationId};
+		use rooms_application::agents::thread::{Set, SetValue};
+		let parts = super::super::fixture::parts("bot-env-chosen-retry");
+		let env = parts.env();
+		let name = env.harness.name();
+		let conversation = ConversationId::new("c1");
+		env.harness_sessions
+			.borrow_mut()
+			.remember(&parts.store, name, &conversation, "s1")
+			.unwrap();
+		let mut large = Chosen::default();
+		large.chose(Set {
+			id: "model".into(),
+			value: SetValue::Choice("large".into()),
+		});
+		// A directory where the session map goes makes its rename fail.
+		let file = parts.store.root().join("sessions.json");
+		std::fs::remove_file(&file).unwrap();
+		std::fs::create_dir_all(file.join("block")).unwrap();
+		env.chosen.tell("s1".into(), large.clone());
+		env.keep_chosen();
+		std::fs::remove_dir_all(&file).unwrap();
+		assert_eq!(env.chosen_in("s1"), large);
+		let stored = std::fs::read_to_string(&file).unwrap();
+		assert!(stored.contains(r#""large""#), "{stored}");
 	}
 }

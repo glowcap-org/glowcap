@@ -173,7 +173,10 @@ impl Wire {
 		let turn = Turn {
 			prompt: "go on",
 			system: "be brief",
-			session: session.map(|id| Resume { id, chosen }),
+			session: session.map(|id| Resume {
+				id: id.into(),
+				chosen: chosen.clone(),
+			}),
 			workdir: Path::new("/w"),
 			home: Path::new("/w/home"),
 			inbox: None,

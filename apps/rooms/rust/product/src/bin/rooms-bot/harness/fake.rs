@@ -37,7 +37,7 @@ impl Harness for Fake {
 	}
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
 		let mut args = Vec::new();
-		let resume = resumable(turn.session.map(|resume| resume.id));
+		let resume = resumable(turn.session.as_ref().map(|resume| resume.id.as_str()));
 		if let Some(session) = &resume {
 			args.push("--resume".into());
 			args.push(session.into());
@@ -158,7 +158,10 @@ mod tests {
 		let invocation = Fake.invocation(&Turn {
 			prompt: "hello",
 			system: "brief",
-			session: Some(crate::bot::harness::Resume::of("garbage")),
+			session: Some(crate::bot::harness::Resume {
+				id: "garbage".into(),
+				chosen: crate::bot::harness::Chosen::default(),
+			}),
 			workdir: std::path::Path::new("/w/work"),
 			home: std::path::Path::new("/w/bot/home"),
 			inbox: None,

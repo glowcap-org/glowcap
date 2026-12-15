@@ -407,6 +407,15 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		exited
 	};
 	drop(input);
+	if exited {
+		let ending = thread.ended();
+		for line in &ending.logged {
+			log.line(line);
+		}
+		// tolerant: an ending holds only what the thread keeps, and no turn
+		// hears the rest.
+		drop(kept.keep(ending.signals));
+	}
 	if reading.skipped_any() {
 		notes.push(LONG_LINE.into());
 	}
