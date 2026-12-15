@@ -65,7 +65,7 @@ pub enum Act {
 	/// The response no longer has a usable request ID and its send could
 	/// not be confirmed.
 	AnswerUnconfirmed { key: String },
-	/// The bot's own wait for the asker; the harness never supplies this.
+	/// The bot's own wait for the asker. The harness never supplies this.
 	QuestionStatus(QuestionStatus),
 	/// Whether the bot is waiting to start this turn on an available agent.
 	AgentAvailability { waiting: bool },

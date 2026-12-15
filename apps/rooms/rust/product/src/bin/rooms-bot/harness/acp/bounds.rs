@@ -8,7 +8,7 @@ pub(crate) const MAX_SUBAGENTS: usize = 256;
 /// Updates after a candidate echo can include the whole answer before the
 /// adapter acknowledges insertion. Bound the raw bytes and the line count.
 const MAX_HELD_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
-const MAX_HELD_LINES: usize = 4096;
+pub(crate) const MAX_HELD_LINES: usize = 4096;
 
 /// Why a run fails when the adapter writes past what [`Held`] keeps.
 pub(crate) const TOO_MANY_HELD: &str = "too many updates before the adapter confirmed the prompt";

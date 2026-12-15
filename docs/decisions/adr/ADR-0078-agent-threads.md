@@ -200,9 +200,12 @@ offers that profile for every harness, so the bot's client and turn engine
 never change with the harness. Each harness's knowledge lives in one plug:
 
 - **The Pi plug** speaks Pi's RPC mode.
-- **The ACP plug** speaks a published adapter, which Claude Code and Codex
-  run through. It relays the adapter's version 2 and advertises prompt
-  delivery for one that steers a plain prompt sent while its agent works.
+- **The Claude Code plug and the Codex plug** each run their harness's
+  published adapter through one relay they share. The relay passes the
+  adapter's version 2 on and advertises prompt delivery for one that steers
+  a plain prompt sent while its agent works. Each plug holds what its
+  harness alone needs: how it starts, how it holds `safe`, how its question
+  forms read, and how its failures are classed.
 - **The scripted plug** stands in for a harness in the bot's tests.
 
 A harness runs through one plug. A published adapter that lacks what the

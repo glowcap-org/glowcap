@@ -19,7 +19,13 @@
 //! The adapter asks Claude Code's questions as a form whose question `n` is
 //! the choice field `question_<n>` with the written field
 //! `question_<n>_custom` beside it, and [`questions`] hands the bot that
-//! form as one that reads as the questions Claude Code asked.
+//! form as one that reads as the questions Claude Code asked. The adapter
+//! ends a failed turn with an internal error whose `data.errorKind` names
+//! Claude Code's class of the failure, which [`failure_kind`] reads.
+//!
+//! The adapter serves some commands itself, whatever Claude Code's own
+//! settings say, and its `agent` setting selects an agent with tools of its
+//! own, so a safe run and a check-in are confined and offer neither.
 use super::{
 	Options,
 	published::{Launch, UPDATE_THE_ADAPTER},
@@ -170,6 +176,23 @@ fn choice(property: &Value) -> bool {
 	}
 }
 
+/// The class a client reads of a turn the adapter failed with an internal
+/// error carrying `data`, by Claude Code's `errorKind`. An error with no
+/// `errorKind` has no class.
+pub fn failure_kind(data: &Value) -> Option<&'static str> {
+	Some(match data.get("errorKind")?.as_str()? {
+		"rate_limit" => "rate_limited",
+		"billing_error" | "account_on_hold" => "budget_exceeded",
+		"overloaded" => "overloaded",
+		"invalid_request" | "model_not_found" => "invalid_request",
+		"max_output_tokens" => "context_window_exceeded",
+		"authentication_failed" | "verification_required" | "oauth_org_not_allowed" => "policy",
+		// `server_error`, `unknown`, `cloud_credential_error`, and any kind
+		// Claude Code adds later.
+		_ => "provider_error",
+	})
+}
+
 /// Why Claude Code cannot hold a run with `permission` and `extensions` for
 /// a bot whose home is `home` and whose actions run `glowcap`.
 pub fn supports(permission: Permission, extensions: Extensions, home: &Path, glowcap: &Path) -> Result<(), String> {
@@ -190,7 +213,7 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 		"BASH_DEFAULT_TIMEOUT_MS".into(),
 		crate::bot::act::CLAUDE_BASH_DEFAULT_MS.to_string().into(),
 	)];
-	let launch = |mode, meta: Option<Value>, servers| Launch {
+	let launch = |mode, meta: Option<Value>, servers, confined| Launch {
 		program: PROGRAM,
 		env: env.clone(),
 		prepare: Vec::new(),
@@ -203,20 +226,22 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 		meta: meta.map(|options| json!({"claudeCode": {"options": options}})),
 		servers,
 		forms: Some(questions),
+		failures: Some(failure_kind),
+		confined,
 	};
 	if options.check_in {
 		let check_in = json!({"tools": [], "persistSession": false, "strictMcpConfig": true,
 			"settings": {"disableAllHooks": true}, "settingSources": ["user"], "permissionPrompts": "none",
 			"allowDangerouslySkipPermissions": false, "extraArgs": {"safe-mode": null,
 			"disable-slash-commands": null, "no-chrome": null, "restricted": null}});
-		return Ok(launch(ASKS, Some(check_in), false));
+		return Ok(launch(ASKS, Some(check_in), false, true));
 	}
 	match (options.extensions, options.permission) {
-		(Extensions::Installed, Permission::Full) => Ok(launch(SKIPS, None, true)),
+		(Extensions::Installed, Permission::Full) => Ok(launch(SKIPS, None, true, false)),
 		(Extensions::Installed, Permission::Safe) => Err(INSTALLED_IS_FULL.into()),
 		(Extensions::None, Permission::Full) => {
 			let bare = json!({"settingSources": ["user"], "extraArgs": {"safe-mode": null}});
-			Ok(launch(SKIPS, Some(bare), false))
+			Ok(launch(SKIPS, Some(bare), false, false))
 		}
 		(Extensions::None, Permission::Safe) => {
 			let (Some(home), Some(glowcap)) = (&options.home, &options.glowcap) else {
@@ -231,7 +256,7 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 			let safe = json!({"tools": SAFE_TOOLS, "allowedTools": rules, "disallowedTools": SAFE_DENIED,
 				"settingSources": ["user"], "permissionPrompts": "none", "allowDangerouslySkipPermissions": false,
 				"extraArgs": {"safe-mode": null, "disable-slash-commands": null}});
-			Ok(launch(ASKS, Some(safe), false))
+			Ok(launch(ASKS, Some(safe), false, true))
 		}
 	}
 }

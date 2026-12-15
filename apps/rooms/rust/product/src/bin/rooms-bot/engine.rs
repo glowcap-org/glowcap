@@ -151,7 +151,7 @@ enum Stage {
 /// Where a stage left its turn.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Step {
-	/// The original private route is now held; enter the ordinary harness queue.
+	/// The original private route is now held. Enter the ordinary harness queue.
 	Ready,
 	/// The reply is fixed and its lines can go out.
 	Deliver,

@@ -20,7 +20,7 @@ pub use start::PROGRAM;
 
 use super::{
 	Options,
-	plug::{Event, Open, Out, Plug, Start, Stop},
+	plug::{Event, MAX_ASKS, Open, Out, Plug, Start, Stop},
 };
 use crate::bot::harness::{
 	Permission, Skipped,
@@ -71,7 +71,8 @@ pub struct Pi {
 	/// The model changes Pi took whose new thinking levels it has not
 	/// listed, by token, oldest first. Each settles with those levels.
 	awaiting_levels: VecDeque<u64>,
-	/// The dialogs the client has not answered, by Pi's id.
+	/// The dialogs the client has not answered, by Pi's id, at most
+	/// [`MAX_ASKS`].
 	dialogs: BTreeMap<String, Dialog>,
 	/// The message and the thought being written, by the id the plug gave.
 	message: Option<String>,
@@ -532,7 +533,8 @@ impl Pi {
 	/// for the client, and a notification is a notice. Every other request
 	/// sets something only a terminal shows.
 	/// Pi's extension UI requests name the dialog alone, so the agent gives
-	/// each the origin of the work under way when it arrives.
+	/// each the origin of the work under way when it arrives. A dialog past
+	/// the most that wait for the client is cancelled at once by its id.
 	fn requested(&mut self, line: &Value) -> Out {
 		if str_at(line, "/method") == Some("notify") {
 			let severity = str_at(line, "/notifyType").unwrap_or("info");
@@ -544,6 +546,9 @@ impl Pi {
 		let (Some(id), Some((dialog, params))) = (str_at(line, "/id"), records::question(line)) else {
 			return Out::default();
 		};
+		if self.dialogs.len() >= MAX_ASKS {
+			return Out::lines([records::response(id, dialog, None)]);
+		}
 		self.dialogs.insert(id.to_owned(), dialog);
 		Out::events([Event::Ask {
 			key: id.to_owned(),

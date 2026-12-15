@@ -224,6 +224,28 @@ from the thread too.
 `disable-slash-commands` keeps a message that starts with `/` from running
 one of Claude Code's own commands, such as `/config`, which changes its
 settings and its permission mode without a tool.
+Claude Code's adapter also serves commands of its own, `/plugin` and
+`/remote-control`, whatever that flag says, and offers an `agent` setting
+that selects one of the operator's agent definitions. The bot sends a
+message as written only when the session lists a command of that name. So
+for a `safe` run and a scheduled check-in, the bot's adapter hands on no
+`available_commands_update`, leaves the `agent` setting out of every list of
+settings, and refuses a change to it, as it does for `mode`.
+
+A `safe` run's recordings hold what Claude Code itself refuses.
+`claude-agent-acp-0.117.1.safe-home.jsonl` and `safe-dotdot.jsonl` in
+`apps/rooms/rust/product/tests/bot_harness/acp/` show a write outside the
+home and a read through `..` refused. `safe-environment.jsonl` shows every
+command refused that names a variable of the adapter's environment, such as
+`echo $AWS_SECRET_ACCESS_KEY` and `ls ./$PLANTED_OTHER`.
+
+Claude Code's adapter ends failed work with error `-32603` and the cause in
+`data.errorKind`, which the protocol's error classification proposal does
+not read. The bot's adapter writes the proposal's `data.kind` beside it, so
+the bot reads a rate limit or a billing hold as a usage limit, an overload
+or a server error as an outage, and an invalid request or an unknown model
+as a request it declines. `claude-agent-acp-0.117.1.failed-turns.jsonl`
+records three such endings.
 
 Codex's adapter ends work with error `-32003` when the account has no
 allowance left, and the bot reads that code as a usage limit.

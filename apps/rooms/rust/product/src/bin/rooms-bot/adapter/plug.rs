@@ -7,6 +7,10 @@ use crate::bot::harness::{Prepare, Skipped, acp::rpc::Refusal};
 use serde_json::Value;
 use std::{borrow::Cow, ffi::OsString, path::PathBuf};
 
+/// The most of the harness's requests that wait for the client's answer. A
+/// plug refuses a request past them at once, by its id.
+pub const MAX_ASKS: usize = 256;
+
 /// Why a session given MCP servers is refused by a run that starts none.
 pub const NO_SERVERS: &str = "the adapter starts no MCP servers";
 

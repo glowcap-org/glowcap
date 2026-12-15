@@ -1,5 +1,5 @@
 //! Stable identity of one posting grant and its exact room seat or direct route.
-//! Coordinates can check an already held authority; they cannot recreate it.
+//! Coordinates can check an already held authority. They cannot recreate it.
 use rooms_application::{
 	content::session::{
 		custody::{DirectInbox, FieldKey},

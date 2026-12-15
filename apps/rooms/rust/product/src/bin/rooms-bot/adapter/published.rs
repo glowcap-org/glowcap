@@ -9,7 +9,12 @@
 //! session opens only when its answer reports the permission mode the
 //! launch asked for as current. The mode is the launch's alone: the relay
 //! refuses to change it and leaves it out of every report of settings it
-//! hands on, so no reader of the session is offered it.
+//! hands on, so no reader of the session is offered it. A confined launch
+//! keeps the adapter's `agent` setting the same way, and hands on none of
+//! the commands the adapter offers.
+//!
+//! An internal error that ends a prompt or a turn names its class as the
+//! launch's `failures` reads it from the adapter's error `data`.
 //!
 //! The adapter's echo of a prompt says the prompt joined the work, as
 //! [`echoes`] ties it. The agent writes an echo of its own, so the
@@ -17,11 +22,12 @@
 //! adapter wrote them, and an update of a child session the adapter
 //! announced keeps that session's id.
 mod echoes;
+mod launch;
 
-use super::plug::{Event, NO_SERVERS, Open, Out, Plug, Start, Stop};
+use super::plug::{Event, MAX_ASKS, NO_SERVERS, Open, Out, Plug, Start, Stop};
 use super::plug::{System, SystemMode};
 use crate::bot::harness::{
-	Prepare, Skipped,
+	Skipped,
 	acp::{
 		self,
 		bounds::MAX_SUBAGENTS,
@@ -32,74 +38,10 @@ use crate::bot::harness::{
 	lines::{self, str_at},
 };
 use echoes::{Echo, Echoes};
+use launch::{AGENT, MODE, unconfirmed};
+pub use launch::{Launch, MODE_IS_THE_OPERATORS, NO_AGENT, UPDATE_THE_ADAPTER};
 use serde_json::{Value, json};
-use std::{
-	collections::{BTreeMap, VecDeque},
-	ffi::OsString,
-};
-
-/// The most requests of the adapter that wait for the client's answer. A
-/// request past them is refused at once.
-const MAX_ASKS: usize = 256;
-
-/// How one agent's published adapter runs and opens its session, which the
-/// agent's own module builds from the adapter's options.
-#[derive(Debug)]
-pub struct Launch {
-	/// The adapter's program, found on `PATH`.
-	pub program: &'static str,
-	/// Variables the adapter runs with beside the bot's adapter's own.
-	pub env: Vec<(OsString, OsString)>,
-	/// Directory work the adapter needs before it starts.
-	pub prepare: Vec<Prepare>,
-	/// The value of the session's `mode` setting, which the request asks for
-	/// and the answer must report as current.
-	pub mode: &'static str,
-	/// What the operator can do when the answer does not report `mode` as
-	/// current, as one sentence.
-	pub withheld: &'static str,
-	/// The session request's `_meta`, for what the adapter takes nowhere
-	/// else.
-	pub meta: Option<Value>,
-	/// Whether the session is given the client's MCP servers.
-	pub servers: bool,
-	/// How the agent's module rewrites an `elicitation/create` request's
-	/// params on their way to the client, so the form reads as the adapter
-	/// means it where its schema alone does not say.
-	pub forms: Option<fn(&mut Value)>,
-}
-
-/// The `configId` of the setting that holds an adapter's permission mode.
-const MODE: &str = "mode";
-
-/// What the operator can do when an adapter does not report the mode a
-/// launch asks for and the launch knows no other cause.
-pub const UPDATE_THE_ADAPTER: &str = "Update the adapter to a version that offers this mode";
-
-/// Why a session's permission mode cannot change once it opens.
-pub const MODE_IS_THE_OPERATORS: &str =
-	"the bot's operator sets the permission mode with --permission, so the session cannot change it";
-
-/// Why a session cannot open when its answer reports a mode other than the
-/// one asked, ending with what the operator can do.
-fn unconfirmed(asked: &str, reported: Option<&str>, withheld: &str) -> String {
-	let reported = reported.map_or_else(|| "no mode".to_owned(), |mode| format!("mode {mode}"));
-	format!("the session asked for mode {asked}, and the adapter reports {reported}. {withheld}")
-}
-
-/// The settings `options` reports, without the permission mode, which no
-/// reader of the session is offered.
-fn offered(options: Value) -> Value {
-	match options {
-		Value::Array(options) => Value::Array(
-			options
-				.into_iter()
-				.filter(|option| str_at(option, "/configId") != Some(MODE))
-				.collect(),
-		),
-		other => other,
-	}
-}
+use std::collections::{BTreeMap, VecDeque};
 
 pub struct Published {
 	/// How the adapter runs, or why it cannot hold the run asked.
@@ -183,6 +125,24 @@ impl Published {
 		self.next += 1;
 		self.waiting.insert(id, waiting);
 		(id, rpc::request(id, method, params))
+	}
+
+	/// Whether the launch is confined.
+	fn confined(&self) -> bool {
+		self.launch.as_ref().is_ok_and(|launch| launch.confined)
+	}
+
+	/// The settings `options` reports without those no reader of the session
+	/// is offered.
+	fn offered(&self, options: Value) -> Value {
+		launch::offered(options, self.confined())
+	}
+
+	/// Write the class the launch reads of an adapter's `error`.
+	fn classify(&self, error: &mut Value) {
+		if let Ok(launch) = &self.launch {
+			launch.classify(error);
+		}
 	}
 
 	/// The open session's id.
@@ -297,7 +257,7 @@ impl Published {
 		};
 		Out::events([Event::Opened {
 			session,
-			options: offered(options),
+			options: self.offered(options),
 		}])
 	}
 
@@ -325,7 +285,7 @@ impl Published {
 			// the agent lets the adapter's process go once the close settles.
 			Some(Waiting::Close) => self.closed(),
 			Some(Waiting::Set(token)) => {
-				let outcome = outcome.map(|set| offered(set.get("configOptions").cloned().unwrap_or(Value::Null)));
+				let outcome = outcome.map(|set| self.offered(set.get("configOptions").cloned().unwrap_or(Value::Null)));
 				Out::events([Event::Settled(token, outcome)])
 			}
 			Some(Waiting::Prompt) => {
@@ -351,10 +311,8 @@ impl Published {
 			return Out::lines([rpc::error(&id, rpc::INTERNAL_ERROR, detail)]);
 		}
 		self.asks.insert(key.clone(), id);
-		if method == "elicitation/create"
-			&& let Ok(Launch { forms: Some(forms), .. }) = &self.launch
-		{
-			forms(&mut params);
+		if let Ok(launch) = &self.launch {
+			launch.ask(&method, &mut params);
 		}
 		Out::events([Event::Ask {
 			key,
@@ -430,6 +388,10 @@ impl Published {
 				Echo::Hold => self.hold(line),
 			},
 			Some("state_update") => {
+				let mut update = update;
+				if let Some(error) = update.get_mut("error") {
+					self.classify(error);
+				}
 				match str_at(&update, "/state") {
 					Some("running" | "requires_action") => self.working = true,
 					Some("idle") => self.working = false,
@@ -438,8 +400,10 @@ impl Published {
 				Out::events([Event::State(update)])
 			}
 			Some("config_option_update") if update.get("configOptions").is_some() => {
-				Out::events(update.get("configOptions").cloned().map(offered).map(Event::Options))
+				let options = update.get("configOptions").cloned();
+				Out::events(options.map(|options| Event::Options(self.offered(options))))
 			}
+			Some("available_commands_update") if self.confined() => Out::default(),
 			Some("subagent_update") => {
 				self.announced(&update);
 				Out::events([Event::Update(update)])
@@ -495,7 +459,15 @@ impl Plug for Published {
 	fn read(&mut self, line: &str) -> Out {
 		// tolerant: a line that is not JSON-RPC is the adapter's own output,
 		// which says nothing to the client.
-		let Some(message) = rpc::parse(line) else {
+		let Ok(mut value) = serde_json::from_str::<Value>(line) else {
+			return Out::default();
+		};
+		if value.get("method").is_none()
+			&& let Some(error) = value.get_mut("error")
+		{
+			self.classify(error);
+		}
+		let Some(message) = rpc::message(value) else {
 			return Out::default();
 		};
 		if self.echoes.holding() && !matches!(message, Message::Response { .. }) {
@@ -560,10 +532,14 @@ impl Plug for Published {
 		out
 	}
 
-	/// The permission mode is refused before anything reaches the adapter.
+	/// The permission mode, and a confined launch's agent, are refused before
+	/// anything reaches the adapter.
 	fn set(&mut self, token: u64, config: &str, value: &Value) -> Result<Out, Refusal> {
 		if config == MODE {
 			return Err(Refusal::new(rpc::INVALID_PARAMS, MODE_IS_THE_OPERATORS));
+		}
+		if config == AGENT && self.confined() {
+			return Err(Refusal::new(rpc::INVALID_PARAMS, NO_AGENT));
 		}
 		let Some(session) = self.session() else {
 			return Err(Refusal::new(rpc::INVALID_REQUEST, "no session is open"));

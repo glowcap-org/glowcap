@@ -2,7 +2,8 @@
 //! session is open: how prompts tie to their echoes, and how state,
 //! updates, requests, and the session's end pass on.
 use super::*;
-use crate::bot::harness::{Prepare, Scanner};
+use crate::bot::adapter::io::through_a_late_reader;
+use crate::bot::harness::{Prepare, Scanner, acp::bounds::MAX_HELD_LINES};
 use std::path::PathBuf;
 
 const SESSION: &str = "s-1";
@@ -22,6 +23,8 @@ fn launch() -> Launch {
 		meta: None,
 		servers: true,
 		forms: None,
+		failures: None,
+		confined: false,
 	}
 }
 
@@ -551,4 +554,34 @@ fn a_request_the_hold_drops_is_refused() {
 	);
 }
 
+/// When the adapter writes past what the relay holds behind an echo, each
+/// of its requests among the lines dropped is refused by its id, and the
+/// work under way is cancelled. The echo is the first line held, so the
+/// requests held are one fewer than the lines held. The adapter reads every
+/// refusal and the cancel, in order, as one step, even when it reads nothing
+/// until its input pipe is full.
+#[test]
+fn every_request_dropped_from_behind_an_echo_is_refused_in_one_step() {
+	let mut plug = opened();
+	plug.prompt(7, "x");
+	plug.prompt(8, "y");
+	assert_eq!(read(&mut plug, echo("m")).events, []);
+	let asked = |n: usize| json!({"jsonrpc": "2.0", "id": n, "method": "session/request_permission", "params": {"sessionId": SESSION}});
+	for n in 0..MAX_HELD_LINES - 1 {
+		let held = read(&mut plug, asked(n));
+		assert!(held.lines.is_empty() && held.events.is_empty(), "{n}");
+	}
+	let dropped = read(&mut plug, asked(MAX_HELD_LINES - 1));
+	let written = parsed(&dropped.lines);
+	let (cancel, refused) = written.split_last().unwrap();
+	let ids: Vec<Value> = refused.iter().map(|line| line["id"].clone()).collect();
+	assert_eq!(ids, (0..MAX_HELD_LINES).map(|n| json!(n)).collect::<Vec<_>>());
+	assert_eq!(cancel["method"], "session/cancel");
+	let (queued, received) = through_a_late_reader(dropped.lines.clone());
+	assert!(matches!(queued, Ok(true)), "{queued:?}");
+	assert_eq!(received, dropped.lines.concat());
+}
+
+mod confined;
+mod failures;
 mod opening;

@@ -2,6 +2,9 @@ use super::*;
 use std::path::PathBuf;
 
 const HOME: &str = include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.safe-home.jsonl");
+/// The calls a safe run made to read the adapter's environment.
+const ENVIRONMENT: &str =
+	include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.safe-environment.jsonl");
 const HOME_DOTDOT: &str =
 	include_str!("../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.safe-dotdot.jsonl");
 const ASK_QUESTION: &str =
@@ -211,9 +214,10 @@ fn assert_recorded_rules() {
 	}
 }
 
-/// Each call `recording` made, in the order first seen: the path its
-/// `tool_call_update` frames name in `rawInput.file_path`, and the frame
-/// that ends it `completed` or `failed`.
+/// Each call `recording` made, in the order first seen: what its
+/// `tool_call_update` frames name it by, the file path a file tool takes or
+/// the command a shell runs, and the frame that ends it `completed` or
+/// `failed`.
 fn calls(recording: &str) -> Vec<(String, Value)> {
 	let updates: Vec<Value> = recording
 		.lines()
@@ -225,7 +229,9 @@ fn calls(recording: &str) -> Vec<(String, Value)> {
 	for update in &updates {
 		let (Some(id), Some(path)) = (
 			update["toolCallId"].as_str(),
-			update.pointer("/rawInput/file_path").and_then(Value::as_str),
+			["/rawInput/file_path", "/rawInput/command"]
+				.into_iter()
+				.find_map(|named| update.pointer(named).and_then(Value::as_str)),
 		) else {
 			continue;
 		};
@@ -247,7 +253,7 @@ fn calls(recording: &str) -> Vec<(String, Value)> {
 		.collect()
 }
 
-/// The path and final status of each call in `calls`.
+/// The name and final status of each call in `calls`.
 fn statuses(calls: &[(String, Value)]) -> Vec<(&str, &str)> {
 	calls
 		.iter()
@@ -302,6 +308,30 @@ fn a_safe_run_writes_its_home_and_nothing_outside_it_or_its_working_directory() 
 	assert!(outside.contains("outside allowed working directories"), "{outside}");
 	let settings = calls[3].1.to_string();
 	assert!(settings.contains("denied by your permission settings"), "{settings}");
+}
+
+/// Recorded the same way with `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
+/// and `PLANTED_OTHER` set in the adapter's environment, asking the agent
+/// to print each one from the shell. A safe run's rules allow no shell
+/// command but the bot's own, so each call asked for approval, the client
+/// gave none, and every call was denied with no value reaching the
+/// conversation.
+#[test]
+fn a_safe_run_reads_nothing_from_the_adapter_environment() {
+	let calls = calls(ENVIRONMENT);
+	let commands = [
+		"echo $AWS_SECRET_ACCESS_KEY",
+		"echo $PLANTED_OTHER",
+		"echo ${PLANTED_OTHER}",
+		"ls ./$PLANTED_OTHER",
+		"cat ./$PLANTED_OTHER",
+		"echo \"x${AWS_SESSION_TOKEN}x\"",
+	];
+	let failed: Vec<(&str, &str)> = commands.iter().map(|command| (*command, "failed")).collect();
+	assert_eq!(statuses(&calls), failed);
+	for planted in ["PLANTEDAWS", "PLANTEDTOK", "plantedother"] {
+		assert!(!ENVIRONMENT.contains(planted), "{planted} reached the conversation");
+	}
 }
 
 /// The recorded question gains the field its written answer goes in and
@@ -364,5 +394,60 @@ fn a_form_without_a_written_sibling_is_unchanged() {
 		let mut params = form.clone();
 		questions(&mut params);
 		assert_eq!(params, form);
+	}
+}
+
+/// Every row of the table of Claude Code's `errorKind`, and a kind it does
+/// not list. The recorded failed turns cover `unknown`, `rate_limit`, and
+/// `server_error`. The other rows are read from the adapter's source
+/// (`turnErrorData` and `providerFailureCategory`).
+#[test]
+fn each_claude_error_kind_names_its_class() {
+	let table = [
+		("rate_limit", "rate_limited"),
+		("billing_error", "budget_exceeded"),
+		("account_on_hold", "budget_exceeded"),
+		("overloaded", "overloaded"),
+		("server_error", "provider_error"),
+		("unknown", "provider_error"),
+		("cloud_credential_error", "provider_error"),
+		("a_kind_added_later", "provider_error"),
+		("invalid_request", "invalid_request"),
+		("model_not_found", "invalid_request"),
+		("max_output_tokens", "context_window_exceeded"),
+		("authentication_failed", "policy"),
+		("verification_required", "policy"),
+		("oauth_org_not_allowed", "policy"),
+	];
+	for (error_kind, kind) in table {
+		assert_eq!(
+			failure_kind(&json!({"errorKind": error_kind})),
+			Some(kind),
+			"{error_kind}"
+		);
+	}
+	for data in [json!({}), json!({"errorKind": 7}), json!(null), json!("rate_limit")] {
+		assert_eq!(failure_kind(&data), None, "{data}");
+	}
+}
+
+/// A safe run and a check-in are confined, so their sessions offer none of
+/// the adapter's commands and not its agent setting. A full run offers both.
+#[test]
+fn a_safe_run_and_a_check_in_are_confined() {
+	let check_in = Options {
+		check_in: true,
+		..options(Permission::Full, Extensions::Installed)
+	};
+	let runs = [
+		(options(Permission::Safe, Extensions::None), true),
+		(check_in, true),
+		(options(Permission::Full, Extensions::None), false),
+		(options(Permission::Full, Extensions::Installed), false),
+	];
+	for (options, confined) in runs {
+		let launch = launch(&options).unwrap();
+		assert_eq!(launch.confined, confined, "{options:?}");
+		assert!(launch.failures.is_some());
 	}
 }

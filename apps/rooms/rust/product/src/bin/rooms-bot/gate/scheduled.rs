@@ -1,5 +1,5 @@
 //! A scheduled occurrence spends the same conversation allowance as a
-//! message. Its occurrence ID survives a restart; it has no activity cursor.
+//! message. Its occurrence ID survives a restart. It has no activity cursor.
 use super::*;
 use std::collections::BTreeSet;
 

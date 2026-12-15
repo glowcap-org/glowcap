@@ -9,7 +9,7 @@
 //! waits for the writes of fetches still in flight ([`Store::inbox`]), so a
 //! file an earlier run was still saving lands before it and goes with it.
 //! When the stop comes during that wait, the turn waits and the next start
-//! clears; when the fetches' time limit comes, the attempt ends out of time
+//! clears. When the fetches' time limit comes, the attempt ends out of time
 //! before the harness sees the inbox. The directory goes after those writes
 //! once its turn is done.
 use super::{

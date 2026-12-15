@@ -400,8 +400,8 @@ For a `safe` Claude agent, the bot sets these limits when it opens the session, 
 
 - The agent has four tools: reading, writing, and editing files, and a shell.
 - The file tools can read and write under its working directory and its home. With a shared working directory, they can also read the current conversation's attachment inbox. With a shared session, they can read every conversation's inbox, because one agent serves them all.
-- The shell runs a command that starts with the bot's `glowcap` and one of the bot's own commands. Claude Code also runs its own read-only commands, such as `ls` and `cat`, on the files the file tools can read, and `echo`, which can print a variable of the agent's environment.
-- The agent runs none of Claude Code's slash commands, because they change its settings and its permission mode.
+- The shell runs a command that starts with the bot's `glowcap` and one of the bot's own commands. Claude Code also runs its own read-only commands, such as `ls`, `cat`, and `echo`, on the files the file tools can read. It refuses a command that names a variable of the agent's environment it cannot check before the command runs.
+- The agent runs none of Claude Code's slash commands and none of its adapter's, because they change its settings, its permission mode, and what it loads. The session offers no command list and no choice of agent definition.
 
 The shell limit matches only how a command starts, so what else the command may carry is up to Claude Code.
 
@@ -410,6 +410,8 @@ The bot speaks ACP version 2, which the protocol publishes as a beta, and a turn
 The agent's process stays between a conversation's turns, so the next turn continues the same session without starting the agent again. Stop, or a pause of the bot's access, cancels the agent's work, and the process stays for the next turn when the agent stops within a few seconds. The bot closes the session and ends the process when it shuts down, when the conversation has been quiet a while, or when too many conversations' processes wait. An agent that crashed is started again on the next turn and resumes the session.
 
 A turn's card shows the agent's session as a chip under the turn's title, which says how full the agent's context is. The chip opens the session, whose head shows the agent's harness and settings, such as its model, as the agent last reported them. Any member of the conversation changes a setting there: a setting with choices opens a menu of them, and one that is on or off turns over when pressed. The permission mode is not among them, because your `--permission` sets it and the session neither shows nor changes it. The session shows the new value once the agent accepts it, and says why beside the settings when the agent refuses.
+
+Your `--model` is set again each time the agent starts, and Claude Code keeps no setting with its saved session. So after the agent sits idle or the bot restarts, a Claude Code session is back at the agent's defaults and your `--model`.
 
 The agent may ask before it acts, or ask a question. A `full` bot allows each action the agent asks about. Any other action waits as an approval in the turn's card for you, the operator, and the person who asked cannot answer it.
 

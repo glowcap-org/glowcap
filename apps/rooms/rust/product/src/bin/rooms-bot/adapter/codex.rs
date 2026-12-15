@@ -69,6 +69,8 @@ pub fn launch(options: &Options, auth: Option<PathBuf>) -> Result<Launch, String
 		meta: None,
 		servers: true,
 		forms: None,
+		failures: None,
+		confined: false,
 	};
 	if options.extensions == Extensions::None {
 		let home = options

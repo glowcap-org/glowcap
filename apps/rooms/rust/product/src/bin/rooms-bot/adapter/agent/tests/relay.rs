@@ -2,7 +2,11 @@
 //! client's capabilities and MCP servers, the adapter's state as written,
 //! a child session's updates, and the adapter's own questions.
 use super::*;
-use crate::bot::adapter::published::{Launch, MODE_IS_THE_OPERATORS, Published, UPDATE_THE_ADAPTER};
+use crate::bot::adapter::{
+	io::through_a_late_reader,
+	plug::MAX_ASKS,
+	published::{Launch, MODE_IS_THE_OPERATORS, Published, UPDATE_THE_ADAPTER},
+};
 
 /// A plug that relays MCP servers makes the agent offer stdio servers, and
 /// the session it opens carries the client's capabilities and servers.
@@ -172,39 +176,7 @@ fn a_withdrawn_question_is_withdrawn_from_the_client() {
 /// session opened in is neither shown to the client nor changed by it.
 #[test]
 fn a_prompt_to_a_published_adapter_reports_running_once() {
-	let mut agent = Agent::new(
-		"claude",
-		Published::new(Ok(Launch {
-			program: "claude-agent-acp",
-			env: Vec::new(),
-			prepare: Vec::new(),
-			mode: "bypassPermissions",
-			withheld: UPDATE_THE_ADAPTER,
-			meta: None,
-			servers: true,
-			forms: None,
-		})),
-	);
-	let reply = |id: u64, result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();
-	let update = |update: Value| {
-		json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SESSION, "update": update}})
-			.to_string()
-	};
-	agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
-	assert!(
-		agent
-			.client(&request(1, "session/new", json!({"cwd": "/w"})))
-			.start
-			.is_some()
-	);
-	agent.harness(&reply(
-		0,
-		json!({"protocolVersion": 2, "capabilities": {"session": {}}}),
-	));
-	let opened = lines(&agent.harness(&reply(
-		1,
-		json!({"sessionId": SESSION, "configOptions": [{"configId": "mode", "currentValue": "bypassPermissions"}]}),
-	)));
+	let (mut agent, opened) = published();
 	assert_eq!(opened[0]["result"]["sessionId"], SESSION);
 	assert_eq!(
 		opened[0]["result"]["configOptions"],
@@ -218,6 +190,11 @@ fn a_prompt_to_a_published_adapter_reports_running_once() {
 	assert_eq!(refused[0]["id"], 9);
 	assert_eq!(refused[0]["error"]["message"], MODE_IS_THE_OPERATORS);
 
+	let reply = |id: u64, result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();
+	let update = |update: Value| {
+		json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SESSION, "update": update}})
+			.to_string()
+	};
 	let mut said = lines(&agent.client(&prompt(2, "hi")));
 	let echo = json!({"sessionUpdate": "user_message", "messageId": "m",
 		"content": [{"type": "text", "text": "hi"}]});
@@ -239,4 +216,75 @@ fn a_prompt_to_a_published_adapter_reports_running_once() {
 		said.iter().any(|line| line["id"] == 2),
 		"the prompt is answered: {said:?}"
 	);
+}
+
+/// A close withdraws every question the adapter asked, then cancels and
+/// closes the session, as one step the adapter reads whole and in order,
+/// even when it reads nothing until its input pipe is full.
+#[test]
+fn a_close_withdraws_every_open_ask_and_the_adapter_reads_it_whole() {
+	let (mut agent, _) = published();
+	// Ids this long make the step's lines outgrow the pipe the adapter reads.
+	let ids: Vec<Value> = (0..MAX_ASKS).map(|n| json!(format!("{n:0>400}"))).collect();
+	for id in &ids {
+		let asked = json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
+			"params": {"sessionId": SESSION}});
+		assert_eq!(lines(&agent.harness(&asked.to_string())).len(), 1);
+	}
+	let closed = agent.client(&request(9, "session/close", json!({"sessionId": SESSION})));
+	let written: Vec<Value> = closed
+		.harness
+		.iter()
+		.map(|line| serde_json::from_str(line).unwrap())
+		.collect();
+	assert_eq!(written.len(), MAX_ASKS + 2);
+	let refused: Vec<&Value> = written[..MAX_ASKS].iter().map(|line| &line["id"]).collect();
+	assert_eq!(refused, ids.iter().collect::<Vec<_>>());
+	assert!(
+		written[..MAX_ASKS]
+			.iter()
+			.all(|line| line["error"]["code"] == rpc::REQUEST_CANCELLED)
+	);
+	assert_eq!(written[MAX_ASKS]["method"], "session/cancel");
+	assert_eq!(written[MAX_ASKS + 1]["method"], "session/close");
+	let (queued, read) = through_a_late_reader(closed.harness.clone());
+	assert!(matches!(queued, Ok(true)), "{queued:?}");
+	assert_eq!(read, closed.harness.concat());
+}
+
+/// An agent over a relay whose adapter opened the session in the mode
+/// asked, and what the agent told the client as it opened.
+fn published() -> (Agent<Published>, Vec<Value>) {
+	let mut agent = Agent::new(
+		"claude",
+		Published::new(Ok(Launch {
+			program: "claude-agent-acp",
+			env: Vec::new(),
+			prepare: Vec::new(),
+			mode: "bypassPermissions",
+			withheld: UPDATE_THE_ADAPTER,
+			meta: None,
+			servers: true,
+			forms: None,
+			failures: None,
+			confined: false,
+		})),
+	);
+	let reply = |id: u64, result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();
+	agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	assert!(
+		agent
+			.client(&request(1, "session/new", json!({"cwd": "/w"})))
+			.start
+			.is_some()
+	);
+	agent.harness(&reply(
+		0,
+		json!({"protocolVersion": 2, "capabilities": {"session": {}}}),
+	));
+	let opened = lines(&agent.harness(&reply(
+		1,
+		json!({"sessionId": SESSION, "configOptions": [{"configId": "mode", "currentValue": "bypassPermissions"}]}),
+	)));
+	(agent, opened)
 }

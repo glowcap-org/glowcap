@@ -543,3 +543,38 @@ fn sent(token: u64, text: &str) -> String {
 
 mod settings;
 mod steers;
+
+/// Pi's dialogs past the most that wait for the client are cancelled at
+/// once by their id, and the dialogs before them still wait.
+#[test]
+fn a_dialog_past_the_most_that_wait_is_cancelled() {
+	let mut pi = pi(Extensions::Installed);
+	opened(&mut pi);
+	let confirm = |id: &str| {
+		json!({"type": "extension_ui_request", "id": id, "method": "confirm", "title": "Allow?", "message": "x"})
+			.to_string()
+	};
+	let ids: Vec<String> = (0..MAX_ASKS).map(|n| format!("d{n}")).collect();
+	for id in &ids {
+		let asked = pi.read(&confirm(id));
+		assert!(asked.lines.is_empty(), "{id}");
+		assert!(
+			matches!(&asked.events[..], [Event::Ask { key, .. }] if key == id),
+			"{id}"
+		);
+	}
+	let past = pi.read(&confirm("past"));
+	assert_eq!(past.events, []);
+	let refused: Vec<Value> = past
+		.lines
+		.iter()
+		.map(|line| serde_json::from_str(line).unwrap())
+		.collect();
+	assert_eq!(
+		refused,
+		[json!({"type": "extension_ui_response", "id": "past", "cancelled": true})]
+	);
+	for id in &ids {
+		assert_eq!(pi.answer(id, None).lines.len(), 1, "{id} still waits");
+	}
+}

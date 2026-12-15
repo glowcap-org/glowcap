@@ -68,7 +68,7 @@ mod tests {
 	use super::*;
 
 	/// The caller's stop, which also carries the time the turn gives its
-	/// files, is told as a stop; the file's own limit as that limit.
+	/// files, is told as a stop. The file's own limit is told as that limit.
 	#[test]
 	fn a_stop_and_the_files_own_limit_are_told_apart() {
 		let stopped = told(attached::Error::Cancelled, false);
