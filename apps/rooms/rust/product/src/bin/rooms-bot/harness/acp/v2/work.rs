@@ -132,7 +132,7 @@ pub(super) struct Work {
 	prior_thoughts: HashSet<String>,
 	prior_subagents: HashSet<String>,
 	/// The ids of messages between the parent and a subagent that a newer
-	/// task or answer replaced.
+	/// task or answer replaced in the turn.
 	prior_session_messages: HashSet<String>,
 	prior_budget: PriorBudget,
 	text_budget: TextBudget,

@@ -1,7 +1,7 @@
 //! How the parent hands a subagent its task: in a call that refers to it, or
 //! in a message streamed in chunks. And how many subagents the client holds.
 use super::*;
-use crate::bot::harness::acp::bounds::MAX_SUBAGENTS;
+use crate::bot::harness::acp::{bounds::MAX_SUBAGENTS, v2::work::MAX_PRIOR_UPDATES};
 
 /// A call of the parent's, `id`, whose content refers to `children`.
 fn refer(id: &str, children: &[&str]) -> Value {
@@ -287,6 +287,29 @@ fn a_replaced_message_is_dropped() {
 	run.update(idle(CHILD, "end_turn"));
 	let (signals, _) = run.update(said("Done."));
 	assert_eq!(signals[0], end(CHILD, false, "the answer"));
+}
+
+/// A replaced message is late only in its turn. Turns that each hand one
+/// subagent new tasks spend none of the prior budget the next turn has.
+#[test]
+fn a_replaced_message_is_forgotten_at_the_next_turn() {
+	let mut run = working(false);
+	run.update(announced(CHILD, "explorer"));
+	let turns = MAX_PRIOR_UPDATES / 2 + 2;
+	for turn in 0..turns {
+		for task in ["first", "second", "third"] {
+			run.update(message(SESSION, CHILD, &format!("{task} {turn}")));
+		}
+		let (signals, _) = run.update(said("Waiting."));
+		assert_eq!(signals[0], begin(CHILD, agent("explorer", &format!("third {turn}"))));
+		run.ended("end_turn");
+		let prompt = u64::try_from(turn).unwrap() + 3;
+		run.client
+			.next("m", "again")
+			.expect("the turn before left the session open");
+		run.inserted(prompt, &format!("u{prompt}"));
+		run.state("running");
+	}
 }
 
 /// An upsert with no id names no message, so it hands no task and patches

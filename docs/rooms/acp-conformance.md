@@ -102,7 +102,8 @@ A `session_message` is the message its `messageId` names, among the
 messages of every subagent the session announced. A message from the parent
 to a subagent whose id the bot does not hold is a new task, and an upsert of
 a message the bot holds patches only that message. The bot drops an upsert
-with no `messageId`, and one whose task or answer a newer message replaced.
+with no `messageId`, and one whose task or answer a newer message replaced
+in the same turn.
 A `session_message_chunk` joins the task until the subagent's step opens,
 and the answer while the step is open. The bot drops a chunk whose message
 no upsert names, task text after the step opened, and answer text before it.

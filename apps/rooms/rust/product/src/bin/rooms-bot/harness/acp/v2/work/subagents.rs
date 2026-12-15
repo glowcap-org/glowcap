@@ -348,8 +348,8 @@ impl Work {
 	}
 
 	/// Hold `id` as the subagent `child`'s message `which`. The id it
-	/// replaces is remembered as prior, within the prior budget, so a late
-	/// upsert or chunk of it is dropped.
+	/// replaces is remembered as prior until the turn ends, within the prior
+	/// budget, so a late upsert or chunk of it is dropped.
 	fn hold_id(&mut self, child: &str, which: Message, id: String) -> Result<(), AudienceLimit> {
 		let Some(subagent) = self.subagents.get_mut(child) else {
 			return Ok(());
@@ -556,11 +556,15 @@ impl Work {
 		Ok(Vec::new())
 	}
 
-	/// A new turn shows each subagent's next work in a step of its own.
+	/// A new turn shows each subagent's next work in a step of its own, and
+	/// no message the turn before replaced is late in it.
 	pub(super) fn unshow_subagents(&mut self) {
 		let bytes = &mut self.work_bytes;
 		for (id, subagent) in self.subagents.iter_mut() {
 			subagent.change(id, bytes, |subagent| subagent.run = Run::Unshown);
+		}
+		for id in self.prior_session_messages.drain() {
+			self.prior_budget.release(&id);
 		}
 	}
 
