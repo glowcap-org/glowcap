@@ -23,7 +23,7 @@ by the boundary that changed:
   `tail`/`grep`: a pipe reports the last command's status, a green log can
   echo `failed command:` stderr, and color codes hide errors from a plain
   `grep error`.
-- During implementation, run the narrowest check for the changed boundary.
+- Locally, run the narrowest check, and none the pull request's CI runs.
 - `-Dtest-filter=<name>` takes one literal substring and skips analysis: code
   reached only by unmatched tests is never compiled, so a filtered green says
   nothing about their callers. No matching tests is no evidence.
