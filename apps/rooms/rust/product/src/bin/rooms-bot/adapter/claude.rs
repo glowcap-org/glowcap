@@ -35,7 +35,7 @@ use crate::bot::{
 	inbox::Reach,
 };
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{ffi::OsStr, path::Path};
 
 /// The program of the adapter, found on `PATH`.
 pub const PROGRAM: &str = "claude-agent-acp";
@@ -54,9 +54,15 @@ const ASKS: &str = "default";
 const SKIPS: &str = "bypassPermissions";
 
 /// What the operator can do when the adapter withholds the mode that skips
-/// every check. For the other mode it is [`UPDATE_THE_ADAPTER`].
-const SKIPS_WITHHELD: &str = "Claude Code skips permission checks only for a user other than root, and only when \
-	its settings allow that mode, so run the bot as another user or allow the mode";
+/// every check as the session opens. For the other mode it is
+/// [`UPDATE_THE_ADAPTER`].
+const SKIPS_WITHHELD: &str = "Claude Code skips permission checks only when its settings allow that mode, and \
+	for root only with IS_SANDBOX set, so allow the mode or run the bot as another user";
+
+/// Why a full run is refused where the adapter withholds the mode that
+/// skips every check from root.
+const ROOT_SKIPS: &str = "Claude Code skips permission checks only for a user other than root. Run the bot as \
+	another user, or set IS_SANDBOX=1 where the bot already runs confined, as in a container";
 
 /// Why a run that loads what its operator installed must be full.
 const INSTALLED_IS_FULL: &str = "a run that loads what its operator installed reads that configuration, which a \
@@ -127,28 +133,23 @@ pub fn questions(params: &mut Value) {
 	else {
 		return;
 	};
-	let paired: Vec<(String, String)> = properties
-		.iter()
-		.filter_map(|(field, property)| {
-			let number = field.strip_prefix("question_")?;
-			if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) || !choice(property) {
-				return None;
-			}
-			let written = format!("{field}_custom");
-			let sibling = properties.get(&written)?;
-			let plain = property_type(sibling) == Some("string") && !listed(sibling);
-			plain.then(|| (field.clone(), written))
+	let asked: Vec<String> = properties
+		.keys()
+		.filter(|field| {
+			field
+				.strip_prefix("question_")
+				.is_some_and(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
 		})
+		.cloned()
 		.collect();
-	for (field, written) in &paired {
-		if let Some(property) = properties.get_mut(field) {
-			form::name_written_answer(property, written);
-		}
-	}
+	let paired: Vec<&String> = asked
+		.iter()
+		.filter(|field| form::pair_written_answer(properties, field, &format!("{field}_custom")))
+		.collect();
 	match &paired[..] {
 		[] => {}
-		[(only, _)] => {
-			if let Some(asked) = properties.get_mut(only).and_then(Value::as_object_mut) {
+		[only] => {
+			if let Some(asked) = properties.get_mut(*only).and_then(Value::as_object_mut) {
 				asked.remove("title");
 			}
 		}
@@ -157,24 +158,6 @@ pub fn questions(params: &mut Value) {
 				params["message"] = "".into();
 			}
 		}
-	}
-}
-
-fn property_type(property: &Value) -> Option<&str> {
-	property.get("type").and_then(Value::as_str)
-}
-
-/// Whether a schema lists values to choose from.
-fn listed(schema: &Value) -> bool {
-	["oneOf", "anyOf", "enum"].iter().any(|key| schema.get(key).is_some())
-}
-
-/// Whether a property chooses from a list, one value or several.
-fn choice(property: &Value) -> bool {
-	match property_type(property) {
-		Some("string") => listed(property),
-		Some("array") => property.get("items").is_some_and(listed),
-		_ => false,
 	}
 }
 
@@ -197,17 +180,47 @@ pub fn failure_kind(error: &Value) -> Option<&'static str> {
 	})
 }
 
+/// Whether the adapter withholds the mode that skips every check from a
+/// process run as `root` with `sandbox` as its `IS_SANDBOX`: only root
+/// loses it, and any value but an empty one keeps it, as the adapter reads
+/// the variable.
+pub fn withholds_skips(root: bool, sandbox: Option<&OsStr>) -> bool {
+	root && sandbox.is_none_or(OsStr::is_empty)
+}
+
+/// Whether the adapter this process starts withholds the mode that skips
+/// every check. The adapter runs as this process's user and inherits its
+/// environment.
+pub fn skips_withheld_here() -> bool {
+	withholds_skips(
+		rustix::process::geteuid().is_root(),
+		std::env::var_os("IS_SANDBOX").as_deref(),
+	)
+}
+
 /// Why Claude Code cannot hold a run with `permission` and `extensions` for
-/// a bot whose home is `home` and whose actions run `glowcap`.
-pub fn supports(permission: Permission, extensions: Extensions, home: &Path, glowcap: &Path) -> Result<(), String> {
-	if extensions == Extensions::Installed && permission == Permission::Safe {
-		return Err(INSTALLED_IS_FULL.into());
+/// a bot whose home is `home` and whose actions run `glowcap`, where the
+/// adapter withholds the mode that skips every check when `skips_withheld`.
+pub fn supports(
+	permission: Permission,
+	extensions: Extensions,
+	home: &Path,
+	glowcap: &Path,
+	skips_withheld: bool,
+) -> Result<(), String> {
+	match permission {
+		Permission::Safe if extensions == Extensions::Installed => Err(INSTALLED_IS_FULL.into()),
+		Permission::Safe => rule_paths(home, glowcap),
+		Permission::Full if skips_withheld => Err(ROOT_SKIPS.into()),
+		Permission::Full => Ok(()),
 	}
-	if permission == Permission::Safe {
-		rule_path("glowcap path", glowcap)?;
-		rule_path("bot directory", home)?;
-	}
-	Ok(())
+}
+
+/// Why the permission rules of a safe run cannot hold the bot's `home` or
+/// `glowcap`.
+fn rule_paths(home: &Path, glowcap: &Path) -> Result<(), String> {
+	rule_path("glowcap path", glowcap)?;
+	rule_path("bot directory", home)
 }
 
 /// How Claude Code's adapter runs and opens a session with `options`, or
@@ -251,7 +264,7 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 			let (Some(home), Some(glowcap)) = (&options.home, &options.glowcap) else {
 				return Err("a safe run names the bot's --home and its --glowcap".into());
 			};
-			supports(options.permission, options.extensions, home, glowcap)?;
+			rule_paths(home, glowcap)?;
 			let rules = safe_rules(
 				&glowcap.to_string_lossy(),
 				&home.to_string_lossy(),

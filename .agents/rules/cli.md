@@ -14,9 +14,8 @@ and holds one build lease per worktree. When a contender exits 75, inspect the
 owner it names before changing code. Set `GLOWCAP_BUILD_LEASE_TIMEOUT` only
 when waiting is the work.
 
-The aggregate gates and what each covers are listed under [Everyday steps and
-checks](../../docs/build-steps.md#everyday-steps-and-checks). Choose evidence
-by the boundary that changed:
+[Everyday steps and checks](../../docs/build-steps.md#everyday-steps-and-checks)
+lists the aggregate gates. Choose evidence by the boundary that changed:
 
 - Read a gate's result from its own exit code, and open its log only when
   that code is red. Redirect output to a file instead of piping to
@@ -24,6 +23,7 @@ by the boundary that changed:
   echo `failed command:` stderr, and color codes hide errors from a plain
   `grep error`.
 - Locally, run the narrowest check, and none the pull request's CI runs.
+  A draft's CI skips most checks: mark it ready first.
 - `-Dtest-filter=<name>` takes one literal substring and skips analysis: code
   reached only by unmatched tests is never compiled, so a filtered green says
   nothing about their callers. No matching tests is no evidence.
@@ -112,6 +112,5 @@ commit for another agent's handoff includes integration into local `dev`.
   with the maintainer's key, and compare-and-swaps `dev`. Without a reachable
   signing key it refuses and moves nothing. Branch commits also follow the
   [signing requirements](../../docs/maintaining.md#repository-protection).
-  It refuses a decision record id the rebased tree
-  holds twice, because another tree may have taken the number you took:
-  renumber yours and retry.
+  It refuses a decision record id the rebased tree holds twice, because
+  another tree took your number: renumber yours and retry.

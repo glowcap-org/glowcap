@@ -390,13 +390,15 @@ The bot refuses a combination it cannot enforce before it serves, so no agent ru
 
 | Agent | `safe` | `full` |
 | --- | --- | --- |
-| `claude` | Allowed with `--extensions none`. The agent may read, write, and edit files under its working directory and its home, and run only the bot's own commands. It gets no other tool. | Allowed. Every permission check is skipped. |
+| `claude` | Allowed with `--extensions none`. The agent may read, write, and edit files under its working directory and its home, and run only the bot's own commands. It gets no other tool. | Allowed for a user other than root. Every permission check is skipped. |
 | `codex` | Refused. Codex's sandbox limits where it writes but not what it reads, so it could read the bot's session link. | Allowed. With `--extensions none` it needs a Codex sign-in the bot can find through `HOME` or `CODEX_HOME`. |
 | `pi` | Refused. Pi has no sandbox or approval mode. | Allowed. |
 
 The bot gives the agent its instructions as the session's system prompt, after the agent's own. The bot's adapter opens Claude Code's and Codex's sessions in the [permission mode](acp-conformance.md#what-the-bot-asks-of-a-published-adapter) your `--permission` asks for. A turn whose adapter reports another mode fails before the agent works, and `bot.log` names both modes and what you can do.
 
 So a first run with `--harness codex` or `--harness pi` also needs `--permission full`. With `--extensions none`, Claude Code runs with its safe mode on, which drops your hooks, MCP servers, plugins, and instruction files and keeps your sign-in. It reads settings only from your user settings, and a safe run may not write a `.claude` directory in its working directory, so the agent cannot change what a later run allows. A safe Claude bot also refuses a `glowcap` path or a bot directory that holds any of `()*?[]{}\!#`, because a permission rule reads those as pattern syntax and would reach past the path.
+
+Claude Code skips its permission checks only for a user other than root. `serve` refuses a `full` Claude Code bot run as root, unless `IS_SANDBOX=1` says the bot already runs confined, as in a container.
 
 For a `safe` Claude agent, the bot sets these limits when it opens the session, and Claude Code refuses without asking whatever they do not allow:
 

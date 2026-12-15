@@ -151,10 +151,28 @@ fn a_run_that_loads_what_its_operator_installed_must_be_full() {
 	let home = Path::new("/w/bot/home");
 	let glowcap = Path::new("/opt/glowcap");
 	assert_eq!(
-		supports(Permission::Safe, Extensions::Installed, home, glowcap),
+		supports(Permission::Safe, Extensions::Installed, home, glowcap, false),
 		Err(refused)
 	);
-	assert!(supports(Permission::Full, Extensions::Installed, home, glowcap).is_ok());
+	assert!(supports(Permission::Full, Extensions::Installed, home, glowcap, false).is_ok());
+}
+
+/// Where the adapter withholds the mode that skips every check, as it does
+/// from root without `IS_SANDBOX`, a full run is refused before the bot
+/// serves. A safe run never asks for that mode.
+#[test]
+fn a_full_run_is_refused_where_root_loses_the_mode_that_skips_checks() {
+	let home = Path::new("/w/bot/home");
+	let glowcap = Path::new("/opt/glowcap");
+	let as_root = |permission, sandbox: Option<&str>| {
+		let withheld = withholds_skips(true, sandbox.map(OsStr::new));
+		supports(permission, Extensions::None, home, glowcap, withheld)
+	};
+	assert_eq!(as_root(Permission::Full, None), Err(ROOT_SKIPS.into()));
+	assert_eq!(as_root(Permission::Full, Some("")), Err(ROOT_SKIPS.into()));
+	assert_eq!(as_root(Permission::Full, Some("1")), Ok(()));
+	assert_eq!(as_root(Permission::Safe, None), Ok(()));
+	assert!(!withholds_skips(false, None));
 }
 
 /// A check-in shares the bot's working directory, so it reads only the
@@ -178,7 +196,7 @@ fn a_check_in_runs_with_no_tools_and_saves_no_session() {
 fn safe_refuses_a_glowcap_path_or_home_a_rule_cannot_hold() {
 	let home = Path::new("/w/bot/home");
 	let glowcap = Path::new("/opt/glowcap/bin/glowcap");
-	let check = |permission, home: &Path, glowcap: &Path| supports(permission, Extensions::None, home, glowcap);
+	let check = |permission, home: &Path, glowcap: &Path| supports(permission, Extensions::None, home, glowcap, false);
 	assert!(check(Permission::Safe, home, glowcap).is_ok());
 	assert!(check(Permission::Full, home, glowcap).is_ok());
 	let odd = Path::new("/opt/(x)/glowcap");

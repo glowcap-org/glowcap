@@ -4,7 +4,7 @@ mod session;
 
 use super::super::shown_threads::{self, turn_link};
 use super::*;
-use crate::bot::{harness::Stdin, harness_sessions::SHARED_STEM, runner::thread};
+use crate::bot::{harness::Stdin, runner::thread};
 
 /// Everything one invocation needs, so a failed resume can run again fresh.
 struct Inputs<'a> {
@@ -37,7 +37,7 @@ async fn invoke<R: Rooms>(
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<Ran, Error> {
 	let left = inputs.ends.saturating_duration_since(Instant::now());
-	let turn_file = env.store.turn_file(inputs.place.record)?;
+	let turn_file = env.store.turn_file(inputs.place.whose.record())?;
 	let project = inputs.shared || env.config.workdir.is_some();
 	let mut current = act::turn_file::Current::new(
 		inputs.id,
@@ -105,7 +105,7 @@ async fn invoke_with<R: Rooms>(
 		};
 		(open, told)
 	};
-	let stem = inputs.place.record;
+	let stem = inputs.place.whose.record();
 	// A closing or starting process holds the conversation's record, and a
 	// second one would collide with it. A check-in runs tool-free and fresh,
 	// never on the conversation's session, so a thread waiting there closes
@@ -321,7 +321,7 @@ fn park<R: Rooms>(
 ) {
 	if let Some(live) = kept {
 		env.threads.borrow_mut().put(
-			inputs.place.record.to_owned(),
+			inputs.place.whose.record().to_owned(),
 			inputs.conversation.clone(),
 			inputs.system.to_owned(),
 			live,
@@ -438,8 +438,15 @@ pub(super) async fn attempt<R: Rooms>(
 	let workdir = env.config.prepare_agent_directory(env.store.root(), &managed_workdir)?;
 	let inbox = inbox::reach(env.store.root(), shared, &workdir, &managed_workdir);
 	let groups = env.store.groups()?;
-	let record = if shared { SHARED_STEM } else { &stem };
-	let state = env.store.harness_state(name, record);
+	let whose = if shared {
+		Whose::Shared
+	} else {
+		Whose::Conversation {
+			id: conversation,
+			stem: &stem,
+		}
+	};
+	let state = env.store.harness_state(name, whose.record());
 	let ring = if scheduled {
 		context::check_in(env.store, &stem)?
 	} else {
@@ -544,7 +551,7 @@ pub(super) async fn attempt<R: Rooms>(
 		place: Place {
 			workdir: &workdir,
 			groups: &groups,
-			record,
+			whose,
 			log: &log,
 			exit: env.harness.exit(),
 		},

@@ -12,7 +12,7 @@
 //! before the bot serves its first turn.
 mod agent;
 mod claude;
-mod codex;
+pub(crate) mod codex;
 mod io;
 pub mod pi;
 mod plug;
@@ -75,7 +75,7 @@ impl PlugName {
 	) -> Result<(), String> {
 		acp::text_home(home)?;
 		match self {
-			PlugName::Claude => claude::supports(permission, extensions, home, glowcap),
+			PlugName::Claude => claude::supports(permission, extensions, home, glowcap, claude::skips_withheld_here()),
 			PlugName::Codex => codex::supports(permission, extensions).map(drop),
 			PlugName::Pi => pi::Pi::supports(permission).map_err(str::to_owned),
 		}

@@ -7,6 +7,18 @@ use super::*;
 const RECORDED: &str =
 	include_str!("../../../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.ask-question.jsonl");
 
+/// The request `codex-acp` 2.15.0 made for one question with two options,
+/// recorded through the bot's relay.
+const CODEX_RECORDED: &str =
+	include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.ask-question.jsonl");
+
+/// The recorded Codex request's params, as the Codex plug shapes them.
+fn codex_recorded() -> Value {
+	let mut params = serde_json::from_str::<Value>(CODEX_RECORDED).unwrap()["params"].take();
+	crate::bot::adapter::codex::questions(&mut params);
+	params
+}
+
 /// The recorded request's params.
 fn recorded() -> Value {
 	serde_json::from_str::<Value>(RECORDED).unwrap()["params"].take()
@@ -151,7 +163,8 @@ fn a_form_of_two_questions_asks_them_in_turn_and_answers_once() {
 }
 
 /// A question that takes several of its choices answers with the one pick
-/// in an array, and a yes-or-no field answers `true` or `false`.
+/// in an array, and with its written-only value in an array when the answer
+/// is only written. A yes-or-no field answers `true` or `false`.
 #[test]
 fn a_multi_select_answers_an_array_and_a_yes_or_no_a_boolean() {
 	let mut asked = asked(Permission::Full);
@@ -159,7 +172,7 @@ fn a_multi_select_answers_an_array_and_a_yes_or_no_a_boolean() {
 		"question_0": {"type": "array", "title": "Toppings",
 			"items": {"anyOf": [{"const": "Cheese", "title": "Cheese"}, {"const": "Basil", "title": "Basil"}]}},
 	}}});
-	let out = request(&mut asked, 1, "elicitation/create", several);
+	let out = request(&mut asked, 1, "elicitation/create", several.clone());
 	let shown = question("Which toppings?\n\nToppings", &["Cheese", "Basil"], false);
 	assert_eq!(acts(out), [ask("0", shown)]);
 	assert_eq!(
@@ -167,26 +180,48 @@ fn a_multi_select_answers_an_array_and_a_yes_or_no_a_boolean() {
 		[accepted(1, json!({"question_0": ["Basil"]}))]
 	);
 
+	let mut other = several;
+	let properties = &mut other["requestedSchema"]["properties"];
+	properties["question_0_custom"] = json!({"type": "string", "title": "Other"});
+	properties["question_0"]["_meta"] = json!({});
+	assert!(form::name_written_answer(
+		&mut properties["question_0"],
+		"question_0_custom"
+	));
+	assert!(form::name_written_only_choice(
+		&mut properties["question_0"],
+		"Something else"
+	));
+	request(&mut asked, 4, "elicitation/create", other);
+	assert_eq!(
+		parsed(&asked.answer("1", Some(written("Olives")))),
+		[accepted(
+			4,
+			json!({"question_0": ["Something else"], "question_0_custom": "Olives"})
+		)]
+	);
+
 	let yes_or_no = json!({"message": "Proceed?", "requestedSchema": {"type": "object", "properties": {
 		"go": {"type": "boolean"},
 	}}});
 	let out = request(&mut asked, 2, "elicitation/create", yes_or_no.clone());
-	assert_eq!(acts(out), [ask("1", question("Proceed?", &["Yes", "No"], false))]);
+	assert_eq!(acts(out), [ask("2", question("Proceed?", &["Yes", "No"], false))]);
 	assert_eq!(
-		parsed(&asked.answer("1", Some(pick(0)))),
+		parsed(&asked.answer("2", Some(pick(0)))),
 		[accepted(2, json!({"go": true}))]
 	);
 	request(&mut asked, 3, "elicitation/create", yes_or_no);
 	assert_eq!(
-		parsed(&asked.answer("2", Some(pick(1)))),
+		parsed(&asked.answer("3", Some(pick(1)))),
 		[accepted(3, json!({"go": false}))]
 	);
 }
 
 /// A field of a type the bot cannot ask, a written-answer field that is
-/// missing or is not a plain written field, a mode other than a form, or
-/// questions that together keep more than one entry's bytes decline the
-/// whole form at once.
+/// missing or is not a plain written field, a written-only value with no
+/// written answer beside it, a mode other than a form, or questions that
+/// together keep more than one entry's bytes decline the whole form at
+/// once.
 #[test]
 fn a_form_with_a_field_the_bot_cannot_ask_is_declined() {
 	let mut asked = asked(Permission::Full);
@@ -199,6 +234,8 @@ fn a_form_with_a_field_the_bot_cannot_ask_is_declined() {
 	);
 	let mut choice = two_questions();
 	form::name_written_answer(&mut choice["requestedSchema"]["properties"]["question_0"], "question_1");
+	let mut alone = two_questions();
+	form::name_written_only_choice(&mut alone["requestedSchema"]["properties"]["question_0"], "Other");
 	let mut mode = two_questions();
 	mode["mode"] = json!(7);
 	let many: serde_json::Map<String, Value> = (0..2000)
@@ -206,7 +243,7 @@ fn a_form_with_a_field_the_bot_cannot_ask_is_declined() {
 		.collect();
 	let many = json!({"message": "m".repeat(100), "requestedSchema": {"type": "object", "properties": many}});
 	let blank = json!({"message": "", "requestedSchema": {"type": "object", "properties": {"a": {"type": "string"}}}});
-	for params in [number, missing, choice, mode, many, blank] {
+	for params in [number, missing, choice, alone, mode, many, blank] {
 		let out = request(&mut asked, 4, "elicitation/create", params.clone());
 		assert_eq!(parsed(&out), [result(4, json!({"action": "decline"}))]);
 		assert!(out.signals.is_empty());
@@ -286,5 +323,79 @@ fn a_form_without_a_named_written_answer_is_asked_field_by_field() {
 	assert_eq!(
 		parsed(&asked.answer("1", Some(written("navy")))),
 		[accepted(0, json!({"question_0": "Blue", "question_0_custom": "navy"}))]
+	);
+}
+
+/// Codex's question asks its own words with its described options and a
+/// written answer. A pick answers the choice, a written answer goes in the
+/// note, and a written answer alone gives the choice the option the adapter
+/// offers for the note. An answer with neither declines the form, so the
+/// choice never takes that option by itself.
+#[test]
+fn a_recorded_codex_question_asks_once_and_takes_a_pick_or_a_written_answer() {
+	let shown = || {
+		question(
+			"Do you prefer red or blue?\n\n- red: The warm one.\n- blue: The cool one.",
+			&["red", "blue"],
+			true,
+		)
+	};
+	let answers = [
+		(pick(0), json!({"color": "red"})),
+		(
+			written("green"),
+			json!({"color": "None of the above", "color_note": "green"}),
+		),
+		(
+			Answer {
+				choice: Some(0),
+				text: "a darker one".into(),
+			},
+			json!({"color": "red", "color_note": "a darker one"}),
+		),
+	];
+	for (answer, content) in answers {
+		let mut asked = asked(Permission::Full);
+		let out = request(&mut asked, 0, "elicitation/create", codex_recorded());
+		assert_eq!(acts(out), [ask("0", shown())]);
+		let out = asked.answer("0", Some(answer.clone()));
+		assert_eq!(parsed(&out), [accepted(0, content)]);
+		assert_eq!(acts(out), [settled("0", Some(answer))]);
+	}
+	let mut asked = asked(Permission::Full);
+	request(&mut asked, 0, "elicitation/create", codex_recorded());
+	let out = asked.answer("0", Some(written("")));
+	assert_eq!(parsed(&out), [result(0, json!({"action": "decline"}))]);
+}
+
+/// A Codex form of two questions asks each in its own words, one after the
+/// other, and answers once.
+#[test]
+fn a_codex_form_of_two_questions_asks_both() {
+	let mut params = serde_json::from_str::<Value>(CODEX_RECORDED).unwrap()["params"].take();
+	let properties = &mut params["requestedSchema"]["properties"];
+	let mut size = properties["color"].clone();
+	size["title"] = json!("Small or large?");
+	size["oneOf"][0] = json!({"const": "small", "title": "small"});
+	size["oneOf"][1] = json!({"const": "large", "title": "large"});
+	let mut note = properties["color_note"].clone();
+	note["_meta"]["codex"]["questionId"] = json!("size");
+	properties["size"] = size;
+	properties["size_note"] = note;
+	crate::bot::adapter::codex::questions(&mut params);
+	let mut asked = asked(Permission::Full);
+	let out = request(&mut asked, 3, "elicitation/create", params);
+	let first = question(
+		"Do you prefer red or blue?\n\n- red: The warm one.\n- blue: The cool one.",
+		&["red", "blue"],
+		true,
+	);
+	assert_eq!(acts(out), [ask("0", first)]);
+	let out = asked.answer("0", Some(pick(1)));
+	let second = question("Small or large?", &["small", "large"], true);
+	assert_eq!(acts(out), [settled("0", Some(pick(1))), ask("1", second)]);
+	assert_eq!(
+		parsed(&asked.answer("1", Some(pick(0)))),
+		[accepted(3, json!({"color": "blue", "size": "small"}))]
 	);
 }
