@@ -1,9 +1,11 @@
 // Recovery controls name retained tasks that have stopped, never live work.
-import { refusalCode } from "../support/browser_failure.ts";
+import "./managed_recovery/card_words.ts";
+import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle } from "../support/wait.ts";
-import { connectionLost } from "../../lib/text/failure.ts";
-import { closed, linkedWorkspace, oneLink } from "../support/managed_link.ts";
+import { connectionLost, failureView } from "../../lib/text/failure.ts";
+import { openChanges } from "../../web/ui/session/managed/open_changes.ts";
+import { closed, linkedWorkspace, oneLink, relinking } from "../support/managed_link.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import type { RoomsManagedCommand, RoomsManagedRecoveredEffect } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { ObservationView } from "../../web/ui/session/managed/model.ts";
@@ -277,7 +279,7 @@ Deno.test("an import still held after an uncertain reply keeps its state, so onl
 	assertEquals(prepared, 2, "a settled import frees the next one");
 	await session.close();
 });
-Deno.test("a retained receipt another viewer retired is released when recovery finds it absent", async () => {
+Deno.test("a retained receipt the session no longer holds is released, and its completion says it may not have gone through", async () => {
 	const submitted = deferred<{ status: string }>();
 	const session = viewer({
 		snapshot: () => Promise.resolve(snapshot()),
@@ -292,7 +294,8 @@ Deno.test("a retained receipt another viewer retired is released when recovery f
 	submitted.resolve({ status: "unknown" });
 	await uncertain;
 	assertEquals(session.recoverable, ["retired"]);
-	assertEquals(await session.completeOperation("retired"), true);
+	const completed = await session.completeOperation("retired").then(() => null, (error: unknown) => error);
+	assertEquals(refusalCode(completed), "local-receipt-lost");
 	assertEquals([session.pending, session.recoverable], [[], []]);
 	await session.close();
 });
@@ -480,4 +483,133 @@ Deno.test("a lost connection while a committed change resumes stays a lost conne
 		() => {},
 	).then(() => null, (failure: unknown) => failure);
 	assert(connectionLost(error), "the break is the link's to heal, not a result that needs recovery");
+});
+
+// The session answers alike for a receipt another page adopted or released and
+// for one that left its bounded replay window. A held change whose receipt is
+// gone ends with what this page saw: a commit went through, and anything else
+// may not have. A change held over a replaced link is looked up over the new
+// one and ends the same way.
+for (const [seen, said] of [["committed", "local-result-expired"], ["unknown", "local-receipt-lost"]] as const) {
+	for (const relinked of [false, true]) {
+		Deno.test(`a held ${seen} change whose receipt left the session${relinked ? " while its link was down" : ""} ends as ${said}`, async () => {
+			let left = false;
+			const asked: string[] = [];
+			const request = fakeHandle<RoomsManagedCommand>({
+				local: false,
+				submit: () => Promise.resolve({ status: seen }),
+				// The session refuses to read a receipt it no longer holds.
+				status: () =>
+					left
+						? Promise.reject(browserFailure(-12, "unknown effect"))
+						: Promise.resolve(seen === "committed" ? "committed" : "failed"),
+				free() {},
+			});
+			const gone = {
+				recoverEffect: (id: string) => {
+					asked.push(id);
+					return Promise.resolve(undefined);
+				},
+			};
+			const first = linkedWorkspace("first", [], relinked ? {} : gone);
+			const second = linkedWorkspace("second", [], gone);
+			const { session, relinked: live } = relinking(first.workspace, second.workspace);
+			await session.start();
+			const heard: [string, string][] = [];
+			session.effects.onEnded((id, verdict) => heard.push([id, verdict]));
+			await session.perform("held", () => Promise.resolve(request)).catch(() => {});
+			assertEquals(session.pending, ["held"], "the page holds the change");
+			left = true;
+			if (relinked) {
+				first.lose();
+				await live();
+			}
+			const ended = await session.resume("held").then(() => null, (error: unknown) => error);
+			assertEquals([refusalCode(ended), asked, session.pending], [said, ["held"], []]);
+			assertEquals(heard, [["held", said.slice("local-".length)]], "what shows the change ends with it");
+			if (seen === "unknown" && !relinked) {
+				assertEquals(
+					failureView(ended).summary,
+					"Rooms couldn't confirm this, so it may not have gone through. Look for it, and do it again if it is missing.",
+					"the link stayed up, so the page blames no dropped connection",
+				);
+			}
+			(relinked ? second : first).lose();
+			await session.close();
+		});
+	}
+}
+
+Deno.test("a completion whose receipt left the session unconfirmed leaves its id to the next change", async () => {
+	let left = false;
+	const session = viewer({
+		snapshot: () => Promise.resolve(snapshot()),
+		recoverEffect: () => Promise.resolve(undefined),
+	});
+	const command = (submitted: string, status: () => Promise<string>) =>
+		fakeHandle<RoomsManagedCommand>({
+			local: false,
+			submit: () => Promise.resolve({ status: submitted }),
+			status,
+			free() {},
+		});
+	const unconfirmed = command(
+		"unknown",
+		() => left ? Promise.reject(browserFailure(-12, "unknown effect")) : Promise.resolve("failed"),
+	);
+	const first = await session.execute(
+		"held",
+		() => session.perform("held", () => Promise.resolve(unconfirmed)),
+		() => Promise.resolve("first"),
+	).then(() => null, (error: unknown) => error);
+	assertEquals([refusalCode(first), session.pending], ["local-change-unconfirmed", ["held"]]);
+	assertEquals(openChanges(session, []).map((change) => [change.id, change.act]), [["held", "complete"]]);
+	left = true;
+	const heard: [string, string][] = [];
+	session.effects.onEnded((id, verdict) => heard.push([id, verdict]));
+	// The recovery card's act, which ends the row.
+	const completed = await session.completeOperation("held").then(() => null, (error: unknown) => error);
+	assertEquals(refusalCode(completed), "local-receipt-lost");
+	assertEquals([openChanges(session, []), heard], [[], [["held", "receipt-lost"]]]);
+	const next = await session.execute(
+		"held",
+		() => session.perform("held", () => Promise.resolve(command("committed", () => Promise.resolve("committed")))),
+		(operation) => {
+			session.finish(operation);
+			return Promise.resolve("next");
+		},
+	).then((value) => value, (error: unknown) => refusalCode(error));
+	assertEquals([next, session.pending], ["next", []], "a later change under the id is admitted");
+	await session.close();
+});
+
+Deno.test("a committed change whose result read loses its link and whose receipt then left settles once", async () => {
+	const request = fakeHandle<RoomsManagedCommand>({
+		local: false,
+		submit: () => Promise.resolve({ status: "committed" }),
+		status: () => Promise.resolve("committed"),
+		free() {},
+	});
+	const first = linkedWorkspace("first", [], {});
+	const second = linkedWorkspace("second", [], { recoverEffect: () => Promise.resolve(undefined) });
+	const { session, relinked: live } = relinking(first.workspace, second.workspace);
+	await session.start();
+	await session.perform("held", () => Promise.resolve(request)).catch(() => {});
+	assertEquals(session.pending, ["held"], "the page holds the committed change with no completion");
+	// The result read meets the lost link, and the change is looked up over the
+	// next one, where the session no longer holds it.
+	Object.assign(request, {
+		result: () => {
+			first.lose();
+			return Promise.reject(closed());
+		},
+	});
+	const completed = session.completeOperation("held").then(
+		(done) => done,
+		(error: unknown) => error instanceof Error ? error.message : error,
+	);
+	await live();
+	assertEquals([await completed, session.pending], [true, []], "the verdict finishes the receipt once");
+	second.lose();
+	await session.close();
 });

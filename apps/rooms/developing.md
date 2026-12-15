@@ -76,10 +76,9 @@ needs `zig build rooms-browser-build` first.
 ### Cancelling a join in the browser
 
 Joining a room adds the conversation without opening it. The
-[openings module](web/ui/session/managed/openings.ts) cancels and cleans up
-each attempt, and hands off to
-[navigation](web/ui/session/managed/navigation.ts) before the open
-conversation changes. `test/session/managed_navigation_test.ts`,
+[openings module](web/ui/session/managed/openings.ts) cancels and cleans up each
+attempt, and hands off to [navigation](web/ui/session/managed/navigation.ts)
+before the open conversation changes. `test/session/managed_navigation_test.ts`,
 `test/session/managed_cancellation_test.ts`, and the browser departure scene
 (`test/page/departure.ts`) prove how a cancelled join settles.
 
@@ -104,11 +103,11 @@ operations. A visible page whose session stays quiet asks it every
 <!-- value web/ui/session/managed/link.ts QUIET_PROBE_MS milliseconds -->30 seconds<!-- /value -->
 whether the connection still answers.
 
-A command the session already took is read back by its operation id, so its
-caller hears how it ended. One the session holds no trace of ends with
-`local-receipt-lost`, and one that was only prepared is prepared again or ends
-with `local-not-sent`. An access the new connection cannot reach ends a change
-prepared through it and never sent. The rules for each kind of request live with
+A command the session already took is read back by its operation id. One the
+session no longer holds ends with `local-result-expired` if the page saw it
+commit and `local-receipt-lost` if not. One only prepared is prepared again or
+ends with `local-not-sent`, and an access the new connection cannot reach ends
+one prepared through it. The rules for each kind of request live with
 [held changes](web/ui/session/managed/held_acquisitions.ts),
 [edits](web/ui/session/managed/access_edit.ts),
 [shares](web/ui/session/managed/access_share.ts), and

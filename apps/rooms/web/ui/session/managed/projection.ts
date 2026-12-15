@@ -33,6 +33,8 @@ import { applyTyping } from "../../typing.ts";
 import { occupancyPolicy } from "../../room_policy.ts";
 import { operationSelection, operationsHeld } from "./operations_selection.ts";
 import { changedRoomPresentation } from "./room_presentation.ts";
+import { verdictRefusal } from "./effects_link.ts";
+import { refusalText } from "../../../../lib/text/failure.ts";
 
 type LineNotice = Extract<ActivityNotice, { kind: "line" }>;
 
@@ -118,6 +120,17 @@ export class ManagedProjection {
 					releaseActivity(page);
 				}
 			}),
+			// The one place a change whose receipt the session no longer holds
+			// ends on the page, before its gesture hears the verdict.
+			this.#session.effects.onEnded((id, verdict) =>
+				store.endChange(
+					this.#page.projection,
+					id,
+					verdict === "result-expired"
+						? { committed: true }
+						: { committed: false, refusal: refusalText(verdictRefusal(verdict)) },
+				)
+			),
 		];
 		this.apply();
 		return () => {

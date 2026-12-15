@@ -43,8 +43,8 @@ export const managedSessionText = {
 		"Rooms couldn't reach this directory with the saved access. Review its connection or access before retrying.",
 	workspaceAccess: "Session access",
 	revoked: "This session access has been revoked.",
-	receiptRetired: "This change already finished in another window.",
-	resultExpired: "This change went through, but what it returned expired with an earlier connection.",
+	receiptRetired: "This change already finished.",
+	resultExpired: "This change went through, but what it returned is no longer available.",
 	outOfScope: "This access doesn't cover the selected session.",
 } as const;
 export const sharedHistoryLabel = (conversation: string): string => `History of ${conversation}`;

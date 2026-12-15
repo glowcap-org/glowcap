@@ -9,6 +9,7 @@ import type { ManagedRoomsSession } from "../../../web/ui/session/managed/sessio
 import type { ManagedOperation } from "../../../web/ui/session/managed/operation.ts";
 import type { ManagedNavigation } from "../../../web/ui/session/managed/navigation.ts";
 import { ManagedProjection } from "../../../web/ui/session/managed/projection.ts";
+import type { ReceiptVerdict } from "../../../web/ui/session/managed/effects_link.ts";
 import { presentationFiles } from "../../../web/ui/session/managed/files.ts";
 import { RoomsPage } from "../../../web/ui/page.ts";
 import * as store from "../../../web/ui/store.ts";
@@ -78,8 +79,11 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			return this.choice?.id;
 		},
 	};
+	const endings: ((id: string, verdict: ReceiptVerdict) => void)[] = [];
 	const session = {
 		current,
+		subscribe: () => () => {},
+		onActivity: () => () => {},
 		access: { status: "active" },
 		pending,
 		pendingOperations: operations,
@@ -88,6 +92,10 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			roomStandingPending: () => false,
 			standing: (_name: string, _target: string | null, accepted: string | null) => accepted,
 			cancelledConversations: cancelledEffects,
+			onEnded: (listener: (id: string, verdict: ReceiptVerdict) => void) => {
+				endings.push(listener);
+				return () => endings.splice(endings.indexOf(listener), 1);
+			},
 		},
 		actions: { pending: acquisitions, recoverable: acquisitions, cancelledConversations: cancelledAcquisitions },
 		openings: { destination: null },
@@ -129,6 +137,10 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		current,
 		projection,
 		apply,
+		/** The session's verdict on `id`, whose receipt it no longer holds. */
+		end: (id: string, verdict: ReceiptVerdict) => {
+			for (const listener of endings) listener(id, verdict);
+		},
 		selected,
 		close,
 		stage: (text: string) => {

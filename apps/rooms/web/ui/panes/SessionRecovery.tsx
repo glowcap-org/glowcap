@@ -10,7 +10,7 @@ import { Said } from "../Said.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
-import { useOpenChanges } from "../session/managed/open_changes.ts";
+import { actVerdicts, type EndedSaid, useOpenChanges } from "../session/managed/open_changes.ts";
 import { isRetainedCommandIntent } from "../session/managed/admission.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { confirmSentOperations, releaseSentLine } from "../store.ts";
@@ -45,6 +45,23 @@ export function SessionRecoveryModal(
 	const dialog = useRef<HTMLDialogElement>(null);
 	const close = useRef<HTMLButtonElement>(null);
 	const [said, setSaid] = useState<Readonly<Record<string, string>>>({});
+	// What became of each change an act here ended, by its id. Its row is gone,
+	// so the words name the change.
+	const [ended, setEnded] = useState<Readonly<Record<string, EndedSaid>>>({});
+	const verdicts = useRef<ReturnType<typeof actVerdicts> | null>(null);
+	useEffect(() => {
+		if (!open) {
+			setSaid({});
+			setEnded({});
+			return;
+		}
+		const heard = actVerdicts(session.effects, (id, words) => setEnded((prior) => ({ ...prior, [id]: words })));
+		verdicts.current = heard;
+		return () => {
+			heard.stop();
+			verdicts.current = null;
+		};
+	}, [open, session]);
 	const [acting, setActing] = useState<string | null>(null);
 	// The open question keeps the row's standing from when it was asked, so a
 	// background retry that briefly changes the row cannot take it away.
@@ -52,44 +69,52 @@ export function SessionRecoveryModal(
 	const projection = useRoomsProjection();
 	// One act at a time: each changes the same session's receipts, and two at
 	// once would race for them. Letting go removes the receipt for good.
-	const recovery = useAsyncAction(async (_signal, id: string, act: "complete" | "acquire" | "release") => {
-		setActing(id);
-		setSaid((prior) => ({ ...prior, [id]: "" }));
-		try {
-			if (act === "acquire") await session.actions.recoverAcquisition(id);
-			else if (act === "complete") await session.completeOperation(id);
-			else {
-				// A receipt whose result was already adopted is kept: the workspace
-				// holds what it made, so a sent line is confirmed, not marked unsent.
-				const answer = await session.releaseOperation(id);
-				switch (answer) {
-					case "released":
-						releaseSentLine(projection, id);
-						break;
-					case "kept":
-						confirmSentOperations(projection, new Set([id]));
-						break;
-					default: {
-						const undecided: never = answer;
-						invariant(false, `undecided release answer: ${String(undecided)}`);
+	const recovery = useAsyncAction(
+		async (_signal, id: string, act: "complete" | "acquire" | "release", label: string) => {
+			setActing(id);
+			setSaid((prior) => ({ ...prior, [id]: "" }));
+			const run = async () => {
+				if (act === "acquire") await session.actions.recoverAcquisition(id);
+				else if (act === "complete") await session.completeOperation(id);
+				else {
+					// A receipt whose result was already adopted is kept: the workspace
+					// holds what it made, so a sent line is confirmed, not marked unsent.
+					const answer = await session.releaseOperation(id);
+					switch (answer) {
+						case "released":
+							releaseSentLine(projection, id);
+							break;
+						case "kept":
+							confirmSentOperations(projection, new Set([id]));
+							break;
+						default: {
+							const undecided: never = answer;
+							invariant(false, `undecided release answer: ${String(undecided)}`);
+						}
 					}
 				}
+				if (act === "release") setAsking((open) => open?.id === id ? null : open);
+			};
+			try {
+				const heard = verdicts.current;
+				await (heard == null ? run() : heard.run(id, label, run));
+			} catch (error) {
+				setSaid((prior) => ({ ...prior, [id]: refusalText(error) }));
 			}
-			if (act === "release") setAsking((open) => open?.id === id ? null : open);
-		} catch (error) {
-			setSaid((prior) => ({ ...prior, [id]: refusalText(error) }));
-		}
-	});
+		},
+	);
 	const convs = useRoomsState((state) => state.convs);
 	const { held, onExited } = useHeldModal(open);
 	useModalDialog(dialog, onClose, close, open, onExited);
 	// The rows, read while the card is open and re-read as the session changes.
 	const { rows, changes: items, failure: unread, away } = useOpenChanges(session, open);
 	const busy = recovery.busy ? acting : null;
-	const act = (id: string, kind: "complete" | "acquire" | "release") => void recovery.run(id, kind);
-	// The card closes itself once a read finds nothing open, not when the
-	// notice's count dips: a row being recovered stays open until it lands.
-	const empty = rows != null && items.length === 0;
+	const act = (id: string, kind: "complete" | "acquire" | "release", label: string) =>
+		void recovery.run(id, kind, label);
+	// The card closes itself once a read finds nothing open and nothing left
+	// to say, not when the notice's count dips: a row being recovered stays
+	// open until it lands.
+	const empty = rows != null && items.length === 0 && Object.keys(ended).length === 0;
 	useEffect(() => {
 		if (open && empty && dismissWhenEmpty) onClose();
 	}, [open, empty, dismissWhenEmpty, onClose]);
@@ -152,6 +177,9 @@ export function SessionRecoveryModal(
 								{recoveryLead(items.length)}
 							</p>
 						)}
+					{Object.entries(ended).map(([id, end]) => (
+						<Said key={id} kind={end.committed ? "success" : "warning"}>{end.words}</Said>
+					))}
 					<div className={items.length === 0 ? undefined : "group well"}>
 						<ul className="entries" id="sessionRecoveryList" aria-busy={rows == null}>
 							{items.map((item) => {
@@ -197,7 +225,7 @@ export function SessionRecoveryModal(
 															variant="quiet"
 															busy={busy === item.id}
 															disabled={busy != null}
-															onClick={() => act(item.id, move)}
+															onClick={() => act(item.id, move, subject(item.id))}
 														>
 															{item.state === "committed" || item.state === "saving"
 																? recoveryFinish
@@ -217,7 +245,7 @@ export function SessionRecoveryModal(
 												commit={recoveryLetGo}
 												busy={busy === item.id}
 												onKeep={() => setAsking(null)}
-												onCommit={() => act(item.id, "release")}
+												onCommit={() => act(item.id, "release", subject(item.id))}
 											/>
 										)}
 										{said[item.id] && <Said kind="failure">{said[item.id]}</Said>}

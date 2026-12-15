@@ -66,6 +66,16 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	const retained = new WeakMap<Draft, string>();
 	/** Cleared drafts whose lines typing waits for. */
 	const linesOut = new WeakSet<Draft>();
+	/** Complete the change `draft` retains as `id`. The draft lets the id go
+	 * once the session holds it no longer, however the completion ended, so a
+	 * receipt that left the session is never asked after again. */
+	async function completeRetained(draft: Draft, id: string): Promise<void> {
+		try {
+			await session.completeOperation(id);
+		} finally {
+			if (!session.pending.includes(id)) retained.delete(draft);
+		}
+	}
 	async function gesture(
 		draft: Draft,
 		prepare: (id: string) => Promise<ManagedOperation>,
@@ -73,10 +83,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		retain?: (id: string) => void,
 	): Promise<void> {
 		const previous = retained.get(draft);
-		if (previous != null) {
-			await session.completeOperation(previous);
-			return;
-		}
+		if (previous != null) return await completeRetained(draft, previous);
 		const id = crypto.randomUUID();
 		retained.set(draft, id);
 		try {
@@ -89,6 +96,23 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			if (!session.pending.includes(id)) retained.delete(draft);
 			throw error;
 		}
+	}
+	/** Clear `draft`, a change to a line, from `row` at `thread` once its change
+	 * went through, unless another draft took its place. Says whether it
+	 * cleared, so a clear already written is not written twice. */
+	function clearChanged(row: SessionConv, thread: string | undefined, draft: Draft): boolean {
+		const key = store.draftKey(row.key, thread);
+		if (store.draftFor(projection, key) !== draft) return false;
+		store.cancelChange(projection, key);
+		session.drafts.stage(slot(row, thread), "");
+		return true;
+	}
+	/** Clear a change draft whose change went through without its own
+	 * completion running, as when its result expired, so pressing again does
+	 * not repeat it. */
+	async function settleChanged(row: Conv, thread: string | undefined, draft: Draft): Promise<void> {
+		if (draft.changing == null || !isSessionConv(row) || !clearChanged(row, thread, draft)) return;
+		await session.drafts.flush(slot(row, thread));
 	}
 	/** Whether the draft of `row` at `thread` is kept by the session, which
 	 * keeps the conversation's own and each of a room's threads'. */
@@ -237,8 +261,9 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		const encodedPlace = place == null ? "" : encodePlace(place);
 		const original = retained.get(draft);
 		if (original != null) {
-			await session.completeOperation(original);
-			return;
+			// The retained change went through when its completion returns.
+			await completeRetained(draft, original);
+			return await settleChanged(row, thread, draft);
 		}
 		if (draft.changing != null) {
 			if (!isSessionConv(row)) return;
@@ -252,20 +277,19 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			// press finishes over the next link. Run again, it clears once and
 			// writes once more.
 			let cleared = false;
-			const key = store.draftKey(row.key, thread);
 			const draftSlot = slot(row, thread);
 			const completeDraft = async (after: Committed) => {
-				if (!cleared && store.draftFor(projection, key) === draft) {
-					store.cancelChange(projection, key);
-					session.drafts.stage(draftSlot, "");
-					cleared = true;
-				}
+				if (!cleared) cleared = clearChanged(row, thread, draft);
 				if (cleared) await after.change(() => session.drafts.flush(draftSlot));
 			};
 			if (draft.keeping == null) {
-				await editLine(page, session, row.key, item.id, draft.text, completeDraft);
-			} else {
-				await session.drafts.flush(draftSlot);
+				if (await editLine(page, session, row.key, item.id, draft.text, completeDraft)) {
+					await settleChanged(row, thread, draft);
+				}
+				return;
+			}
+			await session.drafts.flush(draftSlot);
+			try {
 				await gesture(
 					draft,
 					(operation) =>
@@ -286,6 +310,10 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 						await completeDraft(after);
 					},
 				);
+			} catch (error) {
+				// A refile whose result expired went through.
+				if (!(error instanceof ResultExpired)) throw error;
+				await settleChanged(row, thread, draft);
 			}
 			return;
 		}
@@ -348,6 +376,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				retryable: false,
 			});
 			let confirmed = false;
+			/** The send's own change, once the gesture has named it. */
+			let sent: string | undefined;
 			const confirm = (completed?: CompletedLine) => {
 				// A recovered result confirms again, and the line landed once.
 				if (!confirmed) settleLine(row, cleared, true);
@@ -379,15 +409,21 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				}
 			};
 			/** A send that did not confirm still settles its presentation
-			 * exactly: delivery evidence degrades to a receipt, an uncertain
-			 * observation retains its recovery, and a terminal refusal
-			 * restores the cleared draft. A line the session holds no trace
-			 * of after the link dropped restores the draft too, and shows as
-			 * unconfirmed, because it may have arrived. */
+			 * exactly: delivery evidence degrades to a receipt, a commit whose
+			 * result expired was delivered, an uncertain observation retains
+			 * its recovery, and a terminal refusal restores the cleared draft.
+			 * A line the session holds no trace of restores the draft too, and
+			 * shows as unconfirmed, because it may have arrived. */
 			const settleSendFailure = (error: unknown) => {
 				if (confirmed) return;
 				if (error instanceof ResultAcquisitionError) {
 					confirm(degradedCompletion(error));
+					return;
+				}
+				// Only the send's own verdict speaks for the line: the draft's
+				// write ahead of it is a change of its own.
+				if (error instanceof ResultExpired && sent != null) {
+					confirm();
 					return;
 				}
 				// Presentation is not delivery evidence. A retained receipt
@@ -430,7 +466,10 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 						// recovery action.
 						if (settlement.kind === "degraded") throw settlement.failure;
 					},
-					(operation) => store.updateItem(projection, row.key, item.id, { operation }),
+					(operation) => {
+						sent = operation;
+						store.updateItem(projection, row.key, item.id, { operation });
+					},
 				);
 			} catch (error) {
 				settleSendFailure(error);
@@ -535,21 +574,15 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			if (item?.kind !== "chat" || item.operation == null || item.state === "sending") return;
 			const { operation, state } = item;
 			// The line dims while its original observation resumes, then shows
-			// the outcome without submitting another send.
+			// the outcome without submitting another send. A receipt the
+			// session no longer holds has already ended the line.
 			store.updateItem(projection, key, id, { state: "sending" });
 			const still = () =>
 				store.historyOf(projection, key).some((line) =>
 					line.id === id && line.kind === "chat" && line.state === "sending"
 				);
 			void session.completeOperation(operation).then(() => {
-				if (still()) {
-					store.updateItem(projection, key, id, {
-						state: undefined,
-						awaitingReceipt: undefined,
-						operation: undefined,
-						retryable: undefined,
-					});
-				}
+				if (still()) store.confirmSentOperations(projection, new Set([operation]));
 			}, (error: unknown) => {
 				if (still()) store.updateItem(projection, key, id, { state });
 				failures(error);

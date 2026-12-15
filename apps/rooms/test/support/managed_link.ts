@@ -510,6 +510,7 @@ export function actionSession(
 	return {
 		current,
 		acquisitionChanged: unread("acquisitionChanged"),
+		effects: { end: unread("effects.end") },
 		whenReady: unread("whenReady"),
 		readBeforeSending: unread("readBeforeSending"),
 		...ownerEntry({ ...fields, current, requestNow: door.requestNow }),

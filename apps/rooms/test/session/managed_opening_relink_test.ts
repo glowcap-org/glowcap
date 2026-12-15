@@ -11,6 +11,7 @@ import { ConversationOpening, LEAVE_ATTEMPTS, LEAVE_BACKOFF_MS } from "../../web
 import type { ManagedLink } from "../../web/ui/session/managed/link.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
+import { verdictRefusal } from "../../web/ui/session/managed/effects_link.ts";
 
 function joined() {
 	const read = snapshot();
@@ -104,3 +105,25 @@ Deno.test("a departure refused for a reason that does not clear with time ends a
 	assertEquals(sent.length, 1, "one try, no wait");
 	assertEquals(notices.map((notice) => notice.source), [managedSessionText.leaveUnfinished]);
 });
+
+for (const verdict of ["result-expired", "receipt-lost"] as const) {
+	Deno.test(`a held departure whose receipt left the session as ${verdict} ${verdict === "receipt-lost" ? "goes out again once the read finds the room" : "is done"}`, async () => {
+		const { session, sent, done } = leaving(["lost"], [true]);
+		const asked: string[] = [];
+		// The lost departure is held, and the session no longer holds its receipt.
+		Object.defineProperty(session, "pending", { get: () => asked.length === 0 ? sent : [] });
+		session.completeOperation = (id: string) => {
+			asked.push(id);
+			return verdict === "result-expired" ? Promise.resolve(true) : Promise.reject(verdictRefusal(verdict));
+		};
+		const opening = new ConversationOpening(session);
+		await opening.acquired("room");
+		opening.abort();
+		await opening.drain();
+		assertEquals(asked, [sent[0]], "the held departure is completed, not sent again blind");
+		assertEquals(
+			[sent.length, new Set(sent).size, done],
+			verdict === "result-expired" ? [1, 1, []] : [2, 1, [sent[0]]],
+		);
+	});
+}
