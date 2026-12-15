@@ -163,7 +163,8 @@ fn a_form_of_two_questions_asks_them_in_turn_and_answers_once() {
 }
 
 /// A question that takes several of its choices answers with the one pick
-/// in an array, and a yes-or-no field answers `true` or `false`.
+/// in an array, and with its written-only value in an array when the answer
+/// is only written. A yes-or-no field answers `true` or `false`.
 #[test]
 fn a_multi_select_answers_an_array_and_a_yes_or_no_a_boolean() {
 	let mut asked = asked(Permission::Full);
@@ -171,7 +172,7 @@ fn a_multi_select_answers_an_array_and_a_yes_or_no_a_boolean() {
 		"question_0": {"type": "array", "title": "Toppings",
 			"items": {"anyOf": [{"const": "Cheese", "title": "Cheese"}, {"const": "Basil", "title": "Basil"}]}},
 	}}});
-	let out = request(&mut asked, 1, "elicitation/create", several);
+	let out = request(&mut asked, 1, "elicitation/create", several.clone());
 	let shown = question("Which toppings?\n\nToppings", &["Cheese", "Basil"], false);
 	assert_eq!(acts(out), [ask("0", shown)]);
 	assert_eq!(
@@ -179,18 +180,39 @@ fn a_multi_select_answers_an_array_and_a_yes_or_no_a_boolean() {
 		[accepted(1, json!({"question_0": ["Basil"]}))]
 	);
 
+	let mut other = several;
+	let properties = &mut other["requestedSchema"]["properties"];
+	properties["question_0_custom"] = json!({"type": "string", "title": "Other"});
+	properties["question_0"]["_meta"] = json!({});
+	assert!(form::name_written_answer(
+		&mut properties["question_0"],
+		"question_0_custom"
+	));
+	assert!(form::name_written_only_choice(
+		&mut properties["question_0"],
+		"Something else"
+	));
+	request(&mut asked, 4, "elicitation/create", other);
+	assert_eq!(
+		parsed(&asked.answer("1", Some(written("Olives")))),
+		[accepted(
+			4,
+			json!({"question_0": ["Something else"], "question_0_custom": "Olives"})
+		)]
+	);
+
 	let yes_or_no = json!({"message": "Proceed?", "requestedSchema": {"type": "object", "properties": {
 		"go": {"type": "boolean"},
 	}}});
 	let out = request(&mut asked, 2, "elicitation/create", yes_or_no.clone());
-	assert_eq!(acts(out), [ask("1", question("Proceed?", &["Yes", "No"], false))]);
+	assert_eq!(acts(out), [ask("2", question("Proceed?", &["Yes", "No"], false))]);
 	assert_eq!(
-		parsed(&asked.answer("1", Some(pick(0)))),
+		parsed(&asked.answer("2", Some(pick(0)))),
 		[accepted(2, json!({"go": true}))]
 	);
 	request(&mut asked, 3, "elicitation/create", yes_or_no);
 	assert_eq!(
-		parsed(&asked.answer("2", Some(pick(1)))),
+		parsed(&asked.answer("3", Some(pick(1)))),
 		[accepted(3, json!({"go": false}))]
 	);
 }
@@ -307,7 +329,8 @@ fn a_form_without_a_named_written_answer_is_asked_field_by_field() {
 /// Codex's question asks its own words with its described options and a
 /// written answer. A pick answers the choice, a written answer goes in the
 /// note, and a written answer alone gives the choice the option the adapter
-/// offers for the note.
+/// offers for the note. An answer with neither declines the form, so the
+/// choice never takes that option by itself.
 #[test]
 fn a_recorded_codex_question_asks_once_and_takes_a_pick_or_a_written_answer() {
 	let shown = || {
@@ -339,6 +362,10 @@ fn a_recorded_codex_question_asks_once_and_takes_a_pick_or_a_written_answer() {
 		assert_eq!(parsed(&out), [accepted(0, content)]);
 		assert_eq!(acts(out), [settled("0", Some(answer))]);
 	}
+	let mut asked = asked(Permission::Full);
+	request(&mut asked, 0, "elicitation/create", codex_recorded());
+	let out = asked.answer("0", Some(written("")));
+	assert_eq!(parsed(&out), [result(0, json!({"action": "decline"}))]);
 }
 
 /// A Codex form of two questions asks each in its own words, one after the
