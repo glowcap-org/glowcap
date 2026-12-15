@@ -54,7 +54,7 @@ fn fenced(text: &str) -> Option<&str> {
 	let body = text.strip_suffix('\n').unwrap_or(text);
 	let (opening, rest) = body.split_once('\n')?;
 	let ticks = backticks(opening);
-	let info = opening[ticks..].trim();
+	let info = opening.trim_start_matches('`').trim();
 	if ticks < 3 || info.contains('`') || info.contains(char::is_whitespace) {
 		return None;
 	}

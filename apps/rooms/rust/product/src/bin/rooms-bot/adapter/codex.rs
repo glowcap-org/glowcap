@@ -61,11 +61,9 @@ pub fn failure_kind(error: &Value) -> Option<&'static str> {
 /// The number after the first `status` in `message` that one follows, past
 /// an optional `:` and spaces.
 fn status(message: &str) -> Option<u64> {
-	message.match_indices("status").find_map(|(at, word)| {
-		let rest = &message[at + word.len()..];
+	message.split("status").skip(1).find_map(|rest| {
 		let rest = rest.strip_prefix(':').unwrap_or(rest).trim_start_matches(' ');
-		let digits = &rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())];
-		digits.parse().ok()
+		rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
 	})
 }
 
