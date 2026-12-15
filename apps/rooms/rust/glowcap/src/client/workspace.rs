@@ -419,6 +419,12 @@ impl<D: Deadline> Command<D> {
 	pub fn canonical(&self) -> &str {
 		&self.canonical
 	}
+	/// Whether this is a local command (`observer::local`), whose receipt
+	/// settles at admission with result `null` and nothing retained, except
+	/// turning history off, whose receipt settles once erasure ends.
+	pub fn local(&self) -> bool {
+		observer::local(&self.canonical)
+	}
 	pub async fn submit(&self) -> Result<EffectStatus, Error> {
 		if let Some(sources) = &self._sources {
 			// Once delivery may start, the receiver's exact actor roots own the

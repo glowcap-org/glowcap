@@ -133,6 +133,9 @@ export class ManagedOperation {
 	#closed = false;
 	#acquired = false;
 	#committed = false;
+	/** The request's command is local (`RoomsManagedCommand.local`), read once
+	 * because a rebind keeps the same receipt. */
+	readonly #local: boolean;
 	#receiving: Promise<void> | null = null;
 	#receiveFailure: { error: unknown } | null = null;
 	/** When a release of this receipt stops asking (`releaseReceipt`), while a
@@ -151,6 +154,7 @@ export class ManagedOperation {
 		this.id = id;
 		this.#request = request;
 		this.#stamp = stampOf(link);
+		this.#local = request.local;
 		if (status != null) this.observeStatus(status);
 	}
 	get request(): RoomsManagedCommand | RoomsManagedRecoveredEffect {
@@ -200,7 +204,15 @@ export class ManagedOperation {
 	observeStatus(status: string): void {
 		if (status === "committed") this.#committed = true;
 	}
+	/** Whether the page holds the session's whole answer for this receipt. A
+	 * local command known committed has result `null` and retains nothing,
+	 * so its status and result come from here and its receipt is never read
+	 * back. The session may already have let that receipt go. */
+	get answered(): boolean {
+		return this.#committed && this.#local;
+	}
 	async status(): Promise<string> {
+		if (this.answered) return "committed";
 		const request = this.#request;
 		try {
 			const status = await request.status();
@@ -216,6 +228,7 @@ export class ManagedOperation {
 			: new ResultAcquisitionError(result, error, stage);
 	}
 	async result(): Promise<unknown> {
+		if (this.answered) return null;
 		try {
 			const result = await readResult(this.#request);
 			this.#committed = true;

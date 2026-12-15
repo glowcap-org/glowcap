@@ -269,6 +269,7 @@ export function request(
 ): RoomsManagedCommand {
 	const unexpected = (call: string) => () => Promise.reject(new Error(`this fake command does not answer ${call}`));
 	return {
+		local: false,
 		submit,
 		status,
 		originalIntent: () => intent,

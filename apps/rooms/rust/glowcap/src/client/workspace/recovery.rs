@@ -141,6 +141,12 @@ impl<D: Deadline> RecoveredEffect<D> {
 	pub fn canonical(&self) -> &str {
 		&self.canonical
 	}
+	/// Whether this is a local command (`observer::local`), whose receipt
+	/// settles at admission with result `null` and nothing retained, except
+	/// turning history off, whose receipt settles once erasure ends.
+	pub fn local(&self) -> bool {
+		super::observer::local(&self.canonical)
+	}
 	pub fn operation(&self) -> &str {
 		&self.operation
 	}
