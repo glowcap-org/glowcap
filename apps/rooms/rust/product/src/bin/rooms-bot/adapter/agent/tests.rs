@@ -287,22 +287,24 @@ fn an_opening_the_agent_cannot_serve_is_refused_without_starting_the_harness() {
 	assert_eq!(lines(&turned)[0]["error"]["code"], rpc::RESOURCE_NOT_FOUND);
 }
 
-/// A prompt the harness takes is echoed and answered by its message id, and
-/// work that begins reports running once. A second prompt joins the work.
+/// A prompt the harness takes is answered with its message id and then
+/// echoed under that id, and work that begins reports running once. A
+/// second prompt joins the work.
 #[test]
-fn a_taken_prompt_is_echoed_answered_and_runs() {
+fn a_taken_prompt_is_answered_echoed_and_runs() {
 	let mut agent = opened(None);
 	agent.client(&prompt(5, "first"));
 	assert_eq!(agent.plug.prompts, [(1, "first".to_owned())]);
 	let answered = harness(&mut agent, [Event::Taken(1), Event::Working]);
-	assert_eq!(answered[0]["params"]["update"]["sessionUpdate"], "user_message");
 	assert_eq!(
-		answered[0]["params"]["update"]["content"],
-		json!([{"type": "text", "text": "first"}])
+		answered[0],
+		json!({"jsonrpc": "2.0", "id": 5, "result": {"messageId": "u1"}}),
+		"the answer names the message before its echo"
 	);
 	assert_eq!(
-		answered[1],
-		json!({"jsonrpc": "2.0", "id": 5, "result": {"messageId": "u1"}})
+		answered[1]["params"]["update"],
+		json!({"sessionUpdate": "user_message", "messageId": "u1",
+			"content": [{"type": "text", "text": "first"}]})
 	);
 	assert_eq!(
 		answered[2]["params"]["update"],
@@ -317,7 +319,8 @@ fn a_taken_prompt_is_echoed_answered_and_runs() {
 	);
 	agent.client(&steer);
 	let answered = harness(&mut agent, [Event::Taken(2)]);
-	assert_eq!(answered[1]["result"]["messageId"], "u2");
+	assert_eq!(answered[0]["result"]["messageId"], "u2");
+	assert_eq!(answered[1]["params"]["update"]["messageId"], "u2");
 	assert_eq!(answered.len(), 2);
 
 	let idle = harness(&mut agent, [Event::Idle(Stop::EndTurn)]);

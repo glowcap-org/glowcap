@@ -111,17 +111,18 @@ impl Client {
 	/// and a steer the work ends before taking starts the next work. A prompt
 	/// carries no idempotency key: a run tried again runs a new adapter
 	/// process, after the work of the last try ended unfinished, so the
-	/// prompt is meant to go in again.
+	/// prompt is meant to go in again. What is held goes out when the session
+	/// opens, when words are said, when the adapter answers a prompt, and
+	/// when work ends.
 	fn send(&mut self, out: &mut Exchanged) {
 		let Stage::Open(open) = &mut self.stage else {
 			return;
 		};
 		while let Some(text) = self.held.front() {
-			// Shared work starts after unrelated foreground goes idle. Keep one
-			// insertion awaiting its reply so candidate echoes have one owner.
-			if self.work.separate_audiences
-				&& (open.foreground_is_unrelated() || !open.inserting.is_empty() || open.has_deferred())
-			{
+			// A shared session waits while foreground work no prompt of this
+			// run joined goes on, so another conversation's work takes none
+			// of this turn's prompts.
+			if self.work.separate_audiences && open.foreground_is_unrelated() {
 				return;
 			}
 			let quiet = open.quiet();
@@ -167,9 +168,7 @@ impl Client {
 						Some((kind, detail)) => return self.turn_failed(kind, detail, out),
 					}
 				}
-				if !self.work.separate_audiences {
-					self.send(out);
-				}
+				self.send(out);
 			}
 			state => open.busy = busy_after(state, open.busy),
 		}
@@ -279,32 +278,16 @@ impl Thread for Client {
 		out.lines
 	}
 
+	/// An edit that waits for its diff begins before anything else the
+	/// adapter wrote after it.
 	fn read(&mut self, line: &str) -> Exchanged {
 		let parsed = lines::parse(line);
-		let deferred = match (&mut self.stage, &parsed) {
-			(Stage::Open(open), Some(frame)) if self.work.separate_audiences => open.defer_audience(line, frame),
-			_ => Ok(false),
-		};
-		let mut out = match deferred {
-			Ok(true) => Exchanged::default(),
-			Ok(false) => self.read_now(line, parsed),
-			Err(detail) => {
-				let mut out = Exchanged::default();
-				self.fail(FailureKind::Crash, detail.into(), &mut out);
-				return out;
-			}
-		};
-		if let Stage::Open(open) = &mut self.stage
-			&& open.ready_to_replay()
-		{
-			let deferred = open.deferred();
-			self.replay(deferred, &mut out);
-		}
-		// Shared state and insertion replies can release another prompt after
-		// all deferred frames have been applied in the provider's order.
-		if self.work.separate_audiences {
-			self.send(&mut out);
-		}
+		let before = parsed
+			.as_ref()
+			.map(|message| self.work.before(message))
+			.unwrap_or_default();
+		let mut out = run::read(self, line, parsed);
+		out.signals.splice(0..0, before);
 		out
 	}
 
@@ -345,10 +328,8 @@ impl Thread for Client {
 		let cancel = open
 			.drop_turn(self.work.separate_audiences)
 			.then(|| cancel(&open.session));
-		let deferred = open.deferred();
 		let mut out = self.asked.cancel();
 		out.lines.splice(0..0, cancel);
-		self.replay(deferred, &mut out);
 		Some(out)
 	}
 
@@ -434,8 +415,7 @@ impl Client {
 				}
 				self.stage = Stage::Open(open);
 				match inserted {
-					Ok(Some(_)) if !self.work.separate_audiences => self.send(out),
-					Ok(Some(_)) => {}
+					Ok(Some(_)) => self.send(out),
 					Ok(None) => {
 						let detail = "the adapter inserted a prompt with no message id".to_owned();
 						self.fail(FailureKind::Crash, detail, out);
@@ -513,12 +493,11 @@ impl Client {
 			}
 			(Stage::Open(_), Some(state)) => self.reported(state, update, out),
 			(Stage::Open(open), None) => {
-				// The ACP insertion response and echo agree by message ID.
-				// An optional work-origin tag cannot replace that handshake.
+				// The prompt's answer names the message its echo carries. An
+				// optional work-origin tag cannot replace that handshake.
 				let echo = matches!(kind, Some("user_message" | "user_message_chunk"));
-				let allow_unanswered = !self.work.separate_audiences;
 				if let (true, Some(message)) = (echo, lines::str_at(update, "/messageId"))
-					&& open.note_echo(message, allow_unanswered)
+					&& open.note_echo(message)
 				{
 					self.work.restart();
 				}

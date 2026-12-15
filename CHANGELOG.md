@@ -37,6 +37,7 @@ Releases before 0.1.7 are in the
 - The Rooms page writes each new **Browser trouble** entry to the browser console as a warning, so a failure's reason shows there without the operations page open.
 - `zig build rooms-dev` runs its bots with `-Ddev-bot=scripted` by default: the scripted agent of the bot's tests, run through the bot's own adapter as every other agent is. A command that named the earlier stand-in agent passes `-Ddev-bot=scripted`.
 - When a Rooms bot's agent resumes a conversation as a different session, the bot answers that the agent lost this conversation's history and starts a new session at the next message. A bot with `--session-scope bot` keeps its saved session, and the turn gives up and asks you to have the bot operator check it. Before, the bot read the change as a crash and tried the turn once more in a new session.
+- A Rooms bot's ACP adapter answers `session/prompt` with the prompt's message ID before it echoes the prompt as a user message of that ID. Rooms reads an echo whose ID no answer named as the agent's own message, which joins no turn. An adapter that echoed first must answer first. [Requests and updates in a shared workspace](docs/rooms/acp-conformance.md#requests-and-updates-in-a-shared-workspace)
 - A setting a member changes in a Rooms bot's session while the agent exits answers `The agent did not confirm whether the setting changed.`, because the agent may have taken the change. Before, the bot answered `The agent refused the change.`
 
 ### Fixed
