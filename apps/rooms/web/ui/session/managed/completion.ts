@@ -148,6 +148,8 @@ async function completeOnce(
 		completion.kind === "line"
 			? new CompletedLine(completion.result, operation.acquired ? recipe.line : undefined)
 			: result;
+	// A local command lands nothing in the workspace beyond its own commit.
+	if (operation.answered) return completed();
 	if (operation.acquired || await during("effect-adopted", result, operation.request.adopted())) {
 		await refreshed(session);
 		return completed();

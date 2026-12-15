@@ -69,6 +69,13 @@ impl RoomsManagedRecoveredEffect {
 	pub fn original_intent(&self) -> core::result::Result<JsValue, JsValue> {
 		json(self.effect.canonical()).map_err(|error| js_error(&error))
 	}
+	/// Whether this receipt's command is local: once it reads `committed`,
+	/// its result is `null` and it retains nothing, so the page has its whole
+	/// answer and asks the session nothing more about it.
+	#[wasm_bindgen(getter)]
+	pub fn local(&self) -> bool {
+		self.effect.local()
+	}
 	pub fn status(&self) -> js_sys::Promise {
 		let effect = self.effect.clone();
 		self.driver.submit(0, move |_| async move {
@@ -163,6 +170,13 @@ impl RoomsManagedCommand {
 	#[wasm_bindgen(js_name = originalIntent)]
 	pub fn original_intent(&self) -> core::result::Result<JsValue, JsValue> {
 		json(self.command.canonical()).map_err(|error| js_error(&error))
+	}
+	/// Whether this receipt's command is local: once it reads `committed`,
+	/// its result is `null` and it retains nothing, so the page has its whole
+	/// answer and asks the session nothing more about it.
+	#[wasm_bindgen(getter)]
+	pub fn local(&self) -> bool {
+		self.command.local()
 	}
 	/// Give this command's receipt back for good, resolving to the session's
 	/// word as a recovered receipt's `release` does. The page calls it once

@@ -482,6 +482,7 @@ export class ManagedEffects {
 			await this.readNow();
 			throw new WorkspaceConflict();
 		}
+		pending.observeStatus(admitted.status);
 		record.lifecycle.phase = "settling";
 		return pending;
 	}
@@ -534,6 +535,8 @@ export class ManagedEffects {
 	async #resume(operation: string): Promise<ManagedOperation> {
 		const record = this.#record(operation);
 		const request = record.operation;
+		// An answered receipt has nothing left to look up, over this link or a new one.
+		if (request?.answered) return await this.#settle(request);
 		if (request != null && !this.environment.isCurrent(request.stamp)) {
 			return await this.#settle(await rehome(this, request));
 		}
