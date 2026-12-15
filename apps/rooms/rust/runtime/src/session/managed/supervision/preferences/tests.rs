@@ -124,6 +124,7 @@ async fn inspect() {
 	let (_retry, retrying) = watch::channel(0);
 	let mut worker = Worker {
 		writer: owner.state.writer.clone(),
+		awaited: owner.state.awaited.clone(),
 		budget: Rc::downgrade(&owner.state.memberships),
 		lease: Some(Lease::Room(key())),
 		inbox,

@@ -2,7 +2,7 @@
 //! intent. A submitted command and a recovered receipt borrow the same four
 //! fields, so they ask the receipt the same questions in one place. Only the
 //! sentence naming a silent receipt differs between them.
-use super::results::observed;
+use super::results::effect_result;
 use super::{Caller, Deadline, EffectStatus, Error, Release};
 use glowcap::{Argument, Ref, loam};
 use rooms_application::{content::session::local, session::command::Route};
@@ -96,7 +96,7 @@ impl<D: Deadline> EffectObserver<'_, D> {
 				unanswered,
 			)
 			.await
-			.and_then(observed)
+			.and_then(effect_result)
 	}
 }
 

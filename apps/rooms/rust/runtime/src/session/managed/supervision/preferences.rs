@@ -2,6 +2,7 @@
 //! membership's exact source. One bounded pending command survives interruption.
 //! An acknowledged value is never redispatched on unrelated workspace changes.
 use super::*;
+use crate::session::managed::awaited::Sent;
 use rooms_application::{
 	content::session::requirements,
 	room::profile::MemberProfile,
@@ -17,6 +18,12 @@ enum Preference {
 	Standing(String),
 	Profile(MemberProfile),
 }
+/// The one submitted change and the command that carries it, with the
+/// session's wait on its receipt. Dropping this value ends the wait.
+struct Pending<P> {
+	preference: Preference,
+	sent: Rc<Sent<Command<P>>>,
+}
 /// Retain the acknowledged bounded preferences and at most one submitted change.
 /// Forgetting either would resend
 /// unchanged preferences or replace an uncertain operation with newer intent.
@@ -27,7 +34,14 @@ pub(super) struct Preferences<P> {
 	away: String,
 	profile: MemberProfile,
 	generation: u64,
-	pending: Option<(Preference, Rc<Command<P>>)>,
+	pending: Option<Pending<P>>,
+}
+impl<P> Preferences<P> {
+	/// Forget the pending change once its worker reads no receipt again, which
+	/// ends the session's wait on that receipt.
+	pub(super) fn abandon(&mut self) {
+		self.pending = None;
+	}
 }
 impl<P> Default for Preferences<P> {
 	fn default() -> Self {
@@ -155,26 +169,25 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					.generation
 					.checked_add(1)
 					.ok_or_else(|| Error::exhausted("preference operation space exhausted"))?;
+				let id = format!("{operation}:preference:{}", self.preferences.generation);
 				let command = self
 					.workspace
-					.prepare_command(
-						&format!("{operation}:preference:{}", self.preferences.generation),
-						snapshot.revision,
-						verb,
-						&args,
-					)
+					.prepare_command(&id, snapshot.revision, verb, &args)
 					.await
 					.map_err(Error::from)?;
-				self.preferences.pending = Some((preference, Rc::new(command)));
+				self.preferences.pending = Some(Pending {
+					preference,
+					sent: Rc::new(Sent::new(command, self.awaited.wait(&id))),
+				});
 			}
-			let command = self
+			let sent = self
 				.preferences
 				.pending
 				.as_ref()
 				.ok_or_else(|| Error::closed("preference command is not retained"))?
-				.1
+				.sent
 				.clone();
-			self.submission.get_or_insert_with(|| command.start_submission());
+			self.submission.get_or_insert_with(|| sent.command().start_submission());
 			let admitted = loop {
 				let outcome = tokio::select! {
 					biased;
@@ -192,7 +205,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 						if !self.failed(Error::from(failure)).await? {
 							return Ok(false);
 						}
-						self.submission = Some(command.start_submission());
+						self.submission = Some(sent.command().start_submission());
 					}
 					None => {
 						if !self
@@ -214,7 +227,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			}
 			loop {
 				let Some(status) = self
-					.stage(|| async { command.status().await.map_err(Error::from) })
+					.stage(|| async { sent.status().await.map_err(Error::from) })
 					.await?
 				else {
 					return Ok(false);
@@ -223,19 +236,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					EffectStatus::Committed => break,
 					EffectStatus::Unsent => {
 						// Confirmed absence permits a new command, but never a
-						// replay of this obsolete preference. Keep its terminal
-						// receipt in the bounded recovery window and reread intent
-						// after the existing worker's cancellable cooldown.
-						let failure = command
+						// replay of this obsolete preference. Forgetting it ends
+						// the wait on its terminal receipt, which then leaves the
+						// replay window in its turn. Intent is read again after
+						// the worker's cancellable cooldown.
+						let failure = sent
 							.result()
 							.await
 							.err()
 							.map(Error::from)
 							.unwrap_or_else(|| Error::uncertain("Room preference was not sent"));
+						drop(sent);
+						self.preferences.pending.take();
 						if !self.failed(failure).await? {
 							return Ok(false);
 						}
-						self.preferences.pending.take();
 						self.ready.send_replace(self.live.then_some(Ok(())));
 						continue 'intent;
 					}
@@ -261,7 +276,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 				.pending
 				.take()
 				.ok_or_else(|| Error::closed("confirmed room preference is not retained"))?
-				.0
+				.preference
 			{
 				Preference::Standing(value) => self.preferences.away = value,
 				Preference::Profile(value) => self.preferences.profile = value,

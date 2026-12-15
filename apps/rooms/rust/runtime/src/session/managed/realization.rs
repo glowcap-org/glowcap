@@ -62,6 +62,12 @@ pub struct Operation<P> {
 	command: Command<P>,
 	selection: Selection,
 }
+/// A sender waiting on an operation's receipt reads it as its command.
+impl<P> core::borrow::Borrow<Command<P>> for Operation<P> {
+	fn borrow(&self) -> &Command<P> {
+		&self.command
+	}
+}
 impl<P> core::ops::Deref for Operation<P> {
 	type Target = Command<P>;
 	fn deref(&self) -> &Self::Target {

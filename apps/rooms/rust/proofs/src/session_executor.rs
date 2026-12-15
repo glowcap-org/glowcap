@@ -11,6 +11,7 @@ mod admission;
 mod agent_kinds;
 mod archive_readers;
 mod authority_retirement;
+mod awaited_receipts;
 mod bridge;
 #[cfg(target_arch = "wasm32")]
 mod browser;

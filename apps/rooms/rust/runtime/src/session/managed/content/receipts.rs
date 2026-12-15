@@ -17,6 +17,101 @@ pub(in crate::session::managed) fn status<R: custody::References>(
 		.into(),
 	)
 }
+/// What `effect-result` answers for `outcome` apart from its retained fields:
+/// a refused or unknown outcome's status and reason, or a committed result's
+/// data. An outcome with no result answers none.
+fn reply<R: custody::References>(outcome: &Outcome<R>) -> Result<Option<Argument>> {
+	Ok(match outcome {
+		Outcome::Unknown { reason } | Outcome::Refused { reason } => {
+			let status = if matches!(outcome, Outcome::Refused { .. }) {
+				"refused"
+			} else {
+				"unknown"
+			};
+			Some(Argument::List(vec![
+				status.into(),
+				reason
+					.text()
+					.as_str()
+					.ok_or_else(|| loam::refusal("invalid failure text"))?
+					.into(),
+			]))
+		}
+		Outcome::Committed { result, .. } => Some(Argument::String(
+			result
+				.text()
+				.as_str()
+				.ok_or_else(|| loam::refusal("invalid result text"))?
+				.into(),
+		)),
+		Outcome::Unresolved | Outcome::KnownAbsent => None,
+	})
+}
+/// What `effect-result` answers for `outcome`, with any retained fields
+/// disclosed from the pages that hold them.
+fn disclose(
+	outcome: &Outcome<records::Metadata>,
+	call: &mut Call<'_>,
+	input: Invocation<'_>,
+) -> Result<Option<Argument>> {
+	let Some(data) = reply(outcome)? else {
+		return Ok(None);
+	};
+	let Outcome::Committed { retained, .. } = outcome else {
+		return Ok(Some(data));
+	};
+	if retained.as_slice().is_empty() {
+		return Ok(Some(data));
+	}
+	let fields = retained
+		.as_slice()
+		.iter()
+		// Entrances and operations connections stay private. A client imports
+		// the coordinate and invokes it through a new admitted command receipt.
+		.filter(|field| {
+			!matches!(
+				field.borrowed().coordinate().role,
+				custody::Role::AcceptedAccess
+					| custody::Role::IrcConnection
+					| custody::Role::DirectAccess
+					| custody::Role::DirectoryName
+			)
+		})
+		.map(|field| {
+			let held = field.borrowed();
+			let location = records::location(&held);
+			let page = input
+				.graph
+				.and_then(|pages| pages.get(location.page.checked_sub(1)?))
+				.ok_or_else(|| loam::refusal("invalid result page"))?;
+			Ok(Argument::List(vec![
+				serde_json::to_string(&held.coordinate())
+					.map_err(|_| loam::refusal("invalid result coordinate"))?
+					.into(),
+				call.disclose_page(page, location.field, false)?,
+			]))
+		})
+		.collect::<Result<Vec<_>>>()?;
+	Ok(Some(Argument::List(vec![data, Argument::List(fields)])))
+}
+/// What `effect-status` and `effect-result` answer for `receipt`, kept for a
+/// sender inside the session that still waits on it after it left the replay
+/// window. Only a settled receipt can leave, and nothing it answers changes
+/// after it leaves, so the answer holds whether or not the eviction commits.
+/// Its status reads no executor, because only an unresolved receipt's status
+/// depends on one. A committed result that retains fields has no recorded
+/// result, because `effect-result` discloses those fields from the page the
+/// receipt held.
+pub(in crate::session::managed) fn left<R: custody::References>(
+	receipt: &custody::EffectReceipt<R>,
+) -> Result<crate::session::managed::awaited::Answer> {
+	let status = status(receipt, false);
+	let result = match &receipt.outcome {
+		Outcome::Committed { retained, .. } if !retained.as_slice().is_empty() => None,
+		outcome => Some(reply(outcome)?.unwrap_or_else(|| status.clone())),
+	};
+	Ok(crate::session::managed::awaited::Answer { status, result })
+}
 pub(super) fn location(
 	record: &MetadataRecord,
 	id: &rooms_application::session::state::OperationId,
@@ -402,7 +497,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 					.map_err(|_| refuse("original source and intent required"))?
 					.ok_or_else(|| refuse("unknown effect"))?;
 				let running = text(&input.args[0])?;
-				Ok(results::disclose(&receipt.outcome, call, input)?
+				Ok(disclose(&receipt.outcome, call, input)?
 					.unwrap_or_else(|| status(receipt, owner.receipt_running(running, &record))))
 			}
 			"settle-effect" => {
@@ -496,3 +591,5 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 		}
 	}
 }
+#[cfg(test)]
+mod tests;

@@ -7,10 +7,11 @@ use glowcap::{Argument, Result, loam};
 use rooms_application::content::session::{custody, records, workspace::Intent};
 use std::rc::Rc;
 
-/// Preserve the receipt's diagnostic after the C callback boundary, which
-/// carries only an application refusal code. Move the received reason into
-/// the error. No secondary diagnostic string or capability lookup is needed.
-pub(super) fn observed(value: Argument) -> core::result::Result<Argument, Error> {
+/// Read an `effect-result` reply. A refused or unknown outcome becomes its
+/// typed error carrying the received reason, because the C callback boundary
+/// carries only an application refusal code. Any other reply is the result.
+/// No secondary diagnostic string or capability lookup is needed.
+pub fn effect_result(value: Argument) -> core::result::Result<Argument, Error> {
 	match value {
 		Argument::List(mut values)
 			if matches!(values.first().and_then(Argument::as_str), Some("unknown" | "refused")) =>

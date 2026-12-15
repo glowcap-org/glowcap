@@ -1,7 +1,8 @@
 //! Exporter loss retires the exact saved DM, including failed startup and expiry.
+use super::membership_standing::command;
 use super::*;
 use rooms_application::content::session::workspace::{self, Conversation};
-use rooms_glowcap::client::workspace::Workspace;
+use rooms_glowcap::client::workspace::{EffectStatus, Workspace};
 
 #[derive(Clone, Copy)]
 enum Boundary {
@@ -9,6 +10,7 @@ enum Boundary {
 	FailedReady,
 	PausedExpiry,
 	QueryPressure,
+	AdmissionBurst,
 }
 
 #[tokio::test]
@@ -29,6 +31,11 @@ async fn direct_exporter_loss_survives_a_refused_workspace_expiry() {
 #[tokio::test]
 async fn direct_retirement_is_independent_of_public_query_debt() {
 	run(Boundary::QueryPressure).await;
+}
+
+#[tokio::test]
+async fn direct_readiness_reads_its_admission_after_a_burst_of_local_commands() {
+	run(Boundary::AdmissionBurst).await;
 }
 
 async fn run(boundary: Boundary) {
@@ -82,7 +89,14 @@ async fn run(boundary: Boundary) {
 					)
 					.unwrap();
 			}
-			let mut attachment = store.attach(&host, vec![owner.registration()]).unwrap();
+			// Every boundary wraps its content in `HoldStatus`, which is inert unless held.
+			let held = Rc::new(Cell::new(matches!(boundary, Boundary::AdmissionBurst)));
+			let mut content = owner.registration();
+			content.content = Box::new(super::awaited_receipts::HoldStatus {
+				inner: content.content,
+				held: held.clone(),
+			});
+			let mut attachment = store.attach(&host, vec![content]).unwrap();
 			environment::start_live(&attachment, None, 64).await;
 			let (root, root_control) = environment::restore(&attachment, resource).await;
 			owner.bind(root.clone(), root_control).unwrap();
@@ -193,12 +207,21 @@ async fn run(boundary: Boundary) {
 			let Conversation::Direct(row) = &intent.conversations.as_slice()[0] else {
 				unreachable!()
 			};
+			let burst = Workspace::local(host.clone(), platform.clone(), source.clone());
+			let earlier = if matches!(boundary, Boundary::AdmissionBurst) {
+				super::awaited_receipts::operations(&burst).await
+			} else {
+				Vec::new()
+			};
 			let mut membership = owner
 				.supervise_direct(row, &mut realization::Entropy::seeded(193), |_, _, _, _| {
 					Ok(Argument::Void)
 				})
 				.await
 				.unwrap();
+			if matches!(boundary, Boundary::AdmissionBurst) {
+				admission(&burst, &membership, &held, &earlier, "sibling").await;
+			}
 			let readiness = membership.ready().await;
 			assert_eq!(
 				readiness.is_err(),
@@ -267,4 +290,68 @@ async fn run(boundary: Boundary) {
 		.expect("direct lifetime has bounded progress");
 	})
 	.await;
+}
+
+/// A membership's own admission settles committed with nothing retained, and
+/// enough local commands to push its receipt out of the replay window follow
+/// before the worker reads it back. The worker still learns it committed and
+/// becomes ready. Status reads start held, `earlier` lists the operations
+/// from before the worker started, and `conversation` takes the drafts.
+///
+/// The admission is the one receipt that appears after `earlier`: until it
+/// reads its admission back, a direct worker sends nothing else through this
+/// source, and the scenario sends nothing until the admission settles. The
+/// scenario asserts that exactly one new receipt appeared.
+async fn admission(
+	workspace: &Workspace<Platform>,
+	membership: &managed::Membership<Platform>,
+	held: &Cell<bool>,
+	earlier: &[String],
+	conversation: &str,
+) {
+	assert!(held.get(), "the worker must not read its admission before the burst");
+	let appeared = environment::within(2_000, async {
+		loop {
+			let appeared: Vec<_> = workspace
+				.effects()
+				.await
+				.unwrap()
+				.into_iter()
+				.filter(|entry| !earlier.contains(&entry.operation))
+				.collect();
+			if appeared.iter().any(|entry| entry.status == EffectStatus::Committed) {
+				break appeared;
+			}
+			environment::yield_turn().await;
+		}
+	})
+	.await
+	.expect("the admission did not settle");
+	let [admission] = appeared.as_slice() else {
+		panic!("one new receipt appeared, not {}", appeared.len());
+	};
+	for number in 0..custody::MAX_EFFECTS {
+		let draft = format!("draft {number}");
+		command(workspace, 40 + number, "setDraft", &[conversation, &draft]).await;
+	}
+	assert!(
+		!super::awaited_receipts::operations(workspace)
+			.await
+			.contains(&admission.operation),
+		"the admission's receipt left the replay window"
+	);
+	held.set(false);
+	// The next change wakes the worker, which reads its admission back.
+	command(workspace, 40 + custody::MAX_EFFECTS, "setDraft", &[conversation, ""]).await;
+	assert!(
+		environment::within(2_000, async {
+			while !matches!(membership.status(), Some(Ok(()))) {
+				environment::yield_turn().await;
+			}
+		})
+		.await
+		.is_some(),
+		"the membership is not ready: {:?}",
+		membership.status()
+	);
 }

@@ -1,5 +1,6 @@
 //! Membership startup installs one callback, admits its effect and acquires the result.
 use super::*;
+use crate::session::managed::awaited::Sent;
 impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 	pub(super) async fn run(
 		&mut self,
@@ -72,8 +73,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		let mut attempt = 0;
 		let mut conflicts = 0;
 		let mut admission = operation.to_owned();
-		let command = 'admission: loop {
+		let sent = 'admission: loop {
 			budget.select_admission(operation, &admission)?;
+			// The worker reads this admission's receipt back after it settles,
+			// so the session keeps its answer if the receipt leaves first.
+			let awaiting = self.awaited.wait(&admission);
 			let Some(command) = self
 				.stage(|| async {
 					match &selected {
@@ -93,7 +97,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			else {
 				return Ok(());
 			};
-			self.submission = Some(command.start_submission());
+			let sent = Sent::new(command, awaiting);
+			self.submission = Some(sent.command().start_submission());
 			let admitted = loop {
 				let result = tokio::select! {
 					biased;
@@ -113,7 +118,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 						if !self.failed(Error::from(failure)).await? {
 							return Ok(());
 						}
-						self.submission = Some(command.start_submission());
+						self.submission = Some(sent.command().start_submission());
 					}
 					None => {
 						// Retry lends the same receiver. A deadline gives no evidence
@@ -141,23 +146,23 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			}
 			loop {
 				let Some(status) = self
-					.stage(|| async { command.status().await.map_err(Error::from) })
+					.stage(|| async { sent.status().await.map_err(Error::from) })
 					.await?
 				else {
 					return Ok(());
 				};
 				match status {
-					EffectStatus::Committed => break 'admission command,
+					EffectStatus::Committed => break 'admission sent,
 					EffectStatus::Unsent => {
 						// A terminal refusal proves no dispatch. Reuse this exact
 						// worker, selection and finite window for a fresh admission.
-						let failure = command
+						let failure = sent
 							.result()
 							.await
 							.err()
 							.map(Error::from)
 							.unwrap_or_else(|| Error::uncertain("Membership was not sent"));
-						drop(command);
+						drop(sent);
 						let occupied = matches!(target, Target::Directory { .. }) && failure.refused_nickname();
 						let advice = failure.admission_retry();
 						self.ready.send_replace(Some(Err(failure)));
@@ -217,11 +222,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					.stage(|| async {
 						match target {
 							Target::Direct => unreachable!("direct readiness returns no new authority"),
-							Target::Directory { name, .. } => source.acquire_registration(&command, *name).await,
+							Target::Directory { name, .. } => source.acquire_registration(sent.command(), *name).await,
 							Target::Room {
 								seat, subject, files, ..
 							} => {
-								let reply = command.result().await.map_err(Error::from)?;
+								let reply = sent.result().await.map_err(Error::from)?;
 								let Some([data, Argument::List(_)]) = reply.as_list() else {
 									return Err(Error::uncertain("Membership has no committed result"));
 								};
@@ -237,7 +242,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 								}
 								source
 									.acquire_membership(
-										&command,
+										sent.command(),
 										realization::MembershipDestinations {
 											seat: *seat,
 											subject: membership.subject.map(|_| *subject),
@@ -281,7 +286,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 				break;
 			}
 		}
-		drop(command);
+		drop(sent);
 		drop(permit);
 		self.live = true;
 		if !self.apply_preferences(operation, None).await? {

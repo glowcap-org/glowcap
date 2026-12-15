@@ -405,7 +405,7 @@ pub(in crate::session::managed) fn reserve<P: Tasks + Deadline + Clone + 'static
 	// A paused job whose receipt is settled pins that receipt for nothing, so
 	// it is retired before the window looks for a receipt to evict.
 	super::super::executor::retire_ended(owner, record.effects.as_slice());
-	effects::reserve(&mut record.effects, receipt, |operation| {
+	let left = effects::reserve(&mut record.effects, receipt, |operation| {
 		// Jobs are keyed by text, so an operation without scalar text has none.
 		operation
 			.text()
@@ -421,5 +421,19 @@ pub(in crate::session::managed) fn reserve<P: Tasks + Deadline + Clone + 'static
 		effects::Refusal::Unresolved => refuse("effect receipt is already held"),
 		effects::Refusal::Settled => refuse("a new effect receipt must be unresolved"),
 		effects::Refusal::Unknown => refuse("unknown effect"),
-	})
+	})?;
+	// A sender inside the session that waits on the receipt that left reads
+	// how it settled from the answer recorded here.
+	if let Some(left) = left
+		&& let Some(id) = left.operation.text().as_str()
+		&& owner.awaited.contains(id)
+	{
+		// tolerant: a receipt whose text cannot be answered leaves its sender
+		// reading `unknown effect`, as it would with no record, and never
+		// refuses the command that made room.
+		if let Ok(answer) = super::receipts::left(&left) {
+			owner.awaited.record(id, answer);
+		}
+	}
+	Ok(())
 }
