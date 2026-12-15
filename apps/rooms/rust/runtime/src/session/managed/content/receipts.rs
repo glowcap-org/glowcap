@@ -96,11 +96,12 @@ fn disclose(
 }
 /// What `effect-status` and `effect-result` answer for `receipt`, kept for a
 /// sender inside the session that still waits on it after it left the replay
-/// window. Only a settled receipt leaves, and a settled outcome never changes,
-/// so the answer holds whether or not the eviction commits. Its status reads
-/// no executor, because only an unresolved receipt's status depends on one. A
-/// committed result that retains fields has no recorded result, because
-/// `effect-result` discloses those fields from the page the receipt held.
+/// window. Only a settled receipt can leave, and nothing it answers changes
+/// after it leaves, so the answer holds whether or not the eviction commits.
+/// Its status reads no executor, because only an unresolved receipt's status
+/// depends on one. A committed result that retains fields has no recorded
+/// result, because `effect-result` discloses those fields from the page the
+/// receipt held.
 pub(in crate::session::managed) fn left<R: custody::References>(
 	receipt: &custody::EffectReceipt<R>,
 ) -> Result<crate::session::managed::awaited::Answer> {

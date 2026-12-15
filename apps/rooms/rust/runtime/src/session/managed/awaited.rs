@@ -75,9 +75,11 @@ impl Awaiting {
 
 /// A command a sender inside the session submits, held as `C` (the command
 /// itself, or an operation that borrows as one), with its wait on the
-/// command's receipt. Every read of how the command settled goes through
-/// here, so it reads the recorded answer once the receipt has left. Dropping
-/// it ends the wait.
+/// command's receipt. The sender reads how the command settled through here,
+/// so it reads the recorded answer once the receipt has left. Room and
+/// directory acquisition read the result from the command itself, because a
+/// result that retains fields keeps its receipt until it is adopted. Dropping
+/// this value ends the wait.
 pub(super) struct Sent<C> {
 	command: C,
 	awaiting: Awaiting,
@@ -92,27 +94,48 @@ impl<C> Sent<C> {
 		&self.command
 	}
 
-	/// How the command settled, as `effect-status` answers it: from the answer
-	/// recorded when its receipt left the replay window, or from the receipt.
+	/// How the command settled, as `effect-status` answers it, read as
+	/// [`Sent::read`] describes.
 	pub(super) async fn status<D: Deadline + 'static>(&self) -> Result<EffectStatus, Error>
 	where
 		C: Borrow<Command<D>>,
 	{
-		match self.awaiting.answer() {
-			Some(answer) => EffectStatus::read(&answer.status),
-			None => self.command.borrow().status().await,
-		}
+		self.read(
+			|answer| Some(EffectStatus::read(&answer.status)),
+			self.command.borrow().status(),
+		)
+		.await
 	}
 
-	/// The command's result, as `effect-result` answers it: from the answer
-	/// recorded when its receipt left the replay window, or from the receipt.
+	/// The command's result, as `effect-result` answers it, read as
+	/// [`Sent::read`] describes.
 	pub(super) async fn result<D: Deadline + 'static>(&self) -> Result<Argument, Error>
 	where
 		C: Borrow<Command<D>>,
 	{
-		match self.awaiting.answer().and_then(|answer| answer.result) {
-			Some(result) => workspace::observed(result),
-			None => self.command.borrow().result().await,
+		self.read(
+			|answer| answer.result.map(workspace::effect_result),
+			self.command.borrow().result(),
+		)
+		.await
+	}
+
+	/// Read from the answer recorded when the receipt left the replay window,
+	/// or else from the receipt by `live`. The receipt can leave while that
+	/// read is in flight, which refuses it, so a failed read checks for a
+	/// recorded answer again and uses it. With none, the read's own failure
+	/// returns unchanged.
+	async fn read<T>(
+		&self,
+		recorded: impl Fn(Answer) -> Option<Result<T, Error>>,
+		live: impl Future<Output = Result<T, Error>>,
+	) -> Result<T, Error> {
+		if let Some(read) = self.awaiting.answer().and_then(&recorded) {
+			return read;
+		}
+		match live.await {
+			Err(error) => self.awaiting.answer().and_then(&recorded).unwrap_or(Err(error)),
+			read => read,
 		}
 	}
 }
@@ -165,5 +188,100 @@ mod tests {
 		assert!(!awaited.contains("op"));
 		let next = awaited.wait("op");
 		assert!(next.answer().is_none(), "the answer went with the last guard");
+	}
+
+	/// What a live `effect-result` read of a receipt gives.
+	#[derive(Debug)]
+	enum Read {
+		Data(&'static str),
+		Refused(&'static str),
+		Unknown(&'static str),
+	}
+
+	/// A receipt that leaves the replay window answers its waiting sender as a
+	/// live read of it would: the status `effect-status` reads, and the data or
+	/// refusal `effect-result` reads, a refusal keeping its reason.
+	#[test]
+	fn a_recorded_answer_reads_as_the_receipt_would() {
+		use crate::session::managed::{content::receipts, records};
+		use rooms_application::{
+			content::session::{
+				custody::{self, Disposition, Outcome},
+				effects::RELEASED_UNKNOWN,
+			},
+			fields::{List, Text},
+		};
+		use rooms_glowcap::client::{
+			Error,
+			workspace::{self, EffectStatus},
+		};
+		use std::num::NonZeroU64;
+		let reason = |text: &str| Text::new(text.into()).unwrap();
+		let refusal = "nick-taken: occupied";
+		for (disposition, outcome, status, read) in [
+			(
+				Disposition::Held,
+				Outcome::Committed {
+					result: Text::new("null".into()).unwrap(),
+					retained: List::default(),
+				},
+				EffectStatus::Committed,
+				Read::Data("null"),
+			),
+			(
+				Disposition::Released,
+				Outcome::Unknown {
+					reason: reason(RELEASED_UNKNOWN),
+				},
+				EffectStatus::Unknown,
+				Read::Unknown(RELEASED_UNKNOWN),
+			),
+			(
+				Disposition::Held,
+				Outcome::KnownAbsent,
+				EffectStatus::Unsent,
+				Read::Data("unsent"),
+			),
+			(
+				Disposition::Held,
+				Outcome::Refused {
+					reason: reason(refusal),
+				},
+				EffectStatus::Unsent,
+				Read::Refused(refusal),
+			),
+			(
+				Disposition::Held,
+				Outcome::Unknown {
+					reason: reason("answer lost"),
+				},
+				EffectStatus::Unknown,
+				Read::Unknown("answer lost"),
+			),
+		] {
+			let receipt = custody::EffectReceipt::<records::Metadata> {
+				operation: Text::new("op".into()).unwrap(),
+				disposition,
+				outgoing: None,
+				introduction: None,
+				canonical_intent: Text::new("[]".into()).unwrap(),
+				resource_generation: NonZeroU64::MIN,
+				source: custody::Held {
+					key: custody::FieldKey::new(NonZeroU64::MIN, NonZeroU64::MIN),
+					reference: records::Location { page: 1, field: 1 },
+				},
+				targets: List::default(),
+				outcome,
+			};
+			let answer = receipts::left(&receipt).unwrap();
+			assert_eq!(EffectStatus::read(&answer.status).unwrap(), status, "{read:?}");
+			let result = workspace::effect_result(answer.result.expect("a recorded result"));
+			match (&read, &result) {
+				(Read::Data(data), Ok(value)) => assert_eq!(value.as_str(), Some(*data)),
+				(Read::Refused(expected), Err(Error::RefusedObservation(reason)))
+				| (Read::Unknown(expected), Err(Error::Observation(reason))) => assert_eq!(reason, expected),
+				_ => panic!("{read:?} read back as {result:?}"),
+			}
+		}
 	}
 }

@@ -11,7 +11,7 @@ use std::rc::Rc;
 /// typed error carrying the received reason, because the C callback boundary
 /// carries only an application refusal code. Any other reply is the result.
 /// No secondary diagnostic string or capability lookup is needed.
-pub fn observed(value: Argument) -> core::result::Result<Argument, Error> {
+pub fn effect_result(value: Argument) -> core::result::Result<Argument, Error> {
 	match value {
 		Argument::List(mut values)
 			if matches!(values.first().and_then(Argument::as_str), Some("unknown" | "refused")) =>

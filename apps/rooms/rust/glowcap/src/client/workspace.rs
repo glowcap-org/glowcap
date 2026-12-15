@@ -34,7 +34,7 @@ pub use presence::{ThreadPublisher, Typing};
 pub use rooms::{PublicRoomImport, RoomAuthorPresence};
 mod observer;
 mod results;
-pub use results::observed;
+pub use results::effect_result;
 mod submission;
 mod uploads;
 pub use results::{ResultAcquisition, ResultImport};
