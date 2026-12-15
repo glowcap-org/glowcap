@@ -91,7 +91,8 @@ impl Launch {
 
 	/// Write the class `failures` reads from an internal `error` as the
 	/// `kind` in its `data`, which is added when the error has none. Other
-	/// codes name their class themselves.
+	/// codes name their class themselves. A `data` that is no object is the
+	/// adapter's own to keep, so that error stays without a kind.
 	pub(super) fn classify(&self, error: &mut Value) {
 		let Some(failures) = self.failures else {
 			return;

@@ -10,10 +10,11 @@
 //! what the adapter writes before its echo. Every line but an echo waits
 //! until that prompt is tied or refused, so the work's first steps pass on
 //! after the echo that ties them to the prompt, in the order written. The
-//! hold ends early at a request of the adapter's, because the adapter echoes
-//! the prompt only once that request is answered, and past the bound on what
-//! waits. Either way the lines held pass on at once in the order written,
-//! and the prompt still waits for its echo.
+//! hold ends early past the bound on what waits. It also ends at a request
+//! of the adapter's, which belongs to work the agent began by itself,
+//! because the adapter echoes the prompt only once that request is answered.
+//! Either way the lines held pass on at once in the order written and name
+//! no prompt, and the prompt still waits for its echo.
 use super::super::plug::{Event, Out};
 use crate::bot::harness::{
 	acp::{

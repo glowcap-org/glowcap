@@ -265,8 +265,12 @@ Codex names decides: 429 is a rate limit, 403 a refusal, another 4xx an
 invalid request, 503 or 529 an overload, and another 5xx a server error.
 Codex's own sentence for its service's internal error is an overload, and a
 stream that disconnected is a lost connection. A message with none of these
-has no class, and the turn fails as a crash.
-`codex-acp-2.15.0.failed-turns.jsonl` records one ending of each.
+has no class, and the turn fails as a crash. The adapter ends a 401 as a
+failed sign-in itself, with the protocol's `-32000`.
+
+`codex-acp-2.15.0.failed-turns.jsonl` records the endings for a service
+that answered 429, 503, 500, 400, 403, and 401, and for one out of reach.
+The 400 there carries the service's words alone and has no class.
 
 `codex-acp-2.15.0.steered-turn.jsonl` records a Codex turn that runs a
 command and takes a prompt sent while the command runs. Codex and its
