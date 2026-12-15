@@ -110,8 +110,9 @@ pub fn exited(code: Option<i32>, stderr: &str) -> Refusal {
 ///
 /// A use of the subagent tool of the extension Pi ships hands each of its
 /// tasks to a subagent, which ACP reports as a child session. Each child is
-/// announced working before the call that refers to it.
-pub fn began(line: &Value, dirs: &Dirs) -> Option<Began> {
+/// announced working, and `session` sends it its task, before the call that
+/// refers to it.
+pub fn began(line: &Value, session: &str, dirs: &Dirs) -> Option<Began> {
 	let key = str_at(line, "/toolCallId")?;
 	let name = str_at(line, "/toolName")?;
 	let args = line.get("args").cloned().unwrap_or_else(|| json!({}));
@@ -134,9 +135,14 @@ pub fn began(line: &Value, dirs: &Dirs) -> Option<Began> {
 	let mut updates: Vec<Value> = children
 		.iter()
 		.zip(&tasks)
-		.map(|(child, (agent, task))| {
-			json!({"sessionUpdate": "subagent_update", "sessionId": child, "title": agent,
-				"description": task, "state": {"state": "running"}})
+		.flat_map(|(child, (agent, task))| {
+			[
+				json!({"sessionUpdate": "subagent_update", "sessionId": child, "title": agent,
+					"state": {"state": "running"}}),
+				json!({"sessionUpdate": "session_message", "messageId": format!("{child}:task"),
+					"senderSessionId": session, "recipientSessionId": child,
+					"content": [{"type": "text", "text": task}]}),
+			]
 		})
 		.collect();
 	if !children.is_empty() {

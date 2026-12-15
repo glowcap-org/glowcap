@@ -89,7 +89,7 @@ impl Verb {
 	pub fn tools(
 		kind: super::rooms::Kind,
 		permission: super::harness::Permission,
-		harness: &dyn super::harness::Harness,
+		harness: &super::harness::Own,
 	) -> turn_file::Tools {
 		Self::ALL
 			.into_iter()

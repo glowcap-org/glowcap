@@ -30,7 +30,6 @@ fn a_task_handed_to_a_subagent_is_named_by_who_took_it_and_what_it_is_about() {
 		name: name.map(str::to_owned),
 		summary: summary.map(str::to_owned),
 		task: "Find the retry loop.\nSay where it is.".into(),
-		steps_named: true,
 	};
 	act(&mut record, begin("a", handed(Some("scout"), Some("Find the loop"))), 1);
 	let entry = last(&record);
@@ -264,7 +263,7 @@ fn a_subagents_checklist_does_not_replace_the_agents_own() {
 		items: vec![item("theirs", ItemState::Active)],
 	})
 	.within(Some("t"));
-	record.step(theirs, false, 2);
+	record.step(theirs, 2);
 	assert_eq!(words(&record), ["asked", "plan", "plan"]);
 	assert_eq!(entries(&record)[2].status, Status::Done);
 	assert!(matches!(body(&entries(&record)[1]), Body::List(items) if items[0].text == "mine"));
@@ -308,8 +307,8 @@ fn a_subagents_steps_are_kept_in_order_and_their_ends_pair_by_key() {
 		),
 		1,
 	);
-	record.step(Step::of(begin("inner", run("ls"))).within(Some("task")), false, 2);
-	record.step(Step::of(end("inner", false, "ok")).within(Some("task")), false, 3);
+	record.step(Step::of(begin("inner", run("ls"))).within(Some("task")), 2);
+	record.step(Step::of(end("inner", false, "ok")).within(Some("task")), 3);
 	act(&mut record, end("task", false, "done"), 4);
 	assert_eq!(words(&record), ["asked", "tool", "run"]);
 	assert!(

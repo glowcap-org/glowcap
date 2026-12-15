@@ -68,11 +68,6 @@ impl World {
 		Self::with_rig(Rig::new(label), label)
 	}
 
-	/// A world whose bot runs the stand-in harness ([`Rig::driven`]).
-	pub(super) fn driven(label: &str) -> Self {
-		Self::with_rig(Rig::driven(label), label)
-	}
-
 	/// A world whose room server and sessions take `options` as well.
 	pub(super) fn serving(label: &str, options: &[&str]) -> Self {
 		Self::with_rig_serving(Rig::new(label), label, options)

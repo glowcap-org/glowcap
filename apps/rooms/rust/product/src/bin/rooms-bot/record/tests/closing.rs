@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn closing_settles_every_open_entry_then_closes_and_a_later_step_is_counted() {
 	let mut record = record();
-	prose(&mut record, "working", true, 1);
+	prose(&mut record, "working", 1);
 	act(&mut record, begin("a", run("sleep")), 2);
 	act(
 		&mut record,
@@ -26,7 +26,7 @@ fn closing_settles_every_open_entry_then_closes_and_a_later_step_is_counted() {
 		]
 	);
 	assert_eq!(record.transcript().head().progress, Progress::Closed(Ending::Failed));
-	prose(&mut record, "late", false, 10);
+	prose(&mut record, "late", 10);
 	record.notice("late", 10);
 	record.close(Ending::Done, 11);
 	assert_eq!(record.unplaced().after_close, 2);
@@ -54,7 +54,7 @@ fn a_host_that_does_not_take_changes_is_refused_steps_whole_and_close_still_land
 	}
 	let frozen = record.transcript().clone();
 	act(&mut record, begin("late", run("ls")), at + 1);
-	prose(&mut record, "late", false, at + 2);
+	prose(&mut record, "late", at + 2);
 	assert_eq!(*record.transcript(), frozen);
 	let behind = record.unplaced().behind;
 	assert!(behind >= 3);

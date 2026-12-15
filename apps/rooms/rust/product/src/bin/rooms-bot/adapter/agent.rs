@@ -230,7 +230,10 @@ impl<P: Plug> Agent<P> {
 
 	/// The harness is gone for `refusal`: it did not start, or it exited.
 	/// Work under way fails with it, or ends cancelled when the session was
-	/// closing, and the session is [over](Self::over).
+	/// closing, and the session is [over](Self::over). A setting change in
+	/// flight stays unanswered: the harness may have taken it before it
+	/// ended, so the adapter closes and the client reads the change's
+	/// outcome as unknown, as it would from a harness it ran itself.
 	pub fn failed(&mut self, refusal: Refusal) -> Turned {
 		let mut turned = Turned::default();
 		self.withdraw(false, &mut turned);
@@ -265,11 +268,14 @@ impl<P: Plug> Agent<P> {
 		turned
 	}
 
-	/// Refuse each prompt and setting change that waits on the harness.
+	/// Refuse each prompt that waits on the harness, and let go of each
+	/// setting change, whose outcome only the gone harness knew.
 	fn refuse_waiting(&mut self, refusal: &Refusal, turned: &mut Turned) {
-		let waiting = std::mem::take(&mut self.prompts).into_values().map(|prompt| prompt.id);
-		let waiting = waiting.chain(std::mem::take(&mut self.sets).into_values());
-		turned.client.extend(waiting.map(|id| rpc::refused(&id, refusal)));
+		let waiting = std::mem::take(&mut self.prompts).into_values();
+		turned
+			.client
+			.extend(waiting.map(|prompt| rpc::refused(&prompt.id, refusal)));
+		self.sets.clear();
 	}
 
 	fn request(&mut self, id: Value, method: &str, params: &Value, turned: &mut Turned) {

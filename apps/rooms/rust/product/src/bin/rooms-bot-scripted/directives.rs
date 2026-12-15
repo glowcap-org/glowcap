@@ -1,9 +1,57 @@
-//! The directives both stand-ins for a coding agent obey, used only by the
-//! Rooms bot's process tests: `rooms-bot-fake-harness` and the ACP agent
-//! `rooms-bot-fake-acp`. A test writes a directive in a line, and the
-//! stand-in reads it from the prompt the bot gives it, so a test places an
-//! answer, a step, an action, or a failure at an exact point of a turn.
-//! Each stand-in says what its directives do in its own header.
+//! The directives `rooms-bot-scripted-agent` obeys. A test writes a
+//! directive in a line, and the agent reads it from the prompt the bot gives
+//! it, so a test places an answer, a step, an action, or a failure at an
+//! exact point of a turn.
+//!
+//! - `reply:<text>` answers with the text, and `exit-after-reply:<text>`
+//!   answers and then exits 1.
+//! - `steps:<text>` says `a draft`, runs a command step titled `looking
+//!   around`, and answers with the text. `steps-then-wait:<text>` waits after
+//!   that step as `wait-file:` does, then runs one titled `looking again`.
+//! - `wait-file:<text>` writes `waiting.marker` and answers once a `release`
+//!   file exists in the working directory. Words steered in while it waits
+//!   are taken and appended to `steered.txt`, one prompt text per line.
+//! - `slow-once:<text>` waits until cancelled the first time and answers the
+//!   next. `hang` starts a `sleep`, records it in `child.pid`, and waits
+//!   until cancelled.
+//! - `crash` writes `boom` to standard error and exits 3 mid-prompt, and
+//!   `crash-once` does so once and then answers `recovered`.
+//! - `fail:<kind> <message>` fails the prompt: `auth` as a missing sign-in,
+//!   which refuses the prompt's request, `refused` as the agent's refusal,
+//!   `rate` and `outage` as an internal error whose `data.kind` is
+//!   `rate_limited` or `overloaded`, and any other kind as a crash.
+//! - `outage-then-wait:<text>` fails as `fail:outage` the first time and
+//!   waits as `wait-file:` does after that.
+//! - `subagent:<text>` hands a task to a subagent in the order Claude Code
+//!   records: the subagent announced, its own session running, the task as
+//!   the parent sent it and as the subagent received it, and the subagent's
+//!   settings. The subagent takes a step and answers in a message back, and
+//!   the parent answers with the text. `subagent:crash` exits as `crash`
+//!   does once the subagent's step began.
+//! - `long:<bytes>` answers with that many bytes in numbered paragraphs.
+//! - `describe-files` answers with the saved path, size, and SHA-256 of each
+//!   file the last message carried.
+//! - `act:<json array>` runs `rooms-bot control <request>` for each request,
+//!   saves each output as `act-<n>.out` and `act-<n>.err`, and answers with
+//!   the exit codes. `act-quietly:` answers with the silent final answer, and
+//!   a request `{"after": "<file>"}` runs no verb and waits until that file
+//!   exists. `act-once:` waits for a `go` file, then acts as an agent that
+//!   follows its prompt: it skips a request whose verb the prompt's bot
+//!   record says not to repeat.
+//! - `remember:<file> <summary>` writes the summary as the first line of
+//!   `memory/<file>` under `GLOWCAP_ROOMS_TURN_HOME` and answers with the
+//!   path, and `recall` answers with the memories the prompt lists.
+//! - `ask-run:<path>` asks permission to run a command that names the path,
+//!   and `ask-read:<path>` asks to read it. Each answers with the outcome
+//!   the bot chose, as `selected <option>` or `cancelled`.
+//! - `ask-color:` asks a question with the choices `red` and `blue`, and
+//!   `ask-name:` asks one that takes free text. Each answers with the action
+//!   and what was given, as `accept red` or `decline`.
+//! - `ask-form:` asks a form of two fields, the choice `a_color` and the
+//!   written `b_name`, and answers with the action and the content's JSON,
+//!   as `accept {"a_color":"red","b_name":"v1"}`.
+//! - `tour:<text>` plays the whole turn the `tour` module scripts, one beat
+//!   at a time, and ends its answer with the text.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{path::Path, process::Command, time::Duration};
@@ -12,10 +60,6 @@ use std::{path::Path, process::Command, time::Duration};
 /// text, and of two keys at one place the one listed first, so a key that is
 /// a prefix of another comes after it.
 const KEYS: &[&str] = &[
-	"missing-resume:",
-	"reject-resume-crash",
-	"reject-resume-slow:",
-	"reject-resume:",
 	"fail:",
 	"exit-after-reply:",
 	"reply:",
@@ -248,7 +292,7 @@ pub fn second_choice(prompt: &str) -> Option<String> {
 	Some(answer.to_owned())
 }
 
-/// Record the environment the bot gave the stand-in, one `NAME=value` per
+/// Record the environment the bot gave the agent, one `NAME=value` per
 /// line, in `environment.txt`.
 pub fn record_environment() {
 	let environment: Vec<String> = std::env::vars_os()
@@ -261,6 +305,6 @@ pub fn record_environment() {
 
 /// Report what went wrong and exit 2, a status no directive uses.
 pub fn fail(what: &str, error: impl std::fmt::Display) -> ! {
-	eprintln!("stand-in agent: {what}: {error}");
+	eprintln!("scripted agent: {what}: {error}");
 	std::process::exit(2);
 }

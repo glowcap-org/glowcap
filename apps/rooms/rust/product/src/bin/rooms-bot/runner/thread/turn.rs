@@ -19,7 +19,6 @@ enum Stop {
 /// What one turn on a thread hears from outside and where its steps go, as
 /// [`super::super::run`] takes them.
 pub struct Hearing<'a> {
-	pub harness: &'a dyn Harness,
 	pub told: Told<'a>,
 	pub deadline: Duration,
 	pub shutdown: &'a mut watch::Receiver<bool>,
@@ -35,7 +34,7 @@ impl Taken {
 	pub async fn hear(self, hearing: Hearing<'_>) -> (Ran, Option<Live>) {
 		// The thread's session already holds the conversation, so a failure of
 		// this turn never proves it unusable.
-		let mut fold = Fold::new(hearing.harness.text_is_delta());
+		let mut fold = Fold::new();
 		fold.engaged = true;
 		turn(self.0, fold, None, hearing).await
 	}
@@ -55,7 +54,6 @@ pub enum Untaken {
 pub async fn take(
 	mut live: Live,
 	prompt: String,
-	harness: &dyn Harness,
 	shutdown: &watch::Receiver<bool>,
 	separate_audience: bool,
 ) -> Result<Taken, Untaken> {
@@ -86,17 +84,15 @@ pub async fn take(
 	};
 	if !taken {
 		live.close().await;
-		return Err(Untaken::Ended(
-			ended.map_or_else(Vec::new, |ended| exited(harness, ended)),
-		));
+		return Err(Untaken::Ended(ended.map_or_else(Vec::new, exited)));
 	}
 	Ok(Taken(live))
 }
 
 /// What the bot logs of a waiting process that ended before it took a turn:
-/// its exit as the harness classifies it, then what the holding task noted.
-fn exited(harness: &dyn Harness, ended: Ended) -> Vec<String> {
-	let how = match harness.exit()(ended.code, &ended.tail) {
+/// its exit as the adapter reports it, then what the holding task noted.
+fn exited(ended: Ended) -> Vec<String> {
+	let how = match crate::bot::harness::adapter_exit(ended.code, &ended.tail) {
 		Some((_, detail)) => format!("the waiting agent ended before it took the turn: {detail}"),
 		None => "the waiting agent ended before it took the turn".to_owned(),
 	};
@@ -113,7 +109,6 @@ pub(super) async fn turn(
 	hearing: Hearing<'_>,
 ) -> (Ran, Option<Live>) {
 	let Hearing {
-		harness,
 		told,
 		deadline,
 		shutdown,
@@ -342,7 +337,7 @@ pub(super) async fn turn(
 			// without ending that provider's work.
 			let kept = cancelled(live, true).await;
 			let finish = match fold.answer {
-				Some(_) => decide(harness, fold, None, "", asked),
+				Some(_) => decide(fold, None, "", asked),
 				None => Finish::TimedOut,
 			};
 			(finish, kept)
@@ -350,7 +345,7 @@ pub(super) async fn turn(
 		Stop::Settled { ready } => {
 			// A settled turn said everything in its signals, so it reads as an
 			// exit with nothing more to say.
-			let finish = decide(harness, fold, Some(0), "", asked);
+			let finish = decide(fold, Some(0), "", asked);
 			if ready {
 				(finish, Some(live))
 			} else {
@@ -360,7 +355,7 @@ pub(super) async fn turn(
 		}
 		Stop::Ended(ended) => {
 			live.close().await;
-			(decide(harness, fold, ended.code, &ended.tail, asked), None)
+			(decide(fold, ended.code, &ended.tail, asked), None)
 		}
 	};
 	let ran = Ran {

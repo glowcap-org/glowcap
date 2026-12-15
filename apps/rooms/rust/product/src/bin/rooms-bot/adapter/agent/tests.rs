@@ -219,7 +219,8 @@ fn a_session_opens_when_the_harness_names_it() {
 }
 
 /// A resumed session reports that it is idle before the answer, which keeps
-/// the client's id. A harness that opened another session is refused.
+/// the client's id. A harness that opened another session is answered with
+/// that session's id, so the client judges the loss, and the adapter closes.
 #[test]
 fn a_resumed_session_is_idle_before_its_answer() {
 	let mut agent = agent();
@@ -261,9 +262,7 @@ fn a_resumed_session_is_idle_before_its_answer() {
 	);
 	assert_eq!(
 		answered.as_slice(),
-		[json!({"jsonrpc": "2.0", "id": 1, "error": {
-			"code": rpc::INTERNAL_ERROR, "message": "the harness opened a different session"
-		}})]
+		[json!({"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "other"}})]
 	);
 }
 
@@ -444,7 +443,8 @@ fn a_setting_change_answers_with_the_settings_it_left() {
 }
 
 /// When the harness exits, the opening, the work under way, and every
-/// request that waits on it fail with the plug's reason.
+/// prompt that waits on it fail with the plug's reason. A setting change
+/// in flight is left unanswered, since the harness may have taken it.
 #[test]
 fn a_harness_that_exits_fails_everything_that_waits_on_it() {
 	let mut agent = agent();
@@ -465,7 +465,7 @@ fn a_harness_that_exits_fails_everything_that_waits_on_it() {
 	let failed = lines(&agent.exited(None, ""));
 	assert_eq!(failed[0]["params"]["update"]["stopReason"], "error");
 	let refused: Vec<&Value> = failed[1..].iter().map(|line| &line["id"]).collect();
-	assert_eq!(refused, [&json!(5), &json!(6)]);
+	assert_eq!(refused, [&json!(5)]);
 	assert_eq!(
 		lines(&agent.client(&prompt(7, "late")))[0]["error"]["message"],
 		"exited None",

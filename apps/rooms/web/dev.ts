@@ -9,7 +9,7 @@
  * starts the dev bots (`dev_bot.ts`), and it retires every process on exit. */
 import { fileURLToPath } from "node:url";
 import { errorMessage } from "../lib/error_message.ts";
-import { DEV_BOT_NICK, DEV_BOT_ROOM, DevBot, devBotLaunch, startDevBots } from "./dev_bot.ts";
+import { DEV_BOT_NICK, DEV_BOT_ROOM, DevBot, devBotLaunch, SCRIPTED, startDevBots } from "./dev_bot.ts";
 import { retire } from "./dev_children.ts";
 
 const webRoot = fileURLToPath(new URL("./", import.meta.url));
@@ -338,7 +338,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
  * answers, and, for the stand-in, the words that make it work. */
 export function devBotServing(harness: string): string {
 	const where = `dev bot ${DEV_BOT_NICK} is in #${DEV_BOT_ROOM} and answers mentions and direct messages`;
-	if (!harness.startsWith("fake-")) return `${where} with ${harness}`;
+	if (harness !== SCRIPTED) return `${where} with ${harness}`;
 	return `${where} with the scripted stand-in agent. Try "@${DEV_BOT_NICK} tour:" for a whole turn, "steps:done", "ask-color:", or "ask-run:notes.txt"`;
 }
 

@@ -18,7 +18,9 @@ use rooms_testing::scratch::Scratch;
 /// `P:ask` it asks a question with `Q` and answers with what `R:` gives it.
 /// On `P:own` it answers, then asks a request of its own with `O`. Each `R:`
 /// it takes is appended to `answers`. On `P:big` it asks request 7 in a line
-/// longer than the runner reads.
+/// longer than the runner reads. On `P:steps` it writes two lines of prose,
+/// then answers. On `P:held` it answers with `H:<its pid> held` and keeps
+/// working.
 const AGENT: &str = r#"while read -r line; do
 case "$line" in
 S:*) echo "U:${line#S:}"; echo A ;;
@@ -27,6 +29,8 @@ P:ask) echo Q ;;
 R:*) echo "${line#R:}" >> answers; echo "F:$$ ${line#R:}" ;;
 P:die) echo boom >&2; exit 3 ;;
 P:own) echo "F:$$ own"; echo O ;;
+P:steps) echo T:one; echo T:two; echo "F:$$ two" ;;
+P:held) echo "H:$$ held" ;;
 P:big) printf '{"id":7,"method":"ask","params":"'; head -c 4194400 /dev/zero | tr '\0' x; printf '"}\n' ;;
 P:*) echo "F:$$ ${line#P:}" ;;
 C) echo cancelled ;;
@@ -77,6 +81,13 @@ impl Thread for Lines {
 	fn read(&mut self, line: &str) -> Exchanged {
 		let mut out = Exchanged::default();
 		match (self.0, line) {
+			(Stage::Turn, line) if let Some(text) = line.strip_prefix("T:") => {
+				let step = crate::bot::harness::Step::of(crate::bot::harness::Act::Prose(text.into()));
+				out.signals.push(Signal::Step(step));
+			}
+			(Stage::Turn, line) if let Some(answer) = line.strip_prefix("H:") => {
+				out.signals.push(Signal::Final(answer.into()));
+			}
 			(Stage::Turn, line) if let Some(answer) = line.strip_prefix("F:") => {
 				out.signals.push(Signal::Final(answer.into()));
 				self.0 = Stage::Idle;
@@ -141,33 +152,6 @@ impl Thread for Lines {
 	}
 }
 
-struct Agent;
-
-impl Harness for Agent {
-	fn name(&self) -> &'static str {
-		"agent"
-	}
-	fn program(&self) -> std::ffi::OsString {
-		"/bin/sh".into()
-	}
-	fn invocation(&self, turn: &crate::bot::harness::Turn<'_>) -> Invocation {
-		Invocation {
-			program: "/bin/sh".into(),
-			args: vec!["-c".into(), AGENT.into()],
-			env: Vec::new(),
-			stdin: Stdin::Thread {
-				prompt: turn.prompt.to_owned(),
-				thread: Box::new(Lines(Stage::Idle)),
-			},
-			prepare: Vec::<Prepare>::new(),
-			resume: None,
-		}
-	}
-	fn read(&self, _line: &str) -> Vec<Signal> {
-		Vec::new()
-	}
-}
-
 struct Dirs {
 	work: Scratch,
 	groups: Scratch,
@@ -197,7 +181,6 @@ impl Dirs {
 			},
 			log: &self.log,
 			chosen: &self.chosen,
-			exit: Agent.exit(),
 		}
 	}
 	fn recorded(&self) -> bool {
@@ -209,27 +192,24 @@ impl Dirs {
 	}
 }
 
-fn invocation(dirs: &Dirs, prompt: &str) -> Invocation {
-	Agent.invocation(&crate::bot::harness::Turn {
-		prompt,
-		system: "",
-		session: None,
-		workdir: &dirs.work,
-		home: &dirs.work,
-		inbox: None,
-		state: &dirs.work,
-		model: None,
-		permission: crate::bot::harness::Permission::Full,
-		extensions: crate::bot::harness::Extensions::Installed,
-		check_in: false,
-	})
+/// The shell agent's invocation for a turn that says `prompt`.
+fn invocation(prompt: &str) -> Invocation {
+	Invocation {
+		program: "/bin/sh".into(),
+		args: vec!["-c".into(), AGENT.into()],
+		env: Vec::new(),
+		prompt: prompt.to_owned(),
+		thread: Box::new(Lines(Stage::Idle)),
+		prepare: Vec::<Prepare>::new(),
+		resume: None,
+	}
 }
 
 /// Run the conversation's next turn on a thread that ran its last, as a turn
 /// does: give it the prompt, then hear it. An error holds what the bot logs
 /// of a thread that could not take it.
 async fn resume(live: Live, prompt: String, hearing: Hearing<'_>) -> Result<(Ran, Option<Live>), Vec<String>> {
-	match take(live, prompt, hearing.harness, &*hearing.shutdown, false).await {
+	match take(live, prompt, &*hearing.shutdown, false).await {
 		Ok(taken) => Ok(taken.hear(hearing).await),
 		Err(Untaken::Stopped(stopped)) => Ok((stopped.0, Some(stopped.1))),
 		Err(Untaken::Ended(notes)) => Err(notes),
@@ -245,7 +225,6 @@ async fn hear<T>(
 	let (_keep, mut shutdown) = watch::channel(false);
 	let mut sink = |_| {};
 	turn(Hearing {
-		harness: &Agent,
 		told: Told::new(mpsc::channel(1).1, called_off),
 		deadline,
 		shutdown: &mut shutdown,
@@ -269,7 +248,7 @@ async fn first(dirs: &Dirs, prompt: &str) -> (Ran, Option<Live>) {
 
 /// The first turn of a thread that waits at most `idle` for its next.
 async fn first_waiting(dirs: &Dirs, prompt: &str, idle: Duration) -> (Ran, Option<Live>) {
-	let invocation = invocation(dirs, prompt);
+	let invocation = invocation(prompt);
 	let place = dirs.place();
 	let (_keep, mut shutdown) = watch::channel(false);
 	let opened = open(invocation, idle, &place, &mut shutdown).unwrap().ok().unwrap();
@@ -280,7 +259,7 @@ async fn first_waiting(dirs: &Dirs, prompt: &str, idle: Duration) -> (Ran, Optio
 async fn a_provider_that_closes_stdin_releases_its_worker_before_the_turn_deadline() {
 	let dirs = Dirs::new("bot-thread-closed-stdin");
 	// A large prompt cannot fit in the pipe before the provider closes it.
-	let mut invocation = invocation(&dirs, &"x".repeat(super::super::MAX_LINE_BYTES));
+	let mut invocation = invocation(&"x".repeat(super::super::MAX_LINE_BYTES));
 	invocation.args = vec!["-c".into(), "exec 0<&-; exec sleep 30".into()];
 	let (_keep, mut shutdown) = watch::channel(false);
 	let opened = open(invocation, THREAD_IDLE, &dirs.place(), &mut shutdown)
@@ -350,6 +329,34 @@ async fn what_the_thread_reports_between_turns_is_kept_until_its_process_ends() 
 	assert_eq!(watch.set(toggle()).await, Err(Unset::Ended));
 }
 
+/// A change asked once the session is closing is refused as ended at once,
+/// so its caller starts the session again, while the process that took the
+/// close lingers until its grace runs out.
+#[tokio::test]
+async fn a_change_asked_of_a_closing_session_is_refused_as_ended() {
+	let dirs = Dirs::new("bot-thread-set-closing");
+	let mut invocation = invocation("one");
+	let lingers = AGENT.replace("X) echo closed ;;", "X) echo closed; touch closing; sleep 300 ;;");
+	invocation.args = vec!["-c".into(), lingers.into()];
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation, Duration::from_millis(50), &dirs.place(), &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	let (_, live) = hear(None, LONG, async |hearing| opened.first(hearing).await).await;
+	let live = live.unwrap();
+	while !dirs.work.join("closing").exists() {
+		tokio::time::sleep(Duration::from_millis(10)).await;
+	}
+	let set = Set {
+		id: "used".into(),
+		value: SetValue::Choice("7".into()),
+	};
+	let refused = timeout(Duration::from_secs(2), live.watch().set(set)).await;
+	assert_eq!(refused, Ok(Err(Unset::Ended)));
+	live.close().await;
+}
+
 #[tokio::test]
 async fn stop_cancels_the_turn_and_keeps_the_process() {
 	let dirs = Dirs::new("bot-thread-stop");
@@ -377,7 +384,7 @@ async fn a_stop_raised_before_a_taken_turn_is_heard_cancels_it() {
 	let (_, live) = first(&dirs, "one").await;
 	let (call_off, called_off) = watch::channel(false);
 	let (ran, live) = hear(Some(called_off), LONG, async |hearing| {
-		let Ok(taken) = take(live.unwrap(), "wait".into(), hearing.harness, &*hearing.shutdown, false).await else {
+		let Ok(taken) = take(live.unwrap(), "wait".into(), &*hearing.shutdown, false).await else {
 			panic!("the waiting thread did not take the turn");
 		};
 		call_off.send_replace(true);
@@ -478,20 +485,6 @@ fn the_between_turns_line_names_the_session_in_words() {
 }
 
 #[tokio::test]
-async fn a_turn_past_its_deadline_ends_the_process() {
-	let dirs = Dirs::new("bot-thread-deadline");
-	let (_, live) = first(&dirs, "one").await;
-	let (ran, live) = hear(None, Duration::from_millis(200), async |hearing| {
-		resume(live.unwrap(), "wait".into(), hearing).await
-	})
-	.await
-	.unwrap();
-	assert_eq!(ran.finish, Finish::TimedOut);
-	assert!(live.is_none());
-	assert!(!dirs.recorded());
-}
-
-#[tokio::test]
 async fn the_table_closes_the_thread_whose_turn_ended_longest_ago() {
 	let dirs: Vec<Dirs> = (0..=MAX_LIVE_THREADS)
 		.map(|n| Dirs::new(&format!("bot-thread-bound-{n}")))
@@ -569,7 +562,7 @@ async fn a_reopened_threads_next_turn_hears_only_its_own_answer() {
 	let dirs = Dirs::new("bot-thread-reopened");
 	let place = dirs.place();
 	let (_keep, mut shutdown) = watch::channel(false);
-	let opened = open(invocation(&dirs, "one"), THREAD_IDLE, &place, &mut shutdown)
+	let opened = open(invocation("one"), THREAD_IDLE, &place, &mut shutdown)
 		.unwrap()
 		.ok()
 		.unwrap();
@@ -588,7 +581,7 @@ async fn a_line_said_as_the_turn_settles_starts_the_turn_that_answers_it() {
 	let dirs = Dirs::new("bot-thread-said-late");
 	let place = dirs.place();
 	let (_keep, mut shutdown) = watch::channel(false);
-	let opened = open(invocation(&dirs, "one"), THREAD_IDLE, &place, &mut shutdown)
+	let opened = open(invocation("one"), THREAD_IDLE, &place, &mut shutdown)
 		.unwrap()
 		.ok()
 		.unwrap();
@@ -597,7 +590,6 @@ async fn a_line_said_as_the_turn_settles_starts_the_turn_that_answers_it() {
 	say.try_send("two".into()).unwrap();
 	let mut sink = |_| {};
 	let hearing = Hearing {
-		harness: &Agent,
 		told: Told::new(said, None),
 		deadline: LONG,
 		shutdown: &mut shutdown,
@@ -614,7 +606,7 @@ async fn a_line_unanswered_at_the_deadline_is_noted() {
 	let dirs = Dirs::new("bot-thread-said-unanswered");
 	let place = dirs.place();
 	let (_keep, mut shutdown) = watch::channel(false);
-	let opened = open(invocation(&dirs, "wait"), THREAD_IDLE, &place, &mut shutdown)
+	let opened = open(invocation("wait"), THREAD_IDLE, &place, &mut shutdown)
 		.unwrap()
 		.ok()
 		.unwrap();
@@ -622,7 +614,6 @@ async fn a_line_unanswered_at_the_deadline_is_noted() {
 	say.try_send("two".into()).unwrap();
 	let mut sink = |_| {};
 	let hearing = Hearing {
-		harness: &Agent,
 		told: Told::new(said, None),
 		deadline: Duration::from_millis(200),
 		shutdown: &mut shutdown,
@@ -640,4 +631,6 @@ async fn a_line_unanswered_at_the_deadline_is_noted() {
 	assert!(live.is_none());
 }
 
+mod deadline;
+mod process;
 mod questions;

@@ -3,12 +3,12 @@
 //! says how to show the work: the turn's record words and shapes it.
 use rooms_application::live::transcript::{Answer, Item};
 
-/// One thing the agent did, and the tool use it did it inside of, when it was
-/// a subagent's.
+/// One thing the agent did, and the step of the subagent that did it, when it
+/// was a subagent's.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Step {
-	/// The key of the tool use whose subagent did this, or none for the agent
-	/// the turn asked.
+	/// The key of the step that shows the subagent that did this, or none for
+	/// the agent the turn asked.
 	pub within: Option<String>,
 	pub act: Act,
 }
@@ -18,10 +18,8 @@ impl Step {
 	pub fn of(act: Act) -> Self {
 		Self { within: None, act }
 	}
-	/// This step as the work of the subagent that the tool use `parent` began.
-	/// A harness that names no parent leaves it the agent's own. The stand-in
-	/// names parents this way, and an adapter's thread sets the field itself.
-	#[cfg(any(test, feature = "test-support"))]
+	/// This step as the work of the subagent the step `parent` shows. No
+	/// parent leaves it the agent's own.
 	pub fn within(self, parent: Option<&str>) -> Self {
 		Self {
 			within: parent.map(str::to_owned),
@@ -32,8 +30,7 @@ impl Step {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Act {
-	/// Prose the agent wrote. [`super::Harness::text_is_delta`] says whether it
-	/// is more of what came before or a whole message.
+	/// A piece of prose the agent wrote, more of what came before.
 	Prose(String),
 	/// The agent's reasoning, which grows the same way prose does.
 	Reasoning(String),
@@ -125,16 +122,14 @@ pub enum Tool {
 	Fetch {
 		target: String,
 	},
-	/// A task handed to a subagent: the task in the agent's words, with the
-	/// name of the subagent and a short summary of the task when the harness
-	/// gives them.
+	/// A subagent at work on a task: the task in the agent's words, with the
+	/// name of the subagent and a short summary of it when the harness gives
+	/// them. The subagent's own steps name this step as the one they stand
+	/// within.
 	Agent {
 		name: Option<String>,
 		summary: Option<String>,
 		task: String,
-		/// Whether the harness names each step the subagent takes by this
-		/// tool use, so the steps can stand in a transcript of their own.
-		steps_named: bool,
 	},
 	Other {
 		name: String,

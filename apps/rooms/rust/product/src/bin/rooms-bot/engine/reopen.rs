@@ -10,7 +10,7 @@ use super::{
 use crate::bot::{
 	act,
 	error::Error,
-	harness::{Resume, Stdin, Turn},
+	harness::{Resume, Turn},
 	home, prompt,
 	rooms::{Handle, Rooms},
 	runner::{
@@ -27,7 +27,7 @@ pub const REOPEN_WAIT: Duration = Duration::from_secs(20);
 
 /// Why a session could not start again.
 pub enum Reopened {
-	/// The bot holds no session to resume, or its harness holds no thread.
+	/// The bot holds no session to resume.
 	Gone,
 	/// The provider confirmed the saved shared session is gone and the bot cleared it.
 	SharedSessionLost,
@@ -113,11 +113,8 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		extensions: env.config.extensions,
 		check_in: false,
 	});
-	if !matches!(invocation.stdin, Stdin::Thread { .. }) {
-		return Err(Reopened::Gone);
-	}
-	if shared && let Stdin::Thread { thread, .. } = &mut invocation.stdin {
-		thread.separate_audience();
+	if shared {
+		invocation.thread.separate_audience();
 	}
 	invocation.carry_turn(act::turn_environment(
 		env.store.root(),
@@ -132,7 +129,6 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		whose,
 		log: &log,
 		chosen: &env.chosen,
-		exit: env.harness.exit(),
 	};
 	// No turn is under way to stop it: the bot's stop closes it as a parked
 	// thread.
@@ -153,7 +149,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	};
 	crate::bot::fault::slow_reopen().await;
 	if shared {
-		match started.process.confirm_resume(&session).await {
+		match started.process.resumed(&session).await {
 			Ok(()) => {}
 			Err(ResumeFailure::Missing(detail)) => {
 				env.store.log(&format!(

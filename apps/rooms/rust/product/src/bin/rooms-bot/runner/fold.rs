@@ -4,7 +4,7 @@
 use super::{MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES, SessionObserver};
 use crate::bot::{
 	error::Error,
-	harness::{Act, FailureKind, Harness, Signal, Step},
+	harness::{Act, FailureKind, Signal, Step, adapter_exit},
 };
 
 /// Whether a session id is one the bot stores and hands back on a command line.
@@ -49,7 +49,6 @@ pub(super) struct Fold {
 	/// Whether the agent named its session or took a step of its own. A failure
 	/// is neither, and nor is a line of the harness no step fits.
 	pub(super) engaged: bool,
-	delta: bool,
 	pub(super) session: Option<String>,
 	text: String,
 	pub(super) answer: Option<String>,
@@ -62,11 +61,10 @@ pub(super) struct Fold {
 }
 
 impl Fold {
-	/// Nothing yet, for a harness whose text arrives in pieces when `delta`.
-	pub(super) fn new(delta: bool) -> Self {
+	/// Nothing yet.
+	pub(super) fn new() -> Self {
 		Self {
 			engaged: false,
-			delta,
 			session: None,
 			text: String::new(),
 			answer: None,
@@ -120,14 +118,10 @@ impl Fold {
 			Signal::Step(Step {
 				within: None,
 				act: Act::Prose(text),
-			}) if self.delta => {
+			}) => {
 				let text = self.bounded(text.clone(), MAX_ANSWER_BYTES.saturating_sub(self.text.len()));
 				self.text.push_str(&text);
 			}
-			Signal::Step(Step {
-				within: None,
-				act: Act::Prose(text),
-			}) => self.text = self.bounded(text.clone(), MAX_ANSWER_BYTES),
 			Signal::Step(_) | Signal::Thread(_) | Signal::SetAnswer { .. } | Signal::Chosen { .. } => {}
 			Signal::Final(_) if self.withdrawn => {}
 			Signal::Final(answer) => {
@@ -192,7 +186,7 @@ pub(super) fn session_mismatch(asked: Option<&str>, reported: Option<&str>) -> O
 }
 
 /// How a run that read its last line ended, from what it said and how it exited.
-pub(super) fn decide(harness: &dyn Harness, fold: Fold, code: Option<i32>, tail: &str, asked: Option<&str>) -> Finish {
+pub(super) fn decide(fold: Fold, code: Option<i32>, tail: &str, asked: Option<&str>) -> Finish {
 	if let Some(detail) = session_mismatch(asked, fold.session.as_deref()) {
 		return Finish::LostSession(detail);
 	}
@@ -208,7 +202,7 @@ pub(super) fn decide(harness: &dyn Harness, fold: Fold, code: Option<i32>, tail:
 	if let Some((kind, detail)) = fold.failure {
 		return Finish::Failed(kind, detail);
 	}
-	if let Some((kind, detail)) = harness.exit()(code, tail) {
+	if let Some((kind, detail)) = adapter_exit(code, tail) {
 		return Finish::Failed(kind, detail);
 	}
 	if code == Some(0) && !fold.text.trim().is_empty() {

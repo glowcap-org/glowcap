@@ -155,20 +155,22 @@ fn a_room_line_that_does_not_mention_the_bot_is_remembered_and_never_answered() 
 	);
 }
 
-/// A harness of a run for each turn answers lines that arrive while it
-/// works in the turn after, so this runs the stand-in harness. An ACP agent
-/// takes them into the turn it is working on (`acp.rs`).
+/// Lines from a member who did not ask the running turn wait for the turn
+/// after, which takes them together and answers them with one reply. The
+/// asker's own lines join the running turn instead (`acp.rs`).
 #[test]
 fn triggers_that_arrive_during_a_turn_are_answered_together_by_one_reply() {
-	let rig = Rig::driven("bot-batch");
+	let rig = Rig::new("bot-batch");
 	let bot = rig.serve(json!({}), None);
-	rig.direct(1, "c1", "wait-file:first");
-	let workdir = rig.workdir("c1");
+	rig.room(1, "r1", "wait-file:first", true);
+	let workdir = rig.workdir("r1");
 	eventually("the first turn to start", || {
 		workdir.join("waiting.marker").exists().then_some(())
 	});
-	rig.direct(2, "c1", "and another thing");
-	rig.direct(3, "c1", "reply:both seen");
+	for (at, text) in [(2, "and another thing"), (3, "reply:both seen")] {
+		rig.push(json!({"at": at, "conversation": "r1", "kind": "room", "sender": "bob",
+			"text": text, "mentions": {"member": true}}));
+	}
 	eventually("both lines to be held in one turn behind the first", || {
 		let status = rig.status()["status"].clone();
 		(status["open_turns"] == 2 && status["queued"] == 0).then_some(())

@@ -73,7 +73,7 @@ Deno.test("the dev bot runs the stand-in unless the build names an agent or none
 		session: "/p/libexec/rooms-session",
 		bot: "/p/libexec/rooms-dev-bot",
 		state: "/r/.local/.state/rooms-dev-bot",
-		harness: "fake-acp",
+		harness: "scripted",
 		crowd: 0,
 	});
 	assertEquals(devBotLaunch(from({ ...built, GLOWCAP_ROOMS_DEV_BOT: "claude" }))?.harness, "claude");
@@ -100,8 +100,8 @@ Deno.test("a crowd of numbered stand-in bots joins beside devbot, each under its
 	assertEquals(launch?.crowd, 2);
 	assertEquals(launch == null ? [] : devBotMembers(launch), [
 		{ nick: "devbot", state: "/s", harness: "pi" },
-		{ nick: "devbot1", state: "/s/crowd/devbot1", harness: "fake-acp" },
-		{ nick: "devbot2", state: "/s/crowd/devbot2", harness: "fake-acp" },
+		{ nick: "devbot1", state: "/s/crowd/devbot1", harness: "scripted" },
+		{ nick: "devbot2", state: "/s/crowd/devbot2", harness: "scripted" },
 	]);
 	assertEquals(devBotLaunch(from({ ...built, GLOWCAP_ROOMS_DEV_BOT_CROWD: "50" }))?.crowd, 50);
 	for (const asked of ["51", "-1", "2.5", "ten", " 3"]) {
@@ -125,13 +125,13 @@ Deno.test("the dev bot hands its link over once, shares full detail, and runs a 
 		extensions: ["installed"],
 		"watch-detail": ["full"],
 	});
-	assertEquals(serve("fake-acp", true), {
+	assertEquals(serve("scripted", true), {
 		verb: "serve",
 		state: "/s/bot",
-		named: { ...shared("fake-acp"), link: ["-"] },
+		named: { ...shared("scripted"), link: ["-"] },
 		arguments: [],
 	});
-	assertEquals(serve("fake-acp", false).named, shared("fake-acp"));
+	assertEquals(serve("scripted", false).named, shared("scripted"));
 	assertEquals(serve("claude", false).named, { ...shared("claude"), permission: ["full"] });
 });
 

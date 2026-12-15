@@ -46,8 +46,8 @@ fn bash_timeout() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
 fn a_safe_run_scopes_every_tool_to_the_working_directory_and_the_home() {
 	let launch = launch(&options(Permission::Safe, Extensions::None)).unwrap();
 	assert_eq!(
-		(launch.program, launch.mode, launch.servers, launch.withheld),
-		(PROGRAM, "default", false, UPDATE_THE_ADAPTER)
+		(launch.program.clone(), launch.mode, launch.servers, launch.withheld),
+		(PROGRAM.into(), "default", false, UPDATE_THE_ADAPTER)
 	);
 	assert_eq!(launch.env, bash_timeout());
 	let mut allowed = vec![

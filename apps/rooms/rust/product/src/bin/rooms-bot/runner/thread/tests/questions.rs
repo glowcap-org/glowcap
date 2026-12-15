@@ -21,7 +21,6 @@ async fn a_late_operator_listing_takes_answers_during_the_active_prompt() {
 	let (steps, mut recorded) = mpsc::unbounded_channel();
 	let mut sink = |step| steps.send(step).unwrap();
 	let hearing = Hearing {
-		harness: &Agent,
 		told: Told::new(mpsc::channel(1).1, None)
 			.answered(replied, Answering::default(), REQUEST_WAIT)
 			.listing(listing, false),
@@ -48,7 +47,7 @@ async fn a_late_operator_listing_takes_answers_during_the_active_prompt() {
 		assert!(matches!(commanded.recv().await, Some(Command::Answer((key, None), Some(_))) if key == "after"));
 		output.tell(Event::Settled { ready: true, said: 0 }).await;
 	};
-	let ((_, kept), ()) = tokio::join!(turn::turn(live, Fold::new(false), None, hearing), async {
+	let ((_, kept), ()) = tokio::join!(turn::turn(live, Fold::new(), None, hearing), async {
 		tokio::time::timeout(Duration::from_secs(1), exercise).await.unwrap()
 	});
 	assert!(kept.is_some());
@@ -73,7 +72,6 @@ async fn losing_the_restored_operator_declines_only_the_approval() {
 	let (steps, mut recorded) = mpsc::unbounded_channel();
 	let mut sink = |step| steps.send(step).unwrap();
 	let hearing = Hearing {
-		harness: &Agent,
 		told: Told::new(mpsc::channel(1).1, None)
 			.answered(
 				replied,
@@ -123,7 +121,7 @@ async fn losing_the_restored_operator_declines_only_the_approval() {
 		assert!(matches!(commanded.recv().await, Some(Command::Answer((key, None), Some(_))) if key == "question"));
 		output.tell(Event::Settled { ready: true, said: 0 }).await;
 	};
-	let ((_, kept), _) = tokio::join!(turn::turn(live, Fold::new(false), None, hearing), async {
+	let ((_, kept), _) = tokio::join!(turn::turn(live, Fold::new(), None, hearing), async {
 		tokio::time::timeout(Duration::from_secs(1), exercise).await.unwrap()
 	});
 	assert!(kept.is_some());
@@ -148,7 +146,6 @@ async fn a_dead_answer_route_ends_only_a_turn_with_an_inaccessible_request() {
 		let (steps, mut recorded) = mpsc::unbounded_channel();
 		let mut sink = |step| steps.send(step).unwrap();
 		let hearing = Hearing {
-			harness: &Agent,
 			told: Told::new(mpsc::channel(1).1, None).answered(
 				replied,
 				Answering {
@@ -193,7 +190,7 @@ async fn a_dead_answer_route_ends_only_a_turn_with_an_inaccessible_request() {
 			));
 			output.tell(Event::Settled { ready: true, said: 0 }).await;
 		};
-		let ((ran, kept), ()) = tokio::join!(turn::turn(live, Fold::new(false), None, hearing), async {
+		let ((ran, kept), ()) = tokio::join!(turn::turn(live, Fold::new(), None, hearing), async {
 			tokio::time::timeout(Duration::from_secs(1), exercise).await.unwrap()
 		});
 		assert_eq!(ran.finish, Finish::RequestsUnavailable);
@@ -226,13 +223,12 @@ async fn a_healthy_feed_that_cannot_place_the_question_releases_the_agent() {
 	let accepts_answer_to = |key: &str| record.borrow().accepts_answer_to(key);
 	let mut sink = |step| {
 		let mut record = record.borrow_mut();
-		record.step(step, false, 0);
+		record.step(step, 0);
 		drop(record.take());
 	};
 	let (_answers, replied) = mpsc::channel(1);
 	let (_keep, mut shutdown) = watch::channel(false);
 	let hearing = Hearing {
-		harness: &Agent,
 		told: Told::new(mpsc::channel(1).1, None)
 			.answered(
 				replied,
@@ -268,7 +264,7 @@ async fn a_healthy_feed_that_cannot_place_the_question_releases_the_agent() {
 		));
 		output.tell(Event::Settled { ready: true, said: 0 }).await;
 	};
-	let ((ran, kept), ()) = tokio::join!(turn::turn(live, Fold::new(false), None, hearing), async {
+	let ((ran, kept), ()) = tokio::join!(turn::turn(live, Fold::new(), None, hearing), async {
 		tokio::time::timeout(Duration::from_secs(1), exercise).await.unwrap()
 	});
 	assert_eq!(ran.finish, Finish::RequestsUnavailable);
@@ -285,7 +281,7 @@ async fn a_question_nobody_answers_is_declined_when_its_wait_ends() {
 	let wait = Duration::from_millis(200);
 	let (_keep, mut shutdown) = watch::channel(false);
 	let place = dirs.place();
-	let opened = open(invocation(&dirs, "ask"), THREAD_IDLE, &place, &mut shutdown)
+	let opened = open(invocation("ask"), THREAD_IDLE, &place, &mut shutdown)
 		.unwrap()
 		.ok()
 		.unwrap();
@@ -297,7 +293,6 @@ async fn a_question_nobody_answers_is_declined_when_its_wait_ends() {
 	let mut steps = Vec::new();
 	let mut sink = |step: Step| steps.push(step.act);
 	let hearing = Hearing {
-		harness: &Agent,
 		told: Told::new(mpsc::channel(1).1, None).answered(replied, answering, wait),
 		deadline: LONG,
 		shutdown: &mut shutdown,
@@ -355,13 +350,12 @@ async fn a_stop_cannot_acknowledge_an_answer_the_turn_did_not_record() {
 	let (_keep, mut shutdown) = watch::channel(false);
 	let mut sink = |_| panic!("a stopped turn must not record a later answer");
 	let hearing = Hearing {
-		harness: &Agent,
 		told: Told::new(mpsc::channel(1).1, Some(called_off)),
 		deadline: LONG,
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
-	let (ran, _) = turn::turn(live, Fold::new(false), None, hearing).await;
+	let (ran, _) = turn::turn(live, Fold::new(), None, hearing).await;
 	assert_eq!(ran.finish, Finish::CalledOff);
 	assert!(result.await.is_err());
 }
@@ -386,7 +380,6 @@ async fn a_missed_return_cannot_expire_a_question_and_a_later_absence_declines_o
 	let (steps, mut recorded) = mpsc::unbounded_channel();
 	let mut sink = |step| steps.send(step).unwrap();
 	let hearing = Hearing {
-		harness: &Agent,
 		told: Told::new(mpsc::channel(1).1, None)
 			.answered(
 				replied,
@@ -406,7 +399,7 @@ async fn a_missed_return_cannot_expire_a_question_and_a_later_absence_declines_o
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
-	let mut running = std::pin::pin!(turn::turn(live, Fold::new(false), None, hearing));
+	let mut running = std::pin::pin!(turn::turn(live, Fold::new(), None, hearing));
 	macro_rules! while_running {
 		($next:expr) => {
 			tokio::select! {
@@ -491,7 +484,7 @@ async fn an_oversized_request_is_answered_and_the_turn_goes_on() {
 	let dirs = Dirs::new("bot-thread-oversized");
 	let place = dirs.place();
 	let (_keep, mut shutdown) = watch::channel(false);
-	let opened = open(invocation(&dirs, "big"), THREAD_IDLE, &place, &mut shutdown)
+	let opened = open(invocation("big"), THREAD_IDLE, &place, &mut shutdown)
 		.unwrap()
 		.ok()
 		.unwrap();

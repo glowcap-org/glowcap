@@ -24,9 +24,7 @@ use super::{
 use crate::bot::{
 	engine::stopping,
 	error::Error,
-	harness::{
-		Act, Asking, Choices, ExitRule, FailureKind, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread,
-	},
+	harness::{Act, Asking, Choices, FailureKind, Invocation, QuestionStatus, Signal, Step, Thread},
 	store::Log,
 };
 use answers::Answers;
@@ -159,10 +157,9 @@ struct Held {
 	/// Dropped when the task ends, which closes every waiter's receiver.
 	ended: watch::Sender<()>,
 	/// Whose agent the process is, in the words of the line the log hears
-	/// when it ends between turns, the log, and how that end reads.
+	/// when it ends between turns, and the log.
 	whose: String,
 	log: Log,
-	exit: ExitRule,
 	chosen: Choices,
 }
 
@@ -216,7 +213,6 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		idle,
 		whose,
 		log,
-		exit: exit_rule,
 		chosen,
 	} = held;
 	let mut input_failed = input.failures();
@@ -233,6 +229,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	let mut said: u64 = 0;
 	let mut notes = Vec::new();
 	let mut exit = Exit::Watching;
+	let mut commands_open = true;
 	let exited = {
 		let mut exited_group = std::pin::pin!(watched.group.exited(&mut child_signal));
 		let exited = loop {
@@ -268,15 +265,27 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					notes.push(failure.to_string());
 					break false;
 				}
-				command = commands.recv(), if !matches!(phase, Phase::Closing { .. }) => match command {
-					None => phase = closing(&mut *thread, &mut input),
+				command = commands.recv(), if commands_open => match command {
+					None => {
+						commands_open = false;
+						if !matches!(phase, Phase::Closing { .. }) {
+							phase = closing(&mut *thread, &mut input);
+						}
+					}
+					// A closing session takes no more requests. A change asked
+					// of it goes to the process that starts the session again,
+					// and any other command is dropped, as the process's end
+					// drops it.
+					Some(Command::Set { settled, .. }) if matches!(phase, Phase::Closing { .. }) => {
+						// tolerant: a caller that stopped waiting needs no answer.
+						let _ = settled.send(Err(Unset::Ended));
+					}
+					Some(_) if matches!(phase, Phase::Closing { .. }) => {}
 					Some(Command::End) => break false,
 					Some(Command::Begin { prompt, separate_audience }) => {
-						let lines = match phase {
-							Phase::Between { .. } if !separate_audience || thread.separate_audience() => thread.next(&ids.mint(), &prompt),
-							Phase::Between { .. } => None,
-							Phase::Turn | Phase::Closing { .. } => None,
-						};
+						let opens = matches!(phase, Phase::Between { .. })
+							&& (!separate_audience || thread.separate_audience());
+						let lines = opens.then(|| thread.next(&ids.mint(), &prompt)).flatten();
 						if separate_audience && lines.is_some() {
 							events.bound_turn();
 						}
@@ -290,22 +299,19 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 							}
 						}
 					}
-					Some(Command::Say(text)) => match phase {
-						Phase::Turn => {
-							write(input.as_ref(), thread.say(&ids.mint(), &text));
+					Some(Command::Say(text)) if matches!(phase, Phase::Turn) => {
+						write(input.as_ref(), thread.say(&ids.mint(), &text));
+						said += 1;
+					}
+					// A line said as the last turn settled starts the turn that
+					// answers it.
+					Some(Command::Say(text)) => match thread.next(&ids.mint(), &text) {
+						Some(lines) => {
+							write(input.as_ref(), lines);
+							phase = Phase::Turn;
 							said += 1;
 						}
-						// A line said as the last turn settled starts the turn that
-						// answers it.
-						Phase::Between { .. } => match thread.next(&ids.mint(), &text) {
-							Some(lines) => {
-								write(input.as_ref(), lines);
-								phase = Phase::Turn;
-								said += 1;
-							}
-							None => phase = closing(&mut *thread, &mut input),
-						},
-						Phase::Closing { .. } => {}
+						None => phase = closing(&mut *thread, &mut input),
 					},
 					Some(Command::Answer((key, answer), receipt)) => {
 						if let (Phase::Turn, Some(input)) = (&phase, input.as_ref()) {
@@ -420,7 +426,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
-	if let Some(line) = ended_between_turns(&whose, &phase, exited, exit_rule(code, &tail)) {
+	if let Some(line) = ended_between_turns(&whose, &phase, exited, crate::bot::harness::adapter_exit(code, &tail)) {
 		log.line(&line);
 	}
 	events.ended(Ended { code, tail, notes });
@@ -488,7 +494,7 @@ impl Opened {
 	/// Run the first turn, as [`super::run`] does. The thread is handed back
 	/// when it can take the conversation's next turn.
 	pub async fn first(self, hearing: Hearing<'_>) -> (Ran, Option<Live>) {
-		let fold = Fold::new(hearing.harness.text_is_delta());
+		let fold = Fold::new();
 		turn::turn(self.live, fold, self.asked, hearing).await
 	}
 }
@@ -516,20 +522,16 @@ pub fn open_for_turn(
 ) -> Result<Result<Opened, Ran>, Error> {
 	let asked = invocation.resume.take();
 	let confirm_session = shared && asked.is_none();
-	let plan = |stdin| match stdin {
-		Stdin::Thread { prompt, thread } => Ok((prompt, thread, Ids::new()?)),
-		#[cfg(any(test, feature = "test-support"))]
-		Stdin::Prompt(_) => Err(Error::Usage("this harness holds no thread".into())),
-	};
-	let receipts = matches!(&invocation.stdin, Stdin::Thread { thread, .. } if thread.provider_answer_receipts())
-		.then(Receipts::new);
+	let receipts = invocation.thread.provider_answer_receipts().then(Receipts::new);
 	let Spawned {
 		child_signal,
 		stdout,
 		stdin,
-		planned: (prompt, mut thread, mut ids),
+		prompt,
+		mut thread,
+		mut ids,
 		watched,
-	} = match spawn(invocation, place, shutdown, receipts.clone(), plan)? {
+	} = match spawn(invocation, place, shutdown, receipts.clone())? {
 		Ok(spawned) => spawned,
 		Err(ran) => return Ok(Err(ran)),
 	};
@@ -556,7 +558,6 @@ pub fn open_for_turn(
 		ended: ended_tx,
 		whose: place.whose.to_string(),
 		log: place.log.clone(),
-		exit: place.exit,
 		chosen: place.chosen.clone(),
 	};
 	let live = Live {

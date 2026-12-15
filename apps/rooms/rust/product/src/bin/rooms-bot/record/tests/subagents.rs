@@ -7,13 +7,12 @@ fn task(name: Option<&str>) -> Tool {
 		name: name.map(str::to_owned),
 		summary: Some("Find the loop".into()),
 		task: "Find the retry loop.\nSay where it is.".into(),
-		steps_named: true,
 	}
 }
 
 /// A step the subagent the tool use `key` began took.
 fn inside(record: &mut Record, key: &str, act: Act, at: u64) {
-	record.step(Step::of(act).within(Some(key)), false, at);
+	record.step(Step::of(act).within(Some(key)), at);
 }
 
 fn shown(transcript: &Transcript) -> Vec<(&str, &str, Status)> {
@@ -140,6 +139,7 @@ fn a_turn_that_closes_closes_each_subagent_still_running_by_how_the_turn_ended()
 		(Ending::Done, Ending::Lost),
 		(Ending::Stopped, Ending::Stopped),
 		(Ending::Failed, Ending::Failed),
+		(Ending::Lost, Ending::Lost),
 	] {
 		let mut record = record();
 		act(&mut record, begin("a", task(Some("scout"))), 1);
@@ -155,6 +155,15 @@ fn a_turn_that_closes_closes_each_subagent_still_running_by_how_the_turn_ended()
 		let subagent = &under[&(STOP.0 + 1)];
 		assert_eq!(subagent.head().progress, Progress::Closed(under_ending), "{ending:?}");
 		assert!(subagent.entries().iter().all(|entry| entry.status.settled()));
+		let row = entries(&record)
+			.iter()
+			.find(|entry| entry.label.as_str() == "subagent")
+			.unwrap();
+		assert_eq!(
+			row.status,
+			Status::Failed,
+			"the row shows how its card ended: {ending:?}"
+		);
 	}
 }
 

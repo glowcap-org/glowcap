@@ -67,7 +67,7 @@ fn replayed_under(outs: &[Out]) -> std::collections::BTreeMap<u32, Transcript> {
 }
 
 fn act(record: &mut Record, act: Act, at: u64) {
-	record.step(Step::of(act), false, at);
+	record.step(Step::of(act), at);
 }
 
 fn begin(key: &str, tool: Tool) -> Act {
@@ -99,8 +99,8 @@ fn cut_end(key: &str, failed: bool, result: &str) -> Act {
 	}
 }
 
-fn prose(record: &mut Record, text: &str, delta: bool, at: u64) {
-	record.step(Step::of(Act::Prose(text.into())), delta, at);
+fn prose(record: &mut Record, text: &str, at: u64) {
+	record.step(Step::of(Act::Prose(text.into())), at);
 }
 
 fn entries(record: &Record) -> &[Entry] {
@@ -192,9 +192,9 @@ fn one_table_names_every_label_with_its_form() {
 #[test]
 fn only_the_agents_own_prose_is_outlined() {
 	let mut record = record();
-	prose(&mut record, "I will look.", false, 1);
+	prose(&mut record, "I will look.", 1);
 	act(&mut record, Act::Reasoning("hmm".into()), 2);
-	record.step(Step::of(Act::Prose("sub".into())).within(Some("toolu_a")), false, 3);
+	record.step(Step::of(Act::Prose("sub".into())).within(Some("toolu_a")), 3);
 	let outlined: Vec<_> = entries(&record)
 		.iter()
 		.map(|e| (e.label.as_str(), e.outlined))
@@ -210,7 +210,7 @@ fn streamed_prose_grows_one_entry_and_joins_its_appends() {
 	let mut record = record();
 	record.take();
 	for (at, piece) in [(1, "He"), (2, "llo, "), (3, "wor"), (4, "ld")] {
-		record.step(Step::of(Act::Prose(piece.into())), true, at);
+		record.step(Step::of(Act::Prose(piece.into())), at);
 	}
 	assert_eq!(words(&record), ["asked", "said"]);
 	assert_eq!(
@@ -222,7 +222,7 @@ fn streamed_prose_grows_one_entry_and_joins_its_appends() {
 		matches!(&changes[..], [Out::Own(Change::Open(_)), Out::Own(Change::Append { text, .. })] if text == "llo, world"),
 		"{changes:?}"
 	);
-	record.step(Step::of(Act::Reasoning("x".into())), true, 5);
+	record.step(Step::of(Act::Reasoning("x".into())), 5);
 	assert_eq!(entries(&record)[1].status, Status::Done);
 	assert_eq!(entries(&record)[1].title, "Hello, world");
 }
@@ -231,54 +231,34 @@ fn streamed_prose_grows_one_entry_and_joins_its_appends() {
 fn a_streamed_title_follows_the_first_line_once_it_ends() {
 	let mut record = record();
 	for piece in ["Reading the", " file now.\nThen", " more"] {
-		record.step(Step::of(Act::Prose(piece.into())), true, 1);
+		record.step(Step::of(Act::Prose(piece.into())), 1);
 	}
 	assert_eq!(last(&record).title, "Reading the file now.");
 	assert_eq!(text(last(&record)), "Reading the file now.\nThen more");
 }
 
 #[test]
-fn a_whole_message_opens_its_own_entry_already_done() {
-	let mut record = record();
-	prose(&mut record, "One", false, 1);
-	record.take();
-	prose(&mut record, "Two\nmore", false, 2);
-	assert!(matches!(&record.take()[..], [Out::Own(Change::Open(_))]));
-	let said: Vec<_> = entries(&record)[1..]
-		.iter()
-		.map(|e| (text(e), e.title.as_str(), e.status, e.ended))
-		.collect();
-	assert_eq!(
-		said,
-		[
-			("One", "One", Status::Done, Some(1)),
-			("Two\nmore", "Two", Status::Done, Some(2))
-		]
-	);
-}
-
-#[test]
 fn a_different_step_ends_prose_as_done_and_new_prose_opens_a_new_entry() {
 	let mut record = record();
-	prose(&mut record, "First", true, 5);
+	prose(&mut record, "First", 5);
 	act(&mut record, begin("k", run("ls")), 6);
 	assert_eq!(
 		(entries(&record)[1].status, entries(&record)[1].ended),
 		(Status::Done, Some(6))
 	);
 	act(&mut record, end("k", false, ""), 7);
-	prose(&mut record, "Second", false, 8);
+	prose(&mut record, "Second", 8);
 	assert_eq!(words(&record), ["asked", "said", "run", "said"]);
 }
 
 #[test]
 fn prose_of_another_kind_or_agent_does_not_grow_the_entry() {
 	let mut record = record();
-	prose(&mut record, "a", true, 1);
+	prose(&mut record, "a", 1);
 	act(&mut record, Act::Reasoning("b".into()), 2);
-	record.step(Step::of(Act::Prose("c".into())).within(Some("t")), true, 3);
-	record.step(Step::of(Act::Prose("d".into())).within(Some("t")), true, 4);
-	record.step(Step::of(Act::Prose("e".into())).within(Some("u")), true, 5);
+	record.step(Step::of(Act::Prose("c".into())).within(Some("t")), 3);
+	record.step(Step::of(Act::Prose("d".into())).within(Some("t")), 4);
+	record.step(Step::of(Act::Prose("e".into())).within(Some("u")), 5);
 	let shown: Vec<_> = entries(&record).iter().map(|e| (e.label.as_str(), text(e))).collect();
 	assert_eq!(
 		shown,
@@ -292,30 +272,35 @@ fn prose_of_another_kind_or_agent_does_not_grow_the_entry() {
 	);
 }
 
+/// A continuation keeps every byte of the text that overflowed, and a new
+/// entry opens at its first line that is not blank, with that line's indent.
 #[test]
 fn prose_the_kind_cannot_hold_in_one_body_continues_in_a_new_entry() {
 	let mut record = record();
 	let piece = "x".repeat(MAX_BODY_BYTES / 2 + 1);
-	for text in [piece.as_str(), piece.as_str(), "tail"] {
-		record.step(Step::of(Act::Prose(text.into())), true, 1);
+	let indented = format!("\n  {piece}");
+	for text in [piece.as_str(), indented.as_str(), "tail"] {
+		record.step(Step::of(Act::Prose(text.into())), 1);
 	}
+	act(&mut record, begin("k", run("ls")), 2);
+	prose(&mut record, "\n \n    let x = 1;\n", 3);
 	let said: Vec<_> = entries(&record).iter().filter(|e| e.label.as_str() == "said").collect();
-	assert_eq!(said.len(), 2);
+	assert_eq!(said.len(), 3);
 	assert_eq!(
-		(text(said[0]), text(said[1])),
-		(piece.as_str(), format!("{piece}tail").as_str())
+		[text(said[0]), text(said[1]), text(said[2])],
+		[piece.as_str(), &format!("{indented}tail"), "    let x = 1;\n"]
 	);
-	assert!(said[0].status.settled() && !said[1].status.settled());
+	assert!(said[0].status.settled() && said[1].status.settled() && !said[2].status.settled());
 	assert!(said.iter().all(|entry| entry.outlined));
 }
 
 #[test]
-fn a_whole_message_past_one_body_continues_in_entries_that_are_all_done() {
+fn a_piece_past_one_body_opens_entries_that_are_done_but_the_last_which_grows() {
 	let mut record = record();
-	let whole = format!("{}{}", "a".repeat(MAX_BODY_BYTES), "b".repeat(100));
-	prose(&mut record, &whole, false, 1);
+	let piece = format!("{}{}", "a".repeat(MAX_BODY_BYTES), "b".repeat(100));
+	prose(&mut record, &piece, 1);
 	let said: Vec<_> = entries(&record).iter().filter(|e| e.label.as_str() == "said").collect();
 	assert_eq!(said.len(), 2);
-	assert_eq!(format!("{}{}", text(said[0]), text(said[1])), whole);
-	assert!(said.iter().all(|entry| entry.status == Status::Done));
+	assert_eq!(format!("{}{}", text(said[0]), text(said[1])), piece);
+	assert_eq!((said[0].status, said[1].status), (Status::Done, Status::Active));
 }

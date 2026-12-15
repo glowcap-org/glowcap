@@ -75,7 +75,8 @@ pub enum Unset {
 	NotNow,
 	/// The harness refused the change, in its own words.
 	Refused(String),
-	/// The process ended before the request could be sent to its owner.
+	/// The process ended, or its session was closing, before the request
+	/// could be sent to it.
 	Ended,
 	/// The request was queued and its owner ended without settling it.
 	Unanswered,

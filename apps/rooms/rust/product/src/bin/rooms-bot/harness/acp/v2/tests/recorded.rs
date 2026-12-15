@@ -9,6 +9,8 @@ const TERMINAL: &str =
 const LISTING: &str = include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.failed-listing.jsonl");
 const COMMAND_AND_READ: &str =
 	include_str!("../../../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.command-and-read.jsonl");
+const SUBAGENT: &str =
+	include_str!("../../../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.subagent.jsonl");
 /// Codex's answer to `session/new`, which names the commands it offers.
 const OPENED: &str = include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.opened.jsonl");
 
@@ -154,6 +156,87 @@ fn a_recorded_claude_turn_names_each_call_by_what_it_does() {
 			"prose RAN READ",
 			"final RAN READ",
 		]
+	);
+	assert!(run.client.settled());
+}
+
+/// Claude Code hands a task to a subagent with no call of its own: it
+/// announces the subagent, messages it the task, and the subagent works in a
+/// session of its own and messages back its answer. The turn shows one step
+/// for the subagent, its calls within that step, and the parent's own words
+/// as the answer. Nothing of the subagent's session settings, state, or words
+/// reaches the turn.
+#[test]
+fn a_recorded_claude_subagent_shows_its_calls_within_one_step() {
+	let mut run = working(true);
+	let mut told = Vec::new();
+	let mut parent = None;
+	for line in SUBAGENT.lines() {
+		let recorded: Value = serde_json::from_str(line).unwrap();
+		let (Some(session), Some(update)) = (
+			recorded.pointer("/params/sessionId").and_then(Value::as_str),
+			recorded.pointer("/params/update"),
+		) else {
+			continue;
+		};
+		let parent = parent.get_or_insert_with(|| session.to_owned());
+		if update["sessionUpdate"] == "user_message" {
+			continue;
+		}
+		let (signals, _) = if session == parent {
+			run.update(update.clone())
+		} else {
+			run.update_in(session, update.clone())
+		};
+		assert!(
+			session == parent || !signals.iter().any(|signal| matches!(signal, Signal::Thread(_))),
+			"a subagent's line changed the thread: {line}"
+		);
+		told.extend(signals.iter().map(|signal| match signal {
+			Signal::Step(Step {
+				within: Some(within), ..
+			}) => format!("in {within}: {}", said(signal)),
+			signal => said(signal),
+		}));
+	}
+	let steps: Vec<&String> = told.iter().filter(|said| !said.starts_with("thread ")).collect();
+	const CHILD: &str = "a10cdd072e15cbb9e";
+	let task = "Do exactly these two steps: 1) Run `cat /etc/hostname` using the Bash tool. 2) Read the file \
+		/etc/os-release using the Read tool (not Bash). Then report the hostname and the OS name (the NAME or \
+		PRETTY_NAME value from os-release). Keep the report brief.";
+	let answer = "I ran both steps:\n\n- **Hostname:** `a1b2c3d4e5f6`\n- **OS:** Debian GNU/Linux 13 (trixie). \
+		That is the PRETTY_NAME value; NAME is \"Debian GNU/Linux\".";
+	// The file the subagent read, as the step's Debug form writes it.
+	let release = r#"1\tPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n2\tNAME=\"Debian GNU/Linux\""#;
+	let read = format!("in {CHILD}: end {CHILD}/toolu_01WpgemAi6FwfezTp9cmvWX9 failed=false cut=false ");
+	assert!(
+		steps[4].starts_with(&read) && steps[4].contains(release),
+		"{}",
+		steps[4]
+	);
+	assert_eq!(
+		[0, 1, 2, 3, 5].map(|at| steps[at].as_str()),
+		[
+			format!(
+				"begin {CHILD} Agent {{ name: Some(\"Report hostname and OS\"), summary: Some(\"general-purpose\"), \
+				task: {task:?} }}"
+			),
+			format!(
+				"in {CHILD}: begin {CHILD}/toolu_01DzsiVeiZnu6a8BNfQSWFpT Run {{ command: \"cat /etc/hostname\" }}"
+			),
+			format!("in {CHILD}: end {CHILD}/toolu_01DzsiVeiZnu6a8BNfQSWFpT failed=false cut=false \"a1b2c3d4e5f6\""),
+			format!("in {CHILD}: begin {CHILD}/toolu_01WpgemAi6FwfezTp9cmvWX9 Read {{ path: \"/etc/os-release\" }}"),
+			format!("end {CHILD} failed=false cut=false {answer:?}"),
+		]
+		.each_ref()
+		.map(String::as_str),
+	);
+	let final_answer =
+		"final The subagent reported that the hostname is `a1b2c3d4e5f6` and the OS is Debian GNU/Linux 13 (trixie).";
+	assert_eq!(steps.last().map(|said| said.as_str()), Some(final_answer));
+	assert!(
+		steps[6..steps.len() - 1].iter().all(|said| said.starts_with("prose ")),
+		"only the parent's words follow: {steps:?}"
 	);
 	assert!(run.client.settled());
 }

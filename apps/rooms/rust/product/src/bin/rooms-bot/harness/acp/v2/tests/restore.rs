@@ -391,6 +391,11 @@ fn a_sign_in_refusal_while_restoring_fails_the_run_and_keeps_the_choice() {
 	let (signals, lines) = run.refuse(2, rpc::AUTH_REQUIRED, "sign in");
 	assert_eq!(signals, [Signal::Failure(FailureKind::SignIn, "sign in".into())]);
 	assert_eq!(lines, Vec::<Value>::new());
+	assert_eq!(
+		run.client.remembered.standing(OLD.into()),
+		remembered(&[toggle("think", true)]),
+		"the refusal forgot the choice"
+	);
 }
 
 /// The process ending while a remembered change is in flight forgets that
@@ -416,4 +421,5 @@ fn a_change_in_flight_when_the_process_ends_is_forgotten() {
 	let (mut run, _, lines) = resumed(None, &[high], options("sonnet", "high", false));
 	assert_eq!(lines[0]["method"], "session/prompt");
 	assert_eq!(run.client.ended(), Ending::default());
+	assert_eq!(run.client.session(), Some(OLD), "the open session was let go");
 }

@@ -58,7 +58,7 @@ pub async fn run(directory: Directory, prepared: Prepared, shutdown: watch::Rece
 		checkins: tokio::sync::mpsc::channel(1).1,
 		ready: None,
 	};
-	serve(&rooms, &store, stored, &config, &*harness, shutdown, serving).await
+	serve(&rooms, &store, stored, &config, &harness, shutdown, serving).await
 }
 
 #[cfg(not(feature = "test-support"))]

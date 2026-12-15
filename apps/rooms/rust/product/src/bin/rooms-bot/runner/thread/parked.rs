@@ -241,7 +241,7 @@ impl<'a> Unkept<'a> {
 
 	/// The same provider signals a message turn hears also settle an idle resume.
 	/// Reports such as settings can arrive before the provider answers the resume.
-	pub async fn confirm_resume(&mut self, expected: &str) -> Result<(), ResumeFailure> {
+	pub async fn resumed(&mut self, expected: &str) -> Result<(), ResumeFailure> {
 		let Some(live) = self.live.as_mut() else {
 			return Err(ResumeFailure::Unconfirmed("the reopened process was released".into()));
 		};

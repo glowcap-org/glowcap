@@ -72,7 +72,7 @@ impl Remembered {
 	}
 
 	/// The choices as they now stand, for the bot to keep with `session`.
-	fn standing(&self, session: String) -> Signal {
+	pub(super) fn standing(&self, session: String) -> Signal {
 		Signal::Chosen {
 			session,
 			chosen: self.chosen(),
@@ -257,20 +257,21 @@ impl Client {
 	/// flight may be what ended it, so no later start sends it: the session
 	/// forgets it, and the log says why. A member can choose it again.
 	pub(super) fn restoring_ended(&mut self) -> Ending {
-		let Stage::Choosing { session, restoring, .. } = std::mem::replace(&mut self.stage, Stage::Done) else {
+		let Stage::Choosing { session, restoring, .. } = &self.stage else {
 			return Ending::default();
 		};
-		let Putting::Chosen(set) = restoring.putting else {
+		let Putting::Chosen(set) = &restoring.putting else {
 			return Ending::default();
 		};
+		let (id, set) = (session.id.clone(), set.clone());
+		self.stage = Stage::Done;
 		self.remembered.choices.retain(|remembering| remembering.set != set);
 		Ending {
 			logged: vec![format!(
-				"session {}: the agent stopped while taking back {}, so the bot no longer sets it",
-				session.id,
+				"session {id}: the agent stopped while taking back {}, so the bot no longer sets it",
 				chosen::logged(&set)
 			)],
-			signals: vec![self.remembered.standing(session.id)],
+			signals: vec![self.remembered.standing(id)],
 		}
 	}
 

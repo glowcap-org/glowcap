@@ -15,7 +15,7 @@ const ASKED: &str = "bypassPermissions";
 /// with the session's servers.
 fn launch() -> Launch {
 	Launch {
-		program: "claude-agent-acp",
+		program: "claude-agent-acp".into(),
 		env: vec![("BASH_DEFAULT_TIMEOUT_MS".into(), "1000".into())],
 		prepare: vec![Prepare::Dir("/s".into())],
 		mode: ASKED,
@@ -292,53 +292,6 @@ fn updates_pass_on_by_the_session_they_name() {
 		}]
 	);
 	assert_eq!(read(&mut plug, update("stranger", said)).events, []);
-}
-
-/// A child that a child announces is known as its parent is, so its own
-/// updates pass on.
-#[test]
-fn a_child_of_a_child_is_announced() {
-	let mut plug = opened();
-	let announce = |child: &str| json!({"sessionUpdate": "subagent_update", "sessionId": child});
-	read(&mut plug, update(SESSION, announce("child")));
-	assert_eq!(
-		read(&mut plug, update("child", announce("grandchild"))).events,
-		[Event::ChildUpdate {
-			session: "child".into(),
-			update: announce("grandchild")
-		}]
-	);
-	let said = json!({"sessionUpdate": "agent_message_chunk", "messageId": "g1"});
-	assert_eq!(
-		read(&mut plug, update("grandchild", said.clone())).events,
-		[Event::ChildUpdate {
-			session: "grandchild".into(),
-			update: said
-		}]
-	);
-}
-
-/// The plug keeps the newest children the bound allows, so a long session
-/// keeps passing on new children, and the oldest one's late update is
-/// dropped.
-#[test]
-fn the_newest_children_are_kept() {
-	let mut plug = opened();
-	for child in 0..=MAX_SUBAGENTS {
-		read(
-			&mut plug,
-			update(
-				SESSION,
-				json!({"sessionUpdate": "subagent_update", "sessionId": format!("c{child}")}),
-			),
-		);
-	}
-	let said = json!({"sessionUpdate": "agent_message_chunk", "messageId": "m"});
-	assert_eq!(read(&mut plug, update("c0", said.clone())).events, [], "the oldest");
-	for kept in ["c1".to_owned(), format!("c{MAX_SUBAGENTS}")] {
-		let out = read(&mut plug, update(&kept, said.clone()));
-		assert_eq!(out.events.len(), 1, "{kept}");
-	}
 }
 
 /// A request of the adapter, a child's included, is a question for the
@@ -632,6 +585,7 @@ fn every_request_dropped_from_behind_an_echo_is_refused_in_one_step() {
 	assert_eq!(received, dropped.lines.concat());
 }
 
+mod children;
 mod confined;
 mod failures;
 mod limits;

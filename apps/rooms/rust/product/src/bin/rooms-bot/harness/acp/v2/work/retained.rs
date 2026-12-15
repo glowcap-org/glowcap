@@ -1,6 +1,5 @@
 //! Account for the ACP work kept open for patches and late requests.
-use super::{AudienceLimit, Subagent};
-use rooms_application::live::transcript::MAX_BODY_BYTES;
+use super::{AudienceLimit, Key};
 use serde_json::{Map, Value};
 
 pub(in crate::bot::harness::acp::v2) const MAX_WORK_BYTES: usize = 4 * crate::bot::runner::MAX_LINE_BYTES;
@@ -11,53 +10,30 @@ const VALUE_BYTES: usize = 2 * std::mem::size_of::<Value>();
 
 pub(super) fn replace(total: &mut usize, previous: usize, next: usize) -> Result<(), AudienceLimit> {
 	*total = *total - previous + next;
-	if *total > MAX_WORK_BYTES {
+	within(*total)
+}
+
+/// Whether `total` bytes of work fit the budget.
+pub(super) fn within(total: usize) -> Result<(), AudienceLimit> {
+	if total > MAX_WORK_BYTES {
 		return Err(AudienceLimit::CurrentWork);
 	}
 	Ok(())
 }
 
-/// The space a held terminal's id takes, without what it wrote.
-pub(super) fn terminal_id(id: &str) -> usize {
-	VALUE_BYTES + id.len()
+/// The space a held terminal's key takes, without what it wrote.
+pub(super) fn terminal_id(key: &Key) -> usize {
+	2 * VALUE_BYTES + key.len()
 }
 
-pub(super) fn call_id(id: &str) -> usize {
+pub(super) fn call_id(key: &Key) -> usize {
 	// The map key, the held toolCallId, and a potential deferred edit.
-	4 * VALUE_BYTES + 3 * id.len()
+	5 * VALUE_BYTES + 3 * key.len()
 }
 
-/// Subagent references can repeat the same description many times. Limit
-/// what goes into the displayed summary before allocating the joined text.
-pub(super) fn join_summary<'a>(
-	mut parts: impl Iterator<Item = &'a str>,
-	delimiter: &str,
-	bounded: bool,
-) -> Option<String> {
-	if !bounded {
-		let parts: Vec<_> = parts.collect();
-		return (!parts.is_empty()).then(|| parts.join(delimiter));
-	}
-	let first = parts.next()?;
-	let mut summary = String::new();
-	for part in std::iter::once(first).chain(parts.flat_map(|part| [delimiter, part])) {
-		let remaining = MAX_BODY_BYTES - summary.len();
-		if part.len() > remaining {
-			summary.push_str(part.get(..part.floor_char_boundary(remaining)).unwrap_or_default());
-			break;
-		}
-		summary.push_str(part);
-	}
-	Some(summary)
-}
-
-impl Subagent {
-	pub(super) fn size(&self, id: &str) -> usize {
-		VALUE_BYTES
-			+ id.len()
-			+ self.title.as_deref().map_or(0, str::len)
-			+ self.description.as_deref().map_or(0, str::len)
-	}
+/// The space a held subagent takes: its id and the texts it holds.
+pub(super) fn subagent<'a>(id: &str, texts: impl IntoIterator<Item = &'a str>) -> usize {
+	VALUE_BYTES + id.len() + texts.into_iter().map(str::len).sum::<usize>()
 }
 
 fn value_size(value: &Value) -> usize {

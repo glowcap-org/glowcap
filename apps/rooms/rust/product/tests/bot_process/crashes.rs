@@ -1,17 +1,8 @@
 //! Agent failures, and stops during a turn.
 use super::feed::{hosting, lines};
-use super::rig::{Rig, eventually, gone, logged_lines, recorded_pid, runs};
+use super::rig::{Rig, eventually, gone, logged_lines, prompts, recorded_pid, runs};
 use super::words;
 use serde_json::json;
-use std::path::Path;
-
-/// The session each run of the fake harness was asked to resume, `-` for none.
-fn resumes(workdir: &Path) -> Vec<String> {
-	logged_lines(workdir, "runs.log")
-		.iter()
-		.filter_map(|line| line.rsplit_once("resume=").map(|(_, id)| id.to_owned()))
-		.collect()
-}
 
 /// The milliseconds of the reply's deadline each start of the agent had
 /// left, in the order the bot logged them.
@@ -70,9 +61,13 @@ fn a_crashing_harness_is_retried_then_reported_once_and_the_bot_carries_on() {
 	);
 }
 
+/// A shared bot keeps its saved session through a resume the adapter
+/// refuses without saying the session is gone, and lets it go once the
+/// adapter says it cannot find it. Each case starts the bot again, since
+/// only a new process resumes the saved session.
 #[test]
 fn a_shared_bot_preserves_ambiguous_resumes_and_surfaces_a_confirmed_loss() {
-	let rig = Rig::driven("bot-shared-resume-loss");
+	let rig = Rig::new("bot-shared-resume-loss");
 	let bot = rig.serve(json!({"session-scope": ["bot"]}), None);
 	rig.direct(1, "c1", "reply:first");
 	assert_eq!(rig.wait_for_replies(1)[0]["text"], "first");
@@ -86,15 +81,22 @@ fn a_shared_bot_preserves_ambiguous_resumes_and_surfaces_a_confirmed_loss() {
 		.unwrap()
 		.to_owned();
 
+	let refusal = workdir.join("refuse-resume");
+	std::fs::write(&refusal, "-32603").unwrap();
 	let bot = rig.serve(json!({}), None);
-	rig.direct(2, "c2", "reject-resume:should never run fresh");
+	rig.direct(2, "c2", "reply:should never run fresh");
 	let replies = rig.wait_for_replies(2);
 	assert!(replies[1]["text"].as_str().unwrap().contains("after 2 tries"));
 	assert_eq!(std::fs::read_to_string(&saved).unwrap(), original);
+	std::fs::remove_file(&refusal).unwrap();
 	rig.direct(3, "c3", "reply:still here");
 	assert_eq!(rig.wait_for_replies(3)[2]["text"], "still here");
+	rig.wait_for_cursor(3);
+	assert!(bot.stop().success());
 
-	rig.direct(4, "c2", "missing-resume:should never run fresh");
+	std::fs::write(&refusal, "").unwrap();
+	let bot = rig.serve(json!({}), None);
+	rig.direct(4, "c2", "reply:should never run fresh");
 	let replies = rig.wait_for_replies(4);
 	assert!(
 		replies[3]["text"]
@@ -102,37 +104,46 @@ fn a_shared_bot_preserves_ambiguous_resumes_and_surfaces_a_confirmed_loss() {
 			.unwrap()
 			.contains("lost its session history")
 	);
-	assert_eq!(
-		resumes(&workdir),
-		[
-			"-".to_owned(),
-			session.clone(),
-			session.clone(),
-			session.clone(),
-			session
-		]
-	);
+	assert_eq!(logged_lines(&workdir, "resumes.log"), vec![session.clone(); 4]);
 	assert_eq!(std::fs::read_to_string(&saved).unwrap().trim(), "null");
+	std::fs::remove_file(&refusal).unwrap();
 	rig.direct(5, "c2", "reply:ready with fresh details");
 	assert_eq!(rig.wait_for_replies(5)[4]["text"], "ready with fresh details");
-	assert_eq!(resumes(&workdir).last().map(String::as_str), Some("-"));
+	assert_eq!(
+		logged_lines(&workdir, "resumes.log").len(),
+		4,
+		"the lost session was asked for again"
+	);
+	assert_eq!(
+		logged_lines(&workdir, "opens.log")
+			.last()
+			.map(|open| open.starts_with("new ")),
+		Some(true)
+	);
 	assert!(bot.stop().success());
 }
 
+/// A conversation's adapter that cannot find its session is asked for a new
+/// one within the turn's tries. A new session answers the turn, and an agent
+/// that crashes on the new session ends the turn's second try.
 #[test]
 fn an_agent_that_never_finds_the_session_starts_a_new_one_within_the_turns_tries() {
-	let rig = Rig::driven("bot-lost-session");
+	let rig = Rig::new("bot-lost-session");
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "reply:first");
 	rig.wait_for_replies(1);
-	rig.wait_for_cursor(1);
-	rig.direct(2, "c1", "reject-resume:second");
-	assert_eq!(rig.wait_for_replies(2)[1]["text"], "second");
+	rig.direct(2, "c2", "reply:one");
+	rig.wait_for_replies(2);
 	rig.wait_for_cursor(2);
-	rig.direct(3, "c2", "reply:one");
-	rig.wait_for_replies(3);
+	assert!(bot.stop().success(), "the bot exited with a failure");
+	for conversation in ["c1", "c2"] {
+		std::fs::write(rig.workdir(conversation).join("refuse-resume"), "").unwrap();
+	}
+	let bot = rig.serve(json!({}), None);
+	rig.direct(3, "c1", "reply:second");
+	assert_eq!(rig.wait_for_replies(3)[2]["text"], "second");
 	rig.wait_for_cursor(3);
-	rig.direct(4, "c2", "reject-resume-crash");
+	rig.direct(4, "c2", "crash");
 	let sent = rig.wait_for_replies(4);
 	assert_eq!(
 		sent[3]["text"],
@@ -143,22 +154,24 @@ fn an_agent_that_never_finds_the_session_starts_a_new_one_within_the_turns_tries
 	);
 	rig.wait_for_cursor(4);
 	assert!(bot.stop().success(), "the bot exited with a failure");
-	let c1 = resumes(&rig.workdir("c1"));
-	assert_eq!(c1.len(), 3, "{c1:?}");
+	let c1 = rig.workdir("c1");
+	assert_eq!(logged_lines(&c1, "resumes.log").len(), 1);
+	let opens = logged_lines(&c1, "opens.log");
 	assert!(
-		c1[1] != "-" && c1[2] == "-",
-		"the new session was not started fresh: {c1:?}"
+		opens.len() == 2 && opens.iter().all(|open| open.starts_with("new ")),
+		"the new session was not started fresh: {opens:?}"
 	);
+	let c2 = rig.workdir("c2");
 	assert_eq!(
-		resumes(&rig.workdir("c2")).len(),
-		3,
-		"the failed turn started the agent too often"
+		(runs(&c2), logged_lines(&c2, "resumes.log").len()),
+		(3, 1),
+		"the failed turn started the agent other than twice"
 	);
 }
 
 #[test]
 fn a_failure_line_never_carries_the_agents_words_and_the_log_does() {
-	let rig = Rig::driven("bot-failure-cause");
+	let rig = Rig::new("bot-failure-cause");
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "fail:rate 429: slow down, see /home/ann/.bot/session.link now");
 	let sent = rig.wait_for_replies(1);
@@ -209,7 +222,7 @@ fn an_unanswered_turn_shows_in_status_until_the_next_answer_and_a_sign_in_refusa
 
 #[test]
 fn an_endpoint_outage_is_retried_and_reported_as_an_outage() {
-	let rig = Rig::driven("bot-outage");
+	let rig = Rig::new("bot-outage");
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "fail:outage 503 unavailable");
 	let sent = rig.wait_for_replies(1);
@@ -221,7 +234,12 @@ fn an_endpoint_outage_is_retried_and_reported_as_an_outage() {
 	);
 	let problem = rig.status()["status"]["unanswered"].clone();
 	assert_eq!(problem["kind"], "outage", "{problem}");
-	assert_eq!(runs(&rig.workdir("c1")), 2);
+	let workdir = rig.workdir("c1");
+	assert_eq!(
+		(runs(&workdir), prompts(&workdir)),
+		(1, 2),
+		"the second try was not sent to the same agent"
+	);
 	assert!(rig.run("ready", json!({})).1);
 	assert!(bot.stop().success(), "the bot exited with a failure");
 }
@@ -230,7 +248,7 @@ fn an_endpoint_outage_is_retried_and_reported_as_an_outage() {
 /// a bot restarted before the last try still says why it gave up.
 #[test]
 fn a_restart_between_tries_keeps_the_kind_of_the_failure_that_spent_one() {
-	let rig = Rig::driven("bot-kind-restart");
+	let rig = Rig::new("bot-kind-restart");
 	let mut bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "outage-then-wait:never");
 	let workdir = rig.workdir("c1");
@@ -282,7 +300,7 @@ fn a_failed_write_of_the_answer_is_retried_without_running_the_harness_again() {
 
 #[test]
 fn a_failed_write_of_a_give_up_line_is_retried_without_running_the_harness_again() {
-	let rig = Rig::driven("bot-give-up-write");
+	let rig = Rig::new("bot-give-up-write");
 	let bot = rig.serve(json!({}), Some("answer-write"));
 	rig.direct(1, "c1", "fail:outage 503 unavailable");
 	let sent = rig.wait_for_replies(1);
@@ -294,9 +312,9 @@ fn a_failed_write_of_a_give_up_line_is_retried_without_running_the_harness_again
 	assert!(bot.stop().success(), "the bot exited with a failure");
 	assert_eq!(rig.sent().len(), 1, "the failure line was posted more than once");
 	assert_eq!(
-		runs(&rig.workdir("c1")),
+		prompts(&rig.workdir("c1")),
 		2,
-		"a failed ledger write ran the harness again"
+		"a failed ledger write ran the agent again"
 	);
 	assert!(rig.log().contains(words::SAVE_RETRIED_WITHOUT_RUNNING), "{}", rig.log());
 }
@@ -325,7 +343,7 @@ fn a_reply_whose_write_fails_for_good_never_runs_the_harness_again() {
 
 #[test]
 fn a_hung_harness_is_killed_with_everything_it_started() {
-	let rig = Rig::driven("bot-hang");
+	let rig = Rig::new("bot-hang");
 	let bot = rig.serve(json!({"deadline": ["2"]}), None);
 	rig.direct(1, "c1", "hang");
 	let sent = rig.wait_for_replies(1);
@@ -350,25 +368,28 @@ fn a_hung_harness_is_killed_with_everything_it_started() {
 	assert_eq!(rig.sent().len(), 1, "a trigger was answered more than once");
 }
 
-/// An ACP agent ends at the end of its input, which a killed bot closes,
-/// so this runs the stand-in harness, which runs on for the restart to end.
+/// A killed bot closes its adapter's input, and the adapter waits for its
+/// agent before it ends. An agent that runs on past its input keeps the
+/// adapter's group alive, so the restart ends that group and answers the
+/// turn.
 #[test]
 fn a_bot_killed_while_the_harness_runs_finishes_the_turn_after_restart() {
-	let rig = Rig::driven("bot-killed-running");
+	let rig = Rig::new("bot-killed-running");
 	let mut bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "slow-once:done at last");
 	let workdir = rig.workdir("c1");
-	let orphan = recorded_pid(&workdir, "harness.pid");
-	eventually("the harness to start its slow turn", || {
+	eventually("the agent to start its slow turn", || {
 		workdir.join("slow.marker").exists().then_some(())
 	});
+	let orphan = recorded_pid(&workdir, "harness.pid");
+	std::fs::write(workdir.join("outlive-input"), []).unwrap();
 	bot.kill();
 	assert!(rig.sent().is_empty());
 
 	let bot = rig.serve(json!({}), None);
 	assert_eq!(rig.wait_for_replies(1)[0]["text"], "done at last");
 	rig.wait_for_cursor(1);
-	assert!(gone(orphan), "the harness the dead bot left behind was not ended");
+	assert!(gone(orphan), "the agent the dead bot left behind was not ended");
 	assert!(rig.log().contains(words::ENDED_GROUP), "{}", rig.log());
 	assert!(bot.stop().success(), "the bot exited with a failure");
 	assert_eq!(rig.sent().len(), 1, "a trigger was answered more than once");
@@ -447,21 +468,21 @@ fn sigterm_during_a_turn_ends_the_harness_and_the_restart_answers_once() {
 	assert_eq!(rig.sent().len(), 1, "a trigger was answered more than once");
 }
 
-/// Only a harness with a run for each turn leaves a turn waiting behind
-/// another in its conversation, so this runs the stand-in harness. An ACP agent takes
-/// such a line into the turn it is working on (`acp.rs`).
+/// A line from another member waits for a turn of its own behind the turn
+/// running in its room, while a turn in another conversation finishes first.
 #[test]
 fn turns_that_finish_out_of_order_are_each_answered_once_across_a_restart() {
-	let rig = Rig::driven("bot-out-of-order");
+	let rig = Rig::new("bot-out-of-order");
 	let mut bot = rig.serve(json!({}), None);
-	rig.direct(1, "c1", "wait-file:slow one");
-	let slow = rig.workdir("c1");
+	rig.room(1, "r1", "wait-file:slow one", true);
+	let slow = rig.workdir("r1");
 	eventually("the slow turn to start", || {
 		slow.join("waiting.marker").exists().then_some(())
 	});
 	// A turn of its own that waits behind the slow one. The ledger holds it,
 	// so the cursor moves past it.
-	rig.direct(2, "c1", "reply:queued behind");
+	rig.push(json!({"at": 2, "conversation": "r1", "kind": "room", "sender": "bob",
+		"text": "reply:queued behind", "mentions": {"member": true}}));
 	rig.direct(3, "c2", "reply:quick one");
 	assert_eq!(rig.wait_for_replies(1)[0]["text"], "quick one");
 	eventually("the quick turn to finish", || {
@@ -496,17 +517,21 @@ fn turns_that_finish_out_of_order_are_each_answered_once_across_a_restart() {
 
 #[test]
 fn a_new_session_after_a_silent_resume_gets_only_what_is_left_of_the_reply_deadline() {
-	let rig = Rig::driven("bot-deadline-shared");
+	let rig = Rig::new("bot-deadline-shared");
 	let bot = rig.serve(json!({"deadline": ["4"]}), None);
 	rig.direct(1, "c1", "reply:first");
 	rig.wait_for_replies(1);
 	rig.wait_for_cursor(1);
-	// The resumed run fails silently after 3 of the 4 seconds, and the run on
-	// a new session never answers.
-	rig.direct(2, "c1", "reject-resume-slow:3");
+	assert!(bot.stop().success(), "the bot exited with a failure");
+	// The resume fails after 3 of the 4 seconds, and the agent never answers
+	// on the new session.
 	let workdir = rig.workdir("c1");
-	eventually("the run on a new session to start", || {
-		workdir.join("fresh.marker").exists().then_some(())
+	std::fs::write(workdir.join("slow-resume"), "3").unwrap();
+	std::fs::write(workdir.join("refuse-resume"), "").unwrap();
+	let bot = rig.serve(json!({}), None);
+	rig.direct(2, "c1", "hang");
+	eventually("the agent to start on a new session", || {
+		(logged_lines(&workdir, "opens.log").len() == 2).then_some(())
 	});
 	let sent = rig.wait_for_replies(2);
 	assert_eq!(

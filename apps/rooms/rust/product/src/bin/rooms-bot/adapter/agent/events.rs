@@ -2,7 +2,7 @@
 //! opening, its state and updates, a prompt taken or refused, a setting
 //! settled, and the harness's questions.
 use super::super::plug::{Event, Plug, Stop};
-use super::{Agent, Held, Stage, Turned, refuse};
+use super::{Agent, Held, Stage, Turned};
 use crate::bot::harness::{
 	acp::rpc::{self, Refusal},
 	lines::str_at,
@@ -104,13 +104,9 @@ impl<P: Plug> Agent<P> {
 			return;
 		};
 		if resume.as_ref().is_some_and(|asked| asked != &session) {
-			// Only a confirmed missing session invalidates the saved ID.
-			refuse(
-				turned,
-				&id,
-				rpc::INTERNAL_ERROR,
-				"the harness opened a different session",
-			);
+			// The answer names the session the harness opened, and the
+			// adapter serves no session the client did not ask for.
+			turned.client.push(rpc::result(&id, json!({"sessionId": session})));
 			turned.closed = true;
 			return;
 		}

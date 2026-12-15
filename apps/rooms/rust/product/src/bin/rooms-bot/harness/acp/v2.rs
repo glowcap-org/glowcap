@@ -159,8 +159,9 @@ impl Client {
 				// Taken either way, so work no prompt of this run joined
 				// leaves nothing in the next answer.
 				let answer = self.work.answer();
-				self.work.ended();
+				let closed = self.work.ended();
 				if ours {
+					out.signals.extend(closed);
 					match stopped(update) {
 						None => out.signals.push(Signal::Final(answer)),
 						Some((kind, detail)) => return self.turn_failed(kind, detail, out),
@@ -453,15 +454,18 @@ impl Client {
 
 	/// A `session/update`. Before the session is open, only its state and
 	/// the background work it lists count: a resume reports them, and no work
-	/// of this run is under way. An update of another session, such as a
-	/// subagent's, says nothing about this one.
+	/// of this run is under way. An update of a subagent's session is its
+	/// work, which says nothing about this session.
 	pub(super) fn updated(&mut self, params: &Value, out: &mut Exchanged) {
 		let Some(update) = params.get("update") else {
 			return;
 		};
-		let Some(session) = lines::str_at(params, "/sessionId").filter(|named| self.session() == Some(named)) else {
+		let Some(session) = lines::str_at(params, "/sessionId") else {
 			return;
 		};
+		if self.session() != Some(session) {
+			return self.child_updated(session, params, out);
+		}
 		if let Some(change) = reported::update(params) {
 			if let (Stage::Opening { listed, .. }, Change::Commands(_)) = (&mut self.stage, &change) {
 				*listed = true;
@@ -494,9 +498,16 @@ impl Client {
 				*busy = busy_after(state, *busy);
 			}
 			(Stage::Opening { .. } | Stage::Choosing { .. }, None) => {
-				if self.work.separate_audiences
-					&& let Err(limit) = self.work.quarantine(update)
-				{
+				let kept = if self.work.separate_audiences {
+					self.work.quarantine(update)
+				} else if kind == Some("subagent_update") {
+					// A child the history announced can still be handed work,
+					// so its later updates are read.
+					self.work.announced(update, params)
+				} else {
+					Ok(())
+				};
+				if let Err(limit) = kept {
 					self.audience_exhausted(limit, out);
 				}
 			}
@@ -517,6 +528,21 @@ impl Client {
 				}
 			}
 			_ => {}
+		}
+	}
+
+	/// An update of the subagent `session`, read while a turn is open and its
+	/// work belongs to this audience.
+	fn child_updated(&mut self, session: &str, params: &Value, out: &mut Exchanged) {
+		let Stage::Open(open) = &self.stage else {
+			return;
+		};
+		if self.work.separate_audiences && (open.dropped || !open.joined_work()) {
+			return;
+		}
+		match self.work.child(session, params) {
+			Ok(signals) => out.signals.extend(signals),
+			Err(limit) => self.audience_exhausted(limit, out),
 		}
 	}
 

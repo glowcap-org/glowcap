@@ -17,7 +17,7 @@ use std::time::Duration;
 
 #[test]
 fn a_subagents_transcript_opens_under_the_turns_and_holds_its_steps_and_answer() {
-	let world = World::driven("bot-subagent-under");
+	let world = World::new("bot-subagent-under");
 	run_within(Duration::from_secs(90), async {
 		let bot = world
 			.rig

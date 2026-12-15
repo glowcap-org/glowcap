@@ -3,9 +3,10 @@
 //! runs one harness through the plug named. `pi` runs Pi through the Pi
 //! plug. `claude` runs Claude Code's published adapter and `codex` runs
 //! Codex's, each through the relay of a published adapter with the value
-//! its own module builds. The bot starts one for each conversation's
-//! thread and for each scheduled check-in, and any client of the profile
-//! can start one too.
+//! its own module builds. A test build adds `scripted`, which runs the
+//! bot's scripted agent through the same relay. The bot starts one for each
+//! conversation's thread and for each scheduled check-in, and any client of
+//! the profile can start one too.
 //!
 //! [`Options`] set what the run may do. A plug refuses a run its harness
 //! cannot hold when the session opens, and [`PlugName::supports`] says the same
@@ -19,6 +20,8 @@ mod plug;
 mod published;
 #[cfg(test)]
 pub mod replay;
+#[cfg(any(test, feature = "test-support"))]
+mod scripted;
 
 use super::{
 	Error,
@@ -37,13 +40,24 @@ pub enum PlugName {
 	Claude,
 	Codex,
 	Pi,
+	/// The bot's scripted agent, in a test build.
+	#[cfg(any(test, feature = "test-support"))]
+	Scripted,
 }
 
 impl PlugName {
-	pub const ALL: [PlugName; 3] = [PlugName::Claude, PlugName::Codex, PlugName::Pi];
+	#[cfg(not(any(test, feature = "test-support")))]
+	pub const ALL: &[PlugName] = &Self::PRODUCTION;
+	#[cfg(any(test, feature = "test-support"))]
+	pub const ALL: &[PlugName] = &{
+		let [claude, codex, pi] = Self::PRODUCTION;
+		[claude, codex, pi, PlugName::Scripted]
+	};
+	/// The plugs every build runs.
+	const PRODUCTION: [PlugName; 3] = [PlugName::Claude, PlugName::Codex, PlugName::Pi];
 
 	pub fn parse(name: &str) -> Option<Self> {
-		Self::ALL.into_iter().find(|plug| plug.name() == name)
+		Self::ALL.iter().copied().find(|plug| plug.name() == name)
 	}
 
 	pub fn name(self) -> &'static str {
@@ -51,15 +65,20 @@ impl PlugName {
 			PlugName::Claude => "claude",
 			PlugName::Codex => "codex",
 			PlugName::Pi => "pi",
+			#[cfg(any(test, feature = "test-support"))]
+			PlugName::Scripted => "scripted",
 		}
 	}
 
-	/// The program the plug starts, found on `PATH`.
-	pub fn program(self) -> &'static str {
+	/// The program the plug starts: a name found on `PATH`, or the scripted
+	/// agent's path beside this executable.
+	pub fn program(self) -> OsString {
 		match self {
-			PlugName::Claude => claude::PROGRAM,
-			PlugName::Codex => codex::PROGRAM,
-			PlugName::Pi => pi::PROGRAM,
+			PlugName::Claude => claude::PROGRAM.into(),
+			PlugName::Codex => codex::PROGRAM.into(),
+			PlugName::Pi => pi::PROGRAM.into(),
+			#[cfg(any(test, feature = "test-support"))]
+			PlugName::Scripted => scripted::program(),
 		}
 	}
 
@@ -78,6 +97,8 @@ impl PlugName {
 			PlugName::Claude => claude::supports(permission, extensions, home, glowcap, claude::skips_withheld_here()),
 			PlugName::Codex => codex::supports(permission, extensions).map(drop),
 			PlugName::Pi => pi::Pi::supports(permission).map_err(str::to_owned),
+			#[cfg(any(test, feature = "test-support"))]
+			PlugName::Scripted => Ok(()),
 		}
 	}
 
@@ -92,6 +113,8 @@ impl PlugName {
 		match self {
 			PlugName::Claude | PlugName::Pi => None,
 			PlugName::Codex => Some(codex::NO_CHECK_IN),
+			#[cfg(any(test, feature = "test-support"))]
+			PlugName::Scripted => None,
 		}
 	}
 
@@ -206,7 +229,7 @@ impl Options {
 /// session is over.
 pub async fn run(args: &[String]) -> Result<(), Error> {
 	let [name, options @ ..] = args else {
-		let names: Vec<&str> = PlugName::ALL.map(PlugName::name).into();
+		let names: Vec<&str> = PlugName::ALL.iter().map(|plug| plug.name()).collect();
 		return Err(Error::Usage(format!("adapter names its plug: {}", names.join(", "))));
 	};
 	let plug = PlugName::parse(name).ok_or_else(|| Error::Usage(format!("adapter has no plug named {name:?}")))?;
@@ -228,6 +251,11 @@ pub async fn run(args: &[String]) -> Result<(), Error> {
 		}
 		PlugName::Codex => {
 			let relay = published::Published::new(codex::launch(&options, codex::sign_in()));
+			io::serve(agent::Agent::new(plug.name(), relay)).await
+		}
+		#[cfg(any(test, feature = "test-support"))]
+		PlugName::Scripted => {
+			let relay = published::Published::new(Ok(scripted::launch(&options)));
 			io::serve(agent::Agent::new(plug.name(), relay)).await
 		}
 	}
@@ -268,10 +296,10 @@ fn options_read_back_from_their_command_line() {
 	assert_eq!(Options::parse(&[]), Ok(Options::default()));
 	assert!(Options::parse(&["--permission".into()]).is_err());
 	assert!(Options::parse(&["--rooms-mcp".into()]).is_err());
-	for plug in PlugName::ALL {
+	for &plug in PlugName::ALL {
 		assert_eq!(PlugName::parse(plug.name()), Some(plug));
 	}
-	assert_eq!(PlugName::parse("fake"), None);
+	assert_eq!(PlugName::parse("scripted-agent"), None);
 }
 
 #[cfg(test)]
@@ -281,7 +309,7 @@ fn a_check_in_is_refused_by_the_plug_that_opens_none() {
 		check_in: true,
 		..Options::default()
 	};
-	for plug in PlugName::ALL {
+	for &plug in PlugName::ALL {
 		assert_eq!(plug.refuses(&Options::default()), None, "{}", plug.name());
 		let refused = plug.refuses(&check_in);
 		assert_eq!(refused.is_none(), plug.checks_in(), "{}", plug.name());

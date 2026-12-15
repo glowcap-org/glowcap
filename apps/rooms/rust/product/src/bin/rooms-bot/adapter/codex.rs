@@ -188,7 +188,7 @@ pub fn launch(options: &Options, auth: Option<PathBuf>) -> Result<Launch, String
 		return Err(UNCONFINED.into());
 	}
 	let mut launch = Launch {
-		program: PROGRAM,
+		program: PROGRAM.into(),
 		env: vec![("INITIAL_AGENT_MODE".into(), FULL_ACCESS.into())],
 		prepare: Vec::new(),
 		mode: FULL_ACCESS,
@@ -235,8 +235,8 @@ mod tests {
 		let auth = PathBuf::from("/home/op/.codex/auth.json");
 		let launch = launch(&options(Permission::Full, Extensions::None), Some(auth.clone())).unwrap();
 		assert_eq!(
-			(launch.program, launch.mode, launch.servers),
-			(PROGRAM, FULL_ACCESS, true)
+			(launch.program.clone(), launch.mode, launch.servers),
+			(PROGRAM.into(), FULL_ACCESS, true)
 		);
 		assert_eq!(
 			launch.prepare,

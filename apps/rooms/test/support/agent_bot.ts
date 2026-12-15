@@ -29,7 +29,7 @@ export async function startBot(state: string, linkPath: string) {
 			JSON.stringify({
 				verb: "serve",
 				state: state + "/bot",
-				named: { link: [linkPath], harness: ["fake-acp"], permission: ["full"], extensions: ["installed"] },
+				named: { link: [linkPath], harness: ["scripted"], permission: ["full"], extensions: ["installed"] },
 				arguments: [],
 			}),
 		],

@@ -224,10 +224,9 @@ impl Record {
 		Ok(record)
 	}
 
-	/// Take one step. `delta` says whether prose is more of what came before or
-	/// the whole text so far. A step is refused whole while the queue is full,
-	/// and after the record closed.
-	pub fn step(&mut self, step: Step, delta: bool, at: u64) {
+	/// Take one step. A step is refused whole while the queue is full, and
+	/// after the record closed.
+	pub fn step(&mut self, step: Step, at: u64) {
 		if self.source.state().closed() {
 			self.unplaced.after_close = self.unplaced.after_close.saturating_add(1);
 			return;
@@ -239,12 +238,12 @@ impl Record {
 		self.mark_skipped(at);
 		let Step { within, act } = step;
 		if let Some(place) = within.as_deref().and_then(|key| self.running(key)) {
-			self.delegate(place, act, delta, at);
+			self.delegate(place, act, at);
 			return;
 		}
 		match act {
-			Act::Prose(text) => self.prose(Label::Said, within, text, delta, at),
-			Act::Reasoning(text) => self.prose(Label::Thought, within, text, delta, at),
+			Act::Prose(text) => self.prose(Label::Said, within, text, at),
+			Act::Reasoning(text) => self.prose(Label::Thought, within, text, at),
 			Act::Begin { key, tool } => self.begin(key, tool, at),
 			Act::End {
 				key,
@@ -455,10 +454,7 @@ impl Record {
 		self.end_run(at);
 		self.close_subagents(ending, at);
 		self.decline_waiting(at);
-		let status = match ending {
-			Ending::Done => Status::Done,
-			Ending::Stopped | Ending::Failed | Ending::Lost => Status::Failed,
-		};
+		let status = settled(ending);
 		let open: Vec<EntryId> = self
 			.source
 			.state()
@@ -597,5 +593,14 @@ impl Record {
 			Content::Body(body) => Some(body),
 			Content::Withheld | Content::Trimmed => None,
 		}
+	}
+}
+
+/// The status an entry still open settles with when its work ends with
+/// `ending`: done when the work is, and failed otherwise.
+fn settled(ending: Ending) -> Status {
+	match ending {
+		Ending::Done => Status::Done,
+		Ending::Stopped | Ending::Failed | Ending::Lost => Status::Failed,
 	}
 }

@@ -360,29 +360,6 @@ fn a_shared_thread_does_not_prompt_until_its_session_can_be_saved() {
 }
 
 #[test]
-fn an_unsaved_shared_session_does_not_retry_a_one_shot_prompt() {
-	let world = World::new("bot-shared-one-shot-session-unwritable");
-	let bot = world.rig.serve_linked(
-		&world.fixture.peers[0].link,
-		json!({"session-scope":["bot"],"harness":["fake"],"extensions":["none"]}),
-	);
-	let slot = world.rig.dir.join("shared-session.json");
-	std::fs::create_dir(&slot).unwrap();
-	let work = world.rig.dir.join("agent-workspace");
-	world.room(&format!("@{BOT} reply:the one-shot response"));
-	world.await_line(
-		"room",
-		"I could not answer that: the bot could not save the shared agent session.",
-	);
-	assert!(text(work.join("prompt.txt")).contains("reply:the one-shot response"));
-	assert_eq!(logged_lines(&work, "runs.log").len(), 1);
-	assert_eq!(world.count("room", "the one-shot response"), 0);
-	std::fs::remove_dir(slot).unwrap();
-	world.stopped(bot);
-	world.finish();
-}
-
-#[test]
 fn replacing_access_starts_a_shared_provider_session_without_the_old_grants_context() {
 	let world = World::new("bot-shared-grant-rotation");
 	run_within(Duration::from_secs(25), async {

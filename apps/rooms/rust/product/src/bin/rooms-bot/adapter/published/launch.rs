@@ -10,8 +10,8 @@ use std::ffi::OsString;
 /// agent's own module builds from the adapter's options.
 #[derive(Debug)]
 pub struct Launch {
-	/// The adapter's program, found on `PATH`.
-	pub program: &'static str,
+	/// The adapter's program: a name found on `PATH`, or a path.
+	pub program: OsString,
 	/// Variables the adapter runs with beside the bot's adapter's own.
 	pub env: Vec<(OsString, OsString)>,
 	/// Directory work the adapter needs before it starts.
