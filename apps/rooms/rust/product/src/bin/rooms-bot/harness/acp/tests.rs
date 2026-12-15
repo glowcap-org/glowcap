@@ -8,7 +8,7 @@ fn turn<'a>(workdir: &'a Path, session: Option<&'a str>) -> Turn<'a> {
 	Turn {
 		prompt: "hello",
 		system: "Be brief.",
-		session,
+		session: session.map(crate::bot::harness::Resume::of),
 		workdir,
 		home: Path::new("/bot/home"),
 		inbox: None,

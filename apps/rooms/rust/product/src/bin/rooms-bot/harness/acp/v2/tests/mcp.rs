@@ -15,7 +15,7 @@ fn turn_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
 #[test]
 fn rooms_stdio_needs_both_a_full_run_and_an_adapter_offer_on_every_opening() {
 	use crate::bot::harness::{Permission, mcp::Server};
-	for resume in [None, Some(OLD.to_owned())] {
+	for resume in [None, Some(OLD.into())] {
 		for permission in [Permission::Safe, Permission::Full] {
 			for offered in [false, true] {
 				let (mut run, _) = Run::open(Setup {

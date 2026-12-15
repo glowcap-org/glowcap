@@ -77,7 +77,11 @@ fn transcripts(session: &Session) -> (Transcript, BTreeMap<u32, Transcript>) {
 			match signal {
 				Signal::Step(step) => record.step(step, adapter.text_is_delta(), at),
 				Signal::Failure(..) | Signal::ResumeMissing { .. } => ending = Ending::Failed,
-				Signal::Session(_) | Signal::Final(_) | Signal::Thread(_) | Signal::SetAnswer { .. } => {}
+				Signal::Session(_)
+				| Signal::Final(_)
+				| Signal::Thread(_)
+				| Signal::SetAnswer { .. }
+				| Signal::Chosen { .. } => {}
 			}
 		}
 	}

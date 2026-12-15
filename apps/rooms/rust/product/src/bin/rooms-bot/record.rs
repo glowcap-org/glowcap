@@ -261,6 +261,10 @@ impl Record {
 			Act::Settled { key, answer } => self.settled(&key, answer, at),
 			Act::AgentAvailability { waiting } => self.agent_availability(waiting, at),
 			Act::AnswerUnconfirmed { key } => self.answer_unconfirmed(&key, at),
+			Act::Unrestored { setting, value } => self.notice(
+				&format!("The agent started again and could not set {setting} back to {value}."),
+				at,
+			),
 			Act::QuestionStatus(status) => self.notice(
 				match status {
 					crate::bot::harness::QuestionStatus::UnscopedInteractionCancelled => {

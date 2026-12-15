@@ -230,14 +230,15 @@ impl<'a> Told<'a> {
 	}
 }
 
-/// Where a run happens, where its group is recorded, and the log that hears
-/// what no turn does.
+/// Where a run happens, where its group is recorded, the log that hears
+/// what no turn does, and where the settings members choose in it go.
 pub struct Place<'a> {
 	pub workdir: &'a Path,
 	pub groups: &'a Path,
 	/// Whose agent runs here, which names its record in `groups`.
 	pub whose: Whose<'a>,
 	pub log: &'a Log,
+	pub chosen: &'a crate::bot::harness::Choices,
 	/// How the harness's exit reads, for the task that holds its process.
 	pub exit: ExitRule,
 }

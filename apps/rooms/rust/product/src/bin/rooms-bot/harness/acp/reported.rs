@@ -15,7 +15,7 @@ use rooms_application::agents::thread::{
 	Change, Choice, Command, Context, Set, SetValue, Setting, Value as SettingValue,
 };
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 /// The params of `session/set_config_option` that set `config` of `session`
 /// to `value`, tagged with the value's kind: `boolean` for a toggle, and `id`
@@ -25,17 +25,33 @@ pub(crate) fn set_config_option(session: &str, config: &str, value: &Value) -> V
 	json!({"sessionId": session, "configId": config, "type": tag, "value": value})
 }
 
+/// The value a change gives, as ACP carries it.
+pub(super) fn value(value: &SetValue) -> Value {
+	match value {
+		SetValue::Choice(value) => json!(value),
+		SetValue::Toggle(on) => json!(on),
+	}
+}
+
 /// The most setting changes that wait for the adapter's answer. A change past
 /// it is refused before it is asked.
 const MAX_CHANGING: usize = 8;
+
+/// A setting change asked of the adapter: the session it was asked of and
+/// what it sets. The session is the one asked, whatever stage the run is in
+/// when the answer comes.
+pub(super) struct Requested {
+	pub(super) session: String,
+	pub(super) set: Set,
+}
 
 /// The setting changes asked of the adapter, by request id: those that wait
 /// for its answer, and the last few the caller stopped waiting for, which the
 /// adapter may still answer.
 #[derive(Default)]
 pub(super) struct Changing {
-	waiting: BTreeSet<u64>,
-	withdrawn: VecDeque<u64>,
+	waiting: BTreeMap<u64, Requested>,
+	withdrawn: VecDeque<(u64, Requested)>,
 }
 
 impl Changing {
@@ -46,13 +62,13 @@ impl Changing {
 		if self.waiting.len() == MAX_CHANGING {
 			return None;
 		}
-		let value = match &set.value {
-			SetValue::Choice(value) => json!(value),
-			SetValue::Toggle(on) => json!(on),
-		};
-		let params = set_config_option(session, &set.id, &value);
+		let params = set_config_option(session, &set.id, &value(&set.value));
 		let (id, line) = requests.line("session/set_config_option", params);
-		self.waiting.insert(id);
+		let requested = Requested {
+			session: session.to_owned(),
+			set: set.clone(),
+		};
+		self.waiting.insert(id, requested);
 		Some((id, line))
 	}
 
@@ -63,29 +79,37 @@ impl Changing {
 	/// remembered, as many as [`MAX_CHANGING`] of them, so that answer is
 	/// read.
 	pub(super) fn withdraw(&mut self, id: u64) -> Option<String> {
-		if !self.waiting.remove(&id) {
-			return None;
-		}
-		self.withdrawn.push_back(id);
+		let requested = self.waiting.remove(&id)?;
+		self.withdrawn.push_back((id, requested));
 		if self.withdrawn.len() > MAX_CHANGING {
 			self.withdrawn.pop_front();
 		}
 		Some(rpc::notification("$/cancel_request", json!({"requestId": id})))
 	}
 
-	/// Whether `id` answers a change: the settings a made change names, then
-	/// the answer itself.
-	pub(super) fn answered(&mut self, id: u64, outcome: &Result<Value, Refusal>) -> Option<Vec<Signal>> {
-		let waited = self.waiting.remove(&id);
-		let withdrawn = self.withdrawn.iter().position(|withdrawn| *withdrawn == id);
-		if !waited && withdrawn.is_none() {
-			return None;
-		}
+	/// Whether `id` answers a change: the settings a made change names, what
+	/// `made` says of the change and the adapter's answer, then the answer
+	/// itself. A change counts as made whether or not its caller still waits.
+	pub(super) fn answered(
+		&mut self,
+		id: u64,
+		outcome: &Result<Value, Refusal>,
+		made: impl FnOnce(Requested, &Value) -> Option<Signal>,
+	) -> Option<Vec<Signal>> {
+		let (requested, waited) = match self.waiting.remove(&id) {
+			Some(requested) => (requested, true),
+			None => {
+				let at = self.withdrawn.iter().position(|(withdrawn, _)| *withdrawn == id)?;
+				(self.withdrawn.remove(at)?.1, false)
+			}
+		};
 		let settings = outcome.as_ref().ok().and_then(settings);
 		let mut signals: Vec<_> = settings.into_iter().map(Signal::Thread).collect();
-		if let Some(at) = withdrawn {
+		if let Ok(answer) = outcome {
+			signals.extend(made(requested, answer));
+		}
+		if !waited {
 			// Nobody waits for the answer to a withdrawn change.
-			self.withdrawn.remove(at);
 			return Some(signals);
 		}
 		signals.push(Signal::SetAnswer {

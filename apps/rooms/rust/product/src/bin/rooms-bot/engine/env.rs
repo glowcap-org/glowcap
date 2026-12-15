@@ -9,13 +9,14 @@ use crate::bot::{
 	config::Config,
 	conversations::Conversations,
 	harness::Harness,
-	harness_sessions::HarnessSessions,
+	harness_sessions::{Dropped, HarnessSessions},
 	ledger::{Ledger, TurnId},
 	rooms::{Rooms, RoomsError, RoomsErrorKind},
 	status::{Access, Activity, Facts},
 	store::Store,
 	thread_words::ThreadWords,
 };
+use rooms_application::agents::thread::{Set, SetValue};
 use std::{
 	cell::{Cell, RefCell, RefMut},
 	collections::{BTreeMap, BTreeSet},
@@ -141,6 +142,9 @@ pub struct Env<'a, R: Rooms> {
 	pub config: &'a Config,
 	pub harness: &'a dyn Harness,
 	pub harness_sessions: RefCell<HarnessSessions>,
+	/// The settings members chose in live sessions, waiting for
+	/// [`Env::keep_chosen`] to keep them with their sessions.
+	pub chosen: crate::bot::harness::Choices,
 	/// Serializes access to the bot-wide provider session and its active turn.
 	pub shared_agent: tokio::sync::Mutex<()>,
 	pub conversations: RefCell<Conversations>,
@@ -189,6 +193,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 			config,
 			harness,
 			harness_sessions: harness_sessions.into(),
+			chosen: crate::bot::harness::Choices::default(),
 			shared_agent: tokio::sync::Mutex::new(()),
 			conversations: conversations.into(),
 			replies: RefCell::default(),
@@ -219,6 +224,62 @@ impl<'a, R: Rooms> Env<'a, R> {
 			.keep_shared(self.store, self.harness.name(), None)?;
 		self.shown_threads.forget_shared();
 		Ok(())
+	}
+
+	/// Keep what members chose in each live session with its saved session,
+	/// and log what that lets go of: each earlier choice the session no
+	/// longer keeps, whether the agent could not take it back, set it
+	/// otherwise, or a newer choice pushed it out, and the choices of an
+	/// unsaved session newer ones pushed out. A choice that cannot be kept is
+	/// logged and lost, and the session runs on.
+	pub fn keep_chosen(&self) {
+		let name = self.harness.name();
+		for (session, chosen) in self.chosen.take() {
+			let kept = self
+				.harness_sessions
+				.borrow_mut()
+				.keep_chosen(self.store, name, &session, chosen);
+			match kept {
+				Ok(dropped) => {
+					for dropped in dropped {
+						self.store.log(&match dropped {
+							Dropped::Choice(Set { id, value }) => {
+								let value = match value {
+									SetValue::Choice(value) => format!("\"{value}\""),
+									SetValue::Toggle(true) => "on".into(),
+									SetValue::Toggle(false) => "off".into(),
+								};
+								format!("session {session} no longer keeps {id} set to {value}, as a member chose")
+							}
+							Dropped::Unsaved(id) => {
+								format!(
+									"session {id} is not saved, and newer unsaved sessions pushed out the settings members chose in it"
+								)
+							}
+						});
+					}
+				}
+				Err(error) => self.store.log(&format!(
+					"keeping the settings chosen in session {session} failed: {error}"
+				)),
+			}
+		}
+	}
+
+	/// The settings a member chose in the saved session `id`, with every
+	/// report that waits kept first.
+	pub fn chosen_in(&self, id: &str) -> crate::bot::harness::Chosen {
+		self.keep_chosen();
+		self.harness_sessions.borrow().chosen(self.harness.name(), id)
+	}
+
+	/// Keep what members choose as live sessions report it, for as long as
+	/// the bot serves.
+	pub async fn keep_chosen_while_serving(&self) -> std::convert::Infallible {
+		loop {
+			self.chosen.told().await;
+			self.keep_chosen();
+		}
 	}
 
 	/// Whether the link has answered and is stored: see [`Env::new`].

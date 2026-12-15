@@ -43,7 +43,10 @@ impl Run {
 	}
 
 	fn open_with(setup: Setup, shared: bool) -> (Self, Value) {
-		let session = setup.resume.clone().unwrap_or_else(|| SESSION.to_owned());
+		let session = setup
+			.resume
+			.as_ref()
+			.map_or_else(|| SESSION.to_owned(), |resume| resume.id.clone());
 		let mut client = Client::new(setup);
 		if shared {
 			assert!(client.separate_audience());
