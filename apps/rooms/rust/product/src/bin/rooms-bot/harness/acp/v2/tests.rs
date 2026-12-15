@@ -134,35 +134,29 @@ fn work_ends_only_at_an_idle_after_another_state() {
 	assert!(run.client.settled());
 }
 
+/// An echo of a message no answer named is the agent's own user message. It
+/// joins nothing, so the work it marks answers nothing, and the prompt the
+/// adapter answers afterwards waits for an echo of its own.
 #[test]
-fn a_prompt_answered_after_its_work_ended_lets_held_words_start_new_work() {
+fn an_echo_no_answer_named_joins_nothing_and_the_prompt_answered_after_stays_owed() {
 	for echo in ["user_message", "user_message_chunk"] {
-		answered_after_its_work_ended(echo);
+		let (mut run, _) = Run::open(setup());
+		run.respond(0, initialized(false));
+		run.respond(1, json!({"sessionId": SESSION}));
+		run.state("running");
+		run.echo(echo, "u1");
+		run.chunk("a1", "Done.");
+		let (signals, _) = run.ended("end_turn");
+		assert_eq!(signals, [], "{echo}: the echo joined no prompt to the work");
+		let (signals, lines) = run.respond(2, json!({"messageId": "u1"}));
+		assert_eq!((signals, lines), (vec![], vec![]));
+		assert!(!run.client.settled(), "{echo}: the answered prompt waits for its echo");
+		assert_eq!(
+			run.say("next"),
+			Vec::<Value>::new(),
+			"{echo}: a prompt still owed holds new words"
+		);
 	}
-}
-
-fn answered_after_its_work_ended(echo: &str) {
-	let (mut run, _) = Run::open(setup());
-	run.respond(0, initialized(false));
-	run.respond(1, json!({"sessionId": SESSION}));
-	run.state("running");
-	run.echo(echo, "u1");
-	run.chunk("a1", "Done.");
-	let (signals, _) = run.ended("end_turn");
-	assert_eq!(signals, [Signal::Final("Done.".into())]);
-	assert!(!run.client.settled(), "the prompt is not answered yet");
-	assert_eq!(
-		run.say("next"),
-		Vec::<Value>::new(),
-		"a prompt still owed holds new words"
-	);
-	let (signals, lines) = run.respond(2, json!({"messageId": "u1"}));
-	assert_eq!(signals, []);
-	assert_eq!(
-		lines[0]["params"],
-		json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "next"}]}),
-		"the answer leaves the session quiet, so held words start new work"
-	);
 }
 
 #[test]
@@ -325,8 +319,6 @@ fn a_session_resumed_busy_is_steered_or_waited_for_and_its_own_work_answers_noth
 				[],
 				"work that ends before taking the steer is not the run's, even when it fails"
 			);
-			run.echo("user_message", "u1");
-			run.respond(2, json!({"messageId": "u1"}));
 		} else {
 			assert_eq!(lines, Vec::<Value>::new(), "a busy session holds the prompt");
 			run.echo("user_message", "m0");
@@ -337,8 +329,8 @@ fn a_session_resumed_busy_is_steered_or_waited_for_and_its_own_work_answers_noth
 				"work the agent began on its own is not the run's, even with a user message of its own"
 			);
 			assert_eq!(lines[0]["params"]["prompt"][0]["text"], "hello");
-			run.inserted(2, "u1");
 		}
+		run.inserted(2, "u1");
 		run.state("running");
 		run.chunk("a1", "Mine.");
 		let (signals, _) = run.ended("end_turn");
@@ -574,25 +566,7 @@ fn a_steer_into_work_the_agent_began_answers_with_what_follows_it() {
 	run.state("running");
 	run.respond(1, json!({}));
 	run.chunk("a0", "Earlier work.");
-	run.echo("user_message", "u1");
-	run.chunk("a1", "Mine.");
-	let (signals, _) = run.ended("end_turn");
-	assert_eq!(signals, [Signal::Final("Mine.".into())]);
-	let (signals, _) = run.respond(2, json!({"messageId": "u1"}));
-	assert_eq!(signals, []);
-	assert!(run.client.settled());
-
-	// The adapter may answer the prompt before it echoes it.
-	let (mut run, _) = Run::open(Setup {
-		resume: Some(testing::resume(OLD)),
-		..setup()
-	});
-	run.respond(0, initialized(true));
-	run.state("running");
-	run.respond(1, json!({}));
-	run.chunk("a0", "Earlier work.");
-	run.respond(2, json!({"messageId": "u1"}));
-	run.echo("user_message", "u1");
+	run.inserted(2, "u1");
 	run.chunk("a1", "Mine.");
 	let (signals, _) = run.ended("end_turn");
 	assert_eq!(signals, [Signal::Final("Mine.".into())]);

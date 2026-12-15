@@ -151,8 +151,10 @@ session scope.
 Attach `_meta["rooms.glowcap.dev:userMessageId"]` to a work update inside the
 update, or to an interaction request in its params. Use the ACP `messageId`
 of the prompt that originated the work. Keep the original ID when the work
-runs late. Rooms matches it to a prompt acknowledged and echoed in the
-current turn.
+runs late. Answer `session/prompt` with the prompt's `messageId` before you
+echo the prompt as a `user_message` of that ID. Rooms matches an origin to a
+prompt answered and echoed in the current turn, and reads an echo whose ID
+no answer named as the agent's own message.
 
 The first update of an agent message, thought, tool call, or child session
 needs this origin. Later updates can use their stable IDs to refer to work
@@ -161,9 +163,7 @@ update.
 
 An interaction can also use a child session identified in the current turn.
 A root request can name a current active `toolCallId` or provide a permission
-subject for an active tool call. While a prompt echo still waits for its
-insertion response, Rooms can hold a root dialog with an explicit origin
-that matches a candidate echo. A child needs its announcement confirmed
+subject for an active tool call. A child needs its announcement confirmed
 first. Rooms cancels requests it cannot place and declines requests from
 work the turn has stopped.
 

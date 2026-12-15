@@ -42,21 +42,7 @@ impl<P: Plug> Agent<P> {
 				let params = json!({"sessionId": session, "update": update});
 				turned.client.push(rpc::notification("session/update", params));
 			}
-			Event::Taken(token) => {
-				let Some(prompt) = self.prompts.remove(&token) else {
-					return;
-				};
-				let message = format!("u{token}");
-				let echo = json!({"sessionUpdate": "user_message", "messageId": message, "content": prompt.content});
-				self.update(echo, turned);
-				turned
-					.client
-					.push(rpc::result(&prompt.id, json!({"messageId": message})));
-				self.origins.take(message);
-				if !self.plug.reports_state() {
-					self.working(turned);
-				}
-			}
+			Event::Taken(token) => self.taken(token, turned),
 			Event::Refused(token, refusal) => {
 				if let Some(prompt) = self.prompts.remove(&token) {
 					turned.client.push(rpc::refused(&prompt.id, &refusal));
@@ -83,6 +69,26 @@ impl<P: Plug> Agent<P> {
 					Err(refusal) => rpc::refused(&id, &refusal),
 				});
 			}
+		}
+	}
+
+	/// The harness took the prompt of `token`, which joins the work under way
+	/// as the message `u<token>`. The answer names that message before the
+	/// echo of the prompt, so the client knows the echo as its prompt's. Work
+	/// begins here for a plug that reports no state of its own.
+	fn taken(&mut self, token: u64, turned: &mut Turned) {
+		let Some(prompt) = self.prompts.remove(&token) else {
+			return;
+		};
+		let message = format!("u{token}");
+		turned
+			.client
+			.push(rpc::result(&prompt.id, json!({"messageId": message})));
+		let echo = json!({"sessionUpdate": "user_message", "messageId": message, "content": prompt.content});
+		self.update(echo, turned);
+		self.origins.take(message);
+		if !self.plug.reports_state() {
+			self.working(turned);
 		}
 	}
 

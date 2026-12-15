@@ -197,7 +197,7 @@ fn shared_tool_updates_bound_completed_calls_before_the_audience_changes() {
 }
 
 #[test]
-fn an_echo_first_steer_keeps_its_dialog_and_output_after_insertion() {
+fn a_shared_steer_shows_its_output_and_dialog_once_its_echo_joins_it() {
 	let mut run = first_turn_with_steering(true);
 	let steer = run.say("and this");
 	assert_eq!(steer[0]["params"]["delivery"], "steer");
@@ -209,66 +209,73 @@ fn an_echo_first_steer_keeps_its_dialog_and_output_after_insertion() {
 		)
 	};
 	assert_eq!(
-		run.update(message("first", "Before the echo.", "u1")).0,
-		[prose("Before the echo.")],
+		run.update(message("first", "Before the steer.", "u1")).0,
+		[prose("Before the steer.")],
 	);
-	run.echo("user_message", "u2");
-	let (signals, lines) = run.update(message("steer", "After the echo.", "u2"));
-	assert!(signals.is_empty() && lines.is_empty());
-	let (signals, lines) = run.read(question("steer-question", Some("u2"), None));
-	assert!(signals.is_empty() && lines.is_empty());
-
-	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
-	assert!(lines.is_empty());
-	assert!(matches!(&signals[..], [words, Signal::Step(ask)]
-		if *words == prose("After the echo.") && matches!(ask.act, Act::Ask { .. })));
+	run.inserted(3, "u2");
 	assert_eq!(
-		run.chunk("steer", " After confirmation."),
-		[prose(" After confirmation.")]
+		run.update(message("steer", "After the steer.", "u2")).0,
+		[prose("After the steer.")],
 	);
+	let (signals, lines) = run.read(question("steer-question", Some("u2"), None));
+	assert!(lines.is_empty());
+	assert!(matches!(&signals[..], [Signal::Step(ask)] if matches!(ask.act, Act::Ask { .. })));
+	assert_eq!(run.chunk("steer", " And more."), [prose(" And more.")]);
 	assert_eq!(
 		run.ended("end_turn").0.first(),
-		Some(&Signal::Final(
-			"Before the echo.\n\nAfter the echo. After confirmation.".into()
-		)),
+		Some(&Signal::Final("Before the steer.\n\nAfter the steer. And more.".into())),
 	);
 }
 
 #[test]
-fn a_shared_steer_waits_for_the_preceding_insertion_reply() {
+fn a_shared_turn_steers_again_while_a_prompt_awaits_its_answer() {
 	let mut run = first_turn_with_steering(true);
-	assert_eq!(run.say("second")[0]["id"], 3);
-	assert!(run.say("third").is_empty());
-	run.echo("user_message", "unrelated");
-	let current_output = current(
-		json!({"sessionUpdate": "agent_message_chunk", "messageId": "first",
-			"content": {"type": "text", "text": "Still the first prompt."}}),
-		"u1",
+	let second = run.say("second");
+	assert_eq!(
+		(&second[0]["id"], &second[0]["params"]["delivery"]),
+		(&json!(3), &json!("steer"))
 	);
-	assert!(run.update(current_output).0.is_empty());
-	run.echo("user_message", "u2");
-	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
-	assert_eq!(signals, [prose("Still the first prompt.")]);
-	assert_eq!(lines[0]["id"], 4);
-	assert_eq!(lines[0]["params"]["delivery"], "steer");
+	let third = run.say("third");
+	assert_eq!(
+		(&third[0]["id"], &third[0]["params"]["delivery"]),
+		(&json!(4), &json!("steer")),
+		"the third prompt goes out while the second awaits its answer"
+	);
+	let said = |id: &str, text: &str, origin: &str| {
+		current(
+			json!({"sessionUpdate": "agent_message_chunk", "messageId": id,
+				"content": {"type": "text", "text": text}}),
+			origin,
+		)
+	};
+	run.inserted(3, "u2");
+	assert_eq!(
+		run.update(said("second", "For the second.", "u2")).0,
+		[prose("For the second.")]
+	);
+	assert!(
+		run.update(said("early", "Before its echo.", "u3")).0.is_empty(),
+		"work names the third prompt only once its echo joins it"
+	);
 	run.inserted(4, "u3");
 	assert_eq!(
+		run.update(said("third", "For the third.", "u3")).0,
+		[prose("For the third.")]
+	);
+	assert_eq!(
 		run.ended("end_turn").0,
-		[Signal::Final("Still the first prompt.".into())]
+		[Signal::Final("For the second.\n\nFor the third.".into())]
 	);
 	assert!(run.client.settled());
 }
 
+/// The late answers and late echoes of the steers a stopped turn sent start
+/// nothing, so a request of their work is cancelled.
 #[test]
-fn stopping_a_shared_turn_cancels_its_buffered_dialog_and_discards_queued_steers() {
+fn stopping_a_shared_turn_drops_the_late_answers_and_echoes_of_its_steers() {
 	let mut run = first_turn_with_steering(true);
 	assert_eq!(run.say("second")[0]["id"], 3);
-	assert!(run.say("third").is_empty());
-	run.echo("user_message", "u2");
-	assert_eq!(
-		run.read(question("stopped-question", Some("u2"), None)),
-		(Vec::new(), Vec::new())
-	);
+	assert_eq!(run.say("third")[0]["id"], 4);
 
 	let stopped = run.client.cancel().unwrap();
 	assert!(stopped.signals.is_empty());
@@ -277,21 +284,28 @@ fn stopping_a_shared_turn_cancels_its_buffered_dialog_and_discards_queued_steers
 		.iter()
 		.map(|line| serde_json::from_str(line).unwrap())
 		.collect();
-	assert_eq!(replies.len(), 2);
-	assert_eq!(replies[0]["method"], "session/cancel");
-	assert_eq!(replies[1]["id"], "stopped-question");
-	assert_eq!(replies[1]["result"]["action"], "cancel");
-	assert_eq!(run.respond(3, json!({"messageId": "u2"})), (Vec::new(), Vec::new()));
+	assert_eq!(
+		replies,
+		[json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": SESSION}})]
+	);
+	for (id, message) in [(3, "u2"), (4, "u3")] {
+		assert_eq!(run.respond(id, json!({"messageId": message})), (Vec::new(), Vec::new()));
+		run.echo("user_message", message);
+		let (signals, lines) = run.read(question(message, Some(message), None));
+		assert!(signals.is_empty(), "{message}");
+		assert_eq!(lines[0]["id"], message);
+		assert_eq!(lines[0]["result"]["action"], "cancel");
+	}
 	assert_eq!(run.ended("cancelled"), (Vec::new(), Vec::new()));
 	assert!(run.client.settled());
 }
 
 #[test]
-fn buffering_cancels_unowned_requests_and_replays_an_attributed_request_and_its_withdrawal() {
+fn a_shared_turn_places_a_request_by_its_origin_and_cancels_unowned_ones() {
 	let mut run = first_turn();
 	run.ended("end_turn");
 	next_prompt(&mut run);
-	run.echo("user_message", "u2");
+	run.inserted(3, "u2");
 	run.state("requires_action");
 	for (id, origin) in [("unknown", None), ("stale", Some("u1"))] {
 		let (signals, lines) = run.read(question(id, origin, None));
@@ -310,13 +324,11 @@ fn buffering_cancels_unowned_requests_and_replays_an_attributed_request_and_its_
 	assert_eq!(lines[0]["result"]["action"], "cancel");
 
 	let (signals, lines) = run.read(question("current", Some("u2"), None));
-	assert!(signals.is_empty() && lines.is_empty());
+	assert!(lines.is_empty());
+	assert!(matches!(&signals[..], [Signal::Step(ask)] if matches!(ask.act, Act::Ask { .. })));
 	let (signals, lines) = run.read(json!({"jsonrpc":"2.0", "method":"$/cancel_request",
 		"params": {"requestId": "current"}}));
-	assert!(signals.is_empty() && lines.is_empty());
-	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
-	assert!(matches!(&signals[..], [Signal::Step(ask), Signal::Step(settled)]
-		if matches!(ask.act, Act::Ask { .. }) && matches!(settled.act, Act::Settled { .. })));
+	assert!(matches!(&signals[..], [Signal::Step(settled)] if matches!(settled.act, Act::Settled { .. })));
 	assert_eq!(lines[0]["id"], "current");
 	assert_eq!(lines[0]["result"]["action"], "cancel");
 }

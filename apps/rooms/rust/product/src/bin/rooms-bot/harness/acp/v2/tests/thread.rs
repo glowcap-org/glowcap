@@ -183,41 +183,35 @@ fn stopping_a_queued_shared_prompt_leaves_ambient_work_alone() {
 	assert!(run.client.settled());
 }
 
+/// Another conversation's echo can arrive while this turn's prompt waits for
+/// its answer. No answer named its message, so it joins nothing, and the turn
+/// joins the work at its own echo.
 #[test]
-fn a_shared_turn_waits_for_its_own_prompt_echo_in_either_order() {
-	for response_first in [true, false] {
-		let mut run = working(false);
-		run.chunk("a1", "Private answer.");
-		run.ended("end_turn");
-		assert!(run.client.separate_audience());
-		next(&mut run, "another conversation");
+fn a_shared_turn_joins_the_work_at_its_own_echo_and_not_another_conversations() {
+	let mut run = working(false);
+	run.chunk("a1", "Private answer.");
+	run.ended("end_turn");
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
 
-		// The adapter can write a user message of its own while inserting
-		// the prompt. That does not open the new audience.
-		run.state("running");
-		run.echo("user_message", "unrelated");
-		assert!(run.chunk("other-work", "Only the previous audience.").is_empty());
-		assert!(run.ended("end_turn").0.is_empty());
+	run.state("running");
+	run.echo("user_message", "unrelated");
+	assert!(run.chunk("other-work", "Only the previous audience.").is_empty());
+	assert!(run.ended("end_turn").0.is_empty());
+	assert!(!run.client.settled(), "the prompt waits for its answer");
 
-		if response_first {
-			assert!(run.respond(3, json!({"messageId": "u2"})).0.is_empty());
-		}
-		run.echo("user_message_chunk", "u2");
-		run.state("running");
-		let words = run.chunk_from("u2", "a2", "For this conversation.");
-		let (finish, _) = run.ended("end_turn");
-		let said = prose("For this conversation.");
-		let answered = Signal::Final("For this conversation.".into());
-		if response_first {
-			assert_eq!(words, [said]);
-			assert_eq!(finish, [answered]);
-		} else {
-			assert!(words.is_empty() && finish.is_empty());
-			assert!(!run.client.settled());
-			assert_eq!(run.respond(3, json!({"messageId": "u2"})).0, [said, answered]);
-		}
-		assert!(run.client.settled());
-	}
+	assert!(run.respond(3, json!({"messageId": "u2"})).0.is_empty());
+	run.echo("user_message_chunk", "u2");
+	run.state("running");
+	assert_eq!(
+		run.chunk_from("u2", "a2", "For this conversation."),
+		[prose("For this conversation.")]
+	);
+	assert_eq!(
+		run.ended("end_turn").0,
+		[Signal::Final("For this conversation.".into())]
+	);
+	assert!(run.client.settled());
 }
 
 #[test]
@@ -337,25 +331,6 @@ impl Run {
 		self.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "late",
 			"content": {"type": "text", "text": "late"}}))
 	}
-}
-
-#[test]
-fn a_shared_question_arriving_before_the_insertion_ack_reaches_its_asker_after_the_ack() {
-	let mut run = between_turns(false);
-	assert!(run.client.separate_audience());
-	next(&mut run, "another conversation");
-	run.echo("user_message", "u2");
-	run.state("requires_action");
-	let (signals, lines) = run.read(json!({
-		"jsonrpc": "2.0", "id": "q1", "method": "elicitation/create",
-		"params": {"sessionId": SESSION, "mode": "form", "message": "Name?",
-		"_meta": {"rooms.glowcap.dev:userMessageId": "u2"},
-		"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}
-	}));
-	assert!(signals.is_empty() && lines.is_empty());
-	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
-	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
-	assert!(lines.is_empty(), "the current asker can still answer the question");
 }
 
 #[test]

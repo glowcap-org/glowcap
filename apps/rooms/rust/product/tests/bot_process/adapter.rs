@@ -238,14 +238,13 @@ fn a_prompt_runs_through_the_adapter_and_pi_ends_with_its_input() {
 	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
 	adapter.request(2, "session/prompt", prompt);
 	let answered = adapter.until(2);
-	assert!(
-		answered
-			.iter()
-			.any(|line| line["params"]["update"]["sessionUpdate"] == "user_message"),
-		"{answered:?}"
-	);
 	assert_eq!(answered.last().unwrap()["result"]["messageId"], "u1");
 	let updates = adapter.updates_until(|update| update["sessionUpdate"] == "usage_update");
+	assert_eq!(
+		(&updates[0]["sessionUpdate"], &updates[0]["messageId"]),
+		(&json!("user_message"), &json!("u1")),
+		"the echo follows the answer: {answered:?} {updates:?}"
+	);
 	let said: Vec<&Value> = updates
 		.iter()
 		.filter(|update| update["sessionUpdate"] == "agent_message_chunk")

@@ -1,8 +1,7 @@
-//! How much of an adapter's output the bot holds where both its client and
-//! its own adapter hold the same thing: the lines held back behind an echo
-//! no prompt is tied to yet, what a harness reports before its session
-//! opens, the subagents a session announced, and the terminals its work
-//! holds.
+//! How much of an adapter's output the bot holds, in its client and its own
+//! adapter: the lines the relay holds back behind an echo no prompt is tied
+//! to yet, what a harness reports before its session opens, the subagents a
+//! session announced, and the terminals its work holds.
 use serde_json::Value;
 use std::collections::VecDeque;
 
@@ -106,9 +105,9 @@ pub(crate) fn runs(state: Option<&Value>) -> Option<bool> {
 /// run and those that wrote before any call named them.
 pub(crate) const MAX_TERMINALS: usize = 256;
 
-/// Updates after a candidate echo can include the whole answer before the
-/// adapter acknowledges insertion, and a resumed session can report its
-/// history before it opens. Bound the raw bytes and the line count.
+/// The lines the relay holds behind an echo can include the whole answer
+/// before the adapter answers the prompt, and a resumed session can report
+/// its history before it opens. Bound the raw bytes and the line count.
 pub(crate) const MAX_HELD_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
 pub(crate) const MAX_HELD_LINES: usize = 4096;
 
@@ -134,10 +133,6 @@ impl Held {
 		self.bytes = bytes;
 		self.lines.push(line.to_owned());
 		Ok(())
-	}
-
-	pub(crate) fn is_empty(&self) -> bool {
-		self.lines.is_empty()
 	}
 
 	/// What is held, oldest first, which leaves nothing held.

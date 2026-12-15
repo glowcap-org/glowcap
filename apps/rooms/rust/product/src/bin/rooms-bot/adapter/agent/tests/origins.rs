@@ -33,12 +33,12 @@ fn work_names_the_prompt_it_came_from() {
 
 	agent.client(&prompt(5, "first"));
 	let joined = harness(&mut agent, [Event::Taken(1), said("m2"), ask(json!({"mode": "form"}))]);
+	assert_eq!(joined[0]["result"]["messageId"], "u1");
 	assert_eq!(
-		work_origins::of(&joined[0]["params"]["update"]),
+		work_origins::of(&joined[1]["params"]["update"]),
 		None,
 		"the echo is the prompt"
 	);
-	assert_eq!(joined[1]["result"]["messageId"], "u1");
 	assert_eq!(work_origins::of(&joined[2]["params"]["update"]), Some(&json!("u1")));
 	assert_eq!(joined[3]["method"], "elicitation/create");
 	assert_eq!(work_origins::of(&joined[3]["params"]), Some(&json!("u1")));
@@ -50,7 +50,7 @@ fn work_names_the_prompt_it_came_from() {
 		[Event::Taken(token), said("m3"), Event::Idle(Stop::EndTurn)],
 	);
 	let also = json!(format!("u{token}"));
-	assert_eq!(steered[1]["result"]["messageId"], also);
+	assert_eq!(steered[0]["result"]["messageId"], also);
 	assert_eq!(work_origins::of(&steered[2]["params"]["update"]), Some(&also));
 	assert_eq!(steered[3]["params"]["update"]["state"], "idle");
 	assert_eq!(work_origins::of(&steered[3]["params"]["update"]), None);
@@ -83,7 +83,7 @@ fn late_work_names_the_prompt_it_began_under() {
 		],
 	);
 	let also = json!(format!("u{token}"));
-	assert_eq!(late[1]["result"]["messageId"], also);
+	assert_eq!(late[0]["result"]["messageId"], also);
 	assert_eq!(
 		work_origins::of(&late[2]["params"]["update"]),
 		Some(&json!("u1")),
@@ -141,6 +141,6 @@ fn a_terminal_names_the_prompt_its_call_began_under() {
 	let token = agent.plug.prompts[1].0;
 	let wrote = json!({"sessionUpdate": "terminal_output_chunk", "terminalId": "term1", "data": "eA=="});
 	let late = harness(&mut agent, [Event::Taken(token), Event::Update(wrote)]);
-	assert_eq!(late[1]["result"]["messageId"], json!(format!("u{token}")));
+	assert_eq!(late[0]["result"]["messageId"], json!(format!("u{token}")));
 	assert_eq!(work_origins::of(&late[2]["params"]["update"]), Some(&json!("u1")));
 }
