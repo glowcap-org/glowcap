@@ -509,3 +509,26 @@ fn the_widest_change_fits_its_bound() {
 	terminal().apply(widest.clone()).unwrap();
 	laws::change_bound::<Tty>(&widest);
 }
+
+/// The text a terminal's bytes print, for a place that shows no terminal:
+/// what the command printed, with no sequence, and each line as it was last
+/// drawn.
+#[test]
+fn a_terminal_prints_its_text_without_its_sequences() {
+	assert_eq!(printed(b"plain text\n\tindented\n"), "plain text\n\tindented\n");
+	assert_eq!(printed(b"\x1b[1;32mok\x1b[0m done\r\n"), "ok done\n", "colored");
+	assert_eq!(printed(b"10%\r50%\r100%\r\ndone"), "100%\ndone", "a rewritten line");
+	assert_eq!(printed(b"one\r\ntwo\r\n"), "one\ntwo\n", "a line end");
+	assert_eq!(
+		printed(b"long line\rab"),
+		"ab",
+		"what prints after a return replaces the line"
+	);
+	assert_eq!(printed(b"\x1b]0;a title\x07shown"), "shown", "a title is dropped whole");
+	assert_eq!(printed(b"bell\x07 and \x08back"), "bell and back", "other controls");
+	assert_eq!(
+		printed(b"a\xffb\xc3"),
+		"a\u{fffd}b",
+		"damaged bytes, and a character never finished"
+	);
+}

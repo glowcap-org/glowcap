@@ -80,17 +80,23 @@ interface ComposerHintItem {
 	readonly does: string;
 }
 
-export const composerHintMessage: readonly ComposerHintItem[] = [
+const composerHintMessage: readonly ComposerHintItem[] = [
 	{ key: "Enter", does: "to send" },
 	{ key: "Shift+Enter", does: "for a new line" },
 	{ key: "mod+B", does: "bold" },
 	{ key: "mod+I", does: "italic" },
 	{ key: "/", does: "for a command" },
 ];
-export const composerHintDirectory: readonly ComposerHintItem[] = [
+const composerHintDirectory: readonly ComposerHintItem[] = [
 	{ key: "Enter", does: "to run" },
 	{ key: "/", does: "for a command, like /help" },
 ];
+/** The hint for a directory conversation's field or a message field, with the
+ * slash only when `commands` says a slash in the field lists some. */
+export function composerHint(directory: boolean, commands: boolean): readonly ComposerHintItem[] {
+	const items = directory ? composerHintDirectory : composerHintMessage;
+	return commands ? items : items.filter((item) => item.key !== "/");
+}
 /** The way from the hint to the writing help. */
 export const composerHintFormatting = "Formatting";
 

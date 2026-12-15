@@ -24,12 +24,14 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 mod modes;
 mod parse;
+mod printed;
 mod row;
 mod screen;
 #[cfg(test)]
 mod tests;
 mod width;
 
+pub use printed::printed;
 pub use row::{Cell, Color, Row, Style};
 pub use screen::{Cursor, MAX_HISTORY_CELLS, MAX_HISTORY_ROWS, Screen};
 

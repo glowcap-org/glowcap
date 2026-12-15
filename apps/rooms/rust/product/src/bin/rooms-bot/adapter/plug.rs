@@ -154,8 +154,9 @@ pub trait Plug {
 	/// Give the harness the prompt `text`. It joins the work under way, or
 	/// starts work when there is none.
 	fn prompt(&mut self, token: u64, text: &str) -> Out;
-	/// Stop the work under way. A prompt the harness has not inserted stays,
-	/// and starts the next work.
+	/// Stop the work under way. Each prompt the harness has not inserted
+	/// either stays and starts the next work, or the harness refuses it as
+	/// cancelled, and the plug reports whichever happened.
 	fn cancel(&mut self) -> Out;
 	/// Stop the work under way, and refuse as cancelled every prompt the
 	/// harness has not inserted. A prompt the harness has not answered

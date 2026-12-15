@@ -27,11 +27,12 @@ whether or not its published adapter offers it.
 Every harness runs a turn through the bot's own adapter,
 `rooms-bot adapter claude`, `codex`, or `pi`, which speaks the profile the
 bot's version 2 client speaks. Any ACP client can run the adapter. The Pi
-plug runs Pi's RPC mode. One ACP plug runs Claude Code's and Codex's
-published ACP adapters, with a value for each agent that names its program,
-the mode a session opens in, and the options that adapter takes.
+plug runs Pi's RPC mode. The Claude Code plug and the Codex plug each run
+their agent's published ACP adapter through one relay they share, and each
+names its program, the mode a session opens in, and the options that
+adapter takes.
 
-The ACP plug hands the published adapter the bot's instructions and the Rooms
+The relay hands the published adapter the bot's instructions and the Rooms
 tools as an MCP server, and passes on its updates, state, and requests, so
 a bot in bot session scope keeps one shared process with it. Claude Code
 holds a `safe` run with permission rules it takes through the session's
@@ -84,10 +85,9 @@ object the dialog follows.
 
 The adapter speaks one profile: ACP version 2 with the proposals the bot
 adopts. Behind it, a plug speaks one harness. The Pi plug speaks Pi's RPC
-mode, and the ACP plug speaks a published adapter, which Claude Code and
-Codex run through, and carries what the adapter lacks up to the profile.
-Each harness's knowledge lives in its plug: Pi's in the Pi plug, and
-Claude Code's and Codex's in the ACP plug, one value for each agent. The version 2
+mode. The Claude Code plug and the Codex plug each run a published adapter
+through one relay they share, which carries what that adapter lacks up to
+the profile. Each harness's knowledge lives in its plug. The version 2
 client is the bot's one client.
 
 ACP runs only between the bot and its adapter, so rooms, the page, and the wire
@@ -101,8 +101,8 @@ lets a prompt say whether it steers the running turn or waits for the next.
 The Claude Code and Codex adapters advertise no prompt delivery, and each
 steers a plain prompt sent while its agent works into that work. The bot's
 adapter offers prompt delivery's `steer` wherever its harness can take
-words while it works: the Pi plug through Pi's own steering, and the ACP
-plug by sending the adapter a plain prompt. Step 1's recordings hold what
+words while it works: the Pi plug through Pi's own steering, and the Claude
+Code and Codex plugs by sending the adapter a plain prompt. Step 1's recordings hold what
 each published adapter offers.
 
 What the composer sends is a line in the agent's thread that every member
@@ -150,11 +150,10 @@ conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
    done. The composer offers the agent's reported commands as you type `/`.
 6. **The bot's adapter and the Pi plug.** The bot runs its own adapter
    as a process per thread, in the profile its version 2 client speaks.
-   The Pi plug takes the Pi driver's codec and adds what the profile
-   carries: the system prompt, steering, the model and thinking settings,
-   the command list, context use, and an extension's dialogs as questions.
-   `--harness pi` runs a turn through it, and Pi's scheduled turn keeps
-   the driver's run without tools until step 8. A use of the subagent tool
+   The Pi plug carries what the profile needs: the system prompt, steering,
+   the model and thinking settings, the command list, context use, and an
+   extension's dialogs as questions. `--harness pi` runs a turn through it,
+   and a scheduled turn runs through it without tools. A use of the subagent tool
    of Pi's extension hands each task to a child session, which the client
    reads as the turn's subagent and whose own updates it does not read yet.
    All of it is done.
@@ -163,7 +162,7 @@ conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
    `pi-acp` are gone, and the version 2 client is the bot's only client.
    The client steers work under way only by the prompt delivery an adapter
    offers. All of it is done.
-8. **What only the drivers did.** The ACP plug hands a published
+8. **The published adapters' relay.** The relay hands a published
    adapter the client's capabilities and MCP servers, and sends words for
    work under way as a plain prompt where that adapter offers no prompt
    delivery. Claude Code's `safe` run, its tool-free check-in, and Pi's
@@ -208,8 +207,8 @@ None open.
   (`agent.rs` for the profile's session, `io.rs` for the processes,
   `agent/origins.rs` for which prompt each piece of work came from,
   `plug.rs` for what a plug does, `pi.rs` with `pi/records.rs` for the
-  Pi plug, `published.rs` with `published/echoes.rs` for the ACP plug,
-  and `claude.rs` and `codex.rs` for each agent's value),
+  Pi plug, `claude.rs` and `codex.rs` for those plugs, and `published.rs`
+  with `published/` for the relay they share),
   with its process tests in
   `apps/rooms/rust/product/tests/bot_process/adapter.rs`.
 - The ACP client: `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/`

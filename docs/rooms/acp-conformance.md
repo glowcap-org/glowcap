@@ -1,15 +1,19 @@
 ---
 type: living
-description: The Agent Client Protocol messages a Rooms bot speaks to a harness's adapter, with adoption states and evidence.
+description: The Agent Client Protocol messages a Rooms bot speaks to its own adapter, with adoption states and evidence.
 sources:
   - resource: /conformance/acp/
+  - resource: /apps/rooms/rust/product/src/bin/rooms-bot/adapter/
+  - resource: /apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/
   - resource: /tools/check/source_check/docs/acp_conformance.zig
 ---
 
 # ACP conformance manifest
 
-A Rooms bot reaches a coding harness through the harness's
-[Agent Client Protocol](https://agentclientprotocol.com) (ACP) adapter, as
+A Rooms bot reaches every coding harness through its own
+[Agent Client Protocol](https://agentclientprotocol.com) (ACP) adapter,
+`rooms-bot adapter`, which runs Claude Code's and Codex's published
+adapters and speaks Pi's own protocol, as
 [ADR-0078](../decisions/adr/ADR-0078-agent-threads.md) decides. This page
 records, for every message the pinned protocol defines, whether the bot
 speaks it, leaves it out, or has the work ahead of it. The pin is the
@@ -97,8 +101,8 @@ its own, and the `session/update` row's text covers it.
 | `state_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 10dfd827fc95 |
 | `tool_call_content_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | fa58f779abce |
 | `tool_call_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 937b625b569c |
-| `terminal_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | cf39f02ef877 |
-| `terminal_output_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 4a97e1bdab34 |
+| `terminal_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/terminals.rs` | none | cf39f02ef877 |
+| `terminal_output_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/terminals.rs` | none | 4a97e1bdab34 |
 | `plan_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/updates/tests.rs` | none | dc5f6ea2053a |
 | `plan_removed` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 00ac4e831dc5 |
 | `available_commands_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | b15d200417f8 |
@@ -142,7 +146,8 @@ work the turn has stopped.
 
 The bot's own adapter, `rooms-bot adapter`, declares work origins for each
 harness it runs: Pi through its Pi plug, and Claude Code's and Codex's
-published adapters through its ACP plug. The current origin is the
+published adapters through its Claude Code and Codex plugs. The current
+origin is the
 `messageId` of the prompt the harness last drew into the work under way,
 until that work reports idle. A tool call, an agent message or thought, a
 terminal, and a child session keep the origin that was current when the
@@ -237,18 +242,45 @@ A `safe` run's recordings hold what Claude Code itself refuses.
 `apps/rooms/rust/product/tests/bot_harness/acp/` show a write outside the
 home and a read through `..` refused. `safe-environment.jsonl` shows every
 command refused that names a variable of the adapter's environment, such as
-`echo $AWS_SECRET_ACCESS_KEY` and `ls ./$PLANTED_OTHER`.
+`echo $AWS_SECRET_ACCESS_KEY` and `ls ./$PLANTED_OTHER`. `safe-chained.jsonl`
+shows the bot's own command refused when a second command, a pipe, a
+redirect, or a substitution is joined to it, and `safe-expanded.jsonl` shows
+it refused when it expands such a variable.
 
 Claude Code's adapter ends failed work with error `-32603` and the cause in
 `data.errorKind`, which the protocol's error classification proposal does
 not read. The bot's adapter writes the proposal's `data.kind` beside it, so
-the bot reads a rate limit or a billing hold as a usage limit, an overload
-or a server error as an outage, and an invalid request or an unknown model
-as a request it declines. `claude-agent-acp-0.117.1.failed-turns.jsonl`
-records three such endings.
+the bot reads a rate limit or a billing hold as a usage limit, an overload,
+a server error, or a cause Claude Code does not name as an outage, and an
+invalid request, an unknown model, or an access refusal that a new sign-in
+does not repair as a request it declines. A failed sign-in keeps the protocol's own `-32000`.
+`claude-agent-acp-0.117.1.failed-turns.jsonl` records three such endings.
 
 Codex's adapter ends work with error `-32003` when the account has no
 allowance left, and the bot reads that code as a usage limit.
+`codex-acp-2.15.0.steered-turn.jsonl` records a Codex turn that runs a
+command and takes a prompt sent while the command runs. Codex and its
+adapter ran it against a stand-in for the model service, which scripted the
+command and the answer.
+
+A command that runs in a terminal reports its output through
+`terminal_update` and `terminal_output_chunk`, not through its tool call.
+The bot reads the text a terminal printed, without its color and cursor
+sequences, into the tool call whose content names the terminal, as that
+call's result.
+`codex-acp-2.15.0.terminal-output.jsonl` and
+`claude-agent-acp-0.117.1.command-and-read.jsonl` record one from each
+adapter. `codex-acp-2.15.0.failed-listing.jsonl` records a command Codex
+classes as a read of no file, and the bot names that step by the call's
+title.
+
+Claude Code's adapter names a tool call while the model still writes its
+input, with status `pending`, an empty `rawInput`, and a title that names
+only the tool. The bot begins the call's step at the call's next update,
+which carries the input, so the step names the command or the file. Both
+published adapters also write `cursor_update`, which the pin does not
+define. It names a point the thread can fork from, and the bot gives it no
+step.
 
 A turn gives the bot's instructions as a `systemPrompt` with mode `append`,
 after the agent's own. A scheduled check-in gives them with mode `override`,

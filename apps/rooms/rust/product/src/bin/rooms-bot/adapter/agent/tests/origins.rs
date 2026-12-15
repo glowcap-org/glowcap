@@ -127,3 +127,20 @@ fn a_child_session_names_the_prompt_it_began_under() {
 	);
 	assert_eq!(work_origins::of(&child[3]["params"]), Some(&json!("u1")));
 }
+
+/// A terminal a tool call names keeps the call's origin, even when its first
+/// update comes after another prompt joined the work.
+#[test]
+fn a_terminal_names_the_prompt_its_call_began_under() {
+	let mut agent = opened(None);
+	agent.client(&prompt(5, "first"));
+	let running = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "in_progress",
+		"content": [{"type": "terminal", "terminalId": "term1"}]});
+	harness(&mut agent, [Event::Taken(1), Event::Update(running)]);
+	agent.client(&prompt(6, "also"));
+	let token = agent.plug.prompts[1].0;
+	let wrote = json!({"sessionUpdate": "terminal_output_chunk", "terminalId": "term1", "data": "eA=="});
+	let late = harness(&mut agent, [Event::Taken(token), Event::Update(wrote)]);
+	assert_eq!(late[1]["result"]["messageId"], json!(format!("u{token}")));
+	assert_eq!(work_origins::of(&late[2]["params"]["update"]), Some(&json!("u1")));
+}

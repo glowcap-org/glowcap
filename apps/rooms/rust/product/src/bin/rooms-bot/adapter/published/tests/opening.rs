@@ -4,7 +4,7 @@ use super::*;
 
 /// Each published adapter's answer to `initialize`, recorded from
 /// `claude-agent-acp` 0.117.1 and `codex-acp` 2.15.0.
-const RECORDED: [(&str, &str); 2] = [
+pub(super) const RECORDED: [(&str, &str); 2] = [
 	(
 		"claude-agent-acp",
 		include_str!("../../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.initialize.jsonl"),

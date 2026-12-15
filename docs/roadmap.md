@@ -147,7 +147,7 @@ review needs that review before its first step.
     ([Rooms bot](rooms/bot.md#what-a-reader-sees-while-the-bot-works)). The
     [agent lines plan](planning/rooms-agent-lines.md) holds what is left: a
     browser reload that resumes a followed line, a live run checked against
-    each harness's recording, what the Codex driver does not read, and a
+    each harness's recording, Codex's recorded reasoning and file changes, and a
     running command's size and end.
     [ADR-0077](decisions/adr/ADR-0077-agent-lines.md) is the design. The
     [agent threads plan](planning/rooms-agent-threads.md) holds what is left

@@ -229,7 +229,8 @@ runner do the I/O.
 
 - **The plug.** It is the codec for one harness, as above.
 - **The adapter.** It owns the harness process, or the published adapter's
-  process for the ACP plug, with its pipes and the ACP session. It names
+  process for the Claude Code and Codex plugs, with its pipes and the ACP
+  session. It names
   each message and reports the work's state as the profile says.
 - **The bot's client.** It reads the profile into events and reads what the
   thread can do from what the adapter advertises: its commands, its

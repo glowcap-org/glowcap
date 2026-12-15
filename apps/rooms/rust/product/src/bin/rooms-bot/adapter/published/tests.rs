@@ -585,3 +585,4 @@ fn every_request_dropped_from_behind_an_echo_is_refused_in_one_step() {
 mod confined;
 mod failures;
 mod opening;
+mod recorded;

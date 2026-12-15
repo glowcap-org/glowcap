@@ -3,8 +3,9 @@
 //! tool call, an agent message or thought, a terminal, and a child session
 //! keep the origin current when the agent first sees them, so a later update
 //! or question about one names the prompt it began under, even after
-//! another prompt joined the work. Anything that names none of them takes
-//! the current origin.
+//! another prompt joined the work. A terminal a tool call's content names
+//! keeps the call's origin. Anything that names none of them takes the
+//! current origin.
 use crate::bot::harness::{acp::work_origins, lines::str_at};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -98,6 +99,10 @@ fn update_keys(update: &Value) -> Vec<String> {
 	keys.extend(str_at(update, "/toolCallId").map(|id| key("tool", id)));
 	keys.extend(str_at(update, "/terminalId").map(|id| key("terminal", id)));
 	match str_at(update, "/sessionUpdate") {
+		Some("tool_call_update") => keys.extend(terminals(
+			update.get("content").and_then(Value::as_array).map(Vec::as_slice),
+		)),
+		Some("tool_call_content_chunk") => keys.extend(terminals(update.get("content").map(std::slice::from_ref))),
 		Some("agent_message" | "agent_message_chunk" | "agent_thought" | "agent_thought_chunk") => {
 			keys.extend(str_at(update, "/messageId").map(|id| key("message", id)));
 		}
@@ -105,6 +110,16 @@ fn update_keys(update: &Value) -> Vec<String> {
 		_ => {}
 	}
 	keys
+}
+
+/// The terminals a tool call's `content` names, by kind and id.
+fn terminals(content: Option<&[Value]>) -> impl Iterator<Item = String> {
+	content
+		.into_iter()
+		.flatten()
+		.filter(|block| str_at(block, "/type") == Some("terminal"))
+		.filter_map(|block| str_at(block, "/terminalId"))
+		.map(|id| key("terminal", id))
 }
 
 fn key(kind: &str, id: &str) -> String {

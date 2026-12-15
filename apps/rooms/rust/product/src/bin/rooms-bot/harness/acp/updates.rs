@@ -11,8 +11,8 @@ use serde_json::Value;
 /// The steps of one `session/update`'s params. Prose and reasoning arrive as
 /// deltas. The asker's own words are already the turn's, and the updates
 /// that describe the thread rather than the turn (its commands, settings,
-/// title, usage, and state) belong to the thread, which a turn's record does
-/// not hold. Every other update, including one the pinned version does not
+/// title, usage, state, and the points it can fork from) belong to the
+/// thread, which a turn's record does not hold. Every other update, including one the pinned version does not
 /// define, is kept as the adapter wrote it.
 pub fn signals(params: &Value) -> Vec<Signal> {
 	let Some(update) = params.get("update") else {
@@ -46,6 +46,7 @@ pub fn signals(params: &Value) -> Vec<Signal> {
 			| "replay_complete"
 			| "available_commands_update"
 			| "config_option_update"
+			| "cursor_update"
 			| "session_info_update"
 			| "usage_update",
 		) => Vec::new(),
@@ -83,23 +84,31 @@ fn checklist(entries: &Value) -> Option<Vec<Item>> {
 }
 
 /// What a tool call does, from the words ACP gives every tool: its kind, its
-/// title, and the files it touches. A kind whose subject the update does not
-/// carry, an edit among them, keeps the tool's name and its input as the
-/// adapter wrote them. The version 2 client reads an edit's diff.
+/// title, and the files it touches. A read that names no file, as a listing
+/// does, is named by its title, which says what it reads. Any other kind
+/// whose subject the update does not carry, an edit among them, keeps the
+/// tool's name and its input as the adapter wrote them. The version 2 client
+/// reads an edit's diff.
 pub(super) fn tool(update: &Value) -> Tool {
-	let title = str_at(update, "/title").unwrap_or_default().to_owned();
-	let path = str_at(update, "/locations/0/path").map(str::to_owned);
-	let read = match str_at(update, "/kind") {
-		Some("read") => path.map(|path| Tool::Read { path }),
-		Some("search") => Some(Tool::Search { pattern: title.clone() }),
-		Some("execute") => Some(Tool::Run { command: title.clone() }),
-		Some("fetch") => Some(Tool::Fetch { target: title.clone() }),
-		_ => None,
-	};
-	read.unwrap_or_else(|| Tool::Other {
-		name: str_at(update, "/name").map_or(title, str::to_owned),
+	let title = str_at(update, "/title").unwrap_or_default();
+	let other = |name: &str| Tool::Other {
+		name: name.to_owned(),
 		input: update.get("rawInput").map_or_else(String::new, Value::to_string),
-	})
+	};
+	match (str_at(update, "/kind"), str_at(update, "/locations/0/path")) {
+		(Some("read"), Some(path)) => Tool::Read { path: path.to_owned() },
+		(Some("read"), None) if !title.is_empty() => other(title),
+		(Some("search"), _) => Tool::Search {
+			pattern: title.to_owned(),
+		},
+		(Some("execute"), _) => Tool::Run {
+			command: title.to_owned(),
+		},
+		(Some("fetch"), _) => Tool::Fetch {
+			target: title.to_owned(),
+		},
+		_ => other(str_at(update, "/name").unwrap_or(title)),
+	}
 }
 
 /// A tool call's end, when its status says it finished, with the text its

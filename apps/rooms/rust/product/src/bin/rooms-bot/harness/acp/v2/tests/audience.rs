@@ -12,7 +12,7 @@ fn opening() -> Run {
 	Run::open_shared(setup()).0
 }
 
-fn first_turn() -> Run {
+pub(super) fn first_turn() -> Run {
 	first_turn_with_steering(false)
 }
 
@@ -47,7 +47,7 @@ fn question(id: &str, origin: Option<&str>, tool: Option<&str>) -> Value {
 	json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params})
 }
 
-fn current(update: Value, origin: &str) -> Value {
+pub(super) fn current(update: Value, origin: &str) -> Value {
 	let mut update = update;
 	update["_meta"][ORIGIN] = json!(origin);
 	update

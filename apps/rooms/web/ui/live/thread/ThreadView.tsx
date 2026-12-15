@@ -13,6 +13,7 @@ import { type DragEvent, useContext, useMemo } from "react";
 import type { Thread } from "../../../../lib/live/thread.ts";
 import { logSettingToggled } from "../../../../lib/text/log.ts";
 import { listedCommands } from "./commands.ts";
+import { slashListsCommands } from "../../complete.ts";
 import {
 	liveComposeEnded,
 	liveMessageAgent,
@@ -168,6 +169,7 @@ function carriesFiles(event: DragEvent): boolean {
 export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 	const composing = useComposing(drawn.value);
 	const commands = useMemo(() => listedCommands(drawn.value.commands), [drawn.value.commands]);
+	const offersCommands = slashListsCommands(commands);
 	const browser = useRoomsBrowser();
 	const place = useLivePlace();
 	if (composing == null) return null;
@@ -190,9 +192,9 @@ export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 		>
 			<Composer
 				thread={thread}
-				to={thread == null && drawn.value.commands.length === 0
+				to={thread == null && !offersCommands
 					? undefined
-					: liveMessageAgent(place?.poster ?? "", drawn.value.commands.length > 0)}
+					: liveMessageAgent(place?.poster ?? "", offersCommands)}
 				agentCommands={commands}
 				scope="-session"
 				beside={<ThreadStatus {...drawn} />}

@@ -17,6 +17,7 @@ use crate::bot::harness::{
 	Skipped,
 	acp::{
 		answer_delivery,
+		bounds::{MAX_HELD_BYTES, MAX_HELD_LINES},
 		handshake::VERSION,
 		rpc::{self, Message, Refusal},
 		work_origins,
@@ -26,6 +27,36 @@ use crate::bot::harness::{
 use origins::Origins;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+
+/// Why an opening fails when the plug reports past what [`Held`] keeps.
+const TOO_MUCH_BEFORE_OPENING: &str = "the harness reported too much before its session opened";
+
+/// What the plug reports before the session opens, in order, held to the
+/// bounds the relay holds an adapter's lines to.
+#[derive(Default)]
+struct Held {
+	events: Vec<Event>,
+	/// The bytes of the harness's lines the events came from.
+	bytes: usize,
+}
+
+impl Held {
+	/// Whether `event` waits for the session to open, which every event
+	/// but the opening's own outcome does.
+	fn holds(event: &Event) -> bool {
+		!matches!(event, Event::Opened { .. } | Event::NotOpened(_))
+	}
+
+	/// Hold `event`, or refuse it with [`TOO_MUCH_BEFORE_OPENING`] when it
+	/// would pass a bound.
+	fn hold(&mut self, event: Event) -> Result<(), &'static str> {
+		if self.bytes > MAX_HELD_BYTES || self.events.len() >= MAX_HELD_LINES {
+			return Err(TOO_MUCH_BEFORE_OPENING);
+		}
+		self.events.push(event);
+		Ok(())
+	}
+}
 
 pub struct Agent<P> {
 	plug: P,
@@ -67,7 +98,7 @@ enum Stage {
 	Opening {
 		id: Value,
 		resume: Option<String>,
-		held: Vec<Event>,
+		held: Held,
 	},
 	/// The session is open, and the harness is working or not. While the
 	/// client's request `closing` waits, the work stops and every prompt
@@ -163,6 +194,11 @@ impl<P: Plug> Agent<P> {
 	pub fn harness(&mut self, line: &str) -> Turned {
 		let mut turned = Turned::default();
 		let out = self.plug.read(line);
+		if let Stage::Opening { held, .. } = &mut self.stage
+			&& out.events.iter().any(Held::holds)
+		{
+			held.bytes = held.bytes.saturating_add(line.len());
+		}
 		self.absorb(out, &mut turned);
 		turned
 	}
@@ -436,7 +472,7 @@ impl<P: Plug> Agent<P> {
 				self.stage = Stage::Opening {
 					id,
 					resume,
-					held: Vec::new(),
+					held: Held::default(),
 				};
 			}
 		}

@@ -1,6 +1,7 @@
 //! The agent against a scripted plug: what it answers its client for each
 //! request and for each event the plug reports.
 use super::*;
+use crate::bot::harness::acp::bounds::{MAX_HELD_BYTES, MAX_HELD_LINES};
 use serde_json::json;
 use std::collections::VecDeque;
 
@@ -538,3 +539,66 @@ fn cancel_withdraws_what_the_work_asked() {
 mod closing;
 mod origins;
 mod relay;
+
+/// What the plug reports before the session opens waits for it, up to the
+/// bounds the relay holds an adapter's lines to, and reaches the client in
+/// order once the session opens. Past either bound the opening is refused,
+/// and the adapter closes.
+#[test]
+fn what_waits_for_the_session_to_open_is_bounded() {
+	let opening = || {
+		let mut agent = agent();
+		agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+		assert!(
+			agent
+				.client(&request(1, "session/new", json!({"cwd": "/w"})))
+				.start
+				.is_some()
+		);
+		agent
+	};
+	let notice =
+		|n: usize| Event::Update(json!({"sessionUpdate": "notice", "severity": "info", "title": n.to_string()}));
+	let too_much = |turned: Turned| {
+		assert!(turned.closed);
+		assert_eq!(
+			lines(&turned),
+			[json!({"jsonrpc": "2.0", "id": 1, "error": {"code": rpc::INTERNAL_ERROR,
+				"message": "the harness reported too much before its session opened"}})]
+		);
+	};
+
+	let mut agent = opening();
+	assert!(harness(&mut agent, (0..MAX_HELD_LINES).map(notice)).is_empty());
+	let opened = harness(
+		&mut agent,
+		[Event::Opened {
+			session: SESSION.into(),
+			options: json!([]),
+		}],
+	);
+	assert_eq!(opened[0]["result"]["sessionId"], SESSION);
+	let titles: Vec<Value> = opened[1..]
+		.iter()
+		.map(|line| line["params"]["update"]["title"].clone())
+		.collect();
+	assert_eq!(
+		titles,
+		(0..MAX_HELD_LINES).map(|n| json!(n.to_string())).collect::<Vec<_>>()
+	);
+
+	let mut agent = opening();
+	too_much(agent.harness_events((0..=MAX_HELD_LINES).map(notice)));
+	assert!(agent.over());
+
+	// Each line the harness writes is under the frame limit, and the lines
+	// the waiting events came from pass the byte bound before their count.
+	let mut agent = opening();
+	let line = "x".repeat(MAX_HELD_BYTES / 2);
+	for n in 0..2 {
+		agent.plug.outs.push_back(Out::events([notice(n)]));
+		assert!(lines(&agent.harness(&line)).is_empty(), "{n}");
+	}
+	agent.plug.outs.push_back(Out::events([notice(2)]));
+	too_much(agent.harness(&line));
+}

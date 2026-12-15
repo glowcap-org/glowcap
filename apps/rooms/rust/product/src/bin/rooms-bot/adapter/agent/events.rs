@@ -2,26 +2,26 @@
 //! opening, its state and updates, a prompt taken or refused, a setting
 //! settled, and the harness's questions.
 use super::super::plug::{Event, Plug, Stop};
-use super::{Agent, Stage, Turned, refuse};
-use crate::bot::harness::{acp::rpc, lines::str_at};
+use super::{Agent, Held, Stage, Turned, refuse};
+use crate::bot::harness::{
+	acp::rpc::{self, Refusal},
+	lines::str_at,
+};
 use serde_json::{Value, json};
 
 impl<P: Plug> Agent<P> {
 	pub(super) fn event(&mut self, event: Event, turned: &mut Turned) {
 		if let Stage::Opening { held, .. } = &mut self.stage
-			&& !matches!(event, Event::Opened { .. } | Event::NotOpened(_))
+			&& Held::holds(&event)
 		{
-			held.push(event);
+			if let Err(detail) = held.hold(event) {
+				self.not_opened(&Refusal::new(rpc::INTERNAL_ERROR, detail), turned);
+			}
 			return;
 		}
 		match event {
 			Event::Opened { session, options } => self.opened(session, options, turned),
-			Event::NotOpened(refusal) => {
-				if let Stage::Opening { id, .. } = std::mem::replace(&mut self.stage, Stage::Closed) {
-					turned.client.push(rpc::refused(&id, &refusal));
-					turned.closed = true;
-				}
-			}
+			Event::NotOpened(refusal) => self.not_opened(&refusal, turned),
 			Event::Options(options) => {
 				self.update(
 					json!({"sessionUpdate": "config_option_update", "configOptions": options}),
@@ -82,6 +82,15 @@ impl<P: Plug> Agent<P> {
 		}
 	}
 
+	/// The session did not open for `refusal`, which the client's request to
+	/// open it is refused with, and the adapter closes.
+	fn not_opened(&mut self, refusal: &Refusal, turned: &mut Turned) {
+		if let Stage::Opening { id, .. } = std::mem::replace(&mut self.stage, Stage::Closed) {
+			turned.client.push(rpc::refused(&id, refusal));
+			turned.closed = true;
+		}
+	}
+
 	/// The session opened. A resumed session reports its state before the
 	/// answer, as the harness reported it or else as idle, and so does what
 	/// the harness reported about the session as it resumed. What else
@@ -111,7 +120,7 @@ impl<P: Plug> Agent<P> {
 			answer["configOptions"] = options;
 		}
 		let (before, after): (Vec<Event>, Vec<Event>) = match resume {
-			Some(_) => held.into_iter().partition(|event| {
+			Some(_) => held.events.into_iter().partition(|event| {
 				matches!(
 					event,
 					Event::State(_) | Event::Update(_) | Event::ChildUpdate { .. } | Event::Options(_)
@@ -119,7 +128,7 @@ impl<P: Plug> Agent<P> {
 			}),
 			None => {
 				answer["sessionId"] = Value::String(session);
-				(Vec::new(), held)
+				(Vec::new(), held.events)
 			}
 		};
 		if resume.is_some() && !before.iter().any(|event| matches!(event, Event::State(_))) {

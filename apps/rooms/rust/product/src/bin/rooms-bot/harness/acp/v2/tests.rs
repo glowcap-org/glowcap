@@ -615,8 +615,11 @@ fn an_update_without_a_session_id_changes_nothing() {
 	assert_eq!(signals, [], "no session is open, so an update naming none is nobody's");
 }
 
+mod announced;
 mod audience;
 mod model;
+mod recorded;
+mod terminals;
 mod thread;
 mod unread;
 mod work;

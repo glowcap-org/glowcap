@@ -222,6 +222,7 @@ impl Client {
 				// Taken either way, so work no prompt of this run joined
 				// leaves nothing in the next answer.
 				let answer = self.work.answer();
+				self.work.ended();
 				if ours {
 					match stopped(update) {
 						None => out.signals.push(Signal::Final(answer)),
@@ -582,7 +583,6 @@ impl Client {
 
 	/// The thread ends with `kind`, which answers whatever is held or still
 	/// being inserted.
-	/// The run ends with `kind`.
 	pub(super) fn fail(&mut self, kind: FailureKind, detail: String, out: &mut Exchanged) {
 		out.signals.push(Signal::Failure(kind, detail));
 		self.held.clear();

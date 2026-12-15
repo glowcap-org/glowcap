@@ -41,6 +41,8 @@ use std::path::Path;
 pub const PROGRAM: &str = "claude-agent-acp";
 
 /// The tools a safe run offers. Each is limited by an allow rule below.
+/// Asking the person is not among them: a run with no permission prompts
+/// has nobody to answer the question tool, so Claude Code does not offer it.
 const SAFE_TOOLS: [&str; 4] = ["Read", "Write", "Edit", "Bash"];
 /// What a safe run may never write, even inside its working directory: the
 /// project settings a later run would otherwise read.

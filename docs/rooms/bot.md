@@ -398,12 +398,12 @@ So a first run with `--harness codex` or `--harness pi` also needs `--permission
 
 For a `safe` Claude agent, the bot sets these limits when it opens the session, and Claude Code refuses without asking whatever they do not allow:
 
-- The agent has four tools: reading, writing, and editing files, and a shell.
+- The agent's tools are reading, writing, and editing files, and a shell. It has no question tool, because nobody answers a `safe` run's prompts, so it asks its questions in its reply.
 - The file tools can read and write under its working directory and its home. With a shared working directory, they can also read the current conversation's attachment inbox. With a shared session, they can read every conversation's inbox, because one agent serves them all.
 - The shell runs a command that starts with the bot's `glowcap` and one of the bot's own commands. Claude Code also runs its own read-only commands, such as `ls`, `cat`, and `echo`, on the files the file tools can read. It refuses a command that names a variable of the agent's environment it cannot check before the command runs.
 - The agent runs none of Claude Code's slash commands and none of its adapter's, because they change its settings, its permission mode, and what it loads. The session offers no command list and no choice of agent definition.
 
-The shell limit matches only how a command starts, so what else the command may carry is up to Claude Code.
+The shell limit matches only how a command starts, so what else the command may carry is up to Claude Code. The [recordings of a safe run](acp-conformance.md#what-the-bot-asks-of-a-published-adapter) show it refuse a second command, a pipe, a redirect, or a substitution joined to one of the bot's own.
 
 The bot speaks ACP version 2, which the protocol publishes as a beta, and a turn fails if the adapter answers in another version. Words said while the agent works steer it: Claude Code's and Codex's adapters take them as a prompt sent during the work, and an adapter that offers the protocol's proposed prompt delivery takes them as its `steer`. The bot learns which work a prompt joined from the adapter echoing it, as version 2 says an adapter does, so an adapter that never echoes runs each turn to its deadline. The [ACP manifest](acp-conformance.md) records what the bot speaks.
 

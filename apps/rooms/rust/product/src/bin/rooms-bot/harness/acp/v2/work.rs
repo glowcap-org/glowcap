@@ -8,18 +8,19 @@
 //! hands them their tasks reads as handing them over. An edit is read once
 //! its diff says what changed, which an agent may send only as the edit
 //! ends, or once anything else happens first, so no step comes before the
-//! edit that began earlier.
+//! edit that began earlier. A call named before the agent has written its
+//! input begins at its own next update, which says what the call does.
 use super::super::{bounds::MAX_SUBAGENTS, updates};
-use crate::bot::harness::{
-	Act, Edit, Signal, Step, Tool,
-	lines::{self, str_at},
-};
+use crate::bot::harness::{Act, Signal, Step, lines::str_at};
+use fields::{announces, awaits_diff, edited, handed};
 use rooms_application::live::transcript::MAX_BODY_BYTES;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use text::TextBudget;
 
+mod fields;
 mod retained;
+mod terminals;
 mod text;
 #[cfg(test)]
 pub(super) use retained::MAX_WORK_BYTES;
@@ -102,6 +103,8 @@ pub(super) struct Work {
 	answer: Vec<String>,
 	/// Each tool call as its updates left it.
 	calls: HashMap<String, Call>,
+	/// The terminals the calls run their commands in, by terminal id.
+	terminals: HashMap<String, terminals::Terminal>,
 	/// The edits that wait for their diff to be read, in the order each
 	/// began.
 	waiting: Vec<String>,
@@ -126,15 +129,32 @@ struct Call {
 	fields: Value,
 	/// Space charged for the call's fields, excluding its stable identity.
 	field_bytes: usize,
-	/// The bytes of content chunks the call holds, which never pass
-	/// [`MAX_CALL_CONTENT_BYTES`].
+	/// The bytes of its content chunks and of what its terminals wrote,
+	/// which together never pass [`MAX_CALL_CONTENT_BYTES`].
 	content_bytes: usize,
-	/// Whether a chunk was dropped, so the call ends trimmed.
+	/// The terminals it holds, in the order its content first named them.
+	terminals: Vec<String>,
+	/// Whether a chunk was dropped, or a terminal it named could not be
+	/// held, so the call ends trimmed.
 	cut: bool,
-	/// Whether the call's beginning was read.
-	begun: bool,
-	/// Whether the call's end was read.
-	ended: bool,
+	/// Where the call is in its life.
+	phase: Phase,
+}
+
+/// Where a tool call is in its life, as its updates have shown it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+	/// Its beginning is not read yet. It is new, or an edit waiting for its
+	/// diff.
+	Unbegun,
+	/// Named while the agent still writes its input, so the update said only
+	/// a placeholder for what the call does. It begins at its own next update
+	/// or at its end, and nothing else the agent writes begins it.
+	Announced,
+	/// Its beginning was read.
+	Begun,
+	/// Its end was read.
+	Ended,
 }
 
 fn background_calls(update: &Value) -> impl Iterator<Item = &str> {
@@ -185,6 +205,7 @@ impl Work {
 			return false;
 		}
 		self.calls.clear();
+		self.terminals.clear();
 		self.waiting.clear();
 		self.subagents.clear();
 		self.work_bytes = 0;
@@ -197,7 +218,7 @@ impl Work {
 	}
 
 	pub(super) fn active_call(&self, id: &str) -> bool {
-		!self.prior_call(id) && self.calls.get(id).is_some_and(|call| !call.ended)
+		!self.prior_call(id) && self.calls.get(id).is_some_and(|call| call.phase != Phase::Ended)
 	}
 
 	/// Remember work excluded from this audience by stable ID so a later
@@ -211,6 +232,13 @@ impl Work {
 						self.work_bytes -= retained::call_id(id) + call.field_bytes;
 					}
 					self.waiting.retain(|held| held != id);
+					self.forget_terminals(|_, terminal| terminal.held_by(id));
+				}
+			}
+			Some("terminal_update" | "terminal_output_chunk") => {
+				if let Some(id) = str_at(update, "/terminalId") {
+					// A call of this audience keeps a terminal it holds.
+					self.forget_terminals(|held, terminal| held == id && terminal.waiting());
 				}
 			}
 			Some("agent_message" | "agent_message_chunk") => {
@@ -243,6 +271,9 @@ impl Work {
 		match str_at(update, "/sessionUpdate") {
 			Some("tool_call_update" | "tool_call_content_chunk") => {
 				str_at(update, "/toolCallId").is_some_and(|id| self.calls.contains_key(id))
+			}
+			Some("terminal_update" | "terminal_output_chunk") => {
+				str_at(update, "/terminalId").is_some_and(|id| self.terminals.contains_key(id))
 			}
 			Some("agent_message" | "agent_message_chunk") => {
 				str_at(update, "/messageId").is_some_and(|id| self.messages.contains_key(id))
@@ -278,6 +309,14 @@ impl Work {
 			Some("agent_thought") => self.replace(update, text::Words::Thought)?,
 			Some("tool_call_update") => self.call(update)?,
 			Some("tool_call_content_chunk") => self.call_content(update)?,
+			Some("terminal_output_chunk") => {
+				self.terminal_wrote(update)?;
+				Vec::new()
+			}
+			Some("terminal_update") => {
+				self.terminal_updated(update)?;
+				Vec::new()
+			}
 			Some("subagent_update") => {
 				self.announced(update)?;
 				Vec::new()
@@ -300,11 +339,13 @@ impl Work {
 	pub(super) fn next_turn(&mut self) {
 		self.waiting.clear();
 		self.clear_text();
+		self.ended();
 		self.calls.retain(|id, call| {
-			if self.separate_audiences && call.ended {
+			let ended = call.phase == Phase::Ended;
+			if self.separate_audiences && ended {
 				self.work_bytes -= retained::call_id(id);
 			}
-			!call.ended
+			!ended
 		});
 		self.background.retain(|id| {
 			let running = self.calls.contains_key(id);
@@ -439,11 +480,13 @@ impl Work {
 
 	/// Change the call `id` and read what the change says. A call begins at
 	/// the update that first names it, and what the agent said before it is a
-	/// draft, so the answer starts again. A call a state update listed before
-	/// any update named it began before this run, as one does in a session
-	/// resumed without replay, and leaves the answer alone. An edit is read
-	/// once it holds its diff or ends. A call ends once its status says it
-	/// finished, and an ended call takes no more changes.
+	/// draft, so the answer starts again. A call first named `pending` with
+	/// no input is announced before the agent has written what it does, so it
+	/// begins at its own next update instead. A call a state update listed
+	/// before any update named it began before this run, as one does in a
+	/// session resumed without replay, and leaves the answer alone. An edit is
+	/// read once it holds its diff or ends. A call ends once its status says
+	/// it finished, after it begins, and an ended call takes no more changes.
 	fn patch(&mut self, id: &str, change: impl FnOnce(&mut Call)) -> Result<Vec<Signal>, AudienceLimit> {
 		if self.prior_calls.contains(id) {
 			return Ok(Vec::new());
@@ -462,32 +505,51 @@ impl Work {
 			fields: Value::Object(Map::from_iter([("toolCallId".to_owned(), Value::from(id))])),
 			field_bytes: 0,
 			content_bytes: 0,
+			terminals: Vec::new(),
 			cut: false,
-			begun: false,
-			ended: false,
+			phase: Phase::Unbegun,
 		});
-		if call.ended {
+		if call.phase == Phase::Ended {
 			return Ok(Vec::new());
 		}
 		let previous = call.field_bytes;
 		change(call);
+		let named = terminals::named(&call.fields);
 		if self.separate_audiences {
 			retained::replace(&mut self.work_bytes, previous, call.field_bytes)?;
 		}
-		let end = updates::ended(&call.fields, call.cut);
-		let waits = !call.begun && end.is_none() && awaits_diff(&call.fields);
-		let mut signals = Vec::new();
-		if waits {
-			if !self.waiting.iter().any(|waiting| waiting == id) {
-				self.waiting.push(id.to_owned());
+		self.tie(id, named)?;
+		let Some(call) = self.calls.get_mut(id) else {
+			return Ok(Vec::new());
+		};
+		let end = updates::ended(&call.fields, call.cut)
+			.map(|end| terminals::with_output(end, &call.terminals, &self.terminals));
+		let begins = match call.phase {
+			Phase::Begun | Phase::Ended => false,
+			_ if end.is_some() => true,
+			_ if new && announces(&call.fields) => {
+				call.phase = Phase::Announced;
+				false
 			}
-		} else {
+			_ if awaits_diff(&call.fields) => {
+				call.phase = Phase::Unbegun;
+				if !self.waiting.iter().any(|waiting| waiting == id) {
+					self.waiting.push(id.to_owned());
+				}
+				false
+			}
+			_ => true,
+		};
+		let mut signals = Vec::new();
+		if begins {
 			signals.extend(self.begin(id));
 		}
 		if let (Some(end), Some(call)) = (end, self.calls.get_mut(id)) {
-			call.ended = true;
+			call.phase = Phase::Ended;
 			call.fields = Value::Object(Map::new());
+			call.terminals = Vec::new();
 			self.work_bytes -= std::mem::take(&mut call.field_bytes);
+			self.forget_terminals(|_, terminal| terminal.held_by(id));
 			signals.push(Signal::Step(Step::of(end)));
 		}
 		Ok(signals)
@@ -496,8 +558,11 @@ impl Work {
 	/// The step that begins the call `id`, once.
 	fn begin(&mut self, id: &str) -> Option<Signal> {
 		self.waiting.retain(|waiting| waiting != id);
-		let call = self.calls.get_mut(id).filter(|call| !call.begun)?;
-		call.begun = true;
+		let call = self
+			.calls
+			.get_mut(id)
+			.filter(|call| matches!(call.phase, Phase::Unbegun | Phase::Announced))?;
+		call.phase = Phase::Begun;
 		let fields = &call.fields;
 		let tool = handed(&self.subagents, fields, self.separate_audiences)
 			.or_else(|| edited(fields))
@@ -515,70 +580,9 @@ impl Work {
 	pub(super) fn meta(&self, id: &str) -> Option<Value> {
 		self.calls.get(id)?.fields.get("_meta").cloned()
 	}
-}
 
-/// The handing over a call does when it begins referring only to subagents
-/// the session announced: their titles name it and their descriptions are
-/// its task. The parent shows what a subagent does only in the call's
-/// result.
-fn handed(subagents: &HashMap<String, Subagent>, fields: &Value, separate_audiences: bool) -> Option<Tool> {
-	let referred: Vec<&Subagent> = fields
-		.get("content")?
-		.as_array()?
-		.iter()
-		.filter(|content| str_at(content, "/type") == Some("session"))
-		.map(|content| subagents.get(str_at(content, "/sessionId")?))
-		.collect::<Option<_>>()?;
-	if referred.is_empty() {
-		return None;
+	/// How many terminals the work holds.
+	pub(super) fn terminals_held(&self) -> usize {
+		self.terminals.len()
 	}
-	let names = referred.iter().filter_map(|subagent| subagent.title.as_deref());
-	let tasks = referred.iter().filter_map(|subagent| subagent.description.as_deref());
-	let names = retained::join_summary(names, ", ", separate_audiences);
-	Some(Tool::Agent {
-		name: names,
-		summary: None,
-		task: retained::join_summary(tasks, "\n\n", separate_audiences).unwrap_or_default(),
-		steps_named: false,
-	})
-}
-
-/// The diffs a call's content holds.
-fn diffs(fields: &Value) -> Vec<&Value> {
-	let content = fields.get("content").and_then(Value::as_array);
-	content
-		.into_iter()
-		.flatten()
-		.filter(|content| str_at(content, "/type") == Some("diff"))
-		.collect()
-}
-
-/// Whether a call is an edit whose diff has not arrived.
-fn awaits_diff(fields: &Value) -> bool {
-	str_at(fields, "/kind") == Some("edit") && diffs(fields).is_empty()
-}
-
-/// An edit of one file, from the one diff the call holds and its one
-/// change: the hunks of its git patch, or none when the agent gave the
-/// change without its text.
-fn edited(fields: &Value) -> Option<Tool> {
-	let [diff] = diffs(fields)[..] else {
-		return None;
-	};
-	let changes = diff.get("changes").and_then(Value::as_array)?;
-	let [change] = changes.as_slice() else {
-		return None;
-	};
-	let path = str_at(change, "/path")?.to_owned();
-	let patch = diff
-		.get("patch")
-		.filter(|patch| str_at(patch, "/format") == Some("git_patch"))
-		.and_then(|patch| str_at(patch, "/text"));
-	let hunks = patch.and_then(lines::hunks).unwrap_or_default();
-	Some(Tool::Edit {
-		path,
-		edit: Edit::Patch {
-			hunks: hunks.to_owned(),
-		},
-	})
 }
