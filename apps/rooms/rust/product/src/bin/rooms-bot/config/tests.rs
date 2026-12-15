@@ -52,7 +52,7 @@ fn request(named: &str) -> Request {
 
 fn stored(glowcap: &str) -> Config {
 	Config {
-		harness: "fake".into(),
+		harness: "scripted".into(),
 		model: Some("m1".into()),
 		permission: Permission::Full,
 		extensions: Extensions::None,
@@ -70,10 +70,10 @@ fn stored(glowcap: &str) -> Config {
 fn the_first_serve_names_a_harness_and_the_glowcap_path() {
 	let (_dir, path) = glowcap();
 	assert!(Config::resolve(None, &request("{}")).is_err());
-	assert!(Config::resolve(None, &request(r#"{"harness":["fake"]}"#)).is_ok() == installed_glowcap().is_some());
+	assert!(Config::resolve(None, &request(r#"{"harness":["scripted"]}"#)).is_ok() == installed_glowcap().is_some());
 	let first = Config::resolve(
 		None,
-		&request(&format!(r#"{{"harness":["fake"],"glowcap":["{path}"]}}"#)),
+		&request(&format!(r#"{{"harness":["scripted"],"glowcap":["{path}"]}}"#)),
 	)
 	.unwrap();
 	assert_eq!(first.permission, Permission::Safe);
@@ -89,7 +89,7 @@ fn a_glowcap_path_that_is_not_an_executable_file_is_refused() {
 	let folder = dir.join("folder");
 	std::fs::create_dir(&folder).unwrap();
 	for refused in [dir.join("missing"), plain, folder, dir.to_path_buf()] {
-		let flags = format!(r#"{{"harness":["fake"],"glowcap":["{}"]}}"#, refused.display());
+		let flags = format!(r#"{{"harness":["scripted"],"glowcap":["{}"]}}"#, refused.display());
 		assert!(
 			matches!(Config::resolve(None, &request(&flags)), Err(Error::Config(_))),
 			"{}",
@@ -333,7 +333,7 @@ fn a_variable_never_raises_a_safe_bot_to_full_and_the_flag_does() {
 		Permission::Full
 	);
 	// A first serve, with nothing stored, takes the variable.
-	let first = request(&format!(r#"{{"harness":["fake"],"glowcap":["{path}"]}}"#)).with_environment(&FLAGS, env);
+	let first = request(&format!(r#"{{"harness":["scripted"],"glowcap":["{path}"]}}"#)).with_environment(&FLAGS, env);
 	assert_eq!(Config::resolve(None, &first).unwrap().permission, Permission::Full);
 }
 

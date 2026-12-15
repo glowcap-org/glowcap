@@ -126,8 +126,8 @@ fn run(seed: u64) {
 				record.close(endings[rng.below(4)], at);
 			}
 			_ => {
-				let (within, delta) = (rng.within(), rng.below(2) == 0);
-				record.step(Step::of(rng.act()).within(within.as_deref()), delta, at);
+				let within = rng.within();
+				record.step(Step::of(rng.act()).within(within.as_deref()), at);
 			}
 		}
 	}

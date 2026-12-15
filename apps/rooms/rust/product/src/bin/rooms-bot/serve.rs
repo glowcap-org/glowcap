@@ -173,7 +173,7 @@ struct Prepared {
 	/// The settings stored with the link, or none for a first start.
 	stored: Option<Config>,
 	config: Config,
-	harness: Box<dyn harness::Harness>,
+	harness: harness::Own,
 	/// The facts `status` reports, which the start has published since it took
 	/// the lease.
 	facts: Facts,
@@ -212,7 +212,7 @@ fn prepare(request: &Request, session: Session) -> Result<Prepared, Error> {
 	let config = Config::resolve(stored.clone(), request)?;
 	let harness =
 		harness::lookup(&config.harness, &config.glowcap).map_err(|error| Error::Config(error.to_string()))?;
-	harness::present(&*harness, std::env::var_os("PATH").as_deref()).map_err(Error::Config)?;
+	harness::present(&harness, std::env::var_os("PATH").as_deref()).map_err(Error::Config)?;
 	// This process holds the lease, so the status says so before anything that
 	// can wait: the previous process's facts, its access and pid, are gone, and
 	// `ready` reads this one's access as unknown until the session answers. A
@@ -294,7 +294,7 @@ async fn reach(prepared: Prepared, mut shutdown: watch::Receiver<bool>) -> Resul
 	// Both workers share the serving lifetime. Drain live harness processes
 	// even when the clock's durable store fails while a turn is running.
 	let (stop, stopping) = watch::channel(*shutdown.borrow());
-	let main = serve(&rooms, &store, stored, &config, &*harness, stopping, serving);
+	let main = serve(&rooms, &store, stored, &config, &harness, stopping, serving);
 	tokio::pin!(main);
 	let served = tokio::select! {
 		served = &mut main => served,
@@ -438,7 +438,7 @@ async fn serve<R: Rooms>(
 	store: &Store,
 	stored: Option<Config>,
 	config: &Config,
-	harness: &dyn harness::Harness,
+	harness: &harness::Own,
 	shutdown: watch::Receiver<bool>,
 	mut serving: Serving,
 ) -> Result<(), Error> {
@@ -541,7 +541,7 @@ async fn serve<R: Rooms>(
 			let _ = task.await;
 		}
 		// What a closing session reported last is kept before the bot ends.
-		env.keep_chosen();
+		env.keep_chosen(engine::TryAgain::Never);
 		drop(closed);
 		served
 	};

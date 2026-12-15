@@ -168,19 +168,6 @@ fn content_past_the_cap_is_dropped_and_an_ended_call_takes_none() {
 }
 
 #[test]
-fn a_subagent_past_the_cap_is_not_remembered() {
-	let mut run = working(false);
-	for number in 0..257 {
-		run.update(
-			json!({"sessionUpdate": "subagent_update", "sessionId": format!("c{number}"),
-			"title": "scout"}),
-		);
-	}
-	assert!(run.client.owns("c0"));
-	assert!(!run.client.owns("c256"), "the one past the cap is a stranger");
-}
-
-#[test]
 fn a_late_subagent_update_cannot_bring_its_question_to_the_next_audience() {
 	let mut run = working(false);
 	let announce = |session: &str| json!({"sessionUpdate": "subagent_update", "sessionId": session, "title": "scout"});
@@ -255,73 +242,6 @@ fn a_tool_calls_metadata_is_patched_key_by_key() {
 	work.read(&update(json!({"a": 1, "b": 2}))).unwrap();
 	work.read(&update(json!({"b": null, "c": 3}))).unwrap();
 	assert_eq!(work.meta("t1"), Some(json!({"a": 1, "c": 3})));
-}
-
-/// A call that refers only to subagents the session announced hands them
-/// their tasks, and their later patches name them anew. A call that refers to
-/// a session never announced reads as any other tool.
-#[test]
-fn a_call_that_refers_to_announced_subagents_hands_them_their_tasks() {
-	let mut run = working(false);
-	let announce = |run: &mut Run, id: &str, title: Value| {
-		run.update(
-			json!({"sessionUpdate": "subagent_update", "sessionId": id, "title": title,
-			"description": format!("task of {id}"), "state": {"state": "running"}}),
-		)
-	};
-	let (signals, _) = announce(&mut run, "c1", json!("scout"));
-	assert_eq!(signals, [], "an announcement is no step");
-	announce(&mut run, "c2", json!("worker"));
-	let refer = |ids: &[&str]| -> Vec<Value> {
-		ids.iter()
-			.map(|id| json!({"type": "session", "sessionId": id}))
-			.collect()
-	};
-	let (signals, _) = run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1",
-		"title": "subagent", "kind": "other", "status": "in_progress", "content": refer(&["c1", "c2"])}));
-	assert_eq!(
-		signals,
-		[Signal::Step(Step::of(Act::Begin {
-			key: "t1".into(),
-			tool: Tool::Agent {
-				name: Some("scout, worker".into()),
-				summary: None,
-				task: "task of c1\n\ntask of c2".into(),
-				steps_named: false,
-			}
-		}))]
-	);
-	announce(&mut run, "c1", Value::Null);
-	let (signals, _) = run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t2",
-		"title": "subagent", "kind": "other", "status": "in_progress", "content": refer(&["c1"])}));
-	assert!(
-		matches!(
-			&signals[..],
-			[Signal::Step(Step {
-				act: Act::Begin {
-					tool: Tool::Agent { name: None, .. },
-					..
-				},
-				..
-			})]
-		),
-		"a cleared title names no one: {signals:?}"
-	);
-	let (signals, _) = run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t3",
-		"title": "subagent", "kind": "other", "status": "in_progress", "content": refer(&["c1", "unknown"])}));
-	assert!(
-		matches!(
-			&signals[..],
-			[Signal::Step(Step {
-				act: Act::Begin {
-					tool: Tool::Other { .. },
-					..
-				},
-				..
-			})]
-		),
-		"{signals:?}"
-	);
 }
 
 /// An edit is read once its diff arrives, which an agent may send only as

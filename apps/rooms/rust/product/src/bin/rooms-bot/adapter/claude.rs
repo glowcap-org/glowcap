@@ -231,7 +231,7 @@ pub fn launch(options: &Options) -> Result<Launch, String> {
 		crate::bot::act::CLAUDE_BASH_DEFAULT_MS.to_string().into(),
 	)];
 	let launch = |mode, meta: Option<Value>, servers, confined| Launch {
-		program: PROGRAM,
+		program: PROGRAM.into(),
 		env: env.clone(),
 		prepare: Vec::new(),
 		mode,

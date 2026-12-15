@@ -1,6 +1,6 @@
 //! What the client of an ACP adapter runs, refuses, and opens with.
 use super::*;
-use crate::bot::harness::{Extensions, FailureKind, Harness, Permission, lookup};
+use crate::bot::harness::{Extensions, FailureKind, Permission, lookup};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -21,50 +21,6 @@ fn turn<'a>(workdir: &'a Path, session: Option<&'a str>) -> Turn<'a> {
 		extensions: Extensions::Installed,
 		check_in: false,
 	}
-}
-
-#[test]
-fn an_adapter_runs_bare_and_opens_with_initialize() {
-	let workdir = PathBuf::from("/bot/work/x");
-	let invocation = FakeAcp.invocation(&turn(&workdir, Some("sess_01")));
-	assert_eq!(invocation.program, FakeAcp.program());
-	assert!(invocation.args.is_empty() && invocation.env.is_empty() && invocation.prepare.is_empty());
-	assert_eq!(
-		invocation.resume.as_deref(),
-		Some("sess_01"),
-		"the stored session is asked for as kept"
-	);
-	let Stdin::Thread { prompt, mut thread } = invocation.stdin else {
-		panic!("an adapter holds a thread");
-	};
-	assert_eq!(prompt, "hello");
-	let opened = thread.open("m1", &prompt);
-	assert!(opened[0].contains("\"method\":\"initialize\""), "{opened:?}");
-}
-
-#[test]
-fn the_stand_in_loads_what_its_home_installs_and_takes_its_working_directory_as_text() {
-	let home = Path::new("/bot/home");
-	assert!(FakeAcp.supports(Permission::Safe, Extensions::Installed, home).is_ok());
-	assert!(FakeAcp.supports(Permission::Full, Extensions::None, home).is_err());
-	use std::os::unix::ffi::OsStrExt;
-	let binary = Path::new(std::ffi::OsStr::from_bytes(b"/bot/\xff"));
-	assert!(
-		FakeAcp
-			.supports(Permission::Full, Extensions::Installed, binary)
-			.is_err()
-	);
-}
-
-#[test]
-fn a_line_read_apart_from_the_thread_says_nothing_and_an_exit_fails_only_by_its_status() {
-	let update = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"late"}}}}"#;
-	assert_eq!(FakeAcp.read(update), []);
-	assert!(FakeAcp.text_is_delta());
-	let exit = FakeAcp.exit();
-	assert_eq!(exit(Some(0), "noise"), None);
-	assert!(matches!(exit(Some(1), "boom"), Some((FailureKind::Crash, _))));
-	assert!(matches!(exit(None, ""), Some((FailureKind::Crash, _))));
 }
 
 /// A refused turn fails by the class its error names, from the error
@@ -120,10 +76,7 @@ fn a_turn_opens_with_the_rooms_server_and_the_system_prompt_appended() {
 	let workdir = PathBuf::from("/bot/work/x");
 	for name in ["claude", "codex", "pi"] {
 		let harness = lookup(name, Path::new("/bin/glowcap")).unwrap();
-		let invocation = harness.invocation(&turn(&workdir, None));
-		let Stdin::Thread { prompt, mut thread } = invocation.stdin else {
-			panic!("an adapter holds a thread");
-		};
+		let Invocation { prompt, mut thread, .. } = harness.invocation(&turn(&workdir, None));
 		thread.open("m1", &prompt);
 		let opening = thread.read(&initialized()).lines;
 		let opening: Value = serde_json::from_str(&opening[0]).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -143,17 +96,13 @@ fn a_check_in_opens_with_no_server_and_its_system_prompt_in_place_of_the_agents(
 		..turn(&workdir, None)
 	};
 	let harness = lookup("claude", Path::new("/bin/glowcap")).unwrap();
-	let Stdin::Thread { prompt, mut thread } = harness.invocation(&check_in).stdin else {
-		panic!("a check-in holds a thread");
-	};
+	let Invocation { prompt, mut thread, .. } = harness.invocation(&check_in);
 	thread.open("m1", &prompt);
 	let opening = thread.read(&initialized()).lines;
 	let opening: Value = serde_json::from_str(&opening[0]).unwrap();
 	assert_eq!(opening["params"]["mcpServers"], serde_json::json!([]));
 	assert_eq!(opening["params"]["systemPrompt"]["mode"], "override");
-	let Stdin::Thread { prompt, mut thread } = harness.invocation(&check_in).stdin else {
-		panic!("a check-in holds a thread");
-	};
+	let Invocation { prompt, mut thread, .. } = harness.invocation(&check_in);
 	thread.open("m1", &prompt);
 	let appends_only = serde_json::json!({"jsonrpc": "2.0", "id": 0, "result": {"protocolVersion": 2,
 		"capabilities": {"session": {"systemPrompt": {}}}}});

@@ -634,6 +634,7 @@ mod audience;
 mod model;
 mod recorded;
 mod restore;
+mod subagents;
 mod terminals;
 mod thread;
 mod unread;

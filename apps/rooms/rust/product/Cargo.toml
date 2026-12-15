@@ -12,17 +12,13 @@ workspace = true
 
 [features]
 # feature test-support: Builds the fault points, the directory stand-in for a
-# session, and the fake harness that the bot's and the session's process tests
-# drive, and counts storage fsyncs. Release and plain debug builds carry none
-# of them.
+# session, and the scripted agent that the bot's and the session's process
+# tests drive, and counts storage fsyncs. Release and plain debug builds carry
+# none of them.
 test-support = ["rooms-platform/test-support", "rooms-services/test-support"]
 
 [[bin]]
-name = "rooms-bot-fake-harness"
-required-features = ["test-support"]
-
-[[bin]]
-name = "rooms-bot-fake-acp"
+name = "rooms-bot-scripted-agent"
 required-features = ["test-support"]
 
 [[test]]

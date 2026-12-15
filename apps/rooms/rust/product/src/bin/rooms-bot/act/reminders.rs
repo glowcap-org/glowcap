@@ -14,7 +14,7 @@ use std::path::Path;
 
 /// Whether the harness can start a tool-free check-in. The tool list and the
 /// refusal in [`run`] both ask this one question.
-pub(super) fn check_ins_offered(harness: &dyn harness::Harness) -> bool {
+pub(super) fn check_ins_offered(harness: &harness::Own) -> bool {
 	harness.checks_in()
 }
 
@@ -24,7 +24,7 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 		let config = Config::configured(&turn.bot)?
 			.ok_or_else(|| Error::Config("the bot has no stored harness settings".into()))?;
 		let adapter = harness::lookup(&config.harness, &config.glowcap).map_err(|e| Error::Config(e.to_string()))?;
-		if !check_ins_offered(adapter.as_ref()) {
+		if !check_ins_offered(&adapter) {
 			return Err(Error::Usage(format!(
 				"{} cannot start a tool-free scheduled turn. Use a text reminder here, or configure a harness with tool-free check-ins",
 				config.harness

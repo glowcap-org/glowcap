@@ -4,7 +4,7 @@ mod session;
 
 use super::super::shown_threads::{self, turn_link};
 use super::*;
-use crate::bot::{harness::Stdin, runner::thread};
+use crate::bot::runner::thread;
 
 /// Everything one invocation needs, so a failed resume can run again fresh.
 struct Inputs<'a> {
@@ -163,7 +163,7 @@ async fn invoke_with<R: Rooms>(
 		}
 		let (_open, told) = told();
 		log_start(env, inputs, left);
-		match thread::take(live, prompt, env.harness, stop, inputs.shared).await {
+		match thread::take(live, prompt, stop, inputs.shared).await {
 			Ok(taken) => {
 				if inputs.shared {
 					turn_link::shared_view(
@@ -183,7 +183,6 @@ async fn invoke_with<R: Rooms>(
 				// Showing and linking the turn took time.
 				left = inputs.ends.saturating_duration_since(Instant::now());
 				let hearing = thread::Hearing {
-					harness: env.harness,
 					told,
 					deadline: left,
 					shutdown: &mut *stop,
@@ -237,10 +236,8 @@ async fn invoke_with<R: Rooms>(
 			notes: Vec::new(),
 		});
 	}
-	if inputs.shared
-		&& let Stdin::Thread { thread, .. } = &mut invocation.stdin
-	{
-		thread.separate_audience();
+	if inputs.shared {
+		invocation.thread.separate_audience();
 	}
 	invocation.carry_turn(act::turn_environment(
 		env.store.root(),
@@ -255,12 +252,6 @@ async fn invoke_with<R: Rooms>(
 	}
 	log_start(env, inputs, left);
 	let (_open, told) = told();
-	// Only the stand-in of the process tests runs once and holds no thread.
-	#[cfg(any(test, feature = "test-support"))]
-	if !matches!(invocation.stdin, Stdin::Thread { .. }) {
-		let told = told.confirming_resume(inputs.shared && session.is_some());
-		return crate::bot::runner::run(env.harness, invocation, told, &inputs.place, left, stop, &mut sink).await;
-	}
 	let opened = match thread::open_for_turn(
 		invocation,
 		crate::bot::fault::thread_idle(),
@@ -292,7 +283,6 @@ async fn invoke_with<R: Rooms>(
 	// Showing and linking the thread took time.
 	left = inputs.ends.saturating_duration_since(Instant::now());
 	let hearing = thread::Hearing {
-		harness: env.harness,
 		told,
 		deadline: left,
 		shutdown: &mut *stop,
@@ -557,7 +547,6 @@ pub(super) async fn attempt<R: Rooms>(
 			whose,
 			log: &log,
 			chosen: &env.chosen,
-			exit: env.harness.exit(),
 		},
 		sends: asked
 			.triggers

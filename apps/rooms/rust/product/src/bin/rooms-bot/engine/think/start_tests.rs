@@ -3,11 +3,12 @@
 //! against the stand-in session and a shell agent that holds a thread.
 use super::*;
 use crate::bot::{
+	adapter::PlugName,
 	classify::{Seq, Trigger},
 	config::Config,
 	conversations::Conversations,
 	engine::{Publishing, env::Core},
-	harness::{Exchanged, ExitRule, Extensions, Harness, Invocation, Permission, Signal, Skipped, Stdin, Thread},
+	harness::{Exchanged, Extensions, Invocation, Own, Permission, Signal, Skipped, Thread},
 	harness_sessions::HarnessSessions,
 	ledger::{Asked, Ledger},
 	rooms::{
@@ -314,41 +315,26 @@ impl Thread for Script {
 	}
 }
 
-struct Agent {
-	calls: Calls,
-	takes_next: bool,
-}
-
-impl Harness for Agent {
-	fn name(&self) -> &'static str {
-		"agent"
-	}
-	fn program(&self) -> std::ffi::OsString {
-		"/bin/sh".into()
-	}
-	fn invocation(&self, turn: &crate::bot::harness::Turn<'_>) -> Invocation {
-		Invocation {
-			program: "/bin/sh".into(),
-			args: vec!["-c".into(), SHELL.into()],
-			env: Vec::new(),
-			stdin: Stdin::Thread {
-				prompt: turn.prompt.to_owned(),
-				thread: Box::new(Script {
-					stage: Stage::Idle,
-					calls: self.calls.clone(),
-					takes_next: self.takes_next,
-				}),
-			},
-			prepare: Vec::new(),
-			resume: None,
-		}
-	}
-	fn read(&self, _line: &str) -> Vec<Signal> {
-		Vec::new()
-	}
-	fn exit(&self) -> ExitRule {
-		|code, tail| (code != Some(0)).then(|| (FailureKind::Crash, tail.trim().to_owned()))
-	}
+/// A harness whose turns run the shell agent [`SHELL`] in place of its
+/// plug's adapter, whose thread notes into `calls` and takes a next turn
+/// only when `takes_next`. Its plug lends only its name.
+fn shell_agent(calls: &Calls, takes_next: bool) -> Own {
+	let mut agent = Own::new(PlugName::Scripted, Path::new("/bin/true"));
+	let calls = calls.clone();
+	agent.script = Some(Box::new(move |turn| Invocation {
+		program: "/bin/sh".into(),
+		args: vec!["-c".into(), SHELL.into()],
+		env: Vec::new(),
+		prompt: turn.prompt.to_owned(),
+		thread: Box::new(Script {
+			stage: Stage::Idle,
+			calls: calls.clone(),
+			takes_next,
+		}),
+		prepare: Vec::new(),
+		resume: None,
+	}));
+	agent
 }
 
 /// A line `ann` said in the room's main stream, as event `seq`.
@@ -389,12 +375,9 @@ async fn two_turns(label: &str, takes_next: bool) -> (Vec<String>, Vec<String>) 
 		files: Files::open(&session),
 		calls: calls.clone(),
 	};
-	let harness = Agent {
-		calls: calls.clone(),
-		takes_next,
-	};
+	let harness = shell_agent(&calls, takes_next);
 	let config = Config {
-		harness: "agent".into(),
+		harness: harness.name().into(),
 		model: None,
 		permission: Permission::Safe,
 		extensions: Extensions::None,

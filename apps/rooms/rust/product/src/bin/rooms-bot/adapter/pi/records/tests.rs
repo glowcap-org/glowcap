@@ -59,7 +59,7 @@ fn dirs() -> Dirs {
 
 fn start(name: &str, args: Value) -> Began {
 	let line = json!({"type": "tool_execution_start", "toolCallId": "k", "toolName": name, "args": args});
-	began(&line, &dirs()).unwrap()
+	began(&line, "s", &dirs()).unwrap()
 }
 
 /// Each of Pi's own tools reads as the kind ACP names, with its subject as
@@ -104,7 +104,7 @@ fn a_tool_use_is_a_tool_call_of_its_kind() {
 		);
 	}
 	let nameless = json!({"type": "tool_execution_start", "toolName": "bash"});
-	assert!(super::began(&nameless, &dirs()).is_none());
+	assert!(super::began(&nameless, "s", &dirs()).is_none());
 	let ended = finished(
 		&json!({"toolCallId": "k", "isError": true, "result": {"content": [{"type": "text", "text": "no"}]}}),
 		&UnderWay::default(),
@@ -147,20 +147,26 @@ fn a_subagent_tool_use_hands_each_task_to_a_child_session() {
 	let one = start(json!({"agent": "scout", "task": "find it"}));
 	assert_eq!(one.under_way.children, ["k/1"]);
 	assert_eq!(
-		one.updates[0],
-		json!({"sessionUpdate": "subagent_update", "sessionId": "k/1", "title": "scout",
-			"description": "find it", "state": {"state": "running"}})
+		one.updates[..2],
+		[
+			json!({"sessionUpdate": "subagent_update", "sessionId": "k/1", "title": "scout",
+				"state": {"state": "running"}}),
+			json!({"sessionUpdate": "session_message", "messageId": "k/1:task", "senderSessionId": "s",
+				"recipientSessionId": "k/1", "content": [{"type": "text", "text": "find it"}]}),
+		],
+		"the session sends the child its task"
 	);
 	assert_eq!(
-		one.updates[1]["content"],
+		one.updates[2]["content"],
 		json!([{"type": "session", "sessionId": "k/1"}])
 	);
 	for field in ["tasks", "chain"] {
 		let tasks = json!([{"agent": "scout", "task": "a"}, {"agent": "worker", "task": "b"}]);
 		let several = start(json!({ field: tasks }));
 		assert_eq!(several.under_way.children, ["k/1", "k/2"], "{field}");
-		assert_eq!(several.updates[1]["title"], "worker");
-		assert_eq!(several.updates.len(), 3);
+		assert_eq!(several.updates[2]["title"], "worker");
+		assert_eq!(several.updates[3]["content"][0]["text"], "b");
+		assert_eq!(several.updates.len(), 5);
 	}
 	let ended = finished(
 		&json!({"toolCallId": "k", "result": {"content": [{"type": "text", "text": "found"}]}}),

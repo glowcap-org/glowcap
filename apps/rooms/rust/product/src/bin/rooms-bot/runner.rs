@@ -1,16 +1,14 @@
-//! Run one harness invocation to its end. The runner owns the process: its
-//! own group and that group's record, the deadline, the kill, and a bounded
-//! tail of stderr. The adapter only says what each stdout line means, and the
-//! runner trusts none of it past its own bounds.
+//! Run a harness's process across its conversation's turns. The runner owns
+//! the process: its own group and that group's record, the deadline, the
+//! kill, and a bounded tail of stderr. The thread only says what each stdout
+//! line means, and the runner trusts none of it past its own bounds.
 //!
 //! The harness gets its prompt only after its group is recorded, so a harness
 //! started by a bot killed before the record is written reads end of input.
-//! A harness that holds a thread keeps its process across turns, which [`thread`] drives.
+//! [`thread`] drives each turn on the process.
 mod fold;
 mod input;
 mod lines;
-#[cfg(any(test, feature = "test-support"))]
-mod once;
 mod reaping;
 mod receipts;
 pub mod thread;
@@ -18,16 +16,15 @@ pub mod thread;
 use super::{
 	error::Error,
 	group::{self, Group, child_signals},
-	harness::{Asking, ExitRule, FailureKind, Invocation, Prepare, Stdin},
+	harness::{Asking, FailureKind, Invocation, Prepare, Thread},
 	harness_sessions::SHARED_STEM,
 	reply::MAX_PARTS,
 	rooms::ConversationId,
 	store::Log,
 };
 pub use fold::Finish;
+use input::Ids;
 use lines::{LONG_LINE, Lines, Read};
-#[cfg(any(test, feature = "test-support"))]
-pub use once::run;
 use reaping::{Watched, reap};
 use rooms_application::room::line::MAX_LINE_BYTES as MAX_REPLY_LINE_BYTES;
 use std::{os::unix::process::CommandExt, path::Path, process::Stdio, time::Duration};
@@ -99,9 +96,6 @@ pub struct Told<'a> {
 	asker: Option<Box<dyn Fn() -> Option<AskerWatch> + 'a>>,
 	direct: Option<super::engine::DirectRun<'a>>,
 	session_opened: SessionObserver<'a>,
-	/// Whether a run that holds no thread must name the session it resumed.
-	#[cfg(any(test, feature = "test-support"))]
-	confirm_resume: bool,
 }
 
 /// A reader's answer to the request a key names, or none to decline it.
@@ -177,8 +171,6 @@ impl<'a> Told<'a> {
 			asker: None,
 			direct: None,
 			session_opened: None,
-			#[cfg(any(test, feature = "test-support"))]
-			confirm_resume: false,
 		}
 	}
 
@@ -218,12 +210,6 @@ impl<'a> Told<'a> {
 		self
 	}
 
-	#[cfg(any(test, feature = "test-support"))]
-	pub fn confirming_resume(mut self, required: bool) -> Self {
-		self.confirm_resume = required;
-		self
-	}
-
 	pub fn observing_session(mut self, opened: impl FnOnce(&str) -> Result<(), Error> + 'a) -> Self {
 		self.session_opened = Some(Box::new(opened));
 		self
@@ -239,8 +225,6 @@ pub struct Place<'a> {
 	pub whose: Whose<'a>,
 	pub log: &'a Log,
 	pub chosen: &'a crate::bot::harness::Choices,
-	/// How the harness's exit reads, for the task that holds its process.
-	pub exit: ExitRule,
 }
 
 /// Whose agent a run is: the session every conversation shares, or one
@@ -273,27 +257,28 @@ impl std::fmt::Display for Whose<'_> {
 
 /// A harness started in its own recorded group, with its stderr tail being
 /// read and its input not yet written.
-struct Spawned<T> {
+struct Spawned {
 	child_signal: ChildSignal,
 	stdout: ChildStdout,
 	stdin: ChildStdin,
-	/// What the harness reads on its input, with everything that can fail done.
-	planned: T,
+	/// The first turn's prompt and the thread that writes it.
+	prompt: String,
+	thread: Box<dyn Thread>,
+	/// The names the thread's messages go by, made before the harness started.
+	ids: Ids,
 	watched: Watched,
 }
 
-/// Start the harness with its input planned by `plan`, or the finished
-/// [`Ran`] that says it could not start or was never to. Everything that can
-/// fail on the bot's side happens before the harness starts, and a failure to
-/// watch or record the group returns an error before the caller writes the
-/// harness its prompt.
-fn spawn<T>(
+/// Start the harness, or the finished [`Ran`] that says it could not start or
+/// was never to. Everything that can fail on the bot's side happens before
+/// the harness starts, and a failure to watch or record the group returns an
+/// error before the caller writes the harness its prompt.
+fn spawn(
 	invocation: Invocation,
 	place: &Place<'_>,
 	shutdown: &watch::Receiver<bool>,
 	receipts: Option<receipts::Receipts>,
-	plan: impl FnOnce(Stdin) -> Result<T, Error>,
-) -> Result<Result<Spawned<T>, Ran>, Error> {
+) -> Result<Result<Spawned, Ran>, Error> {
 	let failed = |detail: String| Ran {
 		finish: Finish::Failed(FailureKind::Crash, detail),
 		heard: Heard::NeverRan,
@@ -309,7 +294,7 @@ fn spawn<T>(
 		}));
 	}
 	group::require_vacant(place.groups, place.whose.record())?;
-	let planned = plan(invocation.stdin)?;
+	let ids = Ids::new()?;
 	if let Err(reason) = Prepare::all(&invocation.prepare) {
 		return Ok(Err(failed(format!(
 			"could not prepare {}: {reason}",
@@ -358,10 +343,9 @@ fn spawn<T>(
 		child_signal,
 		stdout,
 		stdin,
-		planned,
+		prompt: invocation.prompt,
+		thread: invocation.thread,
+		ids,
 		watched: Watched { child, group, tail },
 	}))
 }
-
-#[cfg(test)]
-mod tests;

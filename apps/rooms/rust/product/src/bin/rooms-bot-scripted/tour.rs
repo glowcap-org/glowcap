@@ -1,14 +1,14 @@
-//! The turn `tour:` plays in `rooms-bot-fake-acp`, so a development
+//! The turn `tour:` plays in `rooms-bot-scripted-agent`, so a development
 //! deployment shows a whole turn's record without an agent's time. The
 //! agent finds why a test fails and fixes it: it reasons, keeps a plan,
 //! searches, reads a file, hands a check to a subagent, edits two files, runs
-//! the tests once failing and once passing, and answers. The stand-in plays
+//! the tests once failing and once passing, and answers. The scripted agent plays
 //! one beat each `BEAT`, so the turn's card is seen working, and a cancel
 //! ends it between beats.
 use serde_json::{Value, json};
 use std::time::Duration;
 
-/// How long the stand-in waits between two beats.
+/// How long the scripted agent waits between two beats.
 pub const BEAT: Duration = Duration::from_millis(700);
 
 /// One beat of the turn: an update to send, or the answer that ends it.
@@ -77,6 +77,9 @@ pub fn tour(tag: &str, closing: &str) -> Vec<Beat> {
 		"@@ -41,3 +41,4 @@\n fn retry_backoff(attempt: u32) -> Duration {\n-    Duration::from_millis(500) * 2u32.pow(attempt)\n+    let delay = Duration::from_millis(500) * 2u32.pow(attempt.min(4));\n+    delay.min(MAX_BACKOFF)\n }\n",
 	));
 	beats.extend([
+		// As Pi's plug does, the subagent is idle before its call ends.
+		Beat::Update(json!({"sessionUpdate": "subagent_update", "sessionId": scout,
+			"state": {"state": "idle", "stopReason": "end_turn"}})),
 		end(&id("hand"), "completed", "No other caller relies on it. The relay client already caps its own delay at 2 seconds."),
 		begin(&id("run-1"), "execute", "cargo test -p net reconnect", None),
 		end(&id("run-1"), "failed", "running 6 tests\ntest reconnect::gives_up_after_the_deadline ... FAILED\n\nassertion `left == right` failed\n  left: 4\n right: 3\n\ntest result: FAILED. 5 passed; 1 failed"),

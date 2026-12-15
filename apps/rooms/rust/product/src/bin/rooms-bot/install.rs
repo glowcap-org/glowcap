@@ -224,7 +224,7 @@ fn install(
 	let settings = Config::resolve(Some(settings), &launch)?;
 	let agent =
 		harness::lookup(&settings.harness, &settings.glowcap).map_err(|error| Error::Config(error.to_string()))?;
-	harness::present(&*agent, Some(OsStr::new(&path))).map_err(Error::Config)?;
+	harness::present(&agent, Some(OsStr::new(&path))).map_err(Error::Config)?;
 	let unit = target.manager.render(target, &launcher, &path)?;
 	let (start, stop, inspect) = target.manager.controls(target);
 	let mut result = json!({

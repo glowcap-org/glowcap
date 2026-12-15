@@ -102,8 +102,6 @@ pub struct Feed {
 	id: TurnId,
 	log: Log,
 	began: Instant,
-	/// Whether the harness sends prose in pieces.
-	delta: bool,
 	news: Notify,
 	/// Whether the run the pump is joined with has ended.
 	over: Cell<bool>,
@@ -152,7 +150,7 @@ impl Feed {
 		let at = self.at();
 		let mut inner = self.inner.borrow_mut();
 		if matches!(inner.state, Lifecycle::Feeding { .. }) {
-			inner.record.step(step, self.delta, at);
+			inner.record.step(step, at);
 			drop(inner);
 			self.news.notify_one();
 		}

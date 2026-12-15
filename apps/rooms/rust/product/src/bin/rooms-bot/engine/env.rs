@@ -8,7 +8,7 @@ use super::{
 use crate::bot::{
 	config::Config,
 	conversations::Conversations,
-	harness::Harness,
+	harness::Own,
 	harness_sessions::{Dropped, HarnessSessions},
 	ledger::{Ledger, TurnId},
 	rooms::{Rooms, RoomsError, RoomsErrorKind},
@@ -139,7 +139,7 @@ impl<'a, R: Rooms> Core<'a, R> {
 pub struct Env<'a, R: Rooms> {
 	core: Core<'a, R>,
 	pub config: &'a Config,
-	pub harness: &'a dyn Harness,
+	pub harness: &'a Own,
 	pub harness_sessions: RefCell<HarnessSessions>,
 	/// The settings members chose in live sessions, waiting for
 	/// [`Env::keep_chosen`] to keep them with their sessions.
@@ -183,7 +183,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 	pub fn new(
 		core: Core<'a, R>,
 		config: &'a Config,
-		harness: &'a dyn Harness,
+		harness: &'a Own,
 		harness_sessions: HarnessSessions,
 		conversations: Conversations,
 	) -> Self {
@@ -230,10 +230,8 @@ impl<'a, R: Rooms> Env<'a, R> {
 	/// longer keeps, whether the agent could not take it back, set it
 	/// otherwise, or a newer choice pushed it out, and the choices of an
 	/// unsaved session newer ones pushed out. A report whose write fails is
-	/// logged and waits again, unless a newer report of its session came, so
-	/// the next report, session start, or drain tries it again, and the
-	/// session runs on meanwhile.
-	pub fn keep_chosen(&self) {
+	/// logged, and `then` says whether the bot tries again.
+	pub fn keep_chosen(&self, then: TryAgain) {
 		let name = self.harness.name();
 		for (session, chosen) in self.chosen.take() {
 			let kept = self
@@ -257,11 +255,13 @@ impl<'a, R: Rooms> Env<'a, R> {
 					}
 				}
 				Err(error) => {
+					if then == TryAgain::Later {
+						self.chosen.put_back(session.clone(), chosen);
+					}
 					self.store.log(&format!(
-						"keeping the settings chosen in session {session} failed: {error}. The bot tries again at the \
-						 session's next change or start"
+						"keeping the settings chosen in session {session} failed: {error}. {}",
+						then.said()
 					));
-					self.chosen.put_back(session, chosen);
 				}
 			}
 		}
@@ -270,7 +270,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 	/// The settings a member chose in the saved session `id`, with every
 	/// report that waits kept first.
 	pub fn chosen_in(&self, id: &str) -> crate::bot::harness::Chosen {
-		self.keep_chosen();
+		self.keep_chosen(TryAgain::Later);
 		self.harness_sessions.borrow().chosen(self.harness.name(), id)
 	}
 
@@ -279,7 +279,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 	pub async fn keep_chosen_while_serving(&self) -> std::convert::Infallible {
 		loop {
 			self.chosen.told().await;
-			self.keep_chosen();
+			self.keep_chosen(TryAgain::Later);
 		}
 	}
 
@@ -299,6 +299,26 @@ impl<'a, R: Rooms> Env<'a, R> {
 		// tolerant: the only error is a dropped sender, which cannot happen
 		// while `self` holds it.
 		let _ = linked.wait_for(|reached| *reached).await;
+	}
+}
+
+/// Whether the bot tries again to keep chosen settings whose write failed.
+/// Each variant's doc is the sentence the log says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TryAgain {
+	/// The bot tries again at the session's next report or start.
+	Later,
+	/// The bot is stopping, so its next start does not set them.
+	Never,
+}
+
+impl TryAgain {
+	/// What the log says the bot does next.
+	fn said(self) -> &'static str {
+		match self {
+			TryAgain::Later => "The bot tries again at the session's next report or start.",
+			TryAgain::Never => "The bot is stopping, so its next start does not set them.",
+		}
 	}
 }
 
@@ -440,10 +460,20 @@ mod tests {
 		std::fs::remove_file(&file).unwrap();
 		std::fs::create_dir_all(file.join("block")).unwrap();
 		env.chosen.tell("s1".into(), large.clone());
-		env.keep_chosen();
+		env.keep_chosen(TryAgain::Later);
+		let log = || std::fs::read_to_string(parts.store.root().join("bot.log")).unwrap_or_default();
+		assert!(log().contains(TryAgain::Later.said()), "{}", log());
 		std::fs::remove_dir_all(&file).unwrap();
 		assert_eq!(env.chosen_in("s1"), large);
 		let stored = std::fs::read_to_string(&file).unwrap();
 		assert!(stored.contains(r#""large""#), "{stored}");
+
+		// At the bot's stop nothing tries again, and the log says so.
+		std::fs::remove_file(&file).unwrap();
+		std::fs::create_dir_all(file.join("block")).unwrap();
+		env.chosen.tell("s1".into(), Chosen::default());
+		env.keep_chosen(TryAgain::Never);
+		assert!(log().contains(TryAgain::Never.said()), "{}", log());
+		assert!(env.chosen.take().is_empty(), "a report at the stop waits for nothing");
 	}
 }

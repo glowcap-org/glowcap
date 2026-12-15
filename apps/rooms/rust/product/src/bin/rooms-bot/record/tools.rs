@@ -31,12 +31,7 @@ impl Record {
 	pub(super) fn begin(&mut self, key: String, tool: Tool, at: u64) {
 		self.end_run(at);
 		let apart = match &tool {
-			Tool::Agent {
-				name,
-				task,
-				steps_named: true,
-				..
-			} => Some((name.clone(), task.clone())),
+			Tool::Agent { name, task, .. } => Some((name.clone(), task.clone())),
 			_ => None,
 		};
 		let (label, title, body) = self.tool(tool);
@@ -196,9 +191,7 @@ impl Record {
 			Tool::Search { pattern } => (Label::Search, line(&pattern), exchange(pattern)),
 			Tool::Run { command } => (Label::Run, line(&command), exchange(command)),
 			Tool::Fetch { target } => (Label::Fetch, line(&target), exchange(target)),
-			Tool::Agent {
-				name, summary, task, ..
-			} => {
+			Tool::Agent { name, summary, task } => {
 				let about = text::handed(name.as_deref(), summary.as_deref(), &task);
 				(Label::Task, line(&about), exchange(task))
 			}

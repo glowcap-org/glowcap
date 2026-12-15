@@ -15,8 +15,9 @@ import { retire } from "./dev_children.ts";
 /** The nickname and room `devbot` takes in every development deployment. */
 export const DEV_BOT_NICK = "devbot";
 export const DEV_BOT_ROOM = "general";
-/** The scripted agent the bots run unless the build names another. */
-const STAND_IN = "fake-acp";
+/** The harness of the scripted agent the bots run unless the build names
+ * another. */
+export const SCRIPTED = "scripted";
 /** The most numbered bots a deployment keeps beside `devbot`. Each runs a
  * session and a bot process. */
 export const DEV_BOT_CROWD_MAX = 50;
@@ -55,7 +56,7 @@ export interface DevBotMember {
  * unset crowd is none, and a size that is not a whole number up to
  * `DEV_BOT_CROWD_MAX` is refused. */
 export function devBotLaunch(env: (name: string) => string | undefined): DevBotLaunch | null {
-	const harness = env("GLOWCAP_ROOMS_DEV_BOT") || STAND_IN;
+	const harness = env("GLOWCAP_ROOMS_DEV_BOT") || SCRIPTED;
 	if (harness === "none") return null;
 	const asked = env("GLOWCAP_ROOMS_DEV_BOT_CROWD") || "0";
 	const crowd = /^\d{1,3}$/.test(asked) ? Number(asked) : Number.NaN;
@@ -78,7 +79,7 @@ export function devBotLaunch(env: (name: string) => string | undefined): DevBotL
 export function devBotMembers(launch: DevBotLaunch): DevBotMember[] {
 	const crowd = Array.from({ length: launch.crowd }, (_, at) => {
 		const nick = `${DEV_BOT_NICK}${at + 1}`;
-		return { nick, state: `${launch.state}/crowd/${nick}`, harness: STAND_IN };
+		return { nick, state: `${launch.state}/crowd/${nick}`, harness: SCRIPTED };
 	});
 	return [{ nick: DEV_BOT_NICK, state: launch.state, harness: launch.harness }, ...crowd];
 }
@@ -95,7 +96,7 @@ export function devBotServe(dir: string, harness: string, firstLink: boolean): s
 		extensions: ["installed"],
 		"watch-detail": ["full"],
 	};
-	if (!harness.startsWith("fake-")) named.permission = ["full"];
+	if (harness !== SCRIPTED) named.permission = ["full"];
 	if (firstLink) named.link = ["-"];
 	return JSON.stringify({ verb: "serve", state: dir, named, arguments: [] });
 }

@@ -3,7 +3,7 @@
 use super::*;
 use crate::bot::{
 	adapter::agent::{Agent, Turned},
-	harness::{self, Chosen, Resume, Signal, Stdin, Thread, Turn},
+	harness::{self, Chosen, Invocation, Resume, Signal, Thread, Turn},
 };
 use rooms_application::agents::thread::{Set, SetValue};
 
@@ -187,9 +187,7 @@ impl Wire {
 			check_in: false,
 		};
 		let adapter = harness::lookup("pi", Path::new("/glowcap")).unwrap();
-		let Stdin::Thread { prompt, thread } = adapter.invocation(&turn).stdin else {
-			panic!("a turn holds a thread");
-		};
+		let Invocation { prompt, thread, .. } = adapter.invocation(&turn);
 		let mut wire = Self {
 			agent: Agent::new("pi", pi(Extensions::None)),
 			thread,

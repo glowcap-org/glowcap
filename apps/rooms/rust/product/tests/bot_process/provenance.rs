@@ -56,7 +56,7 @@ fn object(rig: &Rig, name: &str, text: &str) -> u64 {
 
 #[test]
 fn a_room_turn_asked_by_two_members_names_both_lines_in_the_order_they_were_said() {
-	let rig = hosts(Rig::driven("bot-provenance-room"));
+	let rig = hosts(Rig::new("bot-provenance-room"));
 	let bot = rig.serve(json!({}), None);
 	room_from(&rig, 1, "ann", "wait-file:first");
 	let workdir = rig.workdir("r1");

@@ -58,7 +58,7 @@ pub use background::run as run_background;
 pub use backoff::Backoff;
 pub use declare::declare;
 pub use deliver::{receipt, settle_replaced};
-pub use env::{Core, Env, Publishing};
+pub use env::{Core, Env, Publishing, TryAgain};
 pub(crate) use env::{access_of, ends_serving};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 pub use head::head;

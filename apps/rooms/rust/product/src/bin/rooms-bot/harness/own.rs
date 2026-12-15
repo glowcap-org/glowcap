@@ -5,7 +5,7 @@
 //! session the Rooms server when the adapter offers stdio servers and the
 //! run is full, and asks each plug what it can hold. The harness keeps its
 //! sessions in the conversation's state directory.
-use super::{ExitRule, Extensions, FailureKind, Harness, Invocation, Permission, Prepare, Turn, acp, lines, mcp};
+use super::{Extensions, FailureKind, Invocation, Permission, Prepare, Turn, acp, lines, mcp};
 use crate::bot::{
 	ERROR_LINE_PREFIX,
 	adapter::{Options, PlugName},
@@ -15,13 +15,21 @@ use std::{
 	path::{Path, PathBuf},
 };
 
+/// One coding agent's adapter: the plug `--harness` names.
 pub struct Own {
 	plug: PlugName,
 	/// The executable whose bot actions a safe run may run, and which serves
 	/// the Rooms tools.
 	glowcap: PathBuf,
 	rooms: Option<mcp::Server>,
+	/// What a unit test runs in the adapter's place, built for each turn.
+	#[cfg(test)]
+	pub script: Option<Script>,
 }
+
+/// A unit test's own process for a turn.
+#[cfg(test)]
+pub type Script = Box<dyn Fn(&Turn<'_>) -> Invocation>;
 
 impl Own {
 	pub fn new(plug: PlugName, glowcap: &Path) -> Self {
@@ -29,30 +37,44 @@ impl Own {
 			plug,
 			glowcap: glowcap.to_owned(),
 			rooms: mcp::Server::new(glowcap),
+			#[cfg(test)]
+			script: None,
 		}
 	}
-}
 
-impl Harness for Own {
-	fn checks_in(&self) -> bool {
+	/// Whether a scheduled check-in can run: a fresh, unsaved session with
+	/// no tools, which the adapter enforces apart from the prompt.
+	pub fn checks_in(&self) -> bool {
 		self.plug.checks_in()
 	}
 
-	fn name(&self) -> &'static str {
+	/// The name `--harness` takes.
+	pub fn name(&self) -> &'static str {
 		self.plug.name()
 	}
 
-	/// The program the plug starts, which the bot finds on `PATH` before it
-	/// serves.
-	fn program(&self) -> OsString {
-		self.plug.program().into()
+	/// The program the plug starts, which the bot finds before it serves: a
+	/// bare name found on `PATH`, or a path.
+	pub fn program(&self) -> OsString {
+		self.plug.program()
 	}
 
-	fn supports(&self, permission: Permission, extensions: Extensions, home: &Path) -> Result<(), String> {
+	/// Refuse a permission or a choice of extensions the plug cannot hold,
+	/// with the reason an operator needs. `serve` asks before any turn runs,
+	/// so an agent never runs with less confinement than was requested.
+	/// `home` is the bot's home, which a safe run may write as well as its
+	/// working directory.
+	pub fn supports(&self, permission: Permission, extensions: Extensions, home: &Path) -> Result<(), String> {
 		self.plug.supports(permission, extensions, home, &self.glowcap)
 	}
 
-	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
+	/// The process a turn runs: the bot's own adapter with the plug and the
+	/// run's options.
+	pub fn invocation(&self, turn: &Turn<'_>) -> Invocation {
+		#[cfg(test)]
+		if let Some(script) = &self.script {
+			return script(turn);
+		}
 		let program = std::env::current_exe().map_or_else(|_| "rooms-bot".into(), OsString::from);
 		let sessions = turn.state.to_path_buf();
 		let options = Options {
@@ -70,20 +92,14 @@ impl Harness for Own {
 		invocation.prepare.push(Prepare::Dir(sessions));
 		invocation
 	}
-
-	fn text_is_delta(&self) -> bool {
-		true
-	}
-
-	fn exit(&self) -> ExitRule {
-		adapter_exit
-	}
 }
 
-/// The adapter fails with the reason its agent ended as the last line it
-/// writes on standard error, so a failed status reads that line. A signal
-/// ended the adapter itself, and any other failure reads as an agent's.
-fn adapter_exit(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
+/// The failure the adapter's exit reports from its status and the end of its
+/// standard error, or none when the exit was clean. The adapter fails with
+/// the reason its agent ended as the last line it writes on standard error,
+/// so a failed status reads that line. Any other failure reads as an
+/// agent's.
+pub fn adapter_exit(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
 	let detail = match code {
 		Some(0) => return None,
 		Some(_) => adapter_reason(stderr_tail).map_or_else(|| lines::exit_detail(code, stderr_tail), str::to_owned),

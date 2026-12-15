@@ -46,8 +46,6 @@ pub struct Rig {
 	pub reopen_ms: std::cell::Cell<Option<u64>>,
 	/// The executable search path for a rig that supplies a provider program.
 	pub path: Option<std::ffi::OsString>,
-	/// The flags the first start names the agent with.
-	agent: [(&'static str, &'static str); 2],
 }
 
 /// When a test fails with a rig alive, whether by a timed-out wait or any
@@ -124,22 +122,9 @@ fn request(dir: &std::path::Path, verb: &str, named: Value, arguments: &[&str]) 
 }
 
 impl Rig {
-	/// A rig whose bot runs the stand-in ACP agent, one process for each
-	/// conversation's thread.
+	/// A rig whose bot runs the scripted agent through its own adapter, one
+	/// process for each conversation's thread.
 	pub fn new(label: &str) -> Self {
-		Self::with_agent(label, [("harness", HARNESS), ("extensions", "installed")])
-	}
-
-	/// A rig whose bot runs the stand-in harness, a process of its own for
-	/// each turn, for what only a harness driver does: a scheduled run, a
-	/// usage limit or outage, a subagent, a hung run's children, a resume it
-	/// refuses, a turn waiting behind another, or a run that outlives a killed
-	/// bot.
-	pub fn driven(label: &str) -> Self {
-		Self::with_agent(label, [("harness", "fake"), ("extensions", "none")])
-	}
-
-	fn with_agent(label: &str, agent: [(&'static str, &'static str); 2]) -> Self {
 		let temp = Scratch::create(label);
 		let (dir, rooms) = (temp.join("bot"), temp.join("rooms"));
 		std::fs::create_dir(&rooms).unwrap();
@@ -151,7 +136,6 @@ impl Rig {
 			idle_ms: std::cell::Cell::default(),
 			reopen_ms: std::cell::Cell::default(),
 			path: None,
-			agent,
 		}
 	}
 
@@ -378,9 +362,8 @@ impl Rig {
 		// to such a directory is a first start and names its settings again.
 		let first_link = stdin.is_some() && !self.dir.join("session.link").exists();
 		if first_link || !self.dir.join("config.json").exists() {
-			for (flag, value) in self.agent {
-				named[flag] = json!([value]);
-			}
+			named["harness"] = json!([HARNESS]);
+			named["extensions"] = json!(["installed"]);
 			named["glowcap"] = json!([self.glowcap()]);
 		}
 		for (key, value) in extra.as_object().into_iter().flatten() {
@@ -607,9 +590,9 @@ impl Rig {
 	}
 }
 
-/// The harness a bot runs unless a test names another: the stand-in ACP
-/// agent.
-pub const HARNESS: &str = "fake-acp";
+/// The harness a bot runs unless a test names another: the scripted plug,
+/// which runs the scripted agent through the bot's own adapter.
+pub const HARNESS: &str = "scripted";
 
 /// Whether the last prompt in a working directory continued a session an
 /// earlier prompt or run had, rather than one opened for it.
@@ -617,7 +600,7 @@ pub fn continued(workdir: &std::path::Path) -> bool {
 	std::fs::read_to_string(workdir.join("continued.txt")).is_ok_and(|said| said == "true")
 }
 
-/// The pid a stand-in agent recorded in `file` of a working directory.
+/// The pid the scripted agent recorded in `file` of a working directory.
 pub fn recorded_pid(dir: &std::path::Path, file: &str) -> i32 {
 	eventually(&format!("{file} in {}", dir.display()), || {
 		std::fs::read_to_string(dir.join(file)).ok()?.trim().parse().ok()

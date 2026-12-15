@@ -53,7 +53,7 @@
       "ended": 1000000,
       "content": {
         "body": {
-          "text": "\n\nIt seems the `bash` tool is currently limited in this environment. I cannot execute the `ls -la /` command.\n\nDone."
+          "text": "It seems the `bash` tool is currently limited in this environment. I cannot execute the `ls -la /` command.\n\nDone."
         }
       }
     }

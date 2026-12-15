@@ -225,8 +225,8 @@ mod tests {
 
 	#[test]
 	fn flags_are_single_valued_and_known() {
-		let request = request(r#"{"harness":["fake"],"model":["a","b"]}"#);
-		assert_eq!(request.single("harness").unwrap(), Some("fake"));
+		let request = request(r#"{"harness":["pi"],"model":["a","b"]}"#);
+		assert_eq!(request.single("harness").unwrap(), Some("pi"));
 		assert_eq!(request.single("absent").unwrap(), None);
 		assert!(request.single("model").is_err());
 		assert!(request.only(&["harness"]).is_err());

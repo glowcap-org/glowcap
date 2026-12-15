@@ -4,7 +4,7 @@
 //! turn shows as a change to a file a person reads. Set
 //! `GLOWCAP_ROOMS_BOT_BLESS` to write the files from the code.
 use super::*;
-use crate::bot::harness::{self, Extensions, Permission, Signal, Stdin, Turn};
+use crate::bot::harness::{self, Extensions, Invocation, Permission, Signal, Turn};
 use std::{
 	collections::BTreeMap,
 	path::{Path, PathBuf},
@@ -69,13 +69,10 @@ fn transcripts(session: &Session) -> (Transcript, BTreeMap<u32, Transcript>) {
 	};
 	let mut record = Record::new(TITLE, harness, (asked, None), places, Vec::new()).unwrap();
 	let mut ending = session.ended.unwrap_or(Ending::Done);
-	for (signals, at) in read(session, adapter.as_ref())
-		.into_iter()
-		.zip((1000u64..).step_by(1000))
-	{
+	for (signals, at) in read(session, &adapter).into_iter().zip((1000u64..).step_by(1000)) {
 		for signal in signals {
 			match signal {
-				Signal::Step(step) => record.step(step, adapter.text_is_delta(), at),
+				Signal::Step(step) => record.step(step, at),
 				Signal::Failure(..) | Signal::ResumeMissing { .. } => ending = Ending::Failed,
 				Signal::Session(_)
 				| Signal::Final(_)
@@ -93,7 +90,7 @@ fn transcripts(session: &Session) -> (Transcript, BTreeMap<u32, Transcript>) {
 }
 
 /// The signals of each recorded line, as a turn reads them.
-fn read(session: &Session, adapter: &dyn harness::Harness) -> Vec<Vec<Signal>> {
+fn read(session: &Session, adapter: &harness::Own) -> Vec<Vec<Signal>> {
 	let turn = Turn {
 		prompt: session.asked,
 		system: "be brief",
@@ -107,9 +104,7 @@ fn read(session: &Session, adapter: &dyn harness::Harness) -> Vec<Vec<Signal>> {
 		extensions: Extensions::None,
 		check_in: false,
 	};
-	let Stdin::Thread { prompt, mut thread } = adapter.invocation(&turn).stdin else {
-		panic!("a turn holds a thread");
-	};
+	let Invocation { prompt, mut thread, .. } = adapter.invocation(&turn);
 	crate::bot::adapter::replay::replay(thread.as_mut(), &prompt, session.lines)
 }
 

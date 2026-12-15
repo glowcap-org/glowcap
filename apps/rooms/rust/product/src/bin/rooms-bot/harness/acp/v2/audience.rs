@@ -34,8 +34,8 @@ fn confirmed_origin(open: &Open, origin: &Value) -> bool {
 
 impl Client {
 	/// Whether `session` is the open session or a subagent it announced. A
-	/// subagent's own subagents are announced on its session, whose updates
-	/// are not read, so they stay unknown.
+	/// subagent's own subagents are announced on its session, where only its
+	/// tool calls, terminals, and state are read, so they stay unknown.
 	pub(super) fn owns(&self, session: &str) -> bool {
 		self.session() == Some(session) || self.work.knows(session)
 	}

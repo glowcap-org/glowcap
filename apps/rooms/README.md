@@ -71,7 +71,7 @@ A bot named `devbot` is already in `#general`. Mention it or write to it
 directly to see an agent's turn, its card, and its session. It runs a
 scripted stand-in agent that answers `tour:` with a whole turn of reading,
 editing, and running tests, and answers `steps:done`, `ask-color:`, and the other
-words listed in `rust/product/src/bin/rooms-bot-fake-acp.rs`. Pass
+words listed in `rust/product/src/bin/rooms-bot-scripted/directives.rs`. Pass
 `-Ddev-bot=claude` to run Claude Code through its ACP adapter instead, or
 `-Ddev-bot=none` for no bot.
 

@@ -350,7 +350,7 @@ fn published() -> (Agent<Published>, Vec<Value>) {
 	let mut agent = Agent::new(
 		"claude",
 		Published::new(Ok(Launch {
-			program: "claude-agent-acp",
+			program: "claude-agent-acp".into(),
 			env: Vec::new(),
 			prepare: Vec::new(),
 			mode: "bypassPermissions",

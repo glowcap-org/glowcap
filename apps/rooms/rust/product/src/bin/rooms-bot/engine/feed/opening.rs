@@ -181,7 +181,6 @@ async fn begin<R: Rooms>(
 		id,
 		log: env.store.logger(),
 		began: Instant::now(),
-		delta: env.harness.text_is_delta(),
 		news: Notify::new(),
 		over: Cell::new(false),
 		called_off: watch::Sender::new(false),

@@ -90,6 +90,29 @@ In version 2, one variant names no `sessionUpdate` value. It holds both an
 adapter's own updates and variants a later version adds. It has no row of
 its own, and the `session/update` row's text covers it.
 
+A `subagent_update` announces a child session, and its session id is the
+only key the bot uses for whose work an update is. Of a child session's own
+updates the bot reads its tool calls and terminals, which stand within the
+subagent's step, and its state, which says whether it still works as the
+parent's mirror does. Its message text, settings, commands, usage, session
+info, and cursor never reach the turn, and an update of a session nobody
+announced is dropped.
+
+A `session_message` is the message its `messageId` names, among the
+messages of every subagent the session announced. A message from the parent
+to a subagent whose id the bot does not hold is a new task, and an upsert of
+a message the bot holds patches only that message. The bot drops an upsert
+with no `messageId`, and one whose task or answer a newer message replaced
+in the same turn.
+A `session_message_chunk` joins the task until the subagent's step opens,
+and the answer while the step is open. The bot drops a chunk whose message
+no upsert names, task text after the step opened, and answer text before it.
+`apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/subagents.rs`,
+`apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/subagents/handing.rs`,
+and the recorded Claude Code turn in
+`apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/recorded.rs`
+prove it.
+
 | Update | Profile | State | Evidence | Decision | Text |
 | --- | --- | --- | --- | --- | --- |
 | `user_message_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | e8ac6a3ad2b8 |
@@ -113,9 +136,9 @@ its own, and the `session/update` row's text covers it.
 | `compaction_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 16b9c572d8b5 |
 | `compaction_summary_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | b339b0238c3b |
 | `replay_complete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 40e20a2a28b9 |
-| `subagent_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/work.rs` | none | b8a26d60d142 |
-| `session_message` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 7f532b41213f |
-| `session_message_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 791d24230c4d |
+| `subagent_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/subagents.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/recorded.rs` | none | b8a26d60d142 |
+| `session_message` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/subagents.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/recorded.rs` | none | 7f532b41213f |
+| `session_message_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/subagents/handing.rs` | none | 791d24230c4d |
 
 ## Requests and updates in a shared workspace
 

@@ -1,10 +1,10 @@
-//! A serving loop over the stand-in session and the stand-in harness, for
-//! tests that drive [`Loop`] itself.
+//! A serving loop over the stand-in session and the scripted agent's
+//! harness, for tests that drive [`Loop`] itself.
 use super::*;
 use crate::bot::{
 	config::{Config, DEFAULT_CONVERSATION_LIMIT, DEFAULT_DEADLINE_SECS},
 	conversations::Conversations,
-	harness::{self, Harness, Permission},
+	harness::{self, Own, Permission},
 	harness_sessions::HarnessSessions,
 	rooms::files::Files,
 	status::Facts,
@@ -16,7 +16,7 @@ pub(super) struct Parts {
 	pub store: Store,
 	pub rooms: Files,
 	pub config: Config,
-	harness: Box<dyn Harness>,
+	harness: Own,
 	pub scratch: Scratch,
 }
 
@@ -26,7 +26,7 @@ pub(super) fn parts(label: &str) -> Parts {
 	std::fs::create_dir_all(scratch.join("session")).unwrap();
 	let rooms = Files::open(&scratch.join("session"));
 	let config = Config {
-		harness: "fake".into(),
+		harness: "scripted".into(),
 		model: None,
 		permission: Permission::Safe,
 		extensions: harness::Extensions::None,
@@ -38,7 +38,7 @@ pub(super) fn parts(label: &str) -> Parts {
 		workdir: None,
 		session_scope: Default::default(),
 	};
-	let harness = harness::lookup("fake", std::path::Path::new("glowcap")).unwrap();
+	let harness = harness::lookup("scripted", std::path::Path::new("glowcap")).unwrap();
 	Parts {
 		store,
 		rooms,
@@ -63,7 +63,7 @@ impl Parts {
 		Env::new(
 			core,
 			&self.config,
-			&*self.harness,
+			&self.harness,
 			HarnessSessions::default(),
 			Conversations::default(),
 		)

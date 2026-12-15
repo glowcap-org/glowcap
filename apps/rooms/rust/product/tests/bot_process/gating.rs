@@ -281,7 +281,7 @@ fn a_refused_or_unconfirmable_notice_never_claims_a_post_or_starts_another_turn(
 #[test]
 fn a_scheduled_turn_and_a_message_share_the_conversations_paid_allowance() {
 	use super::captp::{World, action};
-	let world = World::driven("bot-scheduled-allowance");
+	let world = World::new("bot-scheduled-allowance");
 	let bot = world
 		.rig
 		.serve_linked(&world.fixture.peers[0].link, json!({"conversation-limit": ["2"]}));

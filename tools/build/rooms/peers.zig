@@ -48,7 +48,7 @@ pub const Binary = enum {
         // The bot `rooms-dev` runs, built with its tests' stand-in agent,
         // which it finds installed beside it under its Cargo name.
         .dev_bot = .{ .name = "rooms-dev-bot", .cargo = "rooms-bot", .env = "GLOWCAP_ROOMS_DEV_BOT_BIN" },
-        .dev_agent = .{ .name = "rooms-bot-fake-acp" },
+        .dev_agent = .{ .name = "rooms-bot-scripted-agent" },
     });
 
     fn row(self: Binary) Row {
@@ -299,7 +299,7 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     // same features, so neither build undoes the other's.
     const dev_compile = commands.addRootedSystemCommand(b, .build_tool, &.{"env"});
     commands.addLibDirArg(dev_compile, .host);
-    dev_compile.addArgs(&.{ "cargo", "build", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "-p", "rooms-product", "--features", "test-support", "--bin", "rooms-bot", "--bin", "rooms-bot-fake-acp" });
+    dev_compile.addArgs(&.{ "cargo", "build", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "-p", "rooms-product", "--features", "test-support", "--bin", "rooms-bot", "--bin", "rooms-bot-scripted-agent" });
     dev_compile.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
     dev_compile.step.dependOn(iroh_abi);
     for (zig_archives) |archive| dev_compile.step.dependOn(archive);

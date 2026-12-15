@@ -1,14 +1,17 @@
 //! Subagents. A task the agent hands to a subagent opens a transcript of the
 //! subagent's own under the turn's, at a number the record gives once, and
 //! the entry that hands it links it. The subagent's steps, which name the
-//! tool use that began it, go to its transcript in the order they arrive.
-//! When the tool use ends the transcript closes, saying the answer the
-//! subagent gave when none of its own words arrived.
+//! step that began it, go to its transcript in the order they arrive. When
+//! that step ends the transcript closes, saying the answer the subagent gave
+//! when none of its own words arrived.
 //!
 //! Past [`MAX_RUNNING`] at once, a task reads as a tool use and its steps
 //! stand beside the agent's own, so a turn holds a bounded number of
 //! transcripts.
-use super::{Label, Out, Record, Unplaced, opening, text, tools::MAX_KEY_BYTES};
+use super::{
+	Label, Out, Record, Unplaced, opening, text,
+	tools::{MAX_KEY_BYTES, Slot},
+};
 use crate::bot::harness::{Act, Step};
 use rooms_application::live::{
 	Held, Linked,
@@ -103,11 +106,11 @@ impl Record {
 	}
 
 	/// Take `act` as a step of the subagent running at `place`.
-	pub(super) fn delegate(&mut self, place: usize, act: Act, delta: bool, at: u64) {
+	pub(super) fn delegate(&mut self, place: usize, act: Act, at: u64) {
 		let Some(subagent) = self.role.running().and_then(|running| running.get_mut(place)) else {
 			return;
 		};
-		subagent.record.step(Step::of(act), delta, at);
+		subagent.record.step(Step::of(act), at);
 		carry(&mut self.pending, subagent);
 	}
 
@@ -149,8 +152,9 @@ impl Record {
 		self.retire(subagent);
 	}
 
-	/// Close every subagent still running as the turn closes with `ending`.
-	/// One still running when the turn is done never said how it ended.
+	/// Close every subagent still running as the turn closes with `ending`,
+	/// and settle the entry that links it as its transcript ended. One still
+	/// running when the turn is done never said how it ended.
 	pub(super) fn close_subagents(&mut self, ending: Ending, at: u64) {
 		let ending = match ending {
 			Ending::Done => Ending::Lost,
@@ -158,6 +162,13 @@ impl Record {
 		};
 		for mut subagent in self.role.running().map(std::mem::take).unwrap_or_default() {
 			subagent.record.close(ending, at);
+			let row = self.keys.iter().find_map(|(key, slot)| match slot {
+				Slot::Agent { id, .. } if *key == subagent.key => Some(*id),
+				_ => None,
+			});
+			if let Some(id) = row {
+				self.settle(id, super::settled(ending), at);
+			}
 			self.retire(subagent);
 		}
 	}

@@ -3,7 +3,7 @@
 //! process, the process closes its session when the bot lets it go, and
 //! words said while it works are steered into the turn instead of waiting
 //! for one of their own.
-use super::feed::{hosted, hosting, lines, transcripts};
+use super::feed::{calls, closed, hosted, hosting, lines, progress, transcripts};
 use super::rig::{HARNESS, Rig, eventually, gone, logged_lines, recorded_pid};
 use super::words;
 use rooms_testing::scratch::Scratch;
@@ -147,7 +147,7 @@ fn the_next_acp_turn_runs_on_the_same_process_which_closes_with_the_bot() {
 /// in a new one.
 #[test]
 fn new_instructions_start_the_waiting_agent_again() {
-	let rig = Rig::new("bot-fake-acp-instructions");
+	let rig = Rig::new("bot-acp-instructions");
 	let file = rig.dir.with_file_name("instructions.md");
 	std::fs::write(&file, "Answer briefly.").unwrap();
 	let mut settings = acp();
@@ -196,7 +196,7 @@ fn stop_cancels_an_acp_turn_and_the_next_turn_takes_its_process() {
 
 #[test]
 fn past_the_bound_the_thread_waiting_longest_closes_and_its_next_turn_resumes() {
-	let rig = Rig::new("bot-fake-acp-bound");
+	let rig = Rig::new("bot-acp-bound");
 	let bot = rig.serve(acp(), None);
 	// The bot's bound on the threads waiting between turns.
 	let bound = 4;
@@ -289,6 +289,53 @@ fn a_refused_resume_starts_a_new_session_and_a_crash_or_a_sign_in_fails_the_turn
 	assert_eq!(rig.sent().len(), 6, "a trigger was answered more than once");
 }
 
+/// An adapter that answers a resume with a session other than the saved
+/// one has lost the conversation's history: the member is told so, the
+/// saved session is forgotten, and the next message starts a new session
+/// and is answered.
+#[test]
+fn a_resume_answered_with_another_session_forgets_the_conversations_session() {
+	let rig = Rig::new("bot-acp-mismatch");
+	let bot = rig.serve(acp(), None);
+	rig.direct(1, "c1", "reply:first");
+	rig.wait_for_replies(1);
+	rig.wait_for_cursor(1);
+	assert!(bot.stop().success(), "the bot exited with a failure");
+	let workdir = rig.workdir("c1");
+	let session = session(&rig, "c1");
+
+	std::fs::write(workdir.join("mismatch-resume"), "").unwrap();
+	let bot = rig.serve(acp(), None);
+	rig.direct(2, "c1", "reply:lost");
+	assert_eq!(
+		rig.wait_for_replies(2)[1]["text"],
+		format!(
+			"{}: the agent lost this conversation's history, so the next message starts a new one.",
+			words::COULD_NOT_ANSWER
+		)
+	);
+	rig.wait_for_cursor(2);
+	let sessions: Value = serde_json::from_slice(&std::fs::read(rig.dir.join("sessions.json")).unwrap()).unwrap();
+	assert!(
+		sessions[HARNESS].get("c1").is_none(),
+		"the saved session is forgotten: {sessions}"
+	);
+
+	rig.direct(3, "c1", "reply:fresh");
+	assert_eq!(rig.wait_for_replies(3)[2]["text"], "fresh");
+	rig.wait_for_cursor(3);
+	let opens = logged_lines(&workdir, "opens.log");
+	assert_eq!(opens[..2], [format!("new {session}"), format!("resume {session}")]);
+	assert!(opens.len() == 3 && opens[2].starts_with("new "), "{opens:?}");
+	assert_ne!(self::session(&rig, "c1"), session);
+	assert_eq!(
+		logged_lines(&workdir, "prompts.log").len(),
+		2,
+		"the lost turn reached no agent"
+	);
+	assert!(bot.stop().success(), "the bot exited with a failure");
+}
+
 #[test]
 fn words_said_while_an_acp_agent_works_are_steered_into_its_turn() {
 	let rig = Rig::new("bot-acp-steer");
@@ -312,9 +359,10 @@ fn words_said_while_an_acp_agent_works_are_steered_into_its_turn() {
 	assert_eq!(runs.len(), 1, "{runs:?}");
 }
 
-/// The stand-in's `tour:` turn, which development deployments show, records
+/// The scripted agent's `tour:` turn, which development deployments show, records
 /// a step of every kind it plays, in the order it played them, and the
-/// failed run as failed.
+/// failed run as failed. Its subagent is handed its task by a call, as Pi
+/// hands one, and shows as a step of its own whose card ends done.
 #[test]
 fn the_tour_turn_records_a_step_of_every_kind() {
 	let rig = hosting("bot-acp-tour");
@@ -328,7 +376,7 @@ fn the_tour_turn_records_a_step_of_every_kind() {
 	let object = eventually("the transcript", || transcripts(&rig).first().copied());
 	let entries = hosted(&rig, object)["entries"].as_array().unwrap().clone();
 	let labels: Vec<&str> = entries.iter().filter_map(|entry| entry["label"].as_str()).collect();
-	let kinds = ["thought", "plan", "search", "read", "said", "task", "edit", "run"];
+	let kinds = ["thought", "plan", "search", "read", "said", "subagent", "edit", "run"];
 	for kind in kinds {
 		assert!(labels.contains(&kind), "no {kind} step in {labels:?}");
 	}
@@ -340,15 +388,21 @@ fn the_tour_turn_records_a_step_of_every_kind() {
 	let runs: Vec<&Value> = entries.iter().filter(|entry| entry["label"] == "run").collect();
 	let statuses: Vec<&Value> = runs.iter().map(|entry| &entry["status"]).collect();
 	assert_eq!(statuses, [&json!("failed"), &json!("done")]);
+	let card = calls(&rig)
+		.iter()
+		.find(|call| call["call"] == "open-under")
+		.and_then(|call| call["base"].as_u64())
+		.expect("no subagent card opened");
+	assert_eq!(progress(&hosted(&rig, card)), closed("done"));
 	assert!(bot.stop().success(), "the bot exited with a failure");
 }
 
-/// The stand-in ACP agent on `rig`'s `PATH` as Claude Code's published
+/// The scripted agent on `rig`'s `PATH` as Claude Code's published
 /// adapter, in the directory this returns.
 fn published(rig: &mut Rig, label: &str) -> Scratch {
 	let published = Scratch::create(label);
 	std::os::unix::fs::symlink(
-		env!("CARGO_BIN_EXE_rooms-bot-fake-acp"),
+		env!("CARGO_BIN_EXE_rooms-bot-scripted-agent"),
 		published.join("claude-agent-acp"),
 	)
 	.unwrap();
@@ -359,9 +413,9 @@ fn published(rig: &mut Rig, label: &str) -> Scratch {
 }
 
 /// Claude Code's published adapter runs through the bot's own adapter, so a
-/// bot in bot session scope shares one session with it. The stand-in ACP
-/// agent answers under the published program's name and opens in the mode
-/// the plug asks for.
+/// bot in bot session scope shares one session with it. The scripted agent
+/// answers under the published program's name and opens in the mode the
+/// plug asks for.
 #[test]
 fn a_published_adapter_answers_a_shared_turn_through_the_bot_adapter() {
 	let mut rig = hosting("bot-acp-published");
@@ -373,7 +427,7 @@ fn a_published_adapter_answers_a_shared_turn_through_the_bot_adapter() {
 	rig.wait_for_cursor(1);
 	assert_eq!(lines(&rig), ["room one"]);
 	let runs = logged_lines(&rig.dir.join("agent-workspace"), "runs.log");
-	assert_eq!(runs.len(), 1, "the stand-in ran as the published program");
+	assert_eq!(runs.len(), 1, "the scripted agent ran as the published program");
 	assert!(bot.stop().success());
 }
 

@@ -1,38 +1,24 @@
 //! What a tool call's fields say about it before it begins: whether the
 //! agent has written its input yet, whether it is an edit waiting for its
-//! diff, and the tool a handing over or an edit of one file is.
-use super::{Subagent, retained};
+//! diff, the subagents it hands tasks to, and the tool an edit of one file
+//! is.
 use crate::bot::harness::{
 	Edit, Tool,
 	lines::{self, str_at},
 };
 use serde_json::{Map, Value};
-use std::collections::HashMap;
 
-/// The handing over a call does when it begins referring only to subagents
-/// the session announced: their titles name it and their descriptions are
-/// its task. The parent shows what a subagent does only in the call's
-/// result.
-pub(super) fn handed(subagents: &HashMap<String, Subagent>, fields: &Value, separate_audiences: bool) -> Option<Tool> {
-	let referred: Vec<&Subagent> = fields
+/// The subagents a call hands their tasks to, when its content refers to
+/// sessions and each is a subagent the session announced, as `known` says.
+pub(super) fn referred(fields: &Value, known: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+	let referred: Vec<String> = fields
 		.get("content")?
 		.as_array()?
 		.iter()
 		.filter(|content| str_at(content, "/type") == Some("session"))
-		.map(|content| subagents.get(str_at(content, "/sessionId")?))
+		.map(|content| str_at(content, "/sessionId").filter(|id| known(id)).map(str::to_owned))
 		.collect::<Option<_>>()?;
-	if referred.is_empty() {
-		return None;
-	}
-	let names = referred.iter().filter_map(|subagent| subagent.title.as_deref());
-	let tasks = referred.iter().filter_map(|subagent| subagent.description.as_deref());
-	let names = retained::join_summary(names, ", ", separate_audiences);
-	Some(Tool::Agent {
-		name: names,
-		summary: None,
-		task: retained::join_summary(tasks, "\n\n", separate_audiences).unwrap_or_default(),
-		steps_named: false,
-	})
+	(!referred.is_empty()).then_some(referred)
 }
 
 /// The diffs a call's content holds.

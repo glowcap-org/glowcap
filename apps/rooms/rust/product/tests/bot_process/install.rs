@@ -17,7 +17,10 @@ fn a_configured_bot_installs_beside_its_package_launcher() {
 	let helper = libexec.join("rooms-bot");
 	for (source, name) in [
 		(env!("CARGO_BIN_EXE_rooms-bot"), "rooms-bot"),
-		(env!("CARGO_BIN_EXE_rooms-bot-fake-acp"), "rooms-bot-fake-acp"),
+		(
+			env!("CARGO_BIN_EXE_rooms-bot-scripted-agent"),
+			"rooms-bot-scripted-agent",
+		),
 	] {
 		fs::copy(source, libexec.join(name)).unwrap();
 	}
@@ -98,7 +101,7 @@ fn a_configured_bot_installs_beside_its_package_launcher() {
 		.env("GLOWCAP_ROOMS_BOT_HARNESS", "unknown-harness")
 		.env("GLOWCAP_ROOMS_BOT_LINK", "-");
 	let (mut process, harness) = ready(serving, "ROOMS-BOT-SERVING ");
-	assert_eq!(harness, "fake-acp");
+	assert_eq!(harness, "scripted");
 	process.signal("-TERM");
 	// This configuration now needs an operator. A manager must not restart it
 	// endlessly, and the reason has to survive the failed start.

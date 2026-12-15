@@ -6,7 +6,7 @@
 //! the call ends. A terminal can write before any call names it, so its
 //! output waits for the call until the work ends. Neither update is a step
 //! of its own.
-use super::{AudienceLimit, MAX_CALL_CONTENT_BYTES, Work, retained};
+use super::{AudienceLimit, Key, MAX_CALL_CONTENT_BYTES, Work, retained};
 use crate::bot::harness::{Act, acp::bounds::MAX_TERMINALS, lines::str_at};
 use rooms_application::{base64, live::terminal};
 use serde_json::Value;
@@ -16,7 +16,7 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(super) struct Terminal {
 	/// The call whose content named it, none while it waits for one.
-	call: Option<String>,
+	call: Option<Key>,
 	/// What it wrote, as its updates left it.
 	output: Vec<u8>,
 	/// Whether some of what it wrote was dropped.
@@ -24,9 +24,9 @@ pub(super) struct Terminal {
 }
 
 impl Terminal {
-	/// Whether the call `call_id` holds the terminal.
-	pub(super) fn held_by(&self, call_id: &str) -> bool {
-		self.call.as_deref() == Some(call_id)
+	/// Whether the call `call` holds the terminal.
+	pub(super) fn held_by(&self, call: &Key) -> bool {
+		self.call.as_ref() == Some(call)
 	}
 
 	/// Whether no call has named the terminal yet.
@@ -34,9 +34,9 @@ impl Terminal {
 		self.call.is_none()
 	}
 
-	/// The space the terminal `id` takes.
-	fn size(&self, id: &str) -> usize {
-		retained::terminal_id(id) + self.output.len()
+	/// The space the terminal `key` takes.
+	fn size(&self, key: &Key) -> usize {
+		retained::terminal_id(key) + self.output.len()
 	}
 }
 
@@ -94,7 +94,7 @@ pub(super) fn named(fields: &Value) -> Vec<String> {
 /// `end` with the text the call's terminals `held` printed, a line apart
 /// after the text the call carries, in the order the call holds them. A
 /// terminal that dropped some of its output leaves the end trimmed.
-pub(super) fn with_output(end: Act, held: &[String], terminals: &HashMap<String, Terminal>) -> Act {
+pub(super) fn with_output(end: Act, held: &[Key], terminals: &HashMap<Key, Terminal>) -> Act {
 	let Act::End {
 		key,
 		failed,
@@ -119,9 +119,9 @@ pub(super) fn with_output(end: Act, held: &[String], terminals: &HashMap<String,
 }
 
 impl Work {
-	/// A `terminal_output_chunk`: what the terminal wrote since its last
-	/// update.
-	pub(super) fn terminal_wrote(&mut self, update: &Value) -> Result<(), AudienceLimit> {
+	/// A `terminal_output_chunk` of the session `owner`: what the terminal
+	/// wrote since its last update.
+	pub(super) fn terminal_wrote(&mut self, update: &Value, owner: Option<&str>) -> Result<(), AudienceLimit> {
 		let (Some(id), Some(data)) = (str_at(update, "/terminalId"), str_at(update, "/data")) else {
 			return Ok(());
 		};
@@ -130,13 +130,13 @@ impl Work {
 			whole: false,
 			truncated: false,
 		};
-		self.write(id, written)
+		self.write(&Key::new(owner, id), written)
 	}
 
-	/// A `terminal_update`. Only the whole output it may carry is read,
+	/// A `terminal_update` of the session `owner`. Only the whole output it may carry is read,
 	/// because the call that holds the terminal says what it ran and how it
 	/// ended.
-	pub(super) fn terminal_updated(&mut self, update: &Value) -> Result<(), AudienceLimit> {
+	pub(super) fn terminal_updated(&mut self, update: &Value, owner: Option<&str>) -> Result<(), AudienceLimit> {
 		let (Some(id), Some(output)) = (str_at(update, "/terminalId"), update.get("output")) else {
 			return Ok(());
 		};
@@ -148,26 +148,26 @@ impl Work {
 			whole: true,
 			truncated: output.get("truncated") == Some(&Value::Bool(true)),
 		};
-		self.write(id, written)
+		self.write(&Key::new(owner, id), written)
 	}
 
-	/// What the terminal `id` wrote, which it keeps whether a call holds it
+	/// What the terminal `key` wrote, which it keeps whether a call holds it
 	/// or it waits for one. Past [`MAX_TERMINALS`], a terminal no call named
 	/// is dropped.
-	fn write(&mut self, id: &str, written: Written) -> Result<(), AudienceLimit> {
-		if !self.terminals.contains_key(id) {
+	fn write(&mut self, key: &Key, written: Written) -> Result<(), AudienceLimit> {
+		if !self.terminals.contains_key(key) {
 			if self.terminals.len() >= MAX_TERMINALS {
 				// tolerant: the call that names a terminal past the cap ends
 				// as a trimmed body.
 				return Ok(());
 			}
-			self.hold(id, Terminal::default())?;
+			self.hold(key.clone(), Terminal::default())?;
 		}
-		let Some(terminal) = self.terminals.get_mut(id) else {
+		let Some(terminal) = self.terminals.get_mut(key) else {
 			return Ok(());
 		};
 		let previous = terminal.output.len();
-		let call = terminal.call.as_deref().and_then(|call| self.calls.get_mut(call));
+		let call = terminal.call.as_ref().and_then(|call| self.calls.get_mut(call));
 		let others = call.as_ref().map_or(0, |call| call.content_bytes - previous);
 		written.apply(terminal, others);
 		let next = terminal.output.len();
@@ -180,20 +180,22 @@ impl Work {
 		Ok(())
 	}
 
-	/// Tie each terminal in `named` to the call `call_id`, whose bound then
-	/// holds what the terminal wrote. What a waiting terminal wrote past that
-	/// bound is dropped. A terminal the work cannot hold, because
-	/// [`MAX_TERMINALS`] are held, leaves the call trimmed.
-	pub(super) fn tie(&mut self, call_id: &str, named: Vec<String>) -> Result<(), AudienceLimit> {
+	/// Tie each terminal in `named`, by its id in the call's session, to the
+	/// call `key`, whose bound then holds what the terminal wrote. What a
+	/// waiting terminal wrote past that bound is dropped. A terminal the work
+	/// cannot hold, because [`MAX_TERMINALS`] are held, leaves the call
+	/// trimmed.
+	pub(super) fn tie(&mut self, key: &Key, named: Vec<String>) -> Result<(), AudienceLimit> {
 		for id in named {
+			let id = Key::new(key.owner.as_deref(), &id);
 			let full = self.terminals.len() >= MAX_TERMINALS;
-			let Some(call) = self.calls.get_mut(call_id) else {
+			let Some(call) = self.calls.get_mut(key) else {
 				return Ok(());
 			};
 			match self.terminals.get_mut(&id) {
 				Some(terminal) if !terminal.waiting() => {}
 				Some(terminal) => {
-					terminal.call = Some(call_id.to_owned());
+					terminal.call = Some(key.clone());
 					let size = terminal.output.len();
 					if call.content_bytes.saturating_add(size) > MAX_CALL_CONTENT_BYTES {
 						// tolerant: a call's content is capped, and a longer
@@ -213,29 +215,29 @@ impl Work {
 				None => {
 					call.terminals.push(id.clone());
 					let held = Terminal {
-						call: Some(call_id.to_owned()),
+						call: Some(key.clone()),
 						..Terminal::default()
 					};
-					self.hold(&id, held)?;
+					self.hold(id, held)?;
 				}
 			}
 		}
 		Ok(())
 	}
 
-	/// Hold the terminal `id`, charging its space when audiences are kept
+	/// Hold the terminal `key`, charging its space when audiences are kept
 	/// apart.
-	fn hold(&mut self, id: &str, terminal: Terminal) -> Result<(), AudienceLimit> {
+	fn hold(&mut self, key: Key, terminal: Terminal) -> Result<(), AudienceLimit> {
 		if self.separate_audiences {
-			retained::replace(&mut self.work_bytes, 0, terminal.size(id))?;
+			retained::replace(&mut self.work_bytes, 0, terminal.size(&key))?;
 		}
-		self.terminals.insert(id.to_owned(), terminal);
+		self.terminals.insert(key, terminal);
 		Ok(())
 	}
 
-	/// Forget each terminal `gone` says, by its id and state, releasing its
+	/// Forget each terminal `gone` says, by its key and state, releasing its
 	/// space.
-	pub(super) fn forget_terminals(&mut self, gone: impl Fn(&str, &Terminal) -> bool) {
+	pub(super) fn forget_terminals(&mut self, gone: impl Fn(&Key, &Terminal) -> bool) {
 		let separate = self.separate_audiences;
 		let work_bytes = &mut self.work_bytes;
 		self.terminals.retain(|id, terminal| {
@@ -247,10 +249,5 @@ impl Work {
 			}
 			false
 		});
-	}
-
-	/// The work ended, and a terminal no call named ends with it.
-	pub(in crate::bot::harness::acp::v2) fn ended(&mut self) {
-		self.forget_terminals(|_, terminal| terminal.waiting());
 	}
 }

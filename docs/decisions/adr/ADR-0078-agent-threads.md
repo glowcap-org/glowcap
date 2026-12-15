@@ -70,8 +70,8 @@ agent's. It uses these labels:
 | `plan` | `list` | The agent's checklist. |
 | `question` | `request` | A question for the asker. |
 | `approval` | `request` | A request to do something the operator's ceiling does not already allow. |
-| `subagent` | `child` | A transcript of the subagent's own. |
-| `task` | `exchange` | A task handed to a subagent whose steps the harness does not name, and its answer. |
+| `subagent` | `child` | A transcript of the subagent's own, holding its task, the steps of its session, and its answer. |
+| `task` | `exchange` | A task handed to a subagent past the turn's bound on subagent transcripts, or whose key is too long to pair, and its answer. |
 | `command` | `child` | A terminal, when the harness exposes the command's bytes. |
 | `notice` | `text` | A retry, a compaction, or a limit. |
 | `raw` | `data` | A harness event nothing else fits, as the harness wrote it. |
@@ -296,7 +296,7 @@ Each feature of a harness's terminal has one form here.
 | A permission prompt | An `approval` entry, decided by a holder of operate |
 | Typing while the agent works | A line in the agent's thread |
 | Interrupting | The head's stop control, which a `stop` act reaches |
-| Subagents | `subagent` entries that open a transcript |
+| Subagents | One `subagent` entry each, opening a transcript of the subagent's session |
 | Running and background commands | `command` entries that open a terminal |
 | Typing into a running command | The terminal's control, held by operate |
 | Commands, model, mode, compaction | A line in the agent's thread, and the thread's settings |

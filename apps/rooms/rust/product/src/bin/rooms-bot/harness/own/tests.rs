@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::harness::{Stdin, lines::words, lookup};
+use crate::bot::harness::{lines::words, lookup};
 
 const SESSION: &str = "01a1fcd4-8519-7681-b1e9-f3bdca4296f6";
 
@@ -28,10 +28,10 @@ fn turn(session: Option<&'static str>, check_in: bool) -> Turn<'static> {
 /// thread, never on a command line.
 #[test]
 fn a_turn_runs_the_bots_own_adapter_with_the_plug_its_name_gives() {
-	for plug in PlugName::ALL {
+	for &plug in PlugName::ALL {
 		let harness = lookup(plug.name(), Path::new("/opt/glowcap")).unwrap();
 		assert_eq!(harness.name(), plug.name());
-		assert_eq!(harness.program(), OsString::from(plug.program()));
+		assert_eq!(harness.program(), plug.program());
 		let invocation = harness.invocation(&turn(Some(SESSION), false));
 		assert_eq!(invocation.program, std::env::current_exe().unwrap());
 		assert_eq!(
@@ -57,9 +57,7 @@ fn a_turn_runs_the_bots_own_adapter_with_the_plug_its_name_gives() {
 			"the plug prepares what its agent needs itself"
 		);
 		assert_eq!(invocation.resume.as_deref(), Some(SESSION));
-		let Stdin::Thread { prompt, mut thread } = invocation.stdin else {
-			panic!("a turn holds a thread");
-		};
+		let Invocation { prompt, mut thread, .. } = invocation;
 		assert_eq!(prompt, "hello");
 		let opened = thread.open("m1", &prompt);
 		assert!(opened[0].contains("\"protocolVersion\":2"), "{opened:?}");
@@ -71,13 +69,12 @@ fn a_turn_runs_the_bots_own_adapter_with_the_plug_its_name_gives() {
 /// whose agents can hold that run one.
 #[test]
 fn a_check_in_runs_through_the_plugs_that_can_hold_one() {
-	for plug in PlugName::ALL {
+	for &plug in PlugName::ALL {
 		let harness = lookup(plug.name(), Path::new("/opt/glowcap")).unwrap();
 		assert_eq!(harness.checks_in(), plug != PlugName::Codex, "{}", plug.name());
 		let invocation = harness.invocation(&turn(None, true));
 		assert!(words(&invocation).iter().any(|arg| arg == "--check-in"));
 		assert!(invocation.resume.is_none());
-		assert!(matches!(invocation.stdin, Stdin::Thread { .. }));
 	}
 }
 
@@ -100,9 +97,15 @@ fn a_run_a_plug_cannot_hold_is_refused_before_any_turn() {
 	}
 	let refused = supports("claude", Permission::Safe, Extensions::Installed).unwrap_err();
 	assert!(refused.contains("--extensions none"), "{refused}");
+	// The scripted agent loads nothing, so it holds every run.
+	for permission in [Permission::Safe, Permission::Full] {
+		for extensions in [Extensions::None, Extensions::Installed] {
+			assert_eq!(supports("scripted", permission, extensions), Ok(()));
+		}
+	}
 	use std::os::unix::ffi::OsStrExt;
 	let binary = Path::new(std::ffi::OsStr::from_bytes(b"/bot/\xff"));
-	for plug in PlugName::ALL {
+	for &plug in PlugName::ALL {
 		let harness = lookup(plug.name(), glowcap).unwrap();
 		assert!(
 			harness
@@ -117,7 +120,7 @@ fn a_run_a_plug_cannot_hold_is_refused_before_any_turn() {
 /// adapter's reads as an agent's exit.
 #[test]
 fn an_adapters_failure_reads_as_the_reason_it_wrote_last() {
-	let exit = Own::new(PlugName::Codex, Path::new("/g")).exit();
+	let exit = super::adapter_exit;
 	let chatter = "[idle-compaction] skip: context 23961 tokens is below the threshold\n";
 	let tail = format!("{chatter}{ERROR_LINE_PREFIX}the agent was ended by a signal\n\n");
 	let crash = |detail: &str| Some((FailureKind::Crash, detail.to_owned()));

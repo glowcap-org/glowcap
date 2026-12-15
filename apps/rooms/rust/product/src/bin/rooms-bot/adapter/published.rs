@@ -31,7 +31,7 @@ use crate::bot::harness::{
 	Skipped,
 	acp::{
 		self,
-		bounds::MAX_SUBAGENTS,
+		bounds::{Children, runs},
 		handshake::{self, Offers},
 		reported,
 		rpc::{self, Message, Refusal},
@@ -43,7 +43,7 @@ use echoes::{Echo, Echoes};
 use launch::{AGENT, MODE, unconfirmed};
 pub use launch::{Launch, MODE_IS_THE_OPERATORS, NO_AGENT, UPDATE_THE_ADAPTER};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 /// The title of the warning a notification too long to read leaves.
 const SKIPPED_UPDATE: &str = "An update from the agent was too long to read and was skipped.";
@@ -60,10 +60,10 @@ pub struct Published {
 	offers: Offers,
 	/// Whether the adapter last reported work under way.
 	working: bool,
-	/// The child sessions the adapter announced, oldest first, at a child or
-	/// the root: the newest [`MAX_SUBAGENTS`] of them. The oldest is
-	/// forgotten first, and a forgotten child's late update is dropped.
-	children: VecDeque<String>,
+	/// The child sessions the adapter announced, at a child or the root, and
+	/// whether each one's work runs, as its own state or its parent's last
+	/// said. A forgotten or refused child's update is dropped.
+	children: Children<bool>,
 	echoes: Echoes,
 	/// The adapter's requests the client has not answered.
 	asks: Asks,
@@ -117,7 +117,7 @@ impl Published {
 			waiting: BTreeMap::new(),
 			offers: Offers::default(),
 			working: false,
-			children: VecDeque::new(),
+			children: Children::default(),
 			echoes: Echoes::default(),
 			asks: Asks::default(),
 		}
@@ -319,7 +319,10 @@ impl Published {
 		self.asks.asked(id, method, params)
 	}
 
-	/// Remember the child session a `subagent_update` announces.
+	/// Remember the child session the session's own `subagent_update`
+	/// announces, and note whether its work runs from the state the update
+	/// mirrors. A child's own announcement passes on as its update, and
+	/// admits no child of its own.
 	fn announced(&mut self, update: &Value) {
 		if str_at(update, "/sessionUpdate") != Some("subagent_update") {
 			return;
@@ -327,13 +330,20 @@ impl Published {
 		let Some(child) = str_at(update, "/sessionId") else {
 			return;
 		};
-		if self.children.iter().any(|known| known == child) {
-			return;
+		let reported = runs(update.get("state"));
+		// tolerant: a child announced while every child held still runs is
+		// refused, and its updates are dropped as a session never announced.
+		let _ = self
+			.children
+			.admit(child, reported.unwrap_or(false), |running| *running);
+		self.ran(child, reported);
+	}
+
+	/// Note whether the child's work runs, when a state report says.
+	fn ran(&mut self, child: &str, reported: Option<bool>) {
+		if let (Some(running), Some(held)) = (reported, self.children.get_mut(child)) {
+			*held = running;
 		}
-		if self.children.len() == MAX_SUBAGENTS {
-			self.children.pop_front();
-		}
-		self.children.push_back(child.to_owned());
 	}
 
 	/// A `session/update` the adapter wrote as `line`.
@@ -347,9 +357,11 @@ impl Published {
 		let session = params.get("sessionId").and_then(Value::as_str);
 		if !self.root(session) {
 			return match session {
-				Some(child) if self.children.iter().any(|known| known == child) => {
+				Some(child) if self.children.contains(child) => {
 					let session = child.to_owned();
-					self.announced(&update);
+					if str_at(&update, "/sessionUpdate") == Some("state_update") {
+						self.ran(&session, runs(Some(&update)));
+					}
 					Out::events([Event::ChildUpdate { session, update }])
 				}
 				// An update of a session the adapter never announced belongs
@@ -474,7 +486,7 @@ impl Plug for Published {
 			return Err(refused(NO_SERVERS.into()));
 		}
 		acp::text_home(&open.cwd).map_err(refused)?;
-		let (program, env, prepare) = (launch.program.into(), launch.env.clone(), launch.prepare.clone());
+		let (program, env, prepare) = (launch.program.clone(), launch.env.clone(), launch.prepare.clone());
 		let cwd = open.cwd.to_string_lossy().into_owned();
 		let params = json!({"protocolVersion": handshake::VERSION, "info": handshake::info(),
 			"capabilities": open.client});

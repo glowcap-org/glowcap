@@ -44,7 +44,6 @@ pub(super) fn feeding(root: &Scratch) -> Feed {
 		askers: Vec::new(),
 		log: Log::in_directory(root),
 		began: Instant::now(),
-		delta: false,
 		news: Notify::new(),
 		over: Cell::new(false),
 		called_off: watch::channel(false).0,
@@ -382,7 +381,6 @@ async fn a_subagent_that_cannot_open_in_the_close_ends_the_turn_lost() {
 		name: Some("scout".into()),
 		summary: Some("Find the loop".into()),
 		task: "Find the retry loop.".into(),
-		steps_named: true,
 	};
 	feed.step(Step::of(Act::Begin {
 		key: "a".into(),
@@ -436,8 +434,7 @@ async fn a_step_that_fails_in_the_close_ends_the_turn_lost() {
 async fn a_held_back_end_of_the_answer_that_fails_in_the_close_ends_the_turn_lost() {
 	use crate::bot::harness::Act;
 	let root = Scratch::create("bot-feed-close-held-fails");
-	let (mut feed, files, session) = hosted_feed(&root).await;
-	feed.delta = true;
+	let (feed, files, session) = hosted_feed(&root).await;
 	feed.step(Step::of(Act::Prose("The answer".into())));
 	feed.step(Step::of(Act::Prose(" is here [".into())));
 	assert!(feed.flush(&files).await, "the answer before its end went");
@@ -519,7 +516,6 @@ async fn a_subagents_close_that_fails_ends_the_turn_lost() {
 			name: Some("scout".into()),
 			summary: Some("Find the loop".into()),
 			task: "Find the retry loop.".into(),
-			steps_named: true,
 		},
 	}));
 	assert!(feed.flush(&files).await, "the subagent opened");
@@ -537,14 +533,25 @@ async fn a_subagents_close_that_fails_ends_the_turn_lost() {
 }
 
 /// A turn's own close that the session refuses is followed by one close as
-/// lost.
+/// lost. A step after the answer settles the answer's entry, so the close is
+/// the first change the session refuses.
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_turns_close_that_fails_is_followed_by_a_lost_close() {
-	use crate::bot::harness::Act;
+	use crate::bot::harness::{Act, Tool};
 	let root = Scratch::create("bot-feed-close-own-close-fails");
 	let (feed, files, session) = hosted_feed(&root).await;
 	feed.step(Step::of(Act::Prose("the answer".into())));
+	feed.step(Step::of(Act::Begin {
+		key: "k".into(),
+		tool: Tool::Run { command: "ls".into() },
+	}));
+	feed.step(Step::of(Act::End {
+		key: "k".into(),
+		failed: false,
+		result: String::new(),
+		cut: false,
+	}));
 	assert!(feed.flush(&files).await, "the answer went");
 	std::fs::write(session.join("change-faults"), "unreachable\n").unwrap();
 	feed.close(&files).await;
@@ -554,9 +561,8 @@ async fn a_turns_close_that_fails_is_followed_by_a_lost_close() {
 	);
 	let closes: Vec<String> = taken(&session)
 		.into_iter()
-		.filter(|(call, base, _)| call == "change" && *base == 1)
+		.filter(|(call, base, text)| call == "change" && *base == 1 && text.starts_with(r#"{"progress""#))
 		.map(|(_, _, text)| text)
-		.skip(1)
 		.collect();
 	assert_eq!(
 		closes,
@@ -597,7 +603,6 @@ async fn a_closed_subagent_gets_no_lost_close_when_the_turns_close_fails() {
 			name: Some("scout".into()),
 			summary: Some("Find the loop".into()),
 			task: "Find the retry loop.".into(),
-			steps_named: true,
 		},
 	}));
 	assert!(feed.flush(&files).await, "the subagent opened");

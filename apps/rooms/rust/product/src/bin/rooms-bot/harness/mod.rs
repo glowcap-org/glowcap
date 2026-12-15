@@ -1,13 +1,11 @@
 //! The bot's side of a coding harness: the registry `--harness` names, a
 //! harness's invocation and the thread that speaks to its process, what a
 //! run may touch and load, and what a turn's work means once read. Each
-//! plug of the bot's own adapter runs through one harness here, beside the
-//! test stand-ins. The turn runner owns the process, the deadline, and the
-//! kill, so a thread is testable from recorded output with no process.
+//! plug of the bot's own adapter runs through one harness here. The turn
+//! runner owns the process, the deadline, and the kill, so a thread is
+//! testable from recorded output with no process.
 pub(crate) mod acp;
 pub mod chosen;
-#[cfg(any(test, feature = "test-support"))]
-mod fake;
 pub(crate) mod lines;
 mod mcp;
 pub(crate) use mcp::{CALL_WAIT_LIMIT, TIMEOUT_SECONDS as MCP_TIMEOUT_SECONDS};
@@ -17,6 +15,7 @@ mod skipped;
 mod step;
 
 pub use chosen::{Choices, Chosen, Resume};
+pub use own::{Own, adapter_exit};
 pub use prepare::Prepare;
 use rooms_application::live::transcript::Answer;
 use serde::{Deserialize, Serialize};
@@ -210,25 +209,17 @@ pub struct Ending {
 	pub logged: Vec<String>,
 }
 
-/// What a harness reads on standard input.
-pub enum Stdin {
-	/// The prompt, then the end of input. Only the stand-in of the process
-	/// tests reads its input this way.
-	#[cfg(any(test, feature = "test-support"))]
-	Prompt(String),
-	/// The prompt as the first turn of a thread, whose process stays to take
-	/// the conversation's later turns.
-	Thread { prompt: String, thread: Box<dyn Thread> },
-}
-
 /// What the runner starts for one turn: the program, its arguments and
-/// environment, what it reads on standard input, and the work to finish
-/// first.
+/// environment, the thread that speaks to it, and the work to finish first.
 pub struct Invocation {
 	pub program: OsString,
 	pub args: Vec<OsString>,
 	pub env: Vec<(OsString, OsString)>,
-	pub stdin: Stdin,
+	/// The first turn's prompt, which the thread opens the process's input with.
+	pub prompt: String,
+	/// The thread the process holds, which stays to take the conversation's
+	/// later turns.
+	pub thread: Box<dyn Thread>,
 	/// Work to finish before the process starts.
 	pub prepare: Vec<Prepare>,
 	/// The harness session this run asks to continue. A harness that reports a
@@ -347,77 +338,9 @@ pub enum Signal {
 	},
 }
 
-/// One coding agent's adapter.
-pub trait Harness {
-	/// Whether a scheduled check-in can run: a fresh, unsaved session with no
-	/// tools, which the agent's own adapter enforces apart from the prompt.
-	fn checks_in(&self) -> bool {
-		false
-	}
-	/// The name `--harness` takes.
-	fn name(&self) -> &'static str;
-	/// The program the agent runs: a bare name found on `PATH`, or a path.
-	fn program(&self) -> OsString;
-	/// Refuse a permission or a choice of extensions this harness cannot
-	/// hold, with the reason an operator needs. `serve` asks before any turn
-	/// runs, so a harness never runs with less confinement than was
-	/// requested. `home` is the bot's home, which a safe run may write as
-	/// well as its working directory. A harness runs its agent as it ships
-	/// unless it says here that it loads more.
-	fn supports(&self, _permission: Permission, extensions: Extensions, _home: &Path) -> Result<(), String> {
-		match extensions {
-			Extensions::None => Ok(()),
-			Extensions::Installed => Err("the bot runs this agent only as it ships".into()),
-		}
-	}
-	fn invocation(&self, turn: &Turn<'_>) -> Invocation;
-	/// Classify one stdout line of a run that holds no thread. A thread
-	/// reads every line its process writes, so only the stand-in, which runs
-	/// without one, reads here.
-	#[cfg(any(test, feature = "test-support"))]
-	fn read(&self, _line: &str) -> Vec<Signal> {
-		Vec::new()
-	}
-	/// Whether [`Act::Prose`] and [`Act::Reasoning`] carry a delta to append or
-	/// a whole message, which replaces the one before as the text so far.
-	fn text_is_delta(&self) -> bool {
-		false
-	}
-	/// How an exit that produced no final answer reads. A rule rather than a
-	/// reading, so the task that holds a thread's process between turns reads
-	/// its exit as a turn does.
-	fn exit(&self) -> ExitRule {
-		exit_by_status
-	}
-}
-
-/// The failure an exit reports from its status and the end of its standard
-/// error, or none when the exit was clean.
-pub type ExitRule = fn(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)>;
-
-/// An adapter reports failures in its answers, so an exit is classified only
-/// by its status.
-pub fn exit_by_status(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
-	(code != Some(0)).then(|| (FailureKind::Crash, lines::exit_detail(code, stderr_tail)))
-}
-
-/// A stand-in's name and how to build it.
-type StandIn = (&'static str, fn() -> Box<dyn Harness>);
-
-/// The stand-ins of a test build, which `--harness` names beside the plugs
-/// of the bot's own adapter.
-#[cfg(any(test, feature = "test-support"))]
-const STAND_INS: &[StandIn] = &[
-	("fake", || Box::new(fake::Fake)),
-	("fake-acp", || Box::new(acp::FakeAcp)),
-];
-#[cfg(not(any(test, feature = "test-support")))]
-const STAND_INS: &[StandIn] = &[];
-
 /// The name of every harness this build can run.
 pub fn names() -> impl Iterator<Item = &'static str> {
-	let plugs = PlugName::ALL.into_iter().map(PlugName::name);
-	plugs.chain(STAND_INS.iter().map(|(name, _)| *name))
+	PlugName::ALL.iter().map(|plug| plug.name())
 }
 
 /// A `--harness` name no adapter has.
@@ -440,7 +363,7 @@ pub fn runnable(at: &Path) -> bool {
 /// Where `harness`'s program is, found the way the runner's spawn finds it: a
 /// path as itself, and a bare name in each `PATH` directory in turn. The
 /// refusal names the program and where it was looked for.
-pub fn present(harness: &dyn Harness, path: Option<&std::ffi::OsStr>) -> Result<PathBuf, String> {
+pub fn present(harness: &Own, path: Option<&std::ffi::OsStr>) -> Result<PathBuf, String> {
 	let program = PathBuf::from(harness.program());
 	if program.components().count() > 1 {
 		return if runnable(&program) {
@@ -467,16 +390,10 @@ pub fn present(harness: &dyn Harness, path: Option<&std::ffi::OsStr>) -> Result<
 }
 
 /// The harness `--harness` names: a plug of the bot's own adapter, built
-/// for the `glowcap` executable a safe run may use, or a stand-in.
-pub fn lookup(name: &str, glowcap: &Path) -> Result<Box<dyn Harness>, UnknownHarness> {
-	if let Some(plug) = PlugName::parse(name) {
-		return Ok(Box::new(own::Own::new(plug, glowcap)));
-	}
-	STAND_INS
-		.iter()
-		.find(|(stand_in, _)| *stand_in == name)
-		.map(|(_, build)| build())
-		.ok_or_else(|| UnknownHarness(name.into()))
+/// for the `glowcap` executable a safe run may use.
+pub fn lookup(name: &str, glowcap: &Path) -> Result<Own, UnknownHarness> {
+	let plug = PlugName::parse(name).ok_or_else(|| UnknownHarness(name.into()))?;
+	Ok(Own::new(plug, glowcap))
 }
 
 #[cfg(test)]
@@ -552,13 +469,6 @@ mod tests {
 	}
 
 	#[test]
-	fn every_harness_answers_to_the_name_it_is_found_by() {
-		for name in names() {
-			assert_eq!(lookup(name, Path::new("/bin/glowcap")).unwrap().name(), name);
-		}
-	}
-
-	#[test]
 	fn an_agent_is_found_on_path_or_refused_by_name() {
 		let scratch = rooms_testing::scratch::Scratch::create("bot-agent-path");
 		let (empty, holder) = (scratch.join("empty"), scratch.join("bin"));
@@ -566,7 +476,7 @@ mod tests {
 		std::fs::create_dir_all(&holder).unwrap();
 		let claude = lookup("claude", Path::new("/opt/glowcap")).unwrap();
 		let path = std::env::join_paths([&empty, &holder]).unwrap();
-		let refused = present(&*claude, Some(&path)).unwrap_err();
+		let refused = present(&claude, Some(&path)).unwrap_err();
 		assert!(
 			refused.contains("--harness claude runs claude-agent-acp")
 				&& refused.contains(&holder.display().to_string()),
@@ -574,11 +484,11 @@ mod tests {
 		);
 		std::fs::write(holder.join("claude-agent-acp"), "").unwrap();
 		assert!(
-			present(&*claude, Some(&path)).is_err(),
+			present(&claude, Some(&path)).is_err(),
 			"a file that is not executable is no agent"
 		);
 		std::fs::set_permissions(holder.join("claude-agent-acp"), std::fs::Permissions::from_mode(0o755)).unwrap();
-		assert_eq!(present(&*claude, Some(&path)).unwrap(), holder.join("claude-agent-acp"));
-		assert!(present(&*claude, None).is_err());
+		assert_eq!(present(&claude, Some(&path)).unwrap(), holder.join("claude-agent-acp"));
+		assert!(present(&claude, None).is_err());
 	}
 }

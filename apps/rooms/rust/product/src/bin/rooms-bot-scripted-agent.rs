@@ -1,84 +1,35 @@
-//! A scripted stand-in for an ACP adapter, used only by the Rooms bot's
-//! process tests. It speaks ACP version 2, opens or resumes a session, and
-//! obeys the directive in each prompt's newest message, read by the
-//! `directives` module it shares with `rooms-bot-fake-harness`:
+//! The scripted agent of the Rooms bot's tests, which the `scripted` plug of
+//! the bot's own adapter runs as a published adapter is run. It speaks ACP
+//! version 2, opens or resumes a session as the `session` module says, and
+//! obeys the directive in each prompt's newest message, as the `directives`
+//! module says. A prompt with no directive is answered with `no directive`.
 //!
-//! - `reply:<text>` answers with the text, and `exit-after-reply:<text>`
-//!   answers and then exits 1.
-//! - `steps:<text>` says `a draft`, runs a command step titled `looking
-//!   around`, and answers with the text. `steps-then-wait:<text>` waits after
-//!   that step as `wait-file:` does, then runs one titled `looking again`.
-//! - `wait-file:<text>` writes `waiting.marker` and answers once a `release`
-//!   file exists in the working directory. Words steered in while it waits
-//!   are taken and appended to `steered.txt`, one prompt text per line.
-//! - `slow-once:<text>` waits until cancelled the first time and answers the
-//!   next, and `hang` waits until cancelled.
-//! - `crash` writes `boom` to standard error and exits 3 mid-prompt, and
-//!   `crash-once` does so once and then answers `recovered`.
-//! - `fail:<kind> <message>` fails the prompt: `auth` as a missing sign-in,
-//!   which refuses the prompt's request, `refused` as the agent's refusal,
-//!   and any other kind as a crash. ACP
-//!   names no usage limit or outage, so those stay with the stand-in harness.
-//! - `long:<bytes>`, `describe-files`, `act:`, `act-quietly:`, `act-once:`,
-//!   `remember:`, and `recall` answer as the stand-in harness's do.
-//! - `ask-run:<path>` asks permission to run a command that names the path,
-//!   and `ask-read:<path>` asks to read it. Each answers with the outcome
-//!   the bot chose, as `selected <option>` or `cancelled`.
-//! - `ask-color:` asks a question with the choices `red` and `blue`, and
-//!   `ask-name:` asks one that takes free text. Each answers with the action
-//!   and what was given, as `accept red` or `decline`.
-//! - `ask-form:` asks a form of two fields, the choice `a_color` and the
-//!   written `b_name`, and answers with the action and the content's JSON,
-//!   as `accept {"a_color":"red","b_name":"v1"}`.
-//! - `tour:<text>` plays the whole turn the `tour` module scripts, one beat
-//!   at a time, and ends its answer with the text.
-//!
-//! A directive the stand-in harness alone obeys, such as `subagent:`, exits
-//! the agent with status 2, so a test that needs it names that harness. A
-//! prompt with no directive is answered with `no directive`.
-//!
-//! An asked request waits for the bot's answer, and `session/cancel` ends its
-//! prompt as cancelled. Every answer is appended to `answers.log`.
-//!
-//! A `refuse-resume` file in the working directory makes `session/resume`
-//! answer with an error. An empty file answers as an adapter does for a
-//! session it cannot find (`-32002`), and a file holding a number answers
-//! with that error code, as an adapter does when its agent will not start.
-//! A `mismatch-resume` file makes the resume response name another session.
+//! It offers a system prompt, appended or in place of its own, the Rooms
+//! server over stdio, and prompt delivery's `steer`. It echoes each prompt
+//! as a `user_message`, refuses any other delivery as invalid params, and
+//! answers a steer only after the work it joined ends. An asked request
+//! waits for the bot's answer, and every answer is appended to `answers.log`.
 //! `session/cancel` ends a waiting prompt as cancelled and appends a line to
 //! `cancelled.log`, and `session/close` appends the session to `closed.log`.
 //! A `hold-close` file leaves `session/close` unanswered, so the bot closes
-//! the process by its grace. A `hold-resume` file leaves `session/resume`
-//! unanswered and writes `resume-held`, so the session never opens.
+//! the process by its grace.
 //!
-//! A `quiet-resume` file omits settings and other reports on resume.
-//! A new or resumed session reports one setting, `model`, whose choices are `small`
-//! and `large`, a `review` command, and its context use. A setting change is
-//! appended to `set.log` as the setting's id and its value as JSON, and
-//! answered with the settings it leaves, or refused for a value not offered.
-//! A `lose-set-answer` file makes it exit after taking a setting change.
-//! A `current-model-only` file withdraws the other model from the menu
-//! when `steps-then-wait:` resumes. A `small-only` file offers only `small`
-//! and refuses `large`.
+//! The agent ends at the end of its input, unless an `outlive-input` file
+//! exists then, as an agent that runs on after its client is gone. It ends
+//! itself, and the `sleep` a `hang` started, after [`SELF_DEADLINE`].
 //!
-//! It offers a system prompt, appended or in place of its own, and prompt
-//! delivery's `steer`. An opening that asks for a `mode` setting opens in
-//! that mode and reports it among its settings. It echoes each
-//! prompt as a `user_message`, reports a resumed session's state before
-//! answering the resume, refuses any other delivery as invalid params, and
-//! answers a steer only after the work it joined ends. State lives in the working directory: `runs.log` gains a line per
-//! start, `harness.pid` and `environment.txt` record the process,
-//! `opened.txt` names how the last run opened its session (`new` or `resume
-//! <id>`), `opens.log` gains a line per opening as `new <id>` or `resume
-//! <id>`, `settings.txt` holds the system prompt that opening carried,
-//! `prompt.txt` holds the last prompt's text, `prompts.log` gains a line per
-//! prompt, and `continued.txt` says whether that prompt continued a session
-//! an earlier prompt or run had.
-#[path = "rooms-bot-fake/asking.rs"]
+//! State lives in the working directory: `runs.log` gains a line per start,
+//! `harness.pid` and `environment.txt` record the process, `prompt.txt`
+//! holds the last prompt's text, `prompts.log` gains a line per prompt, and
+//! `continued.txt` says whether that prompt continued a session an earlier
+//! prompt or run had.
+#[path = "rooms-bot-scripted/asking.rs"]
 mod asking;
-#[path = "rooms-bot-fake/directives.rs"]
+#[path = "rooms-bot-scripted/directives.rs"]
 mod directives;
-#[path = "rooms-bot-fake/tour.rs"]
+#[path = "rooms-bot-scripted/session.rs"]
+mod session;
+#[path = "rooms-bot-scripted/tour.rs"]
 mod tour;
 
 use directives::{
@@ -89,7 +40,11 @@ use std::{
 	collections::VecDeque,
 	io::{BufRead, Write},
 	path::Path,
-	sync::mpsc,
+	process::{Command, Stdio},
+	sync::{
+		atomic::{AtomicU32, Ordering},
+		mpsc,
+	},
 	time::{Duration, Instant},
 };
 
@@ -97,10 +52,17 @@ use std::{
 /// running, even while a directive blocks the agent's work.
 const SELF_DEADLINE: Duration = Duration::from_secs(120);
 
+/// The process number of the `sleep` a `hang` started, or 0.
+static CHILD: AtomicU32 = AtomicU32::new(0);
+
 fn main() {
 	std::thread::spawn(|| {
 		std::thread::sleep(SELF_DEADLINE);
-		directives::fail("fake acp", "self-deadline reached");
+		if let Some(pid) = i32::try_from(CHILD.load(Ordering::SeqCst)).ok().filter(|pid| *pid > 1) {
+			// best-effort: a child that already ended needs no signal.
+			let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), nix::sys::signal::Signal::SIGKILL);
+		}
+		directives::fail("self-deadline", "reached");
 	});
 	let dir = std::env::current_dir().unwrap_or_default();
 	append(&dir.join("runs.log"), "run");
@@ -135,6 +97,9 @@ fn main() {
 		match input.recv_timeout(Duration::from_millis(20)) {
 			Ok(line) => agent.read(&line),
 			Err(mpsc::RecvTimeoutError::Timeout) => agent.poll(),
+			Err(mpsc::RecvTimeoutError::Disconnected) if agent.dir.join("outlive-input").exists() => loop {
+				std::thread::sleep(Duration::from_secs(1));
+			},
 			Err(mpsc::RecvTimeoutError::Disconnected) => return,
 		}
 	}
@@ -191,70 +156,14 @@ impl Agent {
 		match message["method"].as_str() {
 			Some("initialize") => answer(
 				&id,
-				json!({"protocolVersion": 2, "info": {"name": "fake-acp", "version": "1"},
+				json!({"protocolVersion": 2, "info": {"name": "rooms-bot-scripted-agent", "version": "1"},
 					"_meta": {"rooms.glowcap.dev:workOrigins": true},
 					"capabilities": {"session": {"systemPrompt": {"mode": {"override": {}}}, "mcp": {"stdio": {}},
 						"prompt": {"delivery": {"steer": {}}}}}}),
 			),
-			Some("session/new") => {
-				self.session = format!("fa4e0000-0000-4000-8000-{:012x}", self.run);
-				write(&self.dir.join("opened.txt"), "new");
-				append(&self.dir.join("opens.log"), &format!("new {}", self.session));
-				self.record_settings(params);
-				answer(&id, json!({"sessionId": self.session, "configOptions": self.options()}));
-				self.reported();
-			}
-			Some("session/set_config_option") => {
-				append(
-					&self.dir.join("set.log"),
-					&format!(
-						"{} {}",
-						params["configId"].as_str().unwrap_or_default(),
-						params["value"]
-					),
-				);
-				match params["value"].as_str() {
-					Some(value @ ("small" | "large"))
-						if params["configId"] == "model" && (value == "small" || !self.small_only()) =>
-					{
-						self.model = value.to_owned();
-						if self.dir.join("lose-set-answer").exists() {
-							crash();
-						}
-						answer(&id, json!({"configOptions": self.options()}));
-					}
-					_ => error(&id, "no such value"),
-				}
-			}
-			Some("session/resume") if let Ok(refusal) = std::fs::read_to_string(self.dir.join("refuse-resume")) => {
-				match refusal.trim().parse::<i64>() {
-					Ok(code) => error_with(&id, code, "the adapter could not start its agent"),
-					Err(_) => error(&id, "no such session"),
-				}
-			}
-			Some("session/resume") if self.dir.join("hold-resume").exists() => {
-				write(&self.dir.join("resume-held"), "");
-			}
-			Some("session/resume") => {
-				self.session = params["sessionId"].as_str().unwrap_or_default().to_owned();
-				write(&self.dir.join("opened.txt"), &format!("resume {}", self.session));
-				append(&self.dir.join("opens.log"), &format!("resume {}", self.session));
-				self.record_settings(params);
-				self.state(json!({"state": "idle"}));
-				let quiet = self.dir.join("quiet-resume").exists();
-				let mut resumed = if quiet {
-					json!({})
-				} else {
-					json!({"configOptions": self.options()})
-				};
-				if self.dir.join("mismatch-resume").exists() {
-					resumed["sessionId"] = json!("different-session");
-				}
-				answer(&id, resumed);
-				if !quiet {
-					self.reported();
-				}
-			}
+			Some("session/new") => self.open(&id, params),
+			Some("session/set_config_option") => self.set_option(&id, params),
+			Some("session/resume") => self.resume(&id, params),
 			Some("session/prompt") if !matches!(params["delivery"].as_str(), None | Some("steer")) => {
 				send(
 					&json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "delivery not offered"}}),
@@ -293,16 +202,6 @@ impl Agent {
 		}
 	}
 
-	/// What an opened or resumed session reports of itself: its commands and
-	/// how much of its context it uses.
-	fn reported(&mut self) {
-		self.update(
-			json!({"sessionUpdate": "available_commands_update", "availableCommands": [
-			{"name": "review", "description": "Review the changes"}]}),
-		);
-		self.update(json!({"sessionUpdate": "usage_update", "used": 250, "size": 1000}));
-	}
-
 	/// Work on one prompt, whose request was answered when it was inserted.
 	fn prompt(&mut self, prompt: &str, message_id: &str) {
 		write(&self.dir.join("prompt.txt"), prompt);
@@ -326,8 +225,16 @@ impl Agent {
 				std::process::exit(1);
 			}
 			// `auth` refused the prompt's request before its work began.
-			"fail:" if text.split_whitespace().next() == Some("refused") => self.stopped("refusal"),
-			"fail:" => crash(),
+			"fail:" => match text.split_once(' ').unwrap_or((text.as_str(), "")) {
+				("refused", _) => self.stopped("refusal"),
+				("rate", message) => self.failed("rate_limited", message),
+				("outage", message) => self.failed("overloaded", message),
+				_ => crash(),
+			},
+			"outage-then-wait:" if !marker("outage.marker") => {
+				write(&self.dir.join("outage.marker"), "");
+				self.failed("overloaded", "unavailable");
+			}
 			"crash-once" if marker("crash.marker") => self.answer("recovered"),
 			"crash-once" => {
 				write(&self.dir.join("crash.marker"), "");
@@ -339,8 +246,8 @@ impl Agent {
 				write(&self.dir.join("slow.marker"), "");
 				self.waiting = Some(Release::Never);
 			}
-			"hang" => self.waiting = Some(Release::Never),
-			"wait-file:" => {
+			"hang" => self.hang(),
+			"wait-file:" | "outage-then-wait:" => {
 				write(&self.dir.join("waiting.marker"), "");
 				self.waiting = Some(Release::Say(text));
 			}
@@ -388,13 +295,9 @@ impl Agent {
 				let tag = self.name("t");
 				self.waiting = Some(Release::Tour(tour::tour(&tag, &text).into(), Instant::now()));
 			}
-			key => directives::fail("only the stand-in harness obeys", key),
+			"subagent:" => self.subagent(&text),
+			key => directives::fail("the scripted agent does not obey", key),
 		}
-	}
-
-	/// Whether the open session was resumed rather than made new.
-	fn resumed(&self) -> bool {
-		std::fs::read_to_string(self.dir.join("opened.txt")).is_ok_and(|opened| opened.starts_with("resume"))
 	}
 
 	/// Say `text` and end the work.
@@ -414,21 +317,6 @@ impl Agent {
 			json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
 			"content": [{"type": "content", "content": {"type": "text", "text": "done"}}]}),
 		);
-	}
-
-	/// The system prompt an opening request carried, kept in `settings.txt`.
-	fn record_settings(&mut self, params: &Value) {
-		self.prompts = 0;
-		let system = params
-			.pointer("/systemPrompt/content/0/text")
-			.and_then(Value::as_str)
-			.unwrap_or_default();
-		write(&self.dir.join("settings.txt"), system);
-		let asked = params["configOptions"].as_array().into_iter().flatten();
-		self.mode = asked
-			.filter(|option| option["configId"] == "mode")
-			.find_map(|option| option["value"].as_str())
-			.map(str::to_owned);
 	}
 
 	fn poll(&mut self) {
@@ -467,11 +355,91 @@ impl Agent {
 		}
 	}
 
-	/// The work stopped for `reason`. A steer it took is answered now, after
-	/// the work's `idle`, which the protocol allows.
+	/// Start a `sleep` in the agent's process group, record it in
+	/// `child.pid`, and wait until cancelled.
+	fn hang(&mut self) {
+		match Command::new("sleep").arg("300").stdin(Stdio::null()).spawn() {
+			Ok(child) => {
+				CHILD.store(child.id(), Ordering::SeqCst);
+				write(&self.dir.join("child.pid"), &child.id().to_string());
+			}
+			Err(error) => directives::fail("cannot start sleep", error),
+		}
+		self.waiting = Some(Release::Never);
+	}
+
+	/// Hand the task `find the loop` to the subagent `scout`, as Claude Code
+	/// does: announce the subagent, message it the task, let it take the step
+	/// `peeking` and say its words in a session of its own, report it idle,
+	/// and take its answer `it is in retry.rs` as its message back. Then
+	/// answer with `text`.
+	fn subagent(&mut self, text: &str) {
+		let (child, step) = (self.name("s"), self.name("t"));
+		let (task, said) = (self.name("m"), self.name("a"));
+		let words = |text: &str| json!([{"type": "text", "text": text}]);
+		self.work_update(
+			json!({"sessionUpdate": "subagent_update", "sessionId": child, "title": "scout",
+			"description": "explorer", "state": {"state": "running"}}),
+		);
+		self.update_in(&child, json!({"sessionUpdate": "state_update", "state": "running"}));
+		// The task as the parent sent it and as the child received it, each
+		// naming the other's copy.
+		let parent = self.session.clone();
+		let handed = |copy: &str| {
+			json!({"sessionUpdate": "session_message", "messageId": task, "senderSessionId": parent,
+				"recipientSessionId": child, "content": words("find the loop"), copy: task})
+		};
+		self.work_update(handed("recipientMessageId"));
+		self.update_in(&child, handed("senderMessageId"));
+		self.update_in(
+			&child,
+			json!({"sessionUpdate": "config_option_update", "configOptions": [{"configId": "agent", "name": "Agent",
+			"type": "select", "currentValue": "scout", "options": [{"value": "scout", "name": "scout"}]}]}),
+		);
+		for status in ["in_progress", "completed"] {
+			self.update_in(
+				&child,
+				json!({"sessionUpdate": "tool_call_update", "toolCallId": step, "title": "peeking",
+				"kind": "other", "status": status}),
+			);
+			if text == "crash" {
+				crash();
+			}
+		}
+		self.update_in(
+			&child,
+			json!({"sessionUpdate": "agent_message_chunk", "messageId": said,
+			"content": {"type": "text", "text": "it is in retry.rs"}}),
+		);
+		self.work_update(json!({"sessionUpdate": "subagent_update", "sessionId": child,
+			"state": {"state": "idle", "stopReason": "end_turn"}}));
+		self.update_in(
+			&child,
+			json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"}),
+		);
+		self.work_update(
+			json!({"sessionUpdate": "session_message", "messageId": format!("{task}:reply"),
+			"senderSessionId": child, "recipientSessionId": self.session, "content": words("it is in retry.rs")}),
+		);
+		self.answer(text);
+	}
+
+	/// The work failed with an internal error of class `kind`, as an adapter
+	/// reports a provider's failure.
+	fn failed(&mut self, kind: &str, message: &str) {
+		let error = json!({"code": -32603, "message": message, "data": {"kind": kind}});
+		self.ended(json!({"state": "idle", "stopReason": "error", "error": error}));
+	}
+
 	fn stopped(&mut self, reason: &str) {
+		self.ended(json!({"state": "idle", "stopReason": reason}));
+	}
+
+	/// The work went idle as `idle` says. A steer it took is answered now,
+	/// after the work's `idle`, which the protocol allows.
+	fn ended(&mut self, idle: Value) {
 		self.origin = None;
-		self.state(json!({"state": "idle", "stopReason": reason}));
+		self.state(idle);
 		for (id, inserted) in std::mem::take(&mut self.late) {
 			answer(&id, json!({"messageId": inserted}));
 		}
@@ -481,29 +449,6 @@ impl Agent {
 		let message = self.name("a");
 		self.work_update(json!({"sessionUpdate": "agent_message_chunk", "messageId": message,
 			"content": {"type": "text", "text": text}}));
-	}
-
-	fn small_only(&self) -> bool {
-		self.dir.join("small-only").exists()
-	}
-
-	/// The session's settings.
-	fn options(&self) -> Value {
-		let mut models = vec![json!({"value": "small", "name": "Small"})];
-		if !self.small_only() {
-			models.push(json!({"value": "large", "name": "Large"}));
-		}
-		let mut options = vec![
-			json!({"configId": "model", "name": "Model", "category": "model", "type": "select",
-			"currentValue": self.model, "options": models}),
-		];
-		if let Some(mode) = &self.mode {
-			options.push(
-				json!({"configId": "mode", "name": "Mode", "category": "mode", "type": "select",
-				"currentValue": mode, "options": [{"value": mode, "name": mode}]}),
-			);
-		}
-		Value::Array(options)
 	}
 
 	/// A prompt inserted as `message`, echoed to the client.
@@ -533,8 +478,12 @@ impl Agent {
 	}
 
 	fn update(&self, update: Value) {
+		self.update_in(&self.session, update);
+	}
+
+	fn update_in(&self, session: &str, update: Value) {
 		send(&json!({"jsonrpc": "2.0", "method": "session/update",
-			"params": {"sessionId": self.session, "update": update}}));
+			"params": {"sessionId": session, "update": update}}));
 	}
 }
 
@@ -575,10 +524,6 @@ fn answer(id: &Value, result: Value) {
 	send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
 }
 
-fn error(id: &Value, message: &str) {
-	error_with(id, -32002, message);
-}
-
 fn error_with(id: &Value, code: i64, message: &str) {
 	send(&json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}));
 }
@@ -591,8 +536,7 @@ fn send(message: &Value) {
 
 fn write(path: &Path, text: &str) {
 	if let Err(error) = std::fs::write(path, text) {
-		eprintln!("fake acp: writing {}: {error}", path.display());
-		std::process::exit(2);
+		directives::fail(&format!("writing {}", path.display()), error);
 	}
 }
 
@@ -603,7 +547,6 @@ fn append(path: &Path, line: &str) {
 		.open(path)
 		.and_then(|mut file| file.write_all(format!("{line}\n").as_bytes()));
 	if let Err(error) = written {
-		eprintln!("fake acp: appending to {}: {error}", path.display());
-		std::process::exit(2);
+		directives::fail(&format!("appending to {}", path.display()), error);
 	}
 }

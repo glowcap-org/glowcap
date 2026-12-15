@@ -399,7 +399,12 @@ impl Plug for Pi {
 				}
 			}
 			Record::ToolStart => {
-				let Some(began) = records::began(&line, &self.dirs) else {
+				// tolerant: Pi runs a tool only for a prompt, and the plug sends
+				// one only once the session opened, which needs its id.
+				let Some(session) = self.settings.session.as_deref() else {
+					return Out::default();
+				};
+				let Some(began) = records::began(&line, session, &self.dirs) else {
 					return Out::default();
 				};
 				if let Some(key) = str_at(&line, "/toolCallId") {

@@ -30,7 +30,9 @@ bot's version 2 client speaks. Any ACP client can run the adapter. The Pi
 plug runs Pi's RPC mode. The Claude Code plug and the Codex plug each run
 their agent's published ACP adapter through one relay they share, and each
 names its program, the mode a session opens in, and the options that
-adapter takes.
+adapter takes. The bot's tests run one more plug, `scripted`, which only a
+test build has. It runs the tests' scripted agent through the same relay,
+so every process test drives the path a published adapter takes.
 
 The relay hands the published adapter the bot's instructions and the Rooms
 tools as an MCP server, and passes on its updates, state, and requests, so
@@ -64,8 +66,8 @@ to the agent with a line in its thread, from the session's composer. A
 setting changes through `session/set_config_option`, so a mode an adapter
 offers only through `session/set_mode` does not show.
 
-Pi's subagent tool hands each task to a child session. The client reads the
-child as the turn's subagent and does not read the child's own updates.
+Pi's subagent tool hands each task to a child session and reports none of
+the child's own steps, so its subagents show the task and the answer.
 
 The [Agent Client Protocol](https://agentclientprotocol.com) (ACP) is an
 open protocol between an editor and a coding agent. The agent runs as a
@@ -120,14 +122,6 @@ conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
 1. **Codex signed in.** Codex's recorded turns ran against a local stand-in
    for its model service. One recorded exchange with Codex signed in covers
    its reasoning, a file change, and a permission request.
-2. **One way.** Each harness has one name and one plug, and the agents'
-   image installs each agent's published adapter, as the bot guide, the
-   deployment guide, and the changelog say. What remains is the stand-in
-   harness: it still reads its prompt alone and answers once outside any
-   thread, so the runner keeps a one-shot path that only the process tests
-   build. The stand-in moves into the scripted plug, and the one-shot path
-   goes with it. So does folding prose as whole messages, which only the
-   stand-in writes.
 
 ## Questions for you
 
@@ -137,16 +131,16 @@ None open.
 
 - The bot's harnesses: `apps/rooms/rust/product/src/bin/rooms-bot/harness/`
   (`mod.rs` for the table of names, `own.rs` for every agent run through
-  the bot's adapter, `fake.rs` for the stand-in, `step.rs`).
+  the bot's adapter, `step.rs`).
 - The turn runner and its process: `apps/rooms/rust/product/src/bin/rooms-bot/runner.rs`
   and `runner/`, with `runner/thread.rs` holding an adapter process across
-  turns, and `runner/once.rs` the stand-in's one-shot run.
+  turns.
 - The bot's adapter: `apps/rooms/rust/product/src/bin/rooms-bot/adapter/`
   (`agent.rs` for the profile's session, `io.rs` for the processes,
   `agent/origins.rs` for which prompt each piece of work came from,
   `plug.rs` for what a plug does, `pi.rs` with `pi/records.rs` for the
-  Pi plug, `claude.rs` and `codex.rs` for those plugs, and `published.rs`
-  with `published/` for the relay they share),
+  Pi plug, `claude.rs`, `codex.rs`, and `scripted.rs` for those plugs, and
+  `published.rs` with `published/` for the relay they share),
   with its process tests in
   `apps/rooms/rust/product/tests/bot_process/adapter.rs`.
 - The ACP client: `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/`
@@ -154,9 +148,9 @@ None open.
   `handshake.rs`, `updates.rs`, `asked.rs` for the questions it holds, and
   `bounds.rs` for how much it holds).
 - The adapters' recorded answers: `apps/rooms/rust/product/tests/bot_harness/acp/`.
-- The stand-ins: `apps/rooms/rust/product/src/bin/rooms-bot-fake-harness.rs`
-  and the ACP agent `rooms-bot-fake-acp.rs` beside it, with the process
-  tests in `apps/rooms/rust/product/tests/bot_process/acp.rs`.
+- The scripted agent: `apps/rooms/rust/product/src/bin/rooms-bot-scripted-agent.rs`
+  with `rooms-bot-scripted/` beside it, which the process tests in
+  `apps/rooms/rust/product/tests/bot_process/` drive.
 - Live kinds: `apps/rooms/rust/application/src/live/` (`kind.rs`,
   `transcript.rs`, `terminal.rs`).
 - The page's live views: `apps/rooms/web/ui/live/`.

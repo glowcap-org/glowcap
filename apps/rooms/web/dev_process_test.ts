@@ -398,7 +398,7 @@ raise SystemExit(17)
 	);
 	await Deno.chmod(session, 0o700);
 	const { child, status, stderr, close } = startDevelopment(fixture, nonEphemeralPort(), {
-		GLOWCAP_ROOMS_DEV_BOT: "fake-acp",
+		GLOWCAP_ROOMS_DEV_BOT: "scripted",
 		GLOWCAP_ROOMS_SESSION_BIN: session,
 		GLOWCAP_ROOMS_DEV_BOT_BIN: session,
 		GLOWCAP_ROOMS_DEV_BOT_STATE: `${fixture.root}/bot`,

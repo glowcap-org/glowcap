@@ -148,7 +148,7 @@ pub fn register(ctx: Context) Registered {
     const development: Launch = .{
         .state_dir = commands.rootPath(b, ".local/.state/rooms"),
         .development = .{
-            .dev_bot = b.option([]const u8, "dev-bot", "The agent the rooms-dev bot runs: the scripted stand-in fake-acp (default), a real agent such as claude with its ACP adapter on PATH, or none for no bot") orelse "fake-acp",
+            .dev_bot = b.option([]const u8, "dev-bot", "The agent the rooms-dev bot runs: scripted, the stand-in its tests run (default), a real agent such as claude with its ACP adapter on PATH, or none for no bot") orelse "scripted",
             .crowd = b.option(u8, "dev-bot-crowd", "How many numbered stand-in bots (devbot1 onward) join #general beside devbot, up to 50 (default 10)") orelse 10,
         },
         .hot_reload = b.option(bool, "hot-reload", "Use Vite Fast Refresh for rooms-dev; false serves compiled generations through the Rooms web server") orelse true,

@@ -3,8 +3,8 @@
 //! bot starts again, a choice made in a fresh session's first turn is kept
 //! once the session is saved, and a shared session's choices end with it.
 //! A value the agent no longer offers is told once by the next turn and
-//! forgotten then. The stand-in starts every process on the model `small`,
-//! so each choice it takes back is a line in `set.log`.
+//! forgotten then. The scripted agent starts every process on the model
+//! `small`, so each choice it takes back is a line in `set.log`.
 use super::feed::{closed, entry_titles, hosted, hosting, progress, transcripts};
 use super::rig::{Rig, eventually, logged_lines};
 use super::thread_acts::act;
@@ -18,7 +18,7 @@ fn read(path: std::path::PathBuf) -> String {
 	std::fs::read_to_string(path).unwrap_or_default()
 }
 
-/// Every process the stand-in ran in `workdir` has closed its session.
+/// Every process the scripted agent ran in `workdir` has closed its session.
 fn all_closed(workdir: &Path) {
 	eventually("every process to close its session", || {
 		let runs = logged_lines(workdir, "runs.log").len();

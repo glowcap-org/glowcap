@@ -1,7 +1,7 @@
 //! A process-local Rooms server. The server reads the live turn file from
 //! its environment on every call. No route or credential enters a command
 //! line, the agent's project, or its installed configuration.
-use super::{Invocation, Stdin};
+use super::Invocation;
 use crate::bot::act;
 use serde_json::{Value, json};
 use std::{ffi::OsString, path::Path, time::Duration};
@@ -10,11 +10,7 @@ impl Invocation {
 	/// Run the process with the turn's environment, and let its thread repeat
 	/// that environment to the servers it registers.
 	pub fn carry_turn(&mut self, environment: Vec<(OsString, OsString)>) {
-		match &mut self.stdin {
-			Stdin::Thread { thread, .. } => thread.carry_environment(&environment),
-			#[cfg(any(test, feature = "test-support"))]
-			Stdin::Prompt(_) => {}
-		}
+		self.thread.carry_environment(&environment);
 		self.env.extend(environment);
 	}
 }

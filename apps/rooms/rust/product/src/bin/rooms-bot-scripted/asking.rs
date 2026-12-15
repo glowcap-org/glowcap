@@ -1,4 +1,4 @@
-//! The requests `rooms-bot-fake-acp` makes of the bot, a permission or a
+//! The requests `rooms-bot-scripted-agent` makes of the bot, a permission or a
 //! form, and the answer it logs to `answers.log` and ends its work with.
 use super::{Agent, append, send};
 use serde_json::{Value, json};
