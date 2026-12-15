@@ -33,6 +33,7 @@ Releases before 0.1.7 are in the
 - A returning Rooms visit downloads less before it draws. What a conversation's card shows under its title is fetched once the page has drawn.
 - `deployment backup-plan` exits with `Busy` while a deployment command or a `bots admin` request holds the deployment. While a plan runs, `up`, `down`, `restart` and `reset` exit with `Busy`, and bot-admin answers that another operation is in progress. It takes the deployment's `lock` file and needs to write in the deployment directory. Its rows do not cover a bot whose deletion is unfinished, and it names that bot's retired directory on the error stream.
 - A `bots admin` proposal to change another bot names one it can verify, and its approval is refused if the bot's project changed after the request. Before, an unknown name was refused only after the approval. `Confirm` and `Cancel` are accepted in any letter case, and a reply that starts with `confirm` but is not `confirm CODE` cancels the proposal without reaching the planner.
+- The Rooms page writes each new **Browser trouble** entry to the browser console as a warning, so a failure's reason shows there without the operations page open.
 
 ### Fixed
 
