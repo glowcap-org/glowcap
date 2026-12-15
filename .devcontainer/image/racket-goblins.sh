@@ -30,36 +30,32 @@ command -v raco >/dev/null
 mkdir -p "${PLTUSERHOME}"
 export PLTUSERHOME
 
-raco pkg install --auto --batch --no-setup \
-    --checksum "${COMPILER_LIB_CHECKSUM}" \
-    compiler-lib
-raco pkg install --auto --batch --no-setup \
-    --checksum "${COMPILER_CHECKSUM}" \
-    compiler
+# Every package here comes from a remote host: the release catalog, or
+# Codeberg, the only host that serves the pinned Goblins revision. A
+# connection either one drops installs nothing, and an attempt ended after
+# raco recorded the package is skipped by the next one, so an install is safe
+# to run again. The checks that end this script hold each package to its pin.
+install_pinned() {
+    local checksum="$1"
+    local package="$2"
+    glowcap_retry 3 timeout 300 raco pkg install --auto --batch --no-setup --skip-installed \
+        --checksum "${checksum}" \
+        "${package}"
+}
+
+install_pinned "${COMPILER_LIB_CHECKSUM}" compiler-lib
+install_pinned "${COMPILER_CHECKSUM}" compiler
 
 echo "installing Spritely Goblins ${GOBLINS_VERSION} into ${PLTUSERHOME}" >&2
-raco pkg install --auto --batch --no-setup \
-    --checksum "${UNIX_SOCKET_LIB_CHECKSUM}" \
-    unix-socket-lib
-raco pkg install --auto --batch --no-setup \
-    --checksum "${CRYPTO_LIB_CHECKSUM}" \
-    crypto-lib
-raco pkg install --auto --batch --no-setup \
-    --checksum "${CRYPTO_LIB_CHECKSUM}" \
-    crypto
-# Codeberg is the only host that serves this revision. A clone it drops
-# installs nothing, and an attempt ended after raco recorded the package is
-# skipped by the next one, so the same command is safe to run again.
-glowcap_retry 3 timeout 300 raco pkg install --auto --batch --no-setup --skip-installed \
-    --checksum "${GOBLINS_CHECKSUM}" \
-    "${GOBLINS_SOURCE}"
+install_pinned "${UNIX_SOCKET_LIB_CHECKSUM}" unix-socket-lib
+install_pinned "${CRYPTO_LIB_CHECKSUM}" crypto-lib
+install_pinned "${CRYPTO_LIB_CHECKSUM}" crypto
+install_pinned "${GOBLINS_CHECKSUM}" "${GOBLINS_SOURCE}"
 
 # The Racket relay (bindings/racket/relay.rkt, ADR-0033) serves WebSockets over
 # net/rfc6455; the pinned toolchain does not ship it, so add it for the
 # bindings-relay matrix's Racket row.
-raco pkg install --auto --batch --no-setup \
-    --checksum "${RFC6455_CHECKSUM}" \
-    rfc6455
+install_pinned "${RFC6455_CHECKSUM}" rfc6455
 
 user_pkgs_dir="$(racket --eval \
     '(begin (require setup/dirs) (display (path->string (find-user-pkgs-dir))))' \
