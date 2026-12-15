@@ -55,6 +55,9 @@ export interface DirView {
 	dmablePeers: ReadonlyMap<string, DirectoryMember>;
 	/** The exact nickname this workspace will ask for on reconstruction. */
 	requestedNick: string;
+	/** Whether the directory grants `requestedNick` exactly or a free name
+	 * built from it. */
+	requestedAllocation: "exact" | "automatic";
 	/** The nickname this live directory connection granted. */
 	nick: string;
 	slot: number;

@@ -122,6 +122,20 @@ impl<C> Sent<C> {
 		.await
 	}
 
+	/// Give up the command's receipt, as [`Command::release`] answers it: true
+	/// once the receipt holds nothing for this sender, and false while its
+	/// executor still runs. A receipt the session no longer holds, which
+	/// includes one that left the replay window, answers released.
+	pub(super) async fn release<D: Deadline + 'static>(&self) -> Result<bool, Error>
+	where
+		C: Borrow<Command<D>>,
+	{
+		Ok(match self.command.borrow().release().await? {
+			workspace::Release::Released | workspace::Release::Kept => true,
+			workspace::Release::Running => false,
+		})
+	}
+
 	/// Read from the answer recorded when the receipt left the replay window,
 	/// or else from the receipt by `live`. The receipt can leave while that
 	/// read is in flight, which refuses it, so a failed read checks for a

@@ -497,8 +497,12 @@ impl Intent {
 				return Err(InvalidIntent::Duplicate);
 			}
 		}
+		// One id names one membership, whatever its kind, so a retry of a row
+		// reaches only that row's worker.
 		for (i, conversation) in conversations.iter().enumerate() {
-			if conversations[..i].iter().any(|row| row.id() == conversation.id()) {
+			if conversations[..i].iter().any(|row| row.id() == conversation.id())
+				|| directories.iter().any(|row| &row.id == conversation.id())
+			{
 				return Err(InvalidIntent::Duplicate);
 			}
 			if !directories.iter().any(|row| &row.id == conversation.directory()) {

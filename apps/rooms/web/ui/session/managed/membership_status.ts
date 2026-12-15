@@ -10,8 +10,14 @@ import {
 	joinRefusalKeys,
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
-import { projectedError } from "../../../../lib/error_codes.ts";
-import { refusalText } from "../../../../lib/text/failure.ts";
+import { projectedError, roomsErrorIn } from "../../../../lib/error_codes.ts";
+import {
+	DIRECT_UNCERTAIN,
+	INVITATION_ENDED,
+	JOIN_UNCERTAIN,
+	REGISTRATION_UNCERTAIN,
+} from "../../../../lib/failure_data.ts";
+import { failureSaid, refusalText } from "../../../../lib/text/failure.ts";
 
 type Failure = { target: { kind: string; id: string }; reason: string; failure?: unknown };
 type MembershipStatus = { failures?: readonly Failure[]; sourceFailure?: string };
@@ -34,9 +40,14 @@ export function membershipStatus(
 	let previous = new Map<string, string>();
 	let feedback = new Map<string, ActionRefusal>();
 	let sourceFailure: string | undefined;
+	// Rooms whose join waits for the person, with the words each shows.
+	let waiting = new Map<string, string>();
+	let unopened = new Set<string>();
 	return (state) => {
 		const current = new Map<string, string>();
 		const nextFeedback = new Map<string, ActionRefusal>();
+		const nextWaiting = new Map<string, string>();
+		const nextUnopened = new Set<string>();
 		for (const failure of state.failures ?? []) {
 			const key = `${failure.target.kind}:${failure.target.id}`;
 			current.set(key, failure.reason);
@@ -62,17 +73,55 @@ export function membershipStatus(
 					}
 				}
 			}
+			const code = roomsErrorIn(error)?.code;
+			if (failure.target.kind === "room" && (code === JOIN_UNCERTAIN || code === INVITATION_ENDED)) {
+				// A join whose outcome is unknown, or whose invitation was spent,
+				// waits for the person, so the room says so instead of showing a
+				// join under way.
+				const room = store.convByPersistId(projection, failure.target.id);
+				if (room?.type === "room") {
+					const said = failureSaid(code);
+					nextWaiting.set(room.key, said);
+					store.setRoomMembership(projection, room.key, "unavailable", said);
+				}
+			}
+			if (failure.target.kind === "direct" && roomsErrorIn(error)?.code === DIRECT_UNCERTAIN) {
+				// An opening whose outcome is unknown waits for the reader, so the
+				// line offers its Reconnect.
+				const line = store.convByPersistId(projection, failure.target.id);
+				if (line?.type === "dm") {
+					nextUnopened.add(line.key);
+					if (line.openingUncertain !== true) store.put(projection, { ...line, openingUncertain: true });
+				}
+			}
 			if (failure.target.kind === "directory") {
 				const id = dirId(failure.target.id);
 				if (projection.get().dirs.has(id)) {
 					store.patchDir(projection, id, {
 						session: "disconnected",
-						statusText: refusal == null ? text.directoryUnavailable : refusalText(refusal),
+						statusText: refusal != null
+							? refusalText(refusal)
+							: roomsErrorIn(error)?.code === REGISTRATION_UNCERTAIN
+							? failureSaid(REGISTRATION_UNCERTAIN)
+							: text.directoryUnavailable,
 					});
 				}
 			}
 		}
 		previous = current;
+		for (const [key, said] of waiting) {
+			const room = store.getConv(projection, key);
+			const shown = room?.type === "room" && room.membership === "unavailable" && room.membershipIssue === said;
+			if (nextWaiting.get(key) !== said && shown) store.setRoomMembership(projection, key, "joining");
+		}
+		waiting = nextWaiting;
+		for (const key of unopened) {
+			const line = store.getConv(projection, key);
+			if (!nextUnopened.has(key) && line?.type === "dm" && line.openingUncertain === true) {
+				store.put(projection, { ...line, openingUncertain: undefined, reconnectAttempt: undefined });
+			}
+		}
+		unopened = nextUnopened;
 		for (const [action, owned] of feedback) {
 			if (!nextFeedback.has(action) && projection.get().actionRefusals.get(action) === owned) {
 				clearRefusal(projection, action);

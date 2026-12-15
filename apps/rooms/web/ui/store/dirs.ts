@@ -11,7 +11,15 @@ import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publicati
 import { sameName } from "../../../lib/limits.ts";
 import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../limits.ts";
 import type { PageProjection } from "./projection.ts";
+import { REGISTRATION_UNCERTAIN } from "../../../lib/failure_data.ts";
+import { failureSaid } from "../../../lib/text/failure.ts";
 
+/** Whether `dir`'s registration ended with an unknown outcome and waits for
+ * the person's Retry connection. The membership report marks it so
+ * (`membershipStatus`). */
+export function directoryRegistrationUncertain(dir: DirView): boolean {
+	return dir.session === "disconnected" && dir.statusText === failureSaid(REGISTRATION_UNCERTAIN);
+}
 /** Replace one directory's view, leaving every other directory alone. A patch
  * that changes no field writes nothing, so a snapshot that restates what the
  * store holds does not hand every subscriber a fresh map. */
@@ -49,6 +57,7 @@ export function openDir(projection: PageProjection, dir: DirId, address: string)
 		address,
 		slot,
 		requestedNick: "",
+		requestedAllocation: "exact",
 		nick: "",
 		reached: false,
 		liveRooms: new Map(),

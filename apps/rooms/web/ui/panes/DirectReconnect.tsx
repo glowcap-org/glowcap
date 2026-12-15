@@ -9,14 +9,19 @@ import { Said } from "../Said.tsx";
 import { TextLine } from "../TextLine.tsx";
 import { directPeerUnavailable, directReconnect, directReconnecting } from "../../../lib/text/conversation.ts";
 import type { DirectAttempt } from "./DirectReconnectPlaces.tsx";
+import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
+import { failureSaid } from "../../../lib/text/failure.ts";
 
-/** Whether `conv`'s closed line can be reconnected: the same registration is
- * reachable, and whether the reader may press. */
+/** Whether `conv`'s line can be reconnected, and whether the reader may
+ * press: a closed line whose same registration is reachable, or an opening
+ * whose outcome is unknown, which the session retries as it stands. */
 function useOffer(conv: DmConv): { available: boolean; offered: boolean } {
 	const permitted = useSessionPermission("interactWorkspace");
 	const peer = useRoomsState((state) => state.dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase()));
-	const available = conv.peerRegistrationId !== "" && peer?.registrationId === conv.peerRegistrationId;
-	return { available, offered: conv.line === "closed" && available && permitted };
+	const available = conv.openingUncertain === true ||
+		(conv.peerRegistrationId !== "" && peer?.registrationId === conv.peerRegistrationId);
+	const shown = conv.line === "closed" || conv.openingUncertain === true;
+	return { available, offered: shown && available && permitted };
 }
 
 /** The press itself, drawn the same in both places. */
@@ -44,9 +49,10 @@ export function DirectReconnectView(
 ) {
 	const { available, offered } = useOffer(conv);
 	if (send !== undefined) return offered ? <Press id="dmReconnectSend" attempt={attempt} /> : send;
-	if (conv.line !== "closed") return null;
+	if (conv.line !== "closed" && conv.openingUncertain !== true) return null;
 	return (
 		<div className="actions">
+			{conv.openingUncertain === true && <TextLine reveal>{failureSaid(DIRECT_UNCERTAIN)}</TextLine>}
 			{offered
 				? <Press id="dmReconnect" attempt={attempt} />
 				: !available && <TextLine reveal>{directPeerUnavailable}</TextLine>}

@@ -1,0 +1,245 @@
+// A join whose outcome is unknown waits for the person. The membership
+// worker's report turns the room's composer press into Retry joining, the
+// room's failure names that press, and pressing it asks the session to retry
+// that one room's join over the workspace link, whatever the room's privacy,
+// link, or seat.
+import "../support/match_media.ts";
+import { createElement as h, isValidElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { assert, assertEquals } from "@std/assert";
+import { fakeHandle } from "../support/managed_link.ts";
+import { snapshot, viewer } from "../support/managed_viewer.ts";
+import { initializeApplication } from "../support/application.ts";
+import { composerRestoreAccess, composerRetryJoining } from "../../lib/text/controls.ts";
+import { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../lib/failure_data.ts";
+import { failureSaid } from "../../lib/text/failure.ts";
+import {
+	recoveryLinkRevoked,
+	recoveryPrivateNeedsLink,
+	recoveryRestoring,
+	recoveryUseCurrent,
+} from "../../lib/text/settings.ts";
+import { attributes, pressState } from "../support/markup.ts";
+import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
+import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
+import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
+import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
+import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { followStartedJoin, type StartedJoin, useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
+import { RoomRecovery } from "../../web/ui/cards/RoomRecovery.tsx";
+import { CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { managedRoomActions } from "../../web/ui/session/managed/rooms.ts";
+import { membershipStatus } from "../../web/ui/session/managed/membership_status.ts";
+import { RoomsPage } from "../../web/ui/page.ts";
+import * as store from "../../web/ui/store.ts";
+import { dirId } from "../../web/ui/directory.ts";
+import { privateRoomPolicy } from "../../web/ui/room_policy.ts";
+await initializeApplication();
+
+const reason = "the membership admission's outcome is unknown";
+const uncertain = {
+	failures: [{
+		target: { kind: "room", id: "general-id" },
+		reason,
+		failure: { status: -12, reason, code: JOIN_UNCERTAIN, detail: reason },
+	}],
+};
+
+/** A page holding room `general`, public with no seat or private by
+ * invitation, and a session that records each join retry it is asked for. */
+async function opened(invited: boolean) {
+	const page = new RoomsPage();
+	const directory = dirId("directory");
+	store.openDir(page.projection, directory, "127.0.0.1:1");
+	const room = store.ensureRoom(page.projection, directory, "general", { persistId: "general-id" });
+	const held = snapshot();
+	held.intent.conversations.push({
+		kind: "room",
+		id: "general-id",
+		directory: "directory",
+		name: "general",
+		access: "access",
+		reconnect: "requested",
+		standing: null,
+		control: null,
+		draft: "",
+		...(invited ? { seat: "seat" } : {}),
+	});
+	const retried: string[] = [];
+	const session = viewer({
+		snapshot: () => Promise.resolve(held),
+		retryMembership: (id: string) => {
+			retried.push(id);
+			return Promise.resolve();
+		},
+	});
+	await session.readNow();
+	if (invited) store.setRoomPolicy(page.projection, room.key, privateRoomPolicy());
+	const journal: unknown[] = [];
+	const report = membershipStatus(page.projection, (_source, error) => journal.push(error));
+	const controller = fakeHandle<RoomsSessionController>({
+		recoverRoom: managedRoomActions(page, session).recoverRoom,
+	});
+	page.projection.api.getInitialState = page.projection.api.getState;
+	const current = () => {
+		const conv = store.getConv(page.projection, room.key);
+		assert(conv?.type === "room");
+		return conv;
+	};
+	/** Render `node` inside the page's providers and return its markup. */
+	const render = (node: ReactNode) =>
+		renderToStaticMarkup(
+			h(
+				RoomsProjectionProvider,
+				{ value: page.projection },
+				h(
+					RoomsBrowserProvider,
+					{ value: fakeHandle<RoomsBrowserController>({ toast() {} }) },
+					h(RoomsSessionProvider, { value: controller }, h(CommitmentProvider, null, node)),
+				),
+			),
+		);
+	/** The composer's send slot as the page shows it now. */
+	const press = () => {
+		const slot: { press: ReactNode } = { press: null };
+		function Slot() {
+			slot.press = useComposerReconnect(current(), "ada", true, { current: null });
+			return slot.press;
+		}
+		const markup = render(h(Slot));
+		const shown = slot.press;
+		assert(isValidElement<{ onPress: () => void; busy: boolean }>(shown));
+		return { markup, props: shown.props };
+	};
+	const settled = async (count: number) => {
+		for (let turn = 0; turn < 8 && retried.length < count; turn++) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		}
+	};
+	const close = async () => {
+		page.projection.dispose();
+		await session.close();
+	};
+	return { page, room, retried, journal, report, current, render, press, settled, close };
+}
+
+Deno.test("Retry joining after an unknown join outcome retries that room's join", async () => {
+	const opening = await opened(false);
+	try {
+		opening.report(uncertain);
+		assertEquals(opening.current().membership, "unavailable");
+		assertEquals(opening.current().membershipIssue, failureSaid(JOIN_UNCERTAIN));
+		assert(failureSaid(JOIN_UNCERTAIN).includes(composerRetryJoining), "the failure names the press");
+		const { markup, props } = opening.press();
+		assert(markup.includes(composerRetryJoining), markup);
+		assertEquals(props.busy, false, "a join that waits for the person is not under way");
+		props.onPress();
+		await opening.settled(1);
+		assertEquals(opening.retried, ["general-id"]);
+		// The room card says the failure beside its press, not that the saved
+		// link was revoked.
+		const card = opening.render(h(RoomRecovery, { conv: opening.current(), blocked: false }));
+		assert(card.includes(failureSaid(JOIN_UNCERTAIN)), card);
+		assert(!card.includes(recoveryLinkRevoked), card);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a private room entered by invitation retries its unknown join", async () => {
+	const opening = await opened(true);
+	try {
+		opening.report(uncertain);
+		const room = opening.current();
+		assert(room.held && room.linkToken == null, "a private room with no link");
+		const { markup, props } = opening.press();
+		assert(markup.includes(composerRetryJoining), markup);
+		assert(!markup.includes(composerRestoreAccess), markup);
+		props.onPress();
+		await opening.settled(1);
+		assertEquals(opening.retried, ["general-id"]);
+		// The room card's recovery press takes the same retry, though the row
+		// already asks to join.
+		const card = opening.render(h(RoomRecovery, { conv: room, blocked: false }));
+		assert(card.includes(composerRetryJoining), card);
+		assert(!/id="convcardRecoverRoom"[^>]*disabled/.test(card), card);
+		assert(card.includes(failureSaid(JOIN_UNCERTAIN)), card);
+		// The markup escapes the hint's apostrophe, so its first sentence stands
+		// for it.
+		assert(!card.includes(recoveryPrivateNeedsLink.split(".")[0]), card);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a retry that ends unknown again offers the press again", async () => {
+	const opening = await opened(false);
+	try {
+		let started: StartedJoin | null = null;
+		/** The composer's started join after the page takes a report. */
+		const follow = () => {
+			const room = opening.current();
+			const dirs = opening.page.projection.get().dirs;
+			started = followStartedJoin(started, room.key, store.roomJoiningNow(room, dirs), false);
+		};
+		for (const round of [1, 2]) {
+			opening.report(uncertain);
+			follow();
+			assertEquals(opening.journal.length, round, "each unknown outcome reaches the journal");
+			assertEquals(started, null, "the press is free once the retry ends unknown");
+			const { props } = opening.press();
+			assertEquals(props.busy, false);
+			props.onPress();
+			await opening.settled(round);
+			started = { room: opening.room.key, seen: false };
+			// The session reports the retry under way as it begins.
+			opening.report({ failures: [] });
+			assertEquals(opening.current().membership, "joining");
+			follow();
+			assertEquals(started, { room: opening.room.key, seen: true }, "the press follows the join");
+		}
+		assertEquals(opening.retried, ["general-id", "general-id"]);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a retried join on a spent invitation says to ask for a new one", async () => {
+	const opening = await opened(true);
+	const spent = "invitation-ended: this room invitation has ended";
+	try {
+		opening.report(uncertain);
+		opening.press().props.onPress();
+		await opening.settled(1);
+		opening.report({
+			failures: [{
+				target: { kind: "room", id: "general-id" },
+				reason: spent,
+				failure: { status: -12, reason: spent, code: INVITATION_ENDED, detail: spent },
+			}],
+		});
+		const room = opening.current();
+		assertEquals(room.membership, "unavailable", "the join is not under way");
+		assertEquals(room.membershipIssue, failureSaid(INVITATION_ENDED));
+		assert(failureSaid(INVITATION_ENDED).includes("new one"), "the words say what to do next");
+		assert(!store.roomJoinUncertain(room), "the room offers no retry of a spent invitation");
+		// The composer offers Restore access, which opens the room card, and
+		// nothing waits.
+		const { markup, props } = opening.press();
+		assert(markup.includes(composerRestoreAccess), markup);
+		assertEquals(props.busy, false, "a spent invitation is not a join under way");
+		// The card says what happened and takes a new link, with nothing busy.
+		const card = opening.render(h(RoomRecovery, { conv: room, blocked: false }));
+		assert(card.includes(failureSaid(INVITATION_ENDED)), card);
+		assert(!card.includes(recoveryPrivateNeedsLink.split(".")[0]), card);
+		assert(!card.includes(composerRetryJoining) && !card.includes(recoveryRestoring), card);
+		assert(card.includes(recoveryUseCurrent), card);
+		assert(!attributes(card, "convcardRecoveryLink").has("disabled"), "the link field takes a new link");
+		assertEquals(pressState(card, "convcardRecoverRoom"), "disabled", "until a link is typed");
+		// The failure clearing leaves the room to its join again.
+		opening.report({ failures: [] });
+		assertEquals(opening.current().membership, "joining");
+	} finally {
+		await opening.close();
+	}
+});

@@ -301,6 +301,9 @@ export type Conv =
 		line: DmLine;
 		/** The reconnect press for this closing, shared by the banner and composer. */
 		reconnectAttempt?: { readonly busy: boolean; readonly why: string };
+		/** The session's opening of this line ended with an unknown outcome,
+		 * so it waits for the reader's Reconnect (`membershipStatus`). */
+		openingUncertain?: boolean;
 	})
 	| (ConvBase & { type: "directory" });
 

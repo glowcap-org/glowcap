@@ -45,6 +45,9 @@ Releases before 0.1.7 are in the
 - A Rooms change that stays within your own session, such as choosing a directory or setting your standing, finishes once the session commits it. The page could report `The change went through, but its result still needs recovery.` when the session's list of recent changes was full.
 - A room keeps taking your standing and profile changes when your session runs many commands at once. A direct conversation opened meanwhile still becomes ready. Each could stop with `unknown effect` instead, and a room then missed every later change.
 - A Rooms change whose record left the session no longer reports `This change already finished in another window.` or leaves its message waiting. Its message, edit, take-back, or recovery card says it went through when the page saw the commit, and otherwise that it may not have.
+- A room whose standing or profile change ended with an unknown outcome stopped taking later changes, and enough such rooms refused new posts. The change is now sent again once the room answers, with a growing gap while the room keeps stalling.
+- A room join, directory registration, or direct conversation whose outcome was unknown stayed on **Joining…** or connecting forever. It now says so and waits for **Retry joining**, **Retry connection**, or **Reconnect**.
+- A room invitation that was already used or has ended said the room was not open, or left its card restoring. It now says so and takes a new invitation or link.
 - A setting a member changes in a Rooms bot's session while the agent's idle process closes starts the agent again and makes the change, where the change did nothing and the bot answered `The agent did not confirm whether the setting changed.`
 - On a phone, the Rooms header stays in place while the room list is open.
 - The animated background on the site and in Rooms rests behind a modal dialog and takes no pointer input through it.

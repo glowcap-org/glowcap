@@ -110,6 +110,7 @@ Deno.test("a row with no conversation behind it stays in view either way", () =>
 		liveRooms: new Map(),
 		dmablePeers: new Map(),
 		requestedNick: "alice",
+		requestedAllocation: "exact",
 		nick: "alice",
 		slot: 0,
 		reached: true,

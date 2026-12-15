@@ -25,59 +25,72 @@ impl Deadline for Platform {
 #[tokio::test]
 async fn explicit_retry_does_not_restart_ready_pending_or_retiring_workers() {
 	rooms_testing::local_set::run(async {
-		let budget = Rc::new(supervision::Budget::default());
-		let mut memberships = Memberships::default();
-		let mut retries = Vec::new();
-		for (id, state) in ["ready", "failed", "pending", "retiring"].into_iter().enumerate() {
-			let membership =
-				supervision::spawn(&Platform, &budget, state.into(), None, move |mut signals| async move {
-					match state {
-						"ready" => {
-							signals.ready.send_replace(Some(Ok(())));
+		// The session's retry and the person's retry of one row id, whatever
+		// its kind, each reach only the failed worker.
+		for person in [false, true] {
+			let budget = Rc::new(supervision::Budget::default());
+			let mut memberships = Memberships::default();
+			let mut retries = Vec::new();
+			for (id, state) in ["ready", "failed", "pending", "retiring"].into_iter().enumerate() {
+				let membership =
+					supervision::spawn(&Platform, &budget, state.into(), None, move |mut signals| async move {
+						match state {
+							"ready" => {
+								signals.ready.send_replace(Some(Ok(())));
+							}
+							"failed" => {
+								signals.ready.send_replace(Some(Err(Error::admission(
+									rooms_application::admission::Refusal::Throttled {
+										class: rooms_application::admission::Class::Join,
+										retry_ms: 60000,
+									},
+									None,
+								))));
+							}
+							"retiring" => {
+								signals
+									.finished
+									.send_replace(Some(Err(Error::uncertain("cleanup pending"))));
+							}
+							_ => {}
 						}
-						"failed" => {
-							signals.ready.send_replace(Some(Err(Error::admission(
-								rooms_application::admission::Refusal::Throttled {
-									class: rooms_application::admission::Class::Join,
-									retry_ms: 60000,
-								},
-								None,
-							))));
-						}
-						"retiring" => {
-							signals
-								.finished
-								.send_replace(Some(Err(Error::uncertain("cleanup pending"))));
-						}
-						_ => {}
-					}
-					let _ = signals.stopping.changed().await;
-					Ok(())
-				});
-			retries.push(membership.retry_signal().subscribe());
-			let field = NonZeroU64::new(id as u64 + 1).unwrap();
-			memberships.entries.insert(
-				MembershipTarget::Direct(state.into()),
-				Entry {
-					origin: Origin::Direct {
-						directory: rooms_application::fields::Text::new("directory".into()).unwrap(),
-						peer: rooms_application::fields::Text::new(state.into()).unwrap(),
-						access: None,
-						introduction: None,
-						source: custody::FieldKey::new(field, field),
+						let _ = signals.stopping.changed().await;
+						Ok(())
+					});
+				retries.push(membership.retry_signal().subscribe());
+				let field = NonZeroU64::new(id as u64 + 1).unwrap();
+				memberships.entries.insert(
+					MembershipTarget::Direct(state.into()),
+					Entry {
+						origin: Origin::Direct {
+							directory: rooms_application::fields::Text::new("directory".into()).unwrap(),
+							peer: rooms_application::fields::Text::new(state.into()).unwrap(),
+							access: None,
+							introduction: None,
+							source: custody::FieldKey::new(field, field),
+						},
+						worker: Worker::Running(membership),
 					},
-					worker: Worker::Running(membership),
-				},
-			);
+				);
+			}
+			tokio::task::yield_now().await;
+			if person {
+				for (index, id) in ["ready", "failed", "pending", "retiring", "absent"]
+					.into_iter()
+					.enumerate()
+				{
+					assert_eq!(memberships.retry(id), index == 1, "{id}");
+				}
+			} else {
+				memberships.retry_failed();
+			}
+			for (index, retry) in retries.iter().enumerate() {
+				assert_eq!(*retry.borrow(), u64::from(index == 1), "wrong worker received retry");
+			}
+			drop(memberships);
+			tokio::task::yield_now().await;
+			assert_eq!(budget.active(), 0, "fixture workers must finish their owned cleanup");
 		}
-		tokio::task::yield_now().await;
-		memberships.retry_failed();
-		for (index, retry) in retries.iter().enumerate() {
-			assert_eq!(*retry.borrow(), u64::from(index == 1), "wrong worker received retry");
-		}
-		drop(memberships);
-		tokio::task::yield_now().await;
-		assert_eq!(budget.active(), 0, "fixture workers must finish their owned cleanup");
 	})
 	.await;
 }

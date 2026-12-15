@@ -6,6 +6,7 @@ use glowcap::{
 	Argument, Ref, Result,
 	loam::{Call, Delivery, Invocation, ReadInterface, ReadMethod, ReferenceRequest, Requirement},
 };
+pub(super) use rooms::workspace_id;
 use rooms_application::{
 	archive::{blobs::admission, protocol},
 	content::{

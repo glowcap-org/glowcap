@@ -21,9 +21,10 @@ import { actionRefusal } from "../error_text.ts";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import type { RoomConv } from "../conversation.ts";
+import { roomInvitationEnded, roomJoinUncertain } from "../store/rooms.ts";
 import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
 import { Said } from "../Said.tsx";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { composerRetryJoining, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 
@@ -33,7 +34,12 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	const [recovering, setRecovering] = useState(false);
 	const [said, setSaid] = useState("");
 	const commit = useCommitSettling();
-	const pending = recovering || conv.reconnect === "requested";
+	// A row that asks to join is under way, unless its join waits for this
+	// card: one whose outcome is unknown is retried as it stands, and one whose
+	// invitation was spent takes a new link.
+	const uncertain = roomJoinUncertain(conv);
+	const waiting = uncertain || roomInvitationEnded(conv);
+	const pending = recovering || (conv.reconnect === "requested" && !waiting);
 	useChangeGroup(`room-recovery:${conv.key}`, {
 		dirty: link !== "",
 		discard: () => {
@@ -61,7 +67,9 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 			<h3 className="well-title overline" id="convcardRecoveryTitle">{roomRecoveryTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="convcardRecoveryTitle">
 				<p className="hint">
-					{conv.held
+					{waiting
+						? conv.membershipIssue
+						: conv.held
 						? conv.linkToken == null ? recoveryPrivateNeedsLink : recoveryPrivateRetry
 						: conv.reconnect != null
 						? recoveryLinkRevoked
@@ -90,11 +98,13 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 					<Button
 						id="convcardRecoverRoom"
 						busy={pending}
-						disabled={blocked || (conv.held && conv.linkToken == null && link.trim() === "")}
+						disabled={blocked || (!uncertain && conv.held && conv.linkToken == null && link.trim() === "")}
 						onClick={recover}
 					>
 						{pending
 							? recoveryRestoring
+							: uncertain && link.trim() === ""
+							? composerRetryJoining
 							: conv.held
 							? link.trim() === "" && conv.linkToken != null ? recoveryRetrySaved : recoveryUseCurrent
 							: recoveryRejoinByName}

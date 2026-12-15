@@ -176,7 +176,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 								return Ok(());
 							}
 						} else if let Some(advice) = advice {
-							if !self.retry_after(advice).await? {
+							if !self.retry_after(advice.retry_ms).await? {
 								return Ok(());
 							}
 						} else {
@@ -193,16 +193,39 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							return Ok(());
 						}
 					}
-					_ => {
-						if !self
-							.failed(Error::uncertain(
-								"Membership requires explicit resolution of its original receipt",
-							))
-							.await?
-						{
-							return Ok(());
+					_ => match self.release(&sent).await? {
+						None => return Ok(()),
+						Some(false) => {}
+						Some(true) => {
+							// Joining again replaces the person's seat and can spend
+							// a one-use invitation, so only their explicit retry
+							// sends a fresh admission. This failure stands, so no
+							// automatic wake retries it. The wait gives up its startup
+							// place so other memberships start meanwhile.
+							drop(sent);
+							use rooms_application::failure::FailureCode;
+							self.ready.send_replace(Some(Err(Error::coded(
+								match target {
+									Target::Room { .. } => FailureCode::JoinUncertain,
+									Target::Directory { .. } => FailureCode::RegistrationUncertain,
+									Target::Direct => FailureCode::DirectUncertain,
+								},
+								"the membership admission's outcome is unknown",
+							))));
+							drop(permit);
+							if !self.retry_wait().await? {
+								return Ok(());
+							}
+							permit = Permit::resume(&budget).await;
+							if !self.retry_selection_current().await? {
+								return Ok(());
+							}
+							attempt += 1;
+							admission = format!("{operation}:{attempt}");
+							self.ready.send_replace(None);
+							continue 'admission;
 						}
-					}
+					},
 				}
 			}
 		};

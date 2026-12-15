@@ -355,6 +355,17 @@ fn workspace() {
 			Err(expected)
 		);
 	}
+	// One id names one membership, so a conversation may not take its
+	// directory's id.
+	let mut shared = fixture();
+	shared["conversations"][0]["id"] = json!("directory");
+	shared["active"] = json!("directory");
+	assert_eq!(
+		workspace::Intent::decode(&shared.to_string())
+			.unwrap()
+			.validate(&custody),
+		Err(workspace::InvalidIntent::Duplicate)
+	);
 	for (field, value) in [
 		("version", json!(2)),
 		("grant", json!("bearer")),

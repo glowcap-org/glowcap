@@ -39,7 +39,7 @@ pub struct Membership<P: Tasks> {
 }
 impl<P: Tasks> Membership<P> {
 	pub(super) fn retry_retirement(&self) -> bool {
-		if self.active.get() && self.ended.borrow().is_some() {
+		if self.active.get() && matches!(*self.ended.borrow(), Some(Err(_))) {
 			self.request_close();
 			true
 		} else {
@@ -73,7 +73,9 @@ impl<P: Tasks> Membership<P> {
 		}
 	}
 	/// Retry the retained stage, including an acquisition with a lost reply.
-	/// A committed or unknown effect is observed, never sent as a fresh command.
+	/// A committed effect is observed, never sent as a fresh command. An
+	/// admission whose outcome is unknown has given up its receipt, and the
+	/// retry sends a fresh admission.
 	pub fn retry(&self) {
 		if self.ended.borrow().is_some() || *self.stop.borrow() {
 			return;
@@ -91,8 +93,10 @@ impl<P: Tasks> Membership<P> {
 		self.request_close();
 		self.ended().await
 	}
+	/// A worker whose cleanup failed tries it again. One that has ended keeps
+	/// its result while its task gives up a pending receipt.
 	pub(super) fn request_close(&self) {
-		if self.active.get() {
+		if self.active.get() && matches!(*self.ended.borrow(), Some(Err(_)) | None) {
 			self.ended.send_replace(None);
 		}
 		self.stop.send_replace(true);
@@ -302,8 +306,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		};
 		let profile_updates = profile.as_ref().map(|profile| profile.updates.subscribe());
 		let advertised = profile.as_ref().map(|profile| profile.updates.clone());
+		let (delivered, heard) = watch::channel(0u64);
 		let mut inbox = self
 			.open_inbox(selected.clone(), move |verb, args, delivering, origin| {
+				delivered.send_modify(|count| *count = count.wrapping_add(1));
 				let result = receive(verb, args, delivering, origin)?;
 				if let Some(updates) = &advertised {
 					profile::notice(updates, verb, args);
@@ -391,7 +397,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					submission: None,
 					preferences: preferences::Preferences::default(),
 					profile_updates,
+					heard,
 					rate_retry: rate_retry::Window::new(&operation),
+					resends: rate_retry::Paced::new(&operation),
 				};
 				let mut cancellation = worker.stopping.clone();
 				let retirement = worker.retirement.clone();
@@ -410,9 +418,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					},
 					outcome = worker.run(installation, source, &target, &operation, permit, startup_budget) => outcome,
 				};
-				// The run reads no receipt after it ends, so its wait on a pending
-				// preference's receipt ends here rather than with the worker.
-				worker.preferences.abandon();
 				// Keep the directory carrier through retirement of any
 				// admission still owned by the worker after this select.
 				if worker.ready.borrow().is_none() {
@@ -434,7 +439,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 							&& worker.submission.is_none()
 							&& !worker.connection_expiry_pending)
 					{
-						return crate::cleanup::combine(outcome, closed);
+						// The close ends here for whoever asked for it. This task
+						// then gives up the pending preference's receipt, which can
+						// wait for its executor, so no close waits on that run.
+						let ended = crate::cleanup::combine(outcome, closed);
+						finished.send_replace(Some(ended.clone()));
+						worker.release_abandoned().await;
+						return ended;
 					}
 					// Requests arriving during this attempt receive its result.
 					// Consume them before publishing failure so an abandoned view
@@ -482,6 +493,11 @@ struct Worker<P: Tasks> {
 	submission: Option<rooms_glowcap::client::workspace::Submission>,
 	preferences: preferences::Preferences<P>,
 	profile_updates: Option<watch::Receiver<bool>>,
+	/// Counts every call the room delivers to this membership's inbox, the
+	/// evidence that the room answers again.
+	heard: watch::Receiver<u64>,
+	/// Paces resends that a room's delivery starts.
+	resends: rate_retry::Paced,
 	rate_retry: rate_retry::Window,
 }
 impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
@@ -539,11 +555,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		}
 		Ok(self.selection_holds().await? && !*self.stopping.borrow())
 	}
-	async fn retry_after(&mut self, advice: rooms_application::admission::RetryAdvice) -> Result<bool> {
+	/// Wait at least `retry_ms` within the worker's finite automatic window,
+	/// then go on if the selection still holds.
+	async fn retry_after(&mut self, retry_ms: u64) -> Result<bool> {
 		// A retry requested during an automatic cooldown cannot accumulate into
 		// another window after exhaustion. Only a later explicit request resets it.
 		self.retrying.borrow_and_update();
-		let proceed = match self.rate_retry.delay(advice, self.platform.monotonic_millis()) {
+		let proceed = match self.rate_retry.delay(retry_ms, self.platform.monotonic_millis()) {
 			Some(delay) => rate_retry::wait(&self.platform, &mut self.stopping, delay).await,
 			None => {
 				// Exhaustion retains the exact worker and diagnostic. Ordinary
@@ -570,7 +588,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		let retry = failure.admission_retry();
 		self.ready.send_replace(Some(Err(failure)));
 		if let Some(retry) = retry {
-			return self.retry_after(retry).await;
+			return self.retry_after(retry.retry_ms).await;
 		}
 		let changed = self.changed().await?;
 		if changed {

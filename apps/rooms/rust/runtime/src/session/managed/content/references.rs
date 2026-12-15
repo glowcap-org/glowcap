@@ -32,6 +32,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				| "activity-reader"
 				| "activity-file"
 				| "resynchronize-discovery"
+				| "retry-membership"
 				| rooms_glowcap::live::HOSTING
 				| rooms_glowcap::live::FOLLOWING
 				| rooms_glowcap::live::CALLING

@@ -3,6 +3,7 @@
 
 import type { Conv, Standing } from "./conversation.ts";
 import type { DirId, DirView } from "./directory.ts";
+import type { JoinNicknameIntent } from "./controller/session.ts";
 import { nicknameAvailability, type OwnNick, roomAuthorityToken } from "./application.ts";
 
 export interface JoinNickTarget {
@@ -107,6 +108,13 @@ export function joinNickAvailability(
 	// collision folding and suffix policy; this adapter only selects which live
 	// directory and room evidence describes the aimed destination.
 	return nicknameAvailability(nick, ownNick, directoryNames, rosterNames);
+}
+
+/** The nickname choice `dir` holds, which Retry connection asks for again. */
+export function heldNickname(dir: DirView): JoinNicknameIntent {
+	return dir.requestedAllocation === "automatic"
+		? { kind: "automatic", base: dir.requestedNick }
+		: { kind: "exact", name: dir.requestedNick };
 }
 
 /** This tab's own name on a directory, granted or still pending. */

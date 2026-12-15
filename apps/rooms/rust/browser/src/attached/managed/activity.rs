@@ -147,6 +147,22 @@ fn target_data(target: &MembershipTarget) -> serde_json::Value {
 }
 #[wasm_bindgen]
 impl RoomsManagedWorkspace {
+	/// Retry the membership of row `id`, which this session holds, after it
+	/// failed: a room's join, a directory's registration, or a direct
+	/// conversation's opening. Only a viewer who can interact with the
+	/// workspace asks, because each is the person's act.
+	#[wasm_bindgen(js_name = retryMembership)]
+	pub fn retry_membership(&self, id: js_sys::JsString) -> js_sys::Promise {
+		let id = match scalar(id, rooms_application::content::session::workspace::MAX_ID_UNITS) {
+			Ok(id) => id,
+			Err(error) => return rejected(error),
+		};
+		let workspace = self.workspace.clone();
+		self.driver.submit(id.len(), move |_| async move {
+			workspace.retry_membership(&id).await.map_err(RuntimeError::from)?;
+			Ok(JsValue::UNDEFINED)
+		})
+	}
 	#[wasm_bindgen(js_name = activityReader)]
 	pub fn activity_reader(&self) -> js_sys::Promise {
 		let workspace = self.workspace.clone();

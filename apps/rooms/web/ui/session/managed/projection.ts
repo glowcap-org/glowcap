@@ -232,6 +232,7 @@ export class ManagedProjection {
 			const connectionPatch = resolveDirectoryConnectionStatus(row, held);
 			store.patchDir(projection, id, {
 				requestedNick: row.nick,
+				requestedAllocation: row.nickAllocation,
 				nick: row.assignedNick ?? "",
 				standing: this.#session.effects.standing("setDirectoryStanding", row.id, row.standing),
 				...connectionPatch,

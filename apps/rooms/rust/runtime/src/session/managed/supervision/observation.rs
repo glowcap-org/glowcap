@@ -1,5 +1,13 @@
 //! Shared wake progress, exact source checks and membership shutdown barriers.
 use super::*;
+use crate::session::managed::awaited::Sent;
+use rooms_glowcap::client::workspace::Command;
+use std::borrow::Borrow;
+
+/// How long a worker that ends waits to give up its pending preference's
+/// receipt: one run of its executor, then one release request.
+const RELEASE_BOUND_MS: u64 = rooms_application::content::session::effects::RUNNING_BOUND_MS
+	+ rooms_application::room::authority::REQUEST_TIMEOUT_MS;
 
 impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 	pub(super) async fn cleanup(&mut self) -> Result<()> {
@@ -63,10 +71,30 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		if *self.stopping.borrow() {
 			return Ok(false);
 		}
+		// A delivery from the room wakes the worker only while a preference
+		// waits for that evidence, so room traffic costs nothing otherwise.
+		let unconfirmed = self.preferences.unconfirmed();
 		let result = tokio::select! {
 		biased;
 		_ = self.stopping.changed() => return Ok(false),
-		_ = self.retrying.changed() => { self.changes.retry(); return Ok(true); },
+		_ = self.retrying.changed() => {
+			self.resends.reset();
+			self.preferences.resend_unconfirmed();
+			self.changes.retry();
+			return Ok(true);
+		},
+		_ = async {
+			if !unconfirmed || self.heard.changed().await.is_err() {
+				std::future::pending::<()>().await;
+			}
+		} => {
+			// A busy room that keeps losing the change is sent it again once
+			// the gap since the last loss has passed.
+			if self.resends.admits(self.platform.monotonic_millis()) {
+				self.preferences.resend_unconfirmed();
+			}
+			Ok(())
+		},
 		_ = async {
 			match &mut self.profile_updates {
 				Some(updates) => { let _closed = updates.changed().await; }
@@ -103,6 +131,47 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			self.ready.send_replace(before);
 		}
 		Ok(true)
+	}
+	/// Give up the receipt of `sent`, whose outcome reads unknown, so it holds
+	/// no place in the session's request list. `Some(true)` once it is
+	/// released. `Some(false)` when its executor still runs, after the next
+	/// change, so the caller reads its status again as for a pending command.
+	/// A failed release is published and asked again after the next change or
+	/// retry. None when the worker stops.
+	pub(super) async fn release<C: Borrow<Command<P>>>(&mut self, sent: &Sent<C>) -> Result<Option<bool>> {
+		let Some(released) = self
+			.stage(|| async { sent.release().await.map_err(Error::from) })
+			.await?
+		else {
+			return Ok(None);
+		};
+		if released {
+			return Ok(Some(true));
+		}
+		Ok(self.changed().await?.then_some(false))
+	}
+	/// Give up the pending preference's receipt as this worker ends, so a
+	/// command that never settles holds no place in the session's request
+	/// list. A running executor settles or pauses within the run bound, so the
+	/// release waits on the receipt and asks again, within that bound and one
+	/// request after it.
+	pub(super) async fn release_abandoned(&mut self) {
+		let Some(sent) = self.preferences.abandon() else {
+			return;
+		};
+		// tolerant: a release the session refuses, which includes every
+		// release while the session itself closes, leaves the receipt
+		// unresolved, and it keeps one place in the session's request list
+		// until its source releases it.
+		let _released = self
+			.platform
+			.within(RELEASE_BOUND_MS, async {
+				while !sent.release().await? {
+					sent.command().receive().await?;
+				}
+				Ok::<(), rooms_glowcap::client::Error>(())
+			})
+			.await;
 	}
 	pub(super) async fn retry_wait(&mut self) -> Result<bool> {
 		tokio::select! {

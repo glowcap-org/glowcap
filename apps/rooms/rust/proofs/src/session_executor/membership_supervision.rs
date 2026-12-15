@@ -156,6 +156,14 @@ pub(super) async fn run() {
 							held: status_held.clone(),
 						});
 					}
+					let standing_armed = Rc::new(Cell::new(false));
+					if options == 3 {
+						content.content = Box::new(super::membership_standing::HoldStanding {
+							inner: content.content,
+							platform: platform.clone(),
+							armed: standing_armed.clone(),
+						});
+					}
 					if options == 5 {
 						content.content = Box::new(HoldExecution {
 							inner: content.content,
@@ -178,7 +186,10 @@ pub(super) async fn run() {
 						});
 					}
 					let mut attachment = store.attach(&host, vec![content, upstream]).unwrap();
-					environment::start_live(&attachment, None, 64).await;
+					// The stalled rooms proof joins eight rooms at once, and their
+					// seats, inboxes, and callbacks are live references. A capacity
+					// of 96 joins only four of them.
+					environment::start_live(&attachment, None, 128).await;
 					let (root, root_control) = environment::restore(&attachment, resource).await;
 					owner.bind(root, root_control.clone()).unwrap();
 					owner.initialize().await.unwrap();
@@ -292,8 +303,11 @@ pub(super) async fn run() {
 					// The wait a refused join sits out runs on a clock this scenario
 					// moves, so its retry waits on no timer.
 					let cooldown = tokio::sync::watch::channel(0u64).0;
-					if options == 8 {
+					if options == 6 || options == 8 {
 						*platform.clock_ms.borrow_mut() = Some(cooldown.clone());
+					}
+					if options == 7 {
+						host.send(&held[0], "break-next-joins", &[1i64.into()]).await.unwrap();
 					}
 					let mut live = if options == 7 {
 						owner
@@ -369,13 +383,43 @@ pub(super) async fn run() {
 						return;
 					}
 					if options == 6 {
-						assert!(live.ready().await.is_err());
+						// An admission whose outcome is unknown gives up its receipt
+						// and waits for the person, because joining again replaces
+						// the seat. Only an explicit retry sends a fresh admission.
+						let workspace = Workspace::local(host.clone(), platform.clone(), source.clone());
+						for joined in 1..=2 {
+							let failure = live.ready().await.unwrap_err();
+							assert!(failure.to_string().contains("join-uncertain"), "{failure}");
+							// Pass every retry window, so only a timer could admit again.
+							cooldown.send_modify(|now| *now += 600_000);
+							assert!(
+								environment::stays_still(|| joins.get() != joined).await,
+								"an unknown admission waits for retry"
+							);
+							assert!(
+								workspace.held_effects().await.unwrap().is_empty(),
+								"the unknown admission keeps its place"
+							);
+							if joined == 1 {
+								live.retry();
+								assert!(
+									environment::within(2_000, async {
+										while joins.get() == 1 {
+											environment::yield_turn().await;
+										}
+									})
+									.await
+									.is_some(),
+									"retry did not admit again"
+								);
+							}
+						}
 						for _ in 0..2 {
 							assert!(live.close().await.is_err());
 							assert!(live.is_active(), "uncertainty retains actual worker custody");
 							owner.resume_pending().unwrap();
 						}
-						assert_eq!(joins.get(), 1, "unknown receipt cannot redispatch");
+						assert_eq!(joins.get(), 2, "only the person's retry admits again");
 						assert_eq!(retirements.get(), 0, "unknown result cannot invent a target");
 						assert!(owner.close().await.is_err());
 						// Test teardown abandons the whole host incarnation. Production
@@ -392,8 +436,14 @@ pub(super) async fn run() {
 						return;
 					}
 					if options == 7 {
-						live.ready().await.unwrap();
+						// A registration whose outcome is unknown says so in its own
+						// words and waits for the person's retry.
+						let failure = live.ready().await.unwrap_err();
+						assert!(failure.to_string().contains("registration-uncertain"), "{failure}");
 						assert_eq!(joins.get(), 1);
+						live.retry();
+						live.ready().await.unwrap();
+						assert_eq!(joins.get(), 2);
 						live.close().await.unwrap();
 						live.close().await.unwrap();
 						assert_eq!(retirements.get(), 1, "directory cleanup selects its returned name");
@@ -454,20 +504,34 @@ pub(super) async fn run() {
 						.await
 						.unwrap()
 						.remove(0);
+					// Each standing and profile proof counts the notices it delivers.
+					let mut notices = 0;
 					if options == 0 {
 						super::membership_standing::run(&host, &owner, &workspace, &held[1], &control).await;
+						notices += super::membership_standing::broken(
+							&host, &workspace, &held[1], &callback, &platform, &live,
+						)
+						.await;
+						super::membership_standing::busy(&host, &workspace, &held[1], &callback, &platform).await;
 						super::activity::run(&host, &owner, &platform, &source, &control, &callback).await;
-						super::membership_standing::profile(&host, &owner, &workspace, &held[1], &callback, &live)
-							.await;
+						// The busy proof delivered four.
+						notices += 4 + super::membership_standing::profile(
+							&host, &owner, &workspace, &held[1], &callback, &live,
+						)
+						.await;
 						super::awaited_receipts::standing(&host, &workspace, &held[1], &status_held).await;
+						super::membership_standing::stalled(&host, &workspace, &held[1], &platform, &live).await;
+						notices +=
+							super::membership_standing::stalls_twice(&host, &workspace, &held[1], &callback, &platform)
+								.await;
 					}
 					host.send(&callback, "notify", &[]).await.unwrap();
-					assert_eq!(received.get(), 1);
+					assert_eq!(received.get(), notices + 1);
 					publication_results::lifecycle(&host, &control, "pause").await;
 					assert!(host.send(&callback, "notify", &[]).await.is_err());
 					publication_results::lifecycle(&host, &control, "resume").await;
 					host.send(&callback, "notify", &[]).await.unwrap();
-					assert_eq!(received.get(), 2);
+					assert_eq!(received.get(), notices + 2);
 					if options == 4 {
 						publication_results::lifecycle(&host, &control, "revoke").await;
 						assert!(
@@ -513,11 +577,22 @@ pub(super) async fn run() {
 							environment::yield_turn().await;
 						}
 					} else {
+						if options == 3 {
+							super::membership_standing::closed_while_running(
+								&workspace,
+								&platform,
+								&mut live,
+								&standing_armed,
+							)
+							.await;
+						}
 						live.close().await.unwrap();
 						live.close().await.unwrap();
 						assert_eq!(retirements.get(), 1, "repeated close retires one exact seat");
 						super::membership_coordination::run(&host, &owner, &source, &platform, &joins).await;
 						super::workspace_supervision::run(&host, &owner, &source, &platform, &joins).await;
+						super::room_join_retry::run(&host, &owner, &source, &platform, &held[0], &joins).await;
+						super::stalled_rooms::run(&host, &owner, &source, &platform, &joins).await;
 						let latest = workspace.snapshot().await.unwrap();
 						let session::workspace::Conversation::Room(row) = &latest.intent.conversations.as_slice()[1]
 						else {
@@ -550,7 +625,7 @@ pub(super) async fn run() {
 						}
 					}
 					assert!(host.send(&callback, "notify", &[]).await.is_err());
-					assert_eq!(joins.get(), if options == 3 { 10 } else { 1 });
+					assert_eq!(joins.get(), if options == 3 { 28 } else { 1 });
 					owner.close().await.unwrap();
 					attachment.close().await.unwrap();
 					host.close(PendingWork::Cancel).await.unwrap();

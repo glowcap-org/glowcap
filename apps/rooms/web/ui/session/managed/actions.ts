@@ -83,6 +83,7 @@ function roomEnteredAfter(after: Committed, uri: string, staged: string): Promis
 export class ManagedActions {
 	readonly #session: ActionSession;
 	readonly #held: HeldAcquisitions;
+	readonly #link: LinkPort;
 	readonly #gestures = new Map<string, Gesture<unknown>>();
 	/** The room each room-link acquisition's completion found, or null when
 	 * the session could not be read. */
@@ -94,6 +95,7 @@ export class ManagedActions {
 	#importing: Promise<void> | null = null;
 	constructor(session: ActionSession, link: LinkPort) {
 		this.#session = session;
+		this.#link = link;
 		this.#held = new HeldAcquisitions(session, link, (id, committed) => {
 			if (committed && id.startsWith("arrival:")) this.#receivedArrival = id;
 			if (id === "workspace-import" && this.#importing == null) this.#importState = null;
@@ -119,6 +121,13 @@ export class ManagedActions {
 	}
 	relink(report: (source: string, error: unknown) => void): void {
 		this.#held.relink(report);
+	}
+	/** Ask the session to retry the membership of row `id` after it failed:
+	 * a room's join, a directory's registration, or a direct conversation's
+	 * opening. The session refuses an id it does not hold, and every other
+	 * membership keeps waiting for its own retry. */
+	retryMembership(id: string): Promise<void> {
+		return this.#link.over((link) => link.workspace.retryMembership(id));
 	}
 	recoverAcquisition(id: string): Promise<void> {
 		return this.#held.recover(id);

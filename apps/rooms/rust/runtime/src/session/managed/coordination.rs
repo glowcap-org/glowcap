@@ -288,6 +288,41 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 			}
 		});
 	}
+	/// The person's retry for the membership of row `id`. A valid intent gives
+	/// each id to one row, directory or conversation, so at most one target
+	/// here holds it. A refused start is dropped so the next reconciliation starts it again,
+	/// and a failed worker retries in place. Every other membership keeps
+	/// waiting for its own retry. Returns whether the membership left its
+	/// failure.
+	pub(super) fn retry(&mut self, id: &str) -> bool {
+		let mut retried = false;
+		for target in [
+			MembershipTarget::Directory(id.into()),
+			MembershipTarget::Room(id.into()),
+			MembershipTarget::Direct(id.into()),
+		] {
+			retried |= self.retry_target(&target);
+		}
+		retried
+	}
+	fn retry_target(&mut self, target: &MembershipTarget) -> bool {
+		let Some(entry) = self.entries.get(target) else {
+			return false;
+		};
+		match &entry.worker {
+			Worker::Refused(_) => {
+				self.entries.remove(target);
+				true
+			}
+			Worker::Running(membership) => {
+				let failed = membership.retirement_status().is_none() && matches!(membership.status(), Some(Err(_)));
+				if failed {
+					membership.retry();
+				}
+				failed
+			}
+		}
+	}
 	/// Sample failures before reconciliation waits on another target's startup.
 	/// Connection loss is already known by the session-owned worker. Restoring
 	/// a sibling must not hide that fact from the embedding.
