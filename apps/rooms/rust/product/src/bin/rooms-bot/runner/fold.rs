@@ -203,7 +203,7 @@ pub(super) fn decide(harness: &dyn Harness, fold: Fold, code: Option<i32>, tail:
 	if let Some((kind, detail)) = fold.failure {
 		return Finish::Failed(kind, detail);
 	}
-	if let Some((kind, detail)) = harness.exit(code, tail) {
+	if let Some((kind, detail)) = harness.exit()(code, tail) {
 		return Finish::Failed(kind, detail);
 	}
 	if code == Some(0) && !fold.text.trim().is_empty() {

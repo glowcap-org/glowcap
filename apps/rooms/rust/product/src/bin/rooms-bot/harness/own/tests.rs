@@ -108,3 +108,22 @@ fn a_run_a_plug_cannot_hold_is_refused_before_any_turn() {
 		);
 	}
 }
+
+/// A failed adapter reads as the reason it wrote last, past the chatter its
+/// agent wrote before, and a signal or a status with no line of the
+/// adapter's reads as an agent's exit.
+#[test]
+fn an_adapters_failure_reads_as_the_reason_it_wrote_last() {
+	let exit = Own::new(PlugName::Codex, Path::new("/g")).exit();
+	let chatter = "[idle-compaction] skip: context 23961 tokens is below the threshold\n";
+	let tail = format!("{chatter}{ERROR_LINE_PREFIX}the agent was ended by a signal\n\n");
+	let crash = |detail: &str| Some((FailureKind::Crash, detail.to_owned()));
+	assert_eq!(exit(Some(1), &tail), crash("the agent was ended by a signal"));
+	assert_eq!(exit(Some(0), &tail), None);
+	assert_eq!(exit(None, &tail), crash("the agent was ended by a signal"));
+	assert_eq!(
+		exit(Some(2), chatter),
+		crash(&lines::exit_detail(Some(2), chatter)),
+		"a tail without the adapter's line reads as the agent's"
+	);
+}

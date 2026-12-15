@@ -58,9 +58,10 @@ fn a_line_read_apart_from_the_thread_says_nothing_and_an_exit_fails_only_by_its_
 	let update = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"late"}}}}"#;
 	assert_eq!(FakeAcp.read(update), []);
 	assert!(FakeAcp.text_is_delta());
-	assert_eq!(FakeAcp.exit(Some(0), "noise"), None);
-	assert!(matches!(FakeAcp.exit(Some(1), "boom"), Some((FailureKind::Crash, _))));
-	assert!(matches!(FakeAcp.exit(None, ""), Some((FailureKind::Crash, _))));
+	let exit = FakeAcp.exit();
+	assert_eq!(exit(Some(0), "noise"), None);
+	assert!(matches!(exit(Some(1), "boom"), Some((FailureKind::Crash, _))));
+	assert!(matches!(exit(None, ""), Some((FailureKind::Crash, _))));
 }
 
 /// A refused turn fails by the class its error names, from the error

@@ -24,7 +24,7 @@ use super::{
 use crate::bot::{
 	engine::stopping,
 	error::Error,
-	harness::{Act, Asking, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread, lines},
+	harness::{Act, Asking, ExitRule, FailureKind, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread},
 	store::Log,
 };
 use answers::Answers;
@@ -156,10 +156,11 @@ struct Held {
 	idle: Duration,
 	/// Dropped when the task ends, which closes every waiter's receiver.
 	ended: watch::Sender<()>,
-	/// The record the process is kept under, and the log that hears it end
-	/// between turns.
+	/// The record the process is kept under, the log that hears it end
+	/// between turns, and how that end reads.
 	record: String,
 	log: Log,
+	exit: ExitRule,
 }
 
 fn write(input: Option<&Writer>, lines: Vec<String>) {
@@ -212,6 +213,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		idle,
 		record,
 		log,
+		exit: exit_rule,
 	} = held;
 	let mut input_failed = input.failures();
 	let mut input = Some(input);
@@ -405,7 +407,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
-	if let Some(line) = ended_between_turns(&record, &phase, exited, code, &tail) {
+	if let Some(line) = ended_between_turns(&record, &phase, exited, exit_rule(code, &tail)) {
 		log.line(&line);
 	}
 	events.ended(Ended { code, tail, notes });
@@ -413,14 +415,17 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 }
 
 /// The line the bot logs of a process that ended by itself while it waited
-/// for its next turn, where no turn hears the end, with its exit worded as a
-/// turn's crash line words it. A close the bot asked for logs nothing.
-fn ended_between_turns(record: &str, phase: &Phase, exited: bool, code: Option<i32>, tail: &str) -> Option<String> {
+/// for its next turn, where no turn hears the end, with the failure its exit
+/// reports. A close the bot asked for logs nothing.
+fn ended_between_turns(
+	record: &str,
+	phase: &Phase,
+	exited: bool,
+	failure: Option<(FailureKind, String)>,
+) -> Option<String> {
 	(exited && matches!(phase, Phase::Between { .. })).then(|| {
-		format!(
-			"the waiting agent of {record} ended between turns: {}, so the next message starts it again",
-			lines::exit_detail(code, tail)
-		)
+		let how = failure.map_or_else(String::new, |(_, detail)| format!(": {detail}"));
+		format!("the waiting agent of {record} ended between turns{how}, so the next message starts it again")
 	})
 }
 
@@ -538,6 +543,7 @@ pub fn open_for_turn(
 		ended: ended_tx,
 		record: place.record.to_owned(),
 		log: place.log.clone(),
+		exit: place.exit,
 	};
 	let live = Live {
 		commands,

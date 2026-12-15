@@ -21,10 +21,11 @@
 //! adapter's is dropped. State, updates, and requests pass on as the
 //! adapter wrote them, and an update of a child session the adapter
 //! announced keeps that session's id.
+mod asks;
 mod echoes;
 mod launch;
 
-use super::plug::{Event, MAX_ASKS, NO_SERVERS, Open, Out, Plug, Start, Stop};
+use super::plug::{Event, NO_SERVERS, Open, Out, Plug, Start, Stop};
 use super::plug::{System, SystemMode};
 use crate::bot::harness::{
 	Skipped,
@@ -37,6 +38,7 @@ use crate::bot::harness::{
 	},
 	lines::{self, str_at},
 };
+use asks::Asks;
 use echoes::{Echo, Echoes};
 use launch::{AGENT, MODE, unconfirmed};
 pub use launch::{Launch, MODE_IS_THE_OPERATORS, NO_AGENT, UPDATE_THE_ADAPTER};
@@ -60,15 +62,8 @@ pub struct Published {
 	/// forgotten first, and a forgotten child's late update is dropped.
 	children: VecDeque<String>,
 	echoes: Echoes,
-	/// The adapter's requests the client has not answered, by the key the
-	/// agent answers each under.
-	asks: BTreeMap<String, Asked>,
-}
-
-/// A request of the adapter's that waits for the client.
-struct Asked {
-	id: Value,
-	method: String,
+	/// The adapter's requests the client has not answered.
+	asks: Asks,
 }
 
 enum Stage {
@@ -121,7 +116,7 @@ impl Published {
 			working: false,
 			children: VecDeque::new(),
 			echoes: Echoes::default(),
-			asks: BTreeMap::new(),
+			asks: Asks::default(),
 		}
 	}
 
@@ -276,14 +271,14 @@ impl Published {
 		}])
 	}
 
-	/// The adapter answered the close. Work still under way ended cancelled,
-	/// and each prompt no echo tied is refused as cancelled.
+	/// The adapter answered the close. The work the session knows of ends
+	/// cancelled, whatever the relay last read of its state, and each prompt
+	/// no echo tied is refused as cancelled. The agent ignores the end when
+	/// it holds no work.
 	fn closed(&mut self) -> Out {
 		self.stage = Stage::Closed;
-		let mut events = Vec::new();
-		if std::mem::take(&mut self.working) {
-			events.push(Event::Idle(Stop::Cancelled));
-		}
+		self.working = false;
+		let mut events = vec![Event::Idle(Stop::Cancelled)];
 		let cancelled = Refusal::new(rpc::REQUEST_CANCELLED, "the session closed");
 		events.extend(self.echoes.abandon(&cancelled));
 		Out::events(events)
@@ -306,56 +301,19 @@ impl Published {
 			Some(Waiting::Prompt) => {
 				let (events, release) = self.echoes.answered(id, outcome);
 				let mut out = Out::events(events);
-				for line in release {
-					out.extend(self.read(&line));
-				}
+				out.extend(self.reread(release));
 				out
 			}
 		}
 	}
 
-	/// The adapter asks the client something.
+	/// The adapter asks the client something, as the launch rewrites the
+	/// request for the agent's module.
 	fn asked(&mut self, id: Value, method: String, mut params: Value) -> Out {
-		let key = id.to_string();
-		if self.asks.contains_key(&key) {
-			let detail = "the adapter reused the id of a request that waits";
-			return Out::lines([rpc::error(&id, rpc::INVALID_REQUEST, detail)]);
-		}
-		if self.asks.len() >= MAX_ASKS {
-			let detail = "too many of the adapter's requests wait for the client";
-			return Out::lines([rpc::error(&id, rpc::INTERNAL_ERROR, detail)]);
-		}
-		self.asks.insert(
-			key.clone(),
-			Asked {
-				id,
-				method: method.clone(),
-			},
-		);
 		if let Ok(launch) = &self.launch {
 			launch.ask(&method, &mut params);
 		}
-		Out::events([Event::Ask {
-			key,
-			method: method.into(),
-			params,
-		}])
-	}
-
-	/// The adapter withdrew its request `requestId` with `$/cancel_request`.
-	/// It still hears the answer to a cancelled request, and the client stops
-	/// waiting on the question. A request that does not wait changes nothing.
-	fn withdrawn(&mut self, params: &Value) -> Out {
-		let Some(key) = params.get("requestId").map(Value::to_string) else {
-			return Out::default();
-		};
-		let Some(Asked { id, method }) = self.asks.remove(&key) else {
-			return Out::default();
-		};
-		Out {
-			events: vec![Event::Withdrawn(key)],
-			lines: vec![rpc::cancelled(&id, &method, "the agent withdrew the request")],
-		}
+		self.asks.asked(id, method, params)
 	}
 
 	/// Remember the child session a `subagent_update` announces.
@@ -400,9 +358,8 @@ impl Published {
 			Some("user_message" | "user_message_chunk") => match self.echoes.echo(str_at(&update, "/messageId")) {
 				Echo::Taken(token) => {
 					let mut out = Out::events([Event::Taken(token)]);
-					for line in self.echoes.released() {
-						out.extend(self.read(&line));
-					}
+					let release = self.echoes.released();
+					out.extend(self.reread(release));
 					out
 				}
 				Echo::Drop => Out::default(),
@@ -467,17 +424,40 @@ impl Published {
 		}
 	}
 
-	/// Hold `line` behind the echo that waits. Past the bound the prompts
-	/// that wait fail, each request of the adapter's that the hold dropped is
-	/// refused, and the work under way is cancelled.
+	/// Hold `line` behind the echo that waits. Past the bound before the
+	/// echo of a prompt that starts work, what was held passes on. Past it
+	/// behind an echo no answer named, the prompts that wait fail, each
+	/// request of the adapter's that the hold dropped is refused, and the
+	/// work under way is cancelled.
 	fn hold(&mut self, line: &str) -> Out {
 		match self.echoes.hold(line) {
-			Ok(()) => Out::default(),
+			Ok(release) => self.reread(release),
 			Err(mut dropped) => {
 				dropped.extend(self.cancel());
 				dropped
 			}
 		}
+	}
+
+	/// The adapter answered with `error` tied to no request, because it could
+	/// not read a line the relay sent. Each prompt that waits is refused, and
+	/// the work under way is cancelled, as when the hold passes its bound.
+	fn unread(&mut self, error: &Refusal) -> Out {
+		let refusal = Refusal::new(rpc::INTERNAL_ERROR, rpc::unread(error));
+		let mut out = Out::events(self.echoes.abandon(&refusal));
+		out.extend(self.cancel());
+		let release = self.echoes.released();
+		out.extend(self.reread(release));
+		out
+	}
+
+	/// Read again, in order, the lines a hold let go.
+	fn reread(&mut self, release: Vec<String>) -> Out {
+		let mut out = Out::default();
+		for line in release {
+			out.extend(self.read(&line));
+		}
+		out
 	}
 }
 
@@ -525,7 +505,7 @@ impl Plug for Published {
 		let Some(message) = rpc::message(value) else {
 			return Out::default();
 		};
-		if !matches!(message, Message::Response { .. }) && self.echoes.holds(self.echo(&message)) {
+		if !matches!(message, Message::Response { .. } | Message::Unread(_)) && self.echoes.holds(self.echo(&message)) {
 			self.track(&message);
 			return self.hold(line);
 		}
@@ -533,15 +513,18 @@ impl Plug for Published {
 			Message::Response { id, outcome } => self.answered(id, outcome),
 			Message::Request { id, method, params } => self.asked(id, method, params),
 			Message::Notification { method, params } if method == "session/update" => self.updated(line, params),
-			Message::Notification { method, params } if method == "$/cancel_request" => self.withdrawn(&params),
-			Message::Notification { .. } | Message::Unread(_) => Out::default(),
+			Message::Notification { method, params } if method == "$/cancel_request" => self.asks.withdrawn(&params),
+			Message::Unread(refusal) => self.unread(&refusal),
+			Message::Notification { .. } => Out::default(),
 		}
 	}
 
 	/// A notification too long to read is lost, and a request of the
 	/// adapter's is refused by its id, so the session goes on. A response
-	/// ends the session, because the plug's request it answers can never
-	/// settle, and so does a request whose id cannot be read.
+	/// settles the relay's request it answers as refused. A response whose id
+	/// names no request of the relay's ends the session, because what it
+	/// answers can never settle, and so does a request whose id cannot be
+	/// read.
 	fn skipped(&mut self, skipped: &Skipped) -> Option<Out> {
 		match (skipped.member("method"), skipped.member("id")) {
 			(Some(_), None) => Some(Out::default()),
@@ -553,7 +536,11 @@ impl Plug for Published {
 					rpc::TOO_LONG_REQUEST,
 				)]))
 			}
-			(None, _) => None,
+			(None, Some(id)) => {
+				let id = id.parse::<u64>().ok().filter(|id| self.waiting.contains_key(id))?;
+				Some(self.answered(id, Err(Refusal::new(rpc::INTERNAL_ERROR, rpc::TOO_LONG_ANSWER))))
+			}
+			(None, None) => None,
 		}
 	}
 
@@ -606,13 +593,7 @@ impl Plug for Published {
 	}
 
 	fn answer(&mut self, key: &str, result: Option<&Value>) -> Out {
-		let Some(Asked { id, method }) = self.asks.remove(key) else {
-			return Out::default();
-		};
-		Out::lines([match result {
-			Some(result) => rpc::result(&id, result.clone()),
-			None => rpc::cancelled(&id, &method, "the client withdrew the request"),
-		}])
+		self.asks.answer(key, result)
 	}
 
 	fn exited(&mut self, code: Option<i32>, stderr: &str) -> Refusal {

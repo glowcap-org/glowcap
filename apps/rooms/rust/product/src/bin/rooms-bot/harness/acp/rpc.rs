@@ -31,6 +31,16 @@ pub const REQUEST_CANCELLED: i64 = -32800;
 /// [`INVALID_REQUEST`]: the bot's client and its own adapter refuse one alike.
 pub const TOO_LONG_REQUEST: &str = "the request is longer than the bot reads";
 
+/// Why a request fails when its answer is too long to read: the bot's
+/// client and its own adapter fail one alike.
+pub const TOO_LONG_ANSWER: &str = "the adapter's answer is longer than the bot reads";
+
+/// Why the work fails when the adapter answers with an error it ties to no
+/// request, because it could not read a line the bot sent.
+pub fn unread(refusal: &Refusal) -> String {
+	format!("the adapter could not read what the bot sent: {}", refusal.message)
+}
+
 /// One line the adapter wrote.
 #[derive(Debug, PartialEq)]
 pub enum Message {

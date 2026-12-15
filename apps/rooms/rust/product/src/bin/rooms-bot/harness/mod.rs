@@ -362,11 +362,22 @@ pub trait Harness {
 	fn text_is_delta(&self) -> bool {
 		false
 	}
-	/// Classify an exit that produced no final answer. An adapter reports
-	/// failures in its answers, so an exit is classified only by its status.
-	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
-		(code != Some(0)).then(|| (FailureKind::Crash, lines::exit_detail(code, stderr_tail)))
+	/// How an exit that produced no final answer reads. A rule rather than a
+	/// reading, so the task that holds a thread's process between turns reads
+	/// its exit as a turn does.
+	fn exit(&self) -> ExitRule {
+		exit_by_status
 	}
+}
+
+/// The failure an exit reports from its status and the end of its standard
+/// error, or none when the exit was clean.
+pub type ExitRule = fn(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)>;
+
+/// An adapter reports failures in its answers, so an exit is classified only
+/// by its status.
+pub fn exit_by_status(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
+	(code != Some(0)).then(|| (FailureKind::Crash, lines::exit_detail(code, stderr_tail)))
 }
 
 /// A stand-in's name and how to build it.

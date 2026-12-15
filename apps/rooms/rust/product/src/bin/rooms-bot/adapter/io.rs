@@ -7,7 +7,9 @@
 //!
 //! The adapter serves one session over one harness. Once the agent says the
 //! session is over and no harness runs, the loop ends and the adapter writes
-//! what is pending before its process exits.
+//! what is pending before its process exits. A harness that ended while the
+//! client still held the session open fails the adapter's process with the
+//! reason the plug gives, so the bot reads that reason as the adapter's exit.
 use super::{
 	agent::{Agent, Turned},
 	plug::{Plug, Start},
@@ -20,6 +22,7 @@ use crate::bot::{
 			answer_delivery,
 			rpc::{self, Refusal},
 		},
+		lines,
 	},
 	runner::MAX_LINE_BYTES,
 };
@@ -202,7 +205,10 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 			() = output::flush(writes, pending, written) => {}
 		}
 	}
-	result
+	result.and_then(|()| match (agent.ended(), ending) {
+		(Some(refusal), None) => Err(Error::AgentEnded(lines::flatten(&refusal.message))),
+		_ => Ok(()),
+	})
 }
 
 async fn shutdown_at(ending: Option<Instant>) {

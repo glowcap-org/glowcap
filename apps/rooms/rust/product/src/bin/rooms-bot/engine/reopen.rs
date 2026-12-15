@@ -126,6 +126,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		groups: &groups,
 		record: agent_stem,
 		log: &log,
+		exit: env.harness.exit(),
 	};
 	// No turn is under way to stop it: the bot's stop closes it as a parked
 	// thread.

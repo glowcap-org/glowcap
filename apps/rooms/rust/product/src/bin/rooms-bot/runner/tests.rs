@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::harness::{Act, Harness, Signal, Stdin, Step, Turn};
+use crate::bot::harness::{Act, ExitRule, Harness, Signal, Stdin, Step, Turn};
 use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
 use rooms_testing::scratch::Scratch;
 use std::time::Instant as StdInstant;
@@ -40,8 +40,8 @@ impl Harness for Script {
 			_ => Vec::new(),
 		}
 	}
-	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
-		(code != Some(0)).then(|| (FailureKind::Crash, stderr_tail.trim().to_owned()))
+	fn exit(&self) -> ExitRule {
+		|code, stderr_tail| (code != Some(0)).then(|| (FailureKind::Crash, stderr_tail.trim().to_owned()))
 	}
 }
 
@@ -67,6 +67,7 @@ impl Dirs {
 			groups: &self.groups,
 			record: "c1",
 			log: &self.log,
+			exit: Script("").exit(),
 		}
 	}
 }
@@ -503,8 +504,8 @@ async fn answer_text_and_session_ids_are_bounded_by_the_runner() {
 		fn text_is_delta(&self) -> bool {
 			true
 		}
-		fn exit(&self, _: Option<i32>, _: &str) -> Option<(FailureKind, String)> {
-			None
+		fn exit(&self) -> ExitRule {
+			|_, _| None
 		}
 	}
 	let dirs = Dirs::new("bot-runner-bounds");
@@ -540,8 +541,8 @@ async fn a_program_that_cannot_start_is_a_crash_not_an_error() {
 		fn read(&self, _: &str) -> Vec<Signal> {
 			Vec::new()
 		}
-		fn exit(&self, _: Option<i32>, _: &str) -> Option<(FailureKind, String)> {
-			None
+		fn exit(&self) -> ExitRule {
+			|_, _| None
 		}
 	}
 	let dirs = Dirs::new("bot-runner-missing");

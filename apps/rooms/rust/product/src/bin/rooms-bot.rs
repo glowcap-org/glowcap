@@ -23,7 +23,7 @@ async fn main() {
 		if !protocol {
 			println!("{}", bot::failure_line(&exit.error));
 		}
-		eprintln!("rooms bot: {}", exit.error);
+		eprintln!("{}{}", bot::ERROR_LINE_PREFIX, exit.error);
 		std::process::exit(exit.status);
 	}
 }

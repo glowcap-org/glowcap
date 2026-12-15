@@ -36,8 +36,7 @@ fn oversized(head: &str, tail: &str) -> String {
 
 /// A harness stdout line over the frame limit may be the line a prompt waits
 /// on, so when the plug needs its body the harness is gone for that reason:
-/// the prompt is refused with it, and the session ends with the adapter's
-/// process.
+/// the prompt is refused with it, and the adapter's process fails with it.
 #[test]
 fn a_harness_stdout_line_over_the_frame_limit_ends_the_harness_with_its_cause() {
 	let sent = r#"		echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"prompt\""#;
@@ -52,8 +51,12 @@ fn a_harness_stdout_line_over_the_frame_limit_ends_the_harness_with_its_cause() 
 		message.contains(r#"a "response" line longer than the"#) && message.contains("bytes the adapter reads"),
 		"{answered}"
 	);
-	let (status, after) = adapter.exits();
-	assert!(status.success(), "{status}");
+	let (status, after, last) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert!(
+		last.starts_with("rooms bot: ") && last.contains("bytes the adapter reads"),
+		"{last}"
+	);
 	assert_eq!(after, Vec::<Value>::new(), "the adapter wrote more after the refusal");
 }
 

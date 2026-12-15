@@ -155,6 +155,15 @@ impl<P: Plug> Agent<P> {
 		matches!(self.stage, Stage::Closed | Stage::Exited(_))
 	}
 
+	/// The reason the harness is gone, when it exited or failed to start
+	/// and the client had not closed the session.
+	pub fn ended(&self) -> Option<&Refusal> {
+		match &self.stage {
+			Stage::Exited(refusal) => Some(refusal),
+			_ => None,
+		}
+	}
+
 	/// One line the client wrote.
 	pub fn client(&mut self, line: &str) -> Turned {
 		let mut turned = Turned::default();

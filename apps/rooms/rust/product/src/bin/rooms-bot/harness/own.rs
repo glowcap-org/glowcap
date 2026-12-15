@@ -5,8 +5,11 @@
 //! session the Rooms server when the adapter offers stdio servers and the
 //! run is full, and asks each plug what it can hold. The harness keeps its
 //! sessions in the conversation's state directory.
-use super::{Extensions, Harness, Invocation, Permission, Prepare, Turn, acp, mcp};
-use crate::bot::adapter::{Options, PlugName};
+use super::{ExitRule, Extensions, FailureKind, Harness, Invocation, Permission, Prepare, Turn, acp, lines, mcp};
+use crate::bot::{
+	ERROR_LINE_PREFIX,
+	adapter::{Options, PlugName},
+};
 use std::{
 	ffi::OsString,
 	path::{Path, PathBuf},
@@ -71,6 +74,31 @@ impl Harness for Own {
 	fn text_is_delta(&self) -> bool {
 		true
 	}
+
+	fn exit(&self) -> ExitRule {
+		adapter_exit
+	}
+}
+
+/// The adapter fails with the reason its agent ended as the last line it
+/// writes on standard error, so a failed status reads that line. A signal
+/// ended the adapter itself, and any other failure reads as an agent's.
+fn adapter_exit(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
+	let detail = match code {
+		Some(0) => return None,
+		Some(_) => adapter_reason(stderr_tail).map_or_else(|| lines::exit_detail(code, stderr_tail), str::to_owned),
+		None => lines::exit_detail(code, stderr_tail),
+	};
+	Some((FailureKind::Crash, detail))
+}
+
+/// The reason the adapter gave for failing, from the last line of `tail`
+/// when that line is the adapter's own.
+fn adapter_reason(tail: &str) -> Option<&str> {
+	let last = tail.lines().map(str::trim).rfind(|line| !line.is_empty())?;
+	last.strip_prefix(ERROR_LINE_PREFIX.trim_end())
+		.map(str::trim)
+		.filter(|reason| !reason.is_empty())
 }
 
 #[cfg(test)]

@@ -103,9 +103,14 @@ pub fn resumable(session: Option<&str>) -> Option<String> {
 	session.filter(|id| is_uuid(id)).map(str::to_owned)
 }
 
+/// Text flattened to one line, its runs of white space as single spaces.
+pub fn flatten(text: &str) -> String {
+	text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Text flattened to one line and cut to [`LINE_CHARS`].
 fn shorten(text: &str) -> String {
-	let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+	let flat = flatten(text);
 	if flat.chars().count() <= LINE_CHARS {
 		return flat;
 	}

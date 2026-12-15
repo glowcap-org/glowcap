@@ -541,10 +541,9 @@ fn an_error_answer_after_the_echo_changes_nothing() {
 
 /// An exit is an internal error that says how the adapter ended. A
 /// notification too long to read lets the session go on, and so does a
-/// request, which is refused by its id. A response too long to read ends the
-/// session, because the request it answers can never settle.
+/// request, which is refused by its id.
 #[test]
-fn an_exit_and_a_skipped_response_end_the_session() {
+fn an_exit_says_how_and_a_skipped_notice_or_request_lets_the_session_go_on() {
 	let mut plug = opened();
 	assert_eq!(
 		plug.exited(Some(2), "boom"),
@@ -566,8 +565,6 @@ fn an_exit_and_a_skipped_response_end_the_session() {
 		[json!({"jsonrpc": "2.0", "id": "p1",
 			"error": {"code": rpc::INVALID_REQUEST, "message": rpc::TOO_LONG_REQUEST}})]
 	);
-	plug.prompt(7, "x");
-	assert_eq!(plug.skipped(&skipped(answer(2, json!({"messageId": "a"})))), None);
 }
 
 /// Past the bound on what an echo holds, every prompt that waits fails, a
@@ -640,5 +637,6 @@ fn every_request_dropped_from_behind_an_echo_is_refused_in_one_step() {
 
 mod confined;
 mod failures;
+mod limits;
 mod opening;
 mod recorded;

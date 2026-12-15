@@ -546,6 +546,7 @@ pub(super) async fn attempt<R: Rooms>(
 			groups: &groups,
 			record,
 			log: &log,
+			exit: env.harness.exit(),
 		},
 		sends: asked
 			.triggers

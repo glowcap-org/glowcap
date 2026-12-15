@@ -3,7 +3,8 @@
 //! `pi` found on `PATH`, which answers as the rpc recordings under
 //! `tests/bot_harness/pi/` do. A session opens with Pi's settings, a prompt
 //! runs to its end, the session closes, and a Pi that exits fails what waits
-//! on it with the reason it gave and ends the adapter's process.
+//! on it with the reason it gave and fails the adapter's process with that
+//! reason as its last line on standard error.
 #[path = "adapter/frames.rs"]
 mod frames;
 
@@ -21,9 +22,11 @@ const SESSION: &str = "01a228ee-a0cd-77d6-898a-c0fdec6f5c4b";
 
 /// A stand-in for `pi --mode rpc`. It records its arguments, answers what
 /// the plug asks first, and runs a prompt to its end. With `PI_DIES` set it
-/// says it has no key and exits instead of taking a prompt.
+/// says it has no key and exits instead of taking a prompt. It writes its
+/// process id beside its arguments.
 const PI: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$PI_ARGS"
+echo $$ > "$PI_ARGS.pid"
 while IFS= read -r line; do
 	id=$(printf '%s' "$line" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
 	case "$line" in
@@ -190,8 +193,9 @@ impl Adapter {
 	}
 
 	/// Wait, with the client's input still open, for the adapter to exit by
-	/// itself, with every line it wrote that no read took yet.
-	fn exits(mut self) -> (std::process::ExitStatus, Vec<Value>) {
+	/// itself, with every line it wrote that no read took yet and the last
+	/// line it wrote on standard error.
+	fn exits(mut self) -> (std::process::ExitStatus, Vec<Value>, String) {
 		let deadline = Instant::now() + Duration::from_secs(20);
 		let status = loop {
 			if let Some(status) = self.child.try_wait().unwrap() {
@@ -204,7 +208,10 @@ impl Adapter {
 			}
 			std::thread::sleep(Duration::from_millis(20));
 		};
-		(status, self.output.iter().collect())
+		let mut stderr = String::new();
+		std::io::Read::read_to_string(&mut self.child.stderr.take().unwrap(), &mut stderr).unwrap();
+		let last = stderr.lines().rfind(|line| !line.trim().is_empty()).unwrap_or_default();
+		(status, self.output.iter().collect(), last.to_owned())
 	}
 }
 
@@ -258,7 +265,7 @@ fn a_prompt_runs_through_the_adapter_and_pi_ends_with_its_input() {
 }
 
 /// A Pi that exits fails the prompt that waits on it with the reason it
-/// wrote, and the adapter's process ends with the session.
+/// wrote, and the adapter's process fails with that reason.
 #[test]
 fn a_pi_that_exits_fails_the_prompt_with_its_reason() {
 	let mut adapter = Adapter::start("bot-adapter-pi-dies", true);
@@ -277,13 +284,14 @@ fn a_pi_that_exits_fails_the_prompt_with_its_reason() {
 		refused["error"]["message"].as_str().unwrap().contains("No API key"),
 		"{refused}"
 	);
-	let (status, after) = adapter.exits();
-	assert!(status.success(), "{status}");
+	let (status, after, last) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert!(last.starts_with("rooms bot: ") && last.contains("No API key"), "{last}");
 	assert_eq!(after, Vec::<Value>::new(), "the adapter wrote more after the refusal");
 }
 
 /// A Pi that exits while no work is under way leaves nothing to fail, so the
-/// adapter writes nothing more and its process ends by itself while its
+/// adapter writes nothing more, and its process fails by itself while its
 /// client's input is still open.
 #[test]
 fn a_pi_that_exits_while_idle_ends_the_adapter() {
@@ -293,13 +301,30 @@ fn a_pi_that_exits_while_idle_ends_the_adapter() {
 	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
 	// Pi answers the opening's last command, then exits.
 	adapter.updates_until(|update| update["sessionUpdate"] == "available_commands_update");
-	let (status, after) = adapter.exits();
-	assert!(status.success(), "{status}");
+	let (status, after, last) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert_eq!(last, "rooms bot: the agent exited with status 0");
 	assert_eq!(after, Vec::<Value>::new(), "an idle exit wrote {after:?}");
 }
 
+/// A Pi killed while no prompt waits fails the adapter's process with the
+/// signal as its reason, which the bot reads as the adapter's exit.
+#[test]
+fn a_pi_killed_while_idle_fails_the_adapter_with_the_signal() {
+	let mut adapter = Adapter::start("bot-adapter-pi-killed-idle", false);
+	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
+	adapter.updates_until(|update| update["sessionUpdate"] == "available_commands_update");
+	let pid = std::fs::read_to_string(adapter.args.with_extension("pid")).unwrap();
+	let killed = Command::new("kill").args(["-KILL", pid.trim()]).status().unwrap();
+	assert!(killed.success());
+	let (status, after, last) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert_eq!(last, "rooms bot: the agent was ended by a signal");
+	assert_eq!(after, Vec::<Value>::new(), "an idle end wrote {after:?}");
+}
+
 /// A Pi that exits during work fails the work with the reason it wrote, and
-/// the adapter's process ends once it has written that failure.
+/// the adapter's process fails with it once it has written that failure.
 #[test]
 fn a_pi_that_exits_during_work_reports_the_failure_and_ends_the_adapter() {
 	let started = r#"		echo '{"type":"agent_start"}'"#;
@@ -310,8 +335,9 @@ fn a_pi_that_exits_during_work_reports_the_failure_and_ends_the_adapter() {
 	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
 	adapter.request(2, "session/prompt", prompt);
 	assert_eq!(adapter.until(2).pop().unwrap()["result"]["messageId"], "u1");
-	let (status, after) = adapter.exits();
-	assert!(status.success(), "{status}");
+	let (status, after, said) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert_eq!(said, "rooms bot: the model is overloaded");
 	let last = &after.last().unwrap_or_else(|| panic!("no idle report"))["params"]["update"];
 	assert_eq!(last["sessionUpdate"], "state_update", "{after:?}");
 	assert_eq!(last["state"], "idle", "{after:?}");

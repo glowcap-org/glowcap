@@ -248,8 +248,7 @@ pub(super) fn read(client: &mut Client, line: &str, parsed: Option<Value>) -> Ex
 		Some(Message::Request { id, method, params }) => request(client, &id, &method, &params, &mut out),
 		// The request it could not read is one the run still waits on.
 		Some(Message::Unread(refusal)) if !client.settled() => {
-			let detail = format!("the adapter could not read what the bot sent: {}", refusal.message);
-			client.fail(FailureKind::Crash, detail, &mut out);
+			client.fail(FailureKind::Crash, rpc::unread(&refusal), &mut out);
 		}
 		Some(Message::Unread(_)) => {}
 		Some(Message::Notification { method, params }) if method == "session/update" => {
@@ -281,9 +280,6 @@ fn settle_held(client: &mut Client, out: &mut Exchanged) {
 	}
 }
 
-/// The failure of the bot's request whose answer is too long to read.
-pub(super) const TOO_LONG_ANSWER: &str = "the adapter's answer is longer than the bot reads";
-
 /// What the client does with a line of the adapter's too long to read. A
 /// request is refused by its id, and an answer to the bot's request fails
 /// that request. Anything else is lost, and the run's end notes it.
@@ -298,7 +294,11 @@ pub(super) fn skipped(client: &mut Client, skipped: &Skipped) -> Exchanged {
 		}
 		(Some(id), None) => {
 			if let Ok(id) = id.parse::<u64>() {
-				client.respond(id, Err(Refusal::new(rpc::INTERNAL_ERROR, TOO_LONG_ANSWER)), &mut out);
+				client.respond(
+					id,
+					Err(Refusal::new(rpc::INTERNAL_ERROR, rpc::TOO_LONG_ANSWER)),
+					&mut out,
+				);
 			}
 		}
 		(None, _) => {}

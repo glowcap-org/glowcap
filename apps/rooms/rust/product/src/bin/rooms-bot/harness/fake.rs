@@ -2,7 +2,7 @@
 //! which obeys directives in its prompt. Only a build with the `test-support`
 //! feature, or a test build, has it.
 use super::{
-	Act, FailureKind, Harness, Invocation, Signal, Stdin, Step, Tool, Turn,
+	Act, ExitRule, FailureKind, Harness, Invocation, Signal, Stdin, Step, Tool, Turn,
 	lines::{is_uuid, resumable},
 };
 use serde_json::Value;
@@ -119,8 +119,10 @@ impl Harness for Fake {
 		}
 		signals
 	}
-	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
-		(code != Some(0)).then(|| (FailureKind::Crash, format!("exit {code:?}: {}", stderr_tail.trim())))
+	fn exit(&self) -> ExitRule {
+		|code, stderr_tail| {
+			(code != Some(0)).then(|| (FailureKind::Crash, format!("exit {code:?}: {}", stderr_tail.trim())))
+		}
 	}
 }
 
@@ -172,9 +174,9 @@ mod tests {
 
 	#[test]
 	fn an_exit_without_an_answer_is_a_crash_unless_it_was_clean() {
-		assert_eq!(Fake.exit(Some(0), ""), None);
+		assert_eq!(Fake.exit()(Some(0), ""), None);
 		assert_eq!(
-			Fake.exit(Some(3), "boom\n").map(|(kind, _)| kind),
+			Fake.exit()(Some(3), "boom\n").map(|(kind, _)| kind),
 			Some(FailureKind::Crash)
 		);
 	}

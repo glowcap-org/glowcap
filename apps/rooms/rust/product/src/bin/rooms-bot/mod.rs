@@ -70,6 +70,7 @@ pub fn failure_line(error: &Error) -> Value {
 		Error::Rooms(_) | Error::Unlisted(_) => "rooms",
 		Error::Action { .. } => "action",
 		Error::Entropy(_) => "entropy",
+		Error::AgentEnded(_) => "agent",
 	};
 	let retry = match error {
 		Error::Declined(declined) => declined.retry(),
@@ -79,6 +80,10 @@ pub fn failure_line(error: &Error) -> Value {
 	};
 	rooms_services::session::control::Failure::new(class, retry, error).response()
 }
+
+/// What starts the line a failed command writes last on standard error,
+/// before the error's own words.
+pub const ERROR_LINE_PREFIX: &str = "rooms bot: ";
 
 pub struct Exit {
 	pub error: Error,

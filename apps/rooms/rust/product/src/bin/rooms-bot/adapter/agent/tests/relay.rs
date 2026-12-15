@@ -288,6 +288,62 @@ fn a_stop_answers_each_open_question_cancelled_before_it_cancels() {
 	assert_eq!(written.len(), 4);
 }
 
+/// A close ends the work the session knows of even when the adapter's idle
+/// waits behind an echo no answer named yet: the client reads the work end
+/// cancelled, each prompt that waits refused, and the close answered.
+#[test]
+fn a_close_ends_the_work_whose_idle_waits_behind_an_echo() {
+	let (mut agent, _) = published();
+	let reply = |id: u64, result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();
+	let update = |update: Value| {
+		json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SESSION, "update": update}})
+			.to_string()
+	};
+	let echo = |message: &str| update(json!({"sessionUpdate": "user_message", "messageId": message}));
+	agent.client(&prompt(2, "first"));
+	for line in [
+		echo("m"),
+		reply(2, json!({"messageId": "m"})),
+		update(json!({"sessionUpdate": "state_update", "state": "running"})),
+	] {
+		agent.harness(&line);
+	}
+	agent.client(&prompt(3, "second"));
+	agent.client(&prompt(4, "third"));
+	for line in [
+		echo("b"),
+		update(json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})),
+	] {
+		assert_eq!(
+			lines(&agent.harness(&line)),
+			Vec::<Value>::new(),
+			"held behind the echo"
+		);
+	}
+	let closing = agent.client(&request(9, "session/close", json!({"sessionId": SESSION})));
+	let close: Value = serde_json::from_str(closing.harness.last().unwrap()).unwrap();
+	assert_eq!(close["method"], "session/close");
+	let mut said = lines(&closing);
+	said.extend(lines(&agent.harness(&reply(close["id"].as_u64().unwrap(), json!({})))));
+	let ended = said
+		.iter()
+		.position(|line| line["params"]["update"]["sessionUpdate"] == "state_update")
+		.unwrap_or_else(|| panic!("no end of the work: {said:?}"));
+	assert_eq!(
+		said[ended]["params"]["update"],
+		json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": "cancelled"})
+	);
+	for id in [3, 4] {
+		let refused = said
+			.iter()
+			.find(|line| line["id"] == id)
+			.unwrap_or_else(|| panic!("{id}: {said:?}"));
+		assert_eq!(refused["error"]["code"], rpc::REQUEST_CANCELLED, "{refused}");
+	}
+	assert_eq!(said.last().unwrap()["id"], 9, "{said:?}");
+	assert_eq!(said.last().unwrap()["result"], json!({}), "{said:?}");
+}
+
 /// An agent over a relay whose adapter opened the session in the mode
 /// asked, and what the agent told the client as it opened.
 fn published() -> (Agent<Published>, Vec<Value>) {

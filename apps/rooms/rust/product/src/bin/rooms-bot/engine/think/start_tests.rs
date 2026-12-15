@@ -7,7 +7,7 @@ use crate::bot::{
 	config::Config,
 	conversations::Conversations,
 	engine::{Publishing, env::Core},
-	harness::{Exchanged, Extensions, Harness, Invocation, Permission, Signal, Skipped, Stdin, Thread},
+	harness::{Exchanged, ExitRule, Extensions, Harness, Invocation, Permission, Signal, Skipped, Stdin, Thread},
 	harness_sessions::HarnessSessions,
 	ledger::{Asked, Ledger},
 	rooms::{
@@ -346,8 +346,8 @@ impl Harness for Agent {
 	fn read(&self, _line: &str) -> Vec<Signal> {
 		Vec::new()
 	}
-	fn exit(&self, code: Option<i32>, tail: &str) -> Option<(FailureKind, String)> {
-		(code != Some(0)).then(|| (FailureKind::Crash, tail.trim().to_owned()))
+	fn exit(&self) -> ExitRule {
+		|code, tail| (code != Some(0)).then(|| (FailureKind::Crash, tail.trim().to_owned()))
 	}
 }
 

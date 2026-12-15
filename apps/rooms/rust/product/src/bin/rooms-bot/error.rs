@@ -152,6 +152,9 @@ pub enum Error {
 	NotReady(String),
 	/// The system gave no randomness for an operation id.
 	Entropy(String),
+	/// The agent behind the bot's adapter ended without its client asking,
+	/// for the reason the plug gives, on one line.
+	AgentEnded(String),
 	/// A state document would pass the size the bot reads back.
 	TooLarge {
 		file: String,
@@ -163,7 +166,9 @@ pub enum Error {
 impl fmt::Display for Error {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
-			Self::Usage(reason) | Self::Config(reason) | Self::NotReady(reason) => reason.fmt(f),
+			Self::Usage(reason) | Self::Config(reason) | Self::NotReady(reason) | Self::AgentEnded(reason) => {
+				reason.fmt(f)
+			}
 			Self::Declined(declined) => declined.words().fmt(f),
 			Self::Access { stage, cause } => match stage {
 				LinkStage::First => write!(
@@ -251,6 +256,7 @@ impl Error {
 			| Self::Unreadable { .. }
 			| Self::Rooms(_)
 			| Self::Action { .. }
+			| Self::AgentEnded(_)
 			| Self::TooLarge { .. } => false,
 		}
 	}

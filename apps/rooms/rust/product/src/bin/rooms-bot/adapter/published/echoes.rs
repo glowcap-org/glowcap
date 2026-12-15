@@ -9,7 +9,9 @@
 //! A prompt that starts work, because none was under way as it went, owns
 //! what the adapter writes before its echo. Every line but an echo waits
 //! until that prompt is tied or refused, so the work's first steps pass on
-//! after the echo that ties them to the prompt, in the order written.
+//! after the echo that ties them to the prompt, in the order written. Past
+//! the bound on what waits, those lines pass on at once in the order
+//! written, and the prompt still waits for its echo.
 use super::super::plug::{Event, Out};
 use crate::bot::harness::{
 	acp::{
@@ -125,15 +127,24 @@ impl Echoes {
 		}
 	}
 
-	/// Hold `line`, written after the echo held. When the line would pass
-	/// the bound, the lines held and `line` are dropped, because no prompt
-	/// they could belong to waits any more. Every prompt that waits fails,
-	/// and each request of the adapter's among the dropped lines is refused
-	/// by its id, both with the same reason, so nothing waits on a line no
-	/// one reads.
-	pub(super) fn hold(&mut self, line: &str) -> Result<(), Out> {
+	/// Hold `line`, written after the echo held or before the echo of the
+	/// prompt that starts work. When the line would pass the bound behind a
+	/// prompt that starts work, the hold ends, and the lines held and `line`
+	/// come back to read again in the order written, while the prompt waits
+	/// on for its echo. Behind an echo that waits for an answer to name it,
+	/// the lines held and `line` are dropped, because no prompt they could
+	/// belong to waits any more. Every prompt that waits fails, and each
+	/// request of the adapter's among the dropped lines is refused by its id,
+	/// both with the same reason, so nothing waits on a line no one reads.
+	pub(super) fn hold(&mut self, line: &str) -> Result<Vec<String>, Out> {
 		if self.held.hold(line).is_ok() {
-			return Ok(());
+			return Ok(Vec::new());
+		}
+		if self.holding.is_none() {
+			self.starting = None;
+			let mut release = self.held.take();
+			release.push(line.to_owned());
+			return Ok(release);
 		}
 		self.holding = None;
 		self.starting = None;
@@ -179,9 +190,14 @@ impl Echoes {
 		(events, self.released())
 	}
 
-	/// Refuse with `refusal` every prompt no echo tied, and forget them.
+	/// Refuse with `refusal` every prompt no echo tied, and forget them. An
+	/// echo held for an answer to name it ties to none of them, so a repeat
+	/// of it is dropped, and what was held waits for [`Echoes::released`].
 	pub(super) fn abandon(&mut self, refusal: &Refusal) -> Vec<Event> {
 		self.starting = None;
+		if let Some(message) = self.holding.take() {
+			self.tie(&message);
+		}
 		let sent = std::mem::take(&mut self.sent).into_values();
 		let waiting = sent.filter(|(_, echoed)| !*echoed).map(|(token, _)| token);
 		let named = std::mem::take(&mut self.named).into_values();

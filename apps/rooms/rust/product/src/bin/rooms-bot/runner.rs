@@ -18,7 +18,7 @@ pub mod thread;
 use super::{
 	error::Error,
 	group::{self, Group, child_signals},
-	harness::{Asking, FailureKind, Invocation, Prepare, Stdin},
+	harness::{Asking, ExitRule, FailureKind, Invocation, Prepare, Stdin},
 	reply::MAX_PARTS,
 	store::Log,
 };
@@ -236,6 +236,8 @@ pub struct Place<'a> {
 	/// The record's file name in `groups`.
 	pub record: &'a str,
 	pub log: &'a Log,
+	/// How the harness's exit reads, for the task that holds its process.
+	pub exit: ExitRule,
 }
 
 /// A harness started in its own recorded group, with its stderr tail being

@@ -165,9 +165,6 @@ impl Harness for Agent {
 	fn read(&self, _line: &str) -> Vec<Signal> {
 		Vec::new()
 	}
-	fn exit(&self, code: Option<i32>, tail: &str) -> Option<(FailureKind, String)> {
-		(code != Some(0)).then(|| (FailureKind::Crash, tail.trim().to_owned()))
-	}
 }
 
 struct Dirs {
@@ -191,6 +188,7 @@ impl Dirs {
 			groups: &self.groups,
 			record: "c1",
 			log: &self.log,
+			exit: Agent.exit(),
 		}
 	}
 	fn recorded(&self) -> bool {

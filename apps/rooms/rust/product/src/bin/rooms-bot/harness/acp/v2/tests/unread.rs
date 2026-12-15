@@ -35,7 +35,7 @@ fn a_skipped_answer_fails_the_request_it_answers() {
 	);
 	assert_eq!(
 		out.signals,
-		[Signal::Failure(FailureKind::Crash, run::TOO_LONG_ANSWER.into())]
+		[Signal::Failure(FailureKind::Crash, rpc::TOO_LONG_ANSWER.into())]
 	);
 }
 

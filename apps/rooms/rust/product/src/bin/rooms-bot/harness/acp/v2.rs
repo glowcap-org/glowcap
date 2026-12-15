@@ -2,13 +2,13 @@
 //! I/O. Version 2 answers a prompt once the prompt is inserted in the
 //! conversation, under a message id, and reports the agent's foreground work
 //! as a state of its own: `running` while it goes on, then `idle` with the
-//! reason it stopped. Words said while the agent works steer it through the
-//! prompt delivery proposal when the adapter advertises steering, as a plain
-//! prompt when the adapter is known to steer one, and otherwise wait for the
-//! work to end. A turn settles once every prompt is answered, the agent's
-//! work has ended, whether a prompt joined it or the agent began it, and
-//! nothing is held. The next turn prompts the same session, Stop cancels its
-//! work with `session/cancel`, and the session closes with `session/close`.
+//! reason it stopped. Words said while the agent works steer it with prompt
+//! delivery's `steer` when the adapter advertises steering, and otherwise
+//! wait for the work to end. A turn settles once every prompt is answered,
+//! the agent's work has ended, whether a prompt joined it or the agent began
+//! it, and nothing is held. The next turn prompts the same session, Stop
+//! cancels its work with `session/cancel`, and the session closes with
+//! `session/close`.
 mod audience;
 mod open;
 mod work;
@@ -188,13 +188,13 @@ impl Client {
 	}
 
 	/// Send what is held, oldest first. A prompt to a quiet session starts new
-	/// work. Otherwise it steers the work under way when the adapter steers,
-	/// with prompt delivery's `steer` where the adapter advertises it, and
-	/// waits for that work to end when it does not. The adapter takes
-	/// steers in the order they arrive, and a steer the work ends before
-	/// taking starts the next work. A prompt carries no idempotency key: a
-	/// run tried again runs a new adapter process, after the work of the
-	/// last try ended unfinished, so the prompt is meant to go in again.
+	/// work. Otherwise it steers the work under way with prompt delivery's
+	/// `steer` when the adapter advertises it, and waits for that work to end
+	/// when it does not. The adapter takes steers in the order they arrive,
+	/// and a steer the work ends before taking starts the next work. A prompt
+	/// carries no idempotency key: a run tried again runs a new adapter
+	/// process, after the work of the last try ended unfinished, so the
+	/// prompt is meant to go in again.
 	fn send(&mut self, out: &mut Exchanged) {
 		let Stage::Open(open) = &mut self.stage else {
 			return;

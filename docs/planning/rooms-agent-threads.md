@@ -50,8 +50,7 @@ with `session/cancel` and keep the process. The bot closes the
 session with `session/close` when it lets the process go: at shutdown, after
 the thread waits idle past a bound, or when too many threads wait. A process
 that ended takes no next turn, so the next turn starts one that resumes the
-session. Words said while the agent works steer it where the adapter offers
-prompt delivery, and otherwise wait for the next prompt of the same turn.
+session. Words said while the agent works steer that work.
 
 A permission request reaches the bot's ceiling, which allows it for a
 `full` bot. A request the ceiling leaves open waits as an approval for the
@@ -108,8 +107,8 @@ The Claude Code and Codex adapters advertise no prompt delivery, and each
 steers a plain prompt sent while its agent works into that work. The bot's
 adapter offers prompt delivery's `steer` wherever its harness can take
 words while it works: the Pi plug through Pi's own steering, and the Claude
-Code and Codex plugs by sending the adapter a plain prompt. Step 1's recordings hold what
-each published adapter offers.
+Code and Codex plugs by sending the adapter a plain prompt. The recorded
+`initialize` answers hold what each published adapter offers.
 
 What the composer sends is a line in the agent's thread that every member
 reads, and a setting change is an act posted there, because a command such
@@ -118,12 +117,9 @@ conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
 
 ## Steps
 
-1. **Recordings.** Each pinned adapter's answer to `initialize`, which
-   needs no sign-in, is recorded, and a test holds that the bot opens a
-   session from each with its instructions as the system prompt. Next, one recorded exchange for each adapter covers
-   starting and reloading a thread, a prompt, a cancelled prompt, more words
-   sent while the agent works, the command list, a setting change, and a
-   permission request. Those need the agent signed in.
+1. **Codex signed in.** Codex's recorded turns ran against a local stand-in
+   for its model service. One recorded exchange with Codex signed in covers
+   its reasoning, a file change, and a permission request.
 2. **One way.** Each harness has one name and one plug, and the agents'
    image installs each agent's published adapter, as the bot guide, the
    deployment guide, and the changelog say. What remains is the stand-in
@@ -154,7 +150,8 @@ None open.
   `apps/rooms/rust/product/tests/bot_process/adapter.rs`.
 - The ACP client: `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/`
   (`v2.rs`, `run.rs` for what one run asks of its adapter, `rpc.rs`,
-  `updates.rs`) and its adapter rows in `acp.rs`.
+  `handshake.rs`, `updates.rs`, `asked.rs` for the questions it holds, and
+  `bounds.rs` for how much it holds).
 - The adapters' recorded answers: `apps/rooms/rust/product/tests/bot_harness/acp/`.
 - The stand-ins: `apps/rooms/rust/product/src/bin/rooms-bot-fake-harness.rs`
   and the ACP agent `rooms-bot-fake-acp.rs` beside it, with the process
