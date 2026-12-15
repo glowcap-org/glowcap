@@ -50,6 +50,7 @@ struct Dirs {
 	work: Scratch,
 	groups: Scratch,
 	log: Log,
+	conversation: ConversationId,
 }
 
 impl Dirs {
@@ -59,13 +60,17 @@ impl Dirs {
 			work: Scratch::create(label),
 			log: Log::in_directory(&groups),
 			groups,
+			conversation: ConversationId::new("c1"),
 		}
 	}
 	fn place(&self) -> Place<'_> {
 		Place {
 			workdir: &self.work,
 			groups: &self.groups,
-			record: "c1",
+			whose: Whose::Conversation {
+				id: &self.conversation,
+				stem: "c1",
+			},
 			log: &self.log,
 			exit: Script("").exit(),
 		}
@@ -221,7 +226,7 @@ os.execv(sys.argv[1], sys.argv[1:])"#,
 	);
 	assert!(group.stop(&mut watched.child).is_err());
 	drop(watched);
-	let record = groups.join(place.record);
+	let record = groups.join(place.whose.record());
 	let retained = std::fs::read(&record).unwrap();
 	let next = Script("echo T:recovered");
 	let invocation = || next.invocation(&dummy_turn(&dirs.work));

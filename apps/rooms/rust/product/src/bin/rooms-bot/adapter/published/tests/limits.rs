@@ -109,6 +109,62 @@ fn an_error_tied_to_no_request_refuses_each_prompt_that_waits() {
 	);
 }
 
+/// A request written while an echo waits for an answer to name it, and a
+/// starting prompt waits for its own echo, waits behind the held echo. The
+/// adapter answers a prompt as it inserts it, so the answer that names the
+/// echo never waits on the request, and once it comes the request passes on
+/// after the prompt it ties.
+#[test]
+fn a_request_behind_an_echo_held_for_its_answer_passes_on_when_the_answer_names_it() {
+	let mut plug = opened();
+	plug.prompt(7, "first");
+	plug.prompt(8, "second");
+	assert_eq!(read(&mut plug, echo("a")), Out::default());
+	let permission = json!({"jsonrpc": "2.0", "id": "p1", "method": "session/request_permission",
+		"params": {"sessionId": SESSION, "toolCall": {"toolCallId": "t1"}, "options": []}});
+	assert_eq!(read(&mut plug, permission.clone()), Out::default());
+	assert_eq!(
+		read(&mut plug, answer(2, json!({"messageId": "a"}))).events,
+		[
+			Event::Taken(7),
+			Event::Ask {
+				key: "\"p1\"".into(),
+				method: "session/request_permission".into(),
+				params: permission["params"].clone(),
+			},
+		]
+	);
+	assert_eq!(read(&mut plug, echo("b")).events, [Event::Taken(8)]);
+}
+
+/// A session update too long to read leaves a warning in the open session,
+/// which waits behind a starting prompt's echo as the lines around it do.
+/// With no session open it is lost, and so is a notification of any other
+/// method.
+#[test]
+fn a_notification_too_long_to_read_leaves_a_notice() {
+	let notice = json!({"sessionUpdate": "notice", "severity": "warning",
+		"title": "An update from the agent was too long to read and was skipped."});
+	let long = || skipped(update(SESSION, chunk("x")));
+	let mut plug = opened();
+	let out = plug.skipped(&long()).expect("the session goes on");
+	assert_eq!(out, Out::events([Event::Update(notice.clone())]));
+
+	let other = skipped(json!({"jsonrpc": "2.0", "method": "_codex/progress",
+		"params": {"sessionId": SESSION, "text": "x"}}));
+	assert_eq!(plug.skipped(&other), Some(Out::default()));
+
+	plug.prompt(7, "hello");
+	assert_eq!(plug.skipped(&long()), Some(Out::default()));
+	assert_eq!(
+		read(&mut plug, echo("a")).events,
+		[Event::Taken(7), Event::Update(notice)]
+	);
+
+	let mut fresh = super::plug();
+	assert_eq!(fresh.skipped(&long()), Some(Out::default()));
+}
+
 /// An answer too long to read settles the relay's request it answers as
 /// refused, and the session goes on: a prompt is refused, a setting change
 /// is refused, and a close ends the session as a refused close does. An

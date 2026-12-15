@@ -7,6 +7,7 @@ use super::*;
 use crate::bot::{
 	harness::{Ask, Asking, Exchanged, FailureKind, Prepare, Skipped},
 	rooms::ConversationId,
+	runner::Whose,
 };
 use rooms_application::agents::thread::{Change, Context, Set, SetValue};
 use rooms_testing::scratch::Scratch;
@@ -171,6 +172,7 @@ struct Dirs {
 	work: Scratch,
 	groups: Scratch,
 	log: Log,
+	conversation: ConversationId,
 }
 
 impl Dirs {
@@ -180,13 +182,17 @@ impl Dirs {
 			work: Scratch::create(label),
 			log: Log::in_directory(&groups),
 			groups,
+			conversation: ConversationId::new("c1"),
 		}
 	}
 	fn place(&self) -> Place<'_> {
 		Place {
 			workdir: &self.work,
 			groups: &self.groups,
-			record: "c1",
+			whose: Whose::Conversation {
+				id: &self.conversation,
+				stem: "c1",
+			},
 			log: &self.log,
 			exit: Agent.exit(),
 		}
@@ -441,9 +447,30 @@ async fn a_waiting_process_that_ends_before_the_next_turn_reports_its_exit() {
 	let logged = dirs.logged();
 	assert!(
 		logged.trim_end().ends_with(
-			"the waiting agent of c1 ended between turns: the agent was ended by a signal, so the next message starts it again"
+			"the waiting agent of conversation c1 ended between turns: the agent was ended by a signal, so the next message starts it again"
 		),
 		"{logged:?}"
+	);
+}
+
+/// The line names whose agent ended in the words an operator reads: the
+/// shared session, or a conversation by its id, never the record's stem.
+#[test]
+fn the_between_turns_line_names_the_session_in_words() {
+	let id = ConversationId::new("room:general");
+	let between = Phase::Between { until: Instant::now() };
+	let line = |whose: Whose<'_>| ended_between_turns(&whose.to_string(), &between, true, None);
+	assert_eq!(
+		line(Whose::Shared).as_deref(),
+		Some("the waiting agent of the shared session ended between turns, so the next message starts it again")
+	);
+	let conversation = Whose::Conversation {
+		id: &id,
+		stem: "room%3ageneral",
+	};
+	assert_eq!(
+		line(conversation).as_deref(),
+		Some("the waiting agent of conversation room:general ended between turns, so the next message starts it again")
 	);
 }
 

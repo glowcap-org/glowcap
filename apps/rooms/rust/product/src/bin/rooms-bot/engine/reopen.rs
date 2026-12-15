@@ -14,7 +14,7 @@ use crate::bot::{
 	home, prompt,
 	rooms::{Handle, Rooms},
 	runner::{
-		Place,
+		Place, Whose,
 		thread::{self, ResumeFailure, Unkept, Watch},
 	},
 };
@@ -55,11 +55,12 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	let conversation = &origin.conversation;
 	let name = env.harness.name();
 	let shared = env.config.shared_session();
-	let agent_stem = if shared {
-		crate::bot::harness_sessions::SHARED_STEM
+	let whose = if shared {
+		Whose::Shared
 	} else {
-		stem
+		Whose::Conversation { id: conversation, stem }
 	};
+	let agent_stem = whose.record();
 	let session = {
 		let sessions = env.harness_sessions.borrow();
 		if shared {
@@ -124,7 +125,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	let place = Place {
 		workdir: &workdir,
 		groups: &groups,
-		record: agent_stem,
+		whose,
 		log: &log,
 		exit: env.harness.exit(),
 	};

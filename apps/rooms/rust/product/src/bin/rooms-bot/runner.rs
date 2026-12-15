@@ -19,7 +19,9 @@ use super::{
 	error::Error,
 	group::{self, Group, child_signals},
 	harness::{Asking, ExitRule, FailureKind, Invocation, Prepare, Stdin},
+	harness_sessions::SHARED_STEM,
 	reply::MAX_PARTS,
+	rooms::ConversationId,
 	store::Log,
 };
 pub use fold::Finish;
@@ -233,11 +235,39 @@ impl<'a> Told<'a> {
 pub struct Place<'a> {
 	pub workdir: &'a Path,
 	pub groups: &'a Path,
-	/// The record's file name in `groups`.
-	pub record: &'a str,
+	/// Whose agent runs here, which names its record in `groups`.
+	pub whose: Whose<'a>,
 	pub log: &'a Log,
 	/// How the harness's exit reads, for the task that holds its process.
 	pub exit: ExitRule,
+}
+
+/// Whose agent a run is: the session every conversation shares, or one
+/// conversation's own, kept under the record `stem`.
+#[derive(Clone, Copy, Debug)]
+pub enum Whose<'a> {
+	Shared,
+	Conversation { id: &'a ConversationId, stem: &'a str },
+}
+
+impl Whose<'_> {
+	/// The name the agent's records are kept under.
+	pub fn record(&self) -> &str {
+		match self {
+			Whose::Shared => SHARED_STEM,
+			Whose::Conversation { stem, .. } => stem,
+		}
+	}
+}
+
+/// The agent's session as the bot's log names it.
+impl std::fmt::Display for Whose<'_> {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			Whose::Shared => f.write_str("the shared session"),
+			Whose::Conversation { id, .. } => write!(f, "conversation {id}"),
+		}
+	}
 }
 
 /// A harness started in its own recorded group, with its stderr tail being
@@ -277,7 +307,7 @@ fn spawn<T>(
 			notes: Vec::new(),
 		}));
 	}
-	group::require_vacant(place.groups, place.record)?;
+	group::require_vacant(place.groups, place.whose.record())?;
 	let planned = plan(invocation.stdin)?;
 	if let Err(reason) = Prepare::all(&invocation.prepare) {
 		return Ok(Err(failed(format!(
@@ -309,7 +339,7 @@ fn spawn<T>(
 	};
 	// From here the group is ended when this future ends or is dropped. A
 	// group that cannot be recorded has not been given its prompt by then.
-	let group = Group::record(place.groups, place.record, leader)?;
+	let group = Group::record(place.groups, place.whose.record(), leader)?;
 	let stdout = child
 		.stdout
 		.take()

@@ -156,9 +156,9 @@ struct Held {
 	idle: Duration,
 	/// Dropped when the task ends, which closes every waiter's receiver.
 	ended: watch::Sender<()>,
-	/// The record the process is kept under, the log that hears it end
-	/// between turns, and how that end reads.
-	record: String,
+	/// Whose agent the process is, in the words of the line the log hears
+	/// when it ends between turns, the log, and how that end reads.
+	whose: String,
 	log: Log,
 	exit: ExitRule,
 }
@@ -211,7 +211,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		mut watched,
 		reported,
 		idle,
-		record,
+		whose,
 		log,
 		exit: exit_rule,
 	} = held;
@@ -407,7 +407,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
-	if let Some(line) = ended_between_turns(&record, &phase, exited, exit_rule(code, &tail)) {
+	if let Some(line) = ended_between_turns(&whose, &phase, exited, exit_rule(code, &tail)) {
 		log.line(&line);
 	}
 	events.ended(Ended { code, tail, notes });
@@ -418,14 +418,14 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 /// for its next turn, where no turn hears the end, with the failure its exit
 /// reports. A close the bot asked for logs nothing.
 fn ended_between_turns(
-	record: &str,
+	whose: &str,
 	phase: &Phase,
 	exited: bool,
 	failure: Option<(FailureKind, String)>,
 ) -> Option<String> {
 	(exited && matches!(phase, Phase::Between { .. })).then(|| {
 		let how = failure.map_or_else(String::new, |(_, detail)| format!(": {detail}"));
-		format!("the waiting agent of {record} ended between turns{how}, so the next message starts it again")
+		format!("the waiting agent of {whose} ended between turns{how}, so the next message starts it again")
 	})
 }
 
@@ -541,7 +541,7 @@ pub fn open_for_turn(
 		reported: reports,
 		idle,
 		ended: ended_tx,
-		record: place.record.to_owned(),
+		whose: place.whose.to_string(),
 		log: place.log.clone(),
 		exit: place.exit,
 	};

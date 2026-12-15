@@ -7,6 +7,8 @@
 //! answer beside its choices, under [`name_written_answer`]. An adapter that
 //! pairs its fields that way says so in the request, and the bot then asks
 //! the pair as one question that takes a pick, a written answer, or both.
+//! The choice may also name, under [`name_written_only_choice`], the value
+//! it takes when the answer is only written.
 use super::asking;
 use crate::bot::harness::{Ask, Asking, lines::str_at};
 use rooms_application::live::transcript::{Answer, MAX_BODY_BYTES};
@@ -16,17 +18,52 @@ use serde_json::{Map, Value};
 /// answer goes in.
 const WRITTEN_ANSWER: &str = "rooms.glowcap.dev:writtenAnswerField";
 
-/// Name `field` as the one a written answer to the choice `property` goes in.
-/// A property that is not an object, or whose `_meta` is not one, is left as
-/// it is and asked field by field.
-pub fn name_written_answer(property: &mut Value, field: &str) {
+/// The `_meta` key on a choice property, beside [`WRITTEN_ANSWER`], that
+/// names the value the choice takes when the answer is only written.
+const WRITTEN_ONLY: &str = "rooms.glowcap.dev:writtenOnlyChoice";
+
+/// Name `field` as the one a written answer to the choice `property` goes
+/// in, and say whether it is named. A property that is not an object, or
+/// whose `_meta` is not one, is left as it is and asked field by field.
+pub fn name_written_answer(property: &mut Value, field: &str) -> bool {
+	name(property, WRITTEN_ANSWER, field)
+}
+
+/// Name `value` as the one the choice `property` takes when the answer
+/// gives a written answer and no pick, and say whether it is named. The
+/// choice need not list `value`, so an adapter can take an option it
+/// offers for the written answer off the list and still receive it. A
+/// property that is not an object, or whose `_meta` is not one, is left as
+/// it is.
+pub fn name_written_only_choice(property: &mut Value, value: &str) -> bool {
+	name(property, WRITTEN_ONLY, value)
+}
+
+/// Set `key` to `value` in the `_meta` of `property`, and say whether it is
+/// set.
+fn name(property: &mut Value, key: &str, value: &str) -> bool {
 	let Some(property) = property.as_object_mut() else {
-		return;
+		return false;
 	};
 	let meta = property.entry("_meta").or_insert_with(|| Value::Object(Map::new()));
-	if let Some(meta) = meta.as_object_mut() {
-		meta.insert(WRITTEN_ANSWER.into(), field.into());
-	}
+	let Some(meta) = meta.as_object_mut() else {
+		return false;
+	};
+	meta.insert(key.into(), value.into());
+	true
+}
+
+/// Name `written` as the field a written answer to `choice` goes in, when
+/// `choice` is a field of `properties` that chooses from a list and
+/// `written` is a plain written field beside it, and say whether it is
+/// named.
+pub fn pair_written_answer(properties: &mut Map<String, Value>, choice: &str, written: &str) -> bool {
+	let shaped = |field: &str| properties.get(field).and_then(shape);
+	let pairs = matches!(shaped(choice), Some(Shape::Choice { .. })) && matches!(shaped(written), Some(Shape::Written));
+	pairs
+		&& properties
+			.get_mut(choice)
+			.is_some_and(|property| name_written_answer(property, written))
 }
 
 /// The field a property names for a written answer beside its choices.
@@ -49,12 +86,45 @@ enum Kind {
 	YesNo,
 }
 
+/// A written answer a choice takes beside its options.
+struct Written {
+	/// The field the written answer goes in.
+	field: String,
+	/// The value the choice takes when the answer is only written. Without
+	/// one, such an answer leaves the choice out of the content.
+	alone: Option<String>,
+}
+
+impl Written {
+	/// The written answer `property` names, inside `Some`. The inner value is
+	/// none when it names none, and the outer one is none when what it names
+	/// is not text or names a written-only value with no written answer.
+	fn read(property: &Value) -> Option<Option<Self>> {
+		let meta = property.get("_meta");
+		let alone = match meta.and_then(|meta| meta.get(WRITTEN_ONLY)) {
+			Some(value) => Some(value.as_str()?.to_owned()),
+			None => None,
+		};
+		let Some(field) = written_answer(property) else {
+			return alone.is_none().then_some(None);
+		};
+		Some(Some(Self {
+			field: field.as_str()?.to_owned(),
+			alone,
+		}))
+	}
+
+	/// The bytes of the field name and value it keeps.
+	fn bytes(&self) -> usize {
+		self.field.len() + self.alone.as_ref().map_or(0, String::len)
+	}
+}
+
 /// One question of the form.
 struct Question {
 	field: String,
 	kind: Kind,
-	/// The field a written answer beside the choices goes in.
-	written: Option<String>,
+	written: Option<Written>,
 }
 
 impl Question {
@@ -65,12 +135,13 @@ impl Question {
 			Kind::One(values) | Kind::Several(values) => values.iter().map(String::len).sum(),
 			Kind::Written | Kind::YesNo => 0,
 		};
-		self.field.len() + self.written.as_ref().map_or(0, String::len) + values
+		self.field.len() + self.written.as_ref().map_or(0, Written::bytes) + values
 	}
 
 	/// The content `answer` gives, or none when the question does not offer
 	/// it: a pick the question lists, a written answer where it takes one, or
-	/// both where it takes both.
+	/// both where it takes both. A written answer with no pick gives the
+	/// choice its written-only value when the question names one.
 	fn content(&self, answer: &Answer) -> Option<Vec<(String, Value)>> {
 		let text = (!answer.text.is_empty()).then(|| Value::String(answer.text.clone()));
 		let mut given = Vec::new();
@@ -93,16 +164,20 @@ impl Question {
 				given.push((self.field.clone(), Value::Bool(yes)));
 			}
 			Kind::One(values) | Kind::Several(values) => {
-				if let Some(choice) = answer.choice {
-					let value = Value::String(values.get(usize::from(choice))?.clone());
+				let alone = || self.written.as_ref()?.alone.clone().filter(|_| text.is_some());
+				let chosen = match answer.choice {
+					Some(choice) => Some(values.get(usize::from(choice))?.clone()),
+					None => alone(),
+				};
+				if let Some(value) = chosen {
 					let value = match self.kind {
-						Kind::Several(_) => Value::Array(vec![value]),
-						_ => value,
+						Kind::Several(_) => Value::Array(vec![Value::String(value)]),
+						_ => Value::String(value),
 					};
 					given.push((self.field.clone(), value));
 				}
 				if let Some(text) = text {
-					given.push((self.written.clone()?, text));
+					given.push((self.written.as_ref()?.field.clone(), text));
 				}
 			}
 		}
@@ -312,7 +387,7 @@ fn question(field: &str, property: &Value, message: &str, first: bool) -> Option
 	if prompt.is_empty() {
 		return None;
 	}
-	let written = written_answer(property).and_then(Value::as_str).map(str::to_owned);
+	let written = Written::read(property)?;
 	let (kind, names, described) = match shape(property)? {
 		Shape::Choice { options, several } => {
 			let described: Vec<String> = options
