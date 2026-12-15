@@ -357,6 +357,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		let platform = self.state.platform.clone();
 		let recovery = self.state.discovery_refresh.clone();
 		let writer = self.state.writer.clone();
+		let awaited = self.state.awaited.clone();
 		let worker_budget = Rc::downgrade(&budget);
 		Ok(ownership::spawn(
 			&self.state.platform,
@@ -371,6 +372,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 						_ => target.lease(),
 					},
 					writer,
+					awaited,
 					budget: worker_budget,
 					inbox,
 					selected,
@@ -408,6 +410,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					},
 					outcome = worker.run(installation, source, &target, &operation, permit, startup_budget) => outcome,
 				};
+				// The run reads no receipt after it ends, so its wait on a pending
+				// preference's receipt ends here rather than with the worker.
+				worker.preferences.abandon();
 				// Keep the directory carrier through retirement of any
 				// admission still owned by the worker after this select.
 				if worker.ready.borrow().is_none() {
@@ -453,6 +458,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 /// Live workers keep scalar selections, never full workspace snapshots.
 struct Worker<P: Tasks> {
 	writer: Rc<super::executor::Writer>,
+	/// The session's waits on receipts, where this worker waits on each
+	/// receipt it reads back.
+	awaited: Rc<super::awaited::Awaited>,
 	budget: std::rc::Weak<Budget<P>>,
 	lease: Option<Lease>,
 	inbox: Inbox<P>,

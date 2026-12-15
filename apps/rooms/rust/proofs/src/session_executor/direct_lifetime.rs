@@ -9,6 +9,7 @@ enum Boundary {
 	FailedReady,
 	PausedExpiry,
 	QueryPressure,
+	AdmissionBurst,
 }
 
 #[tokio::test]
@@ -29,6 +30,11 @@ async fn direct_exporter_loss_survives_a_refused_workspace_expiry() {
 #[tokio::test]
 async fn direct_retirement_is_independent_of_public_query_debt() {
 	run(Boundary::QueryPressure).await;
+}
+
+#[tokio::test]
+async fn direct_readiness_reads_its_admission_after_a_burst_of_local_commands() {
+	run(Boundary::AdmissionBurst).await;
 }
 
 async fn run(boundary: Boundary) {
@@ -82,7 +88,14 @@ async fn run(boundary: Boundary) {
 					)
 					.unwrap();
 			}
-			let mut attachment = store.attach(&host, vec![owner.registration()]).unwrap();
+			// Every boundary wraps its content in `HoldStatus`, which is inert unless held.
+			let held = Rc::new(Cell::new(matches!(boundary, Boundary::AdmissionBurst)));
+			let mut content = owner.registration();
+			content.content = Box::new(super::awaited_receipts::HoldStatus {
+				inner: content.content,
+				held: held.clone(),
+			});
+			let mut attachment = store.attach(&host, vec![content]).unwrap();
 			environment::start_live(&attachment, None, 64).await;
 			let (root, root_control) = environment::restore(&attachment, resource).await;
 			owner.bind(root.clone(), root_control).unwrap();
@@ -193,12 +206,21 @@ async fn run(boundary: Boundary) {
 			let Conversation::Direct(row) = &intent.conversations.as_slice()[0] else {
 				unreachable!()
 			};
+			let burst = Workspace::local(host.clone(), platform.clone(), source.clone());
+			let earlier = if matches!(boundary, Boundary::AdmissionBurst) {
+				super::awaited_receipts::operations(&burst).await
+			} else {
+				Vec::new()
+			};
 			let mut membership = owner
 				.supervise_direct(row, &mut realization::Entropy::seeded(193), |_, _, _, _| {
 					Ok(Argument::Void)
 				})
 				.await
 				.unwrap();
+			if matches!(boundary, Boundary::AdmissionBurst) {
+				super::awaited_receipts::admission(&burst, &membership, &held, &earlier, "sibling").await;
+			}
 			let readiness = membership.ready().await;
 			assert_eq!(
 				readiness.is_err(),

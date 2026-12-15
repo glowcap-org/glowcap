@@ -28,8 +28,8 @@ pub fn run() {
 		effects::reserve(&mut receipts, receipt(id), |_| false).unwrap();
 	}
 	assert_eq!(
-		effects::reserve(&mut receipts, receipt(9), |_| false),
-		Err(Refusal::Capacity)
+		effects::reserve(&mut receipts, receipt(9), |_| false).err(),
+		Some(Refusal::Capacity)
 	);
 	let original = receipt(1);
 	assert_eq!(
@@ -76,8 +76,8 @@ pub fn run() {
 		Err(Refusal::Settled)
 	);
 	assert_eq!(
-		effects::reserve(&mut receipts, receipt(9), |_| true),
-		Err(Refusal::Capacity)
+		effects::reserve(&mut receipts, receipt(9), |_| true).err(),
+		Some(Refusal::Capacity)
 	);
 	effects::reserve(&mut receipts, receipt(9), |_| false).unwrap();
 	assert!(matches!(
@@ -105,8 +105,8 @@ pub fn run() {
 	)
 	.unwrap();
 	assert_eq!(
-		effects::reserve(&mut receipts, receipt(9), |_| false),
-		Err(Refusal::Capacity),
+		effects::reserve(&mut receipts, receipt(9), |_| false).err(),
+		Some(Refusal::Capacity),
 		"a committed capability remains recoverable until adoption"
 	);
 	receipts.as_mut_slice()[0].disposition = custody::Disposition::Adopted;
@@ -132,8 +132,8 @@ pub fn run() {
 		"terminal diagnostics stay in a bounded replay window"
 	);
 	assert_eq!(
-		effects::reserve(&mut receipts, receipt(99), |_| true),
-		Err(Refusal::Capacity)
+		effects::reserve(&mut receipts, receipt(99), |_| true).err(),
+		Some(Refusal::Capacity)
 	);
 	released();
 }
@@ -188,8 +188,8 @@ fn released() {
 	);
 	assert!(!effects::holds_place(&receipts.as_slice()[0], false));
 	assert_eq!(
-		effects::reserve(&mut receipts, receipt(1), |_| false),
-		Err(Refusal::Unresolved),
+		effects::reserve(&mut receipts, receipt(1), |_| false).err(),
+		Some(Refusal::Unresolved),
 		"a released operation is never reserved again while its receipt is held"
 	);
 	// A second release changes nothing.
@@ -215,10 +215,16 @@ fn released() {
 		Ok((custody::Disposition::Released, "released unknown"))
 	);
 	// Filling the window evicts settled receipts, the released one among
-	// them, and that eviction alone frees its id.
+	// them, and that eviction alone frees its id. A reservation returns the
+	// receipt that left, and none while the window has room.
 	let mut receipts = List::default();
 	for id in 1..=custody::MAX_EFFECTS {
-		effects::reserve(&mut receipts, receipt(id), |_| false).unwrap();
+		assert!(
+			effects::reserve(&mut receipts, receipt(id), |_| false)
+				.unwrap()
+				.is_none(),
+			"nothing leaves a window with room"
+		);
 	}
 	assert_eq!(release(&mut receipts, 2, false), Ok(effects::Released::Now));
 	let first = receipt(1);
@@ -230,7 +236,13 @@ fn released() {
 		custody::Outcome::KnownAbsent,
 	)
 	.unwrap();
-	effects::reserve(&mut receipts, receipt(9), |_| false).unwrap();
+	let left = effects::reserve(&mut receipts, receipt(9), |_| false).unwrap();
+	assert!(
+		left.is_some_and(
+			|left| left.operation == first.operation && matches!(left.outcome, custody::Outcome::KnownAbsent)
+		),
+		"the reservation returns the receipt that left, as it settled"
+	);
 	assert_eq!(
 		find(&receipts, 1),
 		Err(Refusal::Unknown),
@@ -240,8 +252,8 @@ fn released() {
 	effects::reserve(&mut receipts, receipt(10), |_| false).unwrap();
 	assert_eq!(find(&receipts, 2), Err(Refusal::Unknown), "then the released one goes");
 	assert_eq!(
-		effects::reserve(&mut receipts, receipt(11), |_| false),
-		Err(Refusal::Capacity),
+		effects::reserve(&mut receipts, receipt(11), |_| false).err(),
+		Some(Refusal::Capacity),
 		"every place left is unresolved"
 	);
 	// A receipt whose outcome is unknown outlasts newer ones whose outcome is

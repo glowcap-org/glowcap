@@ -149,6 +149,13 @@ pub(super) async fn run() {
 					let retirements = Rc::new(Cell::new(0));
 					let admitted = Rc::new(Cell::new(false));
 					let mut content = owner.registration();
+					let status_held = Rc::new(Cell::new(false));
+					if options == 0 {
+						content.content = Box::new(super::awaited_receipts::HoldStatus {
+							inner: content.content,
+							held: status_held.clone(),
+						});
+					}
 					if options == 5 {
 						content.content = Box::new(HoldExecution {
 							inner: content.content,
@@ -452,6 +459,7 @@ pub(super) async fn run() {
 						super::activity::run(&host, &owner, &platform, &source, &control, &callback).await;
 						super::membership_standing::profile(&host, &owner, &workspace, &held[1], &callback, &live)
 							.await;
+						super::awaited_receipts::standing(&host, &workspace, &held[1], &status_held).await;
 					}
 					host.send(&callback, "notify", &[]).await.unwrap();
 					assert_eq!(received.get(), 1);

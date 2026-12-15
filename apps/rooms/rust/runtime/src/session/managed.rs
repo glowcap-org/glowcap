@@ -2,6 +2,7 @@
 //! Callbacks hold only a weak owner. Workers survive caller cancellation.
 mod activity;
 mod admission;
+mod awaited;
 mod bootstrap;
 mod incoming;
 pub use activity::{Activity, ActivityDelivery, Event, MAX_EVENTS as MAX_ACTIVITY_EVENTS, MAX_TOKEN_BYTES};
@@ -87,6 +88,7 @@ struct State<P: Tasks + Deadline + Clone + 'static> {
 	writer: Rc<executor::Writer>,
 	closing: Cell<bool>,
 	jobs: RefCell<BTreeMap<String, executor::Job<P>>>,
+	awaited: Rc<awaited::Awaited>,
 	changed: Notify,
 	inboxes: Rc<inbox::Budget>,
 	memberships: Rc<supervision::Budget<P>>,
@@ -188,6 +190,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 				writer,
 				closing: Cell::new(false),
 				jobs: RefCell::new(BTreeMap::new()),
+				awaited: Rc::new(awaited::Awaited::default()),
 				changed: Notify::new(),
 				inboxes,
 				memberships: Rc::new(supervision::Budget::default()),

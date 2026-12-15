@@ -1,9 +1,9 @@
 //! Standing inheritance is reconciled by the actual membership worker, including
 //! explicit empty overrides, source suspension and unrelated content changes.
 use super::*;
-use rooms_glowcap::client::workspace::Workspace;
+use rooms_glowcap::client::workspace::{EffectStatus, Workspace};
 
-async fn command(workspace: &Workspace<Platform>, number: usize, name: &str, args: &[&str]) {
+pub(super) async fn command(workspace: &Workspace<Platform>, number: usize, name: &str, args: &[&str]) {
 	for attempt in 0..4 {
 		let snapshot = workspace.snapshot().await.unwrap();
 		let command = workspace
@@ -16,15 +16,15 @@ async fn command(workspace: &Workspace<Platform>, number: usize, name: &str, arg
 			.await
 			.unwrap();
 		let status = command.submit().await.unwrap();
-		if status == rooms_glowcap::client::workspace::EffectStatus::Conflict {
+		if status == EffectStatus::Conflict {
 			assert!(attempt < 3, "standing gesture repeatedly conflicted before admission");
 			continue;
 		}
-		assert_eq!(status, rooms_glowcap::client::workspace::EffectStatus::Committed);
+		assert_eq!(status, EffectStatus::Committed);
 		return;
 	}
 }
-async fn applied(host: &Host, seat: &Ref, reason: &str) {
+pub(super) async fn applied(host: &Host, seat: &Ref, reason: &str) {
 	assert!(
 		environment::within(2_000, async {
 			loop {

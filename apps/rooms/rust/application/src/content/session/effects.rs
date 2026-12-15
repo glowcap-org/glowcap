@@ -121,13 +121,14 @@ pub fn holds_place<R: References>(receipt: &EffectReceipt<R>, running: bool) -> 
 /// after its receipt left runs again, and only an `Unknown` outcome leaves its
 /// sender unable to tell whether the first one ran. So eviction takes the
 /// oldest receipt with a known outcome, and the oldest `Unknown` one only when
-/// no known one can leave. Staging/commit belongs to Loam. This transition
-/// cannot activate an external effect.
+/// no known one can leave. It returns the receipt that left, if any, so the
+/// session can still answer a sender waiting on it. Staging/commit belongs to
+/// Loam. This transition cannot activate an external effect.
 pub fn reserve<R: References>(
 	receipts: &mut EffectReceipts<R>,
 	receipt: EffectReceipt<R>,
 	is_pinned: impl Fn(&OperationId) -> bool,
-) -> Result<(), Refusal>
+) -> Result<Option<EffectReceipt<R>>, Refusal>
 where
 	R::SessionAccess: PartialEq,
 {
@@ -144,6 +145,7 @@ where
 	{
 		return Err(Refusal::Unresolved);
 	}
+	let mut left = None;
 	if receipts.0.len() == super::custody::MAX_EFFECTS {
 		let leaves = |receipt: &EffectReceipt<R>| !keeps_place(receipt) && !is_pinned(&receipt.operation);
 		let known = |receipt: &EffectReceipt<R>| !matches!(receipt.outcome, Outcome::Unknown { .. });
@@ -153,9 +155,10 @@ where
 			.position(|receipt| leaves(receipt) && known(receipt))
 			.or_else(|| receipts.0.iter().position(leaves))
 			.ok_or(Refusal::Capacity)?;
-		receipts.0.remove(retired);
+		left = Some(receipts.0.remove(retired));
 	}
-	receipts.try_push(receipt).map_err(|_| Refusal::Capacity)
+	receipts.try_push(receipt).map_err(|_| Refusal::Capacity)?;
+	Ok(left)
 }
 
 /// What a release did, as the session answers the access asking. The session

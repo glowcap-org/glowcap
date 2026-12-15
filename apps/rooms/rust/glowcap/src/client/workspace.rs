@@ -34,6 +34,7 @@ pub use presence::{ThreadPublisher, Typing};
 pub use rooms::{PublicRoomImport, RoomAuthorPresence};
 mod observer;
 mod results;
+pub use results::observed;
 mod submission;
 mod uploads;
 pub use results::{ResultAcquisition, ResultImport};
@@ -85,7 +86,8 @@ impl EffectStatus {
 			Self::Unknown => "unknown",
 		}
 	}
-	fn read(value: &Argument) -> Result<Self, Error> {
+	/// Read a command's admission reply or an `effect-status` reply.
+	pub fn read(value: &Argument) -> Result<Self, Error> {
 		match value.as_str() {
 			Some("conflict") => Ok(Self::Conflict),
 			Some("pending") => Ok(Self::Pending),
