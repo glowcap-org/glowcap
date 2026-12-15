@@ -8,7 +8,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { EffectView } from "./model.ts";
-import { recoveryStatus } from "../../../../lib/text/recovery.ts";
+import type { ManagedEffects } from "./effects.ts";
+import { verdictRefusal } from "./effects_link.ts";
+import { recoveryEnded, recoveryStatus } from "../../../../lib/text/recovery.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
 type OpenChangeState = keyof typeof recoveryStatus;
@@ -82,6 +84,43 @@ export function openChanges(session: ManagedRoomsSession, rows: readonly EffectV
 			letGo: recoverable.has(id) && !acquiring.has(id),
 		})),
 	];
+}
+
+/** What the card says of a change one of its acts ended. */
+export type EndedSaid = { readonly words: string; readonly committed: boolean };
+
+/** Hear the verdicts on changes the card's acts run on. `run` names the change
+ * when its act starts. A verdict heard while the act runs ends the row, and
+ * `said` hears the change's name with what became of it, so the act's own
+ * refusal of that verdict is not said again. A change that ends while no act
+ * runs on it says nothing here. */
+export function actVerdicts(
+	effects: Pick<ManagedEffects, "onEnded">,
+	said: (id: string, ended: EndedSaid) => void,
+): { run(id: string, label: string, act: () => Promise<void>): Promise<void>; stop(): void } {
+	const acting = new Map<string, string>();
+	const stop = effects.onEnded((id, verdict) => {
+		const label = acting.get(id);
+		if (label == null) return;
+		acting.delete(id);
+		said(id, {
+			words: recoveryEnded(label, refusalText(verdictRefusal(verdict))),
+			committed: verdict === "result-expired",
+		});
+	});
+	return {
+		async run(id, label, act) {
+			acting.set(id, label);
+			try {
+				await act();
+			} catch (error) {
+				if (acting.has(id)) throw error;
+			} finally {
+				acting.delete(id);
+			}
+		},
+		stop,
+	};
 }
 
 /** The open changes, re-read from the workspace whenever the session changes

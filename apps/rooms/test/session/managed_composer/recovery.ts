@@ -7,7 +7,7 @@ import {
 	ResultAcquisitionError,
 	TerminalObservationError,
 } from "../../../web/ui/session/managed/operation.ts";
-import { LocalRefusal } from "../../../lib/text/failure.ts";
+import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { fixture, store, tick } from "./fixture.ts";
 import { fakeHandle } from "../../support/managed_link.ts";
 import { initializeApplication } from "../../support/application.ts";
@@ -284,3 +284,47 @@ Deno.test("a send the session holds no trace of after the break shows as unconfi
 		f.close();
 	}
 });
+
+for (const committed of [false, true]) {
+	Deno.test(`a retried line whose receipt left the session ${committed ? "is confirmed" : "stays unconfirmed with nothing to retry"}`, async () => {
+		const f = fixture();
+		let completions = 0;
+		try {
+			f.executing((id) => {
+				Object.defineProperty(f.session, "pending", { configurable: true, value: [id] });
+				return Promise.reject(new Error("admission acknowledgement lost"));
+			});
+			// The session's verdict on a receipt it no longer holds, which the page
+			// hears before the gesture does: a commit the page saw settles, and
+			// anything else may not have gone through.
+			f.session.completeOperation = (id: string) => {
+				completions++;
+				Object.defineProperty(f.session, "pending", { configurable: true, value: [] });
+				store.endChange(
+					f.page.projection,
+					id,
+					committed ? { committed } : { committed, refusal: refusalText(new LocalRefusal("receipt-lost")) },
+				);
+				return committed ? Promise.resolve(true) : Promise.reject(new LocalRefusal("receipt-lost"));
+			};
+			f.actions.setDraft("held line");
+			f.actions.send();
+			await tick();
+			const line = () => store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
+			const held = line();
+			assert(held?.kind === "chat" && held.operation != null, "the held line keeps its receipt");
+			for (let press = 0; press < 2; press++) {
+				f.actions.retry(f.first.key, held.id);
+				await tick();
+			}
+			const settled = line();
+			assert(settled?.kind === "chat", "the line is still shown");
+			assertEquals(
+				[settled.state, settled.operation, settled.retryable, completions],
+				committed ? [undefined, undefined, undefined, 1] : ["unconfirmed", undefined, false, 1],
+			);
+		} finally {
+			f.close();
+		}
+	});
+}

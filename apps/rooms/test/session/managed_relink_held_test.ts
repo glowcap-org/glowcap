@@ -6,6 +6,8 @@ import { settle, until, within } from "../support/wait.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { backedOff, closed, FakeClock, linkedWorkspace } from "../support/managed_link.ts";
 import { refusalCode } from "../support/browser_failure.ts";
+import { actVerdicts, type EndedSaid } from "../../web/ui/session/managed/open_changes.ts";
+import type { ReceiptVerdict } from "../../web/ui/session/managed/effects_link.ts";
 
 /** A page whose startup adoption the first link's loss cut short, so the move
  * to the second link goes on with it there and waits until `gate` opens. The
@@ -91,6 +93,24 @@ Deno.test("work held from a replaced link, tried again before the move ends it, 
 	const retried = await f.session.actions.recoverAcquisition(id).then(() => null, (error: unknown) => error);
 	assertEquals(refusalCode(retried), "local-receipt-lost");
 	assertEquals(f.sent, { second: 1, third: 0 });
+	f.gate.resolve();
+	await f.session.close();
+});
+
+Deno.test("held work that may have gone through ends as receipt-lost where every change the page lets go ends", async () => {
+	const f = await slowMove();
+	const heard: [string, ReceiptVerdict][] = [];
+	f.session.effects.onEnded((id, verdict) => heard.push([id, verdict]));
+	const said: [string, EndedSaid][] = [];
+	const card = actVerdicts(f.session.effects, (id, ended) => said.push([id, ended]));
+	assertEquals(await f.held(), "local-acquisition-unknown");
+	await f.replace();
+	const [id] = f.session.actions.pending;
+	await card.run(id, "Changing the session", () => f.session.actions.recoverAcquisition(id));
+	assertEquals(heard, [[id, "receipt-lost"]]);
+	assertEquals(said.map(([ended, { committed }]) => [ended, committed]), [[id, false]]);
+	assertEquals(f.session.actions.pending, []);
+	card.stop();
 	f.gate.resolve();
 	await f.session.close();
 });

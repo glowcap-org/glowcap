@@ -14,6 +14,7 @@ import type {
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { type LinkHandle, type LinkPort, type Stamp, stampOf } from "./link_port.ts";
 import type { ManagedRoomsSession } from "./session.ts";
+import type { ManagedEffects } from "./effects.ts";
 import type { Committed } from "./committed.ts";
 import { submitResolvingConflicts, throwUnlessCommitted } from "./acquisition.ts";
 import { LOCAL_LIMITS } from "./local_limits.ts";
@@ -71,8 +72,10 @@ export interface AcquireOptions {
 }
 
 /** What held acquisitions read of the session: where they say they changed,
- * and the reads that follow what one settled. */
-export type AcquisitionSession = Pick<ManagedRoomsSession, "acquisitionChanged" | "committed">;
+ * the reads that follow what one settled, and where one let go ends. */
+export type AcquisitionSession = Pick<ManagedRoomsSession, "acquisitionChanged" | "committed"> & {
+	readonly effects: Pick<ManagedEffects, "end">;
+};
 
 export class HeldAcquisitions {
 	readonly #session: AcquisitionSession;
@@ -255,8 +258,10 @@ export class HeldAcquisitions {
 	/** End `record` when `error` is a lost link, or when the link was replaced
 	 * (`error` null), and return what its gesture says. A request already
 	 * submitted may have gone through, and one never submitted sent nothing.
-	 * Either way it is never submitted again. One the session committed stays
-	 * held, and its gesture hears `error` itself. */
+	 * Either way it is never submitted again, and one that may have gone through
+	 * ends through the session's effects as `receipt-lost`, the way any change
+	 * the page lets go ends. It is never `result-expired`, because one the
+	 * session committed stays held, and its gesture hears `error` itself. */
 	#sever(id: string, record: AcquisitionRecord, error: unknown): unknown {
 		if (error != null && !connectionLost(error)) return error;
 		if (record.lifecycle.outcome === "committed") return error;
@@ -264,8 +269,10 @@ export class HeldAcquisitions {
 		record.request?.free();
 		record.request = undefined;
 		record.sent = undefined;
-		if (this.#acquisitions.get(id) === record) this.#forget(id);
+		const current = this.#acquisitions.get(id) === record;
+		if (current) this.#forget(id);
 		this.#session.acquisitionChanged();
+		if (submitted && current) this.#session.effects.end(id, "receipt-lost");
 		return new LocalRefusal(submitted ? "receipt-lost" : "not-sent", error == null ? undefined : { cause: error });
 	}
 	#forget(id: string): void {

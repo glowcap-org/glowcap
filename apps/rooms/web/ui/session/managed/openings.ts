@@ -19,7 +19,9 @@ export const LEAVE_BACKOFF_MS = 1_000;
 
 /** Leave what an opening committed. Nothing of the departure is sent until its
  * read of the session answers, so that read waits for the link as a first
- * send does, and the departure's own press finishes over the next link. */
+ * send does, and the departure's own press finishes over the next link. A held
+ * departure whose receipt left the session may not have gone out, so the read
+ * decides whether it goes out again. */
 async function departed(
 	session: Pick<ManagedRoomsSession, "pending" | "completeOperation" | "readBeforeSending" | "press">,
 	operation: string,
@@ -27,8 +29,12 @@ async function departed(
 	departure: "leaveConversation" | "closeDirect",
 ): Promise<void> {
 	if (session.pending.includes(operation)) {
-		await session.completeOperation(operation);
-		return;
+		try {
+			await session.completeOperation(operation);
+			return;
+		} catch (error) {
+			if (!LocalRefusal.is(error, "receipt-lost")) throw error;
+		}
 	}
 	if (conversationById(await session.readBeforeSending(), id) == null) return;
 	await session.press(

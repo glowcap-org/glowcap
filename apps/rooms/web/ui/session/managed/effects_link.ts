@@ -85,11 +85,23 @@ export async function rehome(effects: ManagedEffects, operation: ManagedOperatio
 	throw new LocalRefusal("session-closed");
 }
 
-/** The session holds no record of `operation`: forget it, redraw what the
- * session holds, and throw what the gesture hears. */
-async function absent(effects: ManagedEffects, operation: ManagedOperation): Promise<never> {
-	const committed = operation.committed;
-	effects.finish(operation);
+/** What the page can say of a change whose receipt the session no longer
+ * holds. The session answers alike for a receipt adopted or released by
+ * another page and for one that left the bounded replay window, so the
+ * verdict rests on what this page saw: a commit it observed went through
+ * (`result-expired`), and anything else may not have (`receipt-lost`). */
+export type ReceiptVerdict = "result-expired" | "receipt-lost";
+
+/** The refusal a gesture hears for `verdict`. */
+export function verdictRefusal(verdict: ReceiptVerdict): LocalRefusal {
+	return verdict === "result-expired" ? new ResultExpired() : new LocalRefusal("receipt-lost");
+}
+
+/** The session holds no record of `operation`: forget it and its record, end
+ * whatever shows it (`finishAbsent`), redraw what the session holds, and throw
+ * what the gesture hears. The verdict is final for the id. */
+export async function absent(effects: ManagedEffects, operation: ManagedOperation): Promise<never> {
+	const verdict = effects.finishAbsent(operation);
 	// Tolerant by design, unlike `Committed.readOr`: the verdict thrown below is
 	// the gesture's outcome whatever this read meets, and a loss here must not
 	// replace it with a rerun of a gesture that has no record to rerun.
@@ -98,5 +110,5 @@ async function absent(effects: ManagedEffects, operation: ManagedOperation): Pro
 		// says so. The next answer redraws the page.
 		if (!connectionLost(error)) effects.environment.report(managedText.resultRecovery, error);
 	});
-	throw committed ? new ResultExpired() : new LocalRefusal("receipt-lost");
+	throw verdictRefusal(verdict);
 }

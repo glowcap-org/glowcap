@@ -6,11 +6,11 @@ import { conversationById } from "./conversation_lookup.ts";
 import type { RoomsManagedCommand, RoomsManagedWorkspace } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { WorkspaceSnapshot } from "./model.ts";
-import { ManagedOperation, ReceiptRetired, ResultExpired, WorkspaceConflict } from "./operation.ts";
+import { ManagedOperation, ResultExpired, WorkspaceConflict } from "./operation.ts";
 import { releaseEffect, restoreEffects, resumeEffect } from "./recovery.ts";
 import type { ReleaseEnd, ReleaseWait } from "./release.ts";
 import { admitCommand } from "./admission.ts";
-import { rehome, surviving } from "./effects_link.ts";
+import { absent, type ReceiptVerdict, rehome, surviving, verdictRefusal } from "./effects_link.ts";
 import { type LinkHandle, type LinkPort, liveWorkspace } from "./link_port.ts";
 import { watchReceipt } from "./effects_watch.ts";
 import { SubmissionRefused, submitCommand } from "./acquisition.ts";
@@ -62,6 +62,8 @@ export class ManagedEffects {
 	readonly #records = new Map<string, EffectRecord>();
 	#commandTail: Promise<void> = Promise.resolve();
 	readonly #inFlight = new TrackedJobs();
+	/** Who hears each change whose receipt the session no longer holds. */
+	readonly #endings = new Set<(id: string, verdict: ReceiptVerdict) => void>();
 	/** Startup's adoption of receipts has begun and has not yet finished. */
 	#adopting = false;
 	#record(id: string): EffectRecord {
@@ -194,7 +196,7 @@ export class ManagedEffects {
 		const task = record.command = admitCommand(this.session, name, args, operation, validate, signal).finally(
 			() => {
 				record.command = undefined;
-				if (record.operation == null && record.completion == null) this.#records.delete(operation);
+				if (record.operation == null && record.completion == null) this.#forget(record);
 				this.environment.changed();
 			},
 		);
@@ -264,10 +266,10 @@ export class ManagedEffects {
 		try {
 			await task;
 			record.completion = undefined;
-			if (record.operation == null) this.#forget(operation);
+			if (record.operation == null) this.#forget(record);
 			return value as T;
 		} catch (error) {
-			if (record.operation == null && !record.adopted && record.finished == null) this.#forget(operation);
+			if (record.operation == null && !record.adopted && record.finished == null) this.#forget(record);
 			record.completing = undefined;
 			const recovery = record.cancellation?.idle();
 			if (recovery != null) {
@@ -277,9 +279,7 @@ export class ManagedEffects {
 			// A completion that finished its receipt and then failed has nobody left
 			// to run it again once no cancellation recovers it. Its record would hold
 			// the gesture's conversation against every later change.
-			if (this.#records.get(operation) === record && record.finished != null && record.operation == null) {
-				this.#forget(operation);
-			}
+			if (record.finished != null && record.operation == null) this.#forget(record);
 			throw error;
 		} finally {
 			record.completing = undefined;
@@ -301,7 +301,7 @@ export class ManagedEffects {
 		}
 		return this.#inFlight.track(
 			releaseEffect(this.environment, id, record?.operation, (held) => this.finish(held)).then((answer) => {
-				this.#forget(id);
+				if (record != null) this.#forget(record);
 				this.environment.changed();
 				return answer;
 			}),
@@ -316,7 +316,7 @@ export class ManagedEffects {
 		const task = this.#inFlight.track(
 			record.lifecycle.own("completing", async () => {
 				if (record.adopted) {
-					this.#forget(id);
+					this.#forget(record);
 					return true;
 				}
 				const held: { operation: ManagedOperation | null } = { operation: null };
@@ -335,17 +335,12 @@ export class ManagedEffects {
 					record.adopted = true;
 					record.finished = undefined;
 				} catch (error) {
-					if (error instanceof ReceiptRetired) {
-						record.adopted = true;
-						this.#forget(id);
-						return true;
-					}
 					if (!(error instanceof ResultExpired)) throw error;
 					// Committed, with nothing left to acquire: settle and journal the loss.
 					if (held.operation != null && record.operation === held.operation) this.finish(held.operation);
 					this.environment.report(managedText.resultRecovery, error);
 				}
-				if (record.operation == null) this.#forget(id);
+				if (record.operation == null) this.#forget(record);
 				return true;
 			}).finally(() => {
 				record.completing = undefined;
@@ -376,7 +371,7 @@ export class ManagedEffects {
 		return this.#inFlight.track(record.lifecycle.own("queued", () => this.#perform(operation, prepare))).finally(
 			() => {
 				if (record.operation == null && record.completion == null && record.intent == null) {
-					this.#records.delete(operation);
+					this.#forget(record);
 				}
 			},
 		);
@@ -506,15 +501,47 @@ export class ManagedEffects {
 			invariant(false, "this operation belongs to another viewer");
 		}
 		operation.finish();
-		if (record.completion == null) this.#forget(operation.id);
-		else {
-			record.finished = operation;
-			record.operation = undefined;
-		}
+		record.operation = undefined;
+		if (record.completion == null) this.#forget(record);
+		else record.finished = operation;
 		this.environment.changed();
 	}
-	#forget(id: string): void {
-		this.#records.get(id)?.cancellation?.dispose();
+	/** Finish `operation`, whose receipt the session no longer holds, forget its
+	 * record with any completion it keeps, and end whatever shows it. Nothing
+	 * under its id is left to complete or decide, so a later change may take
+	 * the id. Returns the verdict. */
+	finishAbsent(operation: ManagedOperation): ReceiptVerdict {
+		const verdict = operation.committed ? "result-expired" : "receipt-lost";
+		const record = this.#records.get(operation.id);
+		this.finish(operation);
+		if (record != null) this.#forget(record);
+		this.end(operation.id, verdict);
+		return verdict;
+	}
+	/** Hear each change the page let go without its outcome, under its id and
+	 * verdict, before its gesture hears the verdict. */
+	onEnded(listener: (id: string, verdict: ReceiptVerdict) => void): () => void {
+		this.#endings.add(listener);
+		return () => this.#endings.delete(listener);
+	}
+	/** End whatever shows the change `id`, which the page let go with
+	 * `verdict`. Held acquisitions end here too, so every change the page lets
+	 * go ends the same way. */
+	end(id: string, verdict: ReceiptVerdict): void {
+		for (const listener of this.#endings) {
+			try {
+				listener(id, verdict);
+			} catch (error) {
+				this.environment.report(managedText.resultRecovery, error);
+			}
+		}
+	}
+	/** Forget `record` if its id still names it. A record forgotten while its
+	 * work ran leaves the id to whichever change took it since. */
+	#forget(record: EffectRecord): void {
+		const { id } = record.lifecycle;
+		if (this.#records.get(id) !== record) return;
+		record.cancellation?.dispose();
 		this.#records.delete(id);
 	}
 	resume(operation: string): Promise<ManagedOperation> {
@@ -525,7 +552,7 @@ export class ManagedEffects {
 		const task = this.#inFlight.track(
 			record.lifecycle.own("settling", () => this.#resume(operation)).finally(() => {
 				record.recovering = undefined;
-				if (record.operation == null && record.completion == null) this.#records.delete(operation);
+				if (record.operation == null && record.completion == null) this.#forget(record);
 				this.environment.changed();
 			}),
 		);
@@ -565,15 +592,11 @@ export class ManagedEffects {
 			link,
 		}));
 		if (recovered == null) {
-			// Exact absence: another viewer adopted and retired this receipt, the
-			// same rule startup restoration applies. A retained wrapper has nothing
-			// left to recover, so it is released rather than left to fail again.
-			if (request != null) {
-				this.finish(request);
-				await this.session.committed.readOr<unknown>(null, (reads) => reads.readNow());
-				throw new ReceiptRetired();
-			}
-			throw new LocalRefusal("receipt-lost");
+			// A retained wrapper has nothing left to recover, so `absent` releases
+			// it rather than leave it to fail again, as a move to a new link does.
+			if (request != null) return await absent(this, request);
+			this.end(operation, "receipt-lost");
+			throw verdictRefusal("receipt-lost");
 		}
 		let retained = false;
 		try {

@@ -130,7 +130,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"receipt-lost": {
 		summary:
-			"The connection dropped before Rooms could confirm this, so it may not have gone through. Look for it, and do it again if it is missing.",
+			"Rooms couldn't confirm this, so it may not have gone through. Look for it, and do it again if it is missing.",
 		retry: "after-request-change",
 	},
 	"directory-changed": {

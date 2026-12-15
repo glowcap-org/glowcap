@@ -389,7 +389,7 @@ Deno.test("access outcomes keep the recovery instructions of their own dialog", 
 });
 
 Deno.test("known managed failures retain their recovery type and catalog projection", async () => {
-	const { WorkspaceConflict, ResultExpired, ReceiptRetired, ResultAcquisitionError } = await import(
+	const { WorkspaceConflict, ResultExpired, ResultAcquisitionError } = await import(
 		"../web/ui/session/managed/operation.ts"
 	);
 	for (
@@ -397,7 +397,6 @@ Deno.test("known managed failures retain their recovery type and catalog project
 			[new WorkspaceConflict(), "local-conflict"],
 			[new AcquisitionConflict(), "local-acquisition-conflict"],
 			[new ResultExpired(), "local-result-expired"],
-			[new ReceiptRetired(), "local-receipt-retired"],
 			[new OperationsAcquisitionRefused([]), "local-operations-acquisition-refused"],
 			[
 				new ResultAcquisitionError(undefined, new Error("publication unavailable"), "effect-adopted"),

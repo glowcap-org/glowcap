@@ -52,6 +52,8 @@ export const recoveryLetGoSay: Record<"committed" | "unknown" | "unsent" | "savi
 /** Added for a send: where its words still are. */
 export const recoveryLetGoSend = "Its words stay in the conversation, marked not confirmed.";
 export const recoveryFinish = "Finish";
+/** Names a change an act on the card ended, with what became of it. */
+export const recoveryEnded = (subject: string, outcome: string): string => `${subject}: ${outcome}`;
 export const recoveryRetryUpdates = "Retry updates";
 export const recoveryUpdatesStopped = (why: string): string =>
 	`This list may be out of date because updates from the session stopped: ${why}`;

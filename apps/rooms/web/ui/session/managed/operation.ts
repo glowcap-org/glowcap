@@ -115,13 +115,6 @@ export async function readResult(request: Pick<RoomsManagedCommand, "result">): 
 	return value;
 }
 
-/** The receipt is exactly absent: another viewer adopted and retired it. */
-export class ReceiptRetired extends LocalRefusal {
-	constructor() {
-		super("receipt-retired");
-	}
-}
-
 export class ManagedOperation {
 	readonly id: string;
 	#request: RoomsManagedCommand | RoomsManagedRecoveredEffect;
