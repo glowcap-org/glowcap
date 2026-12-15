@@ -60,9 +60,15 @@ pub struct Published {
 	/// forgotten first, and a forgotten child's late update is dropped.
 	children: VecDeque<String>,
 	echoes: Echoes,
-	/// The adapter's requests the client has not answered: each request's
-	/// id, by the key the agent answers it under.
-	asks: BTreeMap<String, Value>,
+	/// The adapter's requests the client has not answered, by the key the
+	/// agent answers each under.
+	asks: BTreeMap<String, Asked>,
+}
+
+/// A request of the adapter's that waits for the client.
+struct Asked {
+	id: Value,
+	method: String,
 }
 
 enum Stage {
@@ -130,6 +136,13 @@ impl Published {
 	/// Whether the launch is confined.
 	fn confined(&self) -> bool {
 		self.launch.as_ref().is_ok_and(|launch| launch.confined)
+	}
+
+	/// Whether the relay hands on the commands the adapter offers, as it
+	/// opens the session and as it lists them later. A confined launch hands
+	/// on none.
+	fn hands_on_commands(&self) -> bool {
+		!self.confined()
 	}
 
 	/// The settings `options` reports without those no reader of the session
@@ -255,9 +268,11 @@ impl Published {
 		self.stage = Stage::Open {
 			session: session.clone(),
 		};
+		let commands = opened.get("availableCommands").filter(|_| self.hands_on_commands());
 		Out::events([Event::Opened {
 			session,
 			options: self.offered(options),
+			commands: commands.cloned(),
 		}])
 	}
 
@@ -310,7 +325,13 @@ impl Published {
 			let detail = "too many of the adapter's requests wait for the client";
 			return Out::lines([rpc::error(&id, rpc::INTERNAL_ERROR, detail)]);
 		}
-		self.asks.insert(key.clone(), id);
+		self.asks.insert(
+			key.clone(),
+			Asked {
+				id,
+				method: method.clone(),
+			},
+		);
 		if let Ok(launch) = &self.launch {
 			launch.ask(&method, &mut params);
 		}
@@ -322,23 +343,18 @@ impl Published {
 	}
 
 	/// The adapter withdrew its request `requestId` with `$/cancel_request`.
-	/// It still hears an answer, with the code for a cancelled request, and
-	/// the client stops waiting on the question. A request that does not wait
-	/// changes nothing.
+	/// It still hears the answer to a cancelled request, and the client stops
+	/// waiting on the question. A request that does not wait changes nothing.
 	fn withdrawn(&mut self, params: &Value) -> Out {
 		let Some(key) = params.get("requestId").map(Value::to_string) else {
 			return Out::default();
 		};
-		let Some(id) = self.asks.remove(&key) else {
+		let Some(Asked { id, method }) = self.asks.remove(&key) else {
 			return Out::default();
 		};
 		Out {
 			events: vec![Event::Withdrawn(key)],
-			lines: vec![rpc::error(
-				&id,
-				rpc::REQUEST_CANCELLED,
-				"the agent withdrew the request",
-			)],
+			lines: vec![rpc::cancelled(&id, &method, "the agent withdrew the request")],
 		}
 	}
 
@@ -382,7 +398,13 @@ impl Published {
 		}
 		match str_at(&update, "/sessionUpdate") {
 			Some("user_message" | "user_message_chunk") => match self.echoes.echo(str_at(&update, "/messageId")) {
-				Echo::Taken(token) => Out::events([Event::Taken(token)]),
+				Echo::Taken(token) => {
+					let mut out = Out::events([Event::Taken(token)]);
+					for line in self.echoes.released() {
+						out.extend(self.read(&line));
+					}
+					out
+				}
 				Echo::Drop => Out::default(),
 				Echo::Relay => Out::events([Event::Update(update)]),
 				Echo::Hold => self.hold(line),
@@ -392,23 +414,56 @@ impl Published {
 				if let Some(error) = update.get_mut("error") {
 					self.classify(error);
 				}
-				match str_at(&update, "/state") {
-					Some("running" | "requires_action") => self.working = true,
-					Some("idle") => self.working = false,
-					_ => {}
-				}
+				self.state(str_at(&update, "/state"));
 				Out::events([Event::State(update)])
 			}
 			Some("config_option_update") if update.get("configOptions").is_some() => {
 				let options = update.get("configOptions").cloned();
 				Out::events(options.map(|options| Event::Options(self.offered(options))))
 			}
-			Some("available_commands_update") if self.confined() => Out::default(),
+			Some("available_commands_update") if !self.hands_on_commands() => Out::default(),
 			Some("subagent_update") => {
 				self.announced(&update);
 				Out::events([Event::Update(update)])
 			}
 			_ => Out::events([Event::Update(update)]),
+		}
+	}
+
+	/// Whether `message` is the adapter's echo of a prompt in the session.
+	fn echo(&self, message: &Message) -> bool {
+		let Message::Notification { method, params } = message else {
+			return false;
+		};
+		method == "session/update"
+			&& self.root(str_at(params, "/sessionId"))
+			&& matches!(
+				str_at(params, "/update/sessionUpdate"),
+				Some("user_message" | "user_message_chunk")
+			)
+	}
+
+	/// Follow whether work is under way from a state update the relay holds,
+	/// so a prompt sent before the update passes on still steers that work.
+	fn track(&mut self, message: &Message) {
+		let Message::Notification { method, params } = message else {
+			return;
+		};
+		if method == "session/update"
+			&& self.root(str_at(params, "/sessionId"))
+			&& str_at(params, "/update/sessionUpdate") == Some("state_update")
+		{
+			self.state(str_at(params, "/update/state"));
+		}
+	}
+
+	/// Note the adapter's `state`: work is under way while it runs or waits
+	/// for an answer, and ends at `idle`.
+	fn state(&mut self, state: Option<&str>) {
+		match state {
+			Some("running" | "requires_action") => self.working = true,
+			Some("idle") => self.working = false,
+			_ => {}
 		}
 	}
 
@@ -470,7 +525,8 @@ impl Plug for Published {
 		let Some(message) = rpc::message(value) else {
 			return Out::default();
 		};
-		if self.echoes.holding() && !matches!(message, Message::Response { .. }) {
+		if !matches!(message, Message::Response { .. }) && self.echoes.holds(self.echo(&message)) {
+			self.track(&message);
 			return self.hold(line);
 		}
 		match message {
@@ -511,7 +567,7 @@ impl Plug for Published {
 			params["delivery"] = json!("steer");
 		}
 		let (id, line) = self.request("session/prompt", params, Waiting::Prompt);
-		self.echoes.sent(id, token);
+		self.echoes.sent(id, token, !self.working);
 		Out::lines([line])
 	}
 
@@ -550,12 +606,12 @@ impl Plug for Published {
 	}
 
 	fn answer(&mut self, key: &str, result: Option<&Value>) -> Out {
-		let Some(id) = self.asks.remove(key) else {
+		let Some(Asked { id, method }) = self.asks.remove(key) else {
 			return Out::default();
 		};
 		Out::lines([match result {
 			Some(result) => rpc::result(&id, result.clone()),
-			None => rpc::error(&id, rpc::REQUEST_CANCELLED, "the client withdrew the request"),
+			None => rpc::cancelled(&id, &method, "the client withdrew the request"),
 		}])
 	}
 

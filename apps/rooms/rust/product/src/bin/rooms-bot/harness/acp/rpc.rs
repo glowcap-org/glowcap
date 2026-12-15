@@ -159,6 +159,19 @@ pub fn result(id: &Value, result: Value) -> String {
 	line(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
+/// The bot's answer to the adapter's request `id` of `method` that nobody
+/// will answer, because the work it belongs to was cancelled or a side
+/// withdrew it. ACP has a client answer a permission request with the
+/// `cancelled` outcome and a form with the `cancel` action, and any other
+/// request hears the code for a cancelled request with `detail`.
+pub fn cancelled(id: &Value, method: &str, detail: &str) -> String {
+	match method {
+		"session/request_permission" => result(id, json!({"outcome": {"outcome": "cancelled"}})),
+		"elicitation/create" => result(id, json!({"action": "cancel"})),
+		_ => error(id, REQUEST_CANCELLED, detail),
+	}
+}
+
 /// The bot's refusal of the adapter's request `id`.
 pub fn error(id: &Value, code: i64, message: &str) -> String {
 	refused(id, &Refusal::new(code, message))

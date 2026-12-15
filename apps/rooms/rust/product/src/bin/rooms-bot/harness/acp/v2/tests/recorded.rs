@@ -9,6 +9,8 @@ const TERMINAL: &str =
 const LISTING: &str = include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.failed-listing.jsonl");
 const COMMAND_AND_READ: &str =
 	include_str!("../../../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.command-and-read.jsonl");
+/// Codex's answer to `session/new`, which names the commands it offers.
+const OPENED: &str = include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.opened.jsonl");
 
 /// What `signal` says, in a few words: a step by its act, the answer, or a
 /// change to the thread.
@@ -148,10 +150,83 @@ fn a_recorded_claude_turn_names_each_call_by_what_it_does() {
 			"begin toolu_01MC3gHjN5cQzJCJrwiSiTK7 Run { command: \"cat /etc/hostname\" }",
 			"end toolu_01MC3gHjN5cQzJCJrwiSiTK7 failed=false cut=false \"bot-host\"",
 			"begin toolu_011ErEgfJfJeWBQTMjSHVGMh Read { path: \"/etc/hostname\" }",
-			"end toolu_011ErEgfJfJeWBQTMjSHVGMh failed=false cut=false \"```\\n1\\tbot-host\\n```\"",
+			"end toolu_011ErEgfJfJeWBQTMjSHVGMh failed=false cut=false \"1\\tbot-host\"",
 			"prose RAN READ",
 			"final RAN READ",
 		]
 	);
 	assert!(run.client.settled());
+}
+
+/// The commands each signal of `signals` offers the thread, by name.
+fn offered(signals: &[Signal]) -> Vec<Vec<String>> {
+	signals
+		.iter()
+		.filter_map(|signal| match signal {
+			Signal::Thread(Change::Commands(commands)) => {
+				Some(commands.iter().map(|command| command.name.clone()).collect())
+			}
+			_ => None,
+		})
+		.collect()
+}
+
+/// Codex names the commands it offers in its answer that opens the session,
+/// and that answer reports them to the thread, but for the two whose
+/// descriptions run past the thread's bound. An answer that names none
+/// reports that the thread offers none, so a resumed thread keeps no list of
+/// an earlier process, unless the adapter listed its commands while the
+/// resume waited for its answer.
+#[test]
+fn the_answer_that_opens_a_session_reports_the_commands_it_names() {
+	let recorded: Value = serde_json::from_str(OPENED).unwrap();
+	let (mut run, _) = Run::open(setup());
+	run.respond(0, initialized(false));
+	let (signals, _) = run.respond(1, recorded["result"].clone());
+	assert_eq!(
+		offered(&signals),
+		[[
+			"plan",
+			"mcp",
+			"skills",
+			"status",
+			"review",
+			"review-branch",
+			"review-commit",
+			"compact",
+			"goal",
+			"rename",
+			"logout",
+			"$create-statusline",
+			"$review-agent",
+			"$skill-creator",
+			"$skill-installer",
+		]]
+	);
+
+	let (mut run, _) = Run::open(Setup {
+		resume: Some(OLD.into()),
+		..setup()
+	});
+	run.respond(0, initialized(false));
+	let (signals, _) = run.respond(1, json!({}));
+	assert_eq!(
+		signals,
+		[
+			Signal::Session(OLD.into()),
+			Signal::Thread(Change::Commands(Vec::new()))
+		]
+	);
+
+	let (mut run, _) = Run::open(Setup {
+		resume: Some(OLD.into()),
+		..setup()
+	});
+	run.respond(0, initialized(false));
+	let listed = json!({"sessionUpdate": "available_commands_update",
+		"availableCommands": [{"name": "review", "description": "Review the workspace"}]});
+	let (signals, _) = run.update(listed);
+	assert_eq!(offered(&signals), [["review"]]);
+	let (signals, _) = run.respond(1, json!({}));
+	assert_eq!(signals, [Signal::Session(OLD.into())], "the list heard stands");
 }

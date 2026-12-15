@@ -44,6 +44,14 @@ enum Form {
 }
 
 impl Form {
+	/// The ACP method of the request this answers.
+	fn method(&self) -> &'static str {
+		match self {
+			Self::Permission { .. } => "session/request_permission",
+			Self::Question(_) => "elicitation/create",
+		}
+	}
+
 	/// The adapter's request `id`, every field name, option identifier, and
 	/// gathered answer share one budget with the key used by the runner.
 	/// Count the request ID both as the lookup key `adapter_id` and in its
@@ -217,26 +225,23 @@ impl Asked {
 	pub(super) fn cancel(&mut self) -> Exchanged {
 		let mut out = Exchanged::default();
 		for held in std::mem::take(&mut self.held).into_values() {
-			let result = match held.form {
-				Form::Permission { .. } => json!({"outcome": {"outcome": "cancelled"}}),
-				Form::Question(_) => json!({"action": "cancel"}),
-			};
-			out.lines.push(rpc::result(&held.id, result));
+			out.lines
+				.push(rpc::cancelled(&held.id, held.form.method(), "the turn was cancelled"));
 			out.signals.push(settled(held.key, None));
 		}
 		out
 	}
 
 	/// The adapter withdrew a request with `$/cancel_request`. The bot still
-	/// answers it, with the code for a cancelled request.
+	/// answers it, as a cancelled request of its method.
 	pub(super) fn withdrawn(&mut self, params: &Value, out: &mut Exchanged) {
 		let Some(id) = params.get("requestId") else {
 			return;
 		};
 		if let Some(held) = self.held.remove(&id.to_string()) {
-			out.lines.push(rpc::error(
+			out.lines.push(rpc::cancelled(
 				&held.id,
-				rpc::REQUEST_CANCELLED,
+				held.form.method(),
 				"the agent withdrew the request",
 			));
 			out.signals.push(settled(held.key, None));

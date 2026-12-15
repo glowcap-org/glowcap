@@ -102,6 +102,7 @@ fn a_resumed_session_reports_the_harness_state_before_its_answer() {
 		[Event::Opened {
 			session: SESSION.into(),
 			options: Value::Null,
+			commands: None,
 		}],
 	);
 	assert_eq!(answered[0]["params"]["update"], idle);
@@ -218,9 +219,9 @@ fn a_prompt_to_a_published_adapter_reports_running_once() {
 	);
 }
 
-/// A close withdraws every question the adapter asked, then cancels and
-/// closes the session, as one step the adapter reads whole and in order,
-/// even when it reads nothing until its input pipe is full.
+/// A close answers every question the adapter asked as cancelled, then
+/// cancels and closes the session, as one step the adapter reads whole and
+/// in order, even when it reads nothing until its input pipe is full.
 #[test]
 fn a_close_withdraws_every_open_ask_and_the_adapter_reads_it_whole() {
 	let (mut agent, _) = published();
@@ -243,13 +244,48 @@ fn a_close_withdraws_every_open_ask_and_the_adapter_reads_it_whole() {
 	assert!(
 		written[..MAX_ASKS]
 			.iter()
-			.all(|line| line["error"]["code"] == rpc::REQUEST_CANCELLED)
+			.all(|line| line["result"] == json!({"outcome": {"outcome": "cancelled"}}))
 	);
 	assert_eq!(written[MAX_ASKS]["method"], "session/cancel");
 	assert_eq!(written[MAX_ASKS + 1]["method"], "session/close");
 	let (queued, read) = through_a_late_reader(closed.harness.clone());
 	assert!(matches!(queued, Ok(true)), "{queued:?}");
 	assert_eq!(read, closed.harness.concat());
+}
+
+/// A stop answers each question the adapter asked as ACP has a client answer
+/// one whose work was cancelled: a permission request with the `cancelled`
+/// outcome and a form with the `cancel` action. Any other request hears the
+/// code for a cancelled request. The answers go ahead of the cancel.
+#[test]
+fn a_stop_answers_each_open_question_cancelled_before_it_cancels() {
+	let (mut agent, _) = published();
+	for (id, method) in [
+		(1, "session/request_permission"),
+		(2, "elicitation/create"),
+		(3, "fs/read_text_file"),
+	] {
+		let asked = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {"sessionId": SESSION}});
+		assert_eq!(lines(&agent.harness(&asked.to_string())).len(), 1, "{method}");
+	}
+	let cancel = json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": SESSION}});
+	let stopped = agent.client(&cancel.to_string());
+	let written: Vec<Value> = stopped
+		.harness
+		.iter()
+		.map(|line| serde_json::from_str(line).unwrap())
+		.collect();
+	assert_eq!(
+		written[..3],
+		[
+			json!({"jsonrpc": "2.0", "id": 1, "result": {"outcome": {"outcome": "cancelled"}}}),
+			json!({"jsonrpc": "2.0", "id": 2, "result": {"action": "cancel"}}),
+			json!({"jsonrpc": "2.0", "id": 3, "error": {"code": rpc::REQUEST_CANCELLED,
+				"message": "the client withdrew the request"}}),
+		]
+	);
+	assert_eq!(written[3]["method"], "session/cancel");
+	assert_eq!(written.len(), 4);
 }
 
 /// An agent over a relay whose adapter opened the session in the mode

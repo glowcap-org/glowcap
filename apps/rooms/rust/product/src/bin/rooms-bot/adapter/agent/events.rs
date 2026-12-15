@@ -20,7 +20,11 @@ impl<P: Plug> Agent<P> {
 			return;
 		}
 		match event {
-			Event::Opened { session, options } => self.opened(session, options, turned),
+			Event::Opened {
+				session,
+				options,
+				commands,
+			} => self.opened(session, options, commands, turned),
 			Event::NotOpened(refusal) => self.not_opened(&refusal, turned),
 			Event::Options(options) => {
 				self.update(
@@ -95,7 +99,7 @@ impl<P: Plug> Agent<P> {
 	/// answer, as the harness reported it or else as idle, and so does what
 	/// the harness reported about the session as it resumed. What else
 	/// waited is sent after the answer.
-	fn opened(&mut self, session: String, options: Value, turned: &mut Turned) {
+	fn opened(&mut self, session: String, options: Value, commands: Option<Value>, turned: &mut Turned) {
 		let Stage::Opening { id, resume, held } = std::mem::replace(&mut self.stage, Stage::Closed) else {
 			return;
 		};
@@ -118,6 +122,9 @@ impl<P: Plug> Agent<P> {
 		let mut answer = json!({});
 		if !options.is_null() {
 			answer["configOptions"] = options;
+		}
+		if let Some(commands) = commands {
+			answer["availableCommands"] = commands;
 		}
 		let (before, after): (Vec<Event>, Vec<Event>) = match resume {
 			Some(_) => held.events.into_iter().partition(|event| {

@@ -261,7 +261,9 @@ allowance left, and the bot reads that code as a usage limit.
 `codex-acp-2.15.0.steered-turn.jsonl` records a Codex turn that runs a
 command and takes a prompt sent while the command runs. Codex and its
 adapter ran it against a stand-in for the model service, which scripted the
-command and the answer.
+command and the answer. Codex names the commands it offers in its answer
+that opens or resumes a session and in `available_commands_update`, and the
+bot reads both. `codex-acp-2.15.0.opened.jsonl` records that answer.
 
 A command that runs in a terminal reports its output through
 `terminal_update` and `terminal_output_chunk`, not through its tool call.
@@ -273,6 +275,9 @@ call's result.
 adapter. `codex-acp-2.15.0.failed-listing.jsonl` records a command Codex
 classes as a read of no file, and the bot names that step by the call's
 title.
+
+A tool call's text that is one fenced code block reads as the block's
+contents.
 
 Claude Code's adapter names a tool call while the model still writes its
 input, with status `pending`, an empty `rawInput`, and a title that names

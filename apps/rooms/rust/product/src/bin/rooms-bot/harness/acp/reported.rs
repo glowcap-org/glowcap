@@ -100,28 +100,38 @@ impl Changing {
 mod tests;
 
 /// The change a `session/update` makes to the thread, or none when it is
-/// about the turn. An item the thread would not hold is skipped, as one this
-/// cannot read is, so one long description hides only its own command.
+/// about the turn.
 pub(super) fn update(params: &Value) -> Option<Change> {
 	let update = params.get("update")?;
 	match str_at(update, "/sessionUpdate")? {
 		"config_option_update" => settings(update),
-		"available_commands_update" => {
-			let offered = update.get("availableCommands")?.as_array()?;
-			Some(Change::Commands(
-				offered
-					.iter()
-					.filter_map(command)
-					.filter(|command| command.check().is_ok())
-					.collect(),
-			))
-		}
+		"available_commands_update" => Some(commands(update.get("availableCommands")?.as_array()?)),
 		"usage_update" => Some(Change::Context(Context {
 			used: update.get("used")?.as_u64()?,
 			size: update.get("size")?.as_u64()?,
 		})),
 		_ => None,
 	}
+}
+
+/// The commands the answer that opens or resumes a session offers, which
+/// are none when it names none.
+pub(super) fn opened_commands(answer: &Value) -> Change {
+	let offered = answer.get("availableCommands").and_then(Value::as_array);
+	commands(offered.map_or(&[], Vec::as_slice))
+}
+
+/// Every command `offered` lists, as ACP's `availableCommands` lists them.
+/// An item the thread would not hold is skipped, as one this cannot read
+/// is, so one long description hides only its own command.
+fn commands(offered: &[Value]) -> Change {
+	Change::Commands(
+		offered
+			.iter()
+			.filter_map(command)
+			.filter(|command| command.check().is_ok())
+			.collect(),
+	)
 }
 
 /// The settings an answer that carries `configOptions` names: one that

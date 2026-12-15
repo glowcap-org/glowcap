@@ -20,6 +20,7 @@ use super::{
 	group::{self, Group, child_signals},
 	harness::{Asking, FailureKind, Invocation, Prepare, Stdin},
 	reply::MAX_PARTS,
+	store::Log,
 };
 pub use fold::Finish;
 use lines::{LONG_LINE, Lines, Read};
@@ -227,12 +228,14 @@ impl<'a> Told<'a> {
 	}
 }
 
-/// Where a run happens and where its group is recorded.
+/// Where a run happens, where its group is recorded, and the log that hears
+/// what no turn does.
 pub struct Place<'a> {
 	pub workdir: &'a Path,
 	pub groups: &'a Path,
 	/// The record's file name in `groups`.
 	pub record: &'a str,
+	pub log: &'a Log,
 }
 
 /// A harness started in its own recorded group, with its stderr tail being

@@ -112,7 +112,8 @@ pub(super) fn tool(update: &Value) -> Tool {
 }
 
 /// A tool call's end, when its status says it finished, with the text its
-/// content holds. A `cancelled` call did not finish its work. `cut` says the
+/// content holds, a text that is one fenced code block read as its code. A
+/// `cancelled` call did not finish its work. `cut` says the
 /// call dropped content, and the end carries it on.
 pub(super) fn ended(update: &Value, cut: bool) -> Option<Act> {
 	let failed = match str_at(update, "/status")? {
@@ -130,7 +131,10 @@ pub(super) fn ended(update: &Value, cut: bool) -> Option<Act> {
 	Some(Act::End {
 		key: str_at(update, "/toolCallId")?.to_owned(),
 		failed,
-		result: lines::texts(blocks),
+		result: lines::text_blocks(blocks)
+			.map(lines::unfenced)
+			.collect::<Vec<_>>()
+			.join("\n"),
 		cut,
 	})
 }

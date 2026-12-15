@@ -77,7 +77,7 @@ fn opened(pi: &mut Pi) -> Value {
 		.events,
 	);
 	match &events[..] {
-		[Event::Opened { session, options }] => {
+		[Event::Opened { session, options, .. }] => {
 			assert_eq!(session, SESSION);
 			options.clone()
 		}

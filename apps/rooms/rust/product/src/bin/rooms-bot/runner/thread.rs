@@ -24,7 +24,8 @@ use super::{
 use crate::bot::{
 	engine::stopping,
 	error::Error,
-	harness::{Act, Asking, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread},
+	harness::{Act, Asking, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread, lines},
+	store::Log,
 };
 use answers::Answers;
 use events::{Ended, Event, Events, Publisher};
@@ -155,6 +156,10 @@ struct Held {
 	idle: Duration,
 	/// Dropped when the task ends, which closes every waiter's receiver.
 	ended: watch::Sender<()>,
+	/// The record the process is kept under, and the log that hears it end
+	/// between turns.
+	record: String,
+	log: Log,
 }
 
 fn write(input: Option<&Writer>, lines: Vec<String>) {
@@ -205,6 +210,8 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		mut watched,
 		reported,
 		idle,
+		record,
+		log,
 	} = held;
 	let mut input_failed = input.failures();
 	let mut input = Some(input);
@@ -398,8 +405,23 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
+	if let Some(line) = ended_between_turns(&record, &phase, exited, code, &tail) {
+		log.line(&line);
+	}
 	events.ended(Ended { code, tail, notes });
 	drop(ended);
+}
+
+/// The line the bot logs of a process that ended by itself while it waited
+/// for its next turn, where no turn hears the end, with its exit worded as a
+/// turn's crash line words it. A close the bot asked for logs nothing.
+fn ended_between_turns(record: &str, phase: &Phase, exited: bool, code: Option<i32>, tail: &str) -> Option<String> {
+	(exited && matches!(phase, Phase::Between { .. })).then(|| {
+		format!(
+			"the waiting agent of {record} ended between turns: {}, so the next message starts it again",
+			lines::exit_detail(code, tail)
+		)
+	})
 }
 
 fn agent_availability(waiting: bool) -> Signal {
@@ -514,6 +536,8 @@ pub fn open_for_turn(
 		reported: reports,
 		idle,
 		ended: ended_tx,
+		record: place.record.to_owned(),
+		log: place.log.clone(),
 	};
 	let live = Live {
 		commands,

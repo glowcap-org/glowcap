@@ -1,4 +1,4 @@
-//! How the ACP plug opens a session on a published adapter: the handshake
+//! How the relay opens a session on a published adapter: the handshake
 //! and what it refuses, the mode it confirms, and the system prompt.
 use super::*;
 
@@ -47,7 +47,8 @@ fn the_plug_initializes_then_opens_the_session() {
 		opened.events,
 		[Event::Opened {
 			session: SESSION.into(),
-			options: handed_on()
+			options: handed_on(),
+			commands: None,
 		}]
 	);
 }
@@ -71,7 +72,8 @@ fn a_resume_continues_the_session_asked_for() {
 		opened.events,
 		[Event::Opened {
 			session: SESSION.into(),
-			options: handed_on()
+			options: handed_on(),
+			commands: None,
 		}]
 	);
 

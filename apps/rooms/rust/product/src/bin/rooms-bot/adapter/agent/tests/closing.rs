@@ -122,6 +122,7 @@ fn close_during_a_resume_cancels_it() {
 	let opened = agent.harness_events([Event::Opened {
 		session: SESSION.into(),
 		options: json!([]),
+		commands: None,
 	}]);
 	assert!(opened.client.is_empty(), "a closed session sends nothing more");
 }

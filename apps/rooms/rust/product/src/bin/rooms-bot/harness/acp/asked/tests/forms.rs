@@ -245,13 +245,7 @@ fn a_cancel_or_a_withdrawal_mid_form_settles_the_waiting_question() {
 	asked.answer("2", Some(pick(0)));
 	let mut out = Exchanged::default();
 	asked.withdrawn(&json!({"requestId": 6}), &mut out);
-	assert_eq!(
-		parsed(&out),
-		[
-			json!({"jsonrpc": "2.0", "id": 6, "error": {"code": rpc::REQUEST_CANCELLED,
-			"message": "the agent withdrew the request"}})
-		]
-	);
+	assert_eq!(parsed(&out), [result(6, json!({"action": "cancel"}))]);
 	assert_eq!(acts(out), [settled("3", None)]);
 }
 

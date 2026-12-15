@@ -36,7 +36,8 @@ fn a_confined_session_offers_no_commands_and_no_agent() {
 			opened.events,
 			[Event::Opened {
 				session: SESSION.into(),
-				options
+				options,
+				commands: None,
 			}]
 		);
 		let changed = json!({"sessionUpdate": "config_option_update", "configOptions": reported()});

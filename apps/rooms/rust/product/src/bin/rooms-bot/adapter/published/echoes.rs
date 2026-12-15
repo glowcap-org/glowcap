@@ -5,6 +5,11 @@
 //! one prompt waited for its answer as the echo arrived. An echo that comes
 //! while several prompts wait is held, with every line after it, until an
 //! answer names it or no prompt waits.
+//!
+//! A prompt that starts work, because none was under way as it went, owns
+//! what the adapter writes before its echo. Every line but an echo waits
+//! until that prompt is tied or refused, so the work's first steps pass on
+//! after the echo that ties them to the prompt, in the order written.
 use super::super::plug::{Event, Out};
 use crate::bot::harness::{
 	acp::{
@@ -39,6 +44,9 @@ pub(super) struct Echoes {
 	tied: VecDeque<String>,
 	/// The message of the echo held until an answer names it.
 	holding: Option<String>,
+	/// The token of the prompt that starts work, until its echo ties it or
+	/// it no longer waits.
+	starting: Option<u64>,
 	held: Held,
 }
 
@@ -55,14 +63,36 @@ pub(super) enum Echo {
 }
 
 impl Echoes {
-	/// The prompt of `token` went to the adapter as request `id`.
-	pub(super) fn sent(&mut self, id: u64, token: u64) {
+	/// The prompt of `token` went to the adapter as request `id`, and
+	/// `starts` work when none was under way.
+	pub(super) fn sent(&mut self, id: u64, token: u64, starts: bool) {
 		self.sent.insert(id, (token, false));
+		if starts && self.starting.is_none() {
+			self.starting = Some(token);
+		}
 	}
 
-	/// Whether an echo waits for an answer to name it.
-	pub(super) fn holding(&self) -> bool {
-		self.holding.is_some()
+	/// Whether a line waits behind an echo: every line after an echo that
+	/// waits for an answer to name it, and every line but an `echo` while a
+	/// prompt that starts work waits for its own.
+	pub(super) fn holds(&self, echo: bool) -> bool {
+		self.holding.is_some() || self.starting.is_some() && !echo
+	}
+
+	/// The lines held, to read again, once nothing waits that holds them.
+	pub(super) fn released(&mut self) -> Vec<String> {
+		if self.starting.is_some_and(|token| !self.awaits_echo(token)) {
+			self.starting = None;
+		}
+		if self.holding.is_some() || self.starting.is_some() {
+			return Vec::new();
+		}
+		self.held.take()
+	}
+
+	/// Whether the prompt of `token` waits for its echo.
+	fn awaits_echo(&self, token: u64) -> bool {
+		self.named.values().any(|named| *named == token) || self.sent.values().any(|sent| *sent == (token, false))
 	}
 
 	/// The adapter echoed `message`.
@@ -106,6 +136,7 @@ impl Echoes {
 			return Ok(());
 		}
 		self.holding = None;
+		self.starting = None;
 		let refusal = too_many();
 		let held = self.held.take();
 		let dropped = held.iter().map(String::as_str).chain([line]);
@@ -120,7 +151,7 @@ impl Echoes {
 	}
 
 	/// The adapter answered request `id`. What the answer settles, and the
-	/// lines held behind an echo that no longer waits, to read again.
+	/// lines held that nothing holds any more, to read again.
 	pub(super) fn answered(&mut self, id: u64, outcome: Result<Value, Refusal>) -> (Vec<Event>, Vec<String>) {
 		let mut events = Vec::new();
 		if let Some((token, echoed)) = self.sent.remove(&id) {
@@ -145,16 +176,12 @@ impl Echoes {
 		if self.holding.is_some() && self.sent.values().all(|(_, echoed)| *echoed) {
 			self.holding = None;
 		}
-		let release = if self.holding.is_none() {
-			self.held.take()
-		} else {
-			Vec::new()
-		};
-		(events, release)
+		(events, self.released())
 	}
 
 	/// Refuse with `refusal` every prompt no echo tied, and forget them.
 	pub(super) fn abandon(&mut self, refusal: &Refusal) -> Vec<Event> {
+		self.starting = None;
 		let sent = std::mem::take(&mut self.sent).into_values();
 		let waiting = sent.filter(|(_, echoed)| !*echoed).map(|(token, _)| token);
 		let named = std::mem::take(&mut self.named).into_values();

@@ -235,7 +235,7 @@ pub enum FailureKind {
 	Declined,
 	#[serde(rename = "unsupported-session-scope")]
 	UnsupportedSessionScope,
-	/// The agent's service answered with a server error.
+	/// The agent's service failed or could not be reached.
 	#[serde(rename = "outage")]
 	Outage,
 	#[serde(rename = "crash")]
@@ -250,7 +250,7 @@ impl FailureKind {
 			Self::UsageLimit => "the agent hit a usage limit",
 			Self::Declined => "the agent declined the request",
 			Self::UnsupportedSessionScope => "the bot's agent does not support a shared Rooms session",
-			Self::Outage => "the agent's service was unavailable",
+			Self::Outage => "the agent's service failed",
 			Self::Crash => "the agent stopped unexpectedly",
 		}
 	}
@@ -287,7 +287,9 @@ impl FailureKind {
 			Self::UnsupportedSessionScope => {
 				"Restart with --session-scope conversation or choose a shared-compatible agent"
 			}
-			Self::Outage => "Check the agent's service status, and the bot tries again on the next message",
+			Self::Outage => {
+				"Read the error in bot.log and check the agent's service status. The bot tries again on the next message"
+			}
 			Self::Crash => "Read the agent's error in bot.log",
 		}
 	}

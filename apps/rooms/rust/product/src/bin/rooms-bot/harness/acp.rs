@@ -67,11 +67,11 @@ impl super::Harness for FakeAcp {
 	}
 }
 
-/// Why the stand-in refuses a run that loads nothing installed: an ACP
-/// adapter runs its agent with whatever the agent's home installs.
+/// Why the stand-in refuses a run that loads nothing installed: it runs with
+/// whatever its home installs.
 #[cfg(any(test, feature = "test-support"))]
-const LOADS_INSTALLED: &str = "an ACP adapter loads what its agent's home installs, and the bot cannot \
-	turn that off. Use --extensions installed";
+const LOADS_INSTALLED: &str = "the ACP stand-in runs with whatever its home installs, so it cannot load \
+	nothing installed. Use --extensions installed";
 
 /// A run of `program` that holds the conversation's thread, or a check-in's
 /// for one turn.

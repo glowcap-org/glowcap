@@ -75,8 +75,13 @@ pub enum Stop {
 #[derive(Debug, PartialEq)]
 pub enum Event {
 	/// The session opened as `session`, with these settings as ACP's
-	/// `configOptions`.
-	Opened { session: String, options: Value },
+	/// `configOptions`, and with the commands it offers as ACP's
+	/// `availableCommands` when the harness names them as it opens.
+	Opened {
+		session: String,
+		options: Value,
+		commands: Option<Value>,
+	},
 	/// The session did not open.
 	NotOpened(Refusal),
 	/// The session's settings changed to these.

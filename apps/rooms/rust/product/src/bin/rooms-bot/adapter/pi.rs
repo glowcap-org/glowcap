@@ -245,6 +245,7 @@ impl Pi {
 		Out::events([Event::Opened {
 			session: session.clone(),
 			options: self.options(),
+			commands: None,
 		}])
 	}
 

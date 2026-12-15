@@ -1,6 +1,6 @@
 //! Reading helpers the adapters share: one JSON object per line, UUID checks
-//! for session ids, the hunks of a unified diff, and the one-line cut of an
-//! agent's error output.
+//! for session ids, the hunks of a unified diff, the code inside a fenced
+//! block, and the one-line cut of an agent's error output.
 use serde_json::Value;
 
 /// The longest error line the bot quotes from an agent, in characters.
@@ -30,12 +30,45 @@ pub fn returned(content: Option<&Value>) -> String {
 
 /// The text blocks among `blocks`, one per line.
 pub fn texts<'a>(blocks: impl IntoIterator<Item = &'a Value>) -> String {
+	text_blocks(blocks).collect::<Vec<_>>().join("\n")
+}
+
+/// The text of each text block among `blocks`, in order.
+pub fn text_blocks<'a>(blocks: impl IntoIterator<Item = &'a Value>) -> impl Iterator<Item = &'a str> {
 	blocks
 		.into_iter()
 		.filter(|block| str_at(block, "/type") == Some("text"))
 		.filter_map(|block| str_at(block, "/text"))
-		.collect::<Vec<_>>()
-		.join("\n")
+}
+
+/// The code inside `text` when the whole text is one fenced code block, and
+/// the text itself otherwise. The block opens with a line of three or more
+/// backticks and an optional info word. Its last line holds only backticks,
+/// at least as many, and one line end may follow it. No line between them
+/// would close the block.
+pub fn unfenced(text: &str) -> &str {
+	fenced(text).unwrap_or(text)
+}
+
+fn fenced(text: &str) -> Option<&str> {
+	let body = text.strip_suffix('\n').unwrap_or(text);
+	let (opening, rest) = body.split_once('\n')?;
+	let ticks = backticks(opening);
+	let info = opening[ticks..].trim();
+	if ticks < 3 || info.contains('`') || info.contains(char::is_whitespace) {
+		return None;
+	}
+	let (inside, closing) = rest.rsplit_once('\n').unwrap_or(("", rest));
+	let closes = |line: &str| line.len() >= ticks && backticks(line) == line.len();
+	if !closes(closing) || inside.lines().any(closes) {
+		return None;
+	}
+	Some(inside)
+}
+
+/// How many backticks `line` starts with.
+fn backticks(line: &str) -> usize {
+	line.bytes().take_while(|byte| *byte == b'`').count()
 }
 
 /// The string at a JSON pointer such as `/message/role`.
@@ -141,6 +174,42 @@ mod tests {
 	fn an_error_line_is_one_short_line() {
 		assert_eq!(shorten("ls  -la\n/"), "ls -la /");
 		assert!(shorten(&"x".repeat(500)).chars().count() <= LINE_CHARS);
+	}
+
+	/// A text that is one fenced block reads as its code. A fence opens with
+	/// three or more backticks and an optional info word, and closes with a
+	/// line of at least as many backticks, so a longer fence holds a shorter
+	/// one.
+	#[test]
+	fn a_text_that_is_one_fenced_block_reads_as_its_code() {
+		for (text, code) in [
+			("```\n1\tbot-host\n```", "1\tbot-host"),
+			("```\n1\tbot-host\n```\n", "1\tbot-host"),
+			("```console\n$ ls\nREADME\n```", "$ ls\nREADME"),
+			("````\n```\nnested\n```\n````", "```\nnested\n```"),
+			("```\n```", ""),
+		] {
+			assert_eq!(unfenced(text), code, "{text:?}");
+		}
+	}
+
+	/// Anything but one whole fenced block at the start of its line reads as
+	/// written.
+	#[test]
+	fn a_text_that_is_not_one_fenced_block_reads_as_written() {
+		for text in [
+			"plain words",
+			"The file:\n```\nx\n```",
+			"```\na\n```\n```\nb\n```",
+			"```\nunclosed",
+			"  ```\nindented\n  ```",
+			"~~~\ntildes\n~~~",
+			"```\nshort\n``",
+			"```a b\ntwo words\n```",
+			"```\n```\n```",
+		] {
+			assert_eq!(unfenced(text), text, "{text:?}");
+		}
 	}
 
 	#[test]

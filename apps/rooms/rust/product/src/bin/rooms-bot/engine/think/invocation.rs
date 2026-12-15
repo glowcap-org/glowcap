@@ -532,6 +532,7 @@ pub(super) async fn attempt<R: Rooms>(
 			instructions: instructions.as_deref(),
 		})
 	};
+	let log = env.store.logger();
 	let inputs = Inputs {
 		shared,
 		route_stem: &stem,
@@ -544,6 +545,7 @@ pub(super) async fn attempt<R: Rooms>(
 			workdir: &workdir,
 			groups: &groups,
 			record,
+			log: &log,
 		},
 		sends: asked
 			.triggers

@@ -5,6 +5,7 @@ use crate::bot::harness::{
 	Act, Edit, Step, Tool,
 	acp::run::testing::{self, OLD, Run, SESSION, from, setup},
 };
+use rooms_application::agents::thread::Change;
 
 impl Run {
 	fn state(&mut self, state: &str) -> (Vec<Signal>, Vec<Value>) {
@@ -84,7 +85,14 @@ fn a_fresh_run_starts_opens_prompts_and_settles_when_its_work_ends() {
 			"systemPrompt": {"mode": "append", "content": [{"type": "text", "text": "Be brief."}]}})
 	);
 	let (signals, lines) = run.respond(1, json!({"sessionId": SESSION}));
-	assert_eq!(signals, [Signal::Session(SESSION.into())]);
+	assert_eq!(
+		signals,
+		[
+			Signal::Session(SESSION.into()),
+			Signal::Thread(Change::Commands(Vec::new()))
+		],
+		"an answer that names no commands offers none"
+	);
 	assert_eq!(
 		lines[0]["params"],
 		json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "hello"}]})
@@ -211,7 +219,13 @@ fn a_stored_session_is_resumed_without_replay_and_a_failed_resume_names_nothing_
 	let (signals, _) = run.ended("end_turn");
 	assert_eq!(signals, [], "a resume's snapshot describes no work of this run");
 	let (signals, lines) = run.respond(1, json!({}));
-	assert_eq!(signals, [Signal::Session(OLD.into())]);
+	assert_eq!(
+		signals,
+		[
+			Signal::Session(OLD.into()),
+			Signal::Thread(Change::Commands(Vec::new()))
+		]
+	);
 	assert_eq!(lines[0]["method"], "session/prompt");
 	assert_eq!(
 		lines[0]["params"].get("delivery"),

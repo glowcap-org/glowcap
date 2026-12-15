@@ -138,6 +138,7 @@ fn opened(resume: Option<&str>) -> Agent<Script> {
 		[Event::Opened {
 			session: SESSION.into(),
 			options: json!([]),
+			commands: None,
 		}],
 	);
 	agent
@@ -181,7 +182,8 @@ fn initialize_offers_the_system_prompt_and_steering() {
 }
 
 /// The harness starts for the session the client asked for, and what the
-/// plug reports before the session opens waits for its answer.
+/// plug reports before the session opens waits for its answer, which names
+/// the settings and commands the plug reported as it opened.
 #[test]
 fn a_session_opens_when_the_harness_names_it() {
 	let mut agent = agent();
@@ -200,16 +202,18 @@ fn a_session_opens_when_the_harness_names_it() {
 	);
 	let notice = json!({"sessionUpdate": "notice", "severity": "info", "title": "early"});
 	assert!(harness(&mut agent, [Event::Update(notice.clone())]).is_empty());
+	let commands = json!([{"name": "plan", "description": "Turn plan mode on."}]);
 	let answered = harness(
 		&mut agent,
 		[Event::Opened {
 			session: SESSION.into(),
 			options: json!([{"configId": "model"}]),
+			commands: Some(commands.clone()),
 		}],
 	);
 	assert_eq!(
 		answered[0]["result"],
-		json!({"sessionId": SESSION, "configOptions": [{"configId": "model"}]})
+		json!({"sessionId": SESSION, "configOptions": [{"configId": "model"}], "availableCommands": commands})
 	);
 	assert_eq!(answered[1]["params"], json!({"sessionId": SESSION, "update": notice}));
 }
@@ -231,6 +235,7 @@ fn a_resumed_session_is_idle_before_its_answer() {
 		[Event::Opened {
 			session: SESSION.into(),
 			options: json!([]),
+			commands: None,
 		}],
 	);
 	assert_eq!(
@@ -251,6 +256,7 @@ fn a_resumed_session_is_idle_before_its_answer() {
 		[Event::Opened {
 			session: "other".into(),
 			options: json!([]),
+			commands: None,
 		}],
 	);
 	assert_eq!(
@@ -575,6 +581,7 @@ fn what_waits_for_the_session_to_open_is_bounded() {
 		[Event::Opened {
 			session: SESSION.into(),
 			options: json!([]),
+			commands: None,
 		}],
 	);
 	assert_eq!(opened[0]["result"]["sessionId"], SESSION);

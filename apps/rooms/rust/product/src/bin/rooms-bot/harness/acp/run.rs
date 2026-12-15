@@ -221,11 +221,8 @@ fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &
 		};
 		let root = session.is_some() && session == client.session();
 		if !client.request_belongs_to_audience(session, params, tool, out) {
-			let result = match method {
-				"session/request_permission" => json!({"outcome": {"outcome": "cancelled"}}),
-				_ => json!({"action": "cancel"}),
-			};
-			out.lines.push(rpc::result(id, result));
+			out.lines
+				.push(rpc::cancelled(id, method, "the request belongs to no audience"));
 			return;
 		}
 		if method == "session/request_permission"
@@ -233,8 +230,7 @@ fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &
 			&& let Some(tool) = subject
 			&& !client.permission_tool(tool, out)
 		{
-			out.lines
-				.push(rpc::result(id, json!({"outcome": {"outcome": "cancelled"}})));
+			out.lines.push(rpc::cancelled(id, method, "the bot refuses the tool"));
 			return;
 		}
 	}

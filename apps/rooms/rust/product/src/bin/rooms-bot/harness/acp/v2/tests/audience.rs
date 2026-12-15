@@ -318,7 +318,7 @@ fn buffering_cancels_unowned_requests_and_replays_an_attributed_request_and_its_
 	assert!(matches!(&signals[..], [Signal::Step(ask), Signal::Step(settled)]
 		if matches!(ask.act, Act::Ask { .. }) && matches!(settled.act, Act::Settled { .. })));
 	assert_eq!(lines[0]["id"], "current");
-	assert_eq!(lines[0]["error"]["code"], -32800);
+	assert_eq!(lines[0]["result"]["action"], "cancel");
 }
 
 #[test]

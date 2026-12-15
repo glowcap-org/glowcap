@@ -208,7 +208,7 @@ fn a_cancelled_turn_settles_every_held_request_and_a_withdrawn_one_is_refused() 
 	request(&mut asked, 3, "elicitation/create", choosing());
 	let mut out = Exchanged::default();
 	asked.withdrawn(&json!({"requestId": 3}), &mut out);
-	assert_eq!(parsed(&out)[0]["error"]["code"], json!(rpc::REQUEST_CANCELLED));
+	assert_eq!(parsed(&out)[0]["result"], json!({"action": "cancel"}));
 	assert_eq!(
 		acts(out),
 		[Act::Settled {
@@ -308,7 +308,7 @@ fn a_reused_id_gets_a_new_key_and_the_old_key_answers_nothing() {
 	let first = first.clone();
 	let mut out = Exchanged::default();
 	asked.withdrawn(&json!({"requestId": 5}), &mut out);
-	assert_eq!(parsed(&out)[0]["error"]["code"], json!(rpc::REQUEST_CANCELLED));
+	assert_eq!(parsed(&out)[0]["result"], json!({"action": "cancel"}));
 
 	let [Act::Ask { key: second, .. }] = &acts(request(&mut asked, 5, "elicitation/create", choosing()))[..] else {
 		panic!("not one ask");

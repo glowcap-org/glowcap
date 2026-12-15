@@ -39,7 +39,8 @@ holds a `safe` run with permission rules it takes through the session's
 options, and Codex and Pi need `--permission full`. A scheduled check-in of
 Claude Code or Pi opens a fresh session through the same adapter, with no
 tools, no saved session, and the bot's instructions in place of the
-agent's own.
+agent's own. Codex runs no check-in, because its adapter cannot replace
+Codex's instructions or drop its tools.
 The [ACP manifest](../rooms/acp-conformance.md) records each message
 the client speaks.
 
@@ -60,7 +61,12 @@ turn, who answers it by an act in the agent's thread.
 
 A turn's card shows one turn and links the agent's session, which lists
 the turns it ran, its settings, and its commands. A member says something
-to the agent with a line in its thread, from the session's composer.
+to the agent with a line in its thread, from the session's composer. A
+setting changes through `session/set_config_option`, so a mode an adapter
+offers only through `session/set_mode` does not show.
+
+Pi's subagent tool hands each task to a child session. The client reads the
+child as the turn's subagent and does not read the child's own updates.
 
 The [Agent Client Protocol](https://agentclientprotocol.com) (ACP) is an
 open protocol between an editor and a coding agent. The agent runs as a
@@ -118,78 +124,13 @@ conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
    starting and reloading a thread, a prompt, a cancelled prompt, more words
    sent while the agent works, the command list, a setting change, and a
    permission request. Those need the agent signed in.
-2. **The ACP client.** Threads across turns, Stop, closing, and a halt
-   that cancels the turn's work are done, and the bot's process tests run
-   on the stand-in ACP agent, apart from the few that test what only a
-   driver does.
-3. **Permissions and questions.** The ceiling answers a permission
-   request first, and a request it leaves open becomes an approval whose
-   control carries the operator's word. A
-   question in a form the page shows becomes a question that the turn's
-   askers answer by an act, and the operator answers either one through
-   the bot's reference.
-   An unanswered request is declined when its wait ends, Stop cancels it,
-   and `$/cancel_request` withdraws it. The bot shares one reference by a
-   secret it keeps, which lists each open turn at operate, and writes its
-   link to `operator.link` for the operator to add under Settings, where
-   the workspace keeps it as a bot row of its own. Of the published
-   adapters, only Claude Code's plug holds a `safe` run (step 8), because
-   Codex's sandbox confines writes and not reads.
-4. **The thread kind.** A live object holds the thread's harness, its
-   settings, its context use, and its commands, and each turn's head links
-   it. The page draws it as the dialog's head and foot. A setting changes
-   through `session/set_config_option`, and the ADR defers
-   `session/set_mode`, so a mode an adapter offers only that way does not
-   show. The object, its link from each head, its reports, a setting change
-   that settles with the adapter's answer, and the dialog's head and foot
-   are done.
-5. **The composer.** The session's own view has a composer. What it sends
-   is a line in the agent's thread, which steers its sender's working turn
-   or asks for a turn of its own, and a setting such as the model is a menu
-   in the session's head that changes it by name with a `set` act. Both are
-   done. The composer offers the agent's reported commands as you type `/`.
-6. **The bot's adapter and the Pi plug.** The bot runs its own adapter
-   as a process per thread, in the profile its version 2 client speaks.
-   The Pi plug carries what the profile needs: the system prompt, steering,
-   the model and thinking settings, the command list, context use, and an
-   extension's dialogs as questions. `--harness pi` runs a turn through it,
-   and a scheduled turn runs through it without tools. A use of the subagent tool
-   of Pi's extension hands each task to a child session, which the client
-   reads as the turn's subagent and whose own updates it does not read yet.
-   All of it is done.
-7. **Version 2 only.** Claude Code's and Codex's published adapters speak
-   version 2, so the version 1 client, its profile, `claude-acp-next`, and
-   `pi-acp` are gone, and the version 2 client is the bot's only client.
-   The client steers work under way only by the prompt delivery an adapter
-   offers. All of it is done.
-8. **The published adapters' relay.** The relay hands a published
-   adapter the client's capabilities and MCP servers, and sends words for
-   work under way as a plain prompt where that adapter offers no prompt
-   delivery. Claude Code's `safe` run, its tool-free check-in, and Pi's
-   tool-free check-in run through their plugs. Codex runs no check-in,
-   because its adapter cannot replace Codex's instructions or drop its
-   tools. All of it is done.
-9. **One way.** Each harness has one name and one plug, and the agents'
+2. **One way.** Each harness has one name and one plug, and the agents'
    image installs each agent's published adapter, as the bot guide, the
    deployment guide, and the changelog say. What remains is the stand-in
    harness: it still reads its prompt alone and answers once outside any
    thread, so the runner keeps a one-shot path that only the process tests
    build. The stand-in moves into the scripted plug, and the one-shot path
    goes with it.
-
-## Parallel work
-
-The plan splits into two lanes.
-
-- **Bot.** Steps 1, 2, 3, and 6 to 9. It owns the bot's harness code, its turn
-  engine, its process tests, the bot image, and the bot guide.
-- **Kinds and page.** Steps 4 and 5. Step 4 starts once step 2 lands in
-  `dev`. It owns the application's live kinds, the page's live components,
-  and the page's text catalog.
-
-The roadmap item, the shipped inventory, and this plan are edited by
-whichever lane lands a step. The browser metadata is regenerated after a
-sync and never merged by hand.
 
 ## Questions for you
 

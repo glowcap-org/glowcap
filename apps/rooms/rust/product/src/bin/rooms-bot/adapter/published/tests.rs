@@ -1,4 +1,4 @@
-//! The ACP plug against scripted lines of a published adapter once its
+//! The relay of a published adapter against scripted lines once its
 //! session is open: how prompts tie to their echoes, and how state,
 //! updates, requests, and the session's end pass on.
 use super::*;
@@ -129,7 +129,8 @@ fn launched(launch: Launch, initialized: Value) -> (Published, Value) {
 		events,
 		[Event::Opened {
 			session: SESSION.into(),
-			options: handed_on()
+			options: handed_on(),
+			commands: None,
 		}]
 	);
 	(plug, lines[0].clone())
@@ -170,7 +171,8 @@ fn a_prompt_is_taken_when_its_echo_and_answer_agree_in_either_order() {
 }
 
 /// An echo that arrives while two prompts wait is held, with what follows
-/// it, until an answer names it.
+/// it, until an answer names it. What the work writes waits on for the echo
+/// of the prompt that started it.
 #[test]
 fn an_early_echo_while_two_prompts_wait_is_held_until_an_answer_names_it() {
 	let mut plug = opened();
@@ -182,8 +184,49 @@ fn an_early_echo_while_two_prompts_wait_is_held_until_an_answer_names_it() {
 	assert_eq!(read(&mut plug, update(SESSION, chunk.clone())).events, []);
 	assert_eq!(read(&mut plug, answer(2, json!({"messageId": "a"}))).events, []);
 	let named = read(&mut plug, answer(3, json!({"messageId": "b"})));
-	assert_eq!(named.events, [Event::Taken(8), Event::Update(chunk)]);
-	assert_eq!(read(&mut plug, echo("a")).events, [Event::Taken(7)]);
+	assert_eq!(named.events, [Event::Taken(8)]);
+	assert_eq!(
+		read(&mut plug, echo("a")).events,
+		[Event::Taken(7), Event::Update(chunk)]
+	);
+}
+
+/// What the adapter writes between a prompt that starts work and its echo
+/// passes on after the prompt is taken, in the order written and ahead of
+/// the reply. A prompt sent as the held state shows the work running still
+/// steers it, and a notice with no prompt waiting passes on at once.
+#[test]
+fn what_comes_before_the_echo_of_a_prompt_that_starts_work_follows_it() {
+	let mut plug = opened();
+	let notice = json!({"sessionUpdate": "notice", "severity": "warning", "title": "Model metadata not found"});
+	assert_eq!(
+		read(&mut plug, update(SESSION, notice.clone())).events,
+		[Event::Update(notice.clone())],
+		"no prompt waits"
+	);
+	plug.prompt(7, "hello");
+	let running = json!({"sessionUpdate": "state_update", "state": "running"});
+	for written in [notice.clone(), running.clone()] {
+		assert_eq!(read(&mut plug, update(SESSION, written)).events, []);
+	}
+	let steered = parsed(&plug.prompt(8, "also").lines);
+	assert_eq!(steered[0]["params"]["delivery"], "steer");
+	assert_eq!(read(&mut plug, answer(2, json!({"messageId": "a"}))).events, []);
+	assert_eq!(
+		read(&mut plug, echo("a")).events,
+		[Event::Taken(7), Event::Update(notice.clone()), Event::State(running)]
+	);
+	let reply =
+		json!({"sessionUpdate": "agent_message_chunk", "messageId": "r", "content": {"type": "text", "text": "hi"}});
+	assert_eq!(
+		read(&mut plug, update(SESSION, reply.clone())).events,
+		[Event::Update(reply)]
+	);
+	assert_eq!(
+		read(&mut plug, update(SESSION, notice.clone())).events,
+		[Event::Update(notice)],
+		"a steer's own echo holds nothing back from the work under way"
+	);
 }
 
 /// A refused prompt is refused with the adapter's error.
@@ -206,6 +249,7 @@ fn a_prompt_steers_only_where_the_adapter_offers_it() {
 	let mut plug = opened();
 	let quiet = parsed(&plug.prompt(7, "first").lines);
 	assert_eq!(quiet[0]["params"].get("delivery"), None);
+	read(&mut plug, echo("a"));
 	let running = json!({"sessionUpdate": "state_update", "state": "running", "background": {"toolCalls": []}});
 	assert_eq!(
 		read(&mut plug, update(SESSION, running.clone())).events,
@@ -299,7 +343,7 @@ fn the_newest_children_are_kept() {
 
 /// A request of the adapter, a child's included, is a question for the
 /// client under its id. An answer goes back as the result, and a withdrawn
-/// one as cancelled.
+/// one as cancelled in the form its method takes.
 #[test]
 fn a_request_is_a_question_answered_or_withdrawn() {
 	let mut plug = opened();
@@ -328,8 +372,10 @@ fn a_request_is_a_question_answered_or_withdrawn() {
 		json!({"jsonrpc": "2.0", "id": 9, "method": "elicitation/create", "params": {}}),
 	);
 	let withdrawn = parsed(&plug.answer("9", None).lines);
-	assert_eq!(withdrawn[0]["id"], 9);
-	assert_eq!(withdrawn[0]["error"]["code"], rpc::REQUEST_CANCELLED);
+	assert_eq!(
+		withdrawn,
+		[json!({"jsonrpc": "2.0", "id": 9, "result": {"action": "cancel"}})]
+	);
 }
 
 /// The agent's module adds what it knows to a form on its way to the
@@ -368,8 +414,9 @@ fn a_reused_request_id_is_refused_as_invalid() {
 }
 
 /// A request the adapter withdraws leaves the client and is answered as
-/// cancelled, and the client's later answer writes nothing. A withdrawal of
-/// no waiting request changes nothing.
+/// cancelled, a permission request with the `cancelled` outcome, and the
+/// client's later answer writes nothing. A withdrawal of no waiting request
+/// changes nothing.
 #[test]
 fn a_withdrawn_request_leaves_the_client() {
 	let mut plug = opened();
@@ -380,11 +427,20 @@ fn a_withdrawn_request_leaves_the_client() {
 	let cancel = |id: Value| json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": id}});
 	let withdrawn = read(&mut plug, cancel(json!(9)));
 	assert_eq!(withdrawn.events, [Event::Withdrawn("9".into())]);
-	let answered = parsed(&withdrawn.lines);
-	assert_eq!(answered[0]["id"], 9);
-	assert_eq!(answered[0]["error"]["code"], rpc::REQUEST_CANCELLED);
+	assert_eq!(
+		parsed(&withdrawn.lines),
+		[json!({"jsonrpc": "2.0", "id": 9, "result": {"action": "cancel"}})]
+	);
 	assert_eq!(plug.answer("9", Some(&json!({}))), Out::default());
 	assert_eq!(read(&mut plug, cancel(json!(9))), Out::default());
+	read(
+		&mut plug,
+		json!({"jsonrpc": "2.0", "id": 10, "method": "session/request_permission", "params": {}}),
+	);
+	assert_eq!(
+		parsed(&read(&mut plug, cancel(json!(10))).lines),
+		[json!({"jsonrpc": "2.0", "id": 10, "result": {"outcome": {"outcome": "cancelled"}}})]
+	);
 }
 
 /// A setting change settles on the adapter's answer, whose settings pass

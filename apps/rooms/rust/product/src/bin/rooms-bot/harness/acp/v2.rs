@@ -25,7 +25,7 @@ use super::{
 };
 use crate::bot::harness::{Exchanged, FailureKind, Signal, Skipped, Thread, lines};
 use open::Open;
-use rooms_application::live::transcript::Answer;
+use rooms_application::{agents::thread::Change, live::transcript::Answer};
 use serde_json::{Value, json};
 use std::{collections::VecDeque, ffi::OsString};
 use work::Work;
@@ -56,8 +56,14 @@ enum Stage {
 	/// `initialize`, by request id, is in flight.
 	Starting(u64),
 	/// The request that opens the session is in flight. A resume reports
-	/// whether the session is busy before it answers, which `busy` keeps.
-	Opening { id: u64, offers: Offers, busy: bool },
+	/// whether the session is busy before it answers, which `busy` keeps,
+	/// and may list its commands then, which `listed` keeps.
+	Opening {
+		id: u64,
+		offers: Offers,
+		busy: bool,
+		listed: bool,
+	},
 	/// The model is being set.
 	Choosing { id: u64, session: Session, busy: bool },
 	/// The session is open, and prompts go to it.
@@ -115,10 +121,21 @@ impl Client {
 			id,
 			offers,
 			busy: false,
+			listed: false,
 		};
 	}
 
-	fn opened(&mut self, outcome: Result<Value, Refusal>, offers: Offers, busy: bool, out: &mut Exchanged) {
+	/// The adapter answered the request that opens the session. The commands
+	/// the answer names replace those of an earlier process, and an answer
+	/// that names none leaves a list the adapter reported while it opened.
+	fn opened(
+		&mut self,
+		outcome: Result<Value, Refusal>,
+		offers: Offers,
+		busy: bool,
+		listed: bool,
+		out: &mut Exchanged,
+	) {
 		let opened = match outcome {
 			Ok(opened) => opened,
 			Err(refusal) => {
@@ -145,6 +162,9 @@ impl Client {
 			return self.fail(FailureKind::Crash, "the adapter opened a different session".into(), out);
 		}
 		out.signals.extend(reported::settings(&opened).map(Signal::Thread));
+		if !listed || opened.get("availableCommands").is_some() {
+			out.signals.push(Signal::Thread(reported::opened_commands(&opened)));
+		}
 		let session = Session { id, offers };
 		let Some(model) = self.setup.model.clone() else {
 			return self.enter(Open::new(session, busy), out);
@@ -476,7 +496,8 @@ impl Client {
 				id: waits,
 				offers,
 				busy,
-			} if waits == id => self.opened(outcome, offers, busy, out),
+				listed,
+			} if waits == id => self.opened(outcome, offers, busy, listed, out),
 			Stage::Choosing {
 				id: waits,
 				session,
@@ -531,6 +552,9 @@ impl Client {
 			_ => return,
 		}
 		if let Some(change) = reported::update(params) {
+			if let (Stage::Opening { listed, .. }, Change::Commands(_)) = (&mut self.stage, &change) {
+				*listed = true;
+			}
 			return out.signals.push(Signal::Thread(change));
 		}
 		let kind = lines::str_at(update, "/sessionUpdate");

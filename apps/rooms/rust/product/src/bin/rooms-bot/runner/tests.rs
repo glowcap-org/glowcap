@@ -49,13 +49,16 @@ impl Harness for Script {
 struct Dirs {
 	work: Scratch,
 	groups: Scratch,
+	log: Log,
 }
 
 impl Dirs {
 	fn new(label: &str) -> Self {
+		let groups = Scratch::create(&format!("{label}-groups"));
 		Self {
 			work: Scratch::create(label),
-			groups: Scratch::create(&format!("{label}-groups")),
+			log: Log::in_directory(&groups),
+			groups,
 		}
 	}
 	fn place(&self) -> Place<'_> {
@@ -63,6 +66,7 @@ impl Dirs {
 			workdir: &self.work,
 			groups: &self.groups,
 			record: "c1",
+			log: &self.log,
 		}
 	}
 }
