@@ -3,7 +3,7 @@
 // its receipt, which the session may already have let go to make room.
 import { assertEquals } from "../assert.ts";
 import { snapshot, viewer } from "../support/managed_viewer.ts";
-import { fakeHandle, oneLink } from "../support/managed_link.ts";
+import { closed, fakeHandle, linkedWorkspace, oneLink, relinking } from "../support/managed_link.ts";
 import { initializeApplication } from "../support/application.ts";
 import type { RoomsManagedRecoveredEffect } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { completeResult } from "../../web/ui/session/managed/completion.ts";
@@ -89,6 +89,43 @@ Deno.test("a local command admitted pending reads its status until committed, an
 		assertEquals([statuses, reads], [1, []]);
 		assertEquals(session.pending, []);
 	} finally {
+		await session.close();
+	}
+});
+
+Deno.test("a local command committed before its link dropped completes over the next link and looks up no receipt", async () => {
+	const reads: string[] = [];
+	let committed = false;
+	const first = linkedWorkspace("first", [], {
+		snapshot: () => committed ? Promise.reject(closed()) : Promise.resolve(workspace()),
+		prepareCommand: (id: string, revision: string, name: string, args: string[]) =>
+			Promise.resolve({
+				local: true,
+				originalIntent: () => [id, Number(revision), name, args],
+				submit: () => {
+					committed = true;
+					return Promise.resolve({ status: "committed" });
+				},
+				...evicted(reads),
+				free() {},
+			}),
+	});
+	// The session let the receipt go, so a lookup over the new link finds none.
+	const second = linkedWorkspace("second", [], {
+		snapshot: () => Promise.resolve(workspace()),
+		recoverEffect: () => {
+			reads.push("recover-effect");
+			return Promise.resolve(null);
+		},
+	});
+	const { session } = relinking(first.workspace, second.workspace);
+	await session.start();
+	try {
+		assertEquals(await session.actions.run("setDirectoryStanding", ["dir", "away"]), null);
+		assertEquals(reads, []);
+		assertEquals(session.pending, []);
+	} finally {
+		first.lose();
 		await session.close();
 	}
 });

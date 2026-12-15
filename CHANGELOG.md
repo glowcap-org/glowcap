@@ -42,7 +42,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
-- A Rooms change that stays within your own session, such as choosing a directory or setting your standing, finishes once the session takes it. Before, a busy session could let go of its record of the change, and the page then reported `The change went through, but its result still needs recovery.` and never showed the change.
+- A Rooms change that stays within your own session, such as choosing a directory or setting your standing, finishes once the session commits it, where a session with a full list of unfinished changes could drop its record of the change and the page reported `The change went through, but its result still needs recovery.` without showing it.
 - A setting a member changes in a Rooms bot's session while the agent's idle process closes starts the agent again and makes the change, where the change did nothing and the bot answered `The agent did not confirm whether the setting changed.`
 - On a phone, the Rooms header stays in place while the room list is open.
 - The animated background on the site and in Rooms rests behind a modal dialog and takes no pointer input through it.
