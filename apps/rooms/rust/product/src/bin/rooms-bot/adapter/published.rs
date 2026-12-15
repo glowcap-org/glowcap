@@ -45,6 +45,9 @@ pub use launch::{Launch, MODE_IS_THE_OPERATORS, NO_AGENT, UPDATE_THE_ADAPTER};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
+/// The title of the warning a notification too long to read leaves.
+const SKIPPED_UPDATE: &str = "An update from the agent was too long to read and was skipped.";
+
 pub struct Published {
 	/// How the adapter runs, or why it cannot hold the run asked.
 	launch: Result<Launch, String>,
@@ -520,15 +523,25 @@ impl Plug for Published {
 		}
 	}
 
-	/// A notification too long to read is lost, and a request of the
-	/// adapter's is refused by its id, so the session goes on. A response
+	/// A notification too long to read leaves a [`SKIPPED_UPDATE`] warning
+	/// in the open session, read as though the adapter wrote it so that it
+	/// keeps its place among the lines around it, and is lost while no
+	/// session is open. A request of the adapter's too long to read is
+	/// refused by its id, so the session goes on. A response
 	/// settles the relay's request it answers as refused. A response whose id
 	/// names no request of the relay's ends the session, because what it
 	/// answers can never settle, and so does a request whose id cannot be
 	/// read.
 	fn skipped(&mut self, skipped: &Skipped) -> Option<Out> {
 		match (skipped.member("method"), skipped.member("id")) {
-			(Some(_), None) => Some(Out::default()),
+			(Some(_), None) => {
+				let Some(session) = self.session() else {
+					return Some(Out::default());
+				};
+				let notice = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session,
+					"update": {"sessionUpdate": "notice", "severity": "warning", "title": SKIPPED_UPDATE}}});
+				Some(self.read(&notice.to_string()))
+			}
 			(Some(_), Some(id)) => {
 				let id = serde_json::from_str::<Value>(id).ok()?;
 				Some(Out::lines([rpc::error(

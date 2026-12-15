@@ -7,6 +7,18 @@ use super::*;
 const RECORDED: &str =
 	include_str!("../../../../../../../tests/bot_harness/acp/claude-agent-acp-0.117.1.ask-question.jsonl");
 
+/// The request `codex-acp` 2.15.0 made for one question with two options,
+/// recorded through the bot's relay.
+const CODEX_RECORDED: &str =
+	include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.ask-question.jsonl");
+
+/// The recorded Codex request's params, as the Codex plug shapes them.
+fn codex_recorded() -> Value {
+	let mut params = serde_json::from_str::<Value>(CODEX_RECORDED).unwrap()["params"].take();
+	crate::bot::adapter::codex::questions(&mut params);
+	params
+}
+
 /// The recorded request's params.
 fn recorded() -> Value {
 	serde_json::from_str::<Value>(RECORDED).unwrap()["params"].take()
@@ -286,5 +298,63 @@ fn a_form_without_a_named_written_answer_is_asked_field_by_field() {
 	assert_eq!(
 		parsed(&asked.answer("1", Some(written("navy")))),
 		[accepted(0, json!({"question_0": "Blue", "question_0_custom": "navy"}))]
+	);
+}
+
+/// Codex's question asks its own words with its described options and a
+/// written answer, and a pick answers the choice while a written answer
+/// alone answers the note.
+#[test]
+fn a_recorded_codex_question_asks_once_and_takes_a_pick_or_a_written_answer() {
+	let shown = || {
+		question(
+			"Do you prefer red or blue?\n\n- red: The warm one.\n- blue: The cool one.",
+			&["red", "blue"],
+			true,
+		)
+	};
+	let answers = [
+		(pick(0), json!({"color": "red"})),
+		(written("green"), json!({"color_note": "green"})),
+	];
+	for (answer, content) in answers {
+		let mut asked = asked(Permission::Full);
+		let out = request(&mut asked, 0, "elicitation/create", codex_recorded());
+		assert_eq!(acts(out), [ask("0", shown())]);
+		let out = asked.answer("0", Some(answer.clone()));
+		assert_eq!(parsed(&out), [accepted(0, content)]);
+		assert_eq!(acts(out), [settled("0", Some(answer))]);
+	}
+}
+
+/// A Codex form of two questions asks each in its own words, one after the
+/// other, and answers once.
+#[test]
+fn a_codex_form_of_two_questions_asks_both() {
+	let mut params = serde_json::from_str::<Value>(CODEX_RECORDED).unwrap()["params"].take();
+	let properties = &mut params["requestedSchema"]["properties"];
+	let mut size = properties["color"].clone();
+	size["title"] = json!("Small or large?");
+	size["oneOf"][0] = json!({"const": "small", "title": "small"});
+	size["oneOf"][1] = json!({"const": "large", "title": "large"});
+	let mut note = properties["color_note"].clone();
+	note["_meta"]["codex"]["questionId"] = json!("size");
+	properties["size"] = size;
+	properties["size_note"] = note;
+	crate::bot::adapter::codex::questions(&mut params);
+	let mut asked = asked(Permission::Full);
+	let out = request(&mut asked, 3, "elicitation/create", params);
+	let first = question(
+		"Do you prefer red or blue?\n\n- red: The warm one.\n- blue: The cool one.",
+		&["red", "blue"],
+		true,
+	);
+	assert_eq!(acts(out), [ask("0", first)]);
+	let out = asked.answer("0", Some(pick(1)));
+	let second = question("Small or large?", &["small", "large"], true);
+	assert_eq!(acts(out), [settled("0", Some(pick(1))), ask("1", second)]);
+	assert_eq!(
+		parsed(&asked.answer("1", Some(pick(0)))),
+		[accepted(3, json!({"color": "blue", "size": "small"}))]
 	);
 }

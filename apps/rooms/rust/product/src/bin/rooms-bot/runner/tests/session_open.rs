@@ -71,7 +71,7 @@ async fn a_one_shot_shared_run_stops_at_the_first_different_session_id() {
 		);
 		assert!(steps.is_empty(), "the Rooms card received steps from the other session");
 		assert_eq!(saved.as_deref(), (!resumed).then_some("expected"));
-		assert!(!dirs.groups.join(dirs.place().record).exists());
+		assert!(!dirs.groups.join(dirs.place().whose.record()).exists());
 	}
 }
 

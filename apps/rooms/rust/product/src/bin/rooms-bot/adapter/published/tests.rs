@@ -539,11 +539,10 @@ fn an_error_answer_after_the_echo_changes_nothing() {
 	assert_eq!(read(&mut plug, refusal(2, rpc::INTERNAL_ERROR, "boom")).events, []);
 }
 
-/// An exit is an internal error that says how the adapter ended. A
-/// notification too long to read lets the session go on, and so does a
-/// request, which is refused by its id.
+/// An exit is an internal error that says how the adapter ended. A request
+/// too long to read lets the session go on, refused by its id.
 #[test]
-fn an_exit_says_how_and_a_skipped_notice_or_request_lets_the_session_go_on() {
+fn an_exit_says_how_and_a_skipped_request_lets_the_session_go_on() {
 	let mut plug = opened();
 	assert_eq!(
 		plug.exited(Some(2), "boom"),
@@ -554,8 +553,6 @@ fn an_exit_says_how_and_a_skipped_notice_or_request_lets_the_session_go_on() {
 		scanner.feed(line.to_string().as_bytes());
 		scanner.finish()
 	};
-	let notice = skipped(update(SESSION, json!({"sessionUpdate": "notice"})));
-	assert_eq!(plug.skipped(&notice), Some(Out::default()));
 	let request = json!({"jsonrpc": "2.0", "id": "p1", "method": "session/request_permission",
 		"params": {"sessionId": SESSION, "options": []}});
 	let refused = plug.skipped(&skipped(request)).expect("the session goes on");

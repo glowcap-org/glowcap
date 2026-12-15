@@ -187,6 +187,16 @@ Code's own screen. Several questions are each asked in a field's
 `description`, so the `message` is emptied when it is the adapter's fixed
 `Please answer the following questions.`
 
+Codex's adapter asks each question in a choice field whose `title` holds the
+question and whose `description` is a short tag for Codex's own screen. It
+adds a plain field for a note, marked in `_meta.codex` with the role
+`user_note` and the question it belongs to, and an option `None of the
+above` that points to the note. The bot's own adapter names the note as the
+question's written answer and drops that option and the tag. It empties the
+`message` when it is the adapter's fixed `Codex needs your input to
+continue.` `codex-acp-2.15.0.ask-question.jsonl` in
+`apps/rooms/rust/product/tests/bot_harness/acp/` records one such question.
+
 ## What the bot asks of a published adapter
 
 The bot's own adapter opens each session of Claude Code's and Codex's
@@ -307,6 +317,12 @@ in place of the agent's own, and opens no MCP server. The bot's own adapter
 offers both modes, and it refuses an `override` the published adapter does
 not offer in its `initialize` result. Codex's adapter takes only `append`
 and has no per-session options, so a Codex bot runs no check-in.
+
+The bot's own adapter reads a published adapter one line at a time, up to a
+fixed size. It cannot read a longer notification, so the open session gets
+a `notice` with severity `warning` in its place, which says an update from
+the agent was too long to read and was skipped. While no session is open
+the notification is lost.
 
 ## Proposals
 

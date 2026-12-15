@@ -10,7 +10,11 @@ use super::{
 	Options,
 	published::{Launch, UPDATE_THE_ADAPTER},
 };
-use crate::bot::harness::{Extensions, Permission, Prepare, acp::status_kind};
+use crate::bot::harness::{
+	Extensions, Permission, Prepare,
+	acp::{asked::form, status_kind},
+	lines::str_at,
+};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -67,6 +71,80 @@ fn status(message: &str) -> Option<u64> {
 	})
 }
 
+/// The sentence the adapter gives as the `message` of every form of
+/// questions.
+const NEEDS_INPUT: &str = "Codex needs your input to continue.";
+
+/// The option the adapter adds to a question whose written answer goes in
+/// its note, by its value and its description.
+const NONE_OF_THE_ABOVE: (&str, &str) = ("None of the above", "Provide a different answer in the note field.");
+
+/// Make an `elicitation/create` request's `params` that carry Codex's
+/// questions read as those questions:
+///
+/// - A note field, marked with the role `user_note` and the question it
+///   belongs to, is named as that question's written answer when it is a
+///   plain written field beside a choice, and the choice loses the option
+///   [`NONE_OF_THE_ABOVE`] that points to the note.
+/// - A question loses its `description`, the short tag Codex's own screen
+///   shows beside it, when it has a `title`, which holds the question.
+/// - A `message` that is [`NEEDS_INPUT`] becomes empty, because it says
+///   nothing the questions do not.
+///
+/// A form with no Codex marks on its fields is not Codex's question and
+/// passes through unchanged.
+pub fn questions(params: &mut Value) {
+	let Some(properties) = params
+		.pointer_mut("/requestedSchema/properties")
+		.and_then(Value::as_object_mut)
+	else {
+		return;
+	};
+	if !properties.values().any(|property| marks(property).is_some()) {
+		return;
+	}
+	let notes: Vec<(String, String)> = properties
+		.iter()
+		.filter_map(|(field, property)| {
+			let marks = marks(property)?;
+			let question = str_at(marks, "/questionId").filter(|_| str_at(marks, "/role") == Some("user_note"))?;
+			Some((question.to_owned(), field.clone()))
+		})
+		.collect();
+	for (question, note) in &notes {
+		if !form::pair_written_answer(properties, question, note) {
+			continue;
+		}
+		let options = properties
+			.get_mut(question)
+			.and_then(|property| property.get_mut("oneOf"))
+			.and_then(Value::as_array_mut);
+		if let Some(options) = options {
+			let (value, description) = NONE_OF_THE_ABOVE;
+			options.retain(|option| {
+				str_at(option, "/const") != Some(value) || str_at(option, "/description") != Some(description)
+			});
+		}
+	}
+	for property in properties.values_mut() {
+		let question = marks(property).is_some_and(|marks| marks.get("role").is_none());
+		if question
+			&& str_at(property, "/title").is_some()
+			&& let Some(property) = property.as_object_mut()
+		{
+			property.remove("description");
+		}
+	}
+	if str_at(params, "/message") == Some(NEEDS_INPUT) {
+		params["message"] = "".into();
+	}
+}
+
+/// What Codex marks on a field of its form.
+fn marks(property: &Value) -> Option<&Value> {
+	property.pointer("/_meta/codex")
+}
+
 /// The operator's sign-in file, found the way Codex finds it: in
 /// `CODEX_HOME`, else in `~/.codex`.
 pub fn sign_in() -> Option<PathBuf> {
@@ -105,7 +183,7 @@ pub fn launch(options: &Options, auth: Option<PathBuf>) -> Result<Launch, String
 		withheld: UPDATE_THE_ADAPTER,
 		meta: None,
 		servers: true,
-		forms: None,
+		forms: Some(questions),
 		failures: Some(failure_kind),
 		confined: false,
 	};
@@ -222,6 +300,57 @@ mod tests {
 		for (message, class) in table {
 			assert_eq!(read(message), class, "{message}");
 		}
+	}
+
+	/// The request `codex-acp` 2.15.0 made for one question with two options.
+	const ASK_QUESTION: &str = include_str!("../../../../tests/bot_harness/acp/codex-acp-2.15.0.ask-question.jsonl");
+
+	/// The recorded question names its note as its written answer, loses the
+	/// option the adapter adds for the note, the tag beside the question, and
+	/// the adapter's sentence, and nothing else changes.
+	#[test]
+	fn a_recorded_question_names_its_note_and_asks_its_own_question() {
+		let recorded = serde_json::from_str::<Value>(ASK_QUESTION).unwrap()["params"].take();
+		assert_eq!(recorded["message"], NEEDS_INPUT);
+		let mut params = recorded.clone();
+		questions(&mut params);
+		let mut expected = recorded;
+		expected["message"] = "".into();
+		let color = &mut expected["requestedSchema"]["properties"]["color"];
+		assert_eq!(
+			color.as_object_mut().unwrap().remove("description"),
+			Some("Color".into())
+		);
+		assert_eq!(
+			color["oneOf"].as_array_mut().unwrap().pop().unwrap()["const"],
+			NONE_OF_THE_ABOVE.0
+		);
+		color["_meta"]["rooms.glowcap.dev:writtenAnswerField"] = "color_note".into();
+		assert_eq!(params, expected);
+	}
+
+	/// A form with no Codex marks on its fields is not Codex's question, and
+	/// a note that names no choice beside it is no written answer.
+	#[test]
+	fn a_form_without_codex_marks_or_a_named_choice_keeps_its_fields() {
+		let recorded = serde_json::from_str::<Value>(ASK_QUESTION).unwrap()["params"].take();
+		let mut unmarked = recorded.clone();
+		for field in ["color", "color_note"] {
+			unmarked["requestedSchema"]["properties"][field]
+				.as_object_mut()
+				.unwrap()
+				.remove("_meta");
+		}
+		let mut kept = unmarked.clone();
+		questions(&mut kept);
+		assert_eq!(kept, unmarked);
+
+		let mut astray = recorded;
+		astray["requestedSchema"]["properties"]["color_note"]["_meta"]["codex"]["questionId"] = "size".into();
+		questions(&mut astray);
+		let color = &astray["requestedSchema"]["properties"]["color"];
+		assert_eq!(color["oneOf"].as_array().unwrap().len(), 3);
+		assert_eq!(color["_meta"].get("rooms.glowcap.dev:writtenAnswerField"), None);
 	}
 
 	#[test]

@@ -16,17 +16,32 @@ use serde_json::{Map, Value};
 /// answer goes in.
 const WRITTEN_ANSWER: &str = "rooms.glowcap.dev:writtenAnswerField";
 
-/// Name `field` as the one a written answer to the choice `property` goes in.
-/// A property that is not an object, or whose `_meta` is not one, is left as
-/// it is and asked field by field.
-pub fn name_written_answer(property: &mut Value, field: &str) {
+/// Name `field` as the one a written answer to the choice `property` goes
+/// in, and say whether it is named. A property that is not an object, or
+/// whose `_meta` is not one, is left as it is and asked field by field.
+pub fn name_written_answer(property: &mut Value, field: &str) -> bool {
 	let Some(property) = property.as_object_mut() else {
-		return;
+		return false;
 	};
 	let meta = property.entry("_meta").or_insert_with(|| Value::Object(Map::new()));
-	if let Some(meta) = meta.as_object_mut() {
-		meta.insert(WRITTEN_ANSWER.into(), field.into());
-	}
+	let Some(meta) = meta.as_object_mut() else {
+		return false;
+	};
+	meta.insert(WRITTEN_ANSWER.into(), field.into());
+	true
+}
+
+/// Name `written` as the field a written answer to `choice` goes in, when
+/// `choice` is a field of `properties` that chooses from a list and
+/// `written` is a plain written field beside it, and say whether it is
+/// named.
+pub fn pair_written_answer(properties: &mut Map<String, Value>, choice: &str, written: &str) -> bool {
+	let shaped = |field: &str| properties.get(field).and_then(shape);
+	let pairs = matches!(shaped(choice), Some(Shape::Choice { .. })) && matches!(shaped(written), Some(Shape::Written));
+	pairs
+		&& properties
+			.get_mut(choice)
+			.is_some_and(|property| name_written_answer(property, written))
 }
 
 /// The field a property names for a written answer beside its choices.
