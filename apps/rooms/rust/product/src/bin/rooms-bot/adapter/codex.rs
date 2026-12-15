@@ -84,8 +84,13 @@ const NONE_OF_THE_ABOVE: (&str, &str) = ("None of the above", "Provide a differe
 ///
 /// - A note field, marked with the role `user_note` and the question it
 ///   belongs to, is named as that question's written answer when it is a
-///   plain written field beside a choice, and the choice loses the option
-///   [`NONE_OF_THE_ABOVE`] that points to the note.
+///   plain written field beside a choice.
+/// - The option [`NONE_OF_THE_ABOVE`] the adapter adds to such a choice to
+///   point to the note leaves the list and is named as the value the choice
+///   takes when the answer is only written, which is the answer the adapter
+///   reads as the note alone. A choice that lists an option of its own by
+///   that name has none added, so nothing leaves it, and a written-only
+///   answer to it holds only the note.
 /// - A question loses its `description`, the short tag Codex's own screen
 ///   shows beside it, when it has a `title`, which holds the question.
 /// - A `message` that is [`NEEDS_INPUT`] becomes empty, because it says
@@ -119,11 +124,18 @@ pub fn questions(params: &mut Value) {
 			.get_mut(question)
 			.and_then(|property| property.get_mut("oneOf"))
 			.and_then(Value::as_array_mut);
-		if let Some(options) = options {
-			let (value, description) = NONE_OF_THE_ABOVE;
-			options.retain(|option| {
-				str_at(option, "/const") != Some(value) || str_at(option, "/description") != Some(description)
-			});
+		let Some(options) = options else {
+			continue;
+		};
+		let (value, description) = NONE_OF_THE_ABOVE;
+		let listed = options.len();
+		options.retain(|option| {
+			str_at(option, "/const") != Some(value) || str_at(option, "/description") != Some(description)
+		});
+		if options.len() < listed
+			&& let Some(property) = properties.get_mut(question)
+		{
+			form::name_written_only_choice(property, value);
 		}
 	}
 	for property in properties.values_mut() {
@@ -305,8 +317,9 @@ mod tests {
 	/// The request `codex-acp` 2.15.0 made for one question with two options.
 	const ASK_QUESTION: &str = include_str!("../../../../tests/bot_harness/acp/codex-acp-2.15.0.ask-question.jsonl");
 
-	/// The recorded question names its note as its written answer, loses the
-	/// option the adapter adds for the note, the tag beside the question, and
+	/// The recorded question names its note as its written answer, names the
+	/// option the adapter adds for the note as the value a written-only answer
+	/// takes and takes it off the list, loses the tag beside the question and
 	/// the adapter's sentence, and nothing else changes.
 	#[test]
 	fn a_recorded_question_names_its_note_and_asks_its_own_question() {
@@ -326,6 +339,7 @@ mod tests {
 			NONE_OF_THE_ABOVE.0
 		);
 		color["_meta"]["rooms.glowcap.dev:writtenAnswerField"] = "color_note".into();
+		color["_meta"]["rooms.glowcap.dev:writtenOnlyChoice"] = NONE_OF_THE_ABOVE.0.into();
 		assert_eq!(params, expected);
 	}
 
@@ -351,6 +365,23 @@ mod tests {
 		let color = &astray["requestedSchema"]["properties"]["color"];
 		assert_eq!(color["oneOf"].as_array().unwrap().len(), 3);
 		assert_eq!(color["_meta"].get("rooms.glowcap.dev:writtenAnswerField"), None);
+		assert_eq!(color["_meta"].get("rooms.glowcap.dev:writtenOnlyChoice"), None);
+	}
+
+	/// A question that already lists an option of its own by the adapter's
+	/// name keeps it, and a written-only answer names no value for the choice.
+	#[test]
+	fn a_question_whose_own_option_has_the_adapters_name_keeps_it() {
+		let mut params = serde_json::from_str::<Value>(ASK_QUESTION).unwrap()["params"].take();
+		let color = &mut params["requestedSchema"]["properties"]["color"];
+		color["oneOf"].as_array_mut().unwrap().pop();
+		color["oneOf"][1]["const"] = NONE_OF_THE_ABOVE.0.into();
+		let own = color["oneOf"].clone();
+		questions(&mut params);
+		let color = &params["requestedSchema"]["properties"]["color"];
+		assert_eq!(color["oneOf"], own);
+		assert_eq!(color["_meta"]["rooms.glowcap.dev:writtenAnswerField"], "color_note");
+		assert_eq!(color["_meta"].get("rooms.glowcap.dev:writtenOnlyChoice"), None);
 	}
 
 	#[test]

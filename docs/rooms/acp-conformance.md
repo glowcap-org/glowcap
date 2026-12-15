@@ -177,7 +177,10 @@ The bot declines a form with a field of any other type.
 A choice field can name a plain `string` field of the same form in
 `_meta["rooms.glowcap.dev:writtenAnswerField"]`. The bot asks the two as one
 question that takes a choice, a written answer, or both, and puts the written
-answer in the named field.
+answer in the named field. The choice can also name, in
+`_meta["rooms.glowcap.dev:writtenOnlyChoice"]`, the value it takes when the
+answer is only written. The value does not have to be one of the listed
+choices.
 
 Claude Code's adapter pairs each `question_<n>` field with
 `question_<n>_custom`, and the bot's own adapter names that pair this way. It
@@ -192,7 +195,9 @@ question and whose `description` is a short tag for Codex's own screen. It
 adds a plain field for a note, marked in `_meta.codex` with the role
 `user_note` and the question it belongs to, and an option `None of the
 above` that points to the note. The bot's own adapter names the note as the
-question's written answer and drops that option and the tag. It empties the
+question's written answer and drops the tag. It takes that option off the
+list and names it as the value a written-only answer gives the choice, so
+the answer still holds the choice the form requires. It empties the
 `message` when it is the adapter's fixed `Codex needs your input to
 continue.` `codex-acp-2.15.0.ask-question.jsonl` in
 `apps/rooms/rust/product/tests/bot_harness/acp/` records one such question.
@@ -319,10 +324,11 @@ not offer in its `initialize` result. Codex's adapter takes only `append`
 and has no per-session options, so a Codex bot runs no check-in.
 
 The bot's own adapter reads a published adapter one line at a time, up to a
-fixed size. It cannot read a longer notification, so the open session gets
-a `notice` with severity `warning` in its place, which says an update from
-the agent was too long to read and was skipped. While no session is open
-the notification is lost.
+fixed size. It cannot read a longer `session/update`, so the open session
+gets a `notice` with severity `warning` in its place, which says an update
+from the agent was too long to read and was skipped. A longer notification
+of any other method is lost, and so is one that arrives while no session is
+open.
 
 ## Proposals
 

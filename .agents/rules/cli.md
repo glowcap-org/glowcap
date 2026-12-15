@@ -34,7 +34,7 @@ lists the aggregate gates. Choose evidence by the boundary that changed:
   optimization modes need separate invocations.
 - Before running, name the changed boundary and the prior evidence it
   invalidates. After a review, compaction, or gate failure, rerun only the
-  affected step and keep sibling evidence for unchanged inputs.
+  affected step and keep successful sibling evidence for unchanged inputs.
 - Record command, exit status, scope, and environment limits in the handoff.
 - A prose-only edit needs `source-check`. An executable example also needs its
   owning check.

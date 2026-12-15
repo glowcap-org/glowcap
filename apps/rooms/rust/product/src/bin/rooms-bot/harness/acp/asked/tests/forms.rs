@@ -196,9 +196,10 @@ fn a_multi_select_answers_an_array_and_a_yes_or_no_a_boolean() {
 }
 
 /// A field of a type the bot cannot ask, a written-answer field that is
-/// missing or is not a plain written field, a mode other than a form, or
-/// questions that together keep more than one entry's bytes decline the
-/// whole form at once.
+/// missing or is not a plain written field, a written-only value with no
+/// written answer beside it, a mode other than a form, or questions that
+/// together keep more than one entry's bytes decline the whole form at
+/// once.
 #[test]
 fn a_form_with_a_field_the_bot_cannot_ask_is_declined() {
 	let mut asked = asked(Permission::Full);
@@ -211,6 +212,8 @@ fn a_form_with_a_field_the_bot_cannot_ask_is_declined() {
 	);
 	let mut choice = two_questions();
 	form::name_written_answer(&mut choice["requestedSchema"]["properties"]["question_0"], "question_1");
+	let mut alone = two_questions();
+	form::name_written_only_choice(&mut alone["requestedSchema"]["properties"]["question_0"], "Other");
 	let mut mode = two_questions();
 	mode["mode"] = json!(7);
 	let many: serde_json::Map<String, Value> = (0..2000)
@@ -218,7 +221,7 @@ fn a_form_with_a_field_the_bot_cannot_ask_is_declined() {
 		.collect();
 	let many = json!({"message": "m".repeat(100), "requestedSchema": {"type": "object", "properties": many}});
 	let blank = json!({"message": "", "requestedSchema": {"type": "object", "properties": {"a": {"type": "string"}}}});
-	for params in [number, missing, choice, mode, many, blank] {
+	for params in [number, missing, choice, alone, mode, many, blank] {
 		let out = request(&mut asked, 4, "elicitation/create", params.clone());
 		assert_eq!(parsed(&out), [result(4, json!({"action": "decline"}))]);
 		assert!(out.signals.is_empty());
@@ -302,8 +305,9 @@ fn a_form_without_a_named_written_answer_is_asked_field_by_field() {
 }
 
 /// Codex's question asks its own words with its described options and a
-/// written answer, and a pick answers the choice while a written answer
-/// alone answers the note.
+/// written answer. A pick answers the choice, a written answer goes in the
+/// note, and a written answer alone gives the choice the option the adapter
+/// offers for the note.
 #[test]
 fn a_recorded_codex_question_asks_once_and_takes_a_pick_or_a_written_answer() {
 	let shown = || {
@@ -315,7 +319,17 @@ fn a_recorded_codex_question_asks_once_and_takes_a_pick_or_a_written_answer() {
 	};
 	let answers = [
 		(pick(0), json!({"color": "red"})),
-		(written("green"), json!({"color_note": "green"})),
+		(
+			written("green"),
+			json!({"color": "None of the above", "color_note": "green"}),
+		),
+		(
+			Answer {
+				choice: Some(0),
+				text: "a darker one".into(),
+			},
+			json!({"color": "red", "color_note": "a darker one"}),
+		),
 	];
 	for (answer, content) in answers {
 		let mut asked = asked(Permission::Full);

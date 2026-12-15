@@ -137,9 +137,10 @@ fn a_request_behind_an_echo_held_for_its_answer_passes_on_when_the_answer_names_
 	assert_eq!(read(&mut plug, echo("b")).events, [Event::Taken(8)]);
 }
 
-/// A notification too long to read leaves a warning in the open session,
+/// A session update too long to read leaves a warning in the open session,
 /// which waits behind a starting prompt's echo as the lines around it do.
-/// With no session open it is lost.
+/// With no session open it is lost, and so is a notification of any other
+/// method.
 #[test]
 fn a_notification_too_long_to_read_leaves_a_notice() {
 	let notice = json!({"sessionUpdate": "notice", "severity": "warning",
@@ -148,6 +149,10 @@ fn a_notification_too_long_to_read_leaves_a_notice() {
 	let mut plug = opened();
 	let out = plug.skipped(&long()).expect("the session goes on");
 	assert_eq!(out, Out::events([Event::Update(notice.clone())]));
+
+	let other = skipped(json!({"jsonrpc": "2.0", "method": "_codex/progress",
+		"params": {"sessionId": SESSION, "text": "x"}}));
+	assert_eq!(plug.skipped(&other), Some(Out::default()));
 
 	plug.prompt(7, "hello");
 	assert_eq!(plug.skipped(&long()), Some(Out::default()));

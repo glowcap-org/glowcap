@@ -523,19 +523,20 @@ impl Plug for Published {
 		}
 	}
 
-	/// A notification too long to read leaves a [`SKIPPED_UPDATE`] warning
+	/// A session update too long to read leaves a [`SKIPPED_UPDATE`] warning
 	/// in the open session, read as though the adapter wrote it so that it
 	/// keeps its place among the lines around it, and is lost while no
-	/// session is open. A request of the adapter's too long to read is
-	/// refused by its id, so the session goes on. A response
-	/// settles the relay's request it answers as refused. A response whose id
-	/// names no request of the relay's ends the session, because what it
-	/// answers can never settle, and so does a request whose id cannot be
-	/// read.
+	/// session is open. A notification of any other method is lost. A
+	/// request of the adapter's too long to read is refused by its id, so the
+	/// session goes on. A response settles the relay's request it answers as
+	/// refused. A response whose id names no request of the relay's ends the
+	/// session, because what it answers can never settle, and so does a
+	/// request whose id cannot be read.
 	fn skipped(&mut self, skipped: &Skipped) -> Option<Out> {
 		match (skipped.member("method"), skipped.member("id")) {
 			(Some(_), None) => {
-				let Some(session) = self.session() else {
+				let update = skipped.text("method").is_some_and(|method| method == "session/update");
+				let Some(session) = self.session().filter(|_| update) else {
 					return Some(Out::default());
 				};
 				let notice = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session,
