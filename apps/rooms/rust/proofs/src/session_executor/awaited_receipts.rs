@@ -1,7 +1,7 @@
 //! A sender inside the session learns how its command settled after a burst
 //! of later commands pushed the receipt out of the replay window. A room's
-//! standing change and a direct conversation's admission each still reach
-//! their worker.
+//! standing change still reaches its worker, and `direct_lifetime` proves
+//! the same for a direct conversation's admission.
 use super::{
 	membership_standing::{applied, command},
 	*,
@@ -101,66 +101,4 @@ pub(super) async fn operations(workspace: &Workspace<Platform>) -> Vec<String> {
 		.into_iter()
 		.map(|entry| entry.operation)
 		.collect()
-}
-
-/// A membership's own admission settles committed with nothing retained, and
-/// enough local commands to push its receipt out of the replay window follow
-/// before the worker reads it back. The worker still learns it committed and
-/// becomes ready. Status reads start held, `earlier` lists the operations
-/// from before the worker started, and `conversation` takes the drafts.
-///
-/// The admission is the one receipt that appears after `earlier`: until it
-/// reads its admission back, a direct worker sends nothing else through this
-/// source, and the scenario sends nothing until the admission settles. The
-/// scenario asserts that exactly one new receipt appeared.
-pub(super) async fn admission(
-	workspace: &Workspace<Platform>,
-	membership: &managed::Membership<Platform>,
-	held: &Cell<bool>,
-	earlier: &[String],
-	conversation: &str,
-) {
-	assert!(held.get(), "the worker must not read its admission before the burst");
-	let appeared = environment::within(2_000, async {
-		loop {
-			let appeared: Vec<_> = workspace
-				.effects()
-				.await
-				.unwrap()
-				.into_iter()
-				.filter(|entry| !earlier.contains(&entry.operation))
-				.collect();
-			if appeared.iter().any(|entry| entry.status == EffectStatus::Committed) {
-				break appeared;
-			}
-			environment::yield_turn().await;
-		}
-	})
-	.await
-	.expect("the admission did not settle");
-	let [admission] = appeared.as_slice() else {
-		panic!("one new receipt appeared, not {}", appeared.len());
-	};
-	for number in 0..custody::MAX_EFFECTS {
-		let draft = format!("draft {number}");
-		command(workspace, 40 + number, "setDraft", &[conversation, &draft]).await;
-	}
-	assert!(
-		!operations(workspace).await.contains(&admission.operation),
-		"the admission's receipt left the replay window"
-	);
-	held.set(false);
-	// The next change wakes the worker, which reads its admission back.
-	command(workspace, 40 + custody::MAX_EFFECTS, "setDraft", &[conversation, ""]).await;
-	assert!(
-		environment::within(2_000, async {
-			while !matches!(membership.status(), Some(Ok(()))) {
-				environment::yield_turn().await;
-			}
-		})
-		.await
-		.is_some(),
-		"the membership is not ready: {:?}",
-		membership.status()
-	);
 }
