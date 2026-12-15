@@ -49,9 +49,9 @@ glowcap_pins_companions() {
             printf '%s\t%s\t%s\n' \
                 apps/rooms/web/deploy/bot.Dockerfile.example "node:${ROOMS_BOT_BASE_TAG}@${old}" "node:${ROOMS_BOT_BASE_TAG}@${new}"
             ;;
-        claude)
+        claude-agent-acp)
             printf '%s\t%s\t%s\n' \
-                apps/rooms/web/deploy/bot.Dockerfile.example "@anthropic-ai/claude-code@${old}" "@anthropic-ai/claude-code@${new}"
+                apps/rooms/web/deploy/bot.Dockerfile.example "@agentclientprotocol/claude-agent-acp@${old}" "@agentclientprotocol/claude-agent-acp@${new}"
             ;;
         python)
             printf '%s\t%s\t%s\n' \

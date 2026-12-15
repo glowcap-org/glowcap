@@ -2,6 +2,7 @@
 //! its session's stages: how a line reaches the client, how an error or a
 //! stop reason ends the run, and which setting holds the model.
 use super::{
+	handshake,
 	rpc::{self, Message, Refusal},
 	v2::Client,
 };
@@ -24,21 +25,24 @@ pub struct Setup {
 	pub model: Option<String>,
 	/// The operator's ceiling over what the agent does without asking.
 	pub permission: Permission,
-	/// Whether the adapter steers a prompt sent while its agent works into
-	/// that work, though it advertises no prompt delivery.
-	pub steers_busy: bool,
 	/// The built-in adapter can negotiate a receipt beyond its own input pipe.
 	pub answer_receipts: bool,
+	/// Whether the run is a scheduled check-in, whose system prompt replaces
+	/// the agent's own and which is given no Rooms tools.
+	pub check_in: bool,
 }
 
 impl Setup {
 	/// What every request that opens a session carries, or why the adapter
 	/// cannot open one for this run: the bot gives every turn a system prompt,
-	/// which an adapter that offers none would drop, and the Rooms tools need
-	/// the turn's paths, which ACP carries only as text.
-	pub(super) fn opening(&self, system_prompt: bool, stdio: bool) -> Result<Value, (FailureKind, String)> {
+	/// which an adapter that offers none would drop, a check-in's replaces
+	/// the agent's own, and the Rooms tools need the turn's paths, which ACP
+	/// carries only as text. The Rooms server goes to an adapter that offers
+	/// stdio servers, for a full run that is no check-in.
+	pub(super) fn opening(&self, offers: handshake::Offers) -> Result<Value, (FailureKind, String)> {
 		let mut params = json!({"cwd": self.cwd, "mcpServers": []});
-		if stdio
+		if offers.stdio
+			&& !self.check_in
 			&& self.permission == Permission::Full
 			&& let Some(rooms) = &self.rooms
 		{
@@ -53,16 +57,13 @@ impl Setup {
 		if self.system.is_empty() {
 			return Ok(params);
 		}
-		if !system_prompt {
-			return Err((
-				FailureKind::Declined,
-				"the adapter takes no system prompt, which the bot gives every turn".into(),
-			));
+		if !offers.system_prompt {
+			return Err((FailureKind::Declined, handshake::NO_SYSTEM_PROMPT.into()));
 		}
-		params["systemPrompt"] = json!({
-			"mode": "append",
-			"content": [{"type": "text", "text": self.system}],
-		});
+		if self.check_in && !offers.system_override {
+			return Err((FailureKind::Declined, handshake::NO_SYSTEM_OVERRIDE.into()));
+		}
+		params["systemPrompt"] = handshake::system_prompt(&self.system, self.check_in);
 		Ok(params)
 	}
 
@@ -105,32 +106,14 @@ pub(super) fn ends_thread(kind: FailureKind) -> bool {
 	matches!(kind, FailureKind::Crash)
 }
 
-/// How the bot names itself in `initialize`.
-pub(super) fn info() -> Value {
-	json!({"name": "rooms-bot", "version": env!("CARGO_PKG_VERSION")})
-}
-
-/// Why an adapter that answered `initialize` with `initialized` does not
-/// speak `version`, the one the bot speaks.
-pub(super) fn version(initialized: &Value, version: u64) -> Result<(), (FailureKind, String)> {
-	let named = initialized.get("protocolVersion").and_then(Value::as_u64);
-	if named == Some(version) {
-		return Ok(());
-	}
-	let named = named.map_or_else(|| "no version".to_owned(), |named| format!("version {named}"));
-	Err((
-		FailureKind::Declined,
-		format!("the adapter speaks ACP {named}, and the bot speaks version {version}"),
-	))
-}
-
 /// How an error response fails the run. A missing sign-in has a code of its
 /// own, whatever class the error names. Otherwise the class the error
 /// classification proposal gives decides: a limit the agent's account or
 /// provider set, an outage of the service behind it, or a request that a
-/// second try would send again, which the run declines. Params or a
-/// protocol version the adapter refuses decline too. Every other error is a
-/// crash the turn may try again.
+/// second try would send again, which the run declines. An error that
+/// names no class fails by its code: a quota the account used up is a usage
+/// limit, and params or a protocol version the adapter refuses decline.
+/// Every other error is a crash the turn may try again.
 pub(crate) fn refusal_kind(refusal: &Refusal) -> FailureKind {
 	if refusal.code == rpc::AUTH_REQUIRED {
 		return FailureKind::SignIn;
@@ -145,22 +128,32 @@ pub(crate) fn refusal_kind(refusal: &Refusal) -> FailureKind {
 		_ => {}
 	}
 	match refusal.code {
+		rpc::QUOTA_EXCEEDED => FailureKind::UsageLimit,
 		rpc::INVALID_PARAMS | rpc::UNSUPPORTED_VERSION => FailureKind::Declined,
 		_ => FailureKind::Crash,
 	}
 }
 
 /// The refusal a model provider's HTTP `status` means, with `message` as its
-/// words, or none for a status with no fixed meaning.
+/// words, or none for a status with no fixed meaning. Pi reads a 401 and a
+/// 403 as a sign-in.
 pub(crate) fn provider_refusal(status: u64, message: &str) -> Option<Refusal> {
-	let kind = match status {
-		401 | 403 => return Some(Refusal::new(rpc::AUTH_REQUIRED, message)),
+	if matches!(status, 401 | 403) {
+		return Some(Refusal::new(rpc::AUTH_REQUIRED, message));
+	}
+	let kind = status_kind(status)?;
+	Some(Refusal::new(rpc::INTERNAL_ERROR, message).of_kind(kind))
+}
+
+/// The class a model provider's HTTP `status` names whatever the agent: a
+/// rate limit, an overload, or another failure of the provider's own.
+pub(crate) fn status_kind(status: u64) -> Option<&'static str> {
+	Some(match status {
 		429 => "rate_limited",
 		503 | 529 => "overloaded",
 		500..=599 => "provider_error",
 		_ => return None,
-	};
-	Some(Refusal::new(rpc::INTERNAL_ERROR, message).of_kind(kind))
+	})
 }
 
 /// How a refused model choice fails the run: the session cannot run the
@@ -237,11 +230,8 @@ fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &
 		};
 		let root = session.is_some() && session == client.session();
 		if !client.request_belongs_to_audience(session, params, tool, out) {
-			let result = match method {
-				"session/request_permission" => json!({"outcome": {"outcome": "cancelled"}}),
-				_ => json!({"action": "cancel"}),
-			};
-			out.lines.push(rpc::result(id, result));
+			out.lines
+				.push(rpc::cancelled(id, method, "the request belongs to no audience"));
 			return;
 		}
 		if method == "session/request_permission"
@@ -249,8 +239,7 @@ fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &
 			&& let Some(tool) = subject
 			&& !client.permission_tool(tool, out)
 		{
-			out.lines
-				.push(rpc::result(id, json!({"outcome": {"outcome": "cancelled"}})));
+			out.lines.push(rpc::cancelled(id, method, "the bot refuses the tool"));
 			return;
 		}
 	}
@@ -268,8 +257,7 @@ pub(super) fn read(client: &mut Client, line: &str, parsed: Option<Value>) -> Ex
 		Some(Message::Request { id, method, params }) => request(client, &id, &method, &params, &mut out),
 		// The request it could not read is one the run still waits on.
 		Some(Message::Unread(refusal)) if !client.settled() => {
-			let detail = format!("the adapter could not read what the bot sent: {}", refusal.message);
-			client.fail(FailureKind::Crash, detail, &mut out);
+			client.fail(FailureKind::Crash, rpc::unread(&refusal), &mut out);
 		}
 		Some(Message::Unread(_)) => {}
 		Some(Message::Notification { method, params }) if method == "session/update" => {
@@ -301,11 +289,6 @@ fn settle_held(client: &mut Client, out: &mut Exchanged) {
 	}
 }
 
-/// The refusal of a request of the adapter's too long to read.
-pub(super) const TOO_LONG_REQUEST: &str = "the request is longer than the bot reads";
-/// The failure of the bot's request whose answer is too long to read.
-pub(super) const TOO_LONG_ANSWER: &str = "the adapter's answer is longer than the bot reads";
-
 /// What the client does with a line of the adapter's too long to read. A
 /// request is refused by its id, and an answer to the bot's request fails
 /// that request. Anything else is lost, and the run's end notes it.
@@ -314,12 +297,17 @@ pub(super) fn skipped(client: &mut Client, skipped: &Skipped) -> Exchanged {
 	match (skipped.member("id"), skipped.member("method")) {
 		(Some(id), Some(_)) => {
 			if let Ok(id) = serde_json::from_str::<Value>(id) {
-				out.lines.push(rpc::error(&id, rpc::INVALID_REQUEST, TOO_LONG_REQUEST));
+				out.lines
+					.push(rpc::error(&id, rpc::INVALID_REQUEST, rpc::TOO_LONG_REQUEST));
 			}
 		}
 		(Some(id), None) => {
 			if let Ok(id) = id.parse::<u64>() {
-				client.respond(id, Err(Refusal::new(rpc::INTERNAL_ERROR, TOO_LONG_ANSWER)), &mut out);
+				client.respond(
+					id,
+					Err(Refusal::new(rpc::INTERNAL_ERROR, rpc::TOO_LONG_ANSWER)),
+					&mut out,
+				);
 			}
 		}
 		(None, _) => {}

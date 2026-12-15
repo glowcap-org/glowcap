@@ -1,6 +1,7 @@
 //! The agent against a scripted plug: what it answers its client for each
 //! request and for each event the plug reports.
 use super::*;
+use crate::bot::harness::acp::bounds::{MAX_HELD_BYTES, MAX_HELD_LINES};
 use serde_json::json;
 use std::collections::VecDeque;
 
@@ -18,6 +19,8 @@ struct Script {
 	answers: Vec<(String, Option<Value>)>,
 	/// Each answer, cancel, and close the agent handed the plug, in order.
 	calls: Vec<String>,
+	/// Whether the plug hands its harness the session's MCP servers.
+	relays: bool,
 }
 
 impl Script {
@@ -33,11 +36,15 @@ impl Plug for Script {
 			cwd: open.cwd.clone(),
 			system: open.system.clone(),
 			resume: open.resume.clone(),
+			servers: open.servers.clone(),
+			client: open.client.clone(),
 		});
 		Ok(Start {
 			program: "harness".into(),
 			args: Vec::new(),
 			cwd: open.cwd.clone(),
+			env: Vec::new(),
+			prepare: Vec::new(),
 			lines: vec!["hello\n".into()],
 		})
 	}
@@ -74,6 +81,9 @@ impl Plug for Script {
 	}
 	fn exited(&mut self, code: Option<i32>, _stderr: &str) -> Refusal {
 		Refusal::new(rpc::INTERNAL_ERROR, format!("exited {code:?}"))
+	}
+	fn relays_servers(&self) -> bool {
+		self.relays
 	}
 }
 
@@ -128,6 +138,7 @@ fn opened(resume: Option<&str>) -> Agent<Script> {
 		[Event::Opened {
 			session: SESSION.into(),
 			options: json!([]),
+			commands: None,
 		}],
 	);
 	agent
@@ -148,7 +159,7 @@ fn initialize_offers_the_system_prompt_and_steering() {
 	assert_eq!(answered[0]["result"]["protocolVersion"], 2);
 	assert_eq!(
 		answered[0]["result"]["capabilities"],
-		json!({"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}})
+		json!({"session": {"systemPrompt": {"mode": {"override": {}}}, "prompt": {"delivery": {"steer": {}}}}})
 	);
 	assert!(work_origins::offered(&answered[0]["result"]));
 	let again = lines(&agent.client(&request(1, "initialize", json!({"protocolVersion": 2}))));
@@ -171,7 +182,8 @@ fn initialize_offers_the_system_prompt_and_steering() {
 }
 
 /// The harness starts for the session the client asked for, and what the
-/// plug reports before the session opens waits for its answer.
+/// plug reports before the session opens waits for its answer, which names
+/// the settings and commands the plug reported as it opened.
 #[test]
 fn a_session_opens_when_the_harness_names_it() {
 	let mut agent = agent();
@@ -181,19 +193,27 @@ fn a_session_opens_when_the_harness_names_it() {
 	let turned = agent.client(&request(1, "session/new", params));
 	assert_eq!(turned.start.unwrap().lines, ["hello\n"]);
 	assert!(turned.client.is_empty());
-	assert_eq!(agent.plug.opened[0].system.as_deref(), Some("be brief"));
+	assert_eq!(
+		agent.plug.opened[0].system,
+		Some(System {
+			text: "be brief".into(),
+			mode: SystemMode::Append
+		})
+	);
 	let notice = json!({"sessionUpdate": "notice", "severity": "info", "title": "early"});
 	assert!(harness(&mut agent, [Event::Update(notice.clone())]).is_empty());
+	let commands = json!([{"name": "plan", "description": "Turn plan mode on."}]);
 	let answered = harness(
 		&mut agent,
 		[Event::Opened {
 			session: SESSION.into(),
 			options: json!([{"configId": "model"}]),
+			commands: Some(commands.clone()),
 		}],
 	);
 	assert_eq!(
 		answered[0]["result"],
-		json!({"sessionId": SESSION, "configOptions": [{"configId": "model"}]})
+		json!({"sessionId": SESSION, "configOptions": [{"configId": "model"}], "availableCommands": commands})
 	);
 	assert_eq!(answered[1]["params"], json!({"sessionId": SESSION, "update": notice}));
 }
@@ -215,6 +235,7 @@ fn a_resumed_session_is_idle_before_its_answer() {
 		[Event::Opened {
 			session: SESSION.into(),
 			options: json!([]),
+			commands: None,
 		}],
 	);
 	assert_eq!(
@@ -235,6 +256,7 @@ fn a_resumed_session_is_idle_before_its_answer() {
 		[Event::Opened {
 			session: "other".into(),
 			options: json!([]),
+			commands: None,
 		}],
 	);
 	assert_eq!(
@@ -371,7 +393,7 @@ fn a_question_goes_to_the_client_and_its_answer_to_the_plug() {
 		&mut agent,
 		[Event::Ask {
 			key: "d1".into(),
-			method: "elicitation/create",
+			method: "elicitation/create".into(),
 			params: json!({"mode": "form"}),
 		}],
 	);
@@ -468,10 +490,39 @@ fn a_harness_that_exits_while_idle_refuses_the_next_prompt_with_its_reason() {
 	assert_eq!(closed[0]["result"], json!({}));
 }
 
+/// The session is over once its harness exits or its client closes it, so
+/// the adapter's process can end. Before the harness starts it is not.
+#[test]
+fn the_session_is_over_once_its_harness_exits_or_it_closes() {
+	let mut opening = agent();
+	assert!(!opening.over());
+	opening.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	assert!(!opening.over());
+	opening.client(&request(1, "session/new", json!({"cwd": "/w"})));
+	assert!(!opening.over(), "a session that is opening is not over");
+	opening.exited(Some(1), "");
+	assert!(opening.over(), "a harness that exited while opening ends the session");
+
+	let mut idle = opened(None);
+	assert!(!idle.over());
+	idle.exited(Some(0), "");
+	assert!(idle.over(), "a harness that exited while idle ends the session");
+
+	let mut closed = opened(None);
+	closed.client(&request(4, "session/close", json!({"sessionId": SESSION})));
+	assert!(closed.over(), "a closed session is over");
+
+	let mut unstarted = agent();
+	unstarted.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+	unstarted.client(&request(1, "session/new", json!({"cwd": "/w"})));
+	unstarted.failed(Refusal::new(rpc::INTERNAL_ERROR, "pi did not start"));
+	assert!(unstarted.over(), "a harness that did not start ends the session");
+}
+
 fn ask(key: &str) -> Event {
 	Event::Ask {
 		key: key.into(),
-		method: "elicitation/create",
+		method: "elicitation/create".into(),
 		params: json!({"mode": "form"}),
 	}
 }
@@ -491,152 +542,70 @@ fn cancel_withdraws_what_the_work_asked() {
 	assert_eq!(agent.plug.calls, ["answer d1", "cancel"]);
 }
 
-#[test]
-fn close_ends_the_session_and_an_unknown_method_is_refused() {
-	let mut agent = opened(None);
-	let unknown = lines(&agent.client(&request(3, "session/fork", json!({"sessionId": SESSION}))));
-	assert_eq!(unknown[0]["error"]["code"], rpc::METHOD_NOT_FOUND);
-	let closed = agent.client(&request(4, "session/close", json!({"sessionId": SESSION})));
-	assert!(closed.closed);
-	assert_eq!(lines(&closed)[0]["result"], json!({}));
-	assert_eq!(agent.plug.closed, 1, "the plug takes back what the harness holds");
-	let again = lines(&agent.client(&request(5, "session/close", json!({"sessionId": SESSION}))));
-	assert_eq!(again[0]["result"], json!({}), "closing a closed session succeeds");
-	let other = lines(&opened(None).client(&request(5, "session/close", json!({"sessionId": "s-9"}))));
-	assert_eq!(
-		other[0]["result"],
-		json!({}),
-		"closing a session the agent does not hold succeeds"
-	);
-}
-
-fn withdrawn(token: u64) -> Event {
-	Event::Refused(token, Refusal::new(rpc::REQUEST_CANCELLED, "closed"))
-}
-
-/// Closing stops the work under way and answers once the session is idle,
-/// after its `cancelled` update. A prompt the plug refuses as it closes is
-/// cancelled, and a later one is refused while the close waits.
-#[test]
-fn close_cancels_the_work_and_answers_once_it_is_idle() {
-	let mut agent = opened(None);
-	harness(&mut agent, [Event::Working]);
-	agent.client(&prompt(5, "untaken"));
-	agent.plug.outs.push_back(Out::events([withdrawn(1)]));
-	let closing = agent.client(&request(6, "session/close", json!({"sessionId": SESSION})));
-	assert!(!closing.closed);
-	let closing = lines(&closing);
-	assert_eq!(closing.len(), 1, "{closing:?}");
-	assert_eq!(closing[0]["id"], 5);
-	assert_eq!(closing[0]["error"]["code"], rpc::REQUEST_CANCELLED);
-	assert_eq!(agent.plug.calls, ["close"]);
-	let late = lines(&agent.client(&prompt(7, "late")));
-	assert_eq!(late[0]["error"]["code"], rpc::INVALID_REQUEST);
-
-	agent.plug.outs.push_back(Out::events([Event::Idle(Stop::Cancelled)]));
-	let idle = agent.harness("line");
-	assert!(idle.closed);
-	assert_eq!(
-		lines(&idle),
-		[
-			json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SESSION,
-				"update": {"sessionUpdate": "state_update", "state": "idle", "stopReason": "cancelled"}}}),
-			json!({"jsonrpc": "2.0", "id": 6, "result": {}}),
-		]
-	);
-	assert!(
-		harness(&mut agent, [Event::Update(json!({"sessionUpdate": "notice"}))]).is_empty(),
-		"a closed session sends nothing more"
-	);
-}
-
-/// A close while idle waits for each prompt the harness has not answered,
-/// and answers once the last one settles.
-#[test]
-fn close_while_idle_waits_for_each_prompt_to_settle() {
-	let mut agent = opened(None);
-	agent.client(&prompt(5, "unanswered"));
-	let closing = agent.client(&request(6, "session/close", json!({"sessionId": SESSION})));
-	assert!(!closing.closed && closing.client.is_empty());
-	let settled = agent.harness("line");
-	assert!(!settled.closed, "nothing settled yet");
-	agent.plug.outs.push_back(Out::events([withdrawn(1)]));
-	let settled = agent.harness("line");
-	assert!(settled.closed);
-	let settled = lines(&settled);
-	assert_eq!(settled[0]["id"], 5);
-	assert_eq!(settled[0]["error"]["code"], rpc::REQUEST_CANCELLED);
-	assert_eq!(settled[1], json!({"jsonrpc": "2.0", "id": 6, "result": {}}));
-}
-
-/// A prompt that started work before the close reached it is inserted, and
-/// the close waits for that work to stop too.
-#[test]
-fn close_waits_for_work_a_prompt_started_as_it_closed() {
-	let mut agent = opened(None);
-	agent.client(&prompt(5, "racing"));
-	agent.client(&request(6, "session/close", json!({"sessionId": SESSION})));
-	let taken = agent.harness_events([Event::Taken(1), Event::Working]);
-	assert!(!taken.closed);
-	assert!(
-		lines(&taken)
-			.iter()
-			.any(|line| line["id"] == 5 && line.get("result").is_some())
-	);
-	let idle = agent.harness_events([Event::Idle(Stop::Cancelled)]);
-	assert!(idle.closed);
-	assert_eq!(
-		lines(&idle).last().unwrap(),
-		&json!({"jsonrpc": "2.0", "id": 6, "result": {}})
-	);
-}
-
-/// A close of the session being resumed refuses the resume as cancelled and
-/// closes at once.
-#[test]
-fn close_during_a_resume_cancels_it() {
-	let mut agent = agent();
-	agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
-	agent.client(&request(
-		1,
-		"session/resume",
-		json!({"cwd": "/w", "sessionId": SESSION}),
-	));
-	let closed = agent.client(&request(2, "session/close", json!({"sessionId": SESSION})));
-	assert!(closed.closed);
-	let closed = lines(&closed);
-	assert_eq!(closed[0]["id"], 1);
-	assert_eq!(closed[0]["error"]["code"], rpc::REQUEST_CANCELLED);
-	assert_eq!(closed[1], json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
-	let opened = agent.harness_events([Event::Opened {
-		session: SESSION.into(),
-		options: json!([]),
-	}]);
-	assert!(opened.client.is_empty(), "a closed session sends nothing more");
-}
-
-/// A question the harness asks while the session closes is declined to the
-/// harness at once, so its work can stop.
-#[test]
-fn a_question_asked_while_closing_is_declined() {
-	let mut agent = opened(None);
-	harness(&mut agent, [Event::Working]);
-	agent.client(&request(6, "session/close", json!({"sessionId": SESSION})));
-	assert!(harness(&mut agent, [ask("d1")]).is_empty());
-	assert_eq!(agent.plug.calls, ["close", "answer d1"]);
-}
-
-/// A harness that exits while a close waits ends the work as cancelled and
-/// answers the close.
-#[test]
-fn a_harness_that_exits_while_closing_answers_the_close() {
-	let mut agent = opened(None);
-	harness(&mut agent, [Event::Working]);
-	agent.client(&request(6, "session/close", json!({"sessionId": SESSION})));
-	let gone = lines(&agent.exited(Some(0), ""));
-	assert_eq!(gone[0]["params"]["update"]["stopReason"], "cancelled");
-	assert_eq!(gone[1], json!({"jsonrpc": "2.0", "id": 6, "result": {}}));
-	assert_eq!(gone.len(), 2);
-}
-
+mod closing;
 mod origins;
+mod relay;
+
+/// What the plug reports before the session opens waits for it, up to the
+/// bounds the relay holds an adapter's lines to, and reaches the client in
+/// order once the session opens. Past either bound the opening is refused,
+/// and the adapter closes.
+#[test]
+fn what_waits_for_the_session_to_open_is_bounded() {
+	let opening = || {
+		let mut agent = agent();
+		agent.client(&request(0, "initialize", json!({"protocolVersion": 2})));
+		assert!(
+			agent
+				.client(&request(1, "session/new", json!({"cwd": "/w"})))
+				.start
+				.is_some()
+		);
+		agent
+	};
+	let notice =
+		|n: usize| Event::Update(json!({"sessionUpdate": "notice", "severity": "info", "title": n.to_string()}));
+	let too_much = |turned: Turned| {
+		assert!(turned.closed);
+		assert_eq!(
+			lines(&turned),
+			[json!({"jsonrpc": "2.0", "id": 1, "error": {"code": rpc::INTERNAL_ERROR,
+				"message": "the harness reported too much before its session opened"}})]
+		);
+	};
+
+	let mut agent = opening();
+	assert!(harness(&mut agent, (0..MAX_HELD_LINES).map(notice)).is_empty());
+	let opened = harness(
+		&mut agent,
+		[Event::Opened {
+			session: SESSION.into(),
+			options: json!([]),
+			commands: None,
+		}],
+	);
+	assert_eq!(opened[0]["result"]["sessionId"], SESSION);
+	let titles: Vec<Value> = opened[1..]
+		.iter()
+		.map(|line| line["params"]["update"]["title"].clone())
+		.collect();
+	assert_eq!(
+		titles,
+		(0..MAX_HELD_LINES).map(|n| json!(n.to_string())).collect::<Vec<_>>()
+	);
+
+	let mut agent = opening();
+	too_much(agent.harness_events((0..=MAX_HELD_LINES).map(notice)));
+	assert!(agent.over());
+
+	// Each line the harness writes is under the frame limit, and the lines
+	// the waiting events came from pass the byte bound before their count.
+	let mut agent = opening();
+	let line = "x".repeat(MAX_HELD_BYTES / 2);
+	for n in 0..2 {
+		agent.plug.outs.push_back(Out::events([notice(n)]));
+		assert!(lines(&agent.harness(&line)).is_empty(), "{n}");
+	}
+	agent.plug.outs.push_back(Out::events([notice(2)]));
+	too_much(agent.harness(&line));
+}

@@ -24,21 +24,6 @@ fn a_failure_names_its_class_only_when_pi_said_it() {
 }
 
 #[test]
-fn a_run_that_will_retry_has_not_failed() {
-	let line = |retry: bool| {
-		serde_json::json!({"type": "agent_end", "willRetry": retry,
-			"messages": [{"role": "user"}, {"role": "assistant", "stopReason": "error", "errorMessage": "500: x"}]})
-	};
-	assert_eq!(ended(&line(true)), None);
-	assert_eq!(
-		ended(&line(false)).and_then(|refusal| refusal.kind),
-		Some("provider_error".into())
-	);
-	let stopped = serde_json::json!({"type": "agent_end", "messages": [{"role": "assistant", "stopReason": "stop"}]});
-	assert_eq!(ended(&stopped), None);
-}
-
-#[test]
 fn only_an_assistant_message_that_ended_in_error_failed() {
 	let line = |role: &str, stop: &str| {
 		serde_json::json!({"type": "message_end",

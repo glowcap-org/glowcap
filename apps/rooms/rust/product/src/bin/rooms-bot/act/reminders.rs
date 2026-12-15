@@ -15,7 +15,7 @@ use std::path::Path;
 /// Whether the harness can start a tool-free check-in. The tool list and the
 /// refusal in [`run`] both ask this one question.
 pub(super) fn check_ins_offered(harness: &dyn harness::Harness) -> bool {
-	harness.scheduled().is_some()
+	harness.checks_in()
 }
 
 pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Value, Error> {

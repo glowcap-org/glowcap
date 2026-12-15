@@ -165,21 +165,21 @@ impl Harness for Agent {
 	fn read(&self, _line: &str) -> Vec<Signal> {
 		Vec::new()
 	}
-	fn exit(&self, code: Option<i32>, tail: &str) -> Option<(FailureKind, String)> {
-		(code != Some(0)).then(|| (FailureKind::Crash, tail.trim().to_owned()))
-	}
 }
 
 struct Dirs {
 	work: Scratch,
 	groups: Scratch,
+	log: Log,
 }
 
 impl Dirs {
 	fn new(label: &str) -> Self {
+		let groups = Scratch::create(&format!("{label}-groups"));
 		Self {
 			work: Scratch::create(label),
-			groups: Scratch::create(&format!("{label}-groups")),
+			log: Log::in_directory(&groups),
+			groups,
 		}
 	}
 	fn place(&self) -> Place<'_> {
@@ -187,10 +187,16 @@ impl Dirs {
 			workdir: &self.work,
 			groups: &self.groups,
 			record: "c1",
+			log: &self.log,
+			exit: Agent.exit(),
 		}
 	}
 	fn recorded(&self) -> bool {
 		self.groups.join("c1").exists()
+	}
+	/// What the bot logged.
+	fn logged(&self) -> String {
+		std::fs::read_to_string(self.groups.join("bot.log")).unwrap_or_default()
 	}
 }
 
@@ -206,6 +212,7 @@ fn invocation(dirs: &Dirs, prompt: &str) -> Invocation {
 		model: None,
 		permission: crate::bot::harness::Permission::Full,
 		extensions: crate::bot::harness::Extensions::Installed,
+		check_in: false,
 	})
 }
 
@@ -403,10 +410,12 @@ async fn a_thread_idle_past_its_bound_closes_and_takes_no_next_turn() {
 	}
 	let next = hear(None, LONG, async |hearing| resume(live, "two".into(), hearing).await).await;
 	assert!(next.is_err(), "a closed thread took the next turn");
+	assert_eq!(dirs.logged(), "", "a close the bot asked for logs nothing");
 }
 
-/// A waiting process that ends before it takes the next turn is reported as
-/// a turn's exit is, and the turn starts a new process.
+/// A waiting process that ends before it takes the next turn is logged as it
+/// ends, and reported as a turn's exit is, and the turn starts a new
+/// process.
 #[tokio::test]
 async fn a_waiting_process_that_ends_before_the_next_turn_reports_its_exit() {
 	let dirs = Dirs::new("bot-thread-ended-waiting");
@@ -428,6 +437,13 @@ async fn a_waiting_process_that_ends_before_the_next_turn_reports_its_exit() {
 	assert!(
 		notes[0].starts_with("the waiting agent ended before it took the turn"),
 		"{notes:?}"
+	);
+	let logged = dirs.logged();
+	assert!(
+		logged.trim_end().ends_with(
+			"the waiting agent of c1 ended between turns: the agent was ended by a signal, so the next message starts it again"
+		),
+		"{logged:?}"
 	);
 }
 

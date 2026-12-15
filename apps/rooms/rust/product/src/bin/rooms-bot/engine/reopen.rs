@@ -78,7 +78,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		.config
 		.prepare_agent_directory(env.store.root(), &managed_workdir)
 		.map_err(failed)?;
-	let inbox = (workdir.as_ref() != managed_workdir).then(|| crate::bot::inbox::path(&managed_workdir));
+	let inbox = crate::bot::inbox::reach(env.store.root(), shared, &workdir, &managed_workdir);
 	let groups = env.store.groups().map_err(failed)?;
 	let state = env.store.harness_state(name, agent_stem);
 	let turn_file = env.store.turn_file(agent_stem).map_err(failed)?;
@@ -92,7 +92,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		home: &home,
 		conversation,
 		kind: origin.kind,
-		scheduled_check_ins: env.harness.scheduled().is_some(),
+		scheduled_check_ins: env.harness.checks_in(),
 		instructions: instructions.as_deref(),
 	});
 	let mut invocation = env.harness.invocation(&Turn {
@@ -101,11 +101,12 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		session: Some(&session),
 		workdir: &workdir,
 		home: &home,
-		inbox: inbox.as_deref(),
+		inbox: inbox.as_ref(),
 		state: &state,
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,
 		extensions: env.config.extensions,
+		check_in: false,
 	});
 	if !matches!(invocation.stdin, Stdin::Thread { .. }) {
 		return Err(Reopened::Gone);
@@ -119,10 +120,13 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		&home,
 		(!shared).then(|| conversation.as_str()),
 	));
+	let log = env.store.logger();
 	let place = Place {
 		workdir: &workdir,
 		groups: &groups,
 		record: agent_stem,
+		log: &log,
+		exit: env.harness.exit(),
 	};
 	// No turn is under way to stop it: the bot's stop closes it as a parked
 	// thread.

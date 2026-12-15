@@ -216,7 +216,7 @@ fn an_endpoint_outage_is_retried_and_reported_as_an_outage() {
 	rig.wait_for_cursor(1);
 	let text = sent[0]["text"].as_str().unwrap();
 	assert!(
-		text.contains("unavailable") && !text.contains("stopped unexpectedly"),
+		text.contains("the agent's service failed") && !text.contains("stopped unexpectedly"),
 		"{text}"
 	);
 	let problem = rig.status()["status"]["unanswered"].clone();
@@ -242,7 +242,10 @@ fn a_restart_between_tries_keeps_the_kind_of_the_failure_that_spent_one() {
 	let bot = rig.serve(json!({}), None);
 	let sent = rig.wait_for_replies(1);
 	rig.wait_for_cursor(1);
-	assert!(sent[0]["text"].as_str().unwrap().contains("unavailable"), "{sent:?}");
+	assert!(
+		sent[0]["text"].as_str().unwrap().contains("the agent's service failed"),
+		"{sent:?}"
+	);
 	let problem = rig.status()["status"]["unanswered"].clone();
 	assert_eq!(problem["kind"], "outage", "{problem}");
 	assert!(bot.stop().success(), "the bot exited with a failure");
@@ -284,7 +287,10 @@ fn a_failed_write_of_a_give_up_line_is_retried_without_running_the_harness_again
 	rig.direct(1, "c1", "fail:outage 503 unavailable");
 	let sent = rig.wait_for_replies(1);
 	rig.wait_for_cursor(1);
-	assert!(sent[0]["text"].as_str().unwrap().contains("unavailable"), "{sent:?}");
+	assert!(
+		sent[0]["text"].as_str().unwrap().contains("the agent's service failed"),
+		"{sent:?}"
+	);
 	assert!(bot.stop().success(), "the bot exited with a failure");
 	assert_eq!(rig.sent().len(), 1, "the failure line was posted more than once");
 	assert_eq!(

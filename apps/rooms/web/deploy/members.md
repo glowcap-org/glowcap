@@ -50,11 +50,11 @@ They can run a single assistant on their machine or use this deployment guide on
 
    | Agent | `AGENT_PACKAGE` | `AGENT_DIR` | Sign-in file to copy |
    | --- | --- | --- | --- |
-   | Claude Code | `@anthropic-ai/claude-code` | `.claude` | `.credentials.json` |
-   | Codex | `@openai/codex` | `.codex` | `auth.json` |
+   | Claude Code | `@agentclientprotocol/claude-agent-acp` | `.claude` | `.credentials.json` |
+   | Codex | `@agentclientprotocol/codex-acp` | `.codex` | `auth.json` |
    | Pi | `@earendil-works/pi-coding-agent` | `.pi/agent` | `auth.json` |
 
-   To run the agent through its ACP adapter, set `ADAPTER_PACKAGE` to the adapter's package from [Choosing the agent and its permission](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission), pinned the same way. If your Dockerfile predates this argument, copy its declaration and the npm install line from the installed `bot.Dockerfile.example` beside the skills directory printed by `glowcap apps rooms skills`, under `../deployment/`.
+   The bot runs Claude Code and Codex through their ACP adapters, so their rows name the adapter's package, which installs the agent it runs.
 
    Each member's `bot.env` names its agent as `GLOWCAP_ROOMS_BOT_HARNESS`, so set it to match in step 3. Keep only image build inputs in `bot-image/`. Member files stay under `bots/`, outside the build.
 
@@ -159,7 +159,7 @@ A member that has already run as safe requires an explicit `--permission=full` o
 For example, build a Codex image from your Dockerfile, and build it again after each upgrade:
 
 ```sh
-docker build --tag rooms-codex --build-arg AGENT_PACKAGE=@openai/codex --build-arg AGENT_DIR=.codex bot-image
+docker build --tag rooms-codex --build-arg AGENT_PACKAGE=@agentclientprotocol/codex-acp --build-arg AGENT_DIR=.codex bot-image
 ```
 
 Put its sign-in in `bots/editor/agent-home/.codex/auth.json`.
@@ -204,7 +204,7 @@ If the bot container keeps restarting, `bots logs --dir "$PWD" editor` shows its
 The bot writes the harness's own diagnostics in `/bot-state/bot.log`, which can contain private conversation details.
 `bots logs` prints the Docker command to read the last 100 lines for this member. It also works on a stopped container. If `bots inspect` fails, it prints the same next step.
 
-To answer what an ACP member's agent asks you, copy its operator link from the container `bots logs` names with `docker cp CONTAINER:/bot-state/operator.link - | tar -xO`, and add it under **Your bots** in Settings. The member writes the link with its first turn. [The operator link](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission)
+To answer what a member's agent asks you, copy its operator link from the container `bots logs` names with `docker cp CONTAINER:/bot-state/operator.link - | tar -xO`, and add it under **Your bots** in Settings. The member writes the link with its first turn. [The operator link](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission)
 
 After `bots down` removes the container, run `glowcap apps rooms deployment backup-plan --dir "$PWD"`.
 Find the member's `bot:/bot-state` row. Its last field is the host directory for a bind mount or the Docker volume name for a volume.

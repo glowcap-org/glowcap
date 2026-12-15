@@ -28,10 +28,10 @@ import { Said } from "../Said.tsx";
 import { useTextArrival } from "../text_arrival.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useOpenModal } from "../modal.ts";
-import { composerHintDirectory, composerHintFormatting, composerHintMessage } from "../../../lib/text/writing.ts";
+import { composerHint, composerHintFormatting } from "../../../lib/text/writing.ts";
 
 export function ComposerStatus(
-	{ unavailable, capSaid, convKey, nick, mobile, directory }: {
+	{ unavailable, capSaid, convKey, nick, mobile, directory, commands }: {
 		/** Why the field refuses, or empty while it does not. */
 		unavailable: string;
 		/** What the draft is doing to the room's cap, or null while nothing. */
@@ -44,6 +44,9 @@ export function ComposerStatus(
 		mobile: boolean;
 		/** A directory conversation takes commands, so its reminder names those. */
 		directory: boolean;
+		/** Whether a slash in the field lists commands, which is when the
+		 * reminder names the slash. */
+		commands: boolean;
 	},
 ) {
 	const said = useTypingSaid(convKey, nick);
@@ -69,7 +72,7 @@ export function ComposerStatus(
 		: mobile
 		? null
 		: "hint";
-	const hint = directory ? composerHintDirectory : composerHintMessage;
+	const hint = composerHint(directory, commands);
 	return (
 		<div className="composer-status">
 			{

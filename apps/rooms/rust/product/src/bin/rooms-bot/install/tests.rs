@@ -99,7 +99,7 @@ fn a_symlink_alias_installs_and_removes_the_same_service() {
 	let executable = prepared(&dir);
 	let alias = temp.join("alias[1]");
 	symlink(&dir, &alias).unwrap();
-	let agent = temp.join("claude");
+	let agent = temp.join("claude-agent-acp");
 	symlink(&executable, &agent).unwrap();
 	let path = agent.parent().unwrap().as_os_str();
 	let service = temp.join("test login's services");
@@ -148,7 +148,7 @@ fn an_oversized_unit_does_not_create_a_login_directory() {
 	let temp = Scratch::create("service-oversized");
 	let dir = temp.join("bot");
 	let executable = prepared(&dir);
-	let agent = temp.join("claude");
+	let agent = temp.join("claude-agent-acp");
 	symlink(&executable, &agent).unwrap();
 	let path = format!("{}:{}", temp.display(), "/example:".repeat(8_000));
 	let path = path.trim_end_matches(':');
@@ -168,7 +168,7 @@ fn launchd_rejects_the_encoded_size_before_creating_a_login_directory() {
 	let temp = Scratch::create("launchd-encoded-size");
 	let dir = temp.join("bot");
 	let executable = prepared(&dir);
-	symlink(&executable, temp.join("claude")).unwrap();
+	symlink(&executable, temp.join("claude-agent-acp")).unwrap();
 	let path = format!("{}:/{}", temp.display(), "&".repeat(16_000));
 	let service = temp.join("LaunchAgents");
 	let target = Target::new(Manager::Launchd, &dir, &service).unwrap();

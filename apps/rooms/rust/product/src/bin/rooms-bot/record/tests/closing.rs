@@ -102,7 +102,7 @@ fn a_change_the_kind_refuses_is_counted_and_never_queued() {
 			"a",
 			Tool::Edit {
 				path: "bad\npath".into(),
-				edit: Edit::Write { content: "x".into() },
+				edit: Edit::Patch { hunks: "+x\n".into() },
 			},
 		),
 		1,

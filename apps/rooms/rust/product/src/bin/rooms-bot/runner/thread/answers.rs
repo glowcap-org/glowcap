@@ -27,8 +27,16 @@ impl Answers {
 		provider: Option<u64>,
 	) {
 		if lines.is_empty() {
-			if let Some(receipt) = receipt {
-				let _ = receipt.send(AnswerDelivery::Settled);
+			if signals.is_empty() {
+				if let Some(receipt) = receipt {
+					let _ = receipt.send(AnswerDelivery::Settled);
+				}
+			} else {
+				// An answer that settles its request and writes nothing, such as
+				// one that moves a form to its next question, is taken once the
+				// turn records it, as a written answer is once its write is.
+				let taken = receipt.map(|return_to| (return_to, AnswerDelivery::Sent));
+				events.tell(Event::Signals(signals, taken)).await;
 			}
 			return;
 		}
@@ -182,6 +190,43 @@ mod tests {
 			.await;
 		assert_eq!(reported.await.unwrap(), AnswerDelivery::Settled);
 		assert!(events.recv().now_or_never().is_none());
+		child.kill().await.unwrap();
+	}
+
+	/// An answer that settles its request and writes nothing, as one that
+	/// moves a form to its next question does, is taken once the turn records
+	/// its signals, with no write to wait for.
+	#[tokio::test]
+	async fn an_answer_that_writes_nothing_is_taken_once_recorded() {
+		let mut child = Command::new("cat")
+			.stdin(Stdio::piped())
+			.kill_on_drop(true)
+			.spawn()
+			.unwrap();
+		let input = writer(child.stdin.take().unwrap());
+		let (publisher, mut events) = Publisher::channel();
+		let (_ended, fenced) = watch::channel(());
+		let answers = Answers::new(Some(Receipts::new()), fenced);
+		let signals = vec![
+			Signal::Step(Step::of(Act::Settled {
+				key: "0".into(),
+				answer: None,
+			})),
+			Signal::Step(Step::of(Act::Settled {
+				key: "1".into(),
+				answer: None,
+			})),
+		];
+		let (settle, reported) = oneshot::channel();
+		answers
+			.send(&publisher, &input, Vec::new(), signals, Some(settle), Some(0))
+			.await;
+		let Some(Event::Signals(recorded, Some((receipt, delivery)))) = events.recv().now_or_never().flatten() else {
+			panic!("the answer was not recorded at once");
+		};
+		assert_eq!(recorded.len(), 2);
+		receipt.send(delivery).unwrap();
+		assert_eq!(reported.await.unwrap(), AnswerDelivery::Sent);
 		child.kill().await.unwrap();
 	}
 

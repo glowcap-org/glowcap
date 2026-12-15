@@ -14,6 +14,8 @@ pub const INVALID_PARAMS: i64 = -32602;
 pub const AUTH_REQUIRED: i64 = -32000;
 /// The session or other resource a request names does not exist.
 pub const RESOURCE_NOT_FOUND: i64 = -32002;
+/// The agent's account reached a limit of its plan, credit, or spending.
+pub const QUOTA_EXCEEDED: i64 = -32003;
 /// The request is not one the receiver can take now.
 pub const INVALID_REQUEST: i64 = -32600;
 /// The receiver failed while handling the request.
@@ -24,6 +26,20 @@ pub const UNSUPPORTED_VERSION: i64 = -32022;
 /// Its sender withdrew the request before it was done, from the range LSP
 /// reserves, which ACP's error codes name.
 pub const REQUEST_CANCELLED: i64 = -32800;
+
+/// Why a request too long to read is refused by its id, with
+/// [`INVALID_REQUEST`]: the bot's client and its own adapter refuse one alike.
+pub const TOO_LONG_REQUEST: &str = "the request is longer than the bot reads";
+
+/// Why a request fails when its answer is too long to read: the bot's
+/// client and its own adapter fail one alike.
+pub const TOO_LONG_ANSWER: &str = "the adapter's answer is longer than the bot reads";
+
+/// Why the work fails when the adapter answers with an error it ties to no
+/// request, because it could not read a line the bot sent.
+pub fn unread(refusal: &Refusal) -> String {
+	format!("the adapter could not read what the bot sent: {}", refusal.message)
+}
 
 /// One line the adapter wrote.
 #[derive(Debug, PartialEq)]
@@ -151,6 +167,19 @@ pub fn notification(method: &str, params: Value) -> String {
 /// The bot's answer to the adapter's request `id`.
 pub fn result(id: &Value, result: Value) -> String {
 	line(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+/// The bot's answer to the adapter's request `id` of `method` that nobody
+/// will answer, because the work it belongs to was cancelled or a side
+/// withdrew it. ACP has a client answer a permission request with the
+/// `cancelled` outcome and a form with the `cancel` action, and any other
+/// request hears the code for a cancelled request with `detail`.
+pub fn cancelled(id: &Value, method: &str, detail: &str) -> String {
+	match method {
+		"session/request_permission" => result(id, json!({"outcome": {"outcome": "cancelled"}})),
+		"elicitation/create" => result(id, json!({"action": "cancel"})),
+		_ => error(id, REQUEST_CANCELLED, detail),
+	}
 }
 
 /// The bot's refusal of the adapter's request `id`.

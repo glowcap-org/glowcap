@@ -16,7 +16,7 @@ fn a_skipped_request_is_refused_by_its_id_and_a_skipped_notification_answers_not
 	let out = run::skipped(&mut run.client, &scanned(request));
 	assert_eq!(
 		out.lines,
-		[rpc::error(&json!(9), rpc::INVALID_REQUEST, run::TOO_LONG_REQUEST)]
+		[rpc::error(&json!(9), rpc::INVALID_REQUEST, rpc::TOO_LONG_REQUEST)]
 	);
 	let notification = br#"{"jsonrpc":"2.0","method":"session/update","params":{"x":"y"}}"#;
 	assert_eq!(
@@ -35,7 +35,7 @@ fn a_skipped_answer_fails_the_request_it_answers() {
 	);
 	assert_eq!(
 		out.signals,
-		[Signal::Failure(FailureKind::Crash, run::TOO_LONG_ANSWER.into())]
+		[Signal::Failure(FailureKind::Crash, rpc::TOO_LONG_ANSWER.into())]
 	);
 }
 

@@ -17,6 +17,11 @@ pub(super) fn replace(total: &mut usize, previous: usize, next: usize) -> Result
 	Ok(())
 }
 
+/// The space a held terminal's id takes, without what it wrote.
+pub(super) fn terminal_id(id: &str) -> usize {
+	VALUE_BYTES + id.len()
+}
+
 pub(super) fn call_id(id: &str) -> usize {
 	// The map key, the held toolCallId, and a potential deferred edit.
 	4 * VALUE_BYTES + 3 * id.len()

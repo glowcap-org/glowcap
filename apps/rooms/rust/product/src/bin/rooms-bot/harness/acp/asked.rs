@@ -1,13 +1,16 @@
 //! The requests an ACP adapter makes of the bot. The ceiling answers a permission request at once or
-//! leaves it open, and a question asked in a form the bot can show is held.
+//! leaves it open, and a form the bot can show is held and asked one
+//! question at a time, as [`form`] reads it.
 //! A held request waits for [`Asked::answer`], for the turn to be cancelled,
 //! or for the adapter to withdraw it, and each of those settles it once.
+pub(crate) mod form;
+
 use super::{
 	answer_delivery,
 	ceiling::{Ceiling, Verdict},
 	rpc,
 };
-use crate::bot::harness::{Act, Ask, Asking, Exchanged, Signal, Step, lines};
+use crate::bot::harness::{Act, Ask, Asking, Exchanged, Signal, Step};
 use rooms_application::live::transcript::{Answer, MAX_BODY_BYTES, MAX_ENTRIES, Request};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -36,27 +39,36 @@ enum Form {
 	/// A permission request, with the option id of each choice it shows and
 	/// the outcome that declines it.
 	Permission { options: Vec<String>, decline: Value },
-	/// A question with one field, which takes one of `values` or, when there
-	/// are none, what the person writes.
-	Question { field: String, values: Vec<String> },
+	/// A form, asked one question at a time.
+	Question(form::Form),
 }
 
 impl Form {
-	/// The adapter's request, field and option identifiers share one budget
-	/// with the key used by the runner. Count the request ID both as a lookup
-	/// key and in its original form for the reply.
-	fn fits(&self, key: &str, id_bytes: usize) -> bool {
-		let (field, values) = match self {
-			Self::Permission { options, .. } => ("", options),
-			Self::Question { field, values } => (field.as_str(), values),
+	/// The ACP method of the request this answers.
+	fn method(&self) -> &'static str {
+		match self {
+			Self::Permission { .. } => "session/request_permission",
+			Self::Question(_) => "elicitation/create",
+		}
+	}
+
+	/// The adapter's request `id`, every field name, option identifier, and
+	/// gathered answer share one budget with the key used by the runner.
+	/// Count the request ID both as the lookup key `adapter_id` and in its
+	/// original form for the reply.
+	fn fits(&self, key: &str, adapter_id: &str, id: &Value) -> bool {
+		let kept = match self {
+			Self::Permission { options, .. } => options.iter().map(String::len).sum(),
+			Self::Question(form) => form.bytes(),
 		};
-		id_bytes + key.len() + field.len() + values.iter().map(String::len).sum::<usize>() <= MAX_BODY_BYTES
+		let id_bytes = adapter_id.len() + id.as_str().map_or(0, str::len);
+		id_bytes + key.len() + kept <= MAX_BODY_BYTES
 	}
 
 	fn decline(self) -> Value {
 		match self {
 			Self::Permission { decline, .. } => json!({"outcome": decline}),
-			Self::Question { .. } => json!({"action": "decline"}),
+			Self::Question(_) => json!({"action": "decline"}),
 		}
 	}
 }
@@ -109,8 +121,8 @@ impl Asked {
 					(ask, Form::Permission { options, decline })
 				}
 			},
-			"elicitation/create" => match question(params) {
-				Some(held) => held,
+			"elicitation/create" => match form::Form::read(params) {
+				Some((ask, form)) => (ask, Form::Question(form)),
 				None => {
 					out.lines.push(rpc::result(id, json!({"action": "decline"})));
 					return;
@@ -124,13 +136,11 @@ impl Asked {
 		};
 		// Each waiting request needs its own transcript entry. An excess request
 		// gets its ordinary refusal without displacing an existing reader's answer.
-		let key = self.next.to_string();
-		let id_bytes = adapter_id.len() + id.as_str().map_or(0, str::len);
-		if self.held.len() >= MAX_ENTRIES || !form.fits(&key, id_bytes) {
+		if self.held.len() >= MAX_ENTRIES || !form.fits(&self.next.to_string(), &adapter_id, id) {
 			out.lines.push(rpc::result(id, form.decline()));
 			return;
 		}
-		self.next += 1;
+		let key = self.mint();
 		self.held.insert(
 			adapter_id,
 			Held {
@@ -142,6 +152,13 @@ impl Asked {
 		out.signals.push(Signal::Step(Step::of(Act::Ask { key, ask })));
 	}
 
+	/// The key the next held question takes, which no earlier one took.
+	fn mint(&mut self) -> String {
+		let key = self.next.to_string();
+		self.next += 1;
+		key
+	}
+
 	/// Settle the request `key` names with `answer`, or decline it with none.
 	/// A request that already settled takes nothing. An answer the request
 	/// does not offer declines it.
@@ -149,6 +166,11 @@ impl Asked {
 		self.reported_answer(key, answer, None)
 	}
 
+	/// Settle the request `key` names as [`Asked::answer`] does, with the
+	/// adapter's result marked with `receipt`. An answer that leaves a form's
+	/// next question to ask settles `key`, asks that question under a new
+	/// key, and writes nothing, so `receipt` marks nothing. A form that would
+	/// then hold more than its budget is declined.
 	pub(super) fn reported_answer(&mut self, key: &str, answer: Option<Answer>, receipt: Option<u64>) -> Exchanged {
 		let mut out = Exchanged::default();
 		let Some(adapter_id) = self
@@ -159,10 +181,10 @@ impl Asked {
 		else {
 			return out;
 		};
-		let Some(held) = self.held.remove(&adapter_id) else {
+		let Some(Held { id, form, .. }) = self.held.remove(&adapter_id) else {
 			return out;
 		};
-		let (mut result, answer) = match (held.form, answer) {
+		let (mut result, answer) = match (form, answer) {
 			(Form::Permission { options, decline }, answer) => {
 				match answer
 					.as_ref()
@@ -172,23 +194,28 @@ impl Asked {
 					None => (json!({"outcome": decline}), None),
 				}
 			}
-			(Form::Question { field, values }, Some(answer)) => {
-				let value = match answer.choice {
-					Some(choice) => values.get(usize::from(choice)).cloned(),
-					None if values.is_empty() && !answer.text.is_empty() => Some(answer.text.clone()),
-					None => None,
-				};
-				match value {
-					Some(value) => (json!({"action": "accept", "content": {field: value}}), Some(answer)),
-					None => (json!({"action": "decline"}), None),
+			(Form::Question(mut form), Some(answer)) => match form.answer(&answer) {
+				form::Next::Asks(ask) => {
+					let form = Form::Question(form);
+					if form.fits(&self.next.to_string(), &adapter_id, &id) {
+						let next = self.mint();
+						out.signals.push(settled(key.to_owned(), Some(answer)));
+						out.signals
+							.push(Signal::Step(Step::of(Act::Ask { key: next.clone(), ask })));
+						self.held.insert(adapter_id, Held { id, key: next, form });
+						return out;
+					}
+					(form.decline(), None)
 				}
-			}
-			(Form::Question { .. }, None) => (json!({"action": "decline"}), None),
+				form::Next::Accepted(content) => (json!({"action": "accept", "content": content}), Some(answer)),
+				form::Next::Declined => (json!({"action": "decline"}), None),
+			},
+			(Form::Question(_), None) => (json!({"action": "decline"}), None),
 		};
 		if let Some(receipt) = receipt {
 			answer_delivery::mark(&mut result, receipt);
 		}
-		out.lines.push(rpc::result(&held.id, result));
+		out.lines.push(rpc::result(&id, result));
 		out.signals.push(settled(key.to_owned(), answer));
 		out
 	}
@@ -198,26 +225,23 @@ impl Asked {
 	pub(super) fn cancel(&mut self) -> Exchanged {
 		let mut out = Exchanged::default();
 		for held in std::mem::take(&mut self.held).into_values() {
-			let result = match held.form {
-				Form::Permission { .. } => json!({"outcome": {"outcome": "cancelled"}}),
-				Form::Question { .. } => json!({"action": "cancel"}),
-			};
-			out.lines.push(rpc::result(&held.id, result));
+			out.lines
+				.push(rpc::cancelled(&held.id, held.form.method(), "the turn was cancelled"));
 			out.signals.push(settled(held.key, None));
 		}
 		out
 	}
 
 	/// The adapter withdrew a request with `$/cancel_request`. The bot still
-	/// answers it, with the code for a cancelled request.
+	/// answers it, as a cancelled request of its method.
 	pub(super) fn withdrawn(&mut self, params: &Value, out: &mut Exchanged) {
 		let Some(id) = params.get("requestId") else {
 			return;
 		};
 		if let Some(held) = self.held.remove(&id.to_string()) {
-			out.lines.push(rpc::error(
+			out.lines.push(rpc::cancelled(
 				&held.id,
-				rpc::REQUEST_CANCELLED,
+				held.form.method(),
 				"the agent withdrew the request",
 			));
 			out.signals.push(settled(held.key, None));
@@ -231,7 +255,7 @@ fn settled(key: String, answer: Option<Answer>) -> Signal {
 
 /// What a request shows, when the transcript can hold it as one request
 /// entry: a prompt, at most its bound of choices, each one plain line.
-fn asking(asking: Asking, prompt: String, choices: Vec<String>, free_text: bool) -> Option<Ask> {
+pub(super) fn asking(asking: Asking, prompt: String, choices: Vec<String>, free_text: bool) -> Option<Ask> {
 	let request = Request {
 		prompt,
 		choices,
@@ -246,59 +270,6 @@ fn asking(asking: Asking, prompt: String, choices: Vec<String>, free_text: bool)
 		choices: request.choices,
 		free_text,
 	})
-}
-
-/// A form-mode `elicitation/create` the bot can show: a form with one string
-/// field, which offers choices when it lists them and takes free text when it
-/// lists none. A URL, several fields, or a field of another type is one the
-/// bot declines.
-fn question(params: &Value) -> Option<(Ask, Form)> {
-	if params.get("url").is_some() || lines::str_at(params, "/mode").is_some_and(|mode| mode != "form") {
-		return None;
-	}
-	let properties = params.pointer("/requestedSchema/properties")?.as_object()?;
-	let [(field, property)] = properties.iter().collect::<Vec<_>>()[..] else {
-		return None;
-	};
-	if lines::str_at(property, "/type") != Some("string") {
-		return None;
-	}
-	let (names, values): (Vec<String>, Vec<String>) = if let Some(titled) = property.get("oneOf") {
-		titled
-			.as_array()?
-			.iter()
-			.map(|option| {
-				let value = lines::str_at(option, "/const")?;
-				let name = lines::str_at(option, "/title").unwrap_or(value);
-				Some((name.to_owned(), value.to_owned()))
-			})
-			.collect::<Option<Vec<_>>>()?
-			.into_iter()
-			.unzip()
-	} else if let Some(listed) = property.get("enum") {
-		let values: Vec<String> = listed
-			.as_array()?
-			.iter()
-			.map(|value| value.as_str().map(str::to_owned))
-			.collect::<Option<_>>()?;
-		(values.clone(), values)
-	} else {
-		(Vec::new(), Vec::new())
-	};
-	let message = lines::str_at(params, "/message")?;
-	let prompt = match lines::str_at(property, "/description").or_else(|| lines::str_at(property, "/title")) {
-		Some(label) if label != message => format!("{message}\n\n{label}"),
-		_ => message.to_owned(),
-	};
-	let free_text = values.is_empty();
-	let ask = asking(Asking::Question, prompt, names, free_text)?;
-	Some((
-		ask,
-		Form::Question {
-			field: field.clone(),
-			values,
-		},
-	))
 }
 
 #[cfg(test)]

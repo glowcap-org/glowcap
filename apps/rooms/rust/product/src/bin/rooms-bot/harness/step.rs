@@ -19,7 +19,9 @@ impl Step {
 		Self { within: None, act }
 	}
 	/// This step as the work of the subagent that the tool use `parent` began.
-	/// A harness that names no parent leaves it the agent's own.
+	/// A harness that names no parent leaves it the agent's own. The stand-in
+	/// names parents this way, and an adapter's thread sets the field itself.
+	#[cfg(any(test, feature = "test-support"))]
 	pub fn within(self, parent: Option<&str>) -> Self {
 		Self {
 			within: parent.map(str::to_owned),
@@ -63,7 +65,7 @@ pub enum Act {
 	/// The response no longer has a usable request ID and its send could
 	/// not be confirmed.
 	AnswerUnconfirmed { key: String },
-	/// The bot's own wait for the asker; the harness never supplies this.
+	/// The bot's own wait for the asker. The harness never supplies this.
 	QuestionStatus(QuestionStatus),
 	/// Whether the bot is waiting to start this turn on an available agent.
 	AgentAvailability { waiting: bool },
@@ -136,12 +138,8 @@ pub enum Tool {
 	},
 }
 
-/// What an edit changed, in the form the harness gave it: the text it replaced
-/// and its replacement, the whole content it wrote, or the hunks of a unified
-/// diff.
+/// What an edit changed: the hunks of a unified diff.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Edit {
-	Replace { old: String, new: String },
-	Write { content: String },
 	Patch { hunks: String },
 }

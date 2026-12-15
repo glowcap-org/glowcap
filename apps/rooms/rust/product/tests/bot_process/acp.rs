@@ -4,8 +4,9 @@
 //! words said while it works are steered into the turn instead of waiting
 //! for one of their own.
 use super::feed::{hosted, hosting, lines, transcripts};
-use super::rig::{HARNESS, Rig, eventually, logged_lines};
+use super::rig::{HARNESS, Rig, eventually, gone, logged_lines, recorded_pid};
 use super::words;
+use rooms_testing::scratch::Scratch;
 use serde_json::{Value, json};
 
 fn acp() -> Value {
@@ -340,4 +341,85 @@ fn the_tour_turn_records_a_step_of_every_kind() {
 	let statuses: Vec<&Value> = runs.iter().map(|entry| &entry["status"]).collect();
 	assert_eq!(statuses, [&json!("failed"), &json!("done")]);
 	assert!(bot.stop().success(), "the bot exited with a failure");
+}
+
+/// The stand-in ACP agent on `rig`'s `PATH` as Claude Code's published
+/// adapter, in the directory this returns.
+fn published(rig: &mut Rig, label: &str) -> Scratch {
+	let published = Scratch::create(label);
+	std::os::unix::fs::symlink(
+		env!("CARGO_BIN_EXE_rooms-bot-fake-acp"),
+		published.join("claude-agent-acp"),
+	)
+	.unwrap();
+	let current = std::env::var_os("PATH").unwrap_or_default();
+	let paths = std::iter::once(published.to_path_buf()).chain(std::env::split_paths(&current));
+	rig.path = Some(std::env::join_paths(paths).unwrap());
+	published
+}
+
+/// Claude Code's published adapter runs through the bot's own adapter, so a
+/// bot in bot session scope shares one session with it. The stand-in ACP
+/// agent answers under the published program's name and opens in the mode
+/// the plug asks for.
+#[test]
+fn a_published_adapter_answers_a_shared_turn_through_the_bot_adapter() {
+	let mut rig = hosting("bot-acp-published");
+	let _published = published(&mut rig, "bot-acp-published-program");
+	let flags = json!({"harness": ["claude"], "permission": ["full"], "extensions": ["installed"],
+		"session-scope": ["bot"]});
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_cursor(1);
+	assert_eq!(lines(&rig), ["room one"]);
+	let runs = logged_lines(&rig.dir.join("agent-workspace"), "runs.log");
+	assert_eq!(runs.len(), 1, "the stand-in ran as the published program");
+	assert!(bot.stop().success());
+}
+
+/// The parent of process `pid`, as `/proc` reports it.
+fn parent(pid: i32) -> i32 {
+	let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+	let (_, after) = stat.rsplit_once(')').unwrap();
+	after.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+/// A published adapter that ends between two messages of a conversation
+/// ends the bot's adapter with it, so the next message starts a new one that
+/// resumes the stored session on the turn's first try.
+#[test]
+fn a_harness_that_ends_between_messages_is_resumed_on_the_stored_session() {
+	use nix::{
+		sys::signal::{Signal, kill},
+		unistd::Pid,
+	};
+	let mut rig = Rig::new("bot-acp-published-ends");
+	let _published = published(&mut rig, "bot-acp-published-ends-program");
+	let bot = rig.serve(
+		json!({"harness": ["claude"], "permission": ["full"], "extensions": ["installed"]}),
+		None,
+	);
+	rig.direct(1, "c1", "reply:first");
+	assert_eq!(rig.wait_for_replies(1)[0]["text"], "first");
+	rig.wait_for_cursor(1);
+	let workdir = rig.workdir("c1");
+	assert_eq!(read(workdir.join("opened.txt")), "new");
+	let sessions: Value = serde_json::from_slice(&std::fs::read(rig.dir.join("sessions.json")).unwrap()).unwrap();
+	let stored = sessions["claude"]["c1"].as_str().unwrap().to_owned();
+	let harness = recorded_pid(&workdir, "harness.pid");
+	let adapter = parent(harness);
+	kill(Pid::from_raw(harness), Signal::SIGKILL).unwrap();
+	assert!(gone(adapter), "the bot's adapter outlived its harness");
+
+	rig.direct(2, "c1", "reply:second");
+	assert_eq!(rig.wait_for_replies(2)[1]["text"], "second");
+	rig.wait_for_cursor(2);
+	assert_eq!(read(workdir.join("opened.txt")), format!("resume {stored}"));
+	let log = rig.log();
+	assert!(
+		!log.contains("stopped unexpectedly"),
+		"a try failed on the ended agent: {log}"
+	);
+	assert!(bot.stop().success(), "the bot exited with a failure");
+	assert_eq!(rig.sent().len(), 2, "a trigger was answered more than once");
 }

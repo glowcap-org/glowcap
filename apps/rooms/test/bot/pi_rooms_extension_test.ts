@@ -1,7 +1,7 @@
 // The Pi extension the bot prepares registers the Rooms tool server from its environment and trims a
 // tool list that has not caught up with the turn. Pi's package is replaced by test/support/pi_sdk.ts, and
 // the extension is the committed file the bot embeds.
-import rooms from "../../rust/product/src/bin/rooms-bot/harness/mcp/pi.js";
+import rooms from "../../rust/product/src/bin/rooms-bot/adapter/pi/rooms-mcp.js";
 import { createMcpExtension, installed } from "../support/pi_sdk.ts";
 import { assert, assertEquals } from "../assert.ts";
 

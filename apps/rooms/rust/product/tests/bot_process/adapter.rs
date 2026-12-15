@@ -3,7 +3,11 @@
 //! `pi` found on `PATH`, which answers as the rpc recordings under
 //! `tests/bot_harness/pi/` do. A session opens with Pi's settings, a prompt
 //! runs to its end, the session closes, and a Pi that exits fails what waits
-//! on it with the reason it gave.
+//! on it with the reason it gave and fails the adapter's process with that
+//! reason as its last line on standard error.
+#[path = "adapter/frames.rs"]
+mod frames;
+
 use rooms_testing::scratch::Scratch;
 use serde_json::{Value, json};
 use std::{
@@ -11,16 +15,18 @@ use std::{
 	path::Path,
 	process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 	sync::mpsc::{self, Receiver},
-	time::Duration,
+	time::{Duration, Instant},
 };
 
 const SESSION: &str = "01a228ee-a0cd-77d6-898a-c0fdec6f5c4b";
 
 /// A stand-in for `pi --mode rpc`. It records its arguments, answers what
 /// the plug asks first, and runs a prompt to its end. With `PI_DIES` set it
-/// says it has no key and exits instead of taking a prompt.
+/// says it has no key and exits instead of taking a prompt. It writes its
+/// process id beside its arguments.
 const PI: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$PI_ARGS"
+echo $$ > "$PI_ARGS.pid"
 while IFS= read -r line; do
 	id=$(printf '%s' "$line" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
 	case "$line" in
@@ -185,6 +191,28 @@ impl Adapter {
 		std::io::Read::read_to_string(&mut self.child.stderr.take().unwrap(), &mut stderr).unwrap();
 		(status, stderr)
 	}
+
+	/// Wait, with the client's input still open, for the adapter to exit by
+	/// itself, with every line it wrote that no read took yet and the last
+	/// line it wrote on standard error.
+	fn exits(mut self) -> (std::process::ExitStatus, Vec<Value>, String) {
+		let deadline = Instant::now() + Duration::from_secs(20);
+		let status = loop {
+			if let Some(status) = self.child.try_wait().unwrap() {
+				break status;
+			}
+			if Instant::now() >= deadline {
+				self.child.kill().unwrap();
+				self.child.wait().unwrap();
+				panic!("the adapter outlived its harness");
+			}
+			std::thread::sleep(Duration::from_millis(20));
+		};
+		let mut stderr = String::new();
+		std::io::Read::read_to_string(&mut self.child.stderr.take().unwrap(), &mut stderr).unwrap();
+		let last = stderr.lines().rfind(|line| !line.trim().is_empty()).unwrap_or_default();
+		(status, self.output.iter().collect(), last.to_owned())
+	}
 }
 
 #[test]
@@ -237,8 +265,7 @@ fn a_prompt_runs_through_the_adapter_and_pi_ends_with_its_input() {
 }
 
 /// A Pi that exits fails the prompt that waits on it with the reason it
-/// wrote, and every later prompt with the same reason. The adapter outlives
-/// it until its client lets it go.
+/// wrote, and the adapter's process fails with that reason.
 #[test]
 fn a_pi_that_exits_fails_the_prompt_with_its_reason() {
 	let mut adapter = Adapter::start("bot-adapter-pi-dies", true);
@@ -257,46 +284,66 @@ fn a_pi_that_exits_fails_the_prompt_with_its_reason() {
 		refused["error"]["message"].as_str().unwrap().contains("No API key"),
 		"{refused}"
 	);
-	adapter.request(
-		3,
-		"session/prompt",
-		json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "x"}]}),
-	);
-	let again = adapter.until(3).pop().unwrap();
-	assert_eq!(again["error"], refused["error"], "{again}");
-	let (status, _) = adapter.end();
-	assert!(status.success(), "{status}");
+	let (status, after, last) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert!(last.starts_with("rooms bot: ") && last.contains("No API key"), "{last}");
+	assert_eq!(after, Vec::<Value>::new(), "the adapter wrote more after the refusal");
 }
 
+/// A Pi that exits while no work is under way leaves nothing to fail, so the
+/// adapter writes nothing more, and its process fails by itself while its
+/// client's input is still open.
 #[test]
-fn the_adapter_accepts_a_full_frame_and_refuses_one_more_byte_before_eof() {
-	let mut adapter = Adapter::start("bot-adapter-frame", false);
-	let limit = 4 * 1024 * 1024;
-	let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 2}});
-	let mut frame = init.to_string().into_bytes();
-	frame.resize(limit - 1, b' ');
-	frame.push(b'\n');
-	adapter.input.as_mut().unwrap().write_all(&frame).unwrap();
-	assert_eq!(adapter.until(0)[0]["result"]["protocolVersion"], 2);
-
-	frame.resize(limit + 1, b' ');
-	frame[limit - 1] = b' ';
-	adapter.input.as_mut().unwrap().write_all(&frame).unwrap();
-	assert!(matches!(
-		adapter.output.recv_timeout(Duration::from_secs(5)),
-		Err(mpsc::RecvTimeoutError::Disconnected)
-	));
-	let (status, stderr) = adapter.end();
-	assert!(!status.success());
-	assert!(
-		stderr.contains("reading the ACP client") && stderr.contains("frame limit"),
-		"{stderr}"
-	);
+fn a_pi_that_exits_while_idle_ends_the_adapter() {
+	let script = PI.replace(r#"commands":[]}}' ;;"#, r#"commands":[]}}' ; exit 0 ;;"#);
+	assert_ne!(script, PI);
+	let mut adapter = Adapter::with_program("bot-adapter-pi-exits-idle", false, &script);
+	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
+	// Pi answers the opening's last command, then exits.
+	adapter.updates_until(|update| update["sessionUpdate"] == "available_commands_update");
+	let (status, after, last) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert_eq!(last, "rooms bot: the agent exited with status 0");
+	assert_eq!(after, Vec::<Value>::new(), "an idle exit wrote {after:?}");
 }
 
-/// A shell line that writes a `head`, five million bytes, and a `tail`.
-fn oversized(head: &str, tail: &str) -> String {
-	format!("printf '%s' '{head}'; head -c 5000000 /dev/zero | tr '\\0' x; echo '{tail}'")
+/// A Pi killed while no prompt waits fails the adapter's process with the
+/// signal as its reason, which the bot reads as the adapter's exit.
+#[test]
+fn a_pi_killed_while_idle_fails_the_adapter_with_the_signal() {
+	let mut adapter = Adapter::start("bot-adapter-pi-killed-idle", false);
+	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
+	adapter.updates_until(|update| update["sessionUpdate"] == "available_commands_update");
+	let pid = std::fs::read_to_string(adapter.args.with_extension("pid")).unwrap();
+	let killed = Command::new("kill").args(["-KILL", pid.trim()]).status().unwrap();
+	assert!(killed.success());
+	let (status, after, last) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert_eq!(last, "rooms bot: the agent was ended by a signal");
+	assert_eq!(after, Vec::<Value>::new(), "an idle end wrote {after:?}");
+}
+
+/// A Pi that exits during work fails the work with the reason it wrote, and
+/// the adapter's process fails with it once it has written that failure.
+#[test]
+fn a_pi_that_exits_during_work_reports_the_failure_and_ends_the_adapter() {
+	let started = r#"		echo '{"type":"agent_start"}'"#;
+	let dies = r#"echo '{"type":"agent_start"}'; echo 'the model is overloaded' >&2; exit 1"#;
+	let script = writing(started, dies, false);
+	let mut adapter = Adapter::with_program("bot-adapter-pi-exits-working", false, &script);
+	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
+	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
+	adapter.request(2, "session/prompt", prompt);
+	assert_eq!(adapter.until(2).pop().unwrap()["result"]["messageId"], "u1");
+	let (status, after, said) = adapter.exits();
+	assert_eq!(status.code(), Some(1), "{status}");
+	assert_eq!(said, "rooms bot: the model is overloaded");
+	let last = &after.last().unwrap_or_else(|| panic!("no idle report"))["params"]["update"];
+	assert_eq!(last["sessionUpdate"], "state_update", "{after:?}");
+	assert_eq!(last["state"], "idle", "{after:?}");
+	assert_eq!(last["stopReason"], "error", "{after:?}");
+	let reason = last["error"]["message"].as_str().unwrap_or_default();
+	assert!(reason.contains("the model is overloaded"), "{last}");
 }
 
 /// `PI` with `line` written in place of `at`, or before it when `before`.
@@ -309,124 +356,6 @@ fn writing(at: &str, line: &str, before: bool) -> String {
 	let script = PI.replace(at, &with);
 	assert_ne!(script, PI);
 	script
-}
-
-/// A harness stdout line over the frame limit may be the line a prompt waits
-/// on, so when the plug needs its body the harness is gone for that reason:
-/// the prompt and every later one are refused with it, and the adapter keeps
-/// serving its client.
-#[test]
-fn a_harness_stdout_line_over_the_frame_limit_ends_the_harness_with_its_cause() {
-	let sent = r#"		echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"prompt\""#;
-	let script = writing(sent, &oversized(r#"{"type":"response","pad":""#, r#""}"#), true);
-	let mut adapter = Adapter::with_program("bot-adapter-long-stdout", false, &script);
-	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
-	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
-	adapter.request(2, "session/prompt", prompt.clone());
-	let answered = adapter.until(2).pop().unwrap();
-	let message = answered["error"]["message"].as_str().unwrap_or_default();
-	assert!(
-		message.contains(r#"a "response" line longer than the"#) && message.contains("bytes the adapter reads"),
-		"{answered}"
-	);
-	adapter.request(3, "session/prompt", prompt);
-	let refused = adapter.until(3).pop().unwrap();
-	assert_eq!(refused["error"]["message"], answered["error"]["message"], "{refused}");
-	assert!(adapter.child.try_wait().unwrap().is_none(), "the adapter ended");
-	let (status, stderr) = adapter.end();
-	assert!(status.success(), "{stderr}");
-}
-
-/// A Pi run's last record holds every message the run added, which passes
-/// the frame limit when a tool read an image. The plug reads nothing from
-/// it, so the prompt ends with its answer.
-#[test]
-fn a_run_record_over_the_frame_limit_ends_the_prompt_normally() {
-	let ended =
-		r#"		echo '{"type":"agent_end","willRetry":false,"messages":[{"role":"assistant","stopReason":"stop"}]}'"#;
-	let script = writing(
-		ended,
-		&oversized(
-			r#"{"type":"agent_end","willRetry":false,"messages":[{"role":"toolResult","content":""#,
-			r#""}]}"#,
-		),
-		false,
-	);
-	let mut adapter = Adapter::with_program("bot-adapter-long-run-record", false, &script);
-	adapter.open();
-	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
-	adapter.request(2, "session/prompt", prompt);
-	assert_eq!(adapter.until(2).pop().unwrap()["result"]["messageId"], "u1");
-	let updates = adapter.updates_until(|update| update["sessionUpdate"] == "usage_update");
-	assert!(
-		updates.contains(&json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})),
-		"{updates:?}"
-	);
-}
-
-/// A tool's end over the frame limit ends its call with a note in place of
-/// its output, and the prompt goes on to its end.
-#[test]
-fn a_tool_end_over_the_frame_limit_ends_its_call_cut() {
-	let begun = r#"		echo '{"type":"agent_start"}'"#;
-	let started =
-		r#"echo '{"type":"tool_execution_start","toolCallId":"t1","toolName":"bash","args":{"command":"ls"}}'"#;
-	let end = oversized(
-		r#"{"type":"tool_execution_end","result":{"content":[{"type":"text","text":""#,
-		r#""}]},"toolCallId":"t1","isError":false}"#,
-	);
-	let script = writing(
-		begun,
-		&format!("echo '{{\"type\":\"agent_start\"}}'\n\t\t{started}\n\t\t{end}"),
-		false,
-	);
-	let mut adapter = Adapter::with_program("bot-adapter-long-tool-end", false, &script);
-	adapter.open();
-	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
-	adapter.request(2, "session/prompt", prompt);
-	adapter.until(2);
-	let updates = adapter.updates_until(|update| update["sessionUpdate"] == "usage_update");
-	let ended = updates
-		.iter()
-		.find(|update| update["sessionUpdate"] == "tool_call_update" && update["status"] == "completed")
-		.unwrap_or_else(|| panic!("{updates:?}"));
-	assert_eq!(ended["toolCallId"], "t1");
-	let text = ended["content"][0]["content"]["text"].as_str().unwrap_or_default();
-	assert!(text.contains("longer than the adapter reads"), "{ended}");
-	assert!(
-		updates.contains(&json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})),
-		"{updates:?}"
-	);
-}
-
-/// A harness stderr line over the frame limit carries only diagnostics, so
-/// it is skipped, noted on the adapter's standard error, and the prompt ends.
-#[test]
-fn a_harness_stderr_line_over_the_frame_limit_is_skipped_and_noted() {
-	let oversized = r#"head -c 5000000 /dev/zero | tr '\0' x >&2; echo >&2"#;
-	let sent = r#"		echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"prompt\""#;
-	let script = PI.replace(sent, &format!("\t\t{oversized}\n{sent}"));
-	assert_ne!(script, PI);
-	let mut adapter = Adapter::with_program("bot-adapter-long-stderr", false, &script);
-	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
-	adapter.request(
-		2,
-		"session/prompt",
-		json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]}),
-	);
-	let updates = adapter.updates_until(|update| update["sessionUpdate"] == "usage_update");
-	assert!(
-		updates
-			.iter()
-			.any(|update| update["sessionUpdate"] == "agent_message_chunk" && update["content"]["text"] == "pong"),
-		"{updates:?}"
-	);
-	let (status, stderr) = adapter.end();
-	assert!(status.success(), "{stderr}");
-	assert!(
-		stderr.contains("bytes, longer than the adapter reads, was skipped)"),
-		"{stderr}"
-	);
 }
 
 #[test]

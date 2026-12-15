@@ -1,22 +1,12 @@
-//! What a harness reads on its input. One that reads its prompt alone gets
-//! it and then the end of input. For one that holds an exchange, the runner
-//! names the prompt and whatever is said while the harness works, writes the
-//! lines the exchange returns, and keeps the input open until the exchange
-//! is settled and nothing waits to be said. Ending the input is how the
-//! runner tells the harness the turn is over.
-use crate::bot::{
-	error::Error,
-	harness::{Exchange, Harness, Signal, Stdin},
-};
+//! What a harness reads on its input. One that runs once gets its prompt
+//! and then the end of input. A thread's input stays open, written in order
+//! by one [`Writer`] with a bounded queue, and names each message it sends.
+use crate::bot::error::Error;
 use std::{fmt, io, sync::Arc, time::Duration};
 use tokio::{
 	io::AsyncWriteExt,
 	process::ChildStdin,
-	sync::{
-		OwnedSemaphorePermit, Semaphore,
-		mpsc::{self, error::TryRecvError},
-		watch,
-	},
+	sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch},
 	time::{Instant, timeout_at},
 };
 
@@ -52,123 +42,6 @@ impl Ids {
 			(name >> 48) & 0xffff,
 			name & 0xffff_ffff_ffff
 		)
-	}
-}
-
-/// A harness's input with everything that can fail done, so that a harness
-/// that started is always given its prompt.
-pub(super) enum Planned {
-	Prompt(String),
-	Exchange {
-		prompt: String,
-		exchange: Box<dyn Exchange>,
-		ids: Ids,
-	},
-}
-
-impl Planned {
-	pub(super) fn of(stdin: Stdin) -> Result<Self, Error> {
-		Ok(match stdin {
-			Stdin::Prompt(prompt) => Self::Prompt(prompt),
-			Stdin::Exchange { prompt, exchange } => Self::Exchange {
-				prompt,
-				exchange,
-				ids: Ids::new()?,
-			},
-			Stdin::Thread { .. } => {
-				return Err(Error::Usage(
-					"a harness that holds a thread runs through its thread".into(),
-				));
-			}
-		})
-	}
-
-	/// Give the harness its prompt on `stdin`. An input that stays open is
-	/// returned and takes what `said` yields. Otherwise `said` closes here.
-	pub(super) fn start(self, mut stdin: ChildStdin, said: mpsc::Receiver<String>) -> Option<Input> {
-		match self {
-			Self::Exchange {
-				prompt,
-				exchange,
-				mut ids,
-			} => {
-				let id = ids.mint();
-				let mut input = Input::open(stdin, exchange, ids, said);
-				let lines = input.exchange.open(&id, &prompt);
-				input.write(lines);
-				Some(input)
-			}
-			Self::Prompt(prompt) => {
-				tokio::spawn(async move {
-					// best-effort: a harness that exits before reading its prompt reports
-					// that through its exit status, which the turn already classifies.
-					let _ = stdin.write_all(prompt.as_bytes()).await;
-				});
-				None
-			}
-		}
-	}
-}
-
-/// An input that stays open while its harness works.
-pub(super) struct Input {
-	exchange: Box<dyn Exchange>,
-	ids: Ids,
-	/// The lines a task writes to the harness, in order. Dropping this ends
-	/// the harness's input. Its batch budget also covers writes made in
-	/// response to a provider that keeps speaking without reading.
-	lines: Writer,
-	said: mpsc::Receiver<String>,
-}
-
-impl Input {
-	fn open(stdin: ChildStdin, exchange: Box<dyn Exchange>, ids: Ids, said: mpsc::Receiver<String>) -> Self {
-		Self {
-			exchange,
-			ids,
-			lines: writer(stdin),
-			said,
-		}
-	}
-
-	fn write(&mut self, lines: Vec<String>) {
-		self.lines.write(lines);
-	}
-
-	pub(super) fn failures(&self) -> Failures {
-		self.lines.failures()
-	}
-
-	pub(super) fn say(&mut self, text: &str) {
-		let id = self.ids.mint();
-		let lines = self.exchange.say(&id, text);
-		self.write(lines);
-	}
-
-	/// Read one line of the harness's output through the exchange.
-	pub(super) fn read(&mut self, harness: &dyn Harness, line: &str) -> Vec<Signal> {
-		self.exchange.read(harness, line)
-	}
-
-	/// Whether the harness was told, or was about to be told, something it
-	/// has not answered.
-	pub(super) fn owes(&self) -> bool {
-		!self.exchange.settled() || !self.said.is_empty()
-	}
-
-	/// Whether everything said is answered and nothing waits to be said.
-	/// Something that waits is said now, and the exchange decides whether
-	/// that leaves it owing an answer. Once this is true the caller drops the
-	/// input, which also refuses anything more from whoever holds the other
-	/// end of `said`.
-	pub(super) fn settled(&mut self) -> bool {
-		while self.exchange.settled() {
-			match self.said.try_recv() {
-				Ok(text) => self.say(&text),
-				Err(TryRecvError::Empty | TryRecvError::Disconnected) => return true,
-			}
-		}
-		false
 	}
 }
 
@@ -329,18 +202,6 @@ pub(super) fn writer(mut stdin: ChildStdin) -> Writer {
 		lines,
 		space: Arc::new(Semaphore::new(WRITE_BYTES)),
 		failed,
-	}
-}
-
-/// The next thing said to a harness whose input is open. It waits forever
-/// when the input is closed or nothing more can be said.
-pub(super) async fn next_said(input: &mut Option<Input>) -> String {
-	match input {
-		Some(input) => match input.said.recv().await {
-			Some(text) => text,
-			None => std::future::pending().await,
-		},
-		None => std::future::pending().await,
 	}
 }
 

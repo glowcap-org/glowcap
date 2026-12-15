@@ -125,14 +125,12 @@ Opening
 it follows the whole record in a modal that stacks, with one drawing for each
 form. A request and a linked object there cannot be pressed.
 
-The bot turns a harness's output into a transcript with no I/O. An adapter
-says what each line of its harness is, and one record, the same for every
-harness, gives each step its label, title, body, and status through the
-kind's own source. Claude Code's prose, reasoning, tool uses, results,
-checklist, and subagent steps are read, as are Pi's tool uses and results
-and the commands Codex runs with what they printed. Each recorded session
-sits beside the transcript it reads as. Codex's reasoning, file changes, and
-other tools are not read, because no recorded session holds them yet.
+The bot turns its agent's work into a transcript with no I/O. The bot's own
+adapter reports every harness's work as the same Agent Client Protocol
+updates, as [ADR-0078](../decisions/adr/ADR-0078-agent-threads.md) decides.
+One record, the same for every harness, gives each step its label, title,
+body, and status through the kind's own source. Pi's recorded sessions sit
+beside the transcripts they read as.
 
 The bot can post a line that carries links and rewrite it later. Its ledger
 keeps the line a turn posted when it began, and the one machine that sends a
@@ -162,17 +160,11 @@ The bot shows no typing notice, because a turn's card says how its work
 stands. It reads no command in a line, so every line is something said to
 the agent.
 
-A line its asker posts to the bot while their turn works steers that turn.
-A codec says whether its harness reads its prompt alone or reads messages,
-and the runner keeps a message reader's input open until it has answered
-everything said to it. The line joins the turn in the ledger before the
-harness is told, so a retry or a restart asks it again, and the record shows
-it as asked. Claude Code and Pi read messages, and Pi's record shows its
-reasoning and each tool use with its input and its end.
-
-A line with a file, a line from someone else, and a line to
-Codex, which reads its prompt alone, each wait for a turn of their own.
-Steering does not move the turn's deadline.
+A line its asker posts to the bot while their turn works steers that turn,
+with every agent. The line joins the turn in the ledger before the agent is
+told, so a retry or a restart asks it again, and the record shows it as
+asked. A line from someone else waits for a turn of its own. Steering does
+not move the turn's deadline.
 
 The person who asked can stop a direct turn from its card. A view's hold
 calls a control only when its access may interact and it asked for a hold
@@ -182,15 +174,10 @@ outcome. The bot ends the agent's processes the way its deadline does, the
 turn ends with no answer, and the record closes as stopped. The next message
 continues the same conversation with the agent.
 
-An operator chooses whether an agent loads what they installed in it. Pi
-loads its extensions, skills, and MCP servers on that choice, and Claude Code
-and Codex refuse it. An extension's question is dismissed as it arrives and
-kept in the record as a notice, and an extension's tool shows by its name
-with its input as data. A task Claude Code hands to a subagent is a
-`subagent` step that opens the subagent's own transcript, which holds its
-steps and the answer it gave. A task the subagent extension Pi ships hands
-on is a `task` step with the task and the answer, because Pi names none of
-the subagent's steps.
+An operator chooses whether an agent loads what they installed in it, and
+an extension's tool shows by its name with its input as data. A task an
+agent hands to a subagent is a `subagent` step that opens the subagent's own
+transcript, which holds the steps the agent reports and the answer it gave.
 
 A `full` agent can leave a command running past its turn. The bot runs it
 in its own process group under a pseudo-terminal, hosts its terminal, and
@@ -225,12 +212,12 @@ Each step is one commit with its own test, and none waits on another.
    the browser proof covers following, reading, and letting go.
 2. **A live run against its recording.** One live run of each harness
    matches the shape of its recorded session, so a harness that changed its
-   output fails a check before a reader sees it. The codec reads the
+   output fails a check before a reader sees it. The bot's tests read the
    recordings, and nothing compares them with a live run.
-3. **What Codex does not show.** Codex's reasoning, file changes, and other
-   tools become steps once a recorded session holds them. Recorded sessions
-   for the Agent Client Protocol adapters are step 1 of the
-   [agent threads plan](rooms-agent-threads.md).
+3. **Codex's reasoning and file changes, recorded.** The recordings of
+   Codex's adapter hold its opening, a refused turn, and a turn that runs a
+   command and takes a prompt sent while it works. One that holds its
+   reasoning and a file change proves how those steps read.
 4. **A command's size and end.** A running command's terminal takes a new
    size, and the agent is woken when a command it left running ends.
 

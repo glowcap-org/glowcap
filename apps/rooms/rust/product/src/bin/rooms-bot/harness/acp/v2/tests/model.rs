@@ -48,10 +48,10 @@ fn a_model_the_session_cannot_run_is_refused_before_the_prompt() {
 	);
 	assert_eq!(
 		signals[2..],
-		[Signal::Failure(
-			FailureKind::Declined,
-			"the adapter offers no model named huge".into()
-		)]
+		[
+			Signal::Thread(Change::Commands(Vec::new())),
+			Signal::Failure(FailureKind::Declined, "the adapter offers no model named huge".into())
+		]
 	);
 	assert_eq!(lines, Vec::<Value>::new());
 	assert!(run.client.settled());
@@ -63,7 +63,8 @@ fn a_model_the_session_cannot_run_is_refused_before_the_prompt() {
 		signals,
 		[
 			Signal::Session(SESSION.into()),
-			Signal::Thread(rooms_application::agents::thread::Change::Settings(Vec::new())),
+			Signal::Thread(Change::Settings(Vec::new())),
+			Signal::Thread(Change::Commands(Vec::new())),
 			Signal::Failure(FailureKind::Declined, "the adapter's model setting has no id".into())
 		],
 		"a setting the bot cannot name never leaves the run on another model"

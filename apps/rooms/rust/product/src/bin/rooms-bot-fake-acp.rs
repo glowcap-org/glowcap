@@ -27,6 +27,9 @@
 //! - `ask-color:` asks a question with the choices `red` and `blue`, and
 //!   `ask-name:` asks one that takes free text. Each answers with the action
 //!   and what was given, as `accept red` or `decline`.
+//! - `ask-form:` asks a form of two fields, the choice `a_color` and the
+//!   written `b_name`, and answers with the action and the content's JSON,
+//!   as `accept {"a_color":"red","b_name":"v1"}`.
 //! - `tour:<text>` plays the whole turn the `tour` module scripts, one beat
 //!   at a time, and ends its answer with the text.
 //!
@@ -57,7 +60,9 @@
 //! A `current-model-only` file withdraws the other model from the menu
 //! when `steps-then-wait:` resumes.
 //!
-//! It offers a system prompt and prompt delivery's `steer`. It echoes each
+//! It offers a system prompt, appended or in place of its own, and prompt
+//! delivery's `steer`. An opening that asks for a `mode` setting opens in
+//! that mode and reports it among its settings. It echoes each
 //! prompt as a `user_message`, reports a resumed session's state before
 //! answering the resume, refuses any other delivery as invalid params, and
 //! answers a steer only after the work it joined ends. State lives in the working directory: `runs.log` gains a line per
@@ -68,6 +73,8 @@
 //! `prompt.txt` holds the last prompt's text, `prompts.log` gains a line per
 //! prompt, and `continued.txt` says whether that prompt continued a session
 //! an earlier prompt or run had.
+#[path = "rooms-bot-fake/asking.rs"]
+mod asking;
 #[path = "rooms-bot-fake/directives.rs"]
 mod directives;
 #[path = "rooms-bot-fake/tour.rs"]
@@ -120,6 +127,7 @@ fn main() {
 		late: Vec::new(),
 		asking: false,
 		model: "small".into(),
+		mode: None,
 		prompts: 0,
 	};
 	loop {
@@ -163,6 +171,8 @@ struct Agent {
 	asking: bool,
 	/// The value of the session's `model` setting.
 	model: String,
+	/// The `mode` the opening asked for, when it asked for one.
+	mode: Option<String>,
 	/// How many prompts the open session has taken.
 	prompts: usize,
 }
@@ -182,7 +192,8 @@ impl Agent {
 				&id,
 				json!({"protocolVersion": 2, "info": {"name": "fake-acp", "version": "1"},
 					"_meta": {"rooms.glowcap.dev:workOrigins": true},
-					"capabilities": {"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}}}),
+					"capabilities": {"session": {"systemPrompt": {"mode": {"override": {}}}, "mcp": {"stdio": {}},
+						"prompt": {"delivery": {"steer": {}}}}}}),
 			),
 			Some("session/new") => {
 				self.session = format!("fa4e0000-0000-4000-8000-{:012x}", self.run);
@@ -359,9 +370,17 @@ impl Agent {
 			"ask-read:" => self.ask_permission("read", &format!("Read {text}"), &text, message_id),
 			"ask-color:" => {
 				let color = json!({"type": "string", "enum": ["red", "blue"]});
-				self.ask_question("Which color?", color, message_id);
+				self.ask_question("Which color?", json!({"answer": color}), message_id);
 			}
-			"ask-name:" => self.ask_question("Name the release", json!({"type": "string"}), message_id),
+			"ask-name:" => {
+				let name = json!({"type": "string"});
+				self.ask_question("Name the release", json!({"answer": name}), message_id);
+			}
+			"ask-form:" => {
+				let fields = json!({"a_color": {"type": "string", "description": "Which color?", "enum": ["red", "blue"]},
+					"b_name": {"type": "string", "description": "Name the release"}});
+				self.ask_question("Describe the release", fields, message_id);
+			}
 			"tour:" => {
 				let tag = self.name("t");
 				self.waiting = Some(Release::Tour(tour::tour(&tag, &text).into(), Instant::now()));
@@ -402,62 +421,11 @@ impl Agent {
 			.and_then(Value::as_str)
 			.unwrap_or_default();
 		write(&self.dir.join("settings.txt"), system);
-	}
-
-	fn ask_permission(&mut self, kind: &str, title: &str, path: &str, message_id: &str) {
-		self.asking = true;
-		let tool_call_id = self.name("t");
-		send(
-			&json!({"jsonrpc": "2.0", "id": "ask", "method": "session/request_permission", "params": {
-				"sessionId": self.session,
-				"title": title,
-				"_meta": {"rooms.glowcap.dev:userMessageId": message_id},
-				"subject": {"type": "tool_call", "toolCall": {
-					"toolCallId": tool_call_id, "kind": kind, "locations": [{"path": path}]
-				}},
-				"options": [
-					{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
-					{"optionId": "always", "name": "Always allow", "kind": "allow_always"},
-					{"optionId": "no", "name": "Reject", "kind": "reject_once"},
-				],
-			}}),
-		);
-	}
-
-	fn ask_question(&mut self, message: &str, field: Value, message_id: &str) {
-		self.asking = true;
-		send(
-			&json!({"jsonrpc": "2.0", "id": "ask", "method": "elicitation/create", "params": {
-				"sessionId": self.session,
-				"mode": "form",
-				"message": message,
-				"_meta": {"rooms.glowcap.dev:userMessageId": message_id},
-				"requestedSchema": {"type": "object", "properties": {"answer": field}, "required": ["answer"]},
-			}}),
-		);
-	}
-
-	/// The bot's answer to the request the agent made, which ends the work
-	/// that waited on it.
-	fn answered(&mut self, message: &Value) {
-		let result = &message["result"];
-		let said = if let Some(outcome) = result.pointer("/outcome/outcome").and_then(Value::as_str) {
-			match result.pointer("/outcome/optionId").and_then(Value::as_str) {
-				Some(option) => format!("{outcome} {option}"),
-				None => outcome.to_owned(),
-			}
-		} else if let Some(action) = result["action"].as_str() {
-			match result.pointer("/content/answer").and_then(Value::as_str) {
-				Some(given) => format!("{action} {given}"),
-				None => action.to_owned(),
-			}
-		} else {
-			format!("error {}", message["error"]["code"])
-		};
-		append(&self.dir.join("answers.log"), &said);
-		if std::mem::take(&mut self.asking) {
-			self.answer(&said);
-		}
+		let asked = params["configOptions"].as_array().into_iter().flatten();
+		self.mode = asked
+			.filter(|option| option["configId"] == "mode")
+			.find_map(|option| option["value"].as_str())
+			.map(str::to_owned);
 	}
 
 	fn poll(&mut self) {
@@ -514,8 +482,17 @@ impl Agent {
 
 	/// The session's settings.
 	fn options(&self) -> Value {
-		json!([{"configId": "model", "name": "Model", "category": "model", "type": "select", "currentValue": self.model, "options": [
-			{"value": "small", "name": "Small"}, {"value": "large", "name": "Large"}]}])
+		let mut options = vec![
+			json!({"configId": "model", "name": "Model", "category": "model", "type": "select", "currentValue": self.model, "options": [
+			{"value": "small", "name": "Small"}, {"value": "large", "name": "Large"}]}),
+		];
+		if let Some(mode) = &self.mode {
+			options.push(
+				json!({"configId": "mode", "name": "Mode", "category": "mode", "type": "select",
+				"currentValue": mode, "options": [{"value": mode, "name": mode}]}),
+			);
+		}
+		Value::Array(options)
 	}
 
 	/// A prompt inserted as `message`, echoed to the client.

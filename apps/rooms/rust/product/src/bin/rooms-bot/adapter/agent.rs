@@ -3,25 +3,60 @@
 //! gives each session its system prompt, a prompt steers work under way by
 //! prompt delivery's `steer`, and an error names its class by the error
 //! classification proposal. Work names the prompt it came from, as a shared
-//! session asks (`work_origins`). The agent holds one session, keeps the
+//! session asks (`work_origins`), by the rule [`origins`] keeps for every
+//! plug. A plug that hands the harness its MCP servers offers stdio
+//! servers too. The agent holds one session, keeps the
 //! protocol's state for it, and hands each request to its plug. It does no
 //! I/O: it answers each line with the lines to write and the harness to
 //! start.
-use super::plug::{Event, Open, Out, Plug, Start, Stop};
+mod events;
+mod origins;
+
+use super::plug::{Event, Open, Out, Plug, Start, Stop, System, SystemMode};
 use crate::bot::harness::{
 	Skipped,
 	acp::{
 		answer_delivery,
+		bounds::{MAX_HELD_BYTES, MAX_HELD_LINES},
+		handshake::VERSION,
 		rpc::{self, Message, Refusal},
 		work_origins,
 	},
 	lines::{self, str_at},
 };
+use origins::Origins;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-/// The protocol version the agent speaks.
-const VERSION: u64 = 2;
+/// Why an opening fails when the plug reports past what [`Held`] keeps.
+const TOO_MUCH_BEFORE_OPENING: &str = "the harness reported too much before its session opened";
+
+/// What the plug reports before the session opens, in order, held to the
+/// bounds the relay holds an adapter's lines to.
+#[derive(Default)]
+struct Held {
+	events: Vec<Event>,
+	/// The bytes of the harness's lines the events came from.
+	bytes: usize,
+}
+
+impl Held {
+	/// Whether `event` waits for the session to open, which every event
+	/// but the opening's own outcome does.
+	fn holds(event: &Event) -> bool {
+		!matches!(event, Event::Opened { .. } | Event::NotOpened(_))
+	}
+
+	/// Hold `event`, or refuse it with [`TOO_MUCH_BEFORE_OPENING`] when it
+	/// would pass a bound.
+	fn hold(&mut self, event: Event) -> Result<(), &'static str> {
+		if self.bytes > MAX_HELD_BYTES || self.events.len() >= MAX_HELD_LINES {
+			return Err(TOO_MUCH_BEFORE_OPENING);
+		}
+		self.events.push(event);
+		Ok(())
+	}
+}
 
 pub struct Agent<P> {
 	plug: P,
@@ -37,11 +72,12 @@ pub struct Agent<P> {
 	/// The plug's key for each request the agent asked the client, by the
 	/// request's id.
 	asks: BTreeMap<u64, String>,
-	/// The message of the prompt the harness last drew into the work under
-	/// way, which every work update and question carries as its origin. The
-	/// harness runs one piece of work at a time, so work that begins with no
-	/// prompt names no origin until a prompt joins it.
-	origin: Option<String>,
+	/// The prompt each piece of work came from, which every work update and
+	/// question carries as its origin.
+	origins: Origins,
+	/// The `capabilities` the client's `initialize` named, which a plug may
+	/// hand its harness.
+	client: Value,
 	answer_receipts: bool,
 }
 
@@ -62,7 +98,7 @@ enum Stage {
 	Opening {
 		id: Value,
 		resume: Option<String>,
-		held: Vec<Event>,
+		held: Held,
 	},
 	/// The session is open, and the harness is working or not. While the
 	/// client's request `closing` waits, the work stops and every prompt
@@ -72,10 +108,10 @@ enum Stage {
 		working: bool,
 		closing: Option<Value>,
 	},
-	/// The client closed the session.
+	/// The client closed the session, or it did not open.
 	Closed,
-	/// The harness exited, for the reason every later request is refused
-	/// with.
+	/// The harness exited, for the reason a request the agent reads after it
+	/// is refused with.
 	Exited(Refusal),
 }
 
@@ -101,13 +137,31 @@ impl<P: Plug> Agent<P> {
 			prompts: BTreeMap::new(),
 			sets: BTreeMap::new(),
 			asks: BTreeMap::new(),
-			origin: None,
+			origins: Origins::default(),
+			client: json!({}),
 			answer_receipts: false,
 		}
 	}
 
 	pub fn answer_receipts(&self) -> bool {
 		self.answer_receipts
+	}
+
+	/// Whether the session is over: the client closed it, it did not open, or
+	/// its harness exited. The adapter serves one session, so its process
+	/// ends once the session is over and no harness runs. Before the harness
+	/// starts, the session is not over.
+	pub fn over(&self) -> bool {
+		matches!(self.stage, Stage::Closed | Stage::Exited(_))
+	}
+
+	/// The reason the harness is gone, when it exited or failed to start
+	/// and the client had not closed the session.
+	pub fn ended(&self) -> Option<&Refusal> {
+		match &self.stage {
+			Stage::Exited(refusal) => Some(refusal),
+			_ => None,
+		}
 	}
 
 	/// One line the client wrote.
@@ -149,6 +203,11 @@ impl<P: Plug> Agent<P> {
 	pub fn harness(&mut self, line: &str) -> Turned {
 		let mut turned = Turned::default();
 		let out = self.plug.read(line);
+		if let Stage::Opening { held, .. } = &mut self.stage
+			&& out.events.iter().any(Held::holds)
+		{
+			held.bytes = held.bytes.saturating_add(line.len());
+		}
 		self.absorb(out, &mut turned);
 		turned
 	}
@@ -171,7 +230,7 @@ impl<P: Plug> Agent<P> {
 
 	/// The harness is gone for `refusal`: it did not start, or it exited.
 	/// Work under way fails with it, or ends cancelled when the session was
-	/// closing, and every later request for the session is refused with it.
+	/// closing, and the session is [over](Self::over).
 	pub fn failed(&mut self, refusal: Refusal) -> Turned {
 		let mut turned = Turned::default();
 		self.withdraw(false, &mut turned);
@@ -259,7 +318,8 @@ impl<P: Plug> Agent<P> {
 
 	/// Agree on the protocol version: the agent's, when the client speaks it
 	/// or a later one. What the agent offers is sessions that take the
-	/// client's system prompt and prompts that steer work under way.
+	/// client's system prompt, appended to the harness's own instructions or
+	/// in place of them, and prompts that steer work under way.
 	fn initialize(&mut self, id: Value, params: &Value, turned: &mut Turned) {
 		let Some(requested) = params.get("protocolVersion").and_then(Value::as_u64) else {
 			return refuse(
@@ -279,11 +339,16 @@ impl<P: Plug> Agent<P> {
 			return;
 		}
 		self.stage = Stage::Ready;
+		self.client = params.get("capabilities").cloned().unwrap_or_else(|| json!({}));
 		let mut result = json!({
 			"protocolVersion": VERSION,
 			"info": {"name": format!("rooms-bot adapter {}", self.name), "version": env!("CARGO_PKG_VERSION")},
-			"capabilities": {"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}},
+			"capabilities": {"session": {"systemPrompt": {"mode": {"override": {}}},
+				"prompt": {"delivery": {"steer": {}}}}},
 		});
+		if self.plug.relays_servers() {
+			result["capabilities"]["session"]["mcp"] = json!({"stdio": {}});
+		}
 		work_origins::offer(&mut result);
 		self.answer_receipts = answer_delivery::offered(params);
 		if self.answer_receipts {
@@ -365,21 +430,29 @@ impl<P: Plug> Agent<P> {
 		}
 	}
 
-	/// Start the harness for the session the client asked for. The agent
-	/// appends the system prompt to the harness's own instructions, and a
-	/// resumed session names the one to continue.
+	/// Start the harness for the session the client asked for. The plug
+	/// gives the harness the system prompt in the mode asked, and a resumed
+	/// session names the one to continue.
 	fn open(&mut self, id: Value, method: &str, params: &Value, turned: &mut Turned) {
 		let Some(cwd) = str_at(params, "/cwd") else {
 			return refuse(turned, &id, rpc::INVALID_PARAMS, "a session needs its cwd");
 		};
 		let system = match params.get("systemPrompt") {
 			None | Some(Value::Null) => None,
-			Some(system) if str_at(system, "/mode") == Some("append") => {
+			Some(system) => {
+				let mode = match str_at(system, "/mode") {
+					Some("append") => SystemMode::Append,
+					Some("override") => SystemMode::Override,
+					_ => {
+						let detail = "a system prompt's mode is append or override";
+						return refuse(turned, &id, rpc::INVALID_PARAMS, detail);
+					}
+				};
 				let blocks = system.get("content").and_then(Value::as_array);
-				Some(lines::texts(blocks.into_iter().flatten()))
-			}
-			Some(_) => {
-				return refuse(turned, &id, rpc::INVALID_PARAMS, "the adapter appends a system prompt");
+				Some(System {
+					text: lines::texts(blocks.into_iter().flatten()),
+					mode,
+				})
 			}
 		};
 		let resume = match (method, str_at(params, "/sessionId")) {
@@ -389,10 +462,17 @@ impl<P: Plug> Agent<P> {
 			("session/resume", Some(session)) => Some(session.to_owned()),
 			_ => None,
 		};
+		let servers = match params.get("mcpServers") {
+			None | Some(Value::Null) => json!([]),
+			Some(servers @ Value::Array(_)) => servers.clone(),
+			Some(_) => return refuse(turned, &id, rpc::INVALID_PARAMS, "a session's mcpServers is a list"),
+		};
 		let open = Open {
 			cwd: cwd.into(),
 			system,
 			resume: resume.clone(),
+			servers,
+			client: self.client.clone(),
 		};
 		match self.plug.start(&open) {
 			Err(refusal) => turned.client.push(rpc::refused(&id, &refusal)),
@@ -401,7 +481,7 @@ impl<P: Plug> Agent<P> {
 				self.stage = Stage::Opening {
 					id,
 					resume,
-					held: Vec::new(),
+					held: Held::default(),
 				};
 			}
 		}
@@ -451,160 +531,6 @@ impl<P: Plug> Agent<P> {
 			self.event(event, turned);
 		}
 		self.settle(turned);
-	}
-
-	fn event(&mut self, event: Event, turned: &mut Turned) {
-		if let Stage::Opening { held, .. } = &mut self.stage
-			&& !matches!(event, Event::Opened { .. } | Event::NotOpened(_))
-		{
-			held.push(event);
-			return;
-		}
-		match event {
-			Event::Opened { session, options } => self.opened(session, options, turned),
-			Event::NotOpened(refusal) => {
-				if let Stage::Opening { id, .. } = std::mem::replace(&mut self.stage, Stage::Closed) {
-					turned.client.push(rpc::refused(&id, &refusal));
-					turned.closed = true;
-				}
-			}
-			Event::Options(options) => {
-				self.update(
-					json!({"sessionUpdate": "config_option_update", "configOptions": options}),
-					turned,
-				);
-			}
-			Event::Update(mut update) => {
-				if let Some(origin) = &self.origin {
-					work_origins::name(&mut update, origin);
-				}
-				self.update(update, turned);
-			}
-			Event::Taken(token) => {
-				let Some(prompt) = self.prompts.remove(&token) else {
-					return;
-				};
-				let message = format!("u{token}");
-				let echo = json!({"sessionUpdate": "user_message", "messageId": message, "content": prompt.content});
-				self.update(echo, turned);
-				turned
-					.client
-					.push(rpc::result(&prompt.id, json!({"messageId": message})));
-				self.origin = Some(message);
-				self.working(turned);
-			}
-			Event::Refused(token, refusal) => {
-				if let Some(prompt) = self.prompts.remove(&token) {
-					turned.client.push(rpc::refused(&prompt.id, &refusal));
-				}
-			}
-			Event::Working => self.working(turned),
-			Event::Idle(stop) => self.idle(stop, turned),
-			Event::Ask { key, method, params } => self.ask(key, method, params, turned),
-			Event::Settled(token, outcome) => {
-				let Some(id) = self.sets.remove(&token) else {
-					return;
-				};
-				turned.client.push(match outcome {
-					Ok(options) => rpc::result(&id, json!({"configOptions": options})),
-					Err(refusal) => rpc::refused(&id, &refusal),
-				});
-			}
-		}
-	}
-
-	/// The session opened. A resumed session reports that it is idle before
-	/// the answer, and what waited is sent after it.
-	fn opened(&mut self, session: String, options: Value, turned: &mut Turned) {
-		let Stage::Opening { id, resume, held } = std::mem::replace(&mut self.stage, Stage::Closed) else {
-			return;
-		};
-		if resume.as_ref().is_some_and(|asked| asked != &session) {
-			// Only a confirmed missing session invalidates the saved ID.
-			refuse(
-				turned,
-				&id,
-				rpc::INTERNAL_ERROR,
-				"the harness opened a different session",
-			);
-			turned.closed = true;
-			return;
-		}
-		self.stage = Stage::Open {
-			session: session.clone(),
-			working: false,
-			closing: None,
-		};
-		let mut answer = json!({"configOptions": options});
-		if resume.is_some() {
-			self.update(json!({"sessionUpdate": "state_update", "state": "idle"}), turned);
-		} else {
-			answer["sessionId"] = Value::String(session);
-		}
-		turned.client.push(rpc::result(&id, answer));
-		for event in held {
-			self.event(event, turned);
-		}
-	}
-
-	fn working(&mut self, turned: &mut Turned) {
-		if let Stage::Open {
-			working: working @ false,
-			..
-		} = &mut self.stage
-		{
-			*working = true;
-			self.update(json!({"sessionUpdate": "state_update", "state": "running"}), turned);
-		}
-	}
-
-	/// The work ended.
-	fn idle(&mut self, stop: Stop, turned: &mut Turned) {
-		let Stage::Open {
-			working: working @ true,
-			..
-		} = &mut self.stage
-		else {
-			return;
-		};
-		*working = false;
-		self.origin = None;
-		let mut update = json!({"sessionUpdate": "state_update", "state": "idle"});
-		match stop {
-			Stop::EndTurn => update["stopReason"] = json!("end_turn"),
-			Stop::Cancelled => update["stopReason"] = json!("cancelled"),
-			Stop::Failed(refusal) => {
-				update["stopReason"] = json!("error");
-				update["error"] = refusal.error();
-			}
-		}
-		self.update(update, turned);
-	}
-
-	/// Ask the client for the harness. Once the session is closing, the
-	/// harness hears the question declined at once, so its work can stop.
-	fn ask(&mut self, key: String, method: &str, mut params: Value, turned: &mut Turned) {
-		let Stage::Open {
-			session, closing: None, ..
-		} = &self.stage
-		else {
-			let out = self.plug.answer(&key, None);
-			return self.absorb(out, turned);
-		};
-		params["sessionId"] = Value::String(session.clone());
-		if let Some(origin) = &self.origin {
-			work_origins::name(&mut params, origin);
-		}
-		let id = self.give();
-		self.asks.insert(id, key);
-		turned.client.push(rpc::request(id, method, params));
-	}
-
-	fn update(&mut self, update: Value, turned: &mut Turned) {
-		if let Stage::Open { session, .. } = &self.stage {
-			let params = json!({"sessionId": session, "update": update});
-			turned.client.push(rpc::notification("session/update", params));
-		}
 	}
 
 	/// Whether a request names the open session.

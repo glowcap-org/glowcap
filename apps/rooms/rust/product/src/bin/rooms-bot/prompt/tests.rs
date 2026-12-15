@@ -166,11 +166,38 @@ fn the_commands_the_prompt_names_are_the_verbs_the_bot_has() {
 		scheduled_check_ins: true,
 		instructions: None,
 	});
-	assert!(
-		!safe.contains("background"),
-		"a safe bot's agent is shown a command it is refused"
-	);
+	use crate::bot::act::Verb;
+	for verb in [Verb::Background, Verb::Backgrounds, Verb::StopBackground].map(Verb::name) {
+		assert!(
+			!safe.contains(&format!("apps rooms bot {verb}")),
+			"a safe bot's agent is shown {verb}, which it is refused"
+		);
+	}
 	assert!(safe.contains("Cancel a reminder or task here.\n\nIf a command printed nothing"));
+}
+
+/// Every bot's agent is told that its final message ends the turn, and to
+/// leave later work to the Rooms commands rather than its harness's own.
+#[test]
+fn the_agent_is_told_its_final_message_ends_the_turn() {
+	let told = "Your final message ends the turn, and nothing you write after it reaches anyone. For work that \
+		outlives the turn or starts later, use the Rooms commands below instead of your harness's own background \
+		tasks and timers.\n";
+	let conversation = ConversationId::new("c-9");
+	for permission in [Permission::Full, Permission::Safe] {
+		let text = system(&Facts {
+			config: &Config {
+				permission,
+				..config("/g")
+			},
+			home: Path::new("/b/home"),
+			conversation: &conversation,
+			kind: Kind::Room,
+			scheduled_check_ins: true,
+			instructions: None,
+		});
+		assert!(text.contains(told), "{permission:?}: {text}");
+	}
 }
 
 #[test]

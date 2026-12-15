@@ -178,6 +178,7 @@ fn the_threads_own_updates_and_the_askers_words_yield_nothing() {
 		"replay_complete",
 		"available_commands_update",
 		"config_option_update",
+		"cursor_update",
 		"session_info_update",
 		"usage_update",
 	] {

@@ -8,13 +8,17 @@
 // one place a reader is told the grammar.
 //
 // The formatting chords are pure functions of the text and the selection, so
-// they are pinned here too, without a textarea.
+// they are pinned here too, without a textarea. So is the row of keys under an
+// empty field, whose slash stands only where a slash lists commands.
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { RichText } from "../web/ui/panes/RichText.tsx";
 import { readRichText } from "../web/ui/markdown.ts";
-import { writingExamples } from "../lib/text/writing.ts";
+import { composerHint, writingExamples } from "../lib/text/writing.ts";
+import { liveMessageAgent } from "../lib/text/live_opened.ts";
+import { slashListsCommands } from "../web/ui/complete.ts";
+import { listedCommands } from "../web/ui/live/thread/commands.ts";
 import { keyLabel, markerFor, wrapSelection } from "../web/ui/composer/keys.ts";
 import { assertEquals } from "./assert.ts";
 import "./support/browser_application.ts";
@@ -100,4 +104,25 @@ Deno.test("the hint spells the command key for the machine it is on", () => {
 	assertEquals(keyLabel("mod+B", false), "Ctrl+B");
 	assertEquals(keyLabel("mod", true), "⌘");
 	assertEquals(keyLabel("Enter", true), "Enter");
+});
+
+Deno.test("the slash shows in the hint row and the placeholder only where a slash lists commands", () => {
+	const offered = listedCommands([{ name: "plan", description: "Plan the work" }]);
+	const fields = [
+		{ field: "a room's own field", directory: false, agentCommands: null, slash: true },
+		{ field: "a directory conversation", directory: true, agentCommands: null, slash: true },
+		{ field: "an agent's session with commands", directory: false, agentCommands: offered, slash: true },
+		{ field: "an agent's session with none", directory: false, agentCommands: [], slash: false },
+	];
+	for (const { field, directory, agentCommands, slash } of fields) {
+		const commands = slashListsCommands(agentCommands);
+		const keys = composerHint(directory, commands).map((item) => item.key);
+		assertEquals(keys.includes("/"), slash, field);
+		assertEquals(
+			keys.filter((key) => key !== "/"),
+			directory ? ["Enter"] : ["Enter", "Shift+Enter", "mod+B", "mod+I"],
+			field,
+		);
+		if (agentCommands != null) assertEquals(liveMessageAgent("ada", commands).includes("/"), slash, field);
+	}
 });

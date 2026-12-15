@@ -1,4 +1,5 @@
 use super::{Client, Exchanged, Session, lines, run, work_origins};
+use crate::bot::harness::acp::bounds::Held;
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 
@@ -41,17 +42,11 @@ pub(super) struct Open {
 /// answers it, so an older one is past echoing.
 const MAX_ABANDONED: usize = 32;
 
-/// Updates after a candidate echo can include the whole answer before the
-/// adapter acknowledges insertion. Bound the raw bytes and the line count.
-const MAX_DEFERRED_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
-const MAX_DEFERRED_LINES: usize = 4096;
-
 #[derive(Default)]
 struct Deferred {
-	lines: Vec<String>,
+	lines: Held,
 	echoes: BTreeSet<String>,
 	requests: BTreeSet<String>,
-	bytes: usize,
 }
 
 impl Open {
@@ -140,7 +135,7 @@ impl Open {
 
 	/// Hold the updates and requests after an unconfirmed echo. An insertion
 	/// response and unrelated RPC replies can still pass through.
-	pub(super) fn defer_audience(&mut self, line: &str, frame: &Value) -> Result<bool, ()> {
+	pub(super) fn defer_audience(&mut self, line: &str, frame: &Value) -> Result<bool, &'static str> {
 		let method = frame.get("method").and_then(Value::as_str);
 		let echo = match method {
 			Some("session/update")
@@ -188,12 +183,7 @@ impl Open {
 				})) {
 			return Ok(false);
 		}
-		let bytes = self.deferred.bytes.saturating_add(line.len());
-		if bytes > MAX_DEFERRED_BYTES || self.deferred.lines.len() >= MAX_DEFERRED_LINES {
-			return Err(());
-		}
-		self.deferred.bytes = bytes;
-		self.deferred.lines.push(line.to_owned());
+		self.deferred.lines.hold(line)?;
 		if matches!(method, Some("session/request_permission" | "elicitation/create"))
 			&& let Some(id) = frame.get("id")
 		{
@@ -216,7 +206,7 @@ impl Open {
 	}
 
 	pub(super) fn deferred(&mut self) -> Vec<String> {
-		std::mem::take(&mut self.deferred).lines
+		std::mem::take(&mut self.deferred).lines.take()
 	}
 
 	/// The work under way ended, with every message echoed into it. A prompt

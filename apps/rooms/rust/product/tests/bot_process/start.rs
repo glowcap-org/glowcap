@@ -18,7 +18,7 @@ fn serve_refuses_an_agent_that_is_not_installed_before_storing_anything() {
 	// The same shape `session access` prints, retry advice included.
 	assert_eq!(refused["error"]["retry"], "after-request-change", "{refused}");
 	let message = refused["error"]["message"].as_str().unwrap();
-	assert!(message.contains("--harness claude runs claude"), "{message}");
+	assert!(message.contains("--harness claude runs claude-agent-acp"), "{message}");
 	assert!(
 		!rig.dir.join("config.json").exists(),
 		"a refused serve stored its settings"

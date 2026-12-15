@@ -355,6 +355,13 @@ export function completeCandidates(
 	});
 }
 
+/** Whether a slash in a field lists commands. A conversation's own field lists
+ * its room's or its directory's, and a field that writes to an agent's session
+ * lists the agent's, when it offers some. */
+export function slashListsCommands(agentCommands: readonly ListedCommand[] | null): boolean {
+	return agentCommands == null || agentCommands.length > 0;
+}
+
 /** The completion list under this caret, or none while the token is dismissed. */
 export function composerCandidates(
 	trigger: Trigger | null,

@@ -1,6 +1,5 @@
 //! Recorded harness sessions, read the way a turn reads them and into a
-//! record. A Pi recording reads through the bot's own adapter and its client,
-//! and every other through its harness's reading. Each recording has a transcript beside it, and one for each
+//! record: through the bot's own adapter and its client. Each recording has a transcript beside it, and one for each
 //! subagent's transcript opened under it, so a change to how a reader sees a
 //! turn shows as a change to a file a person reads. Set
 //! `GLOWCAP_ROOMS_BOT_BLESS` to write the files from the code.
@@ -14,7 +13,7 @@ use std::{
 const DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bot_harness");
 
 /// The harnesses whose recordings each have a transcript.
-const HARNESSES: [&str; 3] = ["claude", "codex", "pi"];
+const HARNESSES: [&str; 1] = ["pi"];
 
 struct Session {
 	harness: &'static str,
@@ -48,29 +47,6 @@ macro_rules! session {
 }
 
 const SESSIONS: &[Session] = &[
-	session!("claude", "denied", "List the root directory."),
-	session!("claude", "denied-settings", "Write a project settings file."),
-	session!("claude", "fail-auth", "Say pong."),
-	session!("claude", "fail-model", "Say pong."),
-	session!("claude", "fail-resume", "Say pong."),
-	session!("claude", "first", "Say pong and remember a word."),
-	session!("claude", "home-dotdot", "Write a note outside the home."),
-	session!("claude", "home", "Write a note in the home and one outside it."),
-	session!("claude", "steered", "Wait four seconds, then say finished."),
-	session!(
-		"claude",
-		"subagent",
-		"Make a file, edit it, run a command that fails, and have a subagent read it back."
-	),
-	session!("claude", "resume", "What was the word?"),
-	session!("codex", "denied", "Write a file in the workspace and one outside it."),
-	session!("codex", "fail-credits", "Say pong."),
-	session!("codex", "fail-model", "Say pong."),
-	session!("codex", "first", "Say pong and remember a word."),
-	session!("codex", "full", "Write hello to a file, read it back, and say done."),
-	session!("codex", "killed", "Run sleep 417.", Some(Ending::Stopped)),
-	session!("codex", "new-thread", "Hello."),
-	session!("codex", "resume", "What was the word?"),
 	session!("pi", "denied", "Run a command, then say done."),
 	session!("pi", "extension", "/ask"),
 	session!("pi", "fail-endpoint", "Say pong."),
@@ -101,12 +77,7 @@ fn transcripts(session: &Session) -> (Transcript, BTreeMap<u32, Transcript>) {
 			match signal {
 				Signal::Step(step) => record.step(step, adapter.text_is_delta(), at),
 				Signal::Failure(..) | Signal::ResumeMissing { .. } => ending = Ending::Failed,
-				Signal::Session(_)
-				| Signal::Final(_)
-				| Signal::Taken(_)
-				| Signal::Answered(_)
-				| Signal::Thread(_)
-				| Signal::SetAnswer { .. } => {}
+				Signal::Session(_) | Signal::Final(_) | Signal::Thread(_) | Signal::SetAnswer { .. } => {}
 			}
 		}
 	}
@@ -119,9 +90,6 @@ fn transcripts(session: &Session) -> (Transcript, BTreeMap<u32, Transcript>) {
 
 /// The signals of each recorded line, as a turn reads them.
 fn read(session: &Session, adapter: &dyn harness::Harness) -> Vec<Vec<Signal>> {
-	if session.harness != "pi" {
-		return session.lines.lines().map(|line| adapter.read(line)).collect();
-	}
 	let turn = Turn {
 		prompt: session.asked,
 		system: "be brief",
@@ -133,9 +101,10 @@ fn read(session: &Session, adapter: &dyn harness::Harness) -> Vec<Vec<Signal>> {
 		model: None,
 		permission: Permission::Full,
 		extensions: Extensions::None,
+		check_in: false,
 	};
 	let Stdin::Thread { prompt, mut thread } = adapter.invocation(&turn).stdin else {
-		panic!("a Pi turn holds a thread");
+		panic!("a turn holds a thread");
 	};
 	crate::bot::adapter::replay::replay(thread.as_mut(), &prompt, session.lines)
 }

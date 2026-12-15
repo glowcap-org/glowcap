@@ -5,6 +5,7 @@ use crate::bot::harness::{
 	Act, Edit, Step, Tool,
 	acp::run::testing::{self, OLD, Run, SESSION, from, setup},
 };
+use rooms_application::agents::thread::Change;
 
 impl Run {
 	fn state(&mut self, state: &str) -> (Vec<Signal>, Vec<Value>) {
@@ -84,7 +85,14 @@ fn a_fresh_run_starts_opens_prompts_and_settles_when_its_work_ends() {
 			"systemPrompt": {"mode": "append", "content": [{"type": "text", "text": "Be brief."}]}})
 	);
 	let (signals, lines) = run.respond(1, json!({"sessionId": SESSION}));
-	assert_eq!(signals, [Signal::Session(SESSION.into())]);
+	assert_eq!(
+		signals,
+		[
+			Signal::Session(SESSION.into()),
+			Signal::Thread(Change::Commands(Vec::new()))
+		],
+		"an answer that names no commands offers none"
+	);
 	assert_eq!(
 		lines[0]["params"],
 		json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "hello"}]})
@@ -188,7 +196,7 @@ fn an_adapter_that_speaks_version_one_or_offers_no_sessions_or_system_prompt_is_
 		signals,
 		[Signal::Failure(
 			FailureKind::Declined,
-			"the adapter offers no sessions".into()
+			super::handshake::NO_SESSIONS.into()
 		)]
 	);
 
@@ -211,7 +219,13 @@ fn a_stored_session_is_resumed_without_replay_and_a_failed_resume_names_nothing_
 	let (signals, _) = run.ended("end_turn");
 	assert_eq!(signals, [], "a resume's snapshot describes no work of this run");
 	let (signals, lines) = run.respond(1, json!({}));
-	assert_eq!(signals, [Signal::Session(OLD.into())]);
+	assert_eq!(
+		signals,
+		[
+			Signal::Session(OLD.into()),
+			Signal::Thread(Change::Commands(Vec::new()))
+		]
+	);
 	assert_eq!(lines[0]["method"], "session/prompt");
 	assert_eq!(
 		lines[0]["params"].get("delivery"),
@@ -350,29 +364,6 @@ fn words_said_while_the_agent_works_steer_it_where_the_adapter_steers() {
 	run.chunk("a1", "All three.");
 	let (signals, _) = run.ended("end_turn");
 	assert_eq!(signals, [Signal::Final("All three.".into())]);
-	assert!(run.client.settled());
-}
-
-#[test]
-fn words_said_while_the_agent_works_go_as_a_plain_prompt_to_an_adapter_known_to_steer_one() {
-	let (mut run, _) = Run::open(Setup {
-		steers_busy: true,
-		..setup()
-	});
-	run.respond(0, initialized(false));
-	run.respond(1, json!({"sessionId": SESSION}));
-	run.inserted(2, "u1");
-	run.state("running");
-	let lines = run.say("also this");
-	assert_eq!(
-		lines[0]["params"],
-		json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "also this"}]}),
-		"no delivery the adapter did not advertise"
-	);
-	run.inserted(3, "u2");
-	run.chunk("a1", "Both.");
-	let (signals, _) = run.ended("end_turn");
-	assert_eq!(signals, [Signal::Final("Both.".into())]);
 	assert!(run.client.settled());
 }
 
@@ -638,8 +629,11 @@ fn an_update_without_a_session_id_changes_nothing() {
 	assert_eq!(signals, [], "no session is open, so an update naming none is nobody's");
 }
 
+mod announced;
 mod audience;
 mod model;
+mod recorded;
+mod terminals;
 mod thread;
 mod unread;
 mod work;

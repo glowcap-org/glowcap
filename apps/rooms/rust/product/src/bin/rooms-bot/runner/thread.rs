@@ -24,7 +24,8 @@ use super::{
 use crate::bot::{
 	engine::stopping,
 	error::Error,
-	harness::{Act, Asking, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread},
+	harness::{Act, Asking, ExitRule, FailureKind, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread},
+	store::Log,
 };
 use answers::Answers;
 use events::{Ended, Event, Events, Publisher};
@@ -155,6 +156,11 @@ struct Held {
 	idle: Duration,
 	/// Dropped when the task ends, which closes every waiter's receiver.
 	ended: watch::Sender<()>,
+	/// The record the process is kept under, the log that hears it end
+	/// between turns, and how that end reads.
+	record: String,
+	log: Log,
+	exit: ExitRule,
 }
 
 fn write(input: Option<&Writer>, lines: Vec<String>) {
@@ -205,6 +211,9 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		mut watched,
 		reported,
 		idle,
+		record,
+		log,
+		exit: exit_rule,
 	} = held;
 	let mut input_failed = input.failures();
 	let mut input = Some(input);
@@ -398,8 +407,26 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
+	if let Some(line) = ended_between_turns(&record, &phase, exited, exit_rule(code, &tail)) {
+		log.line(&line);
+	}
 	events.ended(Ended { code, tail, notes });
 	drop(ended);
+}
+
+/// The line the bot logs of a process that ended by itself while it waited
+/// for its next turn, where no turn hears the end, with the failure its exit
+/// reports. A close the bot asked for logs nothing.
+fn ended_between_turns(
+	record: &str,
+	phase: &Phase,
+	exited: bool,
+	failure: Option<(FailureKind, String)>,
+) -> Option<String> {
+	(exited && matches!(phase, Phase::Between { .. })).then(|| {
+		let how = failure.map_or_else(String::new, |(_, detail)| format!(": {detail}"));
+		format!("the waiting agent of {record} ended between turns{how}, so the next message starts it again")
+	})
 }
 
 fn agent_availability(waiting: bool) -> Signal {
@@ -478,7 +505,8 @@ pub fn open_for_turn(
 	let confirm_session = shared && asked.is_none();
 	let plan = |stdin| match stdin {
 		Stdin::Thread { prompt, thread } => Ok((prompt, thread, Ids::new()?)),
-		Stdin::Prompt(_) | Stdin::Exchange { .. } => Err(Error::Usage("this harness holds no thread".into())),
+		#[cfg(any(test, feature = "test-support"))]
+		Stdin::Prompt(_) => Err(Error::Usage("this harness holds no thread".into())),
 	};
 	let receipts = matches!(&invocation.stdin, Stdin::Thread { thread, .. } if thread.provider_answer_receipts())
 		.then(Receipts::new);
@@ -513,6 +541,9 @@ pub fn open_for_turn(
 		reported: reports,
 		idle,
 		ended: ended_tx,
+		record: place.record.to_owned(),
+		log: place.log.clone(),
+		exit: place.exit,
 	};
 	let live = Live {
 		commands,

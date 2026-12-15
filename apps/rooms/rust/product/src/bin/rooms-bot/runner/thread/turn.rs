@@ -96,7 +96,7 @@ pub async fn take(
 /// What the bot logs of a waiting process that ended before it took a turn:
 /// its exit as the harness classifies it, then what the holding task noted.
 fn exited(harness: &dyn Harness, ended: Ended) -> Vec<String> {
-	let how = match harness.exit(ended.code, &ended.tail) {
+	let how = match harness.exit()(ended.code, &ended.tail) {
 		Some((_, detail)) => format!("the waiting agent ended before it took the turn: {detail}"),
 		None => "the waiting agent ended before it took the turn".to_owned(),
 	};

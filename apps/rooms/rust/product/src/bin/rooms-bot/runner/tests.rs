@@ -1,8 +1,11 @@
 use super::*;
-use crate::bot::harness::{Act, Stdin, Turn};
+use crate::bot::harness::{Act, ExitRule, Harness, Signal, Stdin, Step, Turn};
 use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
 use rooms_testing::scratch::Scratch;
 use std::time::Instant as StdInstant;
+use tokio::time::timeout;
+
+use super::once::{Launched, launch};
 
 mod said;
 mod session_open;
@@ -37,8 +40,8 @@ impl Harness for Script {
 			_ => Vec::new(),
 		}
 	}
-	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
-		(code != Some(0)).then(|| (FailureKind::Crash, stderr_tail.trim().to_owned()))
+	fn exit(&self) -> ExitRule {
+		|code, stderr_tail| (code != Some(0)).then(|| (FailureKind::Crash, stderr_tail.trim().to_owned()))
 	}
 }
 
@@ -46,13 +49,16 @@ impl Harness for Script {
 struct Dirs {
 	work: Scratch,
 	groups: Scratch,
+	log: Log,
 }
 
 impl Dirs {
 	fn new(label: &str) -> Self {
+		let groups = Scratch::create(&format!("{label}-groups"));
 		Self {
 			work: Scratch::create(label),
-			groups: Scratch::create(&format!("{label}-groups")),
+			log: Log::in_directory(&groups),
+			groups,
 		}
 	}
 	fn place(&self) -> Place<'_> {
@@ -60,6 +66,8 @@ impl Dirs {
 			workdir: &self.work,
 			groups: &self.groups,
 			record: "c1",
+			log: &self.log,
+			exit: Script("").exit(),
 		}
 	}
 }
@@ -104,6 +112,7 @@ fn dummy_turn(dir: &Path) -> Turn<'_> {
 		model: None,
 		permission: crate::bot::harness::Permission::Safe,
 		extensions: crate::bot::harness::Extensions::None,
+		check_in: false,
 	}
 }
 
@@ -186,7 +195,7 @@ os.execv(sys.argv[1], sys.argv[1:])"#,
 		mut watched,
 		mut child_signal,
 		..
-	} = launch(invocation, silent().said, &place, &shutdown).unwrap().unwrap();
+	} = launch(invocation, &place, &shutdown).unwrap().unwrap();
 	let group = &mut watched.group;
 	// A sibling's exit wakes our subscription while our own harness is still running.
 	assert!(std::process::Command::new("true").status().unwrap().success());
@@ -216,7 +225,7 @@ os.execv(sys.argv[1], sys.argv[1:])"#,
 	let retained = std::fs::read(&record).unwrap();
 	let next = Script("echo T:recovered");
 	let invocation = || next.invocation(&dummy_turn(&dirs.work));
-	let Err(refused) = launch(invocation(), silent().said, &place, &shutdown) else {
+	let Err(refused) = launch(invocation(), &place, &shutdown) else {
 		panic!("another harness started over an unconfirmed group");
 	};
 	assert!(refused.to_string().contains("restart the bot"), "{refused}");
@@ -241,7 +250,7 @@ os.execv(sys.argv[1], sys.argv[1:])"#,
 		mut watched,
 		mut child_signal,
 		..
-	} = launch(invocation, silent().said, &place, &shutdown).unwrap().unwrap();
+	} = launch(invocation, &place, &shutdown).unwrap().unwrap();
 	timeout(Duration::from_secs(5), watched.group.exited(&mut child_signal))
 		.await
 		.unwrap()
@@ -495,8 +504,8 @@ async fn answer_text_and_session_ids_are_bounded_by_the_runner() {
 		fn text_is_delta(&self) -> bool {
 			true
 		}
-		fn exit(&self, _: Option<i32>, _: &str) -> Option<(FailureKind, String)> {
-			None
+		fn exit(&self) -> ExitRule {
+			|_, _| None
 		}
 	}
 	let dirs = Dirs::new("bot-runner-bounds");
@@ -532,8 +541,8 @@ async fn a_program_that_cannot_start_is_a_crash_not_an_error() {
 		fn read(&self, _: &str) -> Vec<Signal> {
 			Vec::new()
 		}
-		fn exit(&self, _: Option<i32>, _: &str) -> Option<(FailureKind, String)> {
-			None
+		fn exit(&self) -> ExitRule {
+			|_, _| None
 		}
 	}
 	let dirs = Dirs::new("bot-runner-missing");
@@ -573,28 +582,6 @@ async fn a_failed_resume_is_told_from_a_run_the_agent_began() {
 	assert_eq!(heard(&killed), Heard::Engaged);
 	let worked = run_resuming("echo T:partial; exit 3", "old").await;
 	assert_eq!(heard(&worked), Heard::Engaged);
-}
-
-#[test]
-fn preparation_creates_directories_and_replaces_a_stale_link() {
-	let dir = Scratch::create("bot-runner-prepare");
-	let (made, target, other, at) = (
-		dir.join("a/b"),
-		dir.join("auth"),
-		dir.join("other"),
-		dir.join("a/b/link"),
-	);
-	std::fs::write(&target, "x").unwrap();
-	std::fs::write(&other, "y").unwrap();
-	let link = |target: &Path| Prepare::Link {
-		target: target.to_owned(),
-		at: at.clone(),
-	};
-	prepare(&[Prepare::Dir(made), link(&other)]).unwrap();
-	prepare(&[link(&target)]).unwrap();
-	prepare(&[link(&target)]).unwrap();
-	assert_eq!(std::fs::read_link(&at).unwrap(), target);
-	assert!(prepare(&[link(&dir.join("absent"))]).is_err());
 }
 
 #[tokio::test]

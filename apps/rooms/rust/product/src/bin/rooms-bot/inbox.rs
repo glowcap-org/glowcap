@@ -9,7 +9,7 @@
 //! waits for the writes of fetches still in flight ([`Store::inbox`]), so a
 //! file an earlier run was still saving lands before it and goes with it.
 //! When the stop comes during that wait, the turn waits and the next start
-//! clears; when the fetches' time limit comes, the attempt ends out of time
+//! clears. When the fetches' time limit comes, the attempt ends out of time
 //! before the harness sees the inbox. The directory goes after those writes
 //! once its turn is done.
 use super::{
@@ -83,6 +83,42 @@ fn turn_dir(turn: TurnId) -> PathBuf {
 /// The managed attachment directory a shared-workdir agent can read.
 pub fn path(workdir: &Path) -> PathBuf {
 	workdir.join(DIRECTORY)
+}
+
+/// The inboxes an agent working outside its conversation's managed directory
+/// reads the turn's attachments from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+	/// One conversation's inbox directory.
+	One(PathBuf),
+	/// Every conversation's inbox under the bot's work directory, which this
+	/// names, for a session that serves every conversation.
+	Every(PathBuf),
+}
+
+impl Reach {
+	/// The path every file the reach holds lies under: the one inbox, or
+	/// each conversation's inbox with `*` in place of its directory under the
+	/// work directory.
+	pub fn pattern(&self) -> PathBuf {
+		match self {
+			Reach::One(inbox) => inbox.clone(),
+			Reach::Every(work) => work.join("*").join(DIRECTORY),
+		}
+	}
+}
+
+/// The inboxes a turn's agent reads, for a bot whose store is at `root`: a
+/// session `shared` by every conversation reads each one, and an agent that
+/// works in `workdir` outside its conversation's `managed` directory reads
+/// that conversation's. An agent that works in its managed directory reads
+/// its inbox there, so it needs none.
+pub fn reach(root: &Path, shared: bool, workdir: &Path, managed: &Path) -> Option<Reach> {
+	if shared {
+		Some(Reach::Every(store::work_root(root)))
+	} else {
+		(workdir != managed).then(|| Reach::One(path(managed)))
+	}
 }
 
 /// Name fetched files from an agent working outside the managed directory.

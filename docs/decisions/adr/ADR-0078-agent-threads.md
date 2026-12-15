@@ -111,14 +111,15 @@ without asking. The ceiling answers an ACP permission request first, and only
 a request it leaves open becomes an approval. An approval offers only the
 options the operator's settings allow, and none wider than that ceiling.
 
-A question the agent asks becomes a question entry only in a form the page
-shows: a prompt with one field, which offers choices or takes a line of
-text. The bot declines any other form at once, and it declines a request to
-open a link, so `elicitation/complete`, which names only such a request,
-never names one the bot holds. A safe run needs a harness that asks before
-it reads outside its working directory, or a plug that holds it there with
-the harness's own flags, because the bot's answers bound only what the agent
-asks.
+A question the agent asks becomes question entries the page shows. The bot
+asks a form one field at a time, each as a prompt that offers choices, takes
+a line of text, or both, and answers the adapter once with every value. The
+bot declines at once a form with a field it cannot ask that way, and it
+declines a request to open a link, so `elicitation/complete`, which names
+only such a request, never names one the bot holds. A safe run needs a
+harness that asks before it reads outside its working directory, or a plug
+that holds it there with the harness's own flags, because the bot's answers
+bound only what the agent asks.
 
 ## The operator's reference
 
@@ -199,9 +200,13 @@ offers that profile for every harness, so the bot's client and turn engine
 never change with the harness. Each harness's knowledge lives in one plug:
 
 - **The Pi plug** speaks Pi's RPC mode.
-- **The ACP plug** speaks a published adapter, which Claude Code and Codex
-  run through. It relays the adapter's version 2 and advertises prompt
-  delivery for one that steers a plain prompt sent while its agent works.
+- **The Claude Code plug and the Codex plug** each run their harness's
+  published adapter through one relay they share. The relay passes the
+  adapter's version 2 on, and a prompt sent while the agent works goes as
+  the adapter takes one: with prompt delivery's `steer` where the adapter
+  offers it, and as a plain prompt otherwise. Each plug holds what its
+  harness alone needs: how it starts, how it holds `safe`, how its question
+  forms read, and how its failures are classed.
 - **The scripted plug** stands in for a harness in the bot's tests.
 
 A harness runs through one plug. A published adapter that lacks what the
@@ -223,10 +228,11 @@ would. The adapter also speaks to any other ACP client, such as an editor.
 Four layers separate the harness from the transcript. The adapter and the
 runner do the I/O.
 
-- **The plug.** It is the codec for one harness, as above.
+- **The plug.** It holds one harness's knowledge, as above.
 - **The adapter.** It owns the harness process, or the published adapter's
-  process for the ACP plug, with its pipes and the ACP session. It names
-  each message and reports the work's state as the profile says.
+  process for the Claude Code and Codex plugs, with its pipes and the ACP
+  session. It names each message and reports the work's state as the
+  profile says.
 - **The bot's client.** It reads the profile into events and reads what the
   thread can do from what the adapter advertises: its commands, its
   settings, whether it asks before acting, and whether it takes a prompt

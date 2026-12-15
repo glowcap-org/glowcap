@@ -2,13 +2,13 @@
 //! I/O. Version 2 answers a prompt once the prompt is inserted in the
 //! conversation, under a message id, and reports the agent's foreground work
 //! as a state of its own: `running` while it goes on, then `idle` with the
-//! reason it stopped. Words said while the agent works steer it through the
-//! prompt delivery proposal when the adapter advertises steering, as a plain
-//! prompt when the adapter is known to steer one, and otherwise wait for the
-//! work to end. A turn settles once every prompt is answered, the agent's
-//! work has ended, whether a prompt joined it or the agent began it, and
-//! nothing is held. The next turn prompts the same session, Stop cancels its
-//! work with `session/cancel`, and the session closes with `session/close`.
+//! reason it stopped. Words said while the agent works steer it with prompt
+//! delivery's `steer` when the adapter advertises steering, and otherwise
+//! wait for the work to end. A turn settles once every prompt is answered,
+//! the agent's work has ended, whether a prompt joined it or the agent began
+//! it, and nothing is held. The next turn prompts the same session, Stop
+//! cancels its work with `session/cancel`, and the session closes with
+//! `session/close`.
 mod audience;
 mod open;
 mod work;
@@ -17,6 +17,7 @@ use super::{
 	answer_delivery,
 	asked::Asked,
 	ceiling::Ceiling,
+	handshake::{self, Offers, VERSION},
 	reported,
 	rpc::{self, Refusal},
 	run::{self, Requests, Setup},
@@ -24,13 +25,10 @@ use super::{
 };
 use crate::bot::harness::{Exchanged, FailureKind, Signal, Skipped, Thread, lines};
 use open::Open;
-use rooms_application::live::transcript::Answer;
+use rooms_application::{agents::thread::Change, live::transcript::Answer};
 use serde_json::{Value, json};
 use std::{collections::VecDeque, ffi::OsString};
 use work::Work;
-
-/// The protocol version this client speaks.
-const VERSION: u64 = 2;
 
 /// The exchange with one ACP version 2 adapter process.
 pub struct Client {
@@ -46,28 +44,6 @@ pub struct Client {
 	answer_receipts: bool,
 }
 
-/// What the adapter offers, from its answer to `initialize`.
-#[derive(Clone, Copy, Debug)]
-struct Offers {
-	/// Whether a session takes the bot's system prompt.
-	system_prompt: bool,
-	stdio: bool,
-	/// Whether a prompt can steer work under way, by prompt delivery's
-	/// `steer`.
-	steer: bool,
-}
-
-impl Offers {
-	fn of(initialized: &Value) -> Self {
-		let offered = |pointer: &str| initialized.pointer(pointer).is_some_and(Value::is_object);
-		Self {
-			system_prompt: offered("/capabilities/session/systemPrompt"),
-			stdio: offered("/capabilities/session/mcp/stdio"),
-			steer: offered("/capabilities/session/prompt/delivery/steer"),
-		}
-	}
-}
-
 /// A session the adapter opened. Version 2 resumes every session, so a later
 /// run can always continue it.
 struct Session {
@@ -80,8 +56,14 @@ enum Stage {
 	/// `initialize`, by request id, is in flight.
 	Starting(u64),
 	/// The request that opens the session is in flight. A resume reports
-	/// whether the session is busy before it answers, which `busy` keeps.
-	Opening { id: u64, offers: Offers, busy: bool },
+	/// whether the session is busy before it answers, which `busy` keeps,
+	/// and may list its commands then, which `listed` keeps.
+	Opening {
+		id: u64,
+		offers: Offers,
+		busy: bool,
+		listed: bool,
+	},
 	/// The model is being set.
 	Choosing { id: u64, session: Session, busy: bool },
 	/// The session is open, and prompts go to it.
@@ -111,21 +93,18 @@ impl Client {
 			Ok(initialized) => initialized,
 			Err(refusal) => return self.fail(run::refusal_kind(&refusal), refusal.message, out),
 		};
-		if let Err((kind, detail)) = run::version(&initialized, VERSION) {
-			return self.fail(kind, detail, out);
+		if let Err(detail) = handshake::version(&initialized) {
+			return self.fail(FailureKind::Declined, detail, out);
 		}
-		if !initialized
-			.pointer("/capabilities/session")
-			.is_some_and(Value::is_object)
-		{
-			return self.fail(FailureKind::Declined, "the adapter offers no sessions".into(), out);
-		}
+		let offers = match Offers::of(&initialized) {
+			Ok(offers) => offers,
+			Err(detail) => return self.fail(FailureKind::Declined, detail.into(), out),
+		};
 		if self.shared_audiences() && !work_origins::offered(&initialized) {
 			return self.fail(FailureKind::UnsupportedSessionScope, work_origins::NEEDED.into(), out);
 		}
-		let offers = Offers::of(&initialized);
 		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);
-		let mut params = match self.setup.opening(offers.system_prompt, offers.stdio) {
+		let mut params = match self.setup.opening(offers) {
 			Ok(params) => params,
 			Err((kind, detail)) => return self.fail(kind, detail, out),
 		};
@@ -142,10 +121,21 @@ impl Client {
 			id,
 			offers,
 			busy: false,
+			listed: false,
 		};
 	}
 
-	fn opened(&mut self, outcome: Result<Value, Refusal>, offers: Offers, busy: bool, out: &mut Exchanged) {
+	/// The adapter answered the request that opens the session. The commands
+	/// the answer names replace those of an earlier process, and an answer
+	/// that names none leaves a list the adapter reported while it opened.
+	fn opened(
+		&mut self,
+		outcome: Result<Value, Refusal>,
+		offers: Offers,
+		busy: bool,
+		listed: bool,
+		out: &mut Exchanged,
+	) {
 		let opened = match outcome {
 			Ok(opened) => opened,
 			Err(refusal) => {
@@ -165,17 +155,16 @@ impl Client {
 			}
 		};
 		let Some(id) = self.setup.session_id(&opened) else {
-			return self.fail(
-				FailureKind::Crash,
-				"the adapter opened a session with no id".into(),
-				out,
-			);
+			return self.fail(FailureKind::Crash, handshake::NO_SESSION_ID.into(), out);
 		};
 		out.signals.push(Signal::Session(id.clone()));
 		if self.setup.resume.as_ref().is_some_and(|asked| asked != &id) {
 			return self.fail(FailureKind::Crash, "the adapter opened a different session".into(), out);
 		}
 		out.signals.extend(reported::settings(&opened).map(Signal::Thread));
+		if !listed || opened.get("availableCommands").is_some() {
+			out.signals.push(Signal::Thread(reported::opened_commands(&opened)));
+		}
 		let session = Session { id, offers };
 		let Some(model) = self.setup.model.clone() else {
 			return self.enter(Open::new(session, busy), out);
@@ -199,13 +188,13 @@ impl Client {
 	}
 
 	/// Send what is held, oldest first. A prompt to a quiet session starts new
-	/// work. Otherwise it steers the work under way when the adapter steers,
-	/// with prompt delivery's `steer` where the adapter advertises it, and
-	/// waits for that work to end when it does not. The adapter takes
-	/// steers in the order they arrive, and a steer the work ends before
-	/// taking starts the next work. A prompt carries no idempotency key: a
-	/// run tried again runs a new adapter process, after the work of the
-	/// last try ended unfinished, so the prompt is meant to go in again.
+	/// work. Otherwise it steers the work under way with prompt delivery's
+	/// `steer` when the adapter advertises it, and waits for that work to end
+	/// when it does not. The adapter takes steers in the order they arrive,
+	/// and a steer the work ends before taking starts the next work. A prompt
+	/// carries no idempotency key: a run tried again runs a new adapter
+	/// process, after the work of the last try ended unfinished, so the
+	/// prompt is meant to go in again.
 	fn send(&mut self, out: &mut Exchanged) {
 		let Stage::Open(open) = &mut self.stage else {
 			return;
@@ -220,7 +209,7 @@ impl Client {
 			}
 			let quiet = open.quiet();
 			let delivery = open.session.offers.steer;
-			if !quiet && !delivery && !self.setup.steers_busy {
+			if !quiet && !delivery {
 				return;
 			}
 			let mut params = json!({"sessionId": open.session.id, "prompt": [{"type": "text", "text": text}]});
@@ -253,6 +242,7 @@ impl Client {
 				// Taken either way, so work no prompt of this run joined
 				// leaves nothing in the next answer.
 				let answer = self.work.answer();
+				self.work.ended();
 				if ours {
 					match stopped(update) {
 						None => out.signals.push(Signal::Final(answer)),
@@ -353,7 +343,7 @@ impl Thread for Client {
 		}
 		let mut params = json!({
 			"protocolVersion": VERSION,
-			"info": run::info(),
+			"info": handshake::info(),
 			"capabilities": {"elicitation": {"form": {}}},
 		});
 		if self.setup.answer_receipts {
@@ -380,13 +370,9 @@ impl Thread for Client {
 		let mut out = match deferred {
 			Ok(true) => Exchanged::default(),
 			Ok(false) => self.read_now(line, parsed),
-			Err(()) => {
+			Err(detail) => {
 				let mut out = Exchanged::default();
-				self.fail(
-					FailureKind::Crash,
-					"too many updates before the adapter confirmed the prompt".into(),
-					&mut out,
-				);
+				self.fail(FailureKind::Crash, detail.into(), &mut out);
 				return out;
 			}
 		};
@@ -510,7 +496,8 @@ impl Client {
 				id: waits,
 				offers,
 				busy,
-			} if waits == id => self.opened(outcome, offers, busy, out),
+				listed,
+			} if waits == id => self.opened(outcome, offers, busy, listed, out),
 			Stage::Choosing {
 				id: waits,
 				session,
@@ -565,6 +552,9 @@ impl Client {
 			_ => return,
 		}
 		if let Some(change) = reported::update(params) {
+			if let (Stage::Opening { listed, .. }, Change::Commands(_)) = (&mut self.stage, &change) {
+				*listed = true;
+			}
 			return out.signals.push(Signal::Thread(change));
 		}
 		let kind = lines::str_at(update, "/sessionUpdate");
@@ -617,7 +607,6 @@ impl Client {
 
 	/// The thread ends with `kind`, which answers whatever is held or still
 	/// being inserted.
-	/// The run ends with `kind`.
 	pub(super) fn fail(&mut self, kind: FailureKind, detail: String, out: &mut Exchanged) {
 		out.signals.push(Signal::Failure(kind, detail));
 		self.held.clear();

@@ -69,16 +69,6 @@ impl Places {
 	}
 }
 
-/// The lines of a unified diff for one edit: what it removed and what it
-/// added, each line after its mark. The lines hold no positions, because the
-/// harness gives none.
-pub fn patch(old: &str, new: &str) -> String {
-	let mut patch = String::with_capacity(old.len() + new.len() + 8);
-	marked(&mut patch, "-", old);
-	marked(&mut patch, "+", new);
-	patch
-}
-
 /// `note` as the comment lines a unified diff holds, which a reader draws
 /// beside the changes and never applies.
 pub fn note(text: &str) -> String {

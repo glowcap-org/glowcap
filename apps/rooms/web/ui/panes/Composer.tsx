@@ -30,7 +30,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { composerSpeaks } from "../typing.ts";
 import { type Conv, conversationTakesFiles } from "../conversation.ts";
 import type { LiveRooms, SessionPhase } from "../directory.ts";
-import { acceptCompletion, type Candidate, type ListedCommand } from "../complete.ts";
+import { acceptCompletion, type Candidate, type ListedCommand, slashListsCommands } from "../complete.ts";
 import { useComposerCompletion } from "../composer/completion.ts";
 import { lineCapSaid, PHASE_SAID, roomCalled } from "../text.ts";
 import { CompletionList, ComposerScope, EmojiTray } from "../composer/pops.tsx";
@@ -604,6 +604,7 @@ export function Composer(
 					nick={nick}
 					mobile={mobile}
 					directory={conv?.type === "directory"}
+					commands={slashListsCommands(agentCommands)}
 				/>
 			</div>
 		</ComposerScope.Provider>

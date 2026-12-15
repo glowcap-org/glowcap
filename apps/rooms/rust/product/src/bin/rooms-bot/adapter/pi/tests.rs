@@ -1,7 +1,10 @@
 //! The Pi plug against Pi's own records: what it starts, what it asks first,
 //! and how each recording reads in the profile's terms.
 use super::*;
-use crate::bot::harness::Scanner;
+use crate::bot::{
+	adapter::plug::{NO_SERVERS, System, SystemMode},
+	harness::{Extensions, Permission, Prepare, Scanner},
+};
 use serde_json::json;
 use std::path::Path;
 
@@ -11,15 +14,29 @@ const EXTENSION: &str = include_str!("../../../../../tests/bot_harness/pi/extens
 
 const SESSION: &str = "01a228ee-a0cd-77d6-898a-c0fdec6f5c4b";
 
+fn options(extensions: Extensions) -> Options {
+	Options {
+		permission: Permission::Full,
+		extensions,
+		sessions: Some("/s/pi/c1".into()),
+		..Options::default()
+	}
+}
+
 fn pi(extensions: Extensions) -> Pi {
-	Pi::new("/s/pi/c1".into(), None, extensions, Permission::Full)
+	Pi::new(options(extensions), None)
 }
 
 fn open(resume: Option<&str>) -> Open {
 	Open {
 		cwd: "/w/c1".into(),
-		system: Some("be brief".into()),
+		system: Some(System {
+			text: "be brief".into(),
+			mode: SystemMode::Append,
+		}),
 		resume: resume.map(str::to_owned),
+		servers: json!([]),
+		client: json!({}),
 	}
 }
 
@@ -60,7 +77,7 @@ fn opened(pi: &mut Pi) -> Value {
 		.events,
 	);
 	match &events[..] {
-		[Event::Opened { session, options }] => {
+		[Event::Opened { session, options, .. }] => {
 			assert_eq!(session, SESSION);
 			options.clone()
 		}
@@ -167,160 +184,128 @@ fn pi_starts_in_the_session_directory_and_continues_the_session_named() {
 fn a_session_that_is_not_a_uuid_and_a_safe_run_are_refused_before_pi_starts() {
 	let refused = pi(Extensions::None).start(&open(Some("--tools=bash"))).unwrap_err();
 	assert_eq!(refused.code, rpc::RESOURCE_NOT_FOUND);
-	let mut safe = Pi::new("/s".into(), None, Extensions::None, Permission::Safe);
+	let mut safe = Pi::new(Options::default(), None);
 	let refused = safe.start(&open(None)).unwrap_err();
 	assert!(refused.message.contains("--permission full"), "{refused:?}");
 	assert!(Pi::supports(Permission::Full).is_ok());
 }
 
-/// The session opens once Pi has named it, its model, and its thinking
-/// levels, in whichever order they arrive. The models stand in a group per
-/// provider and are named `provider/id`.
+/// Pi has no MCP client, so the session's one server reaches it by the
+/// extension the plug writes beside the sessions. The registration travels
+/// in the environment with the server's own variables, and the server loads
+/// nothing installed when the run loads nothing installed.
 #[test]
-fn the_session_opens_with_its_model_and_thinking_level_as_settings() {
-	let mut pi = pi(Extensions::None);
-	let options = opened(&mut pi);
-	assert_eq!(
-		options,
-		json!([
-			{"configId": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "example/fast",
-				"options": [{"groupId": "example", "name": "example", "options": [
-					{"value": "example/fast", "name": "Fast"}, {"value": "example/deep", "name": "Deep"}]}]},
-			{"configId": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select",
-				"currentValue": "low", "options": [
-					{"value": "off", "name": "off"}, {"value": "low", "name": "low"}, {"value": "high", "name": "high"}]},
-		])
-	);
-	let commands = json!({"commands": [{"name": "review", "description": "Review the change", "source": "extension"}]});
-	let listed = read(&mut pi, answered("commands", "get_commands", commands));
-	assert_eq!(
-		updates(&listed.events),
-		[&json!({"sessionUpdate": "available_commands_update",
-			"availableCommands": [{"name": "review", "description": "Review the change"}]})]
-	);
-}
-
-/// Pi with no credential lists no model. With no model chosen, Pi names a
-/// placeholder and the session offers no setting. A chosen model stays the
-/// session's setting, so a turn reaches Pi and fails for the credential.
-#[test]
-fn pi_with_no_credential_offers_only_its_chosen_model() {
-	let options = |model: Value| {
-		let mut pi = pi(Extensions::None);
-		let state = json!({"sessionId": SESSION, "model": model, "thinkingLevel": "off"});
-		read(&mut pi, answered("state", "get_state", state));
-		read(
-			&mut pi,
-			answered("levels", "get_available_thinking_levels", json!({"levels": ["off"]})),
+fn a_sessions_server_reaches_pi_by_the_extension_the_plug_writes() {
+	let servers = json!([{"name": "glowcap_rooms", "command": "/opt/glowcap", "args": ["apps", "rooms", "bot", "mcp"],
+		"env": [{"name": "GLOWCAP_ROOMS_TURN", "value": "/t"}]}]);
+	for extensions in [Extensions::None, Extensions::Installed] {
+		let start = pi(extensions)
+			.start(&Open {
+				servers: servers.clone(),
+				..open(None)
+			})
+			.unwrap();
+		let file = Path::new("/s/pi/c1/rooms-mcp.js");
+		assert_eq!(
+			start.prepare,
+			[Prepare::File {
+				at: file.into(),
+				contents: include_str!("rooms-mcp.js").into(),
+			}]
 		);
-		let out = read(
-			&mut pi,
-			answered("models", "get_available_models", json!({"models": []})),
+		let args = words(&start);
+		assert!(
+			args.windows(2)
+				.any(|pair| pair == ["--extension", "/s/pi/c1/rooms-mcp.js"]),
+			"{args:?}"
 		);
-		match &out.events[..] {
-			[Event::Opened { options, .. }] => options.clone(),
-			events => panic!("{events:?}"),
-		}
-	};
-	assert_eq!(options(json!({"provider": "unknown", "id": "unknown"})), json!([]));
-	assert_eq!(
-		options(json!({"provider": "example", "id": "fast"})),
-		json!([{"configId": "model", "name": "Model", "category": "model", "type": "select",
-			"currentValue": "example/fast", "options": [{"groupId": "example", "name": "example",
-				"options": [{"value": "example/fast", "name": "fast"}]}]}])
-	);
-}
-
-#[test]
-fn a_command_pi_refuses_before_the_session_opens_fails_the_opening() {
-	let mut pi = pi(Extensions::None);
-	let refused =
-		json!({"id": "state", "type": "response", "command": "get_state", "success": false, "error": "broken"});
-	let out = read(&mut pi, refused);
-	assert!(matches!(&out.events[..], [Event::NotOpened(refusal)] if refusal.message.contains("broken")));
-}
-
-/// A setting changes only once Pi says it did. A new model has thinking
-/// levels of its own, so the plug asks for them again.
-#[test]
-fn a_setting_changes_when_pi_confirms_it() {
-	let mut pi = pi(Extensions::None);
-	opened(&mut pi);
-	let out = pi.set(7, "model", &json!("example/deep")).unwrap();
-	assert_eq!(
-		serde_json::from_str::<Value>(&out.lines[0]).unwrap(),
-		json!({"id": "set-7", "type": "set_model", "provider": "example", "modelId": "deep"})
-	);
-	assert!(out.events.is_empty());
-	let model = json!({"provider": "example", "id": "deep", "name": "Deep"});
-	let out = read(&mut pi, answered("set-7", "set_model", model));
-	assert!(out.events.is_empty(), "the change settles with the new model's levels");
-	assert!(out.lines[0].contains("get_available_thinking_levels"));
-	let levels = json!({"levels": ["off", "max"]});
-	let out = read(&mut pi, answered("levels", "get_available_thinking_levels", levels));
-	let [Event::Settled(7, Ok(options))] = &out.events[..] else {
-		panic!("{:?}", out.events);
-	};
-	assert_eq!(options[0]["currentValue"], "example/deep");
-	assert_eq!(options[1]["options"][1]["value"], "max");
-
-	pi.set(8, "thought_level", &json!("max")).unwrap();
-	let refused =
-		json!({"id": "set-8", "type": "response", "command": "set_thinking_level", "success": false, "error": "no"});
-	let out = read(&mut pi, refused);
-	assert!(matches!(&out.events[..], [Event::Settled(8, Err(refusal))] if refusal.code == rpc::INVALID_PARAMS));
-	assert_eq!(
-		pi.options()[1]["currentValue"],
-		"low",
-		"a refused level leaves the setting as it was"
-	);
-
-	for (config, value) in [
-		("model", "example/nope"),
-		("model", "deep"),
-		("thought_level", "high"),
-		("colour", "red"),
-	] {
-		let refused = pi.set(9, config, &json!(value)).unwrap_err();
-		assert_eq!(refused.code, rpc::INVALID_PARAMS, "{config}={value}");
+		let env = |name: &str| {
+			start
+				.env
+				.iter()
+				.find(|(variable, _)| variable == name)
+				.map(|(_, value)| value.to_string_lossy().into_owned())
+		};
+		assert_eq!(env("GLOWCAP_ROOMS_TURN").as_deref(), Some("/t"));
+		let registration: Value = serde_json::from_str(&env("GLOWCAP_ROOMS_MCP").unwrap()).unwrap();
+		assert_eq!(registration["name"], "glowcap_rooms");
+		assert_eq!(registration["command"], "/opt/glowcap");
+		assert_eq!(registration["args"], json!(["apps", "rooms", "bot", "mcp"]));
+		assert_eq!(registration["isolated"], extensions == Extensions::None);
 	}
-}
-
-/// Between Pi's answer to a model change and its list of the new model's
-/// levels, a thinking level is not refused as unknown but as not yet listed.
-#[test]
-fn a_thinking_level_asked_while_a_model_change_settles_is_refused_as_not_yet_listed() {
-	let mut pi = pi(Extensions::None);
-	opened(&mut pi);
-	pi.set(7, "model", &json!("example/deep")).unwrap();
-	let model = json!({"provider": "example", "id": "deep", "name": "Deep"});
-	read(&mut pi, answered("set-7", "set_model", model));
-	let refused = pi.set(8, "thought_level", &json!("max")).unwrap_err();
-	assert_eq!(refused.code, rpc::INVALID_REQUEST);
-	assert!(refused.message.contains("still listing"), "{}", refused.message);
-	let levels = json!({"levels": ["off", "max"]});
-	read(&mut pi, answered("levels", "get_available_thinking_levels", levels));
-	let out = pi.set(8, "thought_level", &json!("max")).unwrap();
-	assert!(out.lines[0].contains("set_thinking_level"), "{:?}", out.lines);
-}
-
-/// A model whose thinking levels Pi will not list has none to offer, and the
-/// change still settles.
-#[test]
-fn a_model_change_settles_without_levels_when_pi_refuses_them() {
-	let mut pi = pi(Extensions::None);
-	opened(&mut pi);
-	pi.set(7, "model", &json!("example/deep")).unwrap();
-	let model = json!({"provider": "example", "id": "deep", "name": "Deep"});
-	read(&mut pi, answered("set-7", "set_model", model));
-	let refused = json!({"id": "levels", "type": "response", "command": "get_available_thinking_levels", "success": false, "error": "no"});
-	let out = read(&mut pi, refused);
-	let [Event::Settled(7, Ok(options))] = &out.events[..] else {
-		panic!("{:?}", out.events);
-	};
-	assert_eq!(options.as_array().unwrap().len(), 1, "the old model's levels are gone");
-	let refused = pi.set(8, "thought_level", &json!("high")).unwrap_err();
+	let two = json!([servers[0], servers[0]]);
+	let refused = pi(Extensions::None)
+		.start(&Open {
+			servers: two,
+			..open(None)
+		})
+		.unwrap_err();
 	assert_eq!(refused.code, rpc::INVALID_PARAMS);
+	let http = json!([{"type": "http", "name": "x", "url": "https://rooms.example"}]);
+	let refused = pi(Extensions::None)
+		.start(&Open {
+			servers: http,
+			..open(None)
+		})
+		.unwrap_err();
+	assert_eq!(refused.code, rpc::INVALID_PARAMS);
+}
+
+/// A check-in runs Pi with no session, no tools, and nothing installed, and
+/// its system prompt in place of Pi's.
+#[test]
+fn a_check_in_runs_pi_with_nothing_but_its_system_prompt() {
+	let mut check_in = Pi::new(
+		Options {
+			check_in: true,
+			..options(Extensions::Installed)
+		},
+		None,
+	);
+	let start = check_in
+		.start(&Open {
+			system: Some(System {
+				text: "check in".into(),
+				mode: SystemMode::Override,
+			}),
+			..open(None)
+		})
+		.unwrap();
+	let mut expected: Vec<String> = [
+		"--mode",
+		"rpc",
+		"--no-session",
+		"--no-tools",
+		"--exclude-tools",
+		"*",
+		"--no-themes",
+		"--no-context-files",
+		"--system-prompt",
+		"check in",
+	]
+	.map(str::to_owned)
+	.into();
+	expected.extend(NOTHING_INSTALLED.map(str::to_owned));
+	assert_eq!(words(&start), expected);
+	assert!(start.prepare.is_empty() && start.env.is_empty());
+}
+
+/// A check-in cannot hold a session to continue or an MCP server, so it
+/// refuses both before Pi starts.
+#[test]
+fn a_check_in_refuses_a_session_to_continue_and_any_server() {
+	let mut check_in = Pi::new(
+		Options {
+			check_in: true,
+			..options(Extensions::Installed)
+		},
+		None,
+	);
+	let resumed = check_in.start(&open(Some(SESSION))).unwrap_err();
+	assert_eq!(resumed, Refusal::new(rpc::INVALID_PARAMS, start::FRESH_CHECK_IN));
+	let servers = json!([{"name": "glowcap_rooms", "command": "/opt/glowcap", "args": []}]);
+	let served = check_in.start(&Open { servers, ..open(None) }).unwrap_err();
+	assert_eq!(served, Refusal::new(rpc::INVALID_PARAMS, NO_SERVERS));
 }
 
 /// Recorded with a second prompt sent while the first one's command ran.
@@ -556,4 +541,40 @@ fn sent(token: u64, text: &str) -> String {
 	)
 }
 
+mod settings;
 mod steers;
+
+/// Pi's dialogs past the most that wait for the client are cancelled at
+/// once by their id, and the dialogs before them still wait.
+#[test]
+fn a_dialog_past_the_most_that_wait_is_cancelled() {
+	let mut pi = pi(Extensions::Installed);
+	opened(&mut pi);
+	let confirm = |id: &str| {
+		json!({"type": "extension_ui_request", "id": id, "method": "confirm", "title": "Allow?", "message": "x"})
+			.to_string()
+	};
+	let ids: Vec<String> = (0..MAX_ASKS).map(|n| format!("d{n}")).collect();
+	for id in &ids {
+		let asked = pi.read(&confirm(id));
+		assert!(asked.lines.is_empty(), "{id}");
+		assert!(
+			matches!(&asked.events[..], [Event::Ask { key, .. }] if key == id),
+			"{id}"
+		);
+	}
+	let past = pi.read(&confirm("past"));
+	assert_eq!(past.events, []);
+	let refused: Vec<Value> = past
+		.lines
+		.iter()
+		.map(|line| serde_json::from_str(line).unwrap())
+		.collect();
+	assert_eq!(
+		refused,
+		[json!({"type": "extension_ui_response", "id": "past", "cancelled": true})]
+	);
+	for id in &ids {
+		assert_eq!(pi.answer(id, None).lines.len(), 1, "{id} still waits");
+	}
+}

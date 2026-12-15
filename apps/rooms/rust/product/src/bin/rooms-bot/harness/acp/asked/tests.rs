@@ -122,10 +122,8 @@ fn a_free_text_question_takes_what_was_written_and_an_empty_answer_declines() {
 #[test]
 fn a_question_the_bot_cannot_show_is_declined_at_once() {
 	let mut asked = asked(Permission::Full);
-	let string = json!({"type": "string"});
 	for params in [
 		json!({"mode": "url", "message": "Sign in", "url": "https://example.com", "elicitationId": "e"}),
-		json!({"message": "Two", "requestedSchema": {"type": "object", "properties": {"a": string, "b": string}}}),
 		json!({"message": "Count", "requestedSchema": {"type": "object", "properties": {"n": {"type": "number"}}}}),
 		json!({"message": "None", "requestedSchema": {"type": "object", "properties": {}}}),
 	] {
@@ -210,7 +208,7 @@ fn a_cancelled_turn_settles_every_held_request_and_a_withdrawn_one_is_refused() 
 	request(&mut asked, 3, "elicitation/create", choosing());
 	let mut out = Exchanged::default();
 	asked.withdrawn(&json!({"requestId": 3}), &mut out);
-	assert_eq!(parsed(&out)[0]["error"]["code"], json!(rpc::REQUEST_CANCELLED));
+	assert_eq!(parsed(&out)[0]["result"], json!({"action": "cancel"}));
 	assert_eq!(
 		acts(out),
 		[Act::Settled {
@@ -310,7 +308,7 @@ fn a_reused_id_gets_a_new_key_and_the_old_key_answers_nothing() {
 	let first = first.clone();
 	let mut out = Exchanged::default();
 	asked.withdrawn(&json!({"requestId": 5}), &mut out);
-	assert_eq!(parsed(&out)[0]["error"]["code"], json!(rpc::REQUEST_CANCELLED));
+	assert_eq!(parsed(&out)[0]["result"], json!({"action": "cancel"}));
 
 	let [Act::Ask { key: second, .. }] = &acts(request(&mut asked, 5, "elicitation/create", choosing()))[..] else {
 		panic!("not one ask");
@@ -329,3 +327,5 @@ fn a_reused_id_gets_a_new_key_and_the_old_key_answers_nothing() {
 	assert_eq!(parsed(&out)[0]["id"], json!(5));
 	assert_eq!(parsed(&out)[0]["result"]["action"], "accept");
 }
+
+mod forms;

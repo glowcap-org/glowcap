@@ -1,9 +1,8 @@
 //! A record fed anything never panics, and a session that applies the changes
 //! it handed out, in order, reaches the state the record holds.
 use super::*;
-use crate::bot::harness::{self, Edit, Signal, Tool};
+use crate::bot::harness::{Edit, Tool};
 use rooms_application::live::transcript::{Item, ItemState, MAX_BODY_BYTES};
-use std::path::Path;
 
 /// A small deterministic generator, so a failing seed reproduces.
 struct Rng(u64);
@@ -61,14 +60,7 @@ impl Rng {
 			0 => Tool::Read { path: self.text() },
 			1 => Tool::Edit {
 				path: self.pick(&["/work/a.rs", "/bot/m", "x\ny", "/etc/p"]).to_owned(),
-				edit: if self.below(2) == 0 {
-					Edit::Replace {
-						old: self.text(),
-						new: self.text(),
-					}
-				} else {
-					Edit::Write { content: self.text() }
-				},
+				edit: Edit::Patch { hunks: self.text() },
 			},
 			2 => Tool::Search { pattern: self.text() },
 			3 => Tool::Run { command: self.text() },
@@ -117,27 +109,9 @@ impl Rng {
 			},
 		}
 	}
-	fn bytes(&mut self) -> String {
-		const LINES: &[&str] = &[
-			r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}"#,
-			r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"k1","name":"Bash","input":{"command":"ls"}}]}}"#,
-			r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"k1","content":"ok","is_error":false}]}}"#,
-			r#"{"type":"assistant","parent_tool_use_id":"k1","message":{"content":[{"type":"thinking","thinking":"hm"}]}}"#,
-			r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#,
-		];
-		match self.below(3) {
-			0 => self.pick(LINES).to_owned(),
-			1 => (0..self.below(80)).map(|_| char::from(self.next() as u8)).collect(),
-			_ => {
-				let line = self.pick(LINES);
-				line.chars().take(self.below(line.len())).collect()
-			}
-		}
-	}
 }
 
 fn run(seed: u64) {
-	let claude = harness::lookup("claude", Path::new("/glowcap")).unwrap();
 	let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
 	let mut record = record();
 	let mut handed = Vec::new();
@@ -150,13 +124,6 @@ fn run(seed: u64) {
 			2 if rng.below(8) == 0 => {
 				let endings = [Ending::Done, Ending::Stopped, Ending::Failed, Ending::Lost];
 				record.close(endings[rng.below(4)], at);
-			}
-			3 => {
-				for signal in claude.read(&rng.bytes()) {
-					if let Signal::Step(step) = signal {
-						record.step(step, claude.text_is_delta(), at);
-					}
-				}
 			}
 			_ => {
 				let (within, delta) = (rng.within(), rng.below(2) == 0);

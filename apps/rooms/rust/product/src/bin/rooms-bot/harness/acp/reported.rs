@@ -17,6 +17,14 @@ use rooms_application::agents::thread::{
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
 
+/// The params of `session/set_config_option` that set `config` of `session`
+/// to `value`, tagged with the value's kind: `boolean` for a toggle, and `id`
+/// for a choice.
+pub(crate) fn set_config_option(session: &str, config: &str, value: &Value) -> Value {
+	let tag = if value.is_boolean() { "boolean" } else { "id" };
+	json!({"sessionId": session, "configId": config, "type": tag, "value": value})
+}
+
 /// The most setting changes that wait for the adapter's answer. A change past
 /// it is refused before it is asked.
 const MAX_CHANGING: usize = 8;
@@ -38,11 +46,11 @@ impl Changing {
 		if self.waiting.len() == MAX_CHANGING {
 			return None;
 		}
-		let (tag, value) = match &set.value {
-			SetValue::Choice(value) => ("id", json!(value)),
-			SetValue::Toggle(on) => ("boolean", json!(on)),
+		let value = match &set.value {
+			SetValue::Choice(value) => json!(value),
+			SetValue::Toggle(on) => json!(on),
 		};
-		let params = json!({"sessionId": session, "configId": set.id, "value": value, "type": tag});
+		let params = set_config_option(session, &set.id, &value);
 		let (id, line) = requests.line("session/set_config_option", params);
 		self.waiting.insert(id);
 		Some((id, line))
@@ -92,28 +100,38 @@ impl Changing {
 mod tests;
 
 /// The change a `session/update` makes to the thread, or none when it is
-/// about the turn. An item the thread would not hold is skipped, as one this
-/// cannot read is, so one long description hides only its own command.
+/// about the turn.
 pub(super) fn update(params: &Value) -> Option<Change> {
 	let update = params.get("update")?;
 	match str_at(update, "/sessionUpdate")? {
 		"config_option_update" => settings(update),
-		"available_commands_update" => {
-			let offered = update.get("availableCommands")?.as_array()?;
-			Some(Change::Commands(
-				offered
-					.iter()
-					.filter_map(command)
-					.filter(|command| command.check().is_ok())
-					.collect(),
-			))
-		}
+		"available_commands_update" => Some(commands(update.get("availableCommands")?.as_array()?)),
 		"usage_update" => Some(Change::Context(Context {
 			used: update.get("used")?.as_u64()?,
 			size: update.get("size")?.as_u64()?,
 		})),
 		_ => None,
 	}
+}
+
+/// The commands the answer that opens or resumes a session offers, which
+/// are none when it names none.
+pub(super) fn opened_commands(answer: &Value) -> Change {
+	let offered = answer.get("availableCommands").and_then(Value::as_array);
+	commands(offered.map_or(&[], Vec::as_slice))
+}
+
+/// Every command `offered` lists, as ACP's `availableCommands` lists them.
+/// An item the thread would not hold is skipped, as one this cannot read
+/// is, so one long description hides only its own command.
+fn commands(offered: &[Value]) -> Change {
+	Change::Commands(
+		offered
+			.iter()
+			.filter_map(command)
+			.filter(|command| command.check().is_ok())
+			.collect(),
+	)
 }
 
 /// The settings an answer that carries `configOptions` names: one that

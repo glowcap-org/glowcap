@@ -72,7 +72,7 @@ directly to see an agent's turn, its card, and its session. It runs a
 scripted stand-in agent that answers `tour:` with a whole turn of reading,
 editing, and running tests, and answers `steps:done`, `ask-color:`, and the other
 words listed in `rust/product/src/bin/rooms-bot-fake-acp.rs`. Pass
-`-Ddev-bot=claude-acp` to run a real agent through its ACP adapter instead, or
+`-Ddev-bot=claude` to run Claude Code through its ACP adapter instead, or
 `-Ddev-bot=none` for no bot.
 
 Ten more stand-in bots, `devbot1` to `devbot10`, join `#general` beside it, so
