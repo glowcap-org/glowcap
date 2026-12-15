@@ -591,3 +591,5 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 		}
 	}
 }
+#[cfg(test)]
+mod tests;
