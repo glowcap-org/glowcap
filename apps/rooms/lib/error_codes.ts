@@ -1,12 +1,8 @@
 // Rooms codes come from the application catalog. Browser errors carry fields;
 // Deno peers carry a canonical Rooms reason inside a typed partner break.
-import {
-	ADMISSION_OWNERS,
-	ADMISSION_SCOPES,
-	MAX_RETRY_DELAY_MS,
-	ROOMS_ERROR_CODES,
-	type RoomsErrorCode,
-} from "./failure_data.ts";
+import { ADMISSION_OWNERS, ADMISSION_SCOPES, MAX_RETRY_DELAY_MS } from "./admission_data.ts";
+import { ROOMS_ERROR_CODES, type RoomsErrorCode } from "./failure_data.ts";
+export * from "./admission_data.ts";
 export * from "./failure_data.ts";
 
 function isCode(value: unknown): value is RoomsErrorCode {

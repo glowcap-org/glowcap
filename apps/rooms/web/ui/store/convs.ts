@@ -189,7 +189,9 @@ export function patch<C extends Conv>(conv: C, fields: Partial<ConvBase>): C {
  * Every writer comes through here. */
 export function put(projection: PageProjection, conv: Conv): void {
 	// Leaving a closing retires its press, even when another device restored the line.
-	if (conv.type === "dm" && conv.line !== "closed" && conv.reconnectAttempt != null) {
+	if (
+		conv.type === "dm" && conv.line !== "closed" && conv.openingUncertain !== true && conv.reconnectAttempt != null
+	) {
 		conv = { ...conv, reconnectAttempt: undefined };
 	}
 	const settled = conv.type === "room" && conv.held !== (roomPreset(conv.policy) === "private")

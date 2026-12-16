@@ -33,9 +33,17 @@ pub(super) fn conversation(args: &[Argument]) -> Result<&str> {
 	let [value] = args else {
 		return Err(refuse("members takes one room conversation"));
 	};
+	workspace_id(value, "invalid room conversation")
+}
+/// One workspace row id, within the workspace id bound counted in the
+/// UTF-16 units the page counts. Anything else is refused with `refusal`.
+pub(in crate::session::managed::content) fn workspace_id<'a>(
+	value: &'a Argument,
+	refusal: &'static str,
+) -> Result<&'a str> {
 	let id = text(value)?;
 	if id.is_empty() || id.encode_utf16().take(workspace::MAX_ID_UNITS + 1).count() > workspace::MAX_ID_UNITS {
-		return Err(refuse("invalid room conversation"));
+		return Err(refuse(refusal));
 	}
 	Ok(id)
 }

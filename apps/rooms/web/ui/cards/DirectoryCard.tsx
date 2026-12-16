@@ -45,6 +45,7 @@ import {
 } from "../../../lib/text/conversation.ts";
 import { memberStanding } from "../../../lib/text/conversation.ts";
 import { ModalCard } from "../ModalCard.tsx";
+import { heldNickname } from "../join_nick.ts";
 
 /** Stays mounted through the close transition so the card can leave the way
  * it arrived. The open/closed decision still belongs out here: the dialog
@@ -166,9 +167,7 @@ function DirectoryDialog(
 	const [asking, setAsking] = useState(askingLeave);
 	const leaving = useAsyncAction(() => session.leaveDirectory(dir.id));
 	// Reaching a directory can wait on the network, so the reader can stop it.
-	const retry = useAsyncAction((signal) =>
-		session.reachDirectory(dir.address, { kind: "exact", name: dir.requestedNick }, { signal })
-	);
+	const retry = useAsyncAction((signal) => session.reachDirectory(dir.address, heldNickname(dir), { signal }));
 	useEffect(() => {
 		if (askingLeave) setAsking(true);
 		else if (open) setAsking(false);

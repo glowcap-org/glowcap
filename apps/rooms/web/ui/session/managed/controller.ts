@@ -379,9 +379,20 @@ export function createManagedController(
 			const reroute = address !== "" &&
 				!(await session.request((workspace) => workspace.directoryRouteHeld(id, route)));
 			if (signal?.aborted) return id;
+			const view = projection.get().dirs.get(id);
 			if (reroute) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
 			else if (row.nick !== name || row.nickAllocation !== allocation) {
 				await run("chooseDirectoryNickname", id, name, allocation);
+				// A registration whose outcome is unknown is retried under the
+				// choice just made, so the typed name is the one asked for.
+				if (view != null && store.directoryRegistrationUncertain(view) && !signal?.aborted) {
+					await session.actions.retryMembership(id);
+				}
+			} else if (view?.session === "disconnected") {
+				// The held route and name again for a directory the page shows
+				// disconnected: the session retries its failed registration, such as
+				// one whose outcome is unknown.
+				await session.actions.retryMembership(id);
 			}
 		}
 		if (signal?.aborted) return id;
@@ -536,6 +547,13 @@ export function createManagedController(
 			}),
 		recoverDm: (key) => {
 			const row = store.getConv(projection, key);
+			if (row?.type === "dm" && row.openingUncertain === true) {
+				// An opening whose outcome is unknown is retried as it stands.
+				return session.actions.retryMembership(row.persistId).then(
+					() => "",
+					(error) => explained(error, null) ?? "",
+				);
+			}
 			const resume = row?.type === "dm" ? () => dmAddress(row.id) : null;
 			const explain = row?.type === "dm" ? dmExplained(row.id) : explained;
 			if (!reachableForDm(() => resume?.() ?? null)) return Promise.resolve("");

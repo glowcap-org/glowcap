@@ -44,12 +44,17 @@ export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 		reconnect: () => {
 			if (key == null) return;
 			const row = projection.get().convs.get(key);
-			if (row?.type !== "dm" || row.line !== "closed" || row.reconnectAttempt?.busy) return;
+			const offered = row?.type === "dm" && (row.line === "closed" || row.openingUncertain === true);
+			if (!offered || row.reconnectAttempt?.busy) return;
 			const pending = { busy: true, why: "" };
+			// A retried opening stays busy until the membership report changes,
+			// which clears the press (`membershipStatus`).
+			const retried = row.openingUncertain === true;
 			put(projection, { ...row, reconnectAttempt: pending });
 			void actionRefusal(() => session.recoverDm(key)).then((why) => {
 				const current = projection.get().convs.get(key);
 				if (current?.type !== "dm" || current.reconnectAttempt !== pending) return;
+				if (retried && why === "") return;
 				put(projection, { ...current, reconnectAttempt: why === "" ? undefined : { busy: false, why } });
 			});
 		},

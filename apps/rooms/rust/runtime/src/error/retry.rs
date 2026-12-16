@@ -189,6 +189,12 @@ mod tests {
 			receipt("nick-taken: Ann").standing_retry(),
 			Some(FailureCode::NickTaken.definition().retry)
 		);
+		// Joining again replaces the seat, so only the person's retry does.
+		assert!(
+			Error::coded(FailureCode::JoinUncertain, "unknown")
+				.standing_retry()
+				.is_some()
+		);
 		// These clear when a deadline passes, a slot frees, or a worker
 		// returns, and none of them wakes the loop: the recovery timer does.
 		for timed in [

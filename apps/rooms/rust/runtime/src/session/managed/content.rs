@@ -28,6 +28,7 @@ mod introduction;
 mod lifecycle;
 mod listed_room;
 mod live;
+mod membership_retry;
 mod outgoing_line;
 mod presence;
 pub(super) mod reads;
@@ -140,6 +141,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				}
 				Requirement::new(&[ObserveWorkspace.key()], &[])
 			}
+			"retry-membership" => membership_retry::requirement(input),
 			"check-discovery" | "discovery-selected" => discovery::admission_requirement(input),
 			"archive-reader"
 			| "history-reader"
@@ -407,6 +409,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				.request()
 				.map_err(super::admission::callback_error)?;
 			return Ok(Argument::Void);
+		}
+		if input.verb == "retry-membership" {
+			return membership_retry::invoke(&owner.discovery_refresh, input);
 		}
 		if input.verb == "check-discovery" {
 			return discovery::admit(call, input);

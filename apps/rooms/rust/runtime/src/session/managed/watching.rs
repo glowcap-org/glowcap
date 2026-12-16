@@ -21,8 +21,26 @@ pub(super) struct Refresh {
 	wake: tokio::sync::Notify,
 	recovering: std::cell::Cell<bool>,
 	recovery_generation: std::cell::Cell<u64>,
+	retries: std::cell::RefCell<Vec<String>>,
 }
 impl Refresh {
+	/// Ask the membership worker of row `id` to retry after it failed. The
+	/// loop hands the request to that one worker on its next pass: a refused
+	/// start starts again, a failed worker retries in place, and a worker that
+	/// has not failed ignores it.
+	pub(super) fn retry(&self, id: &str) -> Result<()> {
+		let mut retries = self.retries.borrow_mut();
+		if !retries.iter().any(|held| held == id) {
+			use rooms_application::content::session::workspace::{MAX_CONVERSATIONS, MAX_DIRECTORIES};
+			if retries.len() == MAX_CONVERSATIONS + MAX_DIRECTORIES {
+				return Err(Error::exhausted("membership retries exceed the workspace row bound"));
+			}
+			retries.push(id.to_owned());
+		}
+		drop(retries);
+		self.wake.notify_one();
+		Ok(())
+	}
 	pub(super) fn recover(&self) {
 		self.recovery_generation
 			.set(self.recovery_generation.get().wrapping_add(1));
@@ -249,12 +267,19 @@ where
 		loop {
 			match self.workspace.snapshot().await {
 				Ok(snapshot) => {
+					// A person's retry starts before the sample, so the report shows
+					// that membership under way while reconciliation waits on its
+					// outcome.
+					let mut retried = false;
+					for id in self.refresh.retries.take() {
+						retried |= self.memberships.retry(&id);
+					}
 					// Report known losses before waiting on restoration. Otherwise an
 					// unavailable directory can hide a sibling's connection failure.
 					let mut status = MembershipReport::default();
 					self.discovery.append_status(&mut status);
 					self.memberships.append_status(&mut status);
-					if !status.failures.is_empty() {
+					if retried || !status.failures.is_empty() {
 						(self.report)(Ok(&status));
 					}
 					let recovery_generation = self.refresh.recovery_generation.get();

@@ -51,13 +51,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		returned.extend(subject_facet.clone());
 		let refuse = |refusal: Refusal| Refused { refusal, returned };
 		if !self.gate_open(connection, entrance, authority) {
-			return Err(refuse(Refusal::coded(
-				FailureCode::NoSuchRoom,
-				match entrance.gate {
-					Gate::Link { .. } => "this room link was revoked",
-					_ => "this room entrance is no longer offered",
-				},
-			)));
+			return Err(refuse(match entrance.gate {
+				Gate::Link { .. } => Refusal::coded(FailureCode::NoSuchRoom, "this room link was revoked"),
+				Gate::Invitation(_) => Refusal::coded(FailureCode::InvitationEnded, "this room invitation has ended"),
+				_ => Refusal::coded(FailureCode::NoSuchRoom, "this room entrance is no longer offered"),
+			}));
 		}
 		if let Some(invalid) = nick_refusal(nick) {
 			return Err(refuse(invalid.into()));
@@ -196,13 +194,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			Err(error) => return Err(refuse(Refusal::plain(error))),
 		};
 		if let Gate::Invitation(key) = &entrance.gate {
-			// The gate was open a moment ago, so its row should still be live.
-			let Some(row) = self.invitations.get_mut(key) else {
-				return Err(refuse(Refusal::plain("this invitation is no longer open")));
-			};
-			if let Err(reason) = row.admission.admit() {
-				return Err(refuse(Refusal::plain(reason)));
-			}
+			// The gate check above found this invitation open in this turn, and
+			// nothing since ends it, so its one admission is taken here.
+			let admitted = self.invitations.get_mut(key).map(|row| row.admission.admit());
+			debug_assert!(matches!(admitted, Some(Ok(()))), "an open invitation admits");
 		}
 		let mut effects = Effects::default();
 		let key = MembershipKey(self.next_id());

@@ -14,7 +14,21 @@ import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { retireRoomLineIds } from "./items.ts";
 import { roomAuthorityToken } from "../application.ts";
 import type { RoomPolicy } from "../room_policy.ts";
+import { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../../lib/failure_data.ts";
+import { failureSaid } from "../../../lib/text/failure.ts";
 
+/** Whether `conv`'s join ended with an unknown outcome and waits for the
+ * person's Retry joining. The membership report marks it so
+ * (`membershipStatus`), whatever the room's privacy, link, or seat. */
+export function roomJoinUncertain(conv: RoomConv): boolean {
+	return conv.membership === "unavailable" && conv.membershipIssue === failureSaid(JOIN_UNCERTAIN);
+}
+/** Whether `conv`'s join was refused because its invitation was spent, so
+ * only a new invitation or link can bring it back. The membership report
+ * marks it so (`membershipStatus`). */
+export function roomInvitationEnded(conv: RoomConv): boolean {
+	return conv.membership === "unavailable" && conv.membershipIssue === failureSaid(INVITATION_ENDED);
+}
 /** Whether a room is being joined now. Its membership is sought until it is
  * held, but while its directory is not connected nothing is underway: the room
  * is waiting on that directory, and says so instead of showing progress. */

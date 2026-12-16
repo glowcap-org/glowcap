@@ -1,6 +1,7 @@
 //! One retryable invitation claim, shared by every entrance it answers.
 //! The hosting room owns lifetime and membership policy. This state owns
 //! receipt competition and the single successful admission.
+use crate::{failure::FailureCode, server::Refusal};
 use alloc::string::String;
 
 #[derive(Default)]
@@ -9,12 +10,18 @@ pub struct Admission {
 	admitted: bool,
 }
 impl Admission {
-	pub fn claim(&mut self, receipt: &str) -> Result<(), &'static str> {
+	pub fn claim(&mut self, receipt: &str) -> Result<(), Refusal> {
 		if receipt.len() != 32 || !receipt.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
-			return Err("claimInvitation takes one 128-bit lowercase hexadecimal receipt");
+			return Err(Refusal::plain(
+				"claimInvitation takes one 128-bit lowercase hexadecimal receipt",
+			));
 		}
 		match self.winning_receipt.as_deref() {
-			Some(winner) if winner != receipt => Err("this room invitation was claimed already"),
+			// Another claim won, so this invitation is spent for this claimant.
+			Some(winner) if winner != receipt => Err(Refusal::coded(
+				FailureCode::InvitationEnded,
+				"this room invitation was claimed already",
+			)),
 			Some(_) => Ok(()),
 			None => {
 				self.winning_receipt = Some(receipt.into());

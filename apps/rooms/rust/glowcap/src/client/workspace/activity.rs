@@ -32,6 +32,18 @@ impl<D: Deadline> ActivityReader<D> {
 	}
 }
 impl<D: Deadline + Clone> Workspace<D> {
+	/// Ask the session to retry the membership of row `id` after it failed,
+	/// such as one whose outcome is unknown: a room's join, a directory's
+	/// registration, or a direct conversation's opening. A refused start
+	/// starts again, and a failed worker sends its admission again. The
+	/// session refuses an id it does not hold, and every other membership
+	/// keeps waiting for its own retry.
+	pub async fn retry_membership(&self, id: &str) -> Result<(), Error> {
+		match self.call("retry-membership", &[id.into()]).await? {
+			Argument::Void => Ok(()),
+			_ => Err(loam::refusal("invalid membership retry acknowledgment").into()),
+		}
+	}
 	pub async fn check_outgoing_line(&self, line: custody::FieldKey<custody::Line>) -> Result<(), Error> {
 		let selected = serde_json::to_string(&line).map_err(|_| loam::refusal("invalid outgoing line coordinate"))?;
 		match self.call("check-outgoing-line", &[selected.into()]).await? {

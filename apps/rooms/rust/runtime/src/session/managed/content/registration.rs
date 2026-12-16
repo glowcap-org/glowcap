@@ -64,6 +64,7 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 			("file-reader", Retry::ReadOnly),
 			("directory-reader", Retry::ReadOnly),
 			("resynchronize-discovery", Retry::ReadOnly),
+			("retry-membership", Retry::Idempotent),
 			("check-discovery", Retry::ReadOnly),
 			("discovery-selected", Retry::ReadOnly),
 			("typing-sender", Retry::ReadOnly),

@@ -17,8 +17,14 @@ struct Upstream {
 	standing_calls: Cell<usize>,
 	profile: std::cell::RefCell<(String, String)>,
 	profile_calls: Cell<usize>,
-	refuse_standing: Cell<bool>,
+	/// The refusal the next `away` answers with, if any.
+	refuse_standing: Cell<Option<&'static str>>,
 	standing_refusals: Cell<usize>,
+	/// How many coming joins answer with an unknown outcome.
+	break_joins: Cell<usize>,
+	/// Whether the next profile change is lost after it reached the room.
+	break_profile: Cell<bool>,
+	profile_refusals: Cell<usize>,
 }
 impl Content for Upstream {
 	fn requirement(&self, _: Invocation<'_>) -> Result<Requirement> {
@@ -42,9 +48,9 @@ impl Content for Upstream {
 		match input.verb {
 			"away" => {
 				let [reason] = input.args else { panic!("one standing") };
-				if self.refuse_standing.replace(false) {
+				if let Some(refusal) = self.refuse_standing.take() {
 					self.standing_refusals.set(self.standing_refusals.get() + 1);
-					return Err(loam::refusal("rate-limited: retry-after-ms=1; scope=room-transient"));
+					return Err(loam::refusal(refusal));
 				}
 				*self.standing.borrow_mut() = reason.as_str().unwrap().into();
 				self.standing_calls.set(self.standing_calls.get() + 1);
@@ -55,6 +61,10 @@ impl Content for Upstream {
 				let [kind, about] = input.args else {
 					panic!("exact profile")
 				};
+				if self.break_profile.take() {
+					self.profile_refusals.set(self.profile_refusals.get() + 1);
+					return Err(loam::refusal("the room lost the profile change"));
+				}
 				*self.profile.borrow_mut() = (kind.as_str().unwrap().into(), about.as_str().unwrap().into());
 				self.profile_calls.set(self.profile_calls.get() + 1);
 				Ok(Argument::Void)
@@ -70,10 +80,27 @@ impl Content for Upstream {
 			"last-standing" => Ok(self.standing.borrow().clone().into()),
 			"standing-count" => Ok((self.standing_calls.get() as i64).into()),
 			"refuse-next-standing" => {
-				self.refuse_standing.set(true);
+				self.refuse_standing
+					.set(Some("rate-limited: retry-after-ms=1; scope=room-transient"));
+				Ok(Argument::Void)
+			}
+			// A refusal that names no admission code breaks the promise after
+			// the call went out, so whether the room applied it is unknown.
+			"break-next-standing" => {
+				self.refuse_standing.set(Some("the room lost the standing change"));
 				Ok(Argument::Void)
 			}
 			"standing-refusals" => Ok((self.standing_refusals.get() as i64).into()),
+			"break-next-profile" => {
+				self.break_profile.set(true);
+				Ok(Argument::Void)
+			}
+			"profile-refusals" => Ok((self.profile_refusals.get() as i64).into()),
+			"break-next-joins" => {
+				let [count] = input.args else { panic!("one join count") };
+				self.break_joins.set(count.as_i64().unwrap().try_into().unwrap());
+				Ok(Argument::Void)
+			}
 			"leave" => {
 				assert_eq!(
 					input.payload,
@@ -111,6 +138,10 @@ impl Content for Upstream {
 				if self.options == 6 {
 					return Err(loam::refusal("upstream admission has an unknown outcome"));
 				}
+				if let Some(left) = self.break_joins.get().checked_sub(1) {
+					self.break_joins.set(left);
+					return Err(loam::refusal("upstream admission has an unknown outcome"));
+				}
 				Ok(Argument::List(vec![
 					call.disclose(0, false)?,
 					"participant".into(),
@@ -136,6 +167,10 @@ impl Content for Upstream {
 				assert_eq!(allocation.as_str(), Some("exact"));
 				call.append_reference(inbox)?;
 				self.joins.set(self.joins.get() + 1);
+				if let Some(left) = self.break_joins.get().checked_sub(1) {
+					self.break_joins.set(left);
+					return Err(loam::refusal("upstream registration has an unknown outcome"));
+				}
 				Ok(Argument::List(vec![
 					"member".into(),
 					"00000000-0000-4000-8000-000000000001".into(),
@@ -191,7 +226,11 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			"last-standing",
 			"standing-count",
 			"refuse-next-standing",
+			"break-next-standing",
 			"standing-refusals",
+			"break-next-joins",
+			"break-next-profile",
+			"profile-refusals",
 		]
 		.into_iter()
 		.map(|verb| Method {
@@ -226,8 +265,11 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			standing_calls: Cell::new(0),
 			profile: Default::default(),
 			profile_calls: Cell::new(0),
-			refuse_standing: Cell::new(false),
+			refuse_standing: Cell::new(None),
 			standing_refusals: Cell::new(0),
+			break_joins: Cell::new(0),
+			break_profile: Cell::new(false),
+			profile_refusals: Cell::new(0),
 		}),
 	}
 }

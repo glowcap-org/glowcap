@@ -144,16 +144,14 @@ async fn inspect() {
 		submission: None,
 		rate_retry: rate_retry::Window::default(),
 		profile_updates: None,
+		heard: watch::channel(0).1,
+		resends: rate_retry::Paced::new("membership-test"),
 		preferences: Preferences {
-			away: "away".into(),
+			away: Some("away".into()),
 			..Default::default()
 		},
 	};
-	let advice = rooms_application::admission::RetryAdvice {
-		owner: None,
-		class: rooms_application::admission::Class::RoomTransient,
-		retry_ms: 1000,
-	};
+	let advice = 1000;
 	assert!(worker.rate_retry.delay(advice, 0).is_some());
 	assert!(
 		worker
@@ -179,7 +177,7 @@ async fn inspect() {
 	let mut observer = retirement::Owner::new(host.clone());
 	observer.profile = Some((profile::Seat::new(key()), worker.inbox.origin().clone()));
 	worker.retirement = Some(Rc::new(observer));
-	worker.preferences.away = String::new();
+	worker.preferences.away = Some(String::new());
 	let observed = worker.apply_preferences(
 		"inspection",
 		Some(Snapshot {
@@ -195,7 +193,7 @@ async fn inspect() {
 	);
 	assert!(worker.preferences.pending.is_none());
 	worker.retirement = None;
-	worker.preferences.away = "away".into();
+	worker.preferences.away = Some("away".into());
 	let mut retired = intent;
 	retired.conversations = Default::default();
 	assert!(

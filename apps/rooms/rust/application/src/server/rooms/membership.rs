@@ -527,7 +527,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Claim an invitation with a receipt. The first receipt wins. The same
 	/// receipt may claim again after a lost answer, another is refused.
 	pub fn claim_invitation(&mut self, key: InvitationKey, receipt: &str) -> Result<Entrance, Refusal> {
-		let ended = || Refusal::plain("this room invitation has ended");
+		let ended = || Refusal::coded(FailureCode::InvitationEnded, "this room invitation has ended");
 		let invitation = self.invitations.get_mut(&key).ok_or_else(ended)?;
 		let current = self
 			.rooms
@@ -536,7 +536,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if !current {
 			return Err(ended());
 		}
-		invitation.admission.claim(receipt).map_err(Refusal::plain)?;
+		invitation.admission.claim(receipt)?;
 		Ok(Entrance {
 			room: invitation.room.clone(),
 			durable: None,

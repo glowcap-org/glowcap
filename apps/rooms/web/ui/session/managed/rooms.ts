@@ -139,6 +139,13 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 		recoverRoom: (key, uri) =>
 			outcome(async () => {
 				const selected = room(key);
+				const view = store.getConv(projection, key);
+				if ((uri == null || uri === "") && view?.type === "room" && store.roomJoinUncertain(view)) {
+					// A join whose outcome is unknown waits for this press, which
+					// retries that one room's membership whatever its row holds.
+					await session.actions.retryMembership(selected.id);
+					return;
+				}
 				const snapshot = await session.candidateBeforeSending();
 				const row = held(snapshot, selected.id);
 				if (uri != null && uri !== "") {

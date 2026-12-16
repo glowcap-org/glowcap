@@ -43,7 +43,10 @@ pub(super) struct Platform {
 	pub refused_observations: Rc<Cell<usize>>,
 	/// While set, `expired` and `refuse_observation` reach only the bounded
 	/// waits whose result type's name holds this text, so a scenario names
-	/// the one observation it means to end and the others run.
+	/// the one observation it means to end and the others run. `expired`
+	/// reads it when the expiry lands, so a wait already in flight is judged
+	/// by the target named then. `refuse_observation` reads it as a wait
+	/// starts.
 	pub only: Rc<Cell<Option<&'static str>>>,
 	/// How many bounded waits `expired` ended.
 	pub expired_waits: Rc<Cell<usize>>,
@@ -103,21 +106,21 @@ impl Deadline for Platform {
 		now + self.ahead_ms.get()
 	}
 	async fn within<T>(&self, ms: u64, work: impl core::future::Future<Output = T>) -> Option<T> {
-		let targeted = self
-			.only
-			.get()
-			.is_none_or(|name| std::any::type_name::<T>().contains(name));
-		if targeted && self.refuse_observation.get() {
+		if self.targets::<T>() && self.refuse_observation.get() {
 			self.refused_observations.set(self.refused_observations.get() + 1);
 			return None;
 		}
 		tokio::select! {
 			biased;
 			() = async {
-				if targeted {
+				// `only` is read when the expiry lands, so a wait that began
+				// before the scenario named its target is spared too.
+				loop {
 					self.expired.until_set().await;
-				} else {
-					core::future::pending::<()>().await;
+					if self.targets::<T>() {
+						break;
+					}
+					self.expired.wait().await;
 				}
 			} => {
 				self.expired_waits.set(self.expired_waits.get() + 1);
@@ -128,6 +131,11 @@ impl Deadline for Platform {
 	}
 }
 impl Platform {
+	fn targets<T>(&self) -> bool {
+		self.only
+			.get()
+			.is_none_or(|name| std::any::type_name::<T>().contains(name))
+	}
 	async fn observe<T>(&self, ms: u64, work: impl core::future::Future<Output = T>) -> Option<T> {
 		self.observation_suspended.wait().await;
 		tokio::pin!(work);
@@ -325,6 +333,18 @@ pub(super) async fn close(store: &mut Store) {
 	store.close().await.unwrap();
 }
 
+/// Whether `moved` stays false through a second of real time, for a proof
+/// that something does not happen. The work that would move it runs on the
+/// same thread meanwhile.
+pub(super) async fn stays_still(moved: impl Fn() -> bool) -> bool {
+	within(1_000, async {
+		while !moved() {
+			yield_turn().await;
+		}
+	})
+	.await
+	.is_none()
+}
 /// Let each embedding's effect callbacks run between receipt observations.
 /// Browser microtask yielding alone does not admit storage or timer events.
 pub(super) async fn yield_turn() {

@@ -1,6 +1,19 @@
 //! Room standing and member profiles follow saved intent through the
 //! membership's exact source. One bounded pending command survives interruption.
 //! An acknowledged value is never redispatched on unrelated workspace changes.
+//!
+//! A change whose outcome reads unknown has its receipt released, so it holds
+//! no place in the session's request list. The current value is sent again
+//! under a new operation once the room delivers a call to the membership's
+//! inbox, which shows it answers again. The gap since the loss doubles with
+//! each loss in a row, so a room that stalls every change holds a request place
+//! only part of the time (`rate_retry::Paced`). A newer value is sent at once. A room that stays silent receives nothing
+//! more. The session retries only a failed membership, and this one stays
+//! ready, so the room's own traffic or a newer value is what moves it.
+//! The resend is safe because the room keeps one current value per seat, so
+//! sending it again restates it. Calls to one seat arrive in the order they
+//! were sent, so an older value never lands after a newer one, and the seat
+//! ends with the connection that carried them.
 use super::*;
 use crate::session::managed::awaited::Sent;
 use rooms_application::{
@@ -24,30 +37,83 @@ struct Pending<P> {
 	preference: Preference,
 	sent: Rc<Sent<Command<P>>>,
 }
-/// Retain the acknowledged bounded preferences and at most one submitted change.
-/// Forgetting either would resend
-/// unchanged preferences or replace an uncertain operation with newer intent.
+/// Retain the last sent bounded preferences and at most one submitted change.
+/// Forgetting either would resend unchanged preferences or send newer intent
+/// beside an operation still in flight. A value is unconfirmed once a change
+/// of it was released with its outcome unknown. Evidence that the room
+/// answers clears it to none, so the next pass sends the current value even
+/// if equal.
 /// One Rc shell lends the exact Command to waits while this owner keeps it.
 /// Worker.submission owns actual admission. Existing membership and effect
 /// limits bound the population. Empty standing allocates no string backing.
 pub(super) struct Preferences<P> {
-	away: String,
-	profile: MemberProfile,
+	away: Option<String>,
+	profile: Option<MemberProfile>,
+	unconfirmed: Unconfirmed,
 	generation: u64,
 	pending: Option<Pending<P>>,
 }
 impl<P> Preferences<P> {
-	/// Forget the pending change once its worker reads no receipt again, which
-	/// ends the session's wait on that receipt.
-	pub(super) fn abandon(&mut self) {
-		self.pending = None;
+	/// Take the pending change's command once its worker reads no receipt
+	/// again. Dropping it ends the session's wait on that receipt.
+	pub(super) fn abandon(&mut self) -> Option<Rc<Sent<Command<P>>>> {
+		self.pending.take().map(|pending| pending.sent)
 	}
+	/// Drop the pending change, whose receipt was released with its outcome
+	/// unknown, and keep its value as sent and unconfirmed.
+	fn release_unknown(&mut self) {
+		match self.pending.take().map(|pending| pending.preference) {
+			Some(Preference::Standing(value)) => {
+				self.away = Some(value);
+				self.unconfirmed.standing = true;
+			}
+			Some(Preference::Profile(value)) => {
+				self.profile = Some(value);
+				self.unconfirmed.profile = true;
+			}
+			None => {}
+		}
+	}
+	/// Whether a released change waits for evidence that the room answers.
+	pub(super) fn unconfirmed(&self) -> bool {
+		self.unconfirmed.standing || self.unconfirmed.profile
+	}
+	/// The room answers again or a retry reaches the worker, so every unconfirmed
+	/// value is sent again on the next pass.
+	pub(super) fn resend_unconfirmed(&mut self) {
+		if core::mem::take(&mut self.unconfirmed.standing) {
+			self.away = None;
+		}
+		if core::mem::take(&mut self.unconfirmed.profile) {
+			self.profile = None;
+		}
+	}
+	/// Record `preference` as the room's acknowledged value.
+	fn acknowledge(&mut self, preference: Preference) {
+		match preference {
+			Preference::Standing(value) => {
+				self.away = Some(value);
+				self.unconfirmed.standing = false;
+			}
+			Preference::Profile(value) => {
+				self.profile = Some(value);
+				self.unconfirmed.profile = false;
+			}
+		}
+	}
+}
+/// Which last sent values were released with their outcome unknown.
+#[derive(Default)]
+struct Unconfirmed {
+	standing: bool,
+	profile: bool,
 }
 impl<P> Default for Preferences<P> {
 	fn default() -> Self {
 		Self {
-			away: String::new(),
-			profile: MemberProfile::default(),
+			away: Some(String::new()),
+			profile: Some(MemberProfile::default()),
+			unconfirmed: Unconfirmed::default(),
 			generation: 0,
 			pending: None,
 		}
@@ -106,13 +172,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					.as_ref()
 					.and_then(|owner| owner.profile.as_ref())
 					.is_some_and(|(profile, _)| profile.speaks(seat));
-				let (preference, verb, args) = if speaks && reason != self.preferences.away {
+				let (preference, verb, args) = if speaks && self.preferences.away.as_deref() != Some(reason) {
 					(
 						Preference::Standing(reason.to_owned()),
 						"setRoomAway",
 						vec![id.clone(), reason.into()],
 					)
-				} else if room.profile != self.preferences.profile
+				} else if self.preferences.profile.as_ref() != Some(&room.profile)
 					&& self
 						.retirement
 						.as_ref()
@@ -175,6 +241,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					.prepare_command(&id, snapshot.revision, verb, &args)
 					.await
 					.map_err(Error::from)?;
+				// A delivery after this send shows the room answers it.
+				self.heard.borrow_and_update();
 				self.preferences.pending = Some(Pending {
 					preference,
 					sent: Rc::new(Sent::new(command, self.awaited.wait(&id))),
@@ -259,28 +327,32 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							return Ok(false);
 						}
 					}
-					_ => {
-						if !self
-							.failed(Error::uncertain(
-								"room preference requires recovery of its original receipt",
-							))
-							.await?
-						{
-							return Ok(false);
+					_ => match self.release(&sent).await? {
+						None => return Ok(false),
+						Some(false) => {}
+						Some(true) => {
+							// The released receipt holds nothing, so only the room
+							// knows which value it applied. Intent is read again,
+							// and a newer value is sent. The same value is sent
+							// again when the room next delivers, and the membership
+							// stays ready because its seat still works.
+							drop(sent);
+							self.preferences.release_unknown();
+							self.resends.released(self.platform.monotonic_millis());
+							continue 'intent;
 						}
-					}
+					},
 				}
 			}
-			match self
+			let confirmed = self
 				.preferences
 				.pending
 				.take()
 				.ok_or_else(|| Error::closed("confirmed room preference is not retained"))?
-				.preference
-			{
-				Preference::Standing(value) => self.preferences.away = value,
-				Preference::Profile(value) => self.preferences.profile = value,
-			}
+				.preference;
+			self.preferences.acknowledge(confirmed);
+			// The next loss starts its gap from one retry delay again.
+			self.resends.reset();
 			// A newer preference may have arrived while this receipt settled.
 		}
 	}

@@ -23,7 +23,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { actionRefusal } from "../error_text.ts";
 import { useRoomsState } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
-import { roomJoiningNow } from "../store/rooms.ts";
+import { roomJoiningNow, roomJoinUncertain } from "../store/rooms.ts";
 import { PHASE_SAID } from "../text.ts";
 
 /** A join this composer's press asked for, keyed on its room, and whether the
@@ -86,7 +86,10 @@ export function useComposerReconnect(
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
 	const directoryAway = room.membership === "joining" && !joiningNow;
-	const restore = room.held && room.linkToken == null;
+	// A join whose outcome is unknown is retried as it stands, so a private
+	// room entered by invitation needs no link restored first.
+	const uncertain = roomJoinUncertain(room);
+	const restore = !uncertain && room.held && room.linkToken == null;
 	const recover = () => {
 		if (recovering) return;
 		if (restore) {
@@ -119,7 +122,7 @@ export function useComposerReconnect(
 				? composerJoining
 				: restore
 				? composerRestoreAccess
-				: nick === ""
+				: nick === "" && !uncertain
 				? composerJoin
 				: composerRetryJoining}
 		</JoinPress>
