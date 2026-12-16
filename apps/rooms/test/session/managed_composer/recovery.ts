@@ -263,7 +263,7 @@ for (const stage of ["admission observation", "acquisition"] as const) {
 	});
 }
 
-Deno.test("a send the session holds no trace of after the break shows as unconfirmed and gives its text back", async () => {
+Deno.test("a send the session holds no trace of after the break shows as unconfirmed and is not sent again", async () => {
 	const f = fixture();
 	const operations: string[] = [];
 	try {
@@ -278,7 +278,6 @@ Deno.test("a send the session holds no trace of after the break shows as unconfi
 		await tick();
 		const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
 		assertEquals(line?.kind === "chat" ? [line.state, line.retryable] : null, ["unconfirmed", false]);
-		assertEquals(store.activeDraft(f.page.projection).text, "sent as the connection broke");
 		assertEquals(operations.length, 1, "it is not sent again");
 	} finally {
 		f.close();

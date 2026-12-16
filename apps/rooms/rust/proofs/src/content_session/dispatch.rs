@@ -246,6 +246,15 @@ pub fn run() {
 		.unwrap();
 	assert_eq!(sent.verb, rooms_application::room::correlation::POST);
 	assert_eq!(sent.args, [caption, "[]", "effect"]);
+	// A message sent again posts under its first send's operation, and only
+	// to a room, which answers by name.
+	let again = &["conversation", caption, "[]", "", "", "", "first-send"];
+	let (_, sent) = dispatch("say", again).unwrap().bind(&shared_intent).unwrap();
+	assert_eq!(sent.verb, rooms_application::room::correlation::POST);
+	assert_eq!(sent.args, [caption, "[]", "first-send"]);
+	assert!(dispatch("say", &["conversation", caption, "[]", "", "", "", ""]).is_err());
+	let direct_again = dispatch("say", &["direct", "a message", "[]", "", "", "", "first-send"]).unwrap();
+	assert!(direct_again.bind(&shared_intent).is_err());
 	says_links(&shared_intent, caption, previews);
 	let targets = offer.targets(&shared_intent).unwrap();
 	assert_eq!(targets.len(), 2);

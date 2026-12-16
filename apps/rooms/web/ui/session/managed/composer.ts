@@ -25,6 +25,7 @@ import type { RoomsBrowserSource } from "../../../../../../zig-out/wasm/rooms/ro
 import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
 import { CompletedLine, isLineResult } from "./completed_line.ts";
 import { TYPING_SOURCE } from "./typing.ts";
+import { sendAgain } from "./send_again.ts";
 
 type Draft = ReturnType<typeof store.draftFor>;
 interface Send {
@@ -431,11 +432,30 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				// send.
 				const outcomeRetained = error instanceof TerminalObservationError || retained.has(draft);
 				const traceLost = LocalRefusal.is(error, "receipt-lost");
-				if (cleared != null && !outcomeRetained) restoreSubmission(row, thread, cleared, draft);
+				const unconfirmed = outcomeRetained || traceLost;
+				const line = store.historyOf(projection, row.key).find((line) => line.id === item.id);
+				const landed = line?.kind === "chat" && line.lineId != null;
+				const again = line?.kind === "chat" && line.again != null;
+				if (unconfirmed && landed) {
+					// The room's copy already named this line, so it went through.
+					store.updateItem(projection, row.key, item.id, {
+						state: undefined,
+						awaitingReceipt: undefined,
+						retryable: retained.has(draft),
+						operation: retained.get(draft),
+					});
+					return;
+				}
+				// A line that can be sent again keeps its words on the line.
+				if (cleared != null && !outcomeRetained && !(unconfirmed && again)) {
+					restoreSubmission(row, thread, cleared, draft);
+				}
 				store.updateItem(projection, row.key, item.id, {
-					state: outcomeRetained || traceLost ? "unconfirmed" : "failed",
+					state: unconfirmed ? "unconfirmed" : "failed",
 					retryable: retained.has(draft),
 					operation: retained.get(draft),
+					// A receipt that left still names the line for the room's copy.
+					...(unconfirmed && !retained.has(draft) && sent != null ? { correlation: sent } : {}),
 				});
 			};
 			try {
@@ -468,7 +488,20 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 					},
 					(operation) => {
 						sent = operation;
-						store.updateItem(projection, row.key, item.id, { operation });
+						const args = [
+							row.persistId,
+							prepared.text,
+							JSON.stringify(prepared.previewUrls),
+							"",
+							"",
+							encodedPlace,
+						];
+						store.updateItem(projection, row.key, item.id, {
+							operation,
+							...(row.type === "room" && prepared.files.length === 0
+								? { again: { name: operation, args } }
+								: {}),
+						});
 					},
 				);
 			} catch (error) {
@@ -570,6 +603,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			void submit(thread, toAgent).catch(failures);
 		},
 		retry: (key, id) => {
+			if (sendAgain(page, session, key, id, failures)) return;
 			const item = store.historyOf(projection, key).find((line) => line.id === id);
 			if (item?.kind !== "chat" || item.operation == null || item.state === "sending") return;
 			const { operation, state } = item;

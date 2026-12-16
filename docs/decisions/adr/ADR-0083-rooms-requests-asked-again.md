@@ -101,5 +101,9 @@ post against the sender's message allowance.
 - `a_spent_invitation_answers_only_the_seat_it_admitted` in
   `apps/rooms/rust/application/src/server/rooms/tests/invitations.rs` holds
   the table of who passes a spent invitation.
+- `apps/rooms/rust/proofs/src/content_session/dispatch.rs` binds a `say`
+  that names its first send, and refuses one to a direct conversation.
+- `apps/rooms/test/session/managed_composer/again.ts` sends a line again
+  from the page under the first send's name.
 - `apps/rooms/rust/services/src/server/tests/rooms/named_posts.rs` sends the
   same post twice to a running server over CapTP.

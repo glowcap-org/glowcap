@@ -80,6 +80,9 @@ export type Item =
 		/** Correlation survives receipt retirement until the echo names the line.
 		 * Shares the existing <=128-unit operation string; never resend authority. */
 		correlation?: string;
+		/** What sends this line again while its outcome is not confirmed.
+		 * Only a room message with no files has one. */
+		again?: import("./session/managed/send_again.ts").SendAgain;
 		/** The action or notice this line's text carries, stamped by the store
 		 * when the line is made or its text changes. */
 		carried?: LineCarried;
