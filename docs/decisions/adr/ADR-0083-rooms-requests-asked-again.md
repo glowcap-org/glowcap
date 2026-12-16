@@ -40,9 +40,11 @@ repeat. Neither rule changes a wire shape or a stored record.
 - **A leave is by reference.** A session that must leave a seat it never saw
   joins again and leaves the seat it is given. An entrance has no leave of
   its own.
-- **Unknown is a step.** A session that lost an answer sends the same request
-  again when the room is reachable and reports the room's answer. A person
-  sees a change as sending, sent, or not sent.
+- **Unknown is a step while the room can still tell.** A session that lost an
+  answer sends the same request again and reports the room's answer. It does
+  so only where the room would know the name: the same author, and a room
+  that has not forgotten. Anywhere else the outcome stays unknown and the
+  person decides, because asking again there could make a second line.
 - **The words stay with their change.** A line that was not sent keeps its
   words and offers to send them again under the same name.
 
@@ -65,6 +67,10 @@ post under the name is then a new line:
 - The room server restarted.
 
 A name belongs to the first line it named. A line has one name.
+
+A session must be able to tell these cases apart before it asks again. A
+server restart is the common cause of a lost answer, and it is also when the
+room forgets.
 
 ## Alternatives and consequences
 
