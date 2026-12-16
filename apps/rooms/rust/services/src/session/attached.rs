@@ -520,7 +520,10 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		match status {
 			// A give-back the session refuses leaves the receipt for the
 			// caller's look, which gives it back again.
-			Ok(status) => self.unsent_given_back(command, status).await.map_err(Failed::Dispatched),
+			Ok(status) => self
+				.unsent_given_back(command, status)
+				.await
+				.map_err(Failed::Dispatched),
 			Err((error, delivered)) => {
 				let unsent = !delivered && error.known_absent();
 				let error = self.after_send(error, base, delivered).await;

@@ -88,7 +88,10 @@ pub fn run() {
 	// A change that never went out keeps its place in a full window until its
 	// source releases it, so its source never reads it as released elsewhere.
 	for outcome in [custody::Outcome::KnownAbsent, refused()] {
-		assert!(effects::awaits_release(&custody::EffectReceipt { outcome, ..receipt(1) }));
+		assert!(effects::awaits_release(&custody::EffectReceipt {
+			outcome,
+			..receipt(1)
+		}));
 	}
 	assert_eq!(
 		effects::reserve(&mut receipts, receipt(9), |_| false).err(),
@@ -96,7 +99,13 @@ pub fn run() {
 		"a never-sent change awaits its release"
 	);
 	assert_eq!(
-		effects::release(&mut receipts, &original.operation, &Source(7), &original.canonical_intent, false),
+		effects::release(
+			&mut receipts,
+			&original.operation,
+			&Source(7),
+			&original.canonical_intent,
+			false
+		),
 		Ok(effects::Released::Now)
 	);
 	effects::reserve(&mut receipts, receipt(9), |_| false).unwrap();
