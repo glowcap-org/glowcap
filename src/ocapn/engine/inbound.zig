@@ -122,7 +122,7 @@ fn checkPartnerDurableClaim(self: *Peer, ss: model.view.StartSession) !void {
         // legitimate proxy or ingress; authenticated realizers prove the
         // channel separately, while raw keyed transports trust their netlayer
         // to have honored the dial target (ADR-0028).
-        const scheme = (if (self.node_services) |services|
+        const scheme = (if (self.node_services.get()) |services|
             services.designatorScheme(ss.acceptable_location.transport)
         else if (model.transport.parseKnown(ss.acceptable_location.transport)) |known|
             known.metadata().designator_scheme

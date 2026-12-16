@@ -123,12 +123,12 @@ pub fn giftRegistry(self: *Peer) *bootstrap.gifts.GiftRegistry {
 
 /// Exact Host-local gift projection when this Peer belongs to a Node.
 pub fn localObjectProjection(self: *const Peer) ?bootstrap.gifts.LocalObjectProjection {
-    const services = self.node_services orelse return null;
+    const services = self.node_services.get() orelse return null;
     return services.localObjectProjection();
 }
 
 pub fn gifterSessionResolver(self: *const Peer) ?bootstrap.gifts.GifterSessionResolver {
-    const services = self.node_services orelse return null;
+    const services = self.node_services.get() orelse return null;
     return services.gifterSessionResolver();
 }
 
@@ -142,7 +142,7 @@ pub fn pendingWithdrawCapacity(self: *const Peer) usize {
 
 /// Retire Node-dependent authority before severing the borrowed service link.
 pub fn detachNodeServices(self: *Peer) void {
-    const services = self.node_services orelse return;
+    const services = self.node_services.get() orelse return;
     if (self.relief_latched) {
         self.relief_latched = false;
         services.releaseRelief();
@@ -154,7 +154,7 @@ pub fn detachNodeServices(self: *Peer) void {
         handoffs.unmarkGroup(self, self.pending_withdraws.getPtr(dependency).?, dependency);
     }
     retireGiftRegistry(self);
-    self.node_services = null;
+    self.node_services = .none;
 }
 
 /// Give every table keyed by positions the peer chooses the session's
@@ -176,7 +176,7 @@ pub fn retireGiftRegistry(self: *Peer) void {
 /// this internal module graph so the close/session-authority path can reuse the
 /// exact teardown without acquiring another ownership walk.
 pub fn clearPendingWithdraws(self: *Peer) void {
-    const services = self.node_services;
+    const services = self.node_services.get();
     var groups = self.pending_withdraws.iterator();
     while (groups.next()) |entry| {
         if (services) |link| link.pendingWithdrawRemoved(entry.key_ptr.*);

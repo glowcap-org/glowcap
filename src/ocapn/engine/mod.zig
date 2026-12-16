@@ -276,9 +276,9 @@ pub const Peer = struct {
     last_abort: ?AbortInfo = null,
     /// The node-installed composition link: outbound token lowering, exact
     /// local-object projection, and live gifter-session resolution. Set only
-    /// for a peer registered under a `Node`. A standalone peer leaves it null.
+    /// for a peer registered under a `Node`. A standalone peer leaves it `.none`.
     /// See `lower.zig`.
-    node_services: ?NodeServices = null,
+    node_services: NodeServices.Slot = .none,
 
     pub const NegotiatingOptions = peer_lifecycle.NegotiatingOptions;
     pub const init = peer_lifecycle.init;
@@ -437,7 +437,7 @@ pub const Peer = struct {
 /// around. A new field raises the budget only with its bytes justified in the
 /// decision record that owns it (for example ADR-0022, ADR-0026, ADR-0028,
 /// ADR-0037).
-pub const peer_session_struct_budget_bytes = 1232;
+pub const peer_session_struct_budget_bytes = 1224;
 comptime {
     if (@sizeOf(Peer) > peer_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
         "engine.Peer is {d} bytes, over the {d}-byte per-session struct budget. " ++

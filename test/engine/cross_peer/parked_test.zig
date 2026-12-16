@@ -162,7 +162,7 @@ test "a withdraw that arrives before its deposit parks and settles once the gift
     // Host, so explicitly provide the exact wake a production Host forwards
     // from the Node after an inbound bootstrap deposit commits.
     exporter.noteHandoffChange(engine.node_services.HandoffDependency.init(
-        exporter.node_services.?.peer_handle,
+        exporter.node_services.get().?.peer_handle,
         gift_id_a[0..],
     ));
 

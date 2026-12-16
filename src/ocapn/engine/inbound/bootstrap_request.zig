@@ -18,7 +18,7 @@ pub fn apply(self: *Peer, action: bootstrap.Request) !void {
         },
         .deposit_gift => |req| {
             try bootstrap.resolveForDeposit(&self.session_state, self.giftRegistry(), self.localObjectProjection(), scope, req);
-            if (self.node_services) |services| services.giftDeposited(req.gift_id);
+            if (self.node_services.get()) |services| services.giftDeposited(req.gift_id);
             if (req.answer) |answer|
                 try outbound.enqueueAnswerResolutionOwned(self, answer, .{ .fulfill = .{ .void = {} } });
         },

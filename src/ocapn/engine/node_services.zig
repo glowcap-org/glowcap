@@ -117,6 +117,27 @@ pub const NodeServices = struct {
     node: *Node,
     peer_handle: PeerHandle,
 
+    /// Where a Peer keeps its Node services. It is two words, where an
+    /// optional `NodeServices` takes a third for its tag, and every live
+    /// session pays for a Peer's size.
+    pub const Slot = struct {
+        node: ?*Node = null,
+        /// Read only while `node` is set.
+        peer_handle: PeerHandle = .from(0),
+
+        /// A Peer no Node has adopted.
+        pub const none: Slot = .{};
+
+        pub fn of(node: *Node, peer_handle: PeerHandle) Slot {
+            return .{ .node = node, .peer_handle = peer_handle };
+        }
+
+        /// The services, or null for a Peer no Node has adopted.
+        pub fn get(self: Slot) ?NodeServices {
+            return .{ .node = self.node orelse return null, .peer_handle = self.peer_handle };
+        }
+    };
+
     /// Node-wide gate for the outbound token walk only: set once the node
     /// mints its first capability route (ADR-0026), so a peer that never sees
     /// a route skips the recursive walk for one bool load.

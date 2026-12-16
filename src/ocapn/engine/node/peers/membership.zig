@@ -108,7 +108,7 @@ pub fn registerPeer(self: *Node, options: engine.Peer.NegotiatingOptions) !PeerH
     const new_peer = try self.allocator.create(engine.Peer);
     new_peer.* = engine.Peer.initNegotiatingWith(self.allocator, options);
     errdefer {
-        new_peer.node_services = null;
+        new_peer.node_services = .none;
         new_peer.deinit();
         self.allocator.destroy(new_peer);
     }
@@ -120,7 +120,7 @@ pub fn registerPeer(self: *Node, options: engine.Peer.NegotiatingOptions) !PeerH
         wire_hash.multiplier(self.wire_hash_secret, handle.int()),
         wire_hash.bearerSecret(self.wire_hash_secret, handle.int()),
     );
-    new_peer.node_services = .{ .node = self, .peer_handle = handle };
+    new_peer.node_services = .of(self, handle);
     return handle;
 }
 
@@ -138,7 +138,7 @@ pub fn registerPeerOver(self: *Node, adopted: *engine.Peer) !PeerHandle {
         wire_hash.multiplier(self.wire_hash_secret, handle.int()),
         wire_hash.bearerSecret(self.wire_hash_secret, handle.int()),
     );
-    adopted.node_services = .{ .node = self, .peer_handle = handle };
+    adopted.node_services = .of(self, handle);
     return handle;
 }
 
