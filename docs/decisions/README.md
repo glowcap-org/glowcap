@@ -96,6 +96,7 @@ record's id, filename and status.
 - [ADR-0079 Thread lines](adr/ADR-0079-thread-lines.md)
 - [ADR-0080 Resume a Rooms bot question](adr/ADR-0080-resume-a-rooms-bot-question.md)
 - [ADR-0081 Hybrid sealed key agreement](adr/ADR-0081-hybrid-sealed-key-agreement.md)
+- [ADR-0082 Hybrid sealed identity](adr/ADR-0082-hybrid-sealed-identity.md)
 
 ### Persistence and managed access
 
