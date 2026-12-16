@@ -33,7 +33,7 @@ both.
 
 | Job | Today | Who decides the fix |
 | --- | --- | --- |
-| Agreeing on keys, in glowcap's own encrypted connections (direct and through a relay) | Elliptic curves only. A recording made today can be read once the curve is broken. | glowcap. Goblins does not speak this connection. |
+| Agreeing on keys, in glowcap's own encrypted connections (direct and through a relay) | X25519 paired with ML-KEM-1024. A recording stays unreadable unless both are broken. | glowcap. Goblins does not speak this connection. |
 | Proving who answered, in those connections | Elliptic curves only. Once the curve is broken, an opponent can pose as any peer. | glowcap. |
 | A peer's address | The address is the peer's elliptic-curve public key. | glowcap, and it changes what an address means. |
 | Signing the opening message and handoffs | Elliptic curves only, with a fresh key per session. OCapN defines these signatures. | OCapN for the Goblins-compatible `1.0` profile. glowcap for `glowcap-next`. |
@@ -128,24 +128,22 @@ The design below is settled, so a batch can be run by an agent that makes no
 design choices. Each batch is one commit by one agent in one worktree. A
 batch names its files, the exact change, its tests, and what ends it early.
 
-Stage 1 is ready to run. Its design, its batches, the rules every batch
-follows, and the two pieces already built are in the
+Stage 1's handshake is built. Its two remaining batches and the rules every
+batch follows are in the
 [key agreement plan](post-quantum-key-agreement.md). Stage 2 has its design
-settled here, and its batches are written after stage 1 lands, because they
-cite code stage 1 creates.
+settled here, and batch G writes its batches.
 
 | Batch | What it does | Needs first | Smallest model that fits |
 | --- | --- | --- | --- |
-| C | The handshake in Zig | nothing | mid |
-| D | Rooms carries it | C | mid |
+| D | Rooms carries it | nothing | mid |
 | F | Algorithm watch | nothing | smallest |
-| G | Stage 2 decision record and AI review | C | the planner |
+| G | Stage 2 decision record and AI review | nothing | the planner |
 | H to J | Stage 2 code | G | written by G |
 | K | Close the plan | everything | smallest |
 
 The threat model's section on an opponent who breaks elliptic curves and
 [ADR-0081](../decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md) are
-written. F can run beside C in another worktree.
+written. D, F, and G can each run in their own worktree.
 
 ## Stage 2 design: proof and signatures
 
@@ -188,7 +186,7 @@ Tier: the planner. This batch is design, so it is not handed down.
    the four bindings, and read the handoff code in `src/ocapn/engine/`.
 2. Write the decision record from the stage 2 design above, with the
    address type, the proof layout, and the `glowcap-next` message settled to
-   the same depth as stage 1's reference section.
+   exact types, fields, functions, and arguments.
 3. Give the record and the code, and nothing else, to an AI reviewer that
    took no part in writing either. Ask it to break the design. Answer every
    finding in the record.

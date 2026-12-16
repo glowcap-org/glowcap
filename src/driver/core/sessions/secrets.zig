@@ -49,9 +49,20 @@ pub fn wireHashSalt(session_seed: [crypto.seed_bytes]u8) u64 {
 /// domain, so the session's signing seed is not recoverable from a
 /// handshake. The caller wipes it once the channel holds its keys.
 pub fn noiseEphemeralSeed(session_seed: [crypto.seed_bytes]u8) [crypto.seed_bytes]u8 {
-    var out: [crypto.seed_bytes]u8 = undefined;
+    return derived(crypto.seed_bytes, "glowcap noise ephemeral v1", session_seed);
+}
+
+/// The seed the sealed channel's ML-KEM key pair or encapsulation starts
+/// from, under its own domain. The caller wipes it.
+pub fn noiseKemSeed(session_seed: [crypto.seed_bytes]u8) [foundation.noise.kem_seed_bytes]u8 {
+    return derived(foundation.noise.kem_seed_bytes, "glowcap noise kem v1", session_seed);
+}
+
+/// `len` secret bytes drawn from the session seed under `domain`.
+fn derived(comptime len: usize, comptime domain: []const u8, session_seed: [crypto.seed_bytes]u8) [len]u8 {
+    var out: [len]u8 = undefined;
     defer std.crypto.secureZero(u8, &out);
-    var hasher = std.crypto.hash.Blake3.initKdf("glowcap noise ephemeral v1", .{});
+    var hasher = std.crypto.hash.Blake3.initKdf(domain, .{});
     defer std.crypto.secureZero(u8, std.mem.asBytes(&hasher));
     hasher.update(&session_seed);
     hasher.final(&out);

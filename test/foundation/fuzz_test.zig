@@ -91,9 +91,9 @@ const Pair = struct {
     fn init(gpa: std.mem.Allocator) !Pair {
         const a_identity = crypto.SecretKey.fromSeed(@splat(1));
         const b_identity = crypto.SecretKey.fromSeed(@splat(2));
-        var a = try sealed.SealedChannel.initInitiator(gpa, &a_identity, b_identity.publicKey(), @splat(3), transport);
+        var a = try sealed.SealedChannel.initInitiator(gpa, &a_identity, b_identity.publicKey(), @splat(3), @splat(0x70), transport);
         errdefer a.deinit(gpa);
-        const b = try sealed.SealedChannel.initResponder(gpa, &b_identity, @splat(4), transport);
+        const b = try sealed.SealedChannel.initResponder(gpa, &b_identity, @splat(4), @splat(0xb0), transport);
         return .{ .a = .{ .channel = a }, .b = .{ .channel = b } };
     }
 

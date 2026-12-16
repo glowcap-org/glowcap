@@ -238,6 +238,8 @@ fn openAccepted(self: *Host, source: PeerSource, transport: []const u8) !*HostSe
 fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiator, responder }) !void {
     var ephemeral_seed = secrets.noiseEphemeralSeed(session.session_seed);
     defer std.crypto.secureZero(u8, &ephemeral_seed);
+    var kem_seed = secrets.noiseKemSeed(session.session_seed);
+    defer std.crypto.secureZero(u8, &kem_seed);
     var identity = self.node.secretKey();
     defer std.crypto.secureZero(u8, std.mem.asBytes(&identity));
     const channel = try self.allocator.create(foundation.sealed.SealedChannel);
@@ -252,6 +254,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
                 &identity,
                 remote,
                 ephemeral_seed,
+                kem_seed,
                 session.transport,
             ) catch |err| switch (err) {
                 // A designator whose key is degenerate for Diffie-Hellman
@@ -265,6 +268,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
             self.allocator,
             &identity,
             ephemeral_seed,
+            kem_seed,
             session.transport,
         ) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,

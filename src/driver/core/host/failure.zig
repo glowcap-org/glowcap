@@ -179,6 +179,7 @@ pub const HostFailure = struct {
             error.HostClosing,
             error.SealedChannelFailed,
             error.DecryptFailed,
+            error.KemKeyNonCanonical,
             error.MessageTooShort,
             error.PayloadTooLong,
             error.NonceExhausted,
