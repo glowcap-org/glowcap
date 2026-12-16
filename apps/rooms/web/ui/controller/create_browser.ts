@@ -15,6 +15,7 @@ import { pagePath } from "../page_base.ts";
 import { addressAt } from "../route_address.ts";
 import { serverInUse } from "../server_choice.ts";
 import type { PageProjection } from "../store/projection.ts";
+import { isSessionConv } from "../conversation.ts";
 import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
 
 export function createRoomsBrowserController(
@@ -126,11 +127,15 @@ export function createRoomsBrowserController(
 		changeLine: (id, text, draft) => store.startChange(projection, id, text, draft),
 		changeFiles: (id, caption, keeping, draft) => store.startRefile(projection, id, caption, keeping, draft),
 		dropKeptFile: (index, draft) => store.dropKeptFile(projection, index, draft),
-		cancelChange: (draft) => store.cancelChange(projection, draft),
 		addFiles: (files, thread) => net.addFiles(page, files, thread),
 		removeFile: (index, thread) => {
-			const key = projection.get().activeKey;
-			store.removeDraftFile(projection, index, key == null ? null : store.draftKey(key, thread));
+			const row = store.activeConv(projection);
+			if (row == null) return;
+			const emptied = store.removeDraftFile(projection, index, store.draftKey(row.key, thread));
+			// Files given back that the person removed leave their notice too.
+			if (!isSessionConv(row) || (thread != null && row.type !== "room")) return;
+			const id = store.draftKey(row.persistId, thread);
+			for (const operation of emptied) page.managedSession?.drafts.marks.filesLeft(id, operation);
 		},
 		loadPreview: (key, id, service) => previews.load(key, id, service),
 		removePreview: (key, id) => store.removeDraftPreview(projection, key, id),

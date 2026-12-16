@@ -19,6 +19,8 @@ function releasing(answers: unknown[], clock = new FakeClock()) {
 			snapshot: () => Promise.resolve(snapshot()),
 			recoverEffect: (id: string) =>
 				Promise.resolve({
+					status: () => Promise.resolve("unknown"),
+					originalIntent: () => null,
 					release: () => {
 						asks.push(id);
 						return Promise.resolve(answers[Math.min(asks.length, answers.length) - 1]);
@@ -166,6 +168,8 @@ function relinking(then: unknown[]) {
 	const over = (name: string, answer: () => unknown) => ({
 		recoverEffect: (id: string) =>
 			Promise.resolve({
+				status: () => Promise.resolve("unknown"),
+				originalIntent: () => null,
 				release: () => {
 					asks.push(`${name} ${id}`);
 					return Promise.resolve(answer());

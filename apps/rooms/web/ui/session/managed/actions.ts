@@ -30,6 +30,7 @@ import { SESSION_CONTENT } from "../../../../lib/session_content_data.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import { type AcquisitionSession, HeldAcquisitions } from "./held_acquisitions.ts";
 import type { LinkPort, Stamp } from "./link_port.ts";
+import type { ReceiptVerdict } from "./effects_link.ts";
 
 /** What actions use of the session: what the held acquisitions and the
  * presses it opens use, and the navigation the actions change. */
@@ -112,6 +113,10 @@ export class ManagedActions {
 	}
 	get recoverable(): readonly string[] {
 		return this.#held.recoverable;
+	}
+	/** How letting the held acquisition `id` go would end it. */
+	ending(id: string): ReceiptVerdict {
+		return this.#held.ending(id);
 	}
 	release(id: string): Promise<void> {
 		return this.#held.release(id);

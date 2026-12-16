@@ -258,21 +258,27 @@ Deno.test("a refused diagnostic read preserves the original uncertain operation"
 	await session.close();
 });
 
-Deno.test("proved absence releases the original command wrapper", async () => {
+Deno.test("proved absence lets the session's receipt and the original command wrapper go", async () => {
 	let freed = 0;
+	let released = 0;
 	const session = viewer({
 		snapshot: () => Promise.resolve(snapshot()),
 		prepareCommand: () =>
 			Promise.resolve({
 				submit: () => Promise.resolve({ status: "unsent" }),
 				status: () => Promise.resolve("unsent"),
+				originalIntent: () => null,
+				release: () => {
+					released++;
+					return Promise.resolve("released");
+				},
 				free: () => freed++,
 			}),
 	});
 	const [result] = await Promise.allSettled([session.command("operations", [], "absent")]);
 	assertEquals(result.status, "rejected");
 	assertEquals(session.pending, []);
-	assertEquals(freed, 1);
+	assertEquals([released, freed], [1, 1], "a reload never lists the receipt again");
 	await session.close();
 });
 
@@ -518,6 +524,7 @@ Deno.test("an unsent receipt keeps retry advice even when its result alone canno
 			Promise.resolve({
 				submit: () => Promise.resolve({ status: "unsent" }),
 				status: () => Promise.resolve("unsent"),
+				originalIntent: () => null,
 				result: () =>
 					Promise.resolve({
 						observationFailure: "message rate",
@@ -532,6 +539,7 @@ Deno.test("an unsent receipt keeps retry advice even when its result alone canno
 							owner: "session",
 						},
 					}),
+				release: () => Promise.resolve("released"),
 				free() {},
 			}),
 	});

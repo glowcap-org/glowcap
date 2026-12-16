@@ -616,7 +616,7 @@ Deno.test("a missing handle is a catalog refusal, not a successful command", () 
 
 Deno.test("a line to an agent in its session goes as written, and room commands stay with the conversation's field", () => {
 	for (const text of ["/review the retry loop", "/topic hijack", "/me waves"]) {
-		assertEquals(planComposerSend(ROOM, draft(text), TRAP, true), {
+		assertEquals(planComposerSend(ROOM, draft(text), TRAP, { toAgent: true }), {
 			kind: "send",
 			original: text,
 			text,
@@ -626,11 +626,11 @@ Deno.test("a line to an agent in its session goes as written, and room commands 
 	}
 	const file = new File(["notes"], "notes.txt", { type: "text/plain" });
 	const filing: Conv = ROOM.type === "room" ? { ...ROOM, grants: new Set(["files"]) } : ROOM;
-	assertEquals(planComposerSend(filing, draft("/review", [file]), TRAP, true), {
+	assertEquals(planComposerSend(filing, draft("/review", [file]), TRAP, { toAgent: true }), {
 		kind: "refused",
 		why: "A command for the agent cannot carry files. Send them as a separate message.",
 	});
-	assertEquals(planComposerSend(filing, draft("see /review", [file]), TRAP, true).kind, "send");
+	assertEquals(planComposerSend(filing, draft("see /review", [file]), TRAP, { toAgent: true }).kind, "send");
 	assertEquals(planComposerSend(ROOM, draft("/me waves"), QUIET).kind, "send", "the conversation's /me decorates");
 	assertEquals(planComposerSend(ROOM, draft("/theme dark"), QUIET).kind, "command");
 });

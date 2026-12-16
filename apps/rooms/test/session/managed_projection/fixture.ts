@@ -9,9 +9,13 @@ import type { ManagedRoomsSession } from "../../../web/ui/session/managed/sessio
 import type { ManagedOperation } from "../../../web/ui/session/managed/operation.ts";
 import type { ManagedNavigation } from "../../../web/ui/session/managed/navigation.ts";
 import { ManagedProjection } from "../../../web/ui/session/managed/projection.ts";
-import type { ReceiptVerdict } from "../../../web/ui/session/managed/effects_link.ts";
+import { ChangeEndings, type ReceiptVerdict } from "../../../web/ui/session/managed/effects_link.ts";
+import type { SentWords } from "../../../web/ui/store/ended_changes.ts";
 import { presentationFiles } from "../../../web/ui/session/managed/files.ts";
 import { RoomsPage } from "../../../web/ui/page.ts";
+import { given, memoryMarks } from "../../support/restore_marks.ts";
+import { returnedNotice } from "../../../web/ui/composer/ReturnedNotice.tsx";
+import type { Given } from "../../../web/ui/session/managed/restore_marks.ts";
 import * as store from "../../../web/ui/store.ts";
 
 export function room(): RoomIntent {
@@ -67,6 +71,10 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		},
 		addresses,
 	};
+	// The words given back into each draft, as the session's drafts mark them,
+	// and what the session holds of each draft a test gave words back into.
+	const marks = memoryMarks();
+	const held = new Map<string, string>();
 	let staged: string | undefined;
 	const pending: string[] = [];
 	const operations: ManagedOperation[] = [];
@@ -79,7 +87,9 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			return this.choice?.id;
 		},
 	};
-	const endings: ((id: string, verdict: ReceiptVerdict) => void)[] = [];
+	const endings = new ChangeEndings((error) => {
+		throw error;
+	});
 	const session = {
 		current,
 		subscribe: () => () => {},
@@ -92,21 +102,37 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			roomStandingPending: () => false,
 			standing: (_name: string, _target: string | null, accepted: string | null) => accepted,
 			cancelledConversations: cancelledEffects,
-			onEnded: (listener: (id: string, verdict: ReceiptVerdict) => void) => {
-				endings.push(listener);
-				return () => endings.splice(endings.indexOf(listener), 1);
-			},
+			onEnded: (listener: Parameters<ChangeEndings["listen"]>[0]) => endings.listen(listener),
+			copies: { read: () => () => {} },
+			copyArrived: () => {},
 		},
 		actions: { pending: acquisitions, recoverable: acquisitions, cancelledConversations: cancelledAcquisitions },
 		openings: { destination: null },
 		navigation,
 		drafts: {
-			stage: (_id: string, text: string) => {
+			stage: (id: string, text: string) => {
 				staged = text;
+				if (held.has(id)) held.set(id, text);
+				marks.moved(id, text);
 			},
-			value: (_id: string, accepted: string) => staged ?? accepted,
+			value: (id: string, accepted: string) => held.get(id) ?? staged ?? accepted,
+			text: (id: string) =>
+				held.get(id) ?? staged ?? current.intent.conversations.find((row) => row.id === id)?.draft ?? "",
+			sync() {},
+			marks,
+			restored: (id: string, returned: Given) => marks.add(id, returned),
 			retire: () => {
 				staged = undefined;
+			},
+			// As the session's drafts do, it empties only a draft the session holds.
+			copyArrived: (id: string, operation: string) => {
+				if (!current.intent.conversations.some((row) => row.id === store.draftConv(id))) return null;
+				const left = marks.without(id, session.drafts.text(id), operation);
+				if (left == null) return null;
+				marks.remove(id, operation);
+				held.set(id, left);
+				marks.moved(id, left);
+				return left;
 			},
 		},
 	} as unknown as ManagedRoomsSession;
@@ -138,13 +164,30 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		projection,
 		apply,
 		/** The session's verdict on `id`, whose receipt it no longer holds. */
-		end: (id: string, verdict: ReceiptVerdict) => {
-			for (const listener of endings) listener(id, verdict);
-		},
+		end: (id: string, verdict: ReceiptVerdict, words?: SentWords) =>
+			endings.end(id, verdict === "not-sent" ? { verdict, words } : { verdict }),
 		selected,
+		/** The draft `id` holds `words`, the change `operation`'s, given back. */
+		restored: (id: string, operation: string, words: string) => {
+			held.set(id, words);
+			marks.add(id, given(operation, words));
+		},
+		/** What the composer's notice lines say of the selected conversation's box. */
+		notice: () => {
+			const row = selected();
+			const said = returnedNotice(
+				marks,
+				row.persistId,
+				marks.marks(row.persistId),
+				store.draftFor(page.projection, row.key),
+			);
+			return said == null ? [] : [said];
+		},
 		close,
 		stage: (text: string) => {
 			staged = text;
 		},
+		/** The message the session keeps, as this page last staged it. */
+		staged: () => staged,
 	};
 }

@@ -12,6 +12,7 @@ import type { ManagedEffects } from "../../web/ui/session/managed/effects.ts";
 import type { ManagedOpenings } from "../../web/ui/session/managed/openings.ts";
 import type { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
 import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
+import type { RestoreMarks } from "../../web/ui/session/managed/restore_marks.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
 import type { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
 
@@ -71,7 +72,10 @@ function fixture(room: Partial<RoomIntent> = {}, operator = true) {
 		recoverable: [],
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
-		drafts: fakeHandle<ManagedDrafts>({ value: (_id: string, text: string) => text }),
+		drafts: fakeHandle<ManagedDrafts>({
+			value: (_id: string, text: string) => text,
+			marks: fakeHandle<RestoreMarks>({ entries: function* () {} }),
+		}),
 		// The real actions, over the owner entry the pieces below stand in for.
 		actions: new ManagedActions(
 			actionSession({}, {

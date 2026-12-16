@@ -7,17 +7,20 @@
 // includes the wait for a first connection. Checks may overlap.
 //
 // A reload waits while it would destroy work the page alone holds: picked
-// files, or what the session it shows says a reload drops (`ReloadLoss`).
+// files, a change of a line with words of its own, or what the session it
+// shows says a reload drops (`ReloadLoss`).
 
 import type { PageProjection } from "./store/projection.ts";
+import { editChanged } from "./store/drafts.ts";
 import { watchConnections } from "./connection_watch.ts";
 import type { PageBuild } from "./served_build.ts";
 
 const RECHECK_MS = 5_000;
 
-/** What a reload would destroy: an edit the session holds no write of, picked
- * files, a change still being prepared. Work the session holds a record of is
- * not on it, because the reloaded page adopts that work again. */
+/** What a reload would destroy: a draft the session holds no write of, picked
+ * files, a change of a line with words of its own, a change still being
+ * prepared. Work the session holds a record of is not on it, because the
+ * reloaded page adopts that work again. */
 export interface ReloadLoss {
 	/** Whether a reload now would destroy something. */
 	loses(): boolean;
@@ -41,7 +44,26 @@ interface ReloadingPage {
 
 export function reloadLosesWork(page: ReloadingPage): boolean {
 	return page.managedSession?.reloadLoses === true ||
-		[...page.projection.get().drafts.values()].some((draft) => draft.files.length > 0);
+		[...page.projection.get().drafts.values()].some((draft) => draft.files.length > 0) ||
+		editLosesWords(page.projection);
+}
+
+/** Whether a draft changes a line with words or files the change did not begin
+ * from (`editChanged`). */
+export function editLosesWords(projection: PageProjection): boolean {
+	return [...projection.get().drafts.values()].some((draft) => draft.changing != null && editChanged(draft));
+}
+
+/** Whether leaving the page would drop what only the page holds: an edit's
+ * changes (`editLosesWords`), or files Rooms gave back into a message box,
+ * which the session does not keep. */
+export function leaveLosesWork(projection: PageProjection): boolean {
+	return editLosesWords(projection) ||
+		[...projection.get().drafts.values()].some((draft) =>
+			draft.returned?.some(({ files }) =>
+				files.some((file) => draft.files.includes(file) || draft.savedFiles?.includes(file) === true)
+			) === true
+		);
 }
 
 /** What a reload of `page` would destroy: picked files, and what its session

@@ -43,6 +43,7 @@ import { ComposerEditContext } from "../composer/ComposerContext.tsx";
 import { SavedMentions } from "../composer/SavedMentions.tsx";
 import { ComposerStatus } from "../composer/status.tsx";
 import { DraftSync, useDraftFailure } from "../composer/DraftSync.tsx";
+import { ReturnedNotice } from "../composer/ReturnedNotice.tsx";
 import { markerFor, wrapSelection } from "../composer/keys.ts";
 import { useOpenModal } from "../modal.ts";
 import { ComposerTools } from "../composer/ComposerTools.tsx";
@@ -122,15 +123,13 @@ export function Composer(
 		previews: draftPreviews,
 		changing,
 		keeping: draftKeeping,
+		returned,
 	} = useRoomsState((state) => draftSlot == null ? NO_DRAFT : state.drafts.get(draftSlot) ?? NO_DRAFT);
 	const draftId = conv?.type === "room" || (conv?.type === "dm" && thread == null)
 		? draftKey(conv.persistId, thread)
 		: null;
 	const sendKey = `send:${conv == null ? "" : draftKey(conv.key, thread)}`;
-	const cancelEdit = () => {
-		setDraft("");
-		browser.cancelChange(draftSlot);
-	};
+	const cancelEdit = () => session.cancelChange(thread);
 	const draftFailure = useDraftFailure(draftId);
 	const bar = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
@@ -392,6 +391,7 @@ export function Composer(
 						files={draftFiles.length > 0}
 					/>
 					<ActionFeedback action={sendKey} />
+					<ReturnedNotice id={draftId} draft={{ text: draft, changing, returned }} />
 					<div className="composer-input">
 						<textarea
 							id={id("line")}

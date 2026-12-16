@@ -86,6 +86,9 @@ export interface RoomsConversationController {
 	 * `send` with `toAgent` sends a line to an agent in its session, as
 	 * written, so a leading slash is the agent's command and not the room's. */
 	setDraft(text: string, thread?: string): void;
+	/** Stop changing a line, which leaves it as posted, and show the message
+	 * the conversation keeps in the box again. */
+	cancelChange(thread?: string): void;
 	useSessionDraft(key: string): void;
 	recallLastSent(thread?: string): string | null;
 	send(thread?: string, toAgent?: boolean): void;

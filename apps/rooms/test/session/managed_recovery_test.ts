@@ -1,5 +1,10 @@
 // Recovery controls name retained tasks that have stopped, never live work.
 import "./managed_recovery/card_words.ts";
+import "./managed_recovery/ended_once.ts";
+import "./managed_recovery/unsent_reason.ts";
+import "./managed_recovery/release_waits.ts";
+import "./managed_recovery/replayed_copy.ts";
+import "./managed_recovery/elsewhere.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle } from "../support/wait.ts";
@@ -171,6 +176,7 @@ Deno.test("command admission hides live work and exposes its exact uncertain rec
 		recoverEffect: () =>
 			Promise.resolve({
 				status: () => Promise.resolve("pending"),
+				originalIntent: () => null,
 				resume: () => ready.promise.then(() => "committed"),
 				free() {},
 			}),
@@ -288,6 +294,7 @@ Deno.test("a retained receipt the session no longer holds is released, and its c
 	const request = fakeHandle<RoomsManagedCommand>({
 		submit: () => submitted.promise,
 		status: () => Promise.resolve("failed"),
+		originalIntent: () => null,
 		free() {},
 	});
 	const uncertain = Promise.allSettled([session.perform("retired", () => Promise.resolve(request))]);
@@ -357,6 +364,8 @@ Deno.test("letting a receipt go releases it upstream and forgets the held operat
 		snapshot: () => Promise.resolve(snapshot()),
 		recoverEffect: (id: string) =>
 			Promise.resolve({
+				status: () => Promise.resolve("failed"),
+				originalIntent: () => null,
 				release: () => {
 					released.push(id);
 					return Promise.resolve("released");
@@ -392,6 +401,7 @@ Deno.test("an operation still running here cannot be let go", async () => {
 	const request = fakeHandle<RoomsManagedCommand>({
 		submit: () => submitted.promise,
 		status: () => Promise.resolve("pending"),
+		originalIntent: () => null,
 		free() {},
 	});
 	const running = Promise.allSettled([session.perform("live", () => Promise.resolve(request))]);
@@ -503,6 +513,7 @@ for (const [seen, said] of [["committed", "local-result-expired"], ["unknown", "
 					left
 						? Promise.reject(browserFailure(-12, "unknown effect"))
 						: Promise.resolve(seen === "committed" ? "committed" : "failed"),
+				originalIntent: () => null,
 				free() {},
 			});
 			const gone = {
@@ -516,7 +527,7 @@ for (const [seen, said] of [["committed", "local-result-expired"], ["unknown", "
 			const { session, relinked: live } = relinking(first.workspace, second.workspace);
 			await session.start();
 			const heard: [string, string][] = [];
-			session.effects.onEnded((id, verdict) => heard.push([id, verdict]));
+			session.effects.onEnded((id, { verdict }) => heard.push([id, verdict]));
 			await session.perform("held", () => Promise.resolve(request)).catch(() => {});
 			assertEquals(session.pending, ["held"], "the page holds the change");
 			left = true;
@@ -551,6 +562,7 @@ Deno.test("a completion whose receipt left the session unconfirmed leaves its id
 			local: false,
 			submit: () => Promise.resolve({ status: submitted }),
 			status,
+			originalIntent: () => null,
 			free() {},
 		});
 	const unconfirmed = command(
@@ -566,7 +578,7 @@ Deno.test("a completion whose receipt left the session unconfirmed leaves its id
 	assertEquals(openChanges(session, []).map((change) => [change.id, change.act]), [["held", "complete"]]);
 	left = true;
 	const heard: [string, string][] = [];
-	session.effects.onEnded((id, verdict) => heard.push([id, verdict]));
+	session.effects.onEnded((id, { verdict }) => heard.push([id, verdict]));
 	// The recovery card's act, which ends the row.
 	const completed = await session.completeOperation("held").then(() => null, (error: unknown) => error);
 	assertEquals(refusalCode(completed), "local-receipt-lost");

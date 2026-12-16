@@ -80,6 +80,10 @@ export type Item =
 		/** Correlation survives receipt retirement until the echo names the line.
 		 * Shares the existing <=128-unit operation string; never resend authority. */
 		correlation?: string;
+		/** The changes whose room copy this line is, by operation id: the send
+		 * that said it and each change of it since. The room's lines say which
+		 * changes went through (`holdsCopy`). */
+		copies?: readonly string[];
 		/** The action or notice this line's text carries, stamped by the store
 		 * when the line is made or its text changes. */
 		carried?: LineCarried;
@@ -94,7 +98,9 @@ export type Item =
 		order?: number;
 		edited?: boolean;
 		withdrawn?: boolean;
-		pendingEdit?: { operation: string; text: string };
+		/** An edit not yet confirmed: its words, and the words of the line it
+		 * replaces, which an incoming change of the line replaces in turn. */
+		pendingEdit?: { operation: string; text: string; from: string };
 		editFailure?: string;
 		withdrawal?: string;
 		withdrawalFailure?: string;

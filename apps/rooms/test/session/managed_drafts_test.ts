@@ -5,6 +5,10 @@
 // session refused waits for the person.
 import "./managed_drafts/room.ts";
 import "./managed_drafts/thread.ts";
+import "./managed_drafts/expired.ts";
+import "./managed_drafts/restored.ts";
+import "./managed_drafts/lookups.ts";
+import "./managed_drafts/marks_swept.ts";
 import { initializeApplication } from "../support/application.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";
@@ -572,6 +576,7 @@ Deno.test("a held draft write whose record the session no longer holds is writte
 				submit: () => first ? Promise.resolve(timedOutOutcome()) : Promise.resolve({ status: "committed" }),
 				status: () => first ? Promise.reject(new Error("no such receipt")) : Promise.resolve("committed"),
 				result: () => Promise.resolve(null),
+				originalIntent: () => null,
 				free() {},
 			});
 		},

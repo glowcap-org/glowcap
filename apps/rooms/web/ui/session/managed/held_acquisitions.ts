@@ -21,6 +21,7 @@ import { LOCAL_LIMITS } from "./local_limits.ts";
 import { OperationLifecycle } from "./lifecycle.ts";
 import { CancellationRecovery } from "./cancellation.ts";
 import { TrackedJobs } from "./tracked_jobs.ts";
+import { type ReceiptVerdict, type Seen, verdictOf, verdictRefusal } from "./effects_link.ts";
 
 interface AcquisitionRecord {
 	label: string;
@@ -117,17 +118,24 @@ export class HeldAcquisitions {
 	/** Let a held acquisition go: the request is freed and never resubmitted.
 	 * The session's own state says what it holds, so a change that did go
 	 * through stays saved there, and only this page's step of showing it is
-	 * dropped. One still running is not let go. Letting go of one already gone
-	 * has nothing left to do. */
+	 * dropped. It ends as any change the page lets go ends, as one that never
+	 * went out when its request was never sent. One still running is not let
+	 * go. Letting go of one already gone has nothing left to do. */
 	release(id: string): Promise<void> {
 		const record = this.#acquisitions.get(id);
 		if (record == null) return Promise.resolve();
 		if (record.task != null) return Promise.reject(new LocalRefusal("still-working"));
+		const verdict = verdictOf(seenOf(record));
 		record.request?.free();
 		record.request = undefined;
 		this.#forget(id);
 		this.#session.acquisitionChanged();
+		this.#session.effects.end(id, { verdict });
 		return Promise.resolve();
+	}
+	/** How letting the held acquisition `id` go would end it. */
+	ending(id: string): ReceiptVerdict {
+		return verdictOf(seenOf(this.#acquisitions.get(id)));
 	}
 	/** Only new conversations belong to acquisitions. Keep cancelled results
 	 * out of presentation until this owner proves non-admission or departure. */
@@ -258,22 +266,22 @@ export class HeldAcquisitions {
 	/** End `record` when `error` is a lost link, or when the link was replaced
 	 * (`error` null), and return what its gesture says. A request already
 	 * submitted may have gone through, and one never submitted sent nothing.
-	 * Either way it is never submitted again, and one that may have gone through
-	 * ends through the session's effects as `receipt-lost`, the way any change
-	 * the page lets go ends. It is never `result-expired`, because one the
+	 * Either way it is never submitted again, and it ends through the session's
+	 * effects as `receipt-lost` or `not-sent`, the way any change the page lets
+	 * go ends. It is never `result-expired`, because one the
 	 * session committed stays held, and its gesture hears `error` itself. */
 	#sever(id: string, record: AcquisitionRecord, error: unknown): unknown {
 		if (error != null && !connectionLost(error)) return error;
 		if (record.lifecycle.outcome === "committed") return error;
-		const submitted = record.request != null && record.sent === true;
+		const verdict = verdictOf(seenOf(record));
 		record.request?.free();
 		record.request = undefined;
 		record.sent = undefined;
 		const current = this.#acquisitions.get(id) === record;
 		if (current) this.#forget(id);
 		this.#session.acquisitionChanged();
-		if (submitted && current) this.#session.effects.end(id, "receipt-lost");
-		return new LocalRefusal(submitted ? "receipt-lost" : "not-sent", error == null ? undefined : { cause: error });
+		if (current) this.#session.effects.end(id, { verdict });
+		return verdictRefusal(verdict, error == null ? undefined : { cause: error });
 	}
 	#forget(id: string): void {
 		this.#acquisitions.get(id)?.cancellation?.dispose();
@@ -381,4 +389,15 @@ export class HeldAcquisitions {
 		}
 		this.#acquisitions.clear();
 	}
+}
+
+/** What the page saw of the held acquisition `record`: a commit its lifecycle
+ * knows, and a request it submitted. Of one it no longer holds, the page saw
+ * nothing, so it may have gone out. */
+function seenOf(record: AcquisitionRecord | undefined): Seen {
+	if (record == null) return { committed: false, sent: true };
+	return {
+		committed: record.lifecycle.outcome === "committed",
+		sent: record.request != null && record.sent === true,
+	};
 }

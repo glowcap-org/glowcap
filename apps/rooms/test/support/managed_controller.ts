@@ -76,6 +76,8 @@ export function fixture(
 			}
 		},
 		onRelink: () => () => {},
+		// The composer hears every change that ends, for the session's life.
+		effects: fakeHandle<ManagedRoomsSession["effects"]>({ onEnded: () => () => {} }),
 		actions: fakeHandle<ManagedActions>({
 			publicRoom: (...args: unknown[]) => {
 				calls.push(["publicRoom", ...args.slice(0, 3)]);

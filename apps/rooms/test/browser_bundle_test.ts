@@ -8,8 +8,8 @@
 // `established-*` (the session shell). The generated Rust application glue loads
 // with the Wasm artifact after the opening screen. Session choice, Settings panels, Operations,
 // each pane, the directory's operator and inspect halves, a live object's opened
-// view, and the parts catalog stay off that path until the control that opens
-// them. A direct line's reconnect waits for a direct conversation, and the
+// view, the unfinished-changes card (with the Session panel), and the parts
+// catalog stay off that path until the control that opens them. A direct line's reconnect waits for a direct conversation, and the
 // views of a line's live objects wait for the first line that links one. Gzip is
 // summed per chunk, so a split graph compresses a little less than the same
 // bytes in one file.
@@ -179,6 +179,12 @@ for (const compiler of ["configured", "deno"] as const) {
 			if ([...returning].some((name) => name.startsWith("ConvBody-"))) {
 				throw new Error(
 					"the returning session graph includes the conversation card's body before a card opens",
+				);
+			}
+			// The card's dialog names its title by this id, and nothing else does.
+			if ([...returning].some((name) => sources.get(name)?.includes("sessionRecoveryTitle"))) {
+				throw new Error(
+					"the returning session graph includes the unfinished-changes card, which loads with the Session panel",
 				);
 			}
 			if ([...returning].some((name) => name.startsWith("DirectConversationSessions-"))) {

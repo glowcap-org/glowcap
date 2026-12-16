@@ -83,7 +83,14 @@ function selectedGroups(
 	return selected;
 }
 
-export function CommitmentProvider({ children }: { children: ReactNode }) {
+/** Guards the page's changes. Leaving the page asks first while a registered
+ * group is dirty, or while `losesOnLeave` says leaving drops work only the
+ * page holds. */
+export function CommitmentProvider(
+	{ children, losesOnLeave }: { children: ReactNode; losesOnLeave?: () => boolean },
+) {
+	const leaveLoses = useRef(losesOnLeave);
+	leaveLoses.current = losesOnLeave;
 	const groups = useRef(new Map<string, { token: symbol; group: ChangeGroup }>());
 	const pendingRef = useRef<PendingCommitment | null>(null);
 	const allowUnload = useRef(false);
@@ -173,7 +180,7 @@ export function CommitmentProvider({ children }: { children: ReactNode }) {
 		const beforeUnload = (event: BeforeUnloadEvent) => {
 			if (
 				allowUnload.current || coveringReload() ||
-				![...groups.current.values()].some(({ group }) => group.dirty())
+				(![...groups.current.values()].some(({ group }) => group.dirty()) && leaveLoses.current?.() !== true)
 			) return;
 			event.preventDefault();
 			event.returnValue = "";

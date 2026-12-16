@@ -8,6 +8,12 @@ import { fixture, store, tick } from "./managed_composer/fixture.ts";
 import "./managed_composer/recovery.ts";
 import "./managed_composer/ended.ts";
 import "./managed_composer/previews.ts";
+import "./managed_composer/copied.ts";
+import "./managed_composer/edit_ends.ts";
+import "./managed_composer/written.ts";
+import "./managed_composer/returned.ts";
+import "./managed_composer/returned_changes.ts";
+import "./managed_composer/returned_files.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";
 

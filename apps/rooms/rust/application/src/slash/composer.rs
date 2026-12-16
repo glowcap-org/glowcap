@@ -43,6 +43,11 @@ pub struct Submission {
 	/// and room commands stay with the conversation's own field.
 	#[serde(default)]
 	pub to_agent: bool,
+	/// Whether the text is words given back to the message box, unchanged
+	/// since, which go again exactly as they first went: as written text,
+	/// never read as a command.
+	#[serde(default)]
+	pub written: bool,
 }
 /// Descriptions cross the presentation boundary. Source readers stay with the host.
 #[derive(Deserialize)]
@@ -97,11 +102,16 @@ pub fn prepare(submission: &Submission) -> Prepared {
 		you: submission.you.text(),
 		away: submission.away,
 	};
-	let text = if submission.to_agent {
+	// The audience addresses a line that publishes as ordinary text, typed or
+	// expanded (such as /shrug), and leaves a line with its own form alone. A
+	// line written again goes the same way, so it prepares to itself.
+	let (text, ordinary) = if submission.to_agent {
 		if !submission.files.is_empty() && crate::agents::thread::command_name(&text.utf8_lossy()).is_some() {
 			return refuse("A command for the agent cannot carry files. Send them as a separate message.");
 		}
-		text.clone()
+		(text.clone(), false)
+	} else if submission.written {
+		(text.clone(), super::read(text).is_none())
 	} else if let Some(read) = super::read(text) {
 		let Some(name) = Name::parse(read.name) else {
 			return refuse("That command is not in the catalog.");
@@ -117,25 +127,30 @@ pub fn prepare(submission: &Submission) -> Prepared {
 				if !submission.files.is_empty() {
 					return refuse("An /me action cannot carry files. Send them as a separate message.");
 				}
-				input::decorate("/me ", &text, "")
+				(input::decorate("/me ", &text, ""), false)
 			}
-			Plan::Say { text } => text,
+			Plan::Say { text } => {
+				let ordinary = super::read(&text).is_none();
+				(text, ordinary)
+			}
 		}
 	} else if let Some(token) = super::unknown(text) {
 		return refuse(format!("There is no /{token} command. Type /help to see them."));
 	} else {
-		if submission.place == Place::Room
-			&& !submission.editing
-			&& !submission.keeping
-			&& !submission.audience.is_empty()
-		{
-			match addressed(submission, text, limit) {
-				Ok(text) => text,
-				Err(why) => return refuse(why),
-			}
-		} else {
-			text.clone()
+		(text.clone(), true)
+	};
+	let text = if ordinary
+		&& submission.place == Place::Room
+		&& !submission.editing
+		&& !submission.keeping
+		&& !submission.audience.is_empty()
+	{
+		match addressed(submission, &text, limit) {
+			Ok(text) => text,
+			Err(why) => return refuse(why),
 		}
+	} else {
+		text
 	};
 	if submission.place == Place::Directory {
 		return refuse(DIRECTORY_NO_CHAT);

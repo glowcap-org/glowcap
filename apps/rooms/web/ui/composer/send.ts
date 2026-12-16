@@ -56,14 +56,22 @@ export function prepareComposerSend(
 	return applyComposerPlan(planComposerSend(conv, draft, powers), conv, powers);
 }
 
-/** Interpret without executing. A queued gesture owns this bounded plan.
- * `toAgent` says the draft is a line to an agent in its session, which goes
- * as written, since the agent reads a leading slash as its own command. */
+/** How a draft goes when it is not read for a command. */
+export interface ComposerWriting {
+	/** The draft is a line to an agent in its session, which goes as written,
+	 * since the agent reads a leading slash as its own command. */
+	readonly toAgent?: boolean;
+	/** The draft holds words given back to the message box, unchanged since,
+	 * which go again exactly as they first went: as written text. */
+	readonly written?: boolean;
+}
+
+/** Interpret without executing. A queued gesture owns this bounded plan. */
 export function planComposerSend(
 	conv: Conv | null,
 	draft: ComposerDraft,
 	powers: CommandPowers,
-	toAgent = false,
+	{ toAgent = false, written = false }: ComposerWriting = {},
 ): ComposerPlan {
 	const original = draft.text;
 	const files = [...draft.files];
@@ -94,6 +102,7 @@ export function planComposerSend(
 			keeping: draft.keeping != null,
 			editing: draft.changing != null,
 			toAgent,
+			written,
 		})),
 	);
 	const proven = z.safeParse(PreparedSchema, raw);

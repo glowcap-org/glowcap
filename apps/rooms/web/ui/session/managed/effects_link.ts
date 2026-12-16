@@ -8,6 +8,7 @@ import type { ManagedEffects } from "./effects.ts";
 import { ManagedOperation, ResultExpired } from "./operation.ts";
 import { resumeEffect } from "./recovery.ts";
 import type { ReleaseBound } from "./release.ts";
+import type { SentWords } from "../../store/ended_changes.ts";
 
 /** Run `work` over the receipt `id`, and again over the new link each time a
  * lost connection ends it, for as long as the page is dialing. The work is run
@@ -89,19 +90,95 @@ export async function rehome(effects: ManagedEffects, operation: ManagedOperatio
  * holds. The session answers alike for a receipt adopted or released by
  * another page and for one that left the bounded replay window, so the
  * verdict rests on what this page saw: a commit it observed went through
- * (`result-expired`), and anything else may not have (`receipt-lost`). */
-export type ReceiptVerdict = "result-expired" | "receipt-lost";
+ * (`result-expired`), a receipt the session called unsent never went out
+ * (`not-sent`), and anything else may not have (`receipt-lost`). */
+export type ReceiptVerdict = "result-expired" | "receipt-lost" | "not-sent";
 
-/** The refusal a gesture hears for `verdict`. */
-export function verdictRefusal(verdict: ReceiptVerdict): LocalRefusal {
-	return verdict === "result-expired" ? new ResultExpired() : new LocalRefusal("receipt-lost");
+/** The refusal a gesture hears for `verdict`, caused by `options.cause`. */
+export function verdictRefusal(verdict: ReceiptVerdict, options?: ErrorOptions): LocalRefusal {
+	return verdict === "result-expired" ? new ResultExpired() : new LocalRefusal(verdict, options);
+}
+
+/** What the page saw of a change it ends: whether it committed, by the page's
+ * own observation or the session's word, and whether it went out at all. */
+export interface Seen {
+	readonly committed: boolean;
+	readonly sent: boolean;
+}
+
+/** The verdict on a change the page ends, from what it saw (`seen`), and the
+ * one place that decides it: a change that committed went through, one that
+ * never went out was not sent, and any other may not have. */
+export function verdictOf(seen: Seen): ReceiptVerdict {
+	return seen.committed ? "result-expired" : seen.sent ? "receipt-lost" : "not-sent";
+}
+
+/** What the page sees of a receipt: its status as the session reads it (null
+ * when it holds none), what the page saw of it (`seen`), and whether the
+ * session kept its result (`kept`). */
+export function receiptSeen(
+	status: string | null,
+	seen: Pick<ManagedOperation, "committed"> | undefined,
+	kept = false,
+): Seen {
+	return { committed: kept || status === "committed" || seen?.committed === true, sent: status !== "unsent" };
+}
+
+/** How a change the page let go ended: its verdict, the words of a send that
+ * did not go through or may not have, and, with `not-sent` alone, the
+ * session's own reason it did not, when the session gave one. A change this
+ * page listed that another window released or ended ended `elsewhere`, which
+ * is all this page knows of it. */
+export type Ended =
+	| { readonly verdict: "result-expired" }
+	| { readonly verdict: "elsewhere" }
+	| { readonly verdict: "receipt-lost"; readonly words?: SentWords }
+	| { readonly verdict: "not-sent"; readonly words?: SentWords; readonly reason?: Error };
+
+/** How a change ended as `verdict`, with the `words` it asked to say when it
+ * did not go through or may not have, and the session's `reason` when it
+ * never went out. */
+export function endedWith(verdict: ReceiptVerdict, words?: SentWords, reason?: Error): Ended {
+	if (verdict === "result-expired") return { verdict };
+	return verdict === "receipt-lost" ? { verdict, words } : { verdict, words, reason };
+}
+
+/** The refusal every surface says for how a change ended: the session's own
+ * reason, when it gave one, or the verdict's. */
+export function endedRefusal(ended: Ended): Error {
+	if (ended.verdict === "elsewhere") return new LocalRefusal("change-elsewhere");
+	return ended.verdict === "not-sent" && ended.reason != null ? ended.reason : verdictRefusal(ended.verdict);
+}
+
+/** Hears a change the page let go without its outcome. */
+export type EndListener = (id: string, ended: Ended) => void;
+
+/** Who hears each change the page let go without its outcome. A listener that
+ * throws is reported, and the rest still hear. */
+export class ChangeEndings {
+	readonly #listeners = new Set<EndListener>();
+	constructor(readonly report: (error: unknown) => void) {}
+	listen(listener: EndListener): () => void {
+		this.#listeners.add(listener);
+		return () => this.#listeners.delete(listener);
+	}
+	/** Tell every listener that `id` ended as `ended`. */
+	end(id: string, ended: Ended): void {
+		for (const listener of this.#listeners) {
+			try {
+				listener(id, ended);
+			} catch (error) {
+				this.report(error);
+			}
+		}
+	}
 }
 
 /** The session holds no record of `operation`: forget it and its record, end
- * whatever shows it (`finishAbsent`), redraw what the session holds, and throw
+ * whatever shows it (`finishEnded`), redraw what the session holds, and throw
  * what the gesture hears. The verdict is final for the id. */
 export async function absent(effects: ManagedEffects, operation: ManagedOperation): Promise<never> {
-	const verdict = effects.finishAbsent(operation);
+	const verdict = effects.finishEnded(operation, null);
 	// Tolerant by design, unlike `Committed.readOr`: the verdict thrown below is
 	// the gesture's outcome whatever this read meets, and a loss here must not
 	// replace it with a rerun of a gesture that has no record to rerun.

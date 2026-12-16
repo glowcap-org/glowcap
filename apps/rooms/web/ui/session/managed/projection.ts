@@ -5,7 +5,7 @@ import { RoomsError } from "../../../../lib/error_codes.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import { ROOM_SENDER } from "../../../../lib/protocol_data.ts";
-import { placed } from "../../../../lib/room/thread_line.ts";
+import { placed, readPlace } from "../../../../lib/room/thread_line.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import { type DirId, dirId, type DirView } from "../../directory.ts";
@@ -23,7 +23,6 @@ import {
 	type WorkspaceSnapshot,
 } from "./model.ts";
 import { releaseActivity } from "./activity.ts";
-import { keptDraft } from "./drafts.ts";
 import { AttachedLineProjection } from "../line_projection.ts";
 import { type PresentedFile, presentFile } from "./files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
@@ -33,7 +32,8 @@ import { applyTyping } from "../../typing.ts";
 import { occupancyPolicy } from "../../room_policy.ts";
 import { operationSelection, operationsHeld } from "./operations_selection.ts";
 import { changedRoomPresentation } from "./room_presentation.ts";
-import { verdictRefusal } from "./effects_link.ts";
+import { endedRefusal } from "./effects_link.ts";
+import { placeWords, projectDrafts, takeBackAllCopied, takeBackCopied } from "./draft_projection.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
 type LineNotice = Extract<ActivityNotice, { kind: "line" }>;
@@ -84,16 +84,8 @@ export class ManagedProjection {
 		store.forgetConv(this.#page.projection, key);
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
-		const projection = this.#page.projection;
-		const before = store.draftFor(projection, conversation.key);
-		store.setRoomMembership(projection, conversation.key, "unavailable", reason);
+		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);
 		this.#rosters.forget(conversation.key);
-		const after = store.draftFor(projection, conversation.key);
-		if (before.changing != null && after.changing == null) {
-			// The edit becomes an ordinary draft. Keep it over the last accepted
-			// draft, including when the reader had not typed after choosing Edit.
-			this.#session.drafts.stage(conversation.persistId, after.text);
-		}
 	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
@@ -109,6 +101,33 @@ export class ManagedProjection {
 	bind(): () => void {
 		this.#stop = [
 			this.#session.subscribe(() => this.apply()),
+			// Whether a change went through is read from the room's lines this
+			// page shows, when it is decided.
+			this.#session.effects.copies.read((id) => store.holdsCopy(this.#page.projection, id)),
+			// An edit whose line left the log keeps the words the person changed
+			// beside the message the session keeps for its box, which shows
+			// that message alone when there are none.
+			this.#page.projection.onDraftDetached((slot, words) => {
+				const projection = this.#page.projection;
+				const row = store.getConv(projection, store.draftConv(slot));
+				const thread = store.draftThread(slot);
+				if (row == null || !isSessionConv(row) || (thread != null && row.type !== "room")) return;
+				if (words !== "") {
+					placeWords(
+						projection,
+						this.#session,
+						row,
+						thread,
+						{ text: words, files: [] },
+						crypto.randomUUID(),
+						"edit",
+					);
+				} else {store.setDraft(
+						projection,
+						this.#session.drafts.text(store.draftKey(row.persistId, thread)),
+						slot,
+					);}
+			}),
 			this.#session.onActivity(async (delivery) => {
 				const { replayed, link } = delivery;
 				const page = delivery.take();
@@ -122,13 +141,15 @@ export class ManagedProjection {
 			}),
 			// The one place a change whose receipt the session no longer holds
 			// ends on the page, before its gesture hears the verdict.
-			this.#session.effects.onEnded((id, verdict) =>
+			this.#session.effects.onEnded((id, ended) =>
 				store.endChange(
 					this.#page.projection,
 					id,
-					verdict === "result-expired"
-						? { committed: true }
-						: { committed: false, refusal: refusalText(verdictRefusal(verdict)) },
+					ended.verdict === "result-expired" ? { committed: true } : {
+						committed: false,
+						refusal: refusalText(endedRefusal(ended)),
+						...(ended.verdict === "not-sent" ? { unsent: true, words: ended.words } : {}),
+					},
 				)
 			),
 		];
@@ -305,26 +326,9 @@ export class ManagedProjection {
 				const line = row.closed ? "closed" : row.access != null && row.inbox != null ? "live" : "introducing";
 				if (conversation.line !== line) store.put(projection, { ...conversation, line });
 			}
-			const draft = store.draftFor(projection, conversation.key);
-			const text = draft.changing == null ? this.#session.drafts.value(row.id, row.draft) : draft.text;
-			if (draft.text !== text) store.setDraft(projection, text, conversation.key);
-			if (row.kind !== "room") continue;
-			// Each thread draft the session keeps reaches its composer, and one
-			// it let go, because another tab sent it, empties there.
-			const words = (row.threadDrafts ?? []).map((kept) => kept.word);
-			for (const key of projection.get().drafts.keys()) {
-				const word = store.draftThread(key);
-				if (word != null && store.draftConv(key) === conversation.key) words.push(word);
-			}
-			for (const word of new Set(words)) {
-				const kept = store.draftKey(row.id, word);
-				const text = this.#session.drafts.value(kept, keptDraft(row, kept));
-				const shown = store.draftFor(projection, store.draftKey(conversation.key, word));
-				if (shown.changing == null && shown.text !== text) {
-					store.setDraft(projection, text, store.draftKey(conversation.key, word));
-				}
-			}
+			projectDrafts(projection, this.#session, conversation, row);
 		}
+		takeBackAllCopied(projection, this.#session);
 		const state = projection.get();
 		const opsHeld = operationsHeld(intent);
 		if (OPERATIONS_CAPABILITIES.some((cap) => state.opsHeld[cap] !== opsHeld[cap])) projection.set({ opsHeld });
@@ -558,6 +562,16 @@ export class ManagedProjection {
 			...(notice.number == null ? {} : { number: notice.number }),
 			attachments: files,
 		});
+		// The room's copy of a change says it went through, and takes words this
+		// tab put back for it out of the message box, after a reload too, while
+		// they are unchanged. The words went back to the box the line was sent
+		// from, which its place names.
+		const operation = notice.metadata?.operation;
+		if (operation == null) return;
+		this.#session.effects.copyArrived(operation);
+		const place = readPlace(notice.place);
+		const thread = place?.kind === "in" ? place.word : undefined;
+		takeBackCopied(this.#page.projection, this.#session, conversation, thread, operation);
 	}
 	/** A line arriving in a room this tab holds a live seat for, but has not
 	 * presented as joined, is the join evidence itself. */

@@ -130,9 +130,12 @@ for (const [name, prepare, begin] of KINDS) {
 			() => Promise.reject(new Error("a request prepared over a broken link is never submitted")),
 			() => first.park(),
 		);
+		const heard: string[] = [];
+		session.effects.onEnded((_id, { verdict }) => heard.push(verdict));
 		await settle();
 		first.lose();
 		assertEquals(refusalCode(await gesture), "local-not-sent");
+		assertEquals(heard, ["not-sent"], "it ends where every change the page lets go ends");
 		assertEquals([session.actions.resources.acquisitions, stats.freedOld, stats.secondPrepared], [0, 0, 0]);
 		await session.close();
 	});

@@ -6,7 +6,9 @@ import { draftConv, draftThread } from "../../store/convs.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { conversationIdentity, type ConversationIntent, type WorkspaceSnapshot } from "./model.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
-import { WorkspaceConflict } from "./operation.ts";
+import { ResultExpired, WorkspaceConflict } from "./operation.ts";
+import { type Given, RestoreMarks } from "./restore_marks.ts";
+import { tabIdentity } from "../../workspace_choice.ts";
 
 /** A changed destination or competing text, as opposed to an unrelated
  * workspace revision that a fresh admission can try again. */
@@ -110,11 +112,65 @@ export class ManagedDrafts {
 			// The persistent composer notice owns this failed background sync.
 		});
 	}
-	constructor(session: ManagedRoomsSession) {
+	/** The words the page gave back into each draft the session keeps. A mark
+	 * goes when the room's copy of its change arrives, when its draft moves on,
+	 * and when its draft or conversation is gone. */
+	readonly marks: RestoreMarks;
+	/** Marks of drafts gone while no page held them went on the first read. */
+	#swept = false;
+	/** The tab's workspace is the session's, so its marks are the tab's. */
+	constructor(session: ManagedRoomsSession, marks = new RestoreMarks(tabIdentity())) {
 		this.#session = session;
+		this.marks = marks;
+	}
+	/** The draft `id` holds what `given` gave back, after the words other
+	 * changes gave back there. */
+	restored(id: string, given: Given): void {
+		if (rowOf(this.#session.current, id) != null) this.marks.add(id, given);
+	}
+	/** Whether the draft `id` holds `text` as exactly the words a change gave
+	 * back, which go again exactly as they first went while they are unchanged. */
+	givenBack(id: string, text: string): boolean {
+		return this.marks.exact(id, text);
+	}
+	/** The room's copy of `operation` arrived where the draft `id` sends. When
+	 * the draft still holds the words that change gave back, they leave it with
+	 * the blank line joining them, and this returns what the draft holds then.
+	 * Words other changes gave back stay with their marks. A
+	 * draft the session does not hold yet keeps its mark, so the copy clears it
+	 * once the session holds it. */
+	copyArrived(id: string, operation: string): string | null {
+		if (this.#stopped) return null;
+		const row = rowOf(this.#session.current, id);
+		if (row == null) return null;
+		const left = this.marks.without(id, this.value(id, keptDraft(row, id)), operation);
+		if (left == null) return null;
+		this.marks.remove(id, operation);
+		this.stage(id, left);
+		this.#background(id);
+		return left;
+	}
+	/** The words the draft `id` holds now, staged here or kept by the session,
+	 * or none when the session holds no such conversation. */
+	text(id: string): string {
+		const row = rowOf(this.#session.current, id);
+		return row == null ? "" : this.value(id, keptDraft(row, id));
 	}
 	value(id: string, accepted: string): string {
+		if (!this.#swept) this.#sweep();
 		return this.#values.get(id) ?? accepted;
+	}
+	/** Let go of each mark whose conversation is gone or whose draft no longer
+	 * holds its words, once the session's drafts are first read. */
+	#sweep(): void {
+		const current = this.#session.current;
+		if (current == null) return;
+		this.#swept = true;
+		for (const id of this.marks.ids()) {
+			const row = rowOf(current, id);
+			if (row == null) this.marks.remove(id);
+			else this.marks.moved(id, this.#values.get(id) ?? keptDraft(row, id));
+		}
 	}
 	/** Acquiring a link for a joined public room replaces its public entrance
 	 * in the workspace. The same live seat and public generation witness the
@@ -150,6 +206,8 @@ export class ManagedDrafts {
 			this.#origins.set(id, { identity: draftDestination(row), accepted: keptDraft(row, id), lost: new Set() });
 		}
 		this.#values.set(id, text);
+		// A draft that moves on from the words a change put back lets the mark go.
+		this.marks.moved(id, text);
 	}
 	flush(id: string): Promise<void> {
 		const current = this.#jobs.get(id);
@@ -197,22 +255,21 @@ export class ManagedDrafts {
 					operation,
 					() => this.#session.command("setDraft", args, operation, writable),
 					async (command) => {
-						await command.result();
-						this.#session.finish(command);
-						this.#writes.delete(id);
-						if (this.#values.get(id) === text) {
-							this.#values.delete(id);
-							this.#origins.delete(id);
-						} else {
-							const origin = this.#origins.get(id);
-							if (origin != null) {
-								origin.accepted = text;
-								origin.lost.clear();
-							}
+						try {
+							await command.result();
+						} catch (error) {
+							if (!(error instanceof ResultExpired)) throw error;
 						}
+						this.#session.finish(command);
+						this.#written(id, text);
 					},
 				);
 			} catch (error) {
+				// A write whose result expired went through.
+				if (error instanceof ResultExpired) {
+					this.#written(id, text);
+					continue;
+				}
 				if (!this.#session.pending.includes(operation)) this.#writes.delete(id);
 				// The session fences a draft write on the draft it was prepared
 				// over, so the lost write landing later loses to this one. The
@@ -234,6 +291,20 @@ export class ManagedDrafts {
 				}
 				throw error;
 			}
+		}
+	}
+	/** The session holds `text` as the draft `id`. */
+	#written(id: string, text: string): void {
+		this.#writes.delete(id);
+		if (this.#values.get(id) === text) {
+			this.#values.delete(id);
+			this.#origins.delete(id);
+			return;
+		}
+		const origin = this.#origins.get(id);
+		if (origin != null) {
+			origin.accepted = text;
+			origin.lost.clear();
 		}
 	}
 	/** Settle this tab's write the session held when its link was lost. Its
@@ -278,17 +349,19 @@ export class ManagedDrafts {
 	}
 	/** Let go of every draft of the conversation `id`, its threads' among them. */
 	retire(id: string): void {
-		for (const key of new Set([id, ...this.#values.keys(), ...this.#failures.keys()])) {
+		for (const key of new Set([id, ...this.#values.keys(), ...this.#failures.keys(), ...this.marks.ids()])) {
 			if (draftConv(key) === id) this.#drop(key);
 		}
 	}
 	#drop(key: string): void {
+		this.marks.remove(key);
 		this.#failures.delete(key);
 		this.#values.delete(key);
 		this.#origins.delete(key);
 	}
 	stop(): void {
 		this.#stopped = true;
+		this.marks.stop();
 	}
 	async close(): Promise<void> {
 		this.stop();

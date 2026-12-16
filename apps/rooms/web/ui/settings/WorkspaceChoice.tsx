@@ -18,7 +18,8 @@ import {
 	separateWorkspace,
 	workspaceDeleteBlocked,
 } from "../../../lib/text/session.ts";
-import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../workspace_choice.ts";
+import { chooseWorkspace } from "../choose_workspace.ts";
+import { lastWorkspace, pinnedWorkspace } from "../workspace_choice.ts";
 import { useWorkspaceChoiceFocus, WorkspaceChoices } from "../panes/WorkspaceChoices.tsx";
 import { useWorkspaceInventory } from "../saved_workspaces.ts";
 import { useRequestReload } from "./request_reload.ts";

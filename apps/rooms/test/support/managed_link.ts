@@ -291,9 +291,11 @@ export function recovered(status: string, log: string[]) {
 			log.push(id);
 			return Promise.resolve({
 				status: () => Promise.resolve(status),
+				originalIntent: () => null,
 				resume: () => Promise.resolve(status),
 				result: () =>
 					status === "committed" ? Promise.resolve(null) : Promise.reject(browserFailure(-12, "refused")),
+				release: () => Promise.resolve("released"),
 				free() {},
 			});
 		},

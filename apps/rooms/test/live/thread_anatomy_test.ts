@@ -50,6 +50,7 @@ import { initializeApplication } from "../support/application.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { registrationId } from "../support/registration.ts";
 import { assert, assertEquals } from "../assert.ts";
+import { memoryMarks } from "../support/restore_marks.ts";
 
 await initializeApplication();
 
@@ -76,7 +77,7 @@ const inThread: LinePlace = { kind: "in", word: WORD };
 
 const viewer = fakeHandle<ManagedRoomsSession>({
 	subscribe: () => () => {},
-	drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ failure: () => undefined }),
+	drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ failure: () => undefined, marks: memoryMarks() }),
 });
 
 const settings: ConversationSettings = {

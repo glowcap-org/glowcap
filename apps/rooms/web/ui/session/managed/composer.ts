@@ -1,11 +1,10 @@
 // Submission stays with the initiating draft and conversation through command
 // admission, effect completion and exact result acquisition.
-import { conversationById } from "./conversation_lookup.ts";
 import { clearRefusal, remaining, rememberRefusal } from "../../admission_feedback.ts";
-import { conversationIdentity } from "./model.ts";
 import { editLine } from "./edit.ts";
 import { withdrawLine } from "./withdraw.ts";
 import { postAct } from "./act.ts";
+import { upload } from "./upload.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -16,15 +15,13 @@ import type { RoomsConversationController } from "../../controller/session.ts";
 import { interpretComposerSend } from "../../composer/commit.ts";
 import { composerLineRefusal, type ComposerPlan, planComposerSend } from "../../composer/send.ts";
 import { draftWithMention, recalledDraft } from "../../composer/draft.ts";
-import { type Conv, isSessionConv, type SessionConv } from "../../conversation.ts";
-import { applicationModule } from "../../application.ts";
-import { pickedSource } from "../../file_source.ts";
+import { keptNow, showsRefile } from "../../composer/refile.ts";
+import { type Conv, isSessionConv } from "../../conversation.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
-import type { RoomsBrowserSource } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
 import { CompletedLine, isLineResult } from "./completed_line.ts";
-import { TYPING_SOURCE } from "./typing.ts";
+import { composerWords } from "./composer_words.ts";
 
 type Draft = ReturnType<typeof store.draftFor>;
 interface Send {
@@ -52,7 +49,15 @@ function degradedCompletion(error: ResultAcquisitionError): CompletedLine {
 
 type Composer = Pick<
 	RoomsConversationController,
-	"setDraft" | "useSessionDraft" | "send" | "mention" | "recallLastSent" | "retry" | "withdraw" | "act"
+	| "setDraft"
+	| "cancelChange"
+	| "useSessionDraft"
+	| "send"
+	| "mention"
+	| "recallLastSent"
+	| "retry"
+	| "withdraw"
+	| "act"
 >;
 export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSession, powers: CommandPowers): Composer {
 	const projection = page.projection;
@@ -60,12 +65,28 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		store.toast(projection, "failure", refusalText(error));
 	};
 	const sending = new Map<string, Send>();
+	const {
+		awaitEnd,
+		forgetEnd,
+		holdFiles,
+		kept,
+		slot,
+		clearChanged,
+		settleChanged,
+		clearChangeOnArrival,
+		clearSubmission,
+		restoreSubmission,
+		giveBack,
+		cancelChange,
+		lineLeft,
+		settleLine,
+	} = composerWords(projection, session, (id) => running.has(id));
 	// Recovery belongs to the submitted draft. A new draft in the same
 	// conversation is a separate gesture; it cannot become an old receipt retry.
 	// The session's bounded completion registry retains uncertain submissions.
 	const retained = new WeakMap<Draft, string>();
-	/** Cleared drafts whose lines typing waits for. */
-	const linesOut = new WeakSet<Draft>();
+	/** The changes whose gestures run here now, which hear their own ends. */
+	const running = new Set<string>();
 	/** Complete the change `draft` retains as `id`. The draft lets the id go
 	 * once the session holds it no longer, however the completion ended, so a
 	 * receipt that left the session is never asked after again. */
@@ -83,10 +104,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		retain?: (id: string) => void,
 	): Promise<void> {
 		const previous = retained.get(draft);
-		if (previous != null) return await completeRetained(draft, previous);
-		const id = crypto.randomUUID();
-		retained.set(draft, id);
+		const id = previous ?? crypto.randomUUID();
+		running.add(id);
 		try {
+			if (previous != null) return await completeRetained(draft, previous);
+			retained.set(draft, id);
 			retain?.(id);
 			await session.execute(id, () => prepare(id), async (command, after) => {
 				await complete(command, after);
@@ -95,39 +117,22 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		} catch (error) {
 			if (!session.pending.includes(id)) retained.delete(draft);
 			throw error;
+		} finally {
+			running.delete(id);
 		}
 	}
-	/** Clear `draft`, a change to a line, from `row` at `thread` once its change
-	 * went through, unless another draft took its place. Says whether it
-	 * cleared, so a clear already written is not written twice. */
-	function clearChanged(row: SessionConv, thread: string | undefined, draft: Draft): boolean {
-		const key = store.draftKey(row.key, thread);
-		if (store.draftFor(projection, key) !== draft) return false;
-		store.cancelChange(projection, key);
-		session.drafts.stage(slot(row, thread), "");
-		return true;
-	}
-	/** Clear a change draft whose change went through without its own
-	 * completion running, as when its result expired, so pressing again does
-	 * not repeat it. */
-	async function settleChanged(row: Conv, thread: string | undefined, draft: Draft): Promise<void> {
-		if (draft.changing == null || !isSessionConv(row) || !clearChanged(row, thread, draft)) return;
-		await session.drafts.flush(slot(row, thread));
-	}
-	/** Whether the draft of `row` at `thread` is kept by the session, which
-	 * keeps the conversation's own and each of a room's threads'. */
-	const kept = (row: Conv, thread: string | undefined) =>
-		isSessionConv(row) && (thread == null || row.type === "room");
-	/** The key the session keeps the draft of `row` at `thread` under. */
-	const slot = (row: SessionConv, thread: string | undefined) => store.draftKey(row.persistId, thread);
 	function setDraft(text: string, thread?: string): void {
 		const row = store.activeConv(projection);
 		if (row == null) return;
 		writeDraft(row, thread, text);
 	}
 	function writeDraft(row: Conv, thread: string | undefined, text: string): void {
-		store.setDraft(projection, text, store.draftKey(row.key, thread));
-		if (isSessionConv(row) && kept(row, thread)) {
+		const key = store.draftKey(row.key, thread);
+		store.setDraft(projection, text, key);
+		// An edit's words belong to its line, so the session keeps the next
+		// message's draft as it was, and a reload never sends them as new.
+		if (store.draftFor(projection, key).changing != null) return;
+		if (kept(row, thread)) {
 			session.drafts.stage(slot(row, thread), text);
 			session.drafts.sync(slot(row, thread));
 		}
@@ -136,7 +141,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		const row = store.activeConv(projection);
 		if (
 			row == null ||
-			(isSessionConv(row) && kept(row, thread) && session.drafts.failure(slot(row, thread))?.conflict)
+			(kept(row, thread) && session.drafts.failure(slot(row, thread))?.conflict)
 		) {
 			return Promise.resolve();
 		}
@@ -144,7 +149,9 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		const draft = store.draftFor(projection, key);
 		const previous = sending.get(key);
 		if (previous?.draft === draft) return previous.task;
-		const plan = draft.changing == null ? planComposerSend(row, draft, powers, toAgent) : undefined;
+		// Words given back to the box, unchanged since, go again as they went.
+		const written = kept(row, thread) && session.drafts.givenBack(slot(row, thread), draft.text);
+		const plan = draft.changing == null ? planComposerSend(row, draft, powers, { toAgent, written }) : undefined;
 		const place: LinePlace | undefined = thread != null
 			? { kind: "in", word: thread }
 			: toAgent && row.type === "dm"
@@ -177,41 +184,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		previous.queued = { draft, task };
 		return task;
 	}
-	function clearSubmission(row: Conv, thread: string | undefined, draft: Draft): Draft | undefined {
-		const cleared: Draft = { ...draft, text: "", files: [], previews: [] };
-		if (!store.replaceDraft(projection, store.draftKey(row.key, thread), draft, cleared)) return;
-		if (isSessionConv(row) && kept(row, thread)) {
-			session.drafts.stage(slot(row, thread), "");
-			session.drafts.sync(slot(row, thread));
-		}
-		return cleared;
-	}
-	function restoreSubmission(row: Conv, thread: string | undefined, cleared: Draft, draft: Draft): void {
-		settleLine(row, cleared, false);
-		if (
-			store.replaceDraft(projection, store.draftKey(row.key, thread), cleared, draft) && isSessionConv(row) &&
-			kept(row, thread)
-		) {
-			session.drafts.stage(slot(row, thread), draft.text);
-			session.drafts.sync(slot(row, thread));
-		}
-	}
-	/** Typing in `row` hears what became of the line `cleared` left as. When
-	 * it waited for the line it hears the first answer. A line it did not
-	 * wait for, an uploaded one or one whose answer came late, is told only
-	 * when it lands, because it ended this member's typing where it arrived. */
-	function settleLine(row: Conv, cleared: Draft | undefined, landed: boolean): void {
-		if (cleared == null || !isSessionConv(row)) return;
-		const waited = linesOut.delete(cleared);
-		if (!waited && !landed) return;
-		if (store.getConv(projection, row.key) == null) return session.typing.forget(row.persistId);
-		const told = waited
-			? session.typing.lineSettled(row.persistId, landed)
-			: session.typing.lineLanded(row.persistId);
-		void told.catch((error: unknown) => {
-			store.noteTrouble(projection, TYPING_SOURCE, refusalText(error));
-		});
-	}
 	function start(
 		row: Conv,
 		thread: string | undefined,
@@ -235,8 +207,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			cleared != null && isSessionConv(row) && thread == null && plan?.kind === "send" &&
 			draft.files.length === 0
 		) {
-			session.typing.lineLeft(row.persistId);
-			linesOut.add(cleared);
+			lineLeft(row, cleared);
 		}
 		clearRefusal(projection, `send:${key}`);
 		const task = perform(row, thread, place, draft, plan, cleared).catch((error: unknown) => {
@@ -263,7 +234,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		if (original != null) {
 			// The retained change went through when its completion returns.
 			await completeRetained(draft, original);
-			return await settleChanged(row, thread, draft);
+			return settleChanged(row, thread, draft);
 		}
 		if (draft.changing != null) {
 			if (!isSessionConv(row)) return;
@@ -273,27 +244,44 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			}
 			const refusal = composerLineRefusal(row, draft.text);
 			if (refusal != null) throw new LocalRefusal("message-too-long", { cause: refusal });
-			// The edit went through, so the draft's clear is a second change the
-			// press finishes over the next link. Run again, it clears once and
-			// writes once more.
-			let cleared = false;
-			const draftSlot = slot(row, thread);
-			const completeDraft = async (after: Committed) => {
-				if (!cleared) cleared = clearChanged(row, thread, draft);
-				if (cleared) await after.change(() => session.drafts.flush(draftSlot));
+			// The change went through, so its draft ends. Run again over the next
+			// link, it ends once.
+			const changed = () => {
+				clearChanged(row, thread, draft);
+				return Promise.resolve();
 			};
 			if (draft.keeping == null) {
-				if (await editLine(page, session, row.key, item.id, draft.text, completeDraft)) {
-					await settleChanged(row, thread, draft);
+				const ended = await editLine(page, session, row.key, item.id, draft.text, changed);
+				if (ended === "done") settleChanged(row, thread, draft);
+				else if (ended === "uncertain") {
+					clearChangeOnArrival(row, thread, item.id, draft, (line) => store.copyShown(line, draft));
 				}
 				return;
 			}
-			await session.drafts.flush(draftSlot);
+			// A file the draft keeps that the line no longer holds means the line
+			// changed since, so its files are not sent again over what is there
+			// now. A line that shows this change already took it. Otherwise the
+			// draft keeps the line's files as they are now, for the person to
+			// review and send.
+			const files = item.attachments ?? [];
+			if (draft.keeping.some((kept) => !files.some((file) => file.id === kept.id))) {
+				if (showsRefile(item, { ...draft, keeping: draft.keeping })) {
+					return settleChanged(row, thread, draft);
+				}
+				const keeping = keptNow(files, draft.keeping);
+				store.replaceDraft(projection, store.draftKey(row.key, thread), draft, { ...draft, keeping });
+				throw new LocalRefusal(
+					keeping.length === draft.keeping.length ? "message-selection-changed" : "message-files-gone",
+				);
+			}
+			const refile = { text: draft.text, keeping: draft.keeping, files: draft.files };
+			await session.drafts.flush(slot(row, thread));
 			try {
 				await gesture(
 					draft,
 					(operation) =>
 						upload(
+							session,
 							operation,
 							row.persistId,
 							draft.text,
@@ -307,23 +295,28 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 						),
 					async (command, after) => {
 						await session.actions.acquireLine(row.persistId, command, after);
-						await completeDraft(after);
+						await changed();
 					},
 				);
 			} catch (error) {
 				// A refile whose result expired went through.
-				if (!(error instanceof ResultExpired)) throw error;
-				await settleChanged(row, thread, draft);
+				if (!(error instanceof ResultExpired)) {
+					if (LocalRefusal.is(error, "receipt-lost")) {
+						clearChangeOnArrival(row, thread, item.id, draft, (line) => showsRefile(line, refile));
+					}
+					throw error;
+				}
+				settleChanged(row, thread, draft);
 			}
 			return;
 		}
 		// Draft admission and the command both mutate the same workspace. Finish
 		// this gesture's clear before starting its effect, retaining the plan.
-		if (cleared != null && isSessionConv(row) && kept(row, thread)) {
+		if (cleared != null && kept(row, thread)) {
 			try {
 				await session.drafts.flush(slot(row, thread));
 			} catch (error) {
-				restoreSubmission(row, thread, cleared, draft);
+				restoreSubmission(row, thread, cleared, draft, plan?.kind === "send");
 				throw error;
 			}
 		}
@@ -378,17 +371,21 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			let confirmed = false;
 			/** The send's own change, once the gesture has named it. */
 			let sent: string | undefined;
-			const confirm = (completed?: CompletedLine) => {
+			/** The line arrived: its words stay cleared. */
+			const landed = () => {
 				// A recovered result confirms again, and the line landed once.
 				if (!confirmed) settleLine(row, cleared, true);
 				confirmed = true;
+				store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
+			};
+			const confirm = (completed?: CompletedLine) => {
+				landed();
 				store.confirmSentLine(
 					projection,
 					row.key,
 					item.id,
 					completed?.receipt(session.current) ?? { held: false },
 				);
-				store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
 			};
 			const settleLineAcquisition = async (
 				command: ManagedOperation,
@@ -413,30 +410,61 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			 * result expired was delivered, an uncertain observation retains
 			 * its recovery, and a terminal refusal restores the cleared draft.
 			 * A line the session holds no trace of restores the draft too, and
-			 * shows as unconfirmed, because it may have arrived. */
-			const settleSendFailure = (error: unknown) => {
-				if (confirmed) return;
+			 * shows as unconfirmed, because it may have arrived. A line the
+			 * room's copy already folded into arrived whatever the send heard,
+			 * so it is confirmed, and only a result still to recover is said,
+			 * because the line's controls wait on it. Returns whether the send
+			 * still has a failure to say. */
+			const settleSendFailure = (error: unknown): boolean => {
+				if (confirmed) return true;
+				const now = store.historyOf(projection, row.key).find((line) => line.id === item.id);
+				if (now?.kind === "chat" && store.confirmShown(projection, row.key, now)) {
+					landed();
+					return error instanceof ResultAcquisitionError;
+				}
 				if (error instanceof ResultAcquisitionError) {
 					confirm(degradedCompletion(error));
-					return;
+					return true;
 				}
 				// Only the send's own verdict speaks for the line: the draft's
 				// write ahead of it is a change of its own.
 				if (error instanceof ResultExpired && sent != null) {
 					confirm();
-					return;
+					return true;
 				}
 				// Presentation is not delivery evidence. A retained receipt
 				// keeps its original source and cannot authorize a fresh blind
-				// send.
+				// send. Words a send gives back, now or when its held receipt
+				// ends, come back exactly as they were sent, and leave again if
+				// the room's copy arrives (`givesWordsBack`). A send that failed
+				// before it named its change sent nothing, so its draft comes
+				// back as it was typed, after any message typed since.
 				const outcomeRetained = error instanceof TerminalObservationError || retained.has(draft);
 				const traceLost = LocalRefusal.is(error, "receipt-lost");
-				if (cleared != null && !outcomeRetained) restoreSubmission(row, thread, cleared, draft);
+				const words = { ...draft, text: prepared.text };
+				if (cleared != null && !outcomeRetained) {
+					if (sent == null) restoreSubmission(row, thread, cleared, draft, true);
+					else {
+						const kind = LocalRefusal.is(error, "not-sent") ? "unsent" : "uncertain";
+						giveBack(row, thread, cleared, words, sent, item.id, kind);
+					}
+				}
+				const held = retained.get(draft);
+				const emptied = cleared;
+				if (emptied != null && held != null) {
+					awaitEnd(
+						held,
+						store.draftKey(row.key, thread),
+						emptied,
+						(kind) => giveBack(row, thread, emptied, words, held, item.id, kind),
+					);
+				}
 				store.updateItem(projection, row.key, item.id, {
 					state: outcomeRetained || traceLost ? "unconfirmed" : "failed",
-					retryable: retained.has(draft),
-					operation: retained.get(draft),
+					retryable: held != null,
+					operation: held,
 				});
+				return true;
 			};
 			try {
 				await session.drafts.flush(slot(row, thread));
@@ -445,6 +473,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 					(operation) =>
 						prepared.files.length !== 0
 							? upload(
+								session,
 								operation,
 								row.persistId,
 								prepared.text,
@@ -469,80 +498,24 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 					(operation) => {
 						sent = operation;
 						store.updateItem(projection, row.key, item.id, { operation });
+						// Its files stay with its change in this tab until it ends.
+						if (kept(row, thread)) {
+							holdFiles(operation, { conversation: row.persistId, thread, files: draft.files });
+						}
 					},
 				);
 			} catch (error) {
-				settleSendFailure(error);
-				throw error;
+				if (settleSendFailure(error)) throw error;
 			}
 			return;
 		}
 	}
-	async function upload(
-		operation: string,
-		id: string,
-		text: string,
-		previews: readonly string[],
-		files: readonly File[],
-		place: string,
-		line?: number,
-		keep: number[] = [],
-	): Promise<ManagedOperation> {
-		const original = conversationById(session.current, id);
-		if (original == null) throw new LocalRefusal("conversation-gone");
-		const identity = conversationIdentity(original);
-		const originalLine = line == null ? undefined : original.lines?.find((row) => row.id === line)?.handle;
-		session.effects.reserve(operation, line == null ? "say" : "editLine", [
-			id,
-			...(line == null ? [] : [String(line)]),
-		]);
-		return await session.perform(
-			operation,
-			async (workspace) => {
-				const snapshot = await session.readNow();
-				const current = conversationById(snapshot, id);
-				if (
-					current == null || conversationIdentity(current) !== identity ||
-					(line != null && current.lines?.find((row) => row.id === line)?.handle !== originalLine)
-				) {
-					throw new LocalRefusal("message-selection-changed");
-				}
-				// Each preparation reads the picked files again, because wasm
-				// consumes a source wrapper during argument conversion.
-				const wrappers: RoomsBrowserSource[] = [];
-				try {
-					for (const file of files) {
-						const source = await pickedSource(file);
-						wrappers.push(
-							new (applicationModule().RoomsBrowserSource)(
-								source.name,
-								source.mime,
-								source.size ?? file.size,
-								source.width ?? 0,
-								source.height ?? 0,
-								source.read,
-							),
-						);
-					}
-					return workspace().prepareUpload(
-						operation,
-						snapshot.revision,
-						id,
-						text,
-						JSON.stringify(previews),
-						wrappers.splice(0),
-						line == null ? undefined : String(line),
-						new Uint32Array(keep),
-						place,
-					);
-				} finally {
-					for (const wrapper of wrappers) wrapper.free();
-				}
-			},
-		);
-	}
 	return {
 		setDraft,
+		cancelChange: (thread) => {
+			const row = store.activeConv(projection);
+			if (row != null) cancelChange(row, thread);
+		},
 		useSessionDraft: (key) => {
 			const row = store.getConv(projection, store.draftConv(key));
 			if (row == null || !isSessionConv(row)) return;
@@ -582,6 +555,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 					line.id === id && line.kind === "chat" && line.state === "sending"
 				);
 			void session.completeOperation(operation).then(() => {
+				forgetEnd(operation);
 				if (still()) store.confirmSentOperations(projection, new Set([operation]));
 			}, (error: unknown) => {
 				if (still()) store.updateItem(projection, key, id, { state });

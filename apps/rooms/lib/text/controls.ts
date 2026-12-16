@@ -83,6 +83,75 @@ export const composerDraftConflict =
 export const composerDraftConflictFiles = "Replacing the draft also removes its selected files.";
 export const composerUseSessionDraft = "Use session draft";
 export const composerRetrySync = "Retry sync";
+/** Words and files one change gave back into a message box: those of a send
+ * that may not have gone out (`uncertain`), of one that never went out
+ * (`unsent`, or `typed` when it failed before it named its change), or of an
+ * edit whose message is gone (`edit`), with its words (`words`), the files
+ * this window holds (`files`), and how many files it no longer holds
+ * (`lost`). */
+export interface PlacedChange {
+	readonly kind: "uncertain" | "unsent" | "typed" | "edit";
+	readonly words: boolean;
+	readonly files: boolean;
+	readonly lost: number;
+}
+
+/** "the words of a message that …", or of several, with what became of it. */
+function changesOf(changes: readonly PlacedChange[], what: (change: PlacedChange) => string): string[] {
+	const counts = new Map<string, { change: PlacedChange; count: number }>();
+	for (const change of changes) {
+		const key = `${what(change)}|${change.kind === "uncertain"}`;
+		const held = counts.get(key);
+		if (held == null) counts.set(key, { change, count: 1 });
+		else held.count++;
+	}
+	return [...counts.values()].map(({ change, count }) => {
+		const went = change.kind === "uncertain"
+			? "may not have gone out"
+			: count === 1
+			? "was never sent"
+			: "were never sent";
+		return `${what(change)}${count === 1 ? "a message" : `${count} messages`} that ${went}`;
+	});
+}
+
+/** `parts` as one list, its first letter capitalized. */
+function listed(parts: readonly string[]): string {
+	const said = parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+	return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
+/** Where the words and files the changes in one message box gave back went,
+ * in one line naming each change. They fill an empty box, and otherwise
+ * follow the message already there (`followed`). Files this window no longer
+ * holds say so, with what to do. */
+export function composerWordsPlaced(changes: readonly PlacedChange[], followed: boolean): string {
+	const lost = changes.reduce((sum, change) => sum + change.lost, 0);
+	const its = changes.length === 1 ? "Its " : "";
+	const missing = lost === 0
+		? ""
+		: lost === 1
+		? `${its || "A "}file did not come back to this window, so attach it again.`
+		: `${its}${lost} files did not come back to this window, so attach them again.`;
+	const back = changes.filter((change) => change.words || change.files);
+	const edit = back.some((change) => change.kind === "edit");
+	const sent = changesOf(
+		back.filter((change) => change.kind !== "edit"),
+		(change) => `the ${change.words && change.files ? "words and files" : change.files ? "files" : "words"} of `,
+	);
+	const subject = listed(edit ? ["your words", ...sent] : sent);
+	const said = [
+		edit ? "The message you were changing is gone." : "",
+		back.length === 0
+			? ""
+			: followed
+			? `${subject} are in the message box, after the message you were writing.`
+			: `${subject} are back in the message box.`,
+		back.length !== 0 ? "" : `${listed(changesOf(changes, () => ""))} had files.`,
+		missing,
+	];
+	return said.filter((part) => part !== "").join(" ");
+}
 
 export const messageWithdrawing = "Withdrawing message…";
 

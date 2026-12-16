@@ -38,6 +38,20 @@ Deno.test("a line into a background conversation changes the map and counts", ()
 	assertEquals(projection.get().unreads === once, false);
 });
 
+Deno.test("a send of the reader's own given back in a background conversation leaves its unread alone", () => {
+	const { away } = setup();
+	store.endChange(projection, "reloaded", {
+		committed: false,
+		refusal: "Not sent.",
+		unsent: true,
+		words: { conversation: away.persistId, text: "words given back" },
+	});
+	assertEquals(store.historyOf(projection, away.key).map((item) => item.kind === "chat" && item.text), [
+		"words given back",
+	]);
+	assertEquals(store.unreadOf(projection, away.key).kind, "caught-up");
+});
+
 Deno.test("catching up removes the key", () => {
 	const { away } = setup();
 	store.deliver(projection, away.key, store.chatItem(projection, "alice", "one", false));

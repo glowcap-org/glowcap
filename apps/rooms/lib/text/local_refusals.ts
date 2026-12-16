@@ -73,6 +73,10 @@ export const LOCAL_REFUSALS = {
 		summary: "Rooms couldn't load this conversation's details. Check your connection and try again.",
 		retry: "soon",
 	},
+	"unfinished-changes-unavailable": {
+		summary: "Rooms couldn't load your unfinished changes. Check your connection and try again.",
+		retry: "soon",
+	},
 	"not-room-entry": {
 		summary: notARoomEntryLink,
 		retry: "after-request-change",
@@ -387,6 +391,11 @@ export const LOCAL_REFUSALS = {
 		summary: "This conversation or message changed. Review it before sending your change.",
 		retry: "after-state-change",
 	},
+	"message-files-gone": {
+		summary:
+			"Some files you kept are no longer on this message. Add them again if you still want them, then send your change.",
+		retry: "after-request-change",
+	},
 	"room-not-listed": {
 		summary: "That room is no longer listed. Refresh the directory before joining.",
 		retry: "after-state-change",
@@ -429,6 +438,10 @@ export const LOCAL_REFUSALS = {
 	"change-replay-required": {
 		summary: `This change has already started. Pick it up from ${sessionChangesName} instead of starting it again.`,
 		retry: "after-state-change",
+	},
+	"change-elsewhere": {
+		summary: "This change was handled in another window.",
+		retry: "never",
 	},
 	"change-unconfirmed": {
 		summary: `Rooms couldn't confirm this change. Check it under ${sessionChangesName} before continuing.`,

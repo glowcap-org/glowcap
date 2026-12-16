@@ -114,3 +114,40 @@ fn audience_respects_scope_grammar_and_the_final_line_limit() {
 	let too_many: Vec<_> = (0..33).map(|index| format!("member-{index}")).collect();
 	assert!(serde_json::from_value::<Audience>(json!(too_many)).is_err());
 }
+
+#[test]
+fn a_prepared_line_written_again_sends_unchanged() {
+	for audience in [json!(["Renée", "Reviewer"]), json!([])] {
+		let addressed = |line: &str| {
+			if audience == json!([]) {
+				line.to_string()
+			} else {
+				format!("@Renée @Reviewer\n\n{line}")
+			}
+		};
+		let turn = |text: &str, written: bool| {
+			let mut turn = form(text);
+			turn["audience"] = audience.clone();
+			turn["written"] = json!(written);
+			plan(turn)
+		};
+		for (typed, sent) in [
+			("Late", addressed("Late")),
+			("/shrug", addressed("¯\\_(ツ)_/¯")),
+			("/shrug Late", addressed("Late ¯\\_(ツ)_/¯")),
+			("/shrug /join x", "/join x ¯\\_(ツ)_/¯".to_string()),
+			("//later", addressed("//later")),
+			("/etc/hosts", addressed("/etc/hosts")),
+		] {
+			assert_eq!(turn(typed, false)["text"], sent, "{typed}");
+			assert_eq!(
+				turn(&sent, true),
+				json!({"kind":"send","text":sent}),
+				"{typed} written again"
+			);
+		}
+		for command in ["/join x", "/me waves", "/nosuch x"] {
+			assert_eq!(turn(command, true)["kind"], "send", "{command} written again is words");
+		}
+	}
+}

@@ -19,6 +19,7 @@ import {
 } from "../conversation.ts";
 import type { Draft, PageProjection, State } from "./projection.ts";
 import { draftConv, getConv } from "./convs.ts";
+import { editChanged } from "./drafts.ts";
 import { lineCarried } from "../commands.ts";
 import type { LineLink } from "../../../lib/archive/protocol.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
@@ -257,8 +258,11 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	const read = key === state.activeKey && state.visible;
 	// A line the reader will never see must not be counted at them: an unread
 	// badge that clears to nothing teaches a reader to stop trusting the badge.
+	// Nor is a line this page shows of its own send (one with a send state),
+	// which the reader made here and has nothing to catch up on.
 	const counts = (item.kind === "chat" || item.kind === "action") &&
-		!silencedByIgnore(item, state.ignored) && !(item.kind === "chat" && outOfMain(item.place));
+		!silencedByIgnore(item, state.ignored) &&
+		!(item.kind === "chat" && (item.state != null || outOfMain(item.place)));
 	const history = [...historyOf(projection, key, state), item];
 	// Past the bound, the oldest go. How much a room says is the room's own
 	// choice, and this window's log grew with it for as long as the tab was open.
@@ -500,20 +504,39 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
 }
 
 /** Reconcile a draft aimed at authority the room has withdrawn. Empty input was
- * the withdrawal intent and is complete. New words or files belong to the
- * reader, so preserve them while removing the stale edit target. Their next
+ * the withdrawal intent and is complete. Words or files the reader changed
+ * (`editChanged`) belong to them, so preserve them while removing the stale
+ * edit target, and the session that keeps the box's message places the words
+ * beside it (`onDraftDetached`). An unchanged edit leaves nothing. Their next
  * submission becomes a new line instead of retrying an impossible mutation. */
 function detachDraftsFromLines(projection: PageProjection, key: string, retired: (id: number) => boolean): boolean {
 	const draftsState = projection.get().drafts;
 	let drafts: Map<string, Draft> | null = null;
+	const detached: [string, string][] = [];
 	for (const [slot, draft] of draftsState) {
 		if (draft.changing == null || draftConv(slot) !== key || !retired(draft.changing)) continue;
 		drafts ??= new Map(draftsState);
-		if (draft.text === "" && draft.files.length === 0) drafts.delete(slot);
-		else drafts.set(slot, { ...draft, changing: undefined, keeping: undefined });
+		// The files of the message it saved come back beside its own.
+		const changed = editChanged(draft);
+		const text = changed ? draft.text : "";
+		const files = [...(draft.savedFiles ?? []), ...(changed ? draft.files : [])];
+		if (text === "" && files.length === 0) drafts.delete(slot);
+		else {
+			drafts.set(slot, {
+				...draft,
+				text,
+				files,
+				changing: undefined,
+				keeping: undefined,
+				changedFrom: undefined,
+				savedFiles: undefined,
+			});
+		}
+		detached.push([slot, text]);
 	}
 	if (drafts == null) return false;
 	projection.set({ drafts });
+	for (const [slot, words] of detached) projection.draftDetached(slot, words);
 	return true;
 }
 

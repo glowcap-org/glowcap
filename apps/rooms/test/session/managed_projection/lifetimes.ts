@@ -2,6 +2,7 @@
 import { assert, assertEquals } from "../../assert.ts";
 import * as store from "../../../web/ui/store.ts";
 import { dirId } from "../../../web/ui/directory.ts";
+import { composerWordsPlaced } from "../../../lib/text/controls.ts";
 import { direct, fixture, room } from "./fixture.ts";
 
 for (const target of [room, direct]) {
@@ -54,12 +55,15 @@ for (const retirement of ["notice", "snapshot", "replacement"] as const) {
 					notice: { kind: "line", from: "bo", text, marker: { id: 1, change } },
 				},
 			}, false);
+		// The bound page places an edit's words when its line retires.
+		const stop = f.projection.bind();
 		try {
 			line("old generation");
 			const key = f.selected().key;
 			const original = store.historyOf(f.page.projection, key).find((item) => item.kind === "chat")!;
 			store.updateItem(f.page.projection, key, original.id, { held: true });
-			store.startChange(f.page.projection, original.id, "unfinished edit");
+			store.startChange(f.page.projection, original.id, original.text);
+			store.setDraft(f.page.projection, "unfinished edit", key);
 			if (retirement === "notice") {
 				f.projection.activity({
 					cursor: "ended",
@@ -74,7 +78,11 @@ for (const retirement of ["notice", "snapshot", "replacement"] as const) {
 			row.inbox = "replacement-inbox";
 			f.apply();
 			assertEquals(store.draftFor(f.page.projection, key).changing, undefined);
-			assertEquals(store.draftFor(f.page.projection, key).text, "unfinished edit");
+			// The edit's words follow the message the session kept for the box.
+			assertEquals(store.draftFor(f.page.projection, key).text, "unfinished\n\nunfinished edit");
+			assertEquals(f.notice(), [
+				composerWordsPlaced([{ kind: "edit", words: true, files: false, lost: 0 }], true),
+			]);
 			const retired = store.historyOf(f.page.projection, key).find((item) => item.id === original.id);
 			assertEquals(retired?.kind === "chat" && retired.held, false);
 			line("new generation");
@@ -85,6 +93,7 @@ for (const retirement of ["notice", "snapshot", "replacement"] as const) {
 				["new generation edited", 1],
 			]);
 		} finally {
+			stop();
 			f.close();
 		}
 	});

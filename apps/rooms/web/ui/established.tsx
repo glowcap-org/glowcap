@@ -10,15 +10,18 @@ import { RoomsSessionProvider } from "./controller/session.ts";
 import { bindRoomsRouting, RoomsRouter } from "./router.tsx";
 import type { RoomsSessionController } from "./controller/session.ts";
 import type { RoomsPageContext } from "./page.ts";
+import { useRoomsProjection } from "./hooks.ts";
+import { leaveLosesWork } from "./build_reload.ts";
 
 export function bindEstablishedRouting(page: RoomsPageContext): void {
 	bindRoomsRouting(page);
 }
 
 export function EstablishedSession({ session }: { session: RoomsSessionController }) {
+	const projection = useRoomsProjection();
 	return (
 		<RoomsSessionProvider value={session}>
-			<CommitmentProvider>
+			<CommitmentProvider losesOnLeave={() => leaveLosesWork(projection)}>
 				<CapabilitySetProvider>
 					<ErrorBoundary part="page">
 						<RoomsRouter />

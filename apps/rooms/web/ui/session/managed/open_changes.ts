@@ -9,7 +9,8 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { EffectView } from "./model.ts";
 import type { ManagedEffects } from "./effects.ts";
-import { verdictRefusal } from "./effects_link.ts";
+import { endedRefusal, type ReceiptVerdict } from "./effects_link.ts";
+import type { SentWords } from "../../store/ended_changes.ts";
 import { recoveryEnded, recoveryStatus } from "../../../../lib/text/recovery.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
@@ -26,6 +27,8 @@ type OpenChange = {
 	readonly act: "complete" | "acquire" | null;
 	/** Whether the reader may let the change go without an outcome. */
 	readonly letGo: boolean;
+	/** How letting it go would end it, by the verdict the release reaches. */
+	readonly ending: ReceiptVerdict;
 	readonly resumable?: boolean;
 };
 
@@ -54,6 +57,7 @@ export function openChanges(session: ManagedRoomsSession, rows: readonly EffectV
 				// holds, so letting go drops only this page's part: a request
 				// nothing settled, or the showing of one that went through.
 				letGo: ready,
+				ending: session.actions.ending(id),
 			};
 		}),
 		...(rows ?? []).filter((row) => !row.released && (row.status !== "committed" || holding.has(row.operation)))
@@ -71,6 +75,7 @@ export function openChanges(session: ManagedRoomsSession, rows: readonly EffectV
 						act: ready ? "complete" : null,
 						// Paused executors still own admitted work and its settlement.
 						letGo: !running && !row.resumable && !acquiring.has(id) && row.status !== "pending",
+						ending: session.effects.ending(id, row.status),
 					};
 				},
 			),
@@ -82,33 +87,52 @@ export function openChanges(session: ManagedRoomsSession, rows: readonly EffectV
 			state: recoverable.has(id) ? "unknown" : "working",
 			act: recoverable.has(id) ? "complete" : null,
 			letGo: recoverable.has(id) && !acquiring.has(id),
+			ending: session.effects.ending(id, null),
 		})),
 	];
 }
 
-/** What the card says of a change one of its acts ended. */
+/** What the card says of a change that ended while it was open. */
 export type EndedSaid = { readonly words: string; readonly committed: boolean };
 
-/** Hear the verdicts on changes the card's acts run on. `run` names the change
- * when its act starts. A verdict heard while the act runs ends the row, and
- * `said` hears the change's name with what became of it, so the act's own
- * refusal of that verdict is not said again. A change that ends while no act
- * runs on it says nothing here. */
+/** Hear the verdicts on the changes the card shows. `show` names the rows the
+ * card shows, and `run` names the change its act starts on. A verdict on
+ * either ends the row, and `said` hears the change's name with what became
+ * of it, so the act's own refusal of that verdict is not said again. A send
+ * that never went out is named by its own words, with the `name` the last
+ * `show` gave, so a row the page holds no request for is named too. A change
+ * the card never showed says nothing here. */
 export function actVerdicts(
 	effects: Pick<ManagedEffects, "onEnded">,
 	said: (id: string, ended: EndedSaid) => void,
-): { run(id: string, label: string, act: () => Promise<void>): Promise<void>; stop(): void } {
+): {
+	show(rows: Iterable<readonly [id: string, label: string]>, name: (words: SentWords) => string): void;
+	run(id: string, label: string, act: () => Promise<void>): Promise<void>;
+	stop(): void;
+} {
+	let shown = new Map<string, string>();
+	let named: ((words: SentWords) => string) | null = null;
 	const acting = new Map<string, string>();
-	const stop = effects.onEnded((id, verdict) => {
-		const label = acting.get(id);
+	const stop = effects.onEnded((id, ended) => {
+		const { verdict } = ended;
+		const label = acting.get(id) ?? shown.get(id);
 		if (label == null) return;
 		acting.delete(id);
+		shown.delete(id);
+		const words = ended.verdict === "not-sent" ? ended.words : undefined;
 		said(id, {
-			words: recoveryEnded(label, refusalText(verdictRefusal(verdict))),
+			words: recoveryEnded(
+				words == null || named == null ? label : named(words),
+				refusalText(endedRefusal(ended)),
+			),
 			committed: verdict === "result-expired",
 		});
 	});
 	return {
+		show(rows, name) {
+			shown = new Map(rows);
+			named = name;
+		},
 		async run(id, label, act) {
 			acting.set(id, label);
 			try {
@@ -175,6 +199,9 @@ export function useOpenChanges(
 						dirty = false;
 						try {
 							const read: EffectView[] = await session.request((workspace) => workspace.effects());
+							// A change this page listed that the read misses was
+							// handled in another window.
+							session.effects.listed.inventory(read);
 							if (current && !dirty) {
 								setRows(read);
 								setFailure("");

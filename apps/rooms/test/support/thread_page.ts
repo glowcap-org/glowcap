@@ -31,6 +31,7 @@ import { fakeHandle } from "../support/managed_link.ts";
 import { registrationId } from "../support/registration.ts";
 import { dirId } from "../../web/ui/directory.ts";
 import { initializeApplication } from "../support/application.ts";
+import { memoryMarks } from "./restore_marks.ts";
 
 await initializeApplication();
 export const PUBLIC = "public-turn-link";
@@ -62,7 +63,7 @@ const inThread: LinePlace = { kind: "in", word: WORD };
  * no failure. */
 const viewer = fakeHandle<ManagedRoomsSession>({
 	subscribe: () => () => {},
-	drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ failure: () => undefined }),
+	drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ failure: () => undefined, marks: memoryMarks() }),
 	following: fakeHandle<ManagedRoomsSession["following"]>({
 		want: () => () => {},
 		subscribe: () => () => {},

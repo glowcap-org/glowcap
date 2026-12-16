@@ -279,6 +279,7 @@ Deno.test("a send the session holds no trace of after the break shows as unconfi
 		const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
 		assertEquals(line?.kind === "chat" ? [line.state, line.retryable] : null, ["unconfirmed", false]);
 		assertEquals(store.activeDraft(f.page.projection).text, "sent as the connection broke");
+		assertEquals(f.restores, [["first", operations[0]]], "a reload still knows whose words the draft holds");
 		assertEquals(operations.length, 1, "it is not sent again");
 	} finally {
 		f.close();
@@ -328,3 +329,21 @@ for (const committed of [false, true]) {
 		}
 	});
 }
+
+Deno.test("words typed into a line being changed never become the next message's draft", () => {
+	const f = fixture();
+	try {
+		const projection = f.page.projection;
+		const original = store.chatItem(projection, "ada", "caption", true);
+		store.deliver(projection, f.first.key, { ...original, lineId: 7, held: true });
+		store.startChange(projection, original.id, "new caption");
+		f.actions.setDraft("newer caption");
+		assertEquals(
+			[store.activeDraft(projection).text, f.drafts],
+			["newer caption", []],
+			"a reload brings back the message draft, not the change",
+		);
+	} finally {
+		f.close();
+	}
+});

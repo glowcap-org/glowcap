@@ -2,8 +2,8 @@
 //
 // Everything the interface draws is a field here and everything that changes one
 // is a verb here, so the interface stays a function of this and nothing keeps a
-// second copy of the truth. The state itself, the page's chrome, conversations,
-// lines, and directories live in `store/`. This file is who is in a room, where
+// second copy of the truth. The state itself, the page's chrome, drafts,
+// conversations, lines, and directories live in `store/`. This file is who is in a room, where
 // this reader stands, and what they have been offered.
 
 import type { BridgeFacts, RoomConv } from "./conversation.ts";
@@ -19,6 +19,7 @@ import { patchDir } from "./store/dirs.ts";
 // not a change to what a caller may ask for.
 export * from "./store/projection.ts";
 export * from "./store/chrome.ts";
+export * from "./store/drafts.ts";
 export * from "./store/archive.ts";
 export * from "./store/convs.ts";
 export * from "./store/rooms.ts";

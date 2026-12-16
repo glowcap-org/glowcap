@@ -9,6 +9,7 @@ import type { ManagedEffects } from "../../web/ui/session/managed/effects.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
 import type { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
 import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
+import type { RestoreMarks } from "../../web/ui/session/managed/restore_marks.ts";
 import type { ManagedOpenings } from "../../web/ui/session/managed/openings.ts";
 import type { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
@@ -117,6 +118,7 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		actions: fakeHandle<ManagedActions>({ pending: [], recoverable: [], cancelledConversations: [] }),
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
+		drafts: fakeHandle<ManagedDrafts>({ marks: fakeHandle<RestoreMarks>({ entries: function* () {} }) }),
 	});
 	const files = presentationFiles(page.projection, () => null);
 	const projection = new ManagedProjection(page, session, files, () => {}, () => {});
@@ -237,7 +239,10 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 		recoverable: [],
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
-		drafts: fakeHandle<ManagedDrafts>({ value: (_id: string, text: string) => text }),
+		drafts: fakeHandle<ManagedDrafts>({
+			value: (_id: string, text: string) => text,
+			marks: fakeHandle<RestoreMarks>({ entries: function* () {} }),
+		}),
 		...door,
 		...ownerEntry({ current, requestNow: door.requestNow }),
 		// The real actions, over the owner entry the pieces below stand in for.

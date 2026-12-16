@@ -7,9 +7,13 @@ import type { ManagedRoomsSession } from "./session.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { ResultExpired } from "./operation.ts";
 
-/** Edit line `id` of `key` to `text`, running `after` once the edit commits.
- * Says whether the edit went through, which it did without `after` running
- * when its result expired. */
+/** How an edit ended: it went through (`done`), which it did without `after`
+ * running when its result expired, the session refused it (`refused`), or the
+ * page cannot tell, so the room may still show it (`uncertain`). */
+export type EditEnd = "done" | "refused" | "uncertain";
+
+/** Edit line `id` of `key` to `text`, running `after` once the edit commits,
+ * and say how the edit ended. */
 export async function editLine(
 	page: RoomsPageContext,
 	session: ManagedRoomsSession,
@@ -17,7 +21,7 @@ export async function editLine(
 	id: number,
 	text: string,
 	after: (committed: Committed) => Promise<void> = () => Promise.resolve(),
-): Promise<boolean> {
+): Promise<EditEnd> {
 	const projection = page.projection;
 	const row = store.getConv(projection, key);
 	const item = store.historyOf(projection, key).find((line) => line.id === id);
@@ -28,13 +32,17 @@ export async function editLine(
 		if (item.pendingEdit.text !== text) {
 			throw new LocalRefusal("message-edit-unfinished");
 		}
-		return await session.completeOperation(item.pendingEdit.operation);
+		await session.completeOperation(item.pendingEdit.operation);
+		return "done";
 	}
 	const operation = crypto.randomUUID();
 	const args = [row.persistId, String(item.lineId), text];
 	session.effects.reserve(operation, "editLine", args);
 	const current = () => store.historyOf(projection, key).find((line) => line.id === id);
-	store.updateItem(projection, key, id, { pendingEdit: { operation, text }, editFailure: undefined });
+	store.updateItem(projection, key, id, {
+		pendingEdit: { operation, text, from: item.text },
+		editFailure: undefined,
+	});
 	let installed = current();
 	const patch = (committed: boolean, failure?: string) => {
 		const now = current();
@@ -62,10 +70,11 @@ export async function editLine(
 				await after(committed);
 			},
 		);
-		return true;
+		return "done";
 	} catch (error) {
 		patch(false, refusalText(error));
 		// The line owns this refusal, including an unknown retained outcome.
-		return error instanceof ResultExpired;
+		if (error instanceof ResultExpired) return "done";
+		return LocalRefusal.is(error, "receipt-lost") || session.pending.includes(operation) ? "uncertain" : "refused";
 	}
 }

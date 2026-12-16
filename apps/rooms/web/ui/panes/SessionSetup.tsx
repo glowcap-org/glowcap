@@ -7,7 +7,7 @@
 // data this page keeps in this browser profile.
 
 import { type ReactNode, useRef, useState } from "react";
-import { chooseWorkspace } from "../workspace_choice.ts";
+import { chooseWorkspace } from "../choose_workspace.ts";
 import { reloadNow } from "../boot.ts";
 import { useOpenModal } from "../modal.ts";
 import { withSessionOffer } from "../session_offer.ts";

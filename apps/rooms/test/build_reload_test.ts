@@ -365,6 +365,9 @@ Deno.test("a page's reload loss hears the session it shows now, including one op
 	let heard = 0;
 	const stop = loss.subscribe(() => heard++);
 	assertEquals(loss.loses(), false, "a page with no session and no picked files loses nothing");
+	projection.set({ drafts: new Map([["room", { text: "changed words", files: [], previews: [], changing: 7 }]]) });
+	assertEquals(loss.loses(), true, "a line being changed is lost to a reload");
+	projection.set({ drafts: new Map() });
 	const listeners = new Set<() => void>();
 	page.managedSession = {
 		reloadLoses: true,
@@ -436,4 +439,47 @@ Deno.test("a held reload waits for edits made during a build check and retries a
 	assertEquals(reloads, ["two"], "the beat's answer reloads");
 	stop();
 	projection.dispose();
+});
+
+Deno.test("leaving and a build reload wait only while an edit holds words or files it did not begin from", async () => {
+	const { editLosesWords, reloadLosesWork } = await import("../web/ui/build_reload.ts");
+	const { chatItem, deliver, historyOf } = await import("../web/ui/store/items.ts");
+	const { setDraft, startChange } = await import("../web/ui/store/drafts.ts");
+	const { ensureRoom } = await import("../web/ui/store/convs.ts");
+	const projection = new PageProjection();
+	openDir(projection, a, "a");
+	const { key } = ensureRoom(projection, a, "garden", { persistId: "garden" });
+	const line = chatItem(projection, "ada", "posted words", true);
+	deliver(projection, key, line);
+	assertEquals(editLosesWords(projection), false, "no edit");
+	startChange(projection, line.id, "posted words", key);
+	assertEquals(projection.get().drafts.get(key)?.changing, line.id, "the edit began");
+	assertEquals(editLosesWords(projection), false, "an edit not changed yet");
+	const page = { projection, managedSession: null };
+	assertEquals(reloadLosesWork(page), false, "an untouched edit holds no reload");
+	const { MAX_SCROLLBACK } = await import("../web/ui/limits.ts");
+	for (let at = 0; at < MAX_SCROLLBACK; at++) {
+		deliver(projection, key, chatItem(projection, "bo", `line ${at}`, false));
+	}
+	assertEquals(
+		[historyOf(projection, key).some((item) => item.id === line.id), editLosesWords(projection)],
+		[false, false],
+		"an untouched edit of a line that left the log loses nothing",
+	);
+	setDraft(projection, "changed words", key);
+	assertEquals([editLosesWords(projection), reloadLosesWork(page)], [true, true], "an edit with new words");
+});
+
+Deno.test("leaving waits while files Rooms gave back are in a message box", async () => {
+	const { leaveLosesWork } = await import("../web/ui/build_reload.ts");
+	const { returnFiles, takeBackFiles } = await import("../web/ui/store/drafts.ts");
+	const { ensureRoom } = await import("../web/ui/store/convs.ts");
+	const projection = new PageProjection();
+	openDir(projection, a, "a");
+	const { key } = ensureRoom(projection, a, "garden", { persistId: "garden" });
+	assertEquals(leaveLosesWork(projection), false, "nothing given back");
+	returnFiles(projection, key, "send", [new File(["bytes"], "back.txt")]);
+	assertEquals(leaveLosesWork(projection), true, "the session keeps no files");
+	takeBackFiles(projection, key, "send");
+	assertEquals(leaveLosesWork(projection), false, "the room's copy took them out");
 });

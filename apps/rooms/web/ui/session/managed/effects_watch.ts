@@ -5,6 +5,7 @@ import type { ManagedEffects } from "./effects.ts";
 import type { OperationLifecycle } from "./lifecycle.ts";
 import { type ManagedOperation, readResult, TerminalObservationError, UnsentEffectError } from "./operation.ts";
 import { discloseFailure } from "./recovery.ts";
+import { releaseReceipt } from "./release.ts";
 
 /** Wait on `operation` until its status is final, and return it once committed. */
 export async function watchReceipt(
@@ -33,17 +34,22 @@ export async function watchReceipt(
 			if (status === "unsent") {
 				// Admission refusal proves no dispatch and retains its exact
 				// diagnostic. A locally unsent receipt may have no such result.
+				let refusal: unknown = new LocalRefusal("not-sent");
 				try {
 					await readResult(operation.request);
 				} catch (error) {
-					if (error instanceof TerminalObservationError) {
-						throw new UnsentEffectError(error.message, error.failure);
-					}
-					throw error;
-				} finally {
-					effects.finish(operation);
+					refusal = error instanceof TerminalObservationError
+						? new UnsentEffectError(error.message, error.failure)
+						: error;
 				}
-				throw new LocalRefusal("not-sent");
+				// Ending the change on the page is its commit point, so the session
+				// lets the receipt go first and a reload never lists it again. A
+				// release that fails ends nothing, and the change stays listed.
+				await releaseReceipt(operation.request, operation.stamp, environment, "change-busy");
+				// Wherever it shows, the change never went out, for the session's
+				// own reason when it gave one.
+				effects.finishEnded(operation, "unsent", refusal instanceof UnsentEffectError ? refusal : undefined);
+				throw refusal;
 			}
 			// Failed observations disclose their reason through the exact
 			// original receipt, with current authority checked again.

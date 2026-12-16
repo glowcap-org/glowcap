@@ -12,9 +12,8 @@ import { useHeldModal, useModalDialog } from "../modal.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { actVerdicts, type EndedSaid, useOpenChanges } from "../session/managed/open_changes.ts";
 import { isRetainedCommandIntent } from "../session/managed/admission.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { confirmSentOperations, releaseSentLine } from "../store.ts";
-import { invariant } from "../../../lib/invariant.ts";
+import { intentKind, letGoReturns } from "../session/managed/sent_words.ts";
+import { useRoomsState } from "../hooks.ts";
 import {
 	recoveryFinish,
 	recoveryKeep,
@@ -23,7 +22,6 @@ import {
 	recoveryLetGoAsk,
 	recoveryLetGoLabel,
 	recoveryLetGoSay,
-	recoveryLetGoSend,
 	recoveryListAway,
 	recoveryListUnread,
 	recoveryOperationDetails,
@@ -32,10 +30,10 @@ import {
 	recoveryRowHint,
 	recoveryStatus,
 	recoverySubject,
-	recoveryTitle,
 	recoveryUpdatesStopped,
 } from "../../../lib/text/recovery.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
+import { recoveryTitle } from "../../../lib/text/page.ts";
 import { ModalCard } from "../ModalCard.tsx";
 
 export function SessionRecoveryModal(
@@ -63,10 +61,10 @@ export function SessionRecoveryModal(
 		};
 	}, [open, session]);
 	const [acting, setActing] = useState<string | null>(null);
-	// The open question keeps the row's standing from when it was asked, so a
-	// background retry that briefly changes the row cannot take it away.
-	const [asking, setAsking] = useState<{ id: string; state: keyof typeof recoveryLetGoSay } | null>(null);
-	const projection = useRoomsProjection();
+	// The open question stays while its row does, so a background retry that
+	// briefly changes the row cannot take it away. What it says follows the
+	// row, so letting go ends the change the way the question last said.
+	const [asking, setAsking] = useState<string | null>(null);
 	// One act at a time: each changes the same session's receipts, and two at
 	// once would race for them. Letting go removes the receipt for good.
 	const recovery = useAsyncAction(
@@ -76,24 +74,9 @@ export function SessionRecoveryModal(
 			const run = async () => {
 				if (act === "acquire") await session.actions.recoverAcquisition(id);
 				else if (act === "complete") await session.completeOperation(id);
-				else {
-					// A receipt whose result was already adopted is kept: the workspace
-					// holds what it made, so a sent line is confirmed, not marked unsent.
-					const answer = await session.releaseOperation(id);
-					switch (answer) {
-						case "released":
-							releaseSentLine(projection, id);
-							break;
-						case "kept":
-							confirmSentOperations(projection, new Set([id]));
-							break;
-						default: {
-							const undecided: never = answer;
-							invariant(false, `undecided release answer: ${String(undecided)}`);
-						}
-					}
-				}
-				if (act === "release") setAsking((open) => open?.id === id ? null : open);
+				// Letting go ends the change on every line that shows it.
+				else await session.releaseOperation(id);
+				if (act === "release") setAsking((open) => open === id ? null : open);
 			};
 			try {
 				const heard = verdicts.current;
@@ -118,7 +101,6 @@ export function SessionRecoveryModal(
 	useEffect(() => {
 		if (open && empty && dismissWhenEmpty) onClose();
 	}, [open, empty, dismissWhenEmpty, onClose]);
-	if (!held) return null;
 	const conversation = (id: string) => {
 		for (const row of convs.values()) if (row.type !== "directory" && row.persistId === id) return row.id;
 		return null;
@@ -128,10 +110,11 @@ export function SessionRecoveryModal(
 	);
 	const intents = new Map<string, readonly unknown[] | Record<string, unknown>>();
 	for (const operation of session.pendingOperations) intents.set(operation.id, operation.request.originalIntent());
-	const isSend = (id: string) => {
-		const original = intents.get(id);
-		return Array.isArray(original) ? original[2] === "say" : original != null && "upload" in original;
-	};
+	// A change the session never sent is named by what it asked, though the
+	// page holds no request for it, as after a reload.
+	for (const [id, intent] of session.effects.unsent.entries()) {
+		if (!intents.has(id)) intents.set(id, intent);
+	}
 	const subject = (id: string) => {
 		const original = intents.get(id);
 		if (
@@ -145,6 +128,15 @@ export function SessionRecoveryModal(
 		}
 		return recoverySubject("", [], conversation);
 	};
+	// Each row the card shows, by name, so one that ends while the card is open
+	// leaves its words when its row is gone.
+	useEffect(() => {
+		verdicts.current?.show(
+			items.map((item) => [item.id, subject(item.id)]),
+			(words) => recoverySubject("say", [words.conversation, words.text], conversation),
+		);
+	});
+	if (!held) return null;
 	return (
 		<dialog
 			ref={dialog}
@@ -204,18 +196,13 @@ export function SessionRecoveryModal(
 											>
 												{recoveryStatus[item.state]}
 											</span>
-											{(move != null || item.letGo) && asking?.id !== item.id && (
+											{(move != null || item.letGo) && asking !== item.id && (
 												<div className="actions">
 													{item.letGo && (
 														<Button
 															variant="quiet"
 															disabled={busy != null}
-															onClick={() =>
-																item.state in recoveryLetGoSay &&
-																setAsking({
-																	id: item.id,
-																	state: item.state as keyof typeof recoveryLetGoSay,
-																})}
+															onClick={() => setAsking(item.id)}
 														>
 															{recoveryLetGoAsk}
 														</Button>
@@ -236,11 +223,15 @@ export function SessionRecoveryModal(
 											)}
 										</div>
 										<p className="hint guidance">{recoveryRowHint[item.state]}</p>
-										{asking?.id === item.id && (
+										{asking === item.id && (
 											<Confirm
 												label={recoveryLetGoLabel}
-												say={recoveryLetGoSay[asking.state] +
-													(isSend(item.id) ? ` ${recoveryLetGoSend}` : "")}
+												say={recoveryLetGoSay(
+													item.ending,
+													item.state === "saving",
+													letGoReturns(item.ending, intents.get(item.id)),
+													intentKind(intents.get(item.id)),
+												)}
 												keep={recoveryKeep}
 												commit={recoveryLetGo}
 												busy={busy === item.id}

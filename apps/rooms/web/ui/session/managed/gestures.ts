@@ -1,6 +1,8 @@
 // Exhaustive admission policies at the shared command boundary. Equal text is
 // never an identity for a new post. Mutation conflicts name the exact target.
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../../lib/session_content_data.ts";
+import { conversationById } from "./conversation_lookup.ts";
+import type { WorkspaceSnapshot } from "./model.ts";
 
 type CommandName = keyof typeof SESSION_COMMAND_REQUIREMENTS;
 interface GesturePolicy {
@@ -110,6 +112,24 @@ export function gestureScope(name: string, args: readonly string[]): string | nu
 	}
 	const count = policy.conflict === "workspace" ? 0 : ["line", "peer", "newRoom"].includes(policy.conflict) ? 2 : 1;
 	return JSON.stringify([policy.conflict, ...args.slice(0, count)]);
+}
+
+/** The scope `name` reserves over `snapshot`. Setting the standing a room
+ * shows reserves whichever standing applies there now: the room's own, its
+ * directory's, or the session's. */
+export function reservedScope(
+	snapshot: WorkspaceSnapshot | null,
+	name: string,
+	args: readonly string[],
+): string | null {
+	if (name !== "setEffectiveStanding") return gestureScope(name, args);
+	const room = conversationById(snapshot, args[0]);
+	const directory = snapshot?.intent.directories.find((row) => row.id === room?.directory);
+	return room?.kind === "room" && room.standing != null
+		? gestureScope("setRoomStanding", [room.id])
+		: directory?.standing != null
+		? gestureScope("setDirectoryStanding", [directory.id])
+		: gestureScope("setStanding", []);
 }
 
 /** Parent retirement conflicts with work using its authority. Independent

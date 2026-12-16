@@ -14,7 +14,8 @@ import {
 } from "../../../lib/text/session.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
-import { chooseWorkspace, lastWorkspace } from "../workspace_choice.ts";
+import { chooseWorkspace } from "../choose_workspace.ts";
+import { lastWorkspace } from "../workspace_choice.ts";
 import { useWorkspaceInventory, type WorkspaceInventory } from "../saved_workspaces.ts";
 import { useWorkspaceChoiceFocus, WorkspaceChoices } from "./WorkspaceChoices.tsx";
 import type { SavedWorkspaceControls } from "./SessionSetup.tsx";

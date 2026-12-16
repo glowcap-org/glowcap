@@ -30,6 +30,13 @@ export const unsavedLead = "Your unsaved changes will be lost.";
 export const unsavedKeep = "Keep editing";
 export const unsavedDiscard = "Discard changes";
 
+/** The card that lists the session's unfinished changes, as a reader names
+ * it, and its title over `count` of them. */
+export const unfinishedChanges = "unfinished changes";
+export function recoveryTitle(count: number): string {
+	return count === 1 ? "Unfinished change" : "Unfinished changes";
+}
+
 /** The notices a shared session can raise over the page. */
 export const sessionEffectOne = "A session operation needs your decision.";
 export function sessionEffectMany(count: number): string {

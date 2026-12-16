@@ -55,6 +55,10 @@ import {
 
 import { browseWorkspaces, savedWorkspaceTitle } from "../../../lib/text/session.ts";
 
+/** The unfinished-changes card loads with this panel, which shows it too, for
+ * the notice that offers it (`loadSessionRecovery`). */
+export { SessionRecoveryModal };
+
 export function SessionSettings(
 	{ keepHistory, archiveTarget }: { keepHistory: boolean; archiveTarget: ArchiveTargetView },
 ) {

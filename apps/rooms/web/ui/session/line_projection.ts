@@ -205,9 +205,12 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 		switch (disposition.kind) {
 			case "edited": {
 				if (disposition.named != null) {
+					// The room's copy of an edit proves it went through.
 					store.updateItem(projection, key, disposition.named.id, {
+						...store.withCopy(projection, key, disposition.named, event.operation),
 						text: event.text,
 						edited: true,
+						editFailure: undefined,
 						previewUrls: event.previewUrls.length === 0 ? undefined : event.previewUrls,
 						links: keptLinks(event.links),
 					});
@@ -222,6 +225,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				if (disposition.named != null) {
 					this.#files?.release(disposition.named.attachments ?? []);
 					store.updateItem(projection, key, disposition.named.id, {
+						...store.withCopy(projection, key, disposition.named, event.operation),
 						withdrawn: true,
 						withdrawal: undefined,
 						withdrawalFailure: undefined,
@@ -242,6 +246,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				this.#files?.release(disposition.named.attachments ?? []);
 				const attachments = this.#holdIncoming(event, conversation.dir);
 				store.updateItem(projection, key, disposition.named.id, {
+					...store.withCopy(projection, key, disposition.named, event.operation),
 					text: event.text,
 					previewUrls: event.previewUrls.length === 0 ? undefined : event.previewUrls,
 					links: keptLinks(event.links),
@@ -296,6 +301,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				const { named, correlated } = disposition;
 				const first = this.#givesFirstWords(event, named);
 				store.updateItem(projection, key, named.id, {
+					...store.withCopy(projection, key, named, event.operation),
 					text: event.text,
 					...(named.state == null && named.lineId == null && correlated == null ? { at: event.at } : {}),
 					state: named.awaitingReceipt ? named.state : undefined,
@@ -317,6 +323,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				const first = this.#givesFirstWords(event, named);
 				if (attachments.length > 0) this.#files?.release(named.attachments ?? []);
 				store.updateItem(projection, key, named.id, {
+					...store.withCopy(projection, key, named, event.operation),
 					text: event.text,
 					...(named.state == null && named.lineId == null && correlated == null ? { at: event.at } : {}),
 					state: named.awaitingReceipt ? named.state : undefined,
@@ -346,6 +353,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				);
 				store.deliver(projection, key, {
 					...item,
+					...store.withCopy(projection, key, undefined, event.operation),
 					...(event.history == null ? {} : { history: event.history }),
 					...(event.history == null || event.lineId == null ? {} : { order: event.lineId }),
 					...(attachments.length === 0 ? {} : { attachments }),

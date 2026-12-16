@@ -1,8 +1,9 @@
 // A tab pins the workspace it has open. The choice on this browser survives
 // the tab and selects the next cold launch. Neither record contains access.
+// These are records only: `choose_workspace.ts` reloads the page onto a choice.
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import { coverForReload, finishCoveredReload } from "./boot.ts";
 import { localArea, type PageStorage, sessionArea } from "./page_storage.ts";
+import { restoredMarksOf } from "./session/managed/restore_marks.ts";
 
 const TAB = "rooms.managed-tab";
 const RESUME = "rooms.resume-workspace";
@@ -31,20 +32,17 @@ export function retireTabWorkspace(): LocalRefusal | null {
 	return sessionArea.remove(TAB) ?? sessionArea.remove(RESUME);
 }
 
-/** Switch the browser's view without detaching or resetting its current
- * session. A new tab identity takes setup to the chooser. */
-export function chooseWorkspace(id: string | null, toFront = false): LocalRefusal | null {
+/** Pin workspace `id` to this tab for its next load, or a new tab identity,
+ * which takes setup to the chooser, when `id` is null. A refusal leaves the
+ * tab's earlier pin. */
+export function pinChosenWorkspace(id: string | null): LocalRefusal | null {
 	const prior = sessionArea.read(TAB);
 	const refused = pinWorkspace(id ?? crypto.randomUUID());
 	if (refused) return refused;
 	const intended = id == null ? sessionArea.remove(RESUME) : sessionArea.write(RESUME, id);
-	if (intended != null) {
-		const rollback = prior == null ? sessionArea.remove(TAB) : pinWorkspace(prior);
-		return rollback ?? intended;
-	}
-	coverForReload();
-	finishCoveredReload(toFront);
-	return null;
+	if (intended == null) return null;
+	const rollback = prior == null ? sessionArea.remove(TAB) : pinWorkspace(prior);
+	return rollback ?? intended;
 }
 
 export function resumeWorkspaceIntent(): string | null {
@@ -184,6 +182,11 @@ export function coldWorkspace(): string | null {
  * gone. The last-opened hint is validated against the remaining choice
  * mark, because another workspace can write the shared hint at any time. */
 export function forgetWorkspaceMarks(id: string): LocalRefusal | null {
+	const restored = restoredMarksOf(id);
+	for (const key of localArea.keys()) {
+		const refused = key.startsWith(restored) ? localArea.remove(key) : null;
+		if (refused != null) return refused;
+	}
 	return sessionArea.removeIf(TAB, id) ??
 		sessionArea.removeIf(RESUME, id) ??
 		localArea.remove(PREFIX + id) ??

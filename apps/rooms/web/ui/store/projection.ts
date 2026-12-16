@@ -35,6 +35,7 @@ import type {
 import type { OperationsCapability } from "../application_data.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { ToastNotice } from "../toast.ts";
+import { CopyRecord } from "./copy_record.ts";
 
 // CSS cannot read this number, so the stylesheets' layout queries repeat it, and
 // their wide layout queries sit one pixel above. `source-check` refuses a Rooms
@@ -94,6 +95,23 @@ export interface Draft {
 	 * that line's files, with the new ones in `files` added after them. A × on a
 	 * chip drops it from here. Sending refiles the line to exactly this set. */
 	keeping?: readonly AttachmentView[];
+	/** What the change began from while `changing`: the line's words and how
+	 * many of its files it kept, so whether the person changed anything reads
+	 * from the draft alone, after the line has left the log too. */
+	changedFrom?: { readonly text: string; readonly kept: number };
+	/** The files of the message this box saved while it changes a line,
+	 * which it shows again once the change ends. */
+	savedFiles?: readonly File[];
+	/** The files Rooms gave back into this box, by the change they came back
+	 * from, which leave with that change's words when the room's copy of it
+	 * arrives. */
+	returned?: readonly ReturnedFiles[];
+}
+
+/** Files the change `operation` gave back into a box. */
+export interface ReturnedFiles {
+	readonly operation: string;
+	readonly files: readonly File[];
 }
 
 /** The draft for a conversation, or an empty one. A conversation with nothing
@@ -437,6 +455,9 @@ export class PageProjection {
 	#heldRooms = 0;
 	#lettingGo: ((key: string, gone: readonly Item[]) => void) | null = null;
 	#lineRecorder: LineRecorder | null = null;
+	#detaching: ((slot: string, words: string) => void) | null = null;
+	/** The changes whose room copy reached the page, by conversation. */
+	readonly #copies = new CopyRecord();
 
 	constructor() {
 		this.api = createStore<State>()(() => initialState());
@@ -529,6 +550,32 @@ export class PageProjection {
 	/** Give `gone` up, from whichever of those three ways it was. */
 	letLinesGo(key: string, gone: readonly Item[]): void {
 		if (gone.length > 0) this.#lettingGo?.(key, gone);
+	}
+
+	/** Hear about edits whose line left the log, whose words now stand alone
+	 * in the box at `slot`. The session that keeps the box's message places
+	 * them beside it. With no listener the box keeps the words as they are. */
+	onDraftDetached(hook: (slot: string, words: string) => void): () => void {
+		this.#detaching = hook;
+		return () => {
+			if (this.#detaching === hook) this.#detaching = null;
+		};
+	}
+
+	/** The edit in the box at `slot` lost its line, leaving `words`. */
+	draftDetached(slot: string, words: string): void {
+		this.#detaching?.(slot, words);
+	}
+
+	/** A line carrying the change `operation` arrived in the conversation
+	 * `key`: it is that change's copy, so the change went through. */
+	noteCopy(key: string, operation: string): void {
+		this.#copies.note(key, operation);
+	}
+
+	/** Whether the room's copy of the change `operation` reached the page. */
+	holdsCopy(operation: string): boolean {
+		return this.#copies.holds(operation);
 	}
 
 	setLineRecorder(fn: LineRecorder | null): void {
