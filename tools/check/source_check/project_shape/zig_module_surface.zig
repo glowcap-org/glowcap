@@ -50,6 +50,7 @@ const surfaces = [_]Surface{
         "inline_rows",
         "noise",
         "sealed",
+        "sealed_identity",
         "spill",
         "stream_framing",
         "thread_affinity",

@@ -120,6 +120,7 @@ comptime {
         _ = @import("foundation/id_issuer_test.zig");
         _ = @import("foundation/crypto_test.zig");
         _ = @import("foundation/noise_test.zig");
+        _ = @import("foundation/sealed_identity_test.zig");
         _ = @import("foundation/sealed_test.zig");
         _ = @import("foundation/thread_affinity_test.zig");
         _ = @import("foundation/identity_hash_test.zig");

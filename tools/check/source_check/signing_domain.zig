@@ -67,8 +67,8 @@ const signing_files = [_]SigningFile{
     },
     .{
         .file = "foundation/sealed_identity.zig",
-        .sites = 1,
-        .record = "sealed_identity.statement: domain, role, initial transcript, exact Ed25519 identity, and authenticated X25519 static.",
+        .sites = 2,
+        .record = "sealed_identity.statement and hybridStatement: domain, role, transcript, exact Ed25519 identity, the signer's X25519 static, and in the hybrid form the ML-DSA fingerprint.",
     },
 };
 

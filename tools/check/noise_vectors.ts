@@ -3,9 +3,10 @@
 // Caller: `zig build noise-vectors-check` runs this with `--check`. A person
 // regenerating the committed vector runs it with `--write`.
 //
-// Effect: builds the handshake transcript from the Noise specification with
-// libraries that share no code with glowcap's Zig implementation, and holds
-// the committed vector file to that transcript. Every run first reproduces a
+// Effect: builds the handshake transcript from the Noise specification and
+// one hybrid identity proof from ADR-0082, with libraries that share no code
+// with glowcap's Zig implementation, and holds the committed vector files to
+// them. Every run first reproduces a
 // known ML-KEM-1024 answer and the published cacophony `Noise_XK` vector, so
 // this tool's own primitives and Noise core answer to an outside authority
 // before its output is trusted.
@@ -15,9 +16,11 @@
 // mismatch, exit 2 on a usage error.
 
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
-import { x25519 } from "@noble/curves/ed25519.js";
+import { ed25519, x25519 } from "@noble/curves/ed25519.js";
 import { blake2s } from "@noble/hashes/blake2.js";
+import { blake3 } from "@noble/hashes/blake3.js";
 import { hmac } from "@noble/hashes/hmac.js";
+import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 
 const xkName = "Noise_XK_25519_ChaChaPoly_BLAKE2s";
@@ -26,8 +29,14 @@ const kemPublicBytes = 1568;
 const vectorDir = new URL("../../test/foundation/noise_vectors/", import.meta.url);
 const publishedUrl = new URL("cacophony_xk_25519_chachapoly_blake2s.json", vectorDir);
 const hybridUrl = new URL("xkhfs_25519_mlkem1024_chachapoly_blake2s.json", vectorDir);
+const proofUrl = new URL("sealed_identity_proof.json", vectorDir);
 
-type Message = { payload: string; ciphertext: string };
+/**
+ * `transcript` is the handshake hash after the message's tokens and before
+ * its payload, which is what an identity proof in that payload signs. Only
+ * the hybrid vector's handshake messages carry it.
+ */
+type Message = { payload: string; ciphertext: string; transcript?: string };
 
 /** The fields of a cacophony vector that this handshake uses. */
 type Inputs = {
@@ -154,7 +163,7 @@ type Hybrid = {
 	forcedKemPublic?: Uint8Array;
 };
 
-type Transcript = { messages: Uint8Array[]; handshakeHash: Uint8Array };
+type Transcript = { messages: Uint8Array[]; payloadTranscripts: Uint8Array[]; handshakeHash: Uint8Array };
 
 /**
  * Run one handshake and its transport messages, both sides, checking that
@@ -179,6 +188,7 @@ function transcript(name: string, inputs: Inputs, payloads: Uint8Array[], hybrid
 		side.mixHash(respStaticPublic);
 	}
 	const messages: Uint8Array[] = [];
+	const payloadTranscripts: Uint8Array[] = [];
 
 	// -> e, es [, e1]
 	const initEphemeralPublic = x25519.getPublicKey(initEphemeral);
@@ -187,6 +197,7 @@ function transcript(name: string, inputs: Inputs, payloads: Uint8Array[], hybrid
 	const one: Uint8Array[] = [initEphemeralPublic];
 	const kem = hybrid == null ? null : ml_kem1024.keygen(hybrid.initKemSeed);
 	if (hybrid != null && kem != null) one.push(dialer.encryptAndHash(hybrid.forcedKemPublic ?? kem.publicKey));
+	payloadTranscripts.push(dialer.h);
 	one.push(dialer.encryptAndHash(payloads[0]));
 	messages.push(concat(...one));
 
@@ -198,8 +209,9 @@ function transcript(name: string, inputs: Inputs, payloads: Uint8Array[], hybrid
 		kemPublicRead = answerer.decryptAndHash(messages[0].slice(at, at + kemPublicBytes + 16));
 		at += kemPublicBytes + 16;
 	}
+	expectEqual("message one transcript", hex(answerer.h), hex(payloadTranscripts[0]));
 	expectEqual("message one payload", hex(answerer.decryptAndHash(messages[0].slice(at))), hex(payloads[0]));
-	if (hybrid?.forcedKemPublic != null) return { messages, handshakeHash: dialer.h };
+	if (hybrid?.forcedKemPublic != null) return { messages, payloadTranscripts, handshakeHash: dialer.h };
 
 	// <- e, ee [, ekem1]
 	const respEphemeralPublic = x25519.getPublicKey(respEphemeral);
@@ -211,6 +223,7 @@ function transcript(name: string, inputs: Inputs, payloads: Uint8Array[], hybrid
 		two.push(answerer.encryptAndHash(reply.cipherText));
 		answerer.mixKey(reply.sharedSecret);
 	}
+	payloadTranscripts.push(answerer.h);
 	two.push(answerer.encryptAndHash(payloads[1]));
 	messages.push(concat(...two));
 
@@ -222,17 +235,20 @@ function transcript(name: string, inputs: Inputs, payloads: Uint8Array[], hybrid
 		at += kemPublicBytes + 16;
 		dialer.mixKey(ml_kem1024.decapsulate(replyRead, kem.secretKey));
 	}
+	expectEqual("message two transcript", hex(dialer.h), hex(payloadTranscripts[1]));
 	expectEqual("message two payload", hex(dialer.decryptAndHash(messages[1].slice(at))), hex(payloads[1]));
 
 	// -> s, se
 	const initStaticPublic = x25519.getPublicKey(initStatic);
 	const sealedStatic = dialer.encryptAndHash(initStaticPublic);
 	dialer.mixKey(x25519.getSharedSecret(initStatic, respEphemeralPublic));
+	payloadTranscripts.push(dialer.h);
 	messages.push(concat(sealedStatic, dialer.encryptAndHash(payloads[2])));
 
 	const staticRead = answerer.decryptAndHash(messages[2].slice(0, 48));
 	expectEqual("message three static", hex(staticRead), hex(initStaticPublic));
 	answerer.mixKey(x25519.getSharedSecret(respEphemeral, staticRead));
+	expectEqual("message three transcript", hex(answerer.h), hex(payloadTranscripts[2]));
 	expectEqual("message three payload", hex(answerer.decryptAndHash(messages[2].slice(48))), hex(payloads[2]));
 	expectEqual("handshake hash agreement", hex(answerer.h), hex(dialer.h));
 
@@ -248,7 +264,7 @@ function transcript(name: string, inputs: Inputs, payloads: Uint8Array[], hybrid
 		expectEqual(`transport message ${i}`, hex(open(key, n, empty, sealed)), hex(payloads[i]));
 		messages.push(sealed);
 	}
-	return { messages, handshakeHash: dialer.h };
+	return { messages, payloadTranscripts, handshakeHash: dialer.h };
 }
 
 /** The ML-KEM library reproduces an answer the Zig standard library also gives. */
@@ -298,8 +314,61 @@ function buildHybrid(published: Published, payloads: Uint8Array[]): HybridVector
 		resp_ephemeral: published.resp_ephemeral,
 		resp_kem_seed: hex(seeds.respKemSeed),
 		handshake_hash: hex(built.handshakeHash),
-		messages: built.messages.map((ciphertext, i) => ({ payload: hex(payloads[i]), ciphertext: hex(ciphertext) })),
+		messages: built.messages.map((ciphertext, i) => ({
+			payload: hex(payloads[i]),
+			ciphertext: hex(ciphertext),
+			...(i < built.payloadTranscripts.length ? { transcript: hex(built.payloadTranscripts[i]) } : {}),
+		})),
 		noncanonical_message_one: hex(refused.messages[0]),
+	};
+}
+
+/**
+ * One answerer's hybrid identity proof (ADR-0082) over the hybrid vector's
+ * second message. No published ML-DSA answer is checked here: the Zig tests
+ * build the same proof with the Zig standard library, so two implementations
+ * that share no code have to agree on every byte.
+ */
+function buildProof(transcript: string): Record<string, string> {
+	const text = (value: string) => new TextEncoder().encode(value);
+	const seed = counting(0x80, 32);
+	const edPublic = ed25519.getPublicKey(seed);
+	const xStatic = ed25519.utils.toMontgomery(edPublic);
+	const mlDsaSeed = blake3(seed, { context: text("glowcap identity ml-dsa-87 v1") });
+	const mlDsa = ml_dsa87.keygen(mlDsaSeed);
+	const fingerprint = blake3(concat(edPublic, mlDsa.publicKey), { context: text("glowcap identity fingerprint v1") });
+	const role = 1; // the answerer
+	const statement = concat(
+		text("glowcap sealed identity proof v2"),
+		Uint8Array.of(role),
+		unhex(transcript),
+		edPublic,
+		xStatic,
+		fingerprint,
+	);
+	const rnd = counting(0xc0, 32);
+	const edSignature = ed25519.sign(statement, seed);
+	const mlDsaSignature = ml_dsa87.sign(statement, mlDsa.secretKey, { extraEntropy: rnd });
+	if (
+		!ed25519.verify(edSignature, statement, edPublic) ||
+		!ml_dsa87.verify(mlDsaSignature, statement, mlDsa.publicKey)
+	) {
+		throw new Mismatch("proof vector does not verify under its own keys");
+	}
+	const proof = concat(edPublic, edSignature, mlDsa.publicKey, mlDsaSignature);
+	if (statement.length !== 161 || proof.length !== 7315) {
+		throw new Mismatch(`proof vector is ${statement.length} and ${proof.length} bytes`);
+	}
+	return {
+		ed25519_seed: hex(seed),
+		role: "responder",
+		transcript,
+		x25519_static: hex(xStatic),
+		ml_dsa_seed: hex(mlDsaSeed),
+		ml_dsa_rnd: hex(rnd),
+		designator: hex(edPublic) + hex(fingerprint),
+		statement: hex(statement),
+		proof: hex(proof),
 	};
 }
 
@@ -329,9 +398,11 @@ function main(args: string[]): number {
 		checkKemKnownAnswer();
 		const published: Published = JSON.parse(Deno.readTextFileSync(publishedUrl));
 		const built = buildHybrid(published, checkPublished(published));
+		const proof = buildProof(built.messages[1].transcript ?? "");
 		if (mode === "--write") {
 			Deno.writeTextFileSync(hybridUrl, JSON.stringify(built, null, 2) + "\n");
-			console.log(`wrote ${hybridUrl.pathname}`);
+			Deno.writeTextFileSync(proofUrl, JSON.stringify(proof, null, 2) + "\n");
+			console.log(`wrote ${hybridUrl.pathname} and ${proofUrl.pathname}`);
 			return 0;
 		}
 		const committed: Record<string, unknown> = JSON.parse(Deno.readTextFileSync(hybridUrl));
@@ -339,7 +410,16 @@ function main(args: string[]): number {
 		if (field != null) {
 			throw new Mismatch(`committed vector differs at ${field}; rerun with --write only if the suite changed`);
 		}
-		console.log(`noise vectors: ${hybridName} reproduced from independent libraries`);
+		const committedProof: Record<string, unknown> = JSON.parse(Deno.readTextFileSync(proofUrl));
+		const proofField = Object.keys({ ...committedProof, ...proof }).find((name) =>
+			committedProof[name] !== proof[name]
+		);
+		if (proofField != null) {
+			throw new Mismatch(
+				`committed proof vector differs at ${proofField}; rerun with --write only if ADR-0082 changed`,
+			);
+		}
+		console.log(`noise vectors: ${hybridName} and the hybrid identity proof reproduced from independent libraries`);
 		return 0;
 	} catch (err) {
 		if (!(err instanceof Mismatch)) throw err;
