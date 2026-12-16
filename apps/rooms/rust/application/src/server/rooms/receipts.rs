@@ -5,6 +5,10 @@ use super::{Effects, MembershipKey, Notice, RoomKey, Rooms};
 /// A post repeated a name its author's line holds, with other words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Differs;
+
+/// What a held name answers a repeated post with: the line the first post
+/// made and the notice to send again, or the refusal of other words.
+pub type Repeated<C, R> = Result<(super::LineKey, Effects<C, R>), Differs>;
 use crate::room::message::ChangeKind;
 
 #[derive(Clone, Copy)]
@@ -73,7 +77,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// window holds no name, and a post under its name is a new line.
 	///
 	/// The repeat must carry the words the line was posted with. Other words
-	/// under a held name are refused as [`Repeat::Differs`], because answering them
+	/// under a held name are refused as [`Differs`], because answering them
 	/// with the first line would drop what the sender wrote.
 	pub fn repeated(
 		&self,
@@ -82,7 +86,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		caller: C,
 		operation: &str,
 		text: &str,
-	) -> Option<Result<(super::LineKey, Effects<C, R>), Differs>> {
+	) -> Option<Repeated<C, R>> {
 		let member = self.rooms.get(room)?.member(membership)?;
 		if member.connection != caller {
 			return None;
