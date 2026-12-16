@@ -316,6 +316,21 @@ class RegistryRefusal(unittest.TestCase):
         self.assertEqual(sleep.call_count, 1)
         self.assertIn("Index push attempt 1/3 failed: connection reset.", printed.getvalue())
 
+    def test_a_refusal_left_after_every_attempt_ends_with_a_release_image_message(self):
+        import registry as REGISTRY
+        import release_image as RELEASE
+
+        names = RELEASE.ENVIRONMENT["publish"]
+        with (
+            mock.patch.dict(os.environ, {name: "set" for name in names}),
+            mock.patch.object(RELEASE, "publish", side_effect=REGISTRY.Refused("tag: context deadline exceeded")),
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            self.assertRaises(SystemExit) as exit,
+        ):
+            RELEASE.main(["publish", "artifacts"])
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(stderr.getvalue(), "release-image: tag: context deadline exceeded\n")
+
     def test_an_image_off_the_signed_in_registry_is_refused_before_sign_in(self):
         import release_image as RELEASE
 

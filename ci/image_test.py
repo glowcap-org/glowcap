@@ -231,6 +231,24 @@ class ImageTest(unittest.TestCase):
         self.assertEqual(run.call_count, REGISTRY.ATTEMPTS)
         self.assertEqual(sleep.call_count, REGISTRY.ATTEMPTS - 1)
 
+    def test_a_command_that_spends_its_time_bound_is_not_tried_again(self):
+        expired = subprocess.TimeoutExpired(("docker", "pull", REF), IMAGE.TRANSFER)
+        with (
+            mock.patch.object(IMAGE, "run", side_effect=expired) as run,
+            mock.patch.object(REGISTRY.time, "sleep") as sleep,
+            self.assertRaises(subprocess.TimeoutExpired),
+        ):
+            IMAGE.pull(REF)
+        self.assertEqual(run.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_the_devcontainer_action_signs_in_through_the_retry(self):
+        steps = workflow(".github/actions/devcontainer-cli/action.yml")["runs"]["steps"]
+        self.assertIn("python3 ci/image.py login", [step.get("run") for step in steps])
+        with mock.patch.object(IMAGE, "login") as login, mock.patch.object(sys, "argv", ["image.py", "login"]):
+            IMAGE.main()
+        login.assert_called_once_with()
+
     def test_login_refuses_without_a_token_or_actor(self):
         for env in ({"GITHUB_ACTOR": "actor"}, {"GH_TOKEN": "token"}):
             with (
