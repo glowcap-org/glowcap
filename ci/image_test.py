@@ -61,12 +61,14 @@ class ImageTest(unittest.TestCase):
 
     def test_failed_alias_update_cannot_leave_a_completed_cache_entry(self):
         published = set()
+        refused = []
         repository = REF.split("@")[0]
         tag = repository + ":inputs-" + "b" * 64
 
         def publish(*args, **kwargs):
             if args[:2] == ("docker", "push"):
                 if args[2] == repository + ":ci":
+                    refused.append(args[2])
                     raise subprocess.CalledProcessError(1, args)
                 published.add(args[2])
             return ""
@@ -78,6 +80,7 @@ class ImageTest(unittest.TestCase):
             mock.patch.object(IMAGE, "resolve", side_effect=lambda value, **kw: REF if value in published else None),
             mock.patch.object(IMAGE, "run", side_effect=publish),
             mock.patch.object(IMAGE, "output") as output,
+            mock.patch.object(REGISTRY.time, "sleep"),
         ):
             for attempt in range(2):
                 with self.subTest(attempt=attempt):
@@ -85,6 +88,8 @@ class ImageTest(unittest.TestCase):
                         IMAGE.prepare(True)
                     self.assertNotIn(tag, published)
             output.assert_not_called()
+        # Each run tries the refused alias push again before it gives up.
+        self.assertEqual(len(refused), 2 * REGISTRY.ATTEMPTS)
 
     def test_lookup_distinguishes_miss_permissions_and_outage(self):
         for message, readonly, allowed in [
