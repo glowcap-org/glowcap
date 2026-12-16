@@ -31,7 +31,7 @@ fn invalid_forwarding_allowance_refuses_before_claiming_storage<E: Engine>(engin
 async fn configured_managed_capacity_admits_deep_grants_after_cold_reopen<E: Engine>(engine: EngineFn<E>) {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(std::time::Duration::from_secs(5), async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let directory = Directory::new();
 				let policy = dependencies::descriptor();
 				let mut saved = None;

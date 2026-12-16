@@ -67,7 +67,7 @@ async fn fetch_unpublished_durable_name(held: bool) {
 async fn a_fetch_held_until_serve_settles_through_durable_lookup() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(std::time::Duration::from_secs(5), fetch_unpublished_durable_name(true))
+			tokio::time::timeout(CAPTP_BUDGET, fetch_unpublished_durable_name(true))
 				.await
 				.expect("a held fetch and its teardown have a finite CapTP budget");
 		})
@@ -78,7 +78,7 @@ async fn a_fetch_held_until_serve_settles_through_durable_lookup() {
 async fn a_fetch_on_a_served_session_settles_through_durable_lookup() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(std::time::Duration::from_secs(5), fetch_unpublished_durable_name(false))
+			tokio::time::timeout(CAPTP_BUDGET, fetch_unpublished_durable_name(false))
 				.await
 				.expect("a fetch and its teardown have a finite CapTP budget");
 		})

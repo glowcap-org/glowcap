@@ -9,7 +9,7 @@ use std::sync::Arc;
 async fn host_close_settles_a_storage_work_in_flight() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(std::time::Duration::from_secs(10), async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let gate = Arc::new(Gate::default());
 				let policy = dependencies::descriptor();
 				let mut store = Store::open(

@@ -13,6 +13,8 @@ mod continuations;
 mod engines;
 #[cfg(feature = "tcp")]
 mod held;
+#[cfg(feature = "tcp")]
+mod lifecycle;
 #[cfg(not(target_arch = "wasm32"))]
 mod release;
 #[cfg(feature = "tcp")]
@@ -45,6 +47,12 @@ mod inventory;
 #[cfg(feature = "tcp")]
 #[path = "../../../proofs/_support/loam_management.rs"]
 mod management;
+
+/// How long one CapTP scenario may wait before its test reports a hang. It
+/// detects a lost wakeup or a wait that never ends, not storage speed, so it
+/// leaves room for durable writes that each wait on a slow device's sync.
+#[cfg(feature = "tcp")]
+const CAPTP_BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
 
 const SCHEMA: Schema = Schema {
 	id: 7,
@@ -222,221 +230,6 @@ impl Drop for Directory {
 	}
 }
 
-#[cfg(feature = "tcp")]
-async fn create_share_edit_restart_and_cold_reopen<E: Engine>(engine: EngineFn<E>) {
-	tokio::task::LocalSet::new()
-		.run_until(async {
-			tokio::time::timeout(std::time::Duration::from_secs(5), async {
-				let directory = Directory::new();
-				let policy = dependencies::descriptor();
-				let mut store = Store::open(
-					engine(&directory.0, OpenMode::Create, 256 * 1024 * 1024),
-					&[SCHEMA],
-					Limits::default(),
-				)
-				.unwrap();
-				let resource = store.create_resource(&policy, SCHEMA, 1, b"initial", 2).unwrap();
-				let saved_resource = resource.encode();
-				let host = Host::from_seed([8; 32]).unwrap();
-				let mut attachment = store.attach(&host, vec![registration()]).unwrap();
-				attachment.start_live(None, 2).await.unwrap();
-				let (use_ref, control) = attachment.restore(resource).await.unwrap();
-				let (use_copy, control_copy) = (use_ref.clone(), control.clone());
-				host.publish("resource", move || {
-					let pair = vec![
-						Argument::Reference(use_copy.clone()),
-						Argument::Reference(control_copy.clone()),
-					];
-					Box::new(move |_, _| Ok(Argument::List(pair.clone())))
-				})
-				.unwrap();
-				let (client, server, runtime, serving) = connect(&host).await;
-				let catalog = client.fetch("resource").await.unwrap();
-				let pair = client.send(&catalog, "open", &[]).await.unwrap();
-				let pair = pair.as_list().unwrap();
-				let root = Ref::try_from(&pair[0]).unwrap();
-				let management = Ref::try_from(&pair[1]).unwrap();
-				assert!(client.send(&root, "panic", &[]).await.is_err());
-				let failures = host.take_failures().unwrap();
-				assert_eq!(failures.len(), 1);
-				assert_eq!(failures[0].operation, "loam-content.invoke-panic");
-				assert_eq!(failures[0].primary_message, "application panic stays inside Rust");
-				assert_text(&client, &root, b"initial").await;
-				let terms = policy.value(&[10, 20], &[]).unwrap();
-				let shared = client
-					.send(&root, "derive", &terms.derive_arguments(1, Scope::Object, 0))
-					.await
-					.unwrap();
-				let shared = Ref::try_from(&shared).unwrap();
-				let swiss = client
-					.send(&shared, "durable-name", &[])
-					.await
-					.unwrap()
-					.as_str()
-					.unwrap()
-					.to_owned();
-				let read_only = client
-					.send(
-						&root,
-						"derive",
-						&policy.value(&[10], &[]).unwrap().derive_arguments(2, Scope::Object, 0),
-					)
-					.await
-					.unwrap();
-				let read_only = Ref::try_from(&read_only).unwrap();
-				assert_text(&client, &read_only, b"initial").await;
-				let (field_name, initial_context) =
-					fields::exercise(&client, &root, &read_only, &shared, &management, &catalog).await;
-				fields::live(&client, &root, &catalog).await;
-				let live_marker = attachment.live_marker().unwrap().unwrap();
-				let live_incarnation = attachment.live_incarnation().unwrap().unwrap();
-				assert!(
-					client
-						.send(
-							&read_only,
-							"mutate",
-							&[
-								Argument::Integer(1),
-								Argument::String("set".to_owned()),
-								Argument::Bytes(b"denied".to_vec())
-							]
-						)
-						.await
-						.is_err()
-				);
-				let request = vec![
-					Argument::Integer(1),
-					Argument::String("set".to_owned()),
-					Argument::Bytes(b"edited".to_vec()),
-				];
-				assert_eq!(
-					client.send(&shared, "mutate", &request).await.unwrap().as_bytes(),
-					Some(b"edited".as_slice())
-				);
-				assert_eq!(
-					client.send(&shared, "mutate", &request).await.unwrap().as_bytes(),
-					Some(b"edited".as_slice()),
-					"exact receipt replay"
-				);
-				assert!(
-					client
-						.send(
-							&shared,
-							"mutate",
-							&[
-								Argument::Integer(1),
-								Argument::String("set".to_owned()),
-								Argument::Bytes(b"conflict".to_vec())
-							]
-						)
-						.await
-						.is_err()
-				);
-				client
-					.send(
-						&management,
-						"pause",
-						&[Argument::Bytes(
-							crate::loam::control_revision(&client.host(), &management)
-								.await
-								.unwrap()
-								.to_be_bytes()
-								.to_vec(),
-						)],
-					)
-					.await
-					.unwrap();
-				assert!(client.send(&shared, "get", &[]).await.is_err());
-				client
-					.send(
-						&management,
-						"resume",
-						&[Argument::Bytes(
-							crate::loam::control_revision(&client.host(), &management)
-								.await
-								.unwrap()
-								.to_be_bytes()
-								.to_vec(),
-						)],
-					)
-					.await
-					.unwrap();
-				assert_text(&client, &shared, b"edited").await;
-				let inventory_name = inventory::exercise(&client, &management, &policy).await;
-				let managed_name = management::exercise(&client, &root, &management, &policy).await;
-				dependencies::exercise(&client, &root, &management, &policy).await;
-				server.close().await.unwrap();
-				runtime.close(PendingWork::Cancel).await.unwrap();
-				serving.await.unwrap().unwrap();
-				attachment.close().await.unwrap();
-				host.close(PendingWork::Cancel).await.unwrap();
-				drop(attachment);
-				drop(use_ref);
-				drop(control);
-				store.close().unwrap();
-				drop(store);
-
-				let mut store = Store::open(
-					engine(&directory.0, OpenMode::Open, 256 * 1024 * 1024),
-					&[SCHEMA],
-					Limits::default(),
-				)
-				.unwrap();
-				let host = Host::from_seed([8; 32]).unwrap();
-				let attachment = store.attach(&host, vec![registration()]).unwrap();
-				attachment.start_live(Some(live_marker), 2).await.unwrap();
-				let (restored, restored_control) = attachment.restore(Resource::decode(saved_resource)).await.unwrap();
-				host.publish("control", move || {
-					let control = restored_control.clone();
-					Box::new(move |_, _| Ok(Argument::Reference(control.clone())))
-				})
-				.unwrap();
-				host.publish("root", move || {
-					let root = restored.clone();
-					Box::new(move |_, _| Ok(Argument::Reference(root.clone())))
-				})
-				.unwrap();
-				let (client, server, runtime, serving) = connect(&host).await;
-				let reopened = client.fetch(&swiss).await.unwrap();
-				assert_text(&client, &reopened, b"edited").await;
-				assert_eq!(
-					client.send(&reopened, "mutate", &request).await.unwrap().as_bytes(),
-					Some(b"edited".as_slice()),
-					"durable mutation receipt survives restart"
-				);
-				let entry = client.fetch("root").await.unwrap();
-				let root = client.send(&entry, "open", &[]).await.unwrap();
-				let entry = client.fetch("control").await.unwrap();
-				let control = client.send(&entry, "open", &[]).await.unwrap();
-				dependencies::exercise(
-					&client,
-					&Ref::try_from(&root).unwrap(),
-					&Ref::try_from(&control).unwrap(),
-					&policy,
-				)
-				.await;
-				fields::reopen(&client, &Ref::try_from(&root).unwrap(), &field_name, &initial_context).await;
-				fields::expired_live(&client, &Ref::try_from(&root).unwrap()).await;
-				assert_eq!(attachment.live_marker().unwrap(), Some(live_marker));
-				assert_ne!(attachment.live_incarnation().unwrap(), Some(live_incarnation));
-				inventory::reopen(&client, &Ref::try_from(&control).unwrap(), &policy, &inventory_name).await;
-				management::reopen(&client, &Ref::try_from(&root).unwrap(), &policy, &managed_name).await;
-				assert_text(&client, &reopened, b"edited").await;
-				server.close().await.unwrap();
-				runtime.close(PendingWork::Cancel).await.unwrap();
-				serving.await.unwrap().unwrap();
-				// Host close retires its idle Loam borrows before storage release.
-				host.close(PendingWork::Cancel).await.unwrap();
-				assert!(attachment.inner().is_err());
-				store.close().unwrap();
-				drop(attachment);
-				store.close().unwrap();
-			})
-			.await
-			.expect("lifecycle has a finite CapTP budget");
-		})
-		.await;
-}
 #[cfg(feature = "tcp")]
 async fn assert_text(client: &crate::Session, target: &Ref, text: &[u8]) {
 	let value = client.send(target, "get", &[]).await.unwrap();

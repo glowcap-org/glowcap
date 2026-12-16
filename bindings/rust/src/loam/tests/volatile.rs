@@ -5,7 +5,7 @@ use super::*;
 async fn volatile_store_restores_a_created_resource_and_serves_its_content() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(std::time::Duration::from_secs(5), async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let policy = dependencies::descriptor();
 				let mut store = Store::open(
 					Volatile {
