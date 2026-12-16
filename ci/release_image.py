@@ -25,10 +25,9 @@ Publication checks each platform's exact image artifact against its
 SHA256SUMS, loads it, and pushes it as IMAGE:vVERSION-ARCH, then creates the
 index IMAGE:vVERSION over the two pushed digests. A re-run finds the tags it
 pushed before and requires the same images, so a conflicting tag fails and
-nothing is replaced. A refused sign-in, platform push, or index push, and a
-pushed tag the registry does not serve yet, are tried again (ci/registry.py).
-IMAGE must be on that registry. Any other registry error fails, and every
-refusal exits 1
+nothing is replaced. A refused sign-in, registry read, platform push, or index
+push, and a pushed tag the registry does not serve yet, are tried again
+(ci/registry.py). IMAGE must be on that registry. Every refusal exits 1
 with a `release-image:` message. ci/release_image_test.py drives each verb
 against a stub docker.
 """
@@ -62,7 +61,8 @@ def shown(*command, timeout, **options):
 
 
 def remote(reference):
-    """The raw manifest the registry serves for a reference, or None when it has none."""
+    """The raw manifest the registry serves for a reference, or None when it has
+    none. Any other answer is a refusal a later attempt may change."""
     lookup = subprocess.run(
         ["docker", "buildx", "imagetools", "inspect", "--raw", reference], capture_output=True, timeout=120
     )
@@ -70,7 +70,7 @@ def remote(reference):
         return lookup.stdout
     error = lookup.stderr.decode(errors="replace")
     if not any(marker in error for marker in ABSENT):
-        fail(f"{reference}: {error.strip()}")
+        raise registry.Refused(f"{reference}: {error.strip()}")
     return None
 
 
