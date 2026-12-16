@@ -293,16 +293,27 @@ async fn change_parked<R: Rooms>(
 	} else {
 		stem
 	};
-	if timeout(wait, vacated(&env.threads, agent_stem)).await.is_err() {
-		return Err(UNANSWERED);
-	}
-	if shared {
-		env.shown_threads.require_view(handle)?;
-	}
-	// A thread parked meanwhile takes the change itself.
-	let watch = env.threads.borrow().watch(agent_stem);
-	if let Some(watch) = watch {
-		return answer(env, timeout(HOSTING_DEADLINE, watch.set(set)).await);
+	loop {
+		if timeout(wait, vacated(&env.threads, agent_stem)).await.is_err() {
+			return Err(UNANSWERED);
+		}
+		if shared {
+			env.shown_threads.require_view(handle)?;
+		}
+		// A thread parked meanwhile takes the change itself.
+		let watch = env.threads.borrow().watch(agent_stem);
+		let Some(watch) = watch else {
+			break;
+		};
+		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
+			// The parked thread is closing on its idle bound, and it reads
+			// parked until its task ends. Let go of it, so the stem reads
+			// closing, and wait for it to end before starting it again.
+			Ok(Err(Unset::Ended)) => {
+				env.threads.borrow_mut().let_go_parked(agent_stem);
+			}
+			answered => return answer(env, answered),
+		}
 	}
 	let _opening = Threads::opening(&env.threads, agent_stem);
 	let started = match timeout(wait, reopen(env, origin, stem)).await {
