@@ -313,7 +313,7 @@ pub fn prepareSettlingRearm(
     else
         source_listener;
     const node_services = if (self.session_state.promiseSettlingNodeClaimed(source)) blk: {
-        const services = self.node_services orelse return error.UnexpectedMessage;
+        const services = self.node_services.get() orelse return error.UnexpectedMessage;
         try services.preparePromiseShortening(source.position.int(), target.int());
         break :blk services;
     } else null;

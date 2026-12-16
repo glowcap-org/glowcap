@@ -30,7 +30,7 @@ pub fn retireClosedAuthority(self: *Peer) void {
     std.debug.assert(self.session_state.state == .closed);
     lifecycle.clearPendingWithdraws(self);
     lifecycle.retireGiftRegistry(self);
-    if (self.node_services) |services| services.sessionClosed();
+    if (self.node_services.get()) |services| services.sessionClosed();
 }
 
 pub fn close(self: *Peer) void {

@@ -162,7 +162,7 @@ pub fn enqueueBorrowed(self: *Peer, message: model.Message) !void {
             if (inventory.slots.len != 0)
                 return enqueueRecorded(self, try model.cloneMessage(self.allocator, message));
             var envelope: model.Message = .{ .deliver = deliver };
-            if (self.node_services) |services| {
+            if (self.node_services.get()) |services| {
                 if (services.loweringActive()) try lower.lowerMessage(services, &envelope, inventory);
             }
             self.session_state.rewriteShortenedMessage(&envelope, inventory);
@@ -186,7 +186,7 @@ pub fn enqueueBorrowed(self: *Peer, message: model.Message) !void {
 /// before this returns, so the views are the caller's again.
 pub fn enqueueFreight(self: *Peer, target: model.Reference, args: model.view.Args, answer: ?model.AnswerPosition) !void {
     var envelope: model.Message = .{ .deliver = .{ .target = target, .args = &.{}, .answer = answer } };
-    if (self.node_services) |services| {
+    if (self.node_services.get()) |services| {
         if (services.loweringActive()) try lower.lowerMessage(services, &envelope, .none);
     }
     self.session_state.rewriteShortenedMessage(&envelope, .none);
@@ -208,7 +208,7 @@ pub fn enqueueInventoried(self: *Peer, message_in: model.Message, inventory: ses
     var message = message_in;
     std.debug.assert(message != .resolve);
 
-    if (self.node_services) |services| {
+    if (self.node_services.get()) |services| {
         if (services.loweringActive()) {
             var semantic: passable.Outbound = .{ .message = message };
             const staged = services.stageOutbound(&semantic, inventory) catch |err| {
@@ -467,7 +467,7 @@ fn enqueueAnswerSettlementOwned(
     defer if (fresh_inventory) |inventory| inventory.deinit(self.allocator);
     const inventory = fresh_inventory orelse admission.staged.inventory;
     if (admission != .staged) {
-        if (self.node_services) |services| if (services.loweringActive()) {
+        if (self.node_services.get()) |services| if (services.loweringActive()) {
             if (admission == .fresh) {
                 const staged = services.stageOutbound(&semantic, inventory) catch |err| {
                     semantic.deinit(&self.session_state);

@@ -309,7 +309,7 @@ pub fn prepareDepositGiftInBatch(
     const inventory = try peer.inventoryMessage(message);
     errdefer inventory.deinit(peer.allocator);
 
-    if (peer.node_services) |services| {
+    if (peer.node_services.get()) |services| {
         if (services.loweringActive()) try lower.lowerMessage(services, &message, inventory);
     }
     peer.session_state.rewriteShortenedMessage(&message, inventory);

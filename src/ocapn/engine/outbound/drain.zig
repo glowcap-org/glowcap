@@ -164,7 +164,7 @@ fn emitSettledAnswer(self: *Peer, sa: outbound.SettledAnswer) !void {
     // the settlement through the Node, on the seat their subscription
     // promised, after the last retryable boundary so one answer publishes once.
     if (sa.payload.subscribedHostPromise()) |promise| {
-        if (!sa.payload.host_promise_notified) if (self.node_services) |services| {
+        if (!sa.payload.host_promise_notified) if (self.node_services.get()) |services| {
             services.answerSettled(promise);
             sa.payload.host_promise_notified = true;
         };

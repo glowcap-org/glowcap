@@ -244,7 +244,7 @@ test "detaching borrowed peers releases Node-projected gift roots exactly once" 
         try std.testing.expectEqual(@as(usize, 1), projection.releases);
         try std.testing.expectEqual(@as(?u64, 0xfeed), projection.last_target);
         try std.testing.expect(!adopted.giftRegistry().giftLive("removed"));
-        try std.testing.expect(adopted.node_services == null);
+        try std.testing.expect(adopted.node_services.get() == null);
     }
 
     {
@@ -266,7 +266,7 @@ test "detaching borrowed peers releases Node-projected gift roots exactly once" 
         try std.testing.expectEqual(@as(usize, 1), projection.releases);
         try std.testing.expectEqual(@as(?u64, 0xcafe), projection.last_target);
         try std.testing.expect(!adopted.giftRegistry().giftLive("node-deinit"));
-        try std.testing.expect(adopted.node_services == null);
+        try std.testing.expect(adopted.node_services.get() == null);
     }
 }
 
@@ -279,7 +279,7 @@ test "failed adopted registration severs the borrowed Node services link" {
     defer adopted.deinit();
 
     try std.testing.expectError(error.OutOfMemory, node.registerPeerOver(&adopted));
-    try std.testing.expect(adopted.node_services == null);
+    try std.testing.expect(adopted.node_services.get() == null);
 }
 
 test "peer handle exhaustion rejects owned and borrowed registration before acquiring resources" {
@@ -304,7 +304,7 @@ test "peer handle exhaustion rejects owned and borrowed registration before acqu
     const borrowed_baseline = live.liveBytes();
     try std.testing.expectError(error.CapabilitySpaceExhausted, node.registerPeerOver(&adopted));
     try std.testing.expectEqual(borrowed_baseline, live.liveBytes());
-    try std.testing.expect(adopted.node_services == null);
+    try std.testing.expect(adopted.node_services.get() == null);
     try std.testing.expectEqual(original_export_base, adopted.session_state.exports.base);
     try std.testing.expectEqual(@as(usize, 0), node.peers.count());
     try std.testing.expectEqual(@as(usize, 0), node.export_base_return_reservations);
@@ -445,7 +445,7 @@ test "handoff scheduler releases its backing at total quiescence" {
     const gifter_a = try node.registerPeer(.{});
     const gifter_b = try node.registerPeer(.{});
     const receiver = try node.registerPeer(.{});
-    const services = node.peer(receiver).?.node_services.?;
+    const services = node.peer(receiver).?.node_services.get().?;
     const baseline = live.liveBytes();
     const dependency_a = engine.node_services.HandoffDependency.init(gifter_a, "gift-a");
     const dependency_b = engine.node_services.HandoffDependency.init(gifter_b, "gift-b");
@@ -468,8 +468,8 @@ test "handoff changes wake only receivers dependent on the changed gifter" {
     const gifter_b = try node.registerPeer(.{});
     const receiver_a = try node.registerPeer(.{});
     const receiver_b = try node.registerPeer(.{});
-    const services_a = node.peer(receiver_a).?.node_services.?;
-    const services_b = node.peer(receiver_b).?.node_services.?;
+    const services_a = node.peer(receiver_a).?.node_services.get().?;
+    const services_b = node.peer(receiver_b).?.node_services.get().?;
     const dependency_a1 = engine.node_services.HandoffDependency.init(gifter_a, "gift-a1");
     const dependency_a2 = engine.node_services.HandoffDependency.init(gifter_a, "gift-a2");
     const dependency_b = engine.node_services.HandoffDependency.init(gifter_b, "gift-b");
@@ -482,7 +482,7 @@ test "handoff changes wake only receivers dependent on the changed gifter" {
     try std.testing.expectEqual(@as(usize, 2), node.handoffWaiterCount(gifter_a));
     try std.testing.expectEqual(@as(usize, 1), node.handoffWaiterCount(gifter_b));
 
-    node.peer(gifter_a).?.node_services.?.giftDeposited("gift-a1");
+    node.peer(gifter_a).?.node_services.get().?.giftDeposited("gift-a1");
     try std.testing.expectEqual(dependency_a1, node.nextHandoffChange().?);
     var waiters = node.handoffWaiters(dependency_a1);
     try std.testing.expectEqual(receiver_a, waiters.next().?);

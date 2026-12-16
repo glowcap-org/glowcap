@@ -120,7 +120,7 @@ test "node teardown breaks committed proxies retained by borrowed peers" {
 
     node.deinit();
 
-    try std.testing.expect(borrowed.node_services == null);
+    try std.testing.expect(borrowed.node_services.get() == null);
     const resolution = projection_support.resolution(&borrowed.session_state, .from(recipient_import)).?;
     try std.testing.expect(resolution.* == .@"break");
     try std.testing.expectEqualStrings("relayed promise could not be settled", resolution.@"break".message);

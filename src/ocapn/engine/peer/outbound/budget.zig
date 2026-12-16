@@ -155,7 +155,7 @@ pub fn releaseDrained(self: *Peer) void {
 /// the seat back.
 pub fn latchRelief(self: *Peer) error{OutOfMemory}!void {
     if (self.relief_latched or !saturated(self)) return;
-    const services = self.node_services orelse return;
+    const services = self.node_services.get() orelse return;
     try services.reserveRelief();
     self.relief_latched = true;
 }
@@ -166,7 +166,7 @@ fn relieveUnderBudget(self: *Peer, relief: Relief) void {
     if (saturated(self)) return;
     self.relief_latched = false;
     // `detachNodeServices` clears the latch before it drops the services.
-    const services = self.node_services orelse unreachable;
+    const services = self.node_services.get() orelse unreachable;
     switch (relief) {
         .flush => services.outboundRelieved(),
         .drained => services.releaseRelief(),

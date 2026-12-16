@@ -300,7 +300,7 @@ test "a recipient session removed with marks outstanding leaves the Node no wait
     // Both the Peer and the Node hold a mark for each gift.
     for (0..2) |index| {
         rig.mark(index);
-        rig.exporter.node_services.?.giftDeposited(&gift_ids[index]);
+        rig.exporter.node_services.get().?.giftDeposited(&gift_ids[index]);
     }
     try std.testing.expect(rig.node.nextHandoffChange() != null);
     try std.testing.expectEqual(@as(usize, 2), rig.node.handoffWaiterCount(rig.receiver_id));
@@ -325,7 +325,7 @@ test "a recipient session closed with marks outstanding leaves no mark, group or
 
     for (0..2) |index| {
         rig.mark(index);
-        rig.exporter.node_services.?.giftDeposited(&gift_ids[index]);
+        rig.exporter.node_services.get().?.giftDeposited(&gift_ids[index]);
     }
     try std.testing.expectEqual(@as(usize, 2), rig.exporter.handoff_changes.count());
     try std.testing.expectEqual(@as(usize, 2), rig.node.handoffWaiterCount(rig.receiver_id));

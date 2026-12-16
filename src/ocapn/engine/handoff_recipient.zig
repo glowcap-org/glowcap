@@ -244,7 +244,7 @@ pub fn sendWithdrawGift(
         return error.NoLocalSessionKey;
     const issuer: CountIssuer = issuer: {
         if (peer.session_state.captp_version == .v1_0)
-            if (peer.node_services) |services| break :issuer .{ .node_v1 = services };
+            if (peer.node_services.get()) |services| break :issuer .{ .node_v1 = services };
         break :issuer .{ .session = peer.giftRegistry() };
     };
     const prepared_count = try issuer.prepare();

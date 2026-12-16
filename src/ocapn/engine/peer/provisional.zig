@@ -99,7 +99,7 @@ pub fn open(self: *Peer) void {
 
 pub fn commit(self: *Peer) void {
     self.provisional.close();
-    if (self.node_services) |services| services.provisionalClosed(.keep);
+    if (self.node_services.get()) |services| services.provisionalClosed(.keep);
 }
 
 /// Retract the window's rows and close it. `retracted` learns the answer of
@@ -122,7 +122,7 @@ pub fn retract(
         if (row.item == .staged) {
             // The batch owns the stamped answer until the turn withdraws it.
             peer_outbound.removePendingRow(self, i);
-            if (self.node_services) |services| {
+            if (self.node_services.get()) |services| {
                 if (services.stagedWithdrawn(row.item.staged.batch)) |answer| retracted(ctx, answer);
             }
             continue;
@@ -144,5 +144,5 @@ pub fn retract(
         if (answer) |target| retracted(ctx, target);
     }
     peer_outbound.trimPendingIfIdle(self);
-    if (self.node_services) |services| services.provisionalClosed(.retract);
+    if (self.node_services.get()) |services| services.provisionalClosed(.retract);
 }

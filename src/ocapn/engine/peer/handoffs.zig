@@ -52,7 +52,7 @@ pub fn sendWithdrawSettled(self: *Peer, prepared_in: bootstrap.PreparedWithdraw)
 /// The peer handle a Host composition scopes this session's handoffs under,
 /// or null for a standalone peer.
 pub fn peerHandleScope(self: *const Peer) ?engine.PeerHandle {
-    return if (self.node_services) |services| services.peer_handle else null;
+    return if (self.node_services.get()) |services| services.peer_handle else null;
 }
 
 /// Admit one verified early withdrawal, held to the session's pending-withdraw
@@ -79,7 +79,7 @@ pub fn parkPendingWithdraw(
         try group.rows.ensureUnusedCapacity(self.allocator, 1);
         try self.pending_withdraws.ensureUnusedCapacity(self.allocator, 1);
         try self.handoff_changes.reserve(self.allocator, self.pending_withdraws.count() + 1);
-        if (self.node_services) |services| try services.pendingWithdrawAdded(dependency);
+        if (self.node_services.get()) |services| try services.pendingWithdrawAdded(dependency);
         self.pending_withdraws.putAssumeCapacity(dependency, group);
     }
     const group = self.pending_withdraws.getPtr(dependency).?;
@@ -114,7 +114,7 @@ pub const sendResolveHandoffGive = handoff_gifter.sendResolveHandoffGive;
 /// Production Node compositions never pay it.
 pub fn settlePendingWithdraws(self: *Peer) !void {
     if (self.pending_withdraw_count == 0) return;
-    if (self.node_services != null) {
+    if (self.node_services.get() != null) {
         while (self.handoff_changes.any()) |dependency| {
             try settlePendingWithdrawGroup(self, dependency);
             if (self.pending_withdraws.getPtr(dependency)) |group| unmarkGroup(self, group, dependency);
@@ -158,7 +158,7 @@ fn settlePendingWithdrawGroup(
     if (group.rows.items.len != 0) return;
 
     unmarkGroup(self, group, dependency);
-    if (self.node_services) |services| services.pendingWithdrawRemoved(dependency);
+    if (self.node_services.get()) |services| services.pendingWithdrawRemoved(dependency);
     const removed = self.pending_withdraws.fetchRemove(dependency).?;
     var empty_group = removed.value;
     empty_group.rows.deinit(self.allocator);
