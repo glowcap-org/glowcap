@@ -7,7 +7,12 @@
 //!
 //! The case that matters most is `Reference.far`. ADR-0007's
 //! session-pair-uniqueness posture means same-session equality is on
-//! `(import_position, kind)`. Cross-session uniqueness is Host enrollment
+//! `import_position` alone: a `near` or `far` reference is the table row at
+//! its position. The object or promise kind beside it is what a peer's frame
+//! claimed about that row, and under Cap'n Proto it is a wire bit on every
+//! descriptor, so it takes no part in identity. Two mentions of one position
+//! are one reference whatever kinds they claim, so a set naming one row
+//! twice is refused. Cross-session uniqueness is Host enrollment
 //! (`SessionPairExists` / partner-key index), not a collapse of far-ref
 //! comparison across sessions. The other arms compare field by field, and
 //! promise paths and arguments recurse, so the check is total over the whole
@@ -38,8 +43,8 @@ const model = @import("mod.zig");
 const unbounded_visits = std.math.maxInt(usize);
 
 /// Are these two references structurally equal? Different variants are never
-/// equal. Within a variant we go field by field, and that includes the `near` /
-/// `far` wire kind (per ADR-0006, a reference carries its wire tag).
+/// equal. A `near` or `far` reference compares on its table position alone,
+/// and every other variant field by field.
 pub fn referencesStructurallyEqual(a: model.Reference, b: model.Reference) bool {
     return argumentsEqual(.{ .reference = a }, .{ .reference = b });
 }
@@ -107,11 +112,9 @@ fn hashReference(h: *std.hash.Wyhash, ref: anytype) model.view.ProjectError!void
     switch (ref) {
         .near => |x| {
             h.update(std.mem.asBytes(&x.export_position.int()));
-            h.update(std.mem.asBytes(&@backingInt(x.kind)));
         },
         .far => |x| {
             h.update(std.mem.asBytes(&x.import_position.int()));
-            h.update(std.mem.asBytes(&@backingInt(x.kind)));
         },
         .routed => |x| {
             h.update(std.mem.asBytes(&x.id.int()));
@@ -312,8 +315,8 @@ fn viewReferencesEqual(
     b: model.view.Reference,
 ) model.view.ProjectError!bool {
     return switch (a) {
-        .near => |x| b == .near and x.export_position == b.near.export_position and x.kind == b.near.kind,
-        .far => |x| b == .far and x.import_position == b.far.import_position and x.kind == b.far.kind,
+        .near => |x| b == .near and x.export_position == b.near.export_position,
+        .far => |x| b == .far and x.import_position == b.far.import_position,
         .routed => |x| b == .routed and x.id == b.routed.id and x.kind == b.routed.kind,
         .promise => |x| b == .promise and x.answer_position == b.promise.answer_position,
         .sturdy => |x| b == .sturdy and try lazySturdyRefsEqual(x, b.sturdy),

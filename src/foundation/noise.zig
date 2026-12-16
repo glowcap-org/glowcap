@@ -472,8 +472,14 @@ pub const HandshakeState = struct {
         var shared = X25519.scalarmult(pair.secret, public) catch
             return NoiseError.IdentityElement;
         defer std.crypto.secureZero(u8, &shared);
+        self.mixKey(&shared);
+    }
+
+    /// The specification's MixKey: fold `input_key_material` into the
+    /// chaining key and restart the handshake cipher under the new key.
+    fn mixKey(self: *HandshakeState, input_key_material: []const u8) void {
         var derived: [key_bytes * 2]u8 = undefined;
-        var prk = Hkdf.extract(&self.ck, &shared);
+        var prk = Hkdf.extract(&self.ck, input_key_material);
         Hkdf.expand(&derived, "", prk);
         std.crypto.secureZero(u8, &prk);
         self.ck = derived[0..key_bytes].*;

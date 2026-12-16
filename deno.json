@@ -20,7 +20,16 @@
     "playwright": "npm:playwright@1.65.1",
     // dep zod: Validates cross-application Rooms and ocapnviz trace proofs.
     "zod": "npm:zod@4.6.7",
-    "zod/mini": "npm:zod@4.6.7/mini"
+    "zod/mini": "npm:zod@4.6.7/mini",
+    // dep @noble/curves: X25519 for the independent sealed-channel handshake vectors.
+    "@noble/curves/ed25519.js": "npm:@noble/curves@2.5.0/ed25519.js",
+    // dep @noble/hashes: BLAKE2s and HMAC for the independent sealed-channel handshake vectors.
+    "@noble/hashes/blake2.js": "npm:@noble/hashes@2.5.0/blake2.js",
+    "@noble/hashes/hmac.js": "npm:@noble/hashes@2.5.0/hmac.js",
+    // dep @noble/ciphers: ChaCha20-Poly1305 for the independent sealed-channel handshake vectors.
+    "@noble/ciphers/chacha.js": "npm:@noble/ciphers@2.5.0/chacha.js",
+    // dep @noble/post-quantum: ML-KEM-1024 for the independent sealed-channel handshake vectors.
+    "@noble/post-quantum/ml-kem.js": "npm:@noble/post-quantum@0.8.0/ml-kem.js"
   },
   "lock": {
     "path": "./deno.lock",

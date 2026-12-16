@@ -34,6 +34,8 @@ mod constants_gen;
 #[cfg(test)]
 mod departure_test;
 #[cfg(test)]
+mod key_agreement_test;
+#[cfg(test)]
 mod lifecycle_test;
 mod nonblocking;
 
@@ -196,6 +198,20 @@ impl From<(usize, u32)> for GlowcapIrohReadyEvent {
 /// internet (that is `REACH_DISCOVERY`).
 static LOCAL_BOOK: OnceLock<MemoryLookup> = OnceLock::new();
 
+/// The TLS provider every endpoint binds with: the aws-lc-rs defaults with
+/// the hybrid group `X25519MLKEM768` moved to the front. Two glowcap endpoints
+/// then agree on keys that stay secret unless X25519 and ML-KEM-768 are both
+/// broken. The elliptic-curve groups stay behind it, so an iroh peer that
+/// offers only those still connects, as a Goblins vat does.
+fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
+	let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+	// A stable sort keeps the provider's own order among the other groups.
+	provider
+		.kx_groups
+		.sort_by_key(|group| group.name() != rustls::NamedGroup::X25519MLKEM768);
+	Arc::new(provider)
+}
+
 fn local_book() -> &'static MemoryLookup {
 	LOCAL_BOOK.get_or_init(MemoryLookup::new)
 }
@@ -311,7 +327,7 @@ impl GlowcapIrohEndpoint {
 			REACH_LOCAL_DISCOVERY => Endpoint::builder(presets::Minimal).address_lookup(local_book().clone()),
 			_ => return None,
 		};
-		builder = builder.alpns(vec![ALPN.to_vec()]);
+		builder = builder.alpns(vec![ALPN.to_vec()]).crypto_provider(tls_provider());
 		// The connection-level idle timeout, which nothing else sets: iroh's own
 		// defaults cover keep-alives and the per-path bound, and leave this one
 		// to the QUIC stack. It is what decides how long a peer that vanished

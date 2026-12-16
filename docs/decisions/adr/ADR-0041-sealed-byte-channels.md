@@ -7,7 +7,7 @@ decision: "The sealed transport symbols use Noise_XK_25519_ChaChaPoly_BLAKE2s ov
 supersedes: []
 superseded_by: []
 amends: []
-amended_by: []
+amended_by: [ADR-0081]
 ---
 
 # ADR-0041 Sealed byte channels

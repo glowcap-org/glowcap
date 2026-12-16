@@ -86,13 +86,15 @@ const Pair = struct {
     a: End,
     b: End,
 
-    fn init() !Pair {
+    /// `gpa` owns each channel's handshake block, so it is the allocator
+    /// every later step and `deinit` use.
+    fn init(gpa: std.mem.Allocator) !Pair {
         const a_identity = crypto.SecretKey.fromSeed(@splat(1));
         const b_identity = crypto.SecretKey.fromSeed(@splat(2));
-        return .{
-            .a = .{ .channel = try sealed.SealedChannel.initInitiator(&a_identity, b_identity.publicKey(), @splat(3), transport) },
-            .b = .{ .channel = try sealed.SealedChannel.initResponder(&b_identity, @splat(4), transport) },
-        };
+        var a = try sealed.SealedChannel.initInitiator(gpa, &a_identity, b_identity.publicKey(), @splat(3), transport);
+        errdefer a.deinit(gpa);
+        const b = try sealed.SealedChannel.initResponder(gpa, &b_identity, @splat(4), transport);
+        return .{ .a = .{ .channel = a }, .b = .{ .channel = b } };
     }
 
     fn deinit(self: *Pair, gpa: std.mem.Allocator) void {
@@ -231,7 +233,7 @@ fn programOne(_: void, smith: *std.testing.Smith) anyerror!void {
     var budget = Budget.draw(smith, span);
     const gpa = budget.allocator();
 
-    var pair = try Pair.init();
+    var pair = Pair.init(gpa) catch |err| return budget.onlyInducedFailure(err);
     defer pair.deinit(gpa);
 
     // Every error out of a step is a property that did not hold, except the
@@ -323,7 +325,7 @@ fn drawsOf(comptime draws: []const u64) []const u8 {
 fn replay(gpa: std.mem.Allocator, seed: []const u8) !Pair {
     var reader: std.testing.Smith = .{ .in = seed };
     _ = Budget.draw(&reader, span);
-    var pair = try Pair.init();
+    var pair = try Pair.init(gpa);
     errdefer pair.deinit(gpa);
     try run(gpa, &reader, &pair);
     return pair;
@@ -365,7 +367,7 @@ test "fuzz: no program of handshake steps and untrusted bytes crashes or leaks a
     // of this target is gone with no failing test to say so.
     {
         const gpa = std.testing.allocator;
-        var pair = try Pair.init();
+        var pair = try Pair.init(gpa);
         defer pair.deinit(gpa);
         try honest(gpa, &pair.a, &pair.b, "", 7);
         try honest(gpa, &pair.b, &pair.a, "", 0);
@@ -381,7 +383,7 @@ test "fuzz: no program of handshake steps and untrusted bytes crashes or leaks a
     // refusal nobody can see.
     {
         const gpa = std.testing.allocator;
-        var pair = try Pair.init();
+        var pair = try Pair.init(gpa);
         defer pair.deinit(gpa);
         try honest(gpa, &pair.a, &pair.b, "", 0);
         try honest(gpa, &pair.b, &pair.a, "", 0);
@@ -397,7 +399,7 @@ test "fuzz: no program of handshake steps and untrusted bytes crashes or leaks a
     // and no plaintext comes out while it waits.
     {
         const gpa = std.testing.allocator;
-        var pair = try Pair.init();
+        var pair = try Pair.init(gpa);
         defer pair.deinit(gpa);
         try honest(gpa, &pair.a, &pair.b, "", 0);
         try honest(gpa, &pair.b, &pair.a, "", 0);

@@ -3,13 +3,13 @@ const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
 
-test "far references are equal on import id and wire kind" {
+test "far references are equal on import position, whatever kind the wire claimed" {
     const a: model.Reference = .{ .far = .{ .import_position = .from(7), .kind = .object } };
     try std.testing.expect(model.referencesStructurallyEqual(a, .{ .far = .{ .import_position = .from(7), .kind = .object } }));
     // Positions are session-local representation, not global target identity.
     try std.testing.expect(!model.referencesStructurallyEqual(a, .{ .far = .{ .import_position = .from(8), .kind = .object } }));
-    // The wire-kind discriminator participates (ADR-0006).
-    try std.testing.expect(!model.referencesStructurallyEqual(a, .{ .far = .{ .import_position = .from(7), .kind = .promise } }));
+    // One position is one import row. The kind is a peer's claim about it.
+    try std.testing.expect(model.referencesStructurallyEqual(a, .{ .far = .{ .import_position = .from(7), .kind = .promise } }));
 }
 
 test "references of differing variants are never equal" {
@@ -18,10 +18,11 @@ test "references of differing variants are never equal" {
     try std.testing.expect(!model.referencesStructurallyEqual(far, near));
 }
 
-test "near references compare on export id and kind" {
+test "near references compare on export position alone" {
     const a: model.Reference = .{ .near = .{ .export_position = .from(3), .kind = .promise } };
     try std.testing.expect(model.referencesStructurallyEqual(a, .{ .near = .{ .export_position = .from(3), .kind = .promise } }));
-    try std.testing.expect(!model.referencesStructurallyEqual(a, .{ .near = .{ .export_position = .from(3), .kind = .object } }));
+    try std.testing.expect(model.referencesStructurallyEqual(a, .{ .near = .{ .export_position = .from(3), .kind = .object } }));
+    try std.testing.expect(!model.referencesStructurallyEqual(a, .{ .near = .{ .export_position = .from(4), .kind = .promise } }));
 }
 
 test "broken references compare on message" {

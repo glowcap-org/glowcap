@@ -261,6 +261,48 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Searched by: none (the input is not bytes)
 - Refusal proved by: `driver/core_host/capability_projection_test.zig` (exactly the depth limit), `driver/off_turn_settle_test.zig` (full, oversized, and capability-bearing posts refuse)
 
+## What proves each rule
+
+[SECURITY.md](../SECURITY.md#what-counts-as-a-security-issue) lists the rules
+that must never break. A law is a statement about every possible input or
+history, verified by a proof checker
+([Bend proofs](../test/README.md#bend-proofs)), so it holds however many
+attempts someone makes. A law describes a model of the code. "Tied to the
+code by" names the tests that run the code against what the model says.
+
+| Rule | Laws | Tied to the code by | What no law states |
+| --- | --- | --- | --- |
+| Codecs carry no authority of their own. | [Descriptors](../test/session/descriptor_laws/LAWS.bend): a descriptor's role is decided before any table is read, and an unsupported form has no role. | `session/descriptor_roles_test.zig`, and `session.audit` after every step of `engine/fuzz_test.zig` | That every decoded frame yields only references the session exported or imported, for any sequence of frames. |
+| Only the session tables make references. | [Slots](../test/session/slot_laws/LAWS.bend): one slot gives one reference, and a broken slot gives none. [Export ranges](../test/engine/export_range_laws/LAWS.bend): adjacent ranges share no position. [Handle generations](../test/foundation/handle_generation_laws/LAWS.bend): a freed handle never matches again. | `support/session_bounds.zig` and `session.audit` in `engine/fuzz_test.zig` and `driver/fuzz_test.zig` | That no path outside the tables produces a reference a peer can use. |
+| Session state decides. | [Answers](../test/session/answer_laws/LAWS.bend): the first settlement wins, and a reused position gives a retired answer no authority. [Releases](../test/session/gc_export_laws/LAWS.bend): an unpaired or zero release is refused. [Handoffs](../test/engine/handoff_laws/LAWS.bend): only the named receiver claims a gift, and a replay releases nothing. | `session/handoff_test.zig`, `session/gc_prepared_test.zig`, and the two-peer target of `engine/fuzz_test.zig` | That a session's tables after any history equal what its accepted messages account for. |
+| A reference names the same row under either codec. | None. | `codec/codec_equivalence_test.zig` and `oracle/fixture_parity_test.zig`, by example. `session/set_uniqueness_test.zig` holds that two kinds claimed for one position are one reference | That decoding, then encoding under the other codec, preserves the descriptor for every reference. |
+| Inbound frames are untrusted. | [Stream framing](../test/foundation/stream_framing_laws/LAWS.bend): any way of cutting the bytes finds the same frame boundary. [Notation](../test/codec/syrup/notation_laws/LAWS.bend) and [leaves](../test/codec/syrup/leaf_laws/LAWS.bend): a malformed prefix is never repaired, and short input is refused. [Waterline](../test/engine/peer/waterline_laws/LAWS.bend) and [turn budget](../test/driver/turn_budget_laws/LAWS.bend): work past a limit does not start. | Each entry under [Untrusted inputs](#untrusted-inputs), by its limit, its search, and its refusal test | That every limit is checked before the work it bounds, for the Cap'n Proto decoder and for results from the Rust libraries. |
+
+Every proof rests on things it does not prove. A law about peers or timing
+treats them as inputs, so it holds for all of them. What the laws take as
+given is this list:
+
+- The Zig compiler and its standard library build what the source says.
+- Each cryptographic primitive is as hard to break as its published
+  analysis says. The [dependencies page](dependencies.md) names each one.
+- The proof checker is sound.
+- The tests in the third column run the code this release ships.
+
+## An opponent who breaks elliptic curves
+
+X25519 and Ed25519 are elliptic-curve algorithms. This opponent records
+traffic and waits for a way to break them.
+
+| Transport | What it reads from a recording | Can it pose as a peer | Who owns the fix |
+| --- | --- | --- | --- |
+| `noise-tcp`, `noise-relay` | Every frame, because the handshake agrees on keys with X25519 alone | Yes, by forging the Ed25519 identity proof | glowcap ([ADR-0081](decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)) |
+| iroh | Nothing between two glowcap peers, unless it also breaks ML-KEM-768. Every frame when the other end offers elliptic curves alone | Yes, a peer's id is an Ed25519 key | iroh, and glowcap for turning on what iroh offers |
+| WebRTC | Every frame, if the key agreement the two ends chose is elliptic-curve alone | Yes, if the certificate that signaling vouched for is an elliptic-curve key | the WebRTC implementation at each end |
+| onion | Every frame, if Tor's circuit key agreement is elliptic-curve alone | Yes, an onion address is an Ed25519 key | Tor |
+| `tcp`, `keyed-tcp`, `keyed-relay` | Every frame, with nothing to break | These prove no peer identity | No fix. Use a sealed transport |
+
+Session and handoff signatures are Ed25519 alone on every transport.
+
 ## What glowcap does not defend
 
 - **Authorization and rate.** glowcap checks only that a caller holds the

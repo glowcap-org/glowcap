@@ -43,6 +43,8 @@ const spill = @import("spill.zig");
 const frame = @import("frame.zig");
 const identity_binding = @import("sealed_identity.zig");
 const records = @import("sealed_records.zig");
+const handshake_block = @import("sealed_handshake.zig");
+const Handshake = handshake_block.Handshake;
 
 /// The longest transport symbol a sealed channel's prologue holds. A Host
 /// refuses a longer sealed-channel transport profile at definition.
@@ -50,10 +52,10 @@ pub const max_transport_bytes = identity_binding.max_transport_bytes;
 const stream_framing = @import("stream_framing.zig");
 
 /// Fixed wire sizes of the three handshake messages. See the module header.
-const identity_proof_bytes: usize = identity_binding.proof_bytes;
-pub const msg1_wire_bytes: usize = noise.HandshakeState.msg1_overhead;
-pub const msg2_wire_bytes: usize = noise.HandshakeState.msg2_overhead + identity_proof_bytes;
-pub const msg3_wire_bytes: usize = noise.HandshakeState.msg3_overhead + identity_proof_bytes;
+const identity_proof_bytes: usize = handshake_block.identity_proof_bytes;
+pub const msg1_wire_bytes: usize = handshake_block.msg1_wire_bytes;
+pub const msg2_wire_bytes: usize = handshake_block.msg2_wire_bytes;
+pub const msg3_wire_bytes: usize = handshake_block.msg3_wire_bytes;
 
 /// Steady capacity of the record-plaintext scratch, and the retained capacity
 /// of the inbound staging after a drain, the byte-fed tier's steady-queue
@@ -89,14 +91,19 @@ pub const IngestError = noise.NoiseError || SealedError || std.mem.Allocator.Err
 /// allocation pressure that advanced no cipher state.
 pub const SealError = noise.NoiseError || SealedError || std.mem.Allocator.Error;
 
-/// One connection's sealed channel: the handshake while it runs, the two
-/// transport ciphers after `open`, the inbound wire staging, and the one
-/// pending outbound handshake message. Owned by exactly one shell, a
-/// `HostSession`'s nullable boxed pointer, and freed by `deinit`.
+/// One connection's sealed channel: the handshake block while it runs, the
+/// two transport ciphers after `open`, and the inbound wire staging. One
+/// allocator serves a channel for its whole life: the constructor's is the
+/// one `ingest`, `takeWire`, and `deinit` free the handshake block with.
+/// Owned by exactly one shell, a `HostSession`'s nullable boxed pointer, and
+/// freed by `deinit`.
 ///
-/// Cost derivation (the memory rule's ledger points here): the struct is a
-/// few hundred bytes and exists only for sealed connections. Normal ingestion
-/// parses complete units directly from the owner's borrowed receive buffer and
+/// Cost derivation (the memory rule's ledger points here): the struct is
+/// under 320 bytes and exists only for sealed connections. The handshake's
+/// state, identity proof, and pending message live in one `Handshake` block
+/// the constructor allocates and `releaseHandshake` frees once the handshake
+/// is over and its last message is taken, so a steady session carries none
+/// of it. Normal ingestion parses complete units directly from the owner's borrowed receive buffer and
 /// copies only an incomplete unit, bounded by one maximum Noise record. A
 /// byte-fed owner may explicitly park the unread suffix of its current chunk
 /// across a protocol pause. That allocation is bounded by the owner's read
@@ -116,18 +123,10 @@ pub const SealedChannel = struct {
     /// `ingest` hands it out once, in `Event.completed`, and the owner
     /// binds it as the verified channel key.
     remote_identity: ?crypto.PeerKey,
-    /// This host's exact Ed25519 identity and its precomputed proof. The
-    /// constructor borrows the signing key only long enough to produce this
-    /// payload. No Ed25519 secret is retained by the channel.
-    local_proof: [identity_proof_bytes]u8,
-    /// Initial Noise transcript shared by both sides, retained solely to
-    /// verify the far side's role-specific identity proof.
-    identity_context: [noise.key_bytes]u8,
-    /// The one pending outbound handshake message, drained by `takeWire`.
-    /// At most one is ever pending: each side writes its next message only
-    /// after consuming the reply to its previous one.
-    pending: [msg3_wire_bytes]u8,
-    pending_len: usize,
+    /// The handshake's state, identity proof, and pending outbound message.
+    /// Non-null while `phase` is `.handshake`, and after that until the last
+    /// handshake message has been taken or `deinit` runs.
+    handshake: ?*Handshake,
     /// Inbound wire bytes that do not yet form a whole handshake message or
     /// record. Bounded. See the type header.
     staged: spill.Spill,
@@ -147,7 +146,7 @@ pub const SealedChannel = struct {
     plain_used: u32 = 0,
 
     const Phase = union(enum) {
-        handshake: noise.HandshakeState,
+        handshake,
         open: noise.TransportKeys,
         failed,
     };
@@ -180,13 +179,16 @@ pub const SealedChannel = struct {
     /// Start the dialing side. `identity` is borrowed only while its X25519
     /// static and signed identity payload are derived, `remote` is the exact
     /// responder Ed25519 key named by the dial, and `ephemeral_seed` is fresh
-    /// entropy supplied by the embedder. Message one is pending on return.
+    /// entropy supplied by the embedder. `gpa` allocates the handshake block
+    /// after every other refusal, so a refusal leaves nothing behind. Message
+    /// one is pending on return.
     pub fn initInitiator(
+        gpa: std.mem.Allocator,
         identity: *const crypto.SecretKey,
         remote: crypto.PeerKey,
         ephemeral_seed: [crypto.seed_bytes]u8,
         transport: []const u8,
-    ) (noise.NoiseError || error{ InvalidIdentity, InvalidRemoteKey, TransportTooLong })!SealedChannel {
+    ) (noise.NoiseError || std.mem.Allocator.Error || error{ InvalidIdentity, InvalidRemoteKey, TransportTooLong })!SealedChannel {
         var local = crypto.x25519FromSecretKey(identity) orelse return error.InvalidIdentity;
         defer std.crypto.secureZero(u8, &local.secret);
         const remote_x = crypto.x25519FromPeerKey(remote) orelse return error.InvalidRemoteKey;
@@ -194,35 +196,33 @@ pub const SealedChannel = struct {
         defer std.crypto.secureZero(u8, &ephemeral.secret);
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &remote.toDesignator());
-        var handshake = noise.HandshakeState.initInitiator(&local, remote_x, &ephemeral, prologue);
-        defer handshake.deinit();
-        const identity_context = handshake.initialHandshakeHash();
-        var self = SealedChannel{
-            .phase = .{ .handshake = handshake },
+        var started = noise.HandshakeState.initInitiator(&local, remote_x, &ephemeral, prologue);
+        defer started.deinit();
+        const hs = try Handshake.create(gpa, &started, identity, .initiator, local.public);
+        errdefer hs.destroy(gpa);
+        const written = try hs.state.writeMessage(&.{}, hs.pending[0..]);
+        std.debug.assert(written.len == msg1_wire_bytes);
+        hs.pending_len = written.len;
+        return .{
+            .phase = .handshake,
             .role = .initiator,
             .remote_identity = remote,
-            .local_proof = identity_binding.makeProof(identity, .initiator, local.public, identity_context),
-            .identity_context = identity_context,
-            .pending = undefined,
-            .pending_len = 0,
+            .handshake = hs,
             .staged = .{},
             .plain = &.{},
         };
-        errdefer self.phase.handshake.deinit();
-        const written = try self.phase.handshake.writeMessage(&.{}, self.pending[0..]);
-        std.debug.assert(written.len == msg1_wire_bytes);
-        self.pending_len = written.len;
-        return self;
     }
 
     /// Start the answering side. The responder's prologue names its own
     /// designator, the one a dialer must have dialed for the transcripts to
     /// agree, and it learns the initiator's identity from message three.
+    /// `gpa` allocates the handshake block after every other refusal.
     pub fn initResponder(
+        gpa: std.mem.Allocator,
         identity: *const crypto.SecretKey,
         ephemeral_seed: [crypto.seed_bytes]u8,
         transport: []const u8,
-    ) error{ InvalidIdentity, TransportTooLong }!SealedChannel {
+    ) (std.mem.Allocator.Error || error{ InvalidIdentity, TransportTooLong })!SealedChannel {
         var local = crypto.x25519FromSecretKey(identity) orelse return error.InvalidIdentity;
         defer std.crypto.secureZero(u8, &local.secret);
         var ephemeral = crypto.X25519KeyMaterial.fromSecret(ephemeral_seed);
@@ -230,17 +230,14 @@ pub const SealedChannel = struct {
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
         const local_identity = identity.publicKey();
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &local_identity.toDesignator());
-        var handshake = noise.HandshakeState.initResponder(&local, &ephemeral, prologue);
-        defer handshake.deinit();
-        const identity_context = handshake.initialHandshakeHash();
+        var started = noise.HandshakeState.initResponder(&local, &ephemeral, prologue);
+        defer started.deinit();
+        const hs = try Handshake.create(gpa, &started, identity, .responder, local.public);
         return .{
-            .phase = .{ .handshake = handshake },
+            .phase = .handshake,
             .role = .responder,
             .remote_identity = null,
-            .local_proof = identity_binding.makeProof(identity, .responder, local.public, identity_context),
-            .identity_context = identity_context,
-            .pending = undefined,
-            .pending_len = 0,
+            .handshake = hs,
             .staged = .{},
             .plain = &.{},
         };
@@ -292,7 +289,8 @@ pub const SealedChannel = struct {
 
     /// Whether a handshake message awaits `takeWire`.
     pub fn hasPendingWire(self: *const SealedChannel) bool {
-        return self.pending_len != 0;
+        const hs = self.handshake orelse return false;
+        return hs.pending_len != 0;
     }
 
     /// Consume at most one handshake message or sealed record from `bytes`.
@@ -376,7 +374,7 @@ pub const SealedChannel = struct {
     fn unitHeaderLen(self: *const SealedChannel) usize {
         return switch (self.phase) {
             .failed => 0,
-            .handshake => |hs| switch (hs.stage) {
+            .handshake => switch (self.handshake.?.state.stage) {
                 .message_one => msg1_wire_bytes,
                 .message_two => msg2_wire_bytes,
                 .message_three => msg3_wire_bytes,
@@ -403,49 +401,50 @@ pub const SealedChannel = struct {
     fn consumeUnit(self: *SealedChannel, gpa: std.mem.Allocator, unit: []const u8) !Event {
         switch (self.phase) {
             .failed => return .need_input,
-            .handshake => |*hs| {
+            .handshake => {
+                const hs = self.handshake.?;
                 var payload: [identity_proof_bytes]u8 = undefined;
-                const got = try hs.readMessage(unit, payload[0..]);
+                const got = try hs.state.readMessage(unit, payload[0..]);
                 switch (self.role) {
-                    .responder => switch (hs.stage) {
+                    .responder => switch (hs.state.stage) {
                         .message_two => {
                             // Answer message one at once; message two is the
                             // only message this side writes.
-                            if (self.pending_len != 0) return SealedError.HandshakeOutOfOrder;
-                            const written = try hs.writeMessage(&self.local_proof, self.pending[0..]);
+                            if (hs.pending_len != 0) return SealedError.HandshakeOutOfOrder;
+                            const written = try hs.state.writeMessage(&hs.local_proof, hs.pending[0..]);
                             std.debug.assert(written.len == msg2_wire_bytes);
-                            self.pending_len = written.len;
+                            hs.pending_len = written.len;
                             return .handshake;
                         },
                         .complete => {
                             const claimed = try identity_binding.verifyProof(
                                 got,
                                 .initiator,
-                                self.identity_context,
-                                hs.remoteStatic() orelse return SealedError.IdentityMismatch,
+                                hs.identity_context,
+                                hs.state.remoteStatic() orelse return SealedError.IdentityMismatch,
                                 null,
                             );
                             self.remote_identity = claimed;
-                            return self.completeHandshake();
+                            return self.completeHandshake(gpa);
                         },
                         .message_one, .message_three, .retired => unreachable,
                     },
                     .initiator => {
                         // Message two proves the exact responder identity the
                         // dial named. Only then answer with our own proof.
-                        std.debug.assert(hs.stage == .message_three);
-                        if (self.pending_len != 0) return SealedError.HandshakeOutOfOrder;
+                        std.debug.assert(hs.state.stage == .message_three);
+                        if (hs.pending_len != 0) return SealedError.HandshakeOutOfOrder;
                         _ = try identity_binding.verifyProof(
                             got,
                             .responder,
-                            self.identity_context,
-                            hs.remoteStatic() orelse return SealedError.IdentityMismatch,
+                            hs.identity_context,
+                            hs.state.remoteStatic() orelse return SealedError.IdentityMismatch,
                             self.remote_identity,
                         );
-                        const written = try hs.writeMessage(&self.local_proof, self.pending[0..]);
+                        const written = try hs.state.writeMessage(&hs.local_proof, hs.pending[0..]);
                         std.debug.assert(written.len == msg3_wire_bytes);
-                        self.pending_len = written.len;
-                        return self.completeHandshake();
+                        hs.pending_len = written.len;
+                        return self.completeHandshake(gpa);
                     },
                 }
             },
@@ -510,19 +509,35 @@ pub const SealedChannel = struct {
         };
     }
 
-    fn completeHandshake(self: *SealedChannel) !Event {
-        const keys = try self.phase.handshake.split();
+    /// Derive the transport ciphers. The answerer has nothing left to send,
+    /// so its handshake block is freed here. The dialer's still holds message
+    /// three, and `takeWire` frees it.
+    fn completeHandshake(self: *SealedChannel, gpa: std.mem.Allocator) !Event {
+        const hs = self.handshake.?;
+        const keys = try hs.state.split();
         self.phase = .{ .open = keys };
+        if (hs.pending_len == 0) self.releaseHandshake(gpa);
         return .{ .completed = self.remote_identity.? };
+    }
+
+    /// Wipe and free the handshake block once the handshake is over and
+    /// nothing is pending.
+    fn releaseHandshake(self: *SealedChannel, gpa: std.mem.Allocator) void {
+        const hs = self.handshake.?;
+        std.debug.assert(self.phase != .handshake and hs.pending_len == 0);
+        hs.destroy(gpa);
+        self.handshake = null;
     }
 
     /// Drain the pending handshake message as one owned wire frame the
     /// embedder writes verbatim, or null. Always drained before any sealed
     /// frame, keeping handshake bytes ahead of CapTP bytes.
     pub fn takeWire(self: *SealedChannel, gpa: std.mem.Allocator) std.mem.Allocator.Error!?frame.Frame {
-        if (self.pending_len == 0) return null;
-        const storage = try gpa.dupe(u8, self.pending[0..self.pending_len]);
-        self.pending_len = 0;
+        const hs = self.handshake orelse return null;
+        if (hs.pending_len == 0) return null;
+        const storage = try gpa.dupe(u8, hs.pending[0..hs.pending_len]);
+        hs.pending_len = 0;
+        if (self.phase != .handshake) self.releaseHandshake(gpa);
         // A byte frame over byte-aligned storage cannot be shape-refused.
         return frame.Frame.initOwned(gpa, storage, .byte, .fromByteUnits(1)) catch unreachable;
     }
@@ -567,7 +582,7 @@ pub const SealedChannel = struct {
     /// through it again. Idempotent. Staged bytes are freed by `deinit`.
     pub fn fail(self: *SealedChannel) void {
         switch (self.phase) {
-            .handshake => |*hs| hs.deinit(),
+            .handshake => {},
             .open => |*keys| {
                 keys.send.deinit();
                 keys.recv.deinit();
@@ -577,13 +592,13 @@ pub const SealedChannel = struct {
         self.phase = .failed;
         self.pending_plain_len = 0;
         self.wipePlain();
-        std.crypto.secureZero(u8, self.pending[0..]);
-        self.pending_len = 0;
+        if (self.handshake) |hs| hs.wipe();
     }
 
     /// Free the channel's owned memory, wiping keys first.
     pub fn deinit(self: *SealedChannel, gpa: std.mem.Allocator) void {
         self.fail();
+        if (self.handshake) |hs| hs.destroy(gpa);
         self.staged.deinit(gpa);
         std.crypto.secureZero(u8, self.plain);
         gpa.free(self.plain);
