@@ -6,8 +6,8 @@ import { assertEquals } from "../../assert.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
 import { restoredMarksOf, RestoreMarks } from "../../../web/ui/session/managed/restore_marks.ts";
-import { returnedNotice } from "../../../web/ui/composer/ReturnedNotice.tsx";
-import { composerWordsPlaced } from "../../../lib/text/controls.ts";
+import { readReturned } from "../../../web/ui/composer/ReturnedNotice.tsx";
+import { composerWordsAside, composerWordsPlaced } from "../../../lib/text/controls.ts";
 import { memoryStorage, noOtherTab, WORKSPACE } from "../../support/restore_marks.ts";
 import { fixture, store, tick } from "./fixture.ts";
 import { copyArrives, givenBack, takesFiles } from "./give_back.ts";
@@ -76,7 +76,7 @@ for (const caption of ["a caption", ""]) {
 	});
 }
 
-Deno.test("the notice of words given back shows in another tab, waits out an edit, and goes with the mark", () => {
+Deno.test("the notice of words given back shows in another tab, says one line on an edit, and goes with the mark", () => {
 	const shared = memoryStorage();
 	let heard: (key: string | null) => void = () => {};
 	const other = new RestoreMarks(WORKSPACE, shared.storage, (listener) => {
@@ -94,11 +94,15 @@ Deno.test("the notice of words given back shows in another tab, waits out an edi
 		const said = [composerWordsPlaced([{ kind: "unsent", words: true, files: false, lost: 0 }], true)];
 		const saved = "already typed\n\nwords kept";
 		f.actions.setDraft(saved);
-		assertEquals(f.notice(), [], "an open edit shows no notice, even when it reads as the saved message");
+		assertEquals(
+			f.notice(),
+			[composerWordsAside],
+			"an open edit says one line, even when it reads as the saved message",
+		);
 		f.actions.setDraft("new caption");
 		heard(`${restoredMarksOf(WORKSPACE)}first`);
 		assertEquals(
-			[returnedNotice(other, "first", other.marks("first"), { text: saved })],
+			[readReturned(other, "first", other.marks("first"), { text: saved })?.said],
 			said,
 			"another tab showing the saved message says it",
 		);

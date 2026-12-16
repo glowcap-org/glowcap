@@ -1,9 +1,10 @@
 // How a part of the page that is its own chunk arrives. The part holds its
 // load as state: not asked for, on its way, arrived, or failed. The helpers
-// decide each step, the hook runs them, and `ChunkPending` draws the waiting
-// and failed states. React's `lazy` keeps a rejected load for as long as the
-// page lives, so a load the reader can ask for again is held here.
-import { useEffect, useRef, useState } from "react";
+// decide each step, `ChunkHold` runs them as the part opens and closes, the
+// hook ties it to the part, and `ChunkPending` draws the waiting and failed
+// states. React's `lazy` keeps a rejected load for as long as the page lives,
+// so a load the reader can ask for again is held here.
+import { useEffect, useState } from "react";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import type { LocalRefusalKey } from "../../lib/text/local_refusals.ts";
 import { CrashCard } from "./ErrorBoundary.tsx";
@@ -46,50 +47,70 @@ export function chunkStep(load: ChunkLoad<unknown>, open: boolean): "fetch" | "f
 	return !open && load.state === "failed" ? "forget" : null;
 }
 
-/** Ask `fetch` for a part's chunk once per call of the result, setting each
- * state through `set`: on its way, then arrived, or failed as `refusal` while
- * the part is `open()`. An attempt a later one overtook sets nothing once it
- * settles. The result settles once the attempt does. */
-export function chunkAttempts<Part>(
-	fetch: () => Promise<{ default: Part }>,
-	refusal: LocalRefusalKey,
-	open: () => boolean,
-	set: (update: (current: ChunkLoad<Part>) => ChunkLoad<Part>) => void,
-): () => Promise<void> {
-	let latest = 0;
-	return () => {
-		const attempt = ++latest;
-		const settle = (outcome: ChunkLoad<Part>) => set((current) => settleChunk(current, attempt, latest, outcome));
-		set(() => ({ state: "loading" }));
-		return fetch().then(
+/** A part's chunk as the part opens and closes, held apart from React so each
+ * step can be driven on its own. The fetch starts with the first step, so a
+ * first open finds the part, and a failure is forgotten once the part closes. */
+export class ChunkHold<Part> {
+	#load: ChunkLoad<Part> = { state: "unfetched" };
+	#open = false;
+	#latest = 0;
+	readonly #fetch: () => Promise<{ default: Part }>;
+	readonly #refusal: LocalRefusalKey;
+	readonly #heard: (load: ChunkLoad<Part>) => void;
+	/** Hold what `fetch` loads, said as `refusal` when it fails, telling
+	 * `heard` of each change of the load. */
+	constructor(
+		fetch: () => Promise<{ default: Part }>,
+		refusal: LocalRefusalKey,
+		heard: (load: ChunkLoad<Part>) => void,
+	) {
+		this.#fetch = fetch;
+		this.#refusal = refusal;
+		this.#heard = heard;
+	}
+	#set(load: ChunkLoad<Part>): void {
+		if (load === this.#load) return;
+		this.#load = load;
+		this.#heard(load);
+	}
+	/** The load as it stands. */
+	get load(): ChunkLoad<Part> {
+		return this.#load;
+	}
+	/** The part is `open` or closed now. Settles once any fetch it starts does. */
+	opened(open: boolean): Promise<void> {
+		this.#open = open;
+		const step = chunkStep(this.#load, open);
+		if (step === "fetch") return this.again();
+		if (step === "forget") this.#set({ state: "unfetched" });
+		return Promise.resolve();
+	}
+	/** Ask for the chunk: on its way, then arrived, or failed while the part
+	 * is open. An attempt a later one overtook sets nothing once it settles,
+	 * and the result settles once the attempt does. */
+	readonly again = (): Promise<void> => {
+		const attempt = ++this.#latest;
+		const settle = (outcome: ChunkLoad<Part>) => this.#set(settleChunk(this.#load, attempt, this.#latest, outcome));
+		this.#set({ state: "loading" });
+		return this.#fetch().then(
 			(module) => settle({ state: "ready", Part: module.default }),
-			(cause) => settle(chunkFailed(cause, open(), refusal)),
+			(cause) => settle(chunkFailed(cause, this.#open, this.#refusal)),
 		);
 	};
 }
 
-/** Hold the chunk `fetch` loads, for a part that is `open` or about to be. A
- * module that has arrived draws in the part's first frame, and a failed fetch,
- * said as `refusal`, can be tried again (`again`). The fetch starts with the
- * hook, so a first open finds the part. */
+/** Hold the chunk `fetch` loads, for a part that is `open` or about to be
+ * (`ChunkHold`). A module that has arrived draws in the part's first frame,
+ * and a failed fetch, said as `refusal`, can be tried again (`again`). */
 export function useChunk<Part>(
 	fetch: () => Promise<{ default: Part }>,
 	open: boolean,
 	refusal: LocalRefusalKey,
 ): { load: ChunkLoad<Part>; again: () => void } {
 	const [load, setLoad] = useState<ChunkLoad<Part>>({ state: "unfetched" });
-	const now = useRef({ load, open });
-	now.current = { load, open };
-	const [again] = useState(() => {
-		const attempts = chunkAttempts(fetch, refusal, () => now.current.open, setLoad);
-		return () => void attempts();
-	});
-	useEffect(() => {
-		const step = chunkStep(now.current.load, open);
-		if (step === "fetch") again();
-		if (step === "forget") setLoad({ state: "unfetched" });
-	}, [open, again]);
-	return { load, again };
+	const [hold] = useState(() => new ChunkHold(fetch, refusal, setLoad));
+	useEffect(() => void hold.opened(open), [hold, open]);
+	return { load, again: hold.again };
 }
 
 /** What stands in a part's place until it arrives: the loading surface, or

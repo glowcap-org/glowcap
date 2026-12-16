@@ -1,18 +1,17 @@
 // Persistent promotion for durable operations that require an explicit choice.
-// The card it opens loads once the notice shows, off the returning page's path.
-// Until the card arrives, its own surface shows the page's loading sheen, or
+// The list its card shows loads once the notice shows, off the returning page's
+// path. Until the list arrives, the card shows the page's loading sheen, or
 // says the load failed and offers to try again.
 
-import { useCallback, useRef, useState } from "react";
+import { type ComponentType, useCallback, useState } from "react";
 import { Button } from "../Button.tsx";
 import { useRoomsState } from "../hooks.ts";
-import { useHeldModal, useModalDialog, useOpenModal } from "../modal.ts";
+import { useOpenModal } from "../modal.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { loadSessionRecovery } from "../chunks.ts";
-import { ChunkPending, type PendingChunk, useChunk } from "../chunk_load.tsx";
-import { ModalCard } from "../ModalCard.tsx";
-import { ModalHead } from "../ModalHead.tsx";
-import { recoveryTitle, sessionEffectMany, sessionEffectOne, unfinishedChanges } from "../../../lib/text/page.ts";
+import { type ChunkLoad, ChunkPending, useChunk } from "../chunk_load.tsx";
+import { RecoveryDialog } from "./RecoveryDialog.tsx";
+import { sessionEffectMany, sessionEffectOne, unfinishedChanges } from "../../../lib/text/page.ts";
 
 export function SessionEffectNotice() {
 	const effects = useRoomsState((state) => state.sessionEffects);
@@ -46,8 +45,9 @@ export function SessionEffectNotice() {
 	);
 }
 
-/** The card, whose chunk loads from the moment the notice offers it. Once the
- * card has been `shown`, it stays to play its own close. */
+/** The card, whose list loads from the moment the notice offers it. Once the
+ * card has been `shown`, it stays to play its own close. Its dialog opens
+ * once: the list takes the loading sheen's place in it (`RecoveryCardBody`). */
 function RecoveryCard({ open, shown, onClose, count }: {
 	open: boolean;
 	shown: boolean;
@@ -56,46 +56,21 @@ function RecoveryCard({ open, shown, onClose, count }: {
 }) {
 	const { load, again } = useChunk(loadSessionRecovery, open, "unfinished-changes-unavailable");
 	if (!shown) return null;
-	if (load.state === "ready") return <load.Part open={open} onClose={onClose} />;
-	return <RecoveryPending load={load} again={again} open={open} onClose={onClose} count={count} />;
+	return (
+		<RecoveryDialog open={open} onClose={onClose} count={count}>
+			<RecoveryCardBody load={load} again={again} open={open} onClose={onClose} />
+		</RecoveryDialog>
+	);
 }
 
-/** The card's own surface while its chunk is on its way (`load`), or after it
- * failed, with the way to ask for it again (`again`). It titles `count`
- * changes, as the card does. */
-export function RecoveryPending({ load, again, open, onClose, count }: {
-	load: PendingChunk;
+/** What the card's dialog holds over `load`: the list once it arrives, the
+ * loading sheen until then, or the way to ask for it again (`again`). */
+export function RecoveryCardBody({ load, again, open, onClose }: {
+	load: ChunkLoad<ComponentType<{ open: boolean; onClose(): void }>>;
 	again: () => void;
 	open: boolean;
 	onClose: () => void;
-	count: number;
 }) {
-	const dialog = useRef<HTMLDialogElement>(null);
-	const close = useRef<HTMLButtonElement>(null);
-	const { held, onExited } = useHeldModal(open);
-	useModalDialog(dialog, onClose, close, open, onExited);
-	if (!held) return null;
-	return (
-		<dialog
-			ref={dialog}
-			className="modal"
-			aria-labelledby="sessionRecoveryPendingTitle"
-			onCancel={(event) => {
-				event.preventDefault();
-				onClose();
-			}}
-		>
-			<ModalCard className="session-recovery-modal">
-				<div className="modal-body">
-					<ModalHead
-						titleId="sessionRecoveryPendingTitle"
-						title={recoveryTitle(count)}
-						onClose={onClose}
-						closeRef={close}
-					/>
-					<ChunkPending load={load} again={again} part={unfinishedChanges} />
-				</div>
-			</ModalCard>
-		</dialog>
-	);
+	if (load.state === "ready") return <load.Part open={open} onClose={onClose} />;
+	return <ChunkPending load={load} again={again} part={unfinishedChanges} />;
 }

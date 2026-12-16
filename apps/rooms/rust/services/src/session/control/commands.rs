@@ -105,14 +105,20 @@ impl Commands {
 		};
 		let command = pending.command.clone();
 		drop(commands);
-		if !absent
-			&& !matches!(
-				command.status().await.map_err(peer_failure)?,
-				EffectStatus::Committed | EffectStatus::Unsent
-			) {
-			return Err(Failure::uncertain(
-				"command remains unresolved; retain its original request",
-			));
+		if !absent {
+			match command.status().await.map_err(peer_failure)? {
+				EffectStatus::Committed => {}
+				// A receipt that never went out keeps its place until its
+				// source gives it up.
+				EffectStatus::Unsent => {
+					command.release().await.map_err(peer_failure)?;
+				}
+				_ => {
+					return Err(Failure::uncertain(
+						"command remains unresolved; retain its original request",
+					));
+				}
+			}
 		}
 		let mut commands = self.0.lock().await;
 		if commands

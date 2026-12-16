@@ -483,3 +483,23 @@ Deno.test("leaving waits while files Rooms gave back are in a message box", asyn
 	takeBackFiles(projection, key, "send");
 	assertEquals(leaveLosesWork(projection), false, "the room's copy took them out");
 });
+
+Deno.test("a build reload and a workspace switch wait while an open edit holds files set aside", async () => {
+	const { reloadLosesWork } = await import("../web/ui/build_reload.ts");
+	const { chatItem, deliver } = await import("../web/ui/store/items.ts");
+	const { addDraftFiles, cancelChange, startChange } = await import("../web/ui/store/drafts.ts");
+	const { ensureRoom } = await import("../web/ui/store/convs.ts");
+	const projection = new PageProjection();
+	openDir(projection, a, "a");
+	const { key } = ensureRoom(projection, a, "garden", { persistId: "garden" });
+	const page = { projection, managedSession: null };
+	addDraftFiles(projection, [new File(["bytes"], "aside.txt")], key);
+	const line = chatItem(projection, "ada", "posted words", true);
+	deliver(projection, key, line);
+	startChange(projection, line.id, "posted words", key);
+	assertEquals(projection.get().drafts.get(key)?.files, [], "the edit holds only its own files");
+	assertEquals(reloadLosesWork(page), true, "the files the edit set aside");
+	cancelChange(projection, key);
+	assertEquals(reloadLosesWork(page), true, "the files are back in the box");
+	projection.dispose();
+});

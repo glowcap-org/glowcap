@@ -1,25 +1,22 @@
 // Durable work that stopped before it finished, on a card of its own. Each row
 // is one retained operation named from its original request, with the one act
 // that moves it on. An unknown upstream outcome stays unknown until the
-// original observation resumes.
+// original observation resumes. The card's dialog is `RecoveryDialog`, which
+// the page draws before this list arrives.
 import { useEffect, useRef, useState } from "react";
 import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
-import { ModalHead } from "../ModalHead.tsx";
 import { Said } from "../Said.tsx";
 import { Confirm } from "../Confirm.tsx";
-import { useHeldModal, useModalDialog } from "../modal.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { actVerdicts, type EndedSaid, useOpenChanges } from "../session/managed/open_changes.ts";
 import { isRetainedCommandIntent } from "../session/managed/admission.ts";
 import { intentKind, letGoReturns } from "../session/managed/sent_words.ts";
 import { useRoomsState } from "../hooks.ts";
 import {
-	recoveryFinish,
 	recoveryKeep,
 	recoveryLead,
 	recoveryLetGo,
-	recoveryLetGoAsk,
 	recoveryLetGoLabel,
 	recoveryLetGoSay,
 	recoveryListAway,
@@ -28,20 +25,30 @@ import {
 	recoveryPickUp,
 	recoveryRetryUpdates,
 	recoveryRowHint,
-	recoveryStatus,
 	recoverySubject,
 	recoveryUpdatesStopped,
 } from "../../../lib/text/recovery.ts";
+import { recoveryFinish, recoveryLetGoAsk, recoveryStatus } from "../../../lib/text/recovery_names.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { recoveryTitle } from "../../../lib/text/page.ts";
-import { ModalCard } from "../ModalCard.tsx";
+import { RecoveryDialog } from "./RecoveryDialog.tsx";
 
-export function SessionRecoveryModal(
+/** The card over the Session panel, titled for the `count` changes the panel
+ * counts, which lists the changes as it opens. */
+export function SessionRecoveryModal({ open, onClose, count }: { open: boolean; onClose(): void; count: number }) {
+	return (
+		<RecoveryDialog open={open} onClose={onClose} count={count}>
+			<SessionRecoveryList open={open} onClose={onClose} dismissWhenEmpty={false} />
+		</RecoveryDialog>
+	);
+}
+
+/** What the card holds: the changes left open, each with the act that moves it
+ * on. It closes the card (`onClose`) once nothing is left, when
+ * `dismissWhenEmpty`. */
+export function SessionRecoveryList(
 	{ open, onClose, dismissWhenEmpty = true }: { open: boolean; onClose(): void; dismissWhenEmpty?: boolean },
 ) {
 	const session = useManagedSession();
-	const dialog = useRef<HTMLDialogElement>(null);
-	const close = useRef<HTMLButtonElement>(null);
 	const [said, setSaid] = useState<Readonly<Record<string, string>>>({});
 	// What became of each change an act here ended, by its id. Its row is gone,
 	// so the words name the change.
@@ -87,8 +94,6 @@ export function SessionRecoveryModal(
 		},
 	);
 	const convs = useRoomsState((state) => state.convs);
-	const { held, onExited } = useHeldModal(open);
-	useModalDialog(dialog, onClose, close, open, onExited);
 	// The rows, read while the card is open and re-read as the session changes.
 	const { rows, changes: items, failure: unread, away } = useOpenChanges(session, open);
 	const busy = recovery.busy ? acting : null;
@@ -136,142 +141,123 @@ export function SessionRecoveryModal(
 			(words) => recoverySubject("say", [words.conversation, words.text], conversation),
 		);
 	});
-	if (!held) return null;
 	return (
-		<dialog
-			ref={dialog}
-			className="modal"
-			aria-labelledby="sessionRecoveryTitle"
-			onCancel={(event) => {
-				event.preventDefault();
-				onClose();
-			}}
-		>
-			<ModalCard className="session-recovery-modal">
-				<div className="modal-body">
-					<ModalHead
-						titleId="sessionRecoveryTitle"
-						title={recoveryTitle(items.length)}
-						onClose={onClose}
-						closeRef={close}
-					/>
-					{
-						/* Held in place until the first read settles, so the count does not
+		<>
+			{
+				/* Held in place until the first read settles, so the count does not
 						   change under the reader. A failed read settles it too: the card
 						   then says what it could not read, where the count would be. */
-					}
-					{unread !== ""
-						? away
-							? <Said kind="warning">{recoveryListAway}</Said>
-							: <Said kind="failure">{recoveryListUnread(unread)}</Said>
-						: (
-							<p className="lead soft-reveal" data-revealed={rows != null || undefined}>
-								{recoveryLead(items.length)}
-							</p>
-						)}
-					{Object.entries(ended).map(([id, end]) => (
-						<Said key={id} kind={end.committed ? "success" : "warning"}>{end.words}</Said>
-					))}
-					<div className={items.length === 0 ? undefined : "group well"}>
-						<ul className="entries" id="sessionRecoveryList" aria-busy={rows == null}>
-							{items.map((item) => {
-								const move = item.act;
-								return (
-									<li
-										className="entry"
-										key={item.id}
-										data-operation={item.id}
-										data-status={item.status}
-										data-resumable={item.resumable === true}
+			}
+			{unread !== ""
+				? away
+					? <Said kind="warning">{recoveryListAway}</Said>
+					: <Said kind="failure">{recoveryListUnread(unread)}</Said>
+				: (
+					<p className="lead soft-reveal" data-revealed={rows != null || undefined}>
+						{recoveryLead(items.length)}
+					</p>
+				)}
+			{Object.entries(ended).map(([id, end]) => (
+				<Said key={id} kind={end.committed ? "success" : "warning"}>{end.words}</Said>
+			))}
+			<div className={items.length === 0 ? undefined : "group well"}>
+				<ul className="entries" id="sessionRecoveryList" aria-busy={rows == null}>
+					{items.map((item) => {
+						const move = item.act;
+						return (
+							<li
+								className="entry"
+								key={item.id}
+								data-operation={item.id}
+								data-status={item.status}
+								data-resumable={item.resumable === true}
+							>
+								<div className="entry-head" data-one-line>
+									<span className="entry-name">{subject(item.id)}</span>
+									<span
+										className="tag"
+										data-tone={item.state === "unknown"
+											? "warn"
+											: item.state === "committed" || item.state === "saving"
+											? undefined
+											: "quiet"}
 									>
-										<div className="entry-head" data-one-line>
-											<span className="entry-name">{subject(item.id)}</span>
-											<span
-												className="tag"
-												data-tone={item.state === "unknown"
-													? "warn"
-													: item.state === "committed" || item.state === "saving"
-													? undefined
-													: "quiet"}
-											>
-												{recoveryStatus[item.state]}
-											</span>
-											{(move != null || item.letGo) && asking !== item.id && (
-												<div className="actions">
-													{item.letGo && (
-														<Button
-															variant="quiet"
-															disabled={busy != null}
-															onClick={() => setAsking(item.id)}
-														>
-															{recoveryLetGoAsk}
-														</Button>
-													)}
-													{move != null && (
-														<Button
-															variant="quiet"
-															busy={busy === item.id}
-															disabled={busy != null}
-															onClick={() => act(item.id, move, subject(item.id))}
-														>
-															{item.state === "committed" || item.state === "saving"
-																? recoveryFinish
-																: recoveryPickUp}
-														</Button>
-													)}
-												</div>
+										{recoveryStatus[item.state]}
+									</span>
+									{(move != null || item.letGo) && asking !== item.id && (
+										<div className="actions">
+											{item.letGo && (
+												<Button
+													variant="quiet"
+													disabled={busy != null}
+													onClick={() => setAsking(item.id)}
+												>
+													{recoveryLetGoAsk}
+												</Button>
+											)}
+											{move != null && (
+												<Button
+													variant="quiet"
+													busy={busy === item.id}
+													disabled={busy != null}
+													onClick={() => act(item.id, move, subject(item.id))}
+												>
+													{item.state === "committed" || item.state === "saving"
+														? recoveryFinish
+														: recoveryPickUp}
+												</Button>
 											)}
 										</div>
-										<p className="hint guidance">{recoveryRowHint[item.state]}</p>
-										{asking === item.id && (
-											<Confirm
-												label={recoveryLetGoLabel}
-												say={recoveryLetGoSay(
-													item.ending,
-													item.state === "saving",
-													letGoReturns(item.ending, intents.get(item.id)),
-													intentKind(intents.get(item.id)),
-												)}
-												keep={recoveryKeep}
-												commit={recoveryLetGo}
-												busy={busy === item.id}
-												onKeep={() => setAsking(null)}
-												onCommit={() => act(item.id, "release", subject(item.id))}
-											/>
+									)}
+								</div>
+								<p className="hint guidance">{recoveryRowHint[item.state]}</p>
+								{asking === item.id && (
+									<Confirm
+										label={recoveryLetGoLabel}
+										say={recoveryLetGoSay(
+											item.ending,
+											item.state === "saving",
+											letGoReturns(item.ending, intents.get(item.id)),
+											intentKind(intents.get(item.id)),
 										)}
-										{said[item.id] && <Said kind="failure">{said[item.id]}</Said>}
-										{
-											/* What the session recorded about this operation, for whoever has
+										keep={recoveryKeep}
+										commit={recoveryLetGo}
+										busy={busy === item.id}
+										onKeep={() => setAsking(null)}
+										onCommit={() => act(item.id, "release", subject(item.id))}
+									/>
+								)}
+								{said[item.id] && <Said kind="failure">{said[item.id]}</Said>}
+								{
+									/* What the session recorded about this operation, for whoever has
 										   to diagnose it: after everything the reader decides from, and
 										   folded, because few readers need it. */
-										}
-										{diagnostics.has(item.id) && (
-											<details className="disclosure">
-												<summary>{recoveryOperationDetails}</summary>
-												<pre className="error-body">{JSON.stringify(diagnostics.get(item.id), null, 2)}</pre>
-											</details>
-										)}
-									</li>
-								);
-							})}
-						</ul>
+								}
+								{diagnostics.has(item.id) && (
+									<details className="disclosure">
+										<summary>{recoveryOperationDetails}</summary>
+										<pre className="error-body">{JSON.stringify(diagnostics.get(item.id), null, 2)}</pre>
+									</details>
+								)}
+							</li>
+						);
+					})}
+				</ul>
+			</div>
+			{session.updatesFailure != null && (
+				<>
+					<Said kind="warning">{recoveryUpdatesStopped(refusalText(session.updatesFailure))}</Said>
+					<div className="actions">
+						<Button
+							variant="quiet"
+							busy={session.updatesRetrying}
+							onClick={() => session.retryUpdates()}
+						>
+							{recoveryRetryUpdates}
+						</Button>
 					</div>
-					{session.updatesFailure != null && (
-						<>
-							<Said kind="warning">{recoveryUpdatesStopped(refusalText(session.updatesFailure))}</Said>
-							<div className="actions">
-								<Button
-									variant="quiet"
-									busy={session.updatesRetrying}
-									onClick={() => session.retryUpdates()}
-								>
-									{recoveryRetryUpdates}
-								</Button>
-							</div>
-						</>
-					)}
-				</div>
-			</ModalCard>
-		</dialog>
+				</>
+			)}
+		</>
 	);
 }

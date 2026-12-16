@@ -83,8 +83,9 @@ impl<D: Deadline + Clone> Workspace<D> {
 			.ok_or_else(|| loam::refusal("invalid effect holder").into())
 	}
 	/// The operations of this access's own receipts that still keep a place in
-	/// the session's replay window: unresolved ones, and committed ones whose
-	/// result is not adopted yet. A read that names no status, so an access
+	/// the session's replay window: unresolved ones, committed ones whose
+	/// result is not adopted yet, and unreleased ones whose change never went
+	/// out. A read that names no status, so an access
 	/// whose rights were narrowed learns only that its own request still holds
 	/// a place, and never sends, resumes, or changes anything.
 	pub async fn held_effects(&self) -> Result<Vec<String>, Error> {

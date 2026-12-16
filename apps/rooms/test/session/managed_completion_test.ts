@@ -1,7 +1,7 @@
 // Recompose only refused workspace deltas around the original committed receipt.
 import { operationOf, timedOutOutcome } from "../support/managed_link.ts";
 import { failureView, LocalRefusal } from "../../lib/text/failure.ts";
-import { recoveryLetGoAsk } from "../../lib/text/recovery.ts";
+import { recoveryLetGoAsk } from "../../lib/text/recovery_names.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";

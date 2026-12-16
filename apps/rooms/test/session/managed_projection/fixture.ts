@@ -14,7 +14,7 @@ import type { SentWords } from "../../../web/ui/store/ended_changes.ts";
 import { presentationFiles } from "../../../web/ui/session/managed/files.ts";
 import { RoomsPage } from "../../../web/ui/page.ts";
 import { given, memoryMarks } from "../../support/restore_marks.ts";
-import { returnedNotice } from "../../../web/ui/composer/ReturnedNotice.tsx";
+import { readReturned } from "../../../web/ui/composer/ReturnedNotice.tsx";
 import type { Given } from "../../../web/ui/session/managed/restore_marks.ts";
 import * as store from "../../../web/ui/store.ts";
 
@@ -175,12 +175,12 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		/** What the composer's notice lines say of the selected conversation's box. */
 		notice: () => {
 			const row = selected();
-			const said = returnedNotice(
+			const said = readReturned(
 				marks,
 				row.persistId,
 				marks.marks(row.persistId),
 				store.draftFor(page.projection, row.key),
-			);
+			)?.said;
 			return said == null ? [] : [said];
 		},
 		close,

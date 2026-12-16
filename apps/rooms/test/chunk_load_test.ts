@@ -2,22 +2,24 @@
 // longer the latest leaves the state alone, a failure is the part's own refusal
 // with the cause attached, only an open part holds one, and a held failure
 // draws its words with the way to ask again. The unfinished-changes card shows
-// the page's loading sheen on its own surface while its chunk is on its way,
-// and a failed load offers to try again there.
+// the page's loading sheen in its dialog while its list is on its way, and the
+// list arrives in that dialog. A failed load offers to try again there, and a
+// card closed on a failure fetches afresh when it opens again.
 import "./support/match_media.ts";
-import { createElement } from "react";
+import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "./assert.ts";
 import {
-	chunkAttempts,
 	chunkFailed,
+	ChunkHold,
 	type ChunkLoad,
 	ChunkPending,
 	chunkStep,
 	type PendingChunk,
 	settleChunk,
 } from "../web/ui/chunk_load.tsx";
-import { RecoveryPending } from "../web/ui/panes/SessionEffectNotice.tsx";
+import { RecoveryCardBody } from "../web/ui/panes/SessionEffectNotice.tsx";
+import { RecoveryDialog } from "../web/ui/panes/RecoveryDialog.tsx";
 import { ModalProvider } from "../web/ui/modal.ts";
 import { LOCAL_REFUSALS } from "../lib/text/local_refusals.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
@@ -66,61 +68,82 @@ Deno.test("a failed load draws the refusal's words and a way to ask again, and a
 	}
 });
 
-/** The unfinished-changes card's attempts at `fetch` while it is open, with
- * the load they leave. */
-function attempts(fetch: () => Promise<{ default: string }>) {
-	const held: { load: ChunkLoad<string>; again: () => Promise<void> } = {
-		load: unfetched,
-		again: () => Promise.resolve(),
-	};
-	held.again = chunkAttempts(fetch, "unfinished-changes-unavailable", () => true, (update) => {
-		held.load = update(held.load);
-	});
-	return held;
+/** The unfinished-changes card's list as `fetch` loads it, with the card open. */
+async function attempts(fetch: () => Promise<{ default: Listed }>) {
+	const hold = new ChunkHold(fetch, "unfinished-changes-unavailable", () => {});
+	await hold.opened(true);
+	return hold;
 }
 
-/** The unfinished-changes card's own surface over `load`. */
-function pendingCard(load: PendingChunk): string {
-	const card = createElement(RecoveryPending, {
-		load,
-		again: () => undefined,
-		open: true,
-		onClose: () => {},
-		count: 2,
-	});
-	return renderToStaticMarkup(createElement(ModalProvider, null, card));
+type Listed = ComponentType<{ open: boolean; onClose(): void }>;
+const List: Listed = () => createElement("p", null, "the list");
+
+/** The unfinished-changes card's dialog over `load`. */
+function card(load: ChunkLoad<Listed>): string {
+	const body = createElement(RecoveryCardBody, { load, again: () => undefined, open: true, onClose: () => {} });
+	const dialog = createElement(RecoveryDialog, { open: true, onClose: () => {}, count: 2, children: body });
+	return renderToStaticMarkup(createElement(ModalProvider, null, dialog));
 }
 
 Deno.test("a slow card load shows the page's loading sheen on the card's own surface", async () => {
-	const { promise: arrived, resolve } = Promise.withResolvers<{ default: string }>();
-	const held = attempts(() => arrived);
-	const attempt = held.again();
-	const load = held.load;
+	const { promise: arrived, resolve } = Promise.withResolvers<{ default: Listed }>();
+	const hold = new ChunkHold(() => arrived, "unfinished-changes-unavailable", () => {});
+	const attempt = hold.opened(true);
+	const load = hold.load;
 	if (load.state !== "loading") throw new Error(`expected the load on its way, not ${load.state}`);
-	const shown = pendingCard(load);
+	const shown = card(load);
 	assert(shown.includes("session-recovery-modal"), "the sheen stands on the card's surface");
 	assert(shown.includes("ops-loading"), "the page's loading sheen");
 	assert(shown.includes(loadingWhat(unfinishedChanges)), shown);
 	assert(!shown.includes(partTryAgain), "a load on its way offers nothing to retry");
-	resolve({ default: "the card" });
+	resolve({ default: List });
 	await attempt;
-	assertEquals(held.load, { state: "ready", Part: "the card" });
+	const ready = card(hold.load);
+	assert(ready.includes("the list") && !ready.includes("ops-loading"), ready);
+	const head = (markup: string) => markup.slice(0, markup.indexOf("</h2>"));
+	assertEquals(head(ready), head(shown), "the list arrives in the dialog that showed the sheen");
 });
 
 Deno.test("a failed card load offers to try again on the card, and trying again loads it", async () => {
 	let fails = true;
-	const held = attempts(() =>
-		fails ? Promise.reject(new Error("the chunk did not arrive")) : Promise.resolve({ default: "the card" })
+	const hold = await attempts(() =>
+		fails ? Promise.reject(new Error("the chunk did not arrive")) : Promise.resolve({ default: List })
 	);
-	await held.again();
-	const load = held.load;
+	const load = hold.load;
 	if (load.state !== "failed") throw new Error(`expected a failed load, not ${load.state}`);
 	assert(LocalRefusal.is(load.cause, "unfinished-changes-unavailable"), "the card's own refusal");
-	const shown = pendingCard(load);
+	const shown = card(load);
 	assert(shown.includes("session-recovery-modal"), "the failure stands on the card's surface");
 	assert(shown.includes(said("unfinished-changes-unavailable")), shown);
 	assert(shown.includes(`>${partTryAgain}<`), shown);
 	fails = false;
-	await held.again();
-	assertEquals(held.load, { state: "ready", Part: "the card" });
+	await hold.again();
+	assertEquals(hold.load, { state: "ready", Part: List });
+});
+
+Deno.test("a card closed on a failed load fetches afresh when it opens again, and trying again loads it", async () => {
+	let fetches = 0;
+	let fails = true;
+	let heard = 0;
+	const hold = new ChunkHold(
+		() => {
+			fetches++;
+			return fails ? Promise.reject(new Error("the chunk did not arrive")) : Promise.resolve({ default: List });
+		},
+		"unfinished-changes-unavailable",
+		() => heard++,
+	);
+	await hold.opened(false);
+	assertEquals([fetches, hold.load.state], [1, "unfetched"], "a closed card keeps no failure");
+	await hold.opened(true);
+	assertEquals([fetches, hold.load.state], [2, "failed"], "opening fetches afresh");
+	await hold.opened(false);
+	assertEquals([fetches, hold.load.state], [2, "unfetched"], "closing forgets the failure");
+	await hold.opened(true);
+	assertEquals([fetches, hold.load.state], [3, "failed"], "reopening fetches again");
+	fails = false;
+	await hold.again();
+	await hold.opened(true);
+	assertEquals([fetches, hold.load], [4, { state: "ready", Part: List }], "trying again loads it, once");
+	assert(heard > 0, "the hook hears each change");
 });

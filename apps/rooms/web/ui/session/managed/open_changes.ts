@@ -11,7 +11,7 @@ import type { EffectView } from "./model.ts";
 import type { ManagedEffects } from "./effects.ts";
 import { endedRefusal, type ReceiptVerdict } from "./effects_link.ts";
 import type { SentWords } from "../../store/ended_changes.ts";
-import { recoveryEnded, recoveryStatus } from "../../../../lib/text/recovery.ts";
+import { recoveryEnded, recoveryStatus } from "../../../../lib/text/recovery_names.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
 type OpenChangeState = keyof typeof recoveryStatus;

@@ -18,8 +18,8 @@ import type { PageBuild } from "./served_build.ts";
 const RECHECK_MS = 5_000;
 
 /** What a reload would destroy: a draft the session holds no write of, picked
- * files, a change of a line with words of its own, a change still being
- * prepared. Work the session holds a record of is not on it, because the
+ * files, including those an open edit set aside, a change of a line with words
+ * of its own, a change still being prepared. Work the session holds a record of is not on it, because the
  * reloaded page adopts that work again. */
 export interface ReloadLoss {
 	/** Whether a reload now would destroy something. */
@@ -44,7 +44,9 @@ interface ReloadingPage {
 
 export function reloadLosesWork(page: ReloadingPage): boolean {
 	return page.managedSession?.reloadLoses === true ||
-		[...page.projection.get().drafts.values()].some((draft) => draft.files.length > 0) ||
+		[...page.projection.get().drafts.values()].some((draft) =>
+			draft.files.length > 0 || (draft.savedFiles?.length ?? 0) > 0
+		) ||
 		editLosesWords(page.projection);
 }
 

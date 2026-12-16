@@ -23,7 +23,7 @@ import { HistorySettings } from "./History.tsx";
 import { SessionDataModal } from "./SessionData.tsx";
 import { SessionMoves } from "./SessionMoves.tsx";
 import { SessionAccessModal } from "./SessionAccess.tsx";
-import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
+import { SessionRecoveryList, SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { useOpenChanges } from "../session/managed/open_changes.ts";
 import { WorkspaceChoiceModal } from "./WorkspaceChoice.tsx";
@@ -55,9 +55,9 @@ import {
 
 import { browseWorkspaces, savedWorkspaceTitle } from "../../../lib/text/session.ts";
 
-/** The unfinished-changes card loads with this panel, which shows it too, for
+/** The unfinished-changes list loads with this panel, which shows it too, for
  * the notice that offers it (`loadSessionRecovery`). */
-export { SessionRecoveryModal };
+export { SessionRecoveryList };
 
 export function SessionSettings(
 	{ keepHistory, archiveTarget }: { keepHistory: boolean; archiveTarget: ArchiveTargetView },
@@ -183,7 +183,11 @@ export function SessionSettings(
 			<SessionMoves sessionKind={controller.kind === "none" ? "local" : controller.kind} />
 			<WorkspaceChoiceModal open={workspacesOpen} onClose={() => setWorkspacesOpen(false)} />
 			<SessionAccessModal open={accessOpen} onClose={() => setAccessOpen(false)} />
-			<SessionRecoveryModal open={recoveryOpen} onClose={() => setRecoveryOpen(false)} dismissWhenEmpty={false} />
+			<SessionRecoveryModal
+				open={recoveryOpen}
+				onClose={() => setRecoveryOpen(false)}
+				count={open.changes.length}
+			/>
 			<SessionDataModal
 				open={dataOpen}
 				sharedSession={sharedSession}

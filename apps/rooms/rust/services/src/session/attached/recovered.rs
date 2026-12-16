@@ -27,7 +27,8 @@ pub enum Recovered {
 	/// The session cannot say whether the request committed, because the work
 	/// that would settle it ended. Only giving the receipt back settles it.
 	Unknown,
-	/// The request committed nothing, as this status says.
+	/// The request committed nothing, as this status says. An `Unsent`
+	/// receipt was given back.
 	Unapplied(EffectStatus),
 	/// The request committed, and what it returned is kept. A post's `files`
 	/// say how they stand, as the committed result records them, read by the
@@ -90,7 +91,13 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		match status {
 			EffectStatus::Pending => return Ok(Recovered::Pending),
 			EffectStatus::Unknown => return Ok(Recovered::Unknown),
-			EffectStatus::Unsent | EffectStatus::Conflict => return Ok(Recovered::Unapplied(status)),
+			EffectStatus::Conflict => return Ok(Recovered::Unapplied(status)),
+			// A receipt that never went out keeps its place until it is given
+			// back.
+			EffectStatus::Unsent => {
+				self.settled(self.give_back(Effect::Recovered(&effect)).await).await?;
+				return Ok(Recovered::Unapplied(status));
+			}
 			EffectStatus::Committed => {}
 		}
 		let original = Original::read(operation, effect.canonical())?;

@@ -2,7 +2,9 @@
 //
 // The reader has just had a crash and has a decision to make. The decision is
 // small: something you started may or may not have gone through, Rooms cannot
-// check, so either say it did or drop it. The sentences here say that.
+// check, so either say it did or drop it. The sentences here say that, and load
+// with the card. The names the page uses for a change and the card's acts
+// before the card opens are in `recovery_names.ts`.
 
 import type { SESSION_COMMAND_REQUIREMENTS } from "../session_content_data.ts";
 
@@ -15,15 +17,6 @@ export function recoveryLead(count: number): string {
 
 export const recoveryKeep = "Go back";
 
-/** Where an unfinished operation stands, as a chip. */
-export const recoveryStatus: Record<"pending" | "committed" | "unknown" | "unsent" | "saving" | "working", string> = {
-	pending: "Waiting for a reply",
-	committed: "Went through",
-	unknown: "Outcome unknown",
-	unsent: "Not sent",
-	saving: "Went through",
-	working: "In progress",
-};
 /** What the act on a row does, said under its name. */
 export const recoveryRowHint: Record<"pending" | "committed" | "unknown" | "unsent" | "saving" | "working", string> = {
 	pending: "Pick it back up to keep waiting for it.",
@@ -34,7 +27,6 @@ export const recoveryRowHint: Record<"pending" | "committed" | "unknown" | "unse
 	working: "Rooms is still working on this one. It waits here in case it stops.",
 };
 export const recoveryPickUp = "Pick back up";
-export const recoveryLetGoAsk = "Let go…";
 export const recoveryLetGo = "Let go";
 export const recoveryLetGoLabel = "Let this go?";
 const letGoSay = {
@@ -162,9 +154,6 @@ export function recoveryLetGoSay(
 	const said = ending === "receipt-lost" ? `${letGoSay[ending]} ${kept}` : letGoSay[ending];
 	return returns == null ? said : `${said} ${returnsSay(ending, returns)}`;
 }
-export const recoveryFinish = "Finish";
-/** Names a change an act on the card ended, with what became of it. */
-export const recoveryEnded = (subject: string, outcome: string): string => `${subject}: ${outcome}`;
 export const recoveryRetryUpdates = "Retry updates";
 export const recoveryUpdatesStopped = (why: string): string =>
 	`This list may be out of date because updates from the session stopped: ${why}`;

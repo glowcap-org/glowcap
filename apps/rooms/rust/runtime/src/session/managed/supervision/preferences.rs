@@ -304,16 +304,19 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					EffectStatus::Committed => break,
 					EffectStatus::Unsent => {
 						// Confirmed absence permits a new command, but never a
-						// replay of this obsolete preference. Forgetting it ends
-						// the wait on its terminal receipt, which then leaves the
-						// replay window in its turn. Intent is read again after
-						// the worker's cancellable cooldown.
+						// replay of this obsolete preference. Giving its receipt
+						// up frees its place in the replay window, which a receipt
+						// that never went out keeps until then. Intent is read
+						// again after the worker's cancellable cooldown.
 						let failure = sent
 							.result()
 							.await
 							.err()
 							.map(Error::from)
 							.unwrap_or_else(|| Error::uncertain("Room preference was not sent"));
+						if self.release(&sent).await?.is_none() {
+							return Ok(false);
+						}
 						drop(sent);
 						self.preferences.pending.take();
 						if !self.failed(failure).await? {

@@ -153,6 +153,16 @@ export function composerWordsPlaced(changes: readonly PlacedChange[], followed: 
 	return said.filter((part) => part !== "").join(" ");
 }
 
+/** Files a change gave back into this window's box, whose words were sent
+ * from another window. */
+export const filesFromElsewhere = "These files are from a message sent in another window.";
+
+/** Words that came back while the box held an edit, which went to the
+ * message the edit set aside. */
+export const composerWordsAside = "Words that came back are in the message you set aside.";
+
+export const returnedFilesClose = "Close this note";
+
 export const messageWithdrawing = "Withdrawing message…";
 
 export function controlInProgress(action: string): string {

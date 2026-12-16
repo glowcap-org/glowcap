@@ -262,15 +262,21 @@ export class RestoreMarks {
 		const at = places(marks, text);
 		if (at.size !== marks.length) this.put(id, marks.filter((mark) => at.has(mark)));
 	}
-	/** The files the change `operation` gave back into the draft `id` left it,
-	 * removed by the person: its mark counts none, and goes when it marks no
-	 * words either. */
+	/** The draft `id` stops asking for the files the change `operation` gave
+	 * back: the person removed them or closed the note asking for them, or
+	 * they reached another box. Its mark counts none, and goes when it marks
+	 * no words either. */
 	filesLeft(id: string, operation: string): void {
 		const marks = this.marks(id);
 		const held = marks.find((mark) => mark.operation === operation);
 		if (held == null || held.files === 0) return;
 		if (held.length === 0) return this.remove(id, operation);
 		this.put(id, marks.map((mark) => mark === held ? { ...mark, files: 0 } : mark));
+	}
+	/** The files of the change `operation` reached the draft `id`, so no other
+	 * draft asks for them again. */
+	filesReached(id: string, operation: string): void {
+		for (const other of [...this.#marks.keys()]) if (other !== id) this.filesLeft(other, operation);
 	}
 	/** Let go of the change `operation`'s mark in the draft `id`, or of all of
 	 * them when none is named. */

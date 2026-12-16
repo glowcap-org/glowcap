@@ -518,7 +518,9 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			other => other,
 		};
 		match status {
-			Ok(status) => Ok(status),
+			// A give-back the session refuses leaves the receipt for the
+			// caller's look, which gives it back again.
+			Ok(status) => self.unsent_given_back(command, status).await.map_err(Failed::Dispatched),
 			Err((error, delivered)) => {
 				let unsent = !delivered && error.known_absent();
 				let error = self.after_send(error, base, delivered).await;
@@ -542,9 +544,18 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	}
 	async fn observed(&self, command: &Command<D>) -> Result<EffectStatus, Error> {
 		match command.status().await {
-			Ok(status) => Ok(status),
+			Ok(status) => self.unsent_given_back(command, status).await,
 			Err(error) => Err(self.failure(error).await),
 		}
+	}
+	/// `status`, once a receipt it reads as `Unsent` is given back. A receipt
+	/// that never went out keeps its place in the session's window until its
+	/// source gives it back, and nothing is left to keep from it.
+	async fn unsent_given_back(&self, command: &Command<D>, status: EffectStatus) -> Result<EffectStatus, Error> {
+		if status == EffectStatus::Unsent {
+			self.settled(self.give_back(Effect::Command(command)).await).await?;
+		}
+		Ok(status)
 	}
 	/// Name a failed read of activity after `cursor`. A refusal that is not a
 	/// lost connection or a change of access may mean the session restarted, so

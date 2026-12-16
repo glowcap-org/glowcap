@@ -21,6 +21,12 @@ fn receipt(id: usize) -> custody::EffectReceipt<References> {
 		outcome: custody::Outcome::Unresolved,
 	}
 }
+/// A refused outcome, which never went out.
+fn refused() -> custody::Outcome<References> {
+	custody::Outcome::Refused {
+		reason: Text::new("refused".into()).unwrap(),
+	}
+}
 pub fn run() {
 	use effects::Refusal;
 	let mut receipts = List::new(Vec::new()).unwrap();
@@ -78,6 +84,20 @@ pub fn run() {
 	assert_eq!(
 		effects::reserve(&mut receipts, receipt(9), |_| true).err(),
 		Some(Refusal::Capacity)
+	);
+	// A change that never went out keeps its place in a full window until its
+	// source releases it, so its source never reads it as released elsewhere.
+	for outcome in [custody::Outcome::KnownAbsent, refused()] {
+		assert!(effects::awaits_release(&custody::EffectReceipt { outcome, ..receipt(1) }));
+	}
+	assert_eq!(
+		effects::reserve(&mut receipts, receipt(9), |_| false).err(),
+		Some(Refusal::Capacity),
+		"a never-sent change awaits its release"
+	);
+	assert_eq!(
+		effects::release(&mut receipts, &original.operation, &Source(7), &original.canonical_intent, false),
+		Ok(effects::Released::Now)
 	);
 	effects::reserve(&mut receipts, receipt(9), |_| false).unwrap();
 	assert!(matches!(
@@ -236,6 +256,8 @@ fn released() {
 		custody::Outcome::KnownAbsent,
 	)
 	.unwrap();
+	// A change that never went out leaves once its source released it.
+	assert_eq!(release(&mut receipts, 1, false), Ok(effects::Released::Now));
 	let left = effects::reserve(&mut receipts, receipt(9), |_| false).unwrap();
 	assert!(
 		left.is_some_and(
@@ -281,6 +303,7 @@ fn released() {
 		)
 		.unwrap();
 	}
+	assert_eq!(release(&mut receipts, 2, false), Ok(effects::Released::Now));
 	effects::reserve(&mut receipts, receipt(9), |_| false).unwrap();
 	assert_eq!(
 		find(&receipts, 2),

@@ -4,10 +4,22 @@
 // change let go in another window gives its files back to the window holding
 // them. Words two changes gave back, joined as given, send as written.
 import "../../support/match_media.ts";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ManagedSessionProvider } from "../../../web/ui/session/managed/context.tsx";
+import { fakeHandle } from "../../support/managed_link.ts";
+import type { ManagedRoomsSession } from "../../../web/ui/session/managed/session.ts";
 import { assert, assertEquals } from "../../assert.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
-import { composerWordsPlaced } from "../../../lib/text/controls.ts";
+import {
+	composerWordsAside,
+	composerWordsPlaced,
+	filesFromElsewhere,
+	returnedFilesClose,
+} from "../../../lib/text/controls.ts";
+import { closeFilesNote, readReturned, ReturnedNotice } from "../../../web/ui/composer/ReturnedNotice.tsx";
+import { placeWords } from "../../../web/ui/session/managed/draft_projection.ts";
 import { given } from "../../support/restore_marks.ts";
 import { fixture, store, tick } from "./fixture.ts";
 import { copyArrives, givenBack, takesFiles } from "./give_back.ts";
@@ -90,25 +102,115 @@ Deno.test("files given back leave their notice once the room's copy of their cha
 	}
 });
 
-Deno.test("files that did not come back stop asking for themselves once a send carries files", async () => {
+/** End the change "sent elsewhere" with two files this window no longer
+ * holds, given back into the first box. Answers the notice that asks for them. */
+function lostFiles(f: Fixture): string {
+	takesFiles(f);
+	f.session.effects.end("sent elsewhere", {
+		verdict: "receipt-lost",
+		words: { conversation: f.first.persistId, text: "", files: 2 },
+	});
+	const lost = composerWordsPlaced([{ kind: "uncertain", words: false, files: false, lost: 2 }], false);
+	assertEquals(f.notice(), [lost]);
+	return lost;
+}
+
+Deno.test("files that did not come back stop asking for themselves on the box's next send", async () => {
 	const f = fixture();
 	try {
-		takesFiles(f);
-		f.session.effects.end("sent elsewhere", {
-			verdict: "receipt-lost",
-			words: { conversation: f.first.persistId, text: "", files: 2 },
-		});
-		const lost = composerWordsPlaced([{ kind: "uncertain", words: false, files: false, lost: 2 }], false);
-		assertEquals(f.notice(), [lost]);
+		lostFiles(f);
 		f.executing(() => new Promise(() => {}));
 		f.actions.setDraft("no files yet");
 		f.actions.send();
 		for (let i = 0; i < 3; i++) await tick();
-		assertEquals(f.notice(), [lost], "a send without files leaves them asked for");
-		store.addDraftFiles(f.page.projection, [new File(["bytes"], "again.txt", { type: "text/plain" })]);
+		assertEquals(f.notice(), [], "the send answers them");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("the person closes the note about files that did not come back", () => {
+	const f = fixture();
+	try {
+		lostFiles(f);
+		const draft = store.activeDraft(f.page.projection);
+		const session = fakeHandle<ManagedRoomsSession>({
+			drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ marks: f.marks }),
+		});
+		const markup = renderToStaticMarkup(
+			h(ManagedSessionProvider, { value: session }, h(ReturnedNotice, { id: "first", draft })),
+		);
+		assert(markup.includes(`aria-label="${returnedFilesClose}"`), markup);
+		const read = readReturned(f.marks, "first", f.marks.marks("first"), draft);
+		assert(read != null, "the note says something");
+		closeFilesNote(f.marks, "first", read);
+		assertEquals(f.notice(), [], "closing it answers them");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("files that did not come back stop asking once they reach any box", () => {
+	const f = fixture();
+	const file = new File(["bytes"], "found.txt", { type: "text/plain" });
+	try {
+		lostFiles(f);
+		const row = store.getConv(f.page.projection, f.first.key);
+		assert(row?.type === "room", "the room is open");
+		placeWords(
+			f.page.projection,
+			f.session,
+			row,
+			"a thread",
+			{ text: "", files: [file] },
+			"sent elsewhere",
+			"uncertain",
+		);
+		assertEquals(f.notice(), [], "the box that asked for them");
+		assertEquals(f.notice("a thread").length, 1, "the box they reached names them");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("files this window holds stay named once another window sends their words", async () => {
+	const f = fixture();
+	const file = new File(["bytes"], "kept.txt", { type: "text/plain" });
+	try {
+		const sent = await filesBack(f, file);
+		// Another window sent the change's words, which ends its mark.
+		f.marks.remove("first", sent);
+		assertEquals(
+			[store.activeDraft(f.page.projection).files, f.notice()],
+			[[file], [filesFromElsewhere]],
+			"the files stay, named",
+		);
+		f.executing(() => new Promise(() => {}));
 		f.actions.send();
 		for (let i = 0; i < 3; i++) await tick();
-		assertEquals(f.notice(), [], "files attached again and sent are not asked for");
+		assertEquals(f.notice(), [], "sending them ends the note");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("words that come back during an edit say so on the edit's box, and in full once it ends", () => {
+	const f = fixture();
+	try {
+		const projection = f.page.projection;
+		f.actions.setDraft("my message");
+		const original = store.chatItem(projection, "ada", "caption", true);
+		store.deliver(projection, f.first.key, { ...original, lineId: 7, held: true });
+		store.startChange(projection, original.id, "new caption");
+		givenBack(f, "");
+		assertEquals(f.notice(), [composerWordsAside], "one line on the edit's box");
+		f.actions.cancelChange();
+		const words = composerWordsPlaced([{ kind: "unsent", words: true, files: false, lost: 0 }], true);
+		assertEquals(
+			[store.activeDraft(projection).text, f.notice()],
+			["my message\n\nwords kept", [words]],
+			"the whole line once it ends",
+		);
 	} finally {
 		f.close();
 	}

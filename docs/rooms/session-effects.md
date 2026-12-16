@@ -43,8 +43,9 @@ receipt.
 Concurrent resumes share one sender. A changed request is refused.
 
 `held-effects` lists the operations of the caller's own receipts that replay
-pressure cannot evict: those unresolved, and those committed whose result is
-not adopted yet. It takes no argument and needs only an attached access, so it
+pressure cannot evict: those unresolved, those committed whose result is not
+adopted yet, and those whose change never went out and that the caller has
+not released. It takes no argument and needs only an attached access, so it
 names no status and no other source's receipt. An access whose rights were
 narrowed learns from it only that its own request still holds a place. A
 client uses it to find a request that reached the session after the call that
@@ -55,8 +56,9 @@ sent it ended.
 The session keeps at most <!-- value ../../apps/rooms/rust/application/src/content/session/custody.rs MAX_EFFECTS -->8<!-- /value --> receipts for all its sources.
 A new request takes a place by evicting the oldest receipt with a known
 outcome, or else the oldest unknown one. A receipt that holds a place is never
-evicted: one unresolved, one whose committed result is not adopted yet, or one
-an executor still holds. When no receipt can leave, the request is refused
+evicted: one unresolved, one whose committed result is not adopted yet, one
+whose change never went out and whose source has not released it, or one an
+executor still holds. When no receipt can leave, the request is refused
 with class `receipts-full` before it runs.
 
 Eviction is the only way a receipt leaves. A missing receipt therefore says

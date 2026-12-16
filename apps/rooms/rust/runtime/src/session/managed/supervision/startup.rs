@@ -162,6 +162,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							.err()
 							.map(Error::from)
 							.unwrap_or_else(|| Error::uncertain("Membership was not sent"));
+						// A receipt that never went out keeps its place until its
+						// source gives it up.
+						if self.release(&sent).await?.is_none() {
+							return Ok(());
+						}
 						drop(sent);
 						let occupied = matches!(target, Target::Directory { .. }) && failure.refused_nickname();
 						let advice = failure.admission_retry();

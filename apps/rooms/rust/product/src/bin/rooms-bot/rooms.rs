@@ -450,8 +450,9 @@ pub trait Rooms {
 	/// error.
 	fn holder(&self, operation: &str) -> impl Future<Output = Result<Holder, RoomsError>>;
 	/// The operations of this access's own receipts that still keep a place in
-	/// the session: unresolved ones, and committed ones whose result is not
-	/// kept yet. A read that names no status and changes nothing.
+	/// the session: unresolved ones, committed ones whose result is not kept
+	/// yet, and unreleased ones that never went out. A read that names no
+	/// status and changes nothing.
 	fn held(&self) -> impl Future<Output = Result<Vec<String>, RoomsError>>;
 	/// This member's nickname in `conversation`, which names the lines it
 	/// posts there, or none when the session holds none.

@@ -118,7 +118,8 @@ fn line(receipt: &Receipt) -> Result<EffectReceipt<Plain>, RoomsError> {
 		(Status::Committed, true, _) => (Disposition::Adopted, committed(true)?),
 		(Status::Committed, false, true) => (Disposition::Released, committed(false)?),
 		(Status::Committed, false, false) => (Disposition::Held, committed(true)?),
-		(Status::Unsent, ..) => (Disposition::Held, Outcome::KnownAbsent),
+		(Status::Unsent, _, false) => (Disposition::Held, Outcome::KnownAbsent),
+		(Status::Unsent, _, true) => (Disposition::Released, Outcome::KnownAbsent),
 	};
 	let mut intent = format!("{} {} {}", receipt.base, receipt.conversation, receipt.text);
 	if let Does::Rewrite { line } = &receipt.does {

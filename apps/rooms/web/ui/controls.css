@@ -629,3 +629,8 @@ summary:focus-visible,
 	margin-inline: auto;
 	padding-inline-start: 25px;
 }
+/* A notice the person can close keeps its close mark at the line's end. */
+.returned-notice:has(> button) {
+	grid-template-columns: 1fr auto;
+	align-items: start;
+}

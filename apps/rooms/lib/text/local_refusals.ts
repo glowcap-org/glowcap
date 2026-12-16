@@ -1,7 +1,7 @@
 // Local refusal keys own their sentence and retry advice together.
 import { MAX_ROOM_AUDIENCE } from "../application_data.ts";
 import type { RoomsFailureRetry } from "../error_codes.ts";
-import { recoveryFinish, recoveryLetGoAsk } from "./recovery.ts";
+import { recoveryFinish, recoveryLetGoAsk } from "./recovery_names.ts";
 import {
 	historyReadAgain,
 	historyTitle,

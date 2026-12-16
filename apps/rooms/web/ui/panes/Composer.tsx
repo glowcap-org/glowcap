@@ -49,6 +49,7 @@ import { useOpenModal } from "../modal.ts";
 import { ComposerTools } from "../composer/ComposerTools.tsx";
 import { DraftSpeechButton } from "../composer/DraftSpeechButton.tsx";
 import { useComposerFit } from "../composer/fit.tsx";
+import { useSelectionKeeper } from "../composer/kept_selection.ts";
 import { DraftLinkPreviews } from "./LinkPreviews.tsx";
 import { useComposerReconnect } from "./ComposerReconnect.tsx";
 import { DirectReconnect, useDirectAttempt } from "./DirectReconnectPlaces.tsx";
@@ -185,7 +186,12 @@ export function Composer(
 		if (!listOpen) return;
 		document.getElementById(`complete${scope}-${pick}`)?.scrollIntoView({ block: "nearest" });
 	}, [listOpen, pick]);
-	const syncCaret = (box: HTMLTextAreaElement) => dispatch({ kind: "caret", caret: box.selectionStart ?? 0 });
+	// Words given back never move the person's caret.
+	const selection = useSelectionKeeper(field, draft);
+	const syncCaret = (box: HTMLTextAreaElement) => {
+		selection.note(box);
+		dispatch({ kind: "caret", caret: box.selectionStart ?? 0 });
+	};
 	const accept = (candidate: Candidate) => {
 		if (trigger === null) return;
 		const next = acceptCompletion(draft, trigger, caret, candidate);
@@ -208,13 +214,18 @@ export function Composer(
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going
 	// false. A pause stops it on the signal's own timer.
-	const { edit, typed } = useTypingSignal(
+	const signal = useTypingSignal(
 		conv?.key ?? null,
 		thread == null && composerSpeaks(conv, { enabled, focused, changing, draft }),
 		draft,
 		session.setTyping,
 		setDraft,
 	);
+	const { typed } = signal;
+	const edit = (text: string) => {
+		selection.own(text);
+		signal.edit(text);
+	};
 
 	// Never carry a stray tray across a conversation switch. Arriving at a
 	// conversation on a wide screen also takes the caret, so you can type at once;

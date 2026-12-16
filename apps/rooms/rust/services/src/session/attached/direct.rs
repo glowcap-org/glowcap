@@ -69,8 +69,8 @@ pub enum Opened {
 		opening: String,
 		sent: Sent,
 	},
-	/// This call's `startDirect` committed nothing: it was `Conflict` or
-	/// `Unsent`.
+	/// This call's `startDirect` committed nothing: it was `Conflict`, or
+	/// `Unsent` and its receipt was given back.
 	Unapplied(Sent),
 	/// This call's `startDirect` is `Pending` or `Unknown` and may still
 	/// commit. Introduce again under the same operation and base.

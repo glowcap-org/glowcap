@@ -99,12 +99,21 @@ pub fn awaits_adoption<R: References>(receipt: &EffectReceipt<R>) -> bool {
 		&& matches!(&receipt.outcome, Outcome::Committed { retained, .. } if !retained.is_empty())
 }
 
+/// Whether `receipt` ended without its change going out, known absent or
+/// refused, and its source has not released it. That source may still give
+/// the change's words back, and a receipt that left would read to it as one
+/// another holder released, so the replay window never evicts it.
+pub fn awaits_release<R: References>(receipt: &EffectReceipt<R>) -> bool {
+	receipt.disposition == Disposition::Held
+		&& matches!(receipt.outcome, Outcome::KnownAbsent | Outcome::Refused { .. })
+}
+
 /// Whether `receipt` keeps its place in the replay window, which [`reserve`]
 /// never evicts: an unresolved receipt, whether or not an executor runs it,
-/// or a result awaiting adoption. These are the receipts `held-effects`
-/// lists for their source.
+/// a result awaiting adoption, or a change that never went out awaiting its
+/// release. These are the receipts `held-effects` lists for their source.
 pub fn keeps_place<R: References>(receipt: &EffectReceipt<R>) -> bool {
-	matches!(receipt.outcome, Outcome::Unresolved) || awaits_adoption(receipt)
+	matches!(receipt.outcome, Outcome::Unresolved) || awaits_adoption(receipt) || awaits_release(receipt)
 }
 
 /// Whether `receipt` holds its place in the replay window until its source

@@ -10,7 +10,7 @@ import type { EffectView } from "../../../web/ui/session/managed/model.ts";
 import { type Ended, endedRefusal } from "../../../web/ui/session/managed/effects_link.ts";
 import { actVerdicts, type EndedSaid } from "../../../web/ui/session/managed/open_changes.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { recoveryEnded } from "../../../lib/text/recovery.ts";
+import { recoveryEnded } from "../../../lib/text/recovery_names.ts";
 
 const say = ["held", 1, "say", ["garden", "words kept"]];
 const handled = refusalText(new LocalRefusal("change-elsewhere"));

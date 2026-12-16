@@ -76,14 +76,12 @@ export function composerWords(
 			const marks = session.drafts.marks.marks(id);
 			if (marks.length !== 0) marksOut.set(cleared, marks);
 			// The send carries the words and files given back, so their marks go
-			// with them. A send with files answers every change whose files did
-			// not come back here, and files another window holds stay marked there
-			// until then.
+			// with them, and it answers every change whose files did not come
+			// back here.
 			session.drafts.stage(id, "");
 			const carried = new Set((draft.returned ?? []).map(({ operation }) => operation));
 			for (const mark of marks) {
-				const answered = draft.files.length > 0 && mark.length === 0;
-				if (carried.has(mark.operation) || answered) session.drafts.marks.remove(id, mark.operation);
+				if (carried.has(mark.operation) || mark.length === 0) session.drafts.marks.remove(id, mark.operation);
 			}
 			session.drafts.sync(id);
 		}

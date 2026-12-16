@@ -53,7 +53,8 @@ export interface ReturnedWords {
  * it after a blank line, and their files follow its files. The session keeps
  * the result, and the box shows it once no change to a line is written there.
  * The words are marked as the change `operation`'s, of `kind`, beside any
- * other change's, so the room's copy of it takes them out again. An edit's
+ * other change's, so the room's copy of it takes them out again. Its files
+ * reaching this box stop every other box asking for them. An edit's
  * words (`edit`) take the place of that edit. The marks are what the
  * composer's notice line says, in every tab. */
 export function placeWords(
@@ -81,6 +82,7 @@ export function placeWords(
 	}
 	store.returnFiles(projection, key, operation, words.files);
 	session.drafts.restored(id, { operation, kind, words: words.text, files });
+	if (words.files.length > 0) session.drafts.marks.filesReached(id, operation);
 	takeBackCopied(projection, session, row, thread, operation);
 }
 

@@ -4,7 +4,7 @@ import "../../support/match_media.ts";
 import { fakeHandle, ownerEntry, unread } from "../../support/managed_link.ts";
 import type { ManagedDrafts } from "../../../web/ui/session/managed/drafts.ts";
 import { memoryMarks } from "../../support/restore_marks.ts";
-import { returnedNotice } from "../../../web/ui/composer/ReturnedNotice.tsx";
+import { readReturned } from "../../../web/ui/composer/ReturnedNotice.tsx";
 import { asSent, type Given } from "../../../web/ui/session/managed/restore_marks.ts";
 import type { ManagedTyping } from "../../../web/ui/session/managed/typing.ts";
 import type { ManagedActions } from "../../../web/ui/session/managed/actions.ts";
@@ -168,12 +168,13 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown, m
 		 * box, its own or the thread `thread`'s. */
 		notice: (thread?: string) => {
 			const id = store.draftKey(first.persistId, thread);
-			const said = returnedNotice(
+			const said = readReturned(
 				marks,
 				id,
 				marks.marks(id),
 				store.draftFor(page.projection, store.draftKey(first.key, thread)),
-			);
+				session.drafts.text(id),
+			)?.said;
 			return said == null ? [] : [said];
 		},
 		restores,

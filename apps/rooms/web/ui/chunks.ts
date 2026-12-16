@@ -33,10 +33,10 @@ export function loadSettingsSession() {
 	return import("./settings/Session.tsx").then((module) => ({ default: module.SessionSettings }));
 }
 
-/** The unfinished-changes card, which loads with the Session panel that
- * also shows it, once the notice offers it. */
+/** What the unfinished-changes card lists, which loads with the Session panel
+ * that shows it too, once the notice offers it. */
 export function loadSessionRecovery() {
-	return import("./settings/Session.tsx").then((module) => ({ default: module.SessionRecoveryModal }));
+	return import("./settings/Session.tsx").then((module) => ({ default: module.SessionRecoveryList }));
 }
 
 /** The conversation card's body, which loads inside its open dialog. */
