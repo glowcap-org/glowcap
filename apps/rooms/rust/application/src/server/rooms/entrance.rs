@@ -115,15 +115,19 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 
 	/// Whether `entrance` still answers `connection`. A member seated with
 	/// this entrance's kind passes a gate that is no longer offered, so the
-	/// room does not eject them. A seat of another kind does not pass, and a
-	/// spent invitation answers nobody.
+	/// room does not eject them. A seat of another kind does not pass. A
+	/// spent invitation answers only the seat it admitted.
 	pub fn gate_open(&self, connection: C, entrance: &Entrance, authority: &Authority) -> bool {
 		self.offered(entrance, authority)
-			|| (!matches!(entrance.gate, Gate::Invitation(_))
-				&& self.rooms.get(&entrance.room).is_some_and(|room| {
-					room.member_of(connection)
-						.is_some_and(|member| member.kind == entrance.kind)
-				}))
+			|| self.rooms.get(&entrance.room).is_some_and(|room| {
+				room.member_of(connection).is_some_and(|member| {
+					member.kind == entrance.kind
+						&& match &entrance.gate {
+							Gate::Invitation(key) => member.admitted == Some(*key),
+							_ => true,
+						}
+				})
+			})
 	}
 
 	pub(super) fn register_room(&mut self, room: Room<C, R>) -> Result<(), Refusal> {

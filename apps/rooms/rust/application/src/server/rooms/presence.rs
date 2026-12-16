@@ -240,6 +240,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some(token) = line.kept {
 			self.kept_lines.remove(&token);
 		}
+		if let (Some(author), Some(operation)) = (line.shown.author, line.named.as_deref())
+			&& let Some(names) = self.named.get_mut(&author)
+		{
+			names.remove(operation);
+			if names.is_empty() {
+				self.named.remove(&author);
+			}
+		}
 		if let Some(room) = self.rooms.get_mut(&line.room) {
 			room.lines.remove(&key);
 		}

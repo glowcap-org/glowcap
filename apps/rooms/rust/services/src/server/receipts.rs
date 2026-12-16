@@ -102,6 +102,19 @@ impl<'a> Post<'a> {
 			.rooms
 			.require_participant(self.room, self.membership)
 			.map_err(seat::refusal)?;
+		// A name the room already answered for makes no second line. The
+		// first line's capability and notification are the answer again.
+		if let Some((caller, operation)) = correlation
+			&& let Some((line, effects)) = state.rooms.repeated(self.room, self.membership, caller, operation)
+		{
+			key.set(Some(line));
+			let actor = self
+				.session
+				.spawn_owned(lines::line(self.shared.clone(), key))
+				.map_err(|e| e.to_string())?;
+			state.apply_rooms(effects);
+			return lines::posted_reply(state, line, actor);
+		}
 		let act_bytes = carried
 			.act
 			.as_ref()
@@ -114,7 +127,7 @@ impl<'a> Post<'a> {
 		let line = history::mutate(state, |rooms| {
 			let (line, mut mutation) = say(rooms, text, carried, delivery)?;
 			if let Some((caller, operation)) = correlation {
-				rooms.correlate(self.room, self.membership, caller, operation, &mut mutation);
+				rooms.correlate(self.room, self.membership, caller, operation, line, &mut mutation);
 			}
 			Ok((line, mutation))
 		})?;

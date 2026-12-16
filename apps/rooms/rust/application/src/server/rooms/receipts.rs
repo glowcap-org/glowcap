@@ -14,15 +14,18 @@ pub(super) struct Retained {
 	pub normalized: bool,
 }
 impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
-	/// Add correlation to exactly the posting subscriber's existing notification.
-	/// The operation string is bounded by OperationId and lives only with that
-	/// one queued event. Everyone else shares the ordinary line representation.
+	/// Name the line a post just made and add the name to exactly the posting
+	/// subscriber's existing notification. The operation string is bounded by
+	/// OperationId. It lives with that one queued event and with the line's
+	/// row, where `repeated` finds it. Everyone else shares the ordinary line
+	/// representation.
 	pub fn correlate(
-		&self,
+		&mut self,
 		room: &RoomKey,
 		membership: MembershipKey,
 		caller: C,
 		operation: &str,
+		line: super::LineKey,
 		mutation: &mut super::Mutation<C, R>,
 	) where
 		R: PartialEq,
@@ -32,6 +35,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		};
 		if member.connection != caller || !crate::room::correlation::valid(operation) {
 			return;
+		}
+		// A name belongs to the first line it named, and a line has one name.
+		if let Some(row) = self.lines.get_mut(&line)
+			&& row.named.is_none()
+			&& let alloc::collections::btree_map::Entry::Vacant(name) =
+				self.named.entry(member.author).or_default().entry(operation.into())
+		{
+			name.insert(line);
+			row.named = Some(operation.into());
 		}
 		for tell in &mut mutation.effects.tells {
 			if tell.connection != caller || tell.inbox != member.inbox {
@@ -47,6 +59,39 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				break;
 			}
 		}
+	}
+	/// The line `membership`'s author already made under `operation`, with the
+	/// notification its post would have queued. A named post asks this first:
+	/// the room answers a repeated name with the line it made the first time
+	/// and changes nothing. The author is the seat's own, so a peer the server
+	/// proved is answered across a reconnect, and a connection that proved no
+	/// peer only within its seat. A line that was taken back or left the
+	/// window holds no name, and a post under its name is a new line.
+	pub fn repeated(
+		&self,
+		room: &RoomKey,
+		membership: MembershipKey,
+		caller: C,
+		operation: &str,
+	) -> Option<(super::LineKey, Effects<C, R>)> {
+		let member = self.rooms.get(room)?.member(membership)?;
+		if member.connection != caller {
+			return None;
+		}
+		let key = *self.named.get(&member.author)?.get(operation)?;
+		let row = self.lines.get(&key).filter(|row| &row.room == room)?;
+		let mut effects = Effects::default();
+		effects.tell(
+			caller,
+			member.inbox.clone(),
+			Notice::CorrelatedLine {
+				operation: operation.into(),
+				line: row.shown.clone(),
+				marker: Some((ChangeKind::Said, row.line.id())),
+				files: row.line.files().iter().map(|file| file.blob()).collect(),
+			},
+		);
+		Some((key, effects))
 	}
 	/// A refusal completes only the calling subscriber's retained request.
 	/// Delegated callers cannot discard another connection's pending text.

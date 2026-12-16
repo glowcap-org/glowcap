@@ -193,11 +193,22 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			Ok(files) => files,
 			Err(error) => return Err(refuse(Refusal::plain(error))),
 		};
-		if let Gate::Invitation(key) = &entrance.gate {
+		let admitted = match &entrance.gate {
+			Gate::Invitation(key) => Some(*key),
+			_ => None,
+		};
+		// The seat this invitation admitted is joining again, which happens
+		// when the answer to its first join never arrived. That is the same
+		// admission, so nothing more is taken.
+		let returning = admitted.is_some()
+			&& room
+				.member_of(connection)
+				.is_some_and(|member| member.admitted == admitted);
+		if let Some(key) = admitted.filter(|_| !returning) {
 			// The gate check above found this invitation open in this turn, and
 			// nothing since ends it, so its one admission is taken here.
-			let admitted = self.invitations.get_mut(key).map(|row| row.admission.admit());
-			debug_assert!(matches!(admitted, Some(Ok(()))), "an open invitation admits");
+			let taken = self.invitations.get_mut(&key).map(|row| row.admission.admit());
+			debug_assert!(matches!(taken, Some(Ok(()))), "an open invitation admits");
 		}
 		let mut effects = Effects::default();
 		let key = MembershipKey(self.next_id());
@@ -228,6 +239,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			inbox: inbox.clone(),
 			connection,
 			kind: entrance.kind,
+			admitted,
 			away: String::new(),
 			profile: None,
 			typing_until: core::cell::Cell::new(0),
