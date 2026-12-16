@@ -7,7 +7,6 @@ use super::*;
 use std::sync::Arc;
 use std::time::Duration;
 
-const BUDGET: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 
 /// A store whose first lifetime is confirmed and closed, so the next
@@ -55,7 +54,7 @@ async fn pending<T>(future: std::pin::Pin<&mut impl std::future::Future<Output =
 async fn a_committed_write_does_not_confirm_a_restarted_lifetime() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(BUDGET, async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let gate = Arc::new(Gate::default());
 				let _opened = gate.opened_on_drop();
 				let Restarted {
@@ -121,7 +120,7 @@ async fn a_committed_write_does_not_confirm_a_restarted_lifetime() {
 async fn a_host_closing_settles_a_start_live_waiting_on_storage() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(BUDGET, async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let gate = Arc::new(Gate::default());
 				let _opened = gate.opened_on_drop();
 				let Restarted {
@@ -166,7 +165,7 @@ async fn a_host_closing_settles_a_start_live_waiting_on_storage() {
 async fn dropping_start_live_leaves_startup_to_finish() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(BUDGET, async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let gate = Arc::new(Gate::default());
 				let _opened = gate.opened_on_drop();
 				let Restarted {

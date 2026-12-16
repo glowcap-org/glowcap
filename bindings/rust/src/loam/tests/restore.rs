@@ -10,7 +10,7 @@ use std::time::Duration;
 async fn a_cold_restore_waits_for_a_commit_in_flight() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(Duration::from_secs(10), async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let gate = Arc::new(Gate::default());
 				let _opened = gate.opened_on_drop();
 				let policy = dependencies::descriptor();

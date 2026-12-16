@@ -2,15 +2,30 @@
 //! so the scenarios that reopen or restart a store do not run over it.
 use super::*;
 
-#[cfg(feature = "tcp")]
-#[tokio::test]
-async fn lmdb_create_share_edit_restart_and_cold_reopen() {
-	create_share_edit_restart_and_cold_reopen(lmdb_engine).await;
+/// One module per durable lifecycle subject, holding its `lmdb` and `sqlite`
+/// tests.
+macro_rules! durable_subjects {
+	($($subject:ident)+) => {$(
+		#[cfg(feature = "tcp")]
+		mod $subject {
+			use super::*;
+			#[tokio::test]
+			async fn lmdb() {
+				lifecycle::$subject(lmdb_engine).await;
+			}
+			#[tokio::test]
+			async fn sqlite() {
+				lifecycle::$subject(sqlite_engine).await;
+			}
+		}
+	)+};
 }
-#[cfg(feature = "tcp")]
-#[tokio::test]
-async fn sqlite_create_share_edit_restart_and_cold_reopen() {
-	create_share_edit_restart_and_cold_reopen(sqlite_engine).await;
+durable_subjects! {
+	create_share_edit_restart_and_cold_reopen
+	fields_survive_restart_and_live_references_expire
+	issued_access_inventory_survives_restart
+	managed_children_survive_restart
+	persisted_descriptor_binds_requests_after_restart
 }
 #[tokio::test]
 async fn lmdb_refused_registration_and_host_close_release_callback_custody() {

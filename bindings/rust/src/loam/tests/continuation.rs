@@ -4,7 +4,7 @@ use super::*;
 async fn receipt_continuations_own_confirmation_and_private_results<E: Engine>(engine: EngineFn<E>) {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(std::time::Duration::from_secs(5), async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let directory = Directory::new();
 				let mut store = Store::open(
 					engine(&directory.0, OpenMode::Create, 8 * 1024 * 1024),
@@ -58,7 +58,7 @@ async fn receipt_continuations_own_confirmation_and_private_results<E: Engine>(e
 async fn executor_abandonment_retires_unconsumed_confirmation<E: Engine>(engine: EngineFn<E>) {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			tokio::time::timeout(std::time::Duration::from_secs(5), async {
+			tokio::time::timeout(CAPTP_BUDGET, async {
 				let directory = Directory::new();
 				let mut store = Store::open(
 					engine(&directory.0, OpenMode::Create, 8 * 1024 * 1024),
