@@ -16,9 +16,14 @@ import sys
 import time
 from pathlib import Path
 
+# Deadline for one environment query. It guards against a hung tool, so it is
+# long: `git status` walks the worktree while the build graph compiles beside
+# it, and on a loaded runner that walk has taken more than 10 seconds.
+COMMAND_DEADLINE_SECONDS = 60
+
 
 def command(*args):
-    return subprocess.check_output(args, text=True, timeout=10).strip()
+    return subprocess.check_output(args, text=True, timeout=COMMAND_DEADLINE_SECONDS).strip()
 
 
 def cpu_details(text):
