@@ -86,6 +86,19 @@ pub(super) async fn run(
 		workspace.held_effects().await
 	);
 	let sent = platform.expired_waits.get();
+	// The session's own requests are answered before time passes, as they are
+	// within moments. A request still in flight would end unanswered.
+	assert!(
+		environment::within(5_000, async {
+			while platform.clock_requests.get() > 0 {
+				environment::yield_turn().await;
+			}
+		})
+		.await
+		.is_some(),
+		"{} requests stay in flight",
+		platform.clock_requests.get()
+	);
 	clock.send_replace(600_000);
 	assert!(
 		environment::stays_still(|| platform.expired_waits.get() != sent).await,
