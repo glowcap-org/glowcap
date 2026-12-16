@@ -25,7 +25,8 @@ fn invitations_admit_one_claimant_and_end_with_their_minter() {
 			.reason(),
 		"invitation-ended: this room invitation was claimed already"
 	);
-	// The same receipt claims again after a lost answer; one seat is admitted.
+	// The same receipt claims again after a lost answer, and one seat is
+	// admitted.
 	let again = world.rooms.claim_invitation(invitation, receipt).unwrap();
 	let seated = world.join(2, &again, "Bob");
 	assert_eq!(seated.kind, MembershipKind::Observer);
@@ -35,6 +36,7 @@ fn invitations_admit_one_claimant_and_end_with_their_minter() {
 			3,
 			&claimed,
 			"Carol",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"i",
 			None,
 			"s",
@@ -47,6 +49,14 @@ fn invitations_admit_one_claimant_and_end_with_their_minter() {
 		.unwrap_err();
 	// A spent invitation says so, with its catalog's next step.
 	assert_eq!(refused.refusal.code, Some(FailureCode::InvitationEnded));
+}
+
+#[test]
+fn an_invitation_ends_with_its_minter() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "Secret", RoomPolicy::Private);
+	let alice = world.join(1, &entrance, "Alice").membership;
+	let receipt = "0123456789abcdef0123456789abcdef";
 	// The minter leaving retires what it let in.
 	let other = world
 		.rooms

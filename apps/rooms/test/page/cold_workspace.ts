@@ -4,6 +4,7 @@ import type { Browser, Page } from "playwright";
 import { joinAs, ROOM } from "../support/join.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
+import { failureSaid } from "../../lib/text/failure.ts";
 import { refuseDatabaseEnumeration } from "./workspace_inventory.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { until } from "../support/wait.ts";
@@ -36,7 +37,7 @@ export async function proveColdWorkspace(browser: Browser, port: number): Promis
 		await other.goto(origin);
 		await other.locator("#savedWorkspaceFailure").waitFor();
 		const refusal = await other.locator("#savedWorkspaceFailure").innerText();
-		if (!refusal.includes("already open in another tab") || !refusal.includes("Close its other tab")) {
+		if (!refusal.includes(failureSaid("workspace-already-open"))) {
 			fail("workspace contention did not explain how to resume in this tab");
 		}
 		if (await other.locator("#line").count()) fail("two pages opened the same local workspace");

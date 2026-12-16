@@ -380,6 +380,10 @@
                    (message from text (string=? from ROOM-SENDER)
                             (and has-text? (read-presence from text rest))))]))
 
+;; How many joins this process has sent. Each join's token is its count, so
+;; no two joins on a connection share one.
+(define join-count 0)
+
 (define (room-subscribe d the-room nick)
   (define c (directory-session d))
   (define queue (make-mailbox))
@@ -392,11 +396,13 @@
           (unless (eq? method NOTIFY) (error 'inbox "object has no method: ~a" method))
           (inbox-notify! queue ended-box args)
           (void)))))
-  ;; Subscribe, handing the room our inbox. The room answers the generated
-  ;; `SUBSCRIBE-ANSWER-FIELDS`, the membership seat with its kind and the
-  ;; subject facet; the welcome and roster arrive as our first `notify`, not as
-  ;; part of that answer.
-  (define answer (session-send c the-room SUBSCRIBE nick inbox))
+  ;; Subscribe, handing the room our inbox and a token that names this join.
+  ;; The room answers the generated `SUBSCRIBE-ANSWER-FIELDS`, the membership
+  ;; seat with its kind and the subject facet; the welcome and roster arrive as
+  ;; our first `notify`, not as part of that answer.
+  (set! join-count (add1 join-count))
+  (define answer
+    (session-send c the-room SUBSCRIBE nick inbox (format "join-~a" join-count)))
   (unless (fields-fit? SUBSCRIBE-ANSWER-FIELDS answer)
     (error 'room-subscribe "the room answered subscribe without one membership capability"))
   (define seat (list-ref answer (field-at SUBSCRIBE-ANSWER-FIELDS "seat")))

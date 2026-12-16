@@ -80,6 +80,76 @@ for (const timing of ["before failure", "after failure"] as const) {
 	});
 }
 
+// A directory a stopped opening added is left, even when its add commits
+// after the stop, so it never shows up after the person stopped reaching it.
+for (const timing of ["before commit", "after commit"] as const) {
+	Deno.test(`a stopped opening leaves the directory it added: ${timing}`, async () => {
+		const current = snapshot();
+		const submitted = deferred<void>(), release = deferred<void>(), left = deferred<void>();
+		const sent: string[] = [];
+		const session = viewer({
+			snapshot: () => Promise.resolve(current),
+			prepareDirectory: (id: string) =>
+				Promise.resolve({
+					submit: async () => {
+						submitted.resolve();
+						await release.promise;
+						current.intent.directories.push({
+							id,
+							access: "access",
+							home: false,
+							nick: "ada",
+							nickAllocation: "exact",
+							standing: null,
+						});
+						return { status: "committed" };
+					},
+					free() {},
+				}),
+			prepareCommand: (id: string, revision: string, name: string, args: string[]) => {
+				sent.push(name);
+				return Promise.resolve({
+					originalIntent: () => [id, Number(revision), name, args],
+					submit: () => Promise.resolve({ status: "committed" }),
+					status: () => Promise.resolve("committed"),
+					free() {},
+				});
+			},
+		});
+		session.completeResult = (operation) => {
+			const args = operation.request.originalIntent()[3];
+			current.intent.directories = current.intent.directories.filter((row) => row.id !== args[0]);
+			session.finish(operation);
+			left.resolve();
+			return Promise.resolve();
+		};
+		const cancel = new AbortController();
+		try {
+			const opening = new ConversationOpening(session, () => {}, cancel.signal);
+			const added = Promise.allSettled([
+				session.actions.directory(
+					"dir",
+					"route",
+					{ kind: "exact", name: "ada" },
+					false,
+					opening.signal,
+					opening,
+				),
+			]);
+			await submitted.promise;
+			if (timing === "before commit") cancel.abort();
+			release.resolve();
+			await added;
+			if (timing === "after commit") cancel.abort();
+			await left.promise;
+			assertEquals(sent, ["leaveDirectory"], "the stop leaves the directory once");
+			assertEquals(current.intent.directories, []);
+		} finally {
+			await session.close();
+		}
+	});
+}
+
 Deno.test("automatic cancellation recovery stops after a refusal and retains the exact failure", async () => {
 	let submissions = 0;
 	const session = viewer({

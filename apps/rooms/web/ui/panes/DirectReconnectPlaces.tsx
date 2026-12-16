@@ -6,20 +6,20 @@
 // who meant to write is already looking. Both read one attempt from
 // the closed conversation, so a press in either place shows as waiting in
 // both, and its refusal is said in both: at the top, and on the composer's
-// status line.
+// status line. An opening the session reports retrying is busy on every page.
 //
 // The presses are drawn by a chunk of their own (`DirectReconnect.tsx`) that
 // loads once a direct conversation is shown and draws nothing until then. Each
 // place stays mounted while the line is open, so the press is already there
 // when it closes. The attempt reaches the chunk as a prop, so
 // the chunk shares no code with the session shell but what other chunks share.
-import { lazy, type ReactNode, Suspense } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo } from "react";
 import { directReconnectPart } from "../../../lib/text/conversation.ts";
 import { loadDirectReconnect } from "../chunks.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsProjection } from "../hooks.ts";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { put } from "../store/convs.ts";
-import type { Conv } from "../conversation.ts";
+import type { Conv, DmConv } from "../conversation.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { actionRefusal } from "../error_text.ts";
 
@@ -39,22 +39,30 @@ export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 	const projection = useRoomsProjection();
 	const key = conv?.key;
 	const attempt = conv?.type === "dm" ? conv.reconnectAttempt : undefined;
+	const retrying = useRoomsState((state) => conv?.type === "dm" && state.membershipBusy.has(conv.persistId));
+	// Every wait this press began, stopped when the press goes away.
+	const stops = useMemo(() => new AbortController(), []);
+	useEffect(() => () => stops.abort(), [stops]);
+	const shown = attempt ?? IDLE;
 	return {
-		...(attempt ?? IDLE),
+		busy: shown.busy || retrying,
+		why: shown.why,
 		reconnect: () => {
 			if (key == null) return;
 			const row = projection.get().convs.get(key);
 			const offered = row?.type === "dm" && (row.line === "closed" || row.openingUncertain === true);
 			if (!offered || row.reconnectAttempt?.busy) return;
-			const pending = { busy: true, why: "" };
-			// A retried opening stays busy until the membership report changes,
-			// which clears the press (`membershipStatus`).
-			const retried = row.openingUncertain === true;
+			if (projection.get().membershipBusy.has(row.persistId)) return;
+			const pending: DmConv["reconnectAttempt"] = row.openingUncertain === true
+				? { busy: true, why: "", opening: true }
+				: { busy: true, why: "" };
+			// The press is busy until the session answers. A retried opening is
+			// answered by the membership report that settles it, which the line
+			// already shows when the press settles.
 			put(projection, { ...row, reconnectAttempt: pending });
-			void actionRefusal(() => session.recoverDm(key)).then((why) => {
+			void actionRefusal(() => session.recoverDm(key, stops.signal)).then((why) => {
 				const current = projection.get().convs.get(key);
 				if (current?.type !== "dm" || current.reconnectAttempt !== pending) return;
-				if (retried && why === "") return;
 				put(projection, { ...current, reconnectAttempt: why === "" ? undefined : { busy: false, why } });
 			});
 		},

@@ -77,8 +77,8 @@ export const REGISTER = "register";
 export const INTRODUCE = "introduce";
 export const MEMBER_REGISTRATION = "memberRegistration";
 export const SUBSCRIBE = "subscribe";
-export const POST = "post";
 export const LEAVE = "leave";
+export const POST = "post";
 export const TYPING = "typing";
 export const AWAY = "away";
 export const SET_PROFILE = "setProfile";
@@ -95,6 +95,12 @@ export const MEMBERSHIP_VERBS: readonly Verb[] = [
 	{ name: "away", replies: true },
 	{ name: "setProfile", replies: true },
 	{ name: "roomMembers", replies: true },
+];
+
+/** The room entrance's verbs and whether the room answers each. */
+export const ENTRANCE_VERBS: readonly Verb[] = [
+	{ name: "subscribe", replies: true },
+	{ name: "leave", replies: true },
 ];
 
 export const MEMBERSHIP_KINDS: readonly string[] = ["observer", "participant"];
@@ -142,6 +148,18 @@ export const WATCH_SNAPSHOT_FIELDS: readonly Field[] = [
 export const REGISTRATION_ROW_FIELDS: readonly Field[] = [
 	{ name: "name", type: "text", nullable: false, values: [] },
 	{ name: "registrationId", type: "registration-id", nullable: false, values: [] },
+];
+
+/** What subscribe takes: the member's name, the inbox the room calls, and a join token the client chooses, unique to this join attempt. A Rooms room also takes a name voucher after them. */
+export const SUBSCRIBE_ARGS: readonly Field[] = [
+	{ name: "name", type: "member-name", nullable: false, values: [] },
+	{ name: "inbox", type: "reference", nullable: false, values: [] },
+	{ name: "join", type: "text", nullable: false, values: [] },
+];
+
+/** What the entrance's leave takes: the join token of the join whose seat it ends. The room ends that seat only while the token is still its own, and refuses with not-room-member otherwise. */
+export const ENTRANCE_LEAVE_ARGS: readonly Field[] = [
+	{ name: "join", type: "text", nullable: false, values: [] },
 ];
 
 /** What subscribe answers. */

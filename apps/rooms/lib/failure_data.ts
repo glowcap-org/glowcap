@@ -301,8 +301,8 @@ export const ROOMS_FAILURES = {
 		subject: "workspace",
 		retry: "after-state-change",
 		reach: false,
-		summary: "This workspace is already open in another tab.",
-		action: "Close its other tab, then choose Resume workspace.",
+		summary: "This workspace is already open somewhere else, such as another tab or window.",
+		action: "Close it there, then choose Resume workspace.",
 	},
 	"room-retired": {
 		subject: "room",

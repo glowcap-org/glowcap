@@ -141,7 +141,9 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				}
 				Requirement::new(&[ObserveWorkspace.key()], &[])
 			}
-			"retry-membership" => membership_retry::requirement(input),
+			"retry-membership" | "membership-changed" | "retry-leave" | "dismiss-leave" => {
+				membership_retry::requirement(input)
+			}
 			"check-discovery" | "discovery-selected" => discovery::admission_requirement(input),
 			"archive-reader"
 			| "history-reader"
@@ -411,7 +413,16 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			return Ok(Argument::Void);
 		}
 		if input.verb == "retry-membership" {
-			return membership_retry::invoke(&owner.discovery_refresh, input);
+			return membership_retry::invoke(&owner, super::watching::Asked::Retry, input);
+		}
+		if input.verb == "membership-changed" {
+			return membership_retry::invoke(&owner, super::watching::Asked::Change, input);
+		}
+		if input.verb == "retry-leave" {
+			return membership_retry::invoke(&owner, super::watching::Asked::RetryLeave, input);
+		}
+		if input.verb == "dismiss-leave" {
+			return membership_retry::invoke(&owner, super::watching::Asked::DismissLeave, input);
 		}
 		if input.verb == "check-discovery" {
 			return discovery::admit(call, input);

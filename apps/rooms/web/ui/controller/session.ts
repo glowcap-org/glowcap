@@ -49,6 +49,13 @@ export interface RoomsDirectoryController {
 	declineInvite(id: string): Promise<void>;
 	leaveRoom(key: string): Promise<void>;
 	leaveDirectory(dir: DirId): Promise<void>;
+	/** Try failed leave `id` again, under the leave's own id. Settles on the
+	 * report that answers it, with the refusal, or the empty string once it
+	 * left. */
+	retryLeave(id: string): Promise<string>;
+	/** Give up failed leave `id`, so the session sends it no more. Settles on
+	 * the report that answers it, with the refusal, or the empty string. */
+	dismissLeave(id: string): Promise<string>;
 	openConv(key: string): Promise<void>;
 	closeDm(conv: DmConv): Promise<void>;
 	endConv(): Promise<void>;
@@ -76,8 +83,9 @@ export interface RoomsConversationController {
 	/** Settles when the conversation opens. Its failure has already been told. */
 	startDm(who: string): Promise<void>;
 	/** Reconnect to the exact peer registration. An empty string is success,
-	 * or the page asking for a server. */
-	recoverDm(key: string): Promise<string>;
+	 * or the page asking for a server. Aborting `signal` stops the wait and
+	 * leaves the reconnect running. */
+	recoverDm(key: string, signal?: AbortSignal): Promise<string>;
 	retry(key: string, id: number): void;
 	withdraw(key: string, id: number): void;
 	mention(who: string, thread?: string, conversation?: string): void;
@@ -135,8 +143,9 @@ export interface RoomsRoomController {
 	dropRoomModerator(key: string, token: string): Promise<string>;
 	createRoomLink(key: string): Promise<string>;
 	/** Explicitly recover a room whose exact authority retired. A public room
-	 * retries by name. A held room supplies a current exact link. */
-	recoverRoom(key: string, link?: string): Promise<string>;
+	 * retries by name. A held room supplies a current exact link. Aborting
+	 * `signal` stops the wait and leaves the join running. */
+	recoverRoom(key: string, link?: string, signal?: AbortSignal): Promise<string>;
 	/** Ask a member out. Resolves with the refusal, or "" once asked. */
 	askRoomMemberOut(key: string, name: string): Promise<string>;
 }

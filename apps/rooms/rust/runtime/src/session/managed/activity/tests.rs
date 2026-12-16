@@ -77,3 +77,57 @@ async fn a_search_by_id_is_exact_after_the_front_has_been_popped() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn a_replaced_membership_report_leaves_no_gap_for_a_reader() {
+	rooms_testing::local_set::run(async {
+		let host = glowcap::Host::from_seed([225; 32]).unwrap();
+		let source = host.spawn(|_, _| Ok(glowcap::Argument::Void)).unwrap();
+		let activity = Rc::new(Activity::new(host.clone(), Fixed(Some(1))));
+		let archive = custody::FieldKey::new(NonZeroU64::new(1).unwrap(), NonZeroU64::new(1).unwrap());
+		let weak = Rc::downgrade(&activity);
+		let read = |cursor| reader::receive(&weak, &host, Fixed(Some(1)), cursor, false);
+		// Each event here is the session's own, which every reader may read.
+		let event = |source: &Ref| {
+			activity.archive_ended(source.clone(), archive).unwrap();
+			activity.entries.borrow_mut().back_mut().unwrap().event = Rc::new(Event {
+				data: String::new(),
+				history: History::None.into(),
+				origin: Origin::Session { source: source.clone() },
+				files: Vec::new(),
+				incoming: None,
+				line: None,
+				charge: None,
+			});
+		};
+		activity.report_membership(serde_json::json!({"ready": 0}), source.clone());
+		let first = read(0).await.unwrap();
+		assert_eq!(first.cursor, 1, "the reader reads the first report");
+		// The next report takes id 2 and an event id 3, then a third report
+		// replaces the second under id 4, so no entry ever holds id 2.
+		activity.report_membership(serde_json::json!({"ready": 1}), source.clone());
+		event(&source);
+		activity.report_membership(serde_json::json!({"ready": 2}), source.clone());
+		let next = read(first.cursor).await.unwrap();
+		assert!(
+			!next.gap,
+			"an id a replaced report took is not an event this reader missed"
+		);
+		assert_eq!(next.cursor, 3, "the reader goes on to the event");
+		let report = read(next.cursor).await.unwrap();
+		assert_eq!((report.cursor, report.gap), (4, false), "then to the newest report");
+		// An event that leaves the front before a reader reads it is a gap.
+		event(&source);
+		let evicted = activity.entries.borrow_mut().pop_front().map(|entry| entry.id);
+		activity.evicted.set(evicted.unwrap());
+		let missed = read(next.cursor - 1).await.unwrap();
+		assert_eq!(
+			(missed.cursor, missed.gap),
+			(3, true),
+			"a reader behind an evicted event meets a gap before any later report"
+		);
+		let after = read(missed.cursor).await.unwrap();
+		assert_eq!((after.cursor, after.gap), (4, false), "and reads the report after it");
+	})
+	.await;
+}

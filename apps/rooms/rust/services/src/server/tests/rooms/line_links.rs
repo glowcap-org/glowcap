@@ -340,7 +340,7 @@ async fn raw_seat(client: &Client<HostPlatform>, entrance: &glowcap::Ref, nick: 
 		.send(
 			entrance,
 			rooms_application::room::membership::SUBSCRIBE,
-			&[nick.into(), inbox.into()],
+			&[nick.into(), inbox.into(), "join".into()],
 		)
 		.await
 		.unwrap();

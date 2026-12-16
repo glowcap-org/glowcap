@@ -69,17 +69,17 @@ async fn explicit_retry_does_not_restart_ready_pending_or_retiring_workers() {
 							introduction: None,
 							source: custody::FieldKey::new(field, field),
 						},
+						place: Place::Directory {
+							directory: String::new(),
+						},
 						worker: Worker::Running(membership),
 					},
 				);
 			}
 			tokio::task::yield_now().await;
 			if person {
-				for (index, id) in ["ready", "failed", "pending", "retiring", "absent"]
-					.into_iter()
-					.enumerate()
-				{
-					assert_eq!(memberships.retry(id), index == 1, "{id}");
+				for id in ["ready", "failed", "pending", "retiring", "absent"] {
+					memberships.retry(id);
 				}
 			} else {
 				memberships.retry_failed();

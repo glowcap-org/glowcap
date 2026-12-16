@@ -11,14 +11,12 @@ import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publicati
 import { sameName } from "../../../lib/limits.ts";
 import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../limits.ts";
 import type { PageProjection } from "./projection.ts";
-import { REGISTRATION_UNCERTAIN } from "../../../lib/failure_data.ts";
-import { failureSaid } from "../../../lib/text/failure.ts";
 
 /** Whether `dir`'s registration ended with an unknown outcome and waits for
  * the person's Retry connection. The membership report marks it so
  * (`membershipStatus`). */
-export function directoryRegistrationUncertain(dir: DirView): boolean {
-	return dir.session === "disconnected" && dir.statusText === failureSaid(REGISTRATION_UNCERTAIN);
+export function directoryRegistrationUncertain(dir: Pick<DirView, "session" | "registrationUncertain">): boolean {
+	return dir.session === "disconnected" && dir.registrationUncertain === true;
 }
 /** Replace one directory's view, leaving every other directory alone. A patch
  * that changes no field writes nothing, so a snapshot that restates what the
@@ -108,7 +106,12 @@ function liveRoomKey(name: string): string {
 }
 
 export function liveRoom(projection: PageProjection, dir: DirId, name: string): RoomInfo | null {
-	return projection.get().dirs.get(dir)?.liveRooms.get(liveRoomKey(name)) ?? null;
+	return listedRoom(projection.get().dirs.get(dir), name);
+}
+
+/** The room named `name` in the listing `view` holds, or null. */
+export function listedRoom(view: Pick<DirView, "liveRooms"> | undefined, name: string): RoomInfo | null {
+	return view?.liveRooms.get(liveRoomKey(name)) ?? null;
 }
 
 /** Where one exact bridged publication's channel lives, or null for every
@@ -197,5 +200,6 @@ export function resetDirectoryDiscovery(
 	patchDir(projection, dir, {
 		liveRooms: sameRows(held.liveRooms, liveRooms) ? held.liveRooms : liveRooms,
 		dmablePeers: sameRows(held.dmablePeers, dmablePeers) ? held.dmablePeers : dmablePeers,
+		listingRead: true,
 	});
 }

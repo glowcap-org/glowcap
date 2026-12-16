@@ -34,6 +34,16 @@ export const recoveryLinkRevoked =
 	"The saved link was revoked. Rejoining by name may reach a different room that uses the name now.";
 export const recoveryPublicRetry = "Retry joining this public room by name.";
 export const recoveryLinkLabel = "Current room link";
+export const recoveryNewInvitationArrives = "A new invitation appears in your room list, where you can take it up.";
+export const recoveryInvitationEndedListed =
+	"This invitation was already used or has ended. The room is listed in its directory, so Rejoin by name enters it again.";
+export const recoveryInvitationEndedUnheard =
+	"This invitation was already used or has ended. Waiting for the directory to say whether it lists this room.";
+/** A spent invitation whose room's directory is disconnected, so its listing
+ * cannot say whether the room is listed until it connects again. */
+export function recoveryInvitationEndedAway(directory: string): string {
+	return `This invitation was already used or has ended. Rooms can tell whether ${directory} lists this room once it connects again.`;
+}
 
 /** Saving, and how it can fail. */
 export const settingsConnectionRefused = "Rooms couldn't save the connection choice. Try again in a moment.";

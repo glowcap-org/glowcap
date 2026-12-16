@@ -1,6 +1,7 @@
 //! One session-owned event journal for local and attached consumers. Retained
 //! callback origins reauthorize queued data. Tokens never reconstruct authority.
 mod archive;
+mod membership;
 mod origin;
 mod outgoing;
 mod projection;
@@ -126,6 +127,11 @@ impl<P: Tasks> Event<P> {
 	}
 }
 impl<P: Tasks> Event<P> {
+	/// Whether this is the session's membership report, which its pages read
+	/// and a reader of conversations passes by its cursor.
+	pub fn is_membership_report(&self) -> bool {
+		matches!(self.origin, Origin::Session { .. })
+	}
 	pub fn history(&self) -> Option<rooms_application::archive::Coordinates> {
 		match &*self.history.borrow() {
 			History::Recorded(value) => Some(value.clone()),
@@ -177,8 +183,10 @@ impl<P: Tasks> PreparedEvent<P> {
 			let _ = offers.send((id, self.event.clone()));
 		}
 		let mut entries = activity.entries.borrow_mut();
-		if entries.len() == MAX_EVENTS {
-			entries.pop_front();
+		if entries.len() == MAX_EVENTS
+			&& let Some(oldest) = entries.pop_front()
+		{
+			activity.evicted.set(oldest.id);
 		}
 		entries.push_back(Entry {
 			id,
@@ -198,8 +206,15 @@ pub struct Activity<P: Tasks> {
 	/// Wall time for an accepted event, read from this journal's platform.
 	clock: fn(&P) -> core::result::Result<u64, crate::wall_clock::Error>,
 	entries: RefCell<VecDeque<Entry<P>>>,
+	/// The newest membership report, outside the backlog
+	/// (`membership::report_membership`).
+	report: RefCell<Option<Entry<P>>>,
 	bytes: Rc<Cell<usize>>,
 	next: Cell<u64>,
+	/// The newest id an event held before it left the front. A reader behind
+	/// it missed an event, so only it marks a gap. Membership reports take ids
+	/// too, and a replaced one leaves an id no reader missed.
+	evicted: Cell<u64>,
 	incarnation: Cell<Option<loam::LiveIncarnation>>,
 	lines: RefCell<BTreeMap<u64, Rc<ReceivedLine<P>>>>,
 	closed: Cell<bool>,
@@ -218,8 +233,10 @@ impl<P: Tasks> Activity<P> {
 			platform,
 			clock: P::unix_millis,
 			entries: Default::default(),
+			report: Default::default(),
 			bytes: Rc::new(Cell::new(0)),
 			next: Cell::new(1),
+			evicted: Cell::new(0),
 			incarnation: Cell::new(None),
 			room_offers: Default::default(),
 			lines: Default::default(),
@@ -256,6 +273,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 			let Some(oldest) = entries.pop_front() else {
 				return Err("Session event custody is full; release held files and events".into());
 			};
+			self.evicted.set(oldest.id);
 			drop(oldest);
 		}
 		self.bytes.set(self.bytes.get() + bytes);
@@ -422,6 +440,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 		}
 		self.reader.borrow_mut().take();
 		self.entries.borrow_mut().clear();
+		self.report.borrow_mut().take();
 		for line in self.lines.borrow_mut().values() {
 			line.retire();
 		}

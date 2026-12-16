@@ -90,7 +90,7 @@ pub fn run() {
 	assert_eq!(target.role, custody::Role::DirectoryAccess);
 	assert_eq!(target.key.slot().get(), 30);
 	assert_eq!(mutation.verb, "subscribePublication");
-	assert_eq!(mutation.args, ["exact-publication", "member"]);
+	assert_eq!(mutation.args, ["exact-publication", "member", "effect"]);
 	assert_eq!(mutation.reply, rooms_application::session::effect::Reply::Membership);
 	let mut linked_public = raw.clone();
 	linked_public["conversations"][0]["control"] = serde_json::Value::Null;
@@ -153,7 +153,10 @@ pub fn run() {
 		(12, 13)
 	);
 	assert_eq!(membership.mutation.verb, "subscribe");
-	assert_eq!(membership.mutation.args, ["member"]);
+	// The join carries its admission id as the token its entrance leave
+	// names, and the lent inbox goes ahead of that token.
+	assert_eq!(membership.mutation.args, ["member", "effect"]);
+	assert_eq!(membership.arguments_after_inbox(), 1);
 	assert!(membership.dependent_argument());
 	let stale = serde_json::to_string(&key::<custody::RoomInbox>(12, 14)).unwrap();
 	assert!(

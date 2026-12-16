@@ -128,12 +128,15 @@ pub(super) async fn run() {
 						.unwrap();
 					let reciprocal = Rc::new(std::cell::RefCell::new(None));
 					let registration_live = Rc::new(Cell::new(true));
+					// Openings that reached the peer, and how many coming ones it loses.
+					let (openings, lost_openings) = (Rc::new(Cell::new(0usize)), Rc::new(Cell::new(0usize)));
 					exporter
 						.publish("registration-inbox", {
 							let sent = sent.clone();
 							let live = registration_live.clone();
 							let reciprocal = reciprocal.clone();
 							let line = line.clone();
+							let (openings, lost_openings) = (openings.clone(), lost_openings.clone());
 							move || {
 								Box::new(move |verb, args| {
 									let verb = verb.ok_or("fixture requires a method")?;
@@ -149,6 +152,11 @@ pub(super) async fn run() {
 											panic!("exact reciprocal inbox");
 										};
 										*reciprocal.borrow_mut() = Some(inbox.clone());
+										openings.set(openings.get() + 1);
+										if let Some(left) = lost_openings.get().checked_sub(1) {
+											lost_openings.set(left);
+											return Err("the peer lost the opening".into());
+										}
 										return Ok(Argument::Void);
 									}
 									assert_eq!(verb, "dm");
@@ -445,6 +453,7 @@ pub(super) async fn run() {
 							&reciprocal,
 						))
 						.await;
+						super::direct_opening_retry::run(&host, &owner, &source, &lost_openings, &openings).await;
 						registration_live.set(false);
 						let (retired, _) = command(
 							&host,

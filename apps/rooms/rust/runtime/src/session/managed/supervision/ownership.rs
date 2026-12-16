@@ -340,7 +340,7 @@ impl<P: Tasks> Permit<P> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 impl<P: Tasks> Drop for Permit<P> {
 	fn drop(&mut self) {
 		if let Some(budget) = self.0.upgrade() {
@@ -392,6 +392,7 @@ where
 		drop(charge);
 		completion.send_replace(Some(outcome));
 	});
+	let owner = retirement.as_ref().map_or_else(std::rc::Weak::new, Rc::downgrade);
 	let worker = Running {
 		admission: id.clone(),
 		_task: task,
@@ -411,5 +412,6 @@ where
 		ready: readiness,
 		ended,
 		active,
+		retirement: owner,
 	}
 }

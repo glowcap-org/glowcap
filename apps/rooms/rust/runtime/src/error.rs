@@ -5,7 +5,9 @@
 //! The class also fixes when a retry can help, which the `retry` module answers.
 use std::{borrow::Cow, fmt, rc::Rc};
 
+mod projection;
 mod retry;
+pub use projection::Projection;
 
 /// One failure, classed. `Clone` because a completion is retained for every
 /// concurrent observer of the owner that failed, so the typed sources sit

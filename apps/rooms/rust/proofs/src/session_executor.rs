@@ -1,5 +1,6 @@
 //! The production session callback and worker own actual Loam receipts.
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod abandoned_supervision;
 mod absent_confirmation;
 mod activity;
 mod activity_archives;
@@ -23,10 +24,12 @@ mod confirmation_expiry;
 mod connection_results;
 mod creation_results;
 mod data_only;
+mod departures;
 mod direct_callbacks;
 mod direct_files;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod direct_lifetime;
+mod direct_opening_retry;
 mod direct_openings;
 mod direct_restart;
 mod direct_results;
@@ -79,7 +82,9 @@ mod sharing_results;
 mod signaling;
 mod source_lending;
 mod stalled_rooms;
+mod standing_losses;
 mod submission;
+mod uncertain_rows;
 mod upload_bound;
 mod upload_fill;
 mod upload_interruption;

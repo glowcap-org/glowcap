@@ -2,6 +2,7 @@
 //! gate closes for anyone not seated when the policy stops offering the kind
 //! the entrance was minted with.
 use super::*;
+use crate::room::join_token::JoinToken;
 
 const ID: &str = "~00000000000000000000000000000009";
 
@@ -58,6 +59,7 @@ fn an_open_rooms_participant_entrance_closes_when_the_room_turns_moderated() {
 				connection,
 				&entrance,
 				nick,
+				crate::room::join_token::JoinToken::new("join").unwrap(),
 				"i",
 				None,
 				"s",
@@ -162,6 +164,7 @@ fn a_reconnecting_minter_is_seated_by_its_own_invitation() {
 			2,
 			&claimed,
 			"Ada",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"new-inbox",
 			None,
 			"new-seat",
@@ -179,4 +182,58 @@ fn a_reconnecting_minter_is_seated_by_its_own_invitation() {
 	);
 	assert!(world.rooms.membership_kind(&entrance.room, seated.membership).is_ok());
 	assert_eq!(world.rooms.member_count(&entrance.room), 1);
+}
+
+/// A connection gives up its seat through the entrance it joined by, though
+/// the gate has closed, as a join that landed unseen left it no seat
+/// reference. The leave names its join's token, and a connection with no seat
+/// under that token is told so.
+#[test]
+fn a_connection_leaves_its_seat_through_a_closed_entrance() {
+	let mut world = World::new(false);
+	let entrance = live(&mut world, RoomPolicy::Open);
+	world.join_as(2, &entrance, "Bob", "first");
+	repolicy(&mut world, "Salon", RoomPolicy::Moderated);
+	assert!(world.rooms.gate_open(2, &entrance, &world.authority));
+	let first = JoinToken::new("first").unwrap();
+	assert_eq!(
+		world.rooms.leave_through(3, &entrance, &first).unwrap_err().code,
+		Some(FailureCode::NotRoomMember),
+		"a stranger holds no seat to leave"
+	);
+	let effects = world.rooms.leave_through(2, &entrance, &first).unwrap();
+	assert_eq!(effects.presence, vec![2]);
+	assert_eq!(world.rooms.nick_of(&entrance.room, 2), None);
+	assert_eq!(
+		world.rooms.leave_through(2, &entrance, &first).unwrap_err().code,
+		Some(FailureCode::NotRoomMember),
+		"the seat is left once"
+	);
+}
+
+/// A later join on the same connection replaces the seat and its token, so a
+/// leave of the earlier join is stale: it is refused, and the seat the later
+/// join took stays.
+#[test]
+fn a_stale_entrance_leave_keeps_the_seat_a_later_join_took() {
+	let mut world = World::new(false);
+	let entrance = live(&mut world, RoomPolicy::Open);
+	world.join_as(2, &entrance, "Bob", "first");
+	let later = world.join_as(2, &entrance, "Bob", "second");
+	assert_eq!(
+		world
+			.rooms
+			.leave_through(2, &entrance, &JoinToken::new("first").unwrap())
+			.unwrap_err()
+			.code,
+		Some(FailureCode::NotRoomMember),
+		"the earlier join's seat was replaced"
+	);
+	assert!(world.rooms.membership_kind(&entrance.room, later.membership).is_ok());
+	assert_eq!(world.rooms.nick_of(&entrance.room, 2), Some("Bob"));
+	world
+		.rooms
+		.leave_through(2, &entrance, &JoinToken::new("second").unwrap())
+		.unwrap();
+	assert_eq!(world.rooms.nick_of(&entrance.room, 2), None);
 }

@@ -3,7 +3,8 @@ use super::*;
 use crate::session::managed::supervision::retirement::Owner;
 use glowcap::{Host, PendingWork, Runtime, RuntimeConfig, Session, tcp};
 
-async fn connection() -> (Session, tokio::task::JoinHandle<()>) {
+/// A session connected to a served host over TCP, and the task serving it.
+pub(in crate::session::managed::supervision) async fn connection() -> (Session, tokio::task::JoinHandle<()>) {
 	let host = Host::from_seed([126; 32]).unwrap();
 	let server = tcp::listen(
 		"127.0.0.1",
@@ -64,7 +65,7 @@ async fn late_exporter_installation_wakes_the_existing_end_observer() {
 	rooms_testing::local_set::run(async {
 		let (session, peer) = connection().await;
 		let owner = Rc::new(Owner::new(session.host()));
-		owner.absent();
+		owner.unconfirmed();
 		let observing = tokio::task::spawn_local({
 			let owner = owner.clone();
 			async move { owner.ended().await }
@@ -73,7 +74,7 @@ async fn late_exporter_installation_wakes_the_existing_end_observer() {
 		assert!(!observing.is_finished());
 		owner.observe(Some(session.borrowed())).unwrap();
 		owner.observe(Some(session.borrowed())).unwrap();
-		owner.absent();
+		owner.unconfirmed();
 		assert!(
 			owner.connection().unwrap().same_connection(&session),
 			"an acknowledgment cannot erase lifetime custody"

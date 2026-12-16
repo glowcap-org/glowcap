@@ -23,7 +23,7 @@ struct Lease {
 pub(super) struct Seat {
 	pub(super) id: u64,
 	connection: u64,
-	kind: MembershipKind,
+	pub(super) kind: MembershipKind,
 	active: Cell<bool>,
 	ended: tokio::sync::watch::Sender<bool>,
 	channel: RefCell<Option<Rc<Lease>>>,

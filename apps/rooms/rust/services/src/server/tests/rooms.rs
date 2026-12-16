@@ -28,6 +28,7 @@ use rooms_testing::scratch::Scratch;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 type Line = Message<String, glowcap::Ref>;
+mod entrance_leave;
 mod line_links;
 mod line_numbers;
 mod link_told;
@@ -376,7 +377,7 @@ async fn rooms() {
 			.send(
 				bob_room.reference(),
 				"subscribe",
-				&["Retirement".into(), inbox.clone().into()],
+				&["Retirement".into(), inbox.clone().into(), "join".into()],
 			)
 			.await
 			.unwrap();

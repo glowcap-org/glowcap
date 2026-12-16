@@ -4,8 +4,11 @@ pub(in crate::session_executor) const MEMBER: Schema = Schema {
 	id: 0x534d454d42303031,
 	version: 1,
 	max_payload: 64,
-	max_edges: 5,
+	max_edges: 6,
 };
+/// The field a registration's inbox takes. Three restored fields and the room
+/// inbox come first.
+const REGISTERED_INBOX: usize = 4;
 struct Upstream {
 	joins: Rc<Cell<usize>>,
 	acts: Rc<Cell<usize>>,
@@ -22,9 +25,48 @@ struct Upstream {
 	standing_refusals: Cell<usize>,
 	/// How many coming joins answer with an unknown outcome.
 	break_joins: Cell<usize>,
+	/// How many coming joins seat the member and answer with nothing the
+	/// member can read, as a join whose answer was lost.
+	land_joins: Cell<usize>,
+	/// How many seats landed joins hold that no answer disclosed. A join
+	/// that answers takes the connection's seat, so none stays unseen.
+	unseen_seats: Cell<usize>,
+	/// The join token of the seat the connection holds, answered or not. A
+	/// join replaces the seat and its token. A leave through the entrance
+	/// gives the seat up only when it names that token.
+	seated: std::cell::RefCell<Option<String>>,
+	/// How many leaves through the entrance the room answered.
+	entrance_leaves: Cell<usize>,
+	/// How many coming registrations answer with an unknown outcome.
+	break_registrations: Cell<usize>,
+	/// How many coming leaves the room refuses as busy, a refusal a later
+	/// leave can get past.
+	refuse_leaves: Cell<usize>,
+	/// How many coming leaves the room answers as a verb it does not know,
+	/// a refusal no later leave gets past.
+	forget_leaves: Cell<usize>,
+	/// How the room answers the next seat leave when the seat is already
+	/// gone: a moderator asked the member out, or the room ended.
+	seat_gone: Cell<Option<&'static str>>,
+	/// The name the last registration filed.
+	registered: std::cell::RefCell<String>,
 	/// Whether the next profile change is lost after it reached the room.
 	break_profile: Cell<bool>,
 	profile_refusals: Cell<usize>,
+}
+impl Upstream {
+	/// The refusal the room answers the next leave with, if any.
+	fn refused_leave(&self) -> Option<glowcap::Error> {
+		if let Some(left) = self.forget_leaves.get().checked_sub(1) {
+			self.forget_leaves.set(left);
+			return Some(loam::refusal("room has no method leave"));
+		}
+		let left = self.refuse_leaves.get().checked_sub(1)?;
+		self.refuse_leaves.set(left);
+		Some(loam::refusal(
+			rooms_application::failure::FailureCode::AdmissionBusy.line("the room is leaving other members"),
+		))
+	}
 }
 impl Content for Upstream {
 	fn requirement(&self, _: Invocation<'_>) -> Result<Requirement> {
@@ -96,11 +138,59 @@ impl Content for Upstream {
 				Ok(Argument::Void)
 			}
 			"profile-refusals" => Ok((self.profile_refusals.get() as i64).into()),
-			"break-next-joins" => {
-				let [count] = input.args else { panic!("one join count") };
-				self.break_joins.set(count.as_i64().unwrap().try_into().unwrap());
+			"break-next-joins"
+			| "land-next-joins"
+			| "break-next-registrations"
+			| "refuse-next-leaves"
+			| "forget-next-leaves" => {
+				let [count] = input.args else { panic!("one count") };
+				match input.verb {
+					"break-next-joins" => &self.break_joins,
+					"land-next-joins" => &self.land_joins,
+					"break-next-registrations" => &self.break_registrations,
+					"refuse-next-leaves" => &self.refuse_leaves,
+					_ => &self.forget_leaves,
+				}
+				.set(count.as_i64().unwrap().try_into().unwrap());
 				Ok(Argument::Void)
 			}
+			"last-registered" => Ok(self.registered.borrow().clone().into()),
+			// The seat ends without the member's leave, so the room tells
+			// the member's next leave that no seat is held.
+			"ask-out" | "end-room" => {
+				assert!(input.args.is_empty(), "the seat's end carries nothing");
+				self.seat_gone.set(Some(if input.verb == "ask-out" {
+					"a moderator asked this member out"
+				} else {
+					"this room has ended"
+				}));
+				Ok(Argument::Void)
+			}
+			// A leave through the entrance gives up the seat the connection
+			// holds under the leave's join token. A connection with no seat
+			// under that token is told so.
+			"leave" if input.payload == b"entrance" => {
+				let args: Vec<_> = input.args.iter().map(rooms_glowcap::Value).collect();
+				let join = rooms_application::room::join_token::entrance_leave(&args)
+					.ok_or_else(|| loam::refusal(rooms_application::room::join_token::LEAVE_SHAPE))?;
+				if let Some(refused) = self.refused_leave() {
+					return Err(refused);
+				}
+				self.entrance_leaves.set(self.entrance_leaves.get() + 1);
+				let mut seated = self.seated.borrow_mut();
+				if seated.as_deref() != Some(join.as_str()) {
+					return Err(loam::refusal(
+						rooms_application::failure::FailureCode::NotRoomMember.line("no seat in this room"),
+					));
+				}
+				*seated = None;
+				self.unseen_seats.set(self.unseen_seats.get().saturating_sub(1));
+				Ok(Argument::Void)
+			}
+			"unseen-seats" => Ok((self.unseen_seats.get() as i64).into()),
+			"seat-gone" => Ok(Argument::Boolean(self.seat_gone.get().is_some())),
+			"seated" => Ok(i64::from(self.seated.borrow().is_some()).into()),
+			"entrance-leaves" => Ok((self.entrance_leaves.get() as i64).into()),
 			"leave" => {
 				assert_eq!(
 					input.payload,
@@ -108,6 +198,14 @@ impl Content for Upstream {
 					"retirement must select the exact returned lifetime"
 				);
 				assert!(input.args.is_empty(), "retirement carries no substitute authority");
+				if let Some(gone) = self.seat_gone.take() {
+					return Err(loam::refusal(
+						rooms_application::failure::FailureCode::NotRoomMember.line(gone),
+					));
+				}
+				if let Some(refused) = self.refused_leave() {
+					return Err(refused);
+				}
 				self.retirements.set(self.retirements.get() + 1);
 				Ok(Argument::Void)
 			}
@@ -123,9 +221,11 @@ impl Content for Upstream {
 					input.payload, b"entrance",
 					"replacement entrance cannot redirect admitted work"
 				);
-				let [nick, inbox] = input.args else {
+				let [nick, inbox, join] = input.args else {
 					panic!("exact subscription inputs")
 				};
+				let join = rooms_application::room::join_token::JoinToken::new(join.as_str().unwrap())
+					.expect("the join carries its token");
 				assert!(nick.as_str().is_some_and(rooms_application::room::inbox::valid_nick));
 				*self.nickname.borrow_mut() = nick.as_str().unwrap().into();
 				let inbox = Ref::try_from(inbox).unwrap();
@@ -142,6 +242,14 @@ impl Content for Upstream {
 					self.break_joins.set(left);
 					return Err(loam::refusal("upstream admission has an unknown outcome"));
 				}
+				if let Some(left) = self.land_joins.get().checked_sub(1) {
+					self.land_joins.set(left);
+					self.unseen_seats.set(1);
+					*self.seated.borrow_mut() = Some(join.as_str().into());
+					return Ok(Argument::Void);
+				}
+				self.unseen_seats.set(0);
+				*self.seated.borrow_mut() = Some(join.as_str().into());
 				Ok(Argument::List(vec![
 					call.disclose(0, false)?,
 					"participant".into(),
@@ -162,17 +270,27 @@ impl Content for Upstream {
 				let [nick, locator, Argument::Reference(inbox), allocation] = input.args else {
 					panic!("exact registration inputs")
 				};
-				assert_eq!(nick.as_str(), Some("member"));
+				let nick = nick.as_str().unwrap();
+				assert!(rooms_application::room::inbox::valid_nick(nick));
 				assert_eq!(locator.as_str(), Some("ocapn://member.id"));
 				assert_eq!(allocation.as_str(), Some("exact"));
-				call.append_reference(inbox)?;
+				// Registering again replaces the registered inbox.
+				if input.field_count <= REGISTERED_INBOX {
+					call.append_reference(inbox)?;
+				} else {
+					call.replace_reference(REGISTERED_INBOX, inbox)?;
+				}
 				self.joins.set(self.joins.get() + 1);
-				if let Some(left) = self.break_joins.get().checked_sub(1) {
-					self.break_joins.set(left);
+				let broken = [&self.break_joins, &self.break_registrations]
+					.into_iter()
+					.find(|count| count.get() > 0);
+				if let Some(count) = broken {
+					count.set(count.get() - 1);
 					return Err(loam::refusal("upstream registration has an unknown outcome"));
 				}
+				*self.registered.borrow_mut() = nick.into();
 				Ok(Argument::List(vec![
-					"member".into(),
+					nick.into(),
 					"00000000-0000-4000-8000-000000000001".into(),
 					call.disclose(0, false)?,
 				]))
@@ -229,6 +347,17 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			"break-next-standing",
 			"standing-refusals",
 			"break-next-joins",
+			"land-next-joins",
+			"break-next-registrations",
+			"refuse-next-leaves",
+			"forget-next-leaves",
+			"last-registered",
+			"unseen-seats",
+			"seated",
+			"entrance-leaves",
+			"ask-out",
+			"end-room",
+			"seat-gone",
 			"break-next-profile",
 			"profile-refusals",
 		]
@@ -268,6 +397,15 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			refuse_standing: Cell::new(None),
 			standing_refusals: Cell::new(0),
 			break_joins: Cell::new(0),
+			land_joins: Cell::new(0),
+			unseen_seats: Cell::new(0),
+			seated: Default::default(),
+			entrance_leaves: Cell::new(0),
+			break_registrations: Cell::new(0),
+			refuse_leaves: Cell::new(0),
+			forget_leaves: Cell::new(0),
+			seat_gone: Cell::new(None),
+			registered: Default::default(),
 			break_profile: Cell::new(false),
 			profile_refusals: Cell::new(0),
 		}),

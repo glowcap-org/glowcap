@@ -8,6 +8,10 @@ import type { ManagedRoomsSession } from "./session.ts";
 import { LINK_WAIT_MS } from "./link.ts";
 import { conversationById } from "./conversation_lookup.ts";
 
+/** How an opening leaves what it committed: a room, a direct line, or a
+ * directory the opening added. Leaving a directory leaves its rooms too. */
+export type Departure = "leaveConversation" | "closeDirect" | "leaveDirectory";
+
 export type AcquisitionTarget =
 	| { readonly kind: "direct"; readonly peer: string }
 	| { readonly kind: "room"; readonly directory: string; readonly name: string };
@@ -26,7 +30,7 @@ async function departed(
 	session: Pick<ManagedRoomsSession, "pending" | "completeOperation" | "readBeforeSending" | "press">,
 	operation: string,
 	id: string,
-	departure: "leaveConversation" | "closeDirect",
+	departure: Departure,
 ): Promise<void> {
 	if (session.pending.includes(operation)) {
 		try {
@@ -36,7 +40,11 @@ async function departed(
 			if (!LocalRefusal.is(error, "receipt-lost")) throw error;
 		}
 	}
-	if (conversationById(await session.readBeforeSending(), id) == null) return;
+	const read = await session.readBeforeSending();
+	const held = departure === "leaveDirectory"
+		? read.intent.directories.some((row) => row.id === id)
+		: conversationById(read, id) != null;
+	if (!held) return;
 	await session.press(
 		operation,
 		({ command }) => command(departure, [id], operation),
@@ -72,7 +80,7 @@ export class ConversationOpening {
 	}
 	/** Called by the retained admission owner, including during recovery. A
 	 * pre-existing conversation never transfers membership to this opening. */
-	async acquired(id: string, departure: "leaveConversation" | "closeDirect" = "leaveConversation"): Promise<void> {
+	async acquired(id: string, departure: Departure = "leaveConversation"): Promise<void> {
 		if (this.#release == null) {
 			const operation = crypto.randomUUID();
 			this.#release = () => departed(this.session, operation, id, departure);

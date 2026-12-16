@@ -47,6 +47,9 @@ use crate::wire::{
 /// The most lines the room may retain for a reader that has stopped reading.
 /// This is the client's own back pressure, not part of the wire grammar.
 const MAX_UNREAD_LINES: usize = 256;
+/// How many joins this process has sent. Each join's token is its count, so
+/// no two joins on a connection share one.
+static JOINS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Lift a capability a `send` returned (an `Argument::Reference`) into a `Ref`
 /// you can `send` to.
@@ -357,11 +360,12 @@ impl Room {
 			})
 			.map_err(|e| format!("spawn inbox: {e:?}"))?;
 
-		// Subscribe, handing the room a capability to our inbox. The room answers
-		// with the membership seat; the welcome and roster arrive as our first
-		// `notify`, not as part of that answer.
+		// Subscribe, handing the room a capability to our inbox and a token that
+		// names this join. The room answers with the membership seat; the welcome
+		// and roster arrive as our first `notify`, not as part of that answer.
+		let join = format!("join-{}", JOINS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1);
 		let answer = session
-			.send(&room, SUBSCRIBE, &[nick.into(), (&inbox).into()])
+			.send(&room, SUBSCRIBE, &[nick.into(), (&inbox).into(), join.into()])
 			.await
 			.map_err(|e| format!("subscribe: {e:?}"))?;
 		let membership = membership_seat(&answer)

@@ -189,8 +189,10 @@ export function patch<C extends Conv>(conv: C, fields: Partial<ConvBase>): C {
  * Every writer comes through here. */
 export function put(projection: PageProjection, conv: Conv): void {
 	// Leaving a closing retires its press, even when another device restored the line.
+	// A press on an unknown opening stays until the session answers it.
 	if (
-		conv.type === "dm" && conv.line !== "closed" && conv.openingUncertain !== true && conv.reconnectAttempt != null
+		conv.type === "dm" && conv.line !== "closed" && conv.openingUncertain !== true &&
+		conv.reconnectAttempt != null && conv.reconnectAttempt.opening !== true
 	) {
 		conv = { ...conv, reconnectAttempt: undefined };
 	}

@@ -93,7 +93,7 @@ export { ENTER } from "./protocol_data.ts";
 /** Enter the exact public-room generation named by a list/watch record. */
 export { ENTER_PUBLICATION } from "./protocol_data.ts";
 /** Subscribe to one exact public publication through the held directory.
- * `subscribePublication(id, nick, inbox)` answers the ordinary membership tuple.
+ * `subscribePublication(id, nick, inbox, join)` answers a membership tuple.
  * Retaining the directory and publication is sufficient for cold recovery.
  * A display name never resolves a replacement room. */
 export { SUBSCRIBE_PUBLICATION } from "./protocol_data.ts";
@@ -128,10 +128,12 @@ export { PUBLICATION_READY, REVOKE } from "./protocol_data.ts";
 export { LINK, LINK_PUBLICATION } from "./protocol_data.ts";
 
 /** Room and membership methods a client sends. `subscribe(nick, inboxCap,
- * voucher?)` returns `[seat, kind, subject, files]`. The client sends
- * `post(text)`, `typing(on)`, and `leave()` to that seat. A post broadcasts
- * to every subscriber. Typing is ephemeral and never stored or echoed.
- * Leaving drops this membership without closing the connection.
+ * join, voucher?)` returns `[seat, kind, subject, files]`, where `join` is a
+ * token the client chooses, unique to that join on its connection. The client
+ * sends `post(text)`, `typing(on)`, and `leave()` to that seat. A post
+ * broadcasts to every subscriber. Typing is never stored or echoed. Leaving
+ * drops this membership without closing the connection. The entrance answers
+ * `leave(join)` (`ENTRANCE_VERBS`) for the seat that join took.
  *
  * The last two slots are facets the room hands over or withholds. A client
  * draws its controls from holding them, not from anything the room says about
@@ -145,10 +147,9 @@ export { LINK, LINK_PUBLICATION } from "./protocol_data.ts";
  * message, where no capability stands for it, the room states instead
  * (`CARRIES`).
  *
- * The voucher is the third argument, needed only by a subscribe arriving on the
- * wrong connection. It is proof, created by the name capability (`VOUCHER`),
- * that the caller is the held name's holder. Without one, a name held elsewhere
- * is refused. */
+ * The voucher, needed only by a subscribe arriving on the wrong connection, is
+ * proof from the name capability (`VOUCHER`) that the caller holds the name.
+ * Without one, a name held elsewhere is refused. */
 export { POST, SUBSCRIBE } from "./protocol_data.ts";
 /** Methods on the reference `post` answers with: the line it just made.
  *

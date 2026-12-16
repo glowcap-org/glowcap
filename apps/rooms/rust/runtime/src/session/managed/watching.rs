@@ -2,7 +2,10 @@
 //! The session retains the actual task through exact cancellation and retry.
 use crate::Error;
 type Result<T> = core::result::Result<T, Error>;
-use super::{Membership, MembershipReceiver, MembershipReport, MembershipTarget, Memberships, Session, supervision};
+use super::{
+	Membership, MembershipReceiver, MembershipReport, MembershipTarget, Memberships, Session, coordination::Progress,
+	supervision,
+};
 use glowcap::{Ref, loam};
 use rooms_glowcap::client::{
 	Deadline, Tasks,
@@ -10,7 +13,9 @@ use rooms_glowcap::client::{
 	workspace::Workspace,
 };
 use std::rc::Weak;
+mod answers;
 mod discovery;
+pub(super) use answers::{Asked, Of};
 
 /// One scalar request generation and wake per session. Lost viewer events
 /// require fresh upstream snapshots, while membership and exact source custody
@@ -21,25 +26,19 @@ pub(super) struct Refresh {
 	wake: tokio::sync::Notify,
 	recovering: std::cell::Cell<bool>,
 	recovery_generation: std::cell::Cell<u64>,
-	retries: std::cell::RefCell<Vec<String>>,
+	acts: answers::Acts,
 }
 impl Refresh {
-	/// Ask the membership worker of row `id` to retry after it failed. The
-	/// loop hands the request to that one worker on its next pass: a refused
+	/// Take the person's act on row or leave `id` and answer its generation.
+	/// The loop hands a retry to that one row on its next pass: a refused
 	/// start starts again, a failed worker retries in place, and a worker that
-	/// has not failed ignores it.
-	pub(super) fn retry(&self, id: &str) -> Result<()> {
-		let mut retries = self.retries.borrow_mut();
-		if !retries.iter().any(|held| held == id) {
-			use rooms_application::content::session::workspace::{MAX_CONVERSATIONS, MAX_DIRECTORIES};
-			if retries.len() == MAX_CONVERSATIONS + MAX_DIRECTORIES {
-				return Err(Error::exhausted("membership retries exceed the workspace row bound"));
-			}
-			retries.push(id.to_owned());
-		}
-		drop(retries);
+	/// has not failed ignores it. A change retries nothing. A leave's retry
+	/// and dismissal go to that leave alone. Each report from the one that
+	/// settles the act on holds it answered at this generation or later.
+	pub(super) fn act(&self, id: &str, asked: Asked) -> Result<u64> {
+		let generation = self.acts.take(id, asked)?;
 		self.wake.notify_one();
-		Ok(())
+		Ok(generation)
 	}
 	pub(super) fn recover(&self) {
 		self.recovery_generation
@@ -111,10 +110,27 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		);
 		let locator = locator.to_owned();
 		let refresh = self.state.discovery_refresh.clone();
+		// Every page reads each report from the session's activity, so the
+		// owner's page and each attached one show the same memberships.
+		let (activity, supervised) = (std::rc::Rc::downgrade(&self.state.activity), source.clone());
+		let mut embedding = report;
+		let report = move |result: Result<&MembershipReport>| {
+			if let Some(activity) = activity.upgrade() {
+				activity.report_membership(
+					MembershipReport::data(result.as_ref().map(|report| *report)),
+					supervised.clone(),
+				);
+			}
+			embedding(result);
+		};
 		// Cold restoration can fail before a connection exists to report loss.
 		// Drive the same bounded recovery until initial realization succeeds.
 		refresh.recover();
 		let platform = self.state.platform.clone();
+		// The person's retry asks the session's leaving set which leaves
+		// failed, so it reads this one while the worker lives.
+		let memberships = Memberships::with_kinds(kinds);
+		*self.state.leaving.borrow_mut() = std::rc::Rc::downgrade(&memberships.leaving());
 		Ok(WorkspaceActivity(supervision::spawn(
 			&self.state.platform,
 			&self.state.workspace_observers,
@@ -130,7 +146,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					receive,
 					report,
 					signals,
-					memberships: Memberships::with_kinds(kinds),
+					memberships,
 					discover: kinds.discovery,
 					discovery: discovery::Discoveries::default(),
 					watch: Watch::Idle,
@@ -138,6 +154,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					refresh,
 					refreshed: 0,
 					recovery_delay: 200,
+					answers: answers::Answers::default(),
 				};
 				let mut stopping = worker.signals.stopping.clone();
 				tokio::select! {
@@ -186,6 +203,8 @@ struct Worker<P: Tasks + Deadline + Clone + 'static, E, F, R> {
 	refresh: std::rc::Rc<Refresh>,
 	refreshed: u64,
 	recovery_delay: u64,
+	/// The person's acts this loop owes an answer, and the answers it gave.
+	answers: answers::Answers,
 }
 /// Where the worker is in establishing its workspace observation. `run` walks
 /// the phases forward. `changed` reads only a polled observation, and
@@ -265,21 +284,45 @@ where
 			}
 		}
 		loop {
+			// The person's acts are taken before the snapshot, so a change
+			// committed before its act is in the intent this pass reconciles.
+			// A retry starts before the sample, so the report shows that
+			// membership under way while reconciliation waits on its outcome.
+			// A retry with nothing to retry is answered by this sample, and
+			// every other act once its row's membership settles.
+			let acts = self.refresh.acts.drain();
+			let taken = !acts.is_empty();
+			for ((of, id), act) in acts {
+				let owed = match of {
+					Of::Row => {
+						act.change
+							|| act.retry && {
+								let membership = self.memberships.retry(&id);
+								self.discovery.retry(&id) || membership
+							}
+					}
+					// A dismissed leave reports nothing from this sample on.
+					Of::Leave if act.dismiss => {
+						self.memberships.dismiss_leave(&id);
+						false
+					}
+					Of::Leave => act.retry && self.memberships.retry_leave(&id),
+				};
+				if owed {
+					self.answers.owe((of, id), act.generation);
+				} else {
+					self.answers.answer_at((of, id), act.generation);
+				}
+			}
 			match self.workspace.snapshot().await {
 				Ok(snapshot) => {
-					// A person's retry starts before the sample, so the report shows
-					// that membership under way while reconciliation waits on its
-					// outcome.
-					let mut retried = false;
-					for id in self.refresh.retries.take() {
-						retried |= self.memberships.retry(&id);
-					}
+					let mut status = MembershipReport::default();
 					// Report known losses before waiting on restoration. Otherwise an
 					// unavailable directory can hide a sibling's connection failure.
-					let mut status = MembershipReport::default();
 					self.discovery.append_status(&mut status);
 					self.memberships.append_status(&mut status);
-					if retried || !status.failures.is_empty() {
+					self.answers.stamp(&mut status);
+					if taken || !status.failures.is_empty() {
 						(self.report)(Ok(&status));
 					}
 					let recovery_generation = self.refresh.recovery_generation.get();
@@ -319,13 +362,36 @@ where
 						report = async {
 							let mut report = if self.discover { self.discovery.reconcile(&session, &snapshot.intent, &mut self.receive).await }
 							else { MembershipReport::default() };
-							let members = self.memberships.reconcile(&session, &snapshot.intent, &self.locator, &mut self.entropy, &mut self.receive).await;
+							// A changed row shows its new worker before any startup wait,
+							// and a row an act names is answered once its own membership
+							// settles, each with the registries as they stand then.
+							let owed = self.answers.owed_rows();
+							let (discovery, answers, report_to) = (&self.discovery, &mut self.answers, &mut self.report);
+							let progress = |progress: Progress<'_>, memberships: &Memberships<P>| {
+								if let Progress::Settled(target) = progress && !answers.answer_row(target.parts().1) {
+									return;
+								}
+								let mut status = MembershipReport::default();
+								discovery.append_status(&mut status);
+								memberships.append_status(&mut status);
+								answers.stamp(&mut status);
+								report_to(Ok(&status));
+							};
+							let members = self.memberships.reconcile_answering(&session, &snapshot.intent, &self.locator, &mut self.entropy, &mut self.receive, (&owed, progress)).await;
 							report.ready += members.ready;
 							report.failures.extend(members.failures);
 							report
 						} => Some(report),
 					};
-					let Some(report) = outcome else { continue };
+					let Some(mut report) = outcome else { continue };
+					// Every membership has now settled or left, so this report holds
+					// the outcome of each act taken before it began that no earlier
+					// answer settled. A retried leave runs apart from the pass, so its
+					// answer waits for the pass after it settles.
+					let memberships = &self.memberships;
+					self.answers
+						.answer_all(|of, id| of == Of::Leave && memberships.leave_pending(id));
+					self.answers.stamp(&mut report);
 					self.signals.ready.send_replace(Some(match report.failures.first() {
 						Some((_, failure)) => Err(failure.clone()),
 						None => Ok(()),
@@ -361,9 +427,13 @@ where
 		let Watch::Polled { observation, cursor } = &self.watch else {
 			return;
 		};
+		let leave_ended = self.memberships.leave_ended();
 		let result = tokio::select! {
 			biased;
 			_ = self.refresh.wake.notified() => return,
+			// A leave apart from the pass ended an attempt, so the next pass
+			// reports it.
+			_ = leave_ended => return,
 			result = self.signals.retrying.changed() => {
 				if result.is_ok() { self.memberships.retry_failed(); self.discovery.retry_failed(); }
 				return;

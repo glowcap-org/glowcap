@@ -116,7 +116,11 @@ pub(super) async fn scenario(session: &Session, operator: &Ref, network: &Ref, s
 		let inbox = session.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
 		seats.push(super::member(
 			session
-				.send(&room, "subscribe", &["reader".into(), Argument::Reference(inbox)])
+				.send(
+					&room,
+					"subscribe",
+					&["reader".into(), Argument::Reference(inbox), "join".into()],
+				)
 				.await
 				.unwrap(),
 		));

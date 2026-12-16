@@ -79,6 +79,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/build_reload_test.ts",
         "apps/rooms/test/directory_conversation_test.ts",
         "apps/rooms/test/direct_reconnect_test.ts",
+        "apps/rooms/test/leave_failure_notice_test.ts",
         "apps/rooms/test/store/typing_test.ts",
         "apps/rooms/test/store/following_test.ts",
         "apps/rooms/test/live/transcript_test.ts",
@@ -106,6 +107,7 @@ const batches: []const []const []const u8 = &.{
     &.{
         "apps/rooms/test/session/setup_projection_test.ts",
         "apps/rooms/test/session/managed_viewer_test.ts",
+        "apps/rooms/test/session/spent_invitation_rejoin_test.ts",
         "apps/rooms/test/session/managed_link_state_test.ts",
         "apps/rooms/test/session/managed_link_test.ts",
         "apps/rooms/test/session/managed_link_open_test.ts",
@@ -161,6 +163,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/session/managed_line_completion_test.ts",
         "apps/rooms/test/session/managed_direct_recovery_test.ts",
         "apps/rooms/test/session/direct_opening_retry_test.ts",
+        "apps/rooms/test/session/membership_answers_test.ts",
         "apps/rooms/test/session/managed_release_test.ts",
     },
     &.{
@@ -177,6 +180,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/session/managed_navigation_test.ts",
         "apps/rooms/test/session/managed_join_test.ts",
         "apps/rooms/test/session/room_join_retry_test.ts",
+        "apps/rooms/test/session/invitation_accept_test.ts",
         "apps/rooms/test/session/managed_history_test.ts",
         "apps/rooms/test/session/managed_history_settings_test.ts",
         "apps/rooms/test/session/managed_refusal_sites_test.ts",

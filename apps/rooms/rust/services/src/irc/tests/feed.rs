@@ -35,7 +35,16 @@ async fn scenario() {
 			.bridge_mut(&key)
 			.unwrap()
 			.room
-			.subscribe(1, "reader", 1, MembershipKind::Participant, "", 128, &|_| None)
+			.subscribe(
+				1,
+				"reader",
+				rooms_application::room::join_token::JoinToken::new("join").unwrap(),
+				1,
+				MembershipKind::Participant,
+				"",
+				128,
+				&|_| None,
+			)
 			.unwrap();
 	}
 	let gateway = Rc::new(RefCell::new(gateway));

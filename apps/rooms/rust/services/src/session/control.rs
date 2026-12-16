@@ -150,7 +150,10 @@ fn observe(feed: Rc<Feed>) -> Observer {
 						feed.inbox.wake();
 						return;
 					}
+					// The membership report is for the session's pages, not the
+					// conversations this feed hands a consumer.
 					if let Some(accepted) = delivery.event
+						&& !accepted.event.is_membership_report()
 						&& let Err(failure) = feed.receive(delivery.cursor, accepted.event).await
 					{
 						*feed.failure.borrow_mut() = Some(failure);

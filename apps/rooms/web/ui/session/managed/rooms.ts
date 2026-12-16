@@ -6,7 +6,15 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import * as store from "../../store.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
-import { coordinate, fieldKey, type RoomIntent, type WorkspaceSnapshot } from "./model.ts";
+import {
+	coordinate,
+	fieldKey,
+	type RoomIntent,
+	takePublicEntry,
+	takeRoomAccess,
+	type WorkspaceSnapshot,
+} from "./model.ts";
+import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 import type { BridgeForm } from "../../../../lib/bridge/form.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { setRoomMentions } from "./mentions.ts";
@@ -48,6 +56,29 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 		const row = held(snapshot, selected.id);
 		if (property === "moderator") delete row.moderator;
 		else row.control = null;
+		await session.actions.replace(snapshot);
+	}
+	/** Enter a room whose invitation was spent by the name its directory
+	 * lists: the row keeps its history and takes that listing as its
+	 * entrance, and its membership starts again through it. */
+	async function rejoinByName(selected: RoomIntent): Promise<void> {
+		const listed = await session.request(async (workspace): Promise<RoomInfo[]> => {
+			const reader = await workspace.directoryReader(selected.directory);
+			try {
+				return await reader.namedRooms(selected.name);
+			} finally {
+				reader.free();
+			}
+		});
+		if (listed.length > 1) throw new LocalRefusal("name-ambiguous");
+		const [entry] = listed;
+		if (entry == null) throw new LocalRefusal("room-not-listed");
+		if (entry.offers == null) throw new LocalRefusal("needs-invitation");
+		const snapshot = await session.candidateBeforeSending();
+		const row = held(snapshot, selected.id);
+		const directory = snapshot.intent.directories.find((held) => held.id === row.directory);
+		if (directory == null) throw new LocalRefusal("directory-gone");
+		takePublicEntry(row, directory.access, entry.id);
 		await session.actions.replace(snapshot);
 	}
 	return {
@@ -136,33 +167,41 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 				const selected = room(key);
 				await session.actions.run("ensureRoomLink", [selected.id]);
 			}),
-		recoverRoom: (key, uri) =>
+		recoverRoom: (key, uri, signal) =>
 			outcome(async () => {
 				const selected = room(key);
 				const view = store.getConv(projection, key);
-				if ((uri == null || uri === "") && view?.type === "room" && store.roomJoinUncertain(view)) {
-					// A join whose outcome is unknown waits for this press, which
-					// retries that one room's membership whatever its row holds.
-					await session.actions.retryMembership(selected.id);
+				// Each press settles on the report that answers it, with the
+				// outcome that report holds.
+				if ((uri == null || uri === "") && view?.type === "room" && store.roomInvitationEnded(view)) {
+					// A spent invitation reaches nothing again. A room listed in
+					// its directory is entered by name instead.
+					await session.acts.change(selected.id, () => rejoinByName(selected), signal);
 					return;
 				}
-				const snapshot = await session.candidateBeforeSending();
-				const row = held(snapshot, selected.id);
-				if (uri != null && uri !== "") {
+				if ((uri == null || uri === "") && session.memberships.failure(selected.id) != null) {
+					// A join the session reports failing, its outcome unknown or
+					// otherwise, is retried as its row stands: at once for one the
+					// session retries on a timer, and only by a press for one that
+					// waits for the person.
+					await session.acts.retry(selected.id, signal);
+					return;
+				}
+				await session.acts.change(selected.id, async () => {
+					const snapshot = await session.candidateBeforeSending();
+					if (uri == null || uri === "") {
+						held(snapshot, selected.id).reconnect = "requested";
+						await session.actions.replace(snapshot);
+						return;
+					}
+					// A new link changes the row.
 					const access = fieldKey();
-					row.access = access;
-					row.reconnect = "requested";
-					delete row.accepted;
-					delete row.publicEntry;
-					delete row.publication;
+					takeRoomAccess(held(snapshot, selected.id), access);
 					await session.actions.replace(snapshot, [], [{
 						coordinate: { role: "roomAccess", key: access },
 						uri,
 					}]);
-				} else {
-					row.reconnect = "requested";
-					await session.actions.replace(snapshot);
-				}
+				}, signal);
 			}),
 		askRoomMemberOut: (key, name) => outcome(() => session.actions.run("kickRoomMember", [room(key).id, name])),
 	};

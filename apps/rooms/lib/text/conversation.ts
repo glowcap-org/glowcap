@@ -55,6 +55,18 @@ export function conversationClosedDirect(nick: string): string {
 export const directReconnect = "Reconnect";
 export const directReconnectPart = "reconnect";
 export const directReconnecting = "Reconnecting…";
+/** What a reader whose link cannot act in the session can do about a direct
+ * line it cannot reconnect: a closed line, or an opening whose outcome is
+ * unknown. */
+export const directReconnectNotYours =
+	"This link can't reconnect it. Someone with a link that can act in this session can.";
+/** What a reader whose link cannot act in the session can do about a
+ * directory registration whose outcome is unknown. */
+export const directoryRetryNotYours =
+	"This link can't retry the connection. Someone with a link that can act in this session can.";
+/** What a reader whose link cannot act in the session can do about a room
+ * this session is not in. */
+export const roomRecoveryNotYours = "This link can't rejoin it. Someone with a link that can act in this session can.";
 export const directPeerUnavailable = "The same person isn't connected here. You can still read saved messages.";
 export const directNoRegistration = "This conversation has no directory entry to reconnect to.";
 export const directDirectoryUnavailable = "The directory for this conversation is no longer held.";
@@ -274,7 +286,78 @@ export const directoryLeaveKeep = "Stay";
 export const directoryLeaveCommit = "Leave";
 export const directoryRetrying = "Retrying…";
 export const directoryRetry = "Retry connection";
-export const directoryRetryStop = "Stop retrying";
+/** What a failed leave leaves, as a person names it: a room, a directory, or
+ * a direct conversation. `directory` is the directory's name, and a room
+ * carries it as `on` only when another room shown has the same name. */
+export type LeftPlace =
+	| { readonly of: "room"; readonly name: string; readonly on: string | null }
+	| { readonly of: "directory"; readonly directory: string }
+	| { readonly of: "direct"; readonly name: string };
+function roomNamed(place: { name: string; on: string | null }): string {
+	return place.on == null ? `#${place.name}` : `#${place.name} on ${place.on}`;
+}
+/** A removed room, directory, or direct conversation whose leave failed
+ * and is still tried. */
+export function leaveFailed(place: LeftPlace): string {
+	switch (place.of) {
+		case "room":
+			return `Couldn't leave ${roomNamed(place)} yet`;
+		case "directory":
+			return `Couldn't leave ${place.directory} yet`;
+		case "direct":
+			return `Couldn't leave your conversation with ${place.name} yet`;
+	}
+}
+/** Several removed rooms in `directory` whose leaves failed and are still
+ * tried, named by `rooms`. */
+export function leaveFailedRooms(directory: string, rooms: readonly string[]): string {
+	return `Couldn't leave ${rooms.length} rooms in ${directory} yet: ${rooms.map((room) => `#${room}`).join(", ")}`;
+}
+/** Said after a leave the session still tries on its own. */
+export const leaveKeepsTrying = "Rooms keeps trying.";
+/** A changed room, directory, or direct conversation whose earlier
+ * membership did not end. */
+export function earlierMembershipHeld(place: LeftPlace): string {
+	switch (place.of) {
+		case "room":
+			return `${roomNamed(place)} still holds your earlier seat`;
+		case "directory":
+			return `${place.directory} still holds your earlier name`;
+		case "direct":
+			return `Your earlier conversation with ${place.name} is still open`;
+	}
+}
+/** A leave the place refused for good. What it would have ended stays
+ * until the connection it was made over ends, which a restart of either
+ * side does. */
+export function leaveKept(place: LeftPlace): string {
+	switch (place.of) {
+		case "room":
+			return `${roomNamed(place)} may keep your seat until its server or this session restarts`;
+		case "directory":
+			return `${place.directory} may keep your name until its server or this session restarts`;
+		case "direct":
+			return `Your conversation with ${place.name} may stay open until its server or this session restarts`;
+	}
+}
+/** Any of these lines, with why the leave failed, and that the session still
+ * tries it when it does. */
+export function leaveFailedBecause(said: string, why: string, trying: boolean): string {
+	const told = why === "" ? `${said}.` : `${said}. ${/[.!?…]$/.test(why) ? why : `${why}.`}`;
+	return trying ? `${told} ${leaveKeepsTrying}` : told;
+}
+/** What a reader whose link cannot act in the session can do about a failed
+ * leave: one the session still tries, or one refused for good. */
+export function leaveNotYours(final: boolean): string {
+	return `This link can't ${
+		final ? "dismiss this" : "try leaving again"
+	}. Someone with a link that can act in this session can.`;
+}
+export const leaveRetry = "Try leaving again";
+export const earlierLeaveRetry = "Try leaving it again";
+export const leaveRetrying = "Leaving…";
+export const leaveDismiss = "Dismiss";
+export const leaveDismissing = "Dismissing…";
 export const directoryLeaveDoor = "Leave this directory…";
 export const directoryNoNameYet = "Not yet: no name granted here";
 export const directoryReachable = "Others can reach you here";

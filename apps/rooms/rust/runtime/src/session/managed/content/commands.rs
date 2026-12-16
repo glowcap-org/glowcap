@@ -157,7 +157,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	let retiring_membership = dispatch.retires_membership();
 	let retiring_publication = dispatch.retires_publication();
 	let dependent_argument = dispatch.dependent_argument();
-	let argument_position = dispatch.argument_position();
+	let arguments_after_inbox = dispatch.arguments_after_inbox();
 	let revocation = dispatch.revokes_selected();
 	let offer = dispatch.offers_selected();
 	let coordinates = dispatch.targets(&record.intent).map_err(|_| {
@@ -244,7 +244,10 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	} else if let Some((_, uri)) = offered {
 		args.push(uri.as_str().into());
 	} else if coordinates.len() > 1 {
-		let index = argument_position.unwrap_or(args.len());
+		let index = args
+			.len()
+			.checked_sub(arguments_after_inbox)
+			.ok_or_else(|| refuse("effect arguments do not hold the callback's place"))?;
 		args.insert(index, Argument::Reference(reservation.target(1)?));
 	}
 	let source = reservation.source()?;

@@ -1,4 +1,5 @@
 //! Exercise the gateway through the same Config/run path as rooms-server.
+mod entrance_leave;
 mod operator;
 use super::super::{runtime, start_with, start_with_admission, tcp};
 use crate::server::{Asked, Config};
@@ -176,7 +177,11 @@ async fn scenario() {
 		};
 		let held = member(
 			session
-				.send(&room, "subscribe", &["alice".into(), Argument::Reference(inbox)])
+				.send(
+					&room,
+					"subscribe",
+					&["alice".into(), Argument::Reference(inbox), "join".into()],
+				)
 				.await
 				.unwrap(),
 		);
@@ -267,6 +272,7 @@ async fn scenario() {
 			.all(|notice| notice.contains("IRC nickname \"taken\" is already in use")),
 		"{failures:?}"
 	);
+	entrance_leave::scenario(&session, &running.location).await;
 	session.send(&network, "removeLease", &["#a".into()]).await.unwrap();
 	assert!(
 		session
@@ -301,7 +307,7 @@ async fn scenario() {
 		let inbox = session.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
 		let replacement = member(
 			session
-				.send(&room, "subscribe", &["alice".into(), inbox.into()])
+				.send(&room, "subscribe", &["alice".into(), inbox.into(), "join".into()])
 				.await
 				.unwrap(),
 		);
@@ -352,7 +358,7 @@ async fn scenario() {
 	let inbox = session.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
 	memberships[1] = member(
 		session
-			.send(&room, "subscribe", &["alice".into(), inbox.into()])
+			.send(&room, "subscribe", &["alice".into(), inbox.into(), "join".into()])
 			.await
 			.unwrap(),
 	);
@@ -482,7 +488,7 @@ async fn scenario() {
 			.send(
 				&again,
 				"subscribe",
-				&["irc/reserved".into(), Argument::Reference(inbox.clone())]
+				&["irc/reserved".into(), Argument::Reference(inbox.clone()), "join".into()]
 			)
 			.await
 			.is_err()
@@ -498,7 +504,7 @@ async fn scenario() {
 			.send(
 				&again,
 				"subscribe",
-				&["alice".into(), Argument::Reference(inbox.clone())],
+				&["alice".into(), Argument::Reference(inbox.clone()), "join".into()],
 			)
 			.await
 			.unwrap(),
@@ -509,7 +515,11 @@ async fn scenario() {
 	);
 	assert!(
 		session
-			.send(&first, "subscribe", &["alice".into(), Argument::Reference(inbox)])
+			.send(
+				&first,
+				"subscribe",
+				&["alice".into(), Argument::Reference(inbox), "join".into()]
+			)
 			.await
 			.is_err()
 	);

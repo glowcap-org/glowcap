@@ -130,7 +130,7 @@ async fn dormant() {
 		.send(
 			directory.reference(),
 			SUBSCRIBE_PUBLICATION,
-			&[publication.clone().into(), "Reader".into(), inbox.into()],
+			&[publication.clone().into(), "Reader".into(), inbox.into(), "join".into()],
 		)
 		.await
 		.unwrap();
@@ -273,7 +273,7 @@ async fn journey() {
 			.send(
 				directory.reference(),
 				SUBSCRIBE_PUBLICATION,
-				&[publication.clone().into(), "Reader".into(), inbox.into()],
+				&[publication.clone().into(), "Reader".into(), inbox.into(), "join".into()],
 			)
 			.await
 			.unwrap();
@@ -304,7 +304,7 @@ async fn journey() {
 		.send(
 			directory.reference(),
 			SUBSCRIBE_PUBLICATION,
-			&[publication.into(), "Reader".into(), inbox.clone().into()],
+			&[publication.into(), "Reader".into(), inbox.clone().into(), "join".into()],
 		)
 		.await;
 	assert!(
@@ -316,7 +316,7 @@ async fn journey() {
 		.send(
 			directory.reference(),
 			SUBSCRIBE_PUBLICATION,
-			&[current.into(), "Reader".into(), inbox.into()],
+			&[current.into(), "Reader".into(), inbox.into(), "join".into()],
 		)
 		.await
 		.unwrap();

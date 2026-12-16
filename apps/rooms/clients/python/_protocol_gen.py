@@ -25,8 +25,8 @@ REGISTER = "register"
 INTRODUCE = "introduce"
 MEMBER_REGISTRATION = "memberRegistration"
 SUBSCRIBE = "subscribe"
-POST = "post"
 LEAVE = "leave"
+POST = "post"
 TYPING = "typing"
 AWAY = "away"
 SET_PROFILE = "setProfile"
@@ -43,6 +43,12 @@ MEMBERSHIP_VERBS = (
     ("away", True),
     ("setProfile", True),
     ("roomMembers", True),
+)
+
+# The room entrance's verbs and whether the room answers each.
+ENTRANCE_VERBS = (
+    ("subscribe", True),
+    ("leave", True),
 )
 
 MEMBERSHIP_KINDS = ("observer", "participant")
@@ -95,6 +101,18 @@ WATCH_SNAPSHOT_FIELDS = (
 REGISTRATION_ROW_FIELDS = (
     ("name", "text", False, ()),
     ("registrationId", "registration-id", False, ()),
+)
+
+# What subscribe takes: the member's name, the inbox the room calls, and a join token the client chooses, unique to this join attempt. A Rooms room also takes a name voucher after them.
+SUBSCRIBE_ARGS = (
+    ("name", "member-name", False, ()),
+    ("inbox", "reference", False, ()),
+    ("join", "text", False, ()),
+)
+
+# What the entrance's leave takes: the join token of the join whose seat it ends. The room ends that seat only while the token is still its own, and refuses with not-room-member otherwise.
+ENTRANCE_LEAVE_ARGS = (
+    ("join", "text", False, ()),
 )
 
 # What subscribe answers.

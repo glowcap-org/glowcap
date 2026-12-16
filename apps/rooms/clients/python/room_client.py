@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import pathlib
+import secrets
 import sys
 from dataclasses import dataclass
 
@@ -462,10 +463,11 @@ class Room:
         # End the stream when the connection closes.
         asyncio.ensure_future(self._until_closed())
 
-        # Subscribe, handing the room a capability to our inbox. The room answers
-        # with the membership seat; the welcome and the roster arrive as our
-        # first notify, not as part of that answer.
-        self._membership = _membership_seat(await session.send(room_ref, SUBSCRIBE, [nick, inbox]))
+        # Subscribe, handing the room a capability to our inbox and a token that
+        # names this join. The room answers with the membership seat; the welcome
+        # and the roster arrive as our first notify, not as part of that answer.
+        join = secrets.token_hex(16)
+        self._membership = _membership_seat(await session.send(room_ref, SUBSCRIBE, [nick, inbox, join]))
         return self
 
     async def say(self, text: str) -> None:

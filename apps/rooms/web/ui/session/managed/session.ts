@@ -24,6 +24,8 @@ import { Committed } from "./committed.ts";
 import type { ReleaseEnd } from "./release.ts";
 import { directoryRegistration } from "./workspace_readiness.ts";
 import { ManagedActions } from "./actions.ts";
+import { MembershipAnswers } from "./membership_answers.ts";
+import { MembershipActs } from "./membership_acts.ts";
 import type { ActivityDelivery } from "./activity.ts";
 import { ManagedActivityReading } from "./activity_reading.ts";
 import { registerObservation } from "./observation_registration.ts";
@@ -76,6 +78,10 @@ export class ManagedRoomsSession {
 	readonly typing: ManagedTyping;
 	readonly following: ManagedFollowing;
 	readonly selection: ManagedSelection;
+	/** The session's membership reports, which settle a person's retry. */
+	readonly memberships = new MembershipAnswers();
+	/** The person's retries and changes, settled by `memberships`. */
+	readonly acts = new MembershipActs(this.memberships, () => this.actions);
 	readonly #custody: RoomsManagedWorkspace;
 	readonly #inFlight = new TrackedJobs();
 	readonly #changes = new Changes(() => this.#stopped, (error) => this.#report(text.presentation, error));
@@ -332,15 +338,24 @@ export class ManagedRoomsSession {
 	directoryRegistered(original: DirectoryIntent, signal?: AbortSignal): Promise<void> {
 		return this.whenReady(directoryRegistration(original), "registration-unfinished", signal);
 	}
-	/** Observe the existing subscription until the original selection is usable. */
+	/** Record `error` in the page's trouble journal under `source`. */
+	readonly trouble = (source: string, error: unknown): void => this.#report(source, error);
+	/** Wait for the registration of `original` with no deadline of the page's
+	 * own, for a caller whose `signal` ends on the session's report of the
+	 * outcome (`RegistrationWait`). */
+	directoryReported(original: DirectoryIntent, signal: AbortSignal): Promise<void> {
+		return this.whenReady(directoryRegistration(original), null, signal);
+	}
+	/** Observe the existing subscription until the original selection is
+	 * usable, or until `timeout` is refused once the page's wait runs out. */
 	async whenReady(
 		ready: (snapshot: WorkspaceSnapshot | null) => boolean,
-		timeout: "registration-unfinished" | "invite-route-pending",
+		timeout: "registration-unfinished" | "invite-route-pending" | null,
 		signal?: AbortSignal,
 	): Promise<void> {
 		let expired = false;
 		const wake = () => this.#changes.changed();
-		const cancelDeadline = this.#clock.after(WORKSPACE_READINESS_WAIT_MS, () => {
+		const cancelDeadline = timeout == null ? () => {} : this.#clock.after(WORKSPACE_READINESS_WAIT_MS, () => {
 			expired = true;
 			wake();
 		});
@@ -350,7 +365,7 @@ export class ManagedRoomsSession {
 				const change = this.#changes.count;
 				if (ready(this.#snapshot)) return;
 				if (this.#observationFailure != null) throw this.#observationFailure;
-				if (expired) throw new LocalRefusal(timeout);
+				if (expired && timeout != null) throw new LocalRefusal(timeout);
 				await this.#changes.wait(change);
 			}
 			if (this.#stopped) throw new LocalRefusal("session-closed");
@@ -580,6 +595,7 @@ export class ManagedRoomsSession {
 		this.typing.stop();
 		this.following.stop();
 		this.selection.stop();
+		this.memberships.stop();
 		this.#changes.changed();
 		// Keep the observation handle if cancellation refuses. A retry uses the
 		// original registration and cannot create a second watcher.

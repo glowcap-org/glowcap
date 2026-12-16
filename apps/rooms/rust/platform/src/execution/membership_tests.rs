@@ -116,8 +116,12 @@ async fn membership_scenario() {
 				.publish(name, move |verb, args| {
 					let verb = verb.ok_or("fixture requires a method")?;
 					assert_eq!(verb, membership::SUBSCRIBE);
-					assert_eq!(args.len(), 2);
+					assert_eq!(args.len(), 3);
 					assert_eq!(args[0].as_str(), Some("alice"));
+					assert!(
+						args[2].as_str().is_some_and(|join| !join.is_empty()),
+						"the join carries its token"
+					);
 					let Argument::Reference(inbox) = &args[1] else {
 						panic!("subscription omitted its inbox")
 					};

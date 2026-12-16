@@ -25,14 +25,36 @@ fn tells<'a>(effects: &'a Effects<u32, &'static str>, connection: u32) -> Vec<&'
 #[test]
 fn replacing_a_reader_preserves_feed_demand_and_releases_its_old_inbox() {
 	let mut room = room();
-	room.subscribe(1, "reader", "old", MembershipKind::Participant, "note", 400, &no_view)
-		.unwrap();
+	room.subscribe(
+		1,
+		"reader",
+		crate::room::join_token::JoinToken::new("first").unwrap(),
+		"old",
+		MembershipKind::Participant,
+		"note",
+		400,
+		&no_view,
+	)
+	.unwrap();
 	room.relay().connected();
 	room.observe(&line(":gwbot!u@h JOIN :#news"), &no_seat, &no_view)
 		.unwrap();
 	let effects = room
-		.subscribe(1, "renamed", "new", MembershipKind::Observer, "note", 400, &no_view)
+		.subscribe(
+			1,
+			"renamed",
+			crate::room::join_token::JoinToken::new("second").unwrap(),
+			"new",
+			MembershipKind::Observer,
+			"note",
+			400,
+			&no_view,
+		)
 		.unwrap();
+	// The replacing join's token names the seat now, so a leave of the first
+	// join finds no seat of its own to end.
+	assert!(!room.joined_by(1, &crate::room::join_token::JoinToken::new("first").unwrap()));
+	assert!(room.joined_by(1, &crate::room::join_token::JoinToken::new("second").unwrap()));
 	assert!(effects.relay.is_empty(), "replacement emitted a feed PART/JOIN");
 	assert_eq!(effects.releases, [(1, "old")]);
 	assert_eq!(effects.presence, [1]);
@@ -72,8 +94,17 @@ fn the_room_is_built_on_ircs_terms() {
 #[test]
 fn exhausted_line_identity_refuses_before_a_post_is_admitted() {
 	let mut room = room();
-	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "", 400, &no_view)
-		.unwrap();
+	room.subscribe(
+		1,
+		"reader",
+		crate::room::join_token::JoinToken::new("join").unwrap(),
+		"inbox",
+		MembershipKind::Participant,
+		"",
+		400,
+		&no_view,
+	)
+	.unwrap();
 	room.next_line = 1_u64 << 53;
 	let refused = room.prepare_post(1, "never admitted").unwrap_err();
 	assert_eq!(refused.reason(), "IRC bridge line identifiers exhausted");
@@ -86,6 +117,7 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 		.subscribe(
 			1,
 			"irc/fake",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"inbox",
 			MembershipKind::Participant,
 			"note",
@@ -95,7 +127,16 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 		.unwrap_err();
 	assert!(refused.detail.contains("reserved"));
 	let effects = room
-		.subscribe(1, "reader", "inbox", MembershipKind::Participant, "note", 400, &no_view)
+		.subscribe(
+			1,
+			"reader",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
+			"inbox",
+			MembershipKind::Participant,
+			"note",
+			400,
+			&no_view,
+		)
 		.unwrap();
 	let heard = tells(&effects, 1);
 	assert!(matches!(heard[0], Notice::Join { .. }));
@@ -185,8 +226,17 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 #[test]
 fn a_disconnect_clears_the_irc_roster_once() {
 	let mut room = room();
-	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "", 1, &no_view)
-		.unwrap();
+	room.subscribe(
+		1,
+		"reader",
+		crate::room::join_token::JoinToken::new("join").unwrap(),
+		"inbox",
+		MembershipKind::Participant,
+		"",
+		1,
+		&no_view,
+	)
+	.unwrap();
 	room.relay().connected();
 	room.observe(&line(":gwbot!u@h JOIN :#news"), &no_seat, &no_view)
 		.unwrap();
@@ -206,8 +256,17 @@ fn the_channels_subject_reaches_every_arrival_and_clears_when_the_channel_has_no
 		_ => None,
 	};
 	let mut room = room();
-	room.subscribe(1, "reader", "one", MembershipKind::Participant, "note", 400, &no_view)
-		.unwrap();
+	room.subscribe(
+		1,
+		"reader",
+		crate::room::join_token::JoinToken::new("join").unwrap(),
+		"one",
+		MembershipKind::Participant,
+		"note",
+		400,
+		&no_view,
+	)
+	.unwrap();
 	room.relay().connected();
 	room.observe(&line(":gwbot!u@h JOIN :#news"), &no_seat, &no_view)
 		.unwrap();
@@ -224,7 +283,16 @@ fn the_channels_subject_reaches_every_arrival_and_clears_when_the_channel_has_no
 	assert!(tells(&effects, 1).iter().all(|notice| subject(notice).is_none()));
 	// A later arrival hears the subject the channel already has.
 	let effects = room
-		.subscribe(2, "late", "two", MembershipKind::Participant, "note", 400, &no_view)
+		.subscribe(
+			2,
+			"late",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
+			"two",
+			MembershipKind::Participant,
+			"note",
+			400,
+			&no_view,
+		)
 		.unwrap();
 	assert_eq!(
 		tells(&effects, 2).iter().filter_map(subject).collect::<Vec<_>>(),
@@ -283,10 +351,28 @@ fn the_channels_subject_reaches_every_arrival_and_clears_when_the_channel_has_no
 #[test]
 fn an_observer_cannot_say_it_is_away_in_a_bridge_room() {
 	let mut room = room();
-	room.subscribe(1, "watcher", "inbox", MembershipKind::Observer, "", 1, &no_view)
-		.unwrap();
-	room.subscribe(2, "reader", "other", MembershipKind::Participant, "", 1, &no_view)
-		.unwrap();
+	room.subscribe(
+		1,
+		"watcher",
+		crate::room::join_token::JoinToken::new("join").unwrap(),
+		"inbox",
+		MembershipKind::Observer,
+		"",
+		1,
+		&no_view,
+	)
+	.unwrap();
+	room.subscribe(
+		2,
+		"reader",
+		crate::room::join_token::JoinToken::new("join").unwrap(),
+		"other",
+		MembershipKind::Participant,
+		"",
+		1,
+		&no_view,
+	)
+	.unwrap();
 	for why in ["back at five", ""] {
 		let refused = room.away(1, why).unwrap_err();
 		assert_eq!(refused.code, Some(FailureCode::ReadOnlyMembership), "{why:?}");

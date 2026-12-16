@@ -1,15 +1,21 @@
 //! Room standing and member profiles follow saved intent through the
-//! membership's exact source. One bounded pending command survives interruption.
-//! An acknowledged value is never redispatched on unrelated workspace changes.
+//! membership's exact source. One bounded pending command survives
+//! interruption. An acknowledged value is never redispatched on unrelated
+//! workspace changes.
 //!
-//! A change whose outcome reads unknown has its receipt released, so it holds
-//! no place in the session's request list. The current value is sent again
-//! under a new operation once the room delivers a call to the membership's
-//! inbox, which shows it answers again. The gap since the loss doubles with
-//! each loss in a row, so a room that stalls every change holds a request place
-//! only part of the time (`rate_retry::Paced`). A newer value is sent at once. A room that stays silent receives nothing
-//! more. The session retries only a failed membership, and this one stays
-//! ready, so the room's own traffic or a newer value is what moves it.
+//! Every change holds one of the session's membership places from its send
+//! until its outcome settles (`places`), so stalled rooms leave the person's
+//! posts a place. A change whose outcome reads unknown has its receipt
+//! released, so it holds no place in the session's request list. The current value is sent again
+//! under a new operation on the first call the room delivers to the
+//! membership's inbox once the gap since the loss has passed, which shows the
+//! room answers again. A delivery inside the gap reads nothing and leaves the
+//! resend to the next one. The gap doubles with each loss in a row, so a room
+//! that stalls every change holds a request place only part of the time
+//! (`rate_retry::Paced`). A newer value is sent at once. A room that stays
+//! silent receives nothing more. The session retries only a failed
+//! membership, and this one stays ready, so the room's own traffic or a newer
+//! value is what moves it.
 //! The resend is safe because the room keeps one current value per seat, so
 //! sending it again restates it. Calls to one seat arrive in the order they
 //! were sent, so an older value never lands after a newer one, and the seat
@@ -36,7 +42,15 @@ enum Preference {
 struct Pending<P> {
 	preference: Preference,
 	sent: Rc<Sent<Command<P>>>,
+	/// The operation the change is sent under.
+	id: String,
+	/// The membership place a background change holds until its receipt
+	/// settles or is released.
+	place: Option<places::Place>,
 }
+/// A pending change its ending worker gives up: its command, its operation,
+/// and any place it holds until its receipt is released.
+pub(super) type Abandoned<P> = (Rc<Sent<Command<P>>>, String, Option<places::Place>);
 /// Retain the last sent bounded preferences and at most one submitted change.
 /// Forgetting either would resend unchanged preferences or send newer intent
 /// beside an operation still in flight. A value is unconfirmed once a change
@@ -52,12 +66,16 @@ pub(super) struct Preferences<P> {
 	unconfirmed: Unconfirmed,
 	generation: u64,
 	pending: Option<Pending<P>>,
+	/// The place a room's delivery admitted for the resend about to be sent.
+	resend: Option<places::Place>,
 }
 impl<P> Preferences<P> {
 	/// Take the pending change's command once its worker reads no receipt
 	/// again. Dropping it ends the session's wait on that receipt.
-	pub(super) fn abandon(&mut self) -> Option<Rc<Sent<Command<P>>>> {
-		self.pending.take().map(|pending| pending.sent)
+	pub(super) fn abandon(&mut self) -> Option<Abandoned<P>> {
+		self.pending
+			.take()
+			.map(|pending| (pending.sent, pending.id, pending.place))
 	}
 	/// Drop the pending change, whose receipt was released with its outcome
 	/// unknown, and keep its value as sent and unconfirmed.
@@ -79,14 +97,20 @@ impl<P> Preferences<P> {
 		self.unconfirmed.standing || self.unconfirmed.profile
 	}
 	/// The room answers again or a retry reaches the worker, so every unconfirmed
-	/// value is sent again on the next pass.
-	pub(super) fn resend_unconfirmed(&mut self) {
+	/// value is sent again on the next pass. `place` is the membership place
+	/// the room's delivery took, which the next change sent holds.
+	pub(super) fn resend_unconfirmed(&mut self, place: Option<places::Place>) {
+		self.resend = place;
 		if core::mem::take(&mut self.unconfirmed.standing) {
 			self.away = None;
 		}
 		if core::mem::take(&mut self.unconfirmed.profile) {
 			self.profile = None;
 		}
+	}
+	/// Give back a membership place that no resend was sent under.
+	pub(super) fn give_back_resend(&mut self) {
+		self.resend = None;
 	}
 	/// Record `preference` as the room's acknowledged value.
 	fn acknowledge(&mut self, preference: Preference) {
@@ -116,6 +140,7 @@ impl<P> Default for Preferences<P> {
 			unconfirmed: Unconfirmed::default(),
 			generation: 0,
 			pending: None,
+			resend: None,
 		}
 	}
 }
@@ -123,7 +148,14 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 	/// Consume the wake's owned snapshot for selection and preferences together.
 	/// Nothing is cached between wakes. A pending command discards that input:
 	/// after settlement or a proved conflict, only a fresh read may select intent.
-	pub(super) async fn apply_preferences(&mut self, operation: &str, mut snapshot: Option<Snapshot>) -> Result<bool> {
+	/// A change for what the person started is sent from their `side`, and
+	/// background work waits for a membership place.
+	pub(super) async fn apply_preferences(
+		&mut self,
+		operation: &str,
+		mut snapshot: Option<Snapshot>,
+		side: places::Side,
+	) -> Result<bool> {
 		let workspace::InboxSelection::Room { id, .. } = &self.selected else {
 			return Ok(true);
 		};
@@ -236,6 +268,16 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					.checked_add(1)
 					.ok_or_else(|| Error::exhausted("preference operation space exhausted"))?;
 				let id = format!("{operation}:preference:{}", self.preferences.generation);
+				// A resend holds the place its delivery took. Any other
+				// background change waits for a free one.
+				let place = match (self.preferences.resend.take(), side) {
+					(Some(place), _) => Some(place),
+					(None, places::Side::Person) => None,
+					(None, places::Side::Background) => match self.place().await {
+						Some(place) => Some(place),
+						None => return Ok(false),
+					},
+				};
 				let command = self
 					.workspace
 					.prepare_command(&id, snapshot.revision, verb, &args)
@@ -246,6 +288,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 				self.preferences.pending = Some(Pending {
 					preference,
 					sent: Rc::new(Sent::new(command, self.awaited.wait(&id))),
+					id,
+					place,
 				});
 			}
 			let sent = self

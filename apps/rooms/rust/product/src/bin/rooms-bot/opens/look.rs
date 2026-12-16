@@ -45,7 +45,7 @@ impl Verdict {
 /// What a failed call to the session says of a request.
 /// - `Revoked`: the access is over for good, so the note is forgotten. The
 ///   session gives each receipt of a revoked access back once it can no longer
-///   change (`runtime/src/session/managed/revoked_receipts.rs`).
+///   change (`runtime/src/session/managed/abandoned_receipts.rs`).
 /// - `Denied`: the session no longer holds this access, which ends serving
 ///   as `env::access_of` says. Nothing says the session gave the access's
 ///   receipts back, so the note stays unsettled, worded by `refused`, until

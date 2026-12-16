@@ -13,7 +13,8 @@ use rooms_application::{
 	room::{
 		ArgumentView,
 		authority::{LINK, MANAGED_IDENTITY},
-		membership::SUBSCRIBE,
+		join_token,
+		membership::{LEAVE, SUBSCRIBE},
 		policy::MembershipKind,
 		queries::{CALLED, POLICY, PRIVATE},
 	},
@@ -73,8 +74,9 @@ fn refusal(refusal: Refusal) -> String {
 }
 
 /// The behavior of one room entrance reference. `subscribe` creates the live
-/// room when needed and seats the caller. The other verbs describe the room
-/// the entrance names.
+/// room when needed and seats the caller, and `leave` gives up the seat the
+/// caller's connection holds there. The other verbs describe the room the
+/// entrance names.
 pub(super) fn entrance(
 	shared: Shared,
 	entrance: Entrance,
@@ -83,7 +85,13 @@ pub(super) fn entrance(
 		let verb = verb.ok_or("direct invocation is not supported")?;
 		let mut state = shared.borrow_mut();
 		let (connection, session) = caller(&mut state)?;
-		state.ingress(connection)?;
+		// A leave gives up a seat, so ingress limits never refuse it. It
+		// spends the reserved cleanup allowance instead.
+		if verb == LEAVE {
+			state.admit_work(connection, rooms_application::admission::Class::Cleanup, 1)?;
+		} else {
+			state.ingress(connection)?;
+		}
 		call(&shared, &mut state, connection, &session, &entrance, verb, args)
 	}
 }
@@ -108,6 +116,18 @@ fn call(
 			_ => "this room entrance is no longer offered",
 		})
 	};
+	if verb == LEAVE {
+		// The caller gives up the seat its connection holds, so a spent or
+		// withdrawn entrance still takes it. The join token names which seat.
+		let values: Vec<_> = args.iter().map(Value).collect();
+		let join = join_token::entrance_leave(&values).ok_or(join_token::LEAVE_SHAPE)?;
+		let effects = state
+			.rooms
+			.leave_through(connection, entrance, &join)
+			.map_err(refusal)?;
+		state.apply_rooms(effects);
+		return Ok(Argument::Void);
+	}
 	if !state.rooms.gate_open(connection, entrance, &state.authority) {
 		return Err(withdrawn());
 	}
@@ -213,26 +233,30 @@ fn subscribe(
 	entrance: &Entrance,
 	args: &[Argument],
 ) -> Result<Argument, String> {
-	let shape =
-		|| format!("subscribe needs an inbox capability, a name, and optional {NAME_VOUCHER_BYTES}-byte name voucher");
-	let voucher = match args.len() {
-		2 => None,
-		3 => match args[2].as_bytes() {
-			Some(bytes) if bytes.len() == NAME_VOUCHER_BYTES => {
-				let mut voucher = [0u8; NAME_VOUCHER_BYTES];
-				voucher.copy_from_slice(bytes);
-				Some(voucher)
-			}
-			_ => return Err(shape()),
-		},
+	let shape = || {
+		format!(
+			"{}, and an optional {NAME_VOUCHER_BYTES}-byte name voucher",
+			join_token::SUBSCRIBE_SHAPE
+		)
+	};
+	let values: Vec<_> = args.iter().map(Value).collect();
+	let join_token::Subscription {
+		nick,
+		inbox,
+		join,
+		rest,
+	} = join_token::subscription(&values).ok_or_else(shape)?;
+	let voucher = match rest {
+		[] => None,
+		[voucher] => Some(
+			voucher
+				.0
+				.as_bytes()
+				.and_then(|bytes| <[u8; NAME_VOUCHER_BYTES]>::try_from(bytes).ok())
+				.ok_or_else(shape)?,
+		),
 		_ => return Err(shape()),
 	};
-	let (Some(nick), Some(Argument::Reference(inbox))) = (args[0].as_str(), args.get(1)) else {
-		return Err(shape());
-	};
-	if Value(&args[0]).contains_capability() {
-		return Err(shape());
-	}
 	let canonical = |generation: &str| {
 		<[u8; 36]>::try_from(generation.as_bytes()).map_err(|_| "room generation is not a canonical identifier")
 	};
@@ -282,6 +306,7 @@ fn subscribe(
 			connection,
 			entrance,
 			nick,
+			join,
 			inbox.clone(),
 			voucher,
 			seat.clone(),

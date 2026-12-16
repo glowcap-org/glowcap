@@ -228,13 +228,30 @@ pub(super) async fn receive<P: Tasks + Deadline + Clone + 'static>(
 				},
 			)
 		});
-		let oldest = activity.entries.borrow().front().map(|entry| entry.id);
+		// Only an event that left the front before this reader read it is a
+		// gap. An id between the cursor and the front that a replaced
+		// membership report took was never an event.
+		let evicted = activity.evicted.get();
+		let gap = cursor < evicted;
+		// The held membership report comes in id order among the journal's
+		// events and the gap, so a report never carries a reader past an
+		// event it missed.
+		let report = activity
+			.report_after(cursor)
+			.filter(|(id, _)| selected.as_ref().is_none_or(|(next, _)| id < next) && (!gap || *id < evicted));
 		drop(activity);
-		if let Some(oldest) = oldest
-			&& cursor + 1 < oldest
-		{
+		if let Some((id, accepted)) = report {
 			return Ok(ActivityDelivery {
-				cursor: oldest - 1,
+				cursor: id,
+				head: end,
+				gap: false,
+				unavailable: false,
+				event: Some(accepted),
+			});
+		}
+		if gap {
+			return Ok(ActivityDelivery {
+				cursor: evicted,
 				head: end,
 				gap: true,
 				unavailable: false,

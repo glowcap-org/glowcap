@@ -3,7 +3,8 @@ use super::*;
 use glowcap::Argument;
 use rooms_application::room::{
 	authority::LINK,
-	membership::SUBSCRIBE,
+	join_token,
+	membership::{LEAVE, SUBSCRIBE},
 	policy::MembershipKind,
 	queries::{CALLED, POLICY, PRIVATE},
 };
@@ -38,9 +39,10 @@ pub(super) fn gated_entrance(
 ) -> impl FnMut(Option<&str>, &[Argument]) -> Result<Argument, String> {
 	move |verb, args| {
 		let verb = verb.ok_or("direct invocation is not supported")?;
-		if admission
-			.as_ref()
-			.is_some_and(|admission| !admission.borrow().is_open())
+		if verb != LEAVE
+			&& admission
+				.as_ref()
+				.is_some_and(|admission| !admission.borrow().is_open())
 		{
 			return Err("this room invitation entrance has ended".into());
 		}
@@ -50,7 +52,13 @@ pub(super) fn gated_entrance(
 		let (connection, session) = {
 			let mut state = shared.borrow_mut();
 			let caller = super::super::rooms::caller(&mut state)?;
-			state.ingress(caller.0)?;
+			// A leave gives up a seat, so ingress limits never refuse it. It
+			// spends the reserved cleanup allowance instead.
+			if verb == LEAVE {
+				state.admit_work(caller.0, rooms_application::admission::Class::Cleanup, 1)?;
+			} else {
+				state.ingress(caller.0)?;
+			}
 			caller
 		};
 		let result = call(&shared, &publication, kind, connection, &session, verb, args)?;
@@ -74,6 +82,25 @@ pub(in crate::server) fn call(
 	verb: &str,
 	args: &[Argument],
 ) -> Result<Argument, String> {
+	if verb == LEAVE {
+		// The caller gives up the seat its connection holds, so a spent or
+		// retired entrance still takes it. The join token names which seat.
+		let values: Vec<_> = args.iter().map(rooms_glowcap::Value).collect();
+		let join = join_token::entrance_leave(&values).ok_or(join_token::LEAVE_SHAPE)?;
+		let seated = publication.seats.borrow().contains_key(&connection)
+			&& shared
+				.borrow()
+				.irc
+				.core
+				.borrow()
+				.bridge(&publication.key)
+				.is_some_and(|bridge| bridge.room.joined_by(connection, &join));
+		if !seated {
+			return Err(rooms_application::server::Refusal::no_seat().reason());
+		}
+		super::members::retire(&mut shared.borrow_mut(), publication, connection, None);
+		return Ok(Argument::Void);
+	}
 	if !publication.active.get() || shared.borrow().irc.stopping {
 		return Err(retired());
 	}
@@ -111,8 +138,15 @@ fn subscribe(
 	session: &glowcap::Session,
 	args: &[Argument],
 ) -> Result<Argument, String> {
-	let [Argument::String(nick), Argument::Reference(inbox)] = args else {
-		return Err("subscribe needs one name and inbox capability".into());
+	let values: Vec<_> = args.iter().map(rooms_glowcap::Value).collect();
+	let Some(join_token::Subscription {
+		nick,
+		inbox,
+		join,
+		rest: [],
+	}) = join_token::subscription(&values)
+	else {
+		return Err(join_token::SUBSCRIBE_SHAPE.into());
 	};
 	let mut state = shared.borrow_mut();
 	state
@@ -137,7 +171,7 @@ fn subscribe(
 	let core = state.irc.core.clone();
 	let effects = core
 		.borrow_mut()
-		.subscribe_reader(&publication.key, connection, nick, inbox.clone(), kind)?;
+		.subscribe_reader(&publication.key, connection, nick, join, inbox.clone(), kind)?;
 	members::replace(&mut state, publication, &seat);
 	let enabled = {
 		let mut core = core.borrow_mut();

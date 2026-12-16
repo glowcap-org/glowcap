@@ -59,6 +59,7 @@ import {
 } from "../../../../lib/text/session.ts";
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
 import { TYPING_SOURCE } from "./typing.ts";
+import { RegistrationWait } from "./registration_wait.ts";
 
 /** Where an act picks up after the reload a newly chosen Rooms server takes:
  * a page address, built only when the act is refused for want of one, or null
@@ -69,19 +70,6 @@ type Resume = (() => string) | null;
  * the home directory's sentence as its detail, and any other address is one
  * this browser cannot open on its own. */
 const serverNeedOf = (view: FailureView): string => view.detail === serverNeedHome ? serverNeedHome : serverNeedAddress;
-
-/** Wait for the registration of directory `id` once its row is committed. The
- * row is the one the commit left in the session, so no read waits for a link. */
-async function registeredAfter(
-	after: Pick<ManagedRoomsSession, "current" | "directoryRegistered">,
-	id: DirId,
-	signal?: AbortSignal,
-): Promise<void> {
-	const selected = after.current?.intent.directories.find((row) => row.id === id);
-	if (signal?.aborted) return;
-	if (selected == null) throw new LocalRefusal("directory-gone");
-	await after.directoryRegistered(selected, signal);
-}
 
 export function createManagedController(
 	page: RoomsPageContext,
@@ -356,8 +344,9 @@ export function createManagedController(
 		address: string,
 		nick: JoinNicknameIntent,
 		home: boolean,
-		signal?: AbortSignal,
+		opening: ConversationOpening,
 	): Promise<DirId> {
+		const signal = opening.signal;
 		const { id, route } = destinationOf(address);
 		if (id == null) {
 			// A blank address means the served directory, which a page with no
@@ -368,36 +357,37 @@ export function createManagedController(
 		}
 		const name = nick.kind === "exact" ? nick.name : nick.base;
 		const allocation = nick.kind === "exact" ? "exact" : "automatic";
+		// The wait watches the session's reports before anything is sent.
+		using registration = new RegistrationWait(session.memberships, id);
 		const row = session.current?.intent.directories.find((row) => row.id === id);
-		if (row == null) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
-		else {
-			// A typed address re-routes a held directory when it is not the route
-			// the directory is held through: the capability is fetched through the
-			// typed doors and replaces the held one, which keeps its home mark and
-			// takes it under the one rule a new directory does. A blank address,
-			// or the held route again, changes the nickname at most.
-			const reroute = address !== "" &&
-				!(await session.request((workspace) => workspace.directoryRouteHeld(id, route)));
-			if (signal?.aborted) return id;
-			const view = projection.get().dirs.get(id);
-			if (reroute) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
-			else if (row.nick !== name || row.nickAllocation !== allocation) {
-				await run("chooseDirectoryNickname", id, name, allocation);
-				// A registration whose outcome is unknown is retried under the
-				// choice just made, so the typed name is the one asked for.
-				if (view != null && store.directoryRegistrationUncertain(view) && !signal?.aborted) {
-					await session.actions.retryMembership(id);
+		// A new directory belongs to this opening, so stopping it leaves the
+		// directory. A typed address re-routes a held directory when it is not
+		// the route the directory is held through: the capability is fetched
+		// through the typed doors and replaces the held one, which keeps its
+		// home mark and takes it under the one rule a new directory does. A
+		// blank address, or the held route again, changes the nickname at most.
+		const write = row == null
+			? () => session.actions.directory(id, route, nick, takesHome(route, home), signal, opening)
+			: async () => {
+				const reroute = address !== "" &&
+					!(await session.request((workspace) => workspace.directoryRouteHeld(id, route)));
+				if (signal.aborted) return;
+				if (reroute) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
+				else if (row.nick !== name || row.nickAllocation !== allocation) {
+					await run("chooseDirectoryNickname", id, name, allocation);
 				}
-			} else if (view?.session === "disconnected") {
-				// The held route and name again for a directory the page shows
-				// disconnected: the session retries its failed registration, such as
-				// one whose outcome is unknown.
-				await session.actions.retryMembership(id);
-			}
-		}
-		if (signal?.aborted) return id;
+			};
+		// The write runs inside an act, so the session reports the row under
+		// way on every page from the press until its registration settles. A
+		// registration the session reports failing is retried, under the route
+		// and name the write commits first, whatever the failure. Any other
+		// press tells the session the row changed. Either settles on the report
+		// that answers it, with the outcome it holds.
+		if (session.memberships.failure(id) != null) await session.acts.retry(id, signal, write);
+		else await session.acts.change(id, write, signal);
+		if (signal.aborted) return id;
 		store.openDir(projection, id, route);
-		if (name !== "" && !signal?.aborted) await registeredAfter(session, id, signal);
+		if (name !== "") await registration.registered(session, id, signal);
 		return id;
 	}
 	return {
@@ -434,6 +424,8 @@ export function createManagedController(
 				: Promise.resolve();
 		},
 		leaveDirectory: (id) => run("leaveDirectory", id).then(() => undefined),
+		retryLeave: (id) => session.acts.retryLeave(id).then(() => "", (error) => explained(error, null) ?? ""),
+		dismissLeave: (id) => session.acts.dismissLeave(id).then(() => "", (error) => explained(error, null) ?? ""),
 		openConv: (key) => {
 			const row = store.getConv(projection, key);
 			if (row?.type === "directory") store.switchTo(projection, key);
@@ -480,7 +472,7 @@ export function createManagedController(
 					const plan = planJoinDestination(destination);
 					const id = plan.kind === "room-link"
 						? plan.directory
-						: await reach(plan.address, nick, false, signal);
+						: await reach(plan.address, nick, false, opening);
 					if (!signal?.aborted) {
 						if (plan.kind === "room-link") {
 							const room = await session.actions.roomLink(id, plan.link, plan.label, {
@@ -532,7 +524,7 @@ export function createManagedController(
 			if (signal?.aborted) return "";
 			const resume = () => joinAddress({ address: address || undefined });
 			try {
-				await session.openings.run((opening) => reach(address, nick, home, opening.signal), null, signal);
+				await session.openings.run((opening) => reach(address, nick, home, opening), null, signal);
 				return "";
 			} catch (error) {
 				const said = await unreached(error, resume, address);
@@ -545,11 +537,13 @@ export function createManagedController(
 			openDm(peer).then((said) => {
 				if (said !== "") store.toast(projection, "failure", said);
 			}),
-		recoverDm: (key) => {
+		recoverDm: (key, signal) => {
 			const row = store.getConv(projection, key);
-			if (row?.type === "dm" && row.openingUncertain === true) {
-				// An opening whose outcome is unknown is retried as it stands.
-				return session.actions.retryMembership(row.persistId).then(
+			if (row?.type === "dm" && session.memberships.failure(row.persistId) != null) {
+				// An opening the session reports failing, its outcome unknown or
+				// otherwise, is retried as it stands, and the press settles on the
+				// report that answers the retry, with the outcome it holds.
+				return session.acts.retry(row.persistId, signal).then(
 					() => "",
 					(error) => explained(error, null) ?? "",
 				);

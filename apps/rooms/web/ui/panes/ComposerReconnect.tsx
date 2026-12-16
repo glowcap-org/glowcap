@@ -5,11 +5,12 @@
 // line's press stands there too (`DirectReconnectPlaces.tsx`).
 //
 // A join the reader did not start stands there only once its progress shows,
-// so a join that ends at once does not flash a press. One they pressed here
-// stays where they pressed it until the join has run, and when it ends with
+// so a join that ends at once does not flash a press. One they pressed, here
+// or on the room card, stays until the join has run (`room_join_press.ts`),
+// and when it ends with
 // the room joined, the keyboard moves on to the field the send slot serves,
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import {
 	composerJoin,
 	composerJoining,
@@ -19,40 +20,17 @@ import {
 import { Button } from "../Button.tsx";
 import type { Conv } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { actionRefusal } from "../error_text.ts";
 import { useRoomsState } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
-import { roomJoiningNow, roomJoinUncertain } from "../store/rooms.ts";
+import { recoveryRejoinByName } from "../../../lib/text/settings.ts";
+import { roomInvitationEnded, roomJoiningNow, roomJoinUncertain, spentInvitationPath } from "../store/rooms.ts";
 import { PHASE_SAID } from "../text.ts";
-
-/** A join this composer's press asked for, keyed on its room, and whether the
- * join has been seen under way. Asking settles once the request is taken,
- * before the room is joined, so the join itself is what ends it. */
-export interface StartedJoin {
-	readonly room: string;
-	readonly seen: boolean;
-}
-
-/** `started` as the composer now shows `room`, whose join is under way when
- * `joiningNow`: held until the join has been seen to run and end, and dropped
- * once the room is `joined` or for another room. */
-export function followStartedJoin(
-	started: StartedJoin | null,
-	room: string | null,
-	joiningNow: boolean,
-	joined: boolean,
-): StartedJoin | null {
-	if (started == null) return null;
-	if (started.room !== room || joined) return null;
-	if (joiningNow) return started.seen ? started : { room: started.room, seen: true };
-	return started.seen ? null : started;
-}
+import { useRoomJoinPress } from "../room_join_press.ts";
 
 /** Whether the press stands while a join may be under way: at once for one
- * this composer started, and for any other once its progress shows. */
-export function joinPressShown(joiningNow: boolean, progressShown: boolean, startedHere: boolean): boolean {
-	return !joiningNow || progressShown || startedHere;
+ * the reader pressed, and for any other once its progress shows. */
+export function joinPressShown(joiningNow: boolean, progressShown: boolean, pressed: boolean): boolean {
+	return !joiningNow || progressShown || pressed;
 }
 
 /** The press that stands in the send's place, or null for the send. `field`
@@ -65,22 +43,14 @@ export function useComposerReconnect(
 	field: RefObject<HTMLElement | null>,
 ): ReactNode {
 	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
-	const [recovering, setRecovering] = useState(false);
-	const [started, setStarted] = useState<StartedJoin | null>(null);
+	const press = useRoomJoinPress(conv);
 	const room = conv?.type === "room" ? conv : null;
 	const dirs = useRoomsState((state) => state.dirs);
 	const joiningNow = room != null && roomJoiningNow(room, dirs);
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
-	const startedHere = started != null && started.room === room?.key;
-	const joined = room?.membership === "joined";
-	useLayoutEffect(() => {
-		const next = followStartedJoin(started, room?.key ?? null, joiningNow, joined);
-		if (next !== started) setStarted(next);
-	}, [started, room?.key, joiningNow, joined]);
 	if (
 		room == null || room.membership === "joined" || !canInteract ||
-		!joinPressShown(joiningNow, joiningProgress, startedHere)
+		!joinPressShown(joiningNow, joiningProgress, press.busy)
 	) {
 		return null;
 	}
@@ -89,29 +59,26 @@ export function useComposerReconnect(
 	// A join whose outcome is unknown is retried as it stands, so a private
 	// room entered by invitation needs no link restored first.
 	const uncertain = roomJoinUncertain(room);
-	const restore = !uncertain && room.held && room.linkToken == null;
+	// A spent invitation to a listed room is rejoined by name from here, as
+	// the card does. Any other spent invitation needs the card's link.
+	const byName = roomInvitationEnded(room) && spentInvitationPath(room, dirs.get(room.dir)) === "name";
+	const restore = (roomInvitationEnded(room) && !byName) || (!uncertain && room.held && room.linkToken == null);
 	const recover = () => {
-		if (recovering) return;
+		if (press.busy) return;
 		if (restore) {
 			browser.aboutConversation("capabilities");
 			return;
 		}
-		setRecovering(true);
-		setStarted({ room: room.key, seen: false });
-		void actionRefusal(() => session.recoverRoom(room.key)).then((refused) => {
-			if (refused !== "") {
-				browser.toast("failure", refused);
-				setStarted(null);
-			}
-			setRecovering(false);
+		void press.join()?.then((refused) => {
+			if (refused !== "") browser.toast("failure", refused);
 		});
 	};
 	return (
 		<JoinPress
-			// The request is taken before the room's membership changes, so a
-			// join pressed here stays busy until the room joins. Waiting on a
-			// directory that is away is not in flight, so that press is disabled.
-			busy={!directoryAway && (recovering || startedHere || joiningNow)}
+			// A press here or on the room card is busy until its join has run.
+			// Waiting on a directory that is away is not in flight, so that
+			// press is disabled.
+			busy={!directoryAway && (press.busy || joiningNow)}
 			disabled={directoryAway}
 			field={field}
 			onPress={recover}
@@ -122,6 +89,8 @@ export function useComposerReconnect(
 				? composerJoining
 				: restore
 				? composerRestoreAccess
+				: byName
+				? recoveryRejoinByName
 				: nick === "" && !uncertain
 				? composerJoin
 				: composerRetryJoining}

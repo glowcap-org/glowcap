@@ -10,6 +10,7 @@ import type { DirId } from "./directory.ts";
 import type { ArchiveCoordinates, LineLink } from "../../lib/archive/protocol.ts";
 import type { LineAct, LinePlace } from "../../lib/room/thread_line.ts";
 import type { Subject } from "../../lib/room/subject.ts";
+import type { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../lib/failure_data.ts";
 import type { SvgPicture } from "./svg_picture.ts";
 
 /** What the page knows about a line it sent: still on its way, definitely
@@ -248,6 +249,9 @@ export type Conv =
 		audience?: readonly string[];
 		membership: "joining" | "joined" | "unavailable";
 		membershipIssue: string;
+		/** The failure an unavailable membership waits on the person for
+		 * (`membershipStatus`). Its words are `membershipIssue`. */
+		membershipWait?: RoomMembershipWait;
 		/** The workspace coordinate stays with this exact joined seat. */
 		seat?: { readonly key: string };
 		threadPublicationsRevision?: number;
@@ -299,8 +303,10 @@ export type Conv =
 		persistId: string;
 		peerRegistrationId: string;
 		line: DmLine;
-		/** The reconnect press for this closing, shared by the banner and composer. */
-		reconnectAttempt?: { readonly busy: boolean; readonly why: string };
+		/** The reconnect press for this closing, shared by the banner and
+		 * composer. One on an opening whose outcome is unknown (`opening`)
+		 * ends only on the session's answer, whatever the line does meanwhile. */
+		reconnectAttempt?: { readonly busy: boolean; readonly why: string; readonly opening?: true };
 		/** The session's opening of this line ended with an unknown outcome,
 		 * so it waits for the reader's Reconnect (`membershipStatus`). */
 		openingUncertain?: boolean;
@@ -308,6 +314,9 @@ export type Conv =
 	| (ConvBase & { type: "directory" });
 
 export type DmLine = "introducing" | "live" | "closed";
+
+/** A room join the session stopped retrying until the person acts. */
+export type RoomMembershipWait = typeof JOIN_UNCERTAIN | typeof INVITATION_ENDED;
 export type RoomConv = Extract<Conv, { type: "room" }>;
 export type DmConv = Extract<Conv, { type: "dm" }>;
 export type DirectoryConv = Extract<Conv, { type: "directory" }>;

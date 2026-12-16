@@ -396,6 +396,25 @@ export const JoinCard = memo(function JoinCard(
 
 	const form = useRef<HTMLFormElement>(null);
 	useCardHeight(form, true);
+	/** The card's one press, with or without its stop. */
+	const press = {
+		type: "submit",
+		id: "joinBtn",
+		size: "large",
+		block: true,
+		busy: joining,
+		busyLabel: reaching ? joinConnecting : making ? joinCreating : joinJoining,
+		disabled: !canInteract || nickAvailability.kind === "taken" || cooldown > 0,
+		children: !canInteract
+			? joinReadOnlySession
+			: nickAvailability.kind === "taken"
+			? joinChooseAnotherName
+			: reaching
+			? joinConnect
+			: making
+			? joinCreateRoom
+			: joinJoinRoom,
+	} as const;
 
 	return (
 		<div className="join-wrap" id="joinScreen">
@@ -549,33 +568,22 @@ export const JoinCard = memo(function JoinCard(
 						error.text !== "" && <Said id="joinError" kind="failure">{error.text}</Said>}
 					{
 						/* The act, named as what pressing it does now. Busy is this card's
-					    own act and nothing else: the stop beside it aborts what this press
-					    started, so wearing another's work would put a stop on the card with
-					    nothing behind it. */
+					    own act and nothing else: the stop beside it takes back what this
+					    press started, so wearing another's work would put a stop on the
+					    card with nothing behind it. A press nothing takes back has no
+					    stop (`JoinResolution.stoppable`). */
 					}
 					<ActionFeedback action={joinFeedback} />
-					<WorkingAction
-						type="submit"
-						id="joinBtn"
-						size="large"
-						block
-						busy={joining}
-						busyLabel={reaching ? joinConnecting : making ? joinCreating : joinJoining}
-						disabled={!canInteract || nickAvailability.kind === "taken" || cooldown > 0}
-						stopId="joinStop"
-						stopLabel={reaching ? joinStopConnecting : making ? joinStopCreating : joinStopJoining}
-						onStop={() => halt.current?.abort()}
-					>
-						{!canInteract
-							? joinReadOnlySession
-							: nickAvailability.kind === "taken"
-							? joinChooseAnotherName
-							: reaching
-							? joinConnect
-							: making
-							? joinCreateRoom
-							: joinJoinRoom}
-					</WorkingAction>
+					{resolved.stoppable
+						? (
+							<WorkingAction
+								{...press}
+								stopId="joinStop"
+								stopLabel={reaching ? joinStopConnecting : making ? joinStopCreating : joinStopJoining}
+								onStop={() => halt.current?.abort()}
+							/>
+						)
+						: <Button {...press} />}
 					<Button id="browseRoomsBtn" variant="quiet" onClick={() => browser.showRail(true)}>
 						{joinBrowseLiveRooms}
 					</Button>

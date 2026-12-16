@@ -20,6 +20,7 @@
 
 /// <reference lib="dom" />
 
+import "./support/match_media.ts";
 import { assert } from "./assert.ts";
 
 const { initializeApplication } = await import("./support/application.ts");
@@ -516,6 +517,33 @@ Deno.test("a named directory this tab has not reached is a connect", () => {
 		joining.resolveJoin(card({ source: "press" }), none, HOME, () => HOME).act === "join",
 		"this page's own directory asked to be connected before a room could be named",
 	);
+});
+
+Deno.test("reaching a directory the session holds has no stop, and reaching a new one does", async () => {
+	const { PageProjection } = await import("../web/ui/store/projection.ts");
+	const { openDir } = await import("../web/ui/store/dirs.ts");
+	const projection = new PageProjection();
+	try {
+		const away = card({ source: "press" }, {}, { seq: 1, address: AWAY });
+		const fresh = joining.resolveJoin(away, projection.get().dirs, HOME, () => dirId(AWAY));
+		assert(fresh.act === "connect" && fresh.stoppable, "a new directory's reach is stopped by leaving it");
+		// Held but not reached in this tab: the press changes its route or name
+		// at most, and nothing takes that back.
+		openDir(projection, dirId(AWAY), AWAY);
+		const held = joining.resolveJoin(away, projection.get().dirs, HOME, () => dirId(AWAY));
+		assert(held.act === "connect" && !held.stoppable, "a held directory's reach offered a stop");
+		// A blank address means the page's own directory. Joining through it
+		// while it is held and not connected asks the same of it, so the join
+		// has no Stop either, and before the session holds it the join does.
+		const blank = card({ source: "press" });
+		const unheld = joining.resolveJoin(blank, projection.get().dirs, HOME, () => null);
+		assert(unheld.act === "join" && unheld.stoppable, "a join that adds the page's directory had no stop");
+		openDir(projection, HOME, "ocapn://home.iroh");
+		const home = joining.resolveJoin(blank, projection.get().dirs, HOME, () => null);
+		assert(home.act === "join" && !home.stoppable, "a join through the held, unconnected home offered a stop");
+	} finally {
+		projection.dispose();
+	}
 });
 
 Deno.test("past the ramp the join card stops claiming a color the rail is not showing", () => {

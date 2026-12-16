@@ -19,7 +19,6 @@ import { useHeldModal, useModalDialog } from "../modal.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Button } from "../Button.tsx";
-import { WorkingAction } from "../WorkingAction.tsx";
 import { StandingMenu } from "../Standing.tsx";
 import { CopyField } from "../Copy.tsx";
 import { Icon } from "../icons.tsx";
@@ -38,14 +37,13 @@ import {
 	directoryNothingOpen,
 	directoryRetry,
 	directoryRetrying,
-	directoryRetryStop,
 	directoryRoomsCount,
 	directoryThisCloses,
 	factCopyAddressFor,
 } from "../../../lib/text/conversation.ts";
 import { memberStanding } from "../../../lib/text/conversation.ts";
 import { ModalCard } from "../ModalCard.tsx";
-import { heldNickname } from "../join_nick.ts";
+import { useDirectoryRetry } from "../directory_retry.ts";
 
 /** Stays mounted through the close transition so the card can leave the way
  * it arrived. The open/closed decision still belongs out here: the dialog
@@ -166,8 +164,7 @@ function DirectoryDialog(
 	// rewrite that answer, or the exit transition would drop the question.
 	const [asking, setAsking] = useState(askingLeave);
 	const leaving = useAsyncAction(() => session.leaveDirectory(dir.id));
-	// Reaching a directory can wait on the network, so the reader can stop it.
-	const retry = useAsyncAction((signal) => session.reachDirectory(dir.address, heldNickname(dir), { signal }));
+	const { press: retry, busy: retryBusy } = useDirectoryRetry(dir);
 	useEffect(() => {
 		if (askingLeave) setAsking(true);
 		else if (open) setAsking(false);
@@ -268,22 +265,22 @@ function DirectoryDialog(
 						)
 						: (
 							<div className="actions">
-								{(dir.session === "disconnected" || retry.busy) && (
-									<WorkingAction
+								{(dir.session === "disconnected" || retryBusy) && (
+									<Button
 										id="dircardRetry"
-										busy={retry.busy}
+										busy={retryBusy}
 										busyLabel={directoryRetrying}
-										stopLabel={directoryRetryStop}
-										onStop={retry.cancel}
-										onClick={() => void retry.run()}
+										onClick={() => {
+											if (!retryBusy) void retry.run();
+										}}
 									>
 										{directoryRetry}
-									</WorkingAction>
+									</Button>
 								)}
 								<Button
 									id="dircardLeaveAsk"
 									variant="quiet"
-									disabled={retry.busy}
+									disabled={retryBusy}
 									onClick={() => setAsking(true)}
 								>
 									{directoryLeaveDoor}

@@ -502,11 +502,25 @@ mod tests {
 		let (one, two) = (channel_key("net", "#one"), channel_key("net", "#two"));
 		for key in [&one, &two] {
 			gateway
-				.subscribe_reader(key, 7, "web alice", 0, crate::room::policy::MembershipKind::Participant)
+				.subscribe_reader(
+					key,
+					7,
+					"web alice",
+					crate::room::join_token::JoinToken::new("join").unwrap(),
+					0,
+					crate::room::policy::MembershipKind::Participant,
+				)
 				.unwrap();
 		}
 		gateway
-			.subscribe_reader(&one, 99, "observer", 0, crate::room::policy::MembershipKind::Observer)
+			.subscribe_reader(
+				&one,
+				99,
+				"observer",
+				crate::room::join_token::JoinToken::new("join").unwrap(),
+				0,
+				crate::room::policy::MembershipKind::Observer,
+			)
 			.unwrap();
 		assert!(gateway.seat_reader(&one, 99, "observer", 99).is_none());
 		assert!(gateway.identity(99, "net").is_none());
@@ -535,6 +549,7 @@ mod tests {
 					&one,
 					at + 10,
 					&nick,
+					crate::room::join_token::JoinToken::new("join").unwrap(),
 					0,
 					crate::room::policy::MembershipKind::Participant,
 				)

@@ -99,6 +99,9 @@ pub(super) struct Member<C, R> {
 	pub nick: String,
 	pub inbox: R,
 	pub connection: C,
+	/// The token the join that took this seat carried. The entrance's
+	/// `leave` ends this seat only when it names this token.
+	pub join: crate::room::join_token::JoinToken,
 	pub kind: MembershipKind,
 	/// Why this member has stepped away, empty while they are here.
 	pub away: String,

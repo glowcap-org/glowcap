@@ -15,6 +15,7 @@ import { refusalBesideCountdown } from "../lib/text/failure.ts";
 import { initializeApplication } from "./support/application.ts";
 const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { membershipStatus } = await import("../web/ui/session/managed/membership_status.ts");
+const { MembershipAnswers } = await import("../web/ui/session/managed/membership_answers.ts");
 const store = await import("../web/ui/store.ts");
 const { RoomsPage } = await import("../web/ui/page.ts");
 const { dirId } = await import("../web/ui/directory.ts");
@@ -26,7 +27,7 @@ Deno.test("membership snapshots cannot renew expired advice or clear a newer ges
 	try {
 		const projection = new PageProjection();
 		let reports = 0;
-		const update = membershipStatus(projection, () => reports++);
+		const update = membershipStatus(projection, () => reports++, new MembershipAnswers());
 		const failure = {
 			target: { kind: "directory", id: "directory" },
 			reason: "rate-limited: retry-after-ms=1000; scope=join",
@@ -76,7 +77,7 @@ for (const [shape, reason] of Object.entries(REPORTED)) {
 		const directory = dirId("directory");
 		store.openDir(page.projection, directory, "127.0.0.1:1");
 		const room = store.ensureRoom(page.projection, directory, "admission", { persistId: "admission-id" });
-		membershipStatus(page.projection, () => {})({
+		membershipStatus(page.projection, () => {}, new MembershipAnswers())({
 			failures: [{
 				target: { kind: "room", id: "admission-id" },
 				reason,

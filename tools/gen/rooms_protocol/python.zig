@@ -45,14 +45,17 @@ fn writeTuple(out: *Out, gpa: std.mem.Allocator, values: []const []const u8) !vo
 fn writeVocabulary(out: *Out, gpa: std.mem.Allocator) !void {
     try out.print(gpa, "DIRECTORY = \"{s}\"\nROOM_SENDER = \"{s}\"\n", .{ p.directory_name, p.room_sender });
     try out.print(gpa, "# How long a one-shot client waits for its whole roster.\nSESSION_DEADLINE_MS = {d}\n\n", .{p.session_deadline_ms});
-    for (p.verbs) |verb| {
-        try p.writeUpper(out, gpa, verb.name, '_');
-        try out.print(gpa, " = \"{s}\"\n", .{verb.name});
+    for (p.verb_names) |name| {
+        try p.writeUpper(out, gpa, name, '_');
+        try out.print(gpa, " = \"{s}\"\n", .{name});
     }
     try p.writeUpper(out, gpa, p.membership_ended, '_');
     try out.print(gpa, " = \"{s}\"\n\n", .{p.membership_ended});
     try out.appendSlice(gpa, "# The membership verbs and whether the seat answers each.\nMEMBERSHIP_VERBS = (\n");
     for (p.verbsOn(.membership)) |verb| try out.print(gpa, "    (\"{s}\", {s}),\n", .{ verb.name, py(verb.replies) });
+    try out.appendSlice(gpa, ")\n\n");
+    try out.appendSlice(gpa, "# The room entrance's verbs and whether the room answers each.\nENTRANCE_VERBS = (\n");
+    for (p.verbsOn(.room)) |verb| try out.print(gpa, "    (\"{s}\", {s}),\n", .{ verb.name, py(verb.replies) });
     try out.appendSlice(gpa, ")\n\n");
     for (std.enums.values(p.Enumeration)) |enumeration| {
         try out.print(gpa, "{s} = ", .{enumeration.stem()});

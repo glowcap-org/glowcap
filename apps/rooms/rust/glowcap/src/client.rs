@@ -54,13 +54,20 @@ pub struct Client<D> {
 	deadline: D,
 	directory_watches: directory::watch::Registry,
 	directory_names: directory::registration::Registry,
+	joins: Joins,
 }
+/// The count of room joins sent on one connection, which names each join's
+/// token. A room keeps one seat per connection, so a token unique on the
+/// connection names exactly one join.
+#[derive(Clone, Default)]
+struct Joins(Rc<core::cell::Cell<u64>>);
 /// A connection cache retains neither a Session owner nor a live capability
 /// client. Upgrading shares the same directory-watch replacement authority.
 pub struct WeakClient {
 	session: std::rc::Weak<Session>,
 	directory_watches: directory::watch::Registry,
 	directory_names: directory::registration::Registry,
+	joins: Joins,
 }
 impl WeakClient {
 	pub fn upgrade<D: Deadline>(&self, deadline: D) -> Option<Client<D>> {
@@ -69,6 +76,7 @@ impl WeakClient {
 			deadline,
 			directory_watches: self.directory_watches.clone(),
 			directory_names: self.directory_names.clone(),
+			joins: self.joins.clone(),
 		})
 	}
 }
@@ -82,6 +90,7 @@ impl<D: Deadline> Client<D> {
 			deadline,
 			directory_watches: Default::default(),
 			directory_names: Default::default(),
+			joins: Joins::default(),
 		}
 	}
 	pub fn session(&self) -> &Session {
@@ -92,7 +101,15 @@ impl<D: Deadline> Client<D> {
 			session: Rc::downgrade(&self.session),
 			directory_watches: self.directory_watches.clone(),
 			directory_names: self.directory_names.clone(),
+			joins: self.joins.clone(),
 		}
+	}
+	/// A fresh token for the next room join on this connection. A `u64`
+	/// count keeps it well inside the bound a room keeps.
+	pub(crate) fn join_token(&self) -> String {
+		let next = self.joins.0.get().wrapping_add(1);
+		self.joins.0.set(next);
+		format!("join-{next}")
 	}
 	/// Relinquish this client's application handle. An application-owned
 	/// connection retires with its last client. A sibling client or Host-retained
@@ -103,6 +120,7 @@ impl<D: Deadline> Client<D> {
 			deadline: _,
 			directory_watches,
 			directory_names,
+			joins: _,
 		} = self;
 		drop(directory_watches);
 		drop(directory_names);

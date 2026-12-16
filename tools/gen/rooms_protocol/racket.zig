@@ -58,14 +58,14 @@ fn writeStrings(out: *Out, gpa: std.mem.Allocator, values: []const []const u8) !
 
 fn writeProvide(out: *Out, gpa: std.mem.Allocator) !void {
     try out.appendSlice(gpa, "(provide\n  (struct-out field)\n  (struct-out watch-kind)\n  (struct-out room-tail)\n  DIRECTORY\n  ROOM-SENDER\n  SESSION-DEADLINE-MS\n");
-    for (p.verbs) |verb| {
+    for (p.verb_names) |name| {
         try out.appendSlice(gpa, "  ");
-        try p.writeUpper(out, gpa, verb.name, '-');
+        try p.writeUpper(out, gpa, name, '-');
         try out.append(gpa, '\n');
     }
     try out.appendSlice(gpa, "  ");
     try p.writeUpper(out, gpa, p.membership_ended, '-');
-    try out.appendSlice(gpa, "\n  MEMBERSHIP-VERBS\n");
+    try out.appendSlice(gpa, "\n  MEMBERSHIP-VERBS\n  ENTRANCE-VERBS\n");
     for (std.enums.values(p.Enumeration)) |enumeration| {
         try out.appendSlice(gpa, "  ");
         try render.writeRacketized(gpa, out, enumeration.stem());
@@ -82,10 +82,10 @@ fn writeProvide(out: *Out, gpa: std.mem.Allocator) !void {
 fn writeVocabulary(out: *Out, gpa: std.mem.Allocator) !void {
     try out.print(gpa, "(define DIRECTORY \"{s}\")\n(define ROOM-SENDER \"{s}\")\n", .{ p.directory_name, p.room_sender });
     try out.print(gpa, ";; How long a one-shot client waits for its whole roster.\n(define SESSION-DEADLINE-MS {d})\n\n", .{p.session_deadline_ms});
-    for (p.verbs) |verb| {
+    for (p.verb_names) |name| {
         try out.appendSlice(gpa, "(define ");
-        try p.writeUpper(out, gpa, verb.name, '-');
-        try out.print(gpa, " '{s})\n", .{verb.name});
+        try p.writeUpper(out, gpa, name, '-');
+        try out.print(gpa, " '{s})\n", .{name});
     }
     try out.appendSlice(gpa, "(define ");
     try p.writeUpper(out, gpa, p.membership_ended, '-');
@@ -94,6 +94,11 @@ fn writeVocabulary(out: *Out, gpa: std.mem.Allocator) !void {
     const membership = p.verbsOn(.membership);
     for (membership, 0..) |verb, i| {
         try out.print(gpa, "   (cons '{s} {s}){s}\n", .{ verb.name, rkt(verb.replies), if (i + 1 == membership.len) "))" else "" });
+    }
+    try out.appendSlice(gpa, ";; The room entrance's verbs and whether the room answers each.\n(define ENTRANCE-VERBS\n  (list\n");
+    const entrance = p.verbsOn(.room);
+    for (entrance, 0..) |verb, i| {
+        try out.print(gpa, "   (cons '{s} {s}){s}\n", .{ verb.name, rkt(verb.replies), if (i + 1 == entrance.len) "))" else "" });
     }
     try out.append(gpa, '\n');
     for (std.enums.values(p.Enumeration)) |enumeration| {

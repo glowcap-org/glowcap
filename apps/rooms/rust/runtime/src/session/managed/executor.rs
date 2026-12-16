@@ -105,13 +105,6 @@ enum Phase {
 		pending: Option<Observation<Argument>>,
 	},
 }
-impl Phase {
-	/// Whether the request may have reached its target. Before execution the
-	/// confirmed continuation has dispatched nothing.
-	fn dispatched(&self) -> bool {
-		!matches!(self, Self::Confirming { .. } | Self::Preparing { .. })
-	}
-}
 enum Action {
 	// Bridge declarations are much larger than ordinary call inputs. Only an
 	// admitted bridge job pays for this box; every other phase stays compact.
@@ -186,7 +179,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 										.is_some_and(|job| std::ptr::eq(&*job.work, cell))
 								});
 								if seated && let Some(retirement) = &work.retirement {
-									retirement.absent();
+									retirement.unconfirmed();
 								}
 								// Confirmed receipt absence justifies neither a
 								// private settlement nor any upstream target act.
@@ -228,13 +221,20 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 								super::bridge::pipeline::Pipeline::new(continuation, *intent, reply_bytes),
 							)),
 							Action::Call { verb, args } => match continuation.execute(0, &verb, &args, reply_bytes) {
-								Ok(execution) => Phase::Executing {
-									execution,
-									identity: None,
-								},
+								Ok(execution) => {
+									// A sent join keeps its entrance until its outcome is
+									// known, so a removed row can leave a seat it landed.
+									if let Some(retirement) = &work.retirement {
+										retirement.sent(continuation, reply_bytes);
+									}
+									Phase::Executing {
+										execution,
+										identity: None,
+									}
+								}
 								Err(error) => {
 									if let Some(retirement) = &work.retirement {
-										retirement.absent();
+										retirement.unconfirmed();
 									}
 									Phase::Settling {
 										outcome: Settlement::refused(&error),
@@ -359,7 +359,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 										if let Some(retirement) = &work.retirement {
 											match outcome.retirement_target(work.reply)? {
 												Some(target) => retirement.ready(target)?,
-												None => retirement.absent(),
+												None => retirement.unconfirmed(),
 											}
 										}
 										Phase::Settling { outcome, pending: None }
@@ -370,7 +370,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 									},
 									Err(error) => {
 										if let Some(retirement) = &work.retirement {
-											retirement.unknown(error.clone());
+											retirement.unconfirmed();
 										}
 										writer.report(id, &error);
 										Phase::Settling {
@@ -382,7 +382,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 							}
 							EffectResult::Unsent(error) => {
 								if let Some(retirement) = &work.retirement {
-									retirement.absent();
+									retirement.refused();
 								}
 								Phase::Settling {
 									outcome: Settlement::refused(&error),
@@ -393,7 +393,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 							// Transport loss still leaves its exact outcome unknown.
 							EffectResult::Unknown(error) if Settlement::confirmed_refusal(work.reply, &error) => {
 								if let Some(retirement) = &work.retirement {
-									retirement.absent();
+									retirement.refused();
 								}
 								Phase::Settling {
 									outcome: Settlement::refused(&error),
@@ -402,7 +402,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 							}
 							EffectResult::Unknown(error) => {
 								if let Some(retirement) = &work.retirement {
-									retirement.unknown(error.clone());
+									retirement.unconfirmed();
 								}
 								writer.report(id, &error);
 								Phase::Settling {
@@ -624,7 +624,7 @@ pub(super) fn retire<P: Tasks + Deadline + Clone + 'static>(owner: &State<P>, id
 				capture.publish();
 			}
 			if let Some(retirement) = &work.retirement {
-				retirement.forfeit(work.phase.dispatched().then(|| job.failure.clone()).flatten());
+				retirement.forfeit();
 			}
 		}
 		drop(job);

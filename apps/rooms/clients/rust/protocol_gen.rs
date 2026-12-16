@@ -104,8 +104,8 @@ pub const REGISTER: &str = "register";
 pub const INTRODUCE: &str = "introduce";
 pub const MEMBER_REGISTRATION: &str = "memberRegistration";
 pub const SUBSCRIBE: &str = "subscribe";
-pub const POST: &str = "post";
 pub const LEAVE: &str = "leave";
+pub const POST: &str = "post";
 pub const TYPING: &str = "typing";
 pub const AWAY: &str = "away";
 pub const SET_PROFILE: &str = "setProfile";
@@ -138,6 +138,18 @@ pub const MEMBERSHIP_VERBS: &[Verb] = &[
 	},
 	Verb {
 		name: "roomMembers",
+		replies: true,
+	},
+];
+
+/// The room entrance's verbs and whether the room answers each.
+pub const ENTRANCE_VERBS: &[Verb] = &[
+	Verb {
+		name: "subscribe",
+		replies: true,
+	},
+	Verb {
+		name: "leave",
 		replies: true,
 	},
 ];
@@ -276,6 +288,36 @@ pub const REGISTRATION_ROW_FIELDS: &[Field] = &[
 		values: &[],
 	},
 ];
+
+/// What subscribe takes: the member's name, the inbox the room calls, and a join token the client chooses, unique to this join attempt. A Rooms room also takes a name voucher after them.
+pub const SUBSCRIBE_ARGS: &[Field] = &[
+	Field {
+		name: "name",
+		ty: Ty::MemberName,
+		nullable: false,
+		values: &[],
+	},
+	Field {
+		name: "inbox",
+		ty: Ty::Reference,
+		nullable: false,
+		values: &[],
+	},
+	Field {
+		name: "join",
+		ty: Ty::Text,
+		nullable: false,
+		values: &[],
+	},
+];
+
+/// What the entrance's leave takes: the join token of the join whose seat it ends. The room ends that seat only while the token is still its own, and refuses with not-room-member otherwise.
+pub const ENTRANCE_LEAVE_ARGS: &[Field] = &[Field {
+	name: "join",
+	ty: Ty::Text,
+	nullable: false,
+	values: &[],
+}];
 
 /// What subscribe answers.
 pub const SUBSCRIBE_ANSWER_FIELDS: &[Field] = &[

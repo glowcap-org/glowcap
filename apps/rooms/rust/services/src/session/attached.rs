@@ -157,13 +157,16 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	/// retained backlog. With `wait`, the first read waits a bounded time for
 	/// news. Reading stops at the first gap or unavailable event, at idle, or
 	/// after `MAX_BATCH` events and skipped rows. A row that does not decode is
-	/// skipped by its cursor and counted. Persist `Batch::cursor` to resume.
+	/// skipped by its cursor and counted. The session's membership report is
+	/// for its pages, so it is passed by its cursor and not counted.
+	/// Persist `Batch::cursor` to resume.
 	pub async fn events(&self, cursor: &str, wait: bool) -> Result<Batch, Error> {
 		let mut batch = Batch {
 			cursor: cursor.into(),
 			..Batch::default()
 		};
-		while batch.events.len() + batch.unreadable < MAX_BATCH {
+		let mut reports = 0;
+		while batch.events.len() + batch.unreadable + reports < MAX_BATCH {
 			let raw = match self.reader.read(&batch.cursor, wait && batch.events.is_empty()).await {
 				Ok(raw) => raw,
 				Err(error) => return Err(self.read_failure(error, cursor).await),
@@ -190,6 +193,10 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 				Step::Unreadable { cursor } => {
 					batch.cursor = cursor;
 					batch.unreadable += 1;
+				}
+				Step::Report { cursor } => {
+					batch.cursor = cursor;
+					reports += 1;
 				}
 			}
 		}

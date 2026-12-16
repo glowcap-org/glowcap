@@ -372,6 +372,7 @@ the keys above as follows. Names may change. Effects and authority may not.
 | `register`, `memberRegistration`, `offerInbox`, name `voucher` | Presence. Vouchers are one-use continuity proofs retired on replacement, pause, or revoke. |
 | `introduce`, `requestDirect`, `offerSignaling`, `signal*` | Introduce or Signal plus current registration. Established direct capabilities are independent. |
 | Entrance `called`, `private`, `roomPolicy`, `subscribe`. Invitation `mintInvitation`, `claimInvitation` | Replaced by typed offers with four admission modes. Subscribe or join consumes exact accepted access. |
+| Entrance `leave` | Ends only the seat the calling connection holds through that entrance, for a join whose answer was lost. Grants nothing. |
 | Seat `membershipKind`, `away`, `leave`, `post*`, `typing`, `history` | Active seat. Post returns the line facet in one reply. History with cursor and floor. Leave is always allowed. |
 | Subject `setSubject`, files `attach*`, `postFiles*`, upload `write`, `discard`, file `read`, line `edit`, `withdraw`, `refile` | SetSubject, Upload plus Post, current Upload per chunk, ReadFile plus projection, EditOwn or EditContent, WithdrawOwn or WithdrawContent, Upload for refile. |
 | Moderator `governs`, `kick`, manager `setRoomPolicy`, `unregisterRoom` | Moderate (ends a seat only), ManagePublicOffer, and ManagePublication. |

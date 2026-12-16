@@ -11,6 +11,7 @@ import type { ManagedNavigation } from "../../../web/ui/session/managed/navigati
 import { ManagedProjection } from "../../../web/ui/session/managed/projection.ts";
 import type { ReceiptVerdict } from "../../../web/ui/session/managed/effects_link.ts";
 import { presentationFiles } from "../../../web/ui/session/managed/files.ts";
+import { MembershipAnswers } from "../../../web/ui/session/managed/membership_answers.ts";
 import { RoomsPage } from "../../../web/ui/page.ts";
 import * as store from "../../../web/ui/store.ts";
 
@@ -80,7 +81,11 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		},
 	};
 	const endings: ((id: string, verdict: ReceiptVerdict) => void)[] = [];
+	const memberships = new MembershipAnswers();
+	const troubles: [string, unknown][] = [];
 	const session = {
+		memberships,
+		trouble: (source: string, error: unknown) => troubles.push([source, error]),
 		current,
 		subscribe: () => () => {},
 		onActivity: () => () => {},
@@ -136,6 +141,9 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		navigation,
 		current,
 		projection,
+		memberships,
+		/** The trouble journal's entries, as source and error. */
+		troubles,
 		apply,
 		/** The session's verdict on `id`, whose receipt it no longer holds. */
 		end: (id: string, verdict: ReceiptVerdict) => {

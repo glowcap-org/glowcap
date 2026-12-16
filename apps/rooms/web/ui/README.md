@@ -2,7 +2,7 @@
 
 The design contract for the Rooms page: layout, the shared form parts, how a form decides what its fields say, where
 failures appear, and how files are shown. The [Rooms overview](../../README.md) walks through the page as a person uses
-it, and [Developing Rooms](../../developing.md) covers the build and the objects on the wire.
+it, [Developing Rooms](../../developing.md) covers the build, and [the Rooms objects](../../objects.md) the wire.
 
 ## Layout
 

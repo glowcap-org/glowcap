@@ -58,6 +58,16 @@ impl World {
 			.entrance
 	}
 	pub(super) fn join(&mut self, c: u32, entrance: &Entrance, nick: &str) -> seating::Subscribed<u32, &'static str> {
+		self.join_as(c, entrance, nick, &format!("{nick}-join"))
+	}
+	/// Seat `c` as `join` does, under the join token `token`.
+	pub(super) fn join_as(
+		&mut self,
+		c: u32,
+		entrance: &Entrance,
+		nick: &str,
+		token: &str,
+	) -> seating::Subscribed<u32, &'static str> {
 		let inbox: &'static str = alloc::boxed::Box::leak(format!("{nick}-inbox").into_boxed_str());
 		let seat: &'static str = alloc::boxed::Box::leak(format!("{nick}-seat").into_boxed_str());
 		self.rooms
@@ -65,6 +75,7 @@ impl World {
 				c,
 				entrance,
 				nick,
+				crate::room::join_token::JoinToken::new(token).unwrap(),
 				inbox,
 				None,
 				seat,

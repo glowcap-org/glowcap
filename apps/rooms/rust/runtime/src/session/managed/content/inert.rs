@@ -1,14 +1,15 @@
 //! Private root verbs over receipts that hold their place in the replay window
-//! until their source acts, which `revoked_receipts.rs` explains.
+//! until their source acts, which `abandoned_receipts.rs` explains.
 //! `inert-effects` names each one (`effects::holds_place`) with its source,
 //! and `release-inert-effect` releases one without asking about its access,
 //! retiring its paused executor as the source's own release does. A released
 //! receipt holds no place, so a second sweep names it no more. A receipt
 //! whose request runs, an executor or a history erasure, is never named,
-//! because that request may still settle it, and a release that meets one started since the listing answers running
-//! and keeps the receipt. The revoked receipt owner calls both through the
-//! private root and releases only after it reads that the source's access is
-//! revoked.
+//! because that request may still settle it. A release that meets one
+//! started since the listing answers running and keeps the receipt. The
+//! abandoned receipt owner calls both through the private root. It releases
+//! only a receipt whose source's access it reads as revoked, or one an ended
+//! membership worker sent.
 use super::*;
 
 /// Both verbs take the private root as their first argument.

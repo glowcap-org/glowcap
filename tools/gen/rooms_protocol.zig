@@ -303,16 +303,6 @@ pub const Token = enum {
     }
 };
 
-/// A method a client sends, and whether the partner answers it. A verb that
-/// answers is sent and awaited. One that does not is told.
-pub const Verb = struct {
-    name: []const u8,
-    replies: bool,
-    on: Target,
-
-    pub const Target = enum { directory, room, membership, inbox };
-};
-
 /// The name the server publishes the directory under.
 pub const directory_name = Token.directory.wire();
 
@@ -321,27 +311,6 @@ pub const room_sender = Token.room_sender.wire();
 
 /// How long a one-shot client waits for its whole roster, in milliseconds.
 pub const session_deadline_ms: u32 = 15_000;
-
-pub const verbs = [_]Verb{
-    .{ .name = Token.open.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.enter.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.list_publications.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.named_publications.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.watch_publications.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.unwatch_publications.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.register.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.introduce.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.member_registration.wire(), .replies = true, .on = .directory },
-    .{ .name = Token.subscribe.wire(), .replies = true, .on = .room },
-    .{ .name = Token.post.wire(), .replies = true, .on = .membership },
-    .{ .name = Token.leave.wire(), .replies = true, .on = .membership },
-    .{ .name = Token.typing.wire(), .replies = false, .on = .membership },
-    .{ .name = Token.away.wire(), .replies = true, .on = .membership },
-    .{ .name = Token.set_profile.wire(), .replies = true, .on = .membership },
-    .{ .name = Token.room_members.wire(), .replies = true, .on = .membership },
-    .{ .name = Token.notify.wire(), .replies = false, .on = .inbox },
-    .{ .name = Token.dm.wire(), .replies = true, .on = .inbox },
-};
 
 /// The tag on the room's last word to an inbox: the text is the reason.
 pub const membership_ended = Token.membership_ended.wire();
@@ -382,6 +351,18 @@ const registration_row_fields = [_]Field{
     .{ .name = "registrationId", .ty = .registration_id },
 };
 
+/// The token that names one join, chosen by the joining client and unique
+/// to that join attempt.
+const join_field = Field{ .name = "join", .ty = .text };
+
+const subscribe_args = [_]Field{
+    .{ .name = "name", .ty = .member_name },
+    .{ .name = "inbox", .ty = .reference },
+    join_field,
+};
+
+const entrance_leave_args = [_]Field{join_field};
+
 const subscribe_answer_fields = [_]Field{
     .{ .name = "seat", .ty = .reference },
     .{ .name = "kind", .ty = .text, .values = .membership_kinds },
@@ -411,6 +392,8 @@ pub const Fields = enum {
     list_page,
     watch_snapshot,
     registration_row,
+    subscribe_args,
+    entrance_leave_args,
     subscribe_answer,
     line_trailing,
     named_trailing,
@@ -427,6 +410,8 @@ pub const Fields = enum {
             .list_page => &list_page_fields,
             .watch_snapshot => &watch_snapshot_fields,
             .registration_row => &registration_row_fields,
+            .subscribe_args => &subscribe_args,
+            .entrance_leave_args => &entrance_leave_args,
             .subscribe_answer => &subscribe_answer_fields,
             .line_trailing => &line_trailing,
             .named_trailing => &named_trailing,
@@ -446,6 +431,8 @@ pub const Fields = enum {
             .list_page => "LIST_PAGE_FIELDS",
             .watch_snapshot => "WATCH_SNAPSHOT_FIELDS",
             .registration_row => "REGISTRATION_ROW_FIELDS",
+            .subscribe_args => "SUBSCRIBE_ARGS",
+            .entrance_leave_args => "ENTRANCE_LEAVE_ARGS",
             .subscribe_answer => "SUBSCRIBE_ANSWER_FIELDS",
             .line_trailing => "LINE_TRAILING",
             .named_trailing => "NAMED_TRAILING",
@@ -465,6 +452,8 @@ pub const Fields = enum {
             .list_page => "What listPublications answers: one page of publication rows, and the cursor that asks for the page after it, null on the last page. The cursor is the directory's own word: pass it back exactly.",
             .watch_snapshot => "What watchPublications answers: the baseline a watcher folds deltas into.",
             .registration_row => "One row of the snapshot's registrations.",
+            .subscribe_args => "What subscribe takes: the member's name, the inbox the room calls, and a join token the client chooses, unique to this join attempt. A Rooms room also takes a name voucher after them.",
+            .entrance_leave_args => "What the entrance's leave takes: the join token of the join whose seat it ends. The room ends that seat only while the token is still its own, and refuses with not-room-member otherwise.",
             .subscribe_answer => "What subscribe answers.",
             .line_trailing => "After the line tag: the line's id, then the file records apps/rooms/lib/attachment.ts reads.",
             .named_trailing => "After a join or leave tag: the member.",
@@ -536,9 +525,15 @@ pub const room_tails = [_]RoomTail{
 };
 
 pub const registration_id = @import("rooms_protocol/registration_id.zig");
+const verb_table = @import("rooms_protocol/verbs.zig");
+pub const Verb = verb_table.Verb;
+pub const verbs = verb_table.verbs;
+pub const verb_names = verb_table.verb_names;
+pub const verbsOn = verb_table.verbsOn;
 
 test {
     _ = registration_id;
+    _ = verb_table;
 }
 
 /// Member names and the bounded list a room sends in one offline notice.
@@ -572,29 +567,6 @@ pub fn writeSnake(out: *std.ArrayList(u8), gpa: std.mem.Allocator, name: []const
         if (std.ascii.isUpper(ch) and i > 0 and std.ascii.isLower(name[i - 1])) try out.append(gpa, '_');
         try out.append(gpa, std.ascii.toLower(ch));
     }
-}
-
-/// The verbs on one target, for the tables that list a target's verbs.
-pub fn verbsOn(comptime target: Verb.Target) []const Verb {
-    // A container constant, one per target, so the slice returned outlives
-    // this call. A `comptime` block's local would not.
-    return &struct {
-        const picked = blk: {
-            var count: usize = 0;
-            for (verbs) |verb| {
-                if (verb.on == target) count += 1;
-            }
-            var out: [count]Verb = undefined;
-            var i: usize = 0;
-            for (verbs) |verb| {
-                if (verb.on == target) {
-                    out[i] = verb;
-                    i += 1;
-                }
-            }
-            break :blk out;
-        };
-    }.picked;
 }
 
 test "the naming helpers split camel humps and keep upper stems whole" {

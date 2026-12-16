@@ -6,7 +6,6 @@ import { NO_SERVER, roomsErrorIn } from "../../lib/error_codes.ts";
 import type { RoomsPage } from "./page.ts";
 import type { ManagedRoomsSession } from "./session/managed/session.ts";
 import type { RoomsSessionController } from "./controller/session.ts";
-import { membershipStatus } from "./session/managed/membership_status.ts";
 import { relayAway } from "./store/projection.ts";
 import { serverInUse } from "./server_choice.ts";
 import { locateRoomsServer } from "./server_probe.ts";
@@ -53,7 +52,7 @@ export async function startLocalRooms(
 	const server = page.projection.get().server;
 	let locator: string | null = null;
 	try {
-		locator = await managed.application.startRooms(membershipStatus(page.projection, report));
+		locator = await managed.application.startRooms();
 	} catch (error) {
 		// Relay-only messages keep this browser's address off WebRTC, so a page
 		// with no Rooms server has no address to give. That is the page's state,

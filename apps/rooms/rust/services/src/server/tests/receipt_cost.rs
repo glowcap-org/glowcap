@@ -107,7 +107,7 @@ async fn retained_post_measures_request_and_callback_wire_bytes() {
 			.unwrap();
 		let subscribed = client
 			.session()
-			.send(&room, "subscribe", &["Alice".into(), inbox.into()])
+			.send(&room, "subscribe", &["Alice".into(), inbox.into(), "join".into()])
 			.await
 			.unwrap();
 		let Argument::Reference(seat) = &subscribed.as_list().unwrap()[0] else {

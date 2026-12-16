@@ -433,6 +433,14 @@ export interface JoinResolution {
 	 * claim an authority nothing exercised. */
 	readonly fixed: boolean;
 	readonly act: JoinAct;
+	/** Whether the press can be stopped. Stopping a join or a creation leaves
+	 * what it took, and stopping the reach of a new directory leaves the
+	 * directory. Reaching a directory the session holds and this tab has not
+	 * reached asks the session to register it again, and may change its route
+	 * or nickname, which nothing takes back. So that press has no Stop and
+	 * stays busy until the session answers it, whether the address names the
+	 * directory or is blank and means the page's own. */
+	readonly stoppable: boolean;
 }
 
 /** Only a reached directory has a listing that a name can be absent from. */
@@ -459,14 +467,19 @@ export function resolveJoin(
 	// A pasted room link carries its own way in. No directory listing decides
 	// anything about it, so neither phase nor standing is in question.
 	if (typedRoomLink(answers.address.value, answers.room.value) !== null) {
-		return { standing: intended, fixed: false, act: "join" };
+		return { standing: intended, fixed: false, act: "join", stoppable: true };
 	}
 	// Offering to connect is for a directory the reader named and this tab has
 	// not reached. Everywhere else an unreached directory only means there is no
 	// listing to say anything with, which is a reason to claim nothing about the
 	// room, not a reason to stop them naming one.
 	if (!reached(view)) {
-		return { standing: intended, fixed: false, act: named ? "connect" : "join" };
+		return {
+			standing: intended,
+			fixed: false,
+			act: named ? "connect" : "join",
+			stoppable: view === undefined,
+		};
 	}
 	const existing = wanted === ""
 		? undefined
@@ -476,6 +489,7 @@ export function resolveJoin(
 		fixed: existing !== undefined,
 		// An empty field is not an offer to make anything.
 		act: existing !== undefined || wanted === "" ? "join" : "create",
+		stoppable: true,
 	};
 }
 

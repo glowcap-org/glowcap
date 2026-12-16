@@ -50,9 +50,21 @@ pub(super) struct Platform {
 	pub only: Rc<Cell<Option<&'static str>>>,
 	/// How many bounded waits `expired` ended.
 	pub expired_waits: Rc<Cell<usize>>,
+	/// While set, the next `stalling` bounded waits `only` names wait with it,
+	/// and their deadline counts only once it is cleared, so those requests
+	/// stall without their outcome reading unknown and later ones are answered.
+	pub stalled: Suspension,
+	/// How many more named waits `stalled` holds.
+	pub stalling: Rc<Cell<usize>>,
+	/// How many bounded waits `only` named have started.
+	pub named_waits: Rc<Cell<usize>>,
 	/// While set, bounded waits expire on this scenario clock. A fixture
 	/// advances it when the operation under observation reaches the room.
 	pub clock_ms: Rc<RefCell<Option<tokio::sync::watch::Sender<u64>>>>,
+	/// How many waits on `clock_ms` hold a request rather than a timer. A
+	/// request in flight when the clock moves past its bound ends unanswered,
+	/// so a scenario moves the clock once this is zero.
+	pub clock_requests: Rc<Cell<usize>>,
 	pub fail_wall: Rc<Cell<bool>>,
 	/// How far the monotonic clock reads past real time, so a scenario
 	/// passes a bound without waiting it out. It only grows.
@@ -126,7 +138,16 @@ impl Deadline for Platform {
 				self.expired_waits.set(self.expired_waits.get() + 1);
 				None
 			}
-			result = self.observe(ms, work) => result,
+			result = async {
+				if self.only.get().is_some() && self.targets::<T>() {
+					self.named_waits.set(self.named_waits.get() + 1);
+					if let Some(left) = self.stalling.get().checked_sub(1) {
+						self.stalling.set(left);
+						self.stalled.wait().await;
+					}
+				}
+				self.observe(ms, work).await
+			} => result,
 		}
 	}
 }
@@ -153,6 +174,7 @@ impl Platform {
 		let clock = self.clock_ms.borrow().as_ref().map(|clock| clock.subscribe());
 		if let Some(mut clock) = clock {
 			let end = *clock.borrow() + ms;
+			let _request = (std::any::type_name::<T>() != "()").then(|| Counted::new(&self.clock_requests));
 			return tokio::select! {
 				biased;
 				_ = clock.wait_for(|now| *now >= end) => None,
@@ -214,6 +236,19 @@ impl rooms_runtime::wall_clock::WallClock for Platform {
 		}
 	}
 }
+/// One count held in `Counted::new`'s counter until it drops.
+struct Counted(Rc<Cell<usize>>);
+impl Counted {
+	fn new(count: &Rc<Cell<usize>>) -> Self {
+		count.set(count.get() + 1);
+		Self(count.clone())
+	}
+}
+impl Drop for Counted {
+	fn drop(&mut self) {
+		self.0.set(self.0.get() - 1);
+	}
+}
 pub(super) async fn within<T>(ms: u64, work: impl core::future::Future<Output = T>) -> Option<T> {
 	#[cfg(not(target_arch = "wasm32"))]
 	{
@@ -224,6 +259,25 @@ pub(super) async fn within<T>(ms: u64, work: impl core::future::Future<Output = 
 	#[cfg(target_arch = "wasm32")]
 	{
 		rooms_browser::platform::Platform::new().unwrap().within(ms, work).await
+	}
+}
+/// Settles `work` unless `ms` pass between two marks on `stages`, so a
+/// scenario that chains stages bounds each stage, not their sum.
+pub(super) async fn progressing<T>(
+	ms: u64,
+	stages: &tokio::sync::watch::Sender<usize>,
+	work: impl core::future::Future<Output = T>,
+) -> Option<T> {
+	let mut marked = stages.subscribe();
+	tokio::pin!(work);
+	loop {
+		tokio::select! {
+			biased;
+			result = &mut work => return Some(result),
+			mark = within(ms, marked.changed()) => if !matches!(mark, Some(Ok(()))) {
+				return None;
+			},
+		}
 	}
 }
 

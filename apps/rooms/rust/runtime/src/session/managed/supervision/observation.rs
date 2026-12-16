@@ -72,36 +72,41 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			return Ok(false);
 		}
 		// A delivery from the room wakes the worker only while a preference
-		// waits for that evidence, so room traffic costs nothing otherwise.
+		// waits for that evidence, and only once the gap since the last loss
+		// has passed, so room traffic costs no read otherwise. A delivery
+		// inside the gap leaves the resend to the next one after it.
 		let unconfirmed = self.preferences.unconfirmed();
-		let result = tokio::select! {
-		biased;
-		_ = self.stopping.changed() => return Ok(false),
-		_ = self.retrying.changed() => {
-			self.resends.reset();
-			self.preferences.resend_unconfirmed();
-			self.changes.retry();
-			return Ok(true);
-		},
-		_ = async {
-			if !unconfirmed || self.heard.changed().await.is_err() {
-				std::future::pending::<()>().await;
-			}
-		} => {
-			// A busy room that keeps losing the change is sent it again once
-			// the gap since the last loss has passed.
-			if self.resends.admits(self.platform.monotonic_millis()) {
-				self.preferences.resend_unconfirmed();
-			}
-			Ok(())
-		},
-		_ = async {
-			match &mut self.profile_updates {
-				Some(updates) => { let _closed = updates.changed().await; }
-				None => std::future::pending().await,
-			}
-		} => Ok(()),
-		result = self.changes.changed() => result,
+		// A membership place the last pass sent no resend under is given back.
+		self.preferences.give_back_resend();
+		let result = loop {
+			break tokio::select! {
+			biased;
+			_ = self.stopping.changed() => return Ok(false),
+			_ = self.retrying.changed() => {
+				self.resends.reset();
+				self.preferences.resend_unconfirmed(None);
+				self.changes.retry();
+				return Ok(true);
+			},
+			_ = async {
+				if !unconfirmed || self.heard.changed().await.is_err() {
+					std::future::pending::<()>().await;
+				}
+			} => {
+				let Some(place) = self.resends.admits(self.platform.monotonic_millis()) else {
+					continue;
+				};
+				self.preferences.resend_unconfirmed(Some(place));
+				Ok(())
+			},
+			_ = async {
+				match &mut self.profile_updates {
+					Some(updates) => { let _closed = updates.changed().await; }
+					None => std::future::pending().await,
+				}
+			} => Ok(()),
+			result = self.changes.changed() => result,
+			};
 		};
 		let result = match result {
 			Ok(()) => {
@@ -154,16 +159,15 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 	/// command that never settles holds no place in the session's request
 	/// list. A running executor settles or pauses within the run bound, so the
 	/// release waits on the receipt and asks again, within that bound and one
-	/// request after it.
+	/// request after it. A release the session refuses, which includes every
+	/// release while the session itself closes, leaves the receipt
+	/// unresolved, and its membership place stays charged until the abandoned
+	/// receipt owner releases it.
 	pub(super) async fn release_abandoned(&mut self) {
-		let Some(sent) = self.preferences.abandon() else {
+		let Some((sent, operation, place)) = self.preferences.abandon() else {
 			return;
 		};
-		// tolerant: a release the session refuses, which includes every
-		// release while the session itself closes, leaves the receipt
-		// unresolved, and it keeps one place in the session's request list
-		// until its source releases it.
-		let _released = self
+		let released = self
 			.platform
 			.within(RELEASE_BOUND_MS, async {
 				while !sent.release().await? {
@@ -172,6 +176,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 				Ok::<(), rooms_glowcap::client::Error>(())
 			})
 			.await;
+		if let (false, Some(place)) = (matches!(released, Some(Ok(()))), place) {
+			self.places.leave(operation, place);
+		}
 	}
 	pub(super) async fn retry_wait(&mut self) -> Result<bool> {
 		tokio::select! {

@@ -1,7 +1,7 @@
 use super::*;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod lifetime;
+pub(in crate::session::managed::supervision) mod lifetime;
 
 #[tokio::test]
 async fn terminal_status_distinguishes_successful_retirement_from_cleanup_failure() {

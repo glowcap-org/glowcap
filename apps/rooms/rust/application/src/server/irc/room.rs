@@ -19,6 +19,7 @@ use crate::{
 	fields::{Nullable, Text},
 	room::{
 		inbox::{MAX_NICK, nick_refusal},
+		join_token::JoinToken,
 		message::LineId,
 		policy::MembershipKind,
 		subject::Subject,
@@ -40,6 +41,8 @@ pub use crate::room::membership::MAX_AWAY;
 #[derive(Debug)]
 struct Member<R> {
 	nick: String,
+	/// The token the join that took this seat carried.
+	join: JoinToken,
 	inbox: R,
 	away: String,
 	kind: MembershipKind,
@@ -328,6 +331,12 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		let nick = member.nick.clone();
 		self.tell_all(&mut effects, Notice::Away { nick, why: why.into() });
 		Ok(effects)
+	}
+	/// Whether `connection` holds the seat the join carrying `join` took. A
+	/// later join on that connection replaces the seat and its token, so an
+	/// entrance leave that names an earlier join finds no seat to end.
+	pub fn joined_by(&self, connection: C, join: &JoinToken) -> bool {
+		self.members.get(&connection).is_some_and(|member| member.join == *join)
 	}
 	/// A member leaves on their own word.
 	pub fn leave(&mut self, connection: C) -> Effects<C, R> {

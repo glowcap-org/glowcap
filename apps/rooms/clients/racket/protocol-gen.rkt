@@ -29,8 +29,8 @@
   INTRODUCE
   MEMBER-REGISTRATION
   SUBSCRIBE
-  POST
   LEAVE
+  POST
   TYPING
   AWAY
   SET-PROFILE
@@ -39,6 +39,7 @@
   DM
   MEMBERSHIP-ENDED
   MEMBERSHIP-VERBS
+  ENTRANCE-VERBS
   MEMBERSHIP-KINDS
   PUBLICATION-KINDS
   PUBLICATION-PROOFS
@@ -49,6 +50,8 @@
   LIST-PAGE-FIELDS
   WATCH-SNAPSHOT-FIELDS
   REGISTRATION-ROW-FIELDS
+  SUBSCRIBE-ARGS
+  ENTRANCE-LEAVE-ARGS
   SUBSCRIBE-ANSWER-FIELDS
   LINE-TRAILING
   NAMED-TRAILING
@@ -85,8 +88,8 @@
 (define INTRODUCE 'introduce)
 (define MEMBER-REGISTRATION 'memberRegistration)
 (define SUBSCRIBE 'subscribe)
-(define POST 'post)
 (define LEAVE 'leave)
+(define POST 'post)
 (define TYPING 'typing)
 (define AWAY 'away)
 (define SET-PROFILE 'setProfile)
@@ -104,6 +107,11 @@
    (cons 'away #t)
    (cons 'setProfile #t)
    (cons 'roomMembers #t)))
+;; The room entrance's verbs and whether the room answers each.
+(define ENTRANCE-VERBS
+  (list
+   (cons 'subscribe #t)
+   (cons 'leave #t)))
 
 (define MEMBERSHIP-KINDS '("observer" "participant"))
 (define PUBLICATION-KINDS '("local" "foreign" "bridge"))
@@ -151,6 +159,18 @@
   (list
    (field "name" 'text #f '())
    (field "registrationId" 'registration-id #f '())))
+
+;; What subscribe takes: the member's name, the inbox the room calls, and a join token the client chooses, unique to this join attempt. A Rooms room also takes a name voucher after them.
+(define SUBSCRIBE-ARGS
+  (list
+   (field "name" 'member-name #f '())
+   (field "inbox" 'reference #f '())
+   (field "join" 'text #f '())))
+
+;; What the entrance's leave takes: the join token of the join whose seat it ends. The room ends that seat only while the token is still its own, and refuses with not-room-member otherwise.
+(define ENTRANCE-LEAVE-ARGS
+  (list
+   (field "join" 'text #f '())))
 
 ;; What subscribe answers.
 (define SUBSCRIBE-ANSWER-FIELDS

@@ -19,6 +19,7 @@ await import("./managed_projection/notices.ts");
 await import("./managed_projection/delivery.ts");
 await import("./managed_projection/catch_up.ts");
 await import("./managed_projection/direct_readiness.ts");
+await import("./managed_projection/memberships.ts");
 
 Deno.test("managed occupancy changes visibility and keeps the independent seat live", () => {
 	const row = room();

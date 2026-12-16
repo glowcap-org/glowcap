@@ -11,8 +11,8 @@
 import { TextLine } from "../TextLine.tsx";
 import { type Conv, conversationCarries, conversationTakesFiles, membersHere } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
-import { useConversationMembers, useDirectRoute, useRoomBearer } from "../hooks.ts";
-import { conversationReach, dirConnection, dmPath } from "../text.ts";
+import { useConversationMembers, useDirectRoute, useRoomBearer, useSessionPermission } from "../hooks.ts";
+import { conversationReach, dirConnection, dirStatusSaid, dmPath } from "../text.ts";
 import { roomLinkTitle } from "../../../lib/text/room_authority.ts";
 import {
 	directoryConnection,
@@ -75,7 +75,8 @@ export function ConvFacts(
 	const rooms = useRoomsSession();
 	const roster = useConversationMembers(conv.type === "room" ? conv.key : null);
 	const phase = dir?.session;
-	const connection = dir == null ? null : dirConnection(dir.session, dir.statusText);
+	const permitted = useSessionPermission("interactWorkspace");
+	const connection = dir == null ? null : dirConnection(dir.session, dirStatusSaid(dir, permitted));
 	const here = conv.type === "room" ? membersHere(roster) : 0;
 	const asksLink = conv.type === "room" && conv.held;
 	const bearer = useRoomBearer(asksLink ? conv : null, "link");

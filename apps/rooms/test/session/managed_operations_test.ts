@@ -12,6 +12,7 @@ import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
 import type { ManagedOpenings } from "../../web/ui/session/managed/openings.ts";
 import type { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import { MembershipAnswers } from "../../web/ui/session/managed/membership_answers.ts";
 
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { managedOperations } = await import("../../web/ui/session/managed/operations.ts");
@@ -74,7 +75,7 @@ Deno.test("membership snapshots preserve journal history and report changed or r
 	const status = membershipStatus(page.projection, (source, error) => {
 		reports.push(error);
 		store.noteTrouble(page.projection, source, String(error));
-	});
+	}, new MembershipAnswers());
 	const failures = [
 		{ target: { kind: "room", id: "same" }, reason: "room unavailable" },
 		{ target: { kind: "directory", id: "same" }, reason: "directory unavailable" },
@@ -117,6 +118,7 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		actions: fakeHandle<ManagedActions>({ pending: [], recoverable: [], cancelledConversations: [] }),
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
+		memberships: new MembershipAnswers(),
 	});
 	const files = presentationFiles(page.projection, () => null);
 	const projection = new ManagedProjection(page, session, files, () => {}, () => {});
@@ -237,6 +239,7 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 		recoverable: [],
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
+		memberships: new MembershipAnswers(),
 		drafts: fakeHandle<ManagedDrafts>({ value: (_id: string, text: string) => text }),
 		...door,
 		...ownerEntry({ current, requestNow: door.requestNow }),

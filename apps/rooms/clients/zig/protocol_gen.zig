@@ -86,8 +86,8 @@ pub const register = "register";
 pub const introduce = "introduce";
 pub const member_registration = "memberRegistration";
 pub const subscribe = "subscribe";
-pub const post = "post";
 pub const leave = "leave";
+pub const post = "post";
 pub const typing = "typing";
 pub const away = "away";
 pub const set_profile = "setProfile";
@@ -104,6 +104,12 @@ pub const membership_verbs = [_]Verb{
     .{ .name = "away", .replies = true },
     .{ .name = "setProfile", .replies = true },
     .{ .name = "roomMembers", .replies = true },
+};
+
+/// The room entrance's verbs and whether the room answers each.
+pub const entrance_verbs = [_]Verb{
+    .{ .name = "subscribe", .replies = true },
+    .{ .name = "leave", .replies = true },
 };
 
 pub const membership_kinds = [_][]const u8{ "observer", "participant" };
@@ -151,6 +157,18 @@ pub const watch_snapshot_fields = [_]Field{
 pub const registration_row_fields = [_]Field{
     .{ .name = "name", .ty = .text, .nullable = false, .values = &.{} },
     .{ .name = "registrationId", .ty = .registration_id, .nullable = false, .values = &.{} },
+};
+
+/// What subscribe takes: the member's name, the inbox the room calls, and a join token the client chooses, unique to this join attempt. A Rooms room also takes a name voucher after them.
+pub const subscribe_args = [_]Field{
+    .{ .name = "name", .ty = .member_name, .nullable = false, .values = &.{} },
+    .{ .name = "inbox", .ty = .reference, .nullable = false, .values = &.{} },
+    .{ .name = "join", .ty = .text, .nullable = false, .values = &.{} },
+};
+
+/// What the entrance's leave takes: the join token of the join whose seat it ends. The room ends that seat only while the token is still its own, and refuses with not-room-member otherwise.
+pub const entrance_leave_args = [_]Field{
+    .{ .name = "join", .ty = .text, .nullable = false, .values = &.{} },
 };
 
 /// What subscribe answers.

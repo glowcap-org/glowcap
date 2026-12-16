@@ -147,6 +147,7 @@ fn replaced_connection_cannot_mark_its_successor_offline() {
 			3,
 			&entrance,
 			"Bob",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"new-inbox",
 			None,
 			"new-seat",

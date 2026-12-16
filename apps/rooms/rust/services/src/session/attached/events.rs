@@ -127,6 +127,11 @@ pub enum Step {
 	Unreadable {
 		cursor: String,
 	},
+	/// The row at `cursor` is the session's membership report to its pages,
+	/// which tells of no conversation. Reading goes on after it.
+	Report {
+		cursor: String,
+	},
 }
 impl Step {
 	pub(super) fn cursor(&self) -> &str {
@@ -135,7 +140,8 @@ impl Step {
 			Self::Idle { cursor }
 			| Self::Gap { cursor }
 			| Self::Unavailable { cursor }
-			| Self::Unreadable { cursor } => cursor,
+			| Self::Unreadable { cursor }
+			| Self::Report { cursor } => cursor,
 		}
 	}
 }
@@ -277,6 +283,9 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 		_ => return Err(Error::Malformed("activity row")),
 	};
 	let envelope: Envelope = serde_json::from_str(&data).map_err(|_| Error::Malformed("activity envelope"))?;
+	if envelope.target.kind == "session" && envelope.notice.kind == "membership" {
+		return Ok(Step::Report { cursor: row.cursor });
+	}
 	let kind = match envelope.target.kind.as_str() {
 		"room" => Kind::Room,
 		"direct" => Kind::Direct,
@@ -566,6 +575,12 @@ mod tests {
 		let data = r#"{"target":{"kind":"room","id":"r"},"notice":{"kind":"line","text":"x",
 			"marker":{"id":1,"change":"said"},"place":"nowhere"},"mentions":{"member":false,"room":false}}"#;
 		assert!(matches!(decode(&row(data)), Ok(Step::Unreadable { .. })));
+	}
+	#[test]
+	fn the_sessions_membership_report_is_passed_and_never_unreadable() {
+		let data = r#"{"target":{"kind":"session","id":""},"notice":{"kind":"membership",
+			"report":{"ready":1,"failures":[]}},"mentions":{"member":false,"room":false}}"#;
+		assert_eq!(decode(&row(data)).unwrap(), Step::Report { cursor: "ab:2".into() });
 	}
 	#[test]
 	fn idle_gap_and_unavailable_are_distinct_and_carry_their_cursor() {

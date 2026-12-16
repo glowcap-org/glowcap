@@ -1,10 +1,10 @@
 //! Seating a member through an entrance: the gate is checked again, the
 //! nickname is claimed, and the membership's facets are handed out.
 use super::{
-	Effects, MembershipKey, Refusal, Refused, Rooms,
+	Effects, MembershipKey, Refusal, Refused, RoomKey, Rooms,
 	entrance::{Entrance, Fresh, Gate, closed},
 	notice::Notice,
-	state::Member,
+	state::{Member, Room},
 };
 use crate::{
 	directory::{Event, RoomChange, creation::RecoveryKey},
@@ -12,6 +12,7 @@ use crate::{
 	room::{
 		carries::Carries,
 		inbox::nick_refusal,
+		join_token::JoinToken,
 		policy::{MembershipKind, RoomPolicy},
 	},
 	server::{directory::Directory, links::Authority},
@@ -27,8 +28,9 @@ pub struct Subscribed<C, R> {
 }
 
 impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
-	/// Seat `connection` in the room `entrance` names. `seat` and `subject_facet` are
-	/// the adapter's freshly minted tokens for this membership. A refusal
+	/// Seat `connection` in the room `entrance` names, under `join`, the token
+	/// this join carried. `seat` and `subject_facet` are the adapter's freshly
+	/// minted capabilities for this membership. A refusal
 	/// gives them back with the inbox. `claimant` names the durable identity
 	/// a connection proved, if it proved one: two connections that proved the
 	/// same one are one peer.
@@ -38,6 +40,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		connection: C,
 		entrance: &Entrance,
 		nick: &str,
+		join: JoinToken,
 		inbox: R,
 		voucher: Option<[u8; super::super::directory::NAME_VOUCHER_BYTES]>,
 		seat: R,
@@ -50,10 +53,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let mut returned = alloc::vec![inbox.clone(), seat.clone()];
 		returned.extend(subject_facet.clone());
 		let refuse = |refusal: Refusal| Refused { refusal, returned };
+		// A spent invitation refuses before anything else, because nothing else
+		// the person changes can help. Its one admission is still taken in
+		// `seat`, in this turn, last of everything that can refuse.
 		if !self.gate_open(connection, entrance, authority) {
 			return Err(refuse(match entrance.gate {
-				Gate::Link { .. } => Refusal::coded(FailureCode::NoSuchRoom, "this room link was revoked"),
 				Gate::Invitation(_) => Refusal::coded(FailureCode::InvitationEnded, "this room invitation has ended"),
+				Gate::Link { .. } => Refusal::coded(FailureCode::NoSuchRoom, "this room link was revoked"),
 				_ => Refusal::coded(FailureCode::NoSuchRoom, "this room entrance is no longer offered"),
 			}));
 		}
@@ -101,6 +107,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			connection,
 			entrance,
 			nick,
+			join,
 			inbox,
 			voucher,
 			seat,
@@ -119,12 +126,27 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 	}
 
+	/// Room `key`, which `seat` found before taking the admission. Nothing in
+	/// that turn closes it. `leave_member` forgets a room only after a member
+	/// left, ended, or disconnected, and `seat` retires a seat only as
+	/// continued or replaced, which returns before that step.
+	fn found_room(&mut self, key: &RoomKey) -> &mut Room<C, R> {
+		#[expect(
+			clippy::expect_used,
+			reason = "seat finds the room first, and a continued or replaced seat never forgets it"
+		)]
+		self.rooms
+			.get_mut(key)
+			.expect("a room seat found stays open for its turn")
+	}
+
 	#[allow(clippy::too_many_arguments)]
 	fn seat<'a>(
 		&mut self,
 		connection: C,
 		entrance: &Entrance,
 		nick: &str,
+		join: JoinToken,
 		inbox: R,
 		voucher: Option<[u8; super::super::directory::NAME_VOUCHER_BYTES]>,
 		seat: R,
@@ -194,16 +216,22 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			Err(error) => return Err(refuse(Refusal::plain(error))),
 		};
 		if let Gate::Invitation(key) = &entrance.gate {
-			// The gate check above found this invitation open in this turn, and
-			// nothing since ends it, so its one admission is taken here.
-			let admitted = self.invitations.get_mut(key).map(|row| row.admission.admit());
-			debug_assert!(matches!(admitted, Some(Ok(()))), "an open invitation admits");
+			// The gate is checked and its one admission taken in one step, last
+			// of everything that can refuse. Nothing after it refuses.
+			let admitted = self
+				.invitations
+				.get_mut(key)
+				.is_some_and(|row| row.admission.admit().is_ok());
+			if !admitted {
+				return Err(refuse(Refusal::coded(
+					FailureCode::InvitationEnded,
+					"this room invitation has ended",
+				)));
+			}
 		}
 		let mut effects = Effects::default();
 		let key = MembershipKey(self.next_id());
-		let Some(room) = self.rooms.get_mut(&entrance.room) else {
-			return Err(refuse(closed()));
-		};
+		let room = self.found_room(&entrance.room);
 		let proved = claimant(connection).map(|designator| authority.proved_peer(designator));
 		let author = crate::room::author::Author::seated(room.entry_id.as_str(), proved, nick, key.0);
 		// Count the admitted seat before retiring a seat it replaces. The same
@@ -218,15 +246,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some((key, _)) = already {
 			effects.extend(self.leave_member(&entrance.room, key, None, Departure::Continued));
 		}
-		let Some(room) = self.rooms.get_mut(&entrance.room) else {
-			return Err(refuse(closed()));
-		};
+		let room = self.found_room(&entrance.room);
 		room.members.push(Member {
 			key,
 			author,
 			nick: nick.into(),
 			inbox: inbox.clone(),
 			connection,
+			join,
 			kind: entrance.kind,
 			away: String::new(),
 			profile: None,

@@ -83,7 +83,7 @@ codes! {
 	NotRoomMember => ("not-room-member", "membership", AfterRequestChange, "You're no longer in that room.", Some("Join it again to keep talking.")),
 	ReadOnlyMembership => ("read-only-membership", "membership", AfterStateChange, "You can read this room but not post in it.", None),
 	WorkspaceRevisionChanged => ("workspace-revision-changed", "workspace", AfterStateChange, "This session changed while you were saving.", Some("Nothing was applied. Reload this session, then try again.")),
-	WorkspaceAlreadyOpen => ("workspace-already-open", "workspace", AfterStateChange, "This workspace is already open in another tab.", Some("Close its other tab, then choose Resume workspace.")),
+	WorkspaceAlreadyOpen => ("workspace-already-open", "workspace", AfterStateChange, "This workspace is already open somewhere else, such as another tab or window.", Some("Close it there, then choose Resume workspace.")),
 	RoomRetired => ("room-retired", "room", Never, "That room is gone.", Some("A room with the same name now is a different room.")),
 	NickTooLong => ("nick-too-long", "nickname", AfterRequestChange, "That name is too long.", None),
 	NickNotAllowed => ("nick-not-allowed", "nickname", AfterRequestChange, "That name isn't allowed.", Some("Pick another.")),

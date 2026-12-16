@@ -90,7 +90,7 @@ impl RoomsManagedWorkspace {
 				let reference = match reference {
 					Ok(reference) => reference,
 					Err(error) => {
-						let failure = crate::failure::project(&error);
+						let failure = error.projection();
 						let advice = failure
 							.code
 							.and_then(|code| rooms_application::session::diagnosis::operations(capability, code));

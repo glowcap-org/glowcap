@@ -3,7 +3,7 @@ use glowcap::Argument;
 use rooms_application::{
 	directory::{self, Shape, wire},
 	protocol_data,
-	room::ArgumentView,
+	room::{ArgumentView, join_token},
 };
 use rooms_glowcap::{Arguments, Value};
 type Reply = Result<Argument, String>;
@@ -109,15 +109,35 @@ fn room(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Reply {
 		let (id, session) = state.caller()?;
 		if verb != protocol_data::SUBSCRIBE {
 			data(args)?;
+		}
+		if verb != protocol_data::SUBSCRIBE && verb != protocol_data::LEAVE {
 			empty(verb, args)?;
 		}
 		match verb {
 			protocol_data::CALLED => Ok(state.room.name().into()),
 			protocol_data::PRIVATE => Ok("listed".into()),
 			protocol_data::ROOM_POLICY => Ok(Argument::List(vec!["listed".into(), "open".into(), "open".into()])),
+			// The caller gives up the seat its connection holds, as a join
+			// that landed unseen left it. The join token names which seat.
+			protocol_data::LEAVE => {
+				let values: Vec<_> = args.iter().map(Value).collect();
+				let join = join_token::entrance_leave(&values).ok_or(join_token::LEAVE_SHAPE)?;
+				if !state.seats.contains_key(&id) || !state.room.joined_by(id, &join) {
+					return Err(rooms_application::server::Refusal::no_seat().reason());
+				}
+				state.retire(id);
+				Ok(Argument::Void)
+			}
 			protocol_data::SUBSCRIBE => {
-				let [Argument::String(nick), Argument::Reference(inbox)] = args else {
-					return Err("subscribe needs one name and inbox capability".into());
+				let values: Vec<_> = args.iter().map(Value).collect();
+				let Some(join_token::Subscription {
+					nick,
+					inbox,
+					join,
+					rest: [],
+				}) = join_token::subscription(&values)
+				else {
+					return Err(join_token::SUBSCRIBE_SHAPE.into());
 				};
 				state.room.admit_reader(id, nick).map_err(|e| e.reason())?;
 				let generation = state
@@ -136,7 +156,7 @@ fn room(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Reply {
 				let line_bytes = state.room.line_bytes();
 				let effects = state
 					.room
-					.subscribe(id, nick, inbox.clone(), kind, &note, line_bytes, &|_| None)
+					.subscribe(id, nick, join, inbox.clone(), kind, &note, line_bytes, &|_| None)
 					.map_err(|e| e.reason())?;
 				state.generation = generation;
 				if let Some(old) = state.seats.insert(

@@ -164,15 +164,17 @@ export class Room {
 		// owns it, and the caller may try another room or close the session itself.
 		// The subject facet is optional, and holding one is the question a client asks
 		// instead of inferring authority from a role or protocol version.
-		// The voucher rides only when the caller has one to present. A subscribe
-		// arriving on a connection that is not the name's registrar proves itself
-		// with it, and every other subscribe needs nothing.
+		// The join token names this join, so a leave through the entrance ends
+		// only the seat it took. The voucher rides only when the caller has one to
+		// present. A subscribe arriving on a connection that is not the name's
+		// registrar proves itself with it, and every other subscribe needs nothing.
+		const join = crypto.randomUUID();
 		try {
 			const answer = await ask(
 				session,
 				roomRef,
 				SUBSCRIBE,
-				options.voucher === undefined ? [nick, inbox] : [nick, inbox, options.voucher],
+				options.voucher === undefined ? [nick, inbox, join] : [nick, inbox, join, options.voucher],
 				`the room did not answer ${nick} joining`,
 			);
 			const membership = readMembershipAnswer(session, answer);

@@ -35,6 +35,7 @@ import { operationSelection, operationsHeld } from "./operations_selection.ts";
 import { changedRoomPresentation } from "./room_presentation.ts";
 import { verdictRefusal } from "./effects_link.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
+import { membershipStatus } from "./membership_status.ts";
 
 type LineNotice = Extract<ActivityNotice, { kind: "line" }>;
 
@@ -59,6 +60,8 @@ export class ManagedProjection {
 	readonly #operationSelections = new Map<OperationsCapability, string | null>();
 	readonly #presentedCommits = new WeakSet<ManagedOperation>();
 	readonly #rosters: ActivityRosters;
+	/** Presents the session's membership reports, which every page reads. */
+	readonly #memberships: ReturnType<typeof membershipStatus>;
 	constructor(
 		page: RoomsPageContext,
 		session: ManagedRoomsSession,
@@ -72,6 +75,11 @@ export class ManagedProjection {
 		this.#resynchronizeHistory = resynchronizeHistory;
 		this.#archiveUnavailable = archiveUnavailable;
 		this.#rosters = new ActivityRosters(page.projection);
+		this.#memberships = membershipStatus(
+			page.projection,
+			(source, error) => session.trouble(source, error),
+			session.memberships,
+		);
 		this.#lines = new AttachedLineProjection(
 			(id) => store.convByPersistId(page.projection, id)?.key ?? null,
 			files,
@@ -415,6 +423,11 @@ export class ManagedProjection {
 		const projection = this.#page.projection;
 		const directory = dirId(event.target.id);
 		switch (event.target.kind) {
+			case "session":
+				// The session's membership report holds what stands now, so a
+				// replayed one is as current as a live one.
+				if (notice.kind === "membership") this.#memberships(notice.report);
+				return;
 			case "archive":
 				if (
 					notice.kind === "unavailable" && this.#session.current?.intent.archive === event.target.id &&

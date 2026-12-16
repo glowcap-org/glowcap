@@ -11,6 +11,8 @@ import type { ManagedOperation } from "../../web/ui/session/managed/operation.ts
 import type { RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { assert } from "../assert.ts";
 import { fakeHandle } from "./managed_link.ts";
+import { MembershipAnswers } from "../../web/ui/session/managed/membership_answers.ts";
+import { MembershipActs } from "../../web/ui/session/managed/membership_acts.ts";
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { createManagedController } = await import("../../web/ui/session/managed/controller.ts");
 const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
@@ -40,6 +42,8 @@ export function fixture(
 	// connection lost under would not charge to the link.
 	let requests = 0;
 	let readsOutside = 0;
+	// The generation the session gives each act.
+	let acts = 0;
 	const workspace = fakeHandle<RoomsManagedWorkspace>({
 		// The one held directory is reached through its own route and no other.
 		directoryRouteHeld: (directory: string, through: string) =>
@@ -61,6 +65,7 @@ export function fixture(
 		readBeforeSending: () => Promise.resolve(current),
 		readNow: () => Promise.resolve(current),
 		directoryRegistered: () => Promise.resolve(),
+		directoryReported: () => Promise.resolve(),
 		permits: () => true,
 		command: (name: string, args: string[] = []) => {
 			calls.push([name, args]);
@@ -97,9 +102,24 @@ export function fixture(
 				calls.push(["createRoom", ...args.slice(0, 3)]);
 				return create();
 			},
+			// The session settles a changed row at once here, as it does a row
+			// already under way: the next report answers the change.
+			membershipChanged: (changed: string) => {
+				const generation = ++acts;
+				queueMicrotask(() => memberships.reported({ failures: [], answered: { [changed]: generation } }));
+				return Promise.resolve(generation);
+			},
 		}),
 	});
-	Object.assign(session, { navigation: new ManagedNavigation(session), openings: new ManagedOpenings(session) });
+	// An act settles on the membership report that answers it, as the
+	// session's does, and sends through whatever `actions` holds then.
+	const memberships = new MembershipAnswers();
+	Object.assign(session, {
+		navigation: new ManagedNavigation(session),
+		openings: new ManagedOpenings(session),
+		memberships,
+		acts: new MembershipActs(memberships, () => session.actions),
+	});
 	session.navigation.select = (id: string) => {
 		calls.push(["select", [id]]);
 		return Promise.resolve();

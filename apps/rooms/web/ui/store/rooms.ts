@@ -7,9 +7,10 @@
 // the projection rewrites a conversation object only when something actually
 // moved and a needless rewrite re-renders a roster.
 
-import type { RoomConv } from "../conversation.ts";
+import type { RoomConv, RoomMembershipWait } from "../conversation.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { getConv, put } from "./convs.ts";
+import { listedRoom } from "./dirs.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { retireRoomLineIds } from "./items.ts";
 import { roomAuthorityToken } from "../application.ts";
@@ -21,13 +22,26 @@ import { failureSaid } from "../../../lib/text/failure.ts";
  * person's Retry joining. The membership report marks it so
  * (`membershipStatus`), whatever the room's privacy, link, or seat. */
 export function roomJoinUncertain(conv: RoomConv): boolean {
-	return conv.membership === "unavailable" && conv.membershipIssue === failureSaid(JOIN_UNCERTAIN);
+	return conv.membership === "unavailable" && conv.membershipWait === JOIN_UNCERTAIN;
 }
 /** Whether `conv`'s join was refused because its invitation was spent, so
  * only a new invitation or link can bring it back. The membership report
  * marks it so (`membershipStatus`). */
 export function roomInvitationEnded(conv: RoomConv): boolean {
-	return conv.membership === "unavailable" && conv.membershipIssue === failureSaid(INVITATION_ENDED);
+	return conv.membership === "unavailable" && conv.membershipWait === INVITATION_ENDED;
+}
+/** How a room whose invitation was spent (`roomInvitationEnded`) comes
+ * back, read from the listing of `dir`, the room's directory: by its name
+ * when that listing offers the room an entry, and by a new link or invitation
+ * when the room is private, its directory is not held, or the listing offers
+ * it none. It is `away` while the held directory is disconnected, so its
+ * listing cannot arrive until it connects again, and `unheard` while a
+ * connecting or connected directory's listing is unread. */
+export function spentInvitationPath(conv: RoomConv, dir: DirView | undefined): "name" | "link" | "unheard" | "away" {
+	if (conv.held || dir == null) return "link";
+	if (dir.session === "disconnected") return "away";
+	if (dir.listingRead !== true) return "unheard";
+	return listedRoom(dir, conv.id)?.offers != null ? "name" : "link";
 }
 /** Whether a room is being joined now. Its membership is sought until it is
  * held, but while its directory is not connected nothing is underway: the room
@@ -70,8 +84,26 @@ export function setRoomMembership(
 	issue = "",
 	seat?: string,
 ): void {
+	setRoomState(projection, key, membership, issue, undefined, seat);
+}
+/** Mark the room's membership unavailable until the person acts on `wait`,
+ * with that failure's words. */
+export function setRoomWaiting(projection: PageProjection, key: string, wait: RoomMembershipWait): void {
+	setRoomState(projection, key, "unavailable", failureSaid(wait), wait);
+}
+function setRoomState(
+	projection: PageProjection,
+	key: string,
+	membership: RoomConv["membership"],
+	issue: string,
+	wait: RoomMembershipWait | undefined,
+	seat?: string,
+): void {
 	const conv = getConv(projection, key);
-	if (conv?.type !== "room" || (conv.membership === membership && conv.membershipIssue === issue)) return;
+	if (
+		conv?.type !== "room" ||
+		(conv.membership === membership && conv.membershipIssue === issue && conv.membershipWait === wait)
+	) return;
 	if (membership !== "joined") {
 		retireRoomLineIds(projection, key);
 		// A roster belongs to the membership that heard it. An ended one leaves
@@ -87,6 +119,7 @@ export function setRoomMembership(
 		...conv,
 		membership,
 		membershipIssue: membership === "unavailable" ? issue : "",
+		membershipWait: membership === "unavailable" ? wait : undefined,
 		seat: membership === "joined" && seat != null ? { key: seat } : undefined,
 	});
 }

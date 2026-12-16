@@ -30,6 +30,13 @@ impl Refusal {
 			detail: detail.into(),
 		}
 	}
+	/// An entrance leave from a connection that holds no seat of the
+	/// entrance's kind in its room. A room, a bridged IRC channel, and the
+	/// IRC bridge's channel answer it alike, and a client reads it as a
+	/// leave that is already done.
+	pub fn no_seat() -> Self {
+		Self::coded(FailureCode::NotRoomMember, "this connection has no seat in this room")
+	}
 	/// A listener transport this build cannot realize, or an option it cannot
 	/// honor: the one refusal the operations pane draws as a disabled seat.
 	pub fn unsupported(detail: impl Into<String>) -> Self {

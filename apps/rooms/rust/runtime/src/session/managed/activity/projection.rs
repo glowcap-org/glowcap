@@ -196,6 +196,7 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 					}
 				},
 				MembershipTarget::Direct(_) => return Err("direct notification needs its protocol consumer".into()),
+				MembershipTarget::Leave { .. } => return Err("a leave delivers no notices".into()),
 			};
 			events.upgrade().ok_or("Session activity has closed")?.push(Event {
 				history: recorded.map_or(History::None, History::Recorded).into(),
@@ -397,12 +398,7 @@ fn filing(carried: &Carried) -> Filing {
 /// consumer reads one shape. Only a line addressed to this member or the room
 /// reports a true fact.
 fn envelope(target: &MembershipTarget, notice: Json, mentions: Mentions) -> String {
-	let (kind, id) = match target {
-		MembershipTarget::Discovery(id) => ("discovery", id),
-		MembershipTarget::Directory(id) => ("directory", id),
-		MembershipTarget::Room(id) => ("room", id),
-		MembershipTarget::Direct(id) => ("direct", id),
-	};
+	let (kind, id) = target.parts();
 	json!({"target":{"kind":kind,"id":id},"notice":notice,"mentions":mentions}).to_string()
 }
 fn line_bytes<'a, P: Tasks + Deadline + Clone + 'static>(

@@ -61,10 +61,13 @@ async fn supervised_room_keeps_actual_inbox_and_independent_lifetime() {
 	run().await;
 }
 pub(super) async fn run() {
-	for options in [0, 3, 4, 5, 6, 7, 8] {
+	for options in [0, 1, 3, 4, 5, 6, 7, 8] {
 		tokio::task::LocalSet::new()
 			.run_until(async {
-				environment::within(10_000, async {
+				// Each stage below marks its start.
+				let stages = tokio::sync::watch::Sender::new(0);
+				let stage = || stages.send_modify(|count| *count += 1);
+				environment::progressing(10_000, &stages, async {
 					let database = Database::new("membership-supervision");
 					let mut schemas = managed::schemas();
 					schemas.push(membership_results::MEMBER);
@@ -414,21 +417,14 @@ pub(super) async fn run() {
 								);
 							}
 						}
-						for _ in 0..2 {
-							assert!(live.close().await.is_err());
-							assert!(live.is_active(), "uncertainty retains actual worker custody");
-							owner.resume_pending().unwrap();
-						}
+						// No membership is confirmed, so the worker retires locally
+						// and sends no leave.
+						live.close().await.unwrap();
+						live.close().await.unwrap();
+						assert!(!live.is_active());
 						assert_eq!(joins.get(), 2, "only the person's retry admits again");
 						assert_eq!(retirements.get(), 0, "unknown result cannot invent a target");
-						assert!(owner.close().await.is_err());
-						// Test teardown abandons the whole host incarnation. Production
-						// must retain it and report refusal, as the assertions above pin.
-						drop(live);
-						drop(owner);
-						for _ in 0..8 {
-							environment::yield_turn().await;
-						}
+						owner.close().await.unwrap();
 						attachment.close().await.unwrap();
 						host.close(PendingWork::Cancel).await.unwrap();
 						environment::close(&mut store).await;
@@ -507,22 +503,29 @@ pub(super) async fn run() {
 					// Each standing and profile proof counts the notices it delivers.
 					let mut notices = 0;
 					if options == 0 {
+						stage();
 						super::membership_standing::run(&host, &owner, &workspace, &held[1], &control).await;
-						notices += super::membership_standing::broken(
-							&host, &workspace, &held[1], &callback, &platform, &live,
-						)
-						.await;
-						super::membership_standing::busy(&host, &workspace, &held[1], &callback, &platform).await;
+						stage();
+						notices +=
+							super::standing_losses::broken(&host, &workspace, &held[1], &callback, &platform, &live)
+								.await;
+						stage();
+						super::standing_losses::busy(&host, &workspace, &held[1], &callback, &platform).await;
+						stage();
 						super::activity::run(&host, &owner, &platform, &source, &control, &callback).await;
+						stage();
 						// The busy proof delivered four.
 						notices += 4 + super::membership_standing::profile(
 							&host, &owner, &workspace, &held[1], &callback, &live,
 						)
 						.await;
+						stage();
 						super::awaited_receipts::standing(&host, &workspace, &held[1], &status_held).await;
-						super::membership_standing::stalled(&host, &workspace, &held[1], &platform, &live).await;
+						stage();
+						super::standing_losses::stalled(&host, &workspace, &held[1], &platform, &live).await;
+						stage();
 						notices +=
-							super::membership_standing::stalls_twice(&host, &workspace, &held[1], &callback, &platform)
+							super::standing_losses::stalls_twice(&host, &workspace, &held[1], &callback, &platform)
 								.await;
 					}
 					host.send(&callback, "notify", &[]).await.unwrap();
@@ -589,43 +592,41 @@ pub(super) async fn run() {
 						live.close().await.unwrap();
 						live.close().await.unwrap();
 						assert_eq!(retirements.get(), 1, "repeated close retires one exact seat");
-						super::membership_coordination::run(&host, &owner, &source, &platform, &joins).await;
-						super::workspace_supervision::run(&host, &owner, &source, &platform, &joins).await;
-						super::room_join_retry::run(&host, &owner, &source, &platform, &held[0], &joins).await;
-						super::stalled_rooms::run(&host, &owner, &source, &platform, &joins).await;
-						let latest = workspace.snapshot().await.unwrap();
-						let session::workspace::Conversation::Room(row) = &latest.intent.conversations.as_slice()[1]
-						else {
-							unreachable!()
-						};
-						platform.suspended.set(true);
-						let abandoned_observer = owner
-							.supervise_workspace(
+						if options == 1 {
+							stage();
+							super::uncertain_rows::run(
+								&host,
+								&owner,
 								&source,
-								"ocapn://member.id",
-								realization::Entropy::seeded(500),
-								managed::MembershipKinds::ALL,
-								|_| Box::new(|_| Ok(Argument::Void)),
-								|_| {},
+								&platform,
+								&held[0],
+								&joins,
+								&retirements,
 							)
-							.unwrap();
-						drop(abandoned_observer);
-						let abandoned = owner
-							.supervise_room(row, &latest.intent, &mut realization::Entropy::new(), |_, _| Ok(()))
-							.await
-							.unwrap();
-						drop(abandoned);
-						assert!(
-							owner.close().await.is_err(),
-							"session waits for actual callback retirement"
-						);
-						platform.suspended.set(false);
-						while owner.close().await.is_err() {
-							environment::yield_turn().await;
+							.await;
+							stage();
+							super::departures::run(&host, &owner, &source, &platform, &held[0], &joins, &retirements)
+								.await;
+						} else {
+							stage();
+							super::membership_coordination::run(&host, &owner, &source, &platform, &joins).await;
+							stage();
+							super::workspace_supervision::run(&host, &owner, &source, &platform, &joins).await;
+							stage();
+							super::room_join_retry::run(&host, &owner, &source, &platform, &held[0], &joins).await;
+							stage();
+							super::stalled_rooms::run(&host, &owner, &source, &platform, &joins).await;
+							stage();
+							super::abandoned_supervision::run(&host, &owner, &source, &platform).await;
 						}
 					}
 					assert!(host.send(&callback, "notify", &[]).await.is_err());
-					assert_eq!(joins.get(), if options == 3 { 28 } else { 1 });
+					let expected = match options {
+						1 => 33,
+						3 => 32,
+						_ => 1,
+					};
+					assert_eq!(joins.get(), expected);
 					owner.close().await.unwrap();
 					attachment.close().await.unwrap();
 					host.close(PendingWork::Cancel).await.unwrap();

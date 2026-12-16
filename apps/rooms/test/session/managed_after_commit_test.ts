@@ -543,7 +543,7 @@ Deno.test("a directory that committed waits for its registration without a read 
 	};
 	// The link is away: a read that waits for it ends as a first send does.
 	session.readBeforeSending = () => Promise.reject(new LocalRefusal("not-sent"));
-	session.directoryRegistered = () => {
+	session.directoryReported = () => {
 		registered++;
 		return Promise.resolve();
 	};

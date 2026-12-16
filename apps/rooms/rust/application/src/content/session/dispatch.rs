@@ -208,6 +208,7 @@ impl Dispatch {
 				)
 			}
 			(Route::Checkpoint(Command::JoinRoom), [room, nick, callback]) if crate::room::inbox::valid_nick(nick) => {
+				let join = crate::room::join_token::JoinToken::new(request.id()).ok_or(Refusal)?;
 				argument = Some(ArgumentTarget::Inbox(
 					serde_json::from_str(callback).map_err(|_| Refusal)?,
 				));
@@ -215,7 +216,10 @@ impl Dispatch {
 					Selection::Room(room.clone(), RoomTarget::Entrance),
 					Mutation {
 						verb: crate::room::membership::SUBSCRIBE.into(),
-						args: vec![nick.clone().into()],
+						// The admission id is this attempt's join token: unique
+						// per attempt and kept in the command record, so the
+						// seat's retirement names exactly the seat this join took.
+						args: vec![nick.clone().into(), join.as_str().into()],
 						reply: Reply::Membership,
 					},
 				)
@@ -422,9 +426,13 @@ impl Dispatch {
 			Some(ArgumentTarget::Inbox(_) | ArgumentTarget::DirectoryInbox(_)) | Some(ArgumentTarget::DirectInbox(_))
 		)
 	}
-	/// Register places the retained inbox before its allocation mode.
-	pub fn argument_position(&self) -> Option<usize> {
-		matches!(self.argument, Some(ArgumentTarget::DirectoryInbox(_))).then_some(2)
+	/// How many of the mutation's arguments follow the lent inbox. Register
+	/// places it before its allocation mode, and a join before its token.
+	pub fn arguments_after_inbox(&self) -> usize {
+		usize::from(matches!(
+			self.argument,
+			Some(ArgumentTarget::DirectoryInbox(_) | ArgumentTarget::Inbox(_))
+		))
 	}
 	/// Revocation resolves a selected recipe locally, without handing its
 	/// capability to the remote manager as an argument.

@@ -9,6 +9,7 @@ pub mod carries;
 pub mod history;
 pub mod inbox;
 pub mod invitation;
+pub mod join_token;
 pub mod line;
 pub mod line_ref;
 pub mod links;

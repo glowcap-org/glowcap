@@ -112,6 +112,21 @@ export const NO_MEMBERS: ReadonlyMap<string, Standing> = new Map();
  * names for what the reader has been using. A control opens Help on one. */
 export type HelpTab = "about" | "writing" | "glossary";
 
+/** A failed leave of a membership its row no longer holds: what it leaves
+ * (a room, a directory, or a direct conversation), the directory's locator,
+ * the room or person (empty for a directory), whether the row changed or
+ * went, and why the leave failed. */
+export interface LeaveFailure {
+	readonly of: "room" | "directory" | "direct";
+	readonly directory: string;
+	readonly name: string;
+	readonly retired: "changed" | "removed";
+	/** The place refused the leave for good, so the session no longer tries
+	 * it and the person can only dismiss it. */
+	readonly final: boolean;
+	readonly why: string;
+}
+
 export interface State {
 	/** The conversation on screen, or null while the join card is up. */
 	activeKey: string | null;
@@ -146,6 +161,16 @@ export interface State {
 	 * it, and stays until that directory says otherwise. */
 	toasts: readonly ToastNotice[];
 	actionRefusals: ReadonlyMap<string, import("../admission_feedback.ts").ActionRefusal>;
+	/** The row ids that wait on an act: one this page asked for that the
+	 * session has not answered, or one the session's report shows under way,
+	 * so every page and a reload show that press busy (`MembershipAnswers.busy`). */
+	membershipBusy: ReadonlySet<string>;
+	/** The failed leaves of memberships a row no longer holds, by the
+	 * leave's own id, as the session's report holds them. Each names its
+	 * place, and why it failed. */
+	leaveFailures: ReadonlyMap<string, LeaveFailure>;
+	/** The leaves waiting on an act, which the session's answers hold. */
+	leaveBusy: ReadonlySet<string>;
 	/** Whether the tab is being looked at, and a count that rises each time it is
 	 * returned to. One subscriber writes both. Everything that asks reads here,
 	 * so `document.hidden` is read in exactly one place in the tree (`hooks.ts`). */
@@ -363,6 +388,9 @@ export function initialState(): State {
 		server: null,
 		toasts: [],
 		actionRefusals: new Map(),
+		membershipBusy: new Set(),
+		leaveFailures: new Map(),
+		leaveBusy: new Set(),
 		visible: true,
 		returns: 0,
 		online: true,

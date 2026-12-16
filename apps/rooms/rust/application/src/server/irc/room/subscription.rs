@@ -1,15 +1,16 @@
 //! Reader replacement commits before effects run, preserving feed demand.
 use super::*;
-use crate::room::carries::Carries;
+use crate::room::{carries::Carries, join_token::JoinToken};
 
 impl<C: Copy + Ord, R: Clone> Room<C, R> {
-	/// Seat one reader. `seat_view` is the gateway's projection of each
-	/// member, replayed to the arrival.
+	/// Seat one reader, under `join`, the token its join carried. `seat_view`
+	/// is the gateway's projection of each member, replayed to the arrival.
 	#[allow(clippy::too_many_arguments)]
 	pub fn subscribe(
 		&mut self,
 		connection: C,
 		nick: &str,
+		join: JoinToken,
 		inbox: R,
 		kind: MembershipKind,
 		subscribe_note: &str,
@@ -23,6 +24,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			connection,
 			Member {
 				nick: nick.into(),
+				join,
 				inbox,
 				away: String::new(),
 				kind,

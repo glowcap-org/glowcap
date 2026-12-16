@@ -15,7 +15,7 @@ use tokio::sync::watch;
 pub(super) struct Owner<P: Tasks> {
 	budget: Rc<supervision::Budget<P>>,
 	worker: RefCell<Option<[Membership<P>; 2]>>,
-	/// Releases the receipts revoked accesses leave. It starts with the feeds,
+	/// Releases the receipts revoked accesses and ended memberships leave. It starts with the feeds,
 	/// so every host that opens a session runs it, and closes first.
 	receipts: RefCell<Option<Membership<P>>>,
 	updates: watch::Sender<[Option<Result<()>>; 2]>,
@@ -41,7 +41,7 @@ impl<P: Tasks> Owner<P> {
 	pub fn started(&self) -> bool {
 		self.worker.borrow().is_some()
 	}
-	/// Close the revoked-receipt owner ahead of the feeds, so it cannot sweep
+	/// Close the abandoned-receipt owner ahead of the feeds, so it cannot sweep
 	/// while the session closes what it sweeps against. A failed close keeps
 	/// it for the next close to try again.
 	pub(super) async fn close_receipts(&self) -> Result<()> {
@@ -180,9 +180,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			.ok_or_else(|| Error::closed("Session change feed is not installed"))?;
 		if starting {
 			let wake = self.wake(worker);
-			*self.receipts.borrow_mut() = Some(super::revoked_receipts::spawn(
+			*self.receipts.borrow_mut() = Some(super::abandoned_receipts::spawn(
 				&owner.platform,
 				&self.budget,
+				(owner.memberships.clone(), owner.membership_places.clone()),
 				owner.writer.clone(),
 				wake,
 			));

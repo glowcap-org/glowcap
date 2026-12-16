@@ -122,6 +122,9 @@ async fn inspect() {
 	.unwrap();
 	let (_stop, stopping) = watch::channel(false);
 	let (_retry, retrying) = watch::channel(0);
+	let (hear, heard) = watch::channel(0);
+	let places: Rc<places::Places> = Rc::default();
+	places.open();
 	let mut worker = Worker {
 		writer: owner.state.writer.clone(),
 		awaited: owner.state.awaited.clone(),
@@ -144,15 +147,16 @@ async fn inspect() {
 		submission: None,
 		rate_retry: rate_retry::Window::default(),
 		profile_updates: None,
-		heard: watch::channel(0).1,
-		resends: rate_retry::Paced::new("membership-test"),
+		heard,
+		resends: rate_retry::Paced::new("membership-test", places.clone()),
+		places,
 		preferences: Preferences {
 			away: Some("away".into()),
 			..Default::default()
 		},
 	};
-	let advice = 1000;
-	assert!(worker.rate_retry.delay(advice, 0).is_some());
+	let advised_ms = 1000;
+	assert!(worker.rate_retry.delay(advised_ms, 0).is_some());
 	assert!(
 		worker
 			.apply_preferences(
@@ -160,17 +164,23 @@ async fn inspect() {
 				Some(Snapshot {
 					revision: 1,
 					intent: intent.clone()
-				})
+				}),
+				places::Side::Background,
 			)
 			.await
 			.unwrap()
 	);
 	assert_eq!(reads.get(), 0, "the caller already read the snapshot");
 	assert!(
-		worker.rate_retry.delay(advice, 60_000).is_some(),
+		worker.rate_retry.delay(advised_ms, 60_000).is_some(),
 		"confirmed standing must finish the previous incident's retry window"
 	);
-	assert!(worker.apply_preferences("inspection", None).await.unwrap());
+	assert!(
+		worker
+			.apply_preferences("inspection", None, places::Side::Person)
+			.await
+			.unwrap()
+	);
 	assert_eq!(reads.get(), 1, "startup without a snapshot reads once");
 	// An observer seat may not say it is away, so a standing it inherits
 	// stays in intent and reaches no command.
@@ -184,6 +194,7 @@ async fn inspect() {
 			revision: 1,
 			intent: intent.clone(),
 		}),
+		places::Side::Background,
 	);
 	assert!(
 		tokio::time::timeout(std::time::Duration::from_secs(5), observed)
@@ -203,7 +214,8 @@ async fn inspect() {
 				Some(Snapshot {
 					revision: 2,
 					intent: retired
-				})
+				}),
+				places::Side::Background,
 			)
 			.await
 			.unwrap()
@@ -366,6 +378,34 @@ async fn inspect() {
 				.expect("the retry after a failed read did nothing")
 				.unwrap(),
 			"the retry did not go on"
+		);
+	}
+	// A delivery inside the gap since the last loss reads nothing, and the
+	// next delivery after the gap takes the resend.
+	worker.ready.send_replace(Some(Ok(())));
+	worker.preferences.unconfirmed.standing = true;
+	worker.resends.released(0);
+	refusing.set(true);
+	for (gap_passed, resent) in [(false, false), (true, true)] {
+		if gap_passed {
+			worker.resends.reset();
+		}
+		hear.send_modify(|count| *count += 1);
+		{
+			let changed = worker.changed();
+			tokio::pin!(changed);
+			assert!(
+				core::future::poll_fn(|cx| core::task::Poll::Ready(changed.as_mut().poll(cx)))
+					.await
+					.is_pending()
+			);
+		}
+		assert_eq!(!worker.preferences.unconfirmed(), resent, "the resend was taken");
+		assert_eq!(
+			matches!(&*worker.ready.borrow(), Some(Err(_))),
+			resent,
+			"the delivery read the owner: {:?}",
+			worker.ready.borrow()
 		);
 	}
 	worker.installed = false;

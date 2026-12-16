@@ -1,6 +1,7 @@
 //! Membership startup installs one callback, admits its effect and acquires the result.
 use super::*;
 use crate::session::managed::awaited::Sent;
+use rooms_application::failure::FailureCode;
 impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 	pub(super) async fn run(
 		&mut self,
@@ -203,7 +204,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							// automatic wake retries it. The wait gives up its startup
 							// place so other memberships start meanwhile.
 							drop(sent);
-							use rooms_application::failure::FailureCode;
 							self.ready.send_replace(Some(Err(Error::coded(
 								match target {
 									Target::Room { .. } => FailureCode::JoinUncertain,
@@ -312,7 +312,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		drop(sent);
 		drop(permit);
 		self.live = true;
-		if !self.apply_preferences(operation, None).await? {
+		if !self.apply_preferences(operation, None, places::Side::Person).await? {
 			return Ok(());
 		}
 		self.ready.send_replace(Some(Ok(())));
@@ -327,7 +327,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			match snapshot {
 				Ok(snapshot) if !self.selected.matches(&snapshot.intent) => return Ok(()),
 				Ok(snapshot) => {
-					if !self.apply_preferences(operation, Some(snapshot)).await? {
+					if !self
+						.apply_preferences(operation, Some(snapshot), places::Side::Background)
+						.await?
+					{
 						return Ok(());
 					}
 				}

@@ -30,6 +30,7 @@ import { RailToggle } from "./RailToggle.tsx";
 import { MenuScope } from "../Menu.tsx";
 import { Topbar } from "./Topbar.tsx";
 import { SessionEffectNotice } from "../panes/SessionEffectNotice.tsx";
+import { LeaveFailureNotice } from "../panes/LeaveFailureNotice.tsx";
 import { ServerAsk } from "../panes/ServerAsk.tsx";
 import { SessionLinkNotice } from "../panes/SessionLinkNotice.tsx";
 import { SessionPausedNotice } from "../panes/SessionPausedNotice.tsx";
@@ -491,6 +492,7 @@ export function App() {
 					{(conv !== null || ops.on) && <SessionPausedNotice />}
 					<SessionLinkNotice />
 					<SessionEffectNotice />
+					<LeaveFailureNotice />
 					<ServerAsk />
 					<div
 						className={noMembers ? "content no-members" : "content"}

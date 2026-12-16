@@ -275,7 +275,18 @@ pub(super) async fn run() {
 				exporter.send(&callback, "notify", &event).await.unwrap();
 				assert_eq!(notifications.get(), 2);
 				view.close().await.unwrap();
-				undialable::run(&owner, &workspace, &both, &stale, &dials).await;
+				// The person's retry comes through a link that may act in the
+				// workspace, as the page's does.
+				let acting = policy
+					.value_for_kind(
+						session::KIND,
+						&[Permission::ObserveWorkspace.key(), Permission::InteractWorkspace.key()],
+						&[],
+					)
+					.unwrap();
+				let (acting, _) = owner.derive(acting, 0, ControlPowers::default()).await.unwrap();
+				let person = Workspace::local(host.clone(), platform.clone(), acting);
+				undialable::run(&owner, &workspace, &person, &both, &stale, &dials).await;
 				owner.replace_workspace(&intent).await.unwrap();
 				resynchronization::run(&owner, &workspace, &exporter, &state, &watches, &refuse_cancel).await;
 				view = owner.watch_directory(&row, |_, _| Ok(())).await.unwrap();

@@ -71,6 +71,25 @@ export interface RoomIntent {
 	/** The draft kept for each thread that has one. */
 	threadDrafts?: { word: string; draft: string }[];
 }
+/** Point `row` at room access `access` and ask to join through it. What the
+ * earlier access was accepted or published as no longer describes the row. */
+export function takeRoomAccess(row: RoomIntent, access: FieldKey): void {
+	row.access = access;
+	row.reconnect = "requested";
+	delete row.accepted;
+	delete row.publicEntry;
+	delete row.publication;
+}
+/** Point `row` at the listing `publication` of its directory, entered with
+ * directory access `access`, and ask to join by name. What the earlier
+ * access was accepted as no longer describes the row. */
+export function takePublicEntry(row: RoomIntent, access: FieldKey, publication: string): void {
+	row.access = null;
+	row.publicEntry = { access };
+	row.publication = publication;
+	row.reconnect = "requested";
+	delete row.accepted;
+}
 export interface DirectIntent {
 	kind: "direct";
 	id: string;
@@ -188,6 +207,41 @@ export const HistoryCoordinateSchema = z.object({
 	id: z.string(),
 });
 
+/** One membership failure a supervision report holds. A leave has its own
+ * id, apart from every row's, and names what it leaves (`of`), the
+ * directory's locator, the room or person (`name`, empty for a directory),
+ * and whether its row changed or went (`retired`), since the membership it
+ * ends is no longer the row's. A leave the place refused for good is `final`:
+ * the session no longer tries it, and only a dismissal clears it. */
+const MembershipFailureSchema = z.object({
+	target: z.object({
+		kind: z.string(),
+		id: z.string(),
+		of: z.optional(z.enum(["room", "directory", "direct"])),
+		directory: z.optional(z.string()),
+		name: z.optional(z.string()),
+		retired: z.optional(z.enum(["changed", "removed"])),
+	}),
+	reason: z.string(),
+	failure: z.optional(z.unknown()),
+	final: z.optional(z.boolean()),
+});
+/** The session's membership report, which every page reads: the failures that
+ * stand, the latest act generation answered for each row and for each leave,
+ * the acts still under way on each, and the failure of the supervision
+ * itself. */
+const MembershipReportSchema = z.object({
+	failures: z.optional(z.array(MembershipFailureSchema)),
+	answered: z.optional(z.record(z.string(), z.number())),
+	retrying: z.optional(z.array(z.string())),
+	leavesAnswered: z.optional(z.record(z.string(), z.number())),
+	leavesRetrying: z.optional(z.array(z.string())),
+	sourceFailure: z.optional(z.string()),
+	failure: z.optional(z.unknown()),
+});
+export type MembershipReport = z.infer<typeof MembershipReportSchema>;
+export type MembershipFailure = z.infer<typeof MembershipFailureSchema>;
+
 /** The activity payloads the wire produces, discriminated by their `kind`
  * tag. The schema is the one definition of these shapes: the type, the kind
  * set, and the validator all derive from it. The schema proves the envelope
@@ -201,6 +255,7 @@ export const HistoryCoordinateSchema = z.object({
  * owns these shapes. Its reader merges recorded history into the line
  * notice. */
 const ActivityNoticeSchema = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("membership"), report: MembershipReportSchema }),
 	z.object({ kind: z.literal("unavailable") }),
 	z.object({
 		kind: z.literal("discoverySnapshot"),
@@ -297,7 +352,7 @@ export function activityNotice(raw: unknown): ActivityNotice | null {
 export interface ActivityEvent<Notice = ActivityNotice | null> {
 	/** When the session accepted this event, in Unix milliseconds. */
 	at: number;
-	target: { kind: "discovery" | "directory" | "room" | "direct" | "archive"; id: string };
+	target: { kind: "discovery" | "directory" | "room" | "direct" | "archive" | "session"; id: string };
 	notice: Notice;
 	files?: import("../../../../../../zig-out/wasm/rooms/rooms_browser.js").RoomsManagedFile[];
 	authority?: import("../../../../../../zig-out/wasm/rooms/rooms_browser.js").RoomsManagedIncoming;

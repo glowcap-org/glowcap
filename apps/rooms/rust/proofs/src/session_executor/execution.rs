@@ -378,8 +378,9 @@ pub(super) async fn run(case: Case) {
 				// could resume it, so the receipt is inert. Closing retires
 				// `effect-stalled` and keeps its receipt, as a restart does, and
 				// the source's release of `effect-forfeit` retires its executor
-				// with the receipt.
-				for operation in ["effect-stalled", "effect-forfeit"] {
+				// with the receipt. `CLOSED_MEMBERSHIP` is a membership change
+				// the closing session leaves paused the same way.
+				for operation in ["effect-stalled", "effect-forfeit", recovery::CLOSED_MEMBERSHIP] {
 					let snapshot = host.send(&root, "snapshot", &[]).await.unwrap();
 					let mut paused_args = cold_args.clone();
 					paused_args[0] = operation.into();
@@ -530,9 +531,8 @@ pub(super) async fn run(case: Case) {
 						],
 					)
 					.unwrap();
-				if case.role.live() {
-					environment::start_live(&cold_attachment, live_marker, 32).await;
-				}
+				// The reopened session's change feeds hold live observers.
+				environment::start_live(&cold_attachment, live_marker, 32).await;
 				let (cold_root, cold_root_control) =
 					environment::restore(&cold_attachment, loam::Resource::decode(resource.encode())).await;
 				cold_owner.bind(cold_root.clone(), cold_root_control.clone()).unwrap();
@@ -581,6 +581,7 @@ pub(super) async fn run(case: Case) {
 					),
 				)
 				.await;
+				recovery::closed_membership(&cold_owner, &cold_host, &cold_root).await;
 				cold_owner.close().await.unwrap();
 				cold_attachment.close().await.unwrap();
 				cold_host.close(PendingWork::Cancel).await.unwrap();

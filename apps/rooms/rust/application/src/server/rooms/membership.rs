@@ -482,6 +482,27 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		seated(&self.rooms, room, membership)?;
 		Ok(self.leave_member(room, membership, None, Departure::Left))
 	}
+	/// The seat `connection` holds in `entrance`'s room, given up through the
+	/// entrance when the join that took it carried `join`. A join that landed
+	/// unseen left its caller such a seat and no reference to it. The gate need
+	/// not be open, because the caller only ends its own seat. Refuses with
+	/// `NotRoomMember` when the connection holds no seat there or a later join
+	/// replaced it, so a stale leave never ends a seat another join took.
+	pub fn leave_through(
+		&mut self,
+		connection: C,
+		entrance: &Entrance,
+		join: &crate::room::join_token::JoinToken,
+	) -> Result<Effects<C, R>, Refusal> {
+		let membership = self
+			.rooms
+			.get(&entrance.room)
+			.and_then(|room| room.member_of(connection))
+			.filter(|member| member.join == *join)
+			.map(|member| member.key)
+			.ok_or_else(Refusal::no_seat)?;
+		Ok(self.leave_member(&entrance.room, membership, None, Departure::Left))
+	}
 	/// Internal lifetime retirement selects an exact minted seat. An absent
 	/// seat is already retired. Neither a reused nickname nor another room's
 	/// generation can inherit this key. Ordinary `leave` still checks admission.

@@ -10,13 +10,15 @@ pub(in crate::server) fn subscribe_publication(
 	connection: u64,
 	args: &[Argument],
 ) -> Result<Argument, String> {
-	let [
-		Argument::String(publication),
-		Argument::String(nick),
-		Argument::Reference(_),
-	] = args
+	// The publication, then what the room's own `subscribe` takes.
+	let Some((Argument::String(publication), subscription)) = args.split_first() else {
+		return Err("subscribePublication needs a publication, nickname, inbox capability, and join token".into());
+	};
+	let values: Vec<_> = subscription.iter().map(rooms_glowcap::Value).collect();
+	let Some(rooms_application::room::join_token::Subscription { nick, rest: [], .. }) =
+		rooms_application::room::join_token::subscription(&values)
 	else {
-		return Err("subscribePublication needs a publication, nickname and inbox capability".into());
+		return Err("subscribePublication needs a publication, nickname, inbox capability, and join token".into());
 	};
 	if !rooms_application::fields::Text::<128, true>::accepts_utf16(publication.encode_utf16())
 		|| !rooms_application::room::inbox::valid_nick(nick)

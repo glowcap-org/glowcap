@@ -44,6 +44,7 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 		key: &str,
 		connection: C,
 		nick: &str,
+		join: crate::room::join_token::JoinToken,
 		inbox: R,
 		kind: crate::room::policy::MembershipKind,
 	) -> Result<Effects<C, R>, Refusal> {
@@ -55,7 +56,7 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 			let bytes = bridge.room.line_bytes();
 			bridge
 				.room
-				.subscribe(connection, nick, inbox, kind, &note, bytes, &|connection| {
+				.subscribe(connection, nick, join, inbox, kind, &note, bytes, &|connection| {
 					seats.view(connection)
 				})
 		})

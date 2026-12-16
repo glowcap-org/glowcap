@@ -53,6 +53,7 @@ fn a_name_that_is_not_allowed_is_not_called_too_long() {
 			1,
 			&entrance,
 			"everyone",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"inbox",
 			None,
 			"seat",

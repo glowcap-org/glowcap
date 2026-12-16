@@ -7,6 +7,8 @@ mod notice;
 mod outbound;
 mod peer;
 mod state;
+#[cfg(test)]
+mod tests;
 pub use config::{Config, HELP};
 pub use notice::{Notice, Report};
 pub use peer::{Ready, run};

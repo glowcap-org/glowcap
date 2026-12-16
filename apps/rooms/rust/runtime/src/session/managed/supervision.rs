@@ -14,110 +14,36 @@ use tokio::sync::watch;
 
 mod connection;
 mod direct_thread;
+mod handle;
 mod observation;
 mod ownership;
+mod places;
 mod preferences;
 mod profile;
 mod rate_retry;
 pub(super) mod retirement;
 mod startup;
+pub use handle::Membership;
+use handle::outcome;
 pub(super) use ownership::Budget;
 pub use ownership::DirectoryRegistrations;
 pub(super) use ownership::Permit;
 pub(super) use ownership::{Signals, spawn};
+pub(super) use places::Places;
 
-/// Keep this owner alongside the directory or conversation it realizes.
-/// Readiness observers may be cancelled independently. A failed stage retains
-/// its original request until retry or close. It cannot acquire newer intent.
-pub struct Membership<P: Tasks> {
-	_budget: Rc<Budget<P>>,
-	stop: watch::Sender<bool>,
-	retry: watch::Sender<u64>,
-	ready: watch::Sender<Option<Result<()>>>,
-	ended: watch::Sender<Option<Result<()>>>,
-	active: Rc<Cell<bool>>,
-}
-impl<P: Tasks> Membership<P> {
-	pub(super) fn retry_retirement(&self) -> bool {
-		if self.active.get() && matches!(*self.ended.borrow(), Some(Err(_))) {
-			self.request_close();
-			true
-		} else {
-			false
-		}
-	}
-	pub(super) fn retry_signal(&self) -> watch::Sender<u64> {
-		self.retry.clone()
-	}
-	pub fn is_active(&self) -> bool {
-		self.active.get()
-	}
-	pub fn status(&self) -> Option<Result<()>> {
-		match self.ended.borrow().as_ref() {
-			Some(Ok(())) => None,
-			Some(Err(error)) => Some(Err(error.clone())),
-			None => self.ready.borrow().clone(),
-		}
-	}
-	pub(super) fn retirement_status(&self) -> Option<Result<()>> {
-		self.ended.borrow().clone()
-	}
-	pub async fn ready(&self) -> Result<()> {
-		// Retry may clear a startup failure while this worker is already
-		// retiring. Its completion is an independent readiness barrier: no
-		// sender will publish another ready value after cleanup finishes.
-		tokio::select! {
-			biased;
-			ended = self.ended() => ended.and(Err(Error::closed("Membership worker has retired"))),
-			ready = outcome(self.ready.subscribe()) => ready,
-		}
-	}
-	/// Retry the retained stage, including an acquisition with a lost reply.
-	/// A committed effect is observed, never sent as a fresh command. An
-	/// admission whose outcome is unknown has given up its receipt, and the
-	/// retry sends a fresh admission.
-	pub fn retry(&self) {
-		if self.ended.borrow().is_some() || *self.stop.borrow() {
-			return;
-		}
-		if !matches!(&*self.ready.borrow(), Some(Ok(()))) {
-			self.ready.send_replace(None);
-		}
-		self.retry
-			.send_modify(|generation| *generation = generation.wrapping_add(1));
-	}
-	pub async fn ended(&self) -> Result<()> {
-		outcome(self.ended.subscribe()).await
-	}
-	pub async fn close(&mut self) -> Result<()> {
-		self.request_close();
-		self.ended().await
-	}
-	/// A worker whose cleanup failed tries it again. One that has ended keeps
-	/// its result while its task gives up a pending receipt.
-	pub(super) fn request_close(&self) {
-		if self.active.get() && matches!(*self.ended.borrow(), Some(Err(_)) | None) {
-			self.ended.send_replace(None);
-		}
-		self.stop.send_replace(true);
-	}
-}
-impl<P: Tasks> Drop for Membership<P> {
-	fn drop(&mut self) {
-		self.stop.send_replace(true);
-	}
-}
-async fn outcome(mut state: watch::Receiver<Option<Result<()>>>) -> Result<()> {
-	loop {
-		if let Some(result) = state.borrow_and_update().clone() {
-			return result;
-		}
-		state
-			.changed()
-			.await
-			.map_err(|_| Error::closed("Membership worker lost its close barrier"))?;
-	}
-}
+/// What every membership worker's operation starts with. Each operation the
+/// worker sends is its own, or its own followed by `:`, so its receipts are
+/// known as its once it ends (`abandoned_receipts`).
+pub(super) const MEMBERSHIP_OPERATION: &str = "membership-";
+// A membership's admission id is its join's token, so the longest one (the
+// prefix, the 32 hex digits `random_id` appends, and `:` with an attempt
+// number) fits the token a room keeps.
+const _: () =
+	assert!(MEMBERSHIP_OPERATION.len() + 32 + 1 + 20 <= rooms_application::room::join_token::MAX_JOIN_TOKEN_BYTES);
+/// How long a failed leave waits before it tries again, doubling to the
+/// most it waits.
+const LEAVE_RETRY_MS: u64 = 1_000;
+const LEAVE_RETRY_MAX_MS: u64 = 60_000;
 
 enum Target {
 	Direct,
@@ -282,7 +208,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		+ 'static,
 	) -> Result<Membership<P>> {
 		let changes = self.state.changes.subscribe(&self.state)?;
-		let operation = crate::entropy::random_id(entropy, "membership-").map_err(|e| loam::refusal(e.to_string()))?;
+		let operation =
+			crate::entropy::random_id(entropy, MEMBERSHIP_OPERATION).map_err(|e| loam::refusal(e.to_string()))?;
 		let operation = operation
 			.text()
 			.as_str()
@@ -364,6 +291,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		let recovery = self.state.discovery_refresh.clone();
 		let writer = self.state.writer.clone();
 		let awaited = self.state.awaited.clone();
+		let places = self.state.membership_places.clone();
 		let worker_budget = Rc::downgrade(&budget);
 		Ok(ownership::spawn(
 			&self.state.platform,
@@ -399,7 +327,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					profile_updates,
 					heard,
 					rate_retry: rate_retry::Window::new(&operation),
-					resends: rate_retry::Paced::new(&operation),
+					resends: rate_retry::Paced::new(&operation, places.clone()),
+					places,
 				};
 				let mut cancellation = worker.stopping.clone();
 				let retirement = worker.retirement.clone();
@@ -426,6 +355,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 						Err(error) => Err(error.clone()),
 					}));
 				}
+				let mut backoff = LEAVE_RETRY_MS;
 				loop {
 					// The outer cancellation wait owns a different receiver. Consume
 					// the signal that starts this cleanup so it cannot also retry a
@@ -454,9 +384,15 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					worker.retrying.borrow_and_update();
 					finished.send_replace(Some(crate::cleanup::combine(outcome.clone(), closed)));
 					// Exact failed cleanup remains owned until a later close or retry.
+					// A leave in the session's leaving set also tries again on its
+					// own, so no unrelated change has to wake it.
+					let alone = worker.retirement.as_ref().is_some_and(|owner| owner.leaves_alone());
 					tokio::select! {
 						_ = worker.stopping.changed() => {},
 						_ = worker.retrying.changed() => {},
+						_ = worker.platform.within(backoff, std::future::pending::<()>()), if alone => {
+							backoff = backoff.saturating_mul(2).min(LEAVE_RETRY_MAX_MS);
+						},
 					}
 				}
 			},
@@ -498,6 +434,9 @@ struct Worker<P: Tasks> {
 	heard: watch::Receiver<u64>,
 	/// Paces resends that a room's delivery starts.
 	resends: rate_retry::Paced,
+	/// The session's membership places, which every change this worker sends
+	/// holds one of until its outcome settles.
+	places: Rc<places::Places>,
 	rate_retry: rate_retry::Window,
 }
 impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
@@ -582,6 +521,19 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			self.retry_selection_current().await
 		} else {
 			Ok(false)
+		}
+	}
+	/// The next free membership place for a change this worker sends, or none
+	/// once the worker stops.
+	async fn place(&mut self) -> Option<places::Place> {
+		if *self.stopping.borrow() {
+			return None;
+		}
+		let places = self.places.clone();
+		tokio::select! {
+			biased;
+			_ = self.stopping.changed() => None,
+			place = places.next() => Some(place),
 		}
 	}
 	async fn failed(&mut self, failure: crate::Error) -> Result<bool> {

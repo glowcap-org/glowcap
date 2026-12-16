@@ -58,6 +58,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 	pub(super) fn retry_failed(&mut self) {
 		self.0.retain(|_, entry| matches!(entry, Entry::Watching(_)));
 	}
+	/// The person's retry of directory `id`: a standing startup refusal is
+	/// dropped, so the next reconciliation dials the address again. Answers
+	/// whether it was.
+	pub(super) fn retry(&mut self, id: &str) -> bool {
+		matches!(self.0.get(id), Some(Entry::Failed { .. })) && self.0.remove(id).is_some()
+	}
 	pub async fn reconcile(
 		&mut self,
 		session: &Session<P>,

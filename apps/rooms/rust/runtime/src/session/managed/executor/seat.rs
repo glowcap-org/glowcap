@@ -82,7 +82,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Seat<P> {
 		drop(superseded);
 		let retirement = owner.memberships.retirement(id);
 		if let Some(retirement) = &retirement {
-			retirement.begin();
+			retirement.begin(id);
 		}
 		Ok(Self {
 			owner: Rc::downgrade(owner),
@@ -224,7 +224,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Drop for Seat<P> {
 			&& let Some(owner) = self.owner.upgrade()
 		{
 			if let Some(retirement) = &self.retirement {
-				retirement.absent();
+				retirement.unconfirmed();
 			}
 			let retired = owner.jobs.borrow_mut().remove(&self.id);
 			drop(retired);

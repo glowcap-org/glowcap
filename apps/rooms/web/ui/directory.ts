@@ -52,6 +52,10 @@ export interface DirView {
 	 * `host:port` for TCP, else the locator. Empty until one is known. */
 	address: string;
 	liveRooms: LiveRooms;
+	/** Once true, `liveRooms` is the listing read from the directory's
+	 * discovery snapshot, kept current by its changes. Before that read the
+	 * listing is unknown, not empty. */
+	listingRead?: true;
 	dmablePeers: ReadonlyMap<string, DirectoryMember>;
 	/** The exact nickname this workspace will ask for on reconstruction. */
 	requestedNick: string;
@@ -67,6 +71,10 @@ export interface DirView {
 	reached: boolean;
 	session: SessionPhase;
 	statusText: string;
+	/** The session's registration with this directory ended with an unknown
+	 * outcome, so it waits for the person's Retry connection
+	 * (`membershipStatus`). */
+	registrationUncertain?: boolean;
 	/** The transport the live connection runs over, as the registered notice
 	 * named it, and empty before one has. */
 	transport: string;

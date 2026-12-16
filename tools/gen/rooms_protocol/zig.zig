@@ -108,16 +108,21 @@ fn writeStrings(out: *Out, gpa: std.mem.Allocator, values: []const []const u8) !
 fn writeVocabulary(out: *Out, gpa: std.mem.Allocator) !void {
     try out.print(gpa, "pub const directory = \"{s}\";\npub const room_sender = \"{s}\";\n", .{ p.directory_name, p.room_sender });
     try out.print(gpa, "/// How long a one-shot client waits for its whole roster.\npub const session_deadline_ms: u32 = {d};\n\n", .{p.session_deadline_ms});
-    for (p.verbs) |verb| {
+    for (p.verb_names) |name| {
         try out.appendSlice(gpa, "pub const ");
-        try p.writeSnake(out, gpa, verb.name);
-        try out.print(gpa, " = \"{s}\";\n", .{verb.name});
+        try p.writeSnake(out, gpa, name);
+        try out.print(gpa, " = \"{s}\";\n", .{name});
     }
     try out.appendSlice(gpa, "pub const ");
     try p.writeSnake(out, gpa, p.membership_ended);
     try out.print(gpa, " = \"{s}\";\n\n", .{p.membership_ended});
     try out.appendSlice(gpa, "/// The membership verbs and whether the seat answers each.\npub const membership_verbs = [_]Verb{\n");
     for (p.verbsOn(.membership)) |verb| {
+        try out.print(gpa, "    .{{ .name = \"{s}\", .replies = {s} }},\n", .{ verb.name, zg(verb.replies) });
+    }
+    try out.appendSlice(gpa, "};\n\n");
+    try out.appendSlice(gpa, "/// The room entrance's verbs and whether the room answers each.\npub const entrance_verbs = [_]Verb{\n");
+    for (p.verbsOn(.room)) |verb| {
         try out.print(gpa, "    .{{ .name = \"{s}\", .replies = {s} }},\n", .{ verb.name, zg(verb.replies) });
     }
     try out.appendSlice(gpa, "};\n\n");

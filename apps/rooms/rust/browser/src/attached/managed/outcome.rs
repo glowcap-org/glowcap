@@ -14,7 +14,7 @@ pub(super) fn result(value: core::result::Result<Argument, rooms_glowcap::client
 		) => {
 			let known_absent = error.known_absent();
 			let error = RuntimeError::from(error);
-			json(&serde_json::json!({"observationFailure": error.to_string(), "knownAbsent": known_absent, "failure": crate::failure::project(&error).value()}).to_string())
+			json(&serde_json::json!({"observationFailure": error.to_string(), "knownAbsent": known_absent, "failure": error.projection().value()}).to_string())
 		}
 		Err(error) => Err(error.into()),
 	}
@@ -28,7 +28,7 @@ fn submission(status: &str, error: Option<&RuntimeError>) -> Result<JsValue> {
 	let mut outcome = serde_json::json!({ "status": status });
 	if let Some(error) = error {
 		outcome["reason"] = error.to_string().into();
-		outcome["failure"] = crate::failure::project(error).value();
+		outcome["failure"] = error.projection().value();
 	}
 	json(&outcome.to_string())
 }

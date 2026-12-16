@@ -434,13 +434,15 @@ fn runRoom(io: std.Io, session: *driver.Session, allocator: std.mem.Allocator, s
     const room = try enterOrOpen(session, allocator, directory, room_name);
     const inbox = try session.spawn(Inbox, .{ .state = state });
 
-    // Subscribe, handing the room a capability to our inbox. The room answers
-    // with the membership seat; the welcome and roster arrive as our first
-    // `notify` (the roster line), not as part of that answer.
+    // Subscribe, handing the room a capability to our inbox and a token that
+    // names this join. The client joins one room once on its connection, so
+    // one token names that join. The room answers with the membership seat;
+    // the welcome and roster arrive as our first `notify` (the roster line),
+    // not as part of that answer.
     const seat = blk: {
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
-        const subscribe_args = [_]driver.Value{ .{ .string = nick }, .{ .capability = inbox } };
+        const subscribe_args = [_]driver.Value{ .{ .string = nick }, .{ .capability = inbox }, .{ .string = "join-1" } };
         switch (try session.call(room, proto.subscribe, &subscribe_args, arena.allocator())) {
             .fulfilled => |arg| break :blk try membershipSeatFromArg(arg),
             .broken => |reason| {

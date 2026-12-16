@@ -4,7 +4,7 @@
 //! back to an earlier link that was never revoked, serves what that access
 //! sent. Only that access can keep or release a receipt, so another access's
 //! line is never sent again and its receipt stays with it until it is revoked
-//! (`rooms-runtime`'s `revoked_receipts.rs` says why).
+//! (`rooms-runtime`'s `abandoned_receipts.rs` says why).
 //!
 //! A start asks the session once about every direct-message note in `opens/`,
 //! every reply line already sent, and every replaced line and replaced action

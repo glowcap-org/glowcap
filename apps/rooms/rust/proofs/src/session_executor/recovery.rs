@@ -23,6 +23,33 @@ pub(super) async fn inert(host: &Host, root: &Ref) -> Vec<(String, Ref)> {
 		.collect()
 }
 
+/// A membership change a closed session's worker sent and left paused. No
+/// worker of a later session sends under that worker's operation.
+pub(super) const CLOSED_MEMBERSHIP: &str = "membership-closed:preference:1";
+
+/// The reopened session's first sweep releases the membership change the
+/// closed session left paused, so its place is free before any background
+/// change of the reopened session takes one.
+pub(super) async fn closed_membership(owner: &managed::Session<Platform>, host: &Host, root: &Ref) {
+	assert!(
+		inert(host, root).await.iter().any(|(id, _)| id == CLOSED_MEMBERSHIP),
+		"a closed session's paused membership change keeps its place across the restart"
+	);
+	let changes = owner.changes().unwrap();
+	assert!(
+		environment::within(5_000, async {
+			while inert(host, root).await.iter().any(|(id, _)| id == CLOSED_MEMBERSHIP) {
+				environment::yield_turn().await;
+			}
+		})
+		.await
+		.is_some(),
+		"the first sweep releases a closed session's membership change"
+	);
+	drop(changes);
+	given_up(host, root, CLOSED_MEMBERSHIP).await;
+}
+
 pub(super) async fn resume(host: &Host, root: &Ref, source: &Ref, sibling: &Ref, canonical: &str) {
 	let workspace = Workspace::local(host.clone(), Platform::default(), source.clone());
 	let other = Workspace::local(host.clone(), Platform::default(), sibling.clone());
@@ -265,6 +292,7 @@ pub(super) async fn cold(host: &Host, source: &Ref, result: &str, calls: &Cell<u
 		"effect-root",
 		"effect-stalled",
 		"effect-unconfirmed",
+		CLOSED_MEMBERSHIP,
 	];
 	if departed {
 		expected.insert(0, "departure");

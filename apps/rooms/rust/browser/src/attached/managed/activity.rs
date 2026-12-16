@@ -6,22 +6,16 @@ mod incoming;
 use super::*;
 use rooms_application::content::session::workspace::DirectRoute;
 use rooms_glowcap::client::workspace::ActivityReader;
-use rooms_runtime::session::managed::{MembershipKinds, MembershipTarget};
+use rooms_runtime::session::managed::MembershipKinds;
 use serde_json::json as data;
 
 #[wasm_bindgen]
 impl RoomsManagedApplication {
 	#[wasm_bindgen(js_name = startRooms)]
-	pub fn start_rooms(&self, report: js_sys::Function) -> js_sys::Promise {
+	pub fn start_rooms(&self) -> js_sys::Promise {
 		self.driver.submit(0, move |environment| async move {
 			let owner = owner(&environment)?;
-			let connection = owner
-				.opened
-				.lock()
-				.await
-				.session()
-				.connection_choice()
-				.await?;
+			let connection = owner.opened.lock().await.session().connection_choice().await?;
 			let route = connection.route(environment.front.is_some());
 			let host = environment.runtime.host();
 			let key = host.designator().map_err(RuntimeError::from)?;
@@ -64,31 +58,17 @@ impl RoomsManagedApplication {
 				.set_advertised_locator(&hello)
 				.map_err(RuntimeError::from)?;
 			let locator = uri(&advertised)?;
-			let trouble = environment.trouble.clone();
 			let mut opened = owner.opened.lock().await;
 			let receive = opened.session().activity_receivers();
-			opened
-				.supervise_workspace(
-					&locator,
-					environment.platform.clone(),
-					MembershipKinds::ALL,
-					receive,
-					move |state| {
-						let output = match state {
-							Ok(state) => {
-								data!({"ready":state.ready,"failures":state.failures.iter().map(|(target,error)|
-							data!({"target":target_data(target),"reason":error.to_string(),"failure":crate::failure::project(error).value()})).collect::<Vec<_>>()})
-							}
-							Err(error) => data!({"ready":0,"failures":[],"sourceFailure":error.to_string(),"failure":crate::failure::project(&error).value()}),
-						};
-						if json(&output.to_string())
-							.and_then(|value| super::super::observation::call(&report, value))
-							.is_err()
-						{
-							trouble.report("Rooms activity", &RuntimeError::platform_message("The activity listener refused its report"));
-						}
-					},
-				)?;
+			// Every page, this one included, reads the supervision's reports
+			// from the session's activity.
+			opened.supervise_workspace(
+				&locator,
+				environment.platform.clone(),
+				MembershipKinds::ALL,
+				receive,
+				|_| {},
+			)?;
 			let changes = opened.session().changes()?;
 			drop(opened);
 			let mut signaling = owner.signaling.lock().await;
@@ -136,32 +116,34 @@ impl RoomsManagedApplication {
 		})
 	}
 }
-fn target_data(target: &MembershipTarget) -> serde_json::Value {
-	let (kind, id) = match target {
-		MembershipTarget::Discovery(id) => ("discovery", id),
-		MembershipTarget::Directory(id) => ("directory", id),
-		MembershipTarget::Room(id) => ("room", id),
-		MembershipTarget::Direct(id) => ("direct", id),
-	};
-	data!({"kind":kind,"id":id})
-}
 #[wasm_bindgen]
 impl RoomsManagedWorkspace {
 	/// Retry the membership of row `id`, which this session holds, after it
 	/// failed: a room's join, a directory's registration, or a direct
 	/// conversation's opening. Only a viewer who can interact with the
-	/// workspace asks, because each is the person's act.
+	/// workspace asks, because each is the person's act. Settles with the
+	/// retry's generation.
 	#[wasm_bindgen(js_name = retryMembership)]
 	pub fn retry_membership(&self, id: js_sys::JsString) -> js_sys::Promise {
-		let id = match scalar(id, rooms_application::content::session::workspace::MAX_ID_UNITS) {
-			Ok(id) => id,
-			Err(error) => return rejected(error),
-		};
-		let workspace = self.workspace.clone();
-		self.driver.submit(id.len(), move |_| async move {
-			workspace.retry_membership(&id).await.map_err(RuntimeError::from)?;
-			Ok(JsValue::UNDEFINED)
-		})
+		self.act(id, Act::Retry)
+	}
+	/// Tell the session the person changed row `id` and waits for its
+	/// membership to settle. Settles with the change's generation.
+	#[wasm_bindgen(js_name = membershipChanged)]
+	pub fn membership_changed(&self, id: js_sys::JsString) -> js_sys::Promise {
+		self.act(id, Act::Changed)
+	}
+	/// Try failed leave `id` again, under the leave's own id. Settles with
+	/// the retry's generation.
+	#[wasm_bindgen(js_name = retryLeave)]
+	pub fn retry_leave(&self, id: js_sys::JsString) -> js_sys::Promise {
+		self.act(id, Act::RetryLeave)
+	}
+	/// Give up failed leave `id`, so the session sends it no more and
+	/// reports it no more. Settles with the dismissal's generation.
+	#[wasm_bindgen(js_name = dismissLeave)]
+	pub fn dismiss_leave(&self, id: js_sys::JsString) -> js_sys::Promise {
+		self.act(id, Act::DismissLeave)
 	}
 	#[wasm_bindgen(js_name = activityReader)]
 	pub fn activity_reader(&self) -> js_sys::Promise {
@@ -178,6 +160,34 @@ impl RoomsManagedWorkspace {
 			.into())
 		})
 	}
+}
+impl RoomsManagedWorkspace {
+	fn act(&self, id: js_sys::JsString, act: Act) -> js_sys::Promise {
+		let id = match scalar(id, rooms_application::content::session::workspace::MAX_ID_UNITS) {
+			Ok(id) => id,
+			Err(error) => return rejected(error),
+		};
+		let workspace = self.workspace.clone();
+		self.driver.submit(id.len(), move |_| async move {
+			let generation = match act {
+				Act::Retry => workspace.retry_membership(&id).await,
+				Act::Changed => workspace.membership_changed(&id).await,
+				Act::RetryLeave => workspace.retry_leave(&id).await,
+				Act::DismissLeave => workspace.dismiss_leave(&id).await,
+			}
+			.map_err(RuntimeError::from)?;
+			// A generation counts the session's acts, far below 2^53.
+			Ok(JsValue::from_f64(generation as f64))
+		})
+	}
+}
+/// The person's act on a row's membership or on a failed leave.
+#[derive(Clone, Copy)]
+enum Act {
+	Retry,
+	Changed,
+	RetryLeave,
+	DismissLeave,
 }
 #[wasm_bindgen]
 pub struct RoomsManagedActivityReader {

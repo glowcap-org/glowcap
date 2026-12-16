@@ -149,7 +149,7 @@ moderators.
 
 ## Two tabs on one local session
 
-One tab at a time can open a local workspace. Close its other tab and choose **Resume workspace** to use it here. To work together from several tabs, attach separate browser workspaces to one shared session.
+One tab or window at a time can open a local workspace. Close it where it is open and choose **Resume workspace** to use it here. To work together from several tabs, attach separate browser workspaces to one shared session.
 
 ## Links in a room subject
 

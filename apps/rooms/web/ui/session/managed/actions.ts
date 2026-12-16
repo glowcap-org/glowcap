@@ -31,6 +31,15 @@ import { managedSessionText as managedText } from "../../../../lib/text/managed_
 import { type AcquisitionSession, HeldAcquisitions } from "./held_acquisitions.ts";
 import type { LinkPort, Stamp } from "./link_port.ts";
 
+/** The generation the session answered a person's act with. */
+function generation(answer: unknown): number {
+	invariant(
+		typeof answer === "number" && Number.isSafeInteger(answer) && answer > 0,
+		"the session answered an act with no generation",
+	);
+	return answer;
+}
+
 /** What actions use of the session: what the held acquisitions and the
  * presses it opens use, and the navigation the actions change. */
 export type ActionSession = AcquisitionSession & Door & Pick<ManagedRoomsSession, "navigation" | "whenReady">;
@@ -125,19 +134,43 @@ export class ManagedActions {
 	/** Ask the session to retry the membership of row `id` after it failed:
 	 * a room's join, a directory's registration, or a direct conversation's
 	 * opening. The session refuses an id it does not hold, and every other
-	 * membership keeps waiting for its own retry. */
-	retryMembership(id: string): Promise<void> {
-		return this.#link.over((link) => link.workspace.retryMembership(id));
+	 * membership keeps waiting for its own retry.
+	 * Answers the retry's generation, which a report names as answered once
+	 * the retry has settled. */
+	retryMembership(id: string): Promise<number> {
+		return this.#link.over((link) => link.workspace.retryMembership(id)).then(generation);
+	}
+	/** Tell the session the person changed row `id`, after the change is
+	 * written. Answers the change's generation, as `retryMembership` does. */
+	membershipChanged(id: string): Promise<number> {
+		return this.#link.over((link) => link.workspace.membershipChanged(id)).then(generation);
+	}
+	/** Ask the session to try leave `id` again after it failed, under the
+	 * leave's own id. The session refuses a leave that has not failed or that
+	 * was refused for good. Answers the retry's generation, which a report
+	 * names as answered for that leave once it has settled. */
+	retryLeave(id: string): Promise<number> {
+		return this.#link.over((link) => link.workspace.retryLeave(id)).then(generation);
+	}
+	/** Ask the session to give up failed leave `id`, so it sends nothing more
+	 * and reports it no more. Answers the dismissal's generation, as
+	 * `retryLeave` does. */
+	dismissLeave(id: string): Promise<number> {
+		return this.#link.over((link) => link.workspace.dismissLeave(id)).then(generation);
 	}
 	recoverAcquisition(id: string): Promise<void> {
 		return this.#held.recover(id);
 	}
+	/** Add directory `id`, reached through `route`, under `nick`. `opening`,
+	 * when given, owns the directory this adds: stopping it leaves the
+	 * directory, even when the add commits after the stop. */
 	async directory(
 		id: string,
 		route: string,
 		nick: JoinNicknameIntent,
 		home: boolean,
 		signal?: AbortSignal,
+		opening?: ConversationOpening,
 	): Promise<void> {
 		await this.#share(
 			"action",
@@ -154,7 +187,11 @@ export class ManagedActions {
 							home,
 							nick.kind === "exact",
 						),
-					{ intent: JSON.stringify([route, nick, home]), signal },
+					{
+						intent: JSON.stringify([route, nick, home]),
+						signal,
+						completed: opening == null ? undefined : () => opening.acquired(id, "leaveDirectory"),
+					},
 				),
 			signal,
 		);

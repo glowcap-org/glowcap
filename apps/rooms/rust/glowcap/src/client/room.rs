@@ -241,7 +241,11 @@ impl<D: Deadline + Tasks + Clone + 'static> Room<D> {
 			leave_result: RefCell::new(None),
 		};
 		let pending = {
-			let mut args = vec![Argument::String(nick.into()), Argument::Reference(inbox)];
+			let mut args = vec![
+				Argument::String(nick.into()),
+				Argument::Reference(inbox),
+				Argument::String(room.inner.client.join_token()),
+			];
 			if let Some(voucher) = options.voucher {
 				args.push(Argument::Bytes(voucher));
 			}

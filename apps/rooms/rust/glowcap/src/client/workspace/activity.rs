@@ -35,13 +35,39 @@ impl<D: Deadline + Clone> Workspace<D> {
 	/// Ask the session to retry the membership of row `id` after it failed,
 	/// such as one whose outcome is unknown: a room's join, a directory's
 	/// registration, or a direct conversation's opening. A refused start
-	/// starts again, and a failed worker sends its admission again. The
-	/// session refuses an id it does not hold, and every other membership
-	/// keeps waiting for its own retry.
-	pub async fn retry_membership(&self, id: &str) -> Result<(), Error> {
-		match self.call("retry-membership", &[id.into()]).await? {
-			Argument::Void => Ok(()),
-			_ => Err(loam::refusal("invalid membership retry acknowledgment").into()),
+	/// starts again, and a failed worker sends its
+	/// admission again. The session refuses an id it does not hold, and every
+	/// other membership keeps waiting for its own retry. Answers the retry's
+	/// generation, which the session's membership reports answer
+	/// (`MembershipReport::answered`).
+	pub async fn retry_membership(&self, id: &str) -> Result<u64, Error> {
+		self.act("retry-membership", id).await
+	}
+	/// Tell the session the person changed row `id` and waits for its
+	/// membership to settle. Nothing is retried. Answers the change's
+	/// generation, as `retry_membership` does.
+	pub async fn membership_changed(&self, id: &str) -> Result<u64, Error> {
+		self.act("membership-changed", id).await
+	}
+	/// Ask the session to try leave `id` again after it failed. A leave has
+	/// its own id, which its failure in a membership report names, apart
+	/// from any row's. Answers the retry's generation, which the reports
+	/// answer under the leave's id (`MembershipReport::leaves_answered`).
+	pub async fn retry_leave(&self, id: &str) -> Result<u64, Error> {
+		self.act("retry-leave", id).await
+	}
+	/// Ask the session to give up failed leave `id`: nothing more is sent,
+	/// and later reports leave its failure out. Answers the dismissal's
+	/// generation, as `retry_leave` does.
+	pub async fn dismiss_leave(&self, id: &str) -> Result<u64, Error> {
+		self.act("dismiss-leave", id).await
+	}
+	async fn act(&self, verb: &'static str, id: &str) -> Result<u64, Error> {
+		match self.call(verb, &[id.into()]).await? {
+			Argument::Integer(generation) => {
+				u64::try_from(generation).map_err(|_| loam::refusal("invalid membership act generation").into())
+			}
+			_ => Err(loam::refusal("invalid membership act generation").into()),
 		}
 	}
 	pub async fn check_outgoing_line(&self, line: custody::FieldKey<custody::Line>) -> Result<(), Error> {

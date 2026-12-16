@@ -367,7 +367,7 @@ async fn a_saved_publication_costs_one_read_whether_or_not_it_names_a_room() {
 			.send(
 				reader_dir.reference(),
 				SUBSCRIBE_PUBLICATION,
-				&[NO_ROOM.into(), "Reader".into(), inbox.clone().into()],
+				&[NO_ROOM.into(), "Reader".into(), inbox.clone().into(), "join".into()],
 			)
 			.await
 			.expect_err("the read allowance is spent");

@@ -11,7 +11,8 @@
 
 import type { DirView } from "../directory.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
-import { dirConnection, directoryDmBlocked } from "../text.ts";
+import { dirConnection, directoryDmBlocked, dirStatusSaid } from "../text.ts";
+import { useSessionPermission } from "../hooks.ts";
 import {
 	directoryConnection,
 	directoryGrantedNameNote,
@@ -54,7 +55,13 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
 	// the two is comparing two readings of one connection rather than two
 	// opinions about it. The route is this card's alone: a row has no room for
 	// it, and this is the surface that is about the directory.
-	const connection = dirConnection(dir.session, dir.statusText, dir.transport, useManagedSession().local);
+	const permitted = useSessionPermission("interactWorkspace");
+	const connection = dirConnection(
+		dir.session,
+		dirStatusSaid(dir, permitted),
+		dir.transport,
+		useManagedSession().local,
+	);
 	return (
 		<dl className="dirfacts">
 			<dt>{directoryConnection}</dt>

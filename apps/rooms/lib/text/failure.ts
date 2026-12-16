@@ -193,9 +193,11 @@ export function refusalText(err: unknown): string {
 }
 
 /** What a known failure says, without a cause: the words a surface shows in
- * place of an act that would meet it. */
-export function failureSaid(code: RoomsErrorCode): string {
-	return renderFailure({ code, detail: "", ...ROOMS_FAILURES[code] });
+ * place of an act that would meet it. `action` replaces the catalog's next
+ * step for a reader who cannot take it. */
+export function failureSaid(code: RoomsErrorCode, action?: string): string {
+	const view = { code, detail: "", ...ROOMS_FAILURES[code] };
+	return renderFailure(action == null ? view : { ...view, action });
 }
 
 /** A refusal whose next step counts down live beside it: what happened and

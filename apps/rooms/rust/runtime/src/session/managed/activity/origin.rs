@@ -12,6 +12,11 @@ pub enum Origin {
 		source: Ref,
 		archive: custody::FieldKey<custody::ArchiveAccess>,
 	},
+	/// The supervision of the workspace `source` serves. Every viewer of that
+	/// workspace reads its reports.
+	Session {
+		source: Ref,
+	},
 }
 impl From<InboxOrigin> for Origin {
 	fn from(origin: InboxOrigin) -> Self {
@@ -22,13 +27,13 @@ impl Origin {
 	pub fn source(&self) -> &Ref {
 		match self {
 			Self::Inbox(origin) => origin.source(),
-			Self::Outgoing { source, .. } | Self::Archive { source, .. } => source,
+			Self::Outgoing { source, .. } | Self::Archive { source, .. } | Self::Session { source } => source,
 		}
 	}
 	pub fn is_open(&self) -> bool {
 		match self {
 			Self::Inbox(origin) => origin.is_open(),
-			Self::Outgoing { .. } | Self::Archive { .. } => true,
+			Self::Outgoing { .. } | Self::Archive { .. } | Self::Session { .. } => true,
 		}
 	}
 	pub(in crate::session::managed) fn installed(
@@ -36,7 +41,7 @@ impl Origin {
 	) -> Option<(&rooms_application::content::session::workspace::InboxSelection, &Ref)> {
 		match self {
 			Self::Inbox(origin) => origin.installed(),
-			Self::Outgoing { .. } | Self::Archive { .. } => None,
+			Self::Outgoing { .. } | Self::Archive { .. } | Self::Session { .. } => None,
 		}
 	}
 	pub async fn check<P: Deadline + Clone>(&self, host: &glowcap::Host, platform: P) -> Result<()> {
@@ -47,6 +52,9 @@ impl Origin {
 		}
 	}
 	pub(super) async fn admitted<P: Deadline + Clone>(&self, host: &glowcap::Host, platform: P) -> Result<bool> {
+		if let Self::Session { .. } = self {
+			return Ok(true);
+		}
 		if let Self::Archive { source, archive } = self {
 			let workspace = Workspace::local(host.clone(), platform, source.clone());
 			return workspace

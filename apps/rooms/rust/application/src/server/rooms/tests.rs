@@ -127,6 +127,7 @@ fn a_name_is_one_persons_and_a_reconnect_replaces_quietly() {
 			2,
 			&entrance,
 			"alice",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"i",
 			None,
 			"s",
@@ -163,6 +164,7 @@ fn a_name_is_one_persons_and_a_reconnect_replaces_quietly() {
 			2,
 			&entrance,
 			"carol",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"i",
 			None,
 			"s",
@@ -181,6 +183,7 @@ fn a_name_is_one_persons_and_a_reconnect_replaces_quietly() {
 			4,
 			&entrance,
 			"Alice",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"i2",
 			None,
 			"s2",
@@ -224,6 +227,26 @@ fn a_name_is_one_persons_and_a_reconnect_replaces_quietly() {
 			.iter()
 			.any(|t| matches!(&t.notice, Notice::Join { nick, .. } if nick == "Alicia"))
 	);
+}
+
+#[test]
+fn a_join_sent_again_on_its_connection_keeps_one_seat() {
+	// A member whose join's answer was lost cannot know it landed, so it joins
+	// again on the same connection. The room keeps one seat and tells the
+	// others nothing.
+	let mut world = World::new(false);
+	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	world.join(2, &entrance, "Bob");
+	world.join(1, &entrance, "Alice");
+	let again = world.join(1, &entrance, "Alice");
+	assert!(
+		!notices(&again.effects, 2)
+			.iter()
+			.any(|notice| matches!(notice, Notice::Join { .. } | Notice::Leave { .. }))
+	);
+	assert_eq!(world.rooms.nick_of(&entrance.room, 1), Some("Alice"));
+	let listed = world.rooms.listed().next().unwrap();
+	assert_eq!(listed.count.as_ref().unwrap().get(), 2);
 }
 
 #[test]
@@ -538,6 +561,7 @@ fn durable_entrances_rebuild_a_room_and_follow_its_authority() {
 			2,
 			&entrance,
 			"Bob",
+			crate::room::join_token::JoinToken::new("join").unwrap(),
 			"i",
 			None,
 			"s",

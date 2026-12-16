@@ -155,10 +155,12 @@ export async function runClient(
 		return null;
 	});
 
-	// Subscribe, handing the room a capability to our inbox. The room answers
-	// with the membership seat; the welcome and roster arrive as our first
-	// `notify` (the roster line), not as part of that answer.
-	seat = readMembershipAnswer(session, await session.send(room, SUBSCRIBE, [nick, inbox])).seat;
+	// Subscribe, handing the room a capability to our inbox and a token that
+	// names this join. The room answers with the membership seat; the welcome
+	// and roster arrive as our first `notify` (the roster line), not as part of
+	// that answer.
+	seat = readMembershipAnswer(session, await session.send(room, SUBSCRIBE, [nick, inbox, crypto.randomUUID()]))
+		.seat;
 	maybePost();
 
 	let timer: ReturnType<typeof setTimeout> | null = null;

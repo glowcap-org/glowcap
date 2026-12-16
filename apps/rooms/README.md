@@ -150,8 +150,9 @@ The Rooms protocol is a set of
 `directory`, which hands out room and member references. The web server's HTTP routes serve the page and help
 peers connect, such as the relay, ICE servers, and link previews.
 [The Rooms protocol](https://glowcap.org/rooms/protocol/)
-lists each object. [Developing Rooms](developing.md) covers the build steps,
-the scenarios, and the source map.
+lists each object, and [the Rooms objects](objects.md) says what each answers.
+[Developing Rooms](developing.md) covers the build steps, the scenarios, and
+the source map.
 [What Rooms ships](shipped.md) lists the implemented features.
 
 ## Prerelease

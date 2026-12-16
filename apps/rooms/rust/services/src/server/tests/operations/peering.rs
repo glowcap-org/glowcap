@@ -210,6 +210,7 @@ async fn peering() {
 				listed[0].id.text().as_str().unwrap().to_owned().into(),
 				"visitor".into(),
 				inbox.into(),
+				"join".into(),
 			],
 		),
 	)

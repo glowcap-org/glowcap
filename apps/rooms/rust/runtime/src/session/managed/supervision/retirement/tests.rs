@@ -33,7 +33,7 @@ async fn late_seat_and_interrupted_leave_keep_the_exact_receiver() {
 			})
 			.unwrap();
 		let owner = Owner::new(host.clone());
-		owner.begin();
+		owner.begin("membership-0");
 		pending(owner.close()).await;
 		assert_eq!(calls.get(), 0, "pending admission cannot guess a target");
 		owner.ready(seat.clone()).unwrap();
@@ -52,19 +52,16 @@ async fn late_seat_and_interrupted_leave_keep_the_exact_receiver() {
 }
 
 #[tokio::test]
-async fn uncertain_admission_refuses_retirement_and_preserves_custody() {
+async fn an_unconfirmed_admission_retires_locally() {
 	rooms_testing::local_set::run(async {
 		let host = Host::from_seed([125; 32]).unwrap();
 		let owner = Owner::new(host.clone());
-		owner.begin();
-		owner.unknown(loam::refusal("original subscription is unknown"));
+		owner.begin("membership-0");
+		owner.unconfirmed();
 		for _ in 0..2 {
-			assert_eq!(
-				owner.close().await.unwrap_err().message(),
-				Some("original subscription is unknown")
-			);
+			owner.close().await.unwrap();
 		}
-		assert!(matches!(*owner.outcome.borrow(), Outcome::Unknown(_)));
+		assert!(matches!(*owner.outcome.borrow(), Outcome::Unconfirmed));
 		drop(owner);
 		host.close(PendingWork::Cancel).await.unwrap();
 	})
@@ -85,10 +82,10 @@ async fn a_retired_job_forfeits_only_a_pending_admission_and_wakes_its_close() {
 				}
 			})
 			.unwrap();
-		// A job retired before it dispatched leaves no endpoint, so the close
-		// waiting on its admission returns at once and sends no leave.
+		// A retired job confirmed no endpoint, so the close waiting on its
+		// admission returns at once and sends no leave.
 		let owner = Owner::new(host.clone());
-		owner.begin();
+		owner.begin("membership-0");
 		let close = owner.close();
 		tokio::pin!(close);
 		poll_fn(|cx| {
@@ -96,7 +93,7 @@ async fn a_retired_job_forfeits_only_a_pending_admission_and_wakes_its_close() {
 				close.as_mut().poll(cx).is_pending(),
 				"a pending admission holds its close"
 			);
-			owner.forfeit(None);
+			owner.forfeit();
 			assert!(
 				matches!(close.as_mut().poll(cx), Poll::Ready(Ok(()))),
 				"the forfeit wakes the close, which finds no endpoint"
@@ -104,31 +101,94 @@ async fn a_retired_job_forfeits_only_a_pending_admission_and_wakes_its_close() {
 			Poll::Ready(())
 		})
 		.await;
-		assert!(matches!(*owner.outcome.borrow(), Outcome::Absent));
-		// A job retired after it dispatched may have left an endpoint, so the
-		// membership keeps its pause's cause and every close refuses with it.
-		let paused = Owner::new(host.clone());
-		paused.begin();
-		paused.forfeit(Some(crate::session::managed::executor::paused(
-			"effect observation deadline expired",
-		)));
-		for _ in 0..2 {
-			assert_eq!(
-				paused.close().await.unwrap_err().message(),
-				Some("effect observation deadline expired")
-			);
-		}
-		assert!(matches!(*paused.outcome.borrow(), Outcome::Unknown(_)));
+		assert!(matches!(*owner.outcome.borrow(), Outcome::Unconfirmed));
 		// An outcome the job already reported stays, and its close leaves.
 		let seated = Owner::new(host.clone());
-		seated.begin();
+		seated.begin("membership-0");
 		seated.ready(seat.clone()).unwrap();
-		seated.forfeit(Some(loam::refusal("late retirement")));
+		seated.forfeit();
 		assert!(matches!(*seated.outcome.borrow(), Outcome::Ready(_)));
 		seated.close().await.unwrap();
 		assert_eq!(calls.get(), 1, "the reported seat is the one left");
-		drop((paused, seated, seat));
+		drop((seated, seat));
 		host.close(PendingWork::Cancel).await.unwrap();
+	})
+	.await;
+}
+
+/// A seat whose leave the room answers with `refusal`, counting each leave.
+fn refusing(host: &Host, refusal: &'static str) -> (Ref, Rc<Cell<usize>>) {
+	let calls = Rc::new(Cell::new(0));
+	let seat = host
+		.spawn({
+			let calls = calls.clone();
+			move |verb, _| {
+				assert_eq!(verb, Some("leave"));
+				calls.set(calls.get() + 1);
+				Err(refusal.into())
+			}
+		})
+		.unwrap();
+	(seat, calls)
+}
+
+#[tokio::test]
+async fn a_leave_refused_for_good_is_not_sent_again() {
+	rooms_testing::local_set::run(async {
+		let host = Host::from_seed([127; 32]).unwrap();
+		let (seat, calls) = refusing(&host, "room has no method leave");
+		let owner = Owner::new(host.clone());
+		owner.retire(Retired::Removed);
+		owner.begin("membership-0");
+		owner.ready(seat.clone()).unwrap();
+		let refused = owner.close().await.unwrap_err();
+		assert!(final_refusal(&refused), "{refused}");
+		assert!(
+			!owner.leaves_alone(),
+			"a final refusal waits for the person, not a backoff"
+		);
+		owner.close().await.unwrap();
+		assert_eq!(calls.get(), 1, "no later attempt sends the leave again");
+		drop((owner, seat));
+		host.close(PendingWork::Cancel).await.unwrap();
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn a_busy_room_keeps_the_leave_trying() {
+	rooms_testing::local_set::run(async {
+		let host = Host::from_seed([128; 32]).unwrap();
+		let busy = "admission-busy: the room is handling as much as it can";
+		let (seat, calls) = refusing(&host, busy);
+		let owner = Owner::new(host.clone());
+		owner.retire(Retired::Removed);
+		owner.begin("membership-0");
+		owner.ready(seat.clone()).unwrap();
+		let refused = owner.close().await.unwrap_err();
+		assert!(!final_refusal(&refused), "{refused}");
+		assert!(owner.leaves_alone(), "a passing refusal tries again with backoff");
+		owner.close().await.unwrap_err();
+		assert_eq!(calls.get(), 2, "each attempt sends the leave");
+		drop((owner, seat));
+		host.close(PendingWork::Cancel).await.unwrap();
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn a_seat_ends_with_the_connection_its_join_went_through() {
+	rooms_testing::local_set::run(async {
+		let (session, peer) = crate::session::managed::supervision::ownership::tests::lifetime::connection().await;
+		let owner = Owner::new(session.host());
+		*owner.entered.borrow_mut() = Some(session.borrowed());
+		assert!(!owner.seat_connection_ended(), "the join's connection is open");
+		session.close(PendingWork::Cancel).await.unwrap();
+		assert!(
+			owner.seat_connection_ended(),
+			"a seat the unconfirmed join may hold ends with its connection, so its leave is done"
+		);
+		peer.await.unwrap();
 	})
 	.await;
 }

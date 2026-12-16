@@ -16,7 +16,10 @@ import {
 	reachRoomHeld,
 	reachRoomLink,
 } from "../../lib/text/conversation.ts";
-import { messageTimeAm, messageTimePm } from "../../lib/text/conversation.ts";
+import { directoryRetryNotYours, messageTimeAm, messageTimePm } from "../../lib/text/conversation.ts";
+import { failureSaid } from "../../lib/text/failure.ts";
+import { REGISTRATION_UNCERTAIN } from "../../lib/failure_data.ts";
+import { directoryRegistrationUncertain } from "./store/dirs.ts";
 import {
 	bytesLeft,
 	bytesOver,
@@ -131,6 +134,18 @@ const ROUTE_SAID: ReadonlyMap<string, string> = new Map([
 	[TRANSPORT_TCP, routeTcp],
 	[TRANSPORT_ONION, routeOnion],
 ]);
+
+/** What a directory's connection is doing, in words for this reader: a
+ * registration whose outcome is unknown waits for Retry connection, which
+ * only a reader `permitted` to act in the session can press. */
+export function dirStatusSaid(
+	dir: Pick<DirView, "session" | "statusText" | "registrationUncertain">,
+	permitted: boolean,
+): string {
+	return !permitted && directoryRegistrationUncertain(dir)
+		? failureSaid(REGISTRATION_UNCERTAIN, directoryRetryNotYours)
+		: dir.statusText;
+}
 
 export function dirConnection(
 	session: SessionPhase,

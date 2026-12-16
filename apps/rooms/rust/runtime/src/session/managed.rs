@@ -12,7 +12,8 @@ mod continuation;
 mod coordination;
 mod deferred;
 pub use coordination::{
-	MembershipEvent, MembershipKinds, MembershipReceiver, MembershipReport, MembershipTarget, Memberships,
+	MembershipEvent, MembershipKinds, MembershipReceiver, MembershipReport, MembershipTarget, Memberships, Place,
+	Retired,
 };
 mod discovery;
 mod signaling;
@@ -42,7 +43,7 @@ mod recovery_access;
 mod recovery_reader;
 mod retained;
 pub use retained::Custody;
-mod revoked_receipts;
+mod abandoned_receipts;
 mod supervision;
 mod sweeper;
 mod watching;
@@ -96,6 +97,11 @@ struct State<P: Tasks + Deadline + Clone + 'static> {
 	discovery_observers: Rc<supervision::Budget<P>>,
 	directory_carrier: RefCell<Option<retained::DirectoryCarrier>>,
 	discovery_refresh: Rc<watching::Refresh>,
+	/// The workspace supervision's leaving set while it lives, which the
+	/// person's retry asks which leaves failed.
+	leaving: RefCell<std::rc::Weak<RefCell<coordination::Leaving<P>>>>,
+	/// The request places every membership worker's changes share.
+	membership_places: Rc<supervision::Places>,
 	signaling_observers: Rc<supervision::Budget<P>>,
 	changes: changes::Owner<P>,
 	lines: Rc<supervision::Budget<P>>,
@@ -198,6 +204,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 				discovery_observers: Rc::new(supervision::Budget::default()),
 				directory_carrier: RefCell::new(None),
 				discovery_refresh: Rc::new(watching::Refresh::default()),
+				leaving: RefCell::new(std::rc::Weak::new()),
+				membership_places: Rc::default(),
 				signaling_observers: Rc::new(supervision::Budget::default()),
 				changes: changes::Owner::default(),
 				lines: Rc::new(supervision::Budget::default()),
