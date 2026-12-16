@@ -7,7 +7,7 @@ decision: "Every CapTP session uses a fresh signing key."
 supersedes: []
 superseded_by: []
 amends: []
-amended_by: []
+amended_by: [ADR-0082]
 ---
 
 # ADR-0028 Session and durable peer authentication

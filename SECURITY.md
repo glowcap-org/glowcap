@@ -6,6 +6,8 @@ affect every product built on top of it, so security reports take precedence
 over other work here.
 
 glowcap is 0.1.10 alpha software and has had no independent security review.
+Its post-quantum design has been reviewed by AI models and by no
+cryptographer.
 The conformance and interoperability checks test protocol behavior.
 
 The core bounds inbound frames, nesting, and partner-driven session tables.

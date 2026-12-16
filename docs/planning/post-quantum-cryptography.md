@@ -100,15 +100,13 @@ those use glowcap's encrypted connection.
   deploys on the same handshake.
 - **Stage 2 is proof and signatures.** A peer gets a second signing key from
   the newer standard. Its address grows to carry a fingerprint of that key.
-  Each side of an encrypted connection proves itself with both keys. In
-  `glowcap-next`, handoffs are signed with both. This is the larger change,
-  it is new design, and it starts with a decision record that gets an
-  independent AI review.
+  Each side of an encrypted connection proves itself with both keys, over
+  the live handshake. Handoff signatures stay as they are, for the reason
+  the decision record gives. This is the larger change and it is new design.
 - **No third profile.** `glowcap-next` already exists so glowcap can move
-  ahead of OCapN, and stage 2 moves there. The `1.0` profile stays exactly
-  what Goblins speaks, so its signatures stay elliptic-curve-only until
-  OCapN adopts a new suite. The opening message stays shared by both
-  profiles. The threat model says which profile gives which protection.
+  ahead of OCapN. Stage 2 changes the encrypted connection, which both
+  profiles run inside, and no CapTP message. The `1.0` profile stays exactly
+  what Goblins speaks.
 
 Other ways it could go:
 
@@ -131,69 +129,111 @@ batch names its files, the exact change, its tests, and what ends it early.
 Stage 1's handshake is built. Its two remaining batches and the rules every
 batch follows are in the
 [key agreement plan](post-quantum-key-agreement.md). Stage 2 has its design
-settled here, and batch G writes its batches.
+settled in its decision record.
 
 | Batch | What it does | Needs first | Smallest model that fits |
 | --- | --- | --- | --- |
 | D | Rooms carries it | nothing | mid |
 | F | Algorithm watch | nothing | smallest |
-| G | Stage 2 decision record and AI review | nothing | the planner |
-| H to J | Stage 2 code | G | written by G |
+| H | The proof in the foundation layer | nothing | the planner |
+| I | The channel and the evidence rules | H | the planner |
+| J | The C interface and the bindings | I | mid |
+| L | Rooms | I | mid |
 | K | Close the plan | everything | smallest |
 
 The threat model's section on an opponent who breaks elliptic curves and
 [ADR-0081](../decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md) are
-written. D, F, and G can each run in their own worktree.
+written. D, F, and H can each run in their own worktree.
 
-## Stage 2 design: proof and signatures
+## Stage 2: proof and signatures
 
-This is the design the decision record in batch G writes up and the AI
-review tries to break. Batch G may change it. Nothing here is built before
-that review is answered.
+[ADR-0082](../decisions/adr/ADR-0082-hybrid-sealed-identity.md) is the
+design, settled to types and rules. An AI model that took no part in writing
+it tried to break it, and its findings are answered in the record. Three
+things in it differ from the first sketch of this plan:
 
-- **A second identity key.** Each peer gets an ML-DSA-87 signing key beside
-  its Ed25519 key. Its 32-byte seed is derived from the stored Ed25519 seed
-  under its own label, so nothing new is stored and no identity file
-  changes. Breaking the curve recovers the Ed25519 signing scalar and never
-  the stored seed, so it does not reach the second key.
-- **The address doubles in length.** A peer's address on glowcap's own
-  encrypted connections becomes 128 hex characters: today's 64-character
-  Ed25519 key, then a 32-byte fingerprint of the ML-DSA key. The dialer
-  still knows the answerer's curve key before the first byte, so the
-  handshake keeps its shape. An old 64-character address is refused by its
-  length with a named cause.
-- **Both keys prove the peer.** The proof each side sends inside the
-  handshake carries the Ed25519 key, the ML-DSA key, and one signature from
-  each over the same statement. The checker confirms that the ML-DSA key
-  matches the fingerprint in the address, then verifies both signatures.
-  Either failure retires the channel.
-- **Proof size.** A proof grows from 96 bytes to 7,315. Message two becomes
-  8,947 bytes and message three 7,379. Both stay fixed sizes.
-- **`glowcap-next` signatures.** Session keys and handoff certificates in
-  `glowcap-next` carry a second ML-DSA signature. The shared opening message
-  does not change, so the second session key travels in a `glowcap-next`
-  message after it. Batch G settles that message's form after reading the
-  handoff code.
-- **What stage 2 does not cover.** A glowcap peer reached over iroh, Tor, or
-  browser WebRTC proves only the keys those transports use. The threat model
-  says so per transport.
+- Each proof signs the live handshake transcript. A proof over fixed facts
+  could be replayed once X25519 is broken.
+- Session keys and handoff certificates keep one Ed25519 signature. The
+  record says why a forged one yields nothing.
+- A relay keeps routing by the first 64 characters of the address.
 
-## Batch G: stage 2 decision record and AI review
+**Measured cost.** These are Zig's standard library ML-DSA-87 on one x86-64
+core, and they size the work below.
 
-Tier: the planner. This batch is design, so it is not handed down.
+| Step | Time | Stack, release | Stack, debug |
+| --- | --- | --- | --- |
+| Make the key pair from its seed | 0.10 ms | 0.8 MB | 2.1 MB |
+| Sign, key already on the heap | 0.20 ms | 0.3 MB | 0.6 MB |
+| Decode a public key and verify | 0.09 ms | 0.4 MB | 0.8 MB |
 
-1. Survey every use of a durable peer key across `src/`, the C headers, and
-   the four bindings, and read the handoff code in `src/ocapn/engine/`.
-2. Write the decision record from the stage 2 design above, with the
-   address type, the proof layout, and the `glowcap-next` message settled to
-   exact types, fields, functions, and arguments.
-3. Give the record and the code, and nothing else, to an AI reviewer that
-   took no part in writing either. Ask it to break the design. Answer every
-   finding in the record.
-4. Add a sentence to `SECURITY.md` that the design has had AI review and no
-   human cryptographer's review.
-5. Write batches H to J into this plan, with a survey command and a count
-   for each sweep.
+An Ed25519 signature takes 0.03 ms. The key pair is made once for each Host
+and kept on the heap, so a handshake pays one signature and one check. A
+WebAssembly build has 1 MB of stack unless the build sets more.
+
+**The work is two seams and two sweeps.** A seam changes how the code is
+shaped and stays with the planner. A sweep applies one settled rule to many
+places and can be handed down once its seam has landed, because its
+instructions cite code the seam creates.
+
+## Batch H: the proof in the foundation layer
+
+Tier: the planner. Everything here is added beside the code in use, so
+nothing changes on the wire.
+
+1. Add `HybridPeerKey` and `DurableName` to `src/foundation/crypto.zig` as
+   the record declares them.
+2. Add `SealedIdentity`, the fingerprint, and the second proof form to
+   `src/foundation/sealed_identity.zig`.
+3. Add the two-step message write and `payloadTranscript` to
+   `src/foundation/noise.zig`. The committed handshake vector must still
+   pass unchanged.
+4. Extend `tools/check/noise_vectors.ts` to write one proof vector with
+   independent libraries: the derived seed, the fingerprint, the statement,
+   and both signatures. Hold the Zig code to it byte for byte.
+5. Test a replayed proof, a proof moved to the other role, a wrong
+   fingerprint, each field damaged, and the wipe.
+6. Add `sealed.handshake_stack_bytes` and a test that makes the key pair,
+   signs, and verifies on a thread of exactly that size, in the build mode
+   the test runs in.
+
+Checks: `zig build test -Dtest-layer=foundation`, `zig build
+noise-vectors-check`, `zig build source-check`.
+
+## Batch I: the channel and the evidence rules
+
+Tier: the planner. Needs H. This is the change on the wire, and the record's
+section on what a session proves is its specification.
+
+1. Switch `SealedChannel` to the second proof form and the 128-character
+   name, and delete the first form.
+2. Add `Metadata.durableName` and move every key designator parse to it.
+   The survey is `git grep -n -E 'PeerKey\.fromDesignator\(' -- src`, 34
+   lines, and `git grep -n -E 'scheme (==|!=) \.key' -- src`, 9 lines.
+3. Carry a `DurableName` through every demand, and key the durable-peer
+   index by evidence. The survey is `git grep -n -E
+   'demandedPartnerKey|demandPartnerDurableKey|bindVerifiedChannelKey|verifiedChannelKey|demanded_partner_key|demanded_key|authenticatedSessionForKey|durablePeerKeyFor|peer_by_durable'
+   -- src`, 99 lines.
+4. Write one test for each rule in the record's list, each with an opponent
+   that holds only the Ed25519 key. Add each to the threat model's table of
+   what proves each rule.
+5. Set the stack of every WebAssembly build and run `zig build
+   web-peer-test`.
+6. `engine.Peer` must stay inside `peer_session_struct_budget_bytes`. If it
+   does not, the batch stops and asks the maintainer.
+
+Checks: `zig build check`, `zig build runtime-check`, `zig build
+bindings-noise-relay-listen`, `zig build web-peer-test`.
+
+## Batches J and L: the sweeps
+
+Tier: mid. Each needs I, and the planner writes its steps when I lands.
+
+- **J, the C interface and the four bindings.** A function that gives a
+  Host's 128-character designator from its seed, and every place a binding
+  checks a sealed designator's length.
+- **L, Rooms.** The relay door's designator check, stored and shared room
+  links, the deployment guide's upgrade rule, and the browser proofs.
 
 ## Batch K: close the plan
 
@@ -210,7 +250,7 @@ records, and delete this file and the key agreement plan. Check: `zig build sour
   glowcap is prerelease and promises no compatibility.
 - The optional iroh transport may take the larger cryptography library its
   paired key agreement needs.
-- No paid outside review. Stage 2's design is reviewed by an AI model
+- No paid outside review. Stage 2's design was reviewed by an AI model
   independent of the one that wrote it.
 - Raising this with OCapN is the maintainer's to time and write. No batch
   waits on it. The open places are the issue on replaceable cryptographic
