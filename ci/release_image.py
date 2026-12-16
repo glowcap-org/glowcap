@@ -25,7 +25,10 @@ Publication checks each platform's exact image artifact against its
 SHA256SUMS, loads it, and pushes it as IMAGE:vVERSION-ARCH, then creates the
 index IMAGE:vVERSION over the two pushed digests. A re-run finds the tags it
 pushed before and requires the same images, so a conflicting tag fails and
-nothing is replaced. Any other registry error fails, and every refusal exits 1
+nothing is replaced. A refused sign-in, platform push, or index push, and a
+pushed tag the registry does not serve yet, are tried again (ci/registry.py).
+IMAGE must be on that registry. Any other registry error fails, and every
+refusal exits 1
 with a `release-image:` message. ci/release_image_test.py drives each verb
 against a stub docker.
 """
@@ -37,6 +40,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+import registry
 
 PLATFORMS = ("amd64", "arm64")
 ABSENT = ("manifest unknown", ": not found")
@@ -81,40 +86,65 @@ def verified_archive(artifacts, version, arch):
     return archive
 
 
+def served(reference, push):
+    """The manifest the registry serves for reference, calling push first when it
+    serves none. Every attempt reads the registry before it pushes, so a refused
+    push that landed is not pushed again."""
+    manifest = remote(reference)
+    if manifest is None:
+        push()
+        manifest = remote(reference)
+        if manifest is None:
+            raise registry.Refused(f"{reference} is missing after its push")
+    return manifest
+
+
 def publish(artifacts, env):
     image, version = env["IMAGE"], env["VERSION"]
-    docker("login", "ghcr.io", "--username", env["GITHUB_ACTOR"], "--password-stdin", stdin=env["GH_TOKEN"].encode())
+    if not image.startswith(f"{registry.HOST}/"):
+        fail(f"IMAGE {image} is not on {registry.HOST}, where publication signs in")
+    registry.retried(
+        "Registry sign-in",
+        lambda: docker(
+            "login",
+            registry.HOST,
+            "--username",
+            env["GITHUB_ACTOR"],
+            "--password-stdin",
+            stdin=env["GH_TOKEN"].encode(),
+        ),
+    )
     sources = []
     media_types = []
     for arch in PLATFORMS:
         tag = f"{image}:v{version}-{arch}"
         docker("image", "load", "--input", str(verified_archive(artifacts, version, arch)))
         expected = docker("image", "inspect", "--format", "{{.Id}}", tag).decode().strip()
-        manifest = remote(tag)
-        if manifest is None:
-            docker("image", "push", tag)
-            manifest = remote(tag)
-        elif json.loads(manifest)["config"]["digest"] != expected:
-            fail(f"{tag} is already published from a different image")
+        manifest = registry.retried("Push", lambda: served(tag, lambda: docker("image", "push", tag)))
+        if json.loads(manifest)["config"]["digest"] != expected:
+            fail(f"{tag} is published from a different image")
         sources.append(f"{image}@sha256:{hashlib.sha256(manifest).hexdigest()}")
         media_types.append(json.loads(manifest)["mediaType"])
-    index = remote(f"{image}:v{version}")
-    if index is None:
-        annotations = {
-            "title": "glowcap Rooms",
-            "description": "The glowcap Rooms chat directory and web app",
-            "source": f"https://github.com/{env['GITHUB_REPOSITORY']}",
-            "revision": env["GITHUB_SHA"],
-            "version": f"v{version}",
-            "licenses": "Apache-2.0",
-        }
-        # Buildx combines Docker manifests into a Docker manifest list, which
-        # cannot carry OCI index annotations. The images retain their labels.
-        flags = []
-        if not all(media_type.startswith("application/vnd.docker.") for media_type in media_types):
-            flags = [f"--annotation=index:org.opencontainers.image.{key}={value}" for key, value in annotations.items()]
-        docker("buildx", "imagetools", "create", "--tag", f"{image}:v{version}", *flags, *sources)
-        index = remote(f"{image}:v{version}")
+    annotations = {
+        "title": "glowcap Rooms",
+        "description": "The glowcap Rooms chat directory and web app",
+        "source": f"https://github.com/{env['GITHUB_REPOSITORY']}",
+        "revision": env["GITHUB_SHA"],
+        "version": f"v{version}",
+        "licenses": "Apache-2.0",
+    }
+    # Buildx combines Docker manifests into a Docker manifest list, which
+    # cannot carry OCI index annotations. The images retain their labels.
+    flags = []
+    if not all(media_type.startswith("application/vnd.docker.") for media_type in media_types):
+        flags = [f"--annotation=index:org.opencontainers.image.{key}={value}" for key, value in annotations.items()]
+    reference = f"{image}:v{version}"
+    index = registry.retried(
+        "Index push",
+        lambda: served(
+            reference, lambda: docker("buildx", "imagetools", "create", "--tag", reference, *flags, *sources)
+        ),
+    )
     manifests = [entry for entry in json.loads(index)["manifests"] if entry["platform"]["architecture"] != "unknown"]
     if sorted(entry["digest"] for entry in manifests) != sorted(source.split("@")[1] for source in sources):
         fail(f"{image}:v{version} is already published over different images")
@@ -230,6 +260,8 @@ def main(argv=None):
             publish(args.artifacts, env)
         else:
             STEPS[args.verb](env)
+    except registry.Refused as error:
+        fail(str(error))
     except subprocess.CalledProcessError as error:
         said = error.stderr.decode(errors="replace").strip() if isinstance(error.stderr, bytes) else ""
         fail(f"{' '.join(map(str, error.cmd))} exited {error.returncode}: {said}")

@@ -9,7 +9,9 @@ network refusing. Docker, OCI, and mixed source formats exercise the index's
 metadata constraints. It never reaches a registry.
 """
 
+import contextlib
 import hashlib
+import io
 import itertools
 import json
 import os
@@ -18,6 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from workflows import ROOT, jobs, run, stub
 
@@ -136,6 +139,122 @@ else:
                     if call[:2] == ["image", "push"] or call[:3] == ["buildx", "imagetools", "create"]
                 ]
                 self.assertEqual(len(effects), {"new": 3, "partial": 2}.get(mode, 0), calls)
+
+
+class RegistryRefusal(unittest.TestCase):
+    def test_a_refused_sign_in_is_tried_again_before_publication(self):
+        import registry as REGISTRY
+        import release_image as RELEASE
+
+        refusal = subprocess.CalledProcessError(1, ["docker", "login"])
+        calls = []
+
+        def docker(*arguments, stdin=None):
+            calls.append(arguments)
+            self.assertEqual(stdin, b"token")
+            self.assertNotIn("token", arguments)
+            if len(calls) == 1:
+                raise refusal
+            return b""
+
+        class Stop(Exception):
+            pass
+
+        env = {"IMAGE": "ghcr.io/owner/rooms", "VERSION": "0.1.0", "GITHUB_ACTOR": "actor", "GH_TOKEN": "token"}
+        with (
+            mock.patch.object(RELEASE, "docker", side_effect=docker),
+            mock.patch.object(RELEASE, "verified_archive", side_effect=Stop),
+            mock.patch.object(REGISTRY.time, "sleep") as sleep,
+        ):
+            with self.assertRaises(Stop):
+                RELEASE.publish(Path("artifacts"), env)
+        self.assertEqual([call[0] for call in calls], ["login", "login"])
+        self.assertEqual(sleep.call_count, 1)
+
+    def test_a_refused_push_reads_the_registry_again_before_pushing(self):
+        import registry as REGISTRY
+        import release_image as RELEASE
+
+        manifest = json.dumps({"mediaType": "m", "config": {"digest": "sha256:expected"}}).encode()
+        pushes = []
+
+        def docker(*arguments, stdin=None):
+            if arguments[:2] == ("image", "push"):
+                pushes.append(arguments[-1])
+                raise subprocess.CalledProcessError(1, ["docker", *arguments])
+            return b"sha256:expected\n" if arguments[:2] == ("image", "inspect") else b""
+
+        class Stop(Exception):
+            pass
+
+        env = {"IMAGE": "ghcr.io/owner/rooms", "VERSION": "0.1.0", "GITHUB_ACTOR": "actor", "GH_TOKEN": "token"}
+        with (
+            mock.patch.object(RELEASE, "docker", side_effect=docker),
+            mock.patch.object(RELEASE, "verified_archive", side_effect=[Path("amd64.tar"), Stop]),
+            mock.patch.object(RELEASE, "remote", side_effect=[None, manifest]) as remote,
+            mock.patch.object(REGISTRY.time, "sleep") as sleep,
+        ):
+            with self.assertRaises(Stop):
+                RELEASE.publish(Path("artifacts"), env)
+        # The refused push landed: the second attempt finds the image and pushes nothing.
+        self.assertEqual(pushes, ["ghcr.io/owner/rooms:v0.1.0-amd64"])
+        self.assertEqual(remote.call_count, 2)
+        self.assertEqual(sleep.call_count, 1)
+
+    def platform_push(self, served):
+        """Publish the first platform against a registry that serves `served` in turn."""
+        import registry as REGISTRY
+        import release_image as RELEASE
+
+        pushes = []
+
+        def docker(*arguments, stdin=None):
+            if arguments[:2] == ("image", "push"):
+                pushes.append(arguments[-1])
+            return b"sha256:expected\n" if arguments[:2] == ("image", "inspect") else b""
+
+        class Stop(Exception):
+            pass
+
+        env = {"IMAGE": "ghcr.io/owner/rooms", "VERSION": "0.1.0", "GITHUB_ACTOR": "actor", "GH_TOKEN": "token"}
+        with (
+            mock.patch.object(RELEASE, "docker", side_effect=docker),
+            mock.patch.object(RELEASE, "verified_archive", side_effect=[Path("amd64.tar"), Stop]),
+            mock.patch.object(RELEASE, "remote", side_effect=served),
+            mock.patch.object(REGISTRY.time, "sleep") as sleep,
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+        ):
+            try:
+                RELEASE.publish(Path("artifacts"), env)
+            except Stop:
+                pass
+        return pushes, sleep.call_count, stderr.getvalue()
+
+    @staticmethod
+    def manifest(digest):
+        return json.dumps({"mediaType": "m", "config": {"digest": digest}}).encode()
+
+    def test_a_pushed_tag_the_registry_does_not_serve_yet_is_read_again(self):
+        pushes, sleeps, _ = self.platform_push([None, None, self.manifest("sha256:expected")])
+        self.assertEqual(pushes, ["ghcr.io/owner/rooms:v0.1.0-amd64"])
+        self.assertEqual(sleeps, 1)
+
+    def test_a_push_that_serves_another_image_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.platform_push([None, self.manifest("sha256:other")])
+
+    def test_an_image_off_the_signed_in_registry_is_refused_before_sign_in(self):
+        import release_image as RELEASE
+
+        env = {"IMAGE": "example.org/owner/rooms", "VERSION": "0.1.0", "GITHUB_ACTOR": "actor", "GH_TOKEN": "token"}
+        with (
+            mock.patch.object(RELEASE, "docker") as docker,
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            self.assertRaises(SystemExit),
+        ):
+            RELEASE.publish(Path("artifacts"), env)
+        docker.assert_not_called()
+        self.assertIn("is not on ghcr.io", stderr.getvalue())
 
 
 class ImageBuild(unittest.TestCase):

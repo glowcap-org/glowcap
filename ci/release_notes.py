@@ -17,6 +17,7 @@ import re
 import sys
 from pathlib import Path
 
+import registry
 import release_version
 
 CHANGELOG = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
@@ -75,7 +76,7 @@ def render(facts, image_digest, changelog=CHANGELOG):
     slug = repository.removeprefix("https://github.com/")
     tree = f"{repository}/blob/{tag}"
     base = f"{repository}/releases/download/{tag}"
-    image = f"ghcr.io/{slug}-rooms"
+    image = f"{registry.HOST}/{slug}-rooms"
     example = archives[(EXAMPLE_TARGET, "product")]["name"]
     rows = "\n".join(
         f"| {title} | [CLI + Rooms]({base}/{archives[(target, 'product')]['name']}) | "

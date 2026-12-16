@@ -173,7 +173,7 @@ history and slot count so the three orders have identical proof coverage.
 | [`gates.py`](gates.py) | `fetch` the pinned dependencies, `compile` a shard, `run` a phase under its deadlines and record the evidence, `summary` the records | Inside the devcontainer, build and test jobs |
 | [`state.py`](state.py) | The compiled state a build job packs and a test job restores, bounded by size and free disk | Host, build and test jobs |
 | [`report.py`](report.py) | The one required result, from every job's outcome | Host, `gates` job |
-| [`image.py`](image.py) | The toolchain image: reclaim runner disk, resolve or build the image, start it | Host, through the composite actions in [`.github/actions/`](../.github/actions/) |
+| [`image.py`](image.py) | The toolchain image: sign in to the registry, reclaim runner disk, resolve or build the image, start it | Host, through the composite actions in [`.github/actions/`](../.github/actions/) |
 | [`submodules.py`](submodules.py) | The pinned conformance submodules: the cache name their pins make, and a checkout that retries a failed clone | Host, after each checkout that needs them |
 | [`evidence.py`](evidence.py) | The record a run leaves: commit, pins, host, each gate's exit and duration | Imported by `gates.py` |
 | [`require_main_check.py`](require_main_check.py) | Whether a commit is on `main` with a successful full `check` run, and with `--tip` whether it is still `main`'s tip | Host, pages and release jobs, and the release tag front |
@@ -182,6 +182,7 @@ history and slot count so the three orders have identical proof coverage.
 | [`release_signature.py`](release_signature.py) | Verifies the signed tag's name and direct commit against an administrator's public GitHub SSH signing keys | Imported by the release front and workflows |
 | [`release_version.py`](release_version.py) | The release version format every release program accepts: 0.x.y, tagged v0.x.y | Imported |
 | [`release_notes.py`](release_notes.py) | The release page, from the assembled facts and the changelog | Host, release job |
+| [`registry.py`](registry.py) | The image registry's host, and the bounded retry for a refused sign-in, pull, or push | Imported by `image.py` and `release_image.py` |
 | [`release_image.py`](release_image.py) | The Rooms image: each platform's exact image built from the verified product and exercised, then published with the versioned index | Host, images and release jobs |
 | [`crate_publish.py`](crate_publish.py) | The crate publication: publish the release's version unless crates.io holds it | Host, publish job |
 | [`racket_catalog.py`](racket_catalog.py) | The Racket catalog entry: point it at the release's binding archive and wait until the catalog has read it | Host, publish job |
