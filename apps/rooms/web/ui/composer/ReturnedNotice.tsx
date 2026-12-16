@@ -10,7 +10,7 @@
 // the edit ends.
 import { useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
-import type { Mark, Placed, RestoreMarks } from "../session/managed/restore_marks.ts";
+import type { Mark, RestoreMarks } from "../session/managed/restore_marks.ts";
 import type { Draft } from "../store/projection.ts";
 import { Said } from "../Said.tsx";
 import { IconButton } from "../IconButton.tsx";
@@ -34,8 +34,10 @@ export interface ReturnedRead {
 
 /** What the notice line says of `marks`, the words given back into the draft
  * `id`, which `draft` shows, or null when it says nothing. While the box holds
- * an edit, the session keeps the message it set aside as `saved`. The words
- * and files the send `reported` gave back go unsaid. */
+ * an edit, the session keeps the message it set aside as `saved`. The box's
+ * own words and files the send `reported` gave back go unsaid, and stand as
+ * the message the person was writing. An edit moved the box on, so the words
+ * it set aside are said whatever gave them back. */
 export function readReturned(
 	restore: Pick<RestoreMarks, "placed">,
 	id: string,
@@ -44,13 +46,11 @@ export function readReturned(
 	saved = draft.text,
 	reported?: string,
 ): ReturnedRead | null {
-	const unreported = ({ mark }: Placed) => mark.operation !== reported;
 	if (draft.changing != null) {
-		const aside = marks.length !== 0 &&
-			restore.placed(id, saved).some((placed) => placed.mark.length > 0 && unreported(placed));
+		const aside = marks.length !== 0 && restore.placed(id, saved).some(({ mark }) => mark.length > 0);
 		return aside ? { said: composerWordsAside, lost: [] } : null;
 	}
-	const placed = marks.length === 0 ? [] : restore.placed(id, draft.text).filter(unreported);
+	const placed = marks.length === 0 ? [] : restore.placed(id, draft.text, reported);
 	const lost: string[] = [];
 	const changes = placed.flatMap(({ mark }): PlacedChange[] => {
 		const held = draft.returned?.find((files) => files.operation === mark.operation);

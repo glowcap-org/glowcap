@@ -224,12 +224,18 @@ export class RestoreMarks {
 	marks(id: string): readonly Mark[] {
 		return this.#marks.get(id) ?? NONE;
 	}
-	/** Each mark of the draft `id` whose words `text` holds. */
-	placed(id: string, text: string): Placed[] {
+	/** Each mark of the draft `id` whose words `text` holds, but for the
+	 * change `written`'s, whose words stand in the box as a message the person
+	 * wrote. */
+	placed(id: string, text: string, written?: string): Placed[] {
 		const at = places(this.marks(id), text);
-		const words = [...at].filter(([mark]) => mark.length > 0).map(([, start]) => start);
+		const given = this.marks(id).filter((mark) => at.has(mark) && mark.operation !== written);
+		const words = given.flatMap((mark) => {
+			const start = at.get(mark);
+			return mark.length > 0 && start != null ? [start] : [];
+		});
 		const first = words.length === 0 ? text.length : Math.min(...words);
-		return this.marks(id).filter((mark) => at.has(mark)).map((mark) => ({ mark, followed: first > 0 }));
+		return given.map((mark) => ({ mark, followed: first > 0 }));
 	}
 	/** Whether `text`, in the draft `id`, is exactly words sends gave back as
 	 * they sent them: one change's, or several joined by the blank lines that
