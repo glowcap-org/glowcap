@@ -97,7 +97,7 @@ class SessionWriterTest(unittest.TestCase):
                 self.assertTrue(session.is_closing)
                 # An all-zero responder handshake has an invalid identity element.
                 with self.assertRaises(GlowcapError) as caught:
-                    await _pump._feed(session, bytes(144))
+                    await _pump._feed(session, bytes(1728))
                 refusal = caught.exception
                 self.assertEqual(refusal.code, _abi.ERR_CLOSED)
                 self.assertIn("IdentityElement", str(refusal))

@@ -51,6 +51,7 @@ test "a parked suffix holding complete records drains through ingest" {
         &initiator_identity,
         responder_identity.publicKey(),
         @splat(3),
+        @splat(0x70),
         transport,
     );
     defer initiator.deinit(gpa);
@@ -58,6 +59,7 @@ test "a parked suffix holding complete records drains through ingest" {
         std.testing.allocator,
         &responder_identity,
         @splat(4),
+        @splat(0xb0),
         transport,
     );
     defer responder.deinit(gpa);
@@ -97,6 +99,7 @@ test "a parked suffix ending mid-record finishes from fresh bytes" {
         &initiator_identity,
         responder_identity.publicKey(),
         @splat(7),
+        @splat(0x71),
         transport,
     );
     defer initiator.deinit(gpa);
@@ -104,6 +107,7 @@ test "a parked suffix ending mid-record finishes from fresh bytes" {
         std.testing.allocator,
         &responder_identity,
         @splat(8),
+        @splat(0xb1),
         transport,
     );
     defer responder.deinit(gpa);
@@ -140,12 +144,14 @@ fn openedPair(initiator: *sealed.SealedChannel, responder: *sealed.SealedChannel
         &initiator_identity,
         responder_identity.publicKey(),
         @splat(seeds[2]),
+        @splat(0x72),
         transport,
     );
     responder.* = try sealed.SealedChannel.initResponder(
         std.testing.allocator,
         &responder_identity,
         @splat(seeds[3]),
+        @splat(0xb2),
         transport,
     );
     try openPair(initiator, responder);
@@ -206,6 +212,7 @@ test "a transport symbol past the prologue bound is refused before any key work"
         std.testing.allocator,
         &identity,
         @splat(6),
+        @splat(0xb3),
         &long_symbol,
     ));
     try std.testing.expectError(error.TransportTooLong, sealed.SealedChannel.initInitiator(
@@ -213,9 +220,10 @@ test "a transport symbol past the prologue bound is refused before any key work"
         &identity,
         crypto.SecretKey.fromSeed(@splat(7)).publicKey(),
         @splat(8),
+        @splat(0x73),
         &long_symbol,
     ));
-    var at_bound = try sealed.SealedChannel.initResponder(std.testing.allocator, &identity, @splat(9), long_symbol[1..]);
+    var at_bound = try sealed.SealedChannel.initResponder(std.testing.allocator, &identity, @splat(9), @splat(0xb4), long_symbol[1..]);
     at_bound.deinit(std.testing.allocator);
 }
 
@@ -230,6 +238,7 @@ test "a suffix park cannot keep fails the channel" {
         &initiator_identity,
         responder_identity.publicKey(),
         @splat(11),
+        @splat(0x74),
         transport,
     );
     defer initiator.deinit(gpa);
@@ -237,6 +246,7 @@ test "a suffix park cannot keep fails the channel" {
         std.testing.allocator,
         &responder_identity,
         @splat(12),
+        @splat(0xb5),
         transport,
     );
     defer responder.deinit(gpa);
@@ -340,9 +350,9 @@ test "a dialer that completed keeps its block only until message three is taken"
     const gpa = std.testing.allocator;
     const initiator_identity = crypto.SecretKey.fromSeed(@splat(31));
     const responder_identity = crypto.SecretKey.fromSeed(@splat(32));
-    var initiator = try sealed.SealedChannel.initInitiator(gpa, &initiator_identity, responder_identity.publicKey(), @splat(33), transport);
+    var initiator = try sealed.SealedChannel.initInitiator(gpa, &initiator_identity, responder_identity.publicKey(), @splat(33), @splat(0x75), transport);
     defer initiator.deinit(gpa);
-    var responder = try sealed.SealedChannel.initResponder(gpa, &responder_identity, @splat(34), transport);
+    var responder = try sealed.SealedChannel.initResponder(gpa, &responder_identity, @splat(34), @splat(0xb6), transport);
     defer responder.deinit(gpa);
 
     var msg1 = (try initiator.takeWire(gpa)).?;
@@ -364,7 +374,7 @@ test "a dialer that completed keeps its block only until message three is taken"
 test "a channel retired mid-handshake frees its block at deinit" {
     const gpa = std.testing.allocator;
     const identity = crypto.SecretKey.fromSeed(@splat(41));
-    var responder = try sealed.SealedChannel.initResponder(gpa, &identity, @splat(42), transport);
+    var responder = try sealed.SealedChannel.initResponder(gpa, &identity, @splat(42), @splat(0xb7), transport);
     const junk: [sealed.msg1_wire_bytes]u8 = @splat(0xa5);
     try std.testing.expectError(error.DecryptFailed, responder.ingest(gpa, &junk));
     try std.testing.expect(!responder.isOpen() and !responder.hasPendingWire());
@@ -377,7 +387,7 @@ test "an allocation refusal at construction leaves nothing behind" {
     const gpa = failing.allocator();
     const identity = crypto.SecretKey.fromSeed(@splat(51));
     const remote = crypto.SecretKey.fromSeed(@splat(52)).publicKey();
-    try std.testing.expectError(error.OutOfMemory, sealed.SealedChannel.initInitiator(gpa, &identity, remote, @splat(53), transport));
-    try std.testing.expectError(error.OutOfMemory, sealed.SealedChannel.initResponder(gpa, &identity, @splat(54), transport));
+    try std.testing.expectError(error.OutOfMemory, sealed.SealedChannel.initInitiator(gpa, &identity, remote, @splat(53), @splat(0x76), transport));
+    try std.testing.expectError(error.OutOfMemory, sealed.SealedChannel.initResponder(gpa, &identity, @splat(54), @splat(0xb8), transport));
     try std.testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
 }

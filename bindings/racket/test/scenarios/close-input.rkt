@@ -32,7 +32,8 @@
   (define failure
     (with-handlers ([exn:fail:glowcap? values])
       ;; An all-zero responder handshake has an invalid identity element.
-      (feed-bytes! c (make-bytes 144))
+      ;; 1,728 bytes is one whole second handshake message.
+      (feed-bytes! c (make-bytes 1728))
       #f))
   (case pending
     [(cancel)

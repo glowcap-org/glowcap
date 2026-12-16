@@ -17,9 +17,12 @@
 //!
 //! Wire layout, both directions:
 //!
-//! - Three handshake messages of fixed size open the channel: 48 bytes
-//!   (`-> e, es`), then messages two and three carry the sender's encrypted
-//!   32-byte Ed25519 key and 64-byte identity-binding signature. The proof
+//! - Three handshake messages of fixed size open the channel, 1,632, 1,728,
+//!   and 160 bytes (`Noise_XKhfs_25519+MLKEM1024_ChaChaPoly_BLAKE2s`,
+//!   ADR-0081). Message one is `-> e, es, e1` with the dialer's ML-KEM-1024
+//!   key. Message two adds the answerer's ML-KEM ciphertext, and messages two
+//!   and three carry the sender's encrypted 32-byte Ed25519 key and 64-byte
+//!   identity-binding signature. The proof
 //!   binds the exact Ed25519 encoding to the authenticated X25519 static,
 //!   role, and initial Noise transcript, so the lossy Edwards-to-Montgomery
 //!   map is never treated as an identity proof. The fixed payloads need no
@@ -103,7 +106,8 @@ pub const SealError = noise.NoiseError || SealedError || std.mem.Allocator.Error
 /// state, identity proof, and pending message live in one `Handshake` block
 /// the constructor allocates and `releaseHandshake` frees once the handshake
 /// is over and its last message is taken, so a steady session carries none
-/// of it. Normal ingestion parses complete units directly from the owner's borrowed receive buffer and
+/// of it. The block is about 4 KB, most of it the pending message and the
+/// peer's ML-KEM key. Normal ingestion parses complete units directly from the owner's borrowed receive buffer and
 /// copies only an incomplete unit, bounded by one maximum Noise record. A
 /// byte-fed owner may explicitly park the unread suffix of its current chunk
 /// across a protocol pause. That allocation is bounded by the owner's read
@@ -178,8 +182,8 @@ pub const SealedChannel = struct {
 
     /// Start the dialing side. `identity` is borrowed only while its X25519
     /// static and signed identity payload are derived, `remote` is the exact
-    /// responder Ed25519 key named by the dial, and `ephemeral_seed` is fresh
-    /// entropy supplied by the embedder. `gpa` allocates the handshake block
+    /// responder Ed25519 key named by the dial, and `ephemeral_seed` and
+    /// `kem_seed` are fresh entropy supplied by the embedder. `gpa` allocates the handshake block
     /// after every other refusal, so a refusal leaves nothing behind. Message
     /// one is pending on return.
     pub fn initInitiator(
@@ -187,6 +191,7 @@ pub const SealedChannel = struct {
         identity: *const crypto.SecretKey,
         remote: crypto.PeerKey,
         ephemeral_seed: [crypto.seed_bytes]u8,
+        kem_seed: [noise.kem_seed_bytes]u8,
         transport: []const u8,
     ) (noise.NoiseError || std.mem.Allocator.Error || error{ InvalidIdentity, InvalidRemoteKey, TransportTooLong })!SealedChannel {
         var local = crypto.x25519FromSecretKey(identity) orelse return error.InvalidIdentity;
@@ -196,7 +201,7 @@ pub const SealedChannel = struct {
         defer std.crypto.secureZero(u8, &ephemeral.secret);
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &remote.toDesignator());
-        var started = noise.HandshakeState.initInitiator(&local, remote_x, &ephemeral, prologue);
+        var started = noise.HandshakeState.initInitiator(&local, remote_x, &ephemeral, &kem_seed, prologue);
         defer started.deinit();
         const hs = try Handshake.create(gpa, &started, identity, .initiator, local.public);
         errdefer hs.destroy(gpa);
@@ -221,6 +226,7 @@ pub const SealedChannel = struct {
         gpa: std.mem.Allocator,
         identity: *const crypto.SecretKey,
         ephemeral_seed: [crypto.seed_bytes]u8,
+        kem_seed: [noise.kem_seed_bytes]u8,
         transport: []const u8,
     ) (std.mem.Allocator.Error || error{ InvalidIdentity, TransportTooLong })!SealedChannel {
         var local = crypto.x25519FromSecretKey(identity) orelse return error.InvalidIdentity;
@@ -230,7 +236,7 @@ pub const SealedChannel = struct {
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
         const local_identity = identity.publicKey();
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &local_identity.toDesignator());
-        var started = noise.HandshakeState.initResponder(&local, &ephemeral, prologue);
+        var started = noise.HandshakeState.initResponder(&local, &ephemeral, &kem_seed, prologue);
         defer started.deinit();
         const hs = try Handshake.create(gpa, &started, identity, .responder, local.public);
         return .{

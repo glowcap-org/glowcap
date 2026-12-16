@@ -1,17 +1,16 @@
-//! The published cacophony test vectors drive `foundation.noise` byte for
-//! byte, both roles, handshake and transport, so the state machine answers to
-//! an authority outside this repository (ADR-0041, evidence item 1). Unit
-//! tests beside the vectors cover what a fixed transcript cannot: refusal
-//! paths, nonce exhaustion, rekey, record framing, and the Ed25519-to-X25519
-//! conversion agreeing with itself across both halves of a key.
+//! A committed vector drives `foundation.noise` byte for byte, both roles,
+//! handshake and transport, so the state machine answers to an
+//! implementation outside the Zig tree (ADR-0081). Unit tests beside the
+//! vector cover what a fixed transcript cannot: refusal paths, nonce
+//! exhaustion, rekey, record framing, and the Ed25519-to-X25519 conversion
+//! agreeing with itself across both halves of a key.
 //!
-//! Vector provenance: `noise_vectors/cacophony_xk_25519_chachapoly_blake2s.json`
-//! is the single `Noise_XK_25519_ChaChaPoly_BLAKE2s` entry of the
-//! cacophony-generated corpus vendored by the snow project, fetched 2026-08-09
-//! from
-//! https://raw.githubusercontent.com/mcginty/snow/master/tests/vectors/cacophony.txt
-//! (sha256 3bde7c09a6f349ee11c825c50fcc02649f8f02a47c857a459206b357f9386cae),
-//! extracted by exact `protocol_name` match with every field verbatim.
+//! Vector provenance:
+//! `noise_vectors/xkhfs_25519_mlkem1024_chachapoly_blake2s.json` is written by
+//! `tools/check/noise_vectors.ts`, an independent implementation of the suite
+//! that first reproduces the published cacophony `XK` vector beside it and an
+//! ML-KEM-1024 known answer. `zig build noise-vectors-check` holds the file to
+//! that tool.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -19,7 +18,7 @@ const glowcap = @import("glowcap");
 const crypto = glowcap.foundation.crypto;
 const noise = glowcap.foundation.noise;
 
-const vector_json = @embedFile("noise_vectors/cacophony_xk_25519_chachapoly_blake2s.json");
+const vector_json = @embedFile("noise_vectors/xkhfs_25519_mlkem1024_chachapoly_blake2s.json");
 
 const VectorMessage = struct {
     payload: []const u8,
@@ -32,12 +31,24 @@ const Vector = struct {
     init_static: []const u8,
     init_ephemeral: []const u8,
     init_remote_static: []const u8,
+    init_kem_seed: []const u8,
     resp_prologue: []const u8,
     resp_static: []const u8,
     resp_ephemeral: []const u8,
+    resp_kem_seed: []const u8,
     handshake_hash: []const u8,
     messages: []const VectorMessage,
+    /// A first message whose ML-KEM key decrypts and is not in its one valid
+    /// encoding.
+    noncanonical_message_one: []const u8,
 };
+
+fn kemSeed(hex: []const u8) ![noise.kem_seed_bytes]u8 {
+    var out: [noise.kem_seed_bytes]u8 = undefined;
+    const written = try std.fmt.hexToBytes(&out, hex);
+    try std.testing.expectEqual(out.len, written.len);
+    return out;
+}
 
 fn hex32(hex: []const u8) ![32]u8 {
     var out: [32]u8 = undefined;
@@ -54,7 +65,7 @@ fn hexAlloc(allocator: std.mem.Allocator, hex: []const u8) ![]u8 {
     return out;
 }
 
-test "cacophony XK vector: both roles, all messages, byte for byte" {
+test "hybrid XKhfs vector: both roles, all messages, byte for byte" {
     const allocator = std.testing.allocator;
     const parsed = try std.json.parseFromSlice(Vector, allocator, vector_json, .{});
     defer parsed.deinit();
@@ -68,6 +79,8 @@ test "cacophony XK vector: both roles, all messages, byte for byte" {
     const resp_static = crypto.X25519KeyMaterial.fromSecret(try hex32(vec.resp_static));
     const resp_ephemeral = crypto.X25519KeyMaterial.fromSecret(try hex32(vec.resp_ephemeral));
     const init_remote_static = try hex32(vec.init_remote_static);
+    const init_kem_seed = try kemSeed(vec.init_kem_seed);
+    const resp_kem_seed = try kemSeed(vec.resp_kem_seed);
 
     // The vector's `init_remote_static` is the responder's public key; the
     // corpus is internally consistent about that, and this pins it.
@@ -83,13 +96,14 @@ test "cacophony XK vector: both roles, all messages, byte for byte" {
         &init_static,
         init_remote_static,
         &init_ephemeral,
+        &init_kem_seed,
         prologue,
     );
-    var responder = noise.HandshakeState.initResponder(&resp_static, &resp_ephemeral, prologue);
+    var responder = noise.HandshakeState.initResponder(&resp_static, &resp_ephemeral, &resp_kem_seed, prologue);
 
     // The three handshake messages: initiator writes 0 and 2, responder 1.
-    var out_buf: [1024]u8 = undefined;
-    var payload_buf: [1024]u8 = undefined;
+    var out_buf: [4096]u8 = undefined;
+    var payload_buf: [4096]u8 = undefined;
     for (vec.messages[0..3], 0..) |msg, index| {
         const payload = try hexAlloc(allocator, msg.payload);
         defer allocator.free(payload);
@@ -158,6 +172,7 @@ const Fixture = struct {
             &self.init_static,
             self.resp_static.public,
             &ephemeral,
+            &@splat(ephemeral_seed),
             prologue,
         );
     }
@@ -167,6 +182,7 @@ const Fixture = struct {
         return noise.HandshakeState.initResponder(
             &self.resp_static,
             &ephemeral,
+            &@splat(ephemeral_seed),
             prologue,
         );
     }
@@ -176,8 +192,8 @@ test "a prologue mismatch diverges the transcript and refuses the first payload"
     const fixture = Fixture.make();
     var dialer = fixture.initiator(0x31, "noise-tcp\x00abc");
     var answerer = fixture.responder(0x41, "noise-tcp\x00abd");
-    var msg: [256]u8 = undefined;
-    var payload: [256]u8 = undefined;
+    var msg: [2048]u8 = undefined;
+    var payload: [2048]u8 = undefined;
     const written = try dialer.writeMessage("hello", &msg);
     try std.testing.expectError(
         noise.NoiseError.DecryptFailed,
@@ -191,9 +207,9 @@ test "a tampered third message is refused" {
     const fixture = Fixture.make();
     var dialer = fixture.initiator(0x31, "p");
     var answerer = fixture.responder(0x41, "p");
-    var a_to_b: [256]u8 = undefined;
-    var b_to_a: [256]u8 = undefined;
-    var scratch: [256]u8 = undefined;
+    var a_to_b: [2048]u8 = undefined;
+    var b_to_a: [2048]u8 = undefined;
+    var scratch: [2048]u8 = undefined;
 
     const msg1 = try dialer.writeMessage("", &a_to_b);
     _ = try answerer.readMessage(msg1, &scratch);
@@ -202,7 +218,7 @@ test "a tampered third message is refused" {
     const msg3 = try dialer.writeMessage("", &a_to_b);
 
     // Flip one bit inside the sealed static; the responder must refuse.
-    var forged: [256]u8 = undefined;
+    var forged: [2048]u8 = undefined;
     @memcpy(forged[0..msg3.len], msg3);
     forged[3] ^= 0x01;
     try std.testing.expectError(
@@ -217,10 +233,10 @@ test "a recorded third message replayed at a fresh responder is refused" {
     const fixture = Fixture.make();
     var dialer = fixture.initiator(0x31, "p");
     var answerer = fixture.responder(0x41, "p");
-    var msg1_buf: [256]u8 = undefined;
-    var msg3_buf: [256]u8 = undefined;
-    var b_to_a: [256]u8 = undefined;
-    var scratch: [256]u8 = undefined;
+    var msg1_buf: [2048]u8 = undefined;
+    var msg3_buf: [2048]u8 = undefined;
+    var b_to_a: [2048]u8 = undefined;
+    var scratch: [2048]u8 = undefined;
 
     const msg1 = try dialer.writeMessage("", &msg1_buf);
     _ = try answerer.readMessage(msg1, &scratch);
@@ -232,7 +248,7 @@ test "a recorded third message replayed at a fresh responder is refused" {
     // so the recorded closer does not match any key it derived.
     var replay_target = fixture.responder(0x42, "p");
     _ = try replay_target.readMessage(msg1, &scratch);
-    var replay_msg2: [256]u8 = undefined;
+    var replay_msg2: [2048]u8 = undefined;
     _ = try replay_target.writeMessage("", &replay_msg2);
     try std.testing.expectError(
         noise.NoiseError.DecryptFailed,
@@ -251,6 +267,11 @@ test "truncated and oversized handshake messages are refused by shape" {
         noise.NoiseError.MessageTooShort,
         answerer.readMessage(scratch[0..31], scratch[256..]),
     );
+    // A first message of the X25519-only suite, 48 bytes with no payload.
+    try std.testing.expectError(
+        noise.NoiseError.MessageTooShort,
+        answerer.readMessage(scratch[0..48], scratch[256..]),
+    );
     try std.testing.expectError(
         noise.NoiseError.PayloadTooLong,
         answerer.readMessage(scratch[0 .. noise.max_message_bytes + 1], scratch[0..0]),
@@ -264,7 +285,7 @@ test "a short handshake output buffer leaves the transcript retryable" {
     defer dialer.deinit();
     var answerer = fixture.responder(0x41, "p");
     defer answerer.deinit();
-    var wire: [256]u8 = undefined;
+    var wire: [2048]u8 = undefined;
     const msg1 = try dialer.writeMessage("identity payload", &wire);
     try std.testing.expectError(
         noise.NoiseError.BufferTooSmall,
@@ -275,10 +296,103 @@ test "a short handshake output buffer leaves the transcript retryable" {
     try std.testing.expectEqualStrings("identity payload", opened);
 }
 
+test "a non-canonical ML-KEM key is refused" {
+    const allocator = std.testing.allocator;
+    const parsed = try std.json.parseFromSlice(Vector, allocator, vector_json, .{});
+    defer parsed.deinit();
+    const vec = parsed.value;
+    const resp_static = crypto.X25519KeyMaterial.fromSecret(try hex32(vec.resp_static));
+    const resp_ephemeral = crypto.X25519KeyMaterial.fromSecret(try hex32(vec.resp_ephemeral));
+    const resp_kem_seed = try kemSeed(vec.resp_kem_seed);
+    const prologue = try hexAlloc(allocator, vec.resp_prologue);
+    defer allocator.free(prologue);
+    const message = try hexAlloc(allocator, vec.noncanonical_message_one);
+    defer allocator.free(message);
+
+    var answerer = noise.HandshakeState.initResponder(&resp_static, &resp_ephemeral, &resp_kem_seed, prologue);
+    defer answerer.deinit();
+    var scratch: [2048]u8 = undefined;
+    try std.testing.expectError(
+        noise.NoiseError.KemKeyNonCanonical,
+        answerer.readMessage(message, &scratch),
+    );
+}
+
+test "a damaged ML-KEM key or reply is refused" {
+    const fixture = Fixture.make();
+    var msg1_buf: [2048]u8 = undefined;
+    var msg2_buf: [2048]u8 = undefined;
+    var scratch: [2048]u8 = undefined;
+    const first_kem_byte = noise.key_bytes;
+    const kem_end = noise.key_bytes + noise.kem_public_bytes + noise.tag_bytes;
+
+    // One handshake up to message two. Each damaged byte is then tried on a
+    // copy of the state that would read it, so a byte costs one key
+    // agreement and one decryption, never a key generation.
+    var dialer = fixture.initiator(0x31, "p");
+    defer dialer.deinit();
+    const msg1 = try dialer.writeMessage("", &msg1_buf);
+    var fresh_answerer = fixture.responder(0x41, "p");
+    defer fresh_answerer.deinit();
+    var answerer = fresh_answerer;
+    defer answerer.deinit();
+    _ = try answerer.readMessage(msg1, &scratch);
+    const msg2 = try answerer.writeMessage("", &msg2_buf);
+
+    var offset: usize = first_kem_byte;
+    while (offset < kem_end) : (offset += 1) {
+        var reads_one = fresh_answerer;
+        defer reads_one.deinit();
+        msg1[offset] ^= 0x01;
+        try std.testing.expectError(noise.NoiseError.DecryptFailed, reads_one.readMessage(msg1, &scratch));
+        msg1[offset] ^= 0x01;
+
+        var reads_two = dialer;
+        defer reads_two.deinit();
+        msg2[offset] ^= 0x01;
+        try std.testing.expectError(noise.NoiseError.DecryptFailed, reads_two.readMessage(msg2, &scratch));
+        msg2[offset] ^= 0x01;
+    }
+
+    // Undamaged, the same two states finish the handshake.
+    _ = try dialer.readMessage(msg2, &scratch);
+}
+
+test "handshake secrets are wiped at split and at deinit" {
+    const fixture = Fixture.make();
+    var dialer = fixture.initiator(0x31, "p");
+    var answerer = fixture.responder(0x41, "p");
+    var abandoned = fixture.responder(0x43, "p");
+    var a_to_b: [2048]u8 = undefined;
+    var b_to_a: [2048]u8 = undefined;
+    var scratch: [2048]u8 = undefined;
+
+    const msg1 = try dialer.writeMessage("", &a_to_b);
+    _ = try abandoned.readMessage(msg1, &scratch);
+    try std.testing.expect(!std.mem.allEqual(u8, &abandoned.re1, 0));
+    abandoned.deinit();
+    try std.testing.expect(std.mem.allEqual(u8, &abandoned.kem_seed, 0));
+    try std.testing.expect(std.mem.allEqual(u8, &abandoned.re1, 0));
+
+    _ = try answerer.readMessage(msg1, &scratch);
+    _ = try dialer.readMessage(try answerer.writeMessage("", &b_to_a), &scratch);
+    _ = try answerer.readMessage(try dialer.writeMessage("", &a_to_b), &scratch);
+    var dialer_keys = try dialer.split();
+    var answerer_keys = try answerer.split();
+    for ([_]*const noise.HandshakeState{ &dialer, &answerer }) |state| {
+        try std.testing.expect(std.mem.allEqual(u8, &state.kem_seed, 0));
+        try std.testing.expect(std.mem.allEqual(u8, &state.re1, 0));
+    }
+    dialer_keys.send.deinit();
+    dialer_keys.recv.deinit();
+    answerer_keys.send.deinit();
+    answerer_keys.recv.deinit();
+}
+
 test "split before the third message is refused" {
     const fixture = Fixture.make();
     var dialer = fixture.initiator(0x31, "p");
-    var msg: [256]u8 = undefined;
+    var msg: [2048]u8 = undefined;
     _ = try dialer.writeMessage("", &msg);
     try std.testing.expectError(noise.NoiseError.HandshakeNotComplete, dialer.split());
     dialer.deinit();
@@ -391,17 +505,19 @@ test "a full handshake through converted durable keys settles both ways" {
         &dialer_static,
         answerer_point,
         &dialer_ephemeral,
+        &@splat(0x52),
         "noise-tcp\x00designator",
     );
     var answerer = noise.HandshakeState.initResponder(
         &answerer_static,
         &answerer_ephemeral,
+        &@splat(0x62),
         "noise-tcp\x00designator",
     );
 
-    var a_to_b: [256]u8 = undefined;
-    var b_to_a: [256]u8 = undefined;
-    var scratch: [256]u8 = undefined;
+    var a_to_b: [2048]u8 = undefined;
+    var b_to_a: [2048]u8 = undefined;
+    var scratch: [2048]u8 = undefined;
 
     // The third payload carries the dialer's Ed25519 key, the wire shape the
     // sealed channel uses to recover the designator the X25519 point cannot

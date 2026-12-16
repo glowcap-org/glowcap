@@ -324,6 +324,7 @@ test "sealed channel: an Ed25519 sign-bit alias cannot claim the initiator stati
         &initiator_static,
         responder_static.public,
         &initiator_ephemeral,
+        &@splat(0x5a),
         prologue,
     );
     defer other_hs.deinit();
@@ -331,11 +332,12 @@ test "sealed channel: an Ed25519 sign-bit alias cannot claim the initiator stati
         std.testing.allocator,
         &responder_identity,
         @as([32]u8, @splat(0x70)),
+        @splat(0xb0),
         noise_tcp,
     );
     defer responder.deinit(allocator);
 
-    var wire: [glowcap.foundation.sealed.msg3_wire_bytes]u8 = undefined;
+    var wire: [glowcap.foundation.sealed.msg2_wire_bytes]u8 = undefined;
     var payload: [crypto.peer_key_bytes + crypto.signature_bytes]u8 = undefined;
     const msg1 = try other_hs.writeMessage(&.{}, &wire);
     const first = try responder.ingest(allocator, msg1);
@@ -391,6 +393,7 @@ test "sealed channel: a frame larger than one record spans records intact" {
         &secret_a,
         secret_b.publicKey(),
         @as([32]u8, @splat(0x73)),
+        @splat(0x70),
         noise_tcp,
     );
     defer initiator.deinit(allocator);
@@ -398,6 +401,7 @@ test "sealed channel: a frame larger than one record spans records intact" {
         std.testing.allocator,
         &secret_b,
         @as([32]u8, @splat(0x74)),
+        @splat(0xb1),
         noise_tcp,
     );
     defer responder.deinit(allocator);
@@ -494,6 +498,7 @@ test "sealed channel: a split handshake retains only the consumed prefix" {
         std.testing.allocator,
         &identity,
         @as([32]u8, @splat(0x76)),
+        @splat(0xb2),
         noise_tcp,
     );
     defer channel.deinit(allocator);

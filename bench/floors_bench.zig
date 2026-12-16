@@ -67,7 +67,7 @@ fn floorEd25519(io: std.Io, iterations: usize) !void {
     report("ed25519_verify", nowNs(io) - verify_start, iterations);
 }
 
-/// One full XK handshake: three messages written and read in this process,
+/// One full hybrid XK handshake: three messages written and read in this process,
 /// then `split` on both sides. Each iteration derives fresh ephemerals from
 /// a seeded generator, so the row includes the two public-key derivations
 /// a real dial and accept pay.
@@ -81,9 +81,9 @@ fn floorNoiseHandshake(io: std.Io, iterations: usize) !void {
 
     var prng = std.Random.DefaultPrng.init(0x515EEDED);
     const random = prng.random();
-    var a_to_b: [256]u8 = undefined;
-    var b_to_a: [256]u8 = undefined;
-    var scratch: [256]u8 = undefined;
+    var a_to_b: [2048]u8 = undefined;
+    var b_to_a: [2048]u8 = undefined;
+    var scratch: [2048]u8 = undefined;
     var checksum: u8 = 0;
 
     const start = nowNs(io);
@@ -92,11 +92,15 @@ fn floorNoiseHandshake(io: std.Io, iterations: usize) !void {
         var answerer_seed: [32]u8 = undefined;
         random.bytes(&dialer_seed);
         random.bytes(&answerer_seed);
+        var dialer_kem_seed: [noise.kem_seed_bytes]u8 = undefined;
+        var answerer_kem_seed: [noise.kem_seed_bytes]u8 = undefined;
+        random.bytes(&dialer_kem_seed);
+        random.bytes(&answerer_kem_seed);
         const dialer_ephemeral = crypto.X25519KeyMaterial.fromSecret(dialer_seed);
         const answerer_ephemeral = crypto.X25519KeyMaterial.fromSecret(answerer_seed);
 
-        var dialer = noise.HandshakeState.initInitiator(&dialer_static, answerer_point, &dialer_ephemeral, prologue);
-        var answerer = noise.HandshakeState.initResponder(&answerer_static, &answerer_ephemeral, prologue);
+        var dialer = noise.HandshakeState.initInitiator(&dialer_static, answerer_point, &dialer_ephemeral, &dialer_kem_seed, prologue);
+        var answerer = noise.HandshakeState.initResponder(&answerer_static, &answerer_ephemeral, &answerer_kem_seed, prologue);
         _ = try answerer.readMessage(try dialer.writeMessage("", &a_to_b), &scratch);
         _ = try dialer.readMessage(try answerer.writeMessage("", &b_to_a), &scratch);
         const identity_payload = try answerer.readMessage(try dialer.writeMessage(dialer_key.asBytes(), &a_to_b), &scratch);

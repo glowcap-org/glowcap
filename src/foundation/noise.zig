@@ -1,6 +1,6 @@
-//! The `Noise_XK_25519_ChaChaPoly_BLAKE2s` state machine ADR-0041's sealed
-//! channel speaks: handshake, transport ciphers, and the sealed-record
-//! framing, over caller buffers.
+//! The `Noise_XKhfs_25519+MLKEM1024_ChaChaPoly_BLAKE2s` state machine the
+//! sealed channel of ADR-0041 and ADR-0081 speaks: handshake, transport
+//! ciphers, and the sealed-record framing, over caller buffers.
 //!
 //! It is the one Noise pattern the design needs, written out directly rather
 //! than behind a generic pattern table. `XK` fits because a key designator
@@ -9,10 +9,19 @@
 //! ephemeral-derived keys, so a recorded transcript plus a later key compromise
 //! reveals nothing about who dialed.
 //!
+//! The hybrid forward secrecy tokens add ML-KEM-1024 to it. `e1` carries the
+//! dialer's fresh ML-KEM public key in message one, and `ekem1` carries the
+//! answerer's ciphertext in message two, each sealed under the handshake
+//! cipher. The shared secret is mixed into the chaining key between `ee` and
+//! `se`, so the transport keys need X25519 and ML-KEM-1024 broken together.
+//! The messages are 1,632, 1,728, and 160 bytes before their payloads, where
+//! the sealed channel's identity proofs ride in the last two.
+//!
 //! Like the rest of `foundation`, it is pure math: no allocation, no I/O, no
 //! entropy. An ephemeral key is built from a 32-byte seed the caller supplies,
 //! the same door the published test vectors inject through, and it builds for
-//! `wasm32` as-is. Key conversion from durable Ed25519 identities lives in
+//! `wasm32` as-is. The ML-KEM key pair and encapsulation come from a 64-byte
+//! seed the same way. Key conversion from durable Ed25519 identities lives in
 //! `crypto.zig`. Everything here works in raw X25519 material.
 //!
 //! Callers are `foundation.sealed.SealedChannel` (the composition the
@@ -28,10 +37,23 @@ const Hmac = std.crypto.auth.hmac.Hmac(Blake2s);
 const Hkdf = std.crypto.kdf.hkdf.Hkdf(Hmac);
 const Aead = std.crypto.aead.chacha_poly.ChaCha20Poly1305;
 const X25519 = std.crypto.dh.X25519;
+const MlKem = std.crypto.kem.ml_kem.MLKem1024;
 
 /// The protocol name the symmetric state is seeded with, exactly as the Noise
 /// specification spells it.
-pub const protocol_name = "Noise_XK_25519_ChaChaPoly_BLAKE2s";
+pub const protocol_name = "Noise_XKhfs_25519+MLKEM1024_ChaChaPoly_BLAKE2s";
+
+/// Width in bytes of an encoded ML-KEM-1024 public key.
+pub const kem_public_bytes: usize = MlKem.PublicKey.encoded_length;
+
+/// Width in bytes of an ML-KEM-1024 ciphertext.
+pub const kem_ciphertext_bytes: usize = MlKem.ciphertext_length;
+
+/// Width in bytes of the seed one side's ML-KEM randomness comes from.
+pub const kem_seed_bytes: usize = MlKem.seed_length;
+
+/// How much of that seed an encapsulation uses.
+pub const kem_encaps_seed_bytes: usize = MlKem.encaps_seed_length;
 
 /// Width in bytes of an X25519 key, a chaining key, and a BLAKE2s digest.
 pub const key_bytes: usize = 32;
@@ -69,6 +91,8 @@ pub const NoiseError = error{
     IdentityElement,
     /// `split` was asked for transport ciphers before the third message.
     HandshakeNotComplete,
+    /// The peer's ML-KEM public key is not in its one valid encoding.
+    KemKeyNonCanonical,
 };
 
 /// One direction's transport cipher after `split`, and the payload cipher
@@ -198,6 +222,12 @@ pub const HandshakeState = struct {
     /// for the initiator, learned inside message three by the responder.
     rs: ?[key_bytes]u8,
     re: ?[key_bytes]u8,
+    /// Dialer: the seed its ML-KEM key pair is rebuilt from. Answerer: the
+    /// first `kem_encaps_seed_bytes` are its encapsulation randomness.
+    kem_seed: [kem_seed_bytes]u8,
+    /// The dialer's ML-KEM public key, held by the answerer from message one
+    /// until it writes message two. Unused by the dialer.
+    re1: [kem_public_bytes]u8,
 
     /// Where the handshake stands: the next message to write or read, or
     /// that nothing is left to derive from.
@@ -238,26 +268,32 @@ pub const HandshakeState = struct {
         }
     };
 
-    /// Message sizes: `e` in the clear, then the payload sealed.
-    pub const msg1_overhead: usize = key_bytes + tag_bytes;
-    /// Same layout as message one.
-    pub const msg2_overhead: usize = key_bytes + tag_bytes;
+    /// `e` in the clear, the ML-KEM public key sealed, then the payload
+    /// sealed.
+    pub const msg1_overhead: usize = key_bytes + kem_public_bytes + tag_bytes + tag_bytes;
+    /// `e` in the clear, the ML-KEM ciphertext sealed, then the payload
+    /// sealed.
+    pub const msg2_overhead: usize = key_bytes + kem_ciphertext_bytes + tag_bytes + tag_bytes;
+    /// Where the sealed ML-KEM field of message one or two ends.
+    const kem_field_end: usize = key_bytes + kem_public_bytes + tag_bytes;
     /// The initiator's static sealed (key plus tag), then the payload sealed.
     pub const msg3_overhead: usize = key_bytes + tag_bytes + tag_bytes;
 
     /// Start the dialing side. `local_static` is this peer's converted durable
     /// key, `remote_static` the responder's X25519 public derived from the
     /// designator being dialed, `ephemeral` a fresh pair from caller entropy,
-    /// and `prologue` the transport-and-designator binding both sides compute.
+    /// `kem_seed` fresh secret bytes for the ML-KEM key pair, and `prologue`
+    /// the transport-and-designator binding both sides compute.
     /// A transcript replayed against a different transport or identity
     /// diverges from the first hash.
     pub fn initInitiator(
         local_static: *const KeyPair,
         remote_static: [key_bytes]u8,
         ephemeral: *const KeyPair,
+        kem_seed: *const [kem_seed_bytes]u8,
         prologue: []const u8,
     ) HandshakeState {
-        var state = base(.initiator, local_static, ephemeral, prologue);
+        var state = base(.initiator, local_static, ephemeral, kem_seed, prologue);
         state.rs = remote_static;
         // XK pre-message: the responder's static is mixed into the transcript
         // before any message, and that mix pins the handshake to the key the
@@ -272,14 +308,21 @@ pub const HandshakeState = struct {
     pub fn initResponder(
         local_static: *const KeyPair,
         ephemeral: *const KeyPair,
+        kem_seed: *const [kem_seed_bytes]u8,
         prologue: []const u8,
     ) HandshakeState {
-        var state = base(.responder, local_static, ephemeral, prologue);
+        var state = base(.responder, local_static, ephemeral, kem_seed, prologue);
         state.mixHash(&local_static.public);
         return state;
     }
 
-    fn base(role: Role, local_static: *const KeyPair, ephemeral: *const KeyPair, prologue: []const u8) HandshakeState {
+    fn base(
+        role: Role,
+        local_static: *const KeyPair,
+        ephemeral: *const KeyPair,
+        kem_seed: *const [kem_seed_bytes]u8,
+        prologue: []const u8,
+    ) HandshakeState {
         var state = HandshakeState{
             .ck = undefined,
             .h = undefined,
@@ -290,6 +333,8 @@ pub const HandshakeState = struct {
             .e = ephemeral.*,
             .rs = null,
             .re = null,
+            .kem_seed = kem_seed.*,
+            .re1 = @splat(0),
         };
         // The protocol name is longer than one digest, so the specification
         // hashes it; ck starts equal to h.
@@ -319,18 +364,27 @@ pub const HandshakeState = struct {
         var cursor: usize = 0;
         switch (self.stage) {
             .message_one => {
-                // -> e, es
+                // -> e, es, e1
                 out[0..key_bytes].* = self.e.public;
                 self.mixHash(&self.e.public);
-                cursor = key_bytes;
                 try self.mixKeyDh(&self.e, self.rs.?);
+                var pair = self.kemPair();
+                defer std.crypto.secureZero(u8, std.mem.asBytes(&pair));
+                _ = try self.encryptAndHash(&pair.public_key.toBytes(), out[key_bytes..kem_field_end]);
+                cursor = kem_field_end;
             },
             .message_two => {
-                // <- e, ee
+                // <- e, ee, ekem1
                 out[0..key_bytes].* = self.e.public;
                 self.mixHash(&self.e.public);
-                cursor = key_bytes;
                 try self.mixKeyDh(&self.e, self.re.?);
+                const public = MlKem.PublicKey.fromBytes(&self.re1) catch
+                    return NoiseError.KemKeyNonCanonical;
+                var secret = public.encapsDeterministic(self.kem_seed[0..kem_encaps_seed_bytes]);
+                defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
+                _ = try self.encryptAndHash(&secret.ciphertext, out[key_bytes..kem_field_end]);
+                self.mixKey(&secret.shared_secret);
+                cursor = kem_field_end;
             },
             .message_three => {
                 // -> s, se
@@ -363,15 +417,26 @@ pub const HandshakeState = struct {
                 const re = message[0..key_bytes].*;
                 self.re = re;
                 self.mixHash(&re);
-                cursor = key_bytes;
                 try self.mixKeyDh(&self.s, re);
+                _ = try self.decryptAndHash(message[key_bytes..kem_field_end], &self.re1);
+                _ = MlKem.PublicKey.fromBytes(&self.re1) catch
+                    return NoiseError.KemKeyNonCanonical;
+                cursor = kem_field_end;
             },
             .message_two => {
                 const re = message[0..key_bytes].*;
                 self.re = re;
                 self.mixHash(&re);
-                cursor = key_bytes;
                 try self.mixKeyDh(&self.e, re);
+                var ciphertext: [kem_ciphertext_bytes]u8 = undefined;
+                _ = try self.decryptAndHash(message[key_bytes..kem_field_end], &ciphertext);
+                var pair = self.kemPair();
+                defer std.crypto.secureZero(u8, std.mem.asBytes(&pair));
+                var shared = pair.secret_key.decaps(&ciphertext) catch |err| switch (err) {};
+                defer std.crypto.secureZero(u8, &shared);
+                self.mixKey(&shared);
+                std.crypto.secureZero(u8, &self.kem_seed);
+                cursor = kem_field_end;
             },
             .message_three => {
                 var rs: [key_bytes]u8 = undefined;
@@ -433,6 +498,7 @@ pub const HandshakeState = struct {
         std.crypto.secureZero(u8, &self.ck);
         std.crypto.secureZero(u8, &self.e.secret);
         std.crypto.secureZero(u8, &self.s.secret);
+        self.wipeKem();
         if (self.cipher) |*cipher| cipher.deinit();
 
         return switch (self.role) {
@@ -455,8 +521,20 @@ pub const HandshakeState = struct {
         std.crypto.secureZero(u8, &self.h);
         std.crypto.secureZero(u8, &self.e.secret);
         std.crypto.secureZero(u8, &self.s.secret);
+        self.wipeKem();
         if (self.cipher) |*cipher| cipher.deinit();
         self.stage = .retired;
+    }
+
+    fn wipeKem(self: *HandshakeState) void {
+        std.crypto.secureZero(u8, &self.kem_seed);
+        std.crypto.secureZero(u8, &self.re1);
+    }
+
+    /// The dialer's ML-KEM key pair, rebuilt from its seed for message one
+    /// and again to open message two. The caller wipes it.
+    fn kemPair(self: *const HandshakeState) MlKem.KeyPair {
+        return MlKem.KeyPair.generateDeterministic(self.kem_seed) catch |err| switch (err) {};
     }
 
     fn mixHash(self: *HandshakeState, data: []const u8) void {

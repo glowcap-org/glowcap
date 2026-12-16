@@ -295,7 +295,7 @@ traffic and waits for a way to break them.
 
 | Transport | What it reads from a recording | Can it pose as a peer | Who owns the fix |
 | --- | --- | --- | --- |
-| `noise-tcp`, `noise-relay` | Every frame, because the handshake agrees on keys with X25519 alone | Yes, by forging the Ed25519 identity proof | glowcap ([ADR-0081](decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)) |
+| `noise-tcp`, `noise-relay` | Nothing, unless it also breaks ML-KEM-1024 | Yes, by forging the Ed25519 identity proof | glowcap ([ADR-0081](decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)) |
 | iroh | Nothing between two glowcap peers, unless it also breaks ML-KEM-768. Every frame when the other end offers elliptic curves alone | Yes, a peer's id is an Ed25519 key | iroh, and glowcap for turning on what iroh offers |
 | WebRTC | Every frame, if the key agreement the two ends chose is elliptic-curve alone | Yes, if the certificate that signaling vouched for is an elliptic-curve key | the WebRTC implementation at each end |
 | onion | Every frame, if Tor's circuit key agreement is elliptic-curve alone | Yes, an onion address is an Ed25519 key | Tor |

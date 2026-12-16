@@ -116,7 +116,8 @@ async fn finishing_preserves_a_new_sealed_channel_failure() {
 			})
 			.await;
 			// An all-zero responder handshake has an invalid identity element.
-			let refusal = crate::pump::feed(&shared, &[0; 144]).await.unwrap_err();
+			// 1,728 bytes is one whole second handshake message.
+			let refusal = crate::pump::feed(&shared, &[0; 1728]).await.unwrap_err();
 			assert_eq!(refusal.code(), sys::ERR_CLOSED);
 			assert!(refusal.to_string().contains("IdentityElement"));
 			assert_eq!(closing.await.unwrap_err(), refusal);
