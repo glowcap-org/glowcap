@@ -105,8 +105,12 @@ impl<'a> Post<'a> {
 		// A name the room already answered for makes no second line. The
 		// first line's capability and notification are the answer again.
 		if let Some((caller, operation)) = correlation
-			&& let Some((line, effects)) = state.rooms.repeated(self.room, self.membership, caller, operation)
+			&& let Some(repeated) = state
+				.rooms
+				.repeated(self.room, self.membership, caller, operation, text)
 		{
+			let (line, effects) =
+				repeated.map_err(|_| "this operation already named a message with other words".to_string())?;
 			key.set(Some(line));
 			let actor = self
 				.session

@@ -73,6 +73,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		});
 		let blobs: Vec<_> = change.files.iter().map(|file| file.blob()).collect();
 		let kept = line.kept;
+		if line.named.is_some() && line.posted.is_none() && line.shown.text != shown.text {
+			line.posted = Some(line.shown.text.as_str().into());
+		}
 		line.shown = shown.clone();
 		let mut effects = Effects::default();
 		let mut mutation = super::Mutation::default();

@@ -35,7 +35,7 @@ pub use super::{Refusal, Release};
 pub use entrance::{Bootstrap, Entrance, Fresh, Gate, Open, Opening};
 pub use notice::{Blob, Effects, Mutation, Notice, Tell};
 pub use publications::ThreadPublication;
-pub use receipts::Delivery;
+pub use receipts::{Delivery, Differs};
 pub use seating::Subscribed;
 pub use state::{InvitationKey, LineKey, MembershipKey, RoomKey, UploadKey};
 

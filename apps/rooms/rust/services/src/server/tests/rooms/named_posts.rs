@@ -73,6 +73,15 @@ async fn a_post_sent_again_under_its_name_is_answered_with_the_first_line() {
 			"the sender is told its line again"
 		);
 		assert_eq!(*bob_told.borrow(), bob_before + 1, "nobody else hears a second line");
+		// Other words under the name are refused, and nobody hears a line.
+		let args = ["goodbye".into(), Selection::default().encode().into(), "send-1".into()];
+		let refused = client.session().send(&alice, correlation::POST, &args).await;
+		let refused = refused.expect_err("other words under a held name").to_string();
+		assert!(
+			refused.contains("already named a message with other words"),
+			"{refused}"
+		);
+		assert_eq!(*bob_told.borrow(), bob_before + 1);
 		// Another name is another line.
 		let (second, _) = post("hello", "send-2").await;
 		assert_ne!(second, first);

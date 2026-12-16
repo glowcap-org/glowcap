@@ -274,6 +274,9 @@ pub(super) struct Line {
 	/// The operation name its post gave, which `Rooms::named` holds for as
 	/// long as this row stands.
 	pub named: Option<alloc::boxed::Box<str>>,
+	/// The words a named line was posted with, kept once an edit changed
+	/// them, so a repeat is still compared with what its post carried.
+	pub posted: Option<alloc::boxed::Box<str>>,
 }
 
 pub(super) struct Upload<C> {

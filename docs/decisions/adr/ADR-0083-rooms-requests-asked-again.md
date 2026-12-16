@@ -33,20 +33,19 @@ repeat. Neither rule changes a wire shape or a stored record.
   operation name. The room keeps that name with the line it made, under the
   line's author. A post from that author under that name makes no second
   line. The room answers with the first line's number and capability, and it
-  tells the sender alone about the line again, as the line reads now.
+  tells the sender alone about the line again, as the line reads now. A
+  repeat carries the words its post carried. Other words under a held name
+  are refused, because answering them with the first line would drop them.
 - **An invitation admits a seat once.** A seat remembers the invitation that
   admitted it. Its connection joining again through that invitation passes
   the spent gate and takes no second admission.
 - **A leave is by reference.** A session that must leave a seat it never saw
   joins again and leaves the seat it is given. An entrance has no leave of
   its own.
-- **Unknown is a step while the room can still tell.** A session that lost an
-  answer sends the same request again and reports the room's answer. It does
-  so only where the room would know the name: the same author, and a room
-  that has not forgotten. Anywhere else the outcome stays unknown and the
-  person decides, because asking again there could make a second line.
-- **The words stay with their change.** A line that was not sent keeps its
-  words and offers to send them again under the same name.
+- **The person sends again.** A message whose answer was lost keeps its
+  words and offers to send them again under the same name. Nothing is sent
+  again on its own, because the room can forget a name and only the person
+  can weigh a second line against a missing one.
 
 ### Who is answered
 
@@ -68,15 +67,20 @@ post under the name is then a new line:
 
 A name belongs to the first line it named. A line has one name.
 
-A session must be able to tell these cases apart before it asks again. A
-server restart is the common cause of a lost answer, and it is also when the
-room forgets.
+A message sent again after the room forgot its name is a second line if the
+first one landed. A server restart is the common cause of a lost answer, and
+it is also when the room forgets. The room keeps no lines across a restart,
+so the two copies can meet only in an archive a member kept.
 
 ## Alternatives and consequences
 
-- **Report the unknown outcome and let the person choose.** Each surface that
+- **Leave the outcome unknown with no way to send again.** Each surface that
   holds a change then decides a verdict, matches the room's later copy to the
   person's words, and guards a second send. The cases grow with the surfaces.
+- **Have the session send again on its own.** The session would first have
+  to learn whether the room still holds the name, which the room would have
+  to report on every seat. A person is present for a message, and one press
+  costs less than that report.
 - **Deduplicate in the session alone.** The session cannot see a change the
   room made after the link dropped, which is the case that matters.
 - **A token on each join.** The room already seats one connection once per
