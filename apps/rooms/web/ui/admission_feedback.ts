@@ -11,6 +11,9 @@ export interface ActionRefusal {
 	readonly text: string;
 	readonly failure: RoomsError;
 	readonly target?: { directory: string; room: string };
+	/** The send whose words came back with this refusal, which says all
+	 * there is to say of them while it stands. */
+	readonly operation?: string;
 	readonly until: number | null;
 }
 
@@ -27,7 +30,7 @@ export function rememberRefusal(
 	projection: PageProjection,
 	action: string,
 	error: unknown,
-	target?: ActionRefusal["target"],
+	{ target, operation }: Pick<ActionRefusal, "target" | "operation"> = {},
 ): boolean {
 	const typed = admissionRefusal(error);
 	if (typed == null) return false;
@@ -41,6 +44,7 @@ export function rememberRefusal(
 		text: delay == null ? refusalText(error) : refusalBesideCountdown(error),
 		failure: typed,
 		target,
+		operation,
 		until: delay == null ? null : performance.now() + delay,
 	});
 	projection.set({ actionRefusals: next });
@@ -66,8 +70,7 @@ export function rememberJoinRefusal(
 	const typed = roomsErrorIn(error);
 	const keys = joinRefusalKeys(directory, room);
 	return rememberRefusal(projection, typed?.retryScope === "room-join" ? keys[1] : keys[0], error, {
-		directory,
-		room,
+		target: { directory, room },
 	});
 }
 export function activeRefusal(

@@ -10,7 +10,7 @@
 // the edit ends.
 import { useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
-import type { Mark, RestoreMarks } from "../session/managed/restore_marks.ts";
+import type { Mark, Placed, RestoreMarks } from "../session/managed/restore_marks.ts";
 import type { Draft } from "../store/projection.ts";
 import { Said } from "../Said.tsx";
 import { IconButton } from "../IconButton.tsx";
@@ -22,7 +22,8 @@ import {
 	returnedFilesClose,
 } from "../../../lib/text/controls.ts";
 
-type Shown = Pick<Draft, "text" | "changing" | "returned">;
+/** What a message box shows of its draft. */
+export type Shown = Pick<Draft, "text" | "changing" | "returned">;
 
 /** What the notice line says, and the changes whose files it says did not
  * come back (`lost`), which closing it answers. */
@@ -33,19 +34,23 @@ export interface ReturnedRead {
 
 /** What the notice line says of `marks`, the words given back into the draft
  * `id`, which `draft` shows, or null when it says nothing. While the box holds
- * an edit, the session keeps the message it set aside as `saved`. */
+ * an edit, the session keeps the message it set aside as `saved`. The words
+ * and files the send `reported` gave back go unsaid. */
 export function readReturned(
 	restore: Pick<RestoreMarks, "placed">,
 	id: string,
 	marks: readonly Mark[],
 	draft: Shown,
 	saved = draft.text,
+	reported?: string,
 ): ReturnedRead | null {
+	const unreported = ({ mark }: Placed) => mark.operation !== reported;
 	if (draft.changing != null) {
-		const aside = marks.length !== 0 && restore.placed(id, saved).some(({ mark }) => mark.length > 0);
+		const aside = marks.length !== 0 &&
+			restore.placed(id, saved).some((placed) => placed.mark.length > 0 && unreported(placed));
 		return aside ? { said: composerWordsAside, lost: [] } : null;
 	}
-	const placed = marks.length === 0 ? [] : restore.placed(id, draft.text);
+	const placed = marks.length === 0 ? [] : restore.placed(id, draft.text).filter(unreported);
 	const lost: string[] = [];
 	const changes = placed.flatMap(({ mark }): PlacedChange[] => {
 		const held = draft.returned?.find((files) => files.operation === mark.operation);
@@ -72,14 +77,15 @@ export function closeFilesNote(restore: Pick<RestoreMarks, "filesLeft">, id: str
 }
 
 /** The notice for the words given back into the draft the session keeps as
- * `id`, which `draft` shows. */
-export function ReturnedNotice({ id, draft }: { id: string | null; draft: Shown }) {
+ * `id`, which `draft` shows, but for those the send `reported` gave back with
+ * the refusal the box says of it. */
+export function ReturnedNotice({ id, draft, reported }: { id: string | null; draft: Shown; reported?: string }) {
 	const { drafts } = useManagedSession();
 	const { marks } = drafts;
 	const read = () => id == null ? undefined : marks.marks(id);
 	const held = useSyncExternalStore(marks.subscribe, read, read);
 	const saved = id == null || draft.changing == null ? draft.text : drafts.text(id);
-	const shown = id == null || held == null ? null : readReturned(marks, id, held, draft, saved);
+	const shown = id == null || held == null ? null : readReturned(marks, id, held, draft, saved, reported);
 	if (id == null || shown == null) return null;
 	return (
 		<div className="action-feedback returned-notice">

@@ -210,8 +210,14 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			lineLeft(row, cleared);
 		}
 		clearRefusal(projection, `send:${key}`);
-		const task = perform(row, thread, place, draft, plan, cleared).catch((error: unknown) => {
-			if (!rememberRefusal(projection, `send:${key}`, error)) throw error;
+		// A refusal of a send that named its change says all there is to say
+		// of the words that change gives back.
+		let operation: string | undefined;
+		const named = (id: string) => {
+			operation = id;
+		};
+		const task = perform(row, thread, place, draft, named, plan, cleared).catch((error: unknown) => {
+			if (!rememberRefusal(projection, `send:${key}`, error, { operation })) throw error;
 		}).finally(() => {
 			sending.delete(key);
 			// A line that neither landed nor came back has an outcome nobody
@@ -226,6 +232,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		thread: string | undefined,
 		place: LinePlace | undefined,
 		draft: Draft,
+		named: (operation: string) => void,
 		plan?: ComposerPlan,
 		cleared?: Draft,
 	): Promise<void> {
@@ -497,6 +504,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 					},
 					(operation) => {
 						sent = operation;
+						named(operation);
 						store.updateItem(projection, row.key, item.id, { operation });
 						// Its files stay with its change in this tab until it ends.
 						if (kept(row, thread)) {

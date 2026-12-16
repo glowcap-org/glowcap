@@ -1,4 +1,4 @@
-import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
+import { useActionCooldown } from "../ActionFeedback.tsx";
 // The band at the foot of the message column: what other members are typing,
 // the formatting hint, the emoji tray, and the field itself.
 //
@@ -43,7 +43,7 @@ import { ComposerEditContext } from "../composer/ComposerContext.tsx";
 import { SavedMentions } from "../composer/SavedMentions.tsx";
 import { ComposerStatus } from "../composer/status.tsx";
 import { DraftSync, useDraftFailure } from "../composer/DraftSync.tsx";
-import { ReturnedNotice } from "../composer/ReturnedNotice.tsx";
+import { SendFeedback } from "../composer/SendFeedback.tsx";
 import { markerFor, wrapSelection } from "../composer/keys.ts";
 import { useOpenModal } from "../modal.ts";
 import { ComposerTools } from "../composer/ComposerTools.tsx";
@@ -401,8 +401,7 @@ export function Composer(
 						failure={draftFailure}
 						files={draftFiles.length > 0}
 					/>
-					<ActionFeedback action={sendKey} />
-					<ReturnedNotice id={draftId} draft={{ text: draft, changing, returned }} />
+					<SendFeedback action={sendKey} id={draftId} draft={{ text: draft, changing, returned }} />
 					<div className="composer-input">
 						<textarea
 							id={id("line")}

@@ -15,6 +15,7 @@ import "./managed_composer/returned.ts";
 import "./managed_composer/returned_changes.ts";
 import "./managed_composer/returned_files.ts";
 import "./managed_composer/returned_caret.ts";
+import "./managed_composer/refused.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";
 
