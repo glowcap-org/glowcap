@@ -5,7 +5,7 @@
 //! the caller opens the byte channel, so it lives in `driver_core` under the
 //! I/O ban and reuses `model.transport.Known` for transport posture, the one
 //! TCP host:port admission `model.uri.connectHostPort`, and the one key
-//! designator predicate `foundation.crypto.PeerKey.fromDesignator`. Nothing
+//! designator predicate `crypto.PeerKey.fromDesignator`. Nothing
 //! here parses a URI or re-encodes those rules. It composes them. The Zig
 //! `tcp.DialResolver` / `iroh.DialResolver` call the same hostport / key
 //! helpers, so this is that path's byte-fed twin, not a second copy of its
@@ -24,11 +24,10 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const vocab = @import("vocab.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 pub const Error = error{
     /// The locator names a transport this single-path planner does not dial.

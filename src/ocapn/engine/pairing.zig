@@ -29,7 +29,7 @@ const model = @import("model");
 const session = @import("session");
 const engine = @import("mod.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const Peer = engine.Peer;
 
 /// Iteration cap for `shuttleUntilQuiescent`. A canonical handshake settles

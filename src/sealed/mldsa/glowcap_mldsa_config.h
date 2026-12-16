@@ -1,7 +1,7 @@
 /*
  * glowcap's build configuration for mldsa-native: ML-DSA-87 only, the three
  * deterministic entry points, portable C, and working memory taken from a
- * caller-owned block. `src/foundation/mldsa.zig` is the only caller and
+ * caller-owned block. `src/sealed/mldsa.zig` is the only caller and
  * declares the matching `Scratch` layout.
  */
 #ifndef GLOWCAP_MLDSA_CONFIG_H

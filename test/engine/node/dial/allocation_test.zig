@@ -5,7 +5,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 const engine = glowcap.ocapn.engine;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 const Node = engine.Node;
 const harness = @import("../harness.zig");

@@ -6,7 +6,7 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 
 const shared = @import("c_abi_shared");
@@ -27,20 +27,20 @@ pub fn glowcap_host_designator_from_seed(
     out_len: usize,
 ) callconv(.c) i32 {
     shared.lastErrorClear();
-    if (seed_len != foundation.crypto.seed_bytes) {
+    if (seed_len != crypto.seed_bytes) {
         shared.setLastError("host: designator_from_seed: seed_len must be 32", .{});
         return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     }
     const seed_bytes = shared.sliceFromC(seed, seed_len) catch |err| return shared.marshalErrorToCode(err);
     const out_buf = out orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    if (out_len < foundation.crypto.PeerKey.designator_len) {
+    if (out_len < crypto.PeerKey.designator_len) {
         shared.setLastError("host: designator_from_seed: out_len must be at least 64", .{});
         return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     }
-    var seed_arr: [foundation.crypto.seed_bytes]u8 = undefined;
+    var seed_arr: [crypto.seed_bytes]u8 = undefined;
     defer std.crypto.secureZero(u8, &seed_arr);
     @memcpy(&seed_arr, seed_bytes);
-    var secret = foundation.crypto.SecretKey.fromSeed(seed_arr);
+    var secret = crypto.SecretKey.fromSeed(seed_arr);
     defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
     const designator = secret.publicKey().toDesignator();
     @memcpy(out_buf[0..designator.len], &designator);

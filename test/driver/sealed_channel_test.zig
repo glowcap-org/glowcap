@@ -18,12 +18,12 @@ const promise_capture = @import("../support/capture.zig");
 const model = glowcap.ocapn.model;
 const actors = glowcap.actors;
 const driver = glowcap.driver;
-const crypto = glowcap.foundation.crypto;
-const noise = glowcap.foundation.noise;
+const crypto = glowcap.crypto;
+const noise = glowcap.sealed.noise;
 
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;
-const sealed = glowcap.foundation.sealed;
+const sealed = glowcap.sealed;
 const noise_tcp = model.transport.noise_tcp;
 
 const frame_cap = 4096;
@@ -328,7 +328,7 @@ test "sealed channel: an Ed25519 sign-bit alias cannot claim the initiator stati
         prologue,
     );
     defer other_hs.deinit();
-    var responder = try glowcap.foundation.sealed.SealedChannel.initResponder(
+    var responder = try glowcap.sealed.SealedChannel.initResponder(
         std.testing.allocator,
         &responder_identity,
         @as([32]u8, @splat(0x70)),
@@ -337,13 +337,13 @@ test "sealed channel: an Ed25519 sign-bit alias cannot claim the initiator stati
     );
     defer responder.deinit(allocator);
 
-    var wire: [glowcap.foundation.sealed.msg2_wire_bytes]u8 = undefined;
+    var wire: [glowcap.sealed.msg2_wire_bytes]u8 = undefined;
     var payload: [crypto.peer_key_bytes + crypto.signature_bytes]u8 = undefined;
     const msg1 = try other_hs.writeMessage(&.{}, &wire);
     const first = try responder.ingest(allocator, msg1);
     try std.testing.expectEqual(msg1.len, first.consumed);
     try std.testing.expectEqual(
-        glowcap.foundation.sealed.SealedChannel.Event.handshake,
+        glowcap.sealed.SealedChannel.Event.handshake,
         first.event,
     );
     var msg2_frame = (try responder.takeWire(allocator)) orelse return error.MissingMessageTwo;
@@ -506,7 +506,7 @@ test "sealed channel: a split handshake retains only the consumed prefix" {
     const partial = [_]u8{0};
     const step = try channel.ingest(allocator, &partial);
     try std.testing.expectEqual(@as(usize, 1), step.consumed);
-    try std.testing.expectEqual(glowcap.foundation.sealed.SealedChannel.Event.need_input, step.event);
+    try std.testing.expectEqual(glowcap.sealed.SealedChannel.Event.need_input, step.event);
     // Handshake staging is bounded by the fixed message expected;
     // arbitrary caller chunk sizes are consumed by prefix, not rejected or
     // copied wholesale.

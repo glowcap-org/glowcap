@@ -1,6 +1,5 @@
 //! Durable peer identity checks and live session selection for sturdyrefs.
 const std = @import("std");
-const foundation = @import("foundation");
 const model = @import("model");
 const engine = @import("engine");
 const host_mod = @import("../host.zig");
@@ -8,7 +7,7 @@ const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 const HostError = host_mod.HostError;
 const PeerProvenance = host_mod.PeerProvenance;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 pub const EnlivenPeerPolicy = enum {
     /// Require an authenticated durable key designator or the exact address
@@ -85,7 +84,7 @@ pub fn hostAcceptsRouteVocabulary(self: *const Host) bool {
     return self.opts.captp_version == .next and self.opts.features.multi_location;
 }
 
-pub fn authenticatedSessionForKey(self: *const Host, key: foundation.crypto.PeerKey) ?*HostSession {
+pub fn authenticatedSessionForKey(self: *const Host, key: crypto.PeerKey) ?*HostSession {
     const session = self.sessions.get(self.peer_by_durable.get(key.bytes) orelse return null) orelse return null;
     if (session.lifecyclePhase() != .active) return null;
     const designator = key.toDesignator();

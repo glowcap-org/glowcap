@@ -84,6 +84,6 @@ independent implementation of the suite. It first reproduces a published XK
 vector and an ML-KEM-1024 known answer, then holds the committed hybrid
 transcript byte for byte under `zig build noise-vectors-check`. The Zig
 handshake answers to the same vector in
-[`noise_test.zig`](../../../test/foundation/noise_test.zig). A matching
+[`noise_test.zig`](../../../test/sealed/noise_test.zig). A matching
 vector shows that implementations agree. It is no security review of the
 construction.

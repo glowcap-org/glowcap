@@ -56,7 +56,7 @@ const DrivenGiftSeams = struct {
 /// direct call across three real keyed sessions. The surrounding session may
 /// use either codec. Handoff signatures remain in the Syrup signing domain.
 pub fn run(allocator: std.mem.Allocator, codec_id: model.CodecId) ![]u8 {
-    const crypto = foundation.crypto;
+    const crypto = @import("crypto");
     const gifter_secret = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x11)));
     const recipient_secret = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x22)));
     const exporter_secret = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x33)));

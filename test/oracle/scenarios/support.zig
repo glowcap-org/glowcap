@@ -1,7 +1,7 @@
 //! Shared mechanics for canonical multi-peer oracle scenarios.
 
 const std = @import("std");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const engine = @import("engine");
 const appendTraceLine = @import("trace.zig").appendLine;
@@ -32,10 +32,10 @@ pub fn keyedNegotiatingPeer(allocator: std.mem.Allocator, codec_id: model.CodecI
 /// Drive one signed keyed hello exchange to an open session.
 pub fn openKeyedSession(
     p1: *engine.Peer,
-    p1_secret: foundation.crypto.SecretKey,
+    p1_secret: crypto.SecretKey,
     p1_designator: []const u8,
     p2: *engine.Peer,
-    p2_secret: foundation.crypto.SecretKey,
+    p2_secret: crypto.SecretKey,
     p2_designator: []const u8,
 ) !void {
     try p1.sendKeyedStartSession(

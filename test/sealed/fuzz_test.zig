@@ -47,9 +47,9 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
-const sealed = glowcap.foundation.sealed;
-const noise = glowcap.foundation.noise;
+const crypto = glowcap.crypto;
+const sealed = glowcap.sealed;
+const noise = glowcap.sealed.noise;
 const stream_framing = glowcap.foundation.stream_framing;
 const Budget = @import("../support/fuzz_budget.zig").Budget;
 

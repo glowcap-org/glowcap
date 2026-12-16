@@ -14,7 +14,7 @@ const model = @import("model");
 const netlayer = @import("../../../netlayer.zig");
 const state = @import("state.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const loopback = [4]u8{ 127, 0, 0, 1 };
 
 pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {

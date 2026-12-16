@@ -9,7 +9,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 const tcp = glowcap.net.tcp;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 
 fn resolve(transport: []const u8, designator: []const u8, direct: []const u8) !std.Io.net.IpAddress {

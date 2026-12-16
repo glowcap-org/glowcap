@@ -6,7 +6,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 const netlayer_test = @import("../../support/netlayer.zig");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const net = glowcap.net;

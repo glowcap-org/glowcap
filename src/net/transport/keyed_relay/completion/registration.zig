@@ -26,7 +26,7 @@ const clock = @import("../../../clock.zig");
 const options = @import("options.zig");
 const route = @import("../route.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const max_unaccepted = options.max_unaccepted_registrations;
 
 pub const ConnId = u32;

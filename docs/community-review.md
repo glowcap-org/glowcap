@@ -142,7 +142,7 @@ For a quick manual call over Syrup/TCP, use the [CLI walkthrough](cli.md).
 | Negotiation | `op:start-session` carries the baseline version string. Codec, version, and feature preferences travel in its signed locator hints. Peers settle those offers after both verified hellos arrive. |
 | Suite TCP | Goblins interop uses the `tcp` transport symbol. The upstream suite uses its own `tcp-testing-only` URLs. |
 | Target equality | A remote target reached directly and through handoff on the same live exporter session canonicalizes to one Host identity, and repeated sturdyref enlivenment on a session deduplicates. Two parallel sessions to the same peer are not claimed to converge. ADR-0028's fresh-key peer selection owns that. |
-| Signature verification | Production uses `foundation.crypto`. The accepting verifier in test support is available only to in-process tests. |
+| Signature verification | Production uses `crypto`. The accepting verifier in test support is available only to in-process tests. |
 
 ## Reproduce
 

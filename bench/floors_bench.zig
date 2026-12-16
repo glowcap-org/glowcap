@@ -25,8 +25,8 @@ const glowcap = @import("glowcap");
 
 const affinity = @import("support/affinity.zig");
 
-const crypto = glowcap.foundation.crypto;
-const noise = glowcap.foundation.noise;
+const crypto = glowcap.crypto;
+const noise = glowcap.sealed.noise;
 const socket_tcp = glowcap.net.socket_tcp;
 
 const IpAddress = std.Io.net.IpAddress;

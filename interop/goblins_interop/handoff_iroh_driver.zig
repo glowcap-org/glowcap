@@ -44,7 +44,7 @@ pub fn main(init: std.process.Init) !void {
         .transport = iroh.transport_name,
         .designator = node_id,
         .hints = .{ .entries = &.{.{ .name = iroh.hint_direct_addresses, .value = .{ .string = addresses } }} },
-    }, .{ .keyed = glowcap.foundation.crypto.SecretKey.fromSeed(endpoint_seed) }, opts);
+    }, .{ .keyed = glowcap.crypto.SecretKey.fromSeed(endpoint_seed) }, opts);
     defer gifter.deinit();
 
     var arena_state = std.heap.ArenaAllocator.init(allocator);

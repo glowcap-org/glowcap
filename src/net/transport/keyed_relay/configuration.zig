@@ -3,9 +3,9 @@
 const std = @import("std");
 const route = @import("route.zig");
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 
-const PeerKey = foundation.crypto.PeerKey;
+const PeerKey = crypto.PeerKey;
 const RelayUrl = route.RelayUrl;
 
 pub fn validateUrls(relay_url: []const u8, register_url: []const u8) !void {

@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const net = @import("net");
 const resident = @import("resident.zig");
@@ -185,7 +186,7 @@ pub const MultiplexedAdapter = struct {
         return failure;
     }
 
-    pub fn remoteKey(self: *MultiplexedAdapter, id: usize) ?foundation.crypto.PeerKey {
+    pub fn remoteKey(self: *MultiplexedAdapter, id: usize) ?crypto.PeerKey {
         const row = self.conns.get(id) orelse return null;
         return self.endpoint.loopConnRemoteKey(row.handle);
     }
@@ -244,7 +245,7 @@ pub const MultiplexedAdapter = struct {
     fn takeFailureCallback(ctx: *anyopaque, id: usize) ?net.carrier_failure.Report {
         return .{ .chain = from(ctx).takeFailure(id) orelse return null };
     }
-    fn key(ctx: *anyopaque, id: usize) net.multiplexed_resident.ContractError!?foundation.crypto.PeerKey {
+    fn key(ctx: *anyopaque, id: usize) net.multiplexed_resident.ContractError!?crypto.PeerKey {
         return from(ctx).remoteKey(id);
     }
 

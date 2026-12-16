@@ -3,7 +3,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
 const codec = glowcap.ocapn.codec;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const Node = glowcap.ocapn.engine.Node;
 const openKeyedSessionWithCounterpart = @import("harness.zig").openKeyedSessionWithCounterpart;
 

@@ -16,7 +16,7 @@ const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;
 const engine = glowcap.ocapn.engine;
 const session_inspect = glowcap.ocapn.session.inspect;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const stream_framing = glowcap.foundation.stream_framing;
 
 const harness = @import("harness.zig");

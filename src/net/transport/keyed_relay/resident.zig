@@ -67,7 +67,7 @@ const sync = @import("../../sync.zig");
 const wake_channel = @import("../../wake_channel.zig");
 const tls_runtime = @import("../../tls/runtime.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const Io = std.Io;
 
 const Netlayer = netlayer.Netlayer;

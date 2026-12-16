@@ -55,14 +55,16 @@ const abi_version = std.SemanticVersion{ .major = 0, .minor = 1, .patch = 10 };
 /// `src/root.zig`, the curated public namespace over the layers.
 pub const layer_table = [_]arch_check.LayerSpec{
     .{ .name = "foundation", .prefix = "foundation/", .imports = &.{}, .core = true },
+    .{ .name = "crypto", .prefix = "crypto/", .imports = &.{"foundation"}, .core = true },
+    .{ .name = "sealed", .prefix = "sealed/", .imports = &.{ "foundation", "crypto" }, .core = true },
     .{ .name = "model", .prefix = "ocapn/model/", .imports = &.{}, .core = true },
     .{ .name = "codec_order", .prefix = "ocapn/codec/order.zig", .imports = &.{}, .core = true },
     .{ .name = "codec_limits", .prefix = "ocapn/codec/limits.zig", .imports = &.{"model"}, .core = true },
     .{ .name = "syrup", .prefix = "ocapn/codec/syrup/", .imports = &.{ "foundation", "model", "codec_order", "codec_limits" }, .core = true },
     .{ .name = "capnp", .prefix = "ocapn/codec/capnp/", .imports = &.{ "foundation", "model", "codec_order", "codec_limits" }, .core = true },
     .{ .name = "codec", .prefix = "ocapn/codec/", .imports = &.{ "foundation", "model", "codec_order", "codec_limits", "syrup", "capnp" }, .core = true },
-    .{ .name = "session", .prefix = "ocapn/session/", .imports = &.{ "foundation", "model" }, .core = true },
-    .{ .name = "engine", .prefix = "ocapn/engine/", .imports = &.{ "foundation", "model", "codec", "session" }, .core = true },
+    .{ .name = "session", .prefix = "ocapn/session/", .imports = &.{ "foundation", "crypto", "model" }, .core = true },
+    .{ .name = "engine", .prefix = "ocapn/engine/", .imports = &.{ "foundation", "crypto", "model", "codec", "session" }, .core = true },
     .{ .name = "loam_collections", .prefix = "loam/collections/", .imports = &.{}, .core = true },
     .{ .name = "actors", .prefix = "actors/", .imports = &.{ "foundation", "model", "engine" }, .core = true },
     .{ .name = "loam_records", .prefix = "loam/records/", .imports = &.{"syrup"}, .core = true },
@@ -75,30 +77,30 @@ pub const layer_table = [_]arch_check.LayerSpec{
     .{ .name = "loam_access_records", .prefix = "loam/access/records/", .imports = &.{ "loam_access_core", "loam_records", "model", "syrup" }, .core = true },
     .{ .name = "loam_access_storage", .prefix = "loam/access/storage/", .imports = &.{ "loam_access_core", "loam_access_records", "loam_core" }, .core = true },
     .{ .name = "net_thread_id", .prefix = "net/thread_id.zig", .imports = &.{"foundation"}, .core = false },
-    .{ .name = "net", .prefix = "net/", .imports = &.{ "foundation", "model", "codec", "engine", "net_thread_id" }, .core = false },
-    .{ .name = "driver_core", .prefix = "driver/core/", .imports = &.{ "foundation", "model", "engine", "actors" }, .core = true },
+    .{ .name = "net", .prefix = "net/", .imports = &.{ "foundation", "crypto", "model", "codec", "engine", "net_thread_id" }, .core = false },
+    .{ .name = "driver_core", .prefix = "driver/core/", .imports = &.{ "foundation", "crypto", "sealed", "model", "engine", "actors" }, .core = true },
     .{ .name = "loam_hosting", .prefix = "loam/hosting/", .imports = &.{ "foundation", "loam_core", "actors", "driver_core", "model" }, .core = true },
     .{ .name = "loam_access_hosting", .prefix = "loam/access/hosting/", .imports = &.{ "loam_access_core", "loam_access_records", "loam_access_storage", "loam_core", "loam_hosting", "driver_core", "model" }, .core = true },
     .{ .name = "loam_access", .prefix = "loam/access/", .imports = &.{ "loam_access_core", "loam_access_records", "loam_access_storage", "loam_access_hosting" }, .core = true },
     .{ .name = "loam", .prefix = "loam/", .imports = &.{ "loam_collections", "loam_records", "loam_core", "loam_volatile", "loam_access", "loam_hosting" }, .core = true },
-    .{ .name = "driver", .prefix = "driver/", .imports = &.{ "foundation", "model", "engine", "actors", "net", "driver_core", "net_thread_id" }, .core = false },
+    .{ .name = "driver", .prefix = "driver/", .imports = &.{ "foundation", "crypto", "model", "engine", "actors", "net", "driver_core", "net_thread_id" }, .core = false },
     .{ .name = "diagnostics", .prefix = "diagnostics/", .imports = &.{}, .core = false },
     .{ .name = "c_abi_shared", .prefix = "c_abi/shared/", .imports = &.{ "foundation", "model", "engine", "diagnostics" }, .core = false },
     .{ .name = "c_abi", .prefix = "c_abi/ocapn/", .imports = &.{ "model", "engine", "c_abi_shared" }, .core = false },
     .{ .name = "c_abi_net_transport_iroh", .prefix = "c_abi/net_transport/iroh/", .imports = &.{ "model", "net", "c_abi_shared" }, .core = false, .graph = false },
-    .{ .name = "c_abi_net_transport_webrtc", .prefix = "c_abi/net_transport/webrtc/", .imports = &.{ "foundation", "c_abi_shared" }, .core = false, .graph = false },
-    .{ .name = "c_abi_net_transport_tcp", .prefix = "c_abi/net_transport/tcp/", .imports = &.{ "foundation", "model", "net", "c_abi_shared" }, .core = false, .graph = false },
-    .{ .name = "c_abi_net_transport_relay", .prefix = "c_abi/net_transport/relay/", .imports = &.{ "foundation", "model", "net", "c_abi_shared" }, .core = false, .graph = false },
+    .{ .name = "c_abi_net_transport_webrtc", .prefix = "c_abi/net_transport/webrtc/", .imports = &.{ "crypto", "c_abi_shared" }, .core = false, .graph = false },
+    .{ .name = "c_abi_net_transport_tcp", .prefix = "c_abi/net_transport/tcp/", .imports = &.{ "crypto", "model", "net", "c_abi_shared" }, .core = false, .graph = false },
+    .{ .name = "c_abi_net_transport_relay", .prefix = "c_abi/net_transport/relay/", .imports = &.{ "foundation", "crypto", "model", "net", "c_abi_shared" }, .core = false, .graph = false },
     .{ .name = "c_abi_net_transport_inproc", .prefix = "c_abi/net_transport/inproc/", .imports = &.{ "net", "c_abi_shared" }, .core = false, .graph = false },
     .{ .name = "c_abi_net_transport_onion", .prefix = "c_abi/net_transport/onion/", .imports = &.{ "model", "net", "c_abi_shared" }, .core = false, .graph = false },
-    .{ .name = "c_abi_host", .prefix = "c_abi/host/", .imports = &.{ "foundation", "model", "engine", "actors", "driver_core", "c_abi_shared", "net_thread_id" }, .core = false, .graph = false },
+    .{ .name = "c_abi_host", .prefix = "c_abi/host/", .imports = &.{ "foundation", "crypto", "model", "engine", "actors", "driver_core", "c_abi_shared", "net_thread_id" }, .core = false, .graph = false },
     .{ .name = "c_abi_loam", .prefix = "c_abi/loam/", .imports = &.{ "loam_core", "loam_access", "loam_hosting", "driver_core", "c_abi_shared", "c_abi_host" }, .core = false, .graph = false },
     .{ .name = "c_abi_loam_lmdb", .prefix = "c_abi/loam_lmdb/", .imports = &.{ "loam_lmdb", "c_abi_loam", "c_abi_shared" }, .core = false, .graph = false },
     .{ .name = "c_abi_loam_sqlite", .prefix = "c_abi/loam_sqlite/", .imports = &.{ "loam_sqlite", "c_abi_loam", "c_abi_shared" }, .core = false, .graph = false },
     .{ .name = "c_abi_loam_volatile", .prefix = "c_abi/loam_volatile/", .imports = &.{ "loam_core", "loam_volatile", "net", "c_abi_loam", "c_abi_shared" }, .core = false, .graph = false },
-    .{ .name = "c_abi_driver", .prefix = "c_abi/driver/", .imports = &.{ "foundation", "model", "engine", "net", "driver_core", "driver", "c_abi_shared", "c_abi_host" }, .core = false, .graph = false },
+    .{ .name = "c_abi_driver", .prefix = "c_abi/driver/", .imports = &.{ "foundation", "crypto", "model", "engine", "net", "driver_core", "driver", "c_abi_shared", "c_abi_host" }, .core = false, .graph = false },
     .{ .name = "c_abi_wasm", .prefix = "c_abi/wasm/", .imports = &.{ "c_abi_shared", "c_abi", "c_abi_host", "c_abi_loam" }, .core = false, .graph = false },
-    .{ .name = "glowcap", .prefix = "root.zig", .imports = &.{ "foundation", "model", "codec", "session", "engine", "actors", "loam", "net", "driver", "c_abi" }, .core = false },
+    .{ .name = "glowcap", .prefix = "root.zig", .imports = &.{ "foundation", "crypto", "sealed", "model", "codec", "session", "engine", "actors", "loam", "net", "driver", "c_abi" }, .core = false },
 };
 
 /// The composable C ABI archive set (ADR-0022), declared once beside
@@ -204,7 +206,7 @@ pub fn build(b: *std.Build) void {
     // The secure relay dependency is an explicit, networked sibling step. The
     // ordinary core library graph never fetches or links it; the secure relay
     // consumer makes this compile step part of its own graph.
-    const relay_tls = relay_tls_build.addFamily(b, target, optimize, host_mods[layerIndex("foundation")], host_mods[layerIndex("net")]);
+    const relay_tls = relay_tls_build.addFamily(b, target, optimize, host_mods[layerIndex("foundation")], host_mods[layerIndex("crypto")], host_mods[layerIndex("net")]);
 
     // ── Composable C ABI archives (ADR-0022) ─────────────────────────────────
     // Each family ships as its own archive linked à la carte, exporting only
@@ -215,7 +217,7 @@ pub fn build(b: *std.Build) void {
     // The transport roots are minted by `transportAbiModule` because they sit
     // outside the layer DAG; ocapn and net root on their graph modules.
     const tcp_abi_mod = transportAbiModule(b, target, optimize, "src/c_abi/net_transport/tcp/mod.zig", &.{
-        .{ .name = "foundation", .module = host_mods[layerIndex("foundation")] },
+        .{ .name = "crypto", .module = host_mods[layerIndex("crypto")] },
         .{ .name = "model", .module = host_mods[layerIndex("model")] },
         .{ .name = "net", .module = host_mods[layerIndex("net")] },
         .{ .name = "c_abi_shared", .module = host_mods[layerIndex("c_abi_shared")] },
@@ -230,6 +232,7 @@ pub fn build(b: *std.Build) void {
         optimize,
         relay_tls,
         host_mods[layerIndex("foundation")],
+        host_mods[layerIndex("crypto")],
         host_mods[layerIndex("model")],
         host_mods[layerIndex("net")],
         host_mods[layerIndex("c_abi_shared")],
@@ -253,15 +256,7 @@ pub fn build(b: *std.Build) void {
     // Roots on its own layer module, importing `driver_core` (the sans-io serve
     // core it wraps) and the shared vocabulary leaf, so it exports only
     // `glowcap_host_*`.
-    const host_abi_imports = [_]AbiImport{
-        .{ .name = "net_thread_id", .module = host_mods[layerIndex("net_thread_id")] },
-        .{ .name = "foundation", .module = host_mods[layerIndex("foundation")] },
-        .{ .name = "model", .module = host_mods[layerIndex("model")] },
-        .{ .name = "engine", .module = host_mods[layerIndex("engine")] },
-        .{ .name = "actors", .module = host_mods[layerIndex("actors")] },
-        .{ .name = "driver_core", .module = host_mods[layerIndex("driver_core")] },
-        .{ .name = "c_abi_shared", .module = host_mods[layerIndex("c_abi_shared")] },
-    };
+    const host_abi_imports = modules.layerImports(&.{ "net_thread_id", "foundation", "crypto", "model", "engine", "actors", "driver_core", "c_abi_shared" }, host_mods);
     const host_abi_mod = transportAbiModule(b, target, optimize, "src/c_abi/host/mod.zig", &host_abi_imports);
     const host_archive_mod = transportAbiModule(b, target, optimize, "src/c_abi/host/archive.zig", &host_abi_imports);
 
@@ -269,16 +264,8 @@ pub fn build(b: *std.Build) void {
     // own layer module, importing `driver` (whose `HostRuntime` it steps) and the
     // Host implementation namespace without rooting the Host export family.
     // Owns a `std.Io.Threaded`, so it links libc like the transport archives.
-    const driver_abi_imports = [_]AbiImport{
-        .{ .name = "foundation", .module = host_mods[layerIndex("foundation")] },
-        .{ .name = "model", .module = host_mods[layerIndex("model")] },
-        .{ .name = "engine", .module = host_mods[layerIndex("engine")] },
-        .{ .name = "net", .module = host_mods[layerIndex("net")] },
-        .{ .name = "driver_core", .module = host_mods[layerIndex("driver_core")] },
-        .{ .name = "driver", .module = host_mods[layerIndex("driver")] },
-        .{ .name = "c_abi_shared", .module = host_mods[layerIndex("c_abi_shared")] },
-        .{ .name = "c_abi_host", .module = host_abi_mod },
-    };
+    const driver_abi_imports = modules.layerImports(&.{ "foundation", "crypto", "model", "engine", "net", "driver_core", "driver", "c_abi_shared" }, host_mods) ++
+        [_]AbiImport{.{ .name = "c_abi_host", .module = host_abi_mod }};
     const driver_abi_mod = transportAbiModule(b, target, optimize, "src/c_abi/driver/mod.zig", &driver_abi_imports);
     const driver_archive_mod = transportAbiModule(b, target, optimize, "src/c_abi/driver/archive.zig", &driver_abi_imports);
     driver_abi_mod.linkSystemLibrary("c", .{});
@@ -468,6 +455,7 @@ pub fn build(b: *std.Build) void {
         .abi_version = abi_version,
         .lib_mod = lib_mod,
         .foundation_mod = host_mods[layerIndex("foundation")],
+        .crypto_mod = host_mods[layerIndex("crypto")],
         .model_mod = host_mods[layerIndex("model")],
         .engine_mod = host_mods[layerIndex("engine")],
         .net_mod = host_mods[layerIndex("net")],

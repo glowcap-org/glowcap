@@ -9,7 +9,7 @@ const owner_mod = @import("owner.zig");
 const provider_failure = @import("../provider_failure.zig");
 const shared = @import("c_abi_shared");
 
-const crypto = @import("foundation").crypto;
+const crypto = @import("crypto");
 const Adapter = multiplexed.Adapter;
 const providerFailureIsEmpty = owner_mod.providerFailureIsEmpty;
 

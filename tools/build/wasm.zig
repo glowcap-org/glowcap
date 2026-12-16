@@ -84,6 +84,7 @@ fn wasmModules(b: *std.Build, o: std.lang.Optimize) WasmModules {
     const host_imports = [_]modules.AbiImport{
         .{ .name = "net_thread_id", .module = pick(sub, mods, "net_thread_id") },
         .{ .name = "foundation", .module = pick(sub, mods, "foundation") },
+        .{ .name = "crypto", .module = pick(sub, mods, "crypto") },
         .{ .name = "model", .module = pick(sub, mods, "model") },
         .{ .name = "engine", .module = pick(sub, mods, "engine") },
         .{ .name = "actors", .module = pick(sub, mods, "actors") },

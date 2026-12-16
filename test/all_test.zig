@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const selection = @import("test_layers");
-const Layer = enum { loam, root, foundation, codec, engine, driver, model, net, session, actors, c_abi };
+const Layer = enum { loam, root, foundation, crypto, sealed, codec, engine, driver, model, net, session, actors, c_abi };
 /// Which layers compile, resolved once so each `wanted` call is one lookup
 /// and the selection's length never grows the comptime branch budget.
 const wanted_layers = blk: {
@@ -118,20 +118,24 @@ comptime {
         _ = @import("foundation/frame_test.zig");
         _ = @import("foundation/id_test.zig");
         _ = @import("foundation/id_issuer_test.zig");
-        _ = @import("foundation/crypto_test.zig");
-        _ = @import("foundation/noise_test.zig");
-        _ = @import("foundation/sealed_identity_test.zig");
-        _ = @import("foundation/sealed_test.zig");
         _ = @import("foundation/thread_affinity_test.zig");
         _ = @import("foundation/identity_hash_test.zig");
         _ = @import("foundation/handle_table_test.zig");
         _ = @import("foundation/bearer_table_test.zig");
-        _ = @import("foundation/fuzz_test.zig");
         _ = @import("foundation/inline_rows_test.zig");
         _ = @import("foundation/spill_test.zig");
         _ = @import("foundation/failure_chain_test.zig");
         _ = @import("foundation/carried_error_test.zig");
         _ = @import("foundation/stream_framing_test.zig");
+    }
+    if (wanted(.crypto)) {
+        _ = @import("crypto/keys_test.zig");
+    }
+    if (wanted(.sealed)) {
+        _ = @import("sealed/noise_test.zig");
+        _ = @import("sealed/identity_test.zig");
+        _ = @import("sealed/channel_test.zig");
+        _ = @import("sealed/fuzz_test.zig");
     }
     if (wanted(.codec)) {
         _ = @import("codec/syrup/encode_test.zig");

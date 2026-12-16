@@ -1,6 +1,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const foundation = glowcap.foundation;
+const crypto = glowcap.crypto;
 
 test "identity map keeps sequential keys apart and finds them again" {
     const Position = enum(u64) { _ };
@@ -74,7 +75,7 @@ test "a wire map finds its rows under its multiplier" {
 }
 
 test "a node keys each session's wire tables from its identity" {
-    var node = glowcap.ocapn.engine.Node.init(std.testing.allocator, @as([foundation.crypto.seed_bytes]u8, @splat(0x5c)));
+    var node = glowcap.ocapn.engine.Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0x5c)));
     defer node.deinit();
     const first = try node.registerPeer(.{});
     const second = try node.registerPeer(.{});
@@ -87,7 +88,7 @@ test "a node keys each session's wire tables from its identity" {
 }
 
 test "a node keys each session's bearer tables apart from its position tables" {
-    var node = glowcap.ocapn.engine.Node.init(std.testing.allocator, @as([foundation.crypto.seed_bytes]u8, @splat(0x5c)));
+    var node = glowcap.ocapn.engine.Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0x5c)));
     defer node.deinit();
     const first = try node.registerPeer(.{});
     const second = try node.registerPeer(.{});
@@ -100,7 +101,7 @@ test "a node keys each session's bearer tables apart from its position tables" {
 }
 
 test "a host's fresh salt keys a session apart from the node's handle-only multiplier" {
-    var node = glowcap.ocapn.engine.Node.init(std.testing.allocator, @as([foundation.crypto.seed_bytes]u8, @splat(0x5c)));
+    var node = glowcap.ocapn.engine.Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0x5c)));
     defer node.deinit();
     const handle = try node.registerPeer(.{});
     const peer = node.peer(handle).?;

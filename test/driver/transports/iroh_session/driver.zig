@@ -47,7 +47,7 @@ const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const driver = glowcap.driver;
 const net = glowcap.net;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 const Registration = driver.HostRuntime.ProviderRegistration;
 

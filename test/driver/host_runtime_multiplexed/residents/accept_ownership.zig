@@ -51,7 +51,7 @@ pub const AcceptOwnershipResident = struct {
     fail_listener_finish: bool = false,
     /// When set, `connRemoteKey` breaks the provider contract.
     fail_remote_key: bool = false,
-    remote_key: ?glowcap.foundation.crypto.PeerKey = null,
+    remote_key: ?glowcap.crypto.PeerKey = null,
     /// When set, a drain reports more records than its buffer holds.
     overreport_drain: bool = false,
     /// When set, closing the accepted connection reports this failure.
@@ -470,7 +470,7 @@ pub const AcceptOwnershipResident = struct {
         return .complete;
     }
 
-    fn connRemoteKey(ctx: *anyopaque, _: usize) net.multiplexed_resident.ContractError!?glowcap.foundation.crypto.PeerKey {
+    fn connRemoteKey(ctx: *anyopaque, _: usize) net.multiplexed_resident.ContractError!?glowcap.crypto.PeerKey {
         const self = of(ctx);
         if (self.fail_remote_key) return error.ProviderContract;
         return self.remote_key;

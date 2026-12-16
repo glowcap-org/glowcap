@@ -8,6 +8,7 @@ const glowcap = @import("glowcap");
 
 const codec = glowcap.ocapn.codec;
 const foundation = glowcap.foundation;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const session = glowcap.ocapn.session;
@@ -22,7 +23,7 @@ test "failed withdraw construction does not consume its handoff count" {
     const allocator = std.testing.allocator;
     var pair = try engine.pairing.pairedV1_0Syrup(allocator);
     defer pair.deinit();
-    const recipient_secret = foundation.crypto.SecretKey.fromSeed(@as([foundation.crypto.seed_bytes]u8, @splat(0x35)));
+    const recipient_secret = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x35)));
 
     try std.testing.expectError(
         codec.syrup.Error.MalformedFrame,
@@ -36,7 +37,7 @@ test "failed withdraw construction does not consume its handoff count" {
         .hints = model.Hints.emptyFalse(),
     });
     defer allocator.free(exporter_location);
-    const gifter_secret = foundation.crypto.SecretKey.fromSeed(@as([foundation.crypto.seed_bytes]u8, @splat(0x36)));
+    const gifter_secret = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x36)));
     const give = try engine.handoff_gifter.buildSignedGive(
         allocator,
         gifter_secret,

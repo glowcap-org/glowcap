@@ -82,7 +82,7 @@ The fingerprint is BLAKE3 in key derivation mode under the context
 `glowcap identity fingerprint v1`, over the 32-byte Ed25519 key followed by
 the 2,592-byte ML-DSA-87 public key.
 
-`sealed_identity.SealedIdentity` holds both signing keys, the encoded ML-DSA
+`sealed.identity.SealedIdentity` holds both signing keys, the encoded ML-DSA
 public key, the `HybridPeerKey`, and ML-DSA's working memory. The Host creates one on the heap the
 first time a sealed channel or its own hybrid designator needs it. It frees
 every session first, then wipes and frees the identity. A handshake block
@@ -250,7 +250,7 @@ Consequences:
 - Every stored or shared `noise-tcp` or `noise-relay` locator changes. A
   64-character one is refused, so links are shared again.
 - ML-DSA-87 comes from mldsa-native, portable C that `build.zig.zon` pins and
-  the foundation layer compiles optimized in every build mode. Zig's standard
+  the sealed layer compiles optimized in every build mode. Zig's standard
   library produces the same bytes and keeps its expanded keys and working
   vectors on the caller's stack. A handshake runs on the thread an
   application calls from, so the stack it needs is part of the contract.

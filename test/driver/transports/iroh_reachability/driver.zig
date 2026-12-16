@@ -111,7 +111,7 @@ pub fn main(init: std.process.Init) !void {
         std.debug.print("iroh-reachability: drawing the server seed failed: {s}\n", .{@errorName(err)});
         return err;
     };
-    const server_secret = glowcap.foundation.crypto.SecretKey.fromSeed(server_seed);
+    const server_secret = glowcap.crypto.SecretKey.fromSeed(server_seed);
     var server = iroh.Resident.init(io, &server_seed, .{ .reachability = .discovery }) catch |err| {
         std.debug.print("iroh-reachability: server endpoint bind failed: {s}\n", .{@errorName(err)});
         return err;

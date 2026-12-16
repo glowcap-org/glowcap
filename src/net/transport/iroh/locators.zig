@@ -2,12 +2,11 @@
 //! `op:start-session`, the reachability an endpoint is created with, and the
 //! node-id designator shape a locator must carry.
 
-const foundation = @import("foundation");
 const model = @import("model");
 const net = @import("net");
 const policy = @import("policy.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 /// The transport symbol this resident registers under and signs into
 /// `op:start-session`.
@@ -40,7 +39,7 @@ pub const max_direct_address_bytes: usize = 64 * 1024;
 
 /// An endpoint id is an Ed25519 public key printed as lowercase hex, the one
 /// canonical key-designator spelling, owned by
-/// `foundation.crypto.PeerKey.toDesignator`: `Resident.nodeId` produces it, and
+/// `crypto.PeerKey.toDesignator`: `Resident.nodeId` produces it, and
 /// `DialResolver.resolve` refuses any other shape with `error.InvalidAddress`.
 pub const node_id_len = crypto.PeerKey.designator_len;
 
@@ -69,7 +68,7 @@ pub fn locatorWithDirectAddresses(
 
 /// The canonical designator shape `Resident.nodeId` produces: exactly
 /// `node_id_len` lowercase hex digits. One spelling, owned by
-/// `foundation.crypto.PeerKey.fromDesignator`, checked before the sidecar is
+/// `crypto.PeerKey.fromDesignator`, checked before the sidecar is
 /// asked to parse anything.
 fn isCanonicalNodeId(designator: []const u8) bool {
     return crypto.PeerKey.fromDesignator(designator) != null;

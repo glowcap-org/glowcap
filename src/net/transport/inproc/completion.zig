@@ -14,7 +14,7 @@ const completion = @import("../../completion/loop.zig");
 const netlayer = @import("../../netlayer.zig");
 const exchange_mod = @import("exchange.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 pub const Exchange = exchange_mod.Exchange;
 pub const Sink = exchange_mod.Sink;
 const End = exchange_mod.End;

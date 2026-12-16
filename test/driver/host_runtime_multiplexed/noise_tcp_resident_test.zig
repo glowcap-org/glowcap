@@ -8,7 +8,7 @@ const wait = @import("../../support/wait.zig");
 const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
 const net = glowcap.net;

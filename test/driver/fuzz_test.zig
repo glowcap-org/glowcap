@@ -33,11 +33,11 @@
 //! production peer sees. There the bytes arrive as records, and a record
 //! with any byte changed ends in a refusal that retires the session, or the
 //! channel stages the inbound bytes and waits, as a changed length does.
-//! `foundation/fuzz_test.zig` holds the property that a changed record never
+//! `sealed/fuzz_test.zig` holds the property that a changed record never
 //! opens at the channel.
 //! Validated by injecting a refusal that leaves the session live, which the
 //! regression seed catches. It cannot reach a changed record whose tag still
-//! verifies, which `foundation/fuzz_test.zig` holds at the channel.
+//! verifies, which `sealed/fuzz_test.zig` holds at the channel.
 //!
 //! A second target, at the end of the file, runs the third-party handoff as a
 //! program of honest and damaged receive certificates between three hosts,
@@ -133,7 +133,7 @@ fn checkSession(session: *HostSession) !void {
 
 /// The largest unit a sealed channel may hold while waiting for the rest of
 /// it: one record header plus the longest body the header can name.
-const max_sealed_unit_bytes = glowcap.foundation.noise.record_header_bytes + glowcap.foundation.noise.max_record_bytes;
+const max_sealed_unit_bytes = glowcap.sealed.noise.record_header_bytes + glowcap.sealed.noise.max_record_bytes;
 
 /// How a session's wire is delimited: an outer stream prefix around each
 /// frame, or the sealed channel's own records.

@@ -63,7 +63,7 @@ test "relay alias changes provider equivalence and does not admit malformed peer
     var plain = try relay.Resident.init(std.testing.allocator, threaded.io(), internal_route);
     defer std.testing.expect(plain.deinit() == null) catch unreachable;
     try std.testing.expect(!aliased.configuration().same(plain.configuration().*));
-    const designator = glowcap.foundation.crypto.SecretKey.fromSeed(@splat(0x56)).publicKey().toDesignator();
+    const designator = glowcap.crypto.SecretKey.fromSeed(@splat(0x56)).publicKey().toDesignator();
     const hints = [_]model.HintEntry{
         .{ .name = relay.rendezvous_relay_hint, .value = .{ .string = public_route } },
         .{ .name = relay.rendezvous_relay_hint, .value = .{ .string = public_route } },
@@ -101,7 +101,7 @@ test "relay alias opens a public WSS hint through the internal pollable carrier"
         .relay_alias_url = public_route,
     }, .noise, null);
     defer std.testing.expect(resident.deinit() == null) catch unreachable;
-    const designator = glowcap.foundation.crypto.SecretKey.fromSeed(@splat(0x57)).publicKey().toDesignator();
+    const designator = glowcap.crypto.SecretKey.fromSeed(@splat(0x57)).publicKey().toDesignator();
     var plain = try relay.Resident.initProfile(std.testing.allocator, io, resident.configuration().relay_url_text, .noise);
     defer std.testing.expect(plain.deinit() == null) catch unreachable;
     var plain_hints: [1]model.HintEntry = undefined;

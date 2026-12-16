@@ -22,7 +22,7 @@ const host_plan = @import("plan.zig");
 const host_trace = @import("trace.zig");
 const driver_core = @import("driver_core");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 const Instance = instance.Instance;
 const Host = driver_core.Host;

@@ -99,7 +99,10 @@ against `src/` both ways. Leaf `pub` is cross-file visibility, not a consumer
 promise. Only supported roots define the namespace, and tests import leaves
 directly rather than widening a root.
 
-- `foundation`: bytes, IDs, frame ownership, `Spill`, and the sealed channel.
+- `foundation`: bytes, IDs, frame ownership, and `Spill`.
+- `crypto`: identity keys, signatures, and the IDs derived from them.
+- `sealed`: Noise, the sealed channel, its identity proof, and ML-DSA.
+  Only `driver/core` imports it.
 - `ocapn/`: the protocol itself, reached as `glowcap.ocapn.<layer>`.
   - `ocapn/model`: codec-neutral semantic types.
   - `ocapn/codec`: encode, decode, and borrowed views.

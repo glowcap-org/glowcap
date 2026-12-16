@@ -19,7 +19,7 @@ const iroh = @import("iroh");
 const harness = @import("conversation_harness");
 
 const model = glowcap.ocapn.model;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const driver = glowcap.driver;
 
 const deadline_ms: u64 = 30_000;

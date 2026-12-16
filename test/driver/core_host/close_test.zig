@@ -14,7 +14,7 @@ const driver = glowcap.driver;
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;
 const engine = glowcap.ocapn.engine;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const stream_framing = glowcap.foundation.stream_framing;
 
 const harness = @import("harness.zig");
@@ -24,7 +24,7 @@ test "a released host wipes its session seed root" {
         .thread_policy = .unchecked,
     });
     host.deinit();
-    const wiped: [glowcap.foundation.crypto.seed_bytes]u8 = @splat(0);
+    const wiped: [glowcap.crypto.seed_bytes]u8 = @splat(0);
     try std.testing.expectEqualSlices(u8, &wiped, &host.session_seed_root);
 }
 

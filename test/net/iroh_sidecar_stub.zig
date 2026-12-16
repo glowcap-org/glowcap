@@ -3,7 +3,7 @@
 //! a readiness batch, or a library that breaks its contract, and the test
 //! files share one script instead of each linking its own.
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const iroh = @import("iroh");
 
 pub var conn_free_count: usize = 0;
@@ -18,7 +18,7 @@ pub var next_accept: ?*anyopaque = null;
 pub var endpoint_closed = false;
 pub var direct_required: usize = 0;
 pub var node_id_fails = false;
-pub var remote_key: [foundation.crypto.peer_key_bytes]u8 = @as([foundation.crypto.peer_key_bytes]u8, @splat(0x61));
+pub var remote_key: [crypto.peer_key_bytes]u8 = @as([crypto.peer_key_bytes]u8, @splat(0x61));
 pub var emit_sidecar_accept = false;
 /// A readiness drain reports one record more than the buffer offered.
 pub var ready_past_cap = false;

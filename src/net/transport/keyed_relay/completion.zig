@@ -24,7 +24,7 @@ const completion_options = @import("completion/options.zig");
 const dial_resolver = @import("completion/target.zig");
 const route = @import("route.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const RelayUrl = route.RelayUrl;
 const max_header_len = protocol.max_header_len;
 pub const default_send_staging_bytes = completion_options.default_send_staging_bytes;

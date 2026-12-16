@@ -10,7 +10,7 @@ const glowcap = @import("glowcap");
 const ws_relay = @import("../../support/ws_relay.zig");
 const wait = @import("../../support/wait.zig");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
 const net = glowcap.net;

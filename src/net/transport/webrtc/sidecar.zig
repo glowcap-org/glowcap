@@ -1,7 +1,7 @@
 //! Rust sidecar ABI and its resident/peer adapters.
 
 const std = @import("std");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const net = @import("net");
 
 const CPeer = opaque {};
@@ -184,7 +184,7 @@ pub const Peer = struct {
     /// the signaling exchange was scoped to, recorded by `authorizeRemote`
     /// before the channel carries CapTP bytes. Null when the signaling layer
     /// named no peer identity.
-    authorized_remote: ?foundation.crypto.PeerKey = null,
+    authorized_remote: ?crypto.PeerKey = null,
 
     pub const InitError = error{PeerCreateFailed};
 
@@ -215,7 +215,7 @@ pub const Peer = struct {
     /// a sidecar proof: binding a cryptographic fingerprint directly to the
     /// durable identity remains adapter work. A caller that cannot name a peer
     /// leaves this unset, and the session reports no authenticated identity.
-    pub fn authorizeRemote(self: *Peer, key: foundation.crypto.PeerKey) void {
+    pub fn authorizeRemote(self: *Peer, key: crypto.PeerKey) void {
         self.authorized_remote = key;
     }
 

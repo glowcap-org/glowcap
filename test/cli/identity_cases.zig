@@ -106,7 +106,7 @@ test "the context wipes the secret it holds when it ends" {
         .io = runtime.io(),
         .gpa = gpa,
         .environ = &runtime.environ,
-        .secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed),
+        .secret = glowcap.crypto.SecretKey.fromSeed(seed),
     };
     // A verb borrows the one copy the context wipes, never a copy of its own.
     const held = try c.identity();

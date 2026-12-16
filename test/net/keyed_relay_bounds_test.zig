@@ -30,8 +30,8 @@ fn listenLoopback(io: Io) !Io.net.Server {
 }
 
 fn dialOutcome(resident: *relay.Resident) net.netlayer.RawConnectionDialOutcome(relay.RawConnection) {
-    const identity = glowcap.foundation.crypto.SecretKey.fromSeed(
-        @as([glowcap.foundation.crypto.seed_bytes]u8, @splat(0x74)),
+    const identity = glowcap.crypto.SecretKey.fromSeed(
+        @as([glowcap.crypto.seed_bytes]u8, @splat(0x74)),
     );
     const designator = identity.publicKey().toDesignator();
     return resident.dialRawOutcome(.{

@@ -9,7 +9,7 @@ const model = @import("model");
 const tcp = @import("../../tcp.zig");
 const route = @import("../route.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const transport_name = model.transport.keyed_relay;
 
 /// Dial target for a completion loop that can keep ordinary TCP and relay

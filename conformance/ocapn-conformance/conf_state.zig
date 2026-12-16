@@ -14,7 +14,7 @@ const peer_options = @import("ocapn_peer_options");
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const net = glowcap.net;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const driver = glowcap.driver;
 const tcp = net.tcp;
 

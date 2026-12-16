@@ -43,7 +43,7 @@ pub const std_options = @import("c_abi_shared").library_options;
 const std = @import("std");
 
 const webrtc = @import("webrtc");
-const crypto = @import("foundation").crypto;
+const crypto = @import("crypto");
 const ownership = @import("ownership.zig");
 const provider = @import("provider.zig");
 const exchange = @import("exchange.zig");

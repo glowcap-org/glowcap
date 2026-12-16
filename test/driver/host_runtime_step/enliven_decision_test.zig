@@ -12,7 +12,7 @@ const Echo = @import("../host_runtime_multiplexed/echo.zig").EchoServer("decided
 
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const net = glowcap.net;
 const Fixture = fx.Fixture;
 const residents = @import("../host_runtime_multiplexed/residents.zig");

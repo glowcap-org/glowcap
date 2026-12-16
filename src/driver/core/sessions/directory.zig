@@ -20,7 +20,7 @@ const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 const HostError = host_mod.HostError;
 const DialTarget = host_mod.DialTarget;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 const DialTargetContext = struct {
     pub fn hash(_: DialTargetContext, dial_target: DialTarget) u64 {

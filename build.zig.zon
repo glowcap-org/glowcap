@@ -21,7 +21,7 @@
         },
         // The mldsa-native 2.1.0 release from the Post-Quantum Cryptography
         // Alliance. The foundation layer compiles `mldsa/mldsa_native.c`
-        // under `src/foundation/mldsa/glowcap_mldsa_config.h`.
+        // under `src/sealed/mldsa/glowcap_mldsa_config.h`.
         // dep mldsa: ML-DSA-87, the post-quantum signature in a sealed peer's identity proof, built from portable C.
         .mldsa = .{
             .url = "git+https://github.com/pq-code-package/mldsa-native#c9999d77599a9f0f0281ad745ad59a83f177b22c",

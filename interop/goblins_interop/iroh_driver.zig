@@ -47,7 +47,7 @@ const harness = @import("conversation_harness");
 
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 const Registration = driver.HostRuntime.ProviderRegistration;
 

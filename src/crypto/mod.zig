@@ -6,7 +6,7 @@
 //! handoff carries, derive a peer's and a session's identity using the
 //! double-SHA256 the CapTP spec calls for (`PeerId` and `SessionId`), and carry
 //! a durable Ed25519 key across to X25519 for the Noise handshake in
-//! `noise.zig`. The conversions sit beside the key types, so `noise` speaks raw
+//! the `sealed` layer. The conversions sit beside the key types, so `noise` speaks raw
 //! 32-byte X25519 material and never sees an Ed25519 key.
 //!
 //! All of it is pure math: no allocation, no I/O, no global state, and it
@@ -17,7 +17,7 @@
 
 const std = @import("std");
 
-const id = @import("id.zig");
+const id = @import("foundation").id;
 
 const Ed25519 = std.crypto.sign.Ed25519;
 const Sha256 = std.crypto.hash.sha2.Sha256;

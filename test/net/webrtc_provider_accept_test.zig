@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const c = @import("c_abi_shared");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const webrtc = @import("webrtc");
 const webrtc_archive = @import("c_abi_net_transport_webrtc");
 const stub = @import("webrtc_sidecar_stub.zig");
@@ -33,7 +33,7 @@ const answering_signaling: webrtc_archive.GlowcapWebrtcSignaling = .{
 
 /// The Host identity the driver would pass to `listen`.
 fn identity() [fixture.designator_len]u8 {
-    return foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x5e))).publicKey().toDesignator();
+    return crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x5e))).publicKey().toDesignator();
 }
 
 fn listen(fx: *Fixture, requested: ?[]const u8, out_result: *c.GlowcapListenResult) i32 {
@@ -178,9 +178,9 @@ test "an inbound offer is answered under a minted id and becomes the listener's 
     try expectLastErrorContains("no exchange");
 
     // The connection's authenticated remote is the offerer's key.
-    var remote: [foundation.crypto.peer_key_bytes]u8 = undefined;
+    var remote: [crypto.peer_key_bytes]u8 = undefined;
     try std.testing.expectEqual(@as(i32, 1), t.conn_remote_key.?(t.ctx, conn, &remote));
-    try std.testing.expectEqualSlices(u8, foundation.crypto.PeerKey.fromDesignator(&fx.designator).?.asBytes(), &remote);
+    try std.testing.expectEqualSlices(u8, crypto.PeerKey.fromDesignator(&fx.designator).?.asBytes(), &remote);
 
     // The connection is the peer's one reference.
     try std.testing.expectEqual(@as(usize, 0), stub.freed_peers);

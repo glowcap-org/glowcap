@@ -9,8 +9,8 @@ const wait = @import("support_wait");
 
 const Ctx = cli.ctx.Ctx;
 
-fn testSecret(seed: u8) glowcap.foundation.crypto.SecretKey {
-    return glowcap.foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(seed)));
+fn testSecret(seed: u8) glowcap.crypto.SecretKey {
+    return glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(seed)));
 }
 
 pub fn makeCtx(io: std.Io, gpa: std.mem.Allocator, environ: *const std.process.Environ.Map, seed: u8) Ctx {

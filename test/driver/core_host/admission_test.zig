@@ -15,7 +15,7 @@ const driver = glowcap.driver;
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;
 const engine = glowcap.ocapn.engine;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const stream_framing = glowcap.foundation.stream_framing;
 
 const harness = @import("harness.zig");
@@ -183,7 +183,7 @@ test "Host transport profiles own extension semantics and refuse ambiguity" {
     try std.testing.expectError(error.UnknownTransport, host.designatorScheme("custom-key"));
     try std.testing.expectError(error.TransportSemanticsConflict, host.defineTransport(.{ .symbol = "tcp", .designator_scheme = .key }));
     try std.testing.expectError(error.InvalidTransportName, host.defineTransport(.{ .symbol = "", .designator_scheme = .address }));
-    const long_symbol: [glowcap.foundation.sealed.max_transport_bytes + 1]u8 = @splat('x');
+    const long_symbol: [glowcap.sealed.max_transport_bytes + 1]u8 = @splat('x');
     try std.testing.expectError(error.InvalidTransportName, host.defineTransport(.{ .symbol = &long_symbol, .designator_scheme = .key, .sealed_channel = true }));
 
     var mutable_name = [_]u8{ 'c', 'u', 's', 't', 'o', 'm', '-', 'k', 'e', 'y' };

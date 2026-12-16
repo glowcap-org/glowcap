@@ -36,6 +36,13 @@ pub fn glowcapExecutable(
 
 pub const AbiImport = struct { name: []const u8, module: *std.Build.Module };
 
+/// The named `layer_table` rows of one module graph, as an import list.
+pub fn layerImports(comptime names: []const []const u8, mods: []const *std.Build.Module) [names.len]AbiImport {
+    var out: [names.len]AbiImport = undefined;
+    inline for (names, 0..) |name, i| out[i] = .{ .name = name, .module = mods[@import("../../build.zig").layerIndex(name)] };
+    return out;
+}
+
 /// A module over a transport's public C ABI root (`src/c_abi/net_transport/<transport>/mod.zig`),
 /// the generalization of the iroh companion (ADR-0021) to every transport
 /// archive (ADR-0022). Minted fresh per call so the artifact, the hermetic check

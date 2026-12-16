@@ -145,7 +145,7 @@ can use.
 > pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
 >     var seed: [32]u8 = undefined;
 >     try io.randomSecure(&seed); // retain this seed to restore the node identity
->     const secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed);
+>     const secret = glowcap.crypto.SecretKey.fromSeed(seed);
 >     var endpoint = try iroh.Resident.init(io, &seed, .{ .reachability = .discovery });
 >     defer endpoint.deinit() catch |err| std.log.err("iroh endpoint: {s}", .{@errorName(err)});
 >     var adapter = try iroh.MultiplexedAdapter.init(allocator, &endpoint);

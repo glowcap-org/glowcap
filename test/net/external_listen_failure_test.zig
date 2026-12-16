@@ -8,6 +8,7 @@ const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
 const foundation = glowcap.foundation;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const net = glowcap.net;
 const external = net.external_completion;
@@ -48,7 +49,7 @@ const Script = struct {
         return @ptrCast(@alignCast(ctx));
     }
 
-    fn listen(ctx: *anyopaque, _: []const u8, _: ?foundation.crypto.PeerKey) external.ListenStarted {
+    fn listen(ctx: *anyopaque, _: []const u8, _: ?crypto.PeerKey) external.ListenStarted {
         const self = of(ctx);
         self.listen_calls += 1;
         return self.start;

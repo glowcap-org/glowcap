@@ -13,7 +13,7 @@ const model = @import("model");
 const net = @import("net");
 const signaling = @import("backend/signaling.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 pub fn ResidentPolicy(comptime Backend: type) type {
     return struct {

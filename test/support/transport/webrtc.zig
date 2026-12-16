@@ -18,7 +18,7 @@ const foundation = glowcap.foundation;
 const model = glowcap.ocapn.model;
 const actors = glowcap.actors;
 const driver = glowcap.driver;
-const crypto = foundation.crypto;
+const crypto = glowcap.crypto;
 
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;

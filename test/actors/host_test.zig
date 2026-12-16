@@ -204,7 +204,7 @@ const GiveCapture = struct {
 };
 
 test "a resolve carrying a handoff give fires the listener typed: verbatim envelope, dialable locator, recipient key" {
-    const crypto = glowcap.foundation.crypto;
+    const crypto = glowcap.crypto;
     const allocator = std.testing.allocator;
     const recipient_seed = @as([crypto.seed_bytes]u8, @splat(9));
     const partner_seed = @as([crypto.seed_bytes]u8, @splat(10));

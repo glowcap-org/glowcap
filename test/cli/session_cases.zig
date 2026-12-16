@@ -10,8 +10,8 @@ const model = glowcap.ocapn.model;
 const ip = std.Io.net;
 const descriptor_quota = @import("descriptor_quota");
 
-fn testSecret() glowcap.foundation.crypto.SecretKey {
-    return glowcap.foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(7)));
+fn testSecret() glowcap.crypto.SecretKey {
+    return glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(7)));
 }
 
 fn makeCtx(io: std.Io, gpa: std.mem.Allocator, environ: *const std.process.Environ.Map) Ctx {

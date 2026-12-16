@@ -18,6 +18,7 @@ const Surface = struct {
 const surfaces = [_]Surface{
     .{ .path = "src/root.zig", .modules = &.{
         "actors",
+        "crypto",
         "driver",
         "foundation",
         "loam",
@@ -26,6 +27,7 @@ const surfaces = [_]Surface{
         "ocapn.engine",
         "ocapn.model",
         "ocapn.session",
+        "sealed",
     } },
     .{ .path = "src/loam/mod.zig", .modules = &.{ "access", "collections", "core", "hosting", "records" } },
     .{ .path = "src/loam/hosting/mod.zig", .modules = &.{ "publication", "references" } },
@@ -35,9 +37,10 @@ const surfaces = [_]Surface{
     .{ .path = "src/loam/access/mod.zig", .modules = &.{ "core", "storage", "hosting" } },
     .{ .path = "src/loam/access/core/mod.zig", .modules = &.{} },
     .{ .path = "src/loam/access/records/mod.zig", .modules = &.{"profile"} },
+    .{ .path = "src/crypto/mod.zig", .modules = &.{} },
+    .{ .path = "src/sealed/mod.zig", .modules = &.{ "identity", "noise" } },
     .{ .path = "src/foundation/mod.zig", .modules = &.{
         "break_cause",
-        "crypto",
         "decimal",
         "error_sets",
         "failure_chain",
@@ -48,9 +51,6 @@ const surfaces = [_]Surface{
         "id_issuer",
         "identity_hash",
         "inline_rows",
-        "noise",
-        "sealed",
-        "sealed_identity",
         "spill",
         "stream_framing",
         "thread_affinity",

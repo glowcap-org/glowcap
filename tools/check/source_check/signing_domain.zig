@@ -21,14 +21,14 @@
 //!    as `.secretKey().publicKey()`: identity derivation, never signing
 //!    material.
 //! 3. `fromEd25519(` and `publicKeyFromEd25519(` appear only in
-//!    `foundation/crypto.zig`, and the wrappers built on them
+//!    `crypto/mod.zig`, and the wrappers built on them
 //!    (`x25519FromPeerKey`, `x25519FromSecretKey`) are called only from files
 //!    registered as channel owners.
 //!
 //! Validated against injected defects on 2026-08-09: a sixth `crypto.sign(`
 //! in an unregistered file, a count drift in a registered file, a bare
 //! `.secretKey()` outside the seam, and a `publicKeyFromEd25519(` call outside
-//! `foundation/crypto.zig` were each injected and each failed the build. The
+//! `crypto/mod.zig` were each injected and each failed the build. The
 //! healthy tree passes.
 
 const std = @import("std");
@@ -66,9 +66,9 @@ const signing_files = [_]SigningFile{
         .record = "codec.signed.receiveBytes: the desc:handoff-receive certificate.",
     },
     .{
-        .file = "foundation/sealed_identity.zig",
+        .file = "sealed/identity.zig",
         .sites = 2,
-        .record = "sealed_identity.statement and hybridStatement: domain, role, transcript, exact Ed25519 identity, the signer's X25519 static, and in the hybrid form the ML-DSA fingerprint.",
+        .record = "sealed.identity.statement and hybridStatement: domain, role, transcript, exact Ed25519 identity, the signer's X25519 static, and in the hybrid form the ML-DSA fingerprint.",
     },
 };
 
@@ -82,17 +82,17 @@ const secret_seam_files = [_][]const u8{
 };
 
 /// The one file that may touch the Ed25519-to-X25519 map directly.
-const bridge_home = "foundation/crypto.zig";
+const bridge_home = "crypto/mod.zig";
 
-/// Files that may call the conversion wrappers. `foundation/crypto.zig`
-/// declares them, `foundation.sealed` constructs the Noise channel from the
-/// local and named remote keys, while `foundation.sealed_identity` verifies
+/// Files that may call the conversion wrappers. `crypto/mod.zig`
+/// declares them, `sealed` constructs the Noise channel from the
+/// local and named remote keys, while `sealed.identity` verifies
 /// the remote mapping bound into the signed proof. Runtime tiers compose that
 /// pair without receiving conversion authority.
 const wrapper_callers = [_][]const u8{
-    "foundation/crypto.zig",
-    "foundation/sealed.zig",
-    "foundation/sealed_identity.zig",
+    "crypto/mod.zig",
+    "sealed/mod.zig",
+    "sealed/identity.zig",
 };
 
 fn inList(list: []const []const u8, file: []const u8) bool {
@@ -164,7 +164,7 @@ pub fn checkSigningDomains(
         fn visit(self: @This(), path: []const u8, contents: []u8) std.mem.Allocator.Error!void {
             const rel = path["src/".len..];
             // Rule 1: registered signing sites only, at the registered count.
-            // The needle also covers the `foundation.crypto.sign(` form.
+            // The needle also covers the `crypto.sign(` form.
             const sign_hits = countOnCode(contents, "crypto.sign(");
             if (sign_hits > 0) {
                 if (signingSites(rel)) |expected| {

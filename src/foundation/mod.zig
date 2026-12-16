@@ -1,12 +1,7 @@
 //! The foundation layer, gathered in one place. These are the primitives every
 //! other layer moves around: `frame` for wire bytes and who owns them, `spill`
 //! for the stream bytes that have arrived but not yet been consumed as a frame,
-//! `id` for the `PeerId` and `SessionId`, `crypto` for the Ed25519 and
-//! SHA-256 work the handshake and handoff signatures need, `noise` for the
-//! Noise_XK state machine ADR-0041 names, and `sealed` for the sealed byte
-//! channel composed over it, down here because both stream tiers run one and
-//! neither imports the other, the same argument that homes `spill`.
-//! `stream_framing` is the outer length-prefix syntax a byte stream wraps
+//! and `id` for the `PeerId` and `SessionId`. `stream_framing` is the outer length-prefix syntax a byte stream wraps
 //! around each frame, and `failure_chain` is the plain first-and-consequence
 //! failure record a cleanup path retains. `error_sets` spells an exact error
 //! set where Zig cannot infer one, `CarriedError` carries an error between
@@ -27,10 +22,6 @@ pub const id_issuer = @import("id_issuer.zig");
 pub const stream_framing = @import("stream_framing.zig");
 pub const decimal = @import("decimal.zig");
 pub const utf8 = @import("utf8.zig");
-pub const crypto = @import("crypto.zig");
-pub const noise = @import("noise.zig");
-pub const sealed = @import("sealed.zig");
-pub const sealed_identity = @import("sealed_identity.zig");
 pub const thread_affinity = @import("thread_affinity.zig");
 pub const identity_hash = @import("identity_hash.zig");
 pub const inline_rows = @import("inline_rows.zig");
@@ -47,7 +38,3 @@ pub const FailureClassification = failure_chain.Classification;
 pub const latchFailure = failure_chain.latch;
 pub const PeerId = id.PeerId;
 pub const SessionId = id.SessionId;
-pub const PeerKey = crypto.PeerKey;
-pub const SecretKey = crypto.SecretKey;
-pub const Signature = crypto.Signature;
-pub const CryptoError = crypto.CryptoError;

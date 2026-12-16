@@ -31,7 +31,7 @@ const shared = @import("c_abi_shared");
 const ch = @import("c_abi_host");
 const c = @import("mod.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const FailureProjection = c.FailureProjection;
 
 const GLOWCAP_OK = shared.GLOWCAP_OK;

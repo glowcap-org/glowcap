@@ -8,7 +8,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 const Host = glowcap.driver.core.Host;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 pub fn init(
     allocator: std.mem.Allocator,

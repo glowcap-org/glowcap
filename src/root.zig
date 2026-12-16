@@ -4,8 +4,13 @@
 //! New here? Read the layers from the bottom up. Each layer leans only on the
 //! ones below it, so you can stop wherever you have what you need.
 //!
-//! - `foundation` is the raw material: wire bytes, who owns a frame, the peer and
-//!   session IDs, and the crypto the handshake relies on.
+//! - `foundation` is the raw material: wire bytes, who owns a frame, and the
+//!   peer and session IDs.
+//! - `crypto` is the identity keys: Ed25519 keys and signatures, the names
+//!   peers are known by, and the peer and session IDs derived from them.
+//! - `sealed` is the encrypted byte channel a `noise-tcp` or `noise-relay`
+//!   session runs over: the Noise handshake with its ML-KEM share, the proof
+//!   that ties a durable name to it, and the records after it.
 //! - `ocapn` is the protocol itself, the four layers that *are* OCapN / CapTP.
 //!   Everything else is built on top and adds no protocol of its own:
 //!   - `ocapn.model` is the message itself. There's one codec-neutral shape, both
@@ -40,6 +45,8 @@
 //! where the outside world gets in.
 
 pub const foundation = @import("foundation");
+pub const crypto = @import("crypto");
+pub const sealed = @import("sealed");
 
 /// The OCapN / CapTP protocol core. These four layers *are* the protocol: the
 /// codec-neutral `model`, the wire `codec`s, the authoritative `session`, and the

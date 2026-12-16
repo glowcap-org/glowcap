@@ -17,13 +17,14 @@
 
 const std = @import("std");
 const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const completion = @import("../../completion/loop.zig");
 const netlayer = @import("../../netlayer.zig");
 const carrier_failure = @import("../../carrier_failure.zig");
 
 /// The durable key of the Host a provider listener serves.
-pub const PeerKey = foundation.crypto.PeerKey;
+pub const PeerKey = crypto.PeerKey;
 
 /// A provider-owned handle and the descriptor that reports its readiness.
 pub const Handle = struct {

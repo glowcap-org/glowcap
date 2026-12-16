@@ -6,7 +6,7 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const engine = @import("engine");
 
@@ -134,7 +134,7 @@ pub fn concreteEnlivenSession(self: *Host, peer: model.PeerLocator) HostError!?*
         if (session.sessionOpen() and partner.provesDurableKey(peer.designator))
             return session;
     }
-    const key = foundation.crypto.PeerKey.fromDesignator(peer.designator) orelse return dialed;
+    const key = crypto.PeerKey.fromDesignator(peer.designator) orelse return dialed;
     if (identity.authenticatedSessionForKey(self, key)) |session| {
         if (session.sessionOpen()) return session;
     }

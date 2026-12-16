@@ -110,7 +110,7 @@ test "relay C accept publishes payload buffered by the registered listener" {
     var provider: c.GlowcapTransportProvider = undefined;
     try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_transport_provider(runtime, &provider));
     const table = harness.keyedTable(provider);
-    const identity = glowcap.foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x71)));
+    const identity = glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x71)));
     const designator = identity.publicKey().toDesignator();
     const transport = "keyed-relay";
     const route_id: u64 = 91;

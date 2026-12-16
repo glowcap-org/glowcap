@@ -65,7 +65,7 @@ const dial_staging = @import("node/redeem/dials/staging.zig");
 const redeem_exporter_cache = @import("node/redeem/dials/exporter_cache.zig");
 const redeem_withdrawals = @import("node/redeem/withdrawals.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 pub const PeerHandle = @import("peer_handle.zig").PeerHandle;
 
 const PeerSlot = peer_membership.Slot;

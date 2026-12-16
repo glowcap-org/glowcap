@@ -11,7 +11,7 @@ const engine = glowcap.ocapn.engine;
 const session = glowcap.ocapn.session;
 const handshake = @import("../../support/handshake.zig");
 
-const crypto = foundation.crypto;
+const crypto = glowcap.crypto;
 
 fn idHelloFrame(
     allocator: std.mem.Allocator,

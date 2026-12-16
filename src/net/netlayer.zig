@@ -82,7 +82,7 @@ pub const ListenConfig = operation_input.ListenConfig;
 /// driver dispatches identity behavior without naming transports. `address`
 /// means the designator is where to dial (a `host:port`) and the listener owns
 /// it. `key` means the designator is the peer's Ed25519 public key in canonical
-/// lowercase hex (`foundation.crypto.PeerKey.toDesignator`), dial addresses
+/// lowercase hex (`crypto.PeerKey.toDesignator`), dial addresses
 /// ride the `hint_direct_addresses` hint, and the signed designator derives
 /// from the identity key, never the socket. That is what lets a partner
 /// re-dial the same designator across a process restart. A dial records that

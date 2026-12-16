@@ -10,7 +10,7 @@ const harness = @import("../harness.zig");
 
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const Host = driver.core.Host;
 const iroh = model.transport.iroh;
 

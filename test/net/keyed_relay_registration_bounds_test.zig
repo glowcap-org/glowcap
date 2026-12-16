@@ -7,7 +7,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const net = glowcap.net;
 const admission = @import("../support/keyed_relay_admission.zig");
 const AdmissionBackend = admission.AdmissionBackend;

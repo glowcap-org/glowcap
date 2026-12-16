@@ -91,6 +91,7 @@ pub fn relayAbiModules(
     optimize: std.lang.Optimize,
     family: Family,
     foundation: *std.Build.Module,
+    crypto: *std.Build.Module,
     model: *std.Build.Module,
     net: *std.Build.Module,
     c_abi_shared: *std.Build.Module,
@@ -100,6 +101,7 @@ pub fn relayAbiModules(
         target,
         optimize,
         foundation,
+        crypto,
         model,
         net,
         c_abi_shared,
@@ -110,6 +112,7 @@ pub fn relayAbiModules(
         target,
         optimize,
         foundation,
+        crypto,
         model,
         net,
         c_abi_shared,
@@ -177,6 +180,7 @@ fn relayAbiModule(
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     foundation: *std.Build.Module,
+    crypto: *std.Build.Module,
     model: *std.Build.Module,
     net: *std.Build.Module,
     c_abi_shared: *std.Build.Module,
@@ -184,6 +188,7 @@ fn relayAbiModule(
 ) *std.Build.Module {
     return modules.transportAbiModule(b, target, optimize, "src/c_abi/net_transport/relay/mod.zig", &.{
         .{ .name = "foundation", .module = foundation },
+        .{ .name = "crypto", .module = crypto },
         .{ .name = "model", .module = model },
         .{ .name = "net", .module = net },
         .{ .name = "c_abi_shared", .module = c_abi_shared },
@@ -219,6 +224,7 @@ pub fn addFamily(
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     foundation: *std.Build.Module,
+    crypto: *std.Build.Module,
     net: *std.Build.Module,
 ) Family {
     const layers = addModule(b, target, optimize, foundation, net);
@@ -273,6 +279,7 @@ pub fn addFamily(
         .optimize = optimize,
     });
     live_module.addImport("foundation", foundation);
+    live_module.addImport("crypto", crypto);
     live_module.addImport("net", net);
     live_module.addImport("relay_tls", probe_relay);
     live_module.addImport("tls_mbedtls", probe_tls);

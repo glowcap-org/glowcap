@@ -7,7 +7,7 @@ const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const syrup = glowcap.ocapn.codec.syrup;
 const cross_peer = @import("../../support/cross_peer.zig");
 

@@ -12,7 +12,7 @@ const c = @import("c_abi_shared");
 const tcp_provider = @import("c_abi_net_transport_tcp");
 const stream_completion = @import("c_abi_driver").stream_completion;
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
 const net = glowcap.net;

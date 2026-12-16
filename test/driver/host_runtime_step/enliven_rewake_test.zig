@@ -21,7 +21,7 @@ const Scene = struct {
     rig: *Rig,
     holder: Holder,
     observed: residents.ObservedOpen = .{},
-    key: [glowcap.foundation.crypto.PeerKey.designator_len]u8,
+    key: [glowcap.crypto.PeerKey.designator_len]u8,
 
     fn build(self: *Scene) !void {
         self.rig = try Rig.build(std.testing.allocator, .{

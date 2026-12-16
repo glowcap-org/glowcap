@@ -12,7 +12,7 @@ const admission = @import("admission.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 /// Install (or clear) the live trace sink: the callback that hears this host's
 /// session opens, message verbs, and closes, on the host's one thread, fields

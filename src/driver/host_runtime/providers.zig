@@ -1,7 +1,7 @@
 //! Host construction and transactional provider-registry admission.
 
 const std = @import("std");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const net = @import("net");
 const driver_core = @import("driver_core");
@@ -50,7 +50,7 @@ pub fn init(
     if (opts.busy_poll_ns > HostRuntime.max_busy_poll_ns) return Error.BusyPollWindowTooLong;
     // The Host keeps its own copies, so these stack copies are wiped as
     // `init` returns.
-    var seed: [foundation.crypto.seed_bytes]u8 = undefined;
+    var seed: [crypto.seed_bytes]u8 = undefined;
     defer std.crypto.secureZero(u8, &seed);
     switch (identity) {
         .keyed => |secret| seed = secret.seed(),
@@ -58,7 +58,7 @@ pub fn init(
     }
     // Session signing roots belong at this I/O entropy boundary; the sans-io
     // core draws none and a restarted Host must not recreate handoff names.
-    var session_root: [foundation.crypto.seed_bytes]u8 = undefined;
+    var session_root: [crypto.seed_bytes]u8 = undefined;
     defer std.crypto.secureZero(u8, &session_root);
     io.randomSecure(&session_root) catch return Error.HandshakeEntropyFailed;
     var core_opts = driver_core.Host.Options{

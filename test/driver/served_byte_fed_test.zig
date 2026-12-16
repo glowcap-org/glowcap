@@ -10,7 +10,7 @@ const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const actors = glowcap.actors;
 const driver = glowcap.driver;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 const support_actors = @import("../support/actors.zig");
 

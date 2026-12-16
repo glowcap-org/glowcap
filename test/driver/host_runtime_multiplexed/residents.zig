@@ -396,7 +396,7 @@ pub const FakeResident = struct {
         return .complete;
     }
 
-    fn connRemoteKey(ctx: *anyopaque, conn_id: usize) net.multiplexed_resident.ContractError!?glowcap.foundation.crypto.PeerKey {
+    fn connRemoteKey(ctx: *anyopaque, conn_id: usize) net.multiplexed_resident.ContractError!?glowcap.crypto.PeerKey {
         if (of(ctx).fail_remote_key) return error.ProviderContract;
         _ = conn_id;
         return null;

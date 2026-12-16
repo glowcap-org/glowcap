@@ -26,7 +26,7 @@ import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 const xkName = "Noise_XK_25519_ChaChaPoly_BLAKE2s";
 const hybridName = "Noise_XKhfs_25519+MLKEM1024_ChaChaPoly_BLAKE2s";
 const kemPublicBytes = 1568;
-const vectorDir = new URL("../../test/foundation/noise_vectors/", import.meta.url);
+const vectorDir = new URL("../../test/sealed/noise_vectors/", import.meta.url);
 const publishedUrl = new URL("cacophony_xk_25519_chachapoly_blake2s.json", vectorDir);
 const hybridUrl = new URL("xkhfs_25519_mlkem1024_chachapoly_blake2s.json", vectorDir);
 const proofUrl = new URL("sealed_identity_proof.json", vectorDir);

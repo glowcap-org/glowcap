@@ -14,7 +14,7 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const engine = @import("engine");
 const vocab = @import("vocab.zig");
@@ -24,7 +24,7 @@ const vocab = @import("vocab.zig");
 /// The spec's term and value: the CapTP specification derives
 /// it from the two peers' Public Identifiers, sorted, so both sides of one
 /// session compute the same 32 bytes and dial order does not enter it
-/// (`foundation.crypto.sessionIdFromPeerIds`).
+/// (`crypto.sessionIdFromPeerIds`).
 ///
 /// A trace consumer that merges feeds from several producers needs this.
 /// A producer's own session handle says nothing across a process boundary,
@@ -36,10 +36,10 @@ pub const SessionId = [64]u8;
 /// Render the OCapN Session ID of the session `our_key` and `partner_key`
 /// are the two ends of. Both peers pass the same pair in opposite order and
 /// get the same digits.
-pub fn sessionId(our_key: foundation.crypto.PeerKey, partner_key: foundation.crypto.PeerKey) SessionId {
-    const session_id = foundation.crypto.sessionIdFromPeerIds(
-        foundation.crypto.derivePublicIdentifier(our_key),
-        foundation.crypto.derivePublicIdentifier(partner_key),
+pub fn sessionId(our_key: crypto.PeerKey, partner_key: crypto.PeerKey) SessionId {
+    const session_id = crypto.sessionIdFromPeerIds(
+        crypto.derivePublicIdentifier(our_key),
+        crypto.derivePublicIdentifier(partner_key),
     );
     return std.fmt.bytesToHex(session_id.bytes, .lower);
 }

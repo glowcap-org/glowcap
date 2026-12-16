@@ -1,4 +1,4 @@
-//! The sealed byte channel (ADR-0041): `foundation.noise`'s `Noise_XK` state
+//! The sealed byte channel (ADR-0041): `sealed.noise`'s `Noise_XK` state
 //! machine driven over a byte stream, with the record framing, the prologue,
 //! and the identity payload the record specifies.
 //!
@@ -29,7 +29,7 @@
 //!   additional framing.
 //! - After the handshake, length-prefixed sealed records: a two-byte
 //!   big-endian ciphertext length, then that many bytes, at most
-//!   `foundation.noise.max_record_bytes` including the 16-byte tag. Record
+//!   `sealed.noise.max_record_bytes` including the 16-byte tag. Record
 //!   boundaries carry no meaning above this layer. A CapTP frame larger than
 //!   one record's plaintext capacity spans several.
 //!
@@ -40,22 +40,22 @@
 
 const std = @import("std");
 
-const noise = @import("noise.zig");
-const crypto = @import("crypto.zig");
-const spill = @import("spill.zig");
-const frame = @import("frame.zig");
-const identity_binding = @import("sealed_identity.zig");
-const records = @import("sealed_records.zig");
-const handshake_block = @import("sealed_handshake.zig");
+pub const noise = @import("noise.zig");
+const crypto = @import("crypto");
+const foundation = @import("foundation");
+const spill = foundation.spill;
+const frame = foundation.frame;
+pub const identity = @import("identity.zig");
+const identity_binding = identity;
+const records = @import("records.zig");
+const handshake_block = @import("handshake.zig");
 const Handshake = handshake_block.Handshake;
 
 /// The longest transport symbol a sealed channel's prologue holds. A Host
 /// refuses a longer sealed-channel transport profile at definition.
 pub const max_transport_bytes = identity_binding.max_transport_bytes;
 
-/// Stack a thread needs to make a `sealed_identity.SealedIdentity` or to
-/// sign or verify a hybrid identity proof (ADR-0082).
-const stream_framing = @import("stream_framing.zig");
+const stream_framing = foundation.stream_framing;
 
 /// Fixed wire sizes of the three handshake messages. See the module header.
 const identity_proof_bytes: usize = handshake_block.identity_proof_bytes;
@@ -69,7 +69,7 @@ pub const msg3_wire_bytes: usize = handshake_block.msg3_wire_bytes;
 /// the next record at or under it shrinks the scratch back.
 const steady_plain_bytes: usize = 4096;
 
-/// The ways the channel refuses beyond `foundation.noise.NoiseError`. Both
+/// The ways the channel refuses beyond `sealed.noise.NoiseError`. Both
 /// are inbound-byte verdicts and both retire the channel.
 pub const SealedError = error{
     /// Inbound size arithmetic overflowed. Record bodies are fixed at 16-bit
@@ -117,7 +117,7 @@ pub const SealError = noise.NoiseError || SealedError || std.mem.Allocator.Error
 /// size, exactly like an unsealed stream tail. Completion owners retain their
 /// receive-buffer borrow instead and never park a complete unit. `plain` is the
 /// scratch one record opens into, at most
-/// `foundation.noise.max_record_plaintext_bytes`, shrunk back to
+/// `sealed.noise.max_record_plaintext_bytes`, shrunk back to
 /// `steady_plain_bytes` by the next small record. Sealing and opening each pay
 /// the one AEAD pass per record ADR-0041 names: AEAD cannot encrypt in place
 /// across the borrowed-frame boundary the engine relies on, so ciphertext is
@@ -183,7 +183,7 @@ pub const SealedChannel = struct {
         event: Event,
     };
 
-    /// Start the dialing side. `identity` is borrowed only while its X25519
+    /// Start the dialing side. `secret` is borrowed only while its X25519
     /// static and signed identity payload are derived, `remote` is the exact
     /// responder Ed25519 key named by the dial, and `ephemeral_seed` and
     /// `kem_seed` are fresh entropy supplied by the embedder. `gpa` allocates the handshake block
@@ -191,13 +191,13 @@ pub const SealedChannel = struct {
     /// one is pending on return.
     pub fn initInitiator(
         gpa: std.mem.Allocator,
-        identity: *const crypto.SecretKey,
+        secret: *const crypto.SecretKey,
         remote: crypto.PeerKey,
         ephemeral_seed: [crypto.seed_bytes]u8,
         kem_seed: [noise.kem_seed_bytes]u8,
         transport: []const u8,
     ) (noise.NoiseError || std.mem.Allocator.Error || error{ InvalidIdentity, InvalidRemoteKey, TransportTooLong })!SealedChannel {
-        var local = crypto.x25519FromSecretKey(identity) orelse return error.InvalidIdentity;
+        var local = crypto.x25519FromSecretKey(secret) orelse return error.InvalidIdentity;
         defer std.crypto.secureZero(u8, &local.secret);
         const remote_x = crypto.x25519FromPeerKey(remote) orelse return error.InvalidRemoteKey;
         var ephemeral = crypto.X25519KeyMaterial.fromSecret(ephemeral_seed);
@@ -206,7 +206,7 @@ pub const SealedChannel = struct {
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &remote.toDesignator());
         var started = noise.HandshakeState.initInitiator(&local, remote_x, &ephemeral, &kem_seed, prologue);
         defer started.deinit();
-        const hs = try Handshake.create(gpa, &started, identity, .initiator, local.public);
+        const hs = try Handshake.create(gpa, &started, secret, .initiator, local.public);
         errdefer hs.destroy(gpa);
         const written = try hs.state.writeMessage(&.{}, hs.pending[0..]);
         std.debug.assert(written.len == msg1_wire_bytes);
@@ -227,21 +227,21 @@ pub const SealedChannel = struct {
     /// `gpa` allocates the handshake block after every other refusal.
     pub fn initResponder(
         gpa: std.mem.Allocator,
-        identity: *const crypto.SecretKey,
+        secret: *const crypto.SecretKey,
         ephemeral_seed: [crypto.seed_bytes]u8,
         kem_seed: [noise.kem_seed_bytes]u8,
         transport: []const u8,
     ) (std.mem.Allocator.Error || error{ InvalidIdentity, TransportTooLong })!SealedChannel {
-        var local = crypto.x25519FromSecretKey(identity) orelse return error.InvalidIdentity;
+        var local = crypto.x25519FromSecretKey(secret) orelse return error.InvalidIdentity;
         defer std.crypto.secureZero(u8, &local.secret);
         var ephemeral = crypto.X25519KeyMaterial.fromSecret(ephemeral_seed);
         defer std.crypto.secureZero(u8, &ephemeral.secret);
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
-        const local_identity = identity.publicKey();
+        const local_identity = secret.publicKey();
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &local_identity.toDesignator());
         var started = noise.HandshakeState.initResponder(&local, &ephemeral, &kem_seed, prologue);
         defer started.deinit();
-        const hs = try Handshake.create(gpa, &started, identity, .responder, local.public);
+        const hs = try Handshake.create(gpa, &started, secret, .responder, local.public);
         return .{
             .phase = .handshake,
             .role = .responder,

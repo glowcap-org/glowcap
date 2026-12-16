@@ -9,9 +9,9 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
-const noise = glowcap.foundation.noise;
-const identity = glowcap.foundation.sealed_identity;
+const crypto = glowcap.crypto;
+const noise = glowcap.sealed.noise;
+const identity = glowcap.sealed.identity;
 
 const gpa = std.testing.allocator;
 

@@ -9,7 +9,7 @@
 const std = @import("std");
 
 const model = @import("model");
-const crypto = @import("foundation").crypto;
+const crypto = @import("crypto");
 const session_mod = @import("session");
 const handoff_names = @import("handoff_names.zig");
 const PeerHandle = @import("peer_handle.zig").PeerHandle;

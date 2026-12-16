@@ -68,7 +68,7 @@ const host_close = @import("host/close.zig");
 const CrossedHellos = crossed_hellos.CrossedHellos;
 const HostAction = host_action.HostAction;
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 pub const HostError = host_errors.HostError;
 pub const SessionReleaseError = host_errors.SessionReleaseError;

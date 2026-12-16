@@ -5,7 +5,7 @@ const std = @import("std");
 const foundation = @import("foundation");
 const model = @import("model");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 pub const Error = error{ UnparseableId, UnsupportedId };
 

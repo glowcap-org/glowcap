@@ -1,4 +1,4 @@
-//! A committed vector drives `foundation.noise` byte for byte, both roles,
+//! A committed vector drives `sealed.noise` byte for byte, both roles,
 //! handshake and transport, so the state machine answers to an
 //! implementation outside the Zig tree (ADR-0081). Unit tests beside the
 //! vector cover what a fixed transcript cannot: refusal paths, nonce
@@ -15,8 +15,8 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
-const noise = glowcap.foundation.noise;
+const crypto = glowcap.crypto;
+const noise = glowcap.sealed.noise;
 
 const vector_json = @embedFile("noise_vectors/xkhfs_25519_mlkem1024_chachapoly_blake2s.json");
 

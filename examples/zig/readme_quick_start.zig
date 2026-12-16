@@ -13,7 +13,7 @@ const glowcap = @import("glowcap");
 
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 /// The published greeter: answers `greet(name)` with a greeting built in the
 /// turn's arena, which outlives the reply encode and nothing more.

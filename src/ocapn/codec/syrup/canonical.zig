@@ -8,7 +8,7 @@
 //!
 //! Codecs never sign or verify. They transport the typed object plus signature
 //! bytes. The handoff and handshake drivers compute canonical bytes here and call
-//! `foundation.crypto.sign` / `verify` at the wrap-and-intercept boundary.
+//! `crypto.sign` / `verify` at the wrap-and-intercept boundary.
 
 const std = @import("std");
 

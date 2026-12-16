@@ -11,7 +11,7 @@ const net = @import("net");
 const sidecar = @import("../sidecar.zig");
 
 const completion = net.completion;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const Peer = sidecar.Peer;
 
 pub const Entry = struct {

@@ -23,7 +23,7 @@ const route = @import("route.zig");
 
 const Buffers = netlayer.Buffers;
 const Connection = connection.Connection;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const ChannelProfile = relay_profile.Channel;
 const RelayUrl = route.RelayUrl;
 const RelayStream = relay_stream.RelayStream;

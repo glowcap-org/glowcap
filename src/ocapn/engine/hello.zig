@@ -8,7 +8,7 @@
 const std = @import("std");
 
 const codec = @import("codec");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const session = @import("session");
 
@@ -30,7 +30,7 @@ const Peer = engine.Peer;
 pub fn sendKeyedStartSession(
     self: *Peer,
     locator: model.PeerLocator,
-    session_secret: foundation.crypto.SecretKey,
+    session_secret: crypto.SecretKey,
 ) !void {
     var hint_storage: HelloHints = .{};
     defer hint_storage.deinit(self.allocator);
@@ -49,7 +49,7 @@ pub fn sendKeyedStartSession(
 pub fn sendKeyedStartSessionAdvertised(
     self: *Peer,
     advertised: model.PeerLocator,
-    session_secret: foundation.crypto.SecretKey,
+    session_secret: crypto.SecretKey,
 ) !void {
     if (self.session_state.partner_known_glowcap and
         std.mem.eql(u8, advertised.transport, model.transport.onion))
@@ -67,7 +67,7 @@ pub fn sendKeyedStartSessionAdvertised(
 pub fn sendKeyedStartSessionExact(
     self: *Peer,
     advertised: model.PeerLocator,
-    session_secret: foundation.crypto.SecretKey,
+    session_secret: crypto.SecretKey,
 ) !void {
     if (!codec.registry.contains(self.session_state.preferred.codec))
         return error.UnknownCodec;
@@ -79,7 +79,7 @@ pub fn sendKeyedStartSessionExact(
     const session_pubkey = session_secret.publicKey();
     const signed = try codec.signed.locationBytes(self.allocator, canonical);
     defer self.allocator.free(signed);
-    const sig = foundation.crypto.sign(&session_secret, signed);
+    const sig = crypto.sign(&session_secret, signed);
     try self.sendBorrowed(.{
         .start_session = .{
             // Always the baseline, never `version`: see `validateStartSession`.
@@ -126,7 +126,7 @@ pub fn answerDeferredHello(
     self: *Peer,
     ss: model.view.StartSession,
     advertised: model.PeerLocator,
-    session_secret: foundation.crypto.SecretKey,
+    session_secret: crypto.SecretKey,
 ) !void {
     // tolerant: unreadable hints are ignored; a hello stands without them.
     const stated = session.parsePreferenceHints(ss.acceptable_location.hints) catch return;
@@ -331,7 +331,6 @@ pub fn verifyPartnerStartSession(
     allocator: std.mem.Allocator,
     ss: model.view.StartSession,
 ) !void {
-    const crypto = foundation.crypto;
     const pubkey = crypto.PeerKey.fromSlice(ss.session_pubkey) catch
         return error.InvalidStartSessionSignature;
     const sig = switch (ss.acceptable_location_sig) {

@@ -16,7 +16,7 @@ const attempts = @import("attempts.zig");
 const exporter_cache = @import("exporter_cache.zig");
 
 const Node = node_mod.Node;
-const PeerKey = @import("foundation").crypto.PeerKey;
+const PeerKey = @import("crypto").PeerKey;
 const PeerHandle = @import("../../../peer_handle.zig").PeerHandle;
 const id_route = session.id_route;
 

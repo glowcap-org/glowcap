@@ -8,8 +8,7 @@ const std = @import("std");
 
 const model = @import("model");
 const codec = @import("codec");
-const foundation = @import("foundation");
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const handoff_names = @import("handoff_names.zig");
 
 const engine = @import("mod.zig");
@@ -222,7 +221,7 @@ pub fn projectGiveForRedeem(
 /// the C ABI both drive it. `give_bytes` is borrowed for the call.
 pub fn sendWithdrawGift(
     peer: *Peer,
-    secret: foundation.crypto.SecretKey,
+    secret: crypto.SecretKey,
     give_bytes: []const u8,
     answer: model.AnswerPosition,
 ) !void {
@@ -240,7 +239,7 @@ pub fn sendWithdrawGift(
     // one key serves every session.
     const local_key = peer.session_state.localSessionKey() orelse
         return error.NoLocalSessionKey;
-    const our_side_key = foundation.crypto.PeerKey.fromSlice(local_key) catch
+    const our_side_key = crypto.PeerKey.fromSlice(local_key) catch
         return error.NoLocalSessionKey;
     const issuer: CountIssuer = issuer: {
         if (peer.session_state.captp_version == .v1_0)

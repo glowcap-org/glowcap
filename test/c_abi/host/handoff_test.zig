@@ -542,7 +542,7 @@ test "libglowcap_host: id route bundles expose a bounded strong-route race" {
     var watches = Watches{};
     const hosts = [_]?*cd.GlowcapHost{client};
 
-    const route_key = glowcap.foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x36))).publicKey().toDesignator();
+    const route_key = glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x36))).publicKey().toDesignator();
     const sturdyref = try std.testing.allocator.print(
         "ocapn://{s}.id/s/d2lkZ2V0?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay",
         .{ route_key[0..], route_key[0..], route_key[0..] },

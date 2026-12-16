@@ -7,7 +7,7 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const session_mod = @import("session");
 
 const engine = @import("mod.zig");
