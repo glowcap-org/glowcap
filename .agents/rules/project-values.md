@@ -11,6 +11,8 @@ below conflict.
 
 - **Protocol evidence over folklore.** OCapN behavior, Goblins fixtures, and
   Zig scenarios justify semantic claims. A binding proves consumability only.
+  A security rule is a law proved for every input, not a search
+  ([bend-laws](../skills/bend-laws/SKILL.md)).
 - **Explicit over implicit.** Ownership, allocation, copying, I/O, scheduling,
   and authority are visible at the API boundary. Accept a user-authored value
   exactly or refuse it without effect, and never suffix, truncate, substitute,
@@ -47,12 +49,10 @@ below conflict.
 - **Small modules, sharp boundaries.** A reader knows what a file owns before
   reading it. Names and structure are architecture, so a misleading name is a
   boundary bug. Name the owner, mechanism, or execution environment: Zig,
-  C ABI, LMDB, driver loop, or the specific OS. `native_identifier` and
-  `vague_labels` hold the word "native". Rename historical names with their
-  owning migration.
-- **Every source file fits one read.** `file_length` holds the limit. Split
-  by subject when a change would cross it, never squeeze by deleting useful
-  content ([file-budget skill](../skills/file-budget/SKILL.md)).
+  C ABI, LMDB, driver loop, or the specific OS. Rename historical names with
+  their owning migration.
+- **Every source file fits one read.** Split by
+  subject at the line limit, never squeeze by deleting useful content ([file-budget skill](../skills/file-budget/SKILL.md)).
 - **Taste lands as structure.** External taste-reference names, the
   maintainer's biography, line-audit claims, and destination slogans stay out
   of committed files. Save agent tokens through routing and checks, never by

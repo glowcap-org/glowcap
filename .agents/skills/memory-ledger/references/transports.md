@@ -33,7 +33,10 @@ and stream costs.
 - **Sealed byte channel**: `foundation.sealed.SealedChannel` (ADR-0041), one
   channel type with one owner: the byte-fed `HostSession` boxes one per sealed
   session (the unsealed shell pays one null pointer), so every transport
-  resident carries sealed bytes unchanged.
+  resident carries sealed bytes unchanged. The channel's constructor allocates
+  one `sealed_handshake.Handshake` block for the Noise state, the identity
+  proof, and the pending handshake message, and frees it when the handshake
+  is over and its last message is taken.
   - The channel stages inbound wire in its own spill, bounded by one record plus
     a chunk tail, and opens each record into a plaintext scratch shrunk back to
     steady size by the next small record.

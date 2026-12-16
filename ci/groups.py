@@ -141,6 +141,7 @@ GROUPS = (
             "smoke": [
                 gate("zig build wasm-host-test"),
                 gate("zig build wasm-abi-layout-check"),
+                gate("zig build noise-vectors-check"),
                 gate("zig build wasm-import-check"),
                 gate("zig build web-peer-test"),
                 gate("zig build portable-package-test"),

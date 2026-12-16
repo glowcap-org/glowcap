@@ -308,6 +308,13 @@ pub fn register(ctx: Context) Registered {
     b.step("fuzz", "Mutation-fuzz every untrusted-input target (-Dfuzz-runs to change how long each one searches)")
         .dependOn(&fuzz_driver.step);
 
+    // The sealed channel's handshake vector answers to a second implementation
+    // built from independent libraries, so the Zig state machine never grades
+    // its own transcript.
+    const noise_vectors_check = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{ "deno", "run", "--allow-read", "tools/check/noise_vectors.ts", "--check" });
+    noise_vectors_check.has_side_effects = true;
+    b.step("noise-vectors-check", "Rebuild the sealed-channel handshake vectors with independent TypeScript libraries and compare them with the committed file (needs deno)").dependOn(&noise_vectors_check.step);
+
     const test_step = b.step("test", "Run the unit and scenario test suite (test/all_test.zig)");
     test_step.dependOn(&run_tests.step);
     test_step.dependOn(&run_completion_deadlines_tests.step);

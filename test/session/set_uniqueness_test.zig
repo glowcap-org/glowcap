@@ -268,3 +268,40 @@ test "a sent duplicate set element or struct key is refused pre-commit, not at e
     } });
     try std.testing.expect(s.outboundAnswer(.from(43)) != null);
 }
+
+test "a set naming one table row twice is refused whatever kinds the wire claims" {
+    // A reference is the row at its position. The object or promise kind is
+    // a peer's claim, and Cap'n Proto carries it as a bit on every
+    // descriptor, so two claims about one position are still one member.
+    // Each frame goes through the codec's own encode and decode.
+    const allocator = std.testing.allocator;
+    const Case = struct { codec: model.CodecId, members: [2]model.Reference };
+    // The sender's view: `near` names its own export, `far` the receiver's.
+    const own_export = [2]model.Reference{ .{ .near = model.NearRef.object(9) }, .{ .near = model.NearRef.promise(9) } };
+    const partner_export = [2]model.Reference{ .{ .far = model.FarRef.object(8) }, .{ .far = model.FarRef.promise(8) } };
+    const cases = [_]Case{
+        .{ .codec = .syrup, .members = own_export },
+        .{ .codec = .capnp, .members = own_export },
+        // Syrup's `desc:export` has no kind to disagree on, so only Cap'n
+        // Proto can spell two kinds for the receiver's own export.
+        .{ .codec = .capnp, .members = partner_export },
+    };
+    for (cases) |case| {
+        var s = session.Session.init(allocator);
+        defer s.deinit();
+        try s.registerExport(.from(7));
+        try s.registerExport(.from(8));
+        var members = [_]model.Argument{ .{ .reference = case.members[0] }, .{ .reference = case.members[1] } };
+        var args = [_]model.Argument{.{ .set = &members }};
+        var wire = try glowcap.ocapn.codec.dispatch.encodeMessageForProfile(case.codec, allocator, .next, .{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(7) },
+            .args = &args,
+            .answer = null,
+        } });
+        defer wire.deinit();
+        const body = try glowcap.ocapn.codec.dispatch.decodeBodyForProfile(case.codec, .next, wire.view());
+        try std.testing.expectError(session.Error.DuplicateSetElement, s.recordRecvView(body));
+        // The refusal committed nothing: no import row for the named position.
+        try std.testing.expectEqual(@as(u64, 0), s.importRefcount(.from(9)));
+    }
+}

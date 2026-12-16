@@ -248,6 +248,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
                 return error.InvalidAddress;
             session.served.port.peer.demandPartnerDurableKey(remote);
             break :blk foundation.sealed.SealedChannel.initInitiator(
+                self.allocator,
                 &identity,
                 remote,
                 ephemeral_seed,
@@ -256,14 +257,19 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
                 // A designator whose key is degenerate for Diffie-Hellman
                 // names a peer no handshake can reach: an undialable address.
                 error.InvalidRemoteKey, error.IdentityElement => return error.InvalidAddress,
+                error.OutOfMemory => return error.OutOfMemory,
                 else => return error.SealedChannelFailed,
             };
         },
         .responder => foundation.sealed.SealedChannel.initResponder(
+            self.allocator,
             &identity,
             ephemeral_seed,
             session.transport,
-        ) catch return error.SealedChannelFailed,
+        ) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return error.SealedChannelFailed,
+        },
     };
     session.sealed = channel;
 }

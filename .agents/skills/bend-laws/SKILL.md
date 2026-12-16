@@ -32,6 +32,22 @@ Bend checks proof models under `test/`. Keep it in the proof toolchain.
    limits such as integer overflow and missing state. Prove allowed and
    refused cases where the rule has both. Share lemmas through the owning
    book or `test/support/`.
+
+   An assumption is a missing variable or an unproved constant.
+
+   - When a law holds only if a peer, a schedule, a size, or a clock
+     behaves, quantify over that behavior. Prove the law for all of it, or
+     state the refusal for the part that fails.
+   - A limit or default is a constant with a range. Prove the law for every
+     value in the range, give the range its own law, and hold the code's
+     constant inside it with a witness.
+   - Take a security law's statement from the security policy or the spec,
+     never from what the code does. A law edited to fit the code proves the
+     defect.
+   - What cannot become a variable is code the model does not cover, which
+     names its witness, or part of the trusted base in the threat model's
+     [rule table](../../../docs/threat-model.md#what-proves-each-rule). A
+     security rule's row there changes with the law that proves it.
 3. **Tie it to the implementation.** Use a compact Zig witness for each
    distinct path, or [compare with Bend](../../../test/loam/access/policy_laws/bounds/table_test.zig)
    when the model supplies expected results. Map the existing cases to the
@@ -44,7 +60,9 @@ Bend checks proof models under `test/`. Keep it in the proof toolchain.
    Benchmarks own the figures published on the site.
 4. **Prove it fails for the right reason.** In scratch, change the model
    to violate each new guarantee. Confirm the verifier reports the false
-   law, then run the original book and the focused Zig witnesses. When a
+   law, then run the original book and the focused Zig witnesses. Then plant
+   the defect the law forbids in a scratch copy of the code and confirm a
+   witness fails. A law no code change can fail protects nothing. When a
    proof needs a fix, check the law against its spec before changing it.
 5. **Wire the book.** Register the entry point in
    [ci/bend_books.py](../../../ci/bend_books.py). Each book covers its own

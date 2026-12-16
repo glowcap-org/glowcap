@@ -67,6 +67,8 @@ Declared in [`transports/Cargo.toml`](../transports/Cargo.toml):
 Declared in [`transports/iroh/Cargo.toml`](../transports/iroh/Cargo.toml):
 
 - **iroh**: QUIC connections with relay fallback behind the `iroh` transport.
+- **rustls**: Names the TLS key agreement groups the iroh endpoint offers.
+- **noq**: The QUIC stack iroh runs on. A test reads the key agreement group a connection negotiated from it.
 
 Declared in [`transports/webrtc/Cargo.toml`](../transports/webrtc/Cargo.toml):
 
@@ -254,6 +256,10 @@ Declared in [`deno.json`](../deno.json):
 
 - **playwright**: Drives the browser tests.
 - **zod**: Validates cross-application Rooms and ocapnviz trace proofs.
+- **@noble/curves**: X25519 for the independent sealed-channel handshake vectors.
+- **@noble/hashes**: BLAKE2s and HMAC for the independent sealed-channel handshake vectors.
+- **@noble/ciphers**: ChaCha20-Poly1305 for the independent sealed-channel handshake vectors.
+- **@noble/post-quantum**: ML-KEM-1024 for the independent sealed-channel handshake vectors.
 
 Declared in [`test/interface/rust/Cargo.toml`](../test/interface/rust/Cargo.toml):
 

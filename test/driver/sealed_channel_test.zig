@@ -328,6 +328,7 @@ test "sealed channel: an Ed25519 sign-bit alias cannot claim the initiator stati
     );
     defer other_hs.deinit();
     var responder = try glowcap.foundation.sealed.SealedChannel.initResponder(
+        std.testing.allocator,
         &responder_identity,
         @as([32]u8, @splat(0x70)),
         noise_tcp,
@@ -386,6 +387,7 @@ test "sealed channel: a frame larger than one record spans records intact" {
     const secret_a = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x71)));
     const secret_b = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x72)));
     var initiator = try sealed.SealedChannel.initInitiator(
+        std.testing.allocator,
         &secret_a,
         secret_b.publicKey(),
         @as([32]u8, @splat(0x73)),
@@ -393,6 +395,7 @@ test "sealed channel: a frame larger than one record spans records intact" {
     );
     defer initiator.deinit(allocator);
     var responder = try sealed.SealedChannel.initResponder(
+        std.testing.allocator,
         &secret_b,
         @as([32]u8, @splat(0x74)),
         noise_tcp,
@@ -488,6 +491,7 @@ test "sealed channel: a split handshake retains only the consumed prefix" {
     const allocator = std.testing.allocator;
     const identity = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x75)));
     var channel = try sealed.SealedChannel.initResponder(
+        std.testing.allocator,
         &identity,
         @as([32]u8, @splat(0x76)),
         noise_tcp,
