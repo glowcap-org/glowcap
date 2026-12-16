@@ -4,8 +4,11 @@ Called by the CI workflows at the checkout root. Requires
 Docker and the pinned Dev Containers CLI. Registry writes require --publish;
 read-only misses use a run-scoped Docker archive in RUNNER_TEMP. Outputs go to
 GITHUB_OUTPUT. Subprocess failures stop the job; workflow timeouts bound builds.
-A refused image pull is tried again before it stops the job.
+A refused registry sign-in, pull, or push is tried again (ci/registry.py) before
+it stops the job.
 
+    image.py login                   sign in to the image registry as GITHUB_ACTOR with
+                                     GH_TOKEN on stdin; refused when either is unset
     image.py reclaim [--need-gb N]   free hosted-runner disk before the image lands
     image.py prepare --publish true|false   resolve the toolchain image or build it once
     image.py start IMAGE             start the prepared devcontainer
@@ -18,8 +21,9 @@ import os
 import re
 import shutil
 import subprocess
-import time
 from pathlib import Path
+
+import registry
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,15 +59,10 @@ QUICK = 120
 TRANSFER = 900
 BUILD = 2400
 
-# The registry sometimes refuses a pull of an image it holds. The reference
-# is an immutable digest, so a later attempt can only fetch the same image.
-PULL_ATTEMPTS = 3
-PULL_RETRY_DELAY = 10
 
-
-def run(*args, timeout, capture=False):
+def run(*args, timeout, capture=False, stdin=None):
     return subprocess.run(
-        args, cwd=ROOT, check=True, text=True, stdout=subprocess.PIPE if capture else None, timeout=timeout
+        args, cwd=ROOT, check=True, text=True, input=stdin, stdout=subprocess.PIPE if capture else None, timeout=timeout
     ).stdout
 
 
@@ -82,18 +81,28 @@ def reclaim(need_gb):
     print(f"{shutil.disk_usage('/').free // 1_000_000_000} GB free now.")
 
 
+def login():
+    """Sign in to the image registry as the workflow's actor with its token."""
+    token = os.environ.get("GH_TOKEN")
+    actor = os.environ.get("GITHUB_ACTOR")
+    if not token or not actor:
+        raise ValueError("registry sign-in requires GH_TOKEN and GITHUB_ACTOR")
+    registry.retried(
+        "Registry sign-in",
+        lambda: run(
+            "docker", "login", registry.HOST, "--username", actor, "--password-stdin", timeout=QUICK, stdin=token
+        ),
+    )
+
+
 def pull(image):
-    """Pull one image, trying again after a refusal. A pull that runs out of
-    time has spent its whole bound and is not retried."""
-    for attempt in range(1, PULL_ATTEMPTS + 1):
-        try:
-            run("docker", "pull", image, timeout=TRANSFER)
-            return
-        except subprocess.CalledProcessError:
-            if attempt == PULL_ATTEMPTS:
-                raise
-            print(f"Pull attempt {attempt}/{PULL_ATTEMPTS} failed. Trying again in {PULL_RETRY_DELAY}s.", flush=True)
-            time.sleep(PULL_RETRY_DELAY)
+    """Pull one image by its immutable digest."""
+    registry.retried("Pull", lambda: run("docker", "pull", image, timeout=TRANSFER))
+
+
+def push(tag):
+    """Push one tag whose content this run already fixed."""
+    registry.retried("Push", lambda: run("docker", "push", tag, timeout=TRANSFER))
 
 
 def fingerprint():
@@ -132,7 +141,7 @@ def reference():
     repository = os.environ["GITHUB_REPOSITORY"].lower()
     if not re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+", repository):
         raise ValueError("invalid GITHUB_REPOSITORY")
-    return f"ghcr.io/{repository}/devcontainer"
+    return f"{registry.HOST}/{repository}/devcontainer"
 
 
 def resolve(tag, *, readonly):
@@ -193,8 +202,8 @@ def prepare(publish):
         # cache alias first so a failed alias push cannot be hidden by a warm
         # retry. Cold builds use that alias as their layer cache.
         run("docker", "tag", tag, reference() + ":ci", timeout=QUICK)
-        run("docker", "push", reference() + ":ci", timeout=TRANSFER)
-        run("docker", "push", tag, timeout=TRANSFER)
+        push(reference() + ":ci")
+        push(tag)
         image = resolve(tag, readonly=False)
         if image is None:
             raise RuntimeError("published image is unavailable")
@@ -243,7 +252,8 @@ def ci_stores(work, environment):
 
 def start(image):
     reference = re.fullmatch(
-        r"(?P<registry>ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+/devcontainer@)?sha256:[0-9a-f]{64}", image
+        rf"(?P<registry>{re.escape(registry.HOST)}/[a-z0-9_.-]+/[a-z0-9_.-]+/devcontainer@)?sha256:[0-9a-f]{{64}}",
+        image,
     )
     if reference is None:
         raise ValueError("consumer requires an immutable image reference")
@@ -310,11 +320,14 @@ def start(image):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("login")
     commands.add_parser("reclaim").add_argument("--need-gb", type=int, default=60)
     commands.add_parser("prepare").add_argument("--publish", choices=("true", "false"), required=True)
     commands.add_parser("start").add_argument("image")
     args = parser.parse_args()
-    if args.command == "reclaim":
+    if args.command == "login":
+        login()
+    elif args.command == "reclaim":
         reclaim(args.need_gb)
     elif args.command == "prepare":
         prepare(args.publish == "true")

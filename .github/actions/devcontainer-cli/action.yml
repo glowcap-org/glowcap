@@ -10,4 +10,4 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
       shell: bash
-      run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      run: python3 ci/image.py login

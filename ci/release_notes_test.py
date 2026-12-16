@@ -230,7 +230,8 @@ class ReleaseNotes(unittest.TestCase):
             script = directory / "ci/release_notes.py"
             script.parent.mkdir()
             shutil.copyfile(SCRIPT, script)
-            shutil.copyfile(SCRIPT.with_name("release_version.py"), script.with_name("release_version.py"))
+            for module in ("release_version.py", "registry.py"):
+                shutil.copyfile(SCRIPT.with_name(module), script.with_name(module))
             changelog = directory / "CHANGELOG.md"
             changelog.write_text(CHANGELOG)
             release = directory / "release.json"

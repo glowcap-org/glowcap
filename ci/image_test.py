@@ -1,5 +1,7 @@
 """CI image preparation contracts, for infrastructure-check."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -10,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import image as IMAGE
+import registry as REGISTRY
 from workflows import ROOT, jobs, workflow
 
 DIGEST = "sha256:" + "a" * 64
@@ -58,12 +61,14 @@ class ImageTest(unittest.TestCase):
 
     def test_failed_alias_update_cannot_leave_a_completed_cache_entry(self):
         published = set()
+        refused = []
         repository = REF.split("@")[0]
         tag = repository + ":inputs-" + "b" * 64
 
         def publish(*args, **kwargs):
             if args[:2] == ("docker", "push"):
                 if args[2] == repository + ":ci":
+                    refused.append(args[2])
                     raise subprocess.CalledProcessError(1, args)
                 published.add(args[2])
             return ""
@@ -75,6 +80,7 @@ class ImageTest(unittest.TestCase):
             mock.patch.object(IMAGE, "resolve", side_effect=lambda value, **kw: REF if value in published else None),
             mock.patch.object(IMAGE, "run", side_effect=publish),
             mock.patch.object(IMAGE, "output") as output,
+            mock.patch.object(REGISTRY.time, "sleep"),
         ):
             for attempt in range(2):
                 with self.subTest(attempt=attempt):
@@ -82,6 +88,8 @@ class ImageTest(unittest.TestCase):
                         IMAGE.prepare(True)
                     self.assertNotIn(tag, published)
             output.assert_not_called()
+        # Each run tries the refused alias push again before it gives up.
+        self.assertEqual(len(refused), 2 * REGISTRY.ATTEMPTS)
 
     def test_lookup_distinguishes_miss_permissions_and_outage(self):
         for message, readonly, allowed in [
@@ -168,7 +176,7 @@ class ImageTest(unittest.TestCase):
             with (
                 self.subTest(attempts=attempts, raised=raised),
                 mock.patch.object(IMAGE, "run", side_effect=outcomes) as run,
-                mock.patch.object(IMAGE.time, "sleep") as sleep,
+                mock.patch.object(REGISTRY.time, "sleep") as sleep,
             ):
                 if raised is None:
                     IMAGE.pull(REF)
@@ -179,6 +187,83 @@ class ImageTest(unittest.TestCase):
                 self.assertEqual(run.call_count, attempts)
                 self.assertEqual(sleep.call_count, attempts - 1)
                 run.assert_called_with("docker", "pull", REF, timeout=IMAGE.TRANSFER)
+
+    def test_login_tries_again_after_a_refusal_and_passes_the_token_on_stdin(self):
+        login = ("docker", "login", "ghcr.io", "--username", "actor", "--password-stdin")
+        refusal = subprocess.CalledProcessError(1, login)
+        with (
+            mock.patch.dict(os.environ, {"GH_TOKEN": "token", "GITHUB_ACTOR": "actor"}),
+            mock.patch.object(IMAGE, "run", side_effect=[refusal, ""]) as run,
+            mock.patch.object(REGISTRY.time, "sleep") as sleep,
+        ):
+            IMAGE.login()
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(sleep.call_count, 1)
+        run.assert_called_with(*login, timeout=IMAGE.QUICK, stdin="token")
+        self.assertTrue(all(argument != "token" for call in run.call_args_list for argument in call.args))
+
+    def test_a_refused_push_is_tried_again(self):
+        refusal = subprocess.CalledProcessError(1, ("docker", "push", REF))
+        with (
+            mock.patch.object(IMAGE, "run", side_effect=[refusal, ""]) as run,
+            mock.patch.object(REGISTRY.time, "sleep") as sleep,
+        ):
+            IMAGE.push(REF)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(sleep.call_count, 1)
+        run.assert_called_with("docker", "push", REF, timeout=IMAGE.TRANSFER)
+
+    def test_a_retry_names_the_refusal_and_never_the_command(self):
+        refusal = subprocess.CalledProcessError(
+            1, ("docker", "login", "secret"), stderr=b"Error\nGet https://ghcr.io/v2/: context deadline exceeded\n"
+        )
+        with mock.patch.object(REGISTRY.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as printed:
+            REGISTRY.retried("Registry sign-in", mock.Mock(side_effect=[refusal, None]))
+        self.assertIn(
+            "Registry sign-in attempt 1/3 failed: Get https://ghcr.io/v2/: context deadline exceeded.",
+            printed.getvalue(),
+        )
+        self.assertNotIn("secret", printed.getvalue())
+
+    def test_a_push_refused_every_time_reports_the_last_refusal(self):
+        refusal = subprocess.CalledProcessError(1, ("docker", "push", REF))
+        with (
+            mock.patch.object(IMAGE, "run", side_effect=[refusal] * REGISTRY.ATTEMPTS) as run,
+            mock.patch.object(REGISTRY.time, "sleep") as sleep,
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            IMAGE.push(REF)
+        self.assertEqual(run.call_count, REGISTRY.ATTEMPTS)
+        self.assertEqual(sleep.call_count, REGISTRY.ATTEMPTS - 1)
+
+    def test_a_command_that_spends_its_time_bound_is_not_tried_again(self):
+        expired = subprocess.TimeoutExpired(("docker", "pull", REF), IMAGE.TRANSFER)
+        with (
+            mock.patch.object(IMAGE, "run", side_effect=expired) as run,
+            mock.patch.object(REGISTRY.time, "sleep") as sleep,
+            self.assertRaises(subprocess.TimeoutExpired),
+        ):
+            IMAGE.pull(REF)
+        self.assertEqual(run.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_the_devcontainer_action_signs_in_through_the_retry(self):
+        steps = workflow(".github/actions/devcontainer-cli/action.yml")["runs"]["steps"]
+        self.assertIn("python3 ci/image.py login", [step.get("run") for step in steps])
+        with mock.patch.object(IMAGE, "login") as login, mock.patch.object(sys, "argv", ["image.py", "login"]):
+            IMAGE.main()
+        login.assert_called_once_with()
+
+    def test_login_refuses_without_a_token_or_actor(self):
+        for env in ({"GITHUB_ACTOR": "actor"}, {"GH_TOKEN": "token"}):
+            with (
+                self.subTest(env=sorted(env)),
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(IMAGE, "run") as run,
+            ):
+                with self.assertRaises(ValueError):
+                    IMAGE.login()
+                run.assert_not_called()
 
     def test_archive_start_uses_verified_id_for_uid_adjustment(self):
         with tempfile.TemporaryDirectory() as temporary:
