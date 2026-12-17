@@ -65,7 +65,10 @@ those use glowcap's encrypted connection.
   would name a suite is merged but its text is inconsistent, and Goblins has
   not implemented it.
 - **The new algorithms are in the pinned Zig standard library.** ML-KEM does
-  key agreement and ML-DSA does signatures. glowcap adds no dependency.
+  key agreement and ML-DSA does signatures. glowcap uses the standard
+  library's ML-KEM. It takes ML-DSA from mldsa-native, which works in memory
+  the Host owns, because the standard library's needs up to 0.8 MB of the
+  caller's stack.
 
 **What they cost, measured on the pinned compiler**
 
@@ -135,15 +138,14 @@ settled in its decision record.
 | --- | --- | --- | --- |
 | D | Rooms carries it | nothing | mid |
 | F | Algorithm watch | nothing | smallest |
-| H | The proof in the foundation layer | nothing | the planner |
-| I | The channel and the evidence rules | H | the planner |
+| I | The channel and the evidence rules | nothing | the planner |
 | J | The C interface and the bindings | I | mid |
 | L | Rooms | I | mid |
 | K | Close the plan | everything | smallest |
 
 The threat model's section on an opponent who breaks elliptic curves and
 [ADR-0081](../decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md) are
-written. D, F, and H can each run in their own worktree.
+written. D, F, and I can each run in their own worktree.
 
 ## Stage 2: proof and signatures
 
@@ -158,52 +160,32 @@ things in it differ from the first sketch of this plan:
   record says why a forged one yields nothing.
 - A relay keeps routing by the first 64 characters of the address.
 
-**Measured cost.** These are Zig's standard library ML-DSA-87 on one x86-64
-core, and they size the work below.
+**Measured cost.** These are mldsa-native's ML-DSA-87 on one arm64 core,
+and they size the work below.
 
-| Step | Time | Stack, release | Stack, debug |
-| --- | --- | --- | --- |
-| Make the key pair from its seed | 0.10 ms | 0.8 MB | 2.1 MB |
-| Sign, key already on the heap | 0.20 ms | 0.3 MB | 0.6 MB |
-| Decode a public key and verify | 0.09 ms | 0.4 MB | 0.8 MB |
+| Step | Time |
+| --- | --- |
+| Make the key pair from its seed | 0.09 ms |
+| Sign | 0.22 ms |
+| Verify | 0.09 ms |
 
-An Ed25519 signature takes 0.03 ms. The key pair is made once for each Host
-and kept on the heap, so a handshake pays one signature and one check. A
-WebAssembly build has 1 MB of stack unless the build sets more.
+An Ed25519 signature takes 0.03 ms. The key pair is made once for each Host,
+so a handshake pays one signature and one check. Making an identity, signing,
+and verifying together reach 36 KB of stack in a debug build and 19 KB in a
+release build. The identity holds 108 KB of working memory, so none of the
+three allocates.
 
-**The work is two seams and two sweeps.** A seam changes how the code is
+**The work left is one seam and two sweeps.** A seam changes how the code is
 shaped and stays with the planner. A sweep applies one settled rule to many
 places and can be handed down once its seam has landed, because its
 instructions cite code the seam creates.
 
-## Batch H: the proof in the foundation layer
-
-Tier: the planner. Everything here is added beside the code in use, so
-nothing changes on the wire.
-
-1. Add `HybridPeerKey` and `DurableName` to `src/foundation/crypto.zig` as
-   the record declares them.
-2. Add `SealedIdentity`, the fingerprint, and the second proof form to
-   `src/foundation/sealed_identity.zig`.
-3. Add the two-step message write and `payloadTranscript` to
-   `src/foundation/noise.zig`. The committed handshake vector must still
-   pass unchanged.
-4. Extend `tools/check/noise_vectors.ts` to write one proof vector with
-   independent libraries: the derived seed, the fingerprint, the statement,
-   and both signatures. Hold the Zig code to it byte for byte.
-5. Test a replayed proof, a proof moved to the other role, a wrong
-   fingerprint, each field damaged, and the wipe.
-6. Add `sealed.handshake_stack_bytes` and a test that makes the key pair,
-   signs, and verifies on a thread of exactly that size, in the build mode
-   the test runs in.
-
-Checks: `zig build test -Dtest-layer=foundation`, `zig build
-noise-vectors-check`, `zig build source-check`.
-
 ## Batch I: the channel and the evidence rules
 
-Tier: the planner. Needs H. This is the change on the wire, and the record's
-section on what a session proves is its specification.
+Tier: the planner. This is the change on the wire, and the record's section
+on what a session proves is its specification. The pieces it switches to are
+in `src/foundation/`: the name types in `crypto.zig`, the proof in
+`sealed_identity.zig`, and the two-step message write in `noise.zig`.
 
 1. Switch `SealedChannel` to the second proof form and the 128-character
    name, and delete the first form.
@@ -217,10 +199,23 @@ section on what a session proves is its specification.
 4. Write one test for each rule in the record's list, each with an opponent
    that holds only the Ed25519 key. Add each to the threat model's table of
    what proves each rule.
-5. Set the stack of every WebAssembly build and run `zig build
-   web-peer-test`.
-6. `engine.Peer` must stay inside `peer_session_struct_budget_bytes`. If it
-   does not, the batch stops and asks the maintainer.
+5. The Host owns one `SealedIdentity` and every sealed channel borrows it
+   for its handshake. A channel signs with `makeHybridProof` and checks with
+   `verifyHybridProof(&identity.scratch, ...)`. A Host runs one handshake
+   step at a time, so no lock guards the scratch. No thread needs a larger
+   stack and no WebAssembly build sets one.
+6. Three binding tests feed an all-zero second handshake message of 1,728
+   bytes and expect a refusal. Set each to the new `sealed.msg2_wire_bytes`.
+   The survey is `git grep -n -E '\b1728\b' -- bindings`, 3 lines.
+7. `engine.Peer` gains one pointer to the name the sealed channel proved,
+   which is also the name a sealed dial demanded. Make it a field of `Peer`
+   beside `durable_pin`. Inside `DurablePin` it pads the pin from 66 bytes
+   to 80 and costs 16.
+8. The pointer is 8 bytes. The change that holds `Peer.node_services` in two
+   words frees 8 and lowers `peer_session_struct_budget_bytes` to 1,224, and
+   it lands on `dev` before this batch. Raise the ceiling back to 1,232 here
+   and name the pointer in ADR-0082. Any growth past 1,232 stops the batch
+   and asks the maintainer.
 
 Checks: `zig build check`, `zig build runtime-check`, `zig build
 bindings-noise-relay-listen`, `zig build web-peer-test`.

@@ -45,6 +45,113 @@ pub const CryptoError = error{
     MalformedSignature,
 };
 
+/// Decode exactly 64 lowercase hex digits, the one form a designator prints
+/// a 32-byte value in.
+fn lowerHex32(text: *const [64]u8) ?[32]u8 {
+    var out: [32]u8 = undefined;
+    for (&out, 0..) |*byte, i| {
+        const hi = hexNibble(text[i * 2]) orelse return null;
+        const lo = hexNibble(text[i * 2 + 1]) orelse return null;
+        byte.* = hi << 4 | lo;
+    }
+    return out;
+}
+
+fn hexNibble(c: u8) ?u8 {
+    return switch (c) {
+        '0'...'9' => c - '0',
+        'a'...'f' => c - 'a' + 10,
+        else => null,
+    };
+}
+
+/// Width of the ML-DSA-87 key fingerprint in a sealed peer's name (ADR-0082).
+pub const ml_dsa_fingerprint_bytes: usize = 32;
+
+/// A peer's name on the sealed transports (ADR-0082): its Ed25519 key and a
+/// fingerprint of its ML-DSA-87 public key. `sealed_identity.fingerprint`
+/// computes the fingerprint, and only a completed sealed handshake proves one.
+pub const HybridPeerKey = struct {
+    ed25519: PeerKey,
+    ml_dsa_fingerprint: [ml_dsa_fingerprint_bytes]u8,
+
+    /// Width of the designator: the Ed25519 key, then the fingerprint, each
+    /// as lowercase hex.
+    pub const designator_len: usize = PeerKey.designator_len + ml_dsa_fingerprint_bytes * 2;
+
+    pub fn toDesignator(self: HybridPeerKey) [designator_len]u8 {
+        return self.ed25519.toDesignator() ++ std.fmt.bytesToHex(self.ml_dsa_fingerprint, .lower);
+    }
+
+    /// Strict like `PeerKey.fromDesignator`: exactly `designator_len`
+    /// lowercase hex characters, so a name has one form.
+    pub fn fromDesignator(designator: []const u8) ?HybridPeerKey {
+        if (designator.len != designator_len) return null;
+        return .{
+            .ed25519 = .{ .bytes = lowerHex32(designator[0..PeerKey.designator_len]) orelse return null },
+            .ml_dsa_fingerprint = lowerHex32(designator[PeerKey.designator_len..][0 .. ml_dsa_fingerprint_bytes * 2]) orelse return null,
+        };
+    }
+
+    pub fn eql(self: HybridPeerKey, other: HybridPeerKey) bool {
+        return self.ed25519.eql(other.ed25519) and
+            std.mem.eql(u8, &self.ml_dsa_fingerprint, &other.ml_dsa_fingerprint);
+    }
+
+    pub fn name(self: HybridPeerKey) DurableName {
+        return .{ .ed25519 = self.ed25519, .ml_dsa_fingerprint = self.ml_dsa_fingerprint };
+    }
+};
+
+/// A peer's durable name as a locator's designator carries it (ADR-0082):
+/// an Ed25519 key, and an ML-DSA fingerprint when the designator has one.
+pub const DurableName = struct {
+    ed25519: PeerKey,
+    ml_dsa_fingerprint: ?[ml_dsa_fingerprint_bytes]u8,
+
+    pub const max_designator_len: usize = HybridPeerKey.designator_len;
+
+    /// The length decides the form: `PeerKey.designator_len` characters name
+    /// an Ed25519 key alone and `HybridPeerKey.designator_len` name both.
+    /// Whether a transport takes that form is its profile's question.
+    pub fn fromDesignator(designator: []const u8) ?DurableName {
+        return switch (designator.len) {
+            PeerKey.designator_len => .{
+                .ed25519 = PeerKey.fromDesignator(designator) orelse return null,
+                .ml_dsa_fingerprint = null,
+            },
+            HybridPeerKey.designator_len => (HybridPeerKey.fromDesignator(designator) orelse return null).name(),
+            else => null,
+        };
+    }
+
+    /// Write this name's designator into `buf` and return the written part.
+    pub fn writeDesignator(self: DurableName, buf: *[max_designator_len]u8) []const u8 {
+        buf[0..PeerKey.designator_len].* = self.ed25519.toDesignator();
+        const fingerprint = self.ml_dsa_fingerprint orelse return buf[0..PeerKey.designator_len];
+        buf[PeerKey.designator_len..].* = std.fmt.bytesToHex(fingerprint, .lower);
+        return buf;
+    }
+
+    pub fn eql(self: DurableName, other: DurableName) bool {
+        if (!self.ed25519.eql(other.ed25519)) return false;
+        const left = self.ml_dsa_fingerprint orelse return other.ml_dsa_fingerprint == null;
+        const right = other.ml_dsa_fingerprint orelse return false;
+        return std.mem.eql(u8, &left, &right);
+    }
+
+    /// Whether channel evidence `evidence` proves a peer holds `wanted`: the
+    /// Ed25519 keys are equal and, when `wanted` carries a fingerprint, the
+    /// evidence carries the same one. Evidence with a fingerprint therefore
+    /// proves the shorter name, and never the reverse.
+    pub fn proves(evidence: DurableName, wanted: DurableName) bool {
+        if (!evidence.ed25519.eql(wanted.ed25519)) return false;
+        const fingerprint = wanted.ml_dsa_fingerprint orelse return true;
+        const held = evidence.ml_dsa_fingerprint orelse return false;
+        return std.mem.eql(u8, &held, &fingerprint);
+    }
+};
+
 /// A per-session Ed25519 public key: the raw 32-byte `q` value.
 ///
 /// It only ever checks signatures. A key never grants authority. That
@@ -75,21 +182,7 @@ pub const PeerKey = struct {
     /// is no second form for a dialer to alias a key under.
     pub fn fromDesignator(designator: []const u8) ?PeerKey {
         if (designator.len != designator_len) return null;
-        var out: [peer_key_bytes]u8 = undefined;
-        for (&out, 0..) |*byte, i| {
-            const hi = hexNibble(designator[i * 2]) orelse return null;
-            const lo = hexNibble(designator[i * 2 + 1]) orelse return null;
-            byte.* = hi << 4 | lo;
-        }
-        return .{ .bytes = out };
-    }
-
-    fn hexNibble(c: u8) ?u8 {
-        return switch (c) {
-            '0'...'9' => c - '0',
-            'a'...'f' => c - 'a' + 10,
-            else => null,
-        };
+        return .{ .bytes = lowerHex32(designator[0..designator_len]) orelse return null };
     }
 
     /// Pull a fixed-size key out of a borrowed wire slice, like a decoded

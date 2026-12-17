@@ -309,3 +309,16 @@ a legal notice, here is a blessing:
    May you do good and not evil.
    May you find forgiveness for yourself and forgive others.
    May you share freely, never taking more than you give.
+
+## mldsa-native
+
+The foundation layer compiles the portable C of mldsa-native 2.1.0 from the
+Post-Quantum Cryptography Alliance, commit
+`c9999d77599a9f0f0281ad745ad59a83f177b22c`, which `build.zig.zon` fetches
+unmodified. glowcap's configuration lives under `src/foundation/mldsa/`.
+mldsa-native is offered under Apache-2.0, ISC, or MIT, and glowcap takes it
+under Apache-2.0. The complete Apache-2.0 terms are available in
+`LICENSE-APACHE`.
+
+Copyright (c) The mldsa-native project authors
+Copyright (c) The mlkem-native project authors

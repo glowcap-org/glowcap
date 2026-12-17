@@ -23,6 +23,8 @@ const vector_json = @embedFile("noise_vectors/xkhfs_25519_mlkem1024_chachapoly_b
 const VectorMessage = struct {
     payload: []const u8,
     ciphertext: []const u8,
+    /// The handshake hash between a handshake message's tokens and payload.
+    transcript: ?[]const u8 = null,
 };
 
 const Vector = struct {
@@ -112,10 +114,16 @@ test "hybrid XKhfs vector: both roles, all messages, byte for byte" {
 
         const writer = if (index % 2 == 0) &initiator else &responder;
         const reader = if (index % 2 == 0) &responder else &initiator;
-        const written = try writer.writeMessage(payload, &out_buf);
-        try std.testing.expectEqualSlices(u8, ciphertext, written);
+        // Written in two steps, so the hash a proof in the payload signs is
+        // read where a caller reads it.
+        const transcript = try hex32(msg.transcript.?);
+        const tokens = try writer.writeTokens(&out_buf);
+        try std.testing.expectEqualSlices(u8, &transcript, &writer.payloadTranscript());
+        const sealed = try writer.writePayload(payload, out_buf[tokens..]);
+        try std.testing.expectEqualSlices(u8, ciphertext, out_buf[0 .. tokens + sealed.len]);
         const read_back = try reader.readMessage(ciphertext, &payload_buf);
         try std.testing.expectEqualSlices(u8, payload, read_back);
+        try std.testing.expectEqualSlices(u8, &transcript, &reader.payloadTranscript());
     }
 
     // The responder ends the handshake knowing the initiator's static point.

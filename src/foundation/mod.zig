@@ -30,6 +30,7 @@ pub const utf8 = @import("utf8.zig");
 pub const crypto = @import("crypto.zig");
 pub const noise = @import("noise.zig");
 pub const sealed = @import("sealed.zig");
+pub const sealed_identity = @import("sealed_identity.zig");
 pub const thread_affinity = @import("thread_affinity.zig");
 pub const identity_hash = @import("identity_hash.zig");
 pub const inline_rows = @import("inline_rows.zig");

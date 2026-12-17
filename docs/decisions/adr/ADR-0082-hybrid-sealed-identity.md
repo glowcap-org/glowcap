@@ -83,7 +83,7 @@ The fingerprint is BLAKE3 in key derivation mode under the context
 the 2,592-byte ML-DSA-87 public key.
 
 `sealed_identity.SealedIdentity` holds both signing keys, the encoded ML-DSA
-public key, and the `HybridPeerKey`. The Host creates one on the heap the
+public key, the `HybridPeerKey`, and ML-DSA's working memory. The Host creates one on the heap the
 first time a sealed channel or its own hybrid designator needs it. It frees
 every session first, then wipes and frees the identity. A handshake block
 borrows it and drops the pointer when it signs, fails, or is wiped.
@@ -249,10 +249,17 @@ Consequences:
 
 - Every stored or shared `noise-tcp` or `noise-relay` locator changes. A
   64-character one is refused, so links are shared again.
-- ML-DSA-87 in Zig's standard library works on large values it keeps on the
-  stack. The signing key lives on the heap for that reason, and
-  `sealed.handshake_stack_bytes` names the stack a handshake step needs. A
-  test runs a handshake on a thread of exactly that size.
+- ML-DSA-87 comes from mldsa-native, portable C that `build.zig.zon` pins and
+  the foundation layer compiles optimized in every build mode. Zig's standard
+  library produces the same bytes and keeps its expanded keys and working
+  vectors on the caller's stack. A handshake runs on the thread an
+  application calls from, so the stack it needs is part of the contract.
+- `SealedIdentity` holds the working memory ML-DSA uses. Making the key pair,
+  signing, and checking a proof allocate nothing and stay within a small
+  stack, which a test measures. A Host's handshakes run one at a time and
+  share that memory.
+- The tests hold the two implementations to each other: Zig's standard
+  library derives the same public key and accepts the same signature.
 - An opponent who breaks elliptic curves can still pose as a peer on the
   transports listed above, and so under any 64-character name. It can
   supersede a session whose evidence is that name alone. It cannot be

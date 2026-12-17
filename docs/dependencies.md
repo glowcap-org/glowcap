@@ -50,6 +50,7 @@ Loam's optional disk backends use these C libraries.
 Declared in [`build.zig.zon`](../build.zig.zon):
 
 - **lmdb**: The on-disk store behind Loam's LMDB backend, built from OpenLDAP's C sources.
+- **mldsa**: ML-DSA-87, the post-quantum signature in a sealed peer's identity proof, built from portable C.
 - **sqlite**: The on-disk store behind Loam's SQLite engine, built from the public domain amalgamation.
 
 ## Transport providers
@@ -256,10 +257,10 @@ Declared in [`deno.json`](../deno.json):
 
 - **playwright**: Drives the browser tests.
 - **zod**: Validates cross-application Rooms and ocapnviz trace proofs.
-- **@noble/curves**: X25519 for the independent sealed-channel handshake vectors.
-- **@noble/hashes**: BLAKE2s and HMAC for the independent sealed-channel handshake vectors.
+- **@noble/curves**: X25519 and Ed25519 for the independent sealed-channel handshake vectors.
+- **@noble/hashes**: BLAKE2s, BLAKE3, and HMAC for the independent sealed-channel handshake vectors.
 - **@noble/ciphers**: ChaCha20-Poly1305 for the independent sealed-channel handshake vectors.
-- **@noble/post-quantum**: ML-KEM-1024 for the independent sealed-channel handshake vectors.
+- **@noble/post-quantum**: ML-KEM-1024 and ML-DSA-87 for the independent sealed-channel handshake vectors.
 
 Declared in [`test/interface/rust/Cargo.toml`](../test/interface/rust/Cargo.toml):
 

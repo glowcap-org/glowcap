@@ -228,6 +228,8 @@ pub const HandshakeState = struct {
     /// The dialer's ML-KEM public key, held by the answerer from message one
     /// until it writes message two. Unused by the dialer.
     re1: [kem_public_bytes]u8,
+    /// What `payloadTranscript` returns. A public hash, so it is not wiped.
+    payload_transcript: [key_bytes]u8 = @splat(0),
 
     /// Where the handshake stands: the next message to write or read, or
     /// that nothing is left to derive from.
@@ -360,7 +362,18 @@ pub const HandshakeState = struct {
             return NoiseError.PayloadTooLong;
         if (total > max_message_bytes) return NoiseError.PayloadTooLong;
         if (out.len < total) return NoiseError.BufferTooSmall;
+        const cursor = try self.writeTokens(out);
+        const sealed_payload = try self.writePayload(payload, out[cursor..total]);
+        return out[0 .. cursor + sealed_payload.len];
+    }
 
+    /// Write the next message's tokens into `out` and return their length,
+    /// leaving the payload to `writePayload`. Between the two calls
+    /// `payloadTranscript` is the hash a payload can sign to bind itself to
+    /// this handshake. `out` must hold the stage's overhead less one tag.
+    pub fn writeTokens(self: *HandshakeState, out: []u8) NoiseError!usize {
+        std.debug.assert(self.myTurn());
+        if (out.len < self.stage.overhead() - tag_bytes) return NoiseError.BufferTooSmall;
         var cursor: usize = 0;
         switch (self.stage) {
             .message_one => {
@@ -394,9 +407,25 @@ pub const HandshakeState = struct {
             },
             .complete, .retired => unreachable,
         }
-        const sealed_payload = try self.encryptAndHash(payload, out[cursor..total]);
+        self.payload_transcript = self.h;
+        return cursor;
+    }
+
+    /// Seal `payload` into `out` after `writeTokens` and finish the message.
+    pub fn writePayload(self: *HandshakeState, payload: []const u8, out: []u8) NoiseError![]u8 {
+        std.debug.assert(self.myTurn());
+        if (payload.len > max_message_bytes - self.stage.overhead()) return NoiseError.PayloadTooLong;
+        if (out.len < payload.len + tag_bytes) return NoiseError.BufferTooSmall;
+        const sealed_payload = try self.encryptAndHash(payload, out[0 .. payload.len + tag_bytes]);
         self.stage = self.stage.next();
-        return out[0 .. cursor + sealed_payload.len];
+        return sealed_payload;
+    }
+
+    /// The handshake hash after the tokens of the message last written or
+    /// read, before its payload was mixed in. It covers every key share sent
+    /// so far, so a signature over it is good for this handshake alone.
+    pub fn payloadTranscript(self: *const HandshakeState) [key_bytes]u8 {
+        return self.payload_transcript;
     }
 
     /// Consume the next handshake message, writing the peer's payload into
@@ -447,6 +476,7 @@ pub const HandshakeState = struct {
             },
             .complete, .retired => unreachable,
         }
+        self.payload_transcript = self.h;
         const payload = try self.decryptAndHash(message[cursor..], out);
         self.stage = self.stage.next();
         return payload;

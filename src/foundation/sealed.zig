@@ -52,6 +52,9 @@ const Handshake = handshake_block.Handshake;
 /// The longest transport symbol a sealed channel's prologue holds. A Host
 /// refuses a longer sealed-channel transport profile at definition.
 pub const max_transport_bytes = identity_binding.max_transport_bytes;
+
+/// Stack a thread needs to make a `sealed_identity.SealedIdentity` or to
+/// sign or verify a hybrid identity proof (ADR-0082).
 const stream_framing = @import("stream_framing.zig");
 
 /// Fixed wire sizes of the three handshake messages. See the module header.
