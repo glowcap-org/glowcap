@@ -120,14 +120,9 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: *HostSess
     try self.checkSession(source);
     const row = self.capability_promises.getPtr(id) orelse return error.UnknownCapability;
     if (!row.state.isPending()) return error.PromiseNotPending;
-    if (!hasRoom(row, source)) return error.QueueCapExceeded;
+    if (row.operations.items.len - row.operation_head >= source.served.port.peer.limits().queue_cap)
+        return error.QueueCapExceeded;
     try row.operations.ensureUnusedCapacity(self.allocator, 1);
-}
-
-/// Whether `row` may hold one more operation from `source`, whose session
-/// carries the bound. No row holds more than `queue_cap` waiting operations.
-fn hasRoom(row: *const Row, source: *const HostSession) bool {
-    return row.operations.items.len - row.operation_head < source.served.port.peer.limits().queue_cap;
 }
 
 // The explicit set breaks an inferred-error dependency loop through the
@@ -152,42 +147,28 @@ fn reown(self: *Host, vow_id: u64, owner: capability.PromiseId) void {
     row.pending_cancel.fallible_no_answer.owner = @backingInt(owner);
 }
 
-/// Hand the operations still queued on `id` to the pending promise `onward`,
-/// in order, behind what that promise already holds. Each moved vow cancels
-/// against the new row. The onward row keeps its own `queue_cap`: the first
-/// operation it has no room for, and every one behind it, fails as its own
-/// admission there would have.
+/// Hand every operation still queued on `id` to the pending promise
+/// `onward`, in order, behind what that promise already holds. Each moved
+/// vow cancels against the new row. `queue_cap` is an admission bound: each
+/// operation was admitted on the row it first queued on, and a hand-on never
+/// fails one. A row past the bound after a hand-on admits nothing more until
+/// it drains.
 pub fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseId) error{OutOfMemory}!void {
     const from = self.capability_promises.getPtr(id) orelse return;
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
     try to.operations.ensureUnusedCapacity(self.allocator, from.operations.items.len - from.operation_head);
     moveQueuedReserved(self, from, onward);
-    breakUnmoved(self, id);
 }
 
-/// The move itself, for a caller that reserved the room on `onward` first
-/// and calls `breakUnmoved` once its own row is consistent.
+/// The move itself, for a caller that reserved the room on `onward` first.
 pub fn moveQueuedReserved(self: *Host, from: *Row, onward: capability.PromiseId) void {
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
-    while (from.operation_head < from.operations.items.len) : (from.operation_head += 1) {
-        const pending = from.operations.items[from.operation_head];
-        const source = self.sessions.get(pending.source_peer) orelse break;
-        if (!hasRoom(to, source)) break;
+    for (from.operations.items[from.operation_head..]) |pending| {
         if (pending.result_vow) |vow_id| reown(self, vow_id, onward);
         to.operations.appendAssumeCapacity(pending);
     }
-}
-
-/// Fail what `moveQueuedReserved` left on `id`. A vow's listener may grow
-/// the promise map, so each turn finds the row again.
-pub fn breakUnmoved(self: *Host, id: capability.PromiseId) void {
-    while (true) {
-        const row = self.capability_promises.getPtr(id) orelse return;
-        if (row.operation_head >= row.operations.items.len) return;
-        var owned = row.operations.items[row.operation_head];
-        row.operation_head += 1;
-        retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(error.QueueCapExceeded)), null);
-    }
+    from.operations.clearRetainingCapacity();
+    from.operation_head = 0;
 }
 
 fn operationForVow(row: *const Row, vow_id: u64) usize {

@@ -59,10 +59,10 @@ A call and a forward queue on a pending promise as a send does, and the
 caller's answer is the settled target's reply. The vow row owns the session
 that answer arrives on and hands it to the waiting call or forward when it
 fires. A promise that settles to another pending promise hands its queued
-operations to that promise in order, behind what it already holds. No row
-holds more than `queue_cap` waiting operations, so the first operation the
-onward promise has no room for fails with `QueueCapExceeded`, and so does
-every one behind it. A send of raw wire arguments is bound to one session and
+operations to that promise in order, behind what it already holds.
+`queue_cap` is an admission bound on the row an operation first queues on. A
+hand-on never fails admitted work, so the onward row can sit past the bound
+and then admits nothing more until it drains. A send of raw wire arguments is bound to one session and
 holds no Host retain, so it refuses a pending promise.
 
 Each session is held to a bound on lifted answer promises, a `SessionLimits`

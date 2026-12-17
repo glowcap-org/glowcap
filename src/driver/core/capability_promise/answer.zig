@@ -281,7 +281,6 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
     }
     row.projections.clearRetainingCapacity();
     finished(self, &row.origin.answer);
-    operations.breakUnmoved(self, id);
     return capability_promise.completeFulfilled(self, id, .{ .ref = ref, .claimed_wire_retain = false });
 }
 

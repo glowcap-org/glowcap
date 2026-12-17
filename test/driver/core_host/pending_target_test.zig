@@ -440,7 +440,7 @@ test "core host pending target: a forward from another session's turn waits and 
     try expectTargetReply(wire);
 }
 
-test "core host pending target: a hand-on keeps the onward promise inside its queue bound" {
+test "core host pending target: a hand-on fails nothing past the queue bound, and the row then admits no more" {
     var f: Fixture = undefined;
     try f.initLimits(0x5e, "127.0.0.1:7945", .{ .queue_cap = 2 });
     defer f.deinit();
@@ -450,24 +450,24 @@ test "core host pending target: a hand-on keeps the onward promise inside its qu
     var second_resolver: u64 = 0;
     const second = try f.pendingPromise(&second_resolver);
     defer f.host.releaseCapabilityTerminal(second, null);
+    const arena = f.arena.allocator();
 
-    const fits = try f.host.callCapability(a, f.pair.a, first, "fits", &.{}, 512);
-    defer fits.deinit();
-    const over = try f.host.callCapability(a, f.pair.a, first, "over", &.{}, 512);
-    defer over.deinit();
+    const call = try f.host.callCapability(a, f.pair.a, first, "moved call", &.{}, 512);
+    defer call.deinit();
+    try f.host.tellValues(f.pair.a, first, "moved tell", &.{}, arena);
     try std.testing.expectError(error.QueueCapExceeded, f.host.callCapability(a, f.pair.a, first, "refused", &.{}, 512));
     const held = try f.host.callCapability(a, f.pair.a, second, "held", &.{}, 512);
     defer held.deinit();
 
-    // The second promise has room for one more. The rest fails as its own
-    // admission there would have.
+    // The second promise now holds three against a bound of two. Nothing
+    // admitted fails, and nothing more is admitted.
     try f.settle(first_resolver, second);
-    try std.testing.expect(fits.result() == .pending and held.result() == .pending);
-    try std.testing.expect(over.result() == .failed);
-    try std.testing.expectEqualStrings("QueueCapExceeded", over.result().failed.message);
+    try std.testing.expect(call.result() == .pending and held.result() == .pending);
+    try std.testing.expectError(error.QueueCapExceeded, f.host.tellValues(f.pair.a, second, "refused", &.{}, arena));
+    try std.testing.expectError(error.QueueCapExceeded, f.host.tellValues(f.pair.a, first, "refused", &.{}, arena));
 
     try f.settle(second_resolver, f.target);
-    try f.expectLog(&.{ "held", "fits" });
-    try expectTargetReply(fits);
+    try f.expectLog(&.{ "held", "moved call", "moved tell" });
+    try expectTargetReply(call);
     try expectTargetReply(held);
 }
