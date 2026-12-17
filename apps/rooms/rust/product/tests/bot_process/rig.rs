@@ -13,8 +13,10 @@ use std::{
 	time::{Duration, Instant},
 };
 
-/// The longest any wait in these tests lasts.
-pub const WAIT: Duration = Duration::from_secs(30);
+/// The longest any wait in these tests lasts. It is shorter than the 30
+/// seconds the build gives each case, so a wait that never ends fails under
+/// its own name before the case is stopped without a word.
+pub const WAIT: Duration = Duration::from_secs(25);
 
 pub fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
 	let until = Instant::now() + WAIT;

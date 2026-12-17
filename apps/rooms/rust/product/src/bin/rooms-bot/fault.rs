@@ -186,7 +186,7 @@ points! {
 		/// asked the command wait for its terminal.
 		SlowCommand = "slow-command",
 		/// A session that starts again for a setting change, which waits
-		/// after its process starts for longer than a test's reopen wait.
+		/// after its process starts until the reopen wait ends it.
 		SlowReopen = "slow-reopen",
 		/// The ledger write of a reader's stop, which fails as a failing disk
 		/// does, so the stop commits nothing.
@@ -372,13 +372,12 @@ pub async fn slow_command() {
 #[cfg(not(feature = "test-support"))]
 pub async fn slow_command() {}
 
-/// Wait after a reopened session's process starts, when armed, for longer
-/// than the reopen wait a proof sets, so the wait ends with the process
-/// started.
+/// Wait after a reopened session's process starts, when armed, until the
+/// reopen wait ends, so that wait ends with the process started.
 #[cfg(feature = "test-support")]
 pub async fn slow_reopen() {
 	if fails(Fail::SlowReopen) {
-		tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+		core::future::pending::<()>().await;
 	}
 }
 

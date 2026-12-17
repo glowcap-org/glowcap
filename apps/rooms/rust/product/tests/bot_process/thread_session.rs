@@ -567,6 +567,11 @@ fn parked_and_closed(rig: &Rig) -> (String, String, std::path::PathBuf) {
 	(word, on, workdir)
 }
 
+/// The reopen wait of the test whose reopen never finishes. The same wait
+/// bounds the idle process's close before the reopen starts, so it leaves a
+/// loaded runner room for that close.
+const REOPEN_MS: u64 = 3000;
+
 /// The turn after a reopen gave up on its process answers on a process of
 /// its own, started once the one let go of is gone.
 fn the_next_turn_waits_for_the_process_let_go(rig: &Rig, workdir: &std::path::Path, bot: super::rig::Bot) {
@@ -612,7 +617,7 @@ fn a_turn_waits_for_a_reopened_process_whose_session_never_opened() {
 fn a_turn_waits_for_a_process_a_timed_out_reopen_started() {
 	let rig = hosting("bot-thread-reopen-slow");
 	rig.idle_ms.set(Some(300));
-	rig.reopen_ms.set(Some(500));
+	rig.reopen_ms.set(Some(REOPEN_MS));
 	let bot = rig.serve(acp(), Some("slow-reopen"));
 	let (word, on, workdir) = parked_and_closed(&rig);
 	act(&rig, 2, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
