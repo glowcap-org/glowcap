@@ -62,6 +62,8 @@ Releases before 0.1.7 are in the
 - A Rooms message being sent no longer marks its own conversation unread.
 - `/shrug` in a Rooms room addresses the people the message box is set to address, as typed text does.
 - The Rooms list of unfinished changes names a subject change, a request to leave, a settings change, and a request to an agent. It shows a long message's whole words when the page no longer shows the message.
+- A Rooms room whose invitation was already used offers one way back in. When its directory lists the name as open to join, **Rejoin by name** joins that room. Otherwise the card takes a new link. Before, **Rejoin by name** was offered and did nothing.
+- A viewer who may not reconnect a Rooms direct conversation is no longer told to choose **Reconnect**.
 - A Rooms change that stays within your own session, such as choosing a directory or setting your standing, finishes once the session commits it. The page could report `The change went through, but its result still needs recovery.` when the session's list of recent changes was full.
 - A room keeps taking your standing and profile changes when your session runs many commands at once. A direct conversation opened meanwhile still becomes ready. Each could stop with `unknown effect` instead, and a room then missed every later change.
 - A Rooms change whose record left the session no longer reports `This change already finished in another window.` or leaves its message waiting. Its message, edit, take-back, or recovery card says it went through when the page saw the commit, and otherwise that it may not have.

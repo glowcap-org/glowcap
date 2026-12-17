@@ -10,7 +10,8 @@ import { fakeHandle } from "../support/managed_link.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { pressState } from "../support/markup.ts";
 import { DIRECT_UNCERTAIN } from "../../lib/failure_data.ts";
-import { failureSaid } from "../../lib/text/failure.ts";
+import { failureSaid, failureSummary } from "../../lib/text/failure.ts";
+import { directReconnect } from "../../lib/text/conversation.ts";
 import { membershipStatus } from "../../web/ui/session/managed/membership_status.ts";
 import { DirectReconnectView } from "../../web/ui/panes/DirectReconnect.tsx";
 import { useDirectAttempt } from "../../web/ui/panes/DirectReconnectPlaces.tsx";
@@ -96,6 +97,10 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 		// A retry that ends unknown again offers the press again.
 		report(uncertain);
 		assertEquals(pressState(banner(), "dmReconnect"), "offered");
+		// A viewer who may not reconnect reads what happened and no step to take.
+		f.page.projection.set({ managedAccess: { status: "active", effective: { permissions: [] } } });
+		const watched = banner();
+		assert(watched.includes(failureSummary(DIRECT_UNCERTAIN)) && !watched.includes(directReconnect), watched);
 	} finally {
 		f.close();
 	}

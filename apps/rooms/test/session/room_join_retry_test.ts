@@ -16,9 +16,13 @@ import { failureSaid } from "../../lib/text/failure.ts";
 import {
 	recoveryLinkRevoked,
 	recoveryPrivateNeedsLink,
+	recoveryRejoinByName,
 	recoveryRestoring,
+	recoverySpentListed,
 	recoveryUseCurrent,
 } from "../../lib/text/settings.ts";
+import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
+import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { attributes, pressState } from "../support/markup.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
@@ -47,7 +51,7 @@ const uncertain = {
 
 /** A page holding room `general`, public with no seat or private by
  * invitation, and a session that records each join retry it is asked for. */
-async function opened(invited: boolean) {
+async function opened(invited: boolean, workspace: Record<string, unknown> = {}) {
 	const page = new RoomsPage();
 	const directory = dirId("directory");
 	store.openDir(page.projection, directory, "127.0.0.1:1");
@@ -65,8 +69,17 @@ async function opened(invited: boolean) {
 		draft: "",
 		...(invited ? { seat: "seat" } : {}),
 	});
+	held.intent.directories.push({
+		id: "directory",
+		access: "directory-access",
+		home: true,
+		nick: "ada",
+		nickAllocation: "exact",
+		standing: null,
+	});
 	const retried: string[] = [];
 	const session = viewer({
+		...workspace,
 		snapshot: () => Promise.resolve(held),
 		retryMembership: (id: string) => {
 			retried.push(id);
@@ -120,7 +133,7 @@ async function opened(invited: boolean) {
 		page.projection.dispose();
 		await session.close();
 	};
-	return { page, room, retried, journal, report, current, render, press, settled, close };
+	return { page, room, session, retried, journal, report, current, render, press, settled, close };
 }
 
 Deno.test("Retry joining after an unknown join outcome retries that room's join", async () => {
@@ -239,6 +252,72 @@ Deno.test("a retried join on a spent invitation says to ask for a new one", asyn
 		// The failure clearing leaves the room to its join again.
 		opening.report({ failures: [] });
 		assertEquals(opening.current().membership, "joining");
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a spent invitation has one way on: by name when the directory lists the name, by a new link otherwise", async () => {
+	const listing = (offers: RoomInfo["offers"], id = "publication"): RoomInfo => ({
+		id,
+		name: "general",
+		kind: "local",
+		count: 1,
+		origin: "",
+		proof: "local",
+		offers,
+	});
+	let named: RoomInfo[] = [];
+	const intents: string[] = [];
+	const opening = await opened(false, {
+		directoryReader: (id: string) => {
+			assertEquals(id, "directory");
+			return Promise.resolve({ namedRooms: () => Promise.resolve(named), free() {} });
+		},
+		prepareAcquisition: (_revision: string, _imports: string, _releases: string, intent: string) => {
+			intents.push(intent);
+			return Promise.reject(new Error("stopped after the row was written"));
+		},
+	});
+	const spent = "invitation-ended: this room invitation has ended";
+	const recover = managedRoomActions(opening.page, opening.session).recoverRoom;
+	const card = () => opening.render(h(RoomRecovery, { conv: opening.current(), blocked: false }));
+	try {
+		opening.report({
+			failures: [{
+				target: { kind: "room", id: "general-id" },
+				reason: spent,
+				failure: { status: -12, reason: spent, code: INVITATION_ENDED, detail: spent },
+			}],
+		});
+		// Not listed: the card takes a new link and offers no press that does nothing.
+		let shown = card();
+		assert(shown.includes(failureSaid(INVITATION_ENDED)), shown);
+		assert(shown.includes(recoveryUseCurrent) && !shown.includes(recoveryRejoinByName), shown);
+		assertEquals(pressState(shown, "convcardRecoverRoom"), "disabled", "until a link is typed");
+		assertEquals(await recover(opening.room.key, ""), refusalText(new LocalRefusal("needs-invitation")));
+		// Listed for invitation only: still a new link.
+		store.setLiveRoom(opening.page.projection, opening.room.dir, listing(null));
+		assert(card().includes(recoveryUseCurrent), "a listing that needs an invitation is no way in by name");
+		named = [listing(null)];
+		assertEquals(await recover(opening.room.key, ""), refusalText(new LocalRefusal("needs-invitation")));
+		named = [listing("participant"), listing("participant", "other")];
+		assertEquals(await recover(opening.room.key, ""), refusalText(new LocalRefusal("name-ambiguous")));
+		assertEquals(intents, [], "a refused press changes nothing");
+		// Listed and open: one press, by name, and it rewrites the row's entrance.
+		store.setLiveRoom(opening.page.projection, opening.room.dir, listing("participant"));
+		shown = card();
+		assert(shown.includes(recoverySpentListed) && shown.includes(recoveryRejoinByName), shown);
+		assert(!shown.includes("convcardRecoveryLink") && !shown.includes(recoveryUseCurrent), shown);
+		assert(pressState(shown, "convcardRecoverRoom") !== "disabled", shown);
+		named = [listing("participant")];
+		await recover(opening.room.key, "");
+		assertEquals(intents.length, 1);
+		const row = JSON.parse(intents[0]).conversations[0];
+		assertEquals(
+			[row.access, row.accepted, row.publicEntry, row.publication, row.reconnect],
+			[null, undefined, { access: "directory-access" }, "publication", "requested"],
+		);
 	} finally {
 		await opening.close();
 	}

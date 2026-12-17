@@ -33,6 +33,9 @@ export const recoveryPrivateRetry = "Retry the saved link for this private room,
 export const recoveryLinkRevoked =
 	"The saved link was revoked. Rejoining by name may reach a different room that uses the name now.";
 export const recoveryPublicRetry = "Retry joining this public room by name.";
+/** A spent invitation whose room name the directory lists as open to join. */
+export const recoverySpentListed =
+	"This invitation was already used or has ended. A room with this name is listed, and rejoining by name joins that room. It may not be the one you were invited to.";
 export const recoveryLinkLabel = "Current room link";
 
 /** Saving, and how it can fail. */

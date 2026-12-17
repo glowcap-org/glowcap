@@ -39,9 +39,10 @@ repeat. Neither rule changes a wire shape or a stored record.
 - **An invitation admits a seat once.** A seat remembers the invitation that
   admitted it. Its connection joining again through that invitation passes
   the spent gate and takes no second admission.
-- **A leave is by reference.** A session that must leave a seat it never saw
-  joins again and leaves the seat it is given. An entrance has no leave of
-  its own.
+- **A leave is by reference.** An entrance has no leave of its own. A
+  session leaves a seat it holds, and it learns a seat it never saw by
+  joining again. A room removed before the session learned its seat is left
+  by no request, and that seat ends when the session's connection closes.
 - **The session asks a join again.** A join or a registration sets a seat
   and makes nothing new, so the session asks again on its own once a delay
   passes, within a finite window. Past the window, and for opening a direct
