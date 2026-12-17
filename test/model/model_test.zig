@@ -346,7 +346,7 @@ test "route bundle reads an empty route query as an empty hint map" {
     // A route whose `?` carries nothing. The owned parser reads it as an empty
     // hint map; the borrowed view check must agree instead of treating it as
     // one nameless segment. The fuzzer found the disagreement as a crash, and
-    // `test/session/fuzz_regressions/empty-query-route.bin` replays it.
+    // `test/session/fuzz_regressions/route_regression_seeds-empty-query-route.bin` replays it.
     var list = try model.route_bundle.RouteListIterator.init("ocapn://127.0.0.1%3A9051.tcp?");
     const view = (try list.next()).?;
     try std.testing.expectEqualStrings("", view.query_encoded.?);

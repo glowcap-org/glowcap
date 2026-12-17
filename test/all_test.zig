@@ -163,6 +163,7 @@ comptime {
         _ = @import("codec/encode_budget_test.zig");
         _ = @import("codec/fuzz_test.zig");
         _ = @import("codec/codec_equivalence_test.zig");
+        _ = @import("codec/reference_row_test.zig");
     }
     if (wanted(.engine)) {
         _ = @import("engine/fuzz_test.zig");
@@ -530,6 +531,7 @@ comptime {
         _ = @import("session/set_uniqueness_test.zig");
         _ = @import("session/answer_test.zig");
         _ = @import("session/answer_notification_test.zig");
+        _ = @import("session/table_authority_test.zig");
         _ = @import("session/gc_test.zig");
         _ = @import("session/gc_prepared_test.zig");
         _ = @import("session/resolver_link_test.zig");

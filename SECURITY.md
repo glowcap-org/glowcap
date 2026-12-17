@@ -43,7 +43,8 @@ receives fixes, so a deployment tracks it.
 A report stays private until a fix is published or ninety days have passed
 since acknowledgement, whichever comes first. The reporter and the maintainer
 can agree on a different date when a fix needs longer or when the issue is
-already public.
+already public. While glowcap is prerelease, a flaw its own maintainers find
+is fixed in the open with the test that shows it.
 
 ## What counts as a security issue
 
@@ -59,6 +60,13 @@ an unusual configuration to trigger:
 | Session state decides. | A path bypasses the export, import, answer, or release tables, by reading a codec's internal state or through a side channel. |
 | A reference names the same row under either codec. | Re-encoding a reference under the other codec changes its validated descriptor (its variant, table position, kind, or pipeline path), so one table row reads as two references, or two rows as one. |
 | Inbound frames are untrusted. | A frame gets past the caps on frame size, table counts, retained bytes, nesting depth, or validation work, and exhausts memory or CPU or overflows the stack instead of failing with a typed abort. |
+
+The first four rules are proved. Laws that a proof checker verifies state
+them for every input and history over a model of the session, and tests tie
+that model to the code. The fifth is bounded: every untrusted input has a
+fixed limit, a generated-input search, and a refusal test. The threat model's
+[rule table](docs/threat-model.md#what-proves-each-rule) takes each rule to
+its laws and tests, and lists what all of it assumes.
 
 If a target is reached both directly and through a three-party handoff, glowcap
 proves the two references compare equal when both paths lead to the same live

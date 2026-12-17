@@ -56,10 +56,8 @@ const header =
     \\they serve. A workspace declaration can serve several member crates.
     \\Dependencies used only by tests or build tools are identified in their purpose.
     \\
-    \\Manifests hold direct version requirements. Committed Cargo, Deno, and uv locks
-    \\hold resolved dependency graphs. Zig packages and downloaded C sources use
-    \\content hashes. Toolchain versions and checksums live in
-    \\[`.devcontainer/`](../.devcontainer/README.md).
+    \\Manifests hold direct version requirements. The line that names each
+    \\manifest says what holds its dependencies to one exact source.
     \\
 ;
 
@@ -87,6 +85,11 @@ const Kind = struct {
     declarations: ?*const fn (std.mem.Allocator, []const []const u8, *std.ArrayList(Decl)) anyerror!void,
     /// Whether a comment must name the dependency it sits above.
     named: bool = true,
+    /// What holds each dependency declared here to one exact source.
+    held: []const u8,
+    /// The committed lock `held` names. It sits beside the manifest or at its
+    /// workspace root, one directory up, and a manifest with neither fails.
+    lock: ?[]const u8 = null,
 };
 
 const kinds = [_]Kind{
@@ -94,37 +97,47 @@ const kinds = [_]Kind{
         .file = ".devcontainer/pins.sh",
         .leader = "#",
         .declarations = null,
+        .held = "Each version is pinned there, and `.devcontainer/checksums.sh` holds a SHA-256 for each toolchain download.",
     },
     .{
         .file = "build.zig.zon",
         .leader = "//",
         .declarations = zonDeclarations,
+        .held = "Each is fetched from the URL named there, and Zig refuses a download whose content hash differs from the one beside it.",
     },
     .{
         .file = "tools/deps/",
         .leader = "#",
         .declarations = null,
+        .held = "The script names one release and refuses a download whose SHA-256 differs from the one it holds.",
     },
     .{
         .file = "Cargo.toml",
         .leader = "#",
         .declarations = cargoDeclarations,
+        .held = "The committed `Cargo.lock` holds each resolved version and its checksum.",
+        .lock = "Cargo.lock",
     },
     .{
         .file = "deno.json",
         .leader = "//",
         .declarations = denoDeclarations,
+        .held = "The committed `deno.lock` holds each resolved version and its integrity hash.",
+        .lock = "deno.lock",
     },
     .{
         .file = "pyproject.toml",
         .leader = "#",
         .declarations = pythonDeclarations,
+        .held = "The committed `uv.lock` holds each resolved version and its hash.",
+        .lock = "uv.lock",
     },
     .{
         .file = ".gitmodules",
         .leader = "#",
         .declarations = submoduleDeclarations,
         .named = false,
+        .held = "The repository records the exact commit of each.",
     },
 };
 
@@ -184,7 +197,7 @@ pub fn main(init: std.process.Init) !void {
     try out.appendSlice(gpa, header);
     try out.append(gpa, '\n');
     var failed = false;
-    const Manifest = struct { path: []const u8, entries: []const Entry };
+    const Manifest = struct { path: []const u8, entries: []const Entry, held: []const u8 };
     var inventory: std.ArrayList(Manifest) = .empty;
     for (manifests) |path| {
         for (kinds) |kind| if (matches(kind, path)) {
@@ -192,7 +205,10 @@ pub fn main(init: std.process.Init) !void {
             for (entries) |entry| if (areaFor(path, entry.name) == null) {
                 try report(&failed, path, entry.line, "dependency has no project owner in areaFor", .{});
             };
-            try inventory.append(gpa, .{ .path = path, .entries = entries });
+            if (kind.lock) |lock| if (!try lockExists(io, gpa, cwd, path, lock)) {
+                try report(&failed, path, 1, "no committed {s} beside this manifest or one directory up", .{lock});
+            };
+            try inventory.append(gpa, .{ .path = path, .entries = entries, .held = kind.held });
             break;
         };
     }
@@ -202,7 +218,7 @@ pub fn main(init: std.process.Init) !void {
             var named = false;
             for (manifest.entries) |entry| {
                 if (areaFor(manifest.path, entry.name) != area.area) continue;
-                if (!named) try out.print(gpa, "Declared in [`{s}`](../{s}):\n\n", .{ manifest.path, manifest.path });
+                if (!named) try out.print(gpa, "Declared in [`{s}`](../{s}). {s}\n\n", .{ manifest.path, manifest.path, manifest.held });
                 named = true;
                 try out.print(gpa, "- **{s}**: {s}\n", .{ entry.name, entry.purpose });
             }
@@ -225,6 +241,20 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
     try cwd.writeFile(io, .{ .sub_path = output_path, .data = out.items });
+}
+
+/// Whether `lock` is a file beside the manifest at `path` or one directory up.
+fn lockExists(io: std.Io, gpa: std.mem.Allocator, cwd: std.Io.Dir, path: []const u8, lock: []const u8) !bool {
+    var dir = std.Io.Dir.path.dirname(path) orelse "";
+    for (0..2) |_| {
+        const candidate = try std.Io.Dir.path.join(gpa, &.{ dir, lock });
+        if (cwd.access(io, candidate, .{})) |_| return true else |err| switch (err) {
+            error.FileNotFound => {},
+            else => return err,
+        }
+        dir = std.Io.Dir.path.dirname(dir) orelse "";
+    }
+    return false;
 }
 
 fn usage() noreturn {

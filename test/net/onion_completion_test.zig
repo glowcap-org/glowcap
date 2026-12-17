@@ -124,6 +124,22 @@ test "onion completion accepts every legal SOCKS bound-address tail" {
     }
 }
 
+test "the longest SOCKS reply is consumed whole and the byte after it is the session's" {
+    // A domain of 255 bytes is the longest reply the format can state. Its
+    // length is one byte, so no reply runs past this one.
+    const reply = [_]u8{ 0x05, 0x00, 0x00, 0x03, 255 } ++ @as([255]u8, @splat('a')) ++ [_]u8{ 0x23, 0x55 };
+    const chunks = [_][]const u8{ &[_]u8{ 0x05, 0x00 }, &(reply ++ "app".*) };
+    var backend = initBackend(std.testing.allocator, &chunks);
+    defer backend.deinit();
+
+    const fd = try openDial(&backend, 300);
+    try backend.submitRecv(301, fd);
+    const recv = try waitFor(&backend, 301);
+    try std.testing.expectEqualStrings("app", recv.borrowed.recvBytes().?);
+    backend.recycleBorrowed(recv);
+    try closeDial(&backend, fd, 302);
+}
+
 test "onion completion fails a dial with the SOCKS refusal that ended it" {
     const refusals = [_]struct { chunks: []const []const u8, cause: anyerror }{
         // A greeting that selects another method, one that runs long, and Tor's "host unreachable" for an unfetched descriptor.

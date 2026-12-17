@@ -158,7 +158,7 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 
 - Read by: the publication lookup in `driver/core/` and the session's bootstrap table
 - Bounded by: names this process minted, compared in constant time (`bearer_table`), and an unknown name breaks the fetch
-- Searched by: not searched
+- Searched by: `session/fuzz_test.zig` (every name up to 64 bytes against a session that minted four, where a name finds an export only when it equals a minted one)
 - Refusal proved by: `engine/fetch_test.zig` (a partner-side break settles the fetch as broken with its reason "unknown swissnum", in the `op:resolve` form and in the symbol-shaped resolver-callback form), `session/bootstrap_test.zig` (an unregistered name finds no export), `foundation/bearer_table_test.zig` (the exact key is found, and a changed last byte, a prefix, an appended byte, and the empty name are not). Constant time holds by construction through `std.crypto.timing_safe` and is not measured
 
 **A Noise handshake message**
@@ -239,20 +239,21 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 
 - Read by: the imported verbs and the `Resident` and `Peer` wrappers in `net/transport/iroh/sidecar.zig` and `net/transport/webrtc/sidecar.zig`, then `TryIoOps.tryRead`, `TryIoOps.tryWrite`, `harvestSidecar`, and `stashAccepts` in `net/transport/iroh/backend.zig`. The library is first-party code the process links, so the Zig side checks its results as a contract and not as peer input
 - Bounded by: `max_signal_bytes` and `max_ice_candidate_bytes` in `net/transport/webrtc/sidecar.zig` for signaling text, `max_accept_stash` for accepted connections, and `max_direct_address_bytes` in `net/transport/iroh/locators.zig` for the iroh direct-address list. A readiness, read, or write count past the buffer offered is refused (`ReadinessFailed`, `SidecarDrainFailed`, `IrohSidecarContract`), and so is a signaling length the library reports past its buffer (`SignalFailed`). An inbound SDP or candidate past the signaling bounds is refused `SignalTooLarge` before the library sees it. Accepted connections past the stash are freed on iroh and refused `AcceptBacklogFull` on WebRTC, and an oversized direct-address list is refused `AddressListTooLarge`
-- Searched by: none (the input is a call result, not bytes)
+- Searched by: `net/iroh_result_contract_test.zig` and `net/webrtc_signal_contract_test.zig` (every read, write, and packet count from below the named codes to one past the buffer offered, and both ends of the type, for every buffer length up to 8)
 - Refusal proved by:
   - Signaling text: `net/webrtc_internal_test.zig` (an SDP or candidate one byte over `max_signal_bytes` never reaches the library, a generated signal over the cap is not a retryable buffer miss, an offer the library refuses closes its peer, and an ok result whose length passes the buffer offered is refused for every signal verb)
   - WebRTC accept stash: `net/webrtc_internal_test.zig` (`AcceptBacklogFull` at a full stash retires the adopted peer)
   - Direct addresses: `net/iroh_resident_internal_test.zig` (`AddressListTooLarge` past `max_direct_address_bytes`)
   - Readiness batch: `net/iroh_resident_internal_test.zig` (one turn drains one bounded batch and leaves the rest with the endpoint)
-  - `ReadinessFailed`, `SidecarDrainFailed`, `IrohSidecarContract`, and the iroh accept stash: `net/iroh_resident_internal_test.zig`
+  - `ReadinessFailed`, `SidecarDrainFailed`, and `IrohSidecarContract`: `net/iroh_result_contract_test.zig` (a count at the buffer offered is taken and one past it faults the connection, on the resident and on the completion backend)
+  - The iroh accept stash: `net/iroh_resident_internal_test.zig`
 
 **Tor control and SOCKS replies, text from a daemon the operator runs**
 
 - Read by: `parseLine` in `net/transport/onion/control.zig` and the SOCKS5 reader
 - Bounded by: one line of at most `max_line_bytes` per reply line, at most `max_reply_lines` lines per reply, and at most `service_key_cap` bytes in a returned service key. A request that does not fit its buffer is refused rather than truncated
 - Searched by: `net/fuzz_test.zig` (every reply line up to `max_line_bytes` and every SOCKS5 head the parsers can be handed, so the over-long line refusal is out of its reach)
-- Refusal proved by: `net/onion_control_test.zig` (a request too long for its buffer is refused with `LineTooLong`, a unit test of the control request writer only), `net/onion_control_session_test.zig` (a reply of `max_reply_lines` lines, a key of `service_key_cap` bytes, and a line of `max_line_bytes` bytes are admitted, and one more of each is refused `ReplyTooLong`), `net/onion_completion_test.zig` (the same three bounds on the completion listener, refused `ControlReplyTooLong`), `net/onion_socks5_test.zig` (malformed heads and service ids), and no SOCKS5 over-long test
+- Refusal proved by: `net/onion_control_test.zig` (a request too long for its buffer is refused with `LineTooLong`, a unit test of the control request writer only), `net/onion_control_session_test.zig` (a reply of `max_reply_lines` lines, a key of `service_key_cap` bytes, and a line of `max_line_bytes` bytes are admitted, and one more of each is refused `ReplyTooLong`), `net/onion_completion_test.zig` (the same three bounds on the completion listener, refused `ControlReplyTooLong`), `net/onion_socks5_test.zig` (malformed heads and service ids), `net/onion_completion_test.zig` (the longest SOCKS5 reply the format can state, a 255-byte domain, is consumed whole and the byte after it is the session's)
 
 **Values a program passes into a call or a settle**
 
@@ -272,11 +273,11 @@ code by" names the tests that run the code against what the model says.
 
 | Rule | Laws | Tied to the code by | What no law states |
 | --- | --- | --- | --- |
-| Codecs carry no authority of their own. | [Descriptors](../test/session/descriptor_laws/LAWS.bend): a descriptor's role is decided before any table is read, and an unsupported form has no role. | `session/descriptor_roles_test.zig`, and `session.audit` after every step of `engine/fuzz_test.zig` | That every decoded frame yields only references the session exported or imported, for any sequence of frames. |
-| Only the session tables make references. | [Slots](../test/session/slot_laws/LAWS.bend): one slot gives one reference, and a broken slot gives none. [Export ranges](../test/engine/export_range_laws/LAWS.bend): adjacent ranges share no position. [Handle generations](../test/foundation/handle_generation_laws/LAWS.bend): a freed handle never matches again. | `support/session_bounds.zig` and `session.audit` in `engine/fuzz_test.zig` and `driver/fuzz_test.zig` | That no path outside the tables produces a reference a peer can use. |
-| Session state decides. | [Answers](../test/session/answer_laws/LAWS.bend): the first settlement wins, and a reused position gives a retired answer no authority. [Releases](../test/session/gc_export_laws/LAWS.bend): an unpaired or zero release is refused. [Handoffs](../test/engine/handoff_laws/LAWS.bend): only the named receiver claims a gift, and a replay releases nothing. | `session/handoff_test.zig`, `session/gc_prepared_test.zig`, and the two-peer target of `engine/fuzz_test.zig` | That a session's tables after any history equal what its accepted messages account for. |
-| A reference names the same row under either codec. | None. | `codec/codec_equivalence_test.zig` and `oracle/fixture_parity_test.zig`, by example. `session/set_uniqueness_test.zig` holds that two kinds claimed for one position are one reference | That decoding, then encoding under the other codec, preserves the descriptor for every reference. |
-| Inbound frames are untrusted. | [Stream framing](../test/foundation/stream_framing_laws/LAWS.bend): any way of cutting the bytes finds the same frame boundary. [Notation](../test/codec/syrup/notation_laws/LAWS.bend) and [leaves](../test/codec/syrup/leaf_laws/LAWS.bend): a malformed prefix is never repaired, and short input is refused. [Waterline](../test/engine/peer/waterline_laws/LAWS.bend) and [turn budget](../test/driver/turn_budget_laws/LAWS.bend): work past a limit does not start. | Each entry under [Untrusted inputs](#untrusted-inputs), by its limit, its search, and its refusal test | That every limit is checked before the work it bounds, for the Cap'n Proto decoder and for results from the Rust libraries. |
+| Codecs carry no authority of their own. | [Descriptors](../test/session/descriptor_laws/LAWS.bend): a descriptor's role is decided before any table is read, and an unsupported form has no role. [Table authority](../test/session/table_authority_laws/LAWS.bend): for any history, a partner's frame names an export only while it holds a mention the owner sent, and an answer only while its own question there is live. | `session/descriptor_roles_test.zig`, `session/table_authority_test.zig`, and `session.audit` after every step of `engine/fuzz_test.zig` | Nothing. |
+| Only the session tables make references. | [Slots](../test/session/slot_laws/LAWS.bend): one slot gives one reference, and a broken slot gives none. [Export ranges](../test/engine/export_range_laws/LAWS.bend): adjacent ranges share no position. [Handle generations](../test/foundation/handle_generation_laws/LAWS.bend): a freed handle never matches again. [Table authority](../test/session/table_authority_laws/LAWS.bend): nothing a partner sends alone is accepted, whatever export or answer position it names. | `session/table_authority_test.zig`, `support/session_bounds.zig`, and `session.audit` in `engine/fuzz_test.zig` and `driver/fuzz_test.zig` | Nothing. |
+| Session state decides. | [Answers](../test/session/answer_laws/LAWS.bend): the first settlement wins, and a reused position gives a retired answer no authority. [Releases](../test/session/gc_export_laws/LAWS.bend): an unpaired or zero release is refused. [Handoffs](../test/engine/handoff_laws/LAWS.bend): only the named receiver claims a gift, and a replay releases nothing. [Table authority](../test/session/table_authority_laws/LAWS.bend): after any history the export count, the import count, and the answer row equal what the accepted steps account for, and a refused step changes nothing. | `session/table_authority_test.zig`, `session/handoff_test.zig`, `session/gc_prepared_test.zig`, and the two-peer target of `engine/fuzz_test.zig` | Nothing. |
+| A reference names the same row under either codec. | [Reference rows](../test/codec/reference_row_laws/LAWS.bend): either codec delivers a sent reference as the same table and position seen from the other side, and sending it back under either codec returns the row. | `codec/reference_row_test.zig`, which carries each reference through both codecs and back. `codec/codec_equivalence_test.zig` and `oracle/fixture_parity_test.zig` hold whole messages by example. `session/set_uniqueness_test.zig` holds that two kinds claimed for one position are one reference | Nothing. |
+| Inbound frames are untrusted. | [Stream framing](../test/foundation/stream_framing_laws/LAWS.bend): any way of cutting the bytes finds the same frame boundary. [Notation](../test/codec/syrup/notation_laws/LAWS.bend) and [leaves](../test/codec/syrup/leaf_laws/LAWS.bend): a malformed prefix is never repaired, and short input is refused. [Waterline](../test/engine/peer/waterline_laws/LAWS.bend) and [turn budget](../test/driver/turn_budget_laws/LAWS.bend): work past a limit does not start. | Each entry under [Untrusted inputs](#untrusted-inputs), by its limit, its search, and its refusal test | That every limit is checked before the work it bounds, for the Cap'n Proto decoder. |
 
 Every proof rests on things it does not prove. A law about peers or timing
 treats them as inputs, so it holds for all of them. What the laws take as
@@ -284,7 +285,11 @@ given is this list:
 
 - The Zig compiler and its standard library build what the source says.
 - Each cryptographic primitive is as hard to break as its published
-  analysis says. The [dependencies page](dependencies.md) names each one.
+  analysis says. The [algorithm watch](upstream-watch.md#algorithms) names
+  each one and what would replace it.
+- Each library glowcap links is the source that was reviewed. The
+  [dependencies page](dependencies.md) says what holds each to one exact
+  source.
 - The proof checker is sound.
 - The tests in the third column run the code this release ships.
 
@@ -332,7 +337,9 @@ law states them.
   ([What about identity?](https://glowcap.org/identity/)).
 - **An agent talked into using its key.** A narrow capability limits what a
   misled agent can reach. Whether the agent uses it well is up to the agent
-  and its owner.
+  and its owner. For a Rooms bot run as `safe`, the
+  [reach laws](../test/rooms/bot_reach_laws/LAWS.bend) prove what its agent
+  can touch on its machine, whatever it is told.
 - **Confidentiality on a cleartext netlayer.** `tcp`, `keyed-tcp`, and
   `keyed-relay` carry CapTP in the clear.
 - **Memory inside the process.** A program linked with glowcap shares its

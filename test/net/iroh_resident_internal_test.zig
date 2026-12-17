@@ -8,26 +8,13 @@ const c = @import("c_abi_shared");
 const c_iroh = @import("c_abi_net_transport_iroh");
 const stub = @import("iroh_sidecar_stub.zig");
 
-var readiness_user_data: ?u64 = null;
-var emit_platform_readiness = false;
-/// Emit the readiness record in the shape a refused buffer growth produces.
-var emit_refused_readiness = false;
-var delegated_accepts: usize = 0;
+const script = @import("iroh_script_platform.zig");
+const ScriptPlatform = script.Platform;
+const resetSidecar = script.reset;
+const resident = script.resident;
 
-fn resetSidecar() void {
-    stub.reset();
-    readiness_user_data = null;
-    emit_platform_readiness = false;
-    emit_refused_readiness = false;
-    delegated_accepts = 0;
-}
-
-fn resident(io: std.Io) iroh.Resident {
-    return .{
-        .io = io,
-        .endpoint = @ptrFromInt(1),
-        .reachability = .local_discovery,
-    };
+comptime {
+    _ = @import("iroh_result_contract_test.zig");
 }
 
 fn listenerFrom(outcome: net.netlayer.ListenStartOutcome) !net.netlayer.Listener {
@@ -240,45 +227,6 @@ test "bounded accept timeout stays retryable while endpoint close is terminal" {
     try std.testing.expectError(error.ConnectionLost, listener.waitAcceptable(-1));
 }
 
-const ScriptPlatform = struct {
-    pub const Fd = i32;
-    pub const adapter_depth = 0;
-    pub const ConnectTarget = void;
-
-    pub fn deinit(_: *ScriptPlatform) void {}
-    pub fn submitRecv(_: *ScriptPlatform, user_data: u64, fd: Fd) !void {
-        if (fd == 100) readiness_user_data = user_data;
-    }
-    pub fn recycleBorrowed(_: *ScriptPlatform, _: net.completion.Completion) void {}
-    pub fn submitAccept(_: *ScriptPlatform, _: u64, _: Fd) !void {
-        delegated_accepts += 1;
-    }
-    /// No submission queue here, so a peek is a zero-timeout poll.
-    pub fn peek(self: *ScriptPlatform, out: []net.completion.Completion) !usize {
-        return self.poll(out, 0);
-    }
-
-    pub fn poll(_: *ScriptPlatform, out: []net.completion.Completion, _: i32) !usize {
-        if (!emit_platform_readiness) return 0;
-        emit_platform_readiness = false;
-        if (emit_refused_readiness) {
-            emit_refused_readiness = false;
-            out[0] = .{
-                .user_data = readiness_user_data orelse return error.ReadinessNotArmed,
-                .result = -1,
-                .failure = error.OutOfMemory,
-            };
-            return 1;
-        }
-        out[0] = .{
-            .user_data = readiness_user_data orelse return error.ReadinessNotArmed,
-            .result = 1,
-            .recv_no_buffer = true,
-        };
-        return 1;
-    }
-};
-
 test "iroh loop preserves the selected Linux TCP backend" {
     resetSidecar();
     var transport = resident(undefined);
@@ -335,7 +283,7 @@ test "accept readiness uses the endpoint reservation before later settlement" {
     failing.fail_index = failing.alloc_index;
     stub.next_accept = @ptrFromInt(91);
     stub.emit_sidecar_accept = true;
-    emit_platform_readiness = true;
+    script.emit_platform_readiness = true;
     try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
     try std.testing.expect(!failing.has_induced_failure);
     try std.testing.expect(stub.next_accept == null);
@@ -352,7 +300,7 @@ test "accept readiness uses the endpoint reservation before later settlement" {
     failing.fail_index = std.math.maxInt(usize);
     stub.next_accept = @ptrFromInt(92);
     try backend.submitAccept(77, Backend.listen_fd);
-    try std.testing.expectEqual(@as(usize, 0), delegated_accepts);
+    try std.testing.expectEqual(@as(usize, 0), script.delegated_accepts);
     const settled = try backend.poll(&completions, 0);
     try std.testing.expectEqual(@as(usize, 1), settled);
     try std.testing.expectEqual(@as(u64, 77), completions[0].user_data);
@@ -502,53 +450,6 @@ test "managed iroh: one readiness turn drains at most 32 records" {
     try std.testing.expectEqual(@as(usize, 32), stub.ready_records);
 }
 
-test "managed iroh: a readiness count past the buffer is refused, not read" {
-    resetSidecar();
-    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
-    defer threaded.deinit();
-    var endpoint = resident(threaded.io());
-    var adapter = try iroh.MultiplexedAdapter.init(std.testing.allocator, &endpoint);
-    defer std.debug.assert(adapter.deinit() == null);
-    var events: [8]net.multiplexed_resident.ReadyEvent = undefined;
-    stub.ready_past_cap = true;
-    try std.testing.expectError(error.ReadinessFailed, adapter.drainReady(&events));
-}
-
-test "managed iroh: a read or write reporting more bytes than offered faults the connection" {
-    resetSidecar();
-    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
-    defer threaded.deinit();
-    var endpoint = resident(threaded.io());
-    var adapter = try iroh.MultiplexedAdapter.init(std.testing.allocator, &endpoint);
-    defer std.debug.assert(adapter.deinit() == null);
-    stub.next_connect = @ptrFromInt(97);
-    const id = try adapter.finishConnect(1, null);
-    var bytes: [4]u8 = undefined;
-    stub.io_result = bytes.len + 1;
-    try std.testing.expectEqual(@as(isize, -1), adapter.tryRead(id, &bytes));
-    try std.testing.expectEqual(error.IrohSidecarContract, adapter.takeFailure(id).?.cause);
-    stub.io_result = 2;
-    try std.testing.expectEqual(@as(isize, -1), adapter.tryWrite(id, "x"));
-    try std.testing.expectEqual(error.IrohSidecarContract, adapter.takeFailure(id).?.cause);
-    adapter.closeConnection(id);
-    try std.testing.expectEqual(@as(usize, 1), stub.conn_free_count);
-}
-
-test "iroh completion backend fails a readiness drain the library overfills" {
-    resetSidecar();
-    var transport = resident(undefined);
-    const Backend = iroh.CompletionBackend(ScriptPlatform);
-    var backend = try Backend.initBoundWithPlatform(std.testing.allocator, &transport, .{}, 1, 64);
-    defer backend.deinit();
-    _ = try backend.openListener({});
-    var completions: [1]net.completion.Completion = undefined;
-    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
-
-    stub.ready_past_cap = true;
-    emit_platform_readiness = true;
-    try std.testing.expectError(error.SidecarDrainFailed, backend.poll(&completions, 0));
-}
-
 test "iroh completion backend drops accepts past the stash bound and keeps serving" {
     resetSidecar();
     var transport = resident(undefined);
@@ -563,7 +464,7 @@ test "iroh completion backend drops accepts past the stash bound and keeps servi
     // stash seats. The one past the bound is released, the rest wait.
     stub.accept_burst = Backend.max_accept_stash + 1;
     stub.emit_sidecar_accept = true;
-    emit_platform_readiness = true;
+    script.emit_platform_readiness = true;
     try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
     try std.testing.expectEqual(@as(usize, 0), stub.accept_burst);
     try std.testing.expectEqual(@as(usize, 1), stub.conn_free_count);
@@ -591,10 +492,10 @@ test "iroh readiness signal drains when its receive lacked a buffer to grow" {
 
     stub.accept_burst = 1;
     stub.emit_sidecar_accept = true;
-    emit_platform_readiness = true;
-    emit_refused_readiness = true;
+    script.emit_platform_readiness = true;
+    script.emit_refused_readiness = true;
     try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
-    try std.testing.expect(!emit_refused_readiness);
+    try std.testing.expect(!script.emit_refused_readiness);
     try std.testing.expectEqual(@as(usize, 0), stub.accept_burst);
 
     try backend.submitAccept(78, Backend.listen_fd);

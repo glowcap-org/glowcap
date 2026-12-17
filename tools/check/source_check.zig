@@ -35,6 +35,7 @@ const checks = .{
     @import("source_check/docs/maps.zig"),
     @import("source_check/docs/inventories.zig"),
     @import("source_check/docs/threat_model.zig"),
+    @import("source_check/docs/security_case.zig"),
     @import("source_check/docs/claim_parity.zig"),
     @import("source_check/docs/snippets.zig"),
     @import("source_check/docs/ocapn_conformance.zig"),

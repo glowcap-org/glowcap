@@ -12,6 +12,8 @@ pub var admission_fails = false;
 pub var ready_records: usize = 0;
 pub var cancel_calls: usize = 0;
 pub var io_result: isize = iroh.loop_would_block;
+/// The buffer length the last read or write offered the library.
+pub var io_offered: usize = 0;
 pub var dial_start_result: i32 = @backingInt(iroh.DialCode.ok);
 pub var next_connect: ?*anyopaque = null;
 pub var next_accept: ?*anyopaque = null;
@@ -32,6 +34,7 @@ pub fn reset() void {
     ready_records = 0;
     cancel_calls = 0;
     io_result = iroh.loop_would_block;
+    io_offered = 0;
     dial_start_result = @backingInt(iroh.DialCode.ok);
     next_connect = null;
     next_accept = null;
@@ -145,9 +148,11 @@ export fn glowcap_iroh_sidecar_conn_set_nonblocking(_: *anyopaque, _: *anyopaque
 export fn glowcap_iroh_sidecar_conn_id(conn: *const anyopaque) callconv(.c) usize {
     return @intFromPtr(conn);
 }
-export fn glowcap_iroh_sidecar_conn_try_read(_: *anyopaque, _: [*]u8, _: usize) callconv(.c) isize {
+export fn glowcap_iroh_sidecar_conn_try_read(_: *anyopaque, _: [*]u8, len: usize) callconv(.c) isize {
+    io_offered = len;
     return io_result;
 }
-export fn glowcap_iroh_sidecar_conn_try_write(_: *anyopaque, _: [*]const u8, _: usize) callconv(.c) isize {
+export fn glowcap_iroh_sidecar_conn_try_write(_: *anyopaque, _: [*]const u8, len: usize) callconv(.c) isize {
+    io_offered = len;
     return io_result;
 }
