@@ -25,6 +25,7 @@ pub var add_remote_candidate_result: i32 = webrtc.result.err;
 pub var open_result: i32 = webrtc.result.would_block;
 pub var open_checks: usize = 0;
 pub var receive_result: isize = webrtc.result.would_block;
+pub var send_result: isize = webrtc.result.would_block;
 
 /// Records the next `drain_driver_ready` hands the driver, then clears.
 var driver_events: [8]webrtc.ReadyEvent = undefined;
@@ -109,7 +110,7 @@ export fn glowcap_webrtc_sidecar_conn_try_receive_packet(_: *anyopaque, _: [*]u8
     return receive_result;
 }
 export fn glowcap_webrtc_sidecar_conn_try_send_packet(_: *anyopaque, _: [*]const u8, _: usize) callconv(.c) isize {
-    return webrtc.result.would_block;
+    return send_result;
 }
 /// Closing publishes the peer's closed record, as the sidecar does.
 export fn glowcap_webrtc_sidecar_conn_close(peer: *anyopaque) callconv(.c) void {

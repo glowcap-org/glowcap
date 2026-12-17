@@ -94,6 +94,16 @@ Matching rows follow the override. Unknown and repeated IDs add no rows,
 and unlisted rows keep their insertion order. TypeScript checks the real
 array and override boundaries. [Row order laws](ocapnviz/row_order_laws/LAWS.bend)
 
+### Rooms bot reach
+
+A `safe` bot's agent asks for one tool use at a time, and the message that
+led it to ask is no part of the request. Bend checks that the bot's rules
+admit exactly what the bot guide promises, and that everything the agent
+ran over any number of turns lies inside it. A Rust test holds the rules a
+safe launch asks for to the law's list, and recordings of a safe run show
+Claude Code refusing what the rules leave out.
+[Reach laws](rooms/bot_reach_laws/LAWS.bend)
+
 ### Rooms bot workspace
 
 The saved directory reaches every room and DM across restarts. Clearing that
@@ -283,6 +293,25 @@ question stays addressable through settlement until its row retires. Zig
 exercises both receive representations and verifies refusal before an
 answer is installed or an import is introduced.
 [Descriptor laws](session/descriptor_laws/LAWS.bend)
+
+### One row under either codec
+
+A reference that names a session row is a table and a position. Under both
+codecs the receiver reads the sender's export as its own import at the same
+position, and an answer as the same answer. Sending it
+back under either codec returns the row. Zig carries each reference through
+both codecs and back at positions up to the largest a frame can hold.
+[Reference row laws](codec/reference_row_laws/LAWS.bend)
+
+### Table authority
+
+A partner calls one of a peer's exports only while it holds a mention the
+peer sent, and sends to an answer only while its own question there is live.
+For every history, the row the session holds equals what its accepted steps
+account for, and a refused step changes nothing. Nothing a partner sends
+alone is accepted. Zig runs every history of up to seven steps on a session
+in both profiles, for an export, an import, and an answer position.
+[Table authority laws](session/table_authority_laws/LAWS.bend)
 
 ### CapTP slot settlement
 

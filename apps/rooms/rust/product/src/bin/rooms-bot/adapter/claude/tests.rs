@@ -125,6 +125,64 @@ fn a_safe_run_reads_the_turns_inbox_and_nothing_else_outside() {
 	}
 }
 
+/// Ties the reach law (`test/rooms/bot_reach_laws/LAWS.bend`) to this code.
+/// Each rule a safe run asks for is one the law's `safe_rules` models: a
+/// file tool under the working directory or the home, a read of the turn's
+/// inbox, or one of the bot's own commands. A rule outside that list fails
+/// here, and a rule added to the law's list fails its proof.
+#[test]
+fn a_safe_run_asks_for_exactly_the_rules_the_reach_law_models() {
+	let inboxes = [
+		None,
+		Some(Reach::One(PathBuf::from("/w/bot/work/c1/inbox"))),
+		Some(Reach::Every(PathBuf::from("/w/bot/work"))),
+	];
+	for inbox in inboxes {
+		let mut safe = options(Permission::Safe, Extensions::None);
+		safe.inbox = inbox.clone();
+		let launch = launch(&safe).unwrap();
+		let asked = asked(&launch);
+		// The law's `Other`: no tool but these is offered. Its `denied`: the
+		// settings a later run reads. A request no rule allows is refused,
+		// because a safe run asks nobody.
+		assert_eq!(asked["tools"], json!(["Read", "Write", "Edit", "Bash"]));
+		assert_eq!(
+			asked["disallowedTools"],
+			json!(["Write(./.claude/**)", "Edit(./.claude/**)"])
+		);
+		assert_eq!(asked["permissionPrompts"], json!("none"));
+
+		let mut modelled = Vec::new();
+		for root in ["./**", "//w/bot/home/**"] {
+			for tool in ["Read", "Write", "Edit"] {
+				modelled.push(format!("{tool}({root})"));
+			}
+		}
+		if let Some(inbox) = &inbox {
+			modelled.push(format!("Read(/{}/**)", inbox.pattern().display()));
+		}
+		let rules: Vec<&str> = asked["allowedTools"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.map(|rule| rule.as_str().unwrap())
+			.collect();
+		let (files, verbs) = rules.split_at(modelled.len());
+		assert_eq!(files, modelled);
+		// The law's one `Verb` rule: a bot command, bare or with arguments.
+		let own: Vec<String> = crate::bot::act::Verb::ALL
+			.map(crate::bot::act::Verb::name)
+			.iter()
+			.flat_map(|verb| {
+				let bare = format!("Bash(/opt/glowcap/bin/glowcap apps rooms bot {verb})");
+				let with_arguments = format!("Bash(/opt/glowcap/bin/glowcap apps rooms bot {verb} *)");
+				[bare, with_arguments]
+			})
+			.collect();
+		assert_eq!(verbs, own);
+	}
+}
+
 #[test]
 fn a_full_run_skips_permission_checks_and_loads_only_what_its_flags_say() {
 	let bare = launch(&options(Permission::Full, Extensions::None)).unwrap();

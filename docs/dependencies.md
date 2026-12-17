@@ -38,16 +38,14 @@ below list external dependencies where they are declared, grouped by the part
 they serve. A workspace declaration can serve several member crates.
 Dependencies used only by tests or build tools are identified in their purpose.
 
-Manifests hold direct version requirements. Committed Cargo, Deno, and uv locks
-hold resolved dependency graphs. Zig packages and downloaded C sources use
-content hashes. Toolchain versions and checksums live in
-[`.devcontainer/`](../.devcontainer/README.md).
+Manifests hold direct version requirements. The line that names each
+manifest says what holds its dependencies to one exact source.
 
 ## Library and storage
 
 Loam's optional disk backends use these C libraries.
 
-Declared in [`build.zig.zon`](../build.zig.zon):
+Declared in [`build.zig.zon`](../build.zig.zon). Each is fetched from the URL named there, and Zig refuses a download whose content hash differs from the one beside it.
 
 - **lmdb**: The on-disk store behind Loam's LMDB backend, built from OpenLDAP's C sources.
 - **mldsa**: ML-DSA-87, the post-quantum signature in a sealed peer's identity proof, built from portable C.
@@ -57,21 +55,21 @@ Declared in [`build.zig.zon`](../build.zig.zon):
 
 The Rust workspace shares a runtime and dependency policy across iroh and WebRTC. Zig links selected providers into one static archive.
 
-Declared in [`tools/deps/fetch-mbedtls.sh`](../tools/deps/fetch-mbedtls.sh):
+Declared in [`tools/deps/fetch-mbedtls.sh`](../tools/deps/fetch-mbedtls.sh). The script names one release and refuses a download whose SHA-256 differs from the one it holds.
 
 - **Mbed TLS**: TLS for the relay transport's `wss://` connections from Zig and its C archive, built from the official release source.
 
-Declared in [`transports/Cargo.toml`](../transports/Cargo.toml):
+Declared in [`transports/Cargo.toml`](../transports/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: The async runtime shared by the Rust iroh and WebRTC transports.
 
-Declared in [`transports/iroh/Cargo.toml`](../transports/iroh/Cargo.toml):
+Declared in [`transports/iroh/Cargo.toml`](../transports/iroh/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **iroh**: QUIC connections with relay fallback behind the `iroh` transport.
 - **rustls**: Names the TLS key agreement groups the iroh endpoint offers.
 - **noq**: The QUIC stack iroh runs on. A test reads the key agreement group a connection negotiated from it.
 
-Declared in [`transports/webrtc/Cargo.toml`](../transports/webrtc/Cargo.toml):
+Declared in [`transports/webrtc/Cargo.toml`](../transports/webrtc/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **webrtc**: Data channels behind the `webrtc` transport.
 - **async-trait**: Async methods on the peer's traits.
@@ -82,11 +80,11 @@ Declared in [`transports/webrtc/Cargo.toml`](../transports/webrtc/Cargo.toml):
 
 Each language package owns its runtime dependencies. The [binding guides](../bindings/) describe installation and feature choices.
 
-Declared in [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml):
+Declared in [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml). The committed `uv.lock` holds each resolved version and its hash.
 
 - **websockets**: The optional WebSocket client for relay rendezvous.
 
-Declared in [`bindings/rust/Cargo.toml`](../bindings/rust/Cargo.toml):
+Declared in [`bindings/rust/Cargo.toml`](../bindings/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: The async I/O behind the binding's `async` feature.
 - **getrandom**: Entropy for durable names, from the browser in the WebAssembly build.
@@ -104,7 +102,7 @@ Declared in [`bindings/rust/Cargo.toml`](../bindings/rust/Cargo.toml):
 
 The installed `glowcap` program adds a terminal interface to the library.
 
-Declared in [`build.zig.zon`](../build.zig.zon):
+Declared in [`build.zig.zon`](../build.zig.zon). Each is fetched from the URL named there, and Zig refuses a download whose content hash differs from the one beside it.
 
 - **vaxis**: The terminal UI behind the CLI's REPL. Only the CLI fetches it.
 
@@ -112,11 +110,11 @@ Declared in [`build.zig.zon`](../build.zig.zon):
 
 The [Rust workspace](../apps/rooms/rust/README.md#the-crates) shares application behavior between services and browser WebAssembly. One Deno project owns the web page, TypeScript clients, and tests.
 
-Declared in [`apps/rooms/clients/rust/Cargo.toml`](../apps/rooms/clients/rust/Cargo.toml):
+Declared in [`apps/rooms/clients/rust/Cargo.toml`](../apps/rooms/clients/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: The async runtime for the Rust Rooms terminal client.
 
-Declared in [`apps/rooms/deno.json`](../apps/rooms/deno.json):
+Declared in [`apps/rooms/deno.json`](../apps/rooms/deno.json). The committed `deno.lock` holds each resolved version and its integrity hash.
 
 - **react**: The UI library for the Rooms web client.
 - **@types/react**: React's types for the type checker.
@@ -133,7 +131,7 @@ Declared in [`apps/rooms/deno.json`](../apps/rooms/deno.json):
 - **es-module-lexer**: Reads import graphs in Rooms bundle tests.
 - **@std/jsonc**: Reads the Rooms project manifest in browser package tests.
 
-Declared in [`apps/rooms/rust/Cargo.toml`](../apps/rooms/rust/Cargo.toml):
+Declared in [`apps/rooms/rust/Cargo.toml`](../apps/rooms/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **serde**: Serializes Rooms records and configuration.
 - **serde_json**: JSON for Rooms records, configuration and the web protocol.
@@ -156,16 +154,16 @@ Declared in [`apps/rooms/rust/Cargo.toml`](../apps/rooms/rust/Cargo.toml):
 - **rustix**: Observes a harness process exiting before the bot ends its group and reaps it.
 - **nix**: Unix signals, file sync and polling for storage and the server process.
 
-Declared in [`apps/rooms/rust/application/Cargo.toml`](../apps/rooms/rust/application/Cargo.toml):
+Declared in [`apps/rooms/rust/application/Cargo.toml`](../apps/rooms/rust/application/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **markdown**: Renders message text.
 
-Declared in [`apps/rooms/rust/platform/Cargo.toml`](../apps/rooms/rust/platform/Cargo.toml):
+Declared in [`apps/rooms/rust/platform/Cargo.toml`](../apps/rooms/rust/platform/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **getrandom**: Entropy for session and storage secrets.
 - **rustls-native-certs**: Trusts the operating system's certificate store.
 
-Declared in [`apps/rooms/rust/services/Cargo.toml`](../apps/rooms/rust/services/Cargo.toml):
+Declared in [`apps/rooms/rust/services/Cargo.toml`](../apps/rooms/rust/services/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **flate2**: Compresses browser assets for a browser that accepts gzip.
 - **html5ever**: Parses fetched pages for link previews.
@@ -175,7 +173,7 @@ Declared in [`apps/rooms/rust/services/Cargo.toml`](../apps/rooms/rust/services/
 
 Each application owns its clients and UI. These packages are separate from the glowcap language bindings.
 
-Declared in [`apps/ocapnviz/deno.json`](../apps/ocapnviz/deno.json):
+Declared in [`apps/ocapnviz/deno.json`](../apps/ocapnviz/deno.json). The committed `deno.lock` holds each resolved version and its integrity hash.
 
 - **react**: The UI library for ocapnviz.
 - **react-dom**: Renders ocapnviz in the browser.
@@ -193,11 +191,11 @@ Declared in [`apps/ocapnviz/deno.json`](../apps/ocapnviz/deno.json):
 - **@std/assert**: Test assertions.
 - **playwright**: Drives ocapnviz's browser scripts.
 
-Declared in [`apps/tasks/rust/Cargo.toml`](../apps/tasks/rust/Cargo.toml):
+Declared in [`apps/tasks/rust/Cargo.toml`](../apps/tasks/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: The async runtime for the Rust Tasks client.
 
-Declared in [`apps/tools/rust/Cargo.toml`](../apps/tools/rust/Cargo.toml):
+Declared in [`apps/tools/rust/Cargo.toml`](../apps/tools/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: The async runtime for the Rust tools client.
 
@@ -205,7 +203,7 @@ Declared in [`apps/tools/rust/Cargo.toml`](../apps/tools/rust/Cargo.toml):
 
 The site uses Zine. Shared shaders, styles, and fonts live in `ui/`, which both the site and Rooms consume.
 
-Declared in [`site/build.zig.zon`](../site/build.zig.zon):
+Declared in [`site/build.zig.zon`](../site/build.zig.zon). Each is fetched from the URL named there, and Zig refuses a download whose content hash differs from the one beside it.
 
 - **zine**: The static site generator for the documentation site.
 
@@ -213,7 +211,7 @@ Declared in [`site/build.zig.zon`](../site/build.zig.zon):
 
 These dependencies build or test the project. Binding consumers and comparison benchmarks keep separate manifests so an application's enabled features cannot hide a missing consumer dependency. Reference relays are conformance fixtures, not shipped servers.
 
-Declared in [`bench/capnp/rust/Cargo.toml`](../bench/capnp/rust/Cargo.toml):
+Declared in [`bench/capnp/rust/Cargo.toml`](../bench/capnp/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **capnp**: The Cap'n Proto runtime the generated schema code links.
 - **capnp-rpc**: The Cap'n Proto RPC system under measurement.
@@ -223,15 +221,15 @@ Declared in [`bench/capnp/rust/Cargo.toml`](../bench/capnp/rust/Cargo.toml):
 - **tokio-util**: Adapts tokio streams to the futures traits capnp-rpc uses.
 - **capnpc**: Compiles echo.capnp into Rust at build time.
 
-Declared in [`bench/interface/Cargo.toml`](../bench/interface/Cargo.toml):
+Declared in [`bench/interface/Cargo.toml`](../bench/interface/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: One current-thread runtime drives both TCP endpoints of the benchmark.
 
-Declared in [`bench/langs/clients/rust_bench/Cargo.toml`](../bench/langs/clients/rust_bench/Cargo.toml):
+Declared in [`bench/langs/clients/rust_bench/Cargo.toml`](../bench/langs/clients/rust_bench/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: The async runtime for the Rust benchmark client.
 
-Declared in [`bindings/proofs/loam_browser/rust/Cargo.toml`](../bindings/proofs/loam_browser/rust/Cargo.toml):
+Declared in [`bindings/proofs/loam_browser/rust/Cargo.toml`](../bindings/proofs/loam_browser/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **wasm-bindgen**: The browser storage proof's WebAssembly build.
 - **wasm-bindgen-futures**: Runs the proof's futures on the browser's event loop.
@@ -239,21 +237,21 @@ Declared in [`bindings/proofs/loam_browser/rust/Cargo.toml`](../bindings/proofs/
 - **serde_json**: The JSON results the browser storage proof reports.
 - **tokio**: Async tasks inside the browser storage proof.
 
-Declared in [`bindings/rust/relay/Cargo.toml`](../bindings/rust/relay/Cargo.toml):
+Declared in [`bindings/rust/relay/Cargo.toml`](../bindings/rust/relay/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: The async runtime for the loopback relay conformance fixture.
 - **tokio-tungstenite**: WebSockets for the loopback relay conformance fixture.
 - **futures-util**: Sink helpers for the relay's WebSockets.
 
-Declared in [`bindings/ts/deno.json`](../bindings/ts/deno.json):
+Declared in [`bindings/ts/deno.json`](../bindings/ts/deno.json). The committed `deno.lock` holds each resolved version and its integrity hash.
 
 - **playwright**: Drives the binding's browser tests.
 
-Declared in [`ci/pyproject.toml`](../ci/pyproject.toml):
+Declared in [`ci/pyproject.toml`](../ci/pyproject.toml). The committed `uv.lock` holds each resolved version and its hash.
 
 - **pyyaml**: Reads the workflow files in the CI tests.
 
-Declared in [`deno.json`](../deno.json):
+Declared in [`deno.json`](../deno.json). The committed `deno.lock` holds each resolved version and its integrity hash.
 
 - **playwright**: Drives the browser tests.
 - **zod**: Validates cross-application Rooms and ocapnviz trace proofs.
@@ -262,15 +260,15 @@ Declared in [`deno.json`](../deno.json):
 - **@noble/ciphers**: ChaCha20-Poly1305 for the independent sealed-channel handshake vectors.
 - **@noble/post-quantum**: ML-KEM-1024 and ML-DSA-87 for the independent sealed-channel handshake vectors.
 
-Declared in [`test/interface/rust/Cargo.toml`](../test/interface/rust/Cargo.toml):
+Declared in [`test/interface/rust/Cargo.toml`](../test/interface/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: The async runtime for the Rust interface proof.
 
-Declared in [`tools/interface/authoring/capnp/Cargo.toml`](../tools/interface/authoring/capnp/Cargo.toml):
+Declared in [`tools/interface/authoring/capnp/Cargo.toml`](../tools/interface/authoring/capnp/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **capnp**: Reads the compiler's CodeGeneratorRequest through its schema types.
 
-Declared in [`tools/interface/authoring/capnp/e2e/Cargo.toml`](../tools/interface/authoring/capnp/e2e/Cargo.toml):
+Declared in [`tools/interface/authoring/capnp/e2e/Cargo.toml`](../tools/interface/authoring/capnp/e2e/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 
 - **tokio**: Runs the one authored Reader call against the existing raw proof peer.
 
@@ -278,14 +276,14 @@ Declared in [`tools/interface/authoring/capnp/e2e/Cargo.toml`](../tools/interfac
 
 Pinned sources under `conformance/` supply the specifications, fixtures, and outside peers that check glowcap. They do not ship in its packages.
 
-Declared in [`.gitmodules`](../.gitmodules):
+Declared in [`.gitmodules`](../.gitmodules). The repository records the exact commit of each.
 
 - **OCapN test suite**: The community's protocol tests.
 - **OCapN specification**: The draft glowcap implements.
 - **Syrup**: The reference encoding and its test vectors.
 - **Racket Goblins**: The peer interop tests run against.
 
-Declared in [`conformance/ocapn-conformance/pyproject.toml`](../conformance/ocapn-conformance/pyproject.toml):
+Declared in [`conformance/ocapn-conformance/pyproject.toml`](../conformance/ocapn-conformance/pyproject.toml). The committed `uv.lock` holds each resolved version and its hash.
 
 - **cryptography**: Signing in the OCapN test suite.
 - **stem**: Tor control for the test suite's onion runs.
@@ -294,7 +292,7 @@ Declared in [`conformance/ocapn-conformance/pyproject.toml`](../conformance/ocap
 
 The development container supplies the toolchains and optional coding tools. Rooms deployment images supply its operating-system runtime.
 
-Declared in [`.devcontainer/pins.sh`](../.devcontainer/pins.sh):
+Declared in [`.devcontainer/pins.sh`](../.devcontainer/pins.sh). Each version is pinned there, and `.devcontainer/checksums.sh` holds a SHA-256 for each toolchain download.
 
 - **Debian**: The base image for the development container and the Rooms runtime.
 - **Distroless**: The minimal base for the Rooms server image.

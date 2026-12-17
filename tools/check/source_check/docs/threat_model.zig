@@ -75,7 +75,7 @@ pub fn checkThreatModelCoverage(
         }
     }
 
-    try checkCitedTests(io, gpa, root, section, violations);
+    try holdCitedTests(io, gpa, root, section, violations);
 }
 
 fn readOrReport(
@@ -167,7 +167,7 @@ const Rows = struct {
 
 /// Every test the section cites exists under `test/`: a code span ending in
 /// `_test.zig`, or one under `support/`, read relative to that directory.
-fn checkCitedTests(
+pub fn holdCitedTests(
     io: std.Io,
     gpa: std.mem.Allocator,
     root: std.Io.Dir,
