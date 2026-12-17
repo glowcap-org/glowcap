@@ -103,3 +103,32 @@ fn a_nested_room_turn_keeps_its_exact_session_when_the_reply_finishes_first() {
 	);
 	assert!(bot.stop().success());
 }
+
+/// A setting change that arrives while the idle process is still closing
+/// waits for that process and starts the session again. The agent runs on
+/// past the end of its input here, so the process stays closing until the
+/// bot's grace ends it.
+#[test]
+fn a_change_during_an_idle_close_waits_and_starts_the_session_again() {
+	let rig = hosting("bot-thread-set-closing");
+	rig.idle_ms.set(Some(1500));
+	let bot = rig.serve(acp(), None);
+	rig.room(1, "r1", "reply:one", true);
+	rig.wait_for_cursor(1);
+	let word = opened(&rig);
+	let on = link(&rig, 1);
+	let workdir = rig.workdir("r1");
+	std::fs::write(workdir.join("outlive-input"), []).unwrap();
+	eventually("the idle process to be asked to close", || {
+		(!read(workdir.join("closed.log")).is_empty()).then_some(())
+	});
+	act(&rig, 2, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
+	eventually("the setting", || {
+		(read(workdir.join("set.log")) == "model \"large\"\n").then_some(())
+	});
+	std::fs::remove_file(workdir.join("outlive-input")).unwrap();
+	let log = rig.log();
+	assert!(!log.contains("did nothing"), "{log}");
+	assert_eq!(logged_lines(&workdir, "runs.log").len(), 2, "one process started again");
+	assert!(bot.stop().success(), "the bot exited with a failure");
+}
