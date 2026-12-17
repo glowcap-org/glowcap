@@ -496,7 +496,8 @@ pub(super) async fn stalled(
 /// A resend that stalls until its outcome reads unknown, twice over, each
 /// stall running longer than a minute, is sent again when the room next
 /// delivers, with no retry from the person. Each stalled send reaches the
-/// room, and only its observation expires.
+/// room, and only its observation expires. A send's observation can expire
+/// before its call reaches the room, so sends are counted by their stalls.
 pub(super) async fn stalls_twice(
 	host: &Host,
 	workspace: &Workspace<Platform>,
@@ -508,42 +509,29 @@ pub(super) async fn stalls_twice(
 	let sent = count().await;
 	platform.only.set(Some("EffectResult"));
 	platform.expired.set(true);
-	let mut stalls = platform.expired_waits.get();
-	let mut delivered = 0;
+	let before = platform.expired_waits.get();
+	let stalled = || platform.expired_waits.get() - before;
 	command(workspace, 21, "setStanding", &["twice"]).await;
-	for send in 0..3 {
-		assert!(
-			environment::within(2_000, async {
-				while platform.expired_waits.get() == stalls {
-					environment::yield_turn().await;
-				}
-			})
-			.await
-			.is_some(),
-			"send {send} did not stall"
-		);
-		stalls = platform.expired_waits.get();
-		// The observation expires at once, so the call may still be on its way.
-		assert!(
-			environment::within(2_000, async {
-				while count().await != sent + send + 1 {
-					environment::yield_turn().await;
-				}
-			})
-			.await
-			.is_some(),
-			"send {send} did not reach the room"
-		);
-		if send == 2 {
-			platform.expired.set(false);
-			platform.only.set(None);
-		}
-		// The stall read unknown only once its observation's deadline passed.
-		delivered += deliver_past_gap(host, callback, platform, 120_000, async || {
-			count().await == sent + send + 2
+	assert!(
+		environment::within(2_000, async {
+			while stalled() == 0 {
+				environment::yield_turn().await;
+			}
 		})
-		.await;
+		.await
+		.is_some(),
+		"the first send did not stall"
+	);
+	let mut delivered = 0;
+	for sends in [2, 3] {
+		// The stall read unknown only once its observation's deadline passed.
+		delivered += deliver_past_gap(host, callback, platform, 120_000, async || stalled() >= sends).await;
 	}
+	platform.expired.set(false);
+	platform.only.set(None);
+	// Every stalled send reached the room, and the next one is acknowledged.
+	let reached = || async { count().await == sent + i64::try_from(stalled()).unwrap() + 1 };
+	delivered += deliver_past_gap(host, callback, platform, 120_000, reached).await;
 	applied(host, seat, "twice").await;
 	command(workspace, 22, "setStanding", &[""]).await;
 	applied(host, seat, "").await;

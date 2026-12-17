@@ -53,6 +53,10 @@ pub(super) struct Platform {
 	/// While set, bounded waits expire on this scenario clock. A fixture
 	/// advances it when the operation under observation reaches the room.
 	pub clock_ms: Rc<RefCell<Option<tokio::sync::watch::Sender<u64>>>>,
+	/// How many waits on `clock_ms` hold a request rather than a timer. A
+	/// request in flight when the clock moves past its bound ends unanswered,
+	/// so a scenario moves the clock once this is zero.
+	pub clock_requests: Rc<Cell<usize>>,
 	pub fail_wall: Rc<Cell<bool>>,
 	/// How far the monotonic clock reads past real time, so a scenario
 	/// passes a bound without waiting it out. It only grows.
@@ -153,6 +157,7 @@ impl Platform {
 		let clock = self.clock_ms.borrow().as_ref().map(|clock| clock.subscribe());
 		if let Some(mut clock) = clock {
 			let end = *clock.borrow() + ms;
+			let _request = (std::any::type_name::<T>() != "()").then(|| Counted::new(&self.clock_requests));
 			return tokio::select! {
 				biased;
 				_ = clock.wait_for(|now| *now >= end) => None,
@@ -212,6 +217,19 @@ impl rooms_runtime::wall_clock::WallClock for Platform {
 		{
 			rooms_runtime::wall_clock::WallClock::unix_millis(&rooms_browser::platform::Platform::new().unwrap())
 		}
+	}
+}
+/// One count held in `Counted::new`'s counter until it drops.
+struct Counted(Rc<Cell<usize>>);
+impl Counted {
+	fn new(count: &Rc<Cell<usize>>) -> Self {
+		count.set(count.get() + 1);
+		Self(count.clone())
+	}
+}
+impl Drop for Counted {
+	fn drop(&mut self) {
+		self.0.set(self.0.get() - 1);
 	}
 }
 pub(super) async fn within<T>(ms: u64, work: impl core::future::Future<Output = T>) -> Option<T> {
