@@ -205,6 +205,10 @@ a rollback on another Docker host, [save the selected image](backup.md#keep-a-co
 
 Upgrade the host CLI first. It writes the managed Compose file on each `up`.
 
+Move the server, its members, and any separately hosted copy of the browser page to the new release together. A
+release that changes the encrypted connection cannot open one with the release before it, so a mixed set fails to
+connect. The release notes say when a release does.
+
 From that configuration directory, select the new image and check its health:
 
 ```sh

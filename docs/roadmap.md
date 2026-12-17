@@ -53,18 +53,7 @@ review needs that review before its first step.
    Keep the exact role and transport coverage in community review. Work that
    requires unsupported Goblins operations waits on upstream support, and the
    rest starts here ([plan to plan](planning/plan-to-plan.md)).
-4. **Post-quantum cryptography.** A quantum computer breaks elliptic curves,
-   and AI-found weaknesses now put them in doubt. glowcap's own encrypted
-   connections agree on keys and prove who answered with a newer algorithm
-   beside the curve. Handoff signatures and the other transports still rest
-   on curves, for reasons the threat model gives. Done when the threat
-   model states that no protection glowcap owns rests on elliptic curves
-   alone, with pinned vectors, refusal tests, and an independent check behind
-   it. The [cryptography plan](planning/post-quantum-cryptography.md) owns
-   the design, and the
-   [key agreement plan](planning/post-quantum-key-agreement.md) owns the
-   first batches.
-5. **AI adversary readiness.** An opponent with an AI model reads all the
+4. **AI adversary readiness.** An opponent with an AI model reads all the
    source and tries more ideas than any search glowcap could pay for. A rule
    proved for every input holds whatever that opponent spends. Turn each
    security promise into a proved law or a tested bound, and gather them in
@@ -72,7 +61,7 @@ review needs that review before its first step.
    in the security policy has its proof and the case is ready for review.
    The [AI adversary plan](planning/ai-adversary-readiness.md) owns the
    steps.
-6. **Sealed scale.** Repeat the 500,000 live session run on `noise-tcp`. The
+5. **Sealed scale.** Repeat the 500,000 live session run on `noise-tcp`. The
    load half drives raw peers through completion loops, and the product
    refuses a second session between one pair of durable identities. So the
    sealed run needs a load half that opens one Noise channel per connection
@@ -81,7 +70,7 @@ review needs that review before its first step.
    [live-session report](https://glowcap.org/performance/#live-sessions)
    records a completed sealed run beside the cleartext one
    ([plan to plan](planning/plan-to-plan.md)).
-7. **Session open cost.** The
+6. **Session open cost.** The
    [session-opening report](https://glowcap.org/performance/#live-sessions)
    measures connect, handshake, fetch, and close. Its cost model needs
    per-session key derivation, socket setup, accept wake, and the fetch round
@@ -90,7 +79,7 @@ review needs that review before its first step.
    floors for both transports, with each total under 2× its named floors or
    an explanation of the remaining cost
    ([plan to plan](planning/plan-to-plan.md)).
-8. **Measure the remaining access workloads.** The
+7. **Measure the remaining access workloads.** The
    [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
    names each workload and what it must observe. Warm reads by depth, scope
    selection, descendant growth, hot reads under slow writes, churn, and
@@ -100,18 +89,18 @@ review needs that review before its first step.
    One that locates a limit in it reopens that choice
    ([ADR-0062](decisions/adr/ADR-0062-sqlite-default-storage.md),
    [plan to plan](planning/plan-to-plan.md)).
-9. **Managed-access failure isolation.** Add commit-panic and
+8. **Managed-access failure isolation.** Add commit-panic and
    owner-retirement coverage while unrelated actors remain active. Prove
    recovery or explicit refusal, no premature publication, and progress for
    unrelated owners. The existing process-kill suite does not prove these
    cases. Coordinate with the hosted access C surface item below
    ([plan to plan](planning/plan-to-plan.md)).
-10. **Power-loss assumptions.** Establish which power-loss assumptions each
-    disk engine's flush supports before claiming them, SQLite first because it
-    is the default. [Stability](stability.md) says power loss is untested, so
-    this extends evidence rather than repairing a claim
-    ([plan to plan](planning/plan-to-plan.md)).
-11. **Integrate Rooms content and access.** Use the settled interaction
+9. **Power-loss assumptions.** Establish which power-loss assumptions each
+   disk engine's flush supports before claiming them, SQLite first because it
+   is the default. [Stability](stability.md) says power loss is untested, so
+   this extends evidence rather than repairing a claim
+   ([plan to plan](planning/plan-to-plan.md)).
+10. **Integrate Rooms content and access.** Use the settled interaction
     contract. Integrate recursive rooms, directory access, branching
     conversations and reorganization in the
     [Rooms plan](planning/rooms.md).
@@ -120,7 +109,7 @@ review needs that review before its first step.
     resource work, and the [session guide](rooms/session.md) and
     [effect contract](rooms/session-effects.md) describe the session that
     exists.
-12. **Interface definitions.** Prove one complete authored contract and useful
+11. **Interface definitions.** Prove one complete authored contract and useful
     generated clients and server checks, including capabilities, promises,
     ownership, and retained mutations. The
     [interface plan](planning/interface-definitions.md) owns acceptance.
@@ -136,13 +125,13 @@ review needs that review before its first step.
 
     [Discovery](planning/interface-discovery.md) needs a concrete consumer and
     separate review. Neither generation nor publication depends on it.
-13. **Hosted access C surface.** Bounded resource-tree operations and the
+12. **Hosted access C surface.** Bounded resource-tree operations and the
     owner lifecycle, create, open, retire, are reachable only from Zig. Project
     them through the C ABI over the existing Host, with Zig admission,
     receipts, and recovery staying authoritative. Ready to plan once the
     [shared hosting plan](planning/rooms-hosting.md) names the owner API it
     needs ([plan to plan](planning/plan-to-plan.md)).
-14. **Shared Rooms hosting and sign-in.** Host independent Rooms sessions
+13. **Shared Rooms hosting and sign-in.** Host independent Rooms sessions
     over shared transport, storage and execution, with bounded per-session
     costs, and add optional identity-provider login that restores explicitly
     held access. The [hosting plan](planning/rooms-hosting.md) defines
@@ -151,7 +140,7 @@ review needs that review before its first step.
     custody and recovery. Hosting builds on the Rooms plan's policy catalog
     and room-owned grants, so it starts after those land. Both contracts wait
     for maintainer review before implementation.
-15. **Name the linked Rust transport libraries for what they are.** The iroh
+14. **Name the linked Rust transport libraries for what they are.** The iroh
     and WebRTC transports are Rust libraries linked in beside the Zig code,
     and the code calls them sidecars, a word that usually means a separate
     process. The name reaches exported `glowcap_iroh_sidecar_*` symbols,
@@ -160,7 +149,7 @@ review needs that review before its first step.
     name that says a linked library, rename every use in one breaking change
     with its changelog entry, and add no new use of the old word before then
     ([plan to plan](planning/plan-to-plan.md)).
-16. **Agent lines in Rooms.** A Rooms bot's line shows its agent's work as
+15. **Agent lines in Rooms.** A Rooms bot's line shows its agent's work as
     it happens and opens into the whole record, and whoever asked can say
     more, stop the work, and answer its questions
     ([Rooms bot](rooms/bot.md#what-a-reader-sees-while-the-bot-works)). The
@@ -278,9 +267,9 @@ pending sections independently of the specification reference.
 - **Paired signatures in the `1.0` profile.** The Goblins-compatible profile
   signs its hello and handoffs with Ed25519 alone, because that is what OCapN
   defines and Goblins speaks. A second algorithm there needs a new OCapN
-  cryptographic suite and a Goblins release that speaks it. The
-  [cryptography plan](planning/post-quantum-cryptography.md) pairs
-  `glowcap-next` without waiting
+  cryptographic suite and a Goblins release that speaks it.
+  [ADR-0082](decisions/adr/ADR-0082-hybrid-sealed-identity.md#what-stays-ed25519)
+  says why both profiles keep one signature today
   ([plan to plan](planning/plan-to-plan.md)).
 
 ## Waiting on hardware or a hostname

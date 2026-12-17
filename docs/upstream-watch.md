@@ -153,6 +153,32 @@ iroh adapter, and `zig build goblins-iroh` holds a live session over it in both
 directions. Watch upstream for an iroh netlayer: if Spritely ships one, the
 locator value and hint names are what have to agree.
 
+## Algorithms
+
+glowcap replaces an algorithm below when a published result lowers its
+security below 128 bits against any opponent, or when NIST or the Noise
+authors withdraw it. The
+[joint statement](https://www.anthropic.com/news/joint-statement-cryptography)
+of December 2026 and the
+[review group's assessment](https://cirg.org/statements/1/) are the current
+reading. The [threat model](threat-model.md#an-opponent-who-breaks-elliptic-curves)
+says what each transport keeps if elliptic curves fall.
+
+| Algorithm | What glowcap uses it for | Standing |
+| --- | --- | --- |
+| X25519 | Key agreement in `noise-tcp` and `noise-relay`, paired with ML-KEM-1024 | Elliptic curve, in doubt. Never used alone for a sealed connection |
+| Ed25519 | A peer's durable key, each session's signing key, handoff certificates, and half of a sealed peer's proof | Elliptic curve, in doubt. Alone for session and handoff signatures |
+| ML-KEM-1024 | Key agreement in `noise-tcp` and `noise-relay`, paired with X25519 | FIPS 203. Under study, no practical result |
+| ML-DSA-87 | The other half of a sealed peer's proof, and the fingerprint in a sealed name | FIPS 204. Under study, no practical result |
+| ChaCha20-Poly1305 | Sealing every record of a sealed connection | Not in doubt |
+| BLAKE2s | The transcript and key derivation of the sealed handshake | Not in doubt |
+| BLAKE3 | Deriving session seeds and the ML-DSA-87 seed, the sealed name's fingerprint, and wire hashes | Not in doubt |
+| SHA-256 | The peer and session ids OCapN defines | Not in doubt |
+
+Replacing one is a new handshake name and one module
+([ADR-0081](decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md),
+[ADR-0082](decisions/adr/ADR-0082-hybrid-sealed-identity.md)).
+
 ## Zig QUIC
 
 glowcap uses iroh and does not implement QUIC. The decision reopens when
