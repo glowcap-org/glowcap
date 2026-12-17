@@ -162,9 +162,10 @@ pub fn observerDetached(self: *Host, vow_row: *const vow_settlement.VowRow) void
 
 /// Move every operation still queued on `from` to the pending promise
 /// `onward`, behind what that promise already holds. Each vow cancels
-/// against the new row. The source session admitted these under the first
-/// row's bound, and the move does not ask again, so a row can hold more than
-/// `queue_cap` until it settles.
+/// against the new row. `queue_cap` bounds admission: each operation was
+/// admitted under the bound of the row it first queued on, so the Host holds
+/// at most `queue_cap` per promise row ever opened, wherever they wait. A
+/// row past the bound after a move admits nothing more until it drains.
 pub fn moveQueued(self: *Host, from: *Row, onward: capability.PromiseId) error{OutOfMemory}!void {
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
     try to.operations.ensureUnusedCapacity(self.allocator, from.operations.items.len - from.operation_head);
