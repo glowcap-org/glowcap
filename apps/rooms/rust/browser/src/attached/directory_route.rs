@@ -83,12 +83,19 @@ async fn sealed_connection(
 /// one is open. The Host knows that session by the key and the sealed relay
 /// by the sealed name, so a sealed dial opens beside it (ADR-0082). Asked for
 /// the key over iroh, the Host answers from the forward while it lives and
-/// from the sealed relay after, and the held key refuses a new forward.
+/// from the sealed relay after. The held key refuses a new forward, which a
+/// Host that cannot answer from a session reports as no route.
 async fn forwarded(host: &Host, uri: &str, key: &str) -> Result<Option<Session>> {
 	let link = glowcap::parse_sturdyref(uri, CaptpVersion::V1_0).map_err(RuntimeError::from)?;
 	let door = glowcap::Locator::bare(TRANSPORT_IROH, key);
 	let forwarded = glowcap::format_sturdyref(&door, &link.swissnum, CaptpVersion::V1_0).map_err(RuntimeError::from)?;
-	let reference = host.enliven(&forwarded).await.map_err(RuntimeError::from)?;
+	let reference = match host.enliven(&forwarded).await {
+		Ok(reference) => reference,
+		Err(error) if error.cause() == glowcap::RouteFailure::TransportUnavailable.cause().with_fetch() => {
+			return Ok(None);
+		}
+		Err(error) => return Err(RuntimeError::from(error)),
+	};
 	let Some(session) = host.reference_session(&reference).map_err(RuntimeError::from)? else {
 		return Ok(None);
 	};
