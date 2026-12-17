@@ -189,7 +189,8 @@ mod tests {
 			receipt("nick-taken: Ann").standing_retry(),
 			Some(FailureCode::NickTaken.definition().retry)
 		);
-		// Joining again replaces the seat, so only the person's retry does.
+		// The worker paces its own next ask, so the recovery timer leaves an
+		// unknown join alone.
 		assert!(
 			Error::coded(FailureCode::JoinUncertain, "unknown")
 				.standing_retry()

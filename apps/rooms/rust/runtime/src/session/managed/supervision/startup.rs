@@ -197,11 +197,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 						None => return Ok(()),
 						Some(false) => {}
 						Some(true) => {
-							// Joining again replaces the person's seat and can spend
-							// a one-use invitation, so only their explicit retry
-							// sends a fresh admission. This failure stands, so no
-							// automatic wake retries it. The wait gives up its startup
-							// place so other memberships start meanwhile.
+							// This failure stands, so the recovery timer leaves it
+							// alone, and the wait gives up its startup place so
+							// other memberships start meanwhile.
 							drop(sent);
 							use rooms_application::failure::FailureCode;
 							self.ready.send_replace(Some(Err(Error::coded(
@@ -213,7 +211,17 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 								"the membership admission's outcome is unknown",
 							))));
 							drop(permit);
-							if !self.retry_wait().await? {
+							// A room or a directory answers a join asked again on
+							// this connection with the seat the first one made, so
+							// the worker asks again itself. Opening a direct
+							// conversation again could open a second one, so only
+							// the person's retry does.
+							let asked = if matches!(target, Target::Direct) {
+								self.retry_wait().await?
+							} else {
+								self.ask_again().await?
+							};
+							if !asked {
 								return Ok(());
 							}
 							permit = Permit::resume(&budget).await;

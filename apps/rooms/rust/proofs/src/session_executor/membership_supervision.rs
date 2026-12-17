@@ -383,43 +383,49 @@ pub(super) async fn run() {
 						return;
 					}
 					if options == 6 {
-						// An admission whose outcome is unknown gives up its receipt
-						// and waits for the person, because joining again replaces
-						// the seat. Only an explicit retry sends a fresh admission.
+						// An admission whose outcome is unknown gives up its receipt.
+						// The room answers a join asked again with the seat the
+						// first one made, so the worker asks again once its delay
+						// passes, and the person's retry asks at once.
 						let workspace = Workspace::local(host.clone(), platform.clone(), source.clone());
-						for joined in 1..=2 {
-							let failure = live.ready().await.unwrap_err();
+						let unknown = |live: &managed::Membership<Platform>| {
+							let failure = live.status().expect("a settled admission").unwrap_err();
 							assert!(failure.to_string().contains("join-uncertain"), "{failure}");
-							// Pass every retry window, so only a timer could admit again.
-							cooldown.send_modify(|now| *now += 600_000);
-							assert!(
-								environment::stays_still(|| joins.get() != joined).await,
-								"an unknown admission waits for retry"
-							);
-							assert!(
-								workspace.held_effects().await.unwrap().is_empty(),
-								"the unknown admission keeps its place"
-							);
-							if joined == 1 {
+						};
+						let failure = live.ready().await.unwrap_err();
+						assert!(failure.to_string().contains("join-uncertain"), "{failure}");
+						assert!(
+							environment::stays_still(|| joins.get() != 1).await,
+							"an unknown admission is not asked again before its delay passes"
+						);
+						assert!(
+							workspace.held_effects().await.unwrap().is_empty(),
+							"the unknown admission keeps its place"
+						);
+						for (joined, why) in [(2, "the delay did not ask again"), (3, "retry did not ask again")] {
+							if joined == 2 {
+								cooldown.send_modify(|now| *now += 10_000);
+							} else {
 								live.retry();
-								assert!(
-									environment::within(2_000, async {
-										while joins.get() == 1 {
-											environment::yield_turn().await;
-										}
-									})
-									.await
-									.is_some(),
-									"retry did not admit again"
-								);
 							}
+							assert!(
+								environment::within(2_000, async {
+									while joins.get() != joined || live.status().is_none() {
+										environment::yield_turn().await;
+									}
+								})
+								.await
+								.is_some(),
+								"{why}"
+							);
+							unknown(&live);
 						}
 						for _ in 0..2 {
 							assert!(live.close().await.is_err());
 							assert!(live.is_active(), "uncertainty retains actual worker custody");
 							owner.resume_pending().unwrap();
 						}
-						assert_eq!(joins.get(), 2, "only the person's retry admits again");
+						assert_eq!(joins.get(), 3, "each ask is the delay's or the person's");
 						assert_eq!(retirements.get(), 0, "unknown result cannot invent a target");
 						assert!(owner.close().await.is_err());
 						// Test teardown abandons the whole host incarnation. Production
@@ -437,7 +443,7 @@ pub(super) async fn run() {
 					}
 					if options == 7 {
 						// A registration whose outcome is unknown says so in its own
-						// words and waits for the person's retry.
+						// words, and the person's retry asks again at once.
 						let failure = live.ready().await.unwrap_err();
 						assert!(failure.to_string().contains("registration-uncertain"), "{failure}");
 						assert_eq!(joins.get(), 1);

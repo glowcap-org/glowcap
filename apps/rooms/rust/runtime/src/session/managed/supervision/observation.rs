@@ -173,14 +173,32 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			})
 			.await;
 	}
+	/// Wait for the person's retry, and say whether the worker goes on.
 	pub(super) async fn retry_wait(&mut self) -> Result<bool> {
+		self.retry_within(None).await
+	}
+	/// Wait to ask again after an answer that was lost, and say whether the
+	/// worker goes on. The wait is one delay of the worker's finite window, or
+	/// the person's retry when that comes first. Past the window only the
+	/// person's retry ends it.
+	pub(super) async fn ask_again(&mut self) -> Result<bool> {
+		let delay = self.rate_retry.delay(0, self.platform.monotonic_millis());
+		self.retry_within(delay).await
+	}
+	/// Wait for the person's retry, which opens a new window, or for `delay`
+	/// when there is one.
+	async fn retry_within(&mut self, delay: Option<u64>) -> Result<bool> {
 		tokio::select! {
 			biased;
 			_ = self.stopping.changed() => Ok(false),
 			result = self.retrying.changed() => {
 				result.map_err(|_| Error::closed("Membership retry owner closed"))?;
+				self.rate_retry.reset();
 				self.changes.retry();
 				Ok(true)
+			},
+			_ = self.platform.within(delay.unwrap_or(0), core::future::pending::<()>()), if delay.is_some() => {
+				Ok(!*self.stopping.borrow())
 			},
 		}
 	}

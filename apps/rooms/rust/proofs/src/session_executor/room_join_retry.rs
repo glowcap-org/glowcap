@@ -1,5 +1,6 @@
-//! A join whose outcome is unknown waits for the person, and their retry
-//! reaches that one room through the workspace verb the page calls.
+//! A join whose answer was lost is asked again once its delay passes, within
+//! the worker's retry window. Past the window it waits for the person, and
+//! their retry reaches that one room through the workspace verb the page calls.
 use super::*;
 use rooms_application::content::session::workspace;
 use rooms_glowcap::client::workspace::Workspace;
@@ -9,10 +10,10 @@ type Report = (usize, Vec<(managed::MembershipTarget, rooms_runtime::Error)>);
 
 /// Four rooms' joins end with an unknown outcome while a fifth waits past the
 /// session's startup bound. The four give up their startup places, so the
-/// fifth joins. Time past every retry window admits none of the four again,
-/// and retrying one room admits that room only. Once one room alone still
-/// fails, a retry that ends unknown again shows the join under way and then
-/// the fresh failure, so the page's press works for a second retry.
+/// fifth joins. None is asked again before its delay passes. Retrying one
+/// room asks that room only and at once. A retry whose answer is lost shows
+/// the join under way and then the fresh failure. Once the delay passes,
+/// each room still waiting is asked again once and joins.
 pub(super) async fn run(
 	host: &Host,
 	owner: &managed::Session<Platform>,
@@ -89,23 +90,16 @@ pub(super) async fn run(
 		.retry_membership(model.directory.text().as_str().unwrap())
 		.await
 		.unwrap();
-	clock.send_replace(600_000);
 	assert!(
 		environment::stays_still(|| joins.get() != prior + 5).await,
-		"time alone admits no room again"
+		"no room is asked again before its delay passes"
 	);
 	workspace.retry_membership(&uncertain[1]).await.unwrap();
-	let mut waiting = vec![uncertain[0].clone(), uncertain[2].clone(), uncertain[3].clone()];
+	let waiting = [uncertain[0].clone(), uncertain[2].clone(), uncertain[3].clone()];
 	settled(&mut reported, 2, &waiting).await;
-	assert_eq!(joins.get(), prior + 6, "the retry admits its own room only");
-	for id in &uncertain[2..] {
-		workspace.retry_membership(id).await.unwrap();
-	}
-	waiting.truncate(1);
-	settled(&mut reported, 4, &waiting).await;
-	assert_eq!(joins.get(), prior + 8);
-	// One room alone fails. Its retry ends unknown again, and the report
-	// shows the retry under way before the fresh failure.
+	assert_eq!(joins.get(), prior + 6, "the retry asks its own room only");
+	// One room's retry loses its answer again. The report shows the retry
+	// under way before the fresh failure, so the page offers the press again.
 	host.send(upstream, "break-next-joins", &[1i64.into()]).await.unwrap();
 	let target = managed::MembershipTarget::Room(uncertain[0].as_str().into());
 	let fails = |failures: &[(managed::MembershipTarget, rooms_runtime::Error)]| {
@@ -113,8 +107,6 @@ pub(super) async fn run(
 	};
 	history.borrow_mut().clear();
 	workspace.retry_membership(&uncertain[0]).await.unwrap();
-	// The press that started this retry learns of it, and then of its
-	// fresh failure, so the page offers the press again.
 	let shown = environment::within(5_000, async {
 		loop {
 			let reports = history.borrow().clone();
@@ -132,8 +124,10 @@ pub(super) async fn run(
 		"the retry did not show its join under way and then its fresh failure: {:?}",
 		history.borrow()
 	);
-	assert_eq!(joins.get(), prior + 9);
-	workspace.retry_membership(&uncertain[0]).await.unwrap();
+	settled(&mut reported, 2, &waiting).await;
+	assert_eq!(joins.get(), prior + 7);
+	// The delay passes, and each room still waiting is asked again once.
+	clock.send_replace(10_000);
 	settled(&mut reported, 5, &[]).await;
 	assert_eq!(joins.get(), prior + 10);
 	*platform.clock_ms.borrow_mut() = None;
