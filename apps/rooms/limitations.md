@@ -106,6 +106,11 @@ claimed.
 The person an invitation admitted can join through it again from the same
 connection and keeps one place in the room.
 
+A room removed while the answer to its join is still unknown may keep
+showing its person as present. The session can only leave a place it was
+told it has, so that place ends when the session disconnects from the room's
+server.
+
 ## Retries
 
 The session keeps the operation ID and result of its last

@@ -10,6 +10,7 @@ import { coordinate, fieldKey, type RoomIntent, type WorkspaceSnapshot } from ".
 import type { BridgeForm } from "../../../../lib/bridge/form.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { setRoomMentions } from "./mentions.ts";
+import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 
 export function managedRoomActions(page: RoomsPageContext, session: ManagedRoomsSession): RoomsRoomController {
 	const projection = page.projection;
@@ -48,6 +49,31 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 		const row = held(snapshot, selected.id);
 		if (property === "moderator") delete row.moderator;
 		else row.control = null;
+		await session.actions.replace(snapshot);
+	}
+	/** Enter `selected` through its directory's one open listing of its name,
+	 * in place of the entrance its row holds. */
+	async function rejoinByName(selected: RoomIntent): Promise<void> {
+		const listed = await session.request(async (workspace): Promise<RoomInfo[]> => {
+			const reader = await workspace.directoryReader(selected.directory);
+			try {
+				return await reader.namedRooms(selected.name);
+			} finally {
+				reader.free();
+			}
+		});
+		if (listed.length > 1) throw new LocalRefusal("name-ambiguous");
+		const [entry] = listed;
+		if (entry == null || entry.offers == null) throw new LocalRefusal("needs-invitation");
+		const snapshot = await session.candidateBeforeSending();
+		const row = held(snapshot, selected.id);
+		const directory = snapshot.intent.directories.find((held) => held.id === row.directory);
+		if (directory == null) throw new LocalRefusal("directory-gone");
+		row.access = null;
+		delete row.accepted;
+		row.publicEntry = { access: directory.access };
+		row.publication = entry.id;
+		row.reconnect = "requested";
 		await session.actions.replace(snapshot);
 	}
 	return {
@@ -144,6 +170,13 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 					// A join whose outcome is unknown waits for this press, which
 					// retries that one room's membership whatever its row holds.
 					await session.actions.retryMembership(selected.id);
+					return;
+				}
+				if ((uri == null || uri === "") && view?.type === "room" && store.roomInvitationEnded(view)) {
+					// A spent invitation admits nobody again. Its row is entered
+					// through the directory's listing of the name, or refused
+					// with why that listing cannot be joined.
+					await rejoinByName(selected);
 					return;
 				}
 				const snapshot = await session.candidateBeforeSending();

@@ -29,6 +29,14 @@ export function roomJoinUncertain(conv: RoomConv): boolean {
 export function roomInvitationEnded(conv: RoomConv): boolean {
 	return conv.membership === "unavailable" && conv.membershipIssue === failureSaid(INVITATION_ENDED);
 }
+/** Whether a room whose invitation was spent can be entered by name instead:
+ * its directory lists a room of that name that anyone may join. Only the
+ * listing this page holds is read, so an unread directory answers no. */
+export function spentInvitationListed(conv: RoomConv, dir: Pick<DirView, "liveRooms"> | undefined): boolean {
+	if (!roomInvitationEnded(conv) || dir == null) return false;
+	const named = [...dir.liveRooms.values()].filter((live) => live.name === conv.id);
+	return named.length === 1 && named[0].offers != null;
+}
 /** Whether a room is being joined now. Its membership is sought until it is
  * held, but while its directory is not connected nothing is underway: the room
  * is waiting on that directory, and says so instead of showing progress. */

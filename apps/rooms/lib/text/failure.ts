@@ -198,6 +198,12 @@ export function failureSaid(code: RoomsErrorCode): string {
 	return renderFailure({ code, detail: "", ...ROOMS_FAILURES[code] });
 }
 
+/** What a known failure says happened, without the step a reader who may not
+ * take it would be told to take. */
+export function failureSummary(code: RoomsErrorCode): string {
+	return ROOMS_FAILURES[code].summary;
+}
+
 /** A refusal whose next step counts down live beside it: what happened and
  * its cause, without a "try again in" that would stand still. */
 export function refusalBesideCountdown(err: unknown): string {

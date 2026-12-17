@@ -7,6 +7,7 @@ import {
 	recoveryPrivateNeedsLink,
 	recoveryPrivateRetry,
 	recoveryPublicRetry,
+	recoverySpentListed,
 } from "../../../lib/text/settings.ts";
 import {
 	recoveryRejoinByName,
@@ -21,7 +22,8 @@ import { actionRefusal } from "../error_text.ts";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import type { RoomConv } from "../conversation.ts";
-import { roomInvitationEnded, roomJoinUncertain } from "../store/rooms.ts";
+import { roomInvitationEnded, roomJoinUncertain, spentInvitationListed } from "../store/rooms.ts";
+import { useRoomsState } from "../hooks.ts";
 import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
 import { Said } from "../Said.tsx";
 import { composerRetryJoining, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
@@ -38,7 +40,12 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	// card: one whose outcome is unknown is retried as it stands, and one whose
 	// invitation was spent takes a new link.
 	const uncertain = roomJoinUncertain(conv);
-	const waiting = uncertain || roomInvitationEnded(conv);
+	const spent = roomInvitationEnded(conv);
+	// A spent invitation has one way on: by name when the directory lists the
+	// name as open to join, and by a new link otherwise.
+	const byName = useRoomsState((state) => spentInvitationListed(conv, state.dirs.get(conv.dir)));
+	const linked = spent ? !byName : conv.held;
+	const waiting = uncertain || spent;
 	const pending = recovering || (conv.reconnect === "requested" && !waiting);
 	useChangeGroup(`room-recovery:${conv.key}`, {
 		dirty: link !== "",
@@ -54,7 +61,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 		commit.begin();
 		setRecovering(true);
 		setSaid("");
-		void actionRefusal(() => session.recoverRoom(conv.key, conv.held ? link : undefined)).then((refused) => {
+		void actionRefusal(() => session.recoverRoom(conv.key, linked ? link : undefined)).then((refused) => {
 			setSaid(refused);
 			if (refused === "") setLink("");
 		}).finally(() => {
@@ -67,7 +74,9 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 			<h3 className="well-title overline" id="convcardRecoveryTitle">{roomRecoveryTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="convcardRecoveryTitle">
 				<p className="hint">
-					{waiting
+					{byName
+						? recoverySpentListed
+						: waiting
 						? conv.membershipIssue
 						: conv.held
 						? conv.linkToken == null ? recoveryPrivateNeedsLink : recoveryPrivateRetry
@@ -75,7 +84,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 						? recoveryLinkRevoked
 						: recoveryPublicRetry}
 				</p>
-				{conv.held && (
+				{linked && (
 					<Field id="convcardRecoveryLink" label={recoveryLinkLabel} said={said}>
 						{(wiring) => (
 							<Input
@@ -98,19 +107,22 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 					<Button
 						id="convcardRecoverRoom"
 						busy={pending}
-						disabled={blocked || (!uncertain && conv.held && conv.linkToken == null && link.trim() === "")}
+						disabled={blocked ||
+							(!uncertain && linked && (spent || conv.linkToken == null) && link.trim() === "")}
 						onClick={recover}
 					>
 						{pending
 							? recoveryRestoring
 							: uncertain && link.trim() === ""
 							? composerRetryJoining
-							: conv.held
-							? link.trim() === "" && conv.linkToken != null ? recoveryRetrySaved : recoveryUseCurrent
+							: linked
+							? link.trim() === "" && conv.linkToken != null && !spent
+								? recoveryRetrySaved
+								: recoveryUseCurrent
 							: recoveryRejoinByName}
 					</Button>
 				</div>
-				{!conv.held && said !== "" && <Said kind="failure">{said}</Said>}
+				{!linked && said !== "" && <Said kind="failure">{said}</Said>}
 			</div>
 		</>
 	);
