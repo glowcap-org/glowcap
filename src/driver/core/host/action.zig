@@ -123,7 +123,7 @@ pub const HostAction = union(enum) {
     resume_work,
 };
 
-/// A drained completion moves to its session row, which keeps it for the
+/// A drained completion moves to its public vow row, which keeps it for the
 /// vow's remaining life (ADR-0068) and names its capabilities without
 /// retaining them: the embedder that drained it took its retains, or wants
 /// nothing more from it. Every other payload is discarded.

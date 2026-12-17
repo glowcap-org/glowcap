@@ -13,115 +13,12 @@ const test_host = @import("../../support/core_host.zig");
 const core = glowcap.driver.core;
 const a = std.testing.allocator;
 
-/// Records each verb in arrival order and answers with its own name.
-const Target = struct {
-    log: *std.ArrayList([]const u8),
-
-    pub fn handle(self: *Target, turn: *core.HostTurn, verb: ?[]const u8, args: core.Args) !core.Value {
-        defer turn.releaseArguments(args);
-        try self.log.append(a, try a.dupe(u8, verb orelse ""));
-        return .{ .string = "from the target" };
-    }
-};
-
-/// Holds its answer until the test settles it through `resolver`.
-const Holder = struct {
-    resolver: *u64,
-
-    pub fn handle(self: *Holder, turn: *core.HostTurn, _: ?[]const u8, args: core.Args) !core.Value {
-        defer turn.releaseArguments(args);
-        self.resolver.* = try turn.deferAnswer();
-        return .{ .void = {} };
-    }
-};
-
-/// Forwards every call to `target`, so its caller's answer is the target's.
-const Forwarder = struct {
-    target: core.Capability,
-    refused: *?anyerror,
-
-    pub fn handle(self: *Forwarder, turn: *core.HostTurn, _: ?[]const u8, args: core.Args) !core.Value {
-        defer turn.releaseArguments(args);
-        return turn.forward(self.target, "forwarded", &.{}) catch |err| {
-            self.refused.* = err;
-            return err;
-        };
-    }
-};
-
-fn spawn(host: *core.Host, comptime B: type, initial: B) !core.Capability {
-    const reservation = try host.reserveFreshCapability(null);
-    const actor = try host.vat.spawn(core.Hosting(B), .{ .inner = initial });
-    return host.adoptReservedLocalCapability(reservation, actor);
-}
-
-/// Two Hosts, a target on the first, and promises there that stay pending
-/// until the test settles them.
-const Fixture = struct {
-    host: core.Host,
-    partner: core.Host,
-    pair: h.Pair,
-    dials: std.ArrayList(h.ParkedDial) = .empty,
-    arena: std.heap.ArenaAllocator,
-    log: std.ArrayList([]const u8) = .empty,
-    target: core.Capability,
-
-    fn init(self: *Fixture, seed: u8, address: []const u8) !void {
-        return self.initLimits(seed, address, .{});
-    }
-
-    fn initLimits(self: *Fixture, seed: u8, address: []const u8, limits: glowcap.ocapn.engine.SessionLimits) !void {
-        self.* = .{
-            .host = test_host.init(a, @splat(seed), .{ .thread_policy = .unchecked, .limits = limits }),
-            .partner = test_host.init(a, @splat(seed + 1), .{ .thread_policy = .unchecked }),
-            .pair = undefined,
-            .arena = std.heap.ArenaAllocator.init(a),
-            .target = undefined,
-        };
-        self.pair = try h.host_pair.openPair(&self.host, &self.partner, address);
-        self.target = try spawn(&self.host, Target, .{ .log = &self.log });
-    }
-
-    fn deinit(self: *Fixture) void {
-        self.host.releaseCapabilityTerminal(self.target, null);
-        for (self.log.items) |verb| a.free(verb);
-        self.log.deinit(a);
-        self.arena.deinit();
-        h.deinitParked(a, &self.dials);
-        self.partner.deinit();
-        self.host.deinit();
-    }
-
-    fn pump(self: *Fixture) !void {
-        try h.pumpToQuiescence(a, &.{ &self.host, &self.partner }, &.{self.pair}, &self.dials);
-    }
-
-    /// A promise for an answer nobody has given yet. `resolver` settles it.
-    fn pendingPromise(self: *Fixture, resolver: *u64) !core.Capability {
-        const holder = try spawn(&self.host, Holder, .{ .resolver = resolver });
-        defer self.host.releaseCapabilityTerminal(holder, null);
-        const vow = try self.host.sendValues(self.pair.a, holder, "hold", &.{}, self.arena.allocator());
-        const promise = try self.host.vowCapability(vow);
-        try self.pump();
-        try std.testing.expect(resolver.* != 0);
-        return promise;
-    }
-
-    fn settle(self: *Fixture, resolver: u64, to: core.Capability) !void {
-        try self.host.resolverFulfillValue(resolver, .{ .capability = to }, self.arena.allocator());
-        try self.pump();
-    }
-
-    fn expectLog(self: *Fixture, expected: []const []const u8) !void {
-        try std.testing.expectEqual(expected.len, self.log.items.len);
-        for (expected, self.log.items) |want, got| try std.testing.expectEqualStrings(want, got);
-    }
-};
-
-fn expectTargetReply(call: *core.Host.Call) !void {
-    try std.testing.expect(call.result() == .ready);
-    try std.testing.expectEqualStrings("from the target", call.result().ready.string);
-}
+const fixture = @import("pending_fixture.zig");
+const Target = fixture.Target;
+const Forwarder = fixture.Forwarder;
+const Fixture = fixture.Fixture;
+const spawn = fixture.spawn;
+const expectTargetReply = fixture.expectTargetReply;
 
 test "core host pending target: a call waits on the promise and hears the settled target" {
     var f: Fixture = undefined;

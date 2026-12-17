@@ -58,7 +58,8 @@ pub const give_reason = "raw handoff reached a settle listener";
 /// took its own at the drain, so the row names the capabilities without
 /// retaining them, the application's retains alone decide when one leaves,
 /// and a later ask finds a released one gone. A drive with no embedder, the
-/// Zig Session, leaves them on the row until `takeHeld` or the release.
+/// Zig Session, leaves them on the row until `takeHeld` or the release. A
+/// public local row has no `takeHeld`, so its release returns them.
 pub const Custody = enum { embedder, row };
 
 /// Keep a drained completion with its session row, so the vow still passes
@@ -66,9 +67,9 @@ pub const Custody = enum { embedder, row };
 /// row keeps the value and its storage, and `custody` says whether it keeps
 /// the retains. A promise asked for between the fire and this drain is
 /// staged first, as the fire stages one asked for before it, and a row whose
-/// handle already left retires once it is staged. False when no session row
-/// holds the vow: a released handle, or a local row, whose completion the
-/// Host is never asked for again.
+/// handle already left retires once it is staged. A public local row keeps
+/// its completion the same way. False when no such row holds the vow: a
+/// released handle, or a sessionless row the application holds no handle to.
 pub fn holdDrained(self: *Host, action: host_action.HostAction, custody: Custody) bool {
     const vow_id = switch (action) {
         .settled => |settled| settled.vow_id,
@@ -76,7 +77,7 @@ pub fn holdDrained(self: *Host, action: host_action.HostAction, custody: Custody
         else => return false,
     };
     const row = self.vows.get(vow_id) orelse return false;
-    if (row.peer() == null) return false;
+    if (row.peer() == null and row.role != .public_local) return false;
     std.debug.assert(row.settled and row.completion == .none);
     row.completion = switch (action) {
         .settled => |settled| .{ .fulfilled = .{ .value = settled.value, .storage = settled.storage } },
@@ -93,10 +94,11 @@ pub fn holdDrained(self: *Host, action: host_action.HostAction, custody: Custody
 }
 
 /// Free a row's held completion: the retains it kept for the application, if
-/// it kept them, then the storage.
-pub fn freeHeld(self: *Host, row: *settlement.VowRow) void {
+/// it kept them, then the storage. Host teardown reclaims the storage alone,
+/// because the registry those retains name is already gone.
+pub fn freeHeld(self: *Host, row: *settlement.VowRow, registry: enum { live, torn_down }) void {
     const held = row.completion;
-    const retained = row.held_retains;
+    const retained = row.held_retains and registry == .live;
     row.completion = .none;
     row.held_retains = false;
     switch (held) {

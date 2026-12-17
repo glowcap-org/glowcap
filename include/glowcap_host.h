@@ -886,9 +886,9 @@ int32_t glowcap_host_vow_release(GlowcapHost *host, uint64_t vow);
    completion names a capability released since, and a broken one breaks the
    receiver's promise with its reason. A partner receives that exported promise,
    never this Host's open answer. The same vow asked twice is one capability
-   retained once more. A local vow with no session is refused
-   GLOWCAP_ERR_INVALID_ARGUMENT (SessionlessVow); an unknown vow reports
-   GLOWCAP_ERR_NOT_FOUND. Legal inside a callback. */
+   retained once more. A vow for a send between two actors of this Host
+   passes on the same way, as a promise no session's close ends. An unknown
+   vow reports GLOWCAP_ERR_NOT_FOUND. Legal inside a callback. */
 int32_t glowcap_host_vow_capability(GlowcapHost *host, uint64_t vow, GlowcapReference *out_reference);
 /* Pipeline an op:index projection against a far host vow, minting a new vow for
    the projected element. Same local-vow and unknown-vow refusals as

@@ -540,6 +540,7 @@ pub const Vat = struct {
     pub const breakVowTerminal = vows_mod.breakVowTerminal;
     pub const on = vows_mod.on;
     pub const takeListener = vows_mod.takeListener;
+    pub const hasListener = vows_mod.hasListener;
 
     pub const snapshot = boxed.snapshot;
     /// Rewind the local actor heap to a snapshot (see `boxed.restore`).

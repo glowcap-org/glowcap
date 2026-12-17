@@ -91,8 +91,9 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
         @import("../vows/release.zig").dropSessionRows(self, session.*, session.*.served.closeReason("host released"));
         // Lifted answers hold payload retains the Peer below must see
         // returned, and watched vows hold seats the Node below must see back.
-        capability_promise.forgetSession(self, session.*);
+        capability_promise.forgetOwner(self, session.*);
     }
+    capability_promise.forgetOwner(self, null);
     // A listener the break fired may have released an operation, which queued
     // its release under the latch. Run those while the sessions and vows they
     // name are alive. The latch then stays held: the Host does not outlive
@@ -137,11 +138,13 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     if (self.last_action) |last| action.freeStorage(self.allocator, last);
     for (self.actions.unpopped()) |queued| action.freeStorage(self.allocator, queued);
     self.actions.deinit(self.allocator);
-    // Far rows retired through the break above; only never-fired local rows
-    // remain after the Vats are gone.
+    // Far rows retired through the break above. Local rows remain after the
+    // Vats are gone: never fired, or settled with the completion a public
+    // one keeps until its release.
     var vow_it = self.vows.valueIterator();
     while (vow_it.next()) |row| {
-        std.debug.assert(row.*.completion == .none);
+        std.debug.assert(row.*.completion == .none or row.*.role == .public_local);
+        @import("../vows/completion.zig").freeHeld(self, row.*, .torn_down);
         switch (row.*.role) {
             .owning => |producer| producer.release(),
             .owning_resolver => |resolver| resolver.producer.release(),

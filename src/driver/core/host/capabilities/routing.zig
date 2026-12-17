@@ -45,7 +45,8 @@ pub fn applicationTarget(self: *Host, ref: capability.Ref) !ApplicationTarget {
             return switch (promise.state) {
                 .pending, .settling, .settling_data => .{
                     .ref = current,
-                    .session = self.sessions.get(promise.origin.peer()) orelse return error.CapabilityClosed,
+                    .session = self.sessions.get(promise.origin.peer() orelse return error.SessionlessVow) orelse
+                        return error.CapabilityClosed,
                 },
                 // The chain ends only at a row not fulfilled to a capability.
                 .fulfilled => unreachable,

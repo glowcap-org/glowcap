@@ -21,6 +21,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- The vow of a send between two actors of one Host passes on as a promise: `vowCapability` and `glowcap_host_vow_capability` accept it, where they refused it with `SessionlessVow`. No session's close ends that promise. A send made with no session of its own is still refused `SessionlessVow` while that promise is unsettled, and a send over a session waits on it. A settled local vow now keeps its completion until `vowRelease`, as a session vow does, and under a drive with no embedder it keeps the capabilities that completion names. Release each one.
 - **Breaking:** keys and the sealed channel are their own Zig modules.
   `glowcap.foundation.crypto` is now `glowcap.crypto`, and it holds
   `PeerKey`, `SecretKey`, `Signature`, and `CryptoError`, which
