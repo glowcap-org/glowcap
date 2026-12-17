@@ -523,6 +523,7 @@ pub const Vat = struct {
     pub const cancelLocalIngress = ingress_mod.cancelLocalIngress;
     pub const send = ingress_mod.send;
     pub const sendOpaqueFromIngress = ingress_mod.sendOpaqueFromIngress;
+    pub const sendOpaqueOnAnswer = @import("forwarding.zig").sendOpaqueOnAnswer;
     pub const tellOpaqueFromIngress = ingress_mod.tellOpaqueFromIngress;
     pub const sendFromIngress = ingress_mod.sendFromIngress;
     pub const sendObservedFromIngress = ingress_mod.sendObservedFromIngress;

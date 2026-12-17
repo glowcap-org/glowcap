@@ -179,12 +179,6 @@ when the sender's session ends, even when the message remains.
 
 ### Host and ABI
 
-- **A send with no session does not wait on a promise no session owns.** A
-  send between two actors of one Host rides no session, and its vow passes
-  on as a promise the Host owns. A send, tell, call, or forward made over a
-  session waits on that promise while it is unsettled. One made with no
-  session of its own is refused `SessionlessVow` until the promise settles.
-  This is the [promise work](roadmap.md#what-starts-next).
 - **A vow with no session has no in-process listener.** `vowOn` lends the
   answer as it arrived on a session's wire. A local answer never had that
   form, so `vowOn` refuses the vow with `SessionlessVow` and it completes

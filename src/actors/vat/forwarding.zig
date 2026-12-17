@@ -155,6 +155,18 @@ pub fn forwardOpaque(self: *Vat, turn: *Turn, target: vat_mod.Ref, body: vat_mod
     commitForward(self, turn, reservation, .{ .local = id });
 }
 
+/// Send an adapter-owned message whose answer completes `answer`, a transfer
+/// its adapter captured in a turn that has since ended. The Vat owns the
+/// continuation from here, as it does for `forwardOpaque`. The answer is a
+/// local one: a wire answer names a Port this continuation could outlive.
+pub fn sendOpaqueOnAnswer(self: *Vat, answer: ForwardContext, ingress: vat_mod.IngressId, target: vat_mod.Ref, body: vat_mod.OpaqueMessage) !void {
+    std.debug.assert(answer.vat == self and answer.answer != .wire);
+    const context = try self.allocator.create(ForwardContext);
+    errdefer self.allocator.destroy(context);
+    context.* = answer;
+    _ = try @import("ingress.zig").sendOpaqueFromIngress(self, ingress, target, body, .{ .ctx = context, .func = self.forward_listener });
+}
+
 pub fn reserveForward(self: *Vat, turn: *Turn, location: vat_mod.VowLocation) !ForwardReservation {
     const prepared = (try ForwardContext.prepare(turn)) orelse return .no_answer;
     const context = try self.allocator.create(ForwardContext);

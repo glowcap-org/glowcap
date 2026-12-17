@@ -368,3 +368,46 @@ test "core host pending target: a hand-on fails nothing past the queue bound, an
     try expectTargetReply(call);
     try expectTargetReply(held);
 }
+
+/// Queues on `target` over `session` from inside a turn that then fails.
+const FailingSessionRelay = struct {
+    host: *core.Host,
+    session: *core.HostSession,
+    target: core.Capability,
+    sent: *u64,
+
+    pub fn handle(self: *FailingSessionRelay, turn: *core.HostTurn, _: ?[]const u8, args: core.Args) !core.Value {
+        defer turn.releaseArguments(args);
+        var arena = std.heap.ArenaAllocator.init(a);
+        defer arena.deinit();
+        self.sent.* = try self.host.queueSendValues(self.session, self.target, "failed send", &.{}, arena.allocator());
+        try self.host.tellValues(self.session, self.target, "failed tell", &.{}, arena.allocator());
+        return error.TurnFailed;
+    }
+};
+
+test "core host pending target: a failed turn withdraws what it queued over a session" {
+    var f: Fixture = undefined;
+    try f.init(0x7c, "127.0.0.1:7943");
+    defer f.deinit();
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    defer f.host.releaseCapabilityTerminal(promise, null);
+    const resting = f.pair.a.pendingOperations();
+    var sent: u64 = 0;
+    const relay = try spawn(&f.host, FailingSessionRelay, .{ .host = &f.host, .session = f.pair.a, .target = promise, .sent = &sent });
+    defer f.host.releaseCapabilityTerminal(relay, null);
+
+    const asked = try f.host.sendApplicationValues(relay, "go", &.{}, f.arena.allocator());
+    try f.pump();
+    try std.testing.expect(sent != 0);
+    try std.testing.expect(f.host.vows.get(asked).?.completion == .failed);
+    // The send's waiter hears the turn's failure, and the session owes nothing.
+    try std.testing.expect(f.host.vows.get(sent).?.completion == .failed);
+    try std.testing.expectEqual(resting, f.pair.a.pendingOperations());
+
+    try f.settle(resolver, f.target);
+    try f.expectLog(&.{});
+    try f.host.vowRelease(sent);
+    try f.host.vowRelease(asked);
+}

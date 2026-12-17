@@ -357,16 +357,14 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 row = self.capability_promises.getPtr(id) orelse return .done;
                 var owned = row.operations.items[row.operation_head];
                 row.operation_head += 1;
-                if (owned.result_vow) |vow_id| if (self.vows.contains(vow_id))
-                    self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(uncallable_reason) });
-                if (owned.action == .tell) if (self.sessions.get(owned.source_peer)) |source|
-                    self.finishSessionOperation(source);
+                operations.failAnswer(self, &owned, engine.Broken.unnamed(uncallable_reason));
+                operations.finishTell(self, &owned);
                 owned.deinit();
             },
             .listen => {
                 const vow_id = pending.result_vow.?;
                 // A listener whose session left went with that session's vows.
-                const source = self.sessions.get(pending.source_peer) orelse {
+                const source = self.sessions.get(pending.source.peer() orelse unreachable) orelse {
                     row.operation_head += 1;
                     continue;
                 };

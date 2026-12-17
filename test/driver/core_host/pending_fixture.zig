@@ -68,8 +68,13 @@ pub const Fixture = struct {
     }
 
     pub fn initLimits(self: *Fixture, seed: u8, address: []const u8, limits: glowcap.ocapn.engine.SessionLimits) !void {
+        return self.initOver(seed, address, limits, a);
+    }
+
+    /// `allocator` backs the first Host, so a test can refuse its allocations.
+    pub fn initOver(self: *Fixture, seed: u8, address: []const u8, limits: glowcap.ocapn.engine.SessionLimits, allocator: std.mem.Allocator) !void {
         self.* = .{
-            .host = test_host.init(a, @splat(seed), .{ .thread_policy = .unchecked, .limits = limits }),
+            .host = test_host.init(allocator, @splat(seed), .{ .thread_policy = .unchecked, .limits = limits }),
             .partner = test_host.init(a, @splat(seed + 1), .{ .thread_policy = .unchecked }),
             .pair = undefined,
             .arena = std.heap.ArenaAllocator.init(a),

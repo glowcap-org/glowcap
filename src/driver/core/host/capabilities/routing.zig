@@ -22,10 +22,21 @@ const HostError = host_mod.HostError;
 
 pub const RoutedSend = struct { session: *HostSession, target: actors.Ref };
 
-pub const ApplicationTarget = struct { ref: capability.Ref, session: ?*HostSession };
+/// Where a delivery goes when it rides no session: an actor of this Host, or
+/// the queue of a promise no session owns.
+pub const LocalTarget = union(enum) {
+    actor: capability.Ref,
+    promise: capability.PromiseId,
+};
+
+pub const ApplicationTarget = union(enum) {
+    session: struct { home: *HostSession, ref: capability.Ref },
+    local: LocalTarget,
+};
 
 /// Application delivery needs no caller-selected session. A pending give queues
-/// on its introducing session, which owns redemption authority. Once fulfilled,
+/// on its introducing session, which owns redemption authority. A promise no
+/// session owns takes the delivery on its own queue. Once fulfilled,
 /// follow the retained target to its actual local or foreign home. These are
 /// borrowed identities. Admission uses the existing promise queue. A known
 /// reference whose home session is gone is `CapabilityClosed`, a lost
@@ -35,19 +46,18 @@ pub fn applicationTarget(self: *Host, ref: capability.Ref) !ApplicationTarget {
     // A chain past the bound reads as broken (`chainEnd` says how one grows).
     const current = (capability_promise.chainEnd(self, ref) orelse return error.PromiseBroken).ref;
     return switch (try self.capabilities.liveTarget(current)) {
-        .local => .{ .ref = current, .session = null },
-        .remote => |remote| .{
+        .local => .{ .local = .{ .actor = current } },
+        .remote => |remote| .{ .session = .{
+            .home = self.sessions.get(remote.peer_handle) orelse return error.CapabilityClosed,
             .ref = current,
-            .session = self.sessions.get(remote.peer_handle) orelse return error.CapabilityClosed,
-        },
+        } },
         .deferred => |id| {
             const promise = self.capability_promises.get(id) orelse return error.UnknownCapability;
             return switch (promise.state) {
-                .pending, .settling, .settling_data => .{
+                .pending, .settling, .settling_data => if (promise.origin.peer()) |owner| .{ .session = .{
+                    .home = self.sessions.get(owner) orelse return error.CapabilityClosed,
                     .ref = current,
-                    .session = self.sessions.get(promise.origin.peer() orelse return error.SessionlessVow) orelse
-                        return error.CapabilityClosed,
-                },
+                } } else .{ .local = .{ .promise = id } },
                 // The chain ends only at a row not fulfilled to a capability.
                 .fulfilled => unreachable,
                 .fulfilled_data => error.UncallableTarget,

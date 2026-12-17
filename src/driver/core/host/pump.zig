@@ -231,6 +231,10 @@ fn drainWork(self: *Host) !void {
 pub const ActionOutcome = union(enum) {
     done,
     parked_on: engine.PeerHandle,
+    /// A settle met a full local actor queue (`Parked.Delivery`). The
+    /// action keeps the head of its queue and the drain goes on, so the local
+    /// lane runs a turn before the action is tried again.
+    local_queue_full,
 };
 
 /// Whether a refusal clears with time: memory pressure, or a recipient's
@@ -257,6 +261,7 @@ fn drainNodeAction(self: *Host) !bool {
     switch (try execNodeAction(self, action)) {
         .done => try self.node.consumePeekedAction(),
         .parked_on => |recipient| try parkNodeAction(self, recipient),
+        .local_queue_full => {},
     }
     return true;
 }

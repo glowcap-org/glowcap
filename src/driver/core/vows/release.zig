@@ -26,7 +26,7 @@ fn cancelPendingTerminal(self: *Host, row: *VowRow, session: *HostSession) void 
 /// Whether a cancel may refuse. A terminal cancel runs where no refusal has
 /// a receiver (teardown, a failed admission's unwind), so the fallible half
 /// takes its terminal callback there.
-const CancelMode = enum { fallible, terminal };
+pub const CancelMode = enum { fallible, terminal };
 
 fn CancelResult(comptime mode: CancelMode) type {
     return switch (mode) {
@@ -36,12 +36,27 @@ fn CancelResult(comptime mode: CancelMode) type {
 }
 
 fn cancelPendingWith(self: *Host, row: *VowRow, session: *HostSession, comptime mode: CancelMode) CancelResult(mode) {
+    switch (mode) {
+        .fallible => try detachPending(self, row, session, mode),
+        .terminal => detachPending(self, row, session, mode),
+    }
+    self.finishSessionOperation(session);
+    settlement.markRowSettled(self, row);
+}
+
+/// Stop a pending row hearing its answer: take back its listener, or run the
+/// cancel its delivery installed. `home` is the session whose Port holds a
+/// session row's listener, or null for a row no session owns. A refusal
+/// leaves the row as it was.
+pub fn detachPending(self: *Host, row: *VowRow, home: ?*HostSession, comptime mode: CancelMode) CancelResult(mode) {
     std.debug.assert(!row.settled);
     switch (row.pending_cancel) {
         .unpublished => unreachable,
         .row_listener => |installed| {
-            const listener = session.served.port.takeListener(&self.vat, row.vow) orelse
-                unreachable;
+            const listener = (if (home) |session|
+                session.served.port.takeListener(&self.vat, row.vow)
+            else
+                self.vat.takeListener(row.vow)) orelse unreachable;
             std.debug.assert(listener.func == installed.func and listener.ctx == installed.ctx);
         },
         .infallible, .shared_answer => |owned| owned.func(self, row.id, owned.owner),
@@ -53,8 +68,6 @@ fn cancelPendingWith(self: *Host, row: *VowRow, session: *HostSession, comptime 
             .terminal => owned.terminal_func(self, row.id, owned.owner),
         },
     }
-    self.finishSessionOperation(session);
-    settlement.markRowSettled(self, row);
 }
 
 /// Retire an exact owned observer using its admission-reserved answer release.
@@ -116,8 +129,7 @@ pub fn release(self: *Host, vow_id: u64) !void {
             row.handle_released = true;
             return;
         }
-        @import("../host/local_completion.zig").releasePending(self, row);
-        return;
+        return @import("../host/local_completion.zig").releasePending(self, row);
     }
     const peer_handle = row.peer() orelse {
         std.debug.assert(row.settled);

@@ -34,27 +34,19 @@ Items run side by side when their plans' lanes allow, so a later item waits
 for an earlier one to start, not to finish. A plan marked as waiting for
 review needs that review before its first step.
 
-1. **Sends with no session to a promise no session owns.** A send between
-   two actors of one Host has a vow that passes on as a promise the Host
-   owns. An operation queued on a promise is charged to a session today, so
-   a send made with no session of its own is refused while that promise is
-   unsettled. Give the queue an operation no session owns. Done when a
-   send, tell, call, and forward with no session each wait on the promise,
-   with cancellation and release coverage
-   ([plan to plan](planning/plan-to-plan.md)).
-2. **Adapter contract gaps.** Make Rust shutdown finish finalizer recovery or
+1. **Adapter contract gaps.** Make Rust shutdown finish finalizer recovery or
    return an owned failure before its executor exits. Prove refused C releases
    cannot silently strand recovery. Support Unix-socket Tor endpoints
    through Zig's public runtime. Project explicit promise-to-reference
    retention into TypeScript, Python, and Racket. Done when public API tests
    cover successful and refused shutdown, retained promise lifetimes, and a
    connection through a Unix-socket Tor endpoint ([plan to plan](planning/plan-to-plan.md)).
-3. **Interop coverage.** Extend live binding checks to automatic capability
+2. **Interop coverage.** Extend live binding checks to automatic capability
    finalization, and live Goblins relay checks to Python, Rust and Racket.
    Keep the exact role and transport coverage in community review. Work that
    requires unsupported Goblins operations waits on upstream support, and the
    rest starts here ([plan to plan](planning/plan-to-plan.md)).
-4. **Sealed scale.** Repeat the 500,000 live session run on `noise-tcp`. The
+3. **Sealed scale.** Repeat the 500,000 live session run on `noise-tcp`. The
    load half drives raw peers through completion loops, and the product
    refuses a second session between one pair of durable identities. So the
    sealed run needs a load half that opens one Noise channel per connection
@@ -63,7 +55,7 @@ review needs that review before its first step.
    [live-session report](https://glowcap.org/performance/#live-sessions)
    records a completed sealed run beside the cleartext one
    ([plan to plan](planning/plan-to-plan.md)).
-5. **Session open cost.** The
+4. **Session open cost.** The
    [session-opening report](https://glowcap.org/performance/#live-sessions)
    measures connect, handshake, fetch, and close. Its cost model needs
    per-session key derivation, socket setup, accept wake, and the fetch round
@@ -72,7 +64,7 @@ review needs that review before its first step.
    floors for both transports, with each total under 2× its named floors or
    an explanation of the remaining cost
    ([plan to plan](planning/plan-to-plan.md)).
-6. **Measure the remaining access workloads.** The
+5. **Measure the remaining access workloads.** The
    [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
    names each workload and what it must observe. Warm reads by depth, scope
    selection, descendant growth, hot reads under slow writes, churn, and
@@ -82,18 +74,18 @@ review needs that review before its first step.
    One that locates a limit in it reopens that choice
    ([ADR-0062](decisions/adr/ADR-0062-sqlite-default-storage.md),
    [plan to plan](planning/plan-to-plan.md)).
-7. **Managed-access failure isolation.** Add commit-panic and
+6. **Managed-access failure isolation.** Add commit-panic and
    owner-retirement coverage while unrelated actors remain active. Prove
    recovery or explicit refusal, no premature publication, and progress for
    unrelated owners. The existing process-kill suite does not prove these
    cases. Coordinate with the hosted access C surface item below
    ([plan to plan](planning/plan-to-plan.md)).
-8. **Power-loss assumptions.** Establish which power-loss assumptions each
+7. **Power-loss assumptions.** Establish which power-loss assumptions each
    disk engine's flush supports before claiming them, SQLite first because it
    is the default. [Stability](stability.md) says power loss is untested, so
    this extends evidence rather than repairing a claim
    ([plan to plan](planning/plan-to-plan.md)).
-9. **Integrate Rooms content and access.** Use the settled interaction
+8. **Integrate Rooms content and access.** Use the settled interaction
    contract. Integrate recursive rooms, directory access, branching
    conversations and reorganization in the
    [Rooms plan](planning/rooms.md).
@@ -102,29 +94,29 @@ review needs that review before its first step.
    resource work, and the [session guide](rooms/session.md) and
    [effect contract](rooms/session-effects.md) describe the session that
    exists.
-10. **Interface definitions.** Prove one complete authored contract and useful
-    generated clients and server checks, including capabilities, promises,
-    ownership, and retained mutations. The
-    [interface plan](planning/interface-definitions.md) owns acceptance.
-    [ADR-0069](decisions/adr/ADR-0069-proposed-interface-language.md) recommends
-    one model, canonical Syrup descriptions, and a small authoring language.
-    Generation from Syrup precedes the frontend comparison and cost decision,
-    which must pass before complete Tasks migration.
-    Adoption requires the plan's Rooms-management, TypeScript,
-    and no-Zig consumer proofs before distribution and broader migrations.
+9. **Interface definitions.** Prove one complete authored contract and useful
+   generated clients and server checks, including capabilities, promises,
+   ownership, and retained mutations. The
+   [interface plan](planning/interface-definitions.md) owns acceptance.
+   [ADR-0069](decisions/adr/ADR-0069-proposed-interface-language.md) recommends
+   one model, canonical Syrup descriptions, and a small authoring language.
+   Generation from Syrup precedes the frontend comparison and cost decision,
+   which must pass before complete Tasks migration.
+   Adoption requires the plan's Rooms-management, TypeScript,
+   and no-Zig consumer proofs before distribution and broader migrations.
 
-    The bounded proof can run beside Rooms work, with protocol correctness
-    retaining priority.
+   The bounded proof can run beside Rooms work, with protocol correctness
+   retaining priority.
 
-    [Discovery](planning/interface-discovery.md) needs a concrete consumer and
-    separate review. Neither generation nor publication depends on it.
-11. **Hosted access C surface.** Bounded resource-tree operations and the
+   [Discovery](planning/interface-discovery.md) needs a concrete consumer and
+   separate review. Neither generation nor publication depends on it.
+10. **Hosted access C surface.** Bounded resource-tree operations and the
     owner lifecycle, create, open, retire, are reachable only from Zig. Project
     them through the C ABI over the existing Host, with Zig admission,
     receipts, and recovery staying authoritative. Ready to plan once the
     [shared hosting plan](planning/rooms-hosting.md) names the owner API it
     needs ([plan to plan](planning/plan-to-plan.md)).
-12. **Shared Rooms hosting and sign-in.** Host independent Rooms sessions
+11. **Shared Rooms hosting and sign-in.** Host independent Rooms sessions
     over shared transport, storage and execution, with bounded per-session
     costs, and add optional identity-provider login that restores explicitly
     held access. The [hosting plan](planning/rooms-hosting.md) defines
@@ -133,7 +125,7 @@ review needs that review before its first step.
     custody and recovery. Hosting builds on the Rooms plan's policy catalog
     and room-owned grants, so it starts after those land. Both contracts wait
     for maintainer review before implementation.
-13. **Name the linked Rust transport libraries for what they are.** The iroh
+12. **Name the linked Rust transport libraries for what they are.** The iroh
     and WebRTC transports are Rust libraries linked in beside the Zig code,
     and the code calls them sidecars, a word that usually means a separate
     process. The name reaches exported `glowcap_iroh_sidecar_*` symbols,
@@ -142,7 +134,7 @@ review needs that review before its first step.
     name that says a linked library, rename every use in one breaking change
     with its changelog entry, and add no new use of the old word before then
     ([plan to plan](planning/plan-to-plan.md)).
-14. **Agent lines in Rooms.** A Rooms bot's line shows its agent's work as
+13. **Agent lines in Rooms.** A Rooms bot's line shows its agent's work as
     it happens and opens into the whole record, and whoever asked can say
     more, stop the work, and answer its questions
     ([Rooms bot](rooms/bot.md#what-a-reader-sees-while-the-bot-works)). The

@@ -94,6 +94,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
         capability_promise.forgetOwner(self, session.*);
     }
     capability_promise.forgetOwner(self, null);
+    capability_promise.hostReleased(self, "host released");
     // A listener the break fired may have released an operation, which queued
     // its release under the latch. Run those while the sessions and vows they
     // name are alive. The latch then stays held: the Host does not outlive
@@ -124,6 +125,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     while (publications.next()) |row| self.allocator.free(row.name);
     self.publications.deinit(self.allocator);
     self.turn_receipts.deinit(self.allocator);
+    self.turn_queue.deinit(self.allocator);
     self.hellos.deinit(self.allocator);
     self.partner_by_side.deinit(self.allocator);
     self.durable_peers.deinit(self.allocator);

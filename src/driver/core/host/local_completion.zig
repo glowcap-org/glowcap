@@ -13,6 +13,7 @@ const action = @import("action.zig");
 const vows = @import("../vows.zig");
 const capability_promise = @import("../capability_promise.zig");
 const settlement = @import("../vows/settlement.zig");
+const release = @import("../vows/release.zig");
 
 /// One allocation embeds the existing Producer with public reply metadata. Its
 /// arena owns trusted callback output until outer commit transfers it to the
@@ -116,9 +117,8 @@ pub const Reply = struct {
     }
 };
 
-pub fn send(host: *host_mod.Host, lease: *const host_mod.Host.PendingWorkLease, target: value_mod.Capability, verb: ?[]const u8, args: []const value_mod.Value) !u64 {
+pub fn send(host: *host_mod.Host, lease: *const host_mod.Host.PendingWorkLease, target: @import("capabilities/routing.zig").LocalTarget, verb: ?[]const u8, args: []const value_mod.Value) !u64 {
     try lease.checkHost(host);
-    const charge = try local.inputCharge(host, verb, args);
     const id = try vows.peekVowId(host);
     const self = try host.allocator.create(Reply);
     self.* = .{ .producer = .{ .host = host, .destination = .{ .public = self } }, .id = id };
@@ -130,9 +130,7 @@ pub fn send(host: *host_mod.Host, lease: *const host_mod.Host.PendingWorkLease, 
     // queue transaction can commit; ordinary resolver rows owe no action.
     try host.reserveActions(1);
     row.role = .{ .owning = &self.producer };
-    const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
-    row.vow = try local.enqueue(host, &self.producer, target, verb, args, charge, installed);
-    row.pending_cancel = .{ .row_listener = installed };
+    try local.placeRow(host, row, &self.producer, target, verb, args);
     vows.publishRow(host, row, null);
     host.vow_ids.commit(id);
     return self.id;
@@ -143,16 +141,27 @@ pub fn send(host: *host_mod.Host, lease: *const host_mod.Host.PendingWorkLease, 
 /// listener and fires the row next, which publishes to nobody and retires.
 pub fn releaseUnwatched(host: *host_mod.Host, row: *settlement.VowRow) void {
     std.debug.assert(row.handle_released and row.watcher == null);
-    if (host.vat.hasListener(row.vow)) releasePending(host, row);
+    if (row.pending_cancel == .row_listener and !host.vat.hasListener(row.vow)) return;
+    releasePendingWith(host, row, .terminal);
 }
 
-/// Detach a public observer without canceling its already-admitted target.
-pub fn releasePending(host: *host_mod.Host, row: *settlement.VowRow) void {
+/// Stop a public row hearing its answer. A delivery already on an actor's
+/// queue or out over a session still runs. One still waiting on a promise
+/// is withdrawn, and a refusal there leaves the handle to release again.
+pub fn releasePending(host: *host_mod.Host, row: *settlement.VowRow) settlement.PendingCancel.CancelError!void {
+    return releasePendingWith(host, row, .fallible);
+}
+
+fn releasePendingWith(host: *host_mod.Host, row: *settlement.VowRow, comptime mode: release.CancelMode) switch (mode) {
+    .fallible => settlement.PendingCancel.CancelError!void,
+    .terminal => void,
+} {
     const source = row.role.owning;
-    std.debug.assert(source.destination == .public and !row.settled);
-    const listener = host.vat.takeListener(row.vow) orelse unreachable;
-    const installed = row.pending_cancel.row_listener;
-    std.debug.assert(listener.ctx == installed.ctx and listener.func == installed.func);
+    std.debug.assert(source.destination == .public);
+    switch (mode) {
+        .fallible => try release.detachPending(host, row, null, mode),
+        .terminal => release.detachPending(host, row, null, mode),
+    }
     source.destination.public.cancel();
     settlement.markRowSettled(host, row);
     settlement.retireRow(host, row);

@@ -82,13 +82,45 @@ pub const Row = struct {
     };
 
     pub const PendingOperation = struct {
-        source_peer: engine.PeerHandle,
+        source: Source,
+        /// The Host vow that hears the answer and cancels the operation. A
+        /// local source's is its answer's row.
         result_vow: ?u64,
         stage: union(enum) {
             queued,
-            dispatched: engine.PeerHandle,
+            /// The session the delivery rides, or null for a local actor.
+            dispatched: ?engine.PeerHandle,
         } = .queued,
+        /// Queued inside a turn whose outcome is still open (`staging.zig`).
+        provisional: bool = false,
         action: Action,
+
+        /// Who queued the operation. A session is charged for it and hears
+        /// its answer. A send with no session keeps the reply owner a direct
+        /// send would have used.
+        pub const Source = union(enum) {
+            session: engine.PeerHandle,
+            local: @import("../host/parked.zig").Parked,
+
+            pub fn peer(self: Source) ?engine.PeerHandle {
+                return switch (self) {
+                    .session => |peer_handle| peer_handle,
+                    .local => null,
+                };
+            }
+        };
+
+        /// The session whose close ends the operation: the one that queued
+        /// it, or once its send or listen is out, the one that carries it.
+        /// Null for one no session queued, which the Host ends.
+        pub fn owner(self: *const PendingOperation) ?engine.PeerHandle {
+            const source = self.source.peer() orelse return null;
+            if (self.action == .tell) return source;
+            return switch (self.stage) {
+                .queued => source,
+                .dispatched => |carrier| carrier,
+            };
+        }
 
         pub const Action = union(enum) {
             send: OwnedMessage,
@@ -111,6 +143,10 @@ pub const Row = struct {
                     message.arena.deinit();
                 },
                 .listen => {},
+            }
+            switch (self.source) {
+                .session => {},
+                .local => |parked| parked.producer.release(),
             }
         }
     };
