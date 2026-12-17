@@ -1,7 +1,6 @@
-//! Forward a turn with no session of its own while retaining its original
-//! answer. The target is a capability another session carries, or a promise.
+//! Forward a turn to a foreign session while retaining its original answer.
 //! A forward to a promise no session owns waits on that promise's queue in
-//! the same box, and goes to a session or to the Vat when the promise settles.
+//! the same box, and goes to a session or to a local actor when it settles.
 const std = @import("std");
 const actors = @import("actors");
 const engine = @import("engine");

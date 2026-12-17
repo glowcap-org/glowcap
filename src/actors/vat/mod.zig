@@ -525,6 +525,7 @@ pub const Vat = struct {
     pub const sendOpaqueFromIngress = ingress_mod.sendOpaqueFromIngress;
     pub const sendOpaqueOnAnswer = @import("forwarding.zig").sendOpaqueOnAnswer;
     pub const tellOpaqueFromIngress = ingress_mod.tellOpaqueFromIngress;
+    pub const localRoom = ingress_mod.localRoom;
     pub const sendFromIngress = ingress_mod.sendFromIngress;
     pub const sendObservedFromIngress = ingress_mod.sendObservedFromIngress;
     pub const tell = ingress_mod.tell;

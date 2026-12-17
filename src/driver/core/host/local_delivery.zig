@@ -279,11 +279,7 @@ pub fn placeRow(host: *host_mod.Host, row: *settlement.VowRow, source: *Producer
 pub fn withdrawWaiting(host: *host_mod.Host, vow_id: u64) void {
     const row = host.vows.get(vow_id) orelse return;
     if (row.pending_cancel != .fallible_no_answer or row.watcher != null) return;
-    const source = row.role.owning;
-    release.detachPending(host, row, null, .terminal);
-    settlement.markRowSettled(host, row);
-    settlement.retireRow(host, row);
-    source.release();
+    @import("local_completion.zig").releasePendingWith(host, row, .terminal);
 }
 
 /// Deliver on an answer a forwarder captured in a turn that has ended. The

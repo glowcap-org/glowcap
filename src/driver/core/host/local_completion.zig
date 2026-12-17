@@ -152,17 +152,21 @@ pub fn releasePending(host: *host_mod.Host, row: *settlement.VowRow) settlement.
     return releasePendingWith(host, row, .fallible);
 }
 
-fn releasePendingWith(host: *host_mod.Host, row: *settlement.VowRow, comptime mode: release.CancelMode) switch (mode) {
+pub fn releasePendingWith(host: *host_mod.Host, row: *settlement.VowRow, comptime mode: release.CancelMode) switch (mode) {
     .fallible => settlement.PendingCancel.CancelError!void,
     .terminal => void,
 } {
     const source = row.role.owning;
-    std.debug.assert(source.destination == .public);
     switch (mode) {
         .fallible => try release.detachPending(host, row, null, mode),
         .terminal => release.detachPending(host, row, null, mode),
     }
-    source.destination.public.cancel();
+    switch (source.destination) {
+        .public => |reply| reply.cancel(),
+        // A call's owner is already going, and it reads nothing more.
+        .owning => {},
+        .discard => unreachable,
+    }
     settlement.markRowSettled(host, row);
     settlement.retireRow(host, row);
     source.release();

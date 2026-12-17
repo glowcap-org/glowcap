@@ -83,9 +83,6 @@ pub const Row = struct {
 
     pub const PendingOperation = struct {
         source: Source,
-        /// The Host vow that hears the answer and cancels the operation. A
-        /// local source's is its answer's row.
-        result_vow: ?u64,
         stage: union(enum) {
             queued,
             /// The session the delivery rides, or null for a local actor.
@@ -99,16 +96,29 @@ pub const Row = struct {
         /// its answer. A send with no session keeps the reply owner a direct
         /// send would have used.
         pub const Source = union(enum) {
-            session: engine.PeerHandle,
+            session: struct {
+                peer: engine.PeerHandle,
+                /// The vow minted for a send or a listen. A tell has none.
+                vow: ?u64,
+            },
             local: @import("../host/parked.zig").Parked,
 
             pub fn peer(self: Source) ?engine.PeerHandle {
                 return switch (self) {
-                    .session => |peer_handle| peer_handle,
+                    .session => |session| session.peer,
                     .local => null,
                 };
             }
         };
+
+        /// The Host vow that hears the answer and cancels the operation
+        /// while it waits.
+        pub fn resultVow(self: *const PendingOperation) ?u64 {
+            return switch (self.source) {
+                .session => |session| session.vow,
+                .local => |parked| parked.resultVow(),
+            };
+        }
 
         /// The session whose close ends the operation: the one that queued
         /// it, or once its send or listen is out, the one that carries it.

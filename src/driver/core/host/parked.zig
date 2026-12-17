@@ -29,9 +29,16 @@ pub const Parked = struct {
         /// A forward. The turn's answer hears the producer's reply. The box
         /// is the queue's until the forward is delivered.
         forward: *foreign_forward.ForeignForward,
-        /// A tell.
+        /// Nothing the queue answers for: a tell, or an operation already
+        /// delivered, whose delivery owns its answer.
         none,
     };
+
+    /// The delivery owns the answer from here, and a forward's box went
+    /// with it.
+    pub fn delivered(self: *Parked) void {
+        self.answer = .none;
+    }
 
     pub const Delivery = union(enum) {
         /// The session the delivery rides, or null for a local actor.
@@ -57,19 +64,14 @@ pub const Parked = struct {
                 // The queue hands on to a promise still pending before it
                 // dispatches, so the chain ends at an actor here.
                 const actor: routing.LocalTarget = .{ .actor = to.actor };
-                (switch (self.answer) {
-                    .row => |vow_id| local.placeRow(host, host.vows.get(vow_id) orelse unreachable, self.producer, actor, verb, values),
-                    .forward => |forward| forward.deliverLocal(actor.actor, verb, values),
-                    .none => local.tellFrom(host, self.producer, actor, verb, values),
-                }) catch |err| {
-                    // A direct send hands this refusal to a caller who can
-                    // send again. Nobody is here to, so the operation waits
-                    // while turns still leave the queue. Refused by an empty
-                    // queue, it can never fit, and the refusal stands.
-                    if (err == error.ResourceExhausted and host.vat.local_ingress.pending_turns != 0)
-                        return .local_queue_full;
-                    return err;
-                };
+                // A direct send returns a full queue to a caller who can
+                // send again. Nobody is here to, so this one waits for room.
+                if (host.vat.localRoom(try local.inputCharge(host, verb, values)) == .full) return .local_queue_full;
+                switch (self.answer) {
+                    .row => |vow_id| try local.placeRow(host, host.vows.get(vow_id) orelse unreachable, self.producer, actor, verb, values),
+                    .forward => |forward| try forward.deliverLocal(actor.actor, verb, values),
+                    .none => try local.tellFrom(host, self.producer, actor, verb, values),
+                }
                 return .{ .delivered = null };
             },
         };

@@ -252,7 +252,7 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
     }
     // Operations first: a listen settled in place runs an in-process
     // listener, which may pass the promise on and owe one more projection.
-    if (try dispatchQueuedOperations(self, id, resolved) == .local_queue_full) return .local_queue_full;
+    if (try dispatchQueuedOperations(self, id, resolved)) |waits| return waits;
     if (try settleProjections(self, id, resolved)) |parked| return parked;
     const row = self.capability_promises.getPtr(id) orelse return .done;
     row.operations.clearRetainingCapacity();

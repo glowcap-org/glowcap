@@ -38,7 +38,38 @@ pub const QueueLimits = struct {
     max_pending_turns: u32 = 4096,
     max_pending_bytes: u32 = 1024 * 1024,
     max_chunk_bytes: u32 = 64 * 1024,
+
+    /// Whether a turn of this charge fits a queue holding nothing.
+    fn fits(self: QueueLimits, charge: usize) bool {
+        return charge <= self.max_chunk_bytes and charge <= std.math.maxInt(u32);
+    }
+
+    /// Whether a turn that fits has room behind what the queue holds now.
+    fn hasRoom(self: QueueLimits, held_turns: u32, held_bytes: u32, charge: u32) bool {
+        return held_turns < self.max_pending_turns and held_bytes <= self.max_pending_bytes and
+            charge <= self.max_pending_bytes - held_bytes;
+    }
 };
+
+/// What the local queue would say to an owned message of `owned_bytes`.
+pub const Room = enum {
+    admits,
+    /// Its turns make room: the same message is admitted later.
+    full,
+    /// No empty queue takes it.
+    never,
+};
+
+/// Ask before a delivery nobody can retry. Outside a turn, so nothing is
+/// staged, and `enqueue` applies the same two limits.
+pub fn localRoom(self: *const Vat, owned_bytes: usize) Room {
+    std.debug.assert(self.turn_depth == 0);
+    const limits = self.queue_limits;
+    const charge = std.math.add(usize, @sizeOf(QueuedTurn), owned_bytes) catch return .never;
+    if (!limits.fits(charge)) return .never;
+    const state = &self.local_ingress;
+    return if (limits.hasRoom(state.pending_turns, state.pending_bytes, @intCast(charge))) .admits else .full;
+}
 
 const QueuedTurn = struct {
     target: u64,
@@ -421,7 +452,7 @@ fn enqueue(self: *Vat, ingress: IngressId, port: ?*Port, id: u64, msg: Queued, a
     const row_bytes: usize = @sizeOf(QueuedTurn) + if (custody != null) @as(usize, @sizeOf(Queued.Held)) else 0;
     const charge = std.math.add(usize, row_bytes, payload_bytes) catch return error.ResourceExhausted;
     const limits = self.queue_limits;
-    if (charge > limits.max_chunk_bytes or charge > std.math.maxInt(u32)) return error.ResourceExhausted;
+    if (!limits.fits(charge)) return error.ResourceExhausted;
     const charge32: u32 = @intCast(charge);
     // Inside a turn the send waits for the turn to commit (ADR-0058). Staged
     // sends count against the same limits, so committing them can never
@@ -430,9 +461,7 @@ fn enqueue(self: *Vat, ingress: IngressId, port: ?*Port, id: u64, msg: Queued, a
     var slot: ?*StagedIngress = if (staging) findStaged(self, state) else null;
     const held_turns = state.pending_turns + if (slot) |entry| entry.turns else 0;
     const held_bytes = state.pending_bytes + if (slot) |entry| entry.bytes else 0;
-    if (held_turns >= limits.max_pending_turns) return error.ResourceExhausted;
-    if (held_bytes > limits.max_pending_bytes or charge32 > limits.max_pending_bytes - held_bytes)
-        return error.ResourceExhausted;
+    if (!limits.hasRoom(held_turns, held_bytes, charge32)) return error.ResourceExhausted;
     try self.pending_local_vows.ensureUnusedCapacity(self.allocator, 1);
     if (staging and slot == null) try self.staged.ensureUnusedCapacity(self.allocator, 1);
 

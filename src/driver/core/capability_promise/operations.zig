@@ -72,7 +72,6 @@ pub fn queueLocal(
     const message = try ownMessage(self, verb, values);
     append(self, id, .{
         .source = .{ .local = source },
-        .result_vow = source.resultVow(),
         .action = switch (source.answer) {
             .row, .forward => .{ .send = message },
             .none => .{ .tell = message },
@@ -133,8 +132,7 @@ fn queueMessage(
     };
     if (observer) |recipient| recipient.install(self.vows.get(result_vow.?) orelse unreachable);
     append(self, id, .{
-        .source = .{ .session = source.peer_handle },
-        .result_vow = result_vow,
+        .source = .{ .session = .{ .peer = source.peer_handle, .vow = result_vow } },
         .action = switch (kind) {
             .send => .{ .send = message },
             .tell => .{ .tell = message },
@@ -148,8 +146,7 @@ pub fn queueListen(self: *Host, id: capability.PromiseId, source: *HostSession) 
     try prepareOperationSlot(self, id, source);
     const vow_id = try self.mintDeferredVow(source, queuedCancel(id));
     append(self, id, .{
-        .source = .{ .session = source.peer_handle },
-        .result_vow = vow_id,
+        .source = .{ .session = .{ .peer = source.peer_handle, .vow = vow_id } },
         .action = .listen,
     });
     return vow_id;
@@ -210,7 +207,7 @@ pub fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.Prom
 pub fn moveQueuedReserved(self: *Host, from: *Row, onward: capability.PromiseId) void {
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
     for (from.operations.items[from.operation_head..]) |pending| {
-        if (pending.result_vow) |vow_id| reown(self, vow_id, onward);
+        if (pending.resultVow()) |vow_id| reown(self, vow_id, onward);
         to.operations.appendAssumeCapacity(pending);
     }
     from.operations.clearRetainingCapacity();
@@ -220,7 +217,7 @@ pub fn moveQueuedReserved(self: *Host, from: *Row, onward: capability.PromiseId)
 fn operationForVow(row: *const Row, vow_id: u64) usize {
     var index = row.operation_head;
     while (index < row.operations.items.len) : (index += 1) {
-        if (row.operations.items[index].result_vow == vow_id) return index;
+        if (row.operations.items[index].resultVow() == vow_id) return index;
     }
     unreachable;
 }
@@ -236,7 +233,7 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
     row = self.capability_promises.getPtr(id) orelse unreachable;
     index = operationForVow(row, vow_id);
     var owned = row.operations.orderedRemove(index);
-    std.debug.assert(owned.stage == .queued and owned.result_vow == vow_id);
+    std.debug.assert(owned.stage == .queued and owned.resultVow() == vow_id);
     owned.deinit();
 }
 
@@ -245,23 +242,20 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
     const row = self.capability_promises.getPtr(id) orelse return;
     const index = operationForVow(row, vow_id);
     var owned = row.operations.orderedRemove(index);
-    std.debug.assert(owned.stage == .queued and owned.result_vow == vow_id);
+    std.debug.assert(owned.stage == .queued and owned.resultVow() == vow_id);
     releaseRetainedCapabilitiesTerminal(self, &owned, owned.source.peer());
     owned.deinit();
 }
 
 /// Tell whoever waits on an operation that it will never be delivered. A
-/// tell has nobody. Once an operation with no session is delivered, the
-/// delivery owns its answer and this has nothing to say.
+/// tell has nobody, and neither does an operation with no session once it is
+/// delivered (`Parked.delivered`).
 pub fn failAnswer(self: *Host, pending: *const Row.PendingOperation, reason: engine.Broken) void {
     switch (pending.source) {
         .session => {},
-        .local => |parked| {
-            if (pending.stage != .queued) return;
-            parked.failForward(reason);
-        },
+        .local => |parked| parked.failForward(reason),
     }
-    if (pending.result_vow) |vow_id| if (self.vows.contains(vow_id))
+    if (pending.resultVow()) |vow_id| if (self.vows.contains(vow_id))
         self.fireVow(vow_id, .{ .broken = reason });
 }
 
@@ -309,15 +303,15 @@ pub fn releaseRetainedForSettle(self: *Host, pending: *Row.PendingOperation) hos
 /// pending. A directly settled listen may run an in-process vow listener, so
 /// the row is refetched after every operation instead of holding a pointer
 /// across code that may release this promise or rehash the Host tables.
-pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved: capability.Ref) !Drain {
+pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved: capability.Ref) !?host_pump.ActionOutcome {
     // Settled to a promise that is still pending: the work waits there.
     if (capability_promise.pendingEnd(self, resolved)) |onward| {
         try moveQueued(self, id, onward);
-        return .drained;
+        return null;
     }
     while (true) {
-        const current = self.capability_promises.getPtr(id) orelse return .drained;
-        if (current.operation_head >= current.operations.items.len) return .drained;
+        const current = self.capability_promises.getPtr(id) orelse return null;
+        if (current.operation_head >= current.operations.items.len) return null;
         const pending = &current.operations.items[current.operation_head];
         // The pump runs between turns, never inside one (`staging.zig`).
         std.debug.assert(!pending.provisional);
@@ -341,11 +335,6 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
     }
 }
 
-/// Whether a settled promise's queue emptied, or stopped at an operation a
-/// full local actor queue still refuses. That one keeps its place, and the
-/// settle runs again after the local lane's next turn.
-pub const Drain = enum { drained, local_queue_full };
-
 /// A queued operation either went out on the capability's home session and
 /// awaits that session, or was a listen the Host settled in place, which
 /// consumed its own row entry, or still waits on a full local actor queue.
@@ -353,14 +342,17 @@ const Dispatched = enum { dispatched, settled_in_place, local_queue_full };
 
 fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, resolved: capability.Ref) !Dispatched {
     const source_peer = switch (pending.source) {
-        .session => |peer_handle| peer_handle,
+        .session => |session| session.peer,
         .local => |parked| {
             const message = switch (pending.action) {
                 .send, .tell => |*message| message,
                 .listen => unreachable,
             };
             return switch (try parked.dispatch(self, resolved, message.verb, message.values, message.arena.allocator())) {
-                .delivered => |home| dispatchedOn(self, pending, home),
+                .delivered => |home| delivered: {
+                    pending.source.local.delivered();
+                    break :delivered dispatchedOn(self, pending, home);
+                },
                 .local_queue_full => .local_queue_full,
             };
         },
@@ -369,11 +361,11 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
     const routed = try self.routeCapability(source, resolved, .any_target);
     try self.checkOutboundAdmission(routed.session);
     switch (pending.action) {
-        .send => |*message| try dispatchQueuedSend(self, routed, message, pending.result_vow.?),
+        .send => |*message| try dispatchQueuedSend(self, routed, message, pending.resultVow().?),
         .tell => |*message| try host_delivery.tellRouted(self, routed, message.verb, message.values, message.arena.allocator()),
         .listen => {
             if (routed.target == .local or routed.target.far.kind == .object) {
-                const vow_id = pending.result_vow.?;
+                const vow_id = pending.resultVow().?;
                 // The resolution belongs to its home session, just as a
                 // deferred wire listen does after attachDeferredVow.
                 // Moving first keeps completion projection on that
@@ -395,7 +387,7 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
             const listener = try routed.session.served.port.reserveListener(&self.vat, .far);
             const vow = try routed.session.served.listenTo(wire);
             self.attachDeferredVow(
-                pending.result_vow.?,
+                pending.resultVow().?,
                 routed.session,
                 listener,
                 vow,

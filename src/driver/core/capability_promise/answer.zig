@@ -362,7 +362,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 owned.deinit();
             },
             .listen => {
-                const vow_id = pending.result_vow.?;
+                const vow_id = pending.resultVow().?;
                 // A listener whose session left went with that session's vows.
                 const source = self.sessions.get(pending.source.peer() orelse unreachable) orelse {
                     row.operation_head += 1;
