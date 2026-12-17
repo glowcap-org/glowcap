@@ -17,17 +17,20 @@ fn locator(transport: &str, designator: &str, route: &str) -> Locator {
 pub fn rooms_browser_relay_routes_contract() {
 	let corpus: serde_json::Value =
 		serde_json::from_str(include_str!("../../../../../test/net/fixtures/relay_routes.json")).unwrap();
-	let designator = corpus["designator"].as_str().unwrap();
-	for profile in [glowcap::TRANSPORT_KEYED_RELAY, glowcap::TRANSPORT_NOISE_RELAY] {
+	let key = corpus["designator"].as_str().unwrap();
+	// A sealed relay door is named by the sealed name and meets at its key,
+	// the name's first 64 characters (ADR-0082).
+	let sealed = format!("{key}{}", "ab".repeat(32));
+	for (profile, designator) in [
+		(glowcap::TRANSPORT_KEYED_RELAY, key),
+		(glowcap::TRANSPORT_NOISE_RELAY, sealed.as_str()),
+	] {
 		for accepted in corpus["accepted"].as_array().unwrap() {
 			let route = accepted["route"].as_str().unwrap();
 			let rendered = relay::dial_url(&locator(profile, designator, route)).unwrap();
 			assert_eq!(
 				rendered,
-				format!(
-					"{route}{}rendezvous={designator}",
-					if route.contains('?') { '&' } else { '?' }
-				)
+				format!("{route}{}rendezvous={key}", if route.contains('?') { '&' } else { '?' })
 			);
 			let url = web_sys::Url::new(&rendered).unwrap();
 			assert_eq!(
@@ -69,7 +72,12 @@ pub async fn rooms_browser_relay_contract(
 			)
 			.await
 			.unwrap();
-			let locator = locator(&profile, &receiver.designator().unwrap(), &route);
+			let designator = if profile == glowcap::TRANSPORT_NOISE_RELAY {
+				receiver.sealed_designator().unwrap()
+			} else {
+				receiver.designator().unwrap()
+			};
+			let locator = locator(&profile, &designator, &route);
 			receiver.set_advertised_locator(&locator).unwrap();
 			receiver
 				.publish("echo", || Box::new(|_, args| Ok(Argument::List(args.to_vec()))))
