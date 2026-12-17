@@ -110,6 +110,12 @@ pub fn release(self: *Host, vow_id: u64) !void {
     const fired = row.settled;
     if (row.role == .owning) {
         if (row.role.owning.destination != .public) return error.SessionlessVow;
+        // A watching promise still wants the answer, so the row stays for
+        // its reply's publish with the handle gone (ADR-0068).
+        if (row.watcher != null) {
+            row.handle_released = true;
+            return;
+        }
         @import("../host/local_completion.zig").releasePending(self, row);
         return;
     }

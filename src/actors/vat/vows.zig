@@ -192,6 +192,15 @@ pub fn takeListener(self: *Vat, vow: Vow) ?Listener {
     };
 }
 
+/// Whether a still-pending local vow has its listener installed. A settle
+/// under way has taken it and fires it next.
+pub fn hasListener(self: *const Vat, vow: Vow) bool {
+    return switch (vow) {
+        .local => |id| self.listeners.contains(id),
+        .far => false,
+    };
+}
+
 /// Enter one nested settlement borrow scope: the settle arena a listener's
 /// value lives in, reset when the outermost scope closes.
 pub fn beginSettle(self: *Vat) std.mem.Allocator {

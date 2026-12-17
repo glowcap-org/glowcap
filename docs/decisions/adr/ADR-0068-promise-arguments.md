@@ -65,6 +65,14 @@ hand-on never fails admitted work, so the onward row can sit past the bound
 and then admits nothing more until it drains. A send of raw wire arguments is bound to one session and
 holds no Host retain, so it refuses a pending promise.
 
+A send between two actors of one Host rides no session, and its vow is a
+promise all the same. The Host owns that promise row, so no session's close
+ends it. The local reply stages the promise as it publishes, and a public
+local row keeps its drained completion until its release, as a session row
+does. An operation queued on a promise is charged to its sender's session.
+A sender with no session has none to charge, so its send to such a promise
+is refused while the promise is unsettled.
+
 Each session is held to a bound on lifted answer promises, a `SessionLimits`
 field beside `max_pending_withdraws`, with a typed refusal before any retain
 or row exists. Closing the session that owns the answer breaks every promise
@@ -128,7 +136,9 @@ handling if OCapN adds a wire form for third-party promise shortening.
 argument reaches the hosted object as a capability that settles with the
 answer. Driver tests on `capability_promise` cover data settlement and the
 bound. `test/driver/core_host/pending_target_test.zig` covers a call and a
-forward waiting on a pending promise, the hand-on, and its bound. The live Goblins interop step holds the wire evidence in both
+forward waiting on a pending promise, the hand-on, and its bound.
+`test/driver/vow_capability_local_test.zig` covers a local send's vow passed
+on as a promise. The live Goblins interop step holds the wire evidence in both
 directions: Goblins awaits a promise glowcap passes, and a glowcap actor reads
 a question a hand-built Goblins frame names, because Goblins has no
 application form for an answer in argument position.

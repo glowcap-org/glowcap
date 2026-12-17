@@ -11,6 +11,7 @@ const lower = @import("capabilities/lower.zig");
 const lift = @import("capabilities/lift.zig");
 const action = @import("action.zig");
 const vows = @import("../vows.zig");
+const capability_promise = @import("../capability_promise.zig");
 const settlement = @import("../vows/settlement.zig");
 
 /// One allocation embeds the existing Producer with public reply metadata. Its
@@ -63,9 +64,23 @@ pub const Reply = struct {
         self.result = .canceled;
     }
 
+    /// A promise watching the vow is staged here, as a session vow's fire
+    /// stages its own. A handle the application released under that promise
+    /// hears no completion.
     pub fn publish(self: *Reply, resolution: actors.Resolution, failure: action.VowFailure) void {
         if (self.result == .canceled or self.result == .published) return;
         const host = self.producer.host;
+        const row = host.vows.get(self.id);
+        if (row) |watched| if (watched.watcher) |promise| capability_promise.stageLocalSettlement(host, promise, switch (resolution) {
+            .fulfilled => .{ .fulfilled = self.result.prepared },
+            .broken => |reason| .{ .broken = reason },
+            .give => unreachable,
+        });
+        if (row) |released| if (released.handle_released) {
+            self.cancelPreparation();
+            self.result = .published;
+            return settlement.retireReleasedLocal(host, released, true);
+        };
         switch (resolution) {
             .fulfilled => {
                 std.debug.assert(self.result == .prepared);
@@ -121,6 +136,14 @@ pub fn send(host: *host_mod.Host, lease: *const host_mod.Host.PendingWorkLease, 
     vows.publishRow(host, row, null);
     host.vow_ids.commit(id);
     return self.id;
+}
+
+/// The promise that kept a released row left before the answer came, so
+/// nobody is left to hear it. A Vat already settling the vow has taken the
+/// listener and fires the row next, which publishes to nobody and retires.
+pub fn releaseUnwatched(host: *host_mod.Host, row: *settlement.VowRow) void {
+    std.debug.assert(row.handle_released and row.watcher == null);
+    if (host.vat.hasListener(row.vow)) releasePending(host, row);
 }
 
 /// Detach a public observer without canceling its already-admitted target.

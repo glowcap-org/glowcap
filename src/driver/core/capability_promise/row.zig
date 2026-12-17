@@ -40,7 +40,9 @@ pub const Row = struct {
         /// A public Host vow this Host asked, passed outbound as a
         /// capability. The vow row names this promise as its watcher and
         /// stages the settlement here when it fires. Closing the vow's
-        /// session ends it, as it ends the vow.
+        /// session ends it, as it ends the vow. A vow for a send between
+        /// two actors of this Host rides no session, and the Host owns its
+        /// promise until the local answer settles it.
         vow: Vow,
 
         pub const Answer = struct {
@@ -53,7 +55,8 @@ pub const Row = struct {
         };
 
         pub const Vow = struct {
-            peer_handle: engine.PeerHandle,
+            /// Null when the vow rides no session.
+            peer_handle: ?engine.PeerHandle,
             vow_id: u64,
             /// The seat reserved when the promise was made is spent: the fire
             /// published the `promise_settled` action on it, or the promise
@@ -61,7 +64,9 @@ pub const Row = struct {
             seat_spent: bool = false,
         };
 
-        pub fn peer(self: Origin) engine.PeerHandle {
+        /// The session whose close ends this promise, or null for one the
+        /// Host owns.
+        pub fn peer(self: Origin) ?engine.PeerHandle {
             return switch (self) {
                 .inline_give => |peer_handle| peer_handle,
                 .answer => |answer| answer.peer_handle,

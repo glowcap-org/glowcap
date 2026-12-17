@@ -93,8 +93,10 @@ pub const VowReservation = struct {
 };
 
 /// Register a one-shot in-process listener on a host vow. The listener hears
-/// the resolution borrowed (zero-copy) and keeps settlement off the action
-/// queue. A remote answer reserves its eventual `op:gc-answers` carrier here,
+/// the resolution borrowed (zero-copy) from the session's wire and keeps
+/// settlement off the action queue. A vow with no session has no wire form
+/// to lend, so it refuses `SessionlessVow` and settles as an action, which
+/// carries the Host value itself. A remote answer reserves its eventual `op:gc-answers` carrier here,
 /// before the callback can make settlement infallible. A second listener on a
 /// pending row is refused `AlreadyListening`. A completed public vow is
 /// refused `AlreadySettled` but remains a valid pipeline target until release.
@@ -431,12 +433,24 @@ fn admitVowVerb(self: *Host, vow_id: u64) !ResolvedVow {
     return resolved;
 }
 
-pub fn resolveVowSession(self: *Host, vow_id: u64) HostError!ResolvedVow {
+/// A vow the application holds a handle to: one it asked over a session, or
+/// one for a send between two actors of this Host, which rides none.
+pub fn publicVow(self: *Host, vow_id: u64) HostError!*VowRow {
     try self.claimOwner();
     const row = self.vows.get(vow_id) orelse return HostError.NoSuchVow;
     // A released handle whose row waits on a watching promise is gone to
     // the application, as a retired row is.
     if (row.handle_released) return HostError.NoSuchVow;
+    if (row.peer() != null) return row;
+    return switch (row.role) {
+        .public_local => row,
+        .owning => |producer| if (producer.destination == .public) row else HostError.SessionlessVow,
+        else => HostError.SessionlessVow,
+    };
+}
+
+pub fn resolveVowSession(self: *Host, vow_id: u64) HostError!ResolvedVow {
+    const row = try publicVow(self, vow_id);
     const peer_handle = row.peer() orelse return HostError.SessionlessVow;
     const session = self.sessions.get(peer_handle) orelse return HostError.NoSuchVow;
     try self.checkSession(session);

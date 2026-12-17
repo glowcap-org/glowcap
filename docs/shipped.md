@@ -90,6 +90,7 @@ listening, and events through one transport-independent ABI.
   `untag` feature.
 - **Promise arguments.** A promise passes as an argument in both directions, pending or settled. A partner's
   `desc:answer` lifts to a capability promise, and an application's vow passes as a capability on any session,
+  a local send's vow included,
   from the C ABI and every binding ([ADR-0068](decisions/adr/ADR-0068-promise-arguments.md)). A resolution
   this side sends holds the partner objects it names until the partner releases the answer, so a late call
   reaches them ([ADR-0070](decisions/adr/ADR-0070-stored-resolutions-hold-imports.md)).

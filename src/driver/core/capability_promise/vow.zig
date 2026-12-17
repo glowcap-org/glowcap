@@ -7,6 +7,10 @@
 //! promise projection every pending promise uses, on the vow's own session
 //! too: an answer position belongs to the peer that asked, and the partner
 //! would read the open answer as a question of this Host's.
+//!
+//! A send between two actors of this Host rides no session. Its vow is a
+//! promise all the same, one the Host owns: no session's close ends it, and
+//! the local reply stages it as it publishes.
 
 const std = @import("std");
 
@@ -19,32 +23,34 @@ const capability_lift = @import("../host/capabilities/lift.zig");
 const capability_promise = @import("../capability_promise.zig");
 const host_mod = @import("../host.zig");
 const host_pump = @import("../host/pump.zig");
+const local_completion = @import("../host/local_completion.zig");
 const promise_answer = @import("answer.zig");
 const promise_row = @import("row.zig");
 const vow_completion = @import("../vows/completion.zig");
 const vow_settlement = @import("../vows/settlement.zig");
 const vow_release = @import("../vows/release.zig");
+const value_mod = @import("../value.zig");
 const vows = @import("../vows.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 const Row = promise_row.Row;
 
-/// The capability promise for a public vow this Host asked over a session,
-/// in any state the vow is in until its handle is released. The same vow
-/// asked twice is one promise, retained once more. A settled vow's promise
-/// is staged from the completion its row kept, or from the drain when the
-/// completion is still queued. A vow with no session refuses
-/// `SessionlessVow`.
+/// The capability promise for a public vow this Host asked, over a session
+/// or of one of its own actors, in any state the vow is in until its handle
+/// is released. The same vow asked twice is one promise, retained once more.
+/// A settled vow's promise is staged from the completion its row kept, or
+/// from the drain when the completion is still queued.
 pub fn vowCapability(self: *Host, vow_id: u64) !capability.Ref {
-    const resolved = try vows.resolveVowSession(self, vow_id);
-    const row = resolved.row;
+    const row = try vows.publicVow(self, vow_id);
+    const peer_handle = row.peer();
+    if (peer_handle) |handle| try self.checkSession(self.sessions.get(handle) orelse return error.NoSuchVow);
     if (row.watcher) |id| return (try capability_promise.retainShared(self, id)).ref;
     const reservation = try capability_promise.reserveRow(self);
     try self.node.reservePromiseSettlement();
     errdefer self.node.releasePromiseSettlement();
     const lifted = try reservation.commit(self, .{ .origin = .{ .vow = .{
-        .peer_handle = resolved.session.peer_handle,
+        .peer_handle = peer_handle,
         .vow_id = vow_id,
     } } });
     row.watcher = reservation.id;
@@ -78,18 +84,31 @@ pub fn stage(self: *Host, id: capability.PromiseId, session: *HostSession, resol
 /// refuse here either, so a clone the Host cannot own becomes the promise's
 /// break, as does a capability the application released since the drain.
 pub fn stageHeld(self: *Host, id: capability.PromiseId, row: *const vow_settlement.VowRow) void {
-    const state: Row.State = switch (row.completion) {
+    publishStaged(self, id, switch (row.completion) {
         .none => unreachable,
         .failed => |failed| .{ .breaking = Row.Failure.init(.{ .detail = failed.message.bytes(), .cause = failed.cause }) },
-        .fulfilled => |fulfilled| switch (fulfilled.value) {
-            .capability => |ref| retainedState(self, ref),
-            else => if (promise_answer.cloneData(self, fulfilled.value)) |data|
-                .{ .settling_data = data }
-            else |err|
-                .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) },
-        },
+        .fulfilled => |fulfilled| valueState(self, fulfilled.value),
+    });
+}
+
+/// Stage a local reply on its vow's promise as the reply publishes. The
+/// reply keeps its value for the application's completion, so the promise
+/// takes its own retain or clone, under the rules of `stageHeld`.
+pub fn stageLocal(self: *Host, id: capability.PromiseId, reply: value_mod.Reply) void {
+    publishStaged(self, id, switch (reply) {
+        .broken => |reason| .{ .breaking = Row.Failure.init(reason) },
+        .fulfilled => |value| valueState(self, value),
+    });
+}
+
+fn valueState(self: *Host, value: value_mod.Value) Row.State {
+    return switch (value) {
+        .capability => |ref| retainedState(self, ref),
+        else => if (promise_answer.cloneData(self, value)) |data|
+            .{ .settling_data = data }
+        else |err|
+            .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) },
     };
-    publishStaged(self, id, state);
 }
 
 /// Whether the promise still waits for its vow's settlement to be staged: a
@@ -155,10 +174,9 @@ pub fn finished(self: *Host, id: capability.PromiseId, vow: *Row.Origin.Vow) voi
     const row = self.vows.get(vow.vow_id) orelse return;
     if (row.watcher != id) return;
     row.watcher = null;
-    if (row.handle_released and !row.settled) {
-        const session = self.sessions.get(vow.peer_handle) orelse unreachable;
-        vow_release.retireUnwatched(self, row, session);
-    }
+    if (!row.handle_released or row.settled) return;
+    const peer_handle = vow.peer_handle orelse return local_completion.releaseUnwatched(self, row);
+    vow_release.retireUnwatched(self, row, self.sessions.get(peer_handle) orelse unreachable);
 }
 
 /// Host teardown: give back the seat a row still holds before the Node is

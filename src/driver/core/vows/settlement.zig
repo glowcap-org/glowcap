@@ -66,7 +66,7 @@ pub const VowRow = struct {
     /// The drained completion, kept with the row until release: what the
     /// vow passes as once it settled (ADR-0068), and what a Zig `settle`
     /// reads. `.none` while the completion is still queued for the drain,
-    /// and for every local row.
+    /// and for a local row the application holds no handle to.
     completion: Completion = .none,
     /// The row's places on its sessions' lists (`session_rows.zig`).
     links: session_rows.Links = .{},
@@ -79,6 +79,7 @@ pub const VowRow = struct {
         /// A sessionless reservation before its producer or resolver commits.
         unassigned,
         /// A settled local public handle retains no producer or wire answer.
+        /// It keeps its drained completion until its release.
         public_local,
         /// Strong producer custody. Its observer is weak, so cancellation
         /// detaches only the result buffer, not this row or queued input.
@@ -158,7 +159,7 @@ comptime {
     ));
 }
 
-/// A drained completion a session row keeps. Its storage is the action's,
+/// A drained completion a public vow row keeps. Its storage is the action's,
 /// moved rather than copied, and the row frees it when it retires.
 pub const Completion = union(enum) {
     none,
@@ -227,7 +228,7 @@ pub fn markRowSettled(self: *Host, row: *VowRow) void {
 /// waits on.
 pub fn retireRow(self: *Host, row: *VowRow) void {
     std.debug.assert(row.settled);
-    completion.freeHeld(self, row);
+    completion.freeHeld(self, row, .live);
     const removed = self.vows.fetchRemove(row.id) orelse unreachable;
     std.debug.assert(removed.value == row);
     session_rows.retire(row);
@@ -236,6 +237,14 @@ pub fn retireRow(self: *Host, row: *VowRow) void {
         self.finishSessionOperation(source);
     }
     self.allocator.destroy(row);
+}
+
+/// A public local row whose handle the application released under a
+/// watching promise leaves once it has both settled and published. A failed
+/// turn publishes before its vow settles, and a running one settles before
+/// its commit publishes, so each side asks here.
+pub fn retireReleasedLocal(self: *Host, row: *VowRow, published: bool) void {
+    if (row.handle_released and row.settled and published) retireRow(self, row);
 }
 
 /// Claim the exact answer this Host row owns, whether a wire question or a
@@ -299,7 +308,9 @@ fn settleRow(self: *Host, row: *VowRow, resolution: actors.Resolution) void {
         if (public) row.role = .public_local;
         source.settle(resolution);
         markRowSettled(self, row);
-        if (!public) {
+        if (public) {
+            retireReleasedLocal(self, row, source.destination.public.result == .published);
+        } else {
             retireRow(self, row);
         }
         source.release();

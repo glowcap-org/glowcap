@@ -34,12 +34,13 @@ Items run side by side when their plans' lanes allow, so a later item waits
 for an earlier one to start, not to finish. A plan marked as waiting for
 review needs that review before its first step.
 
-1. **Vows with no session.** A send made from a turn that has no session
-   completes only through the Host's action queue. Give that vow an
-   in-process listener and a capability form, so it can be passed on like a
-   vow asked over a session. A promise row is owned by a session today, so
-   this needs a row that no session's close ends. Done when `vowOn` and
-   `vowCapability` accept it, with cancellation and release coverage
+1. **Sends with no session to a promise no session owns.** A send between
+   two actors of one Host has a vow that passes on as a promise the Host
+   owns. An operation queued on a promise is charged to a session today, so
+   a send made with no session of its own is refused while that promise is
+   unsettled. Give the queue an operation no session owns. Done when a
+   send, tell, call, and forward with no session each wait on the promise,
+   with cancellation and release coverage
    ([plan to plan](planning/plan-to-plan.md)).
 2. **Adapter contract gaps.** Make Rust shutdown finish finalizer recovery or
    return an owned failure before its executor exits. Prove refused C releases

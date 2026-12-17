@@ -264,6 +264,7 @@ comptime {
         _ = @import("driver/promise_owner_test.zig");
         _ = @import("driver/vow_capability_test.zig");
         _ = @import("driver/vow_capability_chain_test.zig");
+        _ = @import("driver/vow_capability_local_test.zig");
         _ = @import("driver/held_break_test.zig");
         _ = @import("driver/promise_cleanup_release_test.zig");
         _ = @import("driver/promise_chain_release_test.zig");
@@ -361,6 +362,7 @@ comptime {
         _ = @import("driver/core_host/capability_projection_test.zig");
         _ = @import("driver/core_host/routing_depth_test.zig");
         _ = @import("driver/core_host/pending_target_test.zig");
+        _ = @import("driver/core_host/host_owned_promise_test.zig");
         _ = @import("driver/core_host/routing_closed_home_test.zig");
         _ = @import("driver/core_host/give/relayed_test.zig");
         _ = @import("driver/core_host/locator_test.zig");

@@ -43,6 +43,7 @@ pub const liftNearPromise = promise_answer.liftNearPromise;
 pub const vowCapability = promise_vow.vowCapability;
 pub const stageVowSettlement = promise_vow.stage;
 pub const stageHeldSettlement = promise_vow.stageHeld;
+pub const stageLocalSettlement = promise_vow.stageLocal;
 pub const vowPromiseAwaitsStaging = promise_vow.awaitsStaging;
 pub const listenSettled = promise_answer.listenSettled;
 pub const vowMoved = promise_vow.moved;
@@ -168,12 +169,14 @@ pub fn finishOrigin(self: *Host, id: capability.PromiseId, row: *Row) void {
 }
 
 /// Host teardown: give back what every row of `session` holds in the Peer
-/// and the Node before either is freed. The rows themselves go with the map.
-pub fn forgetSession(self: *Host, session: *HostSession) void {
+/// and the Node before either is freed, or with no session, what every row
+/// the Host owns holds in the Node. The rows themselves go with the map.
+pub fn forgetOwner(self: *Host, session: ?*HostSession) void {
+    const owner: ?engine.PeerHandle = if (session) |live| live.peer_handle else null;
     var rows = self.capability_promises.valueIterator();
     while (rows.next()) |row| switch (row.origin) {
-        .answer => |*answer| if (answer.peer_handle == session.peer_handle) promise_answer.finished(self, answer),
-        .vow => |*vow| if (vow.peer_handle == session.peer_handle) promise_vow.forget(self, vow),
+        .answer => |*answer| if (answer.peer_handle == owner) promise_answer.finished(self, answer),
+        .vow => |*vow| if (vow.peer_handle == owner) promise_vow.forget(self, vow),
         .inline_give => {},
     };
 }

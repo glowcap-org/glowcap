@@ -319,9 +319,9 @@ pub fn glowcap_host_vow_release(host: ?*GlowcapHost, vow: u64) callconv(.c) i32 
 /// that completion names a capability released since, and a broken one breaks
 /// the receiver's promise with its reason. A partner receives that exported
 /// promise, never this Host's open answer. The same vow asked twice is one
-/// capability retained once more. A local vow with no session is refused
-/// `GLOWCAP_ERR_INVALID_ARGUMENT` (SessionlessVow), and an unknown vow reports
-/// `GLOWCAP_ERR_NOT_FOUND`. Legal inside a callback.
+/// capability retained once more. A vow for a send between two actors of
+/// this Host passes on the same way, as a promise no session's close ends.
+/// An unknown vow reports `GLOWCAP_ERR_NOT_FOUND`. Legal inside a callback.
 pub fn glowcap_host_vow_capability(host: ?*GlowcapHost, vow: u64, out_reference: ?*shared.GlowcapReference) callconv(.c) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(host) orelse return GLOWCAP_ERR_NULL_POINTER;
