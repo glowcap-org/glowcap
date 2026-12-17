@@ -170,6 +170,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/session/managed_operations_test.ts",
         "apps/rooms/test/session/managed_composer_test.ts",
         "apps/rooms/test/session/send_receipt_projection_test.ts",
+        "apps/rooms/test/session/recovery_words_test.ts",
         "apps/rooms/test/session/managed_controller_test.ts",
         "apps/rooms/test/session/managed_directory_test.ts",
         "apps/rooms/test/session/managed_session_moves_test.ts",

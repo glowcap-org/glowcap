@@ -290,3 +290,13 @@ Deno.test("a setting press keeps one posted act and settles on the observed valu
 	}
 	assertEquals(acts, [[room.key, act("set", requested), WORD], [room.key, act("set", other), WORD]]);
 });
+
+Deno.test("an act whose result expired was posted, and one that was refused says so", async () => {
+	const { ResultExpired } = await import("../../web/ui/session/managed/operation.ts");
+	const row = fakeHandle<Conv>({ type: "dm", persistId: "direct" });
+	const ending = (error: Error) =>
+		postAct(fakeHandle<ManagedRoomsSession>({ press: () => Promise.reject(error) }), row, null, act("stop", ""));
+	await ending(new ResultExpired());
+	const refused = await ending(new Error("refused")).then(() => null, (error) => error);
+	assertEquals(refused instanceof Error && refused.message, "refused");
+});

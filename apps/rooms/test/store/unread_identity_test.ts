@@ -48,3 +48,11 @@ Deno.test("catching up removes the key", () => {
 	store.clearUnreadRule(projection, away.key);
 	assertEquals(projection.get().unreads.has(away.key), false);
 });
+
+Deno.test("a line this page is sending never counts as unread, wherever the reader is when it shows", () => {
+	const { away } = setup();
+	const before = projection.get().unreads;
+	store.deliver(projection, away.key, store.chatItem(projection, "me", "mine", true, "sending"));
+	assertEquals(projection.get().unreads === before, true);
+	assertEquals(store.unreadOf(projection, away.key).kind, "caught-up");
+});

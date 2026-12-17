@@ -51,12 +51,22 @@ export const recoveryLetGoSay: Record<"committed" | "unknown" | "unsent" | "savi
 };
 /** Added for a send: where its words still are. */
 export const recoveryLetGoSend = "Its words stay in the conversation, marked not confirmed.";
+/** The same act when this page shows no message for the send, as after a
+ * reload. */
+export const recoveryLetGoSendUnshown = "Its words are not on this page. If it did not go through, write them again.";
 export const recoveryFinish = "Finish";
 /** Names a change an act on the card ended, with what became of it. */
 export const recoveryEnded = (subject: string, outcome: string): string => `${subject}: ${outcome}`;
 export const recoveryRetryUpdates = "Retry updates";
 export const recoveryUpdatesStopped = (why: string): string =>
 	`This list may be out of date because updates from the session stopped: ${why}`;
+
+/** The whole of a send's words when its name on the card cut them short, so
+ * a reader with no message for it on the page can still copy them. */
+export function recoveryWords(name: string, args: readonly string[]): string | null {
+	const text = name === "say" ? args[1] ?? "" : "";
+	return text.length > 40 ? text : null;
+}
 
 /** One retained operation in the reader's terms, from its original request. */
 export function recoverySubject(
@@ -72,6 +82,8 @@ export function recoverySubject(
 	};
 	switch (name) {
 		case "say":
+			// A request to an agent is a message with no words of its own.
+			if ((args[1] ?? "") === "" && (args[4] ?? "") !== "") return inPlace("Sending an agent a request", args[0]);
 			return inPlace(`Sending ${quote(args[1] ?? "")}`, args[0]);
 		case "upload":
 		case "sendFiles":
@@ -81,6 +93,12 @@ export function recoverySubject(
 			return inPlace("Changing a message", args[0]);
 		case "withdrawLine":
 			return inPlace("Taking back a message", args[0]);
+		case "setRoomSubject":
+			return inPlace("Changing the subject", args[0]);
+		case "kickRoomMember":
+			return inPlace(`Asking ${args[1] ?? "someone"} to leave`, args[0]);
+		case "setManagedRoomPolicy":
+			return inPlace("Changing room settings", args[0]);
 		case "openManagedRoom":
 			return `Creating ${args[1] ?? "a room"}`;
 		case "startDirect":

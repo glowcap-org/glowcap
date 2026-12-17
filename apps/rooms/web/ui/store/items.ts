@@ -257,8 +257,11 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	const read = key === state.activeKey && state.visible;
 	// A line the reader will never see must not be counted at them: an unread
 	// badge that clears to nothing teaches a reader to stop trusting the badge.
+	// Nor is a line this page shows of its own send (one with a send state),
+	// which the reader made here and has nothing to catch up on.
 	const counts = (item.kind === "chat" || item.kind === "action") &&
-		!silencedByIgnore(item, state.ignored) && !(item.kind === "chat" && outOfMain(item.place));
+		!silencedByIgnore(item, state.ignored) &&
+		!(item.kind === "chat" && (item.state != null || outOfMain(item.place)));
 	const history = [...historyOf(projection, key, state), item];
 	// Past the bound, the oldest go. How much a room says is the room's own
 	// choice, and this window's log grew with it for as long as the tab was open.

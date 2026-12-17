@@ -114,3 +114,28 @@ fn audience_respects_scope_grammar_and_the_final_line_limit() {
 	let too_many: Vec<_> = (0..33).map(|index| format!("member-{index}")).collect();
 	assert!(serde_json::from_value::<Audience>(json!(too_many)).is_err());
 }
+
+#[test]
+fn a_command_that_publishes_ordinary_text_is_addressed_like_typed_text() {
+	for audience in [json!(["Renée", "Reviewer"]), json!([])] {
+		let addressed = |line: &str| {
+			if audience == json!([]) {
+				line.to_string()
+			} else {
+				format!("@Renée @Reviewer\n\n{line}")
+			}
+		};
+		for (typed, sent) in [
+			("Late", addressed("Late")),
+			("/shrug", addressed("¯\\_(ツ)_/¯")),
+			("/shrug Late", addressed("Late ¯\\_(ツ)_/¯")),
+			("/shrug /join x", "/join x ¯\\_(ツ)_/¯".to_string()),
+			("//later", addressed("//later")),
+			("/etc/hosts", addressed("/etc/hosts")),
+		] {
+			let mut turn = form(typed);
+			turn["audience"] = audience.clone();
+			assert_eq!(plan(turn)["text"], sent, "{typed}");
+		}
+	}
+}

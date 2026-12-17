@@ -6,6 +6,8 @@ import { assert, assertEquals } from "../../assert.ts";
 import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { fixture, store, tick } from "./fixture.ts";
+import { ResultExpired } from "../../../web/ui/session/managed/operation.ts";
+import { CommandShown } from "../../../web/ui/commands/types.ts";
 
 /** End `id` on the page as the projection does when the session hears the
  * verdict, before the gesture hears it. */
@@ -91,3 +93,30 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 		}
 	}
 }
+
+Deno.test("a command whose result expired went through, so its text is not offered again", async () => {
+	const f = fixture({ unignore: () => Promise.reject(new ResultExpired()), say: () => {} });
+	try {
+		f.actions.setDraft("/unignore ada");
+		f.actions.send();
+		await tick();
+		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(f.page.projection.get().toasts.map((toast) => toast.text), [refusalText(new ResultExpired())]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a command that shows its own failure gets its text back and says nothing more", async () => {
+	const f = fixture({ editLast: () => Promise.reject(new CommandShown()), say: () => {} });
+	try {
+		f.actions.setDraft("/edit the corrected words");
+		f.actions.send();
+		await tick();
+		assertEquals(store.activeDraft(f.page.projection).text, "/edit the corrected words");
+		assertEquals(f.page.projection.get().toasts.length, 0);
+		assertEquals(store.historyOf(f.page.projection, f.first.key).length, 0);
+	} finally {
+		f.close();
+	}
+});
