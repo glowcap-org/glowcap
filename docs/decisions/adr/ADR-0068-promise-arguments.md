@@ -55,6 +55,16 @@ anything queues, one queued while the promise was pending breaks when it
 settles to data, and a listen fulfills with the data. Settlement, backpressure parking, and queued
 operation dispatch stay in the one row state machine.
 
+A call and a forward queue on a pending promise as a send does, and the
+caller's answer is the settled target's reply. The vow row owns the session
+that answer arrives on and hands it to the waiting call or forward when it
+fires. A promise that settles to another pending promise hands its queued
+operations to that promise in order, behind what it already holds. No row
+holds more than `queue_cap` waiting operations, so the first operation the
+onward promise has no room for fails with `QueueCapExceeded`, and so does
+every one behind it. A send of raw wire arguments is bound to one session and
+holds no Host retain, so it refuses a pending promise.
+
 Each session is held to a bound on lifted answer promises, a `SessionLimits`
 field beside `max_pending_withdraws`, with a typed refusal before any retain
 or row exists. Closing the session that owns the answer breaks every promise
@@ -117,7 +127,8 @@ handling if OCapN adds a wire form for third-party promise shortening.
 `test/driver/promise_argument_test.zig` is the acceptance test: a promise
 argument reaches the hosted object as a capability that settles with the
 answer. Driver tests on `capability_promise` cover data settlement and the
-bound. The live Goblins interop step holds the wire evidence in both
+bound. `test/driver/core_host/pending_target_test.zig` covers a call and a
+forward waiting on a pending promise, the hand-on, and its bound. The live Goblins interop step holds the wire evidence in both
 directions: Goblins awaits a promise glowcap passes, and a glowcap actor reads
 a question a hand-built Goblins frame names, because Goblins has no
 application form for an answer in argument position.

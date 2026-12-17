@@ -67,8 +67,12 @@ const Fixture = struct {
     target: core.Capability,
 
     fn init(self: *Fixture, seed: u8, address: []const u8) !void {
+        return self.initLimits(seed, address, .{});
+    }
+
+    fn initLimits(self: *Fixture, seed: u8, address: []const u8, limits: glowcap.ocapn.engine.SessionLimits) !void {
         self.* = .{
-            .host = test_host.init(a, @splat(seed), .{ .thread_policy = .unchecked }),
+            .host = test_host.init(a, @splat(seed), .{ .thread_policy = .unchecked, .limits = limits }),
             .partner = test_host.init(a, @splat(seed + 1), .{ .thread_policy = .unchecked }),
             .pair = undefined,
             .arena = std.heap.ArenaAllocator.init(a),
@@ -336,4 +340,134 @@ test "core host pending target: Host teardown fails a forward still waiting" {
     try std.testing.expect(forwarded.result() == .pending);
     // The fixture's teardown destroys the Host with the forward queued. The
     // testing allocator reports a completion box nothing released.
+}
+
+test "core host pending target: a promise that breaks or settles to data fails what waits on it" {
+    var f: Fixture = undefined;
+    try f.init(0x62, "127.0.0.1:7940");
+    defer f.deinit();
+    inline for (.{ "broken", "data" }) |outcome| {
+        var resolver: u64 = 0;
+        const promise = try f.pendingPromise(&resolver);
+        defer f.host.releaseCapabilityTerminal(promise, null);
+        var refused: ?anyerror = null;
+        const forwarder = try spawn(&f.host, Forwarder, .{ .target = promise, .refused = &refused });
+        defer f.host.releaseCapabilityTerminal(forwarder, null);
+
+        const call = try f.host.callCapability(a, f.pair.a, promise, "call", &.{}, 512);
+        defer call.deinit();
+        const forwarded = try f.host.callLocalCapability(a, forwarder, "go", &.{}, 512);
+        defer forwarded.deinit();
+        try f.pump();
+        try std.testing.expect(call.result() == .pending and forwarded.result() == .pending);
+
+        if (comptime std.mem.eql(u8, outcome, "broken")) {
+            try f.host.resolverBreak(resolver, glowcap.ocapn.engine.Broken.unnamed("no answer"));
+        } else {
+            try f.host.resolverFulfillValue(resolver, .{ .string = "not callable" }, f.arena.allocator());
+        }
+        try f.pump();
+        try std.testing.expect(call.result() == .failed);
+        try std.testing.expect(forwarded.result() == .failed);
+    }
+    try f.expectLog(&.{});
+}
+
+test "core host pending target: closing a caller's session fails its call and leaves the others waiting" {
+    var f: Fixture = undefined;
+    try f.init(0x64, "127.0.0.1:7941");
+    defer f.deinit();
+    var bystander = test_host.init(a, @splat(0x66), .{ .thread_policy = .unchecked });
+    defer bystander.deinit();
+    const far = try h.host_pair.openPair(&f.host, &bystander, "127.0.0.1:7942");
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    defer f.host.releaseCapabilityTerminal(promise, null);
+
+    // The promise belongs to the fixture's pair. One call waits under the
+    // bystander's session, one under the promise's own.
+    const from_far = try f.host.callCapability(a, far.a, promise, "from far", &.{}, 512);
+    defer from_far.deinit();
+    const from_home = try f.host.callCapability(a, f.pair.a, promise, "from home", &.{}, 512);
+    defer from_home.deinit();
+
+    try f.host.releaseSession(far.a);
+    try f.host.vat.drive();
+    try std.testing.expect(from_far.result() == .failed);
+    try std.testing.expect(from_home.result() == .pending);
+
+    try f.settle(resolver, f.target);
+    try expectTargetReply(from_home);
+    try f.expectLog(&.{"from home"});
+}
+
+test "core host pending target: a forward from another session's turn waits and answers that session" {
+    var f: Fixture = undefined;
+    try f.init(0x68, "127.0.0.1:7943");
+    defer f.deinit();
+    var bystander = test_host.init(a, @splat(0x6c), .{ .thread_policy = .unchecked });
+    defer bystander.deinit();
+    const far = try h.host_pair.openPair(&f.host, &bystander, "127.0.0.1:7944");
+    var dials: std.ArrayList(h.ParkedDial) = .empty;
+    defer h.deinitParked(a, &dials);
+    const everyone: []const *core.Host = &.{ &f.host, &f.partner, &bystander };
+    const pairs: []const h.Pair = &.{ f.pair, far };
+
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    defer f.host.releaseCapabilityTerminal(promise, null);
+    var refused: ?anyerror = null;
+    const forwarder = try spawn(&f.host, Forwarder, .{ .target = promise, .refused = &refused });
+    defer f.host.releaseCapabilityTerminal(forwarder, null);
+
+    // The bystander calls the forwarder, so the turn runs on its session
+    // while the promise belongs to the fixture's pair.
+    const swiss = try f.host.publishDurableCapability(@splat(0x49), forwarder);
+    var fetched: h.CapturedRef = .{};
+    try bystander.vowOn(try bystander.fetch(far.b, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
+    try h.pumpToQuiescence(a, everyone, pairs, &dials);
+    const remote = try bystander.liftCapability(far.b, try fetched.require());
+    defer bystander.releaseCapabilityTerminal(remote, null);
+    const wire = try bystander.callCapability(a, far.b, remote, "go", &.{}, 512);
+    defer wire.deinit();
+    try h.pumpToQuiescence(a, everyone, pairs, &dials);
+    try std.testing.expectEqual(@as(?anyerror, null), refused);
+    try std.testing.expect(wire.result() == .pending);
+
+    try f.host.resolverFulfillValue(resolver, .{ .capability = f.target }, f.arena.allocator());
+    try h.pumpToQuiescence(a, everyone, pairs, &dials);
+    try f.expectLog(&.{"forwarded"});
+    try expectTargetReply(wire);
+}
+
+test "core host pending target: a hand-on keeps the onward promise inside its queue bound" {
+    var f: Fixture = undefined;
+    try f.initLimits(0x5e, "127.0.0.1:7945", .{ .queue_cap = 2 });
+    defer f.deinit();
+    var first_resolver: u64 = 0;
+    const first = try f.pendingPromise(&first_resolver);
+    defer f.host.releaseCapabilityTerminal(first, null);
+    var second_resolver: u64 = 0;
+    const second = try f.pendingPromise(&second_resolver);
+    defer f.host.releaseCapabilityTerminal(second, null);
+
+    const fits = try f.host.callCapability(a, f.pair.a, first, "fits", &.{}, 512);
+    defer fits.deinit();
+    const over = try f.host.callCapability(a, f.pair.a, first, "over", &.{}, 512);
+    defer over.deinit();
+    try std.testing.expectError(error.QueueCapExceeded, f.host.callCapability(a, f.pair.a, first, "refused", &.{}, 512));
+    const held = try f.host.callCapability(a, f.pair.a, second, "held", &.{}, 512);
+    defer held.deinit();
+
+    // The second promise has room for one more. The rest fails as its own
+    // admission there would have.
+    try f.settle(first_resolver, second);
+    try std.testing.expect(fits.result() == .pending and held.result() == .pending);
+    try std.testing.expect(over.result() == .failed);
+    try std.testing.expectEqualStrings("QueueCapExceeded", over.result().failed.message);
+
+    try f.settle(second_resolver, f.target);
+    try f.expectLog(&.{ "held", "fits" });
+    try expectTargetReply(fits);
+    try expectTargetReply(held);
 }

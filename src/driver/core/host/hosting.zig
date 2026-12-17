@@ -179,10 +179,10 @@ pub const HostTurn = struct {
             }
         }
         if (capability_promise.pendingEnd(self.host, target) != null) {
-            // The forward waits on the promise, queued on its origin session,
-            // and the caller's answer is whatever the settled target replies.
-            const queued = try capability_routing.applicationTarget(self.host, target);
-            try @import("foreign_forward.zig").beginWire(self.host, session, queued.session.?, self.turn, queued.ref, verb, values);
+            // The forward waits on the promise, queued under this turn's
+            // session as its send would be, and the caller's answer is
+            // whatever the settled target replies.
+            try @import("foreign_forward.zig").beginWire(self.host, session, session, self.turn, target, verb, values);
             return .{ .void = {} };
         }
         const routed = try self.host.routeTurnCapability(session, target, &.{});
