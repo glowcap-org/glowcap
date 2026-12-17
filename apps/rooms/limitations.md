@@ -103,13 +103,21 @@ invitations. If the answer to a claim is lost, the same receipt can claim again
 and still admits one person, and a different receipt is refused as already
 claimed.
 
+The person an invitation admitted can join through it again from the same
+connection and keeps one place in the room.
+
 ## Retries
 
 The session keeps the operation ID and result of its last
 <!-- value rust/application/src/content/session/custody.rs MAX_EFFECTS -->8<!-- /value --> finished changes, and a change that has not finished is never
 dropped to make room. The browser never retries an uncertain send, edit,
 withdrawal, operator change, listener change, or IRC change on its own. A
-change replayed by hand after it has left those may happen twice.
+change replayed by hand after it has left those may happen twice. A message
+is the exception while the room still holds its line: the room answers a
+message sent again under the same operation ID with that line and adds no
+second one. The room stops holding a line when it is taken back or erased,
+when newer lines push it out of the room's recent lines, and when the room
+server restarts.
 Private-room and durable-authority changes keep a pending result and a
 recovery key until they resolve.
 

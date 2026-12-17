@@ -305,6 +305,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				line,
 				shown: shown.clone(),
 				kept,
+				named: None,
+				posted: None,
 			},
 		);
 		if let Some(token) = kept {

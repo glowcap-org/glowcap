@@ -35,7 +35,7 @@ pub use super::{Refusal, Release};
 pub use entrance::{Bootstrap, Entrance, Fresh, Gate, Open, Opening};
 pub use notice::{Blob, Effects, Mutation, Notice, Tell};
 pub use publications::ThreadPublication;
-pub use receipts::Delivery;
+pub use receipts::{Delivery, Differs};
 pub use seating::Subscribed;
 pub use state::{InvitationKey, LineKey, MembershipKey, RoomKey, UploadKey};
 
@@ -130,6 +130,10 @@ pub struct Rooms<C, R> {
 	/// The line behind each history row this process made, so a row leaving
 	/// the index retires its line in one lookup.
 	kept_lines: BTreeMap<history::Token, LineKey>,
+	/// The line each named post made, by its author and then its operation
+	/// name, while that line stands in `lines`. A post repeated under a name
+	/// is answered from here and makes no second line.
+	named: BTreeMap<crate::room::author::Author, BTreeMap<alloc::boxed::Box<str>, LineKey>>,
 	uploads: BTreeMap<UploadKey, Upload<C>>,
 	invitations: BTreeMap<InvitationKey, Invitation<C>>,
 	files: FileStore,
@@ -155,6 +159,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			per_owner: BTreeMap::new(),
 			lines: BTreeMap::new(),
 			kept_lines: BTreeMap::new(),
+			named: BTreeMap::new(),
 			uploads: BTreeMap::new(),
 			invitations: BTreeMap::new(),
 			files: FileStore::new(limits),

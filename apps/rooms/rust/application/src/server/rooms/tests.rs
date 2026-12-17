@@ -23,6 +23,7 @@ mod gate;
 mod invitations;
 mod line_ids;
 mod links;
+mod named_posts;
 mod names;
 mod presence;
 mod receipts;

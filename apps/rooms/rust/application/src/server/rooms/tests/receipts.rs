@@ -154,13 +154,13 @@ fn correlation_belongs_to_the_exact_calling_subscription_and_preserves_the_full_
 	let alice = world.join(1, &entrance, "Alice").membership;
 	world.join(2, &entrance, "Bob");
 	for operation in ["first", "second"] {
-		let (_, mut mutation) = world
+		let (line, mut mutation) = world
 			.rooms
 			.post_delivered(&entrance.room, alice, "identical text", Default::default(), 1, None)
 			.unwrap();
 		world
 			.rooms
-			.correlate(&entrance.room, alice, 1, operation, &mut mutation);
+			.correlate(&entrance.room, alice, 1, operation, line, &mut mutation);
 		let own = notices(&mutation.effects, 1);
 		assert!(matches!(own[0], Notice::CorrelatedLine { operation: id, .. } if id == operation));
 		assert!(matches!(notices(&mutation.effects, 2)[0], Notice::Line { .. }));
@@ -180,12 +180,12 @@ fn correlation_belongs_to_the_exact_calling_subscription_and_preserves_the_full_
 			Some(world.rooms.membership_author(&entrance.room, alice).unwrap())
 		);
 	}
-	let (_, mut delegated) = world
+	let (line, mut delegated) = world
 		.rooms
 		.post_delivered(&entrance.room, alice, "delegated", Default::default(), 1, None)
 		.unwrap();
 	world
 		.rooms
-		.correlate(&entrance.room, alice, 2, "foreign", &mut delegated);
+		.correlate(&entrance.room, alice, 2, "foreign", line, &mut delegated);
 	assert!(matches!(notices(&delegated.effects, 1)[0], Notice::Line { .. }));
 }

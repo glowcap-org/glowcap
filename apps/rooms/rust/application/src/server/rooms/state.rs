@@ -100,6 +100,9 @@ pub(super) struct Member<C, R> {
 	pub inbox: R,
 	pub connection: C,
 	pub kind: MembershipKind,
+	/// The invitation that admitted this seat. Its connection joining again
+	/// through that invitation is the same admission, never a second one.
+	pub admitted: Option<super::InvitationKey>,
 	/// Why this member has stepped away, empty while they are here.
 	pub away: String,
 	pub profile: Option<Arc<crate::room::profile::MemberProfile>>,
@@ -268,6 +271,12 @@ pub(super) struct Line {
 	pub line: crate::files::HostedLine,
 	pub shown: Arc<KeptLine>,
 	pub kept: Option<Token>,
+	/// The operation name its post gave, which `Rooms::named` holds for as
+	/// long as this row stands.
+	pub named: Option<alloc::boxed::Box<str>>,
+	/// The words a named line was posted with, kept once an edit changed
+	/// them, so a repeat is still compared with what its post carried.
+	pub posted: Option<alloc::boxed::Box<str>>,
 }
 
 pub(super) struct Upload<C> {

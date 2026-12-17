@@ -58,3 +58,51 @@ fn invitations_admit_one_claimant_and_end_with_their_minter() {
 		"invitation-ended: this room invitation has ended"
 	);
 }
+
+#[test]
+fn a_spent_invitation_answers_only_the_seat_it_admitted() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "Secret", RoomPolicy::Private);
+	let alice = world.join(1, &entrance, "Alice").membership;
+	let invitation = world
+		.rooms
+		.mint_invitation(&entrance.room, alice, MembershipKind::Participant)
+		.unwrap();
+	let claimed = world
+		.rooms
+		.claim_invitation(invitation, "0123456789abcdef0123456789abcdef")
+		.unwrap();
+	let bob = world.join(2, &claimed, "Bob").membership;
+	let join = |world: &mut World, connection: u32, nick: &str| {
+		world
+			.rooms
+			.subscribe(
+				connection,
+				&claimed,
+				nick,
+				"i",
+				None,
+				"s",
+				None,
+				&mut world.directory,
+				unproved,
+				&world.authority,
+				None,
+			)
+			.map(|seated| seated.membership)
+			.map_err(|refused| refused.refusal.code)
+	};
+	// Bob's join again, as after an answer that never arrived, keeps one seat.
+	let again = join(&mut world, 2, "Bob").unwrap();
+	assert_ne!(again, bob);
+	assert!(world.rooms.leave(&entrance.room, bob).is_err());
+	assert_eq!(world.rooms.rooms[&entrance.room].members.len(), 2);
+	// Nobody else passes, whatever name they ask for.
+	assert_eq!(join(&mut world, 3, "Bob"), Err(Some(FailureCode::InvitationEnded)));
+	assert_eq!(join(&mut world, 3, "Carol"), Err(Some(FailureCode::InvitationEnded)));
+	// Alice sits in the room by another entrance, which this one never admitted.
+	assert_eq!(join(&mut world, 1, "Alice"), Err(Some(FailureCode::InvitationEnded)));
+	// A seat that left gave its admission back to nobody.
+	world.rooms.leave(&entrance.room, again).unwrap();
+	assert_eq!(join(&mut world, 2, "Bob"), Err(Some(FailureCode::InvitationEnded)));
+}
