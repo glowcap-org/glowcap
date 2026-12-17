@@ -121,7 +121,7 @@ try {
 	// must ride the connection her DM arrives on.
 	await carol.register(
 		"deno-carol",
-		formatPeerUri(TRANSPORT_NOISE_RELAY, carolHost.designator()),
+		formatPeerUri(TRANSPORT_NOISE_RELAY, carolHost.sealedDesignator()),
 	);
 
 	// Wait until the directory announces web-bob's registration.

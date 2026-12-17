@@ -70,10 +70,11 @@ try {
 	const advertisedDoors = announced.searchParams.get("via")?.split("|") ?? [];
 	const doors = advertisedDoors.map((door) => new URL(door).hostname);
 	const iroh = advertisedDoors.find((door) => new URL(door).hostname === key + ".iroh");
-	if (
-		!announced.hostname.endsWith(".id") || iroh == null ||
-		!doors.includes(key + ".noise-relay")
-	) {
+	// The sealed relay door is named by the sealed name, which begins with the key.
+	const sealed = doors.some((door) =>
+		door.startsWith(key) && door.endsWith(".noise-relay") && door.length === 128 + ".noise-relay".length
+	);
+	if (!announced.hostname.endsWith(".id") || iroh == null || !sealed) {
 		throw new Error("the default directory must announce native iroh and sealed relay under the same key");
 	}
 	browser = await chromium.launch({ args: ["--no-sandbox"] });
