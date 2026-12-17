@@ -198,10 +198,13 @@ another transport stores nothing more. The pointer is the 8 bytes that hold
 - **The hello's claim.** A dial's demanded name and the hello's claimed name
   must have equal Ed25519 keys, and equal fingerprints when both carry one.
 - **The index.** The Host's durable-peer index is keyed by the name the
-  channel proved, once that evidence proves the name the hello claimed. A
-  lookup asks for one exact name. Two sessions collapse as one peer reached
-  twice only when their evidence is equal. A peer reached under a
-  64-character name and under a 128-character name holds two sessions.
+  channel proved, once that evidence proves the name the hello claimed. Two
+  sessions collapse as one peer reached twice only when their evidence is
+  equal, so a peer reached under a 64-character name and under a
+  128-character name holds two sessions. A dial or an enliven asks which
+  live session proves its name: the session under that exact name, or for a
+  64-character name the sealed session whose name starts with it. No session
+  answers for a name stronger than its evidence.
 - **A repeated session key.** A hello whose session key equals a live
   session's is refused when the two channels' evidence differ.
 - **A foreign realizer.** `glowcap_host_session_bind_verified_channel_key`

@@ -49,13 +49,18 @@ pub(super) async fn restore(
 	Ok(None)
 }
 
+/// The Host key of the directory a sealed relay link names. The link's
+/// designator is the sealed name, and a forwarded iroh session to the same
+/// directory proves only the key that name starts with.
 fn sealed_key(uri: &str) -> Result<Option<String>> {
 	let link = glowcap::parse_sturdyref(uri, CaptpVersion::V1_0).map_err(RuntimeError::from)?;
 	if link.locator.transport != TRANSPORT_NOISE_RELAY {
 		return Ok(None);
 	}
 	glowcap::browser::relay::relay_url(&link.locator).map_err(RuntimeError::from)?;
-	Ok(Some(link.locator.designator))
+	rooms_glowcap::routes::host_key(&link.locator)
+		.map(|key| Some(key.to_owned()))
+		.ok_or_else(|| RuntimeError::invalid("The directory's sealed relay link does not name a sealed key"))
 }
 
 async fn sealed_connection(
@@ -66,24 +71,25 @@ async fn sealed_connection(
 	reference: Ref,
 ) -> Result<(Ref, SealedDirectory)> {
 	let held = replacing.hold(key.clone());
-	let Some(forward) = forwarded_exporter(host, &reference, &key)? else {
-		return Ok((reference, held));
-	};
-	drop(reference);
-	// The Host keeps one authenticated connection per peer. This change
-	// retires that peer's forward and lets its readers recover normally.
-	forward.close(PendingWork::Cancel).await.map_err(RuntimeError::from)?;
-	let reference = host.enliven(uri).await.map_err(RuntimeError::from)?;
-	if forwarded_exporter(host, &reference, &key)?.is_some() {
-		return Err(RuntimeError::busy(
-			"This directory is still reaching the browser through its forwarder",
-		));
+	if let Some(forward) = forwarded(host, uri, &key).await? {
+		// The directory knows one member per connection. This change retires
+		// the forward and lets its readers recover over the sealed relay.
+		forward.close(PendingWork::Cancel).await.map_err(RuntimeError::from)?;
 	}
 	Ok((reference, held))
 }
 
-fn forwarded_exporter(host: &Host, target: &Ref, key: &str) -> Result<Option<Session>> {
-	let Some(session) = host.reference_session(target).map_err(RuntimeError::from)? else {
+/// The forwarded iroh session to the directory whose Host key is `key`, when
+/// one is open. The Host knows that session by the key and the sealed relay
+/// by the sealed name, so a sealed dial opens beside it (ADR-0082). Asked for
+/// the key over iroh, the Host answers from the forward while it lives and
+/// from the sealed relay after, and the held key refuses a new forward.
+async fn forwarded(host: &Host, uri: &str, key: &str) -> Result<Option<Session>> {
+	let link = glowcap::parse_sturdyref(uri, CaptpVersion::V1_0).map_err(RuntimeError::from)?;
+	let door = glowcap::Locator::bare(TRANSPORT_IROH, key);
+	let forwarded = glowcap::format_sturdyref(&door, &link.swissnum, CaptpVersion::V1_0).map_err(RuntimeError::from)?;
+	let reference = host.enliven(&forwarded).await.map_err(RuntimeError::from)?;
+	let Some(session) = host.reference_session(&reference).map_err(RuntimeError::from)? else {
 		return Ok(None);
 	};
 	if session.transport_name().map_err(RuntimeError::from)? != TRANSPORT_IROH {

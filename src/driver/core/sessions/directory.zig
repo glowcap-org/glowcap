@@ -98,7 +98,7 @@ pub fn liveSessionForDial(self: *const Host, transport: []const u8, partner_desi
     // session-incarnation directory a question it only answers while
     // every session reuses its host's key.
     const want = (try self.transportProfile(transport)).durableName(partner_designator) orelse return null;
-    return liveIndexedSession(self, self.durable_peers.get(want));
+    return liveIndexedSession(self, self.durable_peers.reaching(want));
 }
 
 /// Refuse a new dial when a live session already reaches this partner.

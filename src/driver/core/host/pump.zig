@@ -328,9 +328,8 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             // duplicate dial and break the redeem.
             const view = self.node.pendingDial(d.pending, d.route_index) orelse return .done;
             const locator = view.locator;
-            // The index answers for one exact name, so a demand for a peer's
-            // Ed25519 name misses a sealed session to the same route. The
-            // route's own session is asked next, and
+            // The index answers for a proved name. A route whose session
+            // proved nothing yet is asked next, and
             // `selectedSessionSatisfies` holds either to the demand.
             const indexed = if (view.demanded_partner) |name| self.authenticatedSessionFor(name) else null;
             const existing = indexed orelse

@@ -84,9 +84,9 @@ pub fn hostAcceptsRouteVocabulary(self: *const Host) bool {
     return self.opts.captp_version == .next and self.opts.features.multi_location;
 }
 
-/// The active session indexed under exactly `name`, whose channel proves it.
+/// The active session whose channel proves `name`.
 pub fn authenticatedSessionFor(self: *const Host, name: crypto.DurableName) ?*HostSession {
-    const session = self.sessions.get(self.durable_peers.get(name) orelse return null) orelse return null;
+    const session = self.sessions.get(self.durable_peers.reaching(name) orelse return null) orelse return null;
     if (session.lifecyclePhase() != .active) return null;
     if (!session.served.port.peer.provesDurableName(name)) return null;
     return session;

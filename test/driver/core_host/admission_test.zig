@@ -140,7 +140,10 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // The Node's relief seat count adds one word.
     // The pointer to the Host's sealed identity, made on first sealed use,
     // adds one word (ADR-0082).
-    try std.testing.expectEqual(@as(usize, 2952), @sizeOf(Host));
+    // The durable-peer index's map from a key to its sealed session adds one
+    // map (24 bytes per Host). Its backing exists once a sealed session is
+    // indexed.
+    try std.testing.expectEqual(@as(usize, 2976), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

@@ -195,15 +195,36 @@ test "sealed name rule: the index holds a session under what its channel proved,
     );
 
     // The victim itself, reached over a sealed channel, is the sealed name's
-    // one row. The two sessions' evidence differ, so neither replaces the
-    // other.
+    // one row, and its evidence proves the key that name starts with. The
+    // two sessions' evidence differ, so neither replaces the other.
     var honest = sealed_pair.sealedHost(allocator, victim_seed, 0xb4, options());
     defer honest.deinit();
     const strong = try sealed_pair.openSealedPair(allocator, &client, client_seed, &honest, victim_seed, null, null);
     try std.testing.expect(strong.a.sessionOpen());
     try std.testing.expectEqual(strong.a, client.authenticatedSessionFor(victim.sealed).?);
-    try std.testing.expect(client.authenticatedSessionFor(victim.short) == null);
+    try std.testing.expectEqual(strong.a, client.authenticatedSessionFor(victim.short).?);
     try std.testing.expect(weak.a.sessionOpen());
+}
+
+test "sealed name rule: a dial for the key alone is answered by the live sealed session" {
+    const allocator = std.testing.allocator;
+    const victim = try Victim.init();
+    var client = sealed_pair.sealedHost(allocator, client_seed, 0xa7, options());
+    defer client.deinit();
+    var honest = sealed_pair.sealedHost(allocator, victim_seed, 0xb7, options());
+    defer honest.deinit();
+    const strong = try sealed_pair.openSealedPair(allocator, &client, client_seed, &honest, victim_seed, null, null);
+
+    // The sealed session proves the key, so the Host opens no second
+    // channel to it on a transport whose proof a forged key could meet.
+    try client.ensureAdvertisedLocator(iroh);
+    try std.testing.expectEqual(strong.a, (try client.liveSessionForDial(iroh, &victim.short_text)).?);
+    try std.testing.expectError(error.SessionPairExists, client.openDialedLocator(irohLocator(&victim.short_text)));
+
+    // The answer ends with the session.
+    try client.releaseSession(strong.a);
+    try std.testing.expect(try client.liveSessionForDial(iroh, &victim.short_text) == null);
+    try std.testing.expect(client.authenticatedSessionFor(victim.short) == null);
 }
 
 test "sealed name rule: a live session's key repeated over a channel with other evidence is refused" {
@@ -213,20 +234,22 @@ test "sealed name rule: a live session's key repeated over a channel with other 
     defer client.deinit();
     var honest = sealed_pair.sealedHost(allocator, victim_seed, 0xb5, options());
     defer honest.deinit();
-    const strong = try sealed_pair.openSealedPair(allocator, &client, client_seed, &honest, victim_seed, null, null);
-    try std.testing.expect(strong.a.sessionOpen());
 
     // A session key is Ed25519, so the opponent holds the secret of the key
     // the victim's live session signs with. The same root and seed draw it.
     var opponent = sealed_pair.sealedHost(allocator, victim_seed, 0xb5, options());
     defer opponent.deinit();
     const accepted = try harness.publishAndOpenAccepted(&opponent, iroh, &victim.short_text, &.{});
-    try std.testing.expect(accepted.sessionPublicKey().eql(strong.b.sessionPublicKey()));
     try opponent.bindVerifiedChannelKey(accepted, &keyedDesignator(client_seed));
 
+    // The dial for the key alone is in flight before the sealed session
+    // opens. Once that session is live the Host answers such a dial from it.
     try client.ensureAdvertisedLocator(iroh);
     const dialed = try client.openDialedLocator(irohLocator(&victim.short_text));
     try client.bindVerifiedChannelKey(dialed, &victim.short_text);
+    const strong = try sealed_pair.openSealedPair(allocator, &client, client_seed, &honest, victim_seed, null, null);
+    try std.testing.expect(strong.a.sessionOpen());
+    try std.testing.expect(accepted.sessionPublicKey().eql(strong.b.sessionPublicKey()));
     var hello = (try accepted.takeOutbound()) orelse return error.MissingHello;
     defer hello.deinit();
     try std.testing.expectError(error.SessionPairExists, client.feed(dialed, hello.view()));
@@ -243,15 +266,8 @@ test "sealed name rule: a foreign realizer names an Ed25519 key and never a fing
     defer client.deinit();
     var honest = sealed_pair.sealedHost(allocator, victim_seed, 0xb6, options());
     defer honest.deinit();
-    const strong = try sealed_pair.openSealedPair(allocator, &client, client_seed, &honest, victim_seed, null, null);
 
-    // A sealed session hears only the first half of the name it proved.
-    try client.bindVerifiedChannelKey(strong.a, &victim.short_text);
-    try std.testing.expectError(error.InvalidChannelKey, client.bindVerifiedChannelKey(strong.a, &victim.sealed_text));
-    try std.testing.expectError(error.ChannelKeyConflict, client.bindVerifiedChannelKey(strong.a, &keyedDesignator(client_seed)));
-    try std.testing.expect(strong.a.served.port.peer.verifiedChannelName().?.eql(victim.sealed));
-
-    // On another transport the opponent's realizer can vouch for the key it
+    // On a keyed transport the opponent's realizer can vouch for the key it
     // holds. No realizer can add the fingerprint.
     try client.ensureAdvertisedLocator(iroh);
     const dialed = try client.openDialedLocator(irohLocator(&victim.short_text));
@@ -259,6 +275,13 @@ test "sealed name rule: a foreign realizer names an Ed25519 key and never a fing
     try client.bindVerifiedChannelKey(dialed, &victim.short_text);
     try std.testing.expect(dialed.served.port.peer.verifiedChannelName().?.eql(victim.short));
     try client.releaseSession(dialed);
+
+    // A sealed session hears only the first half of the name it proved.
+    const strong = try sealed_pair.openSealedPair(allocator, &client, client_seed, &honest, victim_seed, null, null);
+    try client.bindVerifiedChannelKey(strong.a, &victim.short_text);
+    try std.testing.expectError(error.InvalidChannelKey, client.bindVerifiedChannelKey(strong.a, &victim.sealed_text));
+    try std.testing.expectError(error.ChannelKeyConflict, client.bindVerifiedChannelKey(strong.a, &keyedDesignator(client_seed)));
+    try std.testing.expect(strong.a.served.port.peer.verifiedChannelName().?.eql(victim.sealed));
 }
 
 test "sealed name rule: an id bundle's sealed route starts with the id key and its channel demands the whole name" {
