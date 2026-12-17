@@ -6,9 +6,8 @@
 //! that one answer, including a promise fulfilled to it and a turn or
 //! pending-work call that has no session of its own. A turn with no session
 //! takes its route from `routing.applicationTarget`, so a promise there routes
-//! by its own state: an unsettled one queues a send, a tell, or an answerless
-//! forward until it settles and refuses an observed forward or call as
-//! `NotResolved`, a broken one is `PromiseBroken`, one fulfilled to a local
+//! by its own state: an unsettled one queues a send, a tell, a forward, or a
+//! call until it settles, a broken one is `PromiseBroken`, one fulfilled to a local
 //! actor delivers, and one fulfilled to data is `UncallableTarget`.
 //!
 //! The `sessions.get(...) orelse return error.CapabilityClosed` guards in
@@ -298,7 +297,6 @@ test "core host closed home: a sessionless promise target routes by its own stat
         defer host.releaseCapabilityTerminal(promise, null);
         if (mode != .settle) try h.pumpToQuiescence(a, &.{ &host, &partner }, &.{pair}, &dials);
 
-        const not_resolved = error.NotResolved;
         switch (mode) {
             .give => {
                 try expectState(&host, promise, .fulfilled);
@@ -309,14 +307,14 @@ test "core host closed home: a sessionless promise target routes by its own stat
             },
             .settle, .hold => {
                 if (mode == .settle) try expectState(&host, promise, .settling) else try expectState(&host, promise, .pending);
-                // A send, a tell, and an answerless forward queue on the
-                // promise. A forward or call that observes an answer cannot.
-                try expectSessionless(&host, promise, .{ .send = null, .tell = null, .forward = not_resolved, .call = not_resolved, .answerless_forward = null });
+                // Every path queues on the promise. The probe's call is
+                // released at once, which withdraws it.
+                try expectSessionless(&host, promise, .{ .send = null, .tell = null, .forward = null, .call = null, .answerless_forward = null });
                 try std.testing.expectEqual(Counts.initFill(0).values, counts.values);
                 if (mode == .hold) try host.resolverFulfillValue(resolver, .{ .capability = gift }, arena.allocator());
                 try h.pumpToQuiescence(a, &.{ &host, &partner }, &.{pair}, &dials);
                 try expectState(&host, promise, .fulfilled);
-                try std.testing.expectEqual(counted(1, 1, 1, 0).values, counts.values);
+                try std.testing.expectEqual(counted(1, 1, 2, 0).values, counts.values);
             },
             .data => {
                 try expectState(&host, promise, .fulfilled_data);

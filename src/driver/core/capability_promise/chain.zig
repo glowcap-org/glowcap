@@ -14,8 +14,9 @@ const Row = promise_row.Row;
 
 /// Where a capability's chain of settled promises ends: the first
 /// capability that is not a promise fulfilled to another one, and the
-/// promise rows followed to reach it.
-pub const ChainEnd = struct { ref: capability.Ref, hops: usize };
+/// promise rows followed to reach it. `pending` names that end when it is a
+/// promise that has not settled.
+pub const ChainEnd = struct { ref: capability.Ref, hops: usize, pending: ?capability.PromiseId = null };
 
 /// Follow `ref` through promises fulfilled to other capabilities. The chain
 /// ends at a non-promise target, a promise in any other state, a missing row,
@@ -34,12 +35,23 @@ pub fn chainEnd(self: *const Host, ref: capability.Ref) ?ChainEnd {
         const target = self.capabilities.resolve(current) orelse break;
         if (target != .deferred) break;
         const row = self.capability_promises.getPtr(target.deferred) orelse break;
-        if (row.state != .fulfilled) break;
+        if (row.state != .fulfilled) {
+            if (row.state.isPending()) return .{ .ref = current, .hops = hops, .pending = target.deferred };
+            break;
+        }
         if (hops == self.opts.limits.max_resolution_chain) return null;
         hops += 1;
         current = row.state.fulfilled;
     }
     return .{ .ref = current, .hops = hops };
+}
+
+/// The promise still pending that `ref` stands for: the end of its chain,
+/// when that end is a promise that has not settled. A send, a forward, or an
+/// operation moved by an earlier settle queues there. Null for every other
+/// end, which routes and reports its own state.
+pub fn pendingEnd(self: *const Host, ref: capability.Ref) ?capability.PromiseId {
+    return (chainEnd(self, ref) orelse return null).pending;
 }
 
 /// Why `id` may not settle to `ref`: the chain from `ref` comes back to `id`,

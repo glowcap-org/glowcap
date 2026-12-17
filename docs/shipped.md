@@ -83,7 +83,9 @@ listening, and events through one transport-independent ABI.
   local promises until their requested result is available ([ADR-0003](decisions/adr/ADR-0003-promise-pipelining-and-listeners.md)),
   and a listener the engine fires or discards gives its listener object back to the partner in one `op:gc-exports`.
   Host preserves queued and late calls when an answer settles to an object on another session
-  ([custom Node requirements](boundaries.md#protocol-and-interop)).
+  ([custom Node requirements](boundaries.md#protocol-and-interop)). A Host call or forward to a promise that
+  has not settled waits on it, and follows it when it settles to another pending promise
+  ([ADR-0068](decisions/adr/ADR-0068-promise-arguments.md)).
 - **Untag.** glowcap accepts OCapN 1.0 `op:untag` from any peer and sends it only to a partner that advertises the
   `untag` feature.
 - **Promise arguments.** A promise passes as an argument in both directions, pending or settled. A partner's

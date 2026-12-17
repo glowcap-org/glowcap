@@ -12,6 +12,7 @@ const model = @import("model");
 const capability = @import("../capability.zig");
 const capability_lower = @import("../host/capabilities/lower.zig");
 const capability_promise = @import("../capability_promise.zig");
+const host_delivery = @import("../host/delivery.zig");
 const host_pump = @import("../host/pump.zig");
 const promise_row = @import("row.zig");
 const promise_values = @import("values.zig");
@@ -33,8 +34,9 @@ pub fn queueSendValues(
     source: *HostSession,
     verb: ?[]const u8,
     values: []const value_mod.Value,
+    observer: ?host_delivery.Observation,
 ) !u64 {
-    return (try queueMessage(self, id, source, .send, verb, values)).?;
+    return (try queueMessage(self, id, source, .send, verb, values, observer)).?;
 }
 
 /// Admit one fire-and-forget delivery against an unresolved handoff promise.
@@ -48,7 +50,7 @@ pub fn queueTellValues(
     verb: ?[]const u8,
     values: []const value_mod.Value,
 ) !void {
-    _ = try queueMessage(self, id, source, .tell, verb, values);
+    _ = try queueMessage(self, id, source, .tell, verb, values, null);
 }
 
 const MessageKind = enum { send, tell };
@@ -60,6 +62,7 @@ fn queueMessage(
     kind: MessageKind,
     verb: ?[]const u8,
     values: []const value_mod.Value,
+    observer: ?host_delivery.Observation,
 ) !?u64 {
     try prepareOperationSlot(self, id, source);
     const row = self.capability_promises.getPtr(id) orelse unreachable;
@@ -83,6 +86,7 @@ fn queueMessage(
         .values = owned_values,
         .retained_capabilities = retained.items,
     };
+    if (observer) |recipient| recipient.install(self.vows.get(result_vow.?) orelse unreachable);
     row.operations.appendAssumeCapacity(.{
         .source_peer = source.peer_handle,
         .result_vow = result_vow,
@@ -138,9 +142,33 @@ pub fn releaseRetainedCapabilities(self: *Host, pending: *Row.PendingOperation) 
 
 /// A queued operation moved to another promise row: its vow's cancel must
 /// find it there.
-pub fn reown(self: *Host, vow_id: u64, owner: capability.PromiseId) void {
+fn reown(self: *Host, vow_id: u64, owner: capability.PromiseId) void {
     const row = self.vows.get(vow_id) orelse return;
     row.pending_cancel.fallible_no_answer.owner = @backingInt(owner);
+}
+
+/// Hand every operation still queued on `id` to the pending promise
+/// `onward`, in order, behind what that promise already holds. Each moved
+/// vow cancels against the new row. `queue_cap` is an admission bound: each
+/// operation was admitted on the row it first queued on, and a hand-on never
+/// fails one. A row past the bound after a hand-on admits nothing more until
+/// it drains.
+pub fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseId) error{OutOfMemory}!void {
+    const from = self.capability_promises.getPtr(id) orelse return;
+    const to = self.capability_promises.getPtr(onward) orelse unreachable;
+    try to.operations.ensureUnusedCapacity(self.allocator, from.operations.items.len - from.operation_head);
+    moveQueuedReserved(self, from, onward);
+}
+
+/// The move itself, for a caller that reserved the room on `onward` first.
+pub fn moveQueuedReserved(self: *Host, from: *Row, onward: capability.PromiseId) void {
+    const to = self.capability_promises.getPtr(onward) orelse unreachable;
+    for (from.operations.items[from.operation_head..]) |pending| {
+        if (pending.result_vow) |vow_id| reown(self, vow_id, onward);
+        to.operations.appendAssumeCapacity(pending);
+    }
+    from.operations.clearRetainingCapacity();
+    from.operation_head = 0;
 }
 
 fn operationForVow(row: *const Row, vow_id: u64) usize {
@@ -217,6 +245,8 @@ pub fn releaseRetainedForSettle(self: *Host, pending: *Row.PendingOperation) hos
 /// the row is refetched after every operation instead of holding a pointer
 /// across code that may release this promise or rehash the Host tables.
 pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved: capability.Ref) !void {
+    // Settled to a promise that is still pending: the work waits there.
+    if (capability_promise.pendingEnd(self, resolved)) |onward| return moveQueued(self, id, onward);
     while (true) {
         const current = self.capability_promises.getPtr(id) orelse return;
         if (current.operation_head >= current.operations.items.len) return;

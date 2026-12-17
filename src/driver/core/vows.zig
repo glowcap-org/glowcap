@@ -101,21 +101,23 @@ pub const VowReservation = struct {
 pub fn vowOn(self: *Host, vow_id: u64, listener: actors.Listener) !void {
     const resolved = try resolveVowSession(self, vow_id);
     if (resolved.row.settled) return error.AlreadySettled;
-    if (resolved.row.inner != null) return error.AlreadyListening;
+    if (resolved.row.inner != .none) return error.AlreadyListening;
     if (settlement.ownsWireAnswer(resolved.row, resolved.session))
         resolved.row.observer_release = try resolved.session.served.port.peer.reserveAnswerRelease();
-    resolved.row.inner = listener;
+    resolved.row.inner = .{ .listener = listener };
 }
 
-/// Prepare the same observer-owned release when a deferred vow acquires its
-/// real remote answer only after `vowOn` has already installed the observer.
+/// Prepare the same row-owned release when a deferred vow acquires its real
+/// remote answer only after an observer was installed, or after its handle
+/// was released under a watching promise. Either way the row settles the
+/// answer itself at the fire.
 pub fn reserveDeferredObserverRelease(
     self: *Host,
     vow_id: u64,
     target: *HostSession,
 ) !?engine.Peer.PendingReservation {
     const row = self.vows.get(vow_id) orelse return HostError.NoSuchVow;
-    if (row.inner == null) return null;
+    if (row.inner == .none and !row.handle_released) return null;
     const reservation = try target.served.port.peer.reserveAnswerRelease();
     return reservation;
 }
@@ -341,7 +343,7 @@ pub fn attachDeferredVow(
     row.vow = vow;
     row.answer_release = answer_release;
     std.debug.assert(observer_release == null or answer_release == .owned);
-    std.debug.assert(observer_release == null or row.inner != null);
+    std.debug.assert(observer_release == null or row.inner != .none or row.handle_released);
     row.observer_release = observer_release;
     const installed: actors.Listener = .{ .ctx = row, .func = VowRow.fire };
     row.pending_cancel = .{ .row_listener = installed };

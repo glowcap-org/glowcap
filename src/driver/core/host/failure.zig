@@ -203,7 +203,6 @@ pub const HostFailure = struct {
             error.SessionLimitReached,
             error.PromisePending,
             error.AnswerAlreadyPending,
-            error.NotResolved,
             error.FetchCapacity,
             error.LookupCapacity,
             error.ConflictingDialPlan,

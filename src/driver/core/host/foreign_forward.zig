@@ -20,15 +20,14 @@ const pump = @import("pump.zig");
 const ForeignForward = struct {
     transfer: actors.Turn.AnswerTransfer,
     source: *local.Producer,
-    peer: engine.PeerHandle,
 
-    fn complete(ctx: ?*anyopaque, resolution: actors.Resolution) void {
-        const self: *ForeignForward = @ptrCast(@alignCast(ctx.?));
+    fn complete(ctx: *anyopaque, peer: ?engine.PeerHandle, resolution: actors.Resolution) void {
+        const self: *ForeignForward = @ptrCast(@alignCast(ctx));
         const source = self.source;
         const host = source.host;
         defer host.allocator.destroy(self);
         defer source.release();
-        const session = host.sessionForPeer(self.peer);
+        const session = if (peer) |handle| host.sessionForPeer(handle) else null;
         const token: actors.Resolution = switch (resolution) {
             .fulfilled => |value| reply: {
                 const home = session orelse {
@@ -40,7 +39,7 @@ const ForeignForward = struct {
                 break :reply .{ .fulfilled = .{ .void = {} } };
             },
             .broken => |reason| failed: {
-                source.failure_kind = @import("../vows/completion.zig").classifyFailure(host, self.peer);
+                source.failure_kind = if (peer) |handle| @import("../vows/completion.zig").classifyFailure(host, handle) else .closed;
                 break :failed .{ .broken = reason };
             },
             .give => .{ .broken = engine.Broken.unnamed("UnsupportedValue") },
@@ -50,13 +49,13 @@ const ForeignForward = struct {
 };
 
 comptime {
-    if (@sizeOf(usize) == 8 and @sizeOf(ForeignForward) != 64)
-        @compileError("foreign forwarding changed its 64-byte completion box");
+    if (@sizeOf(usize) == 8 and @sizeOf(ForeignForward) != 56)
+        @compileError("foreign forwarding changed its 56-byte completion box");
 }
 
 /// `session` is the route `routing.applicationTarget` chose: the target's home,
-/// or for an unsettled promise its origin session, where the send or tell
-/// queues.
+/// or for an unsettled promise its origin session, where the forward queues
+/// until the promise settles.
 pub fn begin(turn: *actors.Turn, source: *local.Producer, session: *host_mod.HostSession, target: capability.Ref, verb: ?[]const u8, args: []const values.Value) !void {
     const transfer = try turn.prepareAnswerTransfer();
     const host = source.host;
@@ -69,10 +68,12 @@ pub fn begin(turn: *actors.Turn, source: *local.Producer, session: *host_mod.Hos
     };
     const self = try host.allocator.create(ForeignForward);
     errdefer host.allocator.destroy(self);
-    self.* = .{ .transfer = answer, .source = source, .peer = session.peer_handle };
+    self.* = .{ .transfer = answer, .source = source };
     source.retain();
     errdefer source.release();
-    _ = try delivery.sendObservedValuesAdmitted(host, session, target, verb, args, turn.arena, .{ .listener = .{ .ctx = self, .func = ForeignForward.complete } }, .{ .retained = lease });
+    _ = try delivery.sendObservedValuesAdmitted(host, session, target, verb, args, turn.arena, .{
+        .forward = .{ .ctx = self, .func = ForeignForward.complete },
+    }, .{ .retained = lease });
     answer.commit(turn);
 }
 
@@ -83,14 +84,13 @@ pub fn begin(turn: *actors.Turn, source: *local.Producer, session: *host_mod.Hos
 const WireForward = struct {
     host: *host_mod.Host,
     source: engine.PeerHandle,
-    destination: engine.PeerHandle,
     transfer: actors.Turn.AnswerTransfer,
 
-    fn complete(ctx: ?*anyopaque, resolution: actors.Resolution) void {
-        const self: *WireForward = @ptrCast(@alignCast(ctx.?));
+    fn complete(ctx: *anyopaque, home_peer: ?engine.PeerHandle, resolution: actors.Resolution) void {
+        const self: *WireForward = @ptrCast(@alignCast(ctx));
         const host = self.host;
         defer host.allocator.destroy(self);
-        const destination = host.sessionForPeer(self.destination);
+        const destination = if (home_peer) |handle| host.sessionForPeer(handle) else null;
         const source = host.sessionForPeer(self.source);
         if (source == null or !host.lifecyclePhase().serving() or
             source.?.lifecyclePhase() == .cancel_pending or source.?.lifecyclePhase() == .terminating)
@@ -147,9 +147,9 @@ pub fn beginWire(host: *host_mod.Host, source: *host_mod.HostSession, destinatio
     };
     const self = try host.allocator.create(WireForward);
     errdefer host.allocator.destroy(self);
-    self.* = .{ .host = host, .source = source.peer_handle, .destination = destination.peer_handle, .transfer = answer };
+    self.* = .{ .host = host, .source = source.peer_handle, .transfer = answer };
     const id = try delivery.sendObservedValuesAdmitted(host, destination, target, verb, args, turn.arena, .{
-        .listener = .{ .ctx = self, .func = WireForward.complete },
+        .forward = .{ .ctx = self, .func = WireForward.complete },
     }, proof);
     const row = host.vows.get(id).?;
     @import("../vows/session_rows.zig").holdWireForward(row, source);

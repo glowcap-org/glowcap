@@ -14,6 +14,7 @@ const host_mod = @import("../host.zig");
 const served_mod = @import("../served.zig");
 const capability = @import("../capability.zig");
 const value_mod = @import("../value.zig");
+const capability_promise = @import("../capability_promise.zig");
 const capability_routing = @import("capabilities/routing.zig");
 const args_mod = @import("args.zig");
 const lift = @import("capabilities/lift.zig");
@@ -176,6 +177,13 @@ pub const HostTurn = struct {
                 try @import("foreign_forward.zig").beginWire(self.host, session, destination, self.turn, target, verb, values);
                 return .{ .void = {} };
             }
+        }
+        if (capability_promise.pendingEnd(self.host, target) != null) {
+            // The forward waits on the promise, queued under this turn's
+            // session as its send would be, and the caller's answer is
+            // whatever the settled target replies.
+            try @import("foreign_forward.zig").beginWire(self.host, session, session, self.turn, target, verb, values);
+            return .{ .void = {} };
         }
         const routed = try self.host.routeTurnCapability(session, target, &.{});
         var prepared = try self.host.prepareValues(session, self.turn.arena, values);

@@ -75,7 +75,7 @@ const State = struct {
     fixed: std.heap.FixedBufferAllocator,
     state: union(enum) {
         starting,
-        pending: struct { id: u64, peer: engine.PeerHandle, observer: actors.Listener },
+        pending: struct { id: u64 },
         local: struct { producer: *@import("local_delivery.zig").Producer, prepared: ?value_mod.Value = null },
         ready: value_mod.Value,
         failed: struct { kind: action.VowFailure, text: FailureText },
@@ -109,7 +109,7 @@ const State = struct {
     fn runRelease(node: *host_mod.Host.DeferredRelease) void {
         const self: *State = @alignCast(@fieldParentPtr("release_node", node));
         switch (self.state) {
-            .pending => |pending| release.cancelObserved(self.host, pending.id, pending.observer),
+            .pending => |pending| release.cancelObserved(self.host, pending.id, self),
             .local => |local| {
                 const producer = local.producer;
                 std.debug.assert(producer.destination == .owning and producer.destination.owning == @as(*Call, @ptrCast(self)));
@@ -124,36 +124,31 @@ const State = struct {
         self.allocator.destroy(self);
     }
 
-    /// Delivery installs this before committing the operation that can settle.
-    fn observe(self: *State, session: *host_mod.HostSession, row: *settlement.VowRow) !void {
-        if (row.answer_release == .owned)
-            row.observer_release = try session.served.port.peer.reserveAnswerRelease();
-        const observer = self.listener();
-        row.inner = observer;
-        self.state = .{ .pending = .{ .id = row.id, .peer = session.peer_handle, .observer = observer } };
-    }
-
-    fn listener(self: *State) actors.Listener {
-        return .{ .ctx = self, .func = complete };
+    /// Delivery installs this before committing the operation that can
+    /// settle.
+    fn observe(self: *State, row: *settlement.VowRow) void {
+        row.inner = .{ .homed = .{ .ctx = self, .func = complete } };
+        self.state = .{ .pending = .{ .id = row.id } };
     }
 
     fn fail(self: *State, kind: action.VowFailure, reason: engine.Broken) void {
         self.state = .{ .failed = .{ .kind = kind, .text = FailureText.init(reason) } };
     }
 
-    fn complete(context: ?*anyopaque, resolution: actors.Resolution) void {
-        const self: *State = @ptrCast(@alignCast(context.?));
-        const pending = self.state.pending;
+    fn complete(context: *anyopaque, home: ?engine.PeerHandle, resolution: actors.Resolution) void {
+        const self: *State = @ptrCast(@alignCast(context));
+        const completion = @import("../vows/completion.zig");
         switch (resolution) {
             .fulfilled => |value| {
-                const session = self.host.sessions.get(pending.peer) orelse return self.fail(.closed, engine.Broken.unnamed("session closed"));
+                const session = (if (home) |peer| self.host.sessions.get(peer) else null) orelse
+                    return self.fail(.closed, engine.Broken.unnamed("session closed"));
                 const owned = self.ownWireReply(session, value) catch |err| {
                     self.fail(.broken, engine.Broken.unnamed(@errorName(err)));
                     return;
                 };
                 self.state = .{ .ready = owned };
             },
-            .broken => |reason| self.fail(@import("../vows/completion.zig").classifyFailure(self.host, pending.peer), reason),
+            .broken => |reason| self.fail(if (home) |peer| completion.classifyFailure(self.host, peer) else .closed, reason),
             .give => self.fail(.broken, engine.Broken.unnamed("UnsupportedValue")),
         }
     }
@@ -171,13 +166,14 @@ comptime {
 }
 
 /// Internal delivery seam. The supported operation exposes result/deinit only.
-pub fn observe(call: *Call, session: *host_mod.HostSession, row: *settlement.VowRow) !void {
+pub fn observe(call: *Call, row: *settlement.VowRow) void {
     const state: *State = @ptrCast(@alignCast(call));
-    try state.observe(session, row);
+    state.observe(row);
 }
 
-/// Admit one resolved local or foreign capability call with bounded owned
-/// reply storage. Unresolved promises need pipelining through the vow API.
+/// Admit one capability call with bounded owned reply storage. A call to a
+/// promise still pending queues on it, as a send does, and its reply is
+/// whatever the promise's target answers.
 /// The allocator owns both this operation and exactly `reply_bytes` of storage.
 pub fn callCapability(
     host: *host_mod.Host,

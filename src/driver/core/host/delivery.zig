@@ -8,6 +8,7 @@ const std = @import("std");
 
 const model = @import("model");
 const actors = @import("actors");
+const engine = @import("engine");
 
 const host_mod = @import("../host.zig");
 const pending_send = @import("../pending_send.zig");
@@ -122,6 +123,10 @@ pub fn queueSend(self: *Host, session: *HostSession, target: model.Reference, ms
     return sendWithProgress(self, session, target, msg, false);
 }
 
+/// A send whose arguments are already wire arguments on `session`. They hold
+/// no Host retain, so nothing can keep them for later: a target that is a
+/// promise still pending refuses `PromisePending` with no effect.
+/// `sendValues` owns its arguments and queues on that promise.
 pub fn sendCapability(
     self: *Host,
     session: *HostSession,
@@ -192,10 +197,19 @@ pub fn sendValuesAdmitted(self: *Host, session: *HostSession, target: capability
     return sendValuesWithProgress(self, session, target, verb, values, arena, false, null, admission);
 }
 
-/// Both recipients reserve answer-release custody before the actual send.
+/// Who hears one send's answer in process. The send reserves the answer
+/// release before it commits. The vow row owns the session the answer
+/// arrives on and hands it to the observer at the fire.
 pub const Observation = union(enum) {
     call: *@import("owned_call.zig").Call,
-    listener: actors.Listener,
+    forward: vow_settlement.Observer.Homed,
+
+    pub fn install(self: Observation, row: *vow_settlement.VowRow) void {
+        switch (self) {
+            .call => |owned| @import("owned_call.zig").observe(owned, row),
+            .forward => |observer| row.inner = .{ .homed = observer },
+        }
+    }
 };
 
 pub fn sendObservedValuesAdmitted(self: *Host, session: *HostSession, target: capability.Ref, verb: ?[]const u8, values: []const value_mod.Value, arena: std.mem.Allocator, observer: Observation, admission: WorkAdmission) !u64 {
@@ -214,9 +228,8 @@ fn sendValuesWithProgress(
     admission: WorkAdmission,
 ) !u64 {
     try admission.check(self);
-    if (try unsettledPromiseOf(self, target)) |promise_id| {
-        if (observer != null) return error.NotResolved;
-        const id = try capability_promise.queueSendValues(self, promise_id, session, verb, values);
+    if (capability_promise.pendingEnd(self, target)) |promise_id| {
+        const id = try capability_promise.queueSendValues(self, promise_id, session, verb, values, observer);
         if (drive_now) host_pump.finishCommittedWork(self, session);
         return id;
     }
@@ -233,16 +246,6 @@ fn sendValuesWithProgress(
     }, drive_now, &prepared, observer);
     _ = prepared.commit();
     return id;
-}
-
-/// The unsettled promise `target` stands for, when a send to it queues on
-/// the promise instead of routing to an exporter. A settled promise and a
-/// direct target route.
-fn unsettledPromiseOf(self: *Host, target: capability.Ref) !?capability.PromiseId {
-    const resolved = try self.capabilities.liveTarget(target);
-    if (resolved != .deferred) return null;
-    const promise = self.capability_promises.get(resolved.deferred) orelse return error.UnknownCapability;
-    return if (promise.state.isPending()) resolved.deferred else null;
 }
 
 /// A far send of values that carry no capability leaves as freight: the
@@ -302,14 +305,11 @@ fn commitRoutedSend(
     };
     var reservation = try vows.reserveVow(self, routed.session, location, .plain, answer_release);
     defer reservation.deinit();
-    if (observer) |recipient| switch (recipient) {
-        .call => |owned| try @import("owned_call.zig").observe(owned, routed.session, reservation.getRow()),
-        .listener => |listener| {
-            if (answer_release == .owned)
-                reservation.getRow().observer_release = try routed.session.served.port.peer.reserveAnswerRelease();
-            reservation.getRow().inner = listener;
-        },
-    };
+    if (observer) |recipient| {
+        if (answer_release == .owned)
+            reservation.getRow().observer_release = try routed.session.served.port.peer.reserveAnswerRelease();
+        recipient.install(reservation.getRow());
+    }
     const vow = if (staging) |prepared|
         try lower.servedSendWithStaging(self, routed.session, routed.target, .{ .verb = delivery.verb, .args = prepared.values }, prepared)
     else
@@ -330,6 +330,7 @@ pub fn tell(self: *Host, session: *HostSession, target: model.Reference, msg: ac
     return commitRoutedTell(self, routed, msg.delivery());
 }
 
+/// The tell of `sendCapability`, with the same refusal. `tellValues` queues.
 pub fn tellCapability(self: *Host, session: *HostSession, target: capability.Ref, msg: actors.Message) !void {
     try self.admitApplicationOperation();
     const routed = try routing.routeCapability(self, session, target, .any_target);
@@ -351,7 +352,7 @@ pub fn tellValues(
 
 pub fn tellValuesAdmitted(self: *Host, session: *HostSession, target: capability.Ref, verb: ?[]const u8, values: []const value_mod.Value, arena: std.mem.Allocator, admission: WorkAdmission) !void {
     try admission.check(self);
-    if (try unsettledPromiseOf(self, target)) |promise_id| {
+    if (capability_promise.pendingEnd(self, target)) |promise_id| {
         try capability_promise.queueTellValues(self, promise_id, session, verb, values);
         host_pump.finishCommittedWork(self, session);
         return;

@@ -22,7 +22,7 @@ pub const Enliven = struct {
         starting,
         dialing: *@import("../enliven.zig").ParkedEnliven,
         lookup: u64,
-        fetching: struct { id: u64, peer: engine.PeerHandle, provenance: host_mod.PeerProvenance, observer: actors.Listener },
+        fetching: struct { id: u64, peer: engine.PeerHandle, provenance: host_mod.PeerProvenance },
         ready: struct { capability: capability.Ref, provenance: host_mod.PeerProvenance, peer: ?engine.PeerHandle = null },
         failed: struct { kind: action.VowFailure, text: FailureText, zig_dial_error: ?anyerror },
         taken,
@@ -99,7 +99,7 @@ pub const Enliven = struct {
                 lookup.cancel(lookup.context, .{ .origin = .{ .local = id } });
             },
             .dialing => |parked| @import("../enliven.zig").cancelParkedObservation(self.host, self, parked),
-            .fetching => |fetching| release.cancelObserved(self.host, fetching.id, fetching.observer),
+            .fetching => |fetching| release.cancelObserved(self.host, fetching.id, self),
             .ready => |ready| self.host.releaseCapabilityTerminalNested(ready.capability, null),
             .failed, .taken => {},
             .starting => unreachable,
@@ -185,12 +185,10 @@ pub const Recipient = union(enum) {
         if (self == .action) return;
         if (row.answer_release == .owned)
             row.observer_release = try session.served.port.peer.reserveAnswerRelease();
-        // A pending dial can resume in another Zig archive's code image.
-        // Retain the installed listener rather than reconstructing its address
-        // in the archive that later destroys this operation.
-        const observer = self.observed.listener();
-        row.inner = observer;
-        self.observed.state = .{ .fetching = .{ .id = row.id, .peer = session.peer_handle, .provenance = provenance, .observer = observer } };
+        // A cancel proves custody by this operation's address, which is the
+        // same in every Zig archive's code image.
+        row.inner = .{ .listener = self.observed.listener() };
+        self.observed.state = .{ .fetching = .{ .id = row.id, .peer = session.peer_handle, .provenance = provenance } };
         std.debug.assert(self.observed.host == host);
     }
 

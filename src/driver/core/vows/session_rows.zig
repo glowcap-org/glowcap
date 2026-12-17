@@ -88,9 +88,12 @@ pub fn publish(row: *VowRow, home: ?*HostSession) void {
 
 /// Move the producer of a published deferred send.
 pub fn moveProducer(row: *VowRow, home: *HostSession) void {
-    std.debug.assert(row.role == .session);
     unlink(row, .owned);
-    row.role = .{ .session = home.peer_handle };
+    switch (row.role) {
+        .session => row.role = .{ .session = home.peer_handle },
+        .wire_forward => |*forward| forward.producer = home.peer_handle,
+        else => unreachable,
+    }
     link(&home.vow_rows, row, .owned);
 }
 

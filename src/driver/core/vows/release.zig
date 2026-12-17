@@ -59,16 +59,15 @@ fn cancelPendingWith(self: *Host, row: *VowRow, session: *HostSession, comptime 
 
 /// Retire an exact owned observer using its admission-reserved answer release.
 /// No callback survives this boundary and cancellation requires no allocation.
-/// The caller must possess the installed listener, not merely a public vow ID.
-pub fn cancelObserved(self: *Host, vow_id: u64, listener: actors.Listener) void {
+/// The caller must possess the installed observer, not merely a public vow ID.
+pub fn cancelObserved(self: *Host, vow_id: u64, observer: *anyopaque) void {
     self.assertOwner();
     const row = self.vows.get(vow_id) orelse unreachable;
-    std.debug.assert(!row.settled and row.inner != null);
-    std.debug.assert(row.inner.?.ctx == listener.ctx and row.inner.?.func == listener.func);
+    std.debug.assert(!row.settled and row.inner.context() == observer);
     if (row.watcher != null) {
         // A watching promise still needs the fire. The observer's release
         // reservation carries over to the row's own release there.
-        row.inner = null;
+        row.inner = .none;
         row.handle_released = true;
         return;
     }
@@ -105,7 +104,7 @@ pub fn release(self: *Host, vow_id: u64) !void {
     // A handle released while a promise watched the row is gone to the
     // application, so a second release finds nothing, as with a retired row.
     if (row.handle_released) return;
-    if (row.inner != null) return error.AlreadyListening;
+    if (row.inner != .none) return error.AlreadyListening;
     // A row settled by its fire has a completion queued for the drain, or
     // drained already. A row this release cancels has neither.
     const fired = row.settled;
@@ -232,6 +231,8 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
             continue;
         }
         settlement.cancelObserverRelease(row, session);
+        // An unsettled row here was never fired, so its observer still waits.
+        const waiting: settlement.Observer = if (row.settled) .none else row.inner;
         if (!row.settled) {
             cancelPendingTerminal(self, row, session);
         } else if (row.answer_release == .shared) {
@@ -241,6 +242,7 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
         // A producer's cancel ends its own state, never this row.
         std.debug.assert(session.vow_rows.owned == row);
         settlement.retireRow(self, row);
+        waiting.fire(peer_handle, .{ .broken = Broken.unnamed(reason) });
     }
 }
 
@@ -249,7 +251,8 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
 /// session stays open.
 fn retireWireAnswer(self: *Host, row: *VowRow, reason: []const u8) void {
     const producer = self.sessionForPeer(row.peer().?) orelse unreachable;
-    const listener = row.inner.?;
+    const observer = row.inner;
+    std.debug.assert(observer != .none);
     retireUnwatched(self, row, producer);
-    listener.func(listener.ctx, .{ .broken = Broken.unnamed(reason) });
+    observer.fire(producer.peer_handle, .{ .broken = Broken.unnamed(reason) });
 }
