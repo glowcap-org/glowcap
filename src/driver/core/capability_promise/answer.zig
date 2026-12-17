@@ -270,21 +270,15 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     const target_row = self.capability_promises.getPtr(target) orelse unreachable;
     std.debug.assert(target_row.state.isPending());
-    const moved = row.operations.items[row.operation_head..];
-    try target_row.operations.ensureUnusedCapacity(self.allocator, moved.len);
+    try target_row.operations.ensureUnusedCapacity(self.allocator, row.operations.items.len - row.operation_head);
     try target_row.projections.ensureUnusedCapacity(self.allocator, row.projections.items.len);
     const ref = try self.capabilities.retain(self.allocator, .{ .deferred = target });
     target_row.abandoned = false;
-    for (moved) |pending| {
-        if (pending.result_vow) |vow_id| operations.reown(self, vow_id, target);
-        target_row.operations.appendAssumeCapacity(pending);
-    }
+    operations.moveQueuedReserved(self, row, target);
     for (row.projections.items) |projection| {
         target_row.projections.appendAssumeCapacity(projection);
         promise_projection.enter(self, target, projection);
     }
-    row.operations.clearRetainingCapacity();
-    row.operation_head = 0;
     row.projections.clearRetainingCapacity();
     finished(self, &row.origin.answer);
     return capability_promise.completeFulfilled(self, id, .{ .ref = ref, .claimed_wire_retain = false });

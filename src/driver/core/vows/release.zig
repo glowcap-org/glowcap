@@ -69,6 +69,8 @@ pub fn cancelObserved(self: *Host, vow_id: u64, listener: actors.Listener) void 
         // A watching promise still needs the fire. The observer's release
         // reservation carries over to the row's own release there.
         row.inner = null;
+        // An unsettled row with this cancel is a queued promise operation.
+        if (row.pending_cancel == .fallible_no_answer) capability_promise.observerDetached(self, row);
         row.handle_released = true;
         return;
     }

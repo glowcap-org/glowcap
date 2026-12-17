@@ -54,6 +54,7 @@ pub const resolvedRef = promise_chain.resolvedRef;
 pub const queueSendValues = promise_operations.queueSendValues;
 pub const queueTellValues = promise_operations.queueTellValues;
 pub const queueListen = promise_operations.queueListen;
+pub const observerDetached = promise_operations.observerDetached;
 const dispatchQueuedOperations = promise_operations.dispatchQueuedOperations;
 const retireOperationTerminal = promise_operations.retireOperationTerminal;
 

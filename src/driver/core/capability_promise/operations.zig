@@ -19,6 +19,7 @@ const promise_values = @import("values.zig");
 const host_mod = @import("../host.zig");
 const PendingCancel = @import("../vows/settlement.zig").PendingCancel;
 const value_mod = @import("../value.zig");
+const vow_settlement = @import("../vows/settlement.zig");
 const vows = @import("../vows.zig");
 
 const Host = host_mod.Host;
@@ -86,8 +87,6 @@ fn queueMessage(
         .values = owned_values,
         .retained_capabilities = retained.items,
     };
-    // The vow's id reaches only this observer, so nothing else can watch or
-    // listen on the row, and cancelling the observer removes the operation.
     const observer_home = if (observer) |recipient|
         recipient.install(source, self.vows.get(result_vow.?) orelse unreachable)
     else
@@ -148,9 +147,39 @@ pub fn releaseRetainedCapabilities(self: *Host, pending: *Row.PendingOperation) 
 
 /// A queued operation moved to another promise row: its vow's cancel must
 /// find it there.
-pub fn reown(self: *Host, vow_id: u64, owner: capability.PromiseId) void {
+fn reown(self: *Host, vow_id: u64, owner: capability.PromiseId) void {
     const row = self.vows.get(vow_id) orelse return;
     row.pending_cancel.fallible_no_answer.owner = @backingInt(owner);
+}
+
+/// The observer of a queued operation's vow detached while the row lives
+/// on, so the operation forgets where that observer kept its session.
+pub fn observerDetached(self: *Host, vow_row: *const vow_settlement.VowRow) void {
+    const owner: capability.PromiseId = @fromBackingInt(@intCast(vow_row.pending_cancel.fallible_no_answer.owner));
+    const row = self.capability_promises.getPtr(owner) orelse return;
+    row.operations.items[operationForVow(row, vow_row.id)].observer_home = null;
+}
+
+/// Move every operation still queued on `from` to the pending promise
+/// `onward`, behind what that promise already holds. Each vow cancels
+/// against the new row. The source session admitted these under the first
+/// row's bound, and the move does not ask again, so a row can hold more than
+/// `queue_cap` until it settles.
+pub fn moveQueued(self: *Host, from: *Row, onward: capability.PromiseId) error{OutOfMemory}!void {
+    const to = self.capability_promises.getPtr(onward) orelse unreachable;
+    try to.operations.ensureUnusedCapacity(self.allocator, from.operations.items.len - from.operation_head);
+    moveQueuedReserved(self, from, onward);
+}
+
+/// `moveQueued` for a caller that reserved the room on `onward` first.
+pub fn moveQueuedReserved(self: *Host, from: *Row, onward: capability.PromiseId) void {
+    const to = self.capability_promises.getPtr(onward) orelse unreachable;
+    for (from.operations.items[from.operation_head..]) |pending| {
+        if (pending.result_vow) |vow_id| reown(self, vow_id, onward);
+        to.operations.appendAssumeCapacity(pending);
+    }
+    from.operations.clearRetainingCapacity();
+    from.operation_head = 0;
 }
 
 fn operationForVow(row: *const Row, vow_id: u64) usize {
@@ -227,14 +256,15 @@ pub fn releaseRetainedForSettle(self: *Host, pending: *Row.PendingOperation) hos
 /// the row is refetched after every operation instead of holding a pointer
 /// across code that may release this promise or rehash the Host tables.
 pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved: capability.Ref) !void {
+    // Settled to a promise that is still pending: the work waits there.
+    if (capability_promise.pendingEnd(self, resolved)) |onward| {
+        const row = self.capability_promises.getPtr(id) orelse return;
+        return moveQueued(self, row, onward);
+    }
     while (true) {
         const current = self.capability_promises.getPtr(id) orelse return;
         if (current.operation_head >= current.operations.items.len) return;
         const pending = &current.operations.items[current.operation_head];
-        if (pending.stage == .queued) if (capability_promise.pendingEnd(self, resolved)) |onward| {
-            try moveQueued(self, current, onward);
-            continue;
-        };
         if (pending.stage == .queued) switch (dispatchQueued(self, current, pending, resolved) catch |err| {
             if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a
@@ -253,22 +283,6 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         pending.deinit();
         current.operation_head += 1;
     }
-}
-
-/// The promise settled to another promise that is still pending, so the
-/// operation at the head waits there, behind what that promise already
-/// holds. Its vow cancels against the new row. The source session admitted
-/// the operation under the first row's bound, and the move does not ask
-/// again, so a row can hold more than `queue_cap` until it settles.
-fn moveQueued(self: *Host, from: *Row, onward: capability.PromiseId) error{OutOfMemory}!void {
-    const to = self.capability_promises.getPtr(onward) orelse unreachable;
-    try to.operations.ensureUnusedCapacity(self.allocator, 1);
-    const pending = from.operations.items[from.operation_head];
-    if (pending.result_vow) |vow_id| if (self.vows.get(vow_id)) |vow_row| {
-        vow_row.pending_cancel.fallible_no_answer.owner = @backingInt(onward);
-    };
-    to.operations.appendAssumeCapacity(pending);
-    from.operation_head += 1;
 }
 
 /// A queued operation either went out on the capability's home session and

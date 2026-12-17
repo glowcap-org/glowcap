@@ -258,3 +258,54 @@ test "core host pending target: a waiting call reads its answer on the session t
     const answer = call.result().ready.capability;
     try std.testing.expectEqual(far.a, (try f.host.capabilitySession(answer)).?);
 }
+
+test "core host pending target: closing the promise's session fails what waits on it" {
+    var f: Fixture = undefined;
+    try f.init(0x7a, "127.0.0.1:7936");
+    defer f.deinit();
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    defer f.host.releaseCapabilityTerminal(promise, null);
+    var refused: ?anyerror = null;
+    const forwarder = try spawn(&f.host, Forwarder, .{ .target = promise, .refused = &refused });
+    defer f.host.releaseCapabilityTerminal(forwarder, null);
+
+    const call = try f.host.callCapability(a, f.pair.a, promise, "call", &.{}, 512);
+    defer call.deinit();
+    const forwarded = try f.host.callLocalCapability(a, forwarder, "go", &.{}, 512);
+    defer forwarded.deinit();
+    try f.pump();
+    try std.testing.expect(call.result() == .pending and forwarded.result() == .pending);
+
+    try f.host.releaseSession(f.pair.a);
+    try f.host.vat.drive();
+    try std.testing.expect(call.result() == .failed);
+    try std.testing.expect(forwarded.result() == .failed);
+    try f.expectLog(&.{});
+}
+
+test "core host pending target: a released call leaves nothing for a later move to write" {
+    var f: Fixture = undefined;
+    try f.init(0x7c, "127.0.0.1:7937");
+    defer f.deinit();
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    defer f.host.releaseCapabilityTerminal(promise, null);
+
+    const call = try f.host.callCapability(a, f.pair.a, promise, "watched call", &.{}, 512);
+    // Another holder of the vow's id keeps its row alive past the call.
+    var observed: ?u64 = null;
+    var rows = f.host.vows.iterator();
+    while (rows.next()) |entry| if (entry.value_ptr.*.inner != null) {
+        observed = entry.key_ptr.*;
+    };
+    const watching = try f.host.vowCapability(observed.?);
+    defer f.host.releaseCapabilityTerminal(watching, null);
+    call.deinit();
+    const row = f.host.capability_promises.get(f.host.capabilities.resolve(promise).?.deferred).?;
+    try std.testing.expectEqual(@as(usize, 1), row.operations.items.len - row.operation_head);
+    try std.testing.expect(row.operations.items[row.operation_head].observer_home == null);
+
+    try f.settle(resolver, f.target);
+    try f.expectLog(&.{"watched call"});
+}

@@ -200,7 +200,8 @@ pub fn sendValuesAdmitted(self: *Host, session: *HostSession, target: capability
 /// Who hears one send's answer in process. The send reserves the answer
 /// release before it commits. An answer is read against the session it
 /// arrives on, and a send queued on a promise learns that session only when
-/// the promise settles, so each observer names where it keeps it.
+/// the promise settles, so each observer names where it keeps it. The queued
+/// operation holds that place until the observer detaches.
 pub const Observation = union(enum) {
     call: *@import("owned_call.zig").Call,
     forward: Forward,
@@ -208,17 +209,16 @@ pub const Observation = union(enum) {
     pub const Forward = struct { listener: actors.Listener, home: *engine.PeerHandle };
 
     /// Install the observer on `row`, whose answer arrives on `session`.
-    /// Returns the field holding that session, which a queued send's
-    /// dispatch rewrites.
+    /// Returns where the observer keeps that session.
     pub fn install(self: Observation, session: *HostSession, row: *vow_settlement.VowRow) *engine.PeerHandle {
-        switch (self) {
-            .call => |owned| return @import("owned_call.zig").observe(owned, session, row),
-            .forward => |forward| {
+        return switch (self) {
+            .call => |owned| @import("owned_call.zig").observe(owned, session, row),
+            .forward => |forward| home: {
                 row.inner = forward.listener;
                 forward.home.* = session.peer_handle;
-                return forward.home;
+                break :home forward.home;
             },
-        }
+        };
     }
 };
 
