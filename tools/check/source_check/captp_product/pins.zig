@@ -19,14 +19,19 @@ const expectFileContains = text_match.expectFileContains;
 /// adopts its connections. Never to a session, a codec, a policy table, or an
 /// application driver that merely knows who it meant to reach.
 ///
-/// `demandPartnerDurableKey` is unpoliced: naming the
+/// `engine.Peer.bindVerifiedSealedChannel` says the same of a sealed channel,
+/// whose completed handshake proved both halves of a sealed name (ADR-0082).
+/// Only the Host's handshake step holds that fact.
+///
+/// `demandPartnerName` and `demandSealedPartner` are unpoliced: naming the
 /// identity you dialed is any dialer's to do, and separating it from channel
 /// proof is the point of the split.
 ///
 /// The verbs are the whole story only while nothing reaches the state
 /// behind them, so the last row is containment rather than a call ban: the
-/// field name `durable_pin` may appear only in the aggregate that declares it
-/// and the identity owner that implements its verbs. That covers a field
+/// field names `durable_pin` and `sealed_name` may appear only in the
+/// aggregate that declares them and the identity owner that implements their
+/// verbs. That covers a field
 /// write, a flag write inside the pin, and a read that would let a caller
 /// re-derive a verdict of its own, which the
 /// previous spelling, a ban on one assignment form, did not: the pin's fields
@@ -98,12 +103,32 @@ pub fn checkDurablePinWriters(
                 "src/driver/host_runtime/opens.zig",
                 "src/driver/host_runtime/resident_pump.zig",
                 "src/driver/core/host/session.zig",
-                "src/driver/core/host/session/ingress.zig",
                 "src/c_abi/host/session.zig",
                 "test/support/transport/webrtc.zig",
             },
             .standing = "it realized the connection, or it carries the testimony of an embedder that did",
             .foreign = .{ .entry = "glowcap_host_session_bind_verified_channel_key" },
+        },
+        .{
+            .call = ".bindVerifiedSealedChannel(",
+            .declaration = "pub fn bindVerifiedSealedChannel(",
+            .declared_in = "src/ocapn/engine/peer/identity.zig",
+            .speakers = &.{
+                "src/driver/core/host/session/ingress.zig",
+            },
+            .standing = "it ran the sealed handshake that checked both signatures of the name",
+            .foreign = .{ .none_because = "only glowcap's own sealed handshake proves a fingerprint; a foreign realizer names an Ed25519 key alone (ADR-0082)" },
+        },
+        .{
+            .call = "sealed_name",
+            .declaration = "sealed_name: ?*const",
+            .declared_in = "src/ocapn/engine/mod.zig",
+            .speakers = &.{
+                "src/ocapn/engine/mod.zig",
+                "src/ocapn/engine/peer/identity.zig",
+            },
+            .standing = "the aggregate declares the pointer and the identity module owns all its verbs, so no other writer can lend a session a fingerprint",
+            .foreign = .{ .none_because = "it is the state the sealed verbs write, not a fact anyone states; C reads the verdict through glowcap_host_session_partner_identity" },
         },
         .{
             .call = "durable_pin",

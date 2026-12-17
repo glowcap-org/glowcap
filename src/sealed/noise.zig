@@ -14,8 +14,8 @@
 //! answerer's ciphertext in message two, each sealed under the handshake
 //! cipher. The shared secret is mixed into the chaining key between `ee` and
 //! `se`, so the transport keys need X25519 and ML-KEM-1024 broken together.
-//! The messages are 1,632, 1,728, and 160 bytes before their payloads, where
-//! the sealed channel's identity proofs ride in the last two.
+//! The messages are 1,632, 1,632, and 64 bytes before their payloads, and
+//! the sealed channel's identity proofs are the payloads of the last two.
 //!
 //! Like the rest of `foundation`, it is pure math: no allocation, no I/O, no
 //! entropy. An ephemeral key is built from a 32-byte seed the caller supplies,

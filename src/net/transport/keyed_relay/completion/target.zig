@@ -17,6 +17,7 @@ const transport_name = model.transport.keyed_relay;
 pub const LoopConnectTarget = union(enum) {
     tcp: std.Io.net.IpAddress,
     keyed_relay: struct {
+        /// The rendezvous id: the hex of the answering Host's Ed25519 key.
         designator: []const u8,
         relay: ?route.RelayUrl,
     },
@@ -27,14 +28,30 @@ pub const LoopConnectTarget = union(enum) {
 /// may select a different relay for one dial.
 pub const DialResolver = struct {
     pub fn resolve(locator: model.PeerLocator) tcp.Error!LoopConnectTarget {
-        if (std.mem.eql(u8, locator.transport, transport_name)) {
-            if (crypto.PeerKey.fromDesignator(locator.designator) == null)
-                return error.InvalidAddress;
+        if (relayProfile(locator.transport)) |profile| {
             return .{ .keyed_relay = .{
-                .designator = locator.designator,
+                .designator = rendezvousId(profile, locator.designator) orelse return error.InvalidAddress,
                 .relay = route.relayHint(locator.hints) catch return error.InvalidAddress,
             } };
         }
         return .{ .tcp = try tcp.DialResolver.resolve(locator) };
     }
 };
+
+/// The profile of a transport a relay carries, or null for any other.
+pub fn relayProfile(transport: []const u8) ?model.transport.Metadata {
+    const known = model.transport.parseKnown(transport) orelse return null;
+    return switch (known) {
+        .keyed_relay, .noise_relay => known.metadata(),
+        else => null,
+    };
+}
+
+/// The id a relay routes `designator` by, or null when it is not the durable
+/// name `profile` takes. A listener registers its Ed25519 key's hex and a
+/// dialer asks for the same, so the id is the name's first 64 characters and
+/// a relay learns nothing of a sealed name's fingerprint (ADR-0082).
+pub fn rendezvousId(profile: model.transport.Metadata, designator: []const u8) ?[]const u8 {
+    if (profile.durableName(designator) == null) return null;
+    return designator[0..crypto.PeerKey.designator_len];
+}

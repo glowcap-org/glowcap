@@ -125,7 +125,9 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     self.turn_receipts.deinit(self.allocator);
     self.hellos.deinit(self.allocator);
     self.partner_by_side.deinit(self.allocator);
-    self.peer_by_durable.deinit(self.allocator);
+    self.durable_peers.deinit(self.allocator);
+    // Every session is freed above, so no handshake still borrows the keys.
+    if (self.sealed_identity) |identity| identity.destroy(self.allocator);
     self.dial_targets.deinit(self.allocator);
     // Every key is this Host's copy: `defineTransports` refuses a known name
     // before it dupes, so the map never holds a static symbol.

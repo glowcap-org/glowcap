@@ -69,8 +69,8 @@ const Scene = struct {
     fn expectUnindexedProof(self: *Scene) !void {
         const dialed = self.pair.a;
         try std.testing.expect(dialed.sessionOpen());
-        try std.testing.expect(dialed.served.port.peer.provesDurableKey(&self.server_key));
-        try std.testing.expect(self.client.authenticatedSessionForKey(crypto.PeerKey.fromDesignator(&self.server_key).?) == null);
+        try std.testing.expect(dialed.served.port.peer.provesDurableName(crypto.DurableName.fromDesignator(&self.server_key).?));
+        try std.testing.expect(self.client.authenticatedSessionFor(crypto.PeerKey.fromDesignator(&self.server_key).?.name()) == null);
     }
 
     /// The decision selects the dialed session, and its fetch settles over it

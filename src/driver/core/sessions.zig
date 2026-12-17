@@ -102,7 +102,7 @@ fn openDialedDefaulted(self: *Host, source: PeerSource, locator: model.PeerLocat
 /// `openDialedLocator` over a peer the embedder owns and pins at a stable
 /// address. The wiring is identical (crossed-hellos outbound registration, the
 /// initiator hello carrying the Node-owned acceptable location, and the key-scheme
-/// dial's demand on the partner, `engine.Peer.demandPartnerDurableKey`) except for
+/// dial's demand on the partner, `engine.Peer.demandPartnerName`) except for
 /// ownership.
 /// The node routes through the adopted peer but never frees it: the
 /// embedder frees the peer itself, only after `releaseSession`. This is the
@@ -155,8 +155,8 @@ fn openDialedCommitted(
     // The dial's own admission before anything is minted, so a refusal here
     // has nothing to unwind.
     const admission = try dial_plan.admitDial(try self.transportProfile(transport), partner_designator);
-    const demanded_partner_key = if (pending) |view| view.demanded_partner_key else null;
-    try refuseDuplicateDialForDemand(self, transport, partner_designator, demanded_partner_key);
+    const demanded_partner = if (pending) |view| view.demanded_partner else null;
+    try refuseDuplicateDialForDemand(self, transport, partner_designator, demanded_partner);
     // The designator is borrowed all the way to `mintShell`, which dupes it
     // into the shell. One owner from birth: `freeSessionShell` is the only
     // free, so a refusal below can unwind the mint without this frame
@@ -173,10 +173,10 @@ fn openDialedCommitted(
     }
     // The dial's own demand, before the hello. The shared open tail's
     // `errdefer failOpen` covers hello failures.
-    if (admission.demanded_key) |expected|
-        session.served.port.peer.demandPartnerDurableKey(expected);
-    if (demanded_partner_key) |key|
-        session.served.port.peer.demandPartnerDurableKey(key);
+    if (admission.demanded) |expected|
+        session.served.port.peer.demandPartnerName(expected);
+    if (demanded_partner) |name|
+        session.served.port.peer.demandPartnerName(name);
 
     return helloAndEnroll(self, session, advertised, pending);
 }
@@ -227,34 +227,32 @@ fn openAccepted(self: *Host, source: PeerSource, transport: []const u8) !*HostSe
 }
 
 /// Box the sealed byte channel onto a freshly minted shell (ADR-0041): derive
-/// the ephemeral seed from this session's unique signing seed under a separate
-/// KDF domain, borrow the host's durable key while the channel derives and
-/// signs its identity proof, and start the role's half. The dialing side reads
-/// the responder key off the shell's own
-/// dialed designator and turns it into the same demand a key-scheme dial
-/// makes, so the chokepoint weighs the partner's claim against what was
-/// dialed. The caller unwinds a refusal with `failOpen`. The shell frees the
-/// channel in `freeSessionShell`.
+/// the handshake's seeds from this session's unique signing seed, each under
+/// its own KDF domain, lend the Host's sealed identity to the handshake, and
+/// start the role's half. The dialing side reads the responder's name off the
+/// shell's own dialed designator, and the Peer borrows that name from the
+/// channel as its sealed demand, so the chokepoint weighs the partner's claim
+/// against what was dialed. The caller unwinds a refusal with `failOpen`. The
+/// shell frees the channel in `freeSessionShell`.
 fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiator, responder }) !void {
-    var ephemeral_seed = secrets.noiseEphemeralSeed(session.session_seed);
-    defer std.crypto.secureZero(u8, &ephemeral_seed);
-    var kem_seed = secrets.noiseKemSeed(session.session_seed);
-    defer std.crypto.secureZero(u8, &kem_seed);
-    var identity = self.node.secretKey();
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&identity));
+    var seeds: sealed.Seeds = .{
+        .ephemeral = secrets.noiseEphemeralSeed(session.session_seed),
+        .kem = secrets.noiseKemSeed(session.session_seed),
+        .proof = secrets.noiseProofSeed(session.session_seed),
+    };
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&seeds));
+    const identity = try secrets.sealedIdentity(self);
     const channel = try self.allocator.create(sealed.SealedChannel);
     errdefer self.allocator.destroy(channel);
     channel.* = switch (role) {
         .initiator => blk: {
-            const remote = crypto.PeerKey.fromDesignator(session.role.dialed) orelse
+            const remote = crypto.HybridPeerKey.fromDesignator(session.role.dialed) orelse
                 return error.InvalidAddress;
-            session.served.port.peer.demandPartnerDurableKey(remote);
             break :blk sealed.SealedChannel.initInitiator(
                 self.allocator,
-                &identity,
+                identity,
                 remote,
-                ephemeral_seed,
-                kem_seed,
+                seeds,
                 session.transport,
             ) catch |err| switch (err) {
                 // A designator whose key is degenerate for Diffie-Hellman
@@ -266,9 +264,8 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
         },
         .responder => sealed.SealedChannel.initResponder(
             self.allocator,
-            &identity,
-            ephemeral_seed,
-            kem_seed,
+            identity,
+            seeds,
             session.transport,
         ) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -276,6 +273,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
         },
     };
     session.sealed = channel;
+    if (role == .initiator) session.served.port.peer.demandSealedPartner(channel.remoteName().?);
 }
 
 // ── Session directories (`sessions/directory.zig`) ──────────────────────────
@@ -291,7 +289,6 @@ pub const indexPartnerKey = directory.indexPartnerKey;
 pub const unindexSession = directory.unindexSession;
 pub const liveIndexedSession = directory.liveIndexedSession;
 pub const dialedSessionFor = directory.dialedSessionFor;
-const durablePeerKeyFor = directory.durablePeerKeyFor;
 const target = directory.target;
 pub const nextSessionSeed = secrets.nextSessionSeed;
 const wireHashSalt = secrets.wireHashSalt;
@@ -303,13 +300,25 @@ pub fn resolveSessionSecret(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?c
     return session.sessionSecret();
 }
 
-/// Refuse a durable identity this host does not own. The caller first decides
-/// from the transport scheme that the designator is a key. Byte shape alone
-/// carries no such authority.
-pub fn refuseUnheldIdentity(self: *const Host, designator: []const u8) error{UnheldIdentity}!void {
-    const claimed = crypto.PeerKey.fromDesignator(designator) orelse return error.UnheldIdentity;
-    const held = self.node.publicKey();
-    if (!std.mem.eql(u8, claimed.asBytes(), held.asBytes())) return error.UnheldIdentity;
+/// Refuse a durable identity this host does not own. `profile` is a key
+/// transport's, and it decides the name's form. Byte shape alone carries no
+/// such authority.
+pub fn refuseUnheldIdentity(
+    self: *Host,
+    profile: model.transport.Metadata,
+    designator: []const u8,
+) (std.mem.Allocator.Error || error{UnheldIdentity})!void {
+    const claimed = profile.durableName(designator) orelse return error.UnheldIdentity;
+    if (!try ownsDurableName(self, claimed)) return error.UnheldIdentity;
+}
+
+/// Whether `name` is this Host's own. A name with a fingerprint is held to
+/// the Host's full sealed name (ADR-0082), which makes the sealed identity
+/// the first time one is asked about.
+pub fn ownsDurableName(self: *Host, name: crypto.DurableName) std.mem.Allocator.Error!bool {
+    if (!name.ed25519.eql(self.node.publicKey())) return false;
+    if (name.ml_dsa_fingerprint == null) return true;
+    return (try secrets.sealedIdentity(self)).key.name().eql(name);
 }
 
 fn requireAcceptableLocator(self: *const Host) HostError!model.PeerLocator {
@@ -518,11 +527,11 @@ pub fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle
     return session;
 }
 
-fn resolveTransportDesignator(ctx: ?*anyopaque, transport: []const u8) ?model.transport.DesignatorScheme {
+fn resolveTransportProfile(ctx: ?*anyopaque, transport: []const u8) ?model.transport.Metadata {
     const self: *Host = @ptrCast(@alignCast(ctx.?));
-    // tolerant: a transport the Host does not speak has no designator
-    // scheme, which the engine reads as an unverifiable claim.
-    return self.designatorScheme(transport) catch null;
+    // tolerant: a transport the Host does not speak has no profile, which
+    // the engine reads as an unverifiable claim.
+    return self.transportProfile(transport) catch null;
 }
 
 fn resolveSessionTransport(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?[]const u8 {
@@ -532,7 +541,7 @@ fn resolveSessionTransport(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?[]
 }
 
 const transport_resolver_vtable: engine.Node.TransportResolver.VTable = .{
-    .designator_scheme = resolveTransportDesignator,
+    .profile = resolveTransportProfile,
     .session_transport = resolveSessionTransport,
 };
 
@@ -587,6 +596,8 @@ pub const spawnHosted = publication.spawnHosted;
 /// their shared block.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     finishSessionOpen(self, session);
+    // The Peer can outlive this shell, and the name it borrowed cannot.
+    if (session.sealed != null) session.served.port.peer.releaseSealedName();
     host_close.removeSessionCloseTiming(self, session.peer_handle);
     // The export range is not given back here: `engine.Node.removePeer`
     // reclaims it from the peer that held it, so the draw and the return

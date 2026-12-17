@@ -122,7 +122,7 @@ so none exercises a relay with a public certificate.
 >         .tls_owner = tls,
 >     } };
 >     var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
->     const peer_key = "<64 lowercase hex characters from the server>";
+>     const peer_key = "<128 lowercase hex characters from the server>";
 >     const partner = glowcap.net.relay.noise.locator(peer_key, relay_url, &hint_storage);
 >     const session = try glowcap.driver.connect(
 >         allocator,
@@ -139,7 +139,7 @@ so none exercises a relay with a public certificate.
 > import { noise, provider } from "@glowcap/relay";
 >
 > // Noise_XK seals the session end to end; the relay forwards ciphertext.
-> const peerKey = "<64 lowercase hex characters from the server>";
+> const peerKey = "<128 lowercase hex characters from the server>";
 > const relayUrl = "wss://relay.example/relay";
 > const partner = noise.locator(peerKey, relayUrl);
 >
@@ -158,14 +158,14 @@ so none exercises a relay with a public certificate.
 > 	connectors: [connector()],
 > });
 > await using runtime = web.runtime;
-> const partner = noise.locator("<64 lowercase hex characters>", relayUrl);
+> const partner = noise.locator("<128 lowercase hex characters>", relayUrl);
 > ```
 > **Python**
 > ```python
 > from glowcap import Runtime, relay
 >
 > # Noise_XK seals the CapTP stream end to end through the relay.
-> peer_key = "<64 lowercase hex characters from the server>"
+> peer_key = "<128 lowercase hex characters from the server>"
 > relay_url = "wss://relay.example/relay"
 > partner = relay.noise.locator(peer_key, relay_url)
 >
@@ -176,7 +176,7 @@ so none exercises a relay with a public certificate.
 > use glowcap::{relay, Argument, ConnectOptions, PendingWork, Runtime, RuntimeConfig};
 >
 > // Noise_XK seals the CapTP stream end to end through the relay.
-> let peer_key = "<64 lowercase hex characters from the server>";
+> let peer_key = "<128 lowercase hex characters from the server>";
 > let relay_url = "wss://relay.example/relay";
 > let partner = relay::noise::locator(peer_key, relay_url);
 > let runtime = Runtime::open(RuntimeConfig::providers([relay::provider(
@@ -189,7 +189,7 @@ so none exercises a relay with a public certificate.
 > (require glowcap/glowcap glowcap/glowcap-relay)
 >
 > ;; Noise_XK seals the CapTP stream end to end through the relay.
-> (define peer-key "<64 lowercase hex characters from the server>")
+> (define peer-key "<128 lowercase hex characters from the server>")
 > (define relay-url "wss://relay.example/relay")
 > (define partner (noise-relay-locator peer-key relay-url))
 > (define runtime

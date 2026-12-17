@@ -136,8 +136,8 @@ const id_identity_len = "ocapn://".len + crypto.PeerKey.designator_len + ".id".l
 /// The canonical identity URI of a key-designated locator, written into
 /// `buf`, or null when the designator is not a peer key.
 fn idIdentity(designator: []const u8, buf: *[id_identity_len]u8) ?[]const u8 {
-    const key = crypto.PeerKey.fromDesignator(designator) orelse return null;
-    const key_designator = key.toDesignator();
+    const name = model.transport.Known.id.metadata().durableName(designator) orelse return null;
+    const key_designator = name.ed25519.toDesignator();
     // Written through the one URI writer, because the exporter cache's
     // keys are written the same way: byte equality of the lookup depends
     // on both sides sharing that single shape owner. The buffer is sized

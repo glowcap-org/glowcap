@@ -20,7 +20,7 @@ advertised peer key in the client below.
 import { Runtime } from "@glowcap/runtime";
 import { noise, provider } from "@glowcap/tcp";
 
-const peerKey = "<64 lowercase hex characters from the server>";
+const peerKey = "<128 lowercase hex characters from the server>";
 await using runtime = await Runtime.open({ providers: [provider()] });
 await using session = await runtime.connect(
 	noise.locator(peerKey, "127.0.0.1", 9099),

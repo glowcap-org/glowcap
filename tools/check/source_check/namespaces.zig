@@ -151,12 +151,6 @@ const registered = [_]Table{
     },
     .{
         .file = "driver/core/host.zig",
-        .name = "peer_by_durable",
-        .owner = "Durable peer identities a partner *proved* to this host (ADR-0028). Only an authenticated designator is indexed, so an unproved claim cannot occupy dial availability, and the bytes are the session's own arena-held designator. Deliberately not partner_by_side, which names a session incarnation by the key that signed it.",
-        .epoch = "Written when the partner's handshake half arrives and never rewritten; the row clears on unindex, condemn, and release, and removal is identity-checked so a released session cannot evict a newer session's row for the same peer.",
-    },
-    .{
-        .file = "driver/core/host.zig",
         .name = "publications",
         .owner = "Application-installed bootstrap aliases in one Host; only that Host's projection seam resolves them for its session Ports.",
         .epoch = "Replacement intentionally changes discovery in place and Host teardown removes the row. Issued capabilities and deposited gifts retain Vat targets instead of this mutable name.",

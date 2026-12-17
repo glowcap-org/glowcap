@@ -61,6 +61,25 @@ const kitchen_boxed_items = behaviors.kitchen_boxed_items;
 const KitchenCtx = behaviors.KitchenCtx;
 const kitchenBehavior = behaviors.kitchenBehavior;
 
+test "libglowcap_host: the sealed designator from a seed is the name that seed's Host holds on a sealed transport (ADR-0082)" {
+    const seed: [32]u8 = @splat(0x3c);
+    var sealed_name: [128]u8 = undefined;
+    try expectOk(cd.glowcap_host_sealed_designator_from_seed(&seed, seed.len, &sealed_name, sealed_name.len));
+    var key: [64]u8 = undefined;
+    try expectOk(cd.glowcap_host_designator_from_seed(&seed, seed.len, &key, key.len));
+    try std.testing.expectEqualStrings(&key, sealed_name[0..64]);
+
+    var host = @import("../../support/core_host.zig").init(std.testing.allocator, seed, glowcap.driver.core.Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+    var held: [glowcap.crypto.DurableName.max_designator_len]u8 = undefined;
+    const noise_profile = try host.transportProfile(model.transport.noise_tcp);
+    try std.testing.expectEqualStrings((try host.ownDurableName(noise_profile)).writeDesignator(&held), &sealed_name);
+
+    var short: [127]u8 = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_sealed_designator_from_seed(&seed, seed.len, &short, short.len));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_sealed_designator_from_seed(&seed, seed.len - 1, &sealed_name, sealed_name.len));
+}
+
 test "libglowcap_host: two byte-fed hosts open a keyed session through the C surface (ADR-0022)" {
     var context: ?*c.GlowcapContext = null;
     try expectOk(c.glowcap_context_new(&context));

@@ -503,7 +503,7 @@ pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
         ) !model.PeerLocator {
             return switch (try backend.listenerAddress(fd)) {
@@ -527,7 +527,7 @@ pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
             candidate: model.PeerLocator,
         ) !model.PeerLocator {

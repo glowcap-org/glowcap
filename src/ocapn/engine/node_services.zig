@@ -227,7 +227,7 @@ pub const NodeServices = struct {
         Internal.commitProxyPromiseShortening(self.node, self.peer_handle, source, target, target_listener, converges);
     }
 
-    pub fn designatorScheme(self: NodeServices, transport: []const u8) ?model.transport.DesignatorScheme {
-        return Internal.designatorScheme(self.node, transport);
+    pub fn transportProfile(self: NodeServices, transport: []const u8) ?model.transport.Metadata {
+        return Internal.transportProfile(self.node, transport);
     }
 };

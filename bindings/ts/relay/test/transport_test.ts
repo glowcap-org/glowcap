@@ -6,6 +6,8 @@ import { dialUrl, keyed, noise, routeFromLocator } from "../route.ts";
 import { assert, rejects } from "../../test/assert.ts";
 
 const DESIGNATOR = "ab".repeat(32);
+// A sealed name: the key designator, then an ML-DSA-87 key fingerprint.
+const SEALED_DESIGNATOR = DESIGNATOR + "cd".repeat(32);
 
 interface RouteCorpus {
 	readonly designator: string;
@@ -24,7 +26,7 @@ Deno.test("managed relay connector advertises clear and Noise profiles", () => {
 Deno.test("relay locators admit bounded WSS routes before any I/O", async () => {
 	const route = "wss://relay.example.test/bridge?deployment=one";
 	const clear = keyed.locator(DESIGNATOR, route);
-	const sealed = noise.locator(DESIGNATOR, route);
+	const sealed = noise.locator(SEALED_DESIGNATOR, route);
 	assert(clear.transport === TRANSPORT_KEYED_RELAY, "keyed locator changed profiles");
 	assert(sealed.transport === TRANSPORT_NOISE_RELAY, "Noise locator changed profiles");
 	assert(routeFromLocator(sealed) === route, "locator route changed during validation");
@@ -58,7 +60,7 @@ Deno.test("relay locators admit bounded WSS routes before any I/O", async () => 
 			.then(() => {
 				throw new Error("invalid designator opened a session");
 			}, (error) => {
-				assert(String(error).includes("64 lowercase hexadecimal"), "wrong designator refusal");
+				assert(String(error).includes("64 or 128 lowercase hexadecimal"), "wrong designator refusal");
 			});
 		assert(sockets === 0, "invalid relay input opened a WebSocket");
 	} finally {
@@ -68,9 +70,16 @@ Deno.test("relay locators admit bounded WSS routes before any I/O", async () => 
 
 Deno.test("relay routing refuses ambiguous and unbounded inputs", () => {
 	rejects(() => keyed.locator("AB".repeat(32), "wss://relay.example.test/"), "64 lowercase hexadecimal");
-	rejects(() => noise.locator(DESIGNATOR, "https://relay.example.test/"), "must use ws or wss");
+	rejects(() => keyed.locator(SEALED_DESIGNATOR, "wss://relay.example.test/"), "64 lowercase hexadecimal");
+	rejects(() => noise.locator(DESIGNATOR, "wss://relay.example.test/"), "128 lowercase hexadecimal");
+	assert(
+		dialUrl("wss://relay.example.test/", SEALED_DESIGNATOR) ===
+			`wss://relay.example.test/?rendezvous=${DESIGNATOR}`,
+		"a sealed name's rendezvous id is not its key designator",
+	);
+	rejects(() => noise.locator(SEALED_DESIGNATOR, "https://relay.example.test/"), "must use ws or wss");
 	rejects(
-		() => noise.locator(DESIGNATOR, `wss://relay.example.test/${"x".repeat(4096)}`),
+		() => noise.locator(SEALED_DESIGNATOR, `wss://relay.example.test/${"x".repeat(4096)}`),
 		"exceeds 4096 UTF-8 bytes",
 	);
 	rejects(

@@ -49,7 +49,7 @@ const Script = struct {
         return @ptrCast(@alignCast(ctx));
     }
 
-    fn listen(ctx: *anyopaque, _: []const u8, _: ?crypto.PeerKey) external.ListenStarted {
+    fn listen(ctx: *anyopaque, _: []const u8, _: ?crypto.DurableName) external.ListenStarted {
         const self = of(ctx);
         self.listen_calls += 1;
         return self.start;

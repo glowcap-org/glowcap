@@ -605,7 +605,8 @@ test "core host: opening dial: other route advice for an identity route waits th
     const server_key = keyedDesignator(@as([32]u8, @splat(0x96)));
     const direct = try model.uri.writePeer(allocator, keyLocator(&server_key));
     defer allocator.free(direct);
-    const relayed = try allocator.print("ocapn://{s}.noise-tcp|{s}", .{ server_key[0..], direct });
+    const server_sealed = @import("../../../support/sealed_ends.zig").nameOnlyDesignator(glowcap.crypto.PeerKey.fromDesignator(&server_key).?);
+    const relayed = try allocator.print("ocapn://{s}.noise-tcp|{s}", .{ server_sealed[0..], direct });
     defer allocator.free(relayed);
     const via_direct = [_]model.HintEntry{.{ .name = model.transport.hint_via, .value = .{ .string = direct } }};
     const via_relayed = [_]model.HintEntry{.{ .name = model.transport.hint_via, .value = .{ .string = relayed } }};

@@ -63,10 +63,14 @@ const Route = struct {
 };
 
 fn identityUri() ![]u8 {
-    const key = glowcap.crypto.SecretKey.fromSeed(partner_seed).publicKey().toDesignator();
+    const partner = glowcap.crypto.SecretKey.fromSeed(partner_seed).publicKey();
+    const key = partner.toDesignator();
+    // The relay route never seals in these tests, so its name's fingerprint
+    // is a stand-in.
+    const sealed_name = @import("../../support/sealed_ends.zig").nameOnlyDesignator(partner);
     return allocator.print(
         "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay",
-        .{ &key, &key, &key },
+        .{ &key, &key, &sealed_name },
     );
 }
 

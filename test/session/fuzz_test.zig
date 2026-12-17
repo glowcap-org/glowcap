@@ -90,7 +90,7 @@ fn routeOne(_: void, smith: *std.testing.Smith) anyerror!void {
 
     // Both agreed to accept, so the identity each recovers must be the one key
     // the outer designator named, the whole point of an identity route.
-    const demanded = id_route.demandedPartnerKey(bundle) orelse {
+    const demanded = id_route.demandedPartnerName(bundle) orelse {
         std.debug.print("an admitted id bundle demanded no partner key\n", .{});
         return error.MissingDemandedKey;
     };

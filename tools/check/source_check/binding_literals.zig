@@ -192,7 +192,7 @@ pub fn check(
                 }
             }
         }
-        // DialPlan open-shape: peer_id (not product iroh); PeerKey refuse before I/O.
+        // DialPlan open-shape: peer_id (not product iroh); a key designator is refused before I/O.
         {
             const plan_src = root.readFileAlloc(io, "src/driver/core/dial_plan.zig", gpa, .limited(2 << 20)) catch |err| blk: {
                 try appendViolation(gpa, violations, "src/driver/core/dial_plan.zig: failed to read for peer_id gate with {s}", .{@errorName(err)});
@@ -206,8 +206,8 @@ pub fn check(
                 if (std.mem.find(u8, contents, "iroh:") != null) {
                     try appendViolation(gpa, violations, "src/driver/core/dial_plan.zig: forbidden `iroh:` — DialPlan arm is peer_id, not the product name", .{});
                 }
-                if (std.mem.find(u8, contents, "PeerKey.fromDesignator") == null) {
-                    try appendViolation(gpa, violations, "src/driver/core/dial_plan.zig: missing `PeerKey.fromDesignator` — keyed-tcp/iroh refuse before I/O", .{});
+                if (std.mem.find(u8, contents, "metadata.durableName(designator)") == null) {
+                    try appendViolation(gpa, violations, "src/driver/core/dial_plan.zig: missing `metadata.durableName(designator)` — a key transport refuses a designator its profile cannot read before I/O", .{});
                 }
             }
             const core_import_ban = [_]struct { path: []const u8, needles: []const []const u8 }{

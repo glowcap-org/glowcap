@@ -34,9 +34,8 @@ fn verifyRoute(
     session: *const HostSession,
     physical_route_required: bool,
 ) HostError!void {
-    if (view.demanded_partner_key) |key| {
-        const designator = key.toDesignator();
-        if (session.served.port.peer.provesDurableKey(designator[0..])) return;
+    if (view.demanded_partner) |name| {
+        if (session.served.port.peer.provesDurableName(name)) return;
         if (view.authenticated_partner_required)
             return error.PeerIdentityUnverified;
     }

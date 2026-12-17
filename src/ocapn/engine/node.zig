@@ -64,6 +64,7 @@ const redeem_dial_admission = @import("node/redeem/dials/admission.zig");
 const dial_staging = @import("node/redeem/dials/staging.zig");
 const redeem_exporter_cache = @import("node/redeem/dials/exporter_cache.zig");
 const redeem_withdrawals = @import("node/redeem/withdrawals.zig");
+const node_transports = @import("node/transports.zig");
 
 const crypto = @import("crypto");
 pub const PeerHandle = @import("peer_handle.zig").PeerHandle;
@@ -83,18 +84,7 @@ pub const SessionSecretResolver = struct {
 };
 
 pub const Node = struct {
-    /// Resolve Host-owned runtime transport facts without adding them to every
-    /// protocol Peer. A standalone Node uses built-in designator semantics and
-    /// has no physical-session carrier knowledge.
-    pub const TransportResolver = struct {
-        ctx: ?*anyopaque,
-        vtable: *const VTable,
-
-        pub const VTable = struct {
-            designator_scheme: *const fn (ctx: ?*anyopaque, transport: []const u8) ?model.transport.DesignatorScheme,
-            session_transport: *const fn (ctx: ?*anyopaque, peer_handle: PeerHandle) ?[]const u8,
-        };
-    };
+    pub const TransportResolver = node_transports.Resolver;
 
     /// Max third parties one introducing-session proxy row will introduce to a
     /// single home promise (ADR-0039).
@@ -357,19 +347,6 @@ pub const Node = struct {
         self.transport_resolver = resolver;
     }
 
-    fn sessionTransport(self: *const Node, peer_handle: PeerHandle) ?[]const u8 {
-        const resolver = self.transport_resolver orelse return null;
-        return resolver.vtable.session_transport(resolver.ctx, peer_handle);
-    }
-
-    fn designatorScheme(self: *const Node, transport: []const u8) ?model.transport.DesignatorScheme {
-        const resolver = self.transport_resolver orelse {
-            const known = model.transport.parseKnown(transport) orelse return null;
-            return known.metadata().designator_scheme;
-        };
-        return resolver.vtable.designator_scheme(resolver.ctx, transport);
-    }
-
     /// The key `peer_handle`'s session signs handoff records with: the session's
     /// own where a resolver knows it, else the node's durable key. The one
     /// place that fallback is expressed, so ADR-0028's fresh-key switch has a
@@ -506,9 +483,9 @@ pub const Node = struct {
     pub const pendingDialForOpen = redeem_dials.pendingDialForOpen;
     pub const parseIdSturdyrefLocator = id_route.parseSturdyrefLocator;
 
-    /// The durable key an `id` locator designates, refusing one that
+    /// The durable name an `id` locator designates, refusing one that
     /// designates none.
-    pub fn validateIdRouteLocator(locator: model.PeerLocator) !crypto.PeerKey {
+    pub fn validateIdRouteLocator(locator: model.PeerLocator) !crypto.DurableName {
         return (try id_route.validateLocator(locator)) orelse error.UnparseableId;
     }
     pub const beginDialEffect = redeem_dials.beginEffect;
@@ -633,7 +610,7 @@ pub const Internal = struct {
     pub const claimOutboundStagingLease = passable_leases.claim;
     pub const unclaimOutboundStagingLease = passable_leases.unclaim;
     pub const sessionSecret = Node.sessionSecret;
-    pub const sessionTransport = Node.sessionTransport;
+    pub const sessionTransport = node_transports.sessionTransport;
     pub const foreignRoute = Node.foreignRoute;
     pub const homeOf = Node.homeOf;
     pub const addHandoffWaiter = handoff_waiters.add;
@@ -643,7 +620,8 @@ pub const Internal = struct {
     pub const prepareV1HandoffCount = Node.prepareV1HandoffCount;
     pub const prepareProxyPromiseShortening = proxy_topology.prepareShortening;
     pub const commitProxyPromiseShortening = proxy_topology.commitShortening;
-    pub const designatorScheme = Node.designatorScheme;
+    pub const transportProfile = node_transports.profile;
+    pub const durableName = node_transports.durableName;
     pub const reserveRelief = node_actions.reserveRelief;
     pub const queueRelief = node_actions.queueRelief;
     pub const releaseRelief = node_actions.releaseRelief;

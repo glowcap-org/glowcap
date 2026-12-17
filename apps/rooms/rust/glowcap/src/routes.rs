@@ -99,12 +99,43 @@ const FALLBACK_ORDER: [&str; 4] = [
 	TRANSPORT_KEYED_RELAY,
 ];
 
+/// The Host key a key-proving `route` names. A sealed route's designator is
+/// the key followed by the fingerprint of an ML-DSA-87 key, so its first 64
+/// characters are the key (ADR-0082). Every other proving route names the key
+/// itself. `None` is a sealed route whose designator is not a sealed name.
+pub fn host_key(route: &Locator) -> Option<&str> {
+	if matches!(route.transport.as_str(), TRANSPORT_NOISE_TCP | TRANSPORT_NOISE_RELAY) {
+		return (route.designator.len() == 128)
+			.then(|| route.designator.get(..64))
+			.flatten();
+	}
+	Some(&route.designator)
+}
+
+/// Whether a session that proved the durable name `proved` holds the name
+/// `claimed`. A sealed name also proves the 64-character key it starts with,
+/// and a key alone never proves a sealed name, whose fingerprint only a
+/// sealed handshake shows (ADR-0082).
+pub fn name_proves(proved: &str, claimed: &str) -> bool {
+	proved == claimed || (proved.len() == 128 && claimed.len() == 64 && proved.starts_with(claimed))
+}
+
+/// The Host key the durable name `proved` proves: a sealed name's first 64
+/// characters, and any other name whole. Rooms knows a member by this key, so
+/// one member holds one nick and one direct line whichever door they came by.
+pub fn proved_key(proved: &str) -> &str {
+	match proved.len() {
+		128 => proved.get(..64).unwrap_or(proved),
+		_ => proved,
+	}
+}
+
 /// Compose the identity-first location a Rooms host may advertise from every
 /// listener it holds. Key-proving listeners whose designator is the host key
 /// establish the identity. Baseline listeners remain weak fallbacks. One
 /// proving route without added reachability stays a concrete locator, so
 /// `None` says to advertise the caller's own listener.
-pub fn identity_route(host_key: &str, locators: &[String]) -> Option<Locator> {
+pub fn identity_route(host_key_text: &str, locators: &[String]) -> Option<Locator> {
 	let mut by_transport = std::collections::BTreeMap::new();
 	for value in locators {
 		let Some(route) = locator(value) else {
@@ -115,7 +146,7 @@ pub fn identity_route(host_key: &str, locators: &[String]) -> Option<Locator> {
 		if !strong && !weak {
 			continue;
 		}
-		if strong && route.designator != host_key {
+		if strong && host_key(&route) != Some(host_key_text) {
 			continue;
 		}
 		by_transport.insert(route.transport.clone(), route);
@@ -139,7 +170,7 @@ pub fn identity_route(host_key: &str, locators: &[String]) -> Option<Locator> {
 	}
 	Some(Locator {
 		transport: TRANSPORT_ID.to_string(),
-		designator: host_key.to_string(),
+		designator: host_key_text.to_string(),
 		hints,
 		hint_wire_form: HintWireForm::Map,
 	})
@@ -173,7 +204,7 @@ fn browser_door(location: &Locator) -> Option<Locator> {
 		.flatten()?
 		.split('|')
 		.filter_map(|uri| glowcap::parse_locator(uri).ok())
-		.find(|door| door.transport == TRANSPORT_NOISE_RELAY && door.designator == location.designator)
+		.find(|door| door.transport == TRANSPORT_NOISE_RELAY && host_key(door) == Some(location.designator.as_str()))
 }
 
 /// A pasted directory capability keeps its Swiss number when the browser
@@ -238,17 +269,19 @@ fn authority(locator: &Locator) -> Option<String> {
 	peer_uri(locator).ok()
 }
 /// Every transport that proves the Host key names the same peer, so its
-/// authority is the key's identity route. A weak fallback keeps its own.
+/// authority is the key's identity route. A weak fallback keeps its own, and
+/// so does a sealed route whose designator is not a sealed name, because it
+/// proves no Host key.
 fn peer_uri(locator: &Locator) -> Result<String> {
-	let transport = match locator.transport.as_str() {
-		strong if ROUTE_ORDER.contains(&strong) => TRANSPORT_ID,
-		other => other,
+	let proved = ROUTE_ORDER
+		.contains(&locator.transport.as_str())
+		.then(|| host_key(locator))
+		.flatten();
+	let (transport, designator) = match proved {
+		Some(key) => (TRANSPORT_ID, key),
+		None => (locator.transport.as_str(), locator.designator.as_str()),
 	};
-	Ok(glowcap::format_peer_uri(
-		transport,
-		&locator.designator,
-		&Default::default(),
-	)?)
+	Ok(glowcap::format_peer_uri(transport, designator, &Default::default())?)
 }
 impl rooms_application::session::checkpoint::Routes for CheckpointRoutes {
 	fn locator_authority(&self, value: &str) -> Option<String> {
@@ -269,7 +302,8 @@ mod tests {
 	fn the_browser_prefers_the_announced_sealed_door_of_the_same_directory() {
 		let key = "ab".repeat(32);
 		let iroh = format!("ocapn://{key}.iroh");
-		let relay = format!("ocapn://{key}.noise-relay?rendezvous-relay=wss%3A%2F%2Frooms.example%2Frelay");
+		let sealed = format!("{key}{}", "ef".repeat(32));
+		let relay = format!("ocapn://{sealed}.noise-relay?rendezvous-relay=wss%3A%2F%2Frooms.example%2Frelay");
 		let location = super::identity_route(&key, &[iroh.clone(), relay.clone()]).unwrap();
 		let name = glowcap::format_locator_uri(&location).unwrap();
 		let selected = super::browser_directory(&name).unwrap().unwrap();
@@ -308,7 +342,7 @@ mod tests {
 		let key = "cd".repeat(32);
 		let doors = [
 			format!("ocapn://{key}.webrtc"),
-			format!("ocapn://{key}.noise-relay?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay"),
+			format!("ocapn://{key}{key}.noise-relay?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay"),
 		];
 		let route = super::identity_route(&key, &doors).expect("two proving doors make a route");
 		assert_eq!(route.transport, glowcap::TRANSPORT_ID);
@@ -323,7 +357,7 @@ mod tests {
 		let key = "ab".repeat(32);
 		let listeners = [
 			"127.0.0.1:9000".to_owned(),
-			format!("ocapn://{key}.noise-relay?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay"),
+			format!("ocapn://{key}{key}.noise-relay?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay"),
 		];
 		let route = super::identity_route(&key, &listeners).expect("two doors make a route");
 		let doors = super::doors(&route);
@@ -349,14 +383,15 @@ mod tests {
 	fn an_identity_route_orders_its_own_proving_doors_and_keeps_fallbacks_apart() {
 		let key = "ab".repeat(32);
 		let other = "cd".repeat(32);
+		let sealed = format!("{key}{other}");
 		let route = super::identity_route(
 			&key,
 			&[
 				format!("ocapn://{other}.iroh"),
-				format!("ocapn://{key}.noise-tcp?direct-addresses=127.0.0.1%3A9000"),
+				format!("ocapn://{sealed}.noise-tcp?direct-addresses=127.0.0.1%3A9000"),
 				format!("ocapn://{key}.iroh"),
 				"127.0.0.1:9000".to_owned(),
-				format!("ocapn://{key}.noise-relay?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay"),
+				format!("ocapn://{sealed}.noise-relay?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay"),
 				format!("ocapn://{key}.webrtc"),
 			],
 		)
@@ -365,7 +400,8 @@ mod tests {
 		let doors = super::doors(&route);
 		let transports: Vec<&str> = doors.iter().map(|door| door.transport.as_str()).collect();
 		assert_eq!(transports, ["webrtc", "iroh", "noise-relay", "noise-tcp", "tcp"]);
-		assert!(doors[..4].iter().all(|door| door.designator == key));
+		assert!(doors[..2].iter().all(|door| door.designator == key));
+		assert!(doors[2..4].iter().all(|door| door.designator == sealed));
 		let Some(glowcap::HintValue::String(fallbacks)) = route.hints.get(glowcap::HINT_ALT_LOCATORS) else {
 			panic!("the baseline door is not a fallback");
 		};
@@ -384,8 +420,37 @@ mod tests {
 		let transports: Vec<String> = super::doors(&route).into_iter().map(|door| door.transport).collect();
 		assert_eq!(transports, ["iroh", "tcp"]);
 		assert!(super::identity_route(&key, std::slice::from_ref(&proving)).is_none());
-		assert!(super::identity_route(&key, &[proving, format!("ocapn://{other}.noise-relay")]).is_none());
+		assert!(
+			super::identity_route(&key, &[proving.clone(), format!("ocapn://{other}{other}.noise-relay")]).is_none()
+		);
+		// A sealed door names the key by its first 64 characters, and the key
+		// alone is not a sealed name.
+		assert!(super::identity_route(&key, &[proving.clone(), format!("ocapn://{key}.noise-relay")]).is_none());
+		assert!(super::identity_route(&key, &[proving, format!("ocapn://{key}{other}.noise-relay")]).is_some());
 		assert!(super::identity_route(&key, &[baseline, format!("ocapn://{key}.keyed-tcp")]).is_none());
+	}
+	#[test]
+	fn a_sealed_name_proves_its_key_and_a_key_proves_no_sealed_name() {
+		let key = "ab".repeat(32);
+		let sealed = format!("{key}{}", "cd".repeat(32));
+		assert!(super::name_proves(&key, &key));
+		assert!(super::name_proves(&sealed, &sealed));
+		assert!(super::name_proves(&sealed, &key));
+		assert!(!super::name_proves(&key, &sealed));
+		assert!(!super::name_proves(&sealed, &"cd".repeat(32)));
+		assert_eq!(super::proved_key(&sealed), key);
+		assert_eq!(super::proved_key(&key), key);
+		assert!(!super::name_proves(&sealed, &format!("{key}{}", "ef".repeat(32))));
+		let door = |transport: &str, designator: &str| glowcap::Locator::bare(transport, designator);
+		assert_eq!(
+			super::host_key(&door(glowcap::TRANSPORT_NOISE_RELAY, &sealed)),
+			Some(key.as_str())
+		);
+		assert_eq!(super::host_key(&door(glowcap::TRANSPORT_NOISE_TCP, &key)), None);
+		assert_eq!(
+			super::host_key(&door(glowcap::TRANSPORT_WEBRTC, &key)),
+			Some(key.as_str())
+		);
 	}
 	/// A browser on Browser to browser lists a bare WebRTC door, and on
 	/// Fastest an identity route. Both name the one key's authority.
@@ -393,8 +458,10 @@ mod tests {
 	fn every_key_proving_door_names_the_identity_authority() {
 		let key = "ef".repeat(32);
 		let identity = format!("ocapn://{key}.id");
+		let sealed = format!("{key}{}", "ab".repeat(32));
 		for transport in ["id", "webrtc", "iroh", "noise-relay", "noise-tcp"] {
-			let address = super::Address::directory(&format!("ocapn://{key}.{transport}"))
+			let name = if transport.starts_with("noise-") { &sealed } else { &key };
+			let address = super::Address::directory(&format!("ocapn://{name}.{transport}"))
 				.unwrap()
 				.unwrap();
 			assert_eq!(address.authority, identity, "{transport}");

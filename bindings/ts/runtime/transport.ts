@@ -129,6 +129,7 @@ export {
 	formatPeerUri,
 	HINT_DIRECT_ADDRESSES,
 	isKeyDesignator,
+	isSealedDesignator,
 	type Locator,
 	stringHint,
 	TRANSPORT_KEYED_TCP,

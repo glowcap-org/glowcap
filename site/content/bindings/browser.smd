@@ -85,7 +85,7 @@ through WebRTC or a registered relay route, as described under
 > 	connectors: [connector()],
 > });
 > await using runtime = web.runtime;
-> const partner = noise.locator("<64 lowercase hex characters>", relayUrl);
+> const partner = noise.locator("<128 lowercase hex characters>", relayUrl);
 > ```
 > **keyed-tcp**
 > ```ts

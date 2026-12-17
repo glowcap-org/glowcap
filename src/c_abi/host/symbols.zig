@@ -46,6 +46,7 @@ pub const symbols = [_]Symbol{
     },
     .{ .name = "glowcap_host_release" },
     .{ .name = "glowcap_host_designator_from_seed", .out_params = &.{2} },
+    .{ .name = "glowcap_host_sealed_designator_from_seed", .out_params = &.{2} },
     .{
         .name = "glowcap_host_set_advertised_locator",
         .out_params = &.{},

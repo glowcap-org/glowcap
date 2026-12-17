@@ -65,9 +65,14 @@ fn listen(
     const runtime = &self.residents.items[index];
     const acceptor = runtime.resident.acceptor().?;
     const route_id = try Internal.mintRuntimeId(&runtime.next_listener_route);
+    const profile = try self.core.transportProfile(provider.transport);
+    const identity = switch (profile.designator_scheme) {
+        .key => try self.core.ownDurableName(profile),
+        .address => self.core.node.publicKey().name(),
+    };
     var result = switch (acceptor.listen(route_id, provider.transport, .{
         .designator = requested_designator,
-        .identity = self.core.node.publicKey(),
+        .identity = identity,
         .options = options,
     })) {
         .admitted => |admitted| admitted,

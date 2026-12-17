@@ -53,7 +53,7 @@ pub fn resolveProfile(
 ) Error!IpAddress {
     if (profile.dial_shape != .host_port or profile.address_source == .none)
         return Error.UnknownTransport;
-    if (profile.designator_scheme == .key and crypto.PeerKey.fromDesignator(designator) == null)
+    if (profile.designator_scheme == .key and profile.durableName(designator) == null)
         return Error.InvalidAddress;
     const hp = model.uri.connectHostPort(profile, designator, direct_addresses_hint) catch
         return Error.InvalidAddress;

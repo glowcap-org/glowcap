@@ -29,9 +29,9 @@ const CarrierFixture = struct {
     transport: []const u8,
 };
 
-fn fixtureDesignatorScheme(_: ?*anyopaque, transport: []const u8) ?model.transport.DesignatorScheme {
+fn fixtureProfile(_: ?*anyopaque, transport: []const u8) ?model.transport.Metadata {
     const known = model.transport.parseKnown(transport) orelse return null;
-    return known.metadata().designator_scheme;
+    return known.metadata();
 }
 
 fn fixtureSessionTransport(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?[]const u8 {
@@ -41,7 +41,7 @@ fn fixtureSessionTransport(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?[]
 }
 
 const fixture_transport_vtable: engine.Node.TransportResolver.VTable = .{
-    .designator_scheme = fixtureDesignatorScheme,
+    .profile = fixtureProfile,
     .session_transport = fixtureSessionTransport,
 };
 
@@ -178,7 +178,7 @@ test "give lowering asks for the physical recipient transport instead of its adv
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x74))).publicKey().toDesignator();
     const via = try allocator.print(
         "ocapn://{s}.iroh|ocapn://{s}.noise-tcp",
-        .{ key[0..], key[0..] },
+        .{ key[0..], @import("../../support/sealed_ends.zig").nameOnlyDesignator(crypto.PeerKey.fromDesignator(&key).?)[0..] },
     );
     defer allocator.free(via);
     const route_hints = [_]model.HintEntry{.{

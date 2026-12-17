@@ -390,10 +390,10 @@ test "a direct key fallback does not inherit the primary durable-key demand" {
 
     const staged = try node.stageDial(locator);
     const ticket = staged.pending;
-    try std.testing.expect(node.pendingDial(ticket, 0).?.demanded_partner_key.?.eql(key));
+    try std.testing.expect(node.pendingDial(ticket, 0).?.demanded_partner.?.ed25519.eql(key));
     _ = node.nextAction();
     _ = try node.dialFailed(ticket, 0, .peer_unreachable, "primary unavailable");
-    try std.testing.expect(node.pendingDial(ticket, 1).?.demanded_partner_key == null);
+    try std.testing.expect(node.pendingDial(ticket, 1).?.demanded_partner == null);
 }
 
 test "alternative locator staging refuses malformed and oversized hints" {

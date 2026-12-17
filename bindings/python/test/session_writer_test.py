@@ -85,9 +85,13 @@ class SessionWriterTest(unittest.TestCase):
     def test_finish_preserves_a_new_sealed_channel_failure(self) -> None:
         async def run() -> None:
             host, remote = Host(), Host()
-            host.set_advertised_locator(Locator(_abi.TRANSPORT_NOISE_TCP, host.designator(), {}, "boolean-false"))
+            host.set_advertised_locator(
+                Locator(_abi.TRANSPORT_NOISE_TCP, host.sealed_designator(), {}, "boolean-false")
+            )
             session = Session._open_dialed_locator(
-                host, Locator(_abi.TRANSPORT_NOISE_TCP, remote.designator(), {}, "boolean-false"), _SilentTransport()
+                host,
+                Locator(_abi.TRANSPORT_NOISE_TCP, remote.sealed_designator(), {}, "boolean-false"),
+                _SilentTransport(),
             )
             await host.kick_actions()
             await session.written(session.request_flush())
@@ -97,7 +101,7 @@ class SessionWriterTest(unittest.TestCase):
                 self.assertTrue(session.is_closing)
                 # An all-zero responder handshake has an invalid identity element.
                 with self.assertRaises(GlowcapError) as caught:
-                    await _pump._feed(session, bytes(1728))
+                    await _pump._feed(session, bytes(8947))
                 refusal = caught.exception
                 self.assertEqual(refusal.code, _abi.ERR_CLOSED)
                 self.assertIn("IdentityElement", str(refusal))

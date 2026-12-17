@@ -10,8 +10,10 @@
 Before any CapTP byte moves, the peers run a
 [Noise_XK](https://noiseprotocol.org/noise.html) handshake, and after that
 they exchange only encrypted records. Completing the handshake proves the far
-end holds the dialed durable key. A replayed handshake is refused.
-`keyed-tcp` uses the same designator but leaves CapTP frames in the clear.
+end holds the two keys the dialed name stands for: the peer's Ed25519 key and
+an ML-DSA-87 key. A replayed handshake is refused.
+`keyed-tcp` names the peer by the Ed25519 key alone and leaves CapTP frames in
+the clear.
 [ADR-0041](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0041-sealed-byte-channels.md)
 explains the design.
 
@@ -40,9 +42,9 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 >
 > pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
 >     // Same TCP sockets as cleartext keyed dialing; Noise_XK seals the CapTP stream.
->     // The designator is the peer's durable key; the hint is where to dial.
+>     // The designator is the peer's sealed name; the hint is where to dial.
 >     var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
->     const peer_key = "<64 lowercase hex characters from the server>";
+>     const peer_key = "<128 lowercase hex characters from the server>";
 >     const partner = glowcap.net.tcp.noise.locator(
 >         peer_key,
 >         "127.0.0.1:9099",
@@ -64,7 +66,7 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 > import { Runtime } from "@glowcap/runtime";
 >
 > // Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
-> const peerKey = "<64 lowercase hex characters from the server>";
+> const peerKey = "<128 lowercase hex characters from the server>";
 > const partner = noise.locator(peerKey, "127.0.0.1", 9099);
 >
 > await using runtime = await Runtime.open({ providers: [provider()] });
@@ -74,7 +76,7 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 > from glowcap import Runtime, tcp
 >
 > # Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
-> peer_key = "<64 lowercase hex characters from the server>"
+> peer_key = "<128 lowercase hex characters from the server>"
 > partner = tcp.noise.locator(peer_key, "127.0.0.1", 9099)
 >
 > async with Runtime.open(providers=[tcp.provider()]) as runtime:
@@ -84,7 +86,7 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 > use glowcap::{tcp, Argument, ConnectOptions, PendingWork, Runtime, RuntimeConfig};
 >
 > // Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
-> let peer_key = "<64 lowercase hex characters from the server>";
+> let peer_key = "<128 lowercase hex characters from the server>";
 > let partner = tcp::noise::locator(peer_key, "127.0.0.1", 9099);
 >
 > let runtime = Runtime::open(RuntimeConfig::providers([tcp::provider(tcp::Config::default())])).await?;
@@ -94,7 +96,7 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 > (require glowcap/glowcap glowcap/glowcap-tcp)
 >
 > ;; Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
-> (define peer-key "<64 lowercase hex characters from the server>")
+> (define peer-key "<128 lowercase hex characters from the server>")
 > (define partner (noise-tcp-locator peer-key "127.0.0.1" 9099))
 >
 > (define runtime (open-runtime #:providers (list (tcp-provider))))
@@ -129,7 +131,7 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 >         .tls_owner = tls,
 >     } };
 >     var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
->     const peer_key = "<64 lowercase hex characters from the server>";
+>     const peer_key = "<128 lowercase hex characters from the server>";
 >     const partner = glowcap.net.relay.noise.locator(peer_key, relay_url, &hint_storage);
 >     const session = try glowcap.driver.connect(
 >         allocator,
@@ -146,7 +148,7 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 > import { noise, provider } from "@glowcap/relay";
 >
 > // Noise_XK seals the session end to end; the relay forwards ciphertext.
-> const peerKey = "<64 lowercase hex characters from the server>";
+> const peerKey = "<128 lowercase hex characters from the server>";
 > const relayUrl = "wss://relay.example/relay";
 > const partner = noise.locator(peerKey, relayUrl);
 >
@@ -165,14 +167,14 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 > 	connectors: [connector()],
 > });
 > await using runtime = web.runtime;
-> const partner = noise.locator("<64 lowercase hex characters>", relayUrl);
+> const partner = noise.locator("<128 lowercase hex characters>", relayUrl);
 > ```
 > **Python**
 > ```python
 > from glowcap import Runtime, relay
 >
 > # Noise_XK seals the CapTP stream end to end through the relay.
-> peer_key = "<64 lowercase hex characters from the server>"
+> peer_key = "<128 lowercase hex characters from the server>"
 > relay_url = "wss://relay.example/relay"
 > partner = relay.noise.locator(peer_key, relay_url)
 >
@@ -183,7 +185,7 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 > use glowcap::{relay, Argument, ConnectOptions, PendingWork, Runtime, RuntimeConfig};
 >
 > // Noise_XK seals the CapTP stream end to end through the relay.
-> let peer_key = "<64 lowercase hex characters from the server>";
+> let peer_key = "<128 lowercase hex characters from the server>";
 > let relay_url = "wss://relay.example/relay";
 > let partner = relay::noise::locator(peer_key, relay_url);
 > let runtime = Runtime::open(RuntimeConfig::providers([relay::provider(
@@ -196,7 +198,7 @@ stream sealed, and iroh when they also need discovery or NAT traversal.
 > (require glowcap/glowcap glowcap/glowcap-relay)
 >
 > ;; Noise_XK seals the CapTP stream end to end through the relay.
-> (define peer-key "<64 lowercase hex characters from the server>")
+> (define peer-key "<128 lowercase hex characters from the server>")
 > (define relay-url "wss://relay.example/relay")
 > (define partner (noise-relay-locator peer-key relay-url))
 > (define runtime
@@ -401,15 +403,19 @@ on the relay means registering: the peer publishes its key at the relay and wait
 
 # Transport details
 
-The designator is the peer's durable public key, and the bound address rides
-in the `direct-addresses` hint:
+The designator is the peer's sealed name: its durable Ed25519 public key, then
+the fingerprint of its ML-DSA-87 key. The bound address rides in the
+`direct-addresses` hint:
 
 ```
-ocapn://<64 hex chars>.noise-tcp?direct-addresses=127.0.0.1%3A9099
+ocapn://<128 hex chars>.noise-tcp?direct-addresses=127.0.0.1%3A9099
 ```
 
-A listener binds a durable key, and the advertised locator is what partners
-dial. The C driver loop and the Rust, Python, TypeScript, and Racket bindings
+Both keys come from the one 32-byte seed. The handshake carries a proof made
+with both, so forging a peer takes breaking Ed25519 and ML-DSA-87 together.
+[ADR-0082](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md)
+explains the name. A listener binds a durable key, and the advertised locator
+is what partners dial. The C driver loop and the Rust, Python, TypeScript, and Racket bindings
 dial and listen through the TCP provider package, which owns `noise-tcp`,
 `keyed-tcp`, and testing `tcp` together.
 

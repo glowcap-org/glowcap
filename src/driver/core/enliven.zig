@@ -178,7 +178,7 @@ pub fn enlivenUriForVersion(
     return self.enlivenSelectOrDial(sturdyref);
 }
 
-pub const authenticatedSessionForKey = identity.authenticatedSessionForKey;
+pub const authenticatedSessionFor = identity.authenticatedSessionFor;
 const hostAcceptsRouteVocabulary = identity.hostAcceptsRouteVocabulary;
 
 /// Remove one observer's parked node without canceling its Host-owned dial.

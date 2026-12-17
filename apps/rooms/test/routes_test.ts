@@ -2,6 +2,7 @@
 import { DURABLE_SWISS_ENTROPY_BYTES, formatLocatorUri, parseLocator } from "@glowcap/runtime";
 import { roomsIdentityRoute } from "./support/routes.ts";
 import { BROWSER_OWN_DOORS, HINT_RENDEZVOUS_RELAY } from "../lib/doors.ts";
+import { TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
 import { browserDoors, capabilityDoors } from "../web/ui/application.ts";
 import { parseRoomsSturdyref } from "../lib/locator.ts";
 import { formatRoomsSturdyref } from "./support/sturdyref.ts";
@@ -10,9 +11,11 @@ import * as tcp from "@glowcap/tcp";
 import { assert } from "./assert.ts";
 
 Deno.test("a browser with no Rooms server knows which doors it opens itself", () => {
-	// A relay door is one the browser's dial admits: a 64-hex key and a relay URL.
+	// A relay door is one the browser's dial admits: a relay URL and the peer's
+	// name, 64 hex digits on keyed-relay and 128 on noise-relay.
 	const key = "ab".repeat(32);
-	const relayDoor = `ocapn://${key}.noise-relay?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`;
+	const sealed = key + "cd".repeat(32);
+	const relayDoor = `ocapn://${sealed}.noise-relay?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`;
 	const mixed = formatLocatorUri(roomsIdentityRoute(key, [relayDoor, "ocapn://127.0.0.1%3A9301.tcp"])!);
 	const seen = browserDoors(mixed);
 	assert(seen?.relay?.host === "relay.example", `the relay door was read as ${seen?.relay}`);
@@ -21,14 +24,22 @@ Deno.test("a browser with no Rooms server knows which doors it opens itself", ()
 	// `BROWSER_OWN_DOORS`, and the dial decides from the Rust application, so
 	// every member of the set is one the dial opens with no server.
 	for (const transport of BROWSER_OWN_DOORS) {
-		const own = browserDoors(`ocapn://${key}.${transport}?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`);
+		const name = transport === TRANSPORT_NOISE_RELAY ? sealed : key;
+		const own = browserDoors(`ocapn://${name}.${transport}?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`);
 		assert(own?.relay?.host === "relay.example" && !own.throughServer, `a ${transport} door alone needs no server`);
 	}
 	// The shorthand is one TCP door, a relay door the dial would refuse is no
 	// door this browser opens, and text that is no address has no doors.
 	const shorthand = browserDoors("127.0.0.1:9301");
 	assert(shorthand?.relay === null && shorthand.throughServer, "the shorthand is one TCP door");
-	assert(browserDoors(`ocapn://${key}.noise-relay`)?.relay === null, "a relay door with no relay cannot be opened");
+	assert(
+		browserDoors(`ocapn://${sealed}.noise-relay`)?.relay === null,
+		"a relay door with no relay cannot be opened",
+	);
+	assert(
+		browserDoors(`ocapn://${key}.noise-relay?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`)?.relay === null,
+		"nor a sealed door named by the key alone",
+	);
 	assert(
 		browserDoors("ocapn://node.noise-relay?rendezvous-relay=ws://relay.example/")?.relay === null,
 		"nor one with a bad key",
@@ -38,7 +49,9 @@ Deno.test("a browser with no Rooms server knows which doors it opens itself", ()
 
 Deno.test("a pasted link is judged by the doors of the address it names", () => {
 	const key = "cd".repeat(32);
-	const relayDoor = parseLocator(`ocapn://${key}.noise-relay?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`);
+	const relayDoor = parseLocator(
+		`ocapn://${key}${key}.noise-relay?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`,
+	);
 	// A session shared from a browser is a relay door, which this browser opens
 	// itself, so attaching to it needs no Rooms server.
 	const shared = capabilityDoors(formatRoomsSturdyref(relayDoor, "workspace"));

@@ -2,12 +2,13 @@
 //!
 //! The core Host owns its acceptable locations. Borrowed C locator views are
 //! admitted and their owned form transferred into that Host, and the pure
-//! durable-seed helper constructs keyed locator designators.
+//! durable-seed helpers construct keyed and sealed locator designators.
 
 const std = @import("std");
 
 const crypto = @import("crypto");
 const model = @import("model");
+const driver_core = @import("driver_core");
 
 const shared = @import("c_abi_shared");
 const c = @import("mod.zig");
@@ -43,6 +44,39 @@ pub fn glowcap_host_designator_from_seed(
     var secret = crypto.SecretKey.fromSeed(seed_arr);
     defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
     const designator = secret.publicKey().toDesignator();
+    @memcpy(out_buf[0..designator.len], &designator);
+    return shared.GLOWCAP_OK;
+}
+
+/// Derive the sealed designator (exactly 128 lowercase hex digits) from the
+/// same 32-byte seed: the 64 digits `glowcap_host_designator_from_seed`
+/// writes, then the fingerprint of the ML-DSA-87 key derived from that seed
+/// (ADR-0082). Writes 128 bytes into `out` (`out_len` must be at least 128).
+/// A `noise-tcp` or `noise-relay` locator names a Host by this designator.
+/// Each call derives the ML-DSA-87 key again in memory it allocates and
+/// frees, so a caller keeps the result.
+pub fn glowcap_host_sealed_designator_from_seed(
+    seed: ?[*]const u8,
+    seed_len: usize,
+    out: ?[*]u8,
+    out_len: usize,
+) callconv(.c) i32 {
+    shared.lastErrorClear();
+    if (seed_len != crypto.seed_bytes) {
+        shared.setLastError("host: sealed_designator_from_seed: seed_len must be 32", .{});
+        return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+    }
+    const seed_bytes = shared.sliceFromC(seed, seed_len) catch |err| return shared.marshalErrorToCode(err);
+    const out_buf = out orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (out_len < crypto.HybridPeerKey.designator_len) {
+        shared.setLastError("host: sealed_designator_from_seed: out_len must be at least 128", .{});
+        return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+    }
+    var seed_arr: [crypto.seed_bytes]u8 = undefined;
+    defer std.crypto.secureZero(u8, &seed_arr);
+    @memcpy(&seed_arr, seed_bytes);
+    const designator = driver_core.sealedDesignatorFromSeed(shared.library_allocator, seed_arr) catch |err|
+        return host_error.errToCode(err);
     @memcpy(out_buf[0..designator.len], &designator);
     return shared.GLOWCAP_OK;
 }

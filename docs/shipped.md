@@ -188,7 +188,7 @@ Cap'n Proto socket. Zig applications can register another codec.
 | ------------- | --- |
 | `iroh`        | Encrypted QUIC with discovery, relays, and a node ID that also serves as the OCapN designator. |
 | `webrtc`      | An encrypted DataChannel reached through signaling, carrying a keyed OCapN session. The signaling service vouches for the peer's key. Every binding dials it with `webrtc.provider(signaling)` and listens with `webrtc.listen` (`listen-webrtc` in Racket). A browser dials with `connector` and listens with `listener` over its own peer connection. |
-| `noise-tcp`   | TCP sealed with Noise_XK between the two peers. Completing the handshake proves the dialed key ([ADR-0041](decisions/adr/ADR-0041-sealed-byte-channels.md)). |
+| `noise-tcp`   | TCP sealed with Noise_XK between the two peers. Completing the handshake proves the dialed name, an Ed25519 key and the fingerprint of an ML-DSA-87 key ([ADR-0041](decisions/adr/ADR-0041-sealed-byte-channels.md), [ADR-0082](decisions/adr/ADR-0082-hybrid-sealed-identity.md)). |
 | `noise-relay` | A relay pipe sealed the same way. The relay only forwards ciphertext. Browsers and every binding that loads the C library can listen and dial. |
 | `onion`       | The standard OCapN Tor netlayer. Tor proves the service to the dialer but reveals no caller identity to the listener. |
 | `keyed-tcp`   | TCP with a key designator as the dial target. Cleartext and unauthenticated. |

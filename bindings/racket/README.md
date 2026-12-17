@@ -33,7 +33,7 @@ the server's public key, save this as `client.rkt`, and run `racket client.rkt`.
 (require glowcap/glowcap
          glowcap/glowcap-tcp)
 
-(define peer-key "<64 lowercase hex characters from the server>")
+(define peer-key "<128 lowercase hex characters from the server>")
 (define runtime (open-runtime #:providers (list (tcp-provider))))
 (define session (runtime-connect runtime (noise-tcp-locator peer-key "127.0.0.1" 9099)))
 (define greeter (session-fetch session "greeter"))

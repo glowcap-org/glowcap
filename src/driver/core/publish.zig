@@ -337,14 +337,17 @@ fn removeDurableRow(self: *Host, swiss: []const u8) error{ UnknownPublication, N
 /// The evidence class behind the durable identity a partner advertised
 /// (ADR-0028). A thin alias over the engine's derivation, so the byte-fed
 /// tier, the live trace, and every C consumer report the same class. An
-/// identity gate reads `engine.Peer.provesDurableKey`, which also requires
-/// partner verification.
+/// identity gate reads `engine.Peer.provesDurableName`, which also requires
+/// partner verification. The session keeps the designator its partner signed
+/// and not that locator's transport, so the designator's length decides
+/// whether the name it claims carries a fingerprint.
 /// `pub` for the Host-core siblings, not for embedders. Host-core internal.
 pub fn durableProvenance(
     peer: *const engine.Peer,
     designator: []const u8,
 ) vocab.DurableProvenance {
-    return peer.partnerDurableProvenance(designator);
+    const claimed = crypto.DurableName.fromDesignator(designator) orelse return .unauthenticated;
+    return peer.partnerDurableProvenance(claimed);
 }
 
 /// The Port position serving `name` on `session`: a name this session's

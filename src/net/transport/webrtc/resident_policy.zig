@@ -27,7 +27,8 @@ pub fn ResidentPolicy(comptime Backend: type) type {
         pub fn listenTarget(_: *const Backend, transport: []const u8, config: net.netlayer.ListenConfig) !Backend.ListenTarget {
             if (!isWebrtc(transport)) return error.UnknownTransport;
             const identity = config.identity orelse return error.InvalidAddress;
-            if (config.designator.len != 0 and !std.mem.eql(u8, config.designator, &identity.toDesignator()))
+            var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+            if (config.designator.len != 0 and !std.mem.eql(u8, config.designator, identity.writeDesignator(&storage)))
                 return error.InvalidAddress;
         }
 
@@ -35,11 +36,12 @@ pub fn ResidentPolicy(comptime Backend: type) type {
             _: *Backend,
             _: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
         ) !model.PeerLocator {
-            const designator = (identity orelse return error.InvalidAddress).toDesignator();
-            return model.clonePeerLocator(allocator, .hintless(transport, &designator));
+            var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+            const designator = (identity orelse return error.InvalidAddress).writeDesignator(&storage);
+            return model.clonePeerLocator(allocator, .hintless(transport, designator));
         }
 
         /// The listener answers only to its Host's key.
@@ -47,12 +49,13 @@ pub fn ResidentPolicy(comptime Backend: type) type {
             _: *Backend,
             _: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
             candidate: model.PeerLocator,
         ) !model.PeerLocator {
-            const expected = (identity orelse return error.InvalidAddress).toDesignator();
-            return net.netlayer.canonicalizeFixedLocator(allocator, candidate, transport, &expected);
+            var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+            const expected = (identity orelse return error.InvalidAddress).writeDesignator(&storage);
+            return net.netlayer.canonicalizeFixedLocator(allocator, candidate, transport, expected);
         }
     };
 }

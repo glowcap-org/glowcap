@@ -61,7 +61,7 @@ test "dial OOM retires the sidecar conn without publishing channel identity" {
             .inherit,
         ),
     );
-    try std.testing.expect(peer.verifiedChannelKey() == null);
+    try std.testing.expect(peer.verifiedChannelName() == null);
     try std.testing.expectEqual(@as(usize, 1), stub.conn_free_count);
 }
 
@@ -86,7 +86,7 @@ test "accept OOM retires the sidecar conn without publishing channel identity" {
         error.OutOfMemory,
         listener.accept(&peer, .{ .read = &read, .write = &write }),
     );
-    try std.testing.expect(peer.verifiedChannelKey() == null);
+    try std.testing.expect(peer.verifiedChannelName() == null);
     try std.testing.expectEqual(@as(usize, 1), stub.conn_free_count);
 }
 
@@ -106,7 +106,7 @@ test "successful dial publishes identity after stream adoption" {
         .{ .read = &read, .write = &write },
         .inherit,
     );
-    try std.testing.expect(peer.verifiedChannelKey().?.eql(crypto.PeerKey.fromBytes(stub.remote_key)));
+    try std.testing.expect(peer.verifiedChannelName().?.ed25519.eql(crypto.PeerKey.fromBytes(stub.remote_key)));
     try std.testing.expectEqual(@as(usize, 0), stub.conn_free_count);
     connection.deinit();
     try std.testing.expectEqual(@as(usize, 1), stub.conn_free_count);

@@ -102,7 +102,7 @@ fn adapterOverListeningSocket(ready: c_int, hold: c_int) noreturn {
     announce(listener.port, ready, hold);
 }
 
-fn listenOn(ctx: *anyopaque, _: []const u8, _: ?glowcap.crypto.PeerKey) external.ListenStarted {
+fn listenOn(ctx: *anyopaque, _: []const u8, _: ?glowcap.crypto.DurableName) external.ListenStarted {
     const fd: *i32 = @ptrCast(@alignCast(ctx));
     return .{ .ready = .{ .ptr = ctx, .fd = fd.* } };
 }

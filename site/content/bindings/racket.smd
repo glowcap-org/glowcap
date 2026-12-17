@@ -36,7 +36,7 @@ Run the [Start building]($link.page('start')) round-trip in Racket:
 > (require glowcap/glowcap glowcap/glowcap-tcp)
 >
 > ;; Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
-> (define peer-key "<64 lowercase hex characters from the server>")
+> (define peer-key "<128 lowercase hex characters from the server>")
 > (define partner (noise-tcp-locator peer-key "127.0.0.1" 9099))
 >
 > (define runtime (open-runtime #:providers (list (tcp-provider))))
@@ -77,7 +77,7 @@ Run the [Start building]($link.page('start')) round-trip in Racket:
 > (require glowcap/glowcap glowcap/glowcap-relay)
 >
 > ;; Noise_XK seals the CapTP stream end to end through the relay.
-> (define peer-key "<64 lowercase hex characters from the server>")
+> (define peer-key "<128 lowercase hex characters from the server>")
 > (define relay-url "wss://relay.example/relay")
 > (define partner (noise-relay-locator peer-key relay-url))
 > (define runtime

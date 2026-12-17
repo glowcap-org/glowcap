@@ -67,18 +67,18 @@ const signing_files = [_]SigningFile{
     },
     .{
         .file = "sealed/identity.zig",
-        .sites = 2,
-        .record = "sealed.identity.statement and hybridStatement: domain, role, transcript, exact Ed25519 identity, the signer's X25519 static, and in the hybrid form the ML-DSA fingerprint.",
+        .sites = 1,
+        .record = "sealed.identity.hybridStatement: domain, role, transcript, exact Ed25519 identity, the signer's X25519 static, and the ML-DSA fingerprint.",
     },
 };
 
 /// Files that may read a secret key as signing material without the
 /// `.publicKey()` projection. Node owns session-signing derivation. The Host
-/// session constructor borrows the durable key only to build the sealed
-/// channel's registered identity proof.
+/// borrows the durable key only to derive the identity its sealed channels
+/// sign their registered proof with (ADR-0082).
 const secret_seam_files = [_][]const u8{
     "ocapn/engine/node.zig",
-    "driver/core/sessions.zig",
+    "driver/core/sessions/secrets.zig",
 };
 
 /// The one file that may touch the Ed25519-to-X25519 map directly.

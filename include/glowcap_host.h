@@ -401,6 +401,13 @@ int32_t glowcap_host_release(GlowcapHost *host);
    bytes into out (out_len must be at least 64). Used by a keyed-tcp listener
    whose locator designator is this durable identity (ADR-0028). */
 int32_t glowcap_host_designator_from_seed(const uint8_t *seed, size_t seed_len, uint8_t *out, size_t out_len);
+/* Derive the sealed designator (exactly 128 lowercase hex digits) from the same
+   32-byte seed: the 64 digits glowcap_host_designator_from_seed writes, then the
+   fingerprint of the ML-DSA-87 key derived from that seed (ADR-0082). Writes 128
+   bytes into out (out_len must be at least 128). A noise-tcp or noise-relay
+   locator names a Host by this designator. Each call derives the ML-DSA-87 key
+   again in memory it allocates and frees, so a caller keeps the result. */
+int32_t glowcap_host_sealed_designator_from_seed(const uint8_t *seed, size_t seed_len, uint8_t *out, size_t out_len);
 /* Retain and select this host's complete acceptable location. The Host validates and deep-copies the borrowed locator view. Later dialed and accepted sessions sign this selection regardless of the transport carrying them. */
 int32_t glowcap_host_set_advertised_locator(GlowcapHost *host, const GlowcapLocatorView *locator);
 /* Retain a dial fallback for transport unless one already exists. It becomes the

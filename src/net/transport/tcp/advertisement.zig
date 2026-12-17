@@ -23,17 +23,14 @@ pub fn locator(
     allocator: std.mem.Allocator,
     profile: model.transport.Metadata,
     address: IpAddress,
-    identity: ?crypto.PeerKey,
+    identity: ?crypto.DurableName,
 ) error{ InvalidAddress, OutOfMemory }!model.PeerLocator {
     var address_storage: [designator_buf_len]u8 = undefined;
     const bound = std.mem.print(&address_storage, "{f}", .{address}) catch unreachable;
-    var identity_storage: [crypto.PeerKey.designator_len]u8 = undefined;
+    var identity_storage: [crypto.DurableName.max_designator_len]u8 = undefined;
     const designator: []const u8 = switch (profile.designator_scheme) {
         .address => bound,
-        .key => blk: {
-            identity_storage = (identity orelse return error.InvalidAddress).toDesignator();
-            break :blk &identity_storage;
-        },
+        .key => (identity orelse return error.InvalidAddress).writeDesignator(&identity_storage),
     };
     var hint_storage: [1]model.HintEntry = undefined;
     const hints = if (profile.address_source == .direct_addresses_hint)
@@ -54,14 +51,15 @@ pub fn locator(
 /// address hint.
 pub fn validate(
     profile: model.transport.Metadata,
-    identity: ?crypto.PeerKey,
+    identity: ?crypto.DurableName,
     candidate: model.PeerLocator,
 ) error{InvalidAddress}!void {
     model.validatePeerLocator(candidate) catch return error.InvalidAddress;
     if (!std.mem.eql(u8, candidate.transport, profile.symbol)) return error.InvalidAddress;
     if (profile.designator_scheme == .key) {
-        const expected = (identity orelse return error.InvalidAddress).toDesignator();
-        if (!std.mem.eql(u8, candidate.designator, &expected)) return error.InvalidAddress;
+        var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+        const expected = (identity orelse return error.InvalidAddress).writeDesignator(&storage);
+        if (!std.mem.eql(u8, candidate.designator, expected)) return error.InvalidAddress;
     }
     _ = addressing.resolveProfile(
         profile,

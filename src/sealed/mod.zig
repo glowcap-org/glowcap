@@ -17,16 +17,17 @@
 //!
 //! Wire layout, both directions:
 //!
-//! - Three handshake messages of fixed size open the channel, 1,632, 1,728,
-//!   and 160 bytes (`Noise_XKhfs_25519+MLKEM1024_ChaChaPoly_BLAKE2s`,
+//! - Three handshake messages of fixed size open the channel, 1,632, 8,947,
+//!   and 7,379 bytes (`Noise_XKhfs_25519+MLKEM1024_ChaChaPoly_BLAKE2s`,
 //!   ADR-0081). Message one is `-> e, es, e1` with the dialer's ML-KEM-1024
 //!   key. Message two adds the answerer's ML-KEM ciphertext, and messages two
-//!   and three carry the sender's encrypted 32-byte Ed25519 key and 64-byte
-//!   identity-binding signature. The proof
-//!   binds the exact Ed25519 encoding to the authenticated X25519 static,
-//!   role, and initial Noise transcript, so the lossy Edwards-to-Montgomery
-//!   map is never treated as an identity proof. The fixed payloads need no
-//!   additional framing.
+//!   and three carry the sender's encrypted identity proof (ADR-0082): its
+//!   Ed25519 key and signature, then its ML-DSA-87 key and signature. Both
+//!   signatures bind the two keys to the authenticated X25519 static, the
+//!   role, and the handshake transcript as it stands when the proof is
+//!   written, so a proof is good for one handshake and the lossy
+//!   Edwards-to-Montgomery map is never treated as an identity proof. The
+//!   fixed payloads need no additional framing.
 //! - After the handshake, length-prefixed sealed records: a two-byte
 //!   big-endian ciphertext length, then that many bytes, at most
 //!   `sealed.noise.max_record_bytes` including the 16-byte tag. Record
@@ -58,10 +59,22 @@ pub const max_transport_bytes = identity_binding.max_transport_bytes;
 const stream_framing = foundation.stream_framing;
 
 /// Fixed wire sizes of the three handshake messages. See the module header.
-const identity_proof_bytes: usize = handshake_block.identity_proof_bytes;
+pub const identity_proof_bytes: usize = handshake_block.identity_proof_bytes;
 pub const msg1_wire_bytes: usize = handshake_block.msg1_wire_bytes;
 pub const msg2_wire_bytes: usize = handshake_block.msg2_wire_bytes;
 pub const msg3_wire_bytes: usize = handshake_block.msg3_wire_bytes;
+
+/// The fresh secret entropy one handshake draws on. The embedder derives each
+/// under its own domain and wipes its copy once the channel is built.
+pub const Seeds = struct {
+    /// The Noise X25519 ephemeral.
+    ephemeral: [crypto.seed_bytes]u8,
+    /// The ML-KEM key pair on the dialing side, the encapsulation on the
+    /// answering side.
+    kem: [noise.kem_seed_bytes]u8,
+    /// The hedged ML-DSA signature in this side's identity proof.
+    proof: [identity.ml_dsa_rnd_bytes]u8,
+};
 
 /// Steady capacity of the record-plaintext scratch, and the retained capacity
 /// of the inbound staging after a drain, the byte-fed tier's steady-queue
@@ -79,8 +92,9 @@ pub const SealedError = error{
     /// An outbound slice's record count and overhead cannot be represented
     /// in `usize`. No allocation or cipher advancement occurred.
     OutboundOverflow,
-    /// A handshake identity payload did not prove the exact Ed25519 key,
-    /// authenticated X25519 static, role, and initial transcript together.
+    /// A handshake identity payload did not prove the peer's two keys, the
+    /// authenticated X25519 static, the role, and this handshake's transcript
+    /// together, or proved a name the dial did not ask for.
     IdentityMismatch,
     /// The far end answered a handshake message this side has not sent yet
     /// (its reply is still parked in `pending`). An honest peer cannot see an
@@ -109,8 +123,8 @@ pub const SealError = noise.NoiseError || SealedError || std.mem.Allocator.Error
 /// state, identity proof, and pending message live in one `Handshake` block
 /// the constructor allocates and `releaseHandshake` frees once the handshake
 /// is over and its last message is taken, so a steady session carries none
-/// of it. The block is about 4 KB, most of it the pending message and the
-/// peer's ML-KEM key. Normal ingestion parses complete units directly from the owner's borrowed receive buffer and
+/// of it. The block is about 20 KB, most of it the pending message and one
+/// identity proof in the clear. Normal ingestion parses complete units directly from the owner's borrowed receive buffer and
 /// copies only an incomplete unit, bounded by one maximum Noise record. A
 /// byte-fed owner may explicitly park the unread suffix of its current chunk
 /// across a protocol pause. That allocation is bounded by the owner's read
@@ -125,11 +139,11 @@ pub const SealError = noise.NoiseError || SealedError || std.mem.Allocator.Error
 pub const SealedChannel = struct {
     phase: Phase,
     role: noise.Role,
-    /// The far end's durable Ed25519 identity: what the dial named, for the
-    /// initiator, and null until message three verifies for the responder.
-    /// `ingest` hands it out once, in `Event.completed`, and the owner
-    /// binds it as the verified channel key.
-    remote_identity: ?crypto.PeerKey,
+    /// The far end's name: what the dial named, for the initiator, and null
+    /// until message three verifies for the responder. `ingest` hands it out
+    /// once, in `Event.completed`, and the owner binds it as the verified
+    /// channel name. `remoteName` lends it for the channel's life.
+    remote_identity: ?crypto.HybridPeerKey,
     /// The handshake's state, identity proof, and pending outbound message.
     /// Non-null while `phase` is `.handshake`, and after that until the last
     /// handshake message has been taken or `deinit` runs.
@@ -166,10 +180,11 @@ pub const SealedChannel = struct {
         /// One handshake message advanced the transcript but did not complete
         /// it. The owner may continue with the unconsumed input suffix.
         handshake,
-        /// The handshake completed on this consume. The owner binds `remote`
-        /// as the verified channel key before feeding another byte. For the
-        /// initiator a pending message three also awaits `takeWire`.
-        completed: crypto.PeerKey,
+        /// The handshake completed on this consume, and the far end proved
+        /// this name. The owner binds it as the verified channel name before
+        /// feeding another byte. For the initiator a pending message three
+        /// also awaits `takeWire`.
+        completed: crypto.HybridPeerKey,
         /// One record's plaintext, borrowed until `releasePlaintext`.
         plaintext: []const u8,
     };
@@ -183,30 +198,30 @@ pub const SealedChannel = struct {
         event: Event,
     };
 
-    /// Start the dialing side. `secret` is borrowed only while its X25519
-    /// static and signed identity payload are derived, `remote` is the exact
-    /// responder Ed25519 key named by the dial, and `ephemeral_seed` and
-    /// `kem_seed` are fresh entropy supplied by the embedder. `gpa` allocates the handshake block
-    /// after every other refusal, so a refusal leaves nothing behind. Message
-    /// one is pending on return.
+    /// Start the dialing side. `local` is the Host's signing keys, borrowed
+    /// until the handshake completes or fails, `remote` is the exact name the
+    /// dial asked for, and `seeds` is fresh entropy supplied by the embedder.
+    /// `gpa` allocates the handshake block after every other refusal, so a
+    /// refusal leaves nothing behind. Message one is pending on return.
     pub fn initInitiator(
         gpa: std.mem.Allocator,
-        secret: *const crypto.SecretKey,
-        remote: crypto.PeerKey,
-        ephemeral_seed: [crypto.seed_bytes]u8,
-        kem_seed: [noise.kem_seed_bytes]u8,
+        local_identity: *identity.SealedIdentity,
+        remote: crypto.HybridPeerKey,
+        seeds: Seeds,
         transport: []const u8,
     ) (noise.NoiseError || std.mem.Allocator.Error || error{ InvalidIdentity, InvalidRemoteKey, TransportTooLong })!SealedChannel {
-        var local = crypto.x25519FromSecretKey(secret) orelse return error.InvalidIdentity;
+        var local = crypto.x25519FromSecretKey(&local_identity.ed25519) orelse return error.InvalidIdentity;
         defer std.crypto.secureZero(u8, &local.secret);
-        const remote_x = crypto.x25519FromPeerKey(remote) orelse return error.InvalidRemoteKey;
+        const remote_x = crypto.x25519FromPeerKey(remote.ed25519) orelse return error.InvalidRemoteKey;
+        const ephemeral_seed = seeds.ephemeral;
+        const kem_seed = seeds.kem;
         var ephemeral = crypto.X25519KeyMaterial.fromSecret(ephemeral_seed);
         defer std.crypto.secureZero(u8, &ephemeral.secret);
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &remote.toDesignator());
         var started = noise.HandshakeState.initInitiator(&local, remote_x, &ephemeral, &kem_seed, prologue);
         defer started.deinit();
-        const hs = try Handshake.create(gpa, &started, secret, .initiator, local.public);
+        const hs = try Handshake.create(gpa, &started, local_identity, local.public, seeds.proof);
         errdefer hs.destroy(gpa);
         const written = try hs.state.writeMessage(&.{}, hs.pending[0..]);
         std.debug.assert(written.len == msg1_wire_bytes);
@@ -223,25 +238,25 @@ pub const SealedChannel = struct {
 
     /// Start the answering side. The responder's prologue names its own
     /// designator, the one a dialer must have dialed for the transcripts to
-    /// agree, and it learns the initiator's identity from message three.
+    /// agree, and it learns the initiator's name from message three.
     /// `gpa` allocates the handshake block after every other refusal.
     pub fn initResponder(
         gpa: std.mem.Allocator,
-        secret: *const crypto.SecretKey,
-        ephemeral_seed: [crypto.seed_bytes]u8,
-        kem_seed: [noise.kem_seed_bytes]u8,
+        local_identity: *identity.SealedIdentity,
+        seeds: Seeds,
         transport: []const u8,
     ) (std.mem.Allocator.Error || error{ InvalidIdentity, TransportTooLong })!SealedChannel {
-        var local = crypto.x25519FromSecretKey(secret) orelse return error.InvalidIdentity;
+        var local = crypto.x25519FromSecretKey(&local_identity.ed25519) orelse return error.InvalidIdentity;
         defer std.crypto.secureZero(u8, &local.secret);
+        const ephemeral_seed = seeds.ephemeral;
+        const kem_seed = seeds.kem;
         var ephemeral = crypto.X25519KeyMaterial.fromSecret(ephemeral_seed);
         defer std.crypto.secureZero(u8, &ephemeral.secret);
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
-        const local_identity = secret.publicKey();
-        const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &local_identity.toDesignator());
+        const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &local_identity.key.toDesignator());
         var started = noise.HandshakeState.initResponder(&local, &ephemeral, &kem_seed, prologue);
         defer started.deinit();
-        const hs = try Handshake.create(gpa, &started, secret, .responder, local.public);
+        const hs = try Handshake.create(gpa, &started, local_identity, local.public, seeds.proof);
         return .{
             .phase = .handshake,
             .role = .responder,
@@ -250,6 +265,13 @@ pub const SealedChannel = struct {
             .staged = .{},
             .plain = &.{},
         };
+    }
+
+    /// The far end's name, lent for the channel's life: what the dial named
+    /// from construction on the dialing side, and what message three proved
+    /// on the answering side. Null on an answering side still in handshake.
+    pub fn remoteName(self: *const SealedChannel) ?*const crypto.HybridPeerKey {
+        return if (self.remote_identity) |*name| name else null;
     }
 
     /// Whether the handshake has completed and the transport ciphers are
@@ -412,47 +434,50 @@ pub const SealedChannel = struct {
             .failed => return .need_input,
             .handshake => {
                 const hs = self.handshake.?;
-                var payload: [identity_proof_bytes]u8 = undefined;
-                const got = try hs.state.readMessage(unit, payload[0..]);
+                const local = hs.identity.?;
+                const got = try hs.state.readMessage(unit, hs.proof[0..]);
                 switch (self.role) {
                     .responder => switch (hs.state.stage) {
                         .message_two => {
                             // Answer message one at once; message two is the
                             // only message this side writes.
                             if (hs.pending_len != 0) return SealedError.HandshakeOutOfOrder;
-                            const written = try hs.state.writeMessage(&hs.local_proof, hs.pending[0..]);
-                            std.debug.assert(written.len == msg2_wire_bytes);
-                            hs.pending_len = written.len;
+                            try hs.writeProved(.responder);
+                            std.debug.assert(hs.pending_len == msg2_wire_bytes);
                             return .handshake;
                         },
                         .complete => {
-                            const claimed = try identity_binding.verifyProof(
-                                got,
+                            if (got.len != identity_proof_bytes) return SealedError.IdentityMismatch;
+                            self.remote_identity = try identity_binding.verifyHybridProof(
+                                &local.scratch,
+                                &hs.proof,
                                 .initiator,
-                                hs.identity_context,
+                                hs.state.payloadTranscript(),
                                 hs.state.remoteStatic() orelse return SealedError.IdentityMismatch,
                                 null,
                             );
-                            self.remote_identity = claimed;
+                            hs.identity = null;
                             return self.completeHandshake(gpa);
                         },
                         .message_one, .message_three, .retired => unreachable,
                     },
                     .initiator => {
-                        // Message two proves the exact responder identity the
-                        // dial named. Only then answer with our own proof.
+                        // Message two proves the exact responder name the
+                        // dial asked for. Only then answer with our own proof.
                         std.debug.assert(hs.state.stage == .message_three);
                         if (hs.pending_len != 0) return SealedError.HandshakeOutOfOrder;
-                        _ = try identity_binding.verifyProof(
-                            got,
+                        if (got.len != identity_proof_bytes) return SealedError.IdentityMismatch;
+                        _ = try identity_binding.verifyHybridProof(
+                            &local.scratch,
+                            &hs.proof,
                             .responder,
-                            hs.identity_context,
+                            hs.state.payloadTranscript(),
                             hs.state.remoteStatic() orelse return SealedError.IdentityMismatch,
                             self.remote_identity,
                         );
-                        const written = try hs.state.writeMessage(&hs.local_proof, hs.pending[0..]);
-                        std.debug.assert(written.len == msg3_wire_bytes);
-                        hs.pending_len = written.len;
+                        try hs.writeProved(.initiator);
+                        std.debug.assert(hs.pending_len == msg3_wire_bytes);
+                        hs.identity = null;
                         return self.completeHandshake(gpa);
                     },
                 }

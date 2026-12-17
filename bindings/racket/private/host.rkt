@@ -487,6 +487,19 @@
   (check/host (glowcap_host_designator_from_seed (pin-immobile seed) 32 out 64))
   (bytes->string/utf-8 out))
 
+;; Derive the sealed designator (128 lowercase hex digits) from the same seed:
+;; what a noise-tcp or noise-relay locator names as its designator (ADR-0082).
+;; Its first 64 digits are `designator-from-seed`. Each call derives the
+;; ML-DSA-87 key again, so keep the result.
+(define (sealed-designator-from-seed seed)
+  (unless (= (bytes-length seed) 32)
+    (raise-glowcap 'sealed-designator-from-seed ERR-INVALID-ARGUMENT
+                   "seed must be 32 bytes"))
+  ;; Plain mutable bytes for the same reason as `designator-from-seed`.
+  (define out (make-bytes 128))
+  (check/host (glowcap_host_sealed_designator_from_seed (pin-immobile seed) 32 out 128))
+  (bytes->string/utf-8 out))
+
 ;; ── Host-wide publications ───────────────────────────────────────────────────────
 ;; Host `behavior` once and bind `name` as a Host-wide alias. Fetch lazily
 ;; projects the actor onto a session; a deposited gift keeps that exact actor

@@ -1,7 +1,7 @@
 from glowcap import Runtime, relay
 
 # Noise_XK seals the CapTP stream end to end through the relay.
-peer_key = "<64 lowercase hex characters from the server>"
+peer_key = "<128 lowercase hex characters from the server>"
 relay_url = "wss://relay.example/relay"
 partner = relay.noise.locator(peer_key, relay_url)
 

@@ -52,6 +52,8 @@ pub const DialOrigin = struct {
 /// Borrowed configuration for one listener bind.
 pub const ListenConfig = struct {
     designator: []const u8,
-    identity: ?crypto.PeerKey = null,
+    /// The durable name of the Host the listener serves, as the listener's
+    /// profile writes it: with a fingerprint on a sealed profile (ADR-0082).
+    identity: ?crypto.DurableName = null,
     options: OperationOptions = .inherit,
 };

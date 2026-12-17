@@ -84,7 +84,7 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
         /// borrowed for the call. One backend holds one provider listener.
         pub const ListenTarget = union(enum) {
             platform: Platform.ListenTarget,
-            provider: struct { transport: []const u8, designator: []const u8, identity: ?provider_mod.PeerKey = null },
+            provider: struct { transport: []const u8, designator: []const u8, identity: ?@import("crypto").DurableName = null },
         };
     };
 }

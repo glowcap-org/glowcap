@@ -237,7 +237,7 @@ test "noise-tcp is available at loop construction with a dialable locator and au
 
     const locator = try readListenerLocator(server, listener_id);
     defer glowcap.ocapn.model.freePeerLocator(std.testing.allocator, locator);
-    try std.testing.expectEqual(@as(usize, 64), locator.designator.len);
+    try std.testing.expectEqual(glowcap.crypto.HybridPeerKey.designator_len, locator.designator.len);
     const direct = directAddresses(locator) orelse return error.MissingDirectAddresses;
     try std.testing.expect(direct.len != 0);
 
@@ -418,7 +418,7 @@ fn relayDialAndClose(how: CloseHow) !void {
         const locator = try readListenerLocator(owned_server.raw, listener_id);
         defer glowcap.ocapn.model.freePeerLocator(allocator, locator);
         try std.testing.expectEqualStrings("noise-relay", locator.transport);
-        try std.testing.expectEqual(@as(usize, glowcap.crypto.PeerKey.designator_len), locator.designator.len);
+        try std.testing.expectEqual(glowcap.crypto.HybridPeerKey.designator_len, locator.designator.len);
 
         var owned_client = try newLoop(0x5b);
         defer owned_client.deinit();

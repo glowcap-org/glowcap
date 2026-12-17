@@ -16,7 +16,7 @@ const attempts = @import("attempts.zig");
 const exporter_cache = @import("exporter_cache.zig");
 
 const Node = node_mod.Node;
-const PeerKey = @import("crypto").PeerKey;
+const crypto = @import("crypto");
 const PeerHandle = @import("../../../peer_handle.zig").PeerHandle;
 const id_route = session.id_route;
 
@@ -33,11 +33,11 @@ const Preview = union(enum) {
     fresh,
 };
 
-/// A route a fresh dial opens first, with the partner key it demands there:
+/// A route a fresh dial opens first, with the partner name it demands there:
 /// the pair a session open checks against live sessions to that partner.
 pub const OpeningRoute = struct {
     locator: model.PeerLocator,
-    demand: ?PeerKey,
+    demand: ?crypto.DurableName,
 
     /// The most routes a fresh dial opens at once.
     pub const limit = attempts.parallel_identity_limit;
@@ -77,7 +77,7 @@ pub const PreparedStage = struct {
         const batch = attempts.State.initial(fresh);
         for (batch.slice(), 0..) |path_index, slot| out[slot] = .{
             .locator = fresh.paths[path_index],
-            .demand = dials.demandedPartnerKeyForPath(self.node, fresh, path_index),
+            .demand = dials.demandedPartnerForPath(self.node, fresh, path_index),
         };
         return out[0..batch.len];
     }

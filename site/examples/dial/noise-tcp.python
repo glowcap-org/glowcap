@@ -1,7 +1,7 @@
 from glowcap import Runtime, tcp
 
 # Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
-peer_key = "<64 lowercase hex characters from the server>"
+peer_key = "<128 lowercase hex characters from the server>"
 partner = tcp.noise.locator(peer_key, "127.0.0.1", 9099)
 
 async with Runtime.open(providers=[tcp.provider()]) as runtime:

@@ -118,7 +118,7 @@ test "core host: id pending dial does not preselect an unverified concrete sessi
     var routed_released = false;
     errdefer if (!routed_released) client.releaseSession(routed) catch {};
     try std.testing.expect(routed != dialed);
-    try std.testing.expect(routed.served.port.peer.demandedPartnerKey().?.eql(
+    try std.testing.expect(routed.served.port.peer.demandedPartnerName().?.ed25519.eql(
         crypto.PeerKey.fromDesignator(server_key[0..]).?,
     ));
     routed_released = true;

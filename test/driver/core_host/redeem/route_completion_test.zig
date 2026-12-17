@@ -59,7 +59,7 @@ test "core host: an id dial's matching session must finish handshaking before it
     try std.testing.expectEqual(ticket, host.node.nextAction().?.dial.pending);
     const view = host.pendingDial(ticket, 0) orelse return error.MissingPendingDial;
     try std.testing.expectEqualStrings(model.transport.iroh, view.locator.transport);
-    try std.testing.expect(view.demanded_partner_key != null);
+    try std.testing.expect(view.demanded_partner != null);
 
     const session = (try host.openPendingDial(ticket, 0)) orelse return error.MissingPendingDial;
     var session_released = false;
@@ -150,13 +150,13 @@ test "core host: weak id fallback dials only its own concrete identity" {
     _ = try client.nextAction();
     const weak = client.pendingDial(ticket, 1) orelse return error.MissingPendingDial;
     try std.testing.expectEqualStrings(model.transport.keyed_tcp, weak.locator.transport);
-    try std.testing.expect(weak.demanded_partner_key == null);
+    try std.testing.expect(weak.demanded_partner == null);
     try std.testing.expect(!weak.authenticated_partner_required);
 
     const dialed = try client.openPendingDial(ticket, 1) orelse return error.MissingPendingDial;
-    const demanded = dialed.served.port.peer.demandedPartnerKey() orelse return error.MissingDemandedKey;
-    try std.testing.expect(demanded.eql(crypto.PeerKey.fromDesignator(server_key[0..]).?));
-    try std.testing.expect(!demanded.eql(crypto.PeerKey.fromDesignator(outer_key[0..]).?));
+    const demanded = dialed.served.port.peer.demandedPartnerName() orelse return error.MissingDemandedKey;
+    try std.testing.expect(demanded.eql(crypto.DurableName.fromDesignator(server_key[0..]).?));
+    try std.testing.expect(!demanded.eql(crypto.DurableName.fromDesignator(outer_key[0..]).?));
 
     const pair = Pair{ .ah = &client, .a = dialed, .bh = &server, .b = accepted };
     try pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);

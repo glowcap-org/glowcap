@@ -5,7 +5,7 @@
 //! the caller opens the byte channel, so it lives in `driver_core` under the
 //! I/O ban and reuses `model.transport.Known` for transport posture, the one
 //! TCP host:port admission `model.uri.connectHostPort`, and the one key
-//! designator predicate `crypto.PeerKey.fromDesignator`. Nothing
+//! designator reader `model.transport.Metadata.durableName`. Nothing
 //! here parses a URI or re-encodes those rules. It composes them. The Zig
 //! `tcp.DialResolver` / `iroh.DialResolver` call the same hostport / key
 //! helpers, so this is that path's byte-fed twin, not a second copy of its
@@ -35,8 +35,8 @@ pub const Error = error{
     /// A `tcp` designator, or the first entry of a keyed-transport
     /// direct-addresses hint, is not the `host:port` grammar.
     DesignatorNotHostPort,
-    /// A key-designator transport's designator is not a canonical Ed25519 key
-    /// (lowercase hex of the fixed designator length).
+    /// A key-designator transport's designator is not the durable name its
+    /// profile takes: lowercase hex of the profile's fixed length.
     DesignatorNotPeerKey,
     /// A `keyed-tcp` or `noise-tcp` dial has no direct-addresses hint to
     /// dial: the key designator says who to trust, and the hint says where to
@@ -101,35 +101,35 @@ pub const Posture = union(enum) {
 
 /// What every dial settles before it opens a byte channel, decided from the
 /// provider's profile alone so no dial path can drift from it: whether the
-/// channel must be sealed, and which durable key the partner has to prove
-/// because the designator names it.
+/// channel must be sealed, and which durable name the partner has to prove
+/// because the designator carries it.
 pub const DialAdmission = struct {
     /// The transport seals its channel end to end (ADR-0041), so the Host
     /// seals the admitted wire before CapTP speaks on it.
     sealed_channel: bool,
-    /// The partner's durable key on a key-designator transport, demanded of the
-    /// hello before any bytes move. Null when the designator is an address.
-    demanded_key: ?crypto.PeerKey,
+    /// The partner's durable name on a key-designator transport, demanded of
+    /// the hello before any bytes move. Null when the designator is an address.
+    demanded: ?crypto.DurableName,
 };
 
 pub const AdmitError = error{
     /// A route-bundle profile is expanded before any single-path dial. A tier
     /// handed one unexpanded has no single channel to open.
     UnknownTransport,
-    /// A key-designator transport whose designator is not a canonical key.
+    /// A key-designator transport whose designator is not its profile's name.
     InvalidAddress,
 };
 
 /// Admit one single-path dial against the profile that will realize it. Pure:
 /// the caller opens the channel, seals it if `sealed_channel` says so, and
-/// demands `demanded_key` of the partner's hello.
+/// demands `demanded` of the partner's hello.
 pub fn admitDial(metadata: model.transport.Metadata, designator: []const u8) AdmitError!DialAdmission {
     if (metadata.dial_shape == .route_bundle) return error.UnknownTransport;
-    const demanded_key: ?crypto.PeerKey = if (metadata.designator_scheme == .key)
-        crypto.PeerKey.fromDesignator(designator) orelse return error.InvalidAddress
+    const demanded: ?crypto.DurableName = if (metadata.designator_scheme == .key)
+        metadata.durableName(designator) orelse return error.InvalidAddress
     else
         null;
-    return .{ .sealed_channel = metadata.sealed_channel, .demanded_key = demanded_key };
+    return .{ .sealed_channel = metadata.sealed_channel, .demanded = demanded };
 }
 
 /// Resolve a dial. `transport` and `designator` are the locator's pieces (a
@@ -157,10 +157,8 @@ pub fn planDialProfile(
 ) Error!DialPlan {
     switch (metadata.dial_shape) {
         .host_port => {
-            if (metadata.designator_scheme == .key) {
-                if (crypto.PeerKey.fromDesignator(designator) == null)
-                    return error.DesignatorNotPeerKey;
-            }
+            if (metadata.designator_scheme == .key and metadata.durableName(designator) == null)
+                return error.DesignatorNotPeerKey;
             const hp = model.uri.connectHostPort(metadata, designator, direct_addresses_hint) catch |err| switch (err) {
                 error.UnknownTransport => return error.UnknownTransport,
                 error.MissingDirectAddressesHint => return error.MissingDirectAddressesHint,
@@ -170,7 +168,7 @@ pub fn planDialProfile(
             return .{ .host_port = .{ .host = hp.host, .port = hp.port } };
         },
         .peer_id => {
-            if (crypto.PeerKey.fromDesignator(designator) == null)
+            if (metadata.durableName(designator) == null)
                 return error.DesignatorNotPeerKey;
             // The key designator is the provider's peer id (caller retains it);
             // direct addresses ride the hint verbatim, and reachability follows
@@ -183,7 +181,7 @@ pub fn planDialProfile(
             return .{ .peer_id = .{ .addresses = direct_addresses_hint, .reach = reach } };
         },
         .signaling, .rendezvous => {
-            if (crypto.PeerKey.fromDesignator(designator) == null)
+            if (metadata.durableName(designator) == null)
                 return error.DesignatorNotPeerKey;
             return if (metadata.dial_shape == .signaling) .signaling else .rendezvous;
         },

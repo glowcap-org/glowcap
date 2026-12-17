@@ -542,10 +542,12 @@ test "libglowcap_host: id route bundles expose a bounded strong-route race" {
     var watches = Watches{};
     const hosts = [_]?*cd.GlowcapHost{client};
 
-    const route_key = glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x36))).publicKey().toDesignator();
+    const route_peer = glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x36))).publicKey();
+    const route_key = route_peer.toDesignator();
+    const sealed_name = @import("../../support/sealed_ends.zig").nameOnlyDesignator(route_peer);
     const sturdyref = try std.testing.allocator.print(
         "ocapn://{s}.id/s/d2lkZ2V0?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay",
-        .{ route_key[0..], route_key[0..], route_key[0..] },
+        .{ route_key[0..], route_key[0..], sealed_name[0..] },
     );
     defer std.testing.allocator.free(sturdyref);
 
@@ -560,7 +562,7 @@ test "libglowcap_host: id route bundles expose a bounded strong-route race" {
     try std.testing.expectEqualStrings(route_key[0..], dials.items[0].designator[0..dials.items[0].designator_len]);
     try std.testing.expectEqual(@as(usize, 0), dials.items[0].route_index);
     try std.testing.expectEqualStrings("noise-relay", dials.items[1].transport[0..dials.items[1].transport_len]);
-    try std.testing.expectEqualStrings(route_key[0..], dials.items[1].designator[0..dials.items[1].designator_len]);
+    try std.testing.expectEqualStrings(sealed_name[0..], dials.items[1].designator[0..dials.items[1].designator_len]);
     try std.testing.expectEqual(@as(usize, 1), dials.items[1].route_index);
 
     try expectOk(cd.glowcap_host_dial_failed(

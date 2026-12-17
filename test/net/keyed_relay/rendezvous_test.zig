@@ -72,7 +72,7 @@ test "keyed-relay loopback: register, ping in the park, cold dial, fetch round-t
     const registered_nl = registered.netlayer();
     const listener = try netlayer_test.listenBlocking(registered_nl, allocator, .{
         .designator = "",
-        .identity = identity.publicKey(),
+        .identity = identity.publicKey().name(),
     });
     defer netlayer_test.close(listener);
 
@@ -182,7 +182,7 @@ test "keyed-relay routes a cold dial through the target's other relay" {
 
     const listener = try netlayer_test.listenBlocking(registered.netlayer(), allocator, .{
         .designator = "",
-        .identity = identity.publicKey(),
+        .identity = identity.publicKey().name(),
     });
     defer netlayer_test.close(listener);
     var serve_future = try io.concurrent(serveRegistered, .{ listener, identity.publicKey(), allocator });

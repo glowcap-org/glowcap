@@ -168,7 +168,7 @@ pub const DurablePin = peer_identity.DurablePin;
 /// Derived from the evidence one session holds, never from its
 /// transport symbol: same transport name, different code realizing the
 /// connection, different answer. `Peer.partnerDurableProvenance` derives this
-/// evidence class, and `Peer.provesDurableKey` gates identity on it and on
+/// evidence class, and `Peer.provesDurableName` gates identity on it and on
 /// partner verification. `driver_core.vocab.DurableProvenance` aliases this
 /// type so the byte-fed tier, the trace, and the C ABI report one class.
 pub const DurableProvenance = peer_identity.DurableProvenance;
@@ -265,11 +265,17 @@ pub const Peer = struct {
     /// comparing the two proves nothing.
     ///
     /// Nothing outside this file names this field. Reads go through
-    /// `demandedPartnerKey`, `verifiedChannelKey`, and
-    /// `partnerDurableProvenance`. Writes go through the two verbs below,
-    /// so those two are the whole story. `source-check`'s
+    /// `demandedPartnerName`, `verifiedChannelName`, and
+    /// `partnerDurableProvenance`. Writes go through the verbs below,
+    /// so those are the whole story. `source-check`'s
     /// `checkDurablePinWriters` holds both halves.
     durable_pin: DurablePin = .{},
+    /// The name this session's sealed channel holds for its far end
+    /// (ADR-0082), borrowed from the channel: what a sealed dial asked for
+    /// from the start, and what a completed handshake proved. It carries the
+    /// fingerprint `durable_pin` has no room for, so a session on another
+    /// transport stores one null pointer. `peer/identity.zig` owns it.
+    sealed_name: ?*const @import("crypto").HybridPeerKey = null,
     /// The typed cause of the most recent local dispatch failure, read it
     /// through `lastAbort`. Overwritten on each failure. Never reset on
     /// success, so it stays readable after the error has propagated.
@@ -295,12 +301,15 @@ pub const Peer = struct {
     pub const pendingWithdrawCapacity = peer_lifecycle.pendingWithdrawCapacity;
     pub const detachNodeServices = peer_lifecycle.detachNodeServices;
 
-    pub const demandPartnerDurableKey = peer_identity.demandPartnerDurableKey;
+    pub const demandPartnerName = peer_identity.demandPartnerName;
+    pub const demandSealedPartner = peer_identity.demandSealedPartner;
     pub const bindVerifiedChannelKey = peer_identity.bindVerifiedChannelKey;
-    pub const demandedPartnerKey = peer_identity.demandedPartnerKey;
-    pub const verifiedChannelKey = peer_identity.verifiedChannelKey;
+    pub const bindVerifiedSealedChannel = peer_identity.bindVerifiedSealedChannel;
+    pub const releaseSealedName = peer_identity.releaseSealedName;
+    pub const demandedPartnerName = peer_identity.demandedPartnerName;
+    pub const verifiedChannelName = peer_identity.verifiedChannelName;
     pub const partnerDurableProvenance = peer_identity.partnerDurableProvenance;
-    pub const provesDurableKey = peer_identity.provesDurableKey;
+    pub const provesDurableName = peer_identity.provesDurableName;
 
     pub const PendingReservation = peer_outbound.PendingReservation;
     pub const InlinePassableStagingReservation = peer_outbound.InlinePassableStagingReservation;
@@ -436,8 +445,8 @@ pub const Peer = struct {
 /// A struct over this ceiling is a design event, not a build failure to route
 /// around. A new field raises the budget only with its bytes justified in the
 /// decision record that owns it (for example ADR-0022, ADR-0026, ADR-0028,
-/// ADR-0037).
-pub const peer_session_struct_budget_bytes = 1224;
+/// ADR-0037, ADR-0082).
+pub const peer_session_struct_budget_bytes = 1232;
 comptime {
     if (@sizeOf(Peer) > peer_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
         "engine.Peer is {d} bytes, over the {d}-byte per-session struct budget. " ++

@@ -121,10 +121,13 @@ def check_directory_call(binary, locator, url, transport):
         routes = urllib.parse.parse_qs(advertised.query)["via"]
         assert len(routes) == 1, locator
         doors = {urllib.parse.urlsplit(door).hostname: door for door in routes[0].split("|")}
-        assert set(doors) == {f"{key}.iroh", f"{key}.noise-relay"}, locator
+        # The sealed door is named by the sealed name, which begins with the key.
+        relay = [host for host in doors if host.endswith(".noise-relay")]
+        assert len(relay) == 1 and len(relay[0]) == 128 + len(".noise-relay"), locator
+        assert relay[0].startswith(key) and set(doors) == {f"{key}.iroh", relay[0]}, locator
         assert called.returncode == 4 and "transport 'id' is not available here" in called.stderr, called.stderr
         called = subprocess.run(
-            [*command, doors[f"{key}.noise-relay"], *arguments],
+            [*command, doors[relay[0]], *arguments],
             capture_output=True,
             text=True,
             timeout=6,

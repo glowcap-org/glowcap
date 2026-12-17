@@ -265,7 +265,7 @@ pub const PartnerIdentity = struct {
 ///
 /// `engine.DurableProvenance` is the one definition, and
 /// `engine.Peer.partnerDurableProvenance` derives it from the evidence one
-/// session holds. It names the evidence class. `engine.Peer.provesDurableKey`
+/// session holds. It names the evidence class. `engine.Peer.provesDurableName`
 /// is the gate, which also requires partner verification. This alias is how
 /// the byte-fed tier and the C ABI name the class without reaching into the
 /// engine.

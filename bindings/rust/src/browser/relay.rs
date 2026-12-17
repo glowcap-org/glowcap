@@ -16,14 +16,19 @@ pub struct Registration {
 impl Registration {
 	pub fn open(host: &Host, locator: &Locator, registration_url: &str) -> Result<Self> {
 		route(locator)?;
-		if host.designator()? != locator.designator {
+		let own = if locator.transport == TRANSPORT_NOISE_RELAY {
+			host.sealed_designator()?
+		} else {
+			host.designator()?
+		};
+		if own != locator.designator {
 			return Err(invalid(
 				"relay registration must name the accepting Host's public identity",
 			));
 		}
 		let endpoint = Route::parse(registration_url)?;
 		let socket =
-			web_sys::WebSocket::new(&endpoint.append("id", &locator.designator)).map_err(super::socket::js_error)?;
+			web_sys::WebSocket::new(&endpoint.append("id", rendezvous_id(locator))).map_err(super::socket::js_error)?;
 		let shared = super::Shared::new(super::socket::Socket::WebSocket(socket));
 		let close = super::io::Closer::new(shared.clone());
 		let channel = crate::Channel::byte_chunks(
@@ -109,7 +114,13 @@ pub fn connector() -> Result<Connector> {
 
 /// Validate a relay locator and render its rendezvous URL without opening I/O.
 pub fn dial_url(locator: &Locator) -> Result<String> {
-	Ok(route(locator)?.append("rendezvous", &locator.designator))
+	Ok(route(locator)?.append("rendezvous", rendezvous_id(locator)))
+}
+
+/// The id the relay queues a peer under: its 64-digit key designator, which a
+/// sealed name starts with. Call it on a locator `route` admitted.
+fn rendezvous_id(locator: &Locator) -> &str {
+	&locator.designator[..64]
 }
 
 /// The relay endpoint a relay locator names, admitted by the rule the dial
@@ -136,13 +147,20 @@ fn route(locator: &Locator) -> Result<Route<'_>> {
 	if !TRANSPORTS.contains(&locator.transport.as_str()) {
 		return Err(invalid("browser relay requires keyed-relay or noise-relay"));
 	}
-	if locator.designator.len() != 64
+	let digits = if locator.transport == TRANSPORT_NOISE_RELAY {
+		128
+	} else {
+		64
+	};
+	if locator.designator.len() != digits
 		|| !locator
 			.designator
 			.bytes()
 			.all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 	{
-		return Err(invalid("relay designator must be 64 lowercase hexadecimal characters"));
+		return Err(invalid(
+			"relay designator must be lowercase hexadecimal: 64 characters on keyed-relay and 128 on noise-relay",
+		));
 	}
 	Route::parse(locator.require_string_hint("rendezvous-relay")?)
 }

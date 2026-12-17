@@ -56,11 +56,13 @@ test "noise-tcp listens and dials on completion residents, sealed by the Host" {
     );
     defer server.deinit();
 
-    // The listener publishes the Host's key, with the bound address beside it.
+    // The listener publishes the Host's sealed name, which starts with its
+    // key, with the bound address beside it.
     const advertised = try model.clonePeerLocator(allocator, try server.advertisedLocator());
     defer model.freePeerLocator(allocator, advertised);
     try std.testing.expectEqualStrings(model.transport.noise_tcp, advertised.transport);
-    try std.testing.expectEqualStrings(&server_designator, advertised.designator);
+    try std.testing.expectStringStartsWith(advertised.designator, &server_designator);
+    try std.testing.expectEqual(crypto.HybridPeerKey.designator_len, advertised.designator.len);
     try std.testing.expect(net.netlayer.directAddrHint(advertised.hints) != null);
 
     var done = std.atomic.Value(bool).init(false);

@@ -17,9 +17,16 @@ const noise_tcp = model.transport.noise_tcp;
 
 pub const SealedPair = struct { ah: *Host, a: *HostSession, bh: *Host, b: *HostSession };
 
-/// The designator a durable seed advertises: its public key.
+/// The designator a durable seed advertises on a key transport that seals
+/// nothing: its Ed25519 public key.
 pub fn keyedDesignator(seed: [32]u8) [crypto.PeerKey.designator_len]u8 {
     return crypto.SecretKey.fromSeed(seed).publicKey().toDesignator();
+}
+
+/// The designator a durable seed advertises on a sealed transport: its
+/// Ed25519 key and the fingerprint of its ML-DSA-87 key (ADR-0082).
+pub fn sealedDesignator(seed: [32]u8) ![crypto.HybridPeerKey.designator_len]u8 {
+    return driver.core.sealedDesignatorFromSeed(std.testing.allocator, seed);
 }
 
 /// A host whose durable identity is `durable_seed`, with its session seeds
@@ -116,8 +123,8 @@ pub fn openSealedPair(
     log_ab: ?*std.ArrayList(u8),
     log_ba: ?*std.ArrayList(u8),
 ) !SealedPair {
-    const acceptor_designator = keyedDesignator(acceptor_seed);
-    const dialer_designator = keyedDesignator(dialer_seed);
+    const acceptor_designator = try sealedDesignator(acceptor_seed);
+    const dialer_designator = try sealedDesignator(dialer_seed);
     try acceptor.setAdvertisedLocator(noiseLocator(&acceptor_designator));
     const accepted = try acceptor.openAcceptedAdvertised(noise_tcp);
     try dialer.setAdvertisedLocator(noiseLocator(&dialer_designator));

@@ -34,9 +34,13 @@
 (define (raise-invalid message)
   (raise-glowcap 'relay-route ERR-INVALID-ARGUMENT message))
 
-(define (validate-designator designator)
-  (unless (regexp-match? #px"^[0-9a-f]{64}$" designator)
-    (raise-invalid "relay designator must be 64 lowercase hexadecimal characters")))
+;; A relay profile names a peer by its key designator, and the sealed profile
+;; by its sealed designator, which starts with that key.
+(define (validate-designator transport designator)
+  (define sealed? (equal? transport TRANSPORT-NOISE-RELAY))
+  (unless (regexp-match? (if sealed? #px"^[0-9a-f]{128}$" #px"^[0-9a-f]{64}$") designator)
+    (raise-invalid (format "~a designator must be ~a lowercase hexadecimal characters"
+                           transport (if sealed? 128 64)))))
 
 (define (validate-percent-encoding route)
   (let loop ([at 0])
@@ -93,7 +97,7 @@
   value)
 
 (define (profile-locator transport designator relay-url)
-  (validate-designator designator)
+  (validate-designator transport designator)
   (locator transport designator
            (hash RENDEZVOUS-RELAY-HINT (relay-route relay-url)) 'map))
 
@@ -109,11 +113,14 @@
     [(not value) #f]
     [else (relay-route value)]))
 
+;; The rendezvous id is the key designator, which is the first 64 characters
+;; of a sealed one.
 (define (relay-dial-url route designator)
-  (validate-designator designator)
+  (unless (regexp-match? #px"^(?:[0-9a-f]{64}){1,2}$" designator)
+    (raise-invalid "relay designator must be 64 or 128 lowercase hexadecimal characters"))
   (define admitted (relay-route route))
   (string-append admitted (if (string-contains? admitted "?") "&" "?")
-                 RENDEZVOUS-QUERY "=" designator))
+                 RENDEZVOUS-QUERY "=" (substring designator 0 64)))
 
 (define (driver-loop-add-relay! lp relay-url [register-url ""]
                                 #:trust-pem [trust-pem #f]
@@ -203,6 +210,14 @@
   (check-exn exn:fail?
              (lambda ()
                (relay-dial-url "wss://relay.example.test/" (make-string 64 #\A))))
+  ;; A sealed name is admitted on the sealed profile alone, and its rendezvous
+  ;; id is its key designator.
+  (define sealed (string-append designator (make-string 64 #\c)))
+  (check-equal? (locator-designator (noise-relay-locator sealed "wss://relay.example.test/")) sealed)
+  (check-exn exn:fail? (lambda () (noise-relay-locator designator "wss://relay.example.test/")))
+  (check-exn exn:fail? (lambda () (keyed-relay-locator sealed "wss://relay.example.test/")))
+  (check-equal? (relay-dial-url "wss://relay.example.test/" sealed)
+                (string-append "wss://relay.example.test/?rendezvous=" designator))
   (for ([case (in-list (hash-ref route-corpus 'accepted))])
     (define route (hash-ref case 'route))
     (check-equal?

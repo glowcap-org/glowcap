@@ -150,9 +150,9 @@ Deno.test("graceful finishing preserves a new sealed-channel failure", async () 
 			return turn;
 		});
 		const [dialSide, acceptSide] = channelPair(4096);
-		const designator = exporter.designator();
+		const designator = exporter.sealedDesignator();
 		exporter.setAdvertisedLocator(bareLocator("noise-tcp", designator));
-		dialer.setAdvertisedLocator(bareLocator("noise-tcp", dialer.designator()));
+		dialer.setAdvertisedLocator(bareLocator("noise-tcp", dialer.sealedDesignator()));
 		const [accepted, dialed] = await Promise.all([
 			Session.establishAccepted(exporter, {
 				transport: "noise-tcp",

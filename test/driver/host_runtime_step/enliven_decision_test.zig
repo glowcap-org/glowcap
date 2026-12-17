@@ -189,11 +189,14 @@ test "blocking enliven dials an id sturdyref" {
     try s.start(.noise_tcp, model.transport.noise_tcp, driver.Identity{ .keyed = secret }, opts);
     defer s.stop();
     const advertised = try s.server.advertisedLocator();
+    // The identity is the Ed25519 key. Its sealed route carries the
+    // server's whole sealed name, which starts with that key.
     const key = secret.publicKey().toDesignator();
+    try std.testing.expectStringStartsWith(advertised.designator, &key);
     var direct: [1]model.HintEntry = undefined;
     const route = try model.uri.writePeer(allocator, .{
         .transport = model.transport.noise_tcp,
-        .designator = &key,
+        .designator = advertised.designator,
         .hints = model.Hints.forDirectAddresses(net.netlayer.directAddrHint(advertised.hints).?, &direct),
     });
     defer allocator.free(route);
@@ -209,7 +212,7 @@ test "blocking enliven dials an id sturdyref" {
     try std.testing.expectEqual(@as(usize, 1), s.runtime.wires.count());
     try std.testing.expectEqual(@as(usize, 0), s.runtime.core.node.pendingDialCount());
     try std.testing.expectEqual(@as(usize, 0), s.runtime.core.pending_enliven_count);
-    try s.ping(.hintless(model.transport.noise_tcp, &key), capability);
+    try s.ping(.hintless(model.transport.noise_tcp, advertised.designator), capability);
 }
 
 test "blocking enliven resolves an id sturdyref naming this Host locally" {
@@ -223,10 +226,12 @@ test "blocking enliven resolves an id sturdyref naming this Host locally" {
     defer runtime.deinit();
     try runtime.publish("echo", Echo.Echo, .{});
     const key = runtime.core.node.publicKey().toDesignator();
+    var sealed_buf: [crypto.DurableName.max_designator_len]u8 = undefined;
+    const sealed_name = (try runtime.core.ownDurableName(model.transport.Known.noise_tcp.metadata())).writeDesignator(&sealed_buf);
     var direct: [1]model.HintEntry = undefined;
     const route = try model.uri.writePeer(allocator, .{
         .transport = model.transport.noise_tcp,
-        .designator = &key,
+        .designator = sealed_name,
         .hints = model.Hints.forDirectAddresses("127.0.0.1:1", &direct),
     });
     defer allocator.free(route);

@@ -78,12 +78,20 @@ fn exercise(transport: model.transport.Known, late_relay: bool) !void {
         .profile = transport.metadata(),
         .resident = relay_resident.resident(),
     }};
-    var server = try driver.listen(allocator, io, .{ .residents = &registrations }, symbol, .{ .designator = &designator }, .{ .keyed = secret }, dial_opts);
+    // A sealed listener's name ends in a fingerprint the Host derives, so
+    // that run listens under the name the Host holds and reads it back.
+    const sealed = transport.metadata().sealed_channel;
+    const listen_as: []const u8 = if (sealed) "" else &designator;
+    var server = try driver.listen(allocator, io, .{ .residents = &registrations }, symbol, .{ .designator = listen_as }, .{ .keyed = secret }, dial_opts);
     defer server.deinit();
     const advertised = try model.clonePeerLocator(allocator, try server.advertisedLocator());
     defer model.freePeerLocator(allocator, advertised);
     try std.testing.expectEqualStrings(symbol, advertised.transport);
-    try std.testing.expectEqualStrings(&designator, advertised.designator);
+    try std.testing.expectStringStartsWith(advertised.designator, &designator);
+    try std.testing.expectEqual(
+        if (sealed) crypto.HybridPeerKey.designator_len else designator.len,
+        advertised.designator.len,
+    );
     // The locator names the backend's relay as its rendezvous hint.
     const relay_hint = for (advertised.hints.entries) |entry| {
         if (std.mem.eql(u8, entry.name, "rendezvous-relay")) break entry.value.string;

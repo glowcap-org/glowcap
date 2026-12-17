@@ -140,7 +140,7 @@ test "keyed-tcp listener close wakes and joins a blocked readiness wait" {
     var resident = net.tcp.keyed.Resident{ .io = io };
     const listener = try netlayer_test.listenBlocking(resident.netlayer(), allocator, .{
         .designator = "127.0.0.1:0",
-        .identity = secret.publicKey(),
+        .identity = secret.publicKey().name(),
     });
     var waiter = try io.concurrent(waitUntilKeyedListenerClose, .{listener});
     try wait.untilLeaseHeld(io, net.tcp.keyed.white_box.acceptGate(listener));

@@ -145,25 +145,11 @@ pub const Host = struct {
     /// also the one partner-identity index: key lookups derive the side and
     /// compare the selected shell's exact `indexed_partner_key` before use.
     partner_by_side: std.AutoHashMapUnmanaged([32]u8, engine.PeerHandle) = .empty,
-    /// A partner's **authenticated durable identity** → peer handle: the second
-    /// of the two peer directories, and not the same one
-    /// (ADR-0028). `partner_by_side` names a session *incarnation* through the
-    /// key that signed it, the identity a handoff certificate must resolve
-    /// against. This names the durable peer a locator designates, which is
-    /// what "do I already have a session reaching P" must ask. They differ by
-    /// construction: every session has a fresh signing key, while the
-    /// durable peer key is stable across connections. Routing dial dedup
-    /// through the side index would therefore miss the existing peer.
-    ///
-    /// Only an authenticated durable identity is indexed
-    /// (`vocab.DurableProvenance`): an unproved claim as a dial-match key is
-    /// the squatting hazard `liveSessionForDial` refuses.
-    ///
-    /// Keyed by the durable key's 32 bytes rather than its hex encoding,
-    /// so a row can be written from a borrowed hello view before apply, which
-    /// is when duplicate collapse needs it, without retaining bytes the frame
-    /// owns.
-    peer_by_durable: std.AutoHashMapUnmanaged([crypto.peer_key_bytes]u8, engine.PeerHandle) = .empty,
+    /// A partner's proved durable name to the session that proved it.
+    durable_peers: @import("sessions/durable_peers.zig").DurablePeers = .{},
+    /// The two signing keys every sealed channel's handshake borrows
+    /// (`sessions/secrets.zig`'s `sealedIdentity`), or null before the first.
+    sealed_identity: ?*@import("sealed").identity.SealedIdentity = null,
     dial_targets: session_directory.DialTargets = .{},
     /// Runtime provider occupancy and complete session semantics. Built-in keys
     /// borrow `model.transport.Known`'s static symbol. Extension keys are
@@ -349,6 +335,7 @@ pub const Host = struct {
     pub const defineTransports = host_transports.defineTransports;
     pub const transportProfile = host_transports.transportProfile;
     pub const designatorScheme = host_transports.designatorScheme;
+    pub const ownDurableName = host_transports.ownDurableName;
     pub const acceptableLocator = host_transports.acceptableLocator;
 
     // ── Byte-fed session I/O ─────────────────────────────────────────────────
@@ -541,7 +528,7 @@ pub const Host = struct {
     pub const prepareEnlivenCapability = enliven_mod.prepareEnlivenCapability;
     pub const PreparedEnliven = enliven_mod.PreparedEnliven;
     pub const EnlivenBlocker = enliven_mod.Blocked;
-    pub const authenticatedSessionForKey = enliven_mod.authenticatedSessionForKey;
+    pub const authenticatedSessionFor = enliven_mod.authenticatedSessionFor;
     pub const enlivenUri = enliven_mod.enlivenUri;
     pub const enlivenUriForVersion = enliven_mod.enlivenUriForVersion;
     pub const enlivenWithPolicy = enliven_mod.enlivenWithPolicy;

@@ -87,7 +87,7 @@ test "noise-tcp listener designator is the identity key, and close wakes a block
     var resident = net.tcp.noise.Resident{ .io = io };
     const listener = try netlayer_test.listenBlocking(resident.netlayer(), allocator, .{
         .designator = "127.0.0.1:0",
-        .identity = secret.publicKey(),
+        .identity = secret.publicKey().name(),
     });
 
     // The complete locator keeps the identity designator and socket hint

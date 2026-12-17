@@ -58,7 +58,7 @@ test "profile resolution needs no transport-name dispatch" {
     try std.testing.expectEqual(@as(u16, 8081), plain.getPort());
 
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x5f))).publicKey();
-    const designator = key.toDesignator();
+    const designator = @import("../support/sealed_ends.zig").nameOnlyDesignator(key);
     const sealed = try tcp.resolveProfile(
         glowcap.ocapn.model.transport.Known.noise_tcp.metadata(),
         &designator,

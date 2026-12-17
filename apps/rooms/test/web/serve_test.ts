@@ -65,7 +65,13 @@ Deno.test("a declared relay listener puts a sealed door on the served location",
 		assertEquals(served.transport, TRANSPORT_ID, "the location did not name the room by its key");
 		const doors = roomsIdentityDoors(served);
 		assertEquals(doors.map((door) => door.transport), [TRANSPORT_NOISE_RELAY, TRANSPORT_TCP]);
-		assertEquals(doors[0].designator, served.designator, "the relay door did not prove the room's key");
+		// The sealed door is named by the room's sealed name, which begins with its key.
+		assertEquals(doors[0].designator.length, 128, "the relay door is not named by a sealed name");
+		assertEquals(
+			doors[0].designator.slice(0, 64),
+			served.designator,
+			"the relay door did not prove the room's key",
+		);
 		assertEquals(
 			stringHint(doors[0], HINT_RENDEZVOUS_RELAY),
 			`ws://127.0.0.1:${httpPort}/relay`,

@@ -1,6 +1,6 @@
 ---
 id: ADR-0082
-status: proposed
+status: accepted
 date: 2026-12-16
 tags: ["noise", "handshake", "identity", "post-quantum"]
 decision: "A peer on the sealed transport symbols is named by its Ed25519 key and an ML-DSA-87 key fingerprint, and proves both by signing the handshake transcript."
@@ -86,7 +86,8 @@ the 2,592-byte ML-DSA-87 public key.
 public key, the `HybridPeerKey`, and ML-DSA's working memory. The Host creates one on the heap the
 first time a sealed channel or its own hybrid designator needs it. It frees
 every session first, then wipes and frees the identity. A handshake block
-borrows it and drops the pointer when it signs, fails, or is wiped.
+borrows it and drops the pointer when its handshake completes, fails, or is
+wiped.
 
 ```zig
 pub const SealedIdentity = struct {
@@ -181,9 +182,11 @@ pub const DurableName = struct {
 
 The evidence of
 [ADR-0028](ADR-0028-session-and-durable-peer-authentication.md) keeps its
-two facts. `DurablePin` gains one borrowed pointer to the sealed channel's
-`HybridPeerKey`, so a session on another transport stores nothing more.
-These rules hold:
+two facts. `engine.Peer` gains one borrowed pointer beside its `DurablePin`,
+`sealed_name`, to the sealed channel's `HybridPeerKey`. It is the name a
+sealed dial demanded and the name the handshake proved, so a session on
+another transport stores nothing more. The pointer is the 8 bytes that hold
+`peer_session_struct_budget_bytes` at 1,232. These rules hold:
 
 - **Proof.** Evidence proves a name when the Ed25519 keys are equal and, when
   the name carries a fingerprint, the evidence carries the same one. A sealed
@@ -275,6 +278,15 @@ Consequences:
 
 ## Evidence
 
-No code implements this record. An AI model that took no part in writing it
-was given the record and the code and asked to break the design. A finding
-that changed the design is part of the decision above.
+[`sealed_name_rules_test.zig`](../../../test/driver/sealed_name_rules_test.zig)
+holds each rule of [what a session proves](#what-a-session-proves) against an
+opponent that holds a peer's Ed25519 secret and no ML-DSA-87 key of that
+peer. [`identity_test.zig`](../../../test/sealed/identity_test.zig) holds the
+proof's fields and refusals, and
+[`channel_test.zig`](../../../test/sealed/channel_test.zig) the handshake
+that carries it. The [threat model](../../threat-model.md#an-opponent-who-breaks-elliptic-curves)
+lists the rules beside what the opponent tries.
+
+An AI model that took no part in writing the record was given the record and
+the code and asked to break the design. A finding that changed the design is
+part of the decision above.

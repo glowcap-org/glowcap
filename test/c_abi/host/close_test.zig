@@ -419,15 +419,13 @@ test "take_outbound returns one stream-ready vector without transport inference"
     const noise_host = try newHost(0x4a);
     defer _ = cd.glowcap_host_release(noise_host);
     const crypto = glowcap.crypto;
-    const local_seed = hostSeed(0x4a);
-    const local_designator = crypto.SecretKey.fromSeed(local_seed[0..32].*).publicKey().toDesignator();
     const remote_seed = hostSeed(0x4b);
-    const remote_designator = crypto.SecretKey.fromSeed(remote_seed[0..32].*).publicKey().toDesignator();
-    try setAdvertisedLocator(noise_host, .{
-        .transport = model.transport.noise_tcp,
-        .designator = &local_designator,
-        .hints = model.Hints.emptyFalse(),
-    });
+    // Message one needs only the partner's key, so the fingerprint is a
+    // stand-in. The Host derives its own sealed name.
+    const remote_designator = @import("../../support/sealed_ends.zig").nameOnlyDesignator(
+        crypto.SecretKey.fromSeed(remote_seed[0..32].*).publicKey(),
+    );
+    try ensureAdvertisedLocator(noise_host, model.transport.noise_tcp);
     var noise_session: ?*cd.GlowcapHostSession = null;
     try expectOk(openDialed(
         noise_host,

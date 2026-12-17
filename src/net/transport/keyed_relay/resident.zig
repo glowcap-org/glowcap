@@ -54,6 +54,7 @@ const raw_connection = @import("raw_connection.zig");
 const listener_state = @import("listener.zig");
 const relay_stream = @import("stream.zig");
 const route = @import("route.zig");
+const completion_target = @import("completion/target.zig");
 
 const foundation = @import("foundation");
 const model = @import("model");
@@ -256,15 +257,16 @@ pub const Resident = struct {
         locator: model.PeerLocator,
         stop_requested: ?*const std.atomic.Value(bool),
     ) RawConnectionDialOutcome(RawConnection) {
-        if (!std.mem.eql(u8, locator.transport, self.profile.transportName()) or
-            crypto.PeerKey.fromDesignator(locator.designator) == null)
+        if (!std.mem.eql(u8, locator.transport, self.profile.transportName()))
+            return .{ .failed = .init(error.InvalidAddress) };
+        const rendezvous_id = completion_target.rendezvousId(self.profile.known().metadata(), locator.designator) orelse
             return .{ .failed = .init(error.InvalidAddress) };
         const relay = relayForDial(self, locator) catch
             return .{ .failed = .init(error.InvalidAddress) };
         return switch (openLegOutcome(
             self.carrier,
             self.allocator,
-            relay.openRequest(.rendezvous, locator.designator),
+            relay.openRequest(.rendezvous, rendezvous_id),
             stop_requested,
         )) {
             .connected => |stream| .{ .connected = .{ .stream = stream } },
