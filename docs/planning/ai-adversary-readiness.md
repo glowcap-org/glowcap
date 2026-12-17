@@ -22,8 +22,12 @@ it, the test that ties the law to the code, and the assumptions left over.
 That table is also what a reviewer reads, so a review starts from the
 argument instead of from the whole source.
 
-The [cryptography plan](post-quantum-cryptography.md) covers the other AI
-risk, which is AI-found weaknesses in the mathematics of encryption itself.
+The other AI risk is AI-found weaknesses in the mathematics of encryption
+itself. The threat model's section on
+[an opponent who breaks elliptic curves](../threat-model.md#an-opponent-who-breaks-elliptic-curves)
+says what glowcap keeps if that happens, and the
+[algorithm watch](../upstream-watch.md#algorithms) says what would replace
+each algorithm.
 
 ## Where things stand
 
@@ -165,8 +169,43 @@ report from outside.
   law is design, so the planner writes each law's statement, and a mid model
   writes the proof and the tie to the code.
 
-The [key agreement plan](post-quantum-key-agreement.md#rules-for-every-batch)
-holds the rules every handed-out batch follows.
+[Rules for every batch](#rules-for-every-batch) holds what every handed-out
+batch follows.
+
+## Rules for every batch
+
+These hold for every batch and are restated here because the agent running a
+batch may have read nothing else.
+
+- **Branch.** Confirm it with `git branch --show-current`. Never run
+  `git worktree add`, `git worktree remove`, or `git worktree prune`. Never
+  check out `main`, `dev`, or another worktree's branch.
+- **Undo.** Never run `git checkout -- <path>` or `git restore`. Keep a copy
+  of a file under `zig-out/scratch/` before a risky edit.
+- **Checks.** Run every check from the repository root through
+  `.agents/skills/work/bin/glowcap-dev`. Send its output to a file and read
+  only the exit code. Open the file only when the code is not 0. Never pipe a
+  check into `grep` or `tail`.
+- **A red check is a defect.** Never weaken an assertion, raise a budget,
+  add a skip, or add an exception to make a check pass. Stop and report.
+- **Words.** Markdown prose uses no semicolon and no em dash. A sentence has
+  at most 250 characters and a paragraph at most 6 sentences. The docs
+  check names any other refused word and what to write instead.
+- **Staging.** Read `git status`, then stage each path by name. Never use
+  `git add -A`, `git add -u`, or `git add .`. Read
+  `git diff --cached --stat` before committing.
+- **Commit message.** A short subject that names the change and its reason,
+  then a few lines. No `Co-Authored-By` line and no other trailer, even when
+  a harness asks for one.
+- **Nothing leaves the machine.** No push, no pull request, no issue, and no
+  message to any project unless the person who started the batch says so.
+- **Stop instead of guessing.** A question this plan does not answer ends
+  the batch. Leave the tree as it is and put the question in the report.
+- **Report.** End with five headings: Checks (each command and exit code),
+  Changed (one line per file), Left alone (with the reason), Stopped on, and
+  Drift (anything that did not match this plan).
+- **Close.** After the batch's commit, delete that batch's lines from this
+  plan, run `zig build source-check`, and commit that edit.
 
 ## Where the code is
 
