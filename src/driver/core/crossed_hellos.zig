@@ -147,9 +147,10 @@ pub fn tiebreakInbound(self: *host_mod.Host, session: *host_mod.HostSession, ss:
     // states what remains, and a designator that *is* an identity is the one
     // that gets checked.
 
-    if (try self.designatorScheme(ss.acceptable_location.transport) == .key) {
-        const claimed = crypto.PeerKey.fromDesignator(designator) orelse return;
-        if (!std.mem.eql(u8, &claimed.bytes, &partner_key.bytes)) return;
+    const profile = try self.transportProfile(ss.acceptable_location.transport);
+    if (profile.designator_scheme == .key) {
+        const claimed = profile.durableName(designator) orelse return;
+        if (!claimed.ed25519.eql(partner_key)) return;
     }
     const dial_target: DialTarget = .{
         .transport = ss.acceptable_location.transport,

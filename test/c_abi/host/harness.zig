@@ -243,7 +243,7 @@ pub const ParkedDial = struct {
     route_index: usize,
     transport: [32]u8 = undefined,
     transport_len: usize = 0,
-    designator: [64]u8 = undefined,
+    designator: [glowcap.crypto.DurableName.max_designator_len]u8 = undefined,
     designator_len: usize = 0,
     hint_count: usize = 0,
     relay_route: [128]u8 = undefined,

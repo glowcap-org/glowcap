@@ -34,8 +34,8 @@ both.
 | Job | Today | Who decides the fix |
 | --- | --- | --- |
 | Agreeing on keys, in glowcap's own encrypted connections (direct and through a relay) | X25519 paired with ML-KEM-1024. A recording stays unreadable unless both are broken. | glowcap. Goblins does not speak this connection. |
-| Proving who answered, in those connections | Elliptic curves only. Once the curve is broken, an opponent can pose as any peer. | glowcap. |
-| A peer's address | The address is the peer's elliptic-curve public key. | glowcap, and it changes what an address means. |
+| Proving who answered, in those connections | Each side signs the live handshake with Ed25519 and ML-DSA-87. Posing as a peer takes breaking both. | glowcap. |
+| A peer's address | On those connections, the elliptic-curve public key and then a fingerprint of the ML-DSA-87 key. Everywhere else, the elliptic-curve key alone. | glowcap. |
 | Signing the opening message and handoffs | Elliptic curves only, with a fresh key per session. OCapN defines these signatures. | OCapN for the Goblins-compatible `1.0` profile. glowcap for `glowcap-next`. |
 | iroh, Tor, and browser WebRTC connections | Each brings its own cryptography. glowcap turns on iroh's paired key agreement, X25519 with ML-KEM-768. Its peer identity and Tor's addresses are elliptic-curve keys. | Their projects. glowcap turns on what they offer and says what they do not cover. |
 | Ciphers and hashes | Not in doubt. The published results against them reach weakened test versions only. | Nothing to do but watch. |
@@ -129,107 +129,20 @@ The design below is settled, so a batch can be run by an agent that makes no
 design choices. Each batch is one commit by one agent in one worktree. A
 batch names its files, the exact change, its tests, and what ends it early.
 
-Stage 1's handshake is built. Its two remaining batches and the rules every
+Both stages are built. Stage 1's two remaining batches and the rules every
 batch follows are in the
-[key agreement plan](post-quantum-key-agreement.md). Stage 2 has its design
-settled in its decision record.
+[key agreement plan](post-quantum-key-agreement.md).
+[ADR-0082](../decisions/adr/ADR-0082-hybrid-sealed-identity.md) is Stage 2's
+design, and the threat model's section on an opponent who breaks elliptic
+curves names the test behind each of its rules.
 
 | Batch | What it does | Needs first | Smallest model that fits |
 | --- | --- | --- | --- |
 | D | Rooms carries it | nothing | mid |
 | F | Algorithm watch | nothing | smallest |
-| I | The channel and the evidence rules | nothing | the planner |
-| J | The C interface and the bindings | I | mid |
-| L | Rooms | I | mid |
 | K | Close the plan | everything | smallest |
 
-The threat model's section on an opponent who breaks elliptic curves and
-[ADR-0081](../decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md) are
-written. D, F, and I can each run in their own worktree.
-
-## Stage 2: proof and signatures
-
-[ADR-0082](../decisions/adr/ADR-0082-hybrid-sealed-identity.md) is the
-design, settled to types and rules. An AI model that took no part in writing
-it tried to break it, and its findings are answered in the record. Three
-things in it differ from the first sketch of this plan:
-
-- Each proof signs the live handshake transcript. A proof over fixed facts
-  could be replayed once X25519 is broken.
-- Session keys and handoff certificates keep one Ed25519 signature. The
-  record says why a forged one yields nothing.
-- A relay keeps routing by the first 64 characters of the address.
-
-**Measured cost.** These are mldsa-native's ML-DSA-87 on one arm64 core,
-and they size the work below.
-
-| Step | Time |
-| --- | --- |
-| Make the key pair from its seed | 0.09 ms |
-| Sign | 0.22 ms |
-| Verify | 0.09 ms |
-
-An Ed25519 signature takes 0.03 ms. The key pair is made once for each Host,
-so a handshake pays one signature and one check. Making an identity, signing,
-and verifying together reach 36 KB of stack in a debug build and 19 KB in a
-release build. The identity holds 108 KB of working memory, so none of the
-three allocates.
-
-**The work left is one seam and two sweeps.** A seam changes how the code is
-shaped and stays with the planner. A sweep applies one settled rule to many
-places and can be handed down once its seam has landed, because its
-instructions cite code the seam creates.
-
-## Batch I: the channel and the evidence rules
-
-Tier: the planner. This is the change on the wire, and the record's section
-on what a session proves is its specification. The pieces it switches to are
-in two layers: the name types in `src/crypto/mod.zig`, and under
-`src/sealed/` the proof in `identity.zig` and the two-step message write in
-`noise.zig`.
-
-1. Switch `SealedChannel` to the second proof form and the 128-character
-   name, and delete the first form.
-2. Add `Metadata.durableName` and move every key designator parse to it.
-   The survey is `git grep -n -E 'PeerKey\.fromDesignator\(' -- src`, 34
-   lines, and `git grep -n -E 'scheme (==|!=) \.key' -- src`, 9 lines.
-3. Carry a `DurableName` through every demand, and key the durable-peer
-   index by evidence. The survey is `git grep -n -E
-   'demandedPartnerKey|demandPartnerDurableKey|bindVerifiedChannelKey|verifiedChannelKey|demanded_partner_key|demanded_key|authenticatedSessionForKey|durablePeerKeyFor|peer_by_durable'
-   -- src`, 99 lines.
-4. Write one test for each rule in the record's list, each with an opponent
-   that holds only the Ed25519 key. Add each to the threat model's table of
-   what proves each rule.
-5. The Host owns one `SealedIdentity` and every sealed channel borrows it
-   for its handshake. A channel signs with `makeHybridProof` and checks with
-   `verifyHybridProof(&identity.scratch, ...)`. A Host runs one handshake
-   step at a time, so no lock guards the scratch. No thread needs a larger
-   stack and no WebAssembly build sets one.
-6. Three binding tests feed an all-zero second handshake message of 1,728
-   bytes and expect a refusal. Set each to the new `sealed.msg2_wire_bytes`.
-   The survey is `git grep -n -E '\b1728\b' -- bindings`, 3 lines.
-7. `engine.Peer` gains one pointer to the name the sealed channel proved,
-   which is also the name a sealed dial demanded. Make it a field of `Peer`
-   beside `durable_pin`. Inside `DurablePin` it pads the pin from 66 bytes
-   to 80 and costs 16.
-8. The pointer is 8 bytes. The change that holds `Peer.node_services` in two
-   words frees 8 and lowers `peer_session_struct_budget_bytes` to 1,224, and
-   it lands on `dev` before this batch. Raise the ceiling back to 1,232 here
-   and name the pointer in ADR-0082. Any growth past 1,232 stops the batch
-   and asks the maintainer.
-
-Checks: `zig build check`, `zig build runtime-check`, `zig build
-bindings-noise-relay-listen`, `zig build web-peer-test`.
-
-## Batches J and L: the sweeps
-
-Tier: mid. Each needs I, and the planner writes its steps when I lands.
-
-- **J, the C interface and the four bindings.** A function that gives a
-  Host's 128-character designator from its seed, and every place a binding
-  checks a sealed designator's length.
-- **L, Rooms.** The relay door's designator check, stored and shared room
-  links, the deployment guide's upgrade rule, and the browser proofs.
+D and F can each run in their own worktree.
 
 ## Batch K: close the plan
 

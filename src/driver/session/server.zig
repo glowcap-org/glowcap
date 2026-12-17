@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const foundation = @import("foundation");
+const crypto = @import("crypto");
 
 const model = @import("model");
 const engine = @import("engine");
@@ -375,12 +376,13 @@ fn finishListen(shared: *SharedRuntime, transport: []const u8, config: net.netla
     var owns_prepared = true;
     defer if (owns_prepared) prepared.deinit(allocator);
     if (transport_listener.designatorScheme() == .key) {
-        const secret = switch (identity) {
-            .ephemeral => return Error.EphemeralIdentityOnKeyedTransport,
-            .keyed => |secret| secret,
-        };
-        const expected = secret.publicKey().toDesignator();
-        if (!std.mem.eql(u8, prepared.value.designator, &expected)) return Error.UnheldIdentity;
+        if (identity == .ephemeral) return Error.EphemeralIdentityOnKeyedTransport;
+        // The runtime holds the supplied key, so its own name on this
+        // transport's profile is the one the listener must have published.
+        const profile = try shared.runtime.core.transportProfile(transport);
+        var expected_buf: [crypto.DurableName.max_designator_len]u8 = undefined;
+        const expected = (try shared.runtime.core.ownDurableName(profile)).writeDesignator(&expected_buf);
+        if (!std.mem.eql(u8, prepared.value.designator, expected)) return Error.UnheldIdentity;
     }
     const server = try allocator.create(Server);
     errdefer allocator.destroy(server);

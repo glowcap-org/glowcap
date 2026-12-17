@@ -63,12 +63,15 @@ pub fn create(
 /// The sanitizer is off because its debug-mode checks call a runtime that a
 /// program linking glowcap's static archives does not carry, and the
 /// library's own model-checked proofs already rule out undefined behavior.
+/// Fuzz instrumentation is off for the same reason: its comparison hooks are
+/// symbols the fuzz build does not link, and the search is for glowcap's
+/// own branches.
 fn addMlDsa(b: *std.Build, sealed: *std.Build.Module) void {
     const source = b.dependency("mldsa", .{}).path("mldsa");
     sealed.addIncludePath(source);
     sealed.addIncludePath(b.path("src/sealed/mldsa"));
     sealed.addCSourceFile(.{
         .file = source.path(b, "mldsa_native.c"),
-        .flags = &.{ "-O2", "-fvisibility=hidden", "-fno-sanitize=undefined", "-DMLD_CONFIG_FILE=\"glowcap_mldsa_config.h\"" },
+        .flags = &.{ "-O2", "-fvisibility=hidden", "-fno-sanitize=undefined", "-fno-sanitize=fuzzer-no-link", "-DMLD_CONFIG_FILE=\"glowcap_mldsa_config.h\"" },
     });
 }

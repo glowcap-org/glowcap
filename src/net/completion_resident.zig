@@ -96,7 +96,7 @@ pub const Options = struct {
 ///     netlayer.ListenerRestorationOutcome`, the opaque state that restores
 ///     the listener on `fd`. A policy without it restores nothing.
 ///
-/// `identity` is the listen config's: the durable key of the Host the
+/// `identity` is the listen config's: the durable name of the Host the
 /// listener serves, which a key-designated profile publishes.
 pub fn Resident(comptime Backend: type, comptime Policy: type) type {
     return struct {
@@ -201,7 +201,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             token: usize,
             route: usize,
             fd: Fd,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             accepted: std.ArrayList(Fd) = .empty,
             accept_armed: bool = false,
             /// A failed accept follows earlier queued connections. Claiming

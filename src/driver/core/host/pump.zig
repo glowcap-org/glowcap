@@ -328,14 +328,16 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             // duplicate dial and break the redeem.
             const view = self.node.pendingDial(d.pending, d.route_index) orelse return .done;
             const locator = view.locator;
-            const existing = if (view.demanded_partner_key) |key|
-                self.authenticatedSessionForKey(key)
-            else
+            // The index answers for a proved name. A route whose session
+            // proved nothing yet is asked next, and
+            // `selectedSessionSatisfies` holds either to the demand.
+            const indexed = if (view.demanded_partner) |name| self.authenticatedSessionFor(name) else null;
+            const existing = indexed orelse
                 self.liveSessionForDial(locator.transport, locator.designator) catch |err| {
-                    if (retriesLater(err)) return err;
-                    if (!self.node.beginDialEffect(d.pending, d.route_index)) return .done;
-                    return endDialRoute(self, d.pending, d.route_index, err);
-                };
+                if (retriesLater(err)) return err;
+                if (!self.node.beginDialEffect(d.pending, d.route_index)) return .done;
+                return endDialRoute(self, d.pending, d.route_index, err);
+            };
             if (existing) |session| {
                 if (session.lifecyclePhase() == .active and session.sessionOpen() and
                     pending_dial_identity.selectedSessionSatisfies(self, d.pending, d.route_index, session))

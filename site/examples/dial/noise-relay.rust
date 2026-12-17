@@ -1,7 +1,7 @@
 use glowcap::{relay, Argument, ConnectOptions, PendingWork, Runtime, RuntimeConfig};
 
 // Noise_XK seals the CapTP stream end to end through the relay.
-let peer_key = "<64 lowercase hex characters from the server>";
+let peer_key = "<128 lowercase hex characters from the server>";
 let relay_url = "wss://relay.example/relay";
 let partner = relay::noise::locator(peer_key, relay_url);
 let runtime = Runtime::open(RuntimeConfig::providers([relay::provider(

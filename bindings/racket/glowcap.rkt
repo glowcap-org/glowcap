@@ -100,6 +100,7 @@
          encode-peer-locator designator-host-port session-set-exporter-locator!
          host-redeem-reachability-value set-host-redeem-reachability!
          designator-from-seed
+         sealed-designator-from-seed
          session-partner-identity partner-identity-durable-authenticated?
          session-partner-abort
          session-profile session-transport-name

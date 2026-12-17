@@ -64,7 +64,7 @@ impl WebFront {
 		&self.ice
 	}
 	pub(crate) fn relay_route(&self, host: &Host) -> glowcap::Result<(Locator, String)> {
-		let locator = Locator::bare(glowcap::TRANSPORT_NOISE_RELAY, &host.designator()?)
+		let locator = Locator::bare(glowcap::TRANSPORT_NOISE_RELAY, &host.sealed_designator()?)
 			.with_hint("rendezvous-relay", glowcap::HintValue::String(self.relay.clone()));
 		Ok((locator, self.register.clone()))
 	}

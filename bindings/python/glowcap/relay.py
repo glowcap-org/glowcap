@@ -39,9 +39,16 @@ def _invalid(message: str) -> Never:
     raise GlowcapError(_c.ERR_INVALID_ARGUMENT, message)
 
 
-def _validate_designator(designator: str) -> None:
-    if len(designator) != 64 or any(ch not in "0123456789abcdef" for ch in designator):
-        _invalid("relay designator must be 64 lowercase hexadecimal characters")
+def _is_hex_designator(designator: str, digits: int) -> bool:
+    return len(designator) == digits and all(ch in "0123456789abcdef" for ch in designator)
+
+
+def _validate_designator(transport: str, designator: str) -> None:
+    """A relay profile names a peer by its key designator, and the sealed
+    profile by its sealed designator, which starts with that key."""
+    digits = 128 if transport == _c.TRANSPORT_NOISE_RELAY else 64
+    if not _is_hex_designator(designator, digits):
+        _invalid(f"{transport} designator must be {digits} lowercase hexadecimal characters")
 
 
 def _decoded_query_name(field: str) -> str:
@@ -121,7 +128,7 @@ class _Profile:
 
     def locator(self, designator: str, relay_url: str) -> Locator:
         """Build this relay profile's routed typed locator."""
-        _validate_designator(designator)
+        _validate_designator(self._transport, designator)
         return Locator(self._transport, designator, {_RENDEZVOUS_RELAY_HINT: _relay_route(relay_url)}, "map")
 
     async def listen(
@@ -179,9 +186,12 @@ def _route_from_locator(locator) -> str | None:
 
 
 def _dial_url(route: str, designator: str) -> str:
-    _validate_designator(designator)
+    """The rendezvous id is the key designator, which is the first 64
+    characters of a sealed one."""
+    if not _is_hex_designator(designator, 64) and not _is_hex_designator(designator, 128):
+        _invalid("relay designator must be 64 or 128 lowercase hexadecimal characters")
     admitted = _relay_route(route)
-    return f"{admitted}{'&' if '?' in admitted else '?'}{_RENDEZVOUS_QUERY}={designator}"
+    return f"{admitted}{'&' if '?' in admitted else '?'}{_RENDEZVOUS_QUERY}={designator[:64]}"
 
 
 def _relay_last_error() -> str | None:

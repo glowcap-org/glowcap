@@ -138,7 +138,12 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // Its backing exists only when dials overlap at a concrete target.
     // The Node's pointer to the session `removePeer` is removing adds one word.
     // The Node's relief seat count adds one word.
-    try std.testing.expectEqual(@as(usize, 2944), @sizeOf(Host));
+    // The pointer to the Host's sealed identity, made on first sealed use,
+    // adds one word (ADR-0082).
+    // The durable-peer index's map from a key to its sealed session adds one
+    // map (24 bytes per Host). Its backing exists once a sealed session is
+    // indexed.
+    try std.testing.expectEqual(@as(usize, 2976), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }
@@ -202,7 +207,7 @@ test "Host transport profiles own extension semantics and refuse ambiguity" {
         .designator = &remote_designator,
         .hints = model.Hints.emptyFalse(),
     });
-    try std.testing.expect(session.served.port.peer.demandedPartnerKey().?.eql(remote));
+    try std.testing.expect(session.served.port.peer.demandedPartnerName().?.ed25519.eql(remote));
 }
 
 test "registered custom key transport governs the engine's partner hello claim" {
@@ -244,7 +249,10 @@ test "registered extension profile governs sealed-channel composition" {
     });
     try host.ensureAdvertisedLocator("private-noise-stream");
 
-    const remote = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x66))).publicKey().toDesignator();
+    // The dial stops before any handshake, so the fingerprint is a stand-in.
+    const remote = @import("../../support/sealed_ends.zig").nameOnlyDesignator(
+        crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x66))).publicKey(),
+    );
     const session = try host.openDialedLocator(.{
         .transport = "private-noise-stream",
         .designator = &remote,

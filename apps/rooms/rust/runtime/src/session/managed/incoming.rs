@@ -112,7 +112,7 @@ impl Sender {
 		let key = if identity.durable_identity_authenticated() && !identity.designator.is_empty() {
 			let mut hash = Sha256::new();
 			hash.update(b"rooms:direct-sender:v1:");
-			hash.update(identity.designator.as_bytes());
+			hash.update(rooms_glowcap::routes::proved_key(&identity.designator).as_bytes());
 			hash.finalize().into()
 		} else {
 			[0; 32]

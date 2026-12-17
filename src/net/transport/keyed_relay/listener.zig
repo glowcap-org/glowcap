@@ -46,11 +46,11 @@ pub fn open(
     };
     const identity = config.identity orelse return error.InvalidAddress;
     if (registered.public_key) |expected| {
-        if (!std.mem.eql(u8, &identity.bytes, &expected.bytes)) return error.InvalidAddress;
+        if (!identity.ed25519.eql(expected)) return error.InvalidAddress;
     }
     if (config.designator.len != 0) {
-        const expected = identity.toDesignator();
-        if (!std.mem.eql(u8, config.designator, &expected)) return error.InvalidAddress;
+        var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+        if (!std.mem.eql(u8, config.designator, identity.writeDesignator(&storage))) return error.InvalidAddress;
     }
     const register_url_storage = allocator.dupe(u8, registered.url_text) catch return error.OutOfMemory;
     errdefer allocator.free(register_url_storage);
@@ -67,7 +67,7 @@ pub fn open(
         .register_url_storage = register_url_storage,
         .register_url = RelayUrl.parse(register_url_storage) catch unreachable,
         .relay_url_storage = relay_url_storage,
-        .public_key = identity,
+        .name = identity,
         .profile = channel_profile,
         .allocator = allocator,
         .ready = null,
@@ -93,7 +93,9 @@ pub const Box = struct {
     register_url: RelayUrl,
     /// Sole owner of the relay URL published in the listener locator.
     relay_url_storage: []u8,
-    public_key: crypto.PeerKey,
+    /// The Host's durable name as this listener's profile writes it. The
+    /// relay is asked for its Ed25519 key alone.
+    name: crypto.DurableName,
     profile: ChannelProfile,
     allocator: std.mem.Allocator,
     /// A registration task moved a stream here after it consumed the first
@@ -117,7 +119,7 @@ pub const Box = struct {
     stopping: std.atomic.Value(bool) = .init(false),
 
     fn registerOne(box: *Box) netlayer.RawConnectionDialOutcome(*RelayStream) {
-        const hex = box.public_key.toDesignator();
+        const hex = box.name.ed25519.toDesignator();
         return openLegOutcome(
             box.carrier,
             box.allocator,
@@ -448,19 +450,20 @@ fn acceptFailure(box: *Box, fallback: netlayer.AcceptError) netlayer.AcceptFailu
     );
 }
 
-/// The dialable designator is the registered identity key's canonical hex.
+/// The dialable designator is the Host's durable name in canonical hex.
 /// The locator describes the stable route the listener repairs. It is not a
 /// reachability probe for the current registration leg.
 pub fn localLocator(box: *Box, allocator: std.mem.Allocator) netlayer.ListenError!model.PeerLocator {
     if (box.stopping.load(.acquire)) return error.BindFailed;
-    const hex = box.public_key.toDesignator();
+    var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+    const hex = box.name.writeDesignator(&storage);
     const hints = [_]model.HintEntry{.{
         .name = route.rendezvous_relay_hint,
         .value = .{ .string = box.relay_url_storage },
     }};
     return model.clonePeerLocator(allocator, .{
         .transport = box.profile.transportName(),
-        .designator = &hex,
+        .designator = hex,
         .hints = .{ .entries = &hints },
     });
 }
@@ -470,12 +473,13 @@ pub fn canonicalizeLocator(
     allocator: std.mem.Allocator,
     locator: model.PeerLocator,
 ) netlayer.ListenError!model.PeerLocator {
-    const designator = box.public_key.toDesignator();
+    var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+    const designator = box.name.writeDesignator(&storage);
     return netlayer.canonicalizeFixedLocator(
         allocator,
         locator,
         box.profile.transportName(),
-        &designator,
+        designator,
     );
 }
 

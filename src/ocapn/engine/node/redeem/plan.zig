@@ -60,4 +60,4 @@ fn validated(allocator: std.mem.Allocator, parsed: Owned) Error!Owned {
     return owned;
 }
 
-pub const demandedPartnerKey = id_route.demandedPartnerKey;
+pub const demandedPartnerName = id_route.demandedPartnerName;

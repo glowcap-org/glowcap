@@ -8,7 +8,6 @@
 
 const std = @import("std");
 
-const crypto = @import("crypto");
 const model = @import("model");
 const net = @import("net");
 const c = @import("c_abi_shared");
@@ -412,7 +411,7 @@ fn providerListen(
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
     };
     const peer_key = if (profile.metadata().designator_scheme == .key)
-        crypto.PeerKey.fromDesignator(identity) orelse
+        profile.metadata().durableName(identity) orelse
             return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, error.InvalidAddress)
     else
         null;

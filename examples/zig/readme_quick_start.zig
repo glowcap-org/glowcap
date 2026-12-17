@@ -92,7 +92,7 @@ pub fn main(init: std.process.Init) !void {
     defer server.deinit();
 
     const advertised = try server.advertisedLocator();
-    var key_buf: [crypto.PeerKey.designator_len]u8 = undefined;
+    var key_buf: [crypto.DurableName.max_designator_len]u8 = undefined;
     if (advertised.designator.len > key_buf.len) return error.DesignatorUnavailable;
     @memcpy(key_buf[0..advertised.designator.len], advertised.designator);
     const peer_key = key_buf[0..advertised.designator.len];

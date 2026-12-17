@@ -408,6 +408,7 @@ comptime {
         _ = @import("driver/core_host/defer_test.zig");
         _ = @import("driver/core_host/trace_test.zig");
         _ = @import("driver/sealed_channel_test.zig");
+        _ = @import("driver/sealed_name_rules_test.zig");
         _ = @import("driver/noise_tcp_live_test.zig");
         _ = @import("driver/capability_registry_test.zig");
         _ = @import("driver/actor_reclaim_test.zig");

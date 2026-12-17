@@ -123,13 +123,10 @@ pub const StreamProvider = struct {
         self.released(self.table.cancel_connect.?(attempt, &report), report, "stream connect cancel");
     }
 
-    fn listen(ctx: *anyopaque, designator: []const u8, identity: ?crypto.PeerKey) external.ListenStarted {
+    fn listen(ctx: *anyopaque, designator: []const u8, identity: ?crypto.DurableName) external.ListenStarted {
         const self = of(ctx);
-        var identity_storage: [crypto.PeerKey.designator_len]u8 = undefined;
-        const identity_designator: []const u8 = if (identity) |key| blk: {
-            identity_storage = key.toDesignator();
-            break :blk &identity_storage;
-        } else &.{};
+        var identity_storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+        const identity_designator: []const u8 = if (identity) |name| name.writeDesignator(&identity_storage) else &.{};
         var result = validation.emptyListenResult();
         var report = shared.transport_provider.emptyProviderFailure();
         const code = self.table.listen.?(

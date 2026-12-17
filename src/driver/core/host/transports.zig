@@ -44,10 +44,10 @@ pub fn borrowPreparedAdvertisedLocator(
     hint_storage: *engine.Peer.HelloHints,
 ) !model.PeerLocator {
     try admission.admitConfigurationMutation(self);
-    if ((try self.transportProfile(locator.transport)).dial_shape == .route_bundle)
-        return error.UnknownTransport;
-    if (try designatorScheme(self, locator.transport) == .key)
-        try sessions.refuseUnheldIdentity(self, locator.designator);
+    const profile = try self.transportProfile(locator.transport);
+    if (profile.dial_shape == .route_bundle) return error.UnknownTransport;
+    if (profile.designator_scheme == .key)
+        try sessions.refuseUnheldIdentity(self, profile, locator.designator);
     return hint_storage.extend(self.allocator, locator, .{
         .captp_version = self.opts.captp_version,
         .codec = self.opts.codec,
@@ -93,14 +93,11 @@ pub fn ensureAdvertisedLocator(self: *Host, transport: []const u8) !void {
 
 /// Supply the default for an already-admitted dial effect.
 pub fn ensureDialAdvertisedLocator(self: *Host, transport: []const u8) !void {
-    if ((try self.transportProfile(transport)).dial_shape == .route_bundle)
-        return error.UnknownTransport;
-    var key_designator: [crypto.PeerKey.designator_len]u8 = undefined;
-    const designator = switch (try designatorScheme(self, transport)) {
-        .key => blk: {
-            key_designator = self.node.publicKey().toDesignator();
-            break :blk key_designator[0..];
-        },
+    const profile = try self.transportProfile(transport);
+    if (profile.dial_shape == .route_bundle) return error.UnknownTransport;
+    var key_designator: [crypto.DurableName.max_designator_len]u8 = undefined;
+    const designator = switch (profile.designator_scheme) {
+        .key => (try ownDurableName(self, profile)).writeDesignator(&key_designator),
         .address => vocab.unreachable_client_designator,
     };
     var hint_storage: engine.Peer.HelloHints = .{};
@@ -277,6 +274,14 @@ pub fn transportProfile(self: *const Host, transport: []const u8) HostError!mode
     if (self.transport_profiles.get(transport)) |profile| return profile;
     if (model.transport.parseKnown(transport)) |known| return known.metadata();
     return error.UnknownTransport;
+}
+
+/// This Host's durable name as a key transport's profile writes it: its
+/// sealed name on a sealed profile and its Ed25519 key on any other.
+pub fn ownDurableName(self: *Host, profile: model.transport.Metadata) std.mem.Allocator.Error!crypto.DurableName {
+    std.debug.assert(profile.designator_scheme == .key);
+    if (!profile.sealed_channel) return self.node.publicKey().name();
+    return (try @import("../sessions/secrets.zig").sealedIdentity(self)).key.name();
 }
 
 pub fn designatorScheme(self: *const Host, transport: []const u8) HostError!model.transport.DesignatorScheme {

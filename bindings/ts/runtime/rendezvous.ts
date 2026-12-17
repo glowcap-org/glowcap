@@ -69,9 +69,10 @@ export interface RendezvousHandle {
 }
 
 /** The two URLs a rendezvous owner must distinguish: registration is the
- * local socket it opens; relay is the route peers must receive in its locator. */
+ * local socket it opens; relay is the route peers must receive in its locator.
+ * `rendezvousId` is the host's 64-digit key designator on both profiles. */
 export interface RendezvousRoute {
-	registerUrl(designator: string): string;
+	registerUrl(rendezvousId: string): string;
 	relayUrl: string;
 }
 
@@ -95,7 +96,10 @@ export function serveRendezvous(
 	if (!Number.isSafeInteger(pool) || pool <= 0) {
 		throw new TypeError("rendezvous pool must be a positive safe integer");
 	}
-	const designator = host.designator();
+	// The relay queues by the Ed25519 key alone. A sealed profile's locator
+	// carries the whole sealed name (ADR-0082).
+	const rendezvousId = host.designator();
+	const designator = transport === TRANSPORT_NOISE_RELAY ? host.sealedDesignator() : rendezvousId;
 	// The registration is the reachability owner, so it publishes the same
 	// complete locator its accepted sessions use. Callers cannot set one symbol
 	// and accidentally accept on the other.
@@ -149,7 +153,7 @@ export function serveRendezvous(
 		if (stopped) return;
 		let ws: WebSocket;
 		try {
-			ws = new WebSocket(route.registerUrl(designator));
+			ws = new WebSocket(route.registerUrl(rendezvousId));
 		} catch (err) {
 			report("rendezvous.register.open", err);
 			schedule(REPLENISH_BACKOFF_MS);

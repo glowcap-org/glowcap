@@ -60,7 +60,7 @@ type Exports = {
 		outHost: number,
 	) => number;
 	glowcap_host_release: (host: number) => void;
-	glowcap_host_designator_from_seed: (
+	glowcap_host_sealed_designator_from_seed: (
 		seed: number,
 		seedLen: number,
 		out: number,
@@ -239,16 +239,17 @@ function hostNew(seed: Uint8Array): number {
 	}
 }
 
-function designatorFromSeed(seed: Uint8Array): string {
+/** The name a seed's Host holds on a sealed transport (ADR-0082). */
+function sealedDesignatorFromSeed(seed: Uint8Array): string {
 	const seedPtr = writeBytes(seed);
-	const out = ex.glowcap_wasm_alloc(64);
+	const out = ex.glowcap_wasm_alloc(128);
 	try {
-		const rc = ex.glowcap_host_designator_from_seed(seedPtr, seed.length, out, 64);
-		if (rc !== OK) throw new Error(`designator_from_seed failed: rc=${rc}`);
-		return new TextDecoder().decode(u8().slice(out, out + 64));
+		const rc = ex.glowcap_host_sealed_designator_from_seed(seedPtr, seed.length, out, 128);
+		if (rc !== OK) throw new Error(`sealed_designator_from_seed failed: rc=${rc}`);
+		return new TextDecoder().decode(u8().slice(out, out + 128));
 	} finally {
 		free(seedPtr, seed.length);
-		free(out, 64);
+		free(out, 128);
 	}
 }
 
@@ -458,7 +459,7 @@ const bobSeed = new Uint8Array(32).fill(0x22);
 const aliceSeed = new Uint8Array(32).fill(0x11);
 const results = [
 	runScenario("tcp", "127.0.0.1:7099", "127.0.0.1:7999"),
-	runScenario("noise-tcp", designatorFromSeed(bobSeed), designatorFromSeed(aliceSeed)),
+	runScenario("noise-tcp", sealedDesignatorFromSeed(bobSeed), sealedDesignatorFromSeed(aliceSeed)),
 ];
 const failed = results.find((result) => !result.ok);
 if (failed) {

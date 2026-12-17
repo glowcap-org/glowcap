@@ -7,6 +7,7 @@ import { secondaryFailures } from "../errors.ts";
 import { assert, rejects } from "../../test/assert.ts";
 
 const DESIGNATOR = "ab".repeat(32);
+const SEALED_DESIGNATOR = DESIGNATOR + "cd".repeat(32);
 
 class FakeHost {
 	advertised: Locator | null = null;
@@ -15,6 +16,10 @@ class FakeHost {
 
 	designator(): string {
 		return DESIGNATOR;
+	}
+
+	sealedDesignator(): string {
+		return SEALED_DESIGNATOR;
 	}
 
 	setAdvertisedLocator(locator: Locator): void {
@@ -92,7 +97,14 @@ Deno.test("rendezvous registration admits clear and Noise profiles", async () =>
 			);
 			assert(handle.locator.transport === transport, "registration changed its profile");
 			assert(host.advertised?.transport === transport, "Host advertised another profile");
-			assert(sockets.at(-1)?.url.includes(DESIGNATOR), "registration URL lost the Host designator");
+			assert(
+				handle.locator.designator === (transport === TRANSPORT_NOISE_RELAY ? SEALED_DESIGNATOR : DESIGNATOR),
+				"registration advertised another name than its profile proves",
+			);
+			assert(
+				sockets.at(-1)?.url.endsWith(`?id=${DESIGNATOR}`),
+				"registration is not under the Host's 64-digit key",
+			);
 			await handle.stop();
 		}
 	} finally {

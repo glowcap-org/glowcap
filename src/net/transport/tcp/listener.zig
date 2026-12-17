@@ -18,13 +18,13 @@ pub const designator_buf_len = advertisement.designator_buf_len;
 pub const Listener = struct {
     socket: runtime.Listener,
     profile: model.transport.Metadata,
-    identity: ?crypto.PeerKey,
+    identity: ?crypto.DurableName,
 
     pub fn bind(
         comptime transport: model.transport.Known,
         io: std.Io,
         address: IpAddress,
-        identity: ?crypto.PeerKey,
+        identity: ?crypto.DurableName,
     ) (IpAddress.ListenError || error{WakeChannelFailed})!Listener {
         comptime {
             const metadata = transport.metadata();

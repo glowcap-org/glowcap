@@ -59,7 +59,7 @@ test "blocking enliven uses a live authenticated accepted session" {
     defer rig.destroy();
     const designator = rig.partner.host.node.secretKey().publicKey().toDesignator();
     const peer = model.PeerLocator.hintless(rig.session.transport, &designator);
-    try std.testing.expectEqual(.authenticated_transport, rig.session.served.port.peer.partnerDurableProvenance(&designator));
+    try std.testing.expectEqual(.authenticated_transport, rig.session.served.port.peer.partnerDurableProvenance(glowcap.crypto.DurableName.fromDesignator(&designator).?));
     try rig.runtime.unpublish("treasure");
     try rig.park(1);
 

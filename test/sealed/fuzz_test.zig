@@ -46,6 +46,7 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
+const ends = @import("../support/sealed_ends.zig");
 
 const crypto = glowcap.crypto;
 const sealed = glowcap.sealed;
@@ -83,23 +84,26 @@ const End = struct {
 };
 
 const Pair = struct {
+    /// What both channels borrow until their handshakes complete.
+    ids: ends.Identities,
     a: End,
     b: End,
 
     /// `gpa` owns each channel's handshake block, so it is the allocator
     /// every later step and `deinit` use.
     fn init(gpa: std.mem.Allocator) !Pair {
-        const a_identity = crypto.SecretKey.fromSeed(@splat(1));
-        const b_identity = crypto.SecretKey.fromSeed(@splat(2));
-        var a = try sealed.SealedChannel.initInitiator(gpa, &a_identity, b_identity.publicKey(), @splat(3), @splat(0x70), transport);
+        const ids = try ends.Identities.init(gpa, 1, 2);
+        errdefer ids.deinit(gpa);
+        var a = try ids.dial(gpa, 3);
         errdefer a.deinit(gpa);
-        const b = try sealed.SealedChannel.initResponder(gpa, &b_identity, @splat(4), @splat(0xb0), transport);
-        return .{ .a = .{ .channel = a }, .b = .{ .channel = b } };
+        const b = try ids.answer(gpa, 4);
+        return .{ .ids = ids, .a = .{ .channel = a }, .b = .{ .channel = b } };
     }
 
     fn deinit(self: *Pair, gpa: std.mem.Allocator) void {
         self.a.channel.deinit(gpa);
         self.b.channel.deinit(gpa);
+        self.ids.deinit(gpa);
     }
 };
 

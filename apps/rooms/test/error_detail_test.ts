@@ -242,7 +242,7 @@ Deno.test("a session act that broke on the way names the server this browser goe
 	assertEquals(bare.includes("browser channel error"), true);
 	// Attaching through a relay door with no server names the relay instead.
 	const relayLink = formatRoomsSturdyref(
-		parseLocator(`ocapn://${"ab".repeat(32)}.noise-relay?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`),
+		parseLocator(`ocapn://${"ab".repeat(64)}.noise-relay?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`),
 		"workspace",
 	);
 	assertEquals(

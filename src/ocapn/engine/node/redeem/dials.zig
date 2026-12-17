@@ -32,7 +32,9 @@ pub const PendingDialView = struct {
     /// its route, not authority to act on behalf of every waiter. A purely
     /// application-owned dial has no introducer.
     introducer: ?PeerHandle = null,
-    demanded_partner_key: ?crypto.PeerKey = null,
+    /// The durable name the route's session must prove, read from the
+    /// plan's identity or from the route's own designator.
+    demanded_partner: ?crypto.DurableName = null,
     authenticated_partner_required: bool = false,
     opening_peer: ?PeerHandle = null,
     /// An application originated or joined this dial, so its routes are the
@@ -46,13 +48,12 @@ pub const Waiter = struct {
     give: []u8,
 };
 
-pub fn demandedPartnerKeyForPath(self: *const Node, staged: plan.Owned, path_index: usize) ?crypto.PeerKey {
+pub fn demandedPartnerForPath(self: *const Node, staged: plan.Owned, path_index: usize) ?crypto.DurableName {
     if (staged.pathRequiresIdentity(path_index))
-        return plan.demandedPartnerKey(staged);
+        return plan.demandedPartnerName(staged);
     if (path_index != 0 or staged.source == .id) return null;
     const primary = staged.paths[path_index];
-    if (node_mod.Internal.designatorScheme(self, primary.transport) != .key) return null;
-    return crypto.PeerKey.fromDesignator(primary.designator);
+    return node_mod.Internal.durableName(self, primary.transport, primary.designator);
 }
 
 /// One in-flight exporter dial. A second redeem for the same canonical peer
@@ -129,7 +130,7 @@ fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime 
         .route = .{ .ticket = pending, .index = route_index },
         .locator = locator,
         .introducer = if (entry.waiters.items.len == 0) null else redeem.recipientPeer(entry.waiters.items[0].dest),
-        .demanded_partner_key = demandedPartnerKeyForPath(self, entry.plan, route_index),
+        .demanded_partner = demandedPartnerForPath(self, entry.plan, route_index),
         .authenticated_partner_required = identity_required,
         .opening_peer = entry.openings.peer(route_index),
         .application_owned = entry.application_owned,
@@ -426,11 +427,10 @@ pub fn exporterCompleted(
     if (route_index >= pending_view.plan.paths.len) return error.PeerIdentityMismatch;
     if (!pending_view.attempts.acceptsCompletion(route_index)) return false;
     const exporter = self.peer(exporter_peer) orelse return error.UnknownConnection;
-    const demanded_partner_key = demandedPartnerKeyForPath(self, pending_view.plan, route_index);
-    const authenticated_identity = if (demanded_partner_key) |demanded| authenticated: {
-        const designator = demanded.toDesignator();
-        break :authenticated exporter.provesDurableKey(&designator);
-    } else false;
+    const authenticated_identity = if (demandedPartnerForPath(self, pending_view.plan, route_index)) |demanded|
+        exporter.provesDurableName(demanded)
+    else
+        false;
     if (pending_view.plan.pathRequiresIdentity(route_index) and !authenticated_identity)
         return error.PeerIdentityMismatch;
     return exporterReady(self, pending, route_index, exporter_peer, completion == .selected, authenticated_identity);

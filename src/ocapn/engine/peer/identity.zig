@@ -29,56 +29,91 @@ pub const DurableProvenance = enum {
     unauthenticated,
 };
 
-/// Record the durable identity named by a dial before partner bytes arrive.
+/// Record the durable name a dial asked for, before partner bytes arrive.
 /// This is a target requirement, never proof. A partner hello selecting a key
-/// route must claim it. An address route makes no durable claim and is weighed
-/// on the realizer/netlayer evidence. Repeating the same demand is idempotent.
-/// Naming another key is a caller bug because no peer input reaches here.
-pub fn demandPartnerDurableKey(self: *Peer, key: crypto.PeerKey) void {
-    if (self.durable_pin.demanded_partner) |existing| std.debug.assert(existing.eql(key));
-    self.durable_pin.demanded_partner = key;
+/// route must claim a name that agrees with it. An address route makes no
+/// durable claim and is weighed on the realizer/netlayer evidence. Repeating a
+/// demand for the same key is idempotent. Naming another key is a caller bug
+/// because no peer input reaches here. A name with a fingerprint is demanded
+/// only of a sealed dial, whose channel lends the same name through
+/// `demandSealedPartner` first.
+pub fn demandPartnerName(self: *Peer, name: crypto.DurableName) void {
+    if (self.durable_pin.demanded_partner) |existing| std.debug.assert(existing.eql(name.ed25519));
+    if (name.ml_dsa_fingerprint != null) std.debug.assert(self.sealed_name.?.name().eql(name));
+    self.durable_pin.demanded_partner = name.ed25519;
+}
+
+/// Record the name a sealed dial asked for. `name` is the sealed channel's
+/// own copy and outlives this Peer's use of it, because the session frees its
+/// Peer's evidence with its channel.
+pub fn demandSealedPartner(self: *Peer, name: *const crypto.HybridPeerKey) void {
+    std.debug.assert(self.sealed_name == null);
+    self.sealed_name = name;
+    demandPartnerName(self, name.name());
 }
 
 /// Record the durable key the connection realizer proved for the byte-channel
-/// endpoint. Zig iroh/WebRTC residents, the completion bridge, a completed
-/// Noise handshake, or a foreign realizer through the C ABI may make this
-/// assertion. The transport symbol itself is never proof. The key names the
-/// channel endpoint, not necessarily the CapTP partner across a transparent
-/// relay. Repeating the same proof is idempotent. Another key is a caller bug.
+/// endpoint. Zig iroh/WebRTC residents, the completion bridge, or a foreign
+/// realizer through the C ABI may make this assertion. The transport symbol
+/// itself is never proof. The key names the channel endpoint, not necessarily
+/// the CapTP partner across a transparent relay. Repeating the same proof is
+/// idempotent. Another key is a caller bug. A sealed session takes its
+/// evidence from its handshake alone, through `bindVerifiedSealedChannel`.
 pub fn bindVerifiedChannelKey(self: *Peer, key: crypto.PeerKey) void {
+    std.debug.assert(self.sealed_name == null);
     if (self.durable_pin.channel) |existing| std.debug.assert(existing.eql(key));
     self.durable_pin.channel = key;
 }
 
-/// Durable identity demanded of the CapTP partner, if the dial named one. This
+/// Record the name a completed sealed handshake proved for the byte channel's
+/// far end. `name` is the sealed channel's own copy, the same one a sealed
+/// dial lent as its demand.
+pub fn bindVerifiedSealedChannel(self: *Peer, name: *const crypto.HybridPeerKey) void {
+    if (self.sealed_name) |held| std.debug.assert(held == name);
+    if (self.durable_pin.channel) |existing| std.debug.assert(existing.eql(name.ed25519));
+    self.sealed_name = name;
+    self.durable_pin.channel = name.ed25519;
+}
+
+/// The durable name demanded of the CapTP partner, if the dial named one. This
 /// answers who the session intended to reach, not who the channel authenticated.
-pub fn demandedPartnerKey(self: *const Peer) ?crypto.PeerKey {
-    return self.durable_pin.demanded_partner;
+pub fn demandedPartnerName(self: *const Peer) ?crypto.DurableName {
+    const key = self.durable_pin.demanded_partner orelse return null;
+    return .{ .ed25519 = key, .ml_dsa_fingerprint = sealedFingerprint(self) };
 }
 
-/// Durable key proved for the byte channel's far endpoint, if any. This answers
-/// what the realizer authenticated, not who the CapTP partner claimed to be.
-pub fn verifiedChannelKey(self: *const Peer) ?crypto.PeerKey {
-    return self.durable_pin.channel;
+/// The durable name proved for the byte channel's far endpoint, if any. This
+/// answers what the realizer authenticated, not who the CapTP partner claimed
+/// to be. Only a completed sealed handshake yields a fingerprint.
+pub fn verifiedChannelName(self: *const Peer) ?crypto.DurableName {
+    const key = self.durable_pin.channel orelse return null;
+    return .{ .ed25519 = key, .ml_dsa_fingerprint = sealedFingerprint(self) };
 }
 
-/// Derive provenance for exactly the durable key `designator` names. Channel
-/// evidence authenticates the partner only when both names identify one node.
-/// A byte-transparent relay permits them to differ.
-pub fn partnerDurableProvenance(self: *const Peer, designator: []const u8) DurableProvenance {
-    const claimed = crypto.PeerKey.fromDesignator(designator) orelse
-        return .unauthenticated;
-    if (self.durable_pin.channel) |channel| {
-        if (channel.eql(claimed)) return .authenticated_transport;
-    }
-    return .unauthenticated;
+fn sealedFingerprint(self: *const Peer) ?[crypto.ml_dsa_fingerprint_bytes]u8 {
+    return if (self.sealed_name) |name| name.ml_dsa_fingerprint else null;
 }
 
-/// Whether this session proves its partner holds the durable key `designator`
-/// names: partner verification is on and the byte channel's verified far end
-/// is that key. A session with verification off proves nothing about its
-/// partner, whatever its channel evidence.
-pub fn provesDurableKey(self: *const Peer, designator: []const u8) bool {
+/// Forget the sealed channel's name because the channel is being freed. The
+/// session's shell calls this before it frees the channel. The Ed25519 half
+/// of the evidence stays in the pin.
+pub fn releaseSealedName(self: *Peer) void {
+    self.sealed_name = null;
+}
+
+/// Derive provenance for exactly the durable name `claimed`. Channel evidence
+/// authenticates the partner only when it proves that name. A byte-transparent
+/// relay permits the channel's far end and the partner to differ.
+pub fn partnerDurableProvenance(self: *const Peer, claimed: crypto.DurableName) DurableProvenance {
+    const evidence = verifiedChannelName(self) orelse return .unauthenticated;
+    return if (evidence.proves(claimed)) .authenticated_transport else .unauthenticated;
+}
+
+/// Whether this session proves its partner holds the durable name `name`:
+/// partner verification is on and the byte channel's evidence proves it. A
+/// session with verification off proves nothing about its partner, whatever
+/// its channel evidence.
+pub fn provesDurableName(self: *const Peer, name: crypto.DurableName) bool {
     return self.verify_partner_handshake and
-        partnerDurableProvenance(self, designator) == .authenticated_transport;
+        partnerDurableProvenance(self, name) == .authenticated_transport;
 }

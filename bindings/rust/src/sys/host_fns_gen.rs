@@ -64,6 +64,12 @@ unsafe extern "C" {
 		out: *mut c_uchar,
 		out_len: usize,
 	) -> c_int;
+	pub fn glowcap_host_sealed_designator_from_seed(
+		seed: *const c_uchar,
+		seed_len: usize,
+		out: *mut c_uchar,
+		out_len: usize,
+	) -> c_int;
 	pub fn glowcap_host_set_advertised_locator(host: *mut GlowcapHost, locator: *const GlowcapLocatorView) -> c_int;
 	pub fn glowcap_host_remove_advertised_locator(
 		host: *mut GlowcapHost,

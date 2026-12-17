@@ -82,6 +82,7 @@
 (define glowcap_host_close_wait_ms (wrap-out1 glowcap_host_close_wait_ms* _int64 0))
 (define-host glowcap_host_release (_fun _pointer -> _int32))
 (define-host glowcap_host_designator_from_seed (_fun _pointer _size _pointer _size -> _int32))
+(define-host glowcap_host_sealed_designator_from_seed (_fun _pointer _size _pointer _size -> _int32))
 (define-host glowcap_host_set_advertised_locator (_fun _pointer (_or-null _GlowcapLocatorView-pointer) -> _int32))
 (define-host glowcap_host_remove_advertised_locator (_fun _pointer _pointer _size -> _int32))
 (define-host glowcap_host_set_session_limits

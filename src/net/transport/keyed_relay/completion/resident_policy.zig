@@ -19,65 +19,67 @@ const target = @import("target.zig");
 pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {
     return struct {
         fn isRelay(transport: []const u8) bool {
-            return std.mem.eql(u8, transport, model.transport.keyed_relay) or
-                std.mem.eql(u8, transport, model.transport.noise_relay);
+            return target.relayProfile(transport) != null;
         }
 
         pub fn resolve(locator: model.PeerLocator) !Backend.ConnectTarget {
             if (!isRelay(locator.transport)) return .{ .tcp = try Inner.resolve(locator) };
-            var carrier = locator;
-            carrier.transport = model.transport.keyed_relay;
-            return target.DialResolver.resolve(carrier);
+            return target.DialResolver.resolve(locator);
         }
 
         /// The listener registers the listening Host's key. Empty asks for
-        /// that key. Anything else must be it.
+        /// the Host's name. Anything else must be it.
         pub fn listenTarget(backend: *const Backend, transport: []const u8, listen: netlayer.ListenConfig) !Backend.ListenTarget {
             if (!isRelay(transport)) return .{ .platform = try Inner.listenTarget(&backend.platform, transport, listen) };
             if (backend.registration.config == null) return error.RelayRegistrationNotConfigured;
             const identity = listen.identity orelse return error.InvalidAddress;
-            if (listen.designator.len != 0 and !std.mem.eql(u8, listen.designator, &identity.toDesignator())) return error.InvalidAddress;
-            return .{ .relay = identity };
+            var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+            if (listen.designator.len != 0 and !std.mem.eql(u8, listen.designator, identity.writeDesignator(&storage))) return error.InvalidAddress;
+            return .{ .relay = identity.ed25519 };
         }
 
         pub fn localLocator(
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
         ) !model.PeerLocator {
             switch (try backend.listenerAddress(fd)) {
                 .relay => {},
                 .platform => return Inner.localLocator(&backend.platform, fd, transport, identity, allocator),
             }
-            const config = backend.registration.config orelse return error.RelayRegistrationNotConfigured;
+            if (backend.registration.config == null) return error.RelayRegistrationNotConfigured;
             const relay = backend.relay orelse return error.NoRendezvousConfigured;
+            var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+            const designator = (identity orelse return error.InvalidAddress).writeDesignator(&storage);
             const hints = [_]model.HintEntry{.{
                 .name = route.rendezvous_relay_hint,
                 .value = .{ .string = relay.routes.advertisedRelayUrlText() },
             }};
             return model.clonePeerLocator(allocator, .{
                 .transport = transport,
-                .designator = &config.id,
+                .designator = designator,
                 .hints = .{ .entries = &hints },
             });
         }
 
         /// A relay listener may name any valid relay that forwards to its
-        /// registered key.
+        /// registered key, under its Host's own name.
         pub fn canonicalizeLocator(
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
             candidate: model.PeerLocator,
         ) !model.PeerLocator {
             if (!isRelay(transport)) return Inner.canonicalizeLocator(&backend.platform, fd, transport, identity, allocator, candidate);
             model.validatePeerLocator(candidate) catch return error.InvalidAddress;
-            const config = backend.registration.config orelse return error.RelayRegistrationNotConfigured;
-            if (!std.mem.eql(u8, candidate.transport, transport) or !std.mem.eql(u8, candidate.designator, &config.id)) return error.InvalidAddress;
+            if (backend.registration.config == null) return error.RelayRegistrationNotConfigured;
+            var storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+            const designator = (identity orelse return error.InvalidAddress).writeDesignator(&storage);
+            if (!std.mem.eql(u8, candidate.transport, transport) or !std.mem.eql(u8, candidate.designator, designator)) return error.InvalidAddress;
             _ = route.relayHint(candidate.hints) catch return error.InvalidAddress;
             return model.clonePeerLocator(allocator, candidate);
         }

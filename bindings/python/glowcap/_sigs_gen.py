@@ -102,6 +102,7 @@ def driver_sigs(
         "glowcap_host_close_wait_ms": ([P, i64, i64_p], i32),
         "glowcap_host_release": ([P], i32),
         "glowcap_host_designator_from_seed": ([P, size, P, size], i32),
+        "glowcap_host_sealed_designator_from_seed": ([P, size, P, size], i32),
         "glowcap_host_set_advertised_locator": ([P, ctypes.POINTER(_LocatorView)], i32),
         "glowcap_host_remove_advertised_locator": ([P, P, size], i32),
         "glowcap_host_set_session_limits": ([P, ctypes.POINTER(_SessionLimitOptions)], i32),

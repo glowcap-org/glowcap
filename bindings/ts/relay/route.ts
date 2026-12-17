@@ -10,7 +10,7 @@ import {
 	TRANSPORT_KEYED_RELAY,
 	TRANSPORT_NOISE_RELAY,
 } from "@glowcap/abi";
-import { GlowcapError, isKeyDesignator, type Locator } from "@glowcap/runtime/transport";
+import { GlowcapError, isKeyDesignator, isSealedDesignator, type Locator } from "@glowcap/runtime/transport";
 
 const RENDEZVOUS_RELAY_HINT = "rendezvous-relay";
 const RENDEZVOUS_QUERY = "rendezvous";
@@ -21,9 +21,12 @@ function invalid(message: string): never {
 	throw new GlowcapError(INVALID_ARGUMENT, message);
 }
 
-function validateDesignator(designator: string): void {
-	if (!isKeyDesignator(designator)) {
-		invalid("relay designator must be 64 lowercase hexadecimal characters");
+/** A relay profile names a peer by its key designator, and the sealed profile
+ * by its sealed designator, which starts with that key. */
+function validateDesignator(transport: string, designator: string): void {
+	const sealed = transport === TRANSPORT_NOISE_RELAY;
+	if (sealed ? !isSealedDesignator(designator) : !isKeyDesignator(designator)) {
+		invalid(`${transport} designator must be ${sealed ? 128 : 64} lowercase hexadecimal characters`);
 	}
 }
 
@@ -100,7 +103,7 @@ export function relayRoute(value: unknown): string {
 }
 
 function profileLocator(transport: string, designator: string, relayUrl: string): Locator {
-	validateDesignator(designator);
+	validateDesignator(transport, designator);
 	const route = relayRoute(relayUrl);
 	return {
 		transport,
@@ -134,9 +137,12 @@ export function routeFromLocator(locator: Locator): string | null {
 }
 
 /** Build the WebSocket URL a peer dials for `designator` through `route`. Both are validated first, and either
- * failure throws a `GlowcapError` with `INVALID_ARGUMENT`. The designator becomes the rendezvous query parameter. */
+ * failure throws a `GlowcapError` with `INVALID_ARGUMENT`. The rendezvous query parameter is the key designator,
+ * which is the first 64 characters of a sealed one. */
 export function dialUrl(route: string, designator: string): string {
-	validateDesignator(designator);
+	if (!isKeyDesignator(designator) && !isSealedDesignator(designator)) {
+		invalid("relay designator must be 64 or 128 lowercase hexadecimal characters");
+	}
 	const admitted = relayRoute(route);
-	return `${admitted}${admitted.includes("?") ? "&" : "?"}${RENDEZVOUS_QUERY}=${designator}`;
+	return `${admitted}${admitted.includes("?") ? "&" : "?"}${RENDEZVOUS_QUERY}=${designator.slice(0, 64)}`;
 }

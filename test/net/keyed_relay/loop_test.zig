@@ -179,7 +179,7 @@ test "keyed-relay completion loop: evented cold dial fetches through relay" {
     const registered_nl = registered.netlayer();
     const listener = try netlayer_test.listenBlocking(registered_nl, allocator, .{
         .designator = "",
-        .identity = identity.publicKey(),
+        .identity = identity.publicKey().name(),
     });
     defer netlayer_test.close(listener);
 

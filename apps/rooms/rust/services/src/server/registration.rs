@@ -29,7 +29,8 @@ struct Claim {
 	locator: Option<Locator>,
 }
 
-/// The transports whose designator is the peer's Host key. An identity
+/// The transports whose designator names the peer's Host key: the key itself,
+/// or on a sealed transport a name that starts with it. An identity
 /// route's designator is the key each of its routes proves, so signaling
 /// aimed at its WebRTC route finds the member. An iroh node id is iroh's own
 /// key, and an address names a socket, so neither is.
@@ -46,14 +47,17 @@ fn names_host_key(transport: &str) -> bool {
 }
 
 /// Read `locator` against `session`. A durable identity the partner proved
-/// must name the same designator the locator claims (ADR-0028). An address
+/// must prove the designator the locator claims (ADR-0028, ADR-0082). An address
 /// designator names a socket a key does not determine, so an unproved
 /// connection holds its own claim.
 fn claim(session: &Session, locator: &str) -> Result<Claim, String> {
 	let (designator, host_key, parsed) = if locator.contains("://") {
 		let parsed =
 			glowcap::parse_locator(locator).map_err(|_| "register locator must be hostname:port or an ocapn:// URI")?;
-		let host_key = names_host_key(&parsed.transport).then(|| parsed.designator.clone());
+		let host_key = names_host_key(&parsed.transport)
+			.then(|| rooms_glowcap::routes::host_key(&parsed))
+			.flatten()
+			.map(str::to_owned);
 		(parsed.designator.clone(), host_key, Some(parsed))
 	} else {
 		glowcap::designator_host_port(locator)
@@ -66,10 +70,10 @@ fn claim(session: &Session, locator: &str) -> Result<Claim, String> {
 		.filter(|identity| identity.durable_identity_authenticated() && !identity.designator.is_empty());
 	let own = identity
 		.as_ref()
-		.is_none_or(|identity| identity.designator == designator);
+		.is_none_or(|identity| rooms_glowcap::routes::name_proves(&identity.designator, &designator));
 	Ok(Claim {
 		own,
-		claimant: identity.map(|identity| identity.designator),
+		claimant: identity.map(|identity| rooms_glowcap::routes::proved_key(&identity.designator).to_owned()),
 		host_key,
 		locator: parsed,
 	})

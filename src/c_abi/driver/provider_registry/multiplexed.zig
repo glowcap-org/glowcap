@@ -252,11 +252,8 @@ pub const Adapter = struct {
         config: net.netlayer.ListenConfig,
     ) net.multiplexed_resident.MultiplexedResident.RawListenStartOutcome {
         const self = of(ctx);
-        var identity_storage: [crypto.PeerKey.designator_len]u8 = undefined;
-        const identity: []const u8 = if (config.identity) |key| blk: {
-            identity_storage = key.toDesignator();
-            break :blk &identity_storage;
-        } else &.{};
+        var identity_storage: [crypto.DurableName.max_designator_len]u8 = undefined;
+        const identity: []const u8 = if (config.identity) |name| name.writeDesignator(&identity_storage) else &.{};
         var result = validation.emptyListenResult();
         var options_storage: shared.GlowcapTransportOperationOptions = undefined;
         var report = shared.transport_provider.emptyProviderFailure();

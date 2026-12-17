@@ -71,6 +71,7 @@ pub const default_max_sessions = Host.default_max_sessions;
 // the C ABI's `libglowcap_host` are its embedders.
 pub const Host = host.Host;
 pub const HostSession = host.HostSession;
+pub const sealedDesignatorFromSeed = @import("sessions/secrets.zig").sealedDesignatorFromSeed;
 pub const Broken = @import("engine").Broken;
 pub const BreakCause = @import("engine").BreakCause;
 pub const RouteFailure = @import("engine").RouteFailure;

@@ -82,10 +82,10 @@ async fn finishing_preserves_a_new_sealed_channel_failure() {
 			host.shared()
 				.set_advertised_locator(&crate::Locator::bare(
 					crate::TRANSPORT_NOISE_TCP,
-					&host.designator().unwrap(),
+					&host.sealed_designator().unwrap(),
 				))
 				.unwrap();
-			let locator = crate::Locator::bare(crate::TRANSPORT_NOISE_TCP, &remote.designator().unwrap());
+			let locator = crate::Locator::bare(crate::TRANSPORT_NOISE_TCP, &remote.sealed_designator().unwrap());
 			let owned = crate::uri::OwnedLocator::new(&locator).unwrap();
 			let mut ptr = core::ptr::null_mut();
 			// SAFETY: the Host, owned locator and out slot stay live through the call.
@@ -116,8 +116,8 @@ async fn finishing_preserves_a_new_sealed_channel_failure() {
 			})
 			.await;
 			// An all-zero responder handshake has an invalid identity element.
-			// 1,728 bytes is one whole second handshake message.
-			let refusal = crate::pump::feed(&shared, &[0; 1728]).await.unwrap_err();
+			// 8,947 bytes is one whole second handshake message.
+			let refusal = crate::pump::feed(&shared, &[0; 8947]).await.unwrap_err();
 			assert_eq!(refusal.code(), sys::ERR_CLOSED);
 			assert!(refusal.to_string().contains("IdentityElement"));
 			assert_eq!(closing.await.unwrap_err(), refusal);

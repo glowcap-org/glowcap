@@ -104,7 +104,7 @@ pub fn TestingPolicy(comptime Backend: type) type {
             return Backend.loopListenTarget(ip4.port);
         }
 
-        pub fn localLocator(_: *Backend, _: Backend.Fd, transport: []const u8, _: ?crypto.PeerKey, allocator: std.mem.Allocator) !model.PeerLocator {
+        pub fn localLocator(_: *Backend, _: Backend.Fd, transport: []const u8, _: ?crypto.DurableName, allocator: std.mem.Allocator) !model.PeerLocator {
             return model.clonePeerLocator(allocator, .{
                 .transport = transport,
                 .designator = CAR_FACTORY_BUILDER,
@@ -116,7 +116,7 @@ pub fn TestingPolicy(comptime Backend: type) type {
             _: *Backend,
             _: Backend.Fd,
             transport: []const u8,
-            _: ?crypto.PeerKey,
+            _: ?crypto.DurableName,
             allocator: std.mem.Allocator,
             candidate: model.PeerLocator,
         ) !model.PeerLocator {

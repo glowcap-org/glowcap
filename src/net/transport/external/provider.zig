@@ -80,9 +80,9 @@ pub const VTable = struct {
     finish_connect: *const fn (ctx: *anyopaque, attempt: *anyopaque) Finished,
     cancel_connect: *const fn (ctx: *anyopaque, attempt: *anyopaque) void,
     /// Null when the provider cannot listen. The listener verbs below are then
-    /// null too. `identity` is the durable key of the Host the listener
+    /// null too. `identity` is the durable name of the Host the listener
     /// serves, which a key-designated profile publishes.
-    listen: ?*const fn (ctx: *anyopaque, designator: []const u8, identity: ?PeerKey) ListenStarted = null,
+    listen: ?*const fn (ctx: *anyopaque, designator: []const u8, identity: ?crypto.DurableName) ListenStarted = null,
     finish_listen: ?*const fn (ctx: *anyopaque, attempt: *anyopaque) ListenFinished = null,
     cancel_listen: ?*const fn (ctx: *anyopaque, attempt: *anyopaque) void = null,
     /// Called after the listener's descriptor turns readable.

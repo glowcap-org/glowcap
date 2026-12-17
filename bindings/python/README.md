@@ -39,7 +39,7 @@ from glowcap import Runtime, tcp, VowBroken
 
 
 async def main():
-    peer_key = "<64 lowercase hex characters from the server>"
+    peer_key = "<128 lowercase hex characters from the server>"
     async with Runtime.open(providers=[tcp.provider()]) as runtime:
         async with await runtime.connect(tcp.noise.locator(peer_key, "127.0.0.1", 9099)) as session:
             greeter = await session.fetch("greeter")

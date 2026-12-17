@@ -268,6 +268,15 @@ export function isKeyDesignator(value: string): boolean {
 	return KEY_DESIGNATOR.test(value);
 }
 
+const SEALED_DESIGNATOR = /^[0-9a-f]{128}$/;
+
+/** Whether `value` is a sealed designator: a key designator followed by the
+ * fingerprint of an ML-DSA-87 key, 128 lowercase hexadecimal characters, the
+ * form `noise-tcp` and `noise-relay` name their peers by. */
+export function isSealedDesignator(value: string): boolean {
+	return SEALED_DESIGNATOR.test(value);
+}
+
 /** A locator carrying no hints, for a caller that holds only a transport and
  * a designator. The wire form matches the core's empty-hints default. */
 export function bareLocator(transport: string, designator: string): Locator {

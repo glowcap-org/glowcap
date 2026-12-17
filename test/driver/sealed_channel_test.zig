@@ -30,6 +30,8 @@ const frame_cap = 4096;
 
 const sealed_pair = @import("../support/sealed_pair.zig");
 const keyedDesignator = sealed_pair.keyedDesignator;
+const sealedDesignator = sealed_pair.sealedDesignator;
+const ends = @import("../support/sealed_ends.zig");
 const noiseLocator = sealed_pair.noiseLocator;
 const moveSealedWire = sealed_pair.moveSealedWire;
 const drainSealedActions = sealed_pair.drainSealedActions;
@@ -216,10 +218,10 @@ test "sealed channel: a recorded handshake replayed onto a fresh responder is re
         defer a.deinit();
         var b = sealedHost(allocator, seed_b, 0xb3);
         defer b.deinit();
-        const acceptor_designator = keyedDesignator(seed_b);
+        const acceptor_designator = try sealedDesignator(seed_b);
         try b.setAdvertisedLocator(noiseLocator(&acceptor_designator));
         const accepted = try b.openAcceptedAdvertised(noise_tcp);
-        try a.setAdvertisedLocator(noiseLocator(&keyedDesignator(seed_a)));
+        try a.setAdvertisedLocator(noiseLocator(&(try sealedDesignator(seed_a))));
         const dialed = try a.openDialedLocator(noiseLocator(&acceptor_designator));
         var rounds: usize = 0;
         while (rounds < 16) : (rounds += 1) {
@@ -248,7 +250,7 @@ test "sealed channel: a recorded handshake replayed onto a fresh responder is re
     // message three cannot.
     var b2 = sealedHost(allocator, seed_b, 0xb4);
     defer b2.deinit();
-    const acceptor_designator = keyedDesignator(seed_b);
+    const acceptor_designator = try sealedDesignator(seed_b);
     try b2.setAdvertisedLocator(noiseLocator(&acceptor_designator));
     const accepted = try b2.openAcceptedAdvertised(noise_tcp);
     try b2.feedBytes(accepted, recorded.items[0]);
@@ -283,12 +285,12 @@ test "sealed channel: a responder that holds a different key than the one dialed
     var mitm = sealedHost(allocator, seed_m, 0xc4);
     defer mitm.deinit();
 
-    const mitm_designator = keyedDesignator(seed_m);
+    const mitm_designator = try sealedDesignator(seed_m);
     try mitm.setAdvertisedLocator(noiseLocator(&mitm_designator));
     const accepted = try mitm.openAcceptedAdvertised(noise_tcp);
-    try a.setAdvertisedLocator(noiseLocator(&keyedDesignator(seed_a)));
+    try a.setAdvertisedLocator(noiseLocator(&(try sealedDesignator(seed_a))));
     // The dial names B's key; the wire lands at M.
-    const dialed = try a.openDialedLocator(noiseLocator(&keyedDesignator(seed_b)));
+    const dialed = try a.openDialedLocator(noiseLocator(&(try sealedDesignator(seed_b))));
 
     var msg1 = (try dialed.takeOutbound()) orelse return error.MissingMessageOne;
     defer msg1.deinit();
@@ -306,12 +308,14 @@ test "sealed channel: an Ed25519 sign-bit alias cannot claim the initiator stati
     const allocator = std.testing.allocator;
     const initiator_identity = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x6d)));
     const responder_identity = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x6e)));
+    const responder_sealed = try ends.identityFromSeed(allocator, 0x6e);
+    defer responder_sealed.destroy(allocator);
     const initiator_static = crypto.x25519FromSecretKey(&initiator_identity).?;
     const responder_static = crypto.x25519FromSecretKey(&responder_identity).?;
     const initiator_ephemeral = crypto.X25519KeyMaterial.fromSecret(@as([32]u8, @splat(0x6f)));
 
-    const responder_designator = responder_identity.publicKey().toDesignator();
-    var prologue_buf: [96]u8 = undefined;
+    const responder_designator = responder_sealed.key.toDesignator();
+    var prologue_buf: [glowcap.sealed.identity.prologue_max_bytes]u8 = undefined;
     @memcpy(prologue_buf[0..noise_tcp.len], noise_tcp);
     prologue_buf[noise_tcp.len] = 0;
     @memcpy(
@@ -328,17 +332,11 @@ test "sealed channel: an Ed25519 sign-bit alias cannot claim the initiator stati
         prologue,
     );
     defer other_hs.deinit();
-    var responder = try glowcap.sealed.SealedChannel.initResponder(
-        std.testing.allocator,
-        &responder_identity,
-        @as([32]u8, @splat(0x70)),
-        @splat(0xb0),
-        noise_tcp,
-    );
+    var responder = try glowcap.sealed.SealedChannel.initResponder(allocator, responder_sealed, ends.seeds(0x70), noise_tcp);
     defer responder.deinit(allocator);
 
     var wire: [glowcap.sealed.msg2_wire_bytes]u8 = undefined;
-    var payload: [crypto.peer_key_bytes + crypto.signature_bytes]u8 = undefined;
+    var payload: [glowcap.sealed.identity_proof_bytes]u8 = undefined;
     const msg1 = try other_hs.writeMessage(&.{}, &wire);
     const first = try responder.ingest(allocator, msg1);
     try std.testing.expectEqual(msg1.len, first.consumed);
@@ -371,7 +369,7 @@ test "sealed channel: a whole plaintext frame cannot bypass the channel" {
     const seed_a = @as([32]u8, @splat(0x6a));
     var a = sealedHost(allocator, seed_a, 0xa5);
     defer a.deinit();
-    try a.setAdvertisedLocator(noiseLocator(&keyedDesignator(seed_a)));
+    try a.setAdvertisedLocator(noiseLocator(&(try sealedDesignator(seed_a))));
     const accepted = try a.openAcceptedAdvertised(noise_tcp);
     const bytes = "not a sealed byte stream";
     try std.testing.expectError(
@@ -386,24 +384,11 @@ test "sealed channel: a frame larger than one record spans records intact" {
     // capacity crosses as several records whose reassembled plaintext is the
     // outer-framed original.
     const allocator = std.testing.allocator;
-    const secret_a = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x71)));
-    const secret_b = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x72)));
-    var initiator = try sealed.SealedChannel.initInitiator(
-        std.testing.allocator,
-        &secret_a,
-        secret_b.publicKey(),
-        @as([32]u8, @splat(0x73)),
-        @splat(0x70),
-        noise_tcp,
-    );
+    const ids = try ends.Identities.init(allocator, 0x71, 0x72);
+    defer ids.deinit(allocator);
+    var initiator = try ids.dial(allocator, 0x73);
     defer initiator.deinit(allocator);
-    var responder = try sealed.SealedChannel.initResponder(
-        std.testing.allocator,
-        &secret_b,
-        @as([32]u8, @splat(0x74)),
-        @splat(0xb1),
-        noise_tcp,
-    );
+    var responder = try ids.answer(allocator, 0x74);
     defer responder.deinit(allocator);
 
     // Drive the handshake by carrying each side's pending wire across.
@@ -420,7 +405,7 @@ test "sealed channel: a frame larger than one record spans records intact" {
                 .need_input => return error.IncompleteHandshakeMessage,
                 .handshake => {},
                 .completed => |remote| {
-                    try std.testing.expect(remote.eql(secret_a.publicKey()));
+                    try std.testing.expect(remote.eql(ids.initiator.key));
                     responder_done = true;
                 },
                 .plaintext => return error.UnexpectedPlaintext,
@@ -435,7 +420,7 @@ test "sealed channel: a frame larger than one record spans records intact" {
                 .need_input => return error.IncompleteHandshakeMessage,
                 .handshake => {},
                 .completed => |remote| {
-                    try std.testing.expect(remote.eql(secret_b.publicKey()));
+                    try std.testing.expect(remote.eql(ids.responder.key));
                     initiator_done = true;
                 },
                 .plaintext => return error.UnexpectedPlaintext,
@@ -453,7 +438,7 @@ test "sealed channel: a frame larger than one record spans records intact" {
         switch (step.event) {
             .need_input, .handshake => return error.IncompleteHandshake,
             .completed => |remote| {
-                try std.testing.expect(remote.eql(secret_a.publicKey()));
+                try std.testing.expect(remote.eql(ids.initiator.key));
                 responder_done = true;
             },
             .plaintext => return error.UnexpectedPlaintext,
@@ -493,14 +478,9 @@ test "sealed channel: a frame larger than one record spans records intact" {
 
 test "sealed channel: a split handshake retains only the consumed prefix" {
     const allocator = std.testing.allocator;
-    const identity = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x75)));
-    var channel = try sealed.SealedChannel.initResponder(
-        std.testing.allocator,
-        &identity,
-        @as([32]u8, @splat(0x76)),
-        @splat(0xb2),
-        noise_tcp,
-    );
+    const identity = try ends.identityFromSeed(allocator, 0x75);
+    defer identity.destroy(allocator);
+    var channel = try sealed.SealedChannel.initResponder(allocator, identity, ends.seeds(0x76), noise_tcp);
     defer channel.deinit(allocator);
 
     const partial = [_]u8{0};

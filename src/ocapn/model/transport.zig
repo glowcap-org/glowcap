@@ -8,6 +8,8 @@
 
 const std = @import("std");
 
+const crypto = @import("crypto");
+
 /// What a transport's locator designator means. The locator vocabulary owns
 /// this distinction because handshake admission and netlayer dispatch must
 /// interpret the same transport symbol identically.
@@ -46,6 +48,18 @@ pub const Metadata = struct {
             left.sealed_channel == right.sealed_channel and
             left.wire_framing == right.wire_framing and
             left.max_packet_bytes == right.max_packet_bytes;
+    }
+
+    /// The durable name `designator` carries under this profile, or null when
+    /// the scheme names no key or the length is not the profile's (ADR-0082).
+    /// A sealed profile takes a key and an ML-DSA fingerprint, and every
+    /// other key profile takes a key alone. No other code parses a key
+    /// designator.
+    pub fn durableName(self: Metadata, designator: []const u8) ?crypto.DurableName {
+        if (self.designator_scheme != .key) return null;
+        const name = crypto.DurableName.fromDesignator(designator) orelse return null;
+        if ((name.ml_dsa_fingerprint != null) != self.sealed_channel) return null;
+        return name;
     }
 
     pub fn provesKeyDesignator(self: Metadata) bool {

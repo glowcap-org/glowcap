@@ -140,6 +140,16 @@ pub const DurableName = struct {
         return std.mem.eql(u8, &left, &right);
     }
 
+    /// Whether two names can be one peer's: the Ed25519 keys are equal, and
+    /// the fingerprints are equal when both carry one. A dial's demand and a
+    /// hello's claim are held to this.
+    pub fn agrees(self: DurableName, other: DurableName) bool {
+        if (!self.ed25519.eql(other.ed25519)) return false;
+        const left = self.ml_dsa_fingerprint orelse return true;
+        const right = other.ml_dsa_fingerprint orelse return true;
+        return std.mem.eql(u8, &left, &right);
+    }
+
     /// Whether channel evidence `evidence` proves a peer holds `wanted`: the
     /// Ed25519 keys are equal and, when `wanted` carries a fingerprint, the
     /// evidence carries the same one. Evidence with a fingerprint therefore
@@ -162,6 +172,12 @@ pub const PeerKey = struct {
     /// Width in bytes of a key designator: the key printed as lowercase hex,
     /// two characters per key byte.
     pub const designator_len: usize = peer_key_bytes * 2;
+
+    /// This key as a durable name with no fingerprint, the name every
+    /// transport but the sealed ones gives a peer.
+    pub fn name(self: PeerKey) DurableName {
+        return .{ .ed25519 = self, .ml_dsa_fingerprint = null };
+    }
 
     pub fn fromBytes(bytes: [peer_key_bytes]u8) PeerKey {
         return .{ .bytes = bytes };

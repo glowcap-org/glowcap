@@ -46,9 +46,11 @@ test "core host: pending id enliven reuses an authenticated via session" {
         .name = model.transport.hint_direct_addresses,
         .value = .{ .string = "127.0.0.1:7818" },
     }};
+    // The sealed route is never dialed, so its fingerprint is a stand-in.
+    const server_sealed = @import("../../../support/sealed_ends.zig").nameOnlyDesignator(crypto.PeerKey.fromDesignator(&server_key).?);
     const primary = try model.uri.writePeer(allocator, .{
         .transport = model.transport.noise_tcp,
-        .designator = &server_key,
+        .designator = &server_sealed,
         .hints = .{ .entries = &direct_hints },
     });
     defer allocator.free(primary);
@@ -251,7 +253,7 @@ test "core host: id sturdyrefs stage the selected concrete route when opted in" 
     const pending = host.pendingDial(action.dial.ticket, 0) orelse return error.MissingPendingDial;
     try std.testing.expectEqualStrings(model.transport.iroh, pending.locator.transport);
     try std.testing.expectEqualStrings(&key, pending.locator.designator);
-    try std.testing.expect(pending.demanded_partner_key != null);
+    try std.testing.expect(pending.demanded_partner != null);
 }
 
 test "core host: id sturdyrefs validate but never dial weak fallback paths" {

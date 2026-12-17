@@ -216,7 +216,7 @@ impl State {
 			.partner_identity()
 			.ok()
 			.filter(|identity| identity.durable_identity_authenticated() && !identity.designator.is_empty())
-			.map(|identity| identity.designator);
+			.map(|identity| rooms_glowcap::routes::proved_key(&identity.designator).to_owned());
 		let mut entropy = [0u8; 16];
 		if let Err(cause) = rooms_platform::entropy::fill(&mut entropy) {
 			// A connection id an operator can still act on; the failure is

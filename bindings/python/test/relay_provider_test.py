@@ -27,6 +27,16 @@ class RelayRouteTests(unittest.TestCase):
         with self.assertRaises(Exception):
             relay._dial_url("wss://relay.example.test/", "AB" * 32)
 
+    def test_a_sealed_name_is_admitted_on_the_sealed_profile_alone(self) -> None:
+        route = "wss://relay.example.test/"
+        sealed = DESIGNATOR + "cd" * 32
+        self.assertEqual(relay.noise.locator(sealed, route).designator, sealed)
+        with self.assertRaisesRegex(GlowcapError, "128 lowercase hexadecimal"):
+            relay.noise.locator(DESIGNATOR, route)
+        with self.assertRaisesRegex(GlowcapError, "64 lowercase hexadecimal"):
+            relay.keyed.locator(sealed, route)
+        self.assertEqual(relay._dial_url(route, sealed), f"{route}?rendezvous={DESIGNATOR}")
+
     def test_route_matches_the_binding_neutral_ffi_corpus(self) -> None:
         self.assertEqual(CORPUS["designator"], DESIGNATOR)
         for case in CORPUS["accepted"]:

@@ -22,7 +22,7 @@ pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
         .tls_owner = tls,
     } };
     var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
-    const peer_key = "<64 lowercase hex characters from the server>";
+    const peer_key = "<128 lowercase hex characters from the server>";
     const partner = glowcap.net.relay.noise.locator(peer_key, relay_url, &hint_storage);
     const session = try glowcap.driver.connect(
         allocator,

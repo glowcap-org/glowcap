@@ -53,10 +53,11 @@ review needs that review before its first step.
    Keep the exact role and transport coverage in community review. Work that
    requires unsupported Goblins operations waits on upstream support, and the
    rest starts here ([plan to plan](planning/plan-to-plan.md)).
-4. **Post-quantum cryptography.** glowcap agrees on keys, proves who
-   answered, and signs handoffs with elliptic curves alone, which a quantum
-   computer breaks and which AI-found weaknesses now put in doubt. Pair each
-   use with a newer algorithm, key agreement first. Done when the threat
+4. **Post-quantum cryptography.** A quantum computer breaks elliptic curves,
+   and AI-found weaknesses now put them in doubt. glowcap's own encrypted
+   connections agree on keys and prove who answered with a newer algorithm
+   beside the curve. Handoff signatures and the other transports still rest
+   on curves, for reasons the threat model gives. Done when the threat
    model states that no protection glowcap owns rests on elliptic curves
    alone, with pinned vectors, refusal tests, and an independent check behind
    it. The [cryptography plan](planning/post-quantum-cryptography.md) owns

@@ -20,6 +20,13 @@ import { roomsLocator } from "../../lib/locator.ts";
 const ROUTE_ORDER = [TRANSPORT_WEBRTC, TRANSPORT_IROH, TRANSPORT_NOISE_RELAY, TRANSPORT_NOISE_TCP] as const;
 const FALLBACK_ORDER = [TRANSPORT_ONION, TRANSPORT_TCP, TRANSPORT_KEYED_TCP, TRANSPORT_KEYED_RELAY] as const;
 
+/** The Host key a proving route names. A sealed route proves it through a
+ * sealed name, whose first 64 digits are the key (ADR-0082). */
+function provedKey(route: Locator): string | null {
+	if (route.transport !== TRANSPORT_NOISE_RELAY && route.transport !== TRANSPORT_NOISE_TCP) return route.designator;
+	return route.designator.length === 128 ? route.designator.slice(0, 64) : null;
+}
+
 /** Compose the identity-first location a Rooms host may advertise.
  *
  * Key-proving listeners establish the identity. Baseline listeners remain weak
@@ -37,7 +44,7 @@ export function roomsIdentityRoute(hostKey: string, locatorUris: readonly string
 		const strong = ROUTE_ORDER.includes(route.transport as (typeof ROUTE_ORDER)[number]);
 		const weak = FALLBACK_ORDER.includes(route.transport as (typeof FALLBACK_ORDER)[number]);
 		if (!strong && !weak) continue;
-		if (strong && route.designator !== hostKey) continue;
+		if (strong && provedKey(route) !== hostKey) continue;
 		byTransport.set(route.transport, route);
 	}
 	const routes = ROUTE_ORDER.flatMap((transport) => {

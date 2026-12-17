@@ -18,9 +18,9 @@
   (define m (make-fresh-host))
   (define remote (make-fresh-host))
   (host-set-advertised-locator! m
-    (locator "noise-tcp" (designator-from-seed (host-seed m)) (hash) 'boolean-false))
+    (locator "noise-tcp" (sealed-designator-from-seed (host-seed m)) (hash) 'boolean-false))
   (define c
-    (open-dialed-over m "noise-tcp" (designator-from-seed (host-seed remote))
+    (open-dialed-over m "noise-tcp" (sealed-designator-from-seed (host-seed remote))
                      (async-transport void void (lambda (_) eof) void)))
   (drain-host! m)
   (session-flush! c)
@@ -32,8 +32,8 @@
   (define failure
     (with-handlers ([exn:fail:glowcap? values])
       ;; An all-zero responder handshake has an invalid identity element.
-      ;; 1,728 bytes is one whole second handshake message.
-      (feed-bytes! c (make-bytes 1728))
+      ;; 8,947 bytes is one whole second handshake message.
+      (feed-bytes! c (make-bytes 8947))
       #f))
   (case pending
     [(cancel)

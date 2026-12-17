@@ -88,7 +88,9 @@ impl Inboxes {
 		}
 	}
 	pub async fn attach(&self, runtime: &Runtime) -> Result<Rc<Attachment>, String> {
-		let key = runtime.host().designator().map_err(|e| e.to_string())?;
+		// The attaching dial runs over the sealed local door, so the name its
+		// channel proves is the user Host's sealed name.
+		let key = runtime.host().sealed_designator().map_err(|e| e.to_string())?;
 		let (ready, accepted) = oneshot::channel();
 		if self.waiting.borrow().contains_key(&key) {
 			return Err("this user Host is already attaching an inbox".into());
@@ -116,7 +118,7 @@ impl Inboxes {
 		// reachability is carried by its capability's handoff, separately.
 		let identity = glowcap::format_locator_uri(&Locator {
 			transport: glowcap::TRANSPORT_NOISE_TCP.into(),
-			designator: runtime.host().designator().map_err(|e| e.to_string())?,
+			designator: runtime.host().sealed_designator().map_err(|e| e.to_string())?,
 			hints: Default::default(),
 			hint_wire_form: glowcap::HintWireForm::BooleanFalse,
 		})

@@ -57,14 +57,15 @@ test "noise-tcp: a sealed session opens over loopback and both legs hold the cha
     // The dial locator, copied off the advertised one before the accept task
     // starts: the key designator says who, the hint says where.
     const advertised = try server.advertisedLocator();
-    var designator_buf: [crypto.PeerKey.designator_len]u8 = undefined;
+    var designator_buf: [crypto.HybridPeerKey.designator_len]u8 = undefined;
     @memcpy(designator_buf[0..advertised.designator.len], advertised.designator);
     const designator = designator_buf[0..advertised.designator.len];
     var hint_buf: [64]u8 = undefined;
     const advertised_hint = net.netlayer.directAddrHint(advertised.hints) orelse return error.MissingBoundAddress;
     @memcpy(hint_buf[0..advertised_hint.len], advertised_hint);
     const hint = hint_buf[0..advertised_hint.len];
-    try std.testing.expectEqualStrings(&server_secret.publicKey().toDesignator(), designator);
+    try std.testing.expectEqual(designator_buf.len, designator.len);
+    try std.testing.expectStringStartsWith(designator, &server_secret.publicKey().toDesignator());
 
     var host_future = try io.concurrent(hostOnce, .{server});
     const client_result = clientAsserts(allocator, io, designator, hint);

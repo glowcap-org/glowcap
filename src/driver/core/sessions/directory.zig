@@ -1,6 +1,6 @@
 //! Session directories for the byte-fed host core: the lookups that find a
 //! live session again (by the dial target this host chose, by a partner's
-//! proved durable key, or by a side index) and the duplicate refusals and
+//! proved durable name, or by a side index) and the duplicate refusals and
 //! index upkeep those lookups power (ADR-0007, ADR-0026, ADR-0028). Split
 //! from `sessions.zig` by responsibility. The `Host` presents
 //! each verb through decl aliases there and in `host.zig`.
@@ -97,9 +97,8 @@ pub fn liveSessionForDial(self: *const Host, transport: []const u8, partner_desi
     // identity. Deriving a side name from P instead would be asking the
     // session-incarnation directory a question it only answers while
     // every session reuses its host's key.
-    if (try self.designatorScheme(transport) != .key) return null;
-    const want = crypto.PeerKey.fromDesignator(partner_designator) orelse return null;
-    return liveIndexedSession(self, self.peer_by_durable.get(want.bytes));
+    const want = (try self.transportProfile(transport)).durableName(partner_designator) orelse return null;
+    return liveIndexedSession(self, self.durable_peers.reaching(want));
 }
 
 /// Refuse a new dial when a live session already reaches this partner.
@@ -110,18 +109,17 @@ pub fn refuseDuplicateDial(self: *const Host, transport: []const u8, partner_des
 /// Refuse a new dial unless the caller is trying to prove a stricter durable
 /// identity than the live concrete session proves. Identity-routed
 /// pending dials may share a concrete route with an unverified session. The
-/// demanded key, not the route string, is the authority the new session exists
-/// to establish.
+/// demanded name, not the route string, is the authority the new session
+/// exists to establish.
 pub fn refuseDuplicateDialForDemand(
     self: *const Host,
     transport: []const u8,
     partner_designator: []const u8,
-    demanded_partner_key: ?crypto.PeerKey,
+    demanded_partner: ?crypto.DurableName,
 ) HostError!void {
     const existing = try liveSessionForDial(self, transport, partner_designator) orelse return;
-    const demanded = demanded_partner_key orelse return HostError.SessionPairExists;
-    const demanded_designator = demanded.toDesignator();
-    if (!existing.served.port.peer.provesDurableKey(demanded_designator[0..])) return;
+    const demanded = demanded_partner orelse return HostError.SessionPairExists;
+    if (!existing.served.port.peer.provesDurableName(demanded)) return;
     return error.SessionPairExists;
 }
 
@@ -158,27 +156,25 @@ pub fn refuseDuplicatePartnerKey(self: *Host, session: *HostSession, ss: model.v
     // the only one that survives fresh keys, because two sessions with one
     // peer no longer share a session key.
     //
-    // Only a *proved* durable identity counts: `peer_by_durable` indexes
+    // Only a *proved* durable identity counts: `durable_peers` indexes
     // nothing else, so a partner that merely asserts a name cannot use this
     // to condemn a session, which is the same refusal `liveSessionForDial`
     // makes. A transport that proves no durable identity therefore has no
     // collapse here, and the crossed-hellos declared-location match remains
     // its only one, with the weakness ADR-0012 already states.
-    const durable_dup: ?engine.PeerHandle = if (durablePeerKeyFor(session, ss.acceptable_location.designator)) |claimed|
-        self.peer_by_durable.get(claimed)
-    else
-        null;
+    const proved = provedNameFor(self, session, ss.acceptable_location.transport, ss.acceptable_location.designator);
+    const durable_dup: ?engine.PeerHandle = if (proved) |name| self.durable_peers.get(name) else null;
     const existing_pid = durable_dup orelse self.partner_by_side.get(side) orelse {
-        try indexPartnerKey(self, session, partner_key.bytes, ss.acceptable_location.designator);
+        try indexPartnerKey(self, session, partner_key.bytes, proved);
         return;
     };
     const other = liveIndexedSession(self, existing_pid) orelse {
         // Stale index row (session released without unindex); replace.
-        try indexPartnerKey(self, session, partner_key.bytes, ss.acceptable_location.designator);
+        try indexPartnerKey(self, session, partner_key.bytes, proved);
         return;
     };
     if (other == session) {
-        try indexPartnerKey(self, session, partner_key.bytes, ss.acceptable_location.designator);
+        try indexPartnerKey(self, session, partner_key.bytes, proved);
         return;
     }
     // A side-name match must still be exact-key equality; a durable-peer
@@ -191,13 +187,22 @@ pub fn refuseDuplicatePartnerKey(self: *Host, session: *HostSession, ss: model.v
         // newcomer rather than replacing an unrelated live index row.
         return error.SessionPairExists;
     }
+    // A session's public key is no secret: it is as private as the weakest
+    // session a certificate naming it crossed. A hello that repeats a live
+    // session's key over a channel with other evidence is someone else
+    // presenting it, so the newcomer is refused before it can condemn or
+    // replace the session that holds the key (ADR-0082).
+    if (durable_dup == null and !evidenceEql(
+        session.served.port.peer.verifiedChannelName(),
+        other.served.port.peer.verifiedChannelName(),
+    )) return error.SessionPairExists;
 
     // Only the proved peer can open an accepted session under its durable
     // key, so a second one is its reconnect, and the older session is what
     // an ended incarnation left open.
     if (durable_dup != null and session.role == .accepted and other.role == .accepted) {
         try host_pump.condemn(self, other, .connection_lost, "superseded by the peer's newer session");
-        return indexPartnerKey(self, session, partner_key.bytes, ss.acceptable_location.designator);
+        return indexPartnerKey(self, session, partner_key.bytes, proved);
     }
 
     const loser: *HostSession = blk: {
@@ -222,54 +227,48 @@ pub fn refuseDuplicatePartnerKey(self: *Host, session: *HostSession, ss: model.v
         break :blk session;
     };
     try host_pump.condemn(self, loser, .protocol_error, "session pair exists: duplicate CapTP partner identity");
-    if (loser == other) try indexPartnerKey(self, session, partner_key.bytes, ss.acceptable_location.designator);
+    if (loser == other) try indexPartnerKey(self, session, partner_key.bytes, proved);
 }
 
-/// Index a live session under its verified session key and, when proved, its
-/// durable key. Both maps reserve before either publishes, so allocation
-/// failure leaves no partial identity authority.
+fn evidenceEql(left: ?crypto.DurableName, right: ?crypto.DurableName) bool {
+    const a = left orelse return right == null;
+    const b = right orelse return false;
+    return a.eql(b);
+}
+
+/// Index a live session under its verified session key and, when its channel
+/// proved the hello's claim, under the name the channel proved
+/// (`provedNameFor`). Both maps reserve before either publishes, so
+/// allocation failure leaves no partial identity authority.
 pub const IndexPartnerKeyError = std.mem.Allocator.Error;
 
-pub fn indexPartnerKey(self: *Host, session: *HostSession, key: [crypto.peer_key_bytes]u8, designator: []const u8) IndexPartnerKeyError!void {
+pub fn indexPartnerKey(self: *Host, session: *HostSession, key: [crypto.peer_key_bytes]u8, proved: ?crypto.DurableName) IndexPartnerKeyError!void {
     const side = engine.handoff_names.sideNameForKey(.fromBytes(key));
-    const durable_key = durablePeerKeyFor(session, designator);
     try self.partner_by_side.ensureUnusedCapacity(self.allocator, 1);
-    if (durable_key != null)
-        try self.peer_by_durable.ensureUnusedCapacity(self.allocator, 1);
+    if (proved != null) try self.durable_peers.reserve(self.allocator);
 
     self.partner_by_side.putAssumeCapacity(side, session.peer_handle);
-    if (durable_key) |durable|
-        self.peer_by_durable.putAssumeCapacity(durable, session.peer_handle);
+    if (proved) |name| self.durable_peers.putReserved(name, session.peer_handle);
     session.indexed_partner_key = key;
 }
 
-/// The authenticated durable designator this session's partner proved, or
-/// null when it proved none (ADR-0028). The one derivation both the index
-/// and unindex paths read, which is why the shell stores no copy.
+/// The name `session`'s channel proved, when that evidence proves the name
+/// a hello's locator claims, or null when it proves no such claim
+/// (ADR-0028, ADR-0082). This is the durable-peer index's key. It takes the
+/// claim explicitly so the duplicate check can pass a borrowed hello before
+/// apply.
 ///
-/// Both readings agree because neither input can move once a session is
-/// indexed. The partner's designator is written when its handshake half
-/// arrives and never rewritten, and the evidence provenance reads is settled
-/// at that same hello: `engine.inbound` weighs a hello only while the session
-/// still awaits one (`session.Session.awaitsPartnerHello`), so an open
-/// session's verdict is fixed. Keeping it out of the shell also keeps the
-/// per-connection footprint budget intact.
-fn durablePeerName(session: *const HostSession) ?[]const u8 {
+/// Unindexing needs no claim. A session's evidence is settled before its
+/// partner's hello is weighed and never moves afterward, so the row under
+/// that evidence that points at the session is the row this wrote.
+pub fn provedNameFor(self: *const Host, session: *const HostSession, transport: []const u8, designator: []const u8) ?crypto.DurableName {
+    // tolerant: a locator on a transport this Host does not speak claims no
+    // durable name the Host can read.
+    const profile = self.transportProfile(transport) catch return null;
+    const claimed = profile.durableName(designator) orelse return null;
     const peer = session.served.port.peer;
-    const designator = peer.session_state.partnerDesignator() orelse return null;
-    if (!peer.provesDurableKey(designator)) return null;
-    return designator;
-}
-
-/// The proved durable key `designator` names on `session`'s transport, or
-/// null when nothing proved it. Takes the designator explicitly so the
-/// pre-apply duplicate check can pass a borrowed hello's claim, and the
-/// post-apply teardown can pass the session's own retained bytes. Both
-/// reach the identical row because a session's claim is written once.
-pub fn durablePeerKeyFor(session: *const HostSession, designator: []const u8) ?[crypto.peer_key_bytes]u8 {
-    if (!session.served.port.peer.provesDurableKey(designator)) return null;
-    const key = crypto.PeerKey.fromDesignator(designator) orelse return null;
-    return key.bytes;
+    if (!peer.provesDurableName(claimed)) return null;
+    return peer.verifiedChannelName();
 }
 
 /// Point the target row at the newest dial and retain its predecessor. The
@@ -295,18 +294,8 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
         }
         session.indexed_partner_key = null;
     }
-    if (durablePeerName(session)) |designator| blk: {
-        const key = durablePeerKeyFor(session, designator) orelse break :blk;
-        // Identity-checked like every arm here: a condemned session
-        // unindexes twice, and a blind remove would evict a newer
-        // session's row for the same durable peer.
-        if (self.peer_by_durable.get(key)) |pid| {
-            if (pid == session.peer_handle) {
-                // tolerant: a prior unindex may already have removed it.
-                _ = self.peer_by_durable.remove(key);
-            }
-        }
-    }
+    if (session.served.port.peer.verifiedChannelName()) |name|
+        self.durable_peers.removeOwned(name, session.peer_handle);
     if (session.role == .dialed) {
         const dial_target = target(session.transport, session.role.dialed);
         const entry = self.dial_targets.heads.getEntry(dial_target) orelse return;
@@ -378,12 +367,12 @@ pub fn dialOwnsOpening(self: *const Host, ticket: engine.Node.PendingId, peer: m
 /// An open predecessor with a verified channel can serve the concrete
 /// locator this Host chose, even if the peer advertised a different locator.
 /// Accepted relayed channels have no such selected target.
-pub fn authenticatedShadowedDial(self: *const Host, peer: model.PeerLocator) ?*HostSession {
+pub fn authenticatedShadowedDial(self: *const Host, peer: model.PeerLocator, name: crypto.DurableName) ?*HostSession {
     var dials = targetDials(self, target(peer.transport, peer.designator));
     _ = dials.next(); // The caller already considered the newest dial.
     while (dials.next()) |candidate| {
         if (candidate.lifecyclePhase() != .active or !candidate.sessionOpen()) continue;
-        if (candidate.served.port.peer.provesDurableKey(peer.designator)) return candidate;
+        if (candidate.served.port.peer.provesDurableName(name)) return candidate;
     }
     return null;
 }

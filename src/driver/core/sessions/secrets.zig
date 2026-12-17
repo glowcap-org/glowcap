@@ -1,6 +1,6 @@
 //! The secrets a session shell is minted from: the seed it signs with, the
-//! salt its wire-keyed tables hash under, and the seed the sealed channel's
-//! Noise ephemeral starts from. Each is derived under its own domain, so
+//! salt its wire-keyed tables hash under, and the seeds and signing keys the
+//! sealed channel's handshake draws on. Each is derived under its own domain, so
 //! none is recoverable from another and no two uses of the root share bytes.
 //! Split from `sessions.zig` by subject.
 
@@ -56,6 +56,40 @@ pub fn noiseEphemeralSeed(session_seed: [crypto.seed_bytes]u8) [crypto.seed_byte
 /// from, under its own domain. The caller wipes it.
 pub fn noiseKemSeed(session_seed: [crypto.seed_bytes]u8) [sealed.noise.kem_seed_bytes]u8 {
     return derived(sealed.noise.kem_seed_bytes, "glowcap noise kem v1", session_seed);
+}
+
+/// The fresh randomness the sealed channel's one hedged ML-DSA signature
+/// takes (ADR-0082), under its own domain. The caller wipes it.
+pub fn noiseProofSeed(session_seed: [crypto.seed_bytes]u8) [sealed.identity.ml_dsa_rnd_bytes]u8 {
+    return derived(sealed.identity.ml_dsa_rnd_bytes, "glowcap noise proof v1", session_seed);
+}
+
+/// The designator a durable seed is named by on a sealed transport: its
+/// Ed25519 key, then the fingerprint of the ML-DSA-87 key derived from the
+/// same seed (ADR-0082). It derives that key in a block it allocates, wipes,
+/// and frees, so a caller without a Host keeps the result.
+pub fn sealedDesignatorFromSeed(
+    gpa: std.mem.Allocator,
+    seed: [crypto.seed_bytes]u8,
+) std.mem.Allocator.Error![crypto.HybridPeerKey.designator_len]u8 {
+    var secret = crypto.SecretKey.fromSeed(seed);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
+    const identity = try sealed.identity.SealedIdentity.create(gpa, &secret);
+    defer identity.destroy(gpa);
+    return identity.key.toDesignator();
+}
+
+/// The Host's two signing keys on the sealed transports (ADR-0082), made the
+/// first time a sealed channel or the Host's own sealed designator needs
+/// them. `host/ownership.zig` frees them after every session. An allocation
+/// refusal has committed nothing.
+pub fn sealedIdentity(self: *Host) std.mem.Allocator.Error!*sealed.identity.SealedIdentity {
+    if (self.sealed_identity) |held| return held;
+    var identity = self.node.secretKey();
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&identity));
+    const made = try sealed.identity.SealedIdentity.create(self.allocator, &identity);
+    self.sealed_identity = made;
+    return made;
 }
 
 /// `len` secret bytes drawn from the session seed under `domain`.

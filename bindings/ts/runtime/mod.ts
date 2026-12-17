@@ -167,6 +167,7 @@ export {
 	type HintValue,
 	type HintWireForm,
 	isKeyDesignator,
+	isSealedDesignator,
 	type Locator,
 	parseLocator,
 	parseSturdyRef,

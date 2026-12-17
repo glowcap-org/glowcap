@@ -61,6 +61,7 @@ export const hostS = lazySymbols(() => libPath("glowcap_host"), {
 	glowcap_host_close_wait_ms: { parameters: [P, "i64", B], result: I, outBuffers: [2] },
 	glowcap_host_release: { parameters: [P], result: I },
 	glowcap_host_designator_from_seed: { parameters: [B, U, B, U], result: I, outBuffers: [2] },
+	glowcap_host_sealed_designator_from_seed: { parameters: [B, U, B, U], result: I, outBuffers: [2] },
 	glowcap_host_set_advertised_locator: { parameters: [P, P], result: I },
 	glowcap_host_remove_advertised_locator: { parameters: [P, B, U], result: I, outBuffers: [] },
 	glowcap_host_set_session_limits: { parameters: [P, B], result: I, outBuffers: [] },

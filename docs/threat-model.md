@@ -295,13 +295,30 @@ traffic and waits for a way to break them.
 
 | Transport | What it reads from a recording | Can it pose as a peer | Who owns the fix |
 | --- | --- | --- | --- |
-| `noise-tcp`, `noise-relay` | Nothing, unless it also breaks ML-KEM-1024 | Yes, by forging the Ed25519 identity proof | glowcap ([ADR-0081](decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)) |
+| `noise-tcp`, `noise-relay` | Nothing, unless it also breaks ML-KEM-1024 | No, unless it also breaks ML-DSA-87. A sealed name carries the fingerprint of that key | glowcap ([ADR-0081](decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md), [ADR-0082](decisions/adr/ADR-0082-hybrid-sealed-identity.md)) |
 | iroh | Nothing between two glowcap peers, unless it also breaks ML-KEM-768. Every frame when the other end offers elliptic curves alone | Yes, a peer's id is an Ed25519 key | iroh, and glowcap for turning on what iroh offers |
 | WebRTC | Every frame, if the key agreement the two ends chose is elliptic-curve alone | Yes, if the certificate that signaling vouched for is an elliptic-curve key | the WebRTC implementation at each end |
 | onion | Every frame, if Tor's circuit key agreement is elliptic-curve alone | Yes, an onion address is an Ed25519 key | Tor |
 | `tcp`, `keyed-tcp`, `keyed-relay` | Every frame, with nothing to break | These prove no peer identity | No fix. Use a sealed transport |
 
 Session and handoff signatures are Ed25519 alone on every transport.
+
+A sealed name is 128 characters: the peer's Ed25519 key, then the fingerprint
+of its ML-DSA-87 key. This opponent holds a victim's Ed25519 secret and can
+prove that key to every transport that asks for nothing more. Each rule below
+keeps such a session from standing for the sealed name, and
+`driver/sealed_name_rules_test.zig` holds each one against that opponent. No
+law states them.
+
+| Rule ([ADR-0082](decisions/adr/ADR-0082-hybrid-sealed-identity.md#what-a-session-proves)) | What the opponent tries | What the test holds |
+| --- | --- | --- |
+| Proof | It answers a dial to the victim's sealed name. | The dialer refuses the handshake and no session opens. |
+| Demand | It holds a live session that proved the victim's key over iroh. | That session does not answer for the sealed name, and a dial to that name opens its own sealed channel. |
+| The hello's claim | Its hello claims the victim's key under a fingerprint of its own. | A dial that demanded the victim's fingerprint refuses the hello. |
+| The index | It proves the key over iroh and claims the sealed name in its hello. | The session is indexed under neither name, and the victim's sealed session keeps the sealed name's row. |
+| A repeated session key | It repeats the victim's live session key over a channel that proved the key alone. | The hello is refused and the victim's session stays open. |
+| A foreign realizer | It vouches for a sealed name through the embedder's entry point. | The entry point takes an Ed25519 key and refuses a name with a fingerprint. |
+| An `id` bundle | It answers the sealed route of a bundle for the victim's `id`. | The route must start with the `id` key, and its channel demands the whole sealed name. |
 
 ## What glowcap does not defend
 

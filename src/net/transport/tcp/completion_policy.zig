@@ -48,7 +48,7 @@ pub fn Policy(comptime Backend: type) type {
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
         ) !model.PeerLocator {
             const bound = try backend.listenerAddress(fd);
@@ -62,7 +62,7 @@ pub fn Policy(comptime Backend: type) type {
             _: *Backend,
             _: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
             candidate: model.PeerLocator,
         ) !model.PeerLocator {

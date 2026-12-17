@@ -247,6 +247,24 @@ impl Host {
 		Ok(String::from_utf8_lossy(&out).into_owned())
 	}
 
+	/// This host's name on a sealed transport (128 lowercase hex digits): what
+	/// a `noise-tcp` or `noise-relay` locator names as its designator. Its
+	/// first 64 digits are [`Host::designator`]. Each call derives the host's
+	/// ML-DSA-87 key again, so keep the result.
+	pub fn sealed_designator(&self) -> Result<String> {
+		let mut out = [0u8; 128];
+		// SAFETY: as `designator` above, for the seed and a local `[u8; 128]`.
+		check_host(unsafe {
+			ffi::glowcap_host_sealed_designator_from_seed(
+				self.shared.seed.as_ptr(),
+				self.shared.seed.len(),
+				out.as_mut_ptr(),
+				out.len(),
+			)
+		})?;
+		Ok(String::from_utf8_lossy(&out).into_owned())
+	}
+
 	/// A Host with a fresh durable identity inside a caller-supplied
 	/// allocation scope. The Host retains the Context's allocator through
 	/// native release. Keep the public Context to drain failures after release.

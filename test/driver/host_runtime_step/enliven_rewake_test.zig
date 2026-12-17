@@ -36,7 +36,7 @@ const Scene = struct {
         self.holder = try Holder.init();
         self.holder.hold_connect = true;
         _ = try self.rig.runtime.addResident(
-            .{ .symbol = Holder.transport, .designator_scheme = .key, .sealed_channel = true },
+            .{ .symbol = Holder.transport, .designator_scheme = .key },
             self.holder.multiplexedResident(),
         );
         try self.rig.runtime.core.ensureAdvertisedLocator(Holder.transport);
@@ -96,7 +96,7 @@ const Scene = struct {
         try std.testing.expect(self.rig.runtime.nowMs() - started < settle_ms / 2);
         const opened = self.rig.observed.session orelse return error.NeverOpened;
         try std.testing.expect(opened.sessionOpen());
-        try std.testing.expect(opened.served.port.peer.provesDurableKey(&self.key));
+        try std.testing.expect(opened.served.port.peer.provesDurableName(glowcap.crypto.DurableName.fromDesignator(&self.key).?));
     }
 };
 

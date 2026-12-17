@@ -44,7 +44,7 @@ use glowcap::{tcp, Argument, ConnectOptions, PendingWork, Runtime, RuntimeConfig
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> glowcap::Result<()> {
     tokio::task::LocalSet::new().run_until(async {
-        let peer_key = "<64 lowercase hex characters from the server>";
+        let peer_key = "<128 lowercase hex characters from the server>";
         let partner = tcp::noise::locator(peer_key, "127.0.0.1", 9099);
         let config = RuntimeConfig::providers([tcp::provider(tcp::Config::default())]);
         let runtime = Runtime::open(config).await?;

@@ -164,7 +164,7 @@ test "keyed-relay listener readiness clears idle hints and retains unclaimed arr
     };
     const listener = try netlayer_test.listenBlocking(resident.netlayer(), allocator, .{
         .designator = "",
-        .identity = identity.publicKey(),
+        .identity = identity.publicKey().name(),
     });
     var listener_live = true;
     defer if (listener_live) {
@@ -244,7 +244,7 @@ test "keyed-relay listener setup returns the exact registration refusal" {
 
     var result = switch (resident.netlayer().listen(allocator, .{
         .designator = "",
-        .identity = identity.publicKey(),
+        .identity = identity.publicKey().name(),
     })) {
         .admitted => |value| value,
         .failed => |failure| return failure.cause,
@@ -296,7 +296,7 @@ test "keyed-relay listen owns a stalled initial registration asynchronously" {
 
     var result = switch (resident.netlayer().listen(allocator, .{
         .designator = "",
-        .identity = identity.publicKey(),
+        .identity = identity.publicKey().name(),
     })) {
         .admitted => |result| result,
         .failed => |failure| return failure.cause,
@@ -341,7 +341,7 @@ test "keyed-relay listener close wakes and joins a parked readiness wait" {
     var relay = try io.concurrent(holdParkedRegistration, .{ io, &server, &pong_seen });
     const listener = try netlayer_test.listenBlocking(resident.netlayer(), allocator, .{
         .designator = "",
-        .identity = identity.publicKey(),
+        .identity = identity.publicKey().name(),
     });
     const expected_designator = identity.publicKey().toDesignator();
     const locator = try listener.localLocator(allocator);
@@ -443,7 +443,7 @@ test "keyed-relay listener recovers a stalled replacement without invalidating i
     defer if (listener_arena_live) listener_arena.deinit();
     const listener = try netlayer_test.listenBlocking(resident.netlayer(), listener_arena.allocator(), .{
         .designator = "",
-        .identity = identity.publicKey(),
+        .identity = identity.publicKey().name(),
     });
     var listener_live = true;
     defer if (listener_live) netlayer_test.close(listener);

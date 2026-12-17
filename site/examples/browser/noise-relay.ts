@@ -7,7 +7,7 @@ const web = await init({
 	connectors: [connector()],
 });
 await using runtime = web.runtime;
-const partner = noise.locator("<64 lowercase hex characters>", relayUrl);
+const partner = noise.locator("<128 lowercase hex characters>", relayUrl);
 // From here, the CapTP workflow is transport-independent.
 await using session = await runtime.connect(partner);
 const greeter = await session.fetch("greeter"); // a capability this peer published

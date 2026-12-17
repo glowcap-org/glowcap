@@ -128,17 +128,16 @@ pub fn prepareEnlivenCapability(self: *Host, allocator: std.mem.Allocator, sturd
 /// An opening dial remains relevant when neither is ready.
 pub fn concreteEnlivenSession(self: *Host, peer: model.PeerLocator) HostError!?*HostSession {
     const dialed = self.dialedSessionFor(peer.transport, peer.designator);
-    if ((try self.designatorScheme(peer.transport)) != .key) return dialed;
+    const name = (try self.transportProfile(peer.transport)).durableName(peer.designator) orelse return dialed;
     if (dialed) |session| {
         const partner = session.served.port.peer;
-        if (session.sessionOpen() and partner.provesDurableKey(peer.designator))
+        if (session.sessionOpen() and partner.provesDurableName(name))
             return session;
     }
-    const key = crypto.PeerKey.fromDesignator(peer.designator) orelse return dialed;
-    if (identity.authenticatedSessionForKey(self, key)) |session| {
+    if (identity.authenticatedSessionFor(self, name)) |session| {
         if (session.sessionOpen()) return session;
     }
-    return session_directory.authenticatedShadowedDial(self, peer) orelse dialed;
+    return session_directory.authenticatedShadowedDial(self, peer, name) orelse dialed;
 }
 
 pub fn prepare(self: *Host, allocator: std.mem.Allocator, sturdyref: model.SturdyRef, admission: WorkAdmission) !PreparedEnliven {
@@ -161,8 +160,8 @@ fn decide(self: *Host, sturdyref: model.SturdyRef) !@FieldType(PreparedEnliven, 
         if (!identity.hostAcceptsRouteVocabulary(self)) return error.PeerIdentityMismatch;
         const demanded = engine.Node.validateIdRouteLocator(sturdyref.peer) catch
             return error.PeerIdentityMismatch;
-        if (std.mem.eql(u8, &demanded.bytes, &own_key.bytes)) return .local;
-        if (identity.authenticatedSessionForKey(self, demanded)) |session|
+        if (demanded.ed25519.eql(own_key)) return .local;
+        if (identity.authenticatedSessionFor(self, demanded)) |session|
             return selectOrBlock(session);
         var bundle = engine.Node.parseIdSturdyrefLocator(self.allocator, sturdyref.peer) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -173,9 +172,9 @@ fn decide(self: *Host, sturdyref: model.SturdyRef) !@FieldType(PreparedEnliven, 
         bundle_owned = false;
         break :id_route try self.node.prepareIdRouteBundle(bundle);
     } else concrete: {
-        if ((try self.designatorScheme(sturdyref.peer.transport)) == .key) {
-            const own_designator = own_key.toDesignator();
-            if (std.mem.eql(u8, sturdyref.peer.designator, &own_designator)) return .local;
+        const profile = try self.transportProfile(sturdyref.peer.transport);
+        if (profile.durableName(sturdyref.peer.designator)) |name| {
+            if (try @import("../sessions.zig").ownsDurableName(self, name)) return .local;
         }
         if (try concreteEnlivenSession(self, sturdyref.peer)) |session| {
             if (carriesFetch(session)) return selectOrBlock(session);

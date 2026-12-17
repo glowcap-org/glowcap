@@ -179,6 +179,16 @@ class _PublicationMixin(HostMixinBase):
         _check_host(_host.glowcap_host_designator_from_seed(ptr, 32, out, 64))
         return bytes(out).decode("ascii")
 
+    def sealed_designator(self) -> str:
+        """This node's name on a sealed transport (128 lowercase hex digits):
+        what a noise-tcp or noise-relay locator names as its designator
+        (ADR-0082). Its first 64 digits are `designator()`. Each call derives
+        the node's ML-DSA-87 key again, so keep the result."""
+        out = (ctypes.c_ubyte * 128)()
+        buf, ptr = _byte_buf(self._seed)
+        _check_host(_host.glowcap_host_sealed_designator_from_seed(ptr, 32, out, 128))
+        return bytes(out).decode("ascii")
+
     def publish(self, name: str, behavior: Behavior) -> None:
         """Host ``behavior`` once and bind ``name`` as a Host-wide alias.
 

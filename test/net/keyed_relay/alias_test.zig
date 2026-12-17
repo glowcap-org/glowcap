@@ -101,17 +101,21 @@ test "relay alias opens a public WSS hint through the internal pollable carrier"
         .relay_alias_url = public_route,
     }, .noise, null);
     defer std.testing.expect(resident.deinit() == null) catch unreachable;
-    const designator = glowcap.crypto.SecretKey.fromSeed(@splat(0x57)).publicKey().toDesignator();
+    // The relay meets the two ends on the key alone, the first half of the
+    // sealed name the locator carries.
+    const key = glowcap.crypto.SecretKey.fromSeed(@splat(0x57)).publicKey();
+    const designator = key.toDesignator();
+    const sealed_name = @import("../../support/sealed_ends.zig").nameOnlyDesignator(key);
     var plain = try relay.Resident.initProfile(std.testing.allocator, io, resident.configuration().relay_url_text, .noise);
     defer std.testing.expect(plain.deinit() == null) catch unreachable;
     var plain_hints: [1]model.HintEntry = undefined;
-    const refused = plain.dialRawOutcome(relay.noise.locator(&designator, public_route, &plain_hints));
+    const refused = plain.dialRawOutcome(relay.noise.locator(&sealed_name, public_route, &plain_hints));
     try std.testing.expectEqualStrings("SecureCarrierUnavailable", refused.failed.chain.primaryName());
     var future = try io.concurrent(acceptAlias, .{ io, &server, &designator });
     var future_joined = false;
     errdefer if (!future_joined) wait.joinedUnwinding("future", future.cancel(io));
     var hints: [1]model.HintEntry = undefined;
-    const outcome = resident.dialRawOutcome(relay.noise.locator(&designator, public_route, &hints));
+    const outcome = resident.dialRawOutcome(relay.noise.locator(&sealed_name, public_route, &hints));
     var connection = switch (outcome) {
         .connected => |value| value,
         .failed => |failure| {

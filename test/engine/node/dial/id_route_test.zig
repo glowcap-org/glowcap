@@ -14,6 +14,13 @@ const openKeyedSessionWithCounterpart = harness.openKeyedSessionWithCounterpart;
 const pendingWithdrawAnswer = harness.pendingWithdrawAnswer;
 const testGiveBytes = harness.testGiveBytes;
 
+/// The name a sealed route carries for the peer whose Ed25519 designator is
+/// `key`, with a stand-in fingerprint: these tests stage routes and never
+/// run a sealed handshake.
+fn sealedName(key: [crypto.PeerKey.designator_len]u8) [crypto.HybridPeerKey.designator_len]u8 {
+    return @import("../../../support/sealed_ends.zig").nameOnlyDesignator(crypto.PeerKey.fromDesignator(&key).?);
+}
+
 fn routeOptions() engine.Peer.NegotiatingOptions {
     return .{
         .captp_version = .next,
@@ -50,7 +57,7 @@ test "id route bundles race same-key proving carriers in order" {
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x32))).publicKey().toDesignator();
     const id_locator = try allocator.print(
         "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay",
-        .{ key[0..], key[0..], key[0..] },
+        .{ key[0..], key[0..], sealedName(key)[0..] },
     );
     defer allocator.free(id_locator);
 
@@ -67,7 +74,7 @@ test "id route bundles race same-key proving carriers in order" {
     try std.testing.expectEqual(@as(usize, 1), second_action.dial.route_index);
     const second = node.pendingDial(ticket, 1).?;
     try std.testing.expectEqualStrings(model.transport.noise_relay, second.locator.transport);
-    try std.testing.expectEqualStrings(key[0..], second.locator.designator);
+    try std.testing.expectEqualStrings(sealedName(key)[0..], second.locator.designator);
 
     const exporter = try node.registerPeer(.{});
     _ = try std.testing.expectError(error.PeerIdentityMismatch, node.exporterDialed(ticket, 1, exporter));
@@ -87,7 +94,7 @@ test "id route rank fills a bounded strong window before serial weak fallback" {
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x34))).publicKey().toDesignator();
     const id_locator = try allocator.print(
         "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay%7Cocapn%3A%2F%2F{s}.noise-tcp&alt-locators=ocapn%3A%2F%2Ffallback-one.onion%7Cocapn%3A%2F%2F127.0.0.1%253A7010.tcp",
-        .{ key[0..], key[0..], key[0..], key[0..] },
+        .{ key[0..], key[0..], sealedName(key)[0..], sealedName(key)[0..] },
     );
     defer allocator.free(id_locator);
     const give = try testGiveBytes(allocator);
@@ -150,7 +157,7 @@ test "first completed admitted id route wins and late losers are stale" {
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x36))).publicKey().toDesignator();
     const id_locator = try allocator.print(
         "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay",
-        .{ key[0..], key[0..], key[0..] },
+        .{ key[0..], key[0..], sealedName(key)[0..] },
     );
     defer allocator.free(id_locator);
 
@@ -197,7 +204,7 @@ test "id route weak fallbacks redeem without claiming the outer identity" {
     const strong = node.pendingDial(ticket, 0).?;
     try std.testing.expectEqualStrings(model.transport.iroh, strong.locator.transport);
     try std.testing.expect(strong.authenticated_partner_required);
-    try std.testing.expect(strong.demanded_partner_key != null);
+    try std.testing.expect(strong.demanded_partner != null);
 
     try std.testing.expectEqual(engine.Node.DialFailure.retry, try node.dialFailed(ticket, 0, .peer_unreachable, "iroh unavailable"));
     try std.testing.expectEqual(ticket, node.nextAction().?.dial.pending);
@@ -205,7 +212,7 @@ test "id route weak fallbacks redeem without claiming the outer identity" {
     try std.testing.expectEqualStrings(model.transport.onion, weak.locator.transport);
     try std.testing.expectEqualStrings("baseline-service", weak.locator.designator);
     try std.testing.expect(!weak.authenticated_partner_required);
-    try std.testing.expect(weak.demanded_partner_key == null);
+    try std.testing.expect(weak.demanded_partner == null);
 
     const exporter = try node.registerPeer(.{});
     try std.testing.expect(try node.exporterDialed(ticket, 1, exporter));
@@ -237,7 +244,7 @@ test "verified id completion keeps one discovered route under explicit policy" {
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x39))).publicKey().toDesignator();
     const id_locator = try allocator.print(
         "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay&alt-locators=ocapn%3A%2F%2Fbaseline-service.onion",
-        .{ key[0..], key[0..], key[0..] },
+        .{ key[0..], key[0..], sealedName(key)[0..] },
     );
     defer allocator.free(id_locator);
     const parsed = try model.uri.parsePeer(allocator, id_locator);
@@ -274,7 +281,7 @@ test "verified id completion keeps one discovered route under explicit policy" {
 
     const later = try allocator.print(
         "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.noise-tcp&alt-locators=ocapn%3A%2F%2Flater-service.onion",
-        .{ key[0..], key[0..] },
+        .{ key[0..], sealedName(key)[0..] },
     );
     defer allocator.free(later);
     try node.acceptGive(recipient, try harness.holdAnswer(&node, recipient, 37), "later-give", later);

@@ -39,7 +39,7 @@ pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
         ) !model.PeerLocator {
             return switch (try backend.listenerAddress(fd)) {
@@ -62,7 +62,7 @@ pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?crypto.PeerKey,
+            identity: ?crypto.DurableName,
             allocator: std.mem.Allocator,
             candidate: model.PeerLocator,
         ) !model.PeerLocator {
@@ -89,10 +89,10 @@ pub fn PlatformRefused(comptime Platform: type) type {
         pub fn listenTarget(_: *const Platform, _: []const u8, _: netlayer.ListenConfig) !Platform.ListenTarget {
             return error.UnknownTransport;
         }
-        pub fn localLocator(_: *Platform, _: Platform.Fd, _: []const u8, _: ?crypto.PeerKey, _: std.mem.Allocator) !model.PeerLocator {
+        pub fn localLocator(_: *Platform, _: Platform.Fd, _: []const u8, _: ?crypto.DurableName, _: std.mem.Allocator) !model.PeerLocator {
             return error.UnknownTransport;
         }
-        pub fn canonicalizeLocator(_: *Platform, _: Platform.Fd, _: []const u8, _: ?crypto.PeerKey, _: std.mem.Allocator, _: model.PeerLocator) !model.PeerLocator {
+        pub fn canonicalizeLocator(_: *Platform, _: Platform.Fd, _: []const u8, _: ?crypto.DurableName, _: std.mem.Allocator, _: model.PeerLocator) !model.PeerLocator {
             return error.UnknownTransport;
         }
     };

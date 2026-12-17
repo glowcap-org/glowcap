@@ -207,7 +207,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                 switch (step.event) {
                     .need_input => break,
                     .handshake => continue,
-                    .completed => |remote| s.c.served.port.peer.bindVerifiedChannelKey(remote),
+                    .completed => s.c.served.port.peer.bindVerifiedSealedChannel(s.channel.remoteName().?),
                     .plaintext => continue,
                 }
             }

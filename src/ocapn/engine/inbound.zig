@@ -116,24 +116,23 @@ pub fn checkFrameSize(self: *const Peer, size: usize) error{FrameTooLarge}!void 
 /// This is target matching, not authentication: channel authentication is a
 /// separate fact supplied by the realizer and reported through provenance.
 fn checkPartnerDurableClaim(self: *Peer, ss: model.view.StartSession) !void {
-    if (self.demandedPartnerKey()) |demanded| {
+    if (self.demandedPartnerName()) |demanded| {
         // The hello's locator is the partner's selected route, not a record of
         // this channel. Only a key-designator route makes a durable identity
-        // claim to compare with the key this dial named. An address route is a
-        // legitimate proxy or ingress; authenticated realizers prove the
+        // claim to compare with the name this dial asked for. An address route
+        // is a legitimate proxy or ingress; authenticated realizers prove the
         // channel separately, while raw keyed transports trust their netlayer
         // to have honored the dial target (ADR-0028).
-        const scheme = (if (self.node_services.get()) |services|
-            services.designatorScheme(ss.acceptable_location.transport)
+        const profile = (if (self.node_services.get()) |services|
+            services.transportProfile(ss.acceptable_location.transport)
         else if (model.transport.parseKnown(ss.acceptable_location.transport)) |known|
-            known.metadata().designator_scheme
+            known.metadata()
         else
             null) orelse return error.UnknownTransportSemantics;
-        if (scheme != .key) return;
-        const claimed_key = crypto.PeerKey.fromDesignator(
-            ss.acceptable_location.designator,
-        ) orelse return error.PartnerDesignatorMismatch;
-        if (!demanded.eql(claimed_key)) return error.PartnerDesignatorMismatch;
+        if (profile.designator_scheme != .key) return;
+        const claimed = profile.durableName(ss.acceptable_location.designator) orelse
+            return error.PartnerDesignatorMismatch;
+        if (!demanded.agrees(claimed)) return error.PartnerDesignatorMismatch;
     }
 }
 

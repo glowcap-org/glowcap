@@ -53,7 +53,7 @@ when another task waits for the session to shut down.
 > import { Runtime } from "@glowcap/runtime";
 >
 > // Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
-> const peerKey = "<64 lowercase hex characters from the server>";
+> const peerKey = "<128 lowercase hex characters from the server>";
 > const partner = noise.locator(peerKey, "127.0.0.1", 9099);
 >
 > await using runtime = await Runtime.open({ providers: [provider()] });
@@ -95,7 +95,7 @@ when another task waits for the session to shut down.
 > import { noise, provider } from "@glowcap/relay";
 >
 > // Noise_XK seals the session end to end; the relay forwards ciphertext.
-> const peerKey = "<64 lowercase hex characters from the server>";
+> const peerKey = "<128 lowercase hex characters from the server>";
 > const relayUrl = "wss://relay.example/relay";
 > const partner = noise.locator(peerKey, relayUrl);
 >

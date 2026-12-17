@@ -80,7 +80,7 @@ import { Runtime } from "@glowcap/runtime";
 import { noise, provider } from "@glowcap/tcp";
 
 // noise-tcp: the peer is a durable key at a host and port, sealed end to end.
-const peerKey = "<64 lowercase hex characters from the server>";
+const peerKey = "<128 lowercase hex characters from the server>";
 const partner = noise.locator(peerKey, "127.0.0.1", 9099);
 
 await using runtime = await Runtime.open({ providers: [provider()] });

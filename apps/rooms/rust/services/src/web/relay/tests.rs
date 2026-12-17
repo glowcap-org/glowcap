@@ -76,7 +76,7 @@ fn the_servers_own_shared_session_is_reached_by_key_or_relay_or_forwarded_tcp_an
 	assert!(matches!(
 		session_reach(&format!(
 			"ocapn://{}.noise-relay/s/Ym9hcmQ?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay",
-			"ab".repeat(32)
+			"ab".repeat(64)
 		)),
 		Some(SessionReach::Direct)
 	));
@@ -121,7 +121,7 @@ fn an_identity_route_location_owns_every_door_inside_it() {
 			"127.0.0.1:9301".to_owned(),
 			keyed.clone(),
 			format!("ocapn://{onion}"),
-			format!("ocapn://{key}.noise-relay?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay"),
+			format!("ocapn://{key}{key}.noise-relay?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A8080%2Frelay"),
 		],
 	)
 	.expect("four doors make a route");

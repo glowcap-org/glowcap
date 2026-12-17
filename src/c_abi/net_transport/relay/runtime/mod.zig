@@ -7,7 +7,6 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const crypto = @import("crypto");
 const model = @import("model");
 const net = @import("net");
 const c = @import("c_abi_shared");
@@ -328,9 +327,9 @@ const MultiplexedRuntime = struct {
     ) net.multiplexed_resident.MultiplexedResident.RawListenStartOutcome {
         const profile = profileForTransport(transport) orelse
             return .{ .failed = .init(error.InvalidAddress) };
-        // The relay registers the Host's key; a requested designator must be
-        // that key.
-        const identity = crypto.PeerKey.fromDesignator(identity_designator) orelse
+        // The relay registers the Host's key. A requested designator must be
+        // the Host's name under the profile.
+        const identity = profile.known().metadata().durableName(identity_designator) orelse
             return .{ .failed = .init(error.InvalidAddress) };
         if (requested_designator.len != 0 and !std.mem.eql(u8, requested_designator, identity_designator))
             return .{ .failed = .init(error.InvalidAddress) };

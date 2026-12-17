@@ -475,25 +475,29 @@ pub fn partnerIdentity(self: *Host, session: *HostSession) !vocab.PartnerIdentit
 
 /// Record the durable key proved by the realizer of `session`'s byte channel
 /// (ADR-0028). This must arrive before the partner hello is applied. Repeating
-/// the same evidence is idempotent and conflicting evidence is refused.
+/// the same evidence is idempotent and conflicting evidence is refused. A
+/// realizer names an Ed25519 key alone, on every transport (ADR-0082).
 pub fn bindVerifiedChannelKey(self: *Host, session: *HostSession, designator: []const u8) !void {
     try self.claimOwner();
     try self.checkSession(session);
-    const key = crypto.PeerKey.fromDesignator(designator) orelse
+    const named = crypto.DurableName.fromDesignator(designator) orelse
         return error.InvalidChannelKey;
+    if (named.ml_dsa_fingerprint != null) return error.InvalidChannelKey;
+    const key = named.ed25519;
     // A sealed channel already testified during its handshake. An embedder may
-    // repeat the same fact, but cannot introduce a second realizer.
+    // repeat the Ed25519 half of that fact, but cannot introduce a second
+    // realizer.
     if (session.sealed != null) {
-        if (session.served.port.peer.verifiedChannelKey()) |existing| {
-            if (existing.eql(key)) return;
+        if (session.served.port.peer.verifiedChannelName()) |existing| {
+            if (existing.ed25519.eql(key)) return;
         }
         return error.ChannelKeyConflict;
     }
     const peer = session.served.port.peer;
     if (peer.session_state.partnerDesignator() != null)
         return error.HandshakeAlreadyApplied;
-    if (peer.verifiedChannelKey()) |existing| {
-        if (!existing.eql(key)) return error.ChannelKeyConflict;
+    if (peer.verifiedChannelName()) |existing| {
+        if (!existing.ed25519.eql(key)) return error.ChannelKeyConflict;
         return;
     }
     peer.bindVerifiedChannelKey(key);

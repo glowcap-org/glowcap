@@ -34,8 +34,7 @@ fn parseLocatorPaths(
 ) (std.mem.Allocator.Error || Error)!model.RouteBundle {
     if (!std.mem.eql(u8, locator.transport, model.transport.id))
         return error.UnparseableId;
-    const expected = crypto.PeerKey.fromDesignator(locator.designator) orelse
-        return error.UnparseableId;
+    const expected = idKey(locator.designator) orelse return error.UnparseableId;
     const validator = IdentityRouteValidator{ .expected = expected };
     const bundle = switch (path_set) {
         .all => model.route_bundle.Internal.fromIdLocatorChecked(allocator, locator, validator),
@@ -60,10 +59,9 @@ const IdentityRouteValidator = struct {
 /// Validate an identity locator without materializing its route list. Session
 /// admission uses this on borrowed codec views. Dial planning follows it with
 /// the owned parser above.
-pub fn validateLocator(locator: anytype) Error!?crypto.PeerKey {
+pub fn validateLocator(locator: anytype) Error!?crypto.DurableName {
     if (!std.mem.eql(u8, locator.transport, model.transport.id)) return null;
-    const expected = crypto.PeerKey.fromDesignator(locator.designator) orelse
-        return error.UnparseableId;
+    const expected = idKey(locator.designator) orelse return error.UnparseableId;
     const routes = hintString(locator.hints, model.transport.hint_via) orelse
         return error.UnparseableId;
     if (routes.len == 0 or routes.len > model.route_bundle.max_route_list_bytes)
@@ -88,7 +86,13 @@ pub fn validateLocator(locator: anytype) Error!?crypto.PeerKey {
                 return error.UnparseableId;
         }
     }
-    return expected;
+    return expected.name();
+}
+
+/// The key an `id` designator names, read under the `id` profile.
+fn idKey(designator: []const u8) ?crypto.PeerKey {
+    const name = model.transport.Known.id.metadata().durableName(designator) orelse return null;
+    return name.ed25519;
 }
 
 fn hasHint(hints: anytype, name: []const u8) Error!bool {
@@ -132,28 +136,30 @@ fn validateCarrier(transport: []const u8, designator: []const u8, expected: cryp
     const known = model.transport.parseKnown(transport) orelse return error.UnsupportedId;
     if (known == .id or !known.metadata().provesKeyDesignator())
         return error.UnsupportedId;
-    const route_key = crypto.PeerKey.fromDesignator(designator) orelse return error.UnsupportedId;
-    if (!route_key.eql(expected)) return error.UnsupportedId;
+    // A sealed route's name carries a fingerprint the `id` key does not, so
+    // the route is held to the key alone (ADR-0082).
+    const route = known.metadata().durableName(designator) orelse return error.UnsupportedId;
+    if (!route.ed25519.eql(expected)) return error.UnsupportedId;
 }
 
-/// The durable key an id bundle's identity demands, or null when the bundle
+/// The durable name an id bundle's identity demands, or null when the bundle
 /// carries no identity to demand. The identity URI is read back through the
 /// same splitter that admits every route URI, so its shape has exactly one
 /// owner and cannot drift from what `writePeer` produces.
-pub fn demandedPartnerKey(bundle: model.RouteBundle) ?crypto.PeerKey {
+pub fn demandedPartnerName(bundle: model.RouteBundle) ?crypto.DurableName {
     if (bundle.source != .id) return null;
     // tolerant: an unparseable route bundle carries no route.
     var list = model.route_bundle.RouteListIterator.init(bundle.identity) catch return null;
     // tolerant: a route that does not parse carries no identity.
     const route = (list.next() catch return null) orelse return null;
     if (!std.mem.eql(u8, route.transport_encoded, model.transport.id)) return null;
-    return crypto.PeerKey.fromDesignator(route.designator_encoded);
+    return (idKey(route.designator_encoded) orelse return null).name();
 }
 
 pub fn validateBundle(bundle: model.RouteBundle) Error!void {
-    const expected = demandedPartnerKey(bundle) orelse return error.UnparseableId;
+    const expected = demandedPartnerName(bundle) orelse return error.UnparseableId;
     if (bundle.identity_path_count == 0 or
         bundle.identity_path_count > bundle.paths.len) return error.UnparseableId;
     for (bundle.paths[0..bundle.identity_path_count]) |path|
-        try validateCarrier(path.transport, path.designator, expected);
+        try validateCarrier(path.transport, path.designator, expected.ed25519);
 }

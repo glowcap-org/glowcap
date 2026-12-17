@@ -17,6 +17,9 @@ const Shape = driver.core.DialShape;
 
 // A canonical 64-hex Ed25519 key designator, the keyed-tcp / iroh designator.
 const key_designator = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+// The same key as a sealed transport names it: the key, then the 64-hex
+// fingerprint of the peer's ML-DSA-87 key (ADR-0082).
+const sealed_designator = key_designator ++ "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
 test "planDial tcp: designator is the host:port" {
     const plan = try planDial(transport.tcp, "127.0.0.1:9000", "", .redeem);
@@ -32,7 +35,7 @@ test "provider profile plans an extension without a first-party symbol branch" {
         .address_source = .direct_addresses_hint,
         .dial_shape = .host_port,
         .sealed_channel = true,
-    }, key_designator, "10.0.0.8:4040", .redeem);
+    }, sealed_designator, "10.0.0.8:4040", .redeem);
     try std.testing.expectEqual(Shape.host_port, std.meta.activeTag(plan));
     try std.testing.expectEqualStrings("10.0.0.8", plan.host_port.host);
     try std.testing.expectEqual(@as(u16, 4040), plan.host_port.port);
@@ -136,17 +139,22 @@ test "planAccept key scheme publishes the caller's complete address hint" {
 }
 
 test "planDial signaling and rendezvous use the built-in profile and require a key" {
-    const routes = [_]struct { symbol: []const u8, shape: Shape }{
-        .{ .symbol = transport.webrtc, .shape = .signaling },
-        .{ .symbol = transport.keyed_relay, .shape = .rendezvous },
-        .{ .symbol = transport.noise_relay, .shape = .rendezvous },
+    const routes = [_]struct { symbol: []const u8, shape: Shape, name: []const u8, other: []const u8 }{
+        .{ .symbol = transport.webrtc, .shape = .signaling, .name = key_designator, .other = sealed_designator },
+        .{ .symbol = transport.keyed_relay, .shape = .rendezvous, .name = key_designator, .other = sealed_designator },
+        .{ .symbol = transport.noise_relay, .shape = .rendezvous, .name = sealed_designator, .other = key_designator },
     };
     const postures = [_]driver.core.DialPosture{ .redeem, .{ .explicit = 3 }, .explicit_none };
     for (routes) |route| {
         for ([_][]const u8{ "", "1.2.3.4:5" }) |hint| {
             for (postures) |posture| {
-                const plan = try planDial(route.symbol, key_designator, hint, posture);
+                const plan = try planDial(route.symbol, route.name, hint, posture);
                 try std.testing.expectEqual(route.shape, std.meta.activeTag(plan));
+                // A name of the other profile's width is not this one's.
+                try std.testing.expectError(
+                    error.DesignatorNotPeerKey,
+                    planDial(route.symbol, route.other, hint, posture),
+                );
                 try std.testing.expectError(
                     error.DesignatorNotPeerKey,
                     planDial(route.symbol, "not-a-key", hint, posture),
@@ -165,13 +173,13 @@ test "admitDial: a route bundle has no single channel to open" {
 test "admitDial: an address designator demands no key and seals nothing" {
     const admission = try driver.core.admitDial(transport.Known.tcp.metadata(), "127.0.0.1:9000");
     try std.testing.expect(!admission.sealed_channel);
-    try std.testing.expect(admission.demanded_key == null);
+    try std.testing.expect(admission.demanded == null);
 }
 
 test "admitDial: a key designator is the partner's durable key to demand" {
     const admission = try driver.core.admitDial(transport.Known.keyed_tcp.metadata(), key_designator);
     const expected = glowcap.crypto.PeerKey.fromDesignator(key_designator).?;
-    try std.testing.expect(std.mem.eql(u8, &admission.demanded_key.?.bytes, &expected.bytes));
+    try std.testing.expect(std.mem.eql(u8, &admission.demanded.?.ed25519.bytes, &expected.bytes));
 }
 
 test "admitDial: a malformed key designator is refused before anything is minted" {
@@ -179,7 +187,9 @@ test "admitDial: a malformed key designator is refused before anything is minted
 }
 
 test "admitDial: a sealed transport says so" {
-    const admission = try driver.core.admitDial(transport.Known.noise_tcp.metadata(), key_designator);
+    const admission = try driver.core.admitDial(transport.Known.noise_tcp.metadata(), sealed_designator);
     try std.testing.expect(admission.sealed_channel);
-    try std.testing.expect(admission.demanded_key != null);
+    try std.testing.expect(admission.demanded.?.ml_dsa_fingerprint != null);
+    try std.testing.expectError(error.InvalidAddress, driver.core.admitDial(transport.Known.noise_tcp.metadata(), key_designator));
+    try std.testing.expectError(error.InvalidAddress, driver.core.admitDial(transport.Known.keyed_tcp.metadata(), sealed_designator));
 }

@@ -215,7 +215,7 @@ pub(crate) fn forget(state: &mut State, id: &str) {
 fn source_of(session: &Session) -> Source {
 	match session.partner_identity() {
 		Ok(identity) if identity.durable_identity_authenticated() && !identity.designator.is_empty() => Source {
-			origin: identity.designator,
+			origin: rooms_glowcap::routes::proved_key(&identity.designator).to_owned(),
 			proof: OriginProof::Authenticated,
 		},
 		Ok(identity) => Source {

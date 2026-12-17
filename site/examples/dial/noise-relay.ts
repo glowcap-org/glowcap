@@ -2,7 +2,7 @@ import { Runtime } from "@glowcap/runtime";
 import { noise, provider } from "@glowcap/relay";
 
 // Noise_XK seals the session end to end; the relay forwards ciphertext.
-const peerKey = "<64 lowercase hex characters from the server>";
+const peerKey = "<128 lowercase hex characters from the server>";
 const relayUrl = "wss://relay.example/relay";
 const partner = noise.locator(peerKey, relayUrl);
 

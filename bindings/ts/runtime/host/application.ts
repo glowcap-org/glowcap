@@ -227,6 +227,21 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		return utf8Decoder.decode(out);
 	}
 
+	/** This host's name on a sealed transport (128 lowercase hex digits): what
+	 * a noise-tcp or noise-relay locator names as its designator (ADR-0082).
+	 * Its first 64 digits are `designator()`. Each call derives the host's
+	 * ML-DSA-87 key again, so keep the result. */
+	sealedDesignator(): string {
+		const out = new Uint8Array(128);
+		checkHost(hostS.glowcap_host_sealed_designator_from_seed(
+			ab(this._seed),
+			32n,
+			ab(out),
+			BigInt(out.length),
+		));
+		return utf8Decoder.decode(out);
+	}
+
 	/** Host `behavior` once and bind `name` as a Host-wide alias. Fetch lazily
 	 * projects the actor onto a session; a deposited gift keeps that exact actor
 	 * when a recipient withdraws over its own exporter session (ADR-0039).
