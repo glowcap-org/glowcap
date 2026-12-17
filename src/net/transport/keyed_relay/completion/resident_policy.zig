@@ -10,7 +10,7 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const netlayer = @import("../../../netlayer.zig");
 const route = @import("../route.zig");
@@ -44,7 +44,7 @@ pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?foundation.crypto.PeerKey,
+            identity: ?crypto.PeerKey,
             allocator: std.mem.Allocator,
         ) !model.PeerLocator {
             switch (try backend.listenerAddress(fd)) {
@@ -70,7 +70,7 @@ pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {
             backend: *Backend,
             fd: Backend.Fd,
             transport: []const u8,
-            identity: ?foundation.crypto.PeerKey,
+            identity: ?crypto.PeerKey,
             allocator: std.mem.Allocator,
             candidate: model.PeerLocator,
         ) !model.PeerLocator {

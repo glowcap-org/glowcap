@@ -20,6 +20,8 @@
 			<div class="layer is-core"><strong>session</strong> <span class="tag tag-core">core</span><small>authoritative tables: imports, exports, and answers</small></div>
 			<div class="layer is-core"><strong>codec</strong> <span class="tag tag-core">core</span><small>Syrup and Cap'n Proto, parsing bytes without deciding authority</small></div>
 			<div class="layer is-core"><strong>model</strong> <span class="tag tag-core">core</span><small>codec-neutral CapTP semantic types</small></div>
+			<div class="layer is-core"><strong>sealed</strong> <span class="tag tag-core">core</span><small>the encrypted channel: Noise, the identity proof, and records</small></div>
+			<div class="layer is-core"><strong>crypto</strong> <span class="tag tag-core">core</span><small>identity keys, signatures, and derived IDs</small></div>
 			<div class="layer is-core"><strong>foundation</strong> <span class="tag tag-core">core</span><small>frames, byte ownership, and IDs</small></div>
 		</div>
 		<div :html="$page.content()"></div>

@@ -5,12 +5,12 @@
 //! Split from `sessions.zig` by subject.
 
 const std = @import("std");
-const foundation = @import("foundation");
 
 const host_mod = @import("../host.zig");
 
 const Host = host_mod.Host;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
+const sealed = @import("sealed");
 const session_seed_domain = host_mod.session_seed_domain;
 
 /// Each call derives a distinct seed from the host's root and a
@@ -54,8 +54,8 @@ pub fn noiseEphemeralSeed(session_seed: [crypto.seed_bytes]u8) [crypto.seed_byte
 
 /// The seed the sealed channel's ML-KEM key pair or encapsulation starts
 /// from, under its own domain. The caller wipes it.
-pub fn noiseKemSeed(session_seed: [crypto.seed_bytes]u8) [foundation.noise.kem_seed_bytes]u8 {
-    return derived(foundation.noise.kem_seed_bytes, "glowcap noise kem v1", session_seed);
+pub fn noiseKemSeed(session_seed: [crypto.seed_bytes]u8) [sealed.noise.kem_seed_bytes]u8 {
+    return derived(sealed.noise.kem_seed_bytes, "glowcap noise kem v1", session_seed);
 }
 
 /// `len` secret bytes drawn from the session seed under `domain`.

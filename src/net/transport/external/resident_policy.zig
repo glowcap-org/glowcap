@@ -11,7 +11,7 @@ const foundation = @import("foundation");
 const model = @import("model");
 const netlayer = @import("../../netlayer.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 pub fn ResidentPolicy(comptime Backend: type, comptime Inner: type) type {
     return struct {

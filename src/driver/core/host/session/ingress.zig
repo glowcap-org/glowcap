@@ -7,6 +7,8 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
+const crypto = @import("crypto");
+const sealed = @import("sealed");
 const engine = @import("engine");
 
 const host_mod = @import("../../host.zig");
@@ -139,13 +141,13 @@ fn feedMessagePacket(self: *Host, session: *HostSession, packet: []const u8) !vo
 /// `HostSession.resumeFeed` resumes it. Allocation pressure returns the caller's
 /// slice only while none of it was consumed. Once a record from it has opened,
 /// the receive nonce has moved, so the host owns the unread suffix the same way.
-fn feedSealedBytes(self: *Host, session: *HostSession, channel: *foundation.sealed.SealedChannel, bytes: []const u8) !void {
+fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedChannel, bytes: []const u8) !void {
     if (bytes.len == 0 and !session.feed_tail.isActive() and !channel.hasStagedInbound()) return;
     const was_open = session.served.port.peer.sessionIsOpen();
     host_pump.dispatchUnderLatch(self, session, struct {
         host: *Host,
         c: *HostSession,
-        channel: *foundation.sealed.SealedChannel,
+        channel: *sealed.SealedChannel,
         bytes: []const u8,
         was_open: bool,
 

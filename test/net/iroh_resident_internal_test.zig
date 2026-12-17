@@ -1,5 +1,5 @@
 const std = @import("std");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const engine = @import("engine");
 const model = @import("model");
 const net = @import("net");
@@ -106,7 +106,7 @@ test "successful dial publishes identity after stream adoption" {
         .{ .read = &read, .write = &write },
         .inherit,
     );
-    try std.testing.expect(peer.verifiedChannelKey().?.eql(foundation.crypto.PeerKey.fromBytes(stub.remote_key)));
+    try std.testing.expect(peer.verifiedChannelKey().?.eql(crypto.PeerKey.fromBytes(stub.remote_key)));
     try std.testing.expectEqual(@as(usize, 0), stub.conn_free_count);
     connection.deinit();
     try std.testing.expectEqual(@as(usize, 1), stub.conn_free_count);

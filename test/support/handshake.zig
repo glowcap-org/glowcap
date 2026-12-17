@@ -18,7 +18,7 @@ const glowcap = @import("glowcap");
 const foundation = glowcap.foundation;
 const model = glowcap.ocapn.model;
 const codec = glowcap.ocapn.codec;
-const crypto = foundation.crypto;
+const crypto = glowcap.crypto;
 const engine = glowcap.ocapn.engine;
 
 pub const zero_pubkey = @as([32]u8, @splat(0));

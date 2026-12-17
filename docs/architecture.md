@@ -50,6 +50,8 @@ application
     session
     codec
     model
+    sealed
+    crypto
     foundation
 
 network I/O enters through net and the driver
@@ -63,7 +65,9 @@ opens no sockets, starts no tasks, and chooses no scheduler.
 
 | Layer | Responsibility |
 | --- | --- |
-| `foundation` | Owned frames, borrowed frame views, limits, crypto, the sealed byte channel both stream tiers compose (ADR-0041), and shared utilities. |
+| `foundation` | Owned frames, borrowed frame views, limits, identifiers, and shared utilities. |
+| `crypto` | Identity keys and signatures, the names peers are known by, and the peer and session identifiers derived from them. |
+| `sealed` | The sealed byte channel both stream tiers compose (ADR-0041): the Noise handshake, the identity proof (ADR-0082), and the records after it. Only the Host imports it. |
 | `model` | Values and messages that can cross an OCapN session. |
 | `codec` | Syrup and Cap'n Proto decoding and encoding. A frame reaches a codec whole: the envelope or the transport delimits it (ADR-0012). |
 | `session` | Imports, exports, answers, promises, handoff, and protocol validation. |

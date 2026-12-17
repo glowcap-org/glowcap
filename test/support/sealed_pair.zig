@@ -9,7 +9,7 @@ const test_host = @import("core_host.zig");
 
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;

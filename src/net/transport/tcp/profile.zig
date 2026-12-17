@@ -13,7 +13,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const engine = @import("engine");
 const connection = @import("../../connection.zig");
@@ -111,7 +111,7 @@ pub fn Profile(comptime transport: model.transport.Known) type {
         ) netlayer.ListenError!netlayer.ListenResult {
             const self = resident_ctx.of(ctx);
             const address = addressing.parseDesignator(config.designator) catch return error.InvalidAddress;
-            const identity: ?foundation.crypto.PeerKey = if (identity_required)
+            const identity: ?crypto.PeerKey = if (identity_required)
                 (config.identity orelse return error.InvalidAddress)
             else
                 null;

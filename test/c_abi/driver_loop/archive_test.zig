@@ -100,7 +100,7 @@ test "the TCP archive installs its complete profile package atomically" {
         try advertiseParts(loop, plain_listener, "tcp", "not-an-address", ""),
     );
 
-    const wrong_key = @as([glowcap.foundation.crypto.PeerKey.designator_len]u8, @splat('0'));
+    const wrong_key = @as([glowcap.crypto.PeerKey.designator_len]u8, @splat('0'));
     try std.testing.expectEqual(
         c.GLOWCAP_ERR_INVALID_ARGUMENT,
         try advertiseParts(loop, keyed_listener, "keyed-tcp", &wrong_key, "203.0.113.2:7448"),
@@ -418,7 +418,7 @@ fn relayDialAndClose(how: CloseHow) !void {
         const locator = try readListenerLocator(owned_server.raw, listener_id);
         defer glowcap.ocapn.model.freePeerLocator(allocator, locator);
         try std.testing.expectEqualStrings("noise-relay", locator.transport);
-        try std.testing.expectEqual(@as(usize, glowcap.foundation.crypto.PeerKey.designator_len), locator.designator.len);
+        try std.testing.expectEqual(@as(usize, glowcap.crypto.PeerKey.designator_len), locator.designator.len);
 
         var owned_client = try newLoop(0x5b);
         defer owned_client.deinit();

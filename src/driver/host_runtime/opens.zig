@@ -21,7 +21,7 @@ const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 
 const HostRuntime = host_runtime.HostRuntime;
 const Internal = host_runtime.Internal;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const Error = driver_core.Error;
 const ExternalAdoptionRole = HostRuntime.ExternalAdoptionRole;
 const OpenAdmissionAuthority = lifecycle.OpenAdmissionAuthority;

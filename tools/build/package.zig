@@ -11,7 +11,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
         const features = if (iroh and webrtc) "iroh,webrtc" else if (iroh) "iroh" else "webrtc";
         sidecar.build.addArgs(&.{ "--features", features });
         if (iroh) @import("iroh.zig").addModule(b, target, optimize, mods, sidecar.archive);
-        if (webrtc) @import("webrtc.zig").addModule(b, target, optimize, mods[root.layerIndex("foundation")], mods[root.layerIndex("model")], mods[root.layerIndex("engine")], mods[root.layerIndex("net")], sidecar.archive);
+        if (webrtc) @import("webrtc.zig").addModule(b, target, optimize, mods[root.layerIndex("foundation")], mods[root.layerIndex("crypto")], mods[root.layerIndex("model")], mods[root.layerIndex("engine")], mods[root.layerIndex("net")], sidecar.archive);
     }
     _ = @import("relay_tls.zig").addModule(b, target, optimize, mods[root.layerIndex("foundation")], mods[root.layerIndex("net")]);
     const custody = @import("loam/custody.zig").create(b, target, optimize);

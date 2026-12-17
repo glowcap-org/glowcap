@@ -14,7 +14,7 @@ const glowcap = @import("glowcap");
 
 const driver = glowcap.driver;
 const engine = glowcap.ocapn.engine;
-const foundation = glowcap.foundation;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const net = glowcap.net;
 const tcp = net.tcp;
@@ -209,7 +209,7 @@ const ClientShard = struct {
             (ordinal >> 8) & 0xff,
             ordinal & 0xff,
         });
-        var seed: [foundation.crypto.seed_bytes]u8 = @splat(0x71);
+        var seed: [crypto.seed_bytes]u8 = @splat(0x71);
         std.mem.writeInt(u64, seed[0..8], @intCast(ordinal), .little);
         var peer = engine.Peer.initNegotiating(allocator);
         errdefer peer.deinit();
@@ -218,7 +218,7 @@ const ClientShard = struct {
             .transport = tcp.transport_name,
             .designator = designator,
             .hints = model.Hints.emptyFalse(),
-        }, foundation.crypto.SecretKey.fromSeed(seed));
+        }, crypto.SecretKey.fromSeed(seed));
         return peer;
     }
 

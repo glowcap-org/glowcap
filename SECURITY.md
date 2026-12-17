@@ -77,7 +77,7 @@ upstream.
 ## Handoff signature verification
 
 The engine router verifies three-party handoff certificates with
-`foundation.crypto` on the production path. Test support exposes
+`crypto` on the production path. Test support exposes
 `testOnlyAcceptingVerifier` for in-process substrates and trusted fixtures
 only. The engine's own router never takes it. An embedder that routes
 handoffs itself through the `SignatureVerifier` hook and installs the stub

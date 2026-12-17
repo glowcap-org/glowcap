@@ -94,7 +94,7 @@ pub fn main(init: std.process.Init) !void {
     const providers = [_]driver.HostRuntime.ProviderRegistration{.{ .profile = iroh.transport_profile, .resident = adapter.multiplexed() }};
 
     var server = try driver.listen(allocator, io, .{ .residents = &providers }, iroh.transport_name, .{ .designator = "" }, .{
-        .keyed = glowcap.foundation.crypto.SecretKey.fromSeed(server_seed),
+        .keyed = glowcap.crypto.SecretKey.fromSeed(server_seed),
     }, opts);
     defer server.deinit();
     try server.publish("greeter", Greeter, .{});

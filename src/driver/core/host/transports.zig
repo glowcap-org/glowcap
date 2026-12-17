@@ -6,7 +6,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const engine = @import("engine");
 
@@ -18,7 +17,8 @@ const admission = @import("admission.zig");
 
 const Host = host_mod.Host;
 const HostError = host_mod.HostError;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
+const sealed = @import("sealed");
 
 /// Complete one advertised locator with this Host's profile and identity
 /// policy, returning caller-owned storage. This is the preparation edge
@@ -228,7 +228,7 @@ pub fn defineTransports(
 
     for (profiles) |profile| {
         model.transport.validateSymbol(profile.symbol) catch return error.InvalidTransportName;
-        if (profile.sealed_channel and profile.symbol.len > foundation.sealed.max_transport_bytes)
+        if (profile.sealed_channel and profile.symbol.len > sealed.max_transport_bytes)
             return error.InvalidTransportName;
         if (model.transport.parseKnown(profile.symbol)) |known| {
             const known_profile = known.metadata();

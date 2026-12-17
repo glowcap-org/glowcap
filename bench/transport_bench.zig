@@ -42,7 +42,7 @@ const profile = @import("support/profile.zig");
 const call_shapes = @import("transport/call_shapes.zig");
 
 const model = glowcap.ocapn.model;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const driver = glowcap.driver;
 const net = glowcap.net;
 

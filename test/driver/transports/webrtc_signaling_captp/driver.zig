@@ -45,7 +45,7 @@ const webrtc_harness = @import("webrtc_harness");
 /// failure.
 const signaling_budget_ms = 15_000;
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
 const tcp = glowcap.net.tcp;

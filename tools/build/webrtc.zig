@@ -26,6 +26,7 @@ pub const Context = struct {
     /// The public `glowcap` module.
     lib_mod: *std.Build.Module,
     foundation_mod: *std.Build.Module,
+    crypto_mod: *std.Build.Module,
     model_mod: *std.Build.Module,
     engine_mod: *std.Build.Module,
     net_mod: *std.Build.Module,
@@ -63,13 +64,13 @@ pub fn abiModule(
     b: *std.Build,
     t: std.Build.ResolvedTarget,
     o: std.lang.Optimize,
-    foundation_mod: *std.Build.Module,
+    crypto_mod: *std.Build.Module,
     c_abi_shared_mod: *std.Build.Module,
     resident: *std.Build.Module,
 ) *std.Build.Module {
     return modules.transportAbiModule(b, t, o, "src/c_abi/net_transport/webrtc/mod.zig", &.{
         .{ .name = "webrtc", .module = resident },
-        .{ .name = "foundation", .module = foundation_mod },
+        .{ .name = "crypto", .module = crypto_mod },
         .{ .name = "c_abi_shared", .module = c_abi_shared_mod },
     });
 }
@@ -167,13 +168,14 @@ fn addBrowserProof(
 }
 
 /// Publish the resident with its Cargo-built sidecar, without repository gates.
-pub fn addModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, foundation: *std.Build.Module, model: *std.Build.Module, engine: *std.Build.Module, net: *std.Build.Module, archive: std.Build.LazyPath) void {
+pub fn addModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, foundation: *std.Build.Module, crypto: *std.Build.Module, model: *std.Build.Module, engine: *std.Build.Module, net: *std.Build.Module, archive: std.Build.LazyPath) void {
     const published_webrtc_mod = b.addModule("glowcap_webrtc", .{
         .root_source_file = b.path("src/net/transport/webrtc.zig"),
         .target = target,
         .optimize = optimize,
     });
     published_webrtc_mod.addImport("foundation", foundation);
+    published_webrtc_mod.addImport("crypto", crypto);
     published_webrtc_mod.addImport("model", model);
     published_webrtc_mod.addImport("engine", engine);
     published_webrtc_mod.addImport("net", net);
@@ -203,7 +205,7 @@ pub fn register(ctx: Context) Registered {
     // linker and the browser proof depend on the archive and probe by path, in
     // this tree and in a downstream package that imports `glowcap_webrtc`.
     const sidecar = cargo.rustSidecar(b, "transports/webrtc/Cargo.toml", "glowcap_webrtc_sidecar");
-    addModule(b, target, optimize, ctx.foundation_mod, ctx.model_mod, ctx.engine_mod, ctx.net_mod, sidecar.archive);
+    addModule(b, target, optimize, ctx.foundation_mod, ctx.crypto_mod, ctx.model_mod, ctx.engine_mod, ctx.net_mod, sidecar.archive);
     const webrtc_probe_build = sidecar.build;
     const sidecar_target_dir = sidecar.target_dir;
     const sidecar_archive = sidecar.archive;
@@ -231,6 +233,7 @@ pub fn register(ctx: Context) Registered {
         .optimize = optimize,
     });
     webrtc_resident_mod.addImport("foundation", ctx.foundation_mod);
+    webrtc_resident_mod.addImport("crypto", ctx.crypto_mod);
     webrtc_resident_mod.addImport("model", ctx.model_mod);
     webrtc_resident_mod.addImport("engine", ctx.engine_mod);
     webrtc_resident_mod.addImport("net", ctx.net_mod);
@@ -250,7 +253,7 @@ pub fn register(ctx: Context) Registered {
     // links the scripted sidecar in `test/net/webrtc_sidecar_stub.zig`, so
     // they run without cargo.
     const webrtc_internal_test_step = b.step("webrtc-internal-test", "Run WebRTC resident ownership, bounded-signaling, managed-dial, and managed-accept tests against a scripted sidecar");
-    const webrtc_abi_mod = abiModule(b, target, optimize, ctx.foundation_mod, ctx.c_abi_shared_mod, webrtc_resident_mod);
+    const webrtc_abi_mod = abiModule(b, target, optimize, ctx.crypto_mod, ctx.c_abi_shared_mod, webrtc_resident_mod);
     for ([_][]const u8{ "test/net/webrtc_internal_test.zig", "test/net/webrtc_signal_contract_test.zig", "test/net/webrtc_provider_dial_test.zig", "test/net/webrtc_provider_accept_test.zig" }, [_][]const u8{ "webrtc-internal-test", "webrtc-signal-contract-test", "webrtc-provider-dial-test", "webrtc-provider-accept-test" }) |source, name| {
         const test_mod = b.createModule(.{
             .root_source_file = b.path(source),
@@ -259,6 +262,7 @@ pub fn register(ctx: Context) Registered {
         });
         test_mod.addImport("net", ctx.net_mod);
         test_mod.addImport("foundation", ctx.foundation_mod);
+        test_mod.addImport("crypto", ctx.crypto_mod);
         test_mod.addImport("webrtc", webrtc_resident_mod);
         test_mod.addImport("c_abi_shared", ctx.c_abi_shared_mod);
         test_mod.addImport("c_abi_net_transport_webrtc", webrtc_abi_mod);
@@ -373,7 +377,7 @@ pub fn register(ctx: Context) Registered {
         });
         for (seam_imports) |imp| seam_compile_mod.addImport(imp.name, imp.module);
         seam_compile_mod.addImport("driver_provider", driver_provider_mod);
-        seam_compile_mod.addImport("c_abi_net_transport_webrtc", abiModule(b, target, optimize, ctx.foundation_mod, ctx.c_abi_shared_mod, webrtc_resident_mod));
+        seam_compile_mod.addImport("c_abi_net_transport_webrtc", abiModule(b, target, optimize, ctx.crypto_mod, ctx.c_abi_shared_mod, webrtc_resident_mod));
         const seam_compile = b.addObject(.{ .name = "glowcap-webrtc-driver-provider-compile", .root_module = seam_compile_mod });
         check_step.dependOn(&seam_compile.step);
 
@@ -384,7 +388,7 @@ pub fn register(ctx: Context) Registered {
         });
         for (seam_imports) |imp| seam_run_mod.addImport(imp.name, imp.module);
         seam_run_mod.addImport("driver_provider", driver_provider_mod);
-        seam_run_mod.addImport("c_abi_net_transport_webrtc", abiModule(b, target, optimize, ctx.foundation_mod, ctx.c_abi_shared_mod, webrtc_resident_mod));
+        seam_run_mod.addImport("c_abi_net_transport_webrtc", abiModule(b, target, optimize, ctx.crypto_mod, ctx.c_abi_shared_mod, webrtc_resident_mod));
         linkSidecar(b, seam_run_mod, target, sidecar_archive);
         const seam_exe = b.addExecutable(.{ .name = "glowcap-webrtc-driver-provider", .root_module = seam_run_mod });
         const seam_run = execution.addLiveRun(b, .{ .deterministic = 30 }, seam_exe);
@@ -398,7 +402,7 @@ pub fn register(ctx: Context) Registered {
     // header generator and its staleness check are the root's
     // `gen-header-net-transport-webrtc` pair; this step builds and installs
     // the library.
-    const webrtc_abi_link_mod = abiModule(b, target, optimize, ctx.foundation_mod, ctx.c_abi_shared_mod, webrtc_resident_mod);
+    const webrtc_abi_link_mod = abiModule(b, target, optimize, ctx.crypto_mod, ctx.c_abi_shared_mod, webrtc_resident_mod);
     linkSidecar(b, webrtc_abi_link_mod, target, sidecar_archive);
     const webrtc_abi_shared = b.addLibrary(.{
         .name = "glowcap_net_transport_webrtc",

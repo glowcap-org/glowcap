@@ -34,4 +34,4 @@ The channel does not hide timing, volume or endpoint availability, and it does n
 
 ## Evidence
 
-[Noise vectors](../../../test/foundation/noise_test.zig) check the selected suite byte for byte. [Sealed-channel tests](../../../test/driver/sealed_channel_test.zig) cover exact-key substitution, replay and provenance. Live loopback, C ABI and relay checks cover the integrated paths named in [stability](../../stability.md).
+[Noise vectors](../../../test/sealed/noise_test.zig) check the selected suite byte for byte. [Sealed-channel tests](../../../test/driver/sealed_channel_test.zig) cover exact-key substitution, replay and provenance. Live loopback, C ABI and relay checks cover the integrated paths named in [stability](../../stability.md).

@@ -133,7 +133,7 @@ GROUPS = (
             # without dropping a layer. ci/gates_test.py holds the partition
             # to the Layer enum in test/all_test.zig.
             "shipped": [
-                build("zig build test -Doptimize=safe -Dtest-layer=loam,root,foundation,codec,model"),
+                build("zig build test -Doptimize=safe -Dtest-layer=loam,root,foundation,crypto,sealed,codec,model"),
                 build("zig build test -Doptimize=safe -Dtest-layer=engine,session,actors,c_abi"),
                 build("zig build test -Doptimize=safe -Dtest-layer=driver,net"),
             ],

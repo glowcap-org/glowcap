@@ -298,7 +298,7 @@ test "libglowcap_host: Context assigns distinct stable Host diagnostic identitie
 }
 
 test "libglowcap_host: keyed-tcp accept signs the published locator, or its own candidate when none is selected" {
-    const crypto = glowcap.foundation.crypto;
+    const crypto = glowcap.crypto;
 
     // No locator published: the accept-derived candidate (this host's key
     // designator plus the accept-reported address hint) is installed,
@@ -350,7 +350,7 @@ test "libglowcap_host: a 64-byte seed gives every session its own signing key" {
     // one seed buffer, and each session then signs with its own key. A
     // durable-only 32-byte seed is refused, CapTP session keys must not
     // silently reuse the identity seed.
-    const crypto = glowcap.foundation.crypto;
+    const crypto = glowcap.crypto;
 
     const durable = @as([32]u8, @splat(0x71));
     var seed_with_root: [64]u8 = undefined;
@@ -398,7 +398,7 @@ test "libglowcap_host: one PartnerIdentity reports session key, durable name, an
     // ADR-0028 evidence item 11 at the C tier: the three facts are one struct
     // and are not conflated. keyed-tcp supplies no channel proof, so its
     // key-shaped designator remains unauthenticated.
-    const crypto = glowcap.foundation.crypto;
+    const crypto = glowcap.crypto;
 
     const server_seed = hostSeed(0x6d);
     const designator = crypto.SecretKey.fromSeed(server_seed[0..32].*).publicKey().toDesignator();

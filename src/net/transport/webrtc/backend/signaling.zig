@@ -6,7 +6,7 @@ const model = @import("model");
 const net = @import("net");
 const sidecar = @import("../sidecar.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const Peer = sidecar.Peer;
 
 /// One bounded SDP/ICE frame. Candidate pumping borrows one such transient

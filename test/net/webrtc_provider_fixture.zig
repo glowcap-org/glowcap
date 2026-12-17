@@ -6,12 +6,12 @@
 
 const std = @import("std");
 const c = @import("c_abi_shared");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const webrtc = @import("webrtc");
 const webrtc_archive = @import("c_abi_net_transport_webrtc");
 const stub = @import("webrtc_sidecar_stub.zig");
 
-pub const designator_len = foundation.crypto.PeerKey.designator_len;
+pub const designator_len = crypto.PeerKey.designator_len;
 
 /// What the application's callbacks saw, written by the C callbacks below.
 pub const Signals = struct {
@@ -116,7 +116,7 @@ pub const Fixture = struct {
         try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_netlayer_new(&config, &self.netlayer));
         errdefer _ = webrtc_archive.glowcap_webrtc_netlayer_release(self.netlayer);
         try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_transport_provider(self.netlayer, &self.package));
-        self.designator = foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x4d))).publicKey().toDesignator();
+        self.designator = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x4d))).publicKey().toDesignator();
         return self;
     }
 

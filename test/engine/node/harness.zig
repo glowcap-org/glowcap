@@ -8,7 +8,7 @@ const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
 const codec = glowcap.ocapn.codec;
 const engine = glowcap.ocapn.engine;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const LiveBytesAllocator = @import("../../support/alloc_metrics.zig").LiveBytesAllocator;
 
 const Node = engine.Node;

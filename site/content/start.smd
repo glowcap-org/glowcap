@@ -391,7 +391,7 @@ advertises. On `inproc` it is the name dialers look up.
 >
 > pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
 >     const seed = @as([32]u8, @splat(7)); // load durable secret bytes in a real service
->     const secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed);
+>     const secret = glowcap.crypto.SecretKey.fromSeed(seed);
 >     const server = try glowcap.driver.listen(
 >         allocator,
 >         io,
@@ -419,7 +419,7 @@ advertises. On `inproc` it is the name dialers look up.
 > pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
 >     var seed: [32]u8 = undefined;
 >     try io.randomSecure(&seed); // retain this seed to restore the node identity
->     const secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed);
+>     const secret = glowcap.crypto.SecretKey.fromSeed(seed);
 >     var endpoint = try iroh.Resident.init(io, &seed, .{ .reachability = .discovery });
 >     defer endpoint.deinit() catch |err| std.log.err("iroh endpoint: {s}", .{@errorName(err)});
 >     var adapter = try iroh.MultiplexedAdapter.init(allocator, &endpoint);
@@ -454,7 +454,7 @@ advertises. On `inproc` it is the name dialers look up.
 > pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
 >     // Register this key at the relay; Noise_XK seals every accepted CapTP stream.
 >     const seed = @as([32]u8, @splat(7)); // load durable secret bytes in a real service
->     const secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed);
+>     const secret = glowcap.crypto.SecretKey.fromSeed(seed);
 >     var tls = switch (relay_tls.initTlsOwner(io, allocator, .system)) {
 >         .ready => |ready| ready.owner,
 >         .failed => return error.RelayUnavailable,
@@ -530,7 +530,7 @@ advertises. On `inproc` it is the name dialers look up.
 >
 > pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
 >     const seed = @as([32]u8, @splat(7)); // load durable secret bytes in a real service
->     const secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed);
+>     const secret = glowcap.crypto.SecretKey.fromSeed(seed);
 >     const server = try glowcap.driver.listen(
 >         allocator,
 >         io,

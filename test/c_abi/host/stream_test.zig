@@ -8,7 +8,7 @@ const c = @import("c_abi");
 const cd = @import("c_abi_host");
 const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const stream_framing = glowcap.foundation.stream_framing;
 
 const harness = @import("harness.zig");

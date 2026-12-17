@@ -23,7 +23,8 @@ const stream_feed = @import("session/stream_feed.zig");
 const Host = host_mod.Host;
 const HostError = host_mod.HostError;
 const Served = served_mod.Served;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
+const sealed = @import("sealed");
 
 /// One packet-fed CapTP session shell: a node-registered peer under a `Served`
 /// serve core, minted by `Host.openDialedLocator` /
@@ -57,7 +58,7 @@ pub const HostSession = struct {
     /// shell, with the channel itself heap-boxed only when a sealed transport
     /// is opened. Created by the open verbs in `sessions.zig`, freed with the
     /// shell.
-    sealed: ?*foundation.sealed.SealedChannel = null,
+    sealed: ?*sealed.SealedChannel = null,
     /// Transport-packet boundary semantics for this session, copied from the
     /// Host transport profile at mint time. Storing it here keeps the wire path
     /// allocation-free and lookup-free, including route-bundle dials

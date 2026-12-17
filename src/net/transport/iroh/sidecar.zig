@@ -4,7 +4,7 @@
 
 const foundation = @import("foundation");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 // ── The sidecar C ABI (transports/iroh/include/glowcap_iroh_sidecar.h) ──────
 

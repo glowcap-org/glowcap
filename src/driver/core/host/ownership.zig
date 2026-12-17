@@ -21,7 +21,7 @@ const admission = @import("admission.zig");
 const host_pump = @import("pump.zig");
 
 const Host = host_mod.Host;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 /// Why an I/O owner cannot adopt this byte-fed Host. Queued actions transfer.
 /// Live sessions, borrowed actions, and outstanding dial effects still have

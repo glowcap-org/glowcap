@@ -418,7 +418,7 @@ test "take_outbound returns one stream-ready vector without transport inference"
     // stream-ready, so the same generic drain returns no outer prefix.
     const noise_host = try newHost(0x4a);
     defer _ = cd.glowcap_host_release(noise_host);
-    const crypto = glowcap.foundation.crypto;
+    const crypto = glowcap.crypto;
     const local_seed = hostSeed(0x4a);
     const local_designator = crypto.SecretKey.fromSeed(local_seed[0..32].*).publicKey().toDesignator();
     const remote_seed = hostSeed(0x4b);

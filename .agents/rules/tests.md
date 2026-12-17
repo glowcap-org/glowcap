@@ -73,6 +73,8 @@ implementation as the authority in prose.
 ## Placement
 
 - `test/foundation`: byte ownership and ID invariants.
+- `test/crypto`: keys, signatures, and derived IDs.
+- `test/sealed`: Noise vectors, the identity proof, the sealed channel.
 - `test/model`: model types and structural equality.
 - `test/codec`: fixtures, borrowed views, Syrup and Cap'n Proto equivalence.
 - `test/session`: validation and state transitions.

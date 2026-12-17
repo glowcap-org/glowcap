@@ -8,7 +8,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 const engine = glowcap.ocapn.engine;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const Node = engine.Node;
 const pressure = @import("../../support/pressure.zig");
 const openKeyedSessionWithCounterpart = @import("harness.zig").openKeyedSessionWithCounterpart;

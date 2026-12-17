@@ -10,7 +10,7 @@ const builtin = @import("builtin");
 const foundation = @import("foundation");
 const driver_core = @import("driver_core");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 const first_id: u64 = 1 << 62;
 const exhausted_id: u64 = 1 << 63;

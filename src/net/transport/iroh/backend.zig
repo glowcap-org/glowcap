@@ -13,7 +13,7 @@ const locators = @import("locators.zig");
 const policy = @import("policy.zig");
 const resident_owner = @import("resident.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const completion = net.completion;
 const BufferPool = completion.BufferPool;
 const CEndpoint = sidecar.CEndpoint;

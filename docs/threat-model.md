@@ -165,15 +165,15 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 
 - Read by: `HandshakeState.readMessage`
 - Bounded by: each message's exact size by shape, and `max_message_bytes`
-- Searched by: `foundation/fuzz_test.zig` (a damaged message at either role never advances the transcript)
-- Refusal proved by: `foundation/noise_test.zig` (tampered, replayed, truncated, oversized, split too early), `driver/sealed_channel_test.zig` (a replay at a fresh responder, a responder holding a different key, a sign-bit alias)
+- Searched by: `sealed/fuzz_test.zig` (a damaged message at either role never advances the transcript)
+- Refusal proved by: `sealed/noise_test.zig` (tampered, replayed, truncated, oversized, split too early), `driver/sealed_channel_test.zig` (a replay at a fresh responder, a responder holding a different key, a sign-bit alias)
 
 **A sealed record**
 
 - Read by: `SealedChannel.ingest`
 - Bounded by: `max_record_bytes` per record, the frame cap on the plaintext, and a nonce that refuses its reserved value
-- Searched by: `foundation/fuzz_test.zig` (a damaged record never opens, and a split lands anywhere)
-- Refusal proved by: `foundation/noise_test.zig` (a plaintext one byte over the record maximum is refused when sealing, and the reserved nonce is refused in both directions), `driver/sealed_channel_test.zig` (a plaintext frame cannot bypass the channel, a split header, an allocation failure mid-record)
+- Searched by: `sealed/fuzz_test.zig` (a damaged record never opens, and a split lands anywhere)
+- Refusal proved by: `sealed/noise_test.zig` (a plaintext one byte over the record maximum is refused when sealing, and the reserved nonce is refused in both directions), `driver/sealed_channel_test.zig` (a plaintext frame cannot bypass the channel, a split header, an allocation failure mid-record)
 
 **Allocation failure while a frame is applied**
 

@@ -10,7 +10,7 @@ const model = glowcap.ocapn.model;
 const session = glowcap.ocapn.session;
 const syrup = glowcap.ocapn.codec.syrup;
 const capnp = glowcap.ocapn.codec.capnp;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 const harness = @import("session_harness.zig");
 const startSessionMessage = harness.startSessionMessage;

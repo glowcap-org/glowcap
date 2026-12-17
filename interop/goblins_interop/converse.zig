@@ -13,7 +13,7 @@ const harness = @import("conversation_harness");
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const codec = glowcap.ocapn.codec;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const tcp = glowcap.net.tcp;
 
 const host = "127.0.0.1";

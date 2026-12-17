@@ -8,7 +8,7 @@ const std = @import("std");
 
 const codec = @import("codec");
 const foundation = @import("foundation");
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const model = @import("model");
 const session = @import("session");
 

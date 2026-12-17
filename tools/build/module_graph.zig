@@ -44,7 +44,7 @@ pub fn create(
             b.addModule("glowcap", create_options)
         else
             b.createModule(create_options);
-        if (std.mem.eql(u8, spec.name, "foundation")) addMlDsa(b, mods[i]);
+        if (std.mem.eql(u8, spec.name, "sealed")) addMlDsa(b, mods[i]);
         for (spec.imports) |edge| {
             const j = for (table[0..i], 0..) |prior, k| {
                 if (std.mem.eql(u8, prior.name, edge)) break k;
@@ -55,19 +55,19 @@ pub fn create(
     return mods;
 }
 
-/// Compile mldsa-native into the foundation module as one translation unit
-/// that exports only the three entry points `src/foundation/mldsa.zig`
+/// Compile mldsa-native into the sealed module as one translation unit
+/// that exports only the three entry points `src/sealed/mldsa.zig`
 /// declares. It is optimized in every mode: unoptimized, its frames hold
 /// several hundred kilobytes of stack, and a sealed handshake runs on the
 /// calling application's thread.
 /// The sanitizer is off because its debug-mode checks call a runtime that a
 /// program linking glowcap's static archives does not carry, and the
 /// library's own model-checked proofs already rule out undefined behavior.
-fn addMlDsa(b: *std.Build, foundation: *std.Build.Module) void {
+fn addMlDsa(b: *std.Build, sealed: *std.Build.Module) void {
     const source = b.dependency("mldsa", .{}).path("mldsa");
-    foundation.addIncludePath(source);
-    foundation.addIncludePath(b.path("src/foundation/mldsa"));
-    foundation.addCSourceFile(.{
+    sealed.addIncludePath(source);
+    sealed.addIncludePath(b.path("src/sealed/mldsa"));
+    sealed.addCSourceFile(.{
         .file = source.path(b, "mldsa_native.c"),
         .flags = &.{ "-O2", "-fvisibility=hidden", "-fno-sanitize=undefined", "-DMLD_CONFIG_FILE=\"glowcap_mldsa_config.h\"" },
     });

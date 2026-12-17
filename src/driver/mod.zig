@@ -74,7 +74,7 @@ pub const unreachable_client_designator = driver_core.unreachable_client_designa
 /// `Served.spawn` for exactly that caller.
 pub const spawnAt = driver_core.spawnAt;
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 /// Draw a fresh random session secret from `io` at the I/O boundary, never in the
 /// no-I/O core. The raw seed is wiped off the stack after `fromSeed` consumes it,

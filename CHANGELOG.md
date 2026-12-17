@@ -20,6 +20,13 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- **Breaking:** keys and the sealed channel are their own Zig modules.
+  `glowcap.foundation.crypto` is now `glowcap.crypto`, and it holds
+  `PeerKey`, `SecretKey`, `Signature`, and `CryptoError`, which
+  `foundation` no longer re-exports. `glowcap.foundation.sealed` is now
+  `glowcap.sealed`, with `foundation.noise` at `glowcap.sealed.noise` and
+  `foundation.sealed_identity` at `glowcap.sealed.identity`. Replace the
+  prefix in your imports.
 - Encrypted connections (`noise-tcp` and `noise-relay`) now add ML-KEM-1024 to the handshake, so a recorded session stays unreadable if X25519 is later broken. A release before this change and one after it cannot open an encrypted connection to each other. Update both ends together.
 - Building glowcap now fetches mldsa-native 2.1.0 and compiles its portable C into the core. It supplies ML-DSA-87, the post-quantum signature a sealed peer will prove its identity with, and works in memory the Host owns. Zig's bundled C compiler builds it, so there is nothing to install.
 - The iroh transport pairs X25519 with ML-KEM-768 when it agrees on keys, so a session recorded between two glowcap peers stays unreadable if X25519 is later broken. A peer that offers elliptic curves alone, such as a Goblins vat, still connects. Building the iroh transport now compiles the aws-lc-rs library and needs a C compiler.

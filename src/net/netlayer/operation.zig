@@ -1,7 +1,7 @@
 //! The borrowed inputs one dial or listen takes: caller buffers, provider
 //! options, the dial's origin, and the listener bind configuration.
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 
 /// Caller-owned read/write buffers handed to a dial/accept. `read` sizes the
 /// steady per-connection memory, not the largest admissible frame.
@@ -52,6 +52,6 @@ pub const DialOrigin = struct {
 /// Borrowed configuration for one listener bind.
 pub const ListenConfig = struct {
     designator: []const u8,
-    identity: ?foundation.crypto.PeerKey = null,
+    identity: ?crypto.PeerKey = null,
     options: OperationOptions = .inherit,
 };

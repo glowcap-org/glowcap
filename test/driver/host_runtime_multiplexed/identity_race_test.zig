@@ -63,7 +63,7 @@ const Route = struct {
 };
 
 fn identityUri() ![]u8 {
-    const key = glowcap.foundation.crypto.SecretKey.fromSeed(partner_seed).publicKey().toDesignator();
+    const key = glowcap.crypto.SecretKey.fromSeed(partner_seed).publicKey().toDesignator();
     return allocator.print(
         "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay",
         .{ &key, &key, &key },

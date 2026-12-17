@@ -42,7 +42,7 @@
 //! externs resolve only when the sidecar staticlib links. A hermetic object build
 //! type-checks it under plain `zig build check` with no cargo.
 
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const net = @import("net");
 
@@ -73,7 +73,7 @@ pub const designator_scheme: net.netlayer.DesignatorScheme = known_transport.met
 
 /// The peer's Ed25519 designator length, the same key width keyed-tcp and iroh
 /// name their peers by.
-pub const designator_len = foundation.crypto.PeerKey.designator_len;
+pub const designator_len = crypto.PeerKey.designator_len;
 
 /// Build the hint-free locator for a WebRTC peer's keyed identity. Signaling
 /// authority belongs to the dialing Host, not to the locator.

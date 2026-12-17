@@ -5,7 +5,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const net = glowcap.net;
 const keyed_relay = net.relay;

@@ -7,7 +7,7 @@ const std = @import("std");
 const wait = @import("../../support/wait.zig");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const net = glowcap.net;
 const completion = net.completion;
 const ws_relay = @import("../../support/ws_relay.zig");

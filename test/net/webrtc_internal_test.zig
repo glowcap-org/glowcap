@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const c = @import("c_abi_shared");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const net = @import("net");
 const webrtc = @import("webrtc");
 const webrtc_archive = @import("c_abi_net_transport_webrtc");
@@ -91,7 +91,7 @@ fn ignoreCandidate(_: *anyopaque, _: i32, _: []const u8) anyerror!void {}
 /// What the authority's `sendAnswer` saw last, and whether it refuses.
 const Answered = struct {
     fd: ?i32 = null,
-    designator: [foundation.crypto.PeerKey.designator_len]u8 = undefined,
+    designator: [crypto.PeerKey.designator_len]u8 = undefined,
     sdp_len: usize = 0,
     refuse: bool = false,
 };
@@ -202,7 +202,7 @@ test "public webrtc remote authorization validates key designator before sidecar
     try expectWebrtcLastErrorContains("lowercase hex designator");
     try std.testing.expectEqual(@as(usize, 0), stub.open_checks);
 
-    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, webrtc_archive.glowcap_webrtc_peer_authorize_remote(peer, null, foundation.crypto.PeerKey.designator_len));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, webrtc_archive.glowcap_webrtc_peer_authorize_remote(peer, null, crypto.PeerKey.designator_len));
     try std.testing.expectEqual(@as(usize, 0), stub.open_checks);
 }
 
@@ -328,7 +328,7 @@ test "provider maps a clean WebRTC close to EOF" {
     try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_peer_new(netlayer, 1, &peer));
     defer _ = webrtc_archive.glowcap_webrtc_peer_release(peer);
 
-    const key = foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x95))).publicKey();
+    const key = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x95))).publicKey();
     const designator = key.toDesignator();
     try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_peer_authorize_remote(peer, &designator, designator.len));
 
@@ -364,7 +364,7 @@ test "provider maps failed WebRTC open to transport failure" {
     try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_peer_new(netlayer, 1, &peer));
     defer _ = webrtc_archive.glowcap_webrtc_peer_release(peer);
 
-    const key = foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x31))).publicKey();
+    const key = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x31))).publicKey();
     const designator = key.toDesignator();
     try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_peer_authorize_remote(peer, &designator, designator.len));
 
@@ -462,7 +462,7 @@ test "the backend answers an offer, sends the answer under the exchange fd, and 
     );
     defer backend.deinit();
 
-    const key = foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x61))).publicKey();
+    const key = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x61))).publicKey();
     const designator = key.toDesignator();
     const fd = try backend.startAnswer(&designator, "v=0 offer");
     try std.testing.expectEqual(@as(?i32, fd), answered.fd);
@@ -504,7 +504,7 @@ test "an offer the backend cannot answer commits nothing" {
         64,
     );
     defer backend.deinit();
-    const designator = foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x62))).publicKey().toDesignator();
+    const designator = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x62))).publicKey().toDesignator();
 
     // A designator that names no key creates no peer.
     try std.testing.expectError(error.InvalidAddress, backend.startAnswer("nobody", "v=0 offer"));
@@ -539,7 +539,7 @@ test "adopted peer reports the signaling-authorized channel key" {
     );
     defer backend.deinit();
 
-    const key = foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x72))).publicKey();
+    const key = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x72))).publicKey();
     const fd: i32 = 7;
     var peer: webrtc.Peer = .{ .peer = @ptrFromInt(103) };
     peer.authorizeRemote(key);
@@ -547,7 +547,7 @@ test "adopted peer reports the signaling-authorized channel key" {
     try backend.conns.put(fd, .{ .peer = peer });
 
     try std.testing.expectEqualSlices(u8, key.asBytes(), &(backend.verifiedChannelKey(fd) orelse return error.MissingChannelKey));
-    try std.testing.expectEqual(@as(?[foundation.crypto.peer_key_bytes]u8, null), backend.verifiedChannelKey(fd + 1));
+    try std.testing.expectEqual(@as(?[crypto.peer_key_bytes]u8, null), backend.verifiedChannelKey(fd + 1));
 }
 
 test "signal drain failure retires current row and retries the next exactly once" {

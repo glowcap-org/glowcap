@@ -6,7 +6,7 @@
 //! the driver's behalf and shares the input bounds declared here.
 
 const c = @import("c_abi_shared");
-const crypto = @import("foundation").crypto;
+const crypto = @import("crypto");
 const webrtc = @import("webrtc");
 const ownership = @import("ownership.zig");
 

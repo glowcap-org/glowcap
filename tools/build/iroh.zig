@@ -132,7 +132,7 @@ const StepsRegistration = struct {
 /// the host graph for every gate, the profiled graph for `profile-transports`.
 fn residentModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, mods: []*std.Build.Module) *std.Build.Module {
     const mod = b.createModule(.{ .root_source_file = b.path("src/net/transport/iroh.zig"), .target = target, .optimize = optimize });
-    inline for (.{ "foundation", "model", "engine", "net" }) |layer| mod.addImport(layer, mods[layerIndex(layer)]);
+    inline for (.{ "foundation", "crypto", "model", "engine", "net" }) |layer| mod.addImport(layer, mods[layerIndex(layer)]);
     return mod;
 }
 
@@ -145,6 +145,7 @@ pub fn addModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
     });
     published_iroh_mod.addImport("foundation", mods[layerIndex("foundation")]);
+    published_iroh_mod.addImport("crypto", mods[layerIndex("crypto")]);
     published_iroh_mod.addImport("model", mods[layerIndex("model")]);
     published_iroh_mod.addImport("engine", mods[layerIndex("engine")]);
     published_iroh_mod.addImport("net", mods[layerIndex("net")]);
@@ -380,7 +381,7 @@ pub fn registerSteps(ctx: StepsContext) StepsRegistration {
     counting.addImport("c_abi", host_mods[layerIndex("c_abi")]);
     iroh_resident_internal_mod.addImport("support_c_abi_counting_alloc", counting);
     iroh_resident_internal_mod.addImport("c_abi", host_mods[layerIndex("c_abi")]);
-    iroh_resident_internal_mod.addImport("foundation", host_mods[layerIndex("foundation")]);
+    iroh_resident_internal_mod.addImport("crypto", host_mods[layerIndex("crypto")]);
     iroh_resident_internal_mod.addImport("model", host_mods[layerIndex("model")]);
     iroh_resident_internal_mod.addImport("engine", host_mods[layerIndex("engine")]);
     iroh_resident_internal_mod.addImport("net", host_mods[layerIndex("net")]);
@@ -404,6 +405,7 @@ pub fn registerSteps(ctx: StepsContext) StepsRegistration {
         .optimize = optimize,
     });
     iroh_sidecar_owner_mod.addImport("foundation", host_mods[layerIndex("foundation")]);
+    iroh_sidecar_owner_mod.addImport("crypto", host_mods[layerIndex("crypto")]);
     const iroh_sidecar_internal_test_mod = b.createModule(.{
         .root_source_file = b.path("test/net/iroh_sidecar_internal_test.zig"),
         .target = target,

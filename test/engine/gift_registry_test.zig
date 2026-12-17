@@ -10,7 +10,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const session = glowcap.ocapn.session;

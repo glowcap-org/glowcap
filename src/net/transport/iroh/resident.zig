@@ -12,7 +12,7 @@ const sidecar = @import("sidecar.zig");
 const locators = @import("locators.zig");
 const stream = @import("stream.zig");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const Io = std.Io;
 const Connection = net.Connection;
 const Netlayer = net.netlayer.Netlayer;

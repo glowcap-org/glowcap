@@ -7,7 +7,7 @@ const xdg = @import("operability/xdg.zig");
 const relay_runtime = @import("ocapn/relay_runtime.zig");
 const signals = @import("operability/signals.zig");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const FailureChain = glowcap.foundation.FailureChain;
 const Session = glowcap.driver.Session;
 const OperationFailure = glowcap.driver.OperationFailure;

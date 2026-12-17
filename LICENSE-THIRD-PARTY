@@ -11,7 +11,7 @@ browser bundle. It preserves original license texts and notices, with
 package-relative attribution. `tools/gen/notices/README.md` describes selection
 and the exact-version supplements for files omitted from published crates.
 
-## `test/foundation/noise_vectors/cacophony_xk_25519_chachapoly_blake2s.json`
+## `test/sealed/noise_vectors/cacophony_xk_25519_chachapoly_blake2s.json`
 
 This test fixture is one exact protocol entry extracted from the
 Snow project's vendored Cacophony vector corpus. Its source URL and digest are
@@ -315,7 +315,7 @@ a legal notice, here is a blessing:
 The foundation layer compiles the portable C of mldsa-native 2.1.0 from the
 Post-Quantum Cryptography Alliance, commit
 `c9999d77599a9f0f0281ad745ad59a83f177b22c`, which `build.zig.zon` fetches
-unmodified. glowcap's configuration lives under `src/foundation/mldsa/`.
+unmodified. glowcap's configuration lives under `src/sealed/mldsa/`.
 mldsa-native is offered under Apache-2.0, ISC, or MIT, and glowcap takes it
 under Apache-2.0. The complete Apache-2.0 terms are available in
 `LICENSE-APACHE`.

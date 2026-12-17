@@ -9,9 +9,9 @@
 
 const std = @import("std");
 
-const crypto = @import("crypto.zig");
+const crypto = @import("crypto");
 const noise = @import("noise.zig");
-const identity_binding = @import("sealed_identity.zig");
+const identity_binding = @import("identity.zig");
 
 /// Width of the identity payload messages two and three carry.
 pub const identity_proof_bytes: usize = identity_binding.proof_bytes;

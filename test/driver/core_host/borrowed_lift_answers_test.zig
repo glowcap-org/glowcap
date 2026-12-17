@@ -436,7 +436,7 @@ test "a borrowed lift of a settled answer returns the holds its data claimed" {
 /// cannot author one, so this goes below it, through `Peer.sendResolveHandoffGive`.
 fn settleAnswerWithGive(f: *Fixture, with_leading_ref: bool) !u64 {
     const engine = glowcap.ocapn.engine;
-    const crypto = glowcap.foundation.crypto;
+    const crypto = glowcap.crypto;
     _ = try f.session.served.publish(&f.host.vat, "greeter", driver.core.Hosting(Greeter), .{ .inner = .{} });
     const greeter = try partnerImport(f, "greeter");
     _ = try f.pair.b.served.publish(&f.partner.vat, "target", driver.core.Hosting(Target), .{ .inner = .{} });

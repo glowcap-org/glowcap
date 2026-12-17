@@ -4,6 +4,7 @@ const std = @import("std");
 
 const allocation_probe = @import("allocation_probe");
 const foundation = @import("foundation");
+const crypto = @import("crypto");
 const relay_tls = @import("relay_tls");
 const tls_mbedtls = @import("tls_mbedtls");
 const net = @import("net");
@@ -67,8 +68,8 @@ fn expectPollable(
     const shared = allocation_probe.snapshot();
     allocation_probe.resetWindow();
 
-    const identity = foundation.crypto.SecretKey.fromSeed(
-        @as([foundation.crypto.seed_bytes]u8, @splat(0x6b)),
+    const identity = crypto.SecretKey.fromSeed(
+        @as([crypto.seed_bytes]u8, @splat(0x6b)),
     );
     const designator = identity.publicKey().toDesignator();
     var stop = std.atomic.Value(bool).init(false);
@@ -235,8 +236,8 @@ fn expectCompletion(
         backend.deinit();
     };
 
-    const designator = foundation.crypto.SecretKey.fromSeed(
-        @as([foundation.crypto.seed_bytes]u8, @splat(0x6b)),
+    const designator = crypto.SecretKey.fromSeed(
+        @as([crypto.seed_bytes]u8, @splat(0x6b)),
     ).publicKey().toDesignator();
     const fd = try backend.startDial(1, .{ .keyed_relay = .{
         .designator = &designator,

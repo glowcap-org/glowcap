@@ -6,7 +6,7 @@
 //! authentication by being interpreted elsewhere.
 
 const std = @import("std");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 
 const engine = @import("../mod.zig");
 
@@ -14,10 +14,10 @@ const Peer = engine.Peer;
 
 pub const DurablePin = struct {
     /// A dial target requirement, not evidence that the connection proved it.
-    demanded_partner: ?foundation.crypto.PeerKey = null,
+    demanded_partner: ?crypto.PeerKey = null,
     /// Durable key verified for the byte channel's far endpoint. Under a relay,
     /// this endpoint and the CapTP partner can be different nodes.
-    channel: ?foundation.crypto.PeerKey = null,
+    channel: ?crypto.PeerKey = null,
 };
 
 /// What authenticated the durable identity a partner advertised.
@@ -34,7 +34,7 @@ pub const DurableProvenance = enum {
 /// route must claim it. An address route makes no durable claim and is weighed
 /// on the realizer/netlayer evidence. Repeating the same demand is idempotent.
 /// Naming another key is a caller bug because no peer input reaches here.
-pub fn demandPartnerDurableKey(self: *Peer, key: foundation.crypto.PeerKey) void {
+pub fn demandPartnerDurableKey(self: *Peer, key: crypto.PeerKey) void {
     if (self.durable_pin.demanded_partner) |existing| std.debug.assert(existing.eql(key));
     self.durable_pin.demanded_partner = key;
 }
@@ -45,20 +45,20 @@ pub fn demandPartnerDurableKey(self: *Peer, key: foundation.crypto.PeerKey) void
 /// assertion. The transport symbol itself is never proof. The key names the
 /// channel endpoint, not necessarily the CapTP partner across a transparent
 /// relay. Repeating the same proof is idempotent. Another key is a caller bug.
-pub fn bindVerifiedChannelKey(self: *Peer, key: foundation.crypto.PeerKey) void {
+pub fn bindVerifiedChannelKey(self: *Peer, key: crypto.PeerKey) void {
     if (self.durable_pin.channel) |existing| std.debug.assert(existing.eql(key));
     self.durable_pin.channel = key;
 }
 
 /// Durable identity demanded of the CapTP partner, if the dial named one. This
 /// answers who the session intended to reach, not who the channel authenticated.
-pub fn demandedPartnerKey(self: *const Peer) ?foundation.crypto.PeerKey {
+pub fn demandedPartnerKey(self: *const Peer) ?crypto.PeerKey {
     return self.durable_pin.demanded_partner;
 }
 
 /// Durable key proved for the byte channel's far endpoint, if any. This answers
 /// what the realizer authenticated, not who the CapTP partner claimed to be.
-pub fn verifiedChannelKey(self: *const Peer) ?foundation.crypto.PeerKey {
+pub fn verifiedChannelKey(self: *const Peer) ?crypto.PeerKey {
     return self.durable_pin.channel;
 }
 
@@ -66,7 +66,7 @@ pub fn verifiedChannelKey(self: *const Peer) ?foundation.crypto.PeerKey {
 /// evidence authenticates the partner only when both names identify one node.
 /// A byte-transparent relay permits them to differ.
 pub fn partnerDurableProvenance(self: *const Peer, designator: []const u8) DurableProvenance {
-    const claimed = foundation.crypto.PeerKey.fromDesignator(designator) orelse
+    const claimed = crypto.PeerKey.fromDesignator(designator) orelse
         return .unauthenticated;
     if (self.durable_pin.channel) |channel| {
         if (channel.eql(claimed)) return .authenticated_transport;

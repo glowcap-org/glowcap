@@ -3,7 +3,7 @@ const glowcap = @import("glowcap");
 
 pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
     const seed = @as([32]u8, @splat(7)); // load durable secret bytes in a real service
-    const secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed);
+    const secret = glowcap.crypto.SecretKey.fromSeed(seed);
     const server = try glowcap.driver.listen(
         allocator,
         io,

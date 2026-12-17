@@ -6,7 +6,7 @@ const glowcap = @import("glowcap");
 const iroh = @import("iroh");
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
-const secret_type = glowcap.foundation.crypto.SecretKey;
+const secret_type = glowcap.crypto.SecretKey;
 const opts: driver.SessionOptions = .{ .handshake = .{ .ms = 5000 }, .settle = .{ .ms = 5000 } };
 
 const Greeter = struct {

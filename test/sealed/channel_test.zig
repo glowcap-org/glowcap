@@ -1,6 +1,6 @@
 //! The sealed channel's ingest and park contract, at the unit level.
 //!
-//! `foundation.sealed.SealedChannel` is driven live by the byte-fed host and
+//! `sealed.SealedChannel` is driven live by the byte-fed host and
 //! the completion-loop adapter, and those tiers' tests cover the composed
 //! behavior. What they cannot pin is the channel's own staging arithmetic:
 //! `park` hands the channel an arbitrary unread wire suffix, and that suffix
@@ -13,8 +13,8 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
-const sealed = glowcap.foundation.sealed;
+const crypto = glowcap.crypto;
+const sealed = glowcap.sealed;
 
 const transport = "noise-tcp";
 

@@ -30,7 +30,7 @@ const std = @import("std");
 const model = @import("model");
 
 const foundation = @import("foundation");
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 const host_mod = @import("host.zig");
 const host_pump = @import("host/pump.zig");

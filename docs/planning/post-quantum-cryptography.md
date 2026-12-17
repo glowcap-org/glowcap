@@ -184,8 +184,9 @@ instructions cite code the seam creates.
 
 Tier: the planner. This is the change on the wire, and the record's section
 on what a session proves is its specification. The pieces it switches to are
-in `src/foundation/`: the name types in `crypto.zig`, the proof in
-`sealed_identity.zig`, and the two-step message write in `noise.zig`.
+in two layers: the name types in `src/crypto/mod.zig`, and under
+`src/sealed/` the proof in `identity.zig` and the two-step message write in
+`noise.zig`.
 
 1. Switch `SealedChannel` to the second proof form and the 128-character
    name, and delete the first form.

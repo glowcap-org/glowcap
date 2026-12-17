@@ -170,7 +170,7 @@ test "admitDial: an address designator demands no key and seals nothing" {
 
 test "admitDial: a key designator is the partner's durable key to demand" {
     const admission = try driver.core.admitDial(transport.Known.keyed_tcp.metadata(), key_designator);
-    const expected = glowcap.foundation.crypto.PeerKey.fromDesignator(key_designator).?;
+    const expected = glowcap.crypto.PeerKey.fromDesignator(key_designator).?;
     try std.testing.expect(std.mem.eql(u8, &admission.demanded_key.?.bytes, &expected.bytes));
 }
 

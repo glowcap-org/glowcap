@@ -233,10 +233,10 @@ pub const ExternalAdoptionResident = struct {
         }
     }
 
-    fn connRemoteKey(ctx: *anyopaque, conn: usize) net.multiplexed_resident.ContractError!?glowcap.foundation.crypto.PeerKey {
+    fn connRemoteKey(ctx: *anyopaque, conn: usize) net.multiplexed_resident.ContractError!?glowcap.crypto.PeerKey {
         const self = of(ctx);
         std.debug.assert(conn == self.conn);
-        return glowcap.foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(self.key_seed))).publicKey();
+        return glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(self.key_seed))).publicKey();
     }
 };
 

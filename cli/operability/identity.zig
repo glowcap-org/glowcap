@@ -4,7 +4,7 @@ const glowcap = @import("glowcap");
 const log = @import("log.zig");
 const path_io = @import("path_io.zig");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const Io = std.Io;
 
 pub const seed_bytes = 32;

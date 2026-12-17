@@ -21,7 +21,7 @@ const HostSession = host_mod.HostSession;
 const HostError = host_mod.HostError;
 const localActorId = @import("host/capabilities/identity.zig").localActorId;
 const foundation = @import("foundation");
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 /// One host-wide publication: a swiss name discovers one Host-Vat actor. The
 /// actor is the identity. A Port projection is minted only when that Port

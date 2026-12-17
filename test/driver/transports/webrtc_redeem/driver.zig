@@ -21,7 +21,7 @@ const glowcap = @import("glowcap");
 const webrtc = @import("webrtc");
 const harness = @import("conversation_harness");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const net = glowcap.net;
 const driver = glowcap.driver;

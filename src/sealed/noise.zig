@@ -22,15 +22,15 @@
 //! the same door the published test vectors inject through, and it builds for
 //! `wasm32` as-is. The ML-KEM key pair and encapsulation come from a 64-byte
 //! seed the same way. Key conversion from durable Ed25519 identities lives in
-//! `crypto.zig`. Everything here works in raw X25519 material.
+//! the `crypto` module. Everything here works in raw X25519 material.
 //!
-//! Callers are `foundation.sealed.SealedChannel` (the composition the
+//! Callers are `sealed.SealedChannel` (the composition the
 //! byte-fed Host boxes per sealed session) and the cacophony vectors in
-//! `test/foundation/noise_test.zig`. Nothing else imports this module.
+//! `test/sealed/noise_test.zig`. Nothing else imports this module.
 
 const std = @import("std");
 
-const crypto = @import("crypto.zig");
+const crypto = @import("crypto");
 
 const Blake2s = std.crypto.hash.blake2.Blake2s256;
 const Hmac = std.crypto.auth.hmac.Hmac(Blake2s);
@@ -66,7 +66,7 @@ pub const tag_bytes: usize = 16;
 pub const max_message_bytes: usize = std.math.maxInt(u16);
 
 /// A raw X25519 pair, re-exported so a caller holding durable keys converts
-/// once in `crypto.zig` and hands the result straight in.
+/// once in the `crypto` module and hands the result straight in.
 pub const KeyPair = crypto.X25519KeyMaterial;
 
 /// The ways the state machine can refuse. Everything inbound bytes can reach

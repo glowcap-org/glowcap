@@ -6,7 +6,7 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 /// The root of the wire-hash multipliers, derived from the identity seed
 /// under its own domain so neither is recoverable from the other.

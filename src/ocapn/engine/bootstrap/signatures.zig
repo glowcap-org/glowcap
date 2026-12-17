@@ -8,7 +8,7 @@
 const std = @import("std");
 
 const codec = @import("codec");
-const crypto = @import("foundation").crypto;
+const crypto = @import("crypto");
 const model = @import("model");
 
 pub fn verifyReceiveWithGifterKey(

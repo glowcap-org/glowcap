@@ -11,7 +11,7 @@ const harness = @import("conversation_harness");
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const net = glowcap.net;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const driver = glowcap.driver;
 
 /// Resolved through PATH so the live interop runs on any host with a working

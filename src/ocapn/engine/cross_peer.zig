@@ -7,7 +7,7 @@
 //! injects when it routes handoff frames itself, so it can plug its own
 //! certificate verification into that boundary. The engine's own router does
 //! not need the hook: it verifies handoff and start-session certificates
-//! directly with `foundation.crypto`, which is pure byte math and so lives in
+//! directly with `crypto`, which is pure byte math and so lives in
 //! the deterministic core. The frame routing itself (deposit the give with the
 //! exporter, send the receive, pump the frames) is host choreography, not
 //! engine semantics. The in-repo harness for it lives in
@@ -18,7 +18,7 @@
 /// An injected signature-verification hook for a host that drives cross-peer
 /// handoff routing itself: it decides whether a give or receive certificate is
 /// authentic at the routing boundary. The engine's own router does not use this
-/// hook. It verifies certificates directly with `foundation.crypto`. Test
+/// hook. It verifies certificates directly with `crypto`. Test
 /// support may stub the check (`test/support/cross_peer.zig`'s
 /// `testOnlyAcceptingVerifier`). That stub is not a production default. A
 /// verifier that needs no state passes a null `context`.

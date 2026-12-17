@@ -84,7 +84,7 @@ fn scenariosModule(b: *std.Build, mods: []*std.Build.Module, t: std.Build.Resolv
         .target = t,
         .optimize = o,
     });
-    inline for (.{ "foundation", "model", "session", "engine" }) |layer| mod.addImport(layer, mods[layerIndex(layer)]);
+    inline for (.{ "foundation", "crypto", "model", "session", "engine" }) |layer| mod.addImport(layer, mods[layerIndex(layer)]);
     return mod;
 }
 
@@ -244,7 +244,7 @@ pub fn register(ctx: Context) Registered {
     frame_identity.addFixtures(b, memcheck_mod, memcheck_target, .debug);
     memcheck_mod.addImport("syrup", memcheck_mods[layerIndex("syrup")]);
     const memcheck_layers = b.addOptions();
-    memcheck_layers.addOption([]const []const u8, "layers", &.{ "foundation", "model", "codec", "session", "engine", "actors" });
+    memcheck_layers.addOption([]const []const u8, "layers", &.{ "foundation", "crypto", "sealed", "model", "codec", "session", "engine", "actors" });
     memcheck_mod.addOptions("test_layers", memcheck_layers);
     // LLVM on every host: Zig's own x86_64 backend probes a large frame's
     // stack pages before it moves the stack pointer, and the checker reports

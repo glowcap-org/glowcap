@@ -90,7 +90,7 @@ fn alwaysAccept(_: ?*anyopaque, _: []const u8, _: []const u8) bool {
 }
 
 /// A verifier that accepts every signature. **Test / trusted-substrate only.**
-/// Production hosts verify handoff certificates with `foundation.crypto` on the
+/// Production hosts verify handoff certificates with `crypto` on the
 /// engine router path. This helper must never be wired as a network default.
 pub fn testOnlyAcceptingVerifier() SignatureVerifier {
     return .{ .context = null, .verify_fn = alwaysAccept };

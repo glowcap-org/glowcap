@@ -15,7 +15,7 @@ const glowcap = @import("glowcap");
 const netlayer_test = @import("../support/netlayer.zig");
 const wait = @import("../support/wait.zig");
 
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const net = glowcap.net;

@@ -30,11 +30,11 @@ and stream costs.
   outbound pressure) absorbs the chunk behind it. A straddled chunk is ordinary
   here, so this tier retains `steady_feed_tail_bytes` instead of freeing
   outright.
-- **Sealed byte channel**: `foundation.sealed.SealedChannel` (ADR-0041), one
+- **Sealed byte channel**: `sealed.SealedChannel` (ADR-0041), one
   channel type with one owner: the byte-fed `HostSession` boxes one per sealed
   session (the unsealed shell pays one null pointer), so every transport
   resident carries sealed bytes unchanged. The channel's constructor allocates
-  one `sealed_handshake.Handshake` block for the Noise state, the identity
+  one `handshake.Handshake` block for the Noise state, the identity
   proof, and the pending handshake message, and frees it when the handshake
   is over and its last message is taken.
   - The channel stages inbound wire in its own spill, bounded by one record plus

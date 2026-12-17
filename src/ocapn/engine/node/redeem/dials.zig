@@ -5,7 +5,7 @@ const std = @import("std");
 
 const model = @import("model");
 const codec = @import("codec");
-const crypto = @import("foundation").crypto;
+const crypto = @import("crypto");
 const node_mod = @import("../../node.zig");
 const actions = @import("../actions.zig");
 const redeem = @import("../redeem.zig");

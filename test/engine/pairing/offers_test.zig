@@ -13,7 +13,7 @@ const codec = glowcap.ocapn.codec;
 const pairing = engine.pairing;
 const handshake = @import("../../support/handshake.zig");
 
-const crypto = foundation.crypto;
+const crypto = glowcap.crypto;
 
 const pairedWithOffers = pairing.testing.pairedWithOffers;
 

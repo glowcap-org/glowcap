@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const c = @import("c_abi_shared");
-const foundation = @import("foundation");
+const crypto = @import("crypto");
 const webrtc = @import("webrtc");
 const webrtc_archive = @import("c_abi_net_transport_webrtc");
 const stub = @import("webrtc_sidecar_stub.zig");
@@ -64,7 +64,7 @@ test "a handoff dial hands the offer the introducing session's designator" {
     var fx = try Fixture.init(full_signaling);
     defer fx.deinit();
     const t = fx.table();
-    const introducer = foundation.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x1e))).publicKey().toDesignator();
+    const introducer = crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x1e))).publicKey().toDesignator();
 
     try std.testing.expectEqual(c.GLOWCAP_OK, startIntroduced(&fx, 11, &introducer));
     try std.testing.expectEqual(@as(?u64, 11), fixture.signals.offer_exchange);
@@ -322,7 +322,7 @@ test "conn_remote_key with no destination answers 0 for an open connection" {
     try std.testing.expectEqual(c.GLOWCAP_OK, t.finish_connect.?(t.ctx, 13, &conn, &fx.failure));
 
     try std.testing.expectEqual(@as(i32, 0), t.conn_remote_key.?(t.ctx, conn, null));
-    var remote: [foundation.crypto.peer_key_bytes]u8 = undefined;
+    var remote: [crypto.peer_key_bytes]u8 = undefined;
     try std.testing.expectEqual(@as(i32, 1), t.conn_remote_key.?(t.ctx, conn, &remote));
     try std.testing.expectEqual(c.GLOWCAP_OK, t.conn_close.?(t.ctx, conn, &fx.failure));
 }

@@ -270,8 +270,8 @@ test "front door handoff over keyed-tcp: the give's hint survives the redeem dia
     defer threaded.deinit();
     const io = threaded.io();
 
-    const foundation = glowcap.foundation;
-    const exporter_secret = foundation.crypto.SecretKey.fromSeed(@as([foundation.crypto.seed_bytes]u8, @splat(0x5b)));
+    const crypto = glowcap.crypto;
+    const exporter_secret = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x5b)));
     var done = std.atomic.Value(bool).init(false);
 
     // Exporter: an owning Server on keyed-tcp, signing with the key its
@@ -342,7 +342,7 @@ test "driver Server can replace listener-derived reachability with deployment ro
     defer threaded.deinit();
     const io = threaded.io();
 
-    const secret = glowcap.foundation.crypto.SecretKey.fromSeed(@as([glowcap.foundation.crypto.seed_bytes]u8, @splat(0x6b)));
+    const secret = glowcap.crypto.SecretKey.fromSeed(@as([glowcap.crypto.seed_bytes]u8, @splat(0x6b)));
     var server = try driver.listen(
         allocator,
         io,

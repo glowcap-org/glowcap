@@ -12,7 +12,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const engine = @import("engine");
 const actors = @import("actors");
@@ -39,7 +38,8 @@ const HostError = host_mod.HostError;
 const SessionReleaseError = host_mod.SessionReleaseError;
 const DialTarget = host_mod.DialTarget;
 const Served = served_mod.Served;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
+const sealed = @import("sealed");
 /// Who owns the peer a session shell is minted over: the node mints its own,
 /// or the embedder pins one at a stable address and the node only routes
 /// through it (`engine.Node.registerPeerOver`), never freeing it.
@@ -242,14 +242,14 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
     defer std.crypto.secureZero(u8, &kem_seed);
     var identity = self.node.secretKey();
     defer std.crypto.secureZero(u8, std.mem.asBytes(&identity));
-    const channel = try self.allocator.create(foundation.sealed.SealedChannel);
+    const channel = try self.allocator.create(sealed.SealedChannel);
     errdefer self.allocator.destroy(channel);
     channel.* = switch (role) {
         .initiator => blk: {
             const remote = crypto.PeerKey.fromDesignator(session.role.dialed) orelse
                 return error.InvalidAddress;
             session.served.port.peer.demandPartnerDurableKey(remote);
-            break :blk foundation.sealed.SealedChannel.initInitiator(
+            break :blk sealed.SealedChannel.initInitiator(
                 self.allocator,
                 &identity,
                 remote,
@@ -264,7 +264,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
                 else => return error.SealedChannelFailed,
             };
         },
-        .responder => foundation.sealed.SealedChannel.initResponder(
+        .responder => sealed.SealedChannel.initResponder(
             self.allocator,
             &identity,
             ephemeral_seed,

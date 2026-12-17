@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const net = @import("net");
 const provider_locator = @import("../provider_locator.zig");
@@ -251,7 +252,7 @@ pub const Adapter = struct {
         config: net.netlayer.ListenConfig,
     ) net.multiplexed_resident.MultiplexedResident.RawListenStartOutcome {
         const self = of(ctx);
-        var identity_storage: [foundation.crypto.PeerKey.designator_len]u8 = undefined;
+        var identity_storage: [crypto.PeerKey.designator_len]u8 = undefined;
         const identity: []const u8 = if (config.identity) |key| blk: {
             identity_storage = key.toDesignator();
             break :blk &identity_storage;

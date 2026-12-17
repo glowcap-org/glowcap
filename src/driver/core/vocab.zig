@@ -13,7 +13,7 @@ const model = @import("model");
 const actors = @import("actors");
 const engine = @import("engine");
 
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 
 pub const Error = error{
     /// The driver could not allocate ownership state for the requested

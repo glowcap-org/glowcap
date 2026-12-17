@@ -1,10 +1,10 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.foundation.crypto;
-const PeerKey = glowcap.foundation.PeerKey;
-const SecretKey = glowcap.foundation.SecretKey;
-const CryptoError = glowcap.foundation.CryptoError;
+const crypto = glowcap.crypto;
+const PeerKey = glowcap.crypto.PeerKey;
+const SecretKey = glowcap.crypto.SecretKey;
+const CryptoError = glowcap.crypto.CryptoError;
 
 const SEED_A = @as([32]u8, @splat(7));
 const SEED_B = @as([32]u8, @splat(9));

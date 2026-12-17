@@ -47,7 +47,7 @@ const dialing = @import("completion_resident/dialing.zig");
 
 const MultiplexedResident = resident_mod.MultiplexedResident;
 const ReadyEvent = resident_mod.ReadyEvent;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 pub const userData = completions.userData;
 pub const acceptRefusalPersists = completions.acceptRefusalPersists;
 

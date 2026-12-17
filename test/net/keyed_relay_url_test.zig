@@ -190,8 +190,8 @@ test "secure routes fail closed before the clear carrier performs I/O" {
         "wss://127.0.0.1:1/relay",
     );
     defer _ = resident.deinit();
-    const identity = glowcap.foundation.crypto.SecretKey.fromSeed(
-        @as([glowcap.foundation.crypto.seed_bytes]u8, @splat(0x72)),
+    const identity = glowcap.crypto.SecretKey.fromSeed(
+        @as([glowcap.crypto.seed_bytes]u8, @splat(0x72)),
     );
     const designator = identity.publicKey().toDesignator();
     var stop = std.atomic.Value(bool).init(false);
@@ -254,8 +254,8 @@ test "secure relay keeps upgrade primary ahead of TLS cleanup refusal" {
         .keyed,
         &tls_runtime,
     );
-    const identity = glowcap.foundation.crypto.SecretKey.fromSeed(
-        @as([glowcap.foundation.crypto.seed_bytes]u8, @splat(0x76)),
+    const identity = glowcap.crypto.SecretKey.fromSeed(
+        @as([glowcap.crypto.seed_bytes]u8, @splat(0x76)),
     );
     const designator = identity.publicKey().toDesignator();
     var stop = std.atomic.Value(bool).init(false);
@@ -301,8 +301,8 @@ test "secure relay composes injected TLS below the one WebSocket upgrade" {
         &tls_runtime,
     );
     try std.testing.expect(provider.keyed_resident.configuration() == provider.noise_resident.configuration());
-    const identity = glowcap.foundation.crypto.SecretKey.fromSeed(
-        @as([glowcap.foundation.crypto.seed_bytes]u8, @splat(0x73)),
+    const identity = glowcap.crypto.SecretKey.fromSeed(
+        @as([glowcap.crypto.seed_bytes]u8, @splat(0x73)),
     );
     const designator = identity.publicKey().toDesignator();
     var stop = std.atomic.Value(bool).init(false);
@@ -353,11 +353,11 @@ test "relay configuration equivalence covers every initializer policy fact" {
     const io = threaded.io();
     const route = "ws://relay.example/relay?blue=1&green=%32";
     const register = "ws://relay.example/register?deployment=one";
-    const first_key = glowcap.foundation.crypto.SecretKey.fromSeed(
-        @as([glowcap.foundation.crypto.seed_bytes]u8, @splat(0x41)),
+    const first_key = glowcap.crypto.SecretKey.fromSeed(
+        @as([glowcap.crypto.seed_bytes]u8, @splat(0x41)),
     ).publicKey();
-    const other_key = glowcap.foundation.crypto.SecretKey.fromSeed(
-        @as([glowcap.foundation.crypto.seed_bytes]u8, @splat(0x42)),
+    const other_key = glowcap.crypto.SecretKey.fromSeed(
+        @as([glowcap.crypto.seed_bytes]u8, @splat(0x42)),
     ).publicKey();
 
     var baseline = try keyed_relay.Resident.initRegisteredProfile(
@@ -486,8 +486,8 @@ test "resident DNS dial preserves the exact WebSocket refusal" {
     var resident = try keyed_relay.Resident.init(allocator, io, url);
     defer _ = resident.deinit();
 
-    const identity = glowcap.foundation.crypto.SecretKey.fromSeed(
-        @as([glowcap.foundation.crypto.seed_bytes]u8, @splat(0x71)),
+    const identity = glowcap.crypto.SecretKey.fromSeed(
+        @as([glowcap.crypto.seed_bytes]u8, @splat(0x71)),
     );
     const designator = identity.publicKey().toDesignator();
     var stop = std.atomic.Value(bool).init(false);

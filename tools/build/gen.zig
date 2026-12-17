@@ -44,7 +44,7 @@ fn webrtcAbiModule(
     host_mods: []*std.Build.Module,
     resident: *std.Build.Module,
 ) *std.Build.Module {
-    return webrtc_build.abiModule(b, t, o, host_mods[layerIndex("foundation")], host_mods[layerIndex("c_abi_shared")], resident);
+    return webrtc_build.abiModule(b, t, o, host_mods[layerIndex("crypto")], host_mods[layerIndex("c_abi_shared")], resident);
 }
 
 const HeaderGen = struct {
@@ -95,6 +95,7 @@ pub fn createSupport(
         .optimize = opt,
     });
     iroh_sidecar.addImport("foundation", host_mods[layerIndex("foundation")]);
+    iroh_sidecar.addImport("crypto", host_mods[layerIndex("crypto")]);
     const frame_stream = bb.createModule(.{
         .root_source_file = bb.path("src/net/frame_stream.zig"),
         .target = tgt,

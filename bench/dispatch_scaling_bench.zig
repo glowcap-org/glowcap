@@ -43,7 +43,7 @@ const profile = @import("support/profile.zig");
 
 const engine = glowcap.ocapn.engine;
 const model = glowcap.ocapn.model;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 // The steady-state turn the alloc-budget test pins and `bench-codec`'s dispatch
 // drives, so the N=1 row is directly comparable.
 const driveOneTurn = @import("warm_turn").driveOneTurn;

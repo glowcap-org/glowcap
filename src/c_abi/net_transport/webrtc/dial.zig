@@ -14,7 +14,7 @@
 
 const std = @import("std");
 
-const crypto = @import("foundation").crypto;
+const crypto = @import("crypto");
 const c = @import("c_abi_shared");
 const webrtc = @import("webrtc");
 const ownership = @import("ownership.zig");

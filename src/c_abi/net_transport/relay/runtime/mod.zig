@@ -7,7 +7,7 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const model = @import("model");
 const net = @import("net");
 const c = @import("c_abi_shared");

@@ -11,7 +11,7 @@ const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const codec = glowcap.ocapn.codec;
-const crypto = glowcap.foundation.crypto;
+const crypto = glowcap.crypto;
 
 fn recordBytes(allocator: std.mem.Allocator, locator: model.PeerLocator) ![]u8 {
     return codec.signed.encodeLocatorRecord(allocator, locator);

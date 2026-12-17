@@ -224,7 +224,7 @@ on the relay means registering: the peer publishes its key at the relay and wait
 >
 > pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
 >     const seed = @as([32]u8, @splat(7)); // load durable secret bytes in a real service
->     const secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed);
+>     const secret = glowcap.crypto.SecretKey.fromSeed(seed);
 >     const server = try glowcap.driver.listen(
 >         allocator,
 >         io,
@@ -303,7 +303,7 @@ on the relay means registering: the peer publishes its key at the relay and wait
 > pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
 >     // Register this key at the relay; Noise_XK seals every accepted CapTP stream.
 >     const seed = @as([32]u8, @splat(7)); // load durable secret bytes in a real service
->     const secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed);
+>     const secret = glowcap.crypto.SecretKey.fromSeed(seed);
 >     var tls = switch (relay_tls.initTlsOwner(io, allocator, .system)) {
 >         .ready => |ready| ready.owner,
 >         .failed => return error.RelayUnavailable,

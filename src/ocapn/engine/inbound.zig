@@ -12,6 +12,7 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
+const crypto = @import("crypto");
 const model = @import("model");
 const session = @import("session");
 
@@ -129,7 +130,7 @@ fn checkPartnerDurableClaim(self: *Peer, ss: model.view.StartSession) !void {
         else
             null) orelse return error.UnknownTransportSemantics;
         if (scheme != .key) return;
-        const claimed_key = foundation.crypto.PeerKey.fromDesignator(
+        const claimed_key = crypto.PeerKey.fromDesignator(
             ss.acceptable_location.designator,
         ) orelse return error.PartnerDesignatorMismatch;
         if (!demanded.eql(claimed_key)) return error.PartnerDesignatorMismatch;

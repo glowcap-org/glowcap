@@ -23,7 +23,7 @@ const provider_locator = @import("../provider_locator.zig");
 const provider_failure = @import("../provider_failure.zig");
 
 const external = net.external_completion;
-const crypto = foundation.crypto;
+const crypto = @import("crypto");
 const LocatorProjection = shared.locator_adapter.Projection;
 const GLOWCAP_OK = shared.GLOWCAP_OK;
 

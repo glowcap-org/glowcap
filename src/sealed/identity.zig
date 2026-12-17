@@ -8,7 +8,7 @@
 
 const std = @import("std");
 
-const crypto = @import("crypto.zig");
+const crypto = @import("crypto");
 const mldsa = @import("mldsa.zig");
 const noise = @import("noise.zig");
 

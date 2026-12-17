@@ -8,7 +8,7 @@
 //! their own leaf so both sides can share one derivation without the recipient
 //! builder and the exporter's gift registry having to import each other.
 
-const crypto = @import("foundation").crypto;
+const crypto = @import("crypto");
 
 /// The OCapN Public Identifier for a session public key (Goblins calls it the
 /// "side name"): `crypto.derivePublicIdentifier`, surfaced as raw 32 bytes for the
