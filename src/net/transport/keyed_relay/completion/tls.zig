@@ -103,6 +103,14 @@ pub fn Machine(
         /// the caller still owned an untouched transaction. It settles through
         /// the already-reserved operation completion instead.
         pub fn drive(backend: *Backend, c: *RelayConn) void {
+            const outer = backend.secure.get(c.id) orelse return;
+            const nested = outer.driving;
+            outer.driving = true;
+            // A failure replaces the secure state in place and the final owner
+            // may destroy it, so the exit looks the state up again.
+            defer if (backend.secure.get(c.id)) |secure| {
+                secure.driving = nested;
+            };
             driveInner(backend, c) catch |err| {
                 const secure = backend.secure.get(c.id) orelse return;
                 fail(backend, c, currentPhase(c, secure), err);
@@ -200,7 +208,11 @@ pub fn Machine(
                     continue;
                 }
 
-                if (transform.bufferedCiphertext() != 0) {
+                if (secure.receiveReady()) {
+                    // A full spill is backpressure, not a fault. The receive
+                    // machine asks again through `resumeReceive` once its
+                    // caller has taken what the spill holds.
+                    if (buffers.rawBytes(c).len == backend.raw_in_limit) return;
                     const destination = buffers.rawDestination(
                         backend,
                         c,
@@ -218,6 +230,8 @@ pub fn Machine(
                         return;
                     };
                     secure.interest = transition.interest;
+                    secure.plaintext_may_remain =
+                        transition.transfer.plaintext_produced == destination.len;
                     buffers.commitRaw(c, transition.transfer.plaintext_produced);
                     if (transition.transfer.plaintext_produced != 0) {
                         try Access.onPlaintext(backend, c);
@@ -243,6 +257,9 @@ pub fn Machine(
             bytes: []const u8,
         ) !void {
             const secure = backend.secure.get(c.id) orelse return error.TlsStateMissing;
+            // A read admitted before the transform retired can complete after
+            // it. The terminal outcome already owns the connection.
+            if (secure.lifecycle != .active) return;
             const transform = secure.activeTransform();
             var remaining = bytes;
             while (remaining.len != 0) {
@@ -269,8 +286,23 @@ pub fn Machine(
             drive(backend, c);
         }
 
+        /// Give the receive machine input the transform already holds before
+        /// the socket is asked for more. One TLS record can carry more
+        /// plaintext than one receive seat takes, and a socket read armed in
+        /// its place would wait for bytes the partner has no reason to send.
+        /// False means the transform holds nothing and the socket owns the
+        /// next byte. A drive already on the stack pulls on its own.
+        pub fn resumeReceive(backend: *Backend, c: *RelayConn) bool {
+            const secure = backend.secure.get(c.id) orelse return false;
+            if (secure.lifecycle != .active or secure.driving) return false;
+            if (!secure.receiveReady()) return false;
+            drive(backend, c);
+            return true;
+        }
+
         pub fn sent(backend: *Backend, c: *RelayConn, result: i32) !void {
             const secure = backend.secure.get(c.id) orelse return error.TlsStateMissing;
+            if (secure.lifecycle != .active) return;
             if (result <= 0) {
                 fail(backend, c, currentPhase(c, secure), error.TlsTransmitFailed);
                 return;
@@ -287,6 +319,7 @@ pub fn Machine(
 
         pub fn transportEof(backend: *Backend, c: *RelayConn) void {
             const secure = backend.secure.get(c.id) orelse return Access.end(backend, c, 0);
+            if (secure.lifecycle != .active) return;
             const phase = currentPhase(c, secure);
             secure.activeTransform().noteTransportEof(phase);
             fail(backend, c, phase, error.TlsTruncated);

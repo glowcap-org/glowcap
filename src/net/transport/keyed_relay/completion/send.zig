@@ -58,15 +58,12 @@ pub fn Machine(
                 c.close.wire != .open) return;
             std.debug.assert(c.external_send_remainder.len != 0);
             const payload_limit = backend.send_staging_bytes - max_header_len;
-            const take = @min(c.external_send_remainder.len, payload_limit);
-            try queueAndDrive(
-                backend,
-                c,
-                .application,
-                .binary,
-                c.external_send_remainder[0..take],
-            );
-            c.external_send_remainder = c.external_send_remainder[take..];
+            const remainder = c.external_send_remainder;
+            const take = @min(remainder.len, payload_limit);
+            try queueAndDrive(backend, c, .application, .binary, remainder[0..take]);
+            // A secure carrier can fail inside that drive. The terminal
+            // transition then settled this send and cleared its seat.
+            if (c.external_send_ud != null) c.external_send_remainder = remainder[take..];
         }
 
         pub fn completeExternal(backend: *Backend, c: *RelayConn) void {

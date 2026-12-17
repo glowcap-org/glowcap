@@ -46,7 +46,10 @@ pub fn Machines(
                 try buffers.appendRaw(backend, c, bytes);
             }
 
-            pub fn armPlatformRecv(backend: *Self, c: *RelayConn) !void {
+            /// The receive machine needs bytes its spill does not hold. A
+            /// secure carrier's transform is asked before its socket.
+            pub fn requestInput(backend: *Self, c: *RelayConn) !void {
+                if (Tls.resumeReceive(backend, c)) return;
                 try Operations.armPlatformRecv(backend, c);
             }
 
