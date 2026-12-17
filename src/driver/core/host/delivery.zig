@@ -197,10 +197,10 @@ pub fn sendValuesAdmitted(self: *Host, session: *HostSession, target: capability
     return sendValuesWithProgress(self, session, target, verb, values, arena, false, null, admission);
 }
 
-/// Both recipients reserve answer-release custody before the actual send.
-/// Who hears one send's answer in process. An answer is read against the
-/// session it arrives on, and a send queued on a promise learns that session
-/// only when the promise settles, so each observer names where it keeps it.
+/// Who hears one send's answer in process. The send reserves the answer
+/// release before it commits. An answer is read against the session it
+/// arrives on, and a send queued on a promise learns that session only when
+/// the promise settles, so each observer names where it keeps it.
 pub const Observation = union(enum) {
     call: *@import("owned_call.zig").Call,
     forward: Forward,

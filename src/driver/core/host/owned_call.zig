@@ -125,8 +125,8 @@ const State = struct {
     }
 
     /// Delivery installs this before committing the operation that can
-    /// settle, and reserves the answer release the row needs. Returns where
-    /// this call keeps the session its answer arrives on.
+    /// settle. Returns where this call keeps the session its answer arrives
+    /// on.
     fn observe(self: *State, session: *host_mod.HostSession, row: *settlement.VowRow) *engine.PeerHandle {
         const observer = self.listener();
         row.inner = observer;
