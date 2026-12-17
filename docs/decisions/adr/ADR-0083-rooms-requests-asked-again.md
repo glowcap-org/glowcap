@@ -46,7 +46,8 @@ repeat. Neither rule changes a wire shape or a stored record.
   and makes nothing new, so the session asks again on its own once a delay
   passes, within a finite window. Past the window, and for opening a direct
   conversation, which a repeat could open twice, it waits for the person's
-  retry.
+  retry. A refusal the room answered with is not a lost answer. The same join
+  would get the same refusal, so that also waits for the person's retry.
 - **The person sends again.** A message whose answer was lost keeps its
   words and offers to send them again under the same name. Nothing is sent
   again on its own, because the room can forget a name and only the person

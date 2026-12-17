@@ -193,10 +193,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							return Ok(());
 						}
 					}
-					_ => match self.release(&sent).await? {
+					_ => match self.release_answered(&sent).await? {
 						None => return Ok(()),
-						Some(false) => {}
-						Some(true) => {
+						Some((false, _)) => {}
+						Some((true, answered)) => {
 							// This failure stands, so the recovery timer leaves it
 							// alone, and the wait gives up its startup place so
 							// other memberships start meanwhile.
@@ -213,10 +213,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							drop(permit);
 							// A room or a directory answers a join asked again on
 							// this connection with the seat the first one made, so
-							// the worker asks again itself. Opening a direct
-							// conversation again could open a second one, so only
-							// the person's retry does.
-							let asked = if matches!(target, Target::Direct) {
+							// the worker asks again itself when the answer was
+							// lost. A refusal the peer answered with would come
+							// back the same, and opening a direct conversation
+							// again could open a second one, so only the person's
+							// retry asks those again.
+							let asked = if answered || matches!(target, Target::Direct) {
 								self.retry_wait().await?
 							} else {
 								self.ask_again().await?

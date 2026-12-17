@@ -150,6 +150,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		}
 		Ok(self.changed().await?.then_some(false))
 	}
+	/// [`Self::release`], and whether the peer answered `sent` with a failure
+	/// of its own. The receipt holds that line, so it is read before the
+	/// release gives the receipt up. A line that cannot be read counts as an
+	/// answer that was lost.
+	pub(super) async fn release_answered<C: Borrow<Command<P>>>(
+		&mut self,
+		sent: &Sent<C>,
+	) -> Result<Option<(bool, bool)>> {
+		let answered = sent
+			.result()
+			.await
+			.err()
+			.is_some_and(|failure| Error::from(failure).answered());
+		Ok(self.release(sent).await?.map(|released| (released, answered)))
+	}
 	/// Give up the pending preference's receipt as this worker ends, so a
 	/// command that never settles holds no place in the session's request
 	/// list. A running executor settles or pauses within the run bound, so the
