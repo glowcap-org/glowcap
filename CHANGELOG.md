@@ -57,6 +57,11 @@ Releases before 0.1.7 are in the
 - A set that names one export or import twice, once as an object and once as a promise, is refused as a duplicate. A peer could send one and have it accepted as two members, on Cap'n Proto for either side's exports and on Syrup for its own.
 - A Rooms bot applies a setting you change just as its idle agent process is closing. It waits for that process to end and starts the session again, where it could answer `The agent could not start again. Send it a message.` before.
 - A Rooms session asks a room or a directory again on its own, for up to a minute, when the answer to its join was lost. Before, the room showed **Retry joining** until someone pressed it. The press still asks at once. A join the room refused, such as one to a room that is no longer open, still waits for the press.
+- A Rooms command or agent control whose answer was lost after it went through is no longer offered again. Before, the command's text came back to the message box and the control read as refused.
+- `/edit` in Rooms keeps the words typed for it when the edit does not go through. Before, they were cleared.
+- A Rooms message being sent no longer marks its own conversation unread.
+- `/shrug` in a Rooms room addresses the people the message box is set to address, as typed text does.
+- The Rooms list of unfinished changes names a subject change, a request to leave, a settings change, and a request to an agent. It shows a long message's whole words when the page no longer shows the message.
 - A Rooms change that stays within your own session, such as choosing a directory or setting your standing, finishes once the session commits it. The page could report `The change went through, but its result still needs recovery.` when the session's list of recent changes was full.
 - A room keeps taking your standing and profile changes when your session runs many commands at once. A direct conversation opened meanwhile still becomes ready. Each could stop with `unknown effect` instead, and a room then missed every later change.
 - A Rooms change whose record left the session no longer reports `This change already finished in another window.` or leaves its message waiting. Its message, edit, take-back, or recovery card says it went through when the page saw the commit, and otherwise that it may not have.

@@ -2,12 +2,13 @@
 // reads. The bot takes it from the line, so posting it is the whole gesture.
 import { encodeAct, type LineAct } from "../../../../lib/room/thread_line.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { ResultExpired } from "./operation.ts";
 import { type Conv, isSessionConv } from "../../conversation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
 /** Post `act` in `row`, into the thread `thread` names in a room, and into a
- * direct conversation itself. Settles once the line is posted, and rejects
- * with what refused it. */
+ * direct conversation itself. Settles once the line is posted, which it was
+ * when only its result expired, and rejects with what refused it. */
 export async function postAct(
 	session: ManagedRoomsSession,
 	row: Conv | null | undefined,
@@ -18,7 +19,7 @@ export async function postAct(
 	if (row.type === "room" && thread == null) throw new LocalRefusal("thread-not-open");
 	const conversation = row.persistId;
 	const operation = crypto.randomUUID();
-	await session.press(
+	const posted = session.press(
 		operation,
 		({ command }) =>
 			command(
@@ -30,4 +31,9 @@ export async function postAct(
 			await session.actions.acquireLine(conversation, command, after);
 		},
 	);
+	// An expired result says the act went through, so the control must not
+	// offer it again as if it were refused.
+	await posted.catch((error) => {
+		if (!(error instanceof ResultExpired)) throw error;
+	});
 }

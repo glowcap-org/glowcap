@@ -13,7 +13,7 @@ import { useManagedSession } from "../session/managed/context.tsx";
 import { actVerdicts, type EndedSaid, useOpenChanges } from "../session/managed/open_changes.ts";
 import { isRetainedCommandIntent } from "../session/managed/admission.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { confirmSentOperations, releaseSentLine } from "../store.ts";
+import { confirmSentOperations, releaseSentLine, sentLineShown } from "../store.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import {
 	recoveryFinish,
@@ -24,6 +24,7 @@ import {
 	recoveryLetGoLabel,
 	recoveryLetGoSay,
 	recoveryLetGoSend,
+	recoveryLetGoSendUnshown,
 	recoveryListAway,
 	recoveryListUnread,
 	recoveryOperationDetails,
@@ -34,6 +35,7 @@ import {
 	recoverySubject,
 	recoveryTitle,
 	recoveryUpdatesStopped,
+	recoveryWords,
 } from "../../../lib/text/recovery.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { ModalCard } from "../ModalCard.tsx";
@@ -145,6 +147,12 @@ export function SessionRecoveryModal(
 		}
 		return recoverySubject("", [], conversation);
 	};
+	const words = (id: string) => {
+		const original = intents.get(id);
+		if (!isRetainedCommandIntent(original) || sentLineShown(projection, id)) return null;
+		if (!original[3].every((arg): arg is string => typeof arg === "string")) return null;
+		return recoveryWords(original[2], original[3]);
+	};
 	return (
 		<dialog
 			ref={dialog}
@@ -235,12 +243,19 @@ export function SessionRecoveryModal(
 												</div>
 											)}
 										</div>
+										{words(item.id) != null && <p className="hint">{words(item.id)}</p>}
 										<p className="hint guidance">{recoveryRowHint[item.state]}</p>
 										{asking?.id === item.id && (
 											<Confirm
 												label={recoveryLetGoLabel}
 												say={recoveryLetGoSay[asking.state] +
-													(isSend(item.id) ? ` ${recoveryLetGoSend}` : "")}
+													(isSend(item.id)
+														? ` ${
+															sentLineShown(projection, item.id)
+																? recoveryLetGoSend
+																: recoveryLetGoSendUnshown
+														}`
+														: "")}
 												keep={recoveryKeep}
 												commit={recoveryLetGo}
 												busy={busy === item.id}

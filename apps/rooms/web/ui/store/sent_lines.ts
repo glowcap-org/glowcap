@@ -28,6 +28,14 @@ export function confirmSentOperations(projection: PageProjection, operations: Re
 	}
 }
 
+/** Whether a line on this page holds the send `operation` names. */
+export function sentLineShown(projection: PageProjection, operation: string): boolean {
+	for (const history of projection.get().histories.values()) {
+		if (history.some((item) => item.kind === "chat" && item.operation === operation)) return true;
+	}
+	return false;
+}
+
 /** Settle delivery after acquisition. Only an acquired live field permits a
  * numeric name. Archive coordinates remain exact after membership retirement. */
 export function confirmSentLine(

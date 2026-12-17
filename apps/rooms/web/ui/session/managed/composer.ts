@@ -11,7 +11,7 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { Committed } from "./committed.ts";
 import type { CommandPowers } from "../../commands.ts";
-import { CommandRefused } from "../../commands/types.ts";
+import { CommandRefused, CommandShown } from "../../commands/types.ts";
 import type { RoomsConversationController } from "../../controller/session.ts";
 import { interpretComposerSend } from "../../composer/commit.ts";
 import { composerLineRefusal, type ComposerPlan, planComposerSend } from "../../composer/send.ts";
@@ -341,7 +341,12 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			try {
 				await prepared.completion;
 			} catch (error) {
-				if (cleared != null) restoreSubmission(row, thread, cleared, draft);
+				// An expired result says the command went through, so its text is
+				// not offered again.
+				const done = error instanceof ResultExpired;
+				if (cleared != null && !done) restoreSubmission(row, thread, cleared, draft);
+				if (done) store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
+				if (error instanceof CommandShown) return;
 				if (error instanceof CommandRefused) {
 					store.deliver(projection, row.key, store.sysItem(projection, error.message));
 					return;
