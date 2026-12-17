@@ -99,7 +99,7 @@ pub const Enliven = struct {
                 lookup.cancel(lookup.context, .{ .origin = .{ .local = id } });
             },
             .dialing => |parked| @import("../enliven.zig").cancelParkedObservation(self.host, self, parked),
-            .fetching => |fetching| release.cancelObserved(self.host, fetching.id, fetching.observer),
+            .fetching => |fetching| release.cancelObserved(self.host, fetching.id, fetching.observer.ctx.?),
             .ready => |ready| self.host.releaseCapabilityTerminalNested(ready.capability, null),
             .failed, .taken => {},
             .starting => unreachable,
@@ -189,7 +189,7 @@ pub const Recipient = union(enum) {
         // Retain the installed listener rather than reconstructing its address
         // in the archive that later destroys this operation.
         const observer = self.observed.listener();
-        row.inner = observer;
+        row.inner = .{ .listener = observer };
         self.observed.state = .{ .fetching = .{ .id = row.id, .peer = session.peer_handle, .provenance = provenance, .observer = observer } };
         std.debug.assert(self.observed.host == host);
     }

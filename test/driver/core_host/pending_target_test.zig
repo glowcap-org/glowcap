@@ -284,28 +284,56 @@ test "core host pending target: closing the promise's session fails what waits o
     try f.expectLog(&.{});
 }
 
-test "core host pending target: a released call leaves nothing for a later move to write" {
+test "core host pending target: a released vow a promise still watches hears a far target's answer" {
     var f: Fixture = undefined;
     try f.init(0x7c, "127.0.0.1:7937");
     defer f.deinit();
+    var bystander = test_host.init(a, @splat(0x6a), .{ .thread_policy = .unchecked });
+    defer bystander.deinit();
+    const far = try h.host_pair.openPair(&f.host, &bystander, "127.0.0.1:7939");
+    var dials: std.ArrayList(h.ParkedDial) = .empty;
+    defer h.deinitParked(a, &dials);
+
+    var log: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (log.items) |line| a.free(line);
+        log.deinit(a);
+    }
+    const minted = try spawn(&bystander, Target, .{ .log = &log });
+    defer bystander.releaseCapabilityTerminal(minted, null);
+    const swiss = try bystander.publishDurableCapability(@splat(0x48), minted);
+    var fetched: h.CapturedRef = .{};
+    try f.host.vowOn(try f.host.fetch(far.a, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
+    try h.pumpToQuiescence(a, &.{ &f.host, &bystander }, &.{far}, &dials);
+    const remote = try f.host.liftCapability(far.a, try fetched.require());
+    defer f.host.releaseCapabilityTerminal(remote, null);
+
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
     defer f.host.releaseCapabilityTerminal(promise, null);
-
-    const call = try f.host.callCapability(a, f.pair.a, promise, "watched call", &.{}, 512);
-    // Another holder of the vow's id keeps its row alive past the call.
-    var observed: ?u64 = null;
-    var rows = f.host.vows.iterator();
-    while (rows.next()) |entry| if (entry.value_ptr.*.inner != null) {
-        observed = entry.key_ptr.*;
-    };
-    const watching = try f.host.vowCapability(observed.?);
+    const vow = try f.host.sendValues(f.pair.a, promise, "watched send", &.{}, f.arena.allocator());
+    const watching = try f.host.vowCapability(vow);
     defer f.host.releaseCapabilityTerminal(watching, null);
-    call.deinit();
-    const row = f.host.capability_promises.get(f.host.capabilities.resolve(promise).?.deferred).?;
-    try std.testing.expectEqual(@as(usize, 1), row.operations.items.len - row.operation_head);
-    try std.testing.expect(row.operations.items[row.operation_head].observer_home == null);
+    try f.host.vowRelease(vow);
 
-    try f.settle(resolver, f.target);
-    try f.expectLog(&.{"watched call"});
+    try f.host.resolverFulfillValue(resolver, .{ .capability = remote }, f.arena.allocator());
+    try h.pumpToQuiescence(a, &.{ &f.host, &f.partner, &bystander }, &.{ f.pair, far }, &dials);
+    try std.testing.expectEqual(@as(usize, 1), log.items.len);
+    try std.testing.expectEqualStrings("watched send", log.items[0]);
+}
+
+test "core host pending target: Host teardown fails a forward still waiting" {
+    var f: Fixture = undefined;
+    try f.init(0x7e, "127.0.0.1:7938");
+    defer f.deinit();
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    var refused: ?anyerror = null;
+    const forwarder = try spawn(&f.host, Forwarder, .{ .target = promise, .refused = &refused });
+    const forwarded = try f.host.callLocalCapability(a, forwarder, "go", &.{}, 512);
+    defer forwarded.deinit();
+    try f.pump();
+    try std.testing.expect(forwarded.result() == .pending);
+    // The fixture's teardown destroys the Host with the forward queued. The
+    // testing allocator reports a completion box nothing released.
 }

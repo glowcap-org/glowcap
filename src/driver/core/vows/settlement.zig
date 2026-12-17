@@ -49,7 +49,7 @@ pub const VowRow = struct {
     /// at settlement, and is cancelled if the session retires first.
     observer_release: ?engine.Peer.PendingReservation = null,
     pending_cancel: PendingCancel = .unpublished,
-    inner: ?actors.Listener = null,
+    inner: Observer = .none,
     settled: bool = false,
     /// The capability promise this vow was passed outbound as (ADR-0068).
     /// The fire stages the settlement on it before anything else sees the
@@ -115,6 +115,39 @@ pub const VowRow = struct {
     pub fn fire(ctx: ?*anyopaque, resolution: actors.Resolution) void {
         const row: *VowRow = @ptrCast(@alignCast(ctx.?));
         settleRow(row.host, row, resolution);
+    }
+};
+
+/// Who hears a row's resolution in process, in place of a queued completion.
+pub const Observer = union(enum) {
+    none,
+    /// Hears the resolution alone.
+    listener: actors.Listener,
+    /// Reads the answer against the session it arrived on, which the row
+    /// owns and hands over at the fire.
+    homed: Homed,
+
+    pub const Homed = struct {
+        ctx: *anyopaque,
+        /// `home` is null when the row has no session at the fire.
+        func: *const fn (ctx: *anyopaque, home: ?engine.PeerHandle, resolution: actors.Resolution) void,
+    };
+
+    pub fn fire(self: Observer, home: ?engine.PeerHandle, resolution: actors.Resolution) void {
+        switch (self) {
+            .none => {},
+            .listener => |listener| listener.func(listener.ctx, resolution),
+            .homed => |observer| observer.func(observer.ctx, home, resolution),
+        }
+    }
+
+    /// What installed this observer, by which a cancel proves custody.
+    pub fn context(self: Observer) ?*anyopaque {
+        return switch (self) {
+            .none => null,
+            .listener => |listener| listener.ctx,
+            .homed => |observer| observer.ctx,
+        };
     }
 };
 
@@ -292,7 +325,7 @@ fn settleRow(self: *Host, row: *VowRow, resolution: actors.Resolution) void {
     const peer_handle = maybe_peer orelse {
         markRowSettled(self, row);
         retireRow(self, row);
-        if (inner) |listener| listener.func(listener.ctx, resolution);
+        inner.fire(null, resolution);
         return;
     };
     const routed = if (kind == .fetch) enrollFetched(self, peer_handle, resolution) else resolution;
@@ -307,12 +340,12 @@ fn settleRow(self: *Host, row: *VowRow, resolution: actors.Resolution) void {
         retireRow(self, row);
         return;
     }
-    if (inner) |listener| {
+    if (inner != .none) {
         const session = self.sessions.get(peer_handle) orelse unreachable;
         settleObservedAnswer(self, row, session);
         markRowSettled(self, row);
         retireRow(self, row);
-        listener.func(listener.ctx, routed);
+        inner.fire(peer_handle, routed);
         return;
     }
     markRowSettled(self, row);

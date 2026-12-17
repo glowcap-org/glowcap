@@ -198,27 +198,17 @@ pub fn sendValuesAdmitted(self: *Host, session: *HostSession, target: capability
 }
 
 /// Who hears one send's answer in process. The send reserves the answer
-/// release before it commits. An answer is read against the session it
-/// arrives on, and a send queued on a promise learns that session only when
-/// the promise settles, so each observer names where it keeps it. The queued
-/// operation holds that place until the observer detaches.
+/// release before it commits. The vow row owns the session the answer
+/// arrives on and hands it to the observer at the fire.
 pub const Observation = union(enum) {
     call: *@import("owned_call.zig").Call,
-    forward: Forward,
+    forward: vow_settlement.Observer.Homed,
 
-    pub const Forward = struct { listener: actors.Listener, home: *engine.PeerHandle };
-
-    /// Install the observer on `row`, whose answer arrives on `session`.
-    /// Returns where the observer keeps that session.
-    pub fn install(self: Observation, session: *HostSession, row: *vow_settlement.VowRow) *engine.PeerHandle {
-        return switch (self) {
-            .call => |owned| @import("owned_call.zig").observe(owned, session, row),
-            .forward => |forward| home: {
-                row.inner = forward.listener;
-                forward.home.* = session.peer_handle;
-                break :home forward.home;
-            },
-        };
+    pub fn install(self: Observation, row: *vow_settlement.VowRow) void {
+        switch (self) {
+            .call => |owned| @import("owned_call.zig").observe(owned, row),
+            .forward => |observer| row.inner = .{ .homed = observer },
+        }
     }
 };
 
@@ -318,7 +308,7 @@ fn commitRoutedSend(
     if (observer) |recipient| {
         if (answer_release == .owned)
             reservation.getRow().observer_release = try routed.session.served.port.peer.reserveAnswerRelease();
-        _ = recipient.install(routed.session, reservation.getRow());
+        recipient.install(reservation.getRow());
     }
     const vow = if (staging) |prepared|
         try lower.servedSendWithStaging(self, routed.session, routed.target, .{ .verb = delivery.verb, .args = prepared.values }, prepared)

@@ -19,7 +19,6 @@ const promise_values = @import("values.zig");
 const host_mod = @import("../host.zig");
 const PendingCancel = @import("../vows/settlement.zig").PendingCancel;
 const value_mod = @import("../value.zig");
-const vow_settlement = @import("../vows/settlement.zig");
 const vows = @import("../vows.zig");
 
 const Host = host_mod.Host;
@@ -87,14 +86,10 @@ fn queueMessage(
         .values = owned_values,
         .retained_capabilities = retained.items,
     };
-    const observer_home = if (observer) |recipient|
-        recipient.install(source, self.vows.get(result_vow.?) orelse unreachable)
-    else
-        null;
+    if (observer) |recipient| recipient.install(self.vows.get(result_vow.?) orelse unreachable);
     row.operations.appendAssumeCapacity(.{
         .source_peer = source.peer_handle,
         .result_vow = result_vow,
-        .observer_home = observer_home,
         .action = switch (kind) {
             .send => .{ .send = message },
             .tell => .{ .tell = message },
@@ -150,14 +145,6 @@ pub fn releaseRetainedCapabilities(self: *Host, pending: *Row.PendingOperation) 
 fn reown(self: *Host, vow_id: u64, owner: capability.PromiseId) void {
     const row = self.vows.get(vow_id) orelse return;
     row.pending_cancel.fallible_no_answer.owner = @backingInt(owner);
-}
-
-/// The observer of a queued operation's vow detached while the row lives
-/// on, so the operation forgets where that observer kept its session.
-pub fn observerDetached(self: *Host, vow_row: *const vow_settlement.VowRow) void {
-    const owner: capability.PromiseId = @fromBackingInt(@intCast(vow_row.pending_cancel.fallible_no_answer.owner));
-    const row = self.capability_promises.getPtr(owner) orelse return;
-    row.operations.items[operationForVow(row, vow_row.id)].observer_home = null;
 }
 
 /// Move every operation still queued on `from` to the pending promise
@@ -296,10 +283,7 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
     const routed = try self.routeCapability(source, resolved, .any_target);
     try self.checkOutboundAdmission(routed.session);
     switch (pending.action) {
-        .send => |*message| {
-            try dispatchQueuedSend(self, routed, message, pending.result_vow.?);
-            if (pending.observer_home) |home| home.* = routed.session.peer_handle;
-        },
+        .send => |*message| try dispatchQueuedSend(self, routed, message, pending.result_vow.?),
         .tell => |*message| {
             var prepared = try self.prepareValues(routed.session, message.arena.allocator(), message.values);
             defer prepared.deinit();
