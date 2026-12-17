@@ -26,6 +26,9 @@ struct Said {
 	text: String,
 	carried: Carried,
 	operation: String,
+	/// Whether the request named an earlier send's operation, which only a
+	/// room answers by name.
+	again: bool,
 }
 enum ArgumentTarget {
 	Inbox(custody::FieldKey<custody::RoomInbox>),
@@ -221,8 +224,15 @@ impl Dispatch {
 				)
 			}
 			(Route::Effect(Effect::Say), [conversation, text, rest @ ..])
-				if text.len() <= crate::room::line::MAX_LINE_BYTES && rest.len() <= 4 =>
+				if text.len() <= crate::room::line::MAX_LINE_BYTES && rest.len() <= 5 =>
 			{
+				// A message sent again after its answer was lost names the
+				// operation of its first send, so the room answers with the
+				// line that send made (ADR-0083).
+				let again = rest.get(4);
+				if again.is_some_and(|name| !crate::room::correlation::valid(name)) {
+					return Err(Refusal);
+				}
 				let carried = Carried::said(
 					text,
 					rest.first().map(String::as_str),
@@ -234,7 +244,8 @@ impl Dispatch {
 				post = Some(Said {
 					text: text.clone(),
 					carried,
-					operation: request.id().into(),
+					operation: again.map_or_else(|| request.id().into(), Clone::clone),
+					again: again.is_some(),
 				});
 				(
 					Selection::Post(conversation.clone()),
@@ -477,6 +488,11 @@ impl Dispatch {
 		if let Some(said) = self.post.take() {
 			let previews = &said.carried.previews;
 			if target.role == custody::Role::DirectAccess {
+				// A direct conversation holds no names, so it could only
+				// send these words a second time.
+				if said.again {
+					return Err(Refusal);
+				}
 				let mut tail = Vec::new();
 				tail::direct(&mut Encoder, &said.carried, &mut tail);
 				let mut args = vec![Encoder.text(said.text)];

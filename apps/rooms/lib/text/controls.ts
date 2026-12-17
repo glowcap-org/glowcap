@@ -20,6 +20,7 @@ export const dmRemove = "Remove this direct message";
 export const dmSectionTitle = "Direct messages";
 export const railFilterLabel = "What the sidebar shows";
 export const messageRetry = "Retry failed message";
+export const messageSendAgain = "Send again";
 export const discardChangesTitle = "Discard unsaved changes?";
 export const archiveShareCopy = "Copy the archive link";
 export const archiveShareWith = "Share with";

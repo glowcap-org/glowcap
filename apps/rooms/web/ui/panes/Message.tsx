@@ -8,7 +8,8 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 // room repaints the newest row and leaves the rest of the log alone.
 
 import { Fragment, memo, type ReactNode, useMemo, useState } from "react";
-import { messageRetry } from "../../../lib/text/controls.ts";
+import { messageRetry, messageSendAgain } from "../../../lib/text/controls.ts";
+import { sendsAgain } from "../session/managed/send_again.ts";
 import {
 	messageCopyText,
 	messageEdited,
@@ -308,6 +309,16 @@ function Bubble(
 			{isUnsent(item.state) && (
 				<div className="delivery-failure" role="status">
 					<span>{item.state === "unconfirmed" ? messageNotConfirmed : messageNotSent}</span>
+					{sendsAgain(item) && (
+						<IconButton
+							icon="retry"
+							label={messageSendAgain}
+							size="small"
+							variant="ghost"
+							tone="on-accent"
+							onClick={() => onRetry(item.id)}
+						/>
+					)}
 					{sendControls.retry && item.retryable !== false && canRetry(item.state) && (
 						<IconButton
 							icon="retry"

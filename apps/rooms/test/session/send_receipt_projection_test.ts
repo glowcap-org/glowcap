@@ -279,3 +279,41 @@ for (const committedFirst of [false, true]) {
 		store.forgetConv(page.projection, room.key);
 	});
 }
+
+for (const released of [false, true]) {
+	Deno.test(`the room's copy settles a line shown as not confirmed, receipt released: ${released}`, () => {
+		const page = new RoomsPage();
+		const directory = dirId("directory");
+		store.openDir(page.projection, directory, "directory");
+		store.patchDir(page.projection, directory, { nick: "ada" });
+		const room = store.ensureRoom(page.projection, directory, "garden", { persistId: "conversation" });
+		store.setRoomMembership(page.projection, room.key, "joined", "");
+		const projection = new AttachedLineProjection(() => room.key, null, page);
+		const original = store.chatItem(page.projection, "ada", "words", true, "sending");
+		store.deliver(page.projection, room.key, { ...original, operation: "first", awaitingReceipt: true });
+		try {
+			if (released) store.releaseSentLine(page.projection, "first");
+			else store.updateItem(page.projection, room.key, original.id, { state: "unconfirmed" });
+			projection.apply({
+				conversationId: "conversation",
+				operation: "first",
+				from: "ada",
+				text: "words",
+				at: 2,
+				replayed: false,
+				lineId: 7,
+				change: "said",
+				editable: false,
+				history: null,
+				system: false,
+				previewUrls: [],
+				links: [],
+				attachments: [],
+			});
+			const lines = store.historyOf(page.projection, room.key).filter((row) => row.kind === "chat");
+			assertEquals(lines.map((line) => [line.id, line.state, line.lineId]), [[original.id, undefined, 7]]);
+		} finally {
+			store.forgetConv(page.projection, room.key);
+		}
+	});
+}

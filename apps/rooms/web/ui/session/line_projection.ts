@@ -298,7 +298,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				store.updateItem(projection, key, named.id, {
 					text: event.text,
 					...(named.state == null && named.lineId == null && correlated == null ? { at: event.at } : {}),
-					state: named.awaitingReceipt ? named.state : undefined,
+					state: settledByCopy(named) ? undefined : named.state,
 					correlation: event.lineId != null || event.history != null ? undefined : named.correlation,
 					...(event.history == null ? {} : { history: event.history }),
 					...(event.lineId == null ? {} : { order: event.lineId, lineId: event.lineId }),
@@ -319,7 +319,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				store.updateItem(projection, key, named.id, {
 					text: event.text,
 					...(named.state == null && named.lineId == null && correlated == null ? { at: event.at } : {}),
-					state: named.awaitingReceipt ? named.state : undefined,
+					state: settledByCopy(named) ? undefined : named.state,
 					correlation: event.lineId != null || event.history != null ? undefined : named.correlation,
 					...(event.history == null ? {} : { history: event.history }),
 					...(event.lineId == null ? {} : { order: event.lineId }),
@@ -418,6 +418,13 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 			if (attachment != null && fetchesOnArrival(attachment, silenced)) this.#files?.open(key, view.id);
 		}
 	}
+}
+
+/** Whether the room's copy of `named` settles how the line shows. A send
+ * still waiting for its receipt shows as it does until the receipt comes. A
+ * line shown as not confirmed has its proof in the copy. */
+function settledByCopy(named: { awaitingReceipt?: boolean; state?: string }): boolean {
+	return !named.awaitingReceipt || named.state === "unconfirmed";
 }
 
 function sameAttachments<F extends FileDescription>(

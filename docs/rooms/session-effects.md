@@ -143,6 +143,13 @@ moderation authority never falls back to entry. `ensureRoomLink` uses
 RoomControl and saves the RoomAccess it returns apart from the descriptive
 coordinates.
 
+A `say` may name the operation of an earlier send of the same words, after
+that send's answer was lost. The post then carries that name in place of its
+own operation, and a room answers a name it holds with the line the first
+send made ([ADR-0083](../decisions/adr/ADR-0083-rooms-requests-asked-again.md)).
+A direct conversation holds no names, so a named `say` to one is refused
+before it is sent.
+
 Discovery and introductions keep the selected directory and name. Direct
 conversations keep the actual inbox, source, arguments and registration
 witness, and an interrupted observation or settlement keeps those same

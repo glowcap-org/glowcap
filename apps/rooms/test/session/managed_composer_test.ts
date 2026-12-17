@@ -7,6 +7,7 @@ import { type ManagedOperation, TerminalObservationError } from "../../web/ui/se
 import { fixture, store, tick } from "./managed_composer/fixture.ts";
 import "./managed_composer/recovery.ts";
 import "./managed_composer/ended.ts";
+import "./managed_composer/again.ts";
 import "./managed_composer/previews.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";

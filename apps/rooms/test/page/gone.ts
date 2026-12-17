@@ -490,12 +490,16 @@ export async function run(
 	).catch(() => fail("returning from the directory did not put the room back"));
 
 	{
-		// A lost reply is unknown delivery. Only the original receipt may recover
-		// it; a new membership cannot prove that the previous post was absent.
+		// A lost reply is unknown delivery. Nothing sends it again on its own,
+		// because a new membership cannot prove that the previous post was
+		// absent. The line keeps its words and offers the person Send again,
+		// and no other press.
 		const pendingRow = tab.locator(`.row.mine:has-text("${inFlight}")`);
 		await pendingRow.locator(".delivery-failure:has-text('Not confirmed')").waitFor({ timeout: 60_000 });
-		if (await pendingRow.locator(".delivery-failure button").count() !== 0) {
-			fail("an unknown delivery offered a fresh resend");
+		await pendingRow.locator('.delivery-failure button[aria-label="Send again"]').waitFor({ timeout: 30_000 })
+			.catch(() => fail("an unknown delivery never offered Send again"));
+		if (await pendingRow.locator(".delivery-failure button").count() !== 1) {
+			fail("an unknown delivery offered a press besides Send again");
 		}
 
 		// The file that was posted before the server went was also retained by this
@@ -584,8 +588,12 @@ export async function run(
 			);
 		}
 		await pendingRow.locator(".delivery-failure:has-text('Not confirmed')").waitFor();
-		if (await pendingRow.locator(".delivery-failure button").count() !== 0) {
-			fail("reconnection changed unknown delivery into permission to resend");
+		if (
+			await pendingRow.locator(".delivery-failure button").count() !== 1 ||
+			await pendingRow.locator('.delivery-failure button[aria-label="Send again"]').count() !== 1 ||
+			await tab.locator(`.row.mine:has-text("${inFlight}")`).count() !== 1
+		) {
+			fail("reconnection sent an unknown delivery again or changed what its line offers");
 		}
 		// The Session tab offers the unfinished-changes list only while it has
 		// rows, read since the tab opened, so once the read has landed the row's

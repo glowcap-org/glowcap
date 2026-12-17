@@ -66,8 +66,9 @@ export function confirmSentLine(
 	foldLine(projection, key, original, { ...echo, ...named, id, at: original.at, mine: original.mine }, echo);
 }
 
-/** The reader let a send's receipt go. Its outcome stays unknown for good, so
- * the bubble says it was not confirmed and offers no retry. */
+/** The reader let a send's receipt go. Its outcome stays unknown, so the
+ * bubble says it was not confirmed. The line keeps the receipt's name, so
+ * the room's copy of it is still matched to this bubble. */
 export function releaseSentLine(projection: PageProjection, operation: string): void {
 	for (const [key, history] of projection.get().histories) {
 		for (const item of history) {
@@ -75,6 +76,7 @@ export function releaseSentLine(projection: PageProjection, operation: string): 
 			updateItem(projection, key, item.id, {
 				state: "unconfirmed",
 				awaitingReceipt: undefined,
+				correlation: item.correlation ?? item.operation,
 				operation: undefined,
 				retryable: false,
 			});

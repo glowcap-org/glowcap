@@ -118,6 +118,12 @@ message sent again under the same operation ID with that line and adds no
 second one. The room stops holding a line when it is taken back or erased,
 when newer lines push it out of the room's recent lines, and when the room
 server restarts.
+
+A room message the page shows as **Not confirmed** offers **Send again**
+once the session no longer holds its first request. Sent again after the
+room stopped holding the line, it is a second message if the first one
+arrived. A message with files, and a direct message, get no **Send again**.
+Their words go back to the message box.
 Private-room and durable-authority changes keep a pending result and a
 recovery key until they resolve.
 

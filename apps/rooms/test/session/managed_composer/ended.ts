@@ -35,8 +35,8 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 				[line.state, line.retryable, line.operation, store.activeDraft(f.page.projection).text],
 				verdict === "result-expired"
 					? [undefined, undefined, undefined, ""]
-					: ["unconfirmed", false, undefined, "sent as the link was replaced"],
-				"a delivered send is confirmed and its words are not offered again",
+					: ["unconfirmed", false, undefined, ""],
+				"a delivered send is confirmed, and a lost one keeps its words on its line",
 			);
 		} finally {
 			f.close();
