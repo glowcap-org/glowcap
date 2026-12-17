@@ -19,6 +19,25 @@ impl Error {
 			_ => None,
 		}
 	}
+	/// Whether a peer answered a request whose outcome still reads unknown.
+	/// The session keeps a peer's failure line without proof that the request
+	/// made nothing, so the outcome is unknown, yet asking again brings the
+	/// same answer until what its code names changes. False when no answer
+	/// came, and when the line says this side could not reach the peer, which
+	/// is an answer that was lost.
+	pub fn answered(&self) -> bool {
+		match self {
+			Self::Peer(error) => match error.as_ref() {
+				observation @ rooms_glowcap::client::Error::Observation(_) => {
+					observation.failure_code().and_then(own_change).is_some()
+				}
+				_ => false,
+			},
+			Self::Cleanup { primary, .. } => primary.answered(),
+			Self::Context { source, .. } => source.answered(),
+			_ => false,
+		}
+	}
 	/// The retry condition of a failure that stands until something changes,
 	/// or none when the recovery timer owns the next attempt. A catalog code
 	/// names the change it waits for, and one that asks for a retry soon
@@ -189,7 +208,16 @@ mod tests {
 			receipt("nick-taken: Ann").standing_retry(),
 			Some(FailureCode::NickTaken.definition().retry)
 		);
-		// Joining again replaces the seat, so only the person's retry does.
+		// A kept line with a code that waits for a change is the peer's
+		// answer. A line with no code, or one that says this side reached
+		// nobody, is an answer that was lost.
+		let kept = |line: &str| Error::from(rooms_glowcap::client::Error::Observation(line.into()));
+		assert!(kept("no-such-room: that room publication is no longer current").answered());
+		assert!(!kept("upstream admission has an unknown outcome").answered());
+		assert!(!kept("peer-unreachable: no route").answered());
+		assert!(!Error::uncertain("Membership was not sent").answered());
+		// The worker paces its own next ask, so the recovery timer leaves an
+		// unknown join alone.
 		assert!(
 			Error::coded(FailureCode::JoinUncertain, "unknown")
 				.standing_retry()

@@ -75,7 +75,8 @@ impl<P: Tasks> Membership<P> {
 	/// Retry the retained stage, including an acquisition with a lost reply.
 	/// A committed effect is observed, never sent as a fresh command. An
 	/// admission whose outcome is unknown has given up its receipt, and the
-	/// retry sends a fresh admission.
+	/// retry sends a fresh admission at once. A room's or a directory's worker
+	/// also sends one itself once its delay passes.
 	pub fn retry(&self) {
 		if self.ended.borrow().is_some() || *self.stop.borrow() {
 			return;

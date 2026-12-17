@@ -42,6 +42,12 @@ repeat. Neither rule changes a wire shape or a stored record.
 - **A leave is by reference.** A session that must leave a seat it never saw
   joins again and leaves the seat it is given. An entrance has no leave of
   its own.
+- **The session asks a join again.** A join or a registration sets a seat
+  and makes nothing new, so the session asks again on its own once a delay
+  passes, within a finite window. Past the window, and for opening a direct
+  conversation, which a repeat could open twice, it waits for the person's
+  retry. A refusal the room answered with is not a lost answer. The same join
+  would get the same refusal, so that also waits for the person's retry.
 - **The person sends again.** A message whose answer was lost keeps its
   words and offers to send them again under the same name. Nothing is sent
   again on its own, because the room can forget a name and only the person
@@ -105,5 +111,8 @@ post against the sender's message allowance.
   that names its first send, and refuses one to a direct conversation.
 - `apps/rooms/test/session/managed_composer/again.ts` sends a line again
   from the page under the first send's name.
+- `apps/rooms/rust/proofs/src/session_executor/room_join_retry.rs` loses
+  four joins' answers, and each room is asked again by its delay or by the
+  person's retry.
 - `apps/rooms/rust/services/src/server/tests/rooms/named_posts.rs` sends the
   same post twice to a running server over CapTP.

@@ -22,6 +22,7 @@ struct Upstream {
 	standing_refusals: Cell<usize>,
 	/// How many coming joins answer with an unknown outcome.
 	break_joins: Cell<usize>,
+	refuse_joins: Cell<usize>,
 	/// Whether the next profile change is lost after it reached the room.
 	break_profile: Cell<bool>,
 	profile_refusals: Cell<usize>,
@@ -101,6 +102,14 @@ impl Content for Upstream {
 				self.break_joins.set(count.as_i64().unwrap().try_into().unwrap());
 				Ok(Argument::Void)
 			}
+			// A refusal the room answers with after the call went out. Its
+			// code names a change to wait for, so the same join gets the same
+			// answer until then.
+			"refuse-next-joins" => {
+				let [count] = input.args else { panic!("one join count") };
+				self.refuse_joins.set(count.as_i64().unwrap().try_into().unwrap());
+				Ok(Argument::Void)
+			}
 			"leave" => {
 				assert_eq!(
 					input.payload,
@@ -141,6 +150,12 @@ impl Content for Upstream {
 				if let Some(left) = self.break_joins.get().checked_sub(1) {
 					self.break_joins.set(left);
 					return Err(loam::refusal("upstream admission has an unknown outcome"));
+				}
+				if let Some(left) = self.refuse_joins.get().checked_sub(1) {
+					self.refuse_joins.set(left);
+					return Err(loam::refusal(
+						"no-such-room: that room publication is no longer current",
+					));
 				}
 				Ok(Argument::List(vec![
 					call.disclose(0, false)?,
@@ -229,6 +244,7 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			"break-next-standing",
 			"standing-refusals",
 			"break-next-joins",
+			"refuse-next-joins",
 			"break-next-profile",
 			"profile-refusals",
 		]
@@ -268,6 +284,7 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			refuse_standing: Cell::new(None),
 			standing_refusals: Cell::new(0),
 			break_joins: Cell::new(0),
+			refuse_joins: Cell::new(0),
 			break_profile: Cell::new(false),
 			profile_refusals: Cell::new(0),
 		}),

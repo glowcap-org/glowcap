@@ -150,6 +150,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		}
 		Ok(self.changed().await?.then_some(false))
 	}
+	/// [`Self::release`], and whether the peer answered `sent` with a failure
+	/// of its own. The receipt holds that line, so it is read before the
+	/// release gives the receipt up. A line that cannot be read counts as an
+	/// answer that was lost.
+	pub(super) async fn release_answered<C: Borrow<Command<P>>>(
+		&mut self,
+		sent: &Sent<C>,
+	) -> Result<Option<(bool, bool)>> {
+		let answered = sent
+			.result()
+			.await
+			.err()
+			.is_some_and(|failure| Error::from(failure).answered());
+		Ok(self.release(sent).await?.map(|released| (released, answered)))
+	}
 	/// Give up the pending preference's receipt as this worker ends, so a
 	/// command that never settles holds no place in the session's request
 	/// list. A running executor settles or pauses within the run bound, so the
@@ -173,14 +188,32 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			})
 			.await;
 	}
+	/// Wait for the person's retry, and say whether the worker goes on.
 	pub(super) async fn retry_wait(&mut self) -> Result<bool> {
+		self.retry_within(None).await
+	}
+	/// Wait to ask again after an answer that was lost, and say whether the
+	/// worker goes on. The wait is one delay of the worker's finite window, or
+	/// the person's retry when that comes first. Past the window only the
+	/// person's retry ends it.
+	pub(super) async fn ask_again(&mut self) -> Result<bool> {
+		let delay = self.rate_retry.delay(0, self.platform.monotonic_millis());
+		self.retry_within(delay).await
+	}
+	/// Wait for the person's retry, which opens a new window, or for `delay`
+	/// when there is one.
+	async fn retry_within(&mut self, delay: Option<u64>) -> Result<bool> {
 		tokio::select! {
 			biased;
 			_ = self.stopping.changed() => Ok(false),
 			result = self.retrying.changed() => {
 				result.map_err(|_| Error::closed("Membership retry owner closed"))?;
+				self.rate_retry.reset();
 				self.changes.retry();
 				Ok(true)
+			},
+			_ = self.platform.within(delay.unwrap_or(0), core::future::pending::<()>()), if delay.is_some() => {
+				Ok(!*self.stopping.borrow())
 			},
 		}
 	}
