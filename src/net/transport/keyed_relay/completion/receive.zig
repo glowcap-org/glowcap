@@ -110,7 +110,7 @@ pub fn Machine(
                 const available = input.available(c);
                 if (c.data_remaining > 0) {
                     if (available.len == 0) {
-                        try Access.armPlatformRecv(backend, c);
+                        try Access.requestInput(backend, c);
                         return .recycle;
                     }
                     try backend.ready.ensureUnusedCapacity(backend.allocator, 1);
@@ -166,7 +166,7 @@ pub fn Machine(
                     return .recycle;
                 }) orelse {
                     try input.retainRemainder(backend, c);
-                    try Access.armPlatformRecv(backend, c);
+                    try Access.requestInput(backend, c);
                     return .recycle;
                 };
                 const payload = frame.controlPayload(available);
@@ -239,12 +239,12 @@ pub fn Machine(
         pub fn serviceParked(backend: *Backend, c: *RelayConn) !void {
             std.debug.assert(c.state == .parked);
             switch (try drainControls(backend, c)) {
-                .needs_input => try Access.armPlatformRecv(backend, c),
+                .needs_input => try Access.requestInput(backend, c),
                 .data => Access.promoteParked(backend, c),
                 // With no reply in flight, a received close waits only for
                 // the relay's EOF, which ends the leg.
                 .blocked => if (c.close.wire.hasReceived() and !c.pending.get(.send))
-                    try Access.armPlatformRecv(backend, c),
+                    try Access.requestInput(backend, c),
             }
         }
 

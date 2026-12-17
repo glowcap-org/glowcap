@@ -54,6 +54,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A relay connection over `wss://` delivers a message larger than 2,048 bytes that arrives in one TLS record. Before, the reader got the first 2,048 bytes and waited for the rest until its deadline. A relay connection that failed while a read or write was still in flight could also stop the process, and now reports the failure.
 - A set that names one export or import twice, once as an object and once as a promise, is refused as a duplicate. A peer could send one and have it accepted as two members, on Cap'n Proto for either side's exports and on Syrup for its own.
 - A Rooms bot applies a setting you change just as its idle agent process is closing. It waits for that process to end and starts the session again, where it could answer `The agent could not start again. Send it a message.` before.
 - A Rooms session asks a room or a directory again on its own, for up to a minute, when the answer to its join was lost. Before, the room showed **Retry joining** until someone pressed it. The press still asks at once. A join the room refused, such as one to a room that is no longer open, still waits for the press.

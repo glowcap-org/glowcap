@@ -183,6 +183,12 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
             } = .pending,
             interest: tls_engine.Interest = .{},
             shutting_down: bool = false,
+            /// The last receive step filled its whole destination. An engine
+            /// decrypts one record and hands it out in destination-sized
+            /// pieces, so it may hold plaintext whose ciphertext it consumed.
+            plaintext_may_remain: bool = false,
+            /// A drive is on the stack and owns pulling held plaintext.
+            driving: bool = false,
             /// The TLS state machine reached its clean terminal transition,
             /// but its final close-notify ciphertext may still be owned by a
             /// platform send. Retirement follows that send completion.
@@ -190,6 +196,11 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
             failure: ?carrier_failure.Failure = null,
             failure_borrows: u8 = 0,
             send_retry: RetryLinks = .{},
+
+            /// Whether a receive step can produce plaintext with no socket read.
+            pub fn receiveReady(state: *TlsState) bool {
+                return state.plaintext_may_remain or state.activeTransform().bufferedCiphertext() != 0;
+            }
 
             pub fn activeTransform(state: *TlsState) *tls_transform.Transform {
                 return switch (state.lifecycle) {

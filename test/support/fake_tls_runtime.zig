@@ -19,6 +19,14 @@ pub const FakeRuntime = struct {
     runtime_cleanup: ?foundation.FailureChain = null,
     shutdown_ciphertext: []const u8 = &.{},
     shutdown_steps: usize = 0,
+    /// Model a record engine: one receive step consumes every offered
+    /// ciphertext byte, and later steps hand the rest out with no new input.
+    whole_records: bool = false,
+    record: [record_bytes]u8 = undefined,
+    record_start: usize = 0,
+    record_end: usize = 0,
+
+    pub const record_bytes = 16 << 10;
 
     pub fn erased(self: *FakeRuntime) tls.runtime.Runtime {
         return .{ .ctx = self, .vtable = &runtime_vtable };
@@ -60,7 +68,7 @@ pub const FakeRuntime = struct {
             .handshake => .{ .status = .established },
             .shutdown => self.cleanShutdown(exchange),
             .transmit => copyTransmit(exchange),
-            .receive => copyReceive(exchange),
+            .receive => if (self.whole_records) self.recordReceive(exchange) else copyReceive(exchange),
         } };
     }
 
@@ -85,6 +93,24 @@ pub const FakeRuntime = struct {
         @memcpy(exchange.plaintext_out[0..count], exchange.ciphertext_in[0..count]);
         return .{ .transfer = .{
             .ciphertext_consumed = count,
+            .plaintext_produced = count,
+        } };
+    }
+
+    fn recordReceive(self: *FakeRuntime, exchange: tls.engine.Exchange) tls.engine.Step {
+        var consumed: usize = 0;
+        if (self.record_start == self.record_end) {
+            if (exchange.ciphertext_in.len == 0) return .{ .interest = .{ .read = true } };
+            consumed = @min(exchange.ciphertext_in.len, self.record.len);
+            @memcpy(self.record[0..consumed], exchange.ciphertext_in[0..consumed]);
+            self.record_start = 0;
+            self.record_end = consumed;
+        }
+        const count = @min(self.record_end - self.record_start, exchange.plaintext_out.len);
+        @memcpy(exchange.plaintext_out[0..count], self.record[self.record_start..][0..count]);
+        self.record_start += count;
+        return .{ .transfer = .{
+            .ciphertext_consumed = consumed,
             .plaintext_produced = count,
         } };
     }

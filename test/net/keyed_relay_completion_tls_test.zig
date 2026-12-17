@@ -14,9 +14,9 @@ const net = glowcap.net;
 const AdmissionBackend = admission.AdmissionBackend;
 const designator = @as([64]u8, @splat('a'));
 
-/// Transform, two fixed 18 KiB TLS record windows, and the retained exact
-/// failure/borrow state. Hash-map buckets and WebSocket buffers are separate.
-const secure_connection_state_bytes: usize = 37_216;
+/// Transform, two fixed 18 KiB TLS record windows, its held-plaintext and
+/// drive marks, and the retained exact failure/borrow state. Hash-map buckets and WebSocket buffers are separate.
+const secure_connection_state_bytes: usize = 37_224;
 
 test "completion WSS keeps clear state lean and pins secure state" {
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
@@ -63,6 +63,69 @@ test "completion WSS drives TLS below the existing WebSocket machine" {
     try std.testing.expectEqual(sends_before_close + 2, backend.platform.send_submits);
     try std.testing.expectEqual(@as(usize, 1), fake.shutdown_steps);
     try std.testing.expectEqual(@as(usize, 1), fake.client_closes);
+}
+
+test "completion WSS delivers a whole record the engine consumed at once" {
+    var fake = fake_tls.FakeRuntime{ .whole_records = true };
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    var completions: [2]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+
+    // One binary frame in one record, many times the receive seat and spill.
+    const payload_len = 6000;
+    var record: [4 + payload_len]u8 = undefined;
+    record[0..4].* = .{ 0x82, 126, payload_len >> 8, payload_len & 0xff };
+    for (record[4..], 0..) |*byte, at| byte.* = @truncate(at *% 31);
+
+    try backend.submitRecv(200, fd);
+    try backend.platform.completeRecv(&record);
+    const socket_reads = backend.platform.recv_submits;
+    var delivered: usize = 0;
+    while (delivered < payload_len) {
+        try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
+        const completion = completions[0];
+        try std.testing.expectEqual(@as(u64, 200), completion.user_data);
+        const bytes = completion.borrowed.recvBytes().?;
+        try std.testing.expect(bytes.len != 0);
+        try std.testing.expectEqualSlices(u8, record[4 + delivered ..][0..bytes.len], bytes);
+        delivered += bytes.len;
+        backend.recycleBorrowed(completion);
+        // The record is already inside the engine, so no seat waits on the socket.
+        try std.testing.expectEqual(socket_reads, backend.platform.recv_submits);
+        if (delivered < payload_len) try backend.submitRecv(200, fd);
+    }
+}
+
+test "completion WSS drops a read that completes after the transform retired" {
+    var fake = fake_tls.FakeRuntime{};
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    var completions: [4]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+    try backend.submitRecv(210, fd);
+    fake.fail_phase = .transmit;
+    // The transmit failure retires the transform while the socket read is armed.
+    // tolerant: the injected failure settles this send through its completion.
+    backend.submitSend(211, fd, "payload") catch {};
+    try std.testing.expect(backend.secure.get(1).?.lifecycle == .retired);
+    var late = [_]u8{ 0x82, 1, 0x5a };
+    try backend.platform.completeRecv(&late);
+    for (0..4) |_| {
+        const count = try backend.poll(&completions, 0);
+        for (completions[0..count]) |completion|
+            if (completion.borrowed.active()) backend.recycleBorrowed(completion);
+    }
 }
 
 test "completion WSS retains TLS primary and cleanup until recycle" {
