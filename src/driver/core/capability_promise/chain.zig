@@ -42,6 +42,18 @@ pub fn chainEnd(self: *const Host, ref: capability.Ref) ?ChainEnd {
     return .{ .ref = current, .hops = hops };
 }
 
+/// The promise still pending that `ref` stands for: the end of its chain,
+/// when that end is a promise that has not settled. A send, a forward, or an
+/// operation moved by an earlier settle queues there. Null for every other
+/// end, which routes and reports its own state.
+pub fn pendingEnd(self: *const Host, ref: capability.Ref) ?capability.PromiseId {
+    const end = chainEnd(self, ref) orelse return null;
+    const target = self.capabilities.resolve(end.ref) orelse return null;
+    if (target != .deferred) return null;
+    const row = self.capability_promises.getPtr(target.deferred) orelse return null;
+    return if (row.state.isPending()) target.deferred else null;
+}
+
 /// Why `id` may not settle to `ref`: the chain from `ref` comes back to `id`,
 /// a loop nothing outside it settles, or one more hop would carry it past
 /// `max_resolution_chain`. Every settle to a capability passes here first, so

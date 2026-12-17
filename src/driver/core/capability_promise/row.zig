@@ -79,6 +79,9 @@ pub const Row = struct {
     pub const PendingOperation = struct {
         source_peer: engine.PeerHandle,
         result_vow: ?u64,
+        /// Where an in-process observer of `result_vow` keeps the session
+        /// its answer arrives on. Dispatch writes the settled target's home.
+        observer_home: ?*engine.PeerHandle = null,
         stage: union(enum) {
             queued,
             dispatched: engine.PeerHandle,

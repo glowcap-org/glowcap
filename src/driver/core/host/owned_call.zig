@@ -124,13 +124,14 @@ const State = struct {
         self.allocator.destroy(self);
     }
 
-    /// Delivery installs this before committing the operation that can settle.
-    fn observe(self: *State, session: *host_mod.HostSession, row: *settlement.VowRow) !void {
-        if (row.answer_release == .owned)
-            row.observer_release = try session.served.port.peer.reserveAnswerRelease();
+    /// Delivery installs this before committing the operation that can
+    /// settle, and reserves the answer release the row needs. Returns where
+    /// this call keeps the session its answer arrives on.
+    fn observe(self: *State, session: *host_mod.HostSession, row: *settlement.VowRow) *engine.PeerHandle {
         const observer = self.listener();
         row.inner = observer;
         self.state = .{ .pending = .{ .id = row.id, .peer = session.peer_handle, .observer = observer } };
+        return &self.state.pending.peer;
     }
 
     fn listener(self: *State) actors.Listener {
@@ -171,13 +172,14 @@ comptime {
 }
 
 /// Internal delivery seam. The supported operation exposes result/deinit only.
-pub fn observe(call: *Call, session: *host_mod.HostSession, row: *settlement.VowRow) !void {
+pub fn observe(call: *Call, session: *host_mod.HostSession, row: *settlement.VowRow) *engine.PeerHandle {
     const state: *State = @ptrCast(@alignCast(call));
-    try state.observe(session, row);
+    return state.observe(session, row);
 }
 
-/// Admit one resolved local or foreign capability call with bounded owned
-/// reply storage. Unresolved promises need pipelining through the vow API.
+/// Admit one capability call with bounded owned reply storage. A call to a
+/// promise still pending queues on it, as a send does, and its reply is
+/// whatever the promise's target answers.
 /// The allocator owns both this operation and exactly `reply_bytes` of storage.
 pub fn callCapability(
     host: *host_mod.Host,

@@ -56,6 +56,8 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A call or a forward to a promise that has not settled waits on it and answers with what the settled target replies. Before, a call and a forward that carried an answer were refused with `NotResolved` or `PromisePending`, while a plain send waited.
+- A promise that settles to another promise still pending hands its waiting sends, tells, calls, and listens to that promise in order. Before, each one broke with `PromisePending`.
 - A relay connection over `wss://` delivers a message larger than 2,048 bytes that arrives in one TLS record. Before, the reader got the first 2,048 bytes and waited for the rest until its deadline. A relay connection that failed while a read or write was still in flight could also stop the process, and now reports the failure.
 - A set that names one export or import twice, once as an object and once as a promise, is refused as a duplicate. A peer could send one and have it accepted as two members, on Cap'n Proto for either side's exports and on Syrup for its own.
 - A Rooms bot applies a setting you change just as its idle agent process is closing. It waits for that process to end and starts the session again, where it could answer `The agent could not start again. Send it a message.` before.

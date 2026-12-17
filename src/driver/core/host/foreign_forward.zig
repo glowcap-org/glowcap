@@ -55,8 +55,8 @@ comptime {
 }
 
 /// `session` is the route `routing.applicationTarget` chose: the target's home,
-/// or for an unsettled promise its origin session, where the send or tell
-/// queues.
+/// or for an unsettled promise its origin session, where the forward queues
+/// until the promise settles.
 pub fn begin(turn: *actors.Turn, source: *local.Producer, session: *host_mod.HostSession, target: capability.Ref, verb: ?[]const u8, args: []const values.Value) !void {
     const transfer = try turn.prepareAnswerTransfer();
     const host = source.host;
@@ -72,7 +72,10 @@ pub fn begin(turn: *actors.Turn, source: *local.Producer, session: *host_mod.Hos
     self.* = .{ .transfer = answer, .source = source, .peer = session.peer_handle };
     source.retain();
     errdefer source.release();
-    _ = try delivery.sendObservedValuesAdmitted(host, session, target, verb, args, turn.arena, .{ .listener = .{ .ctx = self, .func = ForeignForward.complete } }, .{ .retained = lease });
+    _ = try delivery.sendObservedValuesAdmitted(host, session, target, verb, args, turn.arena, .{ .forward = .{
+        .listener = .{ .ctx = self, .func = ForeignForward.complete },
+        .home = &self.peer,
+    } }, .{ .retained = lease });
     answer.commit(turn);
 }
 
@@ -149,7 +152,10 @@ pub fn beginWire(host: *host_mod.Host, source: *host_mod.HostSession, destinatio
     errdefer host.allocator.destroy(self);
     self.* = .{ .host = host, .source = source.peer_handle, .destination = destination.peer_handle, .transfer = answer };
     const id = try delivery.sendObservedValuesAdmitted(host, destination, target, verb, args, turn.arena, .{
-        .listener = .{ .ctx = self, .func = WireForward.complete },
+        .forward = .{
+            .listener = .{ .ctx = self, .func = WireForward.complete },
+            .home = &self.destination,
+        },
     }, proof);
     const row = host.vows.get(id).?;
     @import("../vows/session_rows.zig").holdWireForward(row, source);

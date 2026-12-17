@@ -12,6 +12,7 @@ const model = @import("model");
 const capability = @import("../capability.zig");
 const capability_lower = @import("../host/capabilities/lower.zig");
 const capability_promise = @import("../capability_promise.zig");
+const host_delivery = @import("../host/delivery.zig");
 const host_pump = @import("../host/pump.zig");
 const promise_row = @import("row.zig");
 const promise_values = @import("values.zig");
@@ -33,8 +34,9 @@ pub fn queueSendValues(
     source: *HostSession,
     verb: ?[]const u8,
     values: []const value_mod.Value,
+    observer: ?host_delivery.Observation,
 ) !u64 {
-    return (try queueMessage(self, id, source, .send, verb, values)).?;
+    return (try queueMessage(self, id, source, .send, verb, values, observer)).?;
 }
 
 /// Admit one fire-and-forget delivery against an unresolved handoff promise.
@@ -48,7 +50,7 @@ pub fn queueTellValues(
     verb: ?[]const u8,
     values: []const value_mod.Value,
 ) !void {
-    _ = try queueMessage(self, id, source, .tell, verb, values);
+    _ = try queueMessage(self, id, source, .tell, verb, values, null);
 }
 
 const MessageKind = enum { send, tell };
@@ -60,6 +62,7 @@ fn queueMessage(
     kind: MessageKind,
     verb: ?[]const u8,
     values: []const value_mod.Value,
+    observer: ?host_delivery.Observation,
 ) !?u64 {
     try prepareOperationSlot(self, id, source);
     const row = self.capability_promises.getPtr(id) orelse unreachable;
@@ -83,9 +86,16 @@ fn queueMessage(
         .values = owned_values,
         .retained_capabilities = retained.items,
     };
+    // The vow's id reaches only this observer, so nothing else can watch or
+    // listen on the row, and cancelling the observer removes the operation.
+    const observer_home = if (observer) |recipient|
+        recipient.install(source, self.vows.get(result_vow.?) orelse unreachable)
+    else
+        null;
     row.operations.appendAssumeCapacity(.{
         .source_peer = source.peer_handle,
         .result_vow = result_vow,
+        .observer_home = observer_home,
         .action = switch (kind) {
             .send => .{ .send = message },
             .tell => .{ .tell = message },
@@ -221,6 +231,10 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         const current = self.capability_promises.getPtr(id) orelse return;
         if (current.operation_head >= current.operations.items.len) return;
         const pending = &current.operations.items[current.operation_head];
+        if (pending.stage == .queued) if (capability_promise.pendingEnd(self, resolved)) |onward| {
+            try moveQueued(self, current, onward);
+            continue;
+        };
         if (pending.stage == .queued) switch (dispatchQueued(self, current, pending, resolved) catch |err| {
             if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a
@@ -241,6 +255,22 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
     }
 }
 
+/// The promise settled to another promise that is still pending, so the
+/// operation at the head waits there, behind what that promise already
+/// holds. Its vow cancels against the new row. The source session admitted
+/// the operation under the first row's bound, and the move does not ask
+/// again, so a row can hold more than `queue_cap` until it settles.
+fn moveQueued(self: *Host, from: *Row, onward: capability.PromiseId) error{OutOfMemory}!void {
+    const to = self.capability_promises.getPtr(onward) orelse unreachable;
+    try to.operations.ensureUnusedCapacity(self.allocator, 1);
+    const pending = from.operations.items[from.operation_head];
+    if (pending.result_vow) |vow_id| if (self.vows.get(vow_id)) |vow_row| {
+        vow_row.pending_cancel.fallible_no_answer.owner = @backingInt(onward);
+    };
+    to.operations.appendAssumeCapacity(pending);
+    from.operation_head += 1;
+}
+
 /// A queued operation either went out on the capability's home session and
 /// awaits that session, or was a listen the Host settled in place, which
 /// consumed its own row entry.
@@ -251,7 +281,10 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
     const routed = try self.routeCapability(source, resolved, .any_target);
     try self.checkOutboundAdmission(routed.session);
     switch (pending.action) {
-        .send => |*message| try dispatchQueuedSend(self, routed, message, pending.result_vow.?),
+        .send => |*message| {
+            try dispatchQueuedSend(self, routed, message, pending.result_vow.?);
+            if (pending.observer_home) |home| home.* = routed.session.peer_handle;
+        },
         .tell => |*message| {
             var prepared = try self.prepareValues(routed.session, message.arena.allocator(), message.values);
             defer prepared.deinit();

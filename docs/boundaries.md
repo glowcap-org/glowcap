@@ -179,10 +179,16 @@ when the sender's session ends, even when the message remains.
 
 ### Host and ABI
 
-- **Pending and local promises have API gaps.** Forwarding to a pending local
-  promise can refuse with `PromisePending`. A local-only vow has no capability
-  form and refuses conversion with `SessionlessVow`. These are part of the
+- **A vow with no session cannot be listened to or passed on.** A send made
+  from a turn that has no session of its own completes through the Host's
+  action queue only. `vowOn` and `vowCapability` refuse it with
+  `SessionlessVow`. This is the
   [promise work](roadmap.md#what-starts-next).
+- **A send of raw wire arguments does not wait on a promise.**
+  `sendCapability` and `tellCapability` refuse a target that is a promise
+  still pending with `PromisePending` and no effect, because their arguments
+  hold nothing the Host could keep. `sendValues`, `tellValues`, a call, and a
+  forward wait on the promise.
 - **A borrowed Host lift refuses an inline handoff give.** A near call's
   arguments or reply stay with their caller, so a refused lift must undo
   exactly, and accepting a give starts a redemption nothing can undo. The lift

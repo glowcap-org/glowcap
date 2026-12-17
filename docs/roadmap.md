@@ -34,13 +34,13 @@ Items run side by side when their plans' lanes allow, so a later item waits
 for an earlier one to start, not to finish. A plan marked as waiting for
 review needs that review before its first step.
 
-1. **Promise projection and forwarding.** Resolve pending local answer
-   forwarding and local-only vow capabilities. Establish the required behavior
-   from OCapN and independent messages before changing the owning runtime.
-   Done when calls preserve their target, outcome, and required ordering
-   through settlement, with cancellation and release coverage. A wire
-   restriction needs its external rule and upstream dependency, not just an
-   expected refusal in a local test ([plan to plan](planning/plan-to-plan.md)).
+1. **Vows with no session.** A send made from a turn that has no session
+   completes only through the Host's action queue. Give that vow an
+   in-process listener and a capability form, so it can be passed on like a
+   vow asked over a session. A promise row is owned by a session today, so
+   this needs a row that no session's close ends. Done when `vowOn` and
+   `vowCapability` accept it, with cancellation and release coverage
+   ([plan to plan](planning/plan-to-plan.md)).
 2. **Adapter contract gaps.** Make Rust shutdown finish finalizer recovery or
    return an owned failure before its executor exits. Prove refused C releases
    cannot silently strand recovery. Support Unix-socket Tor endpoints

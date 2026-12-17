@@ -48,6 +48,7 @@ pub const listenSettled = promise_answer.listenSettled;
 pub const vowMoved = promise_vow.moved;
 pub const ChainEnd = promise_chain.ChainEnd;
 pub const chainEnd = promise_chain.chainEnd;
+pub const pendingEnd = promise_chain.pendingEnd;
 const chainRefusal = promise_chain.chainRefusal;
 pub const resolvedRef = promise_chain.resolvedRef;
 pub const queueSendValues = promise_operations.queueSendValues;
