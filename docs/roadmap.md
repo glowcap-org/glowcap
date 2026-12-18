@@ -65,11 +65,11 @@ review needs that review before its first step.
    One that locates a limit in it reopens that choice
    ([ADR-0062](decisions/adr/ADR-0062-sqlite-default-storage.md),
    [plan to plan](planning/plan-to-plan.md)).
-5. **Managed-access failure isolation.** Add commit-panic and
-   owner-retirement coverage while unrelated actors remain active. Prove
-   recovery or explicit refusal, no premature publication, and progress for
-   unrelated owners. The existing process-kill suite does not prove these
-   cases. Coordinate with the hosted access C surface item below
+5. **Managed-access failure isolation.** Inject a panic during commit
+   while unrelated actors remain active. Prove recovery or explicit refusal,
+   no premature publication, and progress for unrelated owners. Neither a
+   process kill nor a known failed write establishes this behavior.
+   Coordinate with the hosted access C surface item below
    ([plan to plan](planning/plan-to-plan.md)).
 6. **Power-loss assumptions.** Establish which power-loss assumptions each
    disk engine's flush supports before claiming them, SQLite first because it

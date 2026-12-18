@@ -87,6 +87,14 @@ test "access maintenance sweep prunes terminal grants and missing weak identitie
     try std.testing.expectEqual(@as(u32, 1), next.slot);
 }
 
+test "loam access retirement fences publication while another actor and owner progress" {
+    var backend = try h.loam.Volatile.init(h.a, h.f.store_id, 16 * 1024 * 1024);
+    defer backend.deinit();
+    var store = try h.loam.core.Store.init(h.a, try backend.open(), &h.schemas, h.limits);
+    defer store.deinit() catch unreachable;
+    try @import("maintenance_hosted_cases.zig").retirementIsolation(&store, &backend);
+}
+
 test "access maintenance hosted retirement preserves held refusal and retry floors" {
     var backend = try h.loam.Volatile.init(h.a, h.f.store_id, 16 * 1024 * 1024);
     defer backend.deinit();

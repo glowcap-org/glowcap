@@ -63,8 +63,12 @@ whose backing file changes while the caller still holds a value.
 
 These tests do not cover power loss, reordered writes, faults in the engines'
 mapped coordination files, or arbitrary damaged pages. Read tests empty
-Loam's record cache, not the OS file cache. Managed access also lacks tests
-for a panic during commit and owner retirement while unrelated actors run.
+Loam's record cache, not the OS file cache.
+
+During managed owner retirement, an ordinary actor answers while a write
+is pending. A refused write leaves the owner usable. On retry, a second
+owner on the same Host commits a change that survives cleanup. This covers
+a known failed write. A panic during commit remains untested.
 
 The [C/Rust guide](loam/c-and-rust.md#tests) owns foreign-interface test
 coverage, including the browser. Rooms additionally checks cold session
