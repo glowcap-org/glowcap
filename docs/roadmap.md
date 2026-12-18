@@ -1,183 +1,121 @@
 ---
 type: living
-description: The unfinished work in the order it starts, each item linked to its plan.
+description: What to fix first, what each change costs, and which decisions or external evidence it needs.
 sources: []
 ---
 
 # Remaining work
 
-Unfinished work, each item linked to its plan, or to the
-[plan to plan](planning/plan-to-plan.md) until it has one.
-
-Work that can start sits first, in the order it starts. Work that waits on
-something outside the code follows, grouped by what it waits on. An item moves
-up when its wait ends.
-
 ## Development priorities
 
-Fix broken advertised behavior, installation, and contributor setup before
-adding features. Follow the [release procedure](maintaining.md) when
-publishing and the [alpha policy](maintaining.md#release-status) when
-changing a public contract.
+Fix regressions in protocol behavior, access checks, installation and data
+recovery first. Follow the [release procedure](maintaining.md) and the
+[alpha policy](maintaining.md#release-status) for public changes.
 
-Each gap against the vision needs a roadmap item with a completion criterion
-or a decision narrowing the supported scope. Keep
-[known limitations](boundaries.md) visible until a fix is verified. Record
-missing test coverage in [stability](stability.md) and implementation steps
-in the item's plan.
+**First priority** is to keep an interrupted install recoverable and a
+failed commit from publishing authority. Verify that the tree promoted to
+users passed its checks. In Rooms, preserve a reader's place across reloads.
+
+**Next** measure where time and memory go before changing storage or the
+session loop. Use those results to guide the sealed scale run. Complete
+the Rooms access rules before sharing infrastructure between sessions.
+
+**Later** expand deployment options and generated interfaces where a real
+consumer verifies them. The [milestones](milestones.md) set the goals.
+[Stability](stability.md) records missing evidence and [known limitations](boundaries.md)
+records the effect on users.
 
 ## What starts next
 
-The order follows the [milestones](milestones.md): protocol behavior, then
-performance, then hosted applications, then the C surface and its bindings.
-Items run side by side when their plans' lanes allow, so a later item waits
-for an earlier one to start, not to finish. A plan marked as waiting for
-review needs that review before its first step.
+The list goes from least to most engineering work. Within each band, take
+the higher priority first. Estimates include tests, consumers and migration.
+A review or an external requirement can still block a small change.
 
-1. **Unix-socket Tor endpoints.** Support Unix-socket SOCKS and control
-   endpoints through Zig's public runtime. Done when a public API test
-   publishes a service and connects to it through those sockets ([plan to plan](planning/plan-to-plan.md)).
-2. **Sealed scale.** Repeat the 500,000 live session run on `noise-tcp`. The
-   load half drives raw peers through completion loops, and the product
-   refuses a second session between one pair of durable identities. So the
-   sealed run needs a load half that opens one Noise channel per connection
-   under its own fresh key, with the sealed channel between the socket and
-   the raw peer. Done when the generated
-   [live-session report](https://glowcap.org/performance/#live-sessions)
-   records a completed sealed run beside the cleartext one
-   ([plan to plan](planning/plan-to-plan.md)).
-3. **Session open cost.** The
-   [session-opening report](https://glowcap.org/performance/#live-sessions)
-   measures connect, handshake, fetch, and close. Its cost model needs
-   per-session key derivation, socket setup, accept wake, and the fetch round
-   trip. Profile one open and either name those as floors or fix the layer
-   that owns the cost. Done when the report includes measured component
-   floors for both transports, with each total under 2× its named floors or
-   an explanation of the remaining cost
-   ([plan to plan](planning/plan-to-plan.md)).
-4. **Measure the remaining access workloads.** The
-   [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
-   names each workload and what it must observe. Warm reads by depth, scope
-   selection, descendant growth, hot reads under slow writes, churn, and
-   browser latency and responsiveness are not measured. Measure each on the
-   default engine, SQLite, including the
-   [missing load and cache conditions](stability.md#measurement-coverage).
-   One that locates a limit in it reopens that choice
-   ([ADR-0062](decisions/adr/ADR-0062-sqlite-default-storage.md),
-   [plan to plan](planning/plan-to-plan.md)).
-5. **Managed-access failure isolation.** Inject a panic during commit
-   while unrelated actors remain active. Prove recovery or explicit refusal,
-   no premature publication, and progress for unrelated owners. Neither a
-   process kill nor a known failed write establishes this behavior.
-   Coordinate with the hosted access C surface item below
-   ([plan to plan](planning/plan-to-plan.md)).
-6. **Power-loss assumptions.** Establish which power-loss assumptions each
-   disk engine's flush supports before claiming them, SQLite first because it
-   is the default. [Stability](stability.md) says power loss is untested, so
-   this extends evidence rather than repairing a claim
-   ([plan to plan](planning/plan-to-plan.md)).
-7. **Integrate Rooms content and access.** Use the settled interaction
-   contract. Integrate recursive rooms, directory access, branching
-   conversations and reorganization in the
-   [Rooms plan](planning/rooms.md).
-   Deliver the shared access editor with each integration. The
-   [design contract](planning/rooms-design.md) specifies the remaining
-   resource work, and the [session guide](rooms/session.md) and
-   [effect contract](rooms/session-effects.md) describe the session that
-   exists.
-8. **Interface definitions.** Prove one complete authored contract and useful
-   generated clients and server checks, including capabilities, promises,
-   ownership, and retained mutations. The
-   [interface plan](planning/interface-definitions.md) owns acceptance.
-   [ADR-0069](decisions/adr/ADR-0069-proposed-interface-language.md) recommends
-   one model, canonical Syrup descriptions, and a small authoring language.
-   Generation from Syrup precedes the frontend comparison and cost decision,
-   which must pass before complete Tasks migration.
-   Adoption requires the plan's Rooms-management, TypeScript,
-   and no-Zig consumer proofs before distribution and broader migrations.
+### Small and contained
 
-   The bounded proof can run beside Rooms work, with protocol correctness
-   retaining priority.
+1. **Resume a followed agent line.** Reload a browser while it follows a
+   transcript. Require a fresh snapshot, the next update exactly once and
+   no extra hold after leaving. The process restart proof already exists.
+   See the [agent lines plan](planning/rooms-agent-lines.md).
+2. **Record agent output.** Add the missing Codex file change and reasoning
+   summary to the [recording tests](planning/rooms-agent-lines.md). Use only
+   output the adapter makes available to the reader.
 
-   [Discovery](planning/interface-discovery.md) needs a concrete consumer and
-   separate review. Neither generation nor publication depends on it.
-9. **Hosted access C surface.** Bounded resource-tree operations and the
-    owner lifecycle, create, open, retire, are reachable only from Zig. Project
-    them through the C ABI over the existing Host, with Zig admission,
-    receipts, and recovery staying authoritative. Ready to plan once the
-    [shared hosting plan](planning/rooms-hosting.md) names the owner API it
-    needs ([plan to plan](planning/plan-to-plan.md)).
-10. **Shared Rooms hosting and sign-in.** Host independent Rooms sessions
-    over shared transport, storage and execution, with bounded per-session
-    costs, and add optional identity-provider login that restores explicitly
-    held access. The [hosting plan](planning/rooms-hosting.md) defines
-    ownership, multiplexed membership and scale acceptance, and its optional
-    [account contract](planning/rooms-hosting-accounts.md) defines sign-in
-    custody and recovery. Hosting builds on the Rooms plan's policy catalog
-    and room-owned grants, so it starts after those land. Both contracts wait
-    for maintainer review before implementation.
-11. **Name the linked Rust transport libraries for what they are.** The iroh
-    and WebRTC transports are Rust libraries linked in beside the Zig code,
-    and the code calls them sidecars, a word that usually means a separate
-    process. The name reaches exported `glowcap_iroh_sidecar_*` symbols,
-    build steps, file names, and
-    [ADR-0021](decisions/adr/ADR-0021-iroh-transport-sidecar.md). Choose one
-    name that says a linked library, rename every use in one breaking change
-    with its changelog entry, and add no new use of the old word before then
+### Several components
+
+3. **Recover interrupted C library downloads.** A dead writer can strand
+   the shared cache lock. Have two bindings wait for a live writer without
+   stealing its lock. Kill the writer, then require one verified installation
+   and no partial library visible to either reader
+   ([plan to plan](planning/plan-to-plan.md)).
+4. **Tie CI evidence to the tree that lands.** Refuse a missing, forged or
+   mismatched record for the exact tree entering `dev`. Prove that a valid
+   signed record passes. Build provenance on a published asset answers a
+   different question. Use the existing `ci/gates.py` records and integrator
+   ([plan to plan](planning/plan-to-plan.md)).
+5. **Measure session opening.** Separate key derivation, socket setup,
+   accept wake and fetch round trip for both transports. In the
+   [session report](https://glowcap.org/performance/#live-sessions), explain
+   any total above twice the measured component costs or fix its source
+   ([plan to plan](planning/plan-to-plan.md)).
+6. **State disk durability limits.** Start with SQLite. Document the flush,
+   filesystem and device assumptions for each supported configuration.
+   Identify what the fault probes establish and which power-loss cases
+   remain untested. Repeat for LMDB before making any stronger guarantee
+   ([plan to plan](planning/plan-to-plan.md)).
+7. **Finish agent command handling.** Prove terminal resize and notification
+   when a background command ends. Compare the visible structure of a live
+   run with each harness recording. Keep model wording out of assertions.
+   See the [agent lines](planning/rooms-agent-lines.md) and
+   [agent threads](planning/rooms-agent-threads.md) plans and
+   [ADR-0077](decisions/adr/ADR-0077-agent-lines.md).
+
+### Runtime and storage work
+
+8. **Isolate a panic during commit.** Hold unrelated actors active while a
+   managed owner commits. Prove recovery or explicit refusal, no premature
+   publication and progress for independent owners. The retirement test
+   injects a known failed write. A process kill stops every actor. Neither
+   exercises this failure ([plan to plan](planning/plan-to-plan.md)).
+9. **Unix-socket Tor endpoints.** Carry Unix addresses through the public
+   completion backends. Publish an onion service and connect to it using
+   Unix sockets for both control and SOCKS. Preserve TCP operation
+   ([plan to plan](planning/plan-to-plan.md)).
+10. **Measure access under load.** Follow the
+    [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
+    and [missing load conditions](stability.md#measurement-coverage).
+    Measure warm reads by depth, scope selection, descendant growth, reads
+    under slow writes, churn and browser responsiveness. Revisit
+    [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
+    if a workload finds its limit ([plan to plan](planning/plan-to-plan.md)).
+11. **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
+    Give every load connection its own fresh identity and seal the stream
+    between its socket and raw peer. Keep the product's duplicate-session
+    refusal. Record the setup and completed run beside the
+    [cleartext result](https://glowcap.org/performance/#live-sessions)
     ([plan to plan](planning/plan-to-plan.md)).
-12. **Agent lines in Rooms.** A Rooms bot's line shows its agent's work as
-    it happens and opens into the whole record, and whoever asked can say
-    more, stop the work, and answer its questions
-    ([Rooms bot](rooms/bot.md#what-a-reader-sees-while-the-bot-works)). The
-    [agent lines plan](planning/rooms-agent-lines.md) holds what is left: a
-    browser reload that resumes a followed line, a live run checked against
-    each harness's recording, Codex's recorded reasoning and file changes, and a
-    running command's size and end.
-    [ADR-0077](decisions/adr/ADR-0077-agent-lines.md) is the design. The
-    [agent threads plan](planning/rooms-agent-threads.md) holds what is left
-    of running every harness through the Agent Client Protocol, where each
-    harness ends with one name.
 
-    [ADR-0080](decisions/adr/ADR-0080-resume-a-rooms-bot-question.md) proposes
-    resuming a pending direct turn after reload and shortening the wait
-    when the bot observes that the original asker went offline.
+### Product and interface changes
 
-The [Loam guide](loam.md) covers the Loam foundation, its managed access
-module, and persistence research. The C/Rust and browser fixed-resource
-lifecycles are described in the [C/Rust scope](loam/c-and-rust.md) and the
-[browser scope and evidence](loam/browser.md). The exercised fixed-resource
-profile does not freeze the broader foreign ABI.
-[ADR-0048](decisions/adr/ADR-0048-loam-persistence-foundation.md) records
-ownership.
-
-## Release tooling
-
-These improvements can proceed alongside the product work above. The
-[publication procedure](maintaining.md#releasing-a-version) owns the checks
-required for each release.
-
-- **Evidence that travels with the change.** Each run of `ci/gates.py`
-  writes a record, a clean run notes it on the commit, and the integrator
-  signs what lands on `dev`. A landing check has to refuse a `dev` commit
-  with no record for its tree. The record needs a signed attestation form
-  and a ledger page generated from the records. Published asset attestations
-  establish build provenance, not this per-tree check record. Change stacks
-  on Jujutsu and a community front door on Rooms follow
-  ([plan to plan](planning/plan-to-plan.md)).
-- **Interrupted C library downloads.** The bindings and SDK fetch helper
-  share a directory lock. If the writer dies, the lock can outlive it.
-  Prove that two different bindings can wait for the same live writer, then
-  recover after it exits abruptly and publish one verified set of libraries
-  ([plan to plan](planning/plan-to-plan.md)).
-- **Direct npm publication.** TypeScript packages are available through JSR
-  and its npm compatibility. Publishing directly to npm needs its own
-  package and consumer proof
-  ([plan to plan](planning/plan-to-plan.md)).
+12. **Integrate Rooms content and access.** Deliver the shared access editor
+    with recursive rooms, directory access, branching conversations and
+    reorganization. Start with the policy catalog and room-owned grants.
+    The [Rooms plan](planning/rooms.md) and
+    [interaction contract](planning/rooms-design.md) define acceptance.
+    Preserve the [session](rooms/session.md) and
+    [committed effect](rooms/session-effects.md) guarantees.
+13. **Prove interface generation.** Generate clients and server checks from
+    one canonical Syrup description covering capabilities, promises,
+    ownership and retained mutations. Compare authoring options and their
+    costs before migrating Tasks. Require the Rooms, TypeScript and no-Zig
+    consumer proofs before distribution. See the
+    [interface plan](planning/interface-definitions.md) and
+    [ADR-0069](decisions/adr/ADR-0069-proposed-interface-language.md).
 
 ## Waiting on the maintainer
 
-Each item is a maintainer action or a decision only the maintainer can make.
-None of them needs a plan until the decision is made.
+The short checks come first. The design decisions that follow carry
+progressively larger implementation costs.
 
 - **Verify repository protection.** Promotion to `main` is active. Confirm
   on GitHub that an unsigned or unchecked push to `main` is refused
@@ -189,6 +127,10 @@ None of them needs a plan until the decision is made.
   playhead jump with the work-budget tests green, and the table in
   `apps/ocapnviz/test-data/README.md` gains the new row
   ([plan to plan](planning/plan-to-plan.md)).
+- **Resume a bot question.** Decide whether to restore a pending direct
+  turn after reload and how an offline asker changes the wait.
+  [ADR-0080](decisions/adr/ADR-0080-resume-a-rooms-bot-question.md) is a
+  proposal under the [agent lines plan](planning/rooms-agent-lines.md).
 - **Primary TypeScript runtime.** Cloudflare ends its development of the Deno
   runtime after a one-year maintenance window that began in October 2026, and
   Bun cannot host the binding's driver loop because its FFI runs on the
@@ -199,28 +141,14 @@ None of them needs a plan until the decision is made.
   Nothing moves before the record is accepted. The pinned Deno release stays
   the environment of record until then
   ([plan to plan](planning/plan-to-plan.md)).
-- **A2A facade.** Deferred by
-  [ADR-0032](decisions/adr/ADR-0032-cli-and-product-boundaries.md). A
-  [design sketch](planning/glowcap-a2a-on-captp-design.md) records the
-  design. It waits on a decision to undefer it
-  ([plan to plan](planning/plan-to-plan.md)).
-- **OpenTelemetry export.** Adapter-only OTLP off the Host and session event
-  spine, enabled by `OTEL_*` or a flag, off by default, never in a
-  `core = true` module. It waits on a decision to take it up
-  ([plan to plan](planning/plan-to-plan.md)).
-- **The object layer.** Facts the trace tap does not report: what a session
-  carries, rather than which sessions exist. It waits on a decision to take
-  it up ([plan to plan](planning/plan-to-plan.md)).
-- **Control capabilities.** Observation and control stay separate grants
-  ([ADR-0040](decisions/adr/ADR-0040-trace-observation-authority.md)). No
-  endpoint offers a control capability. It waits on a decision to take it up
-  ([plan to plan](planning/plan-to-plan.md)).
-- **Admission and accountability.** A front-door pattern for applications:
-  check a cheap pass before any session, exchange one proof for a scoped,
-  budgeted, revocable facet, and follow responsibility across delegation
-  hops. [What about identity?](https://glowcap.org/identity/)
-  explains the model. It waits on a decision to take it up
-  ([plan to plan](planning/plan-to-plan.md)).
+- **Host multiple Rooms sessions.** Review the
+  [hosting plan](planning/rooms-hosting.md) after the policy catalog and
+  room-owned grants land. First name the owner operations that a real
+  client needs. Project only those bounded tree and lifecycle operations
+  through the Host C ABI. Zig keeps admission, receipts and recovery.
+  Then prove isolation and bounded cost per session across shared storage,
+  transport and execution. The [account contract](planning/rooms-hosting-accounts.md)
+  needs separate approval. Login may restore only explicitly held access.
 
 ## Waiting on upstream
 
@@ -250,14 +178,8 @@ pending sections independently of the specification reference.
 
 ## Waiting on hardware or a hostname
 
-Windows support and the remaining platform and deployment checks need
-target machines and recorded runs.
+These checks are ordered by setup and implementation effort.
 
-- **Windows and IOCP.** There is no Windows runtime check and no IOCP backend.
-  Windows support needs an IOCP backend that meets the existing
-  completion-loop contract in full (`validateBackend` checks it), then live
-  tests and release artifacts. It waits on Windows hardware for the checks
-  ([plan to plan](planning/plan-to-plan.md)).
 - **Rooms on the iPhone Home Screen.** On a physical iPhone, enter a draft
   in a room, close the installed app, then reopen it from the Home Screen.
   Verify the same workspace, selected room and unsent text after a normal
@@ -275,3 +197,41 @@ target machines and recorded runs.
   coverage, including macOS library pinning, when runners are available.
   Public-certificate work is the item above
   ([plan to plan](planning/plan-to-plan.md)).
+- **Windows and IOCP.** There is no Windows runtime check and no IOCP backend.
+  Windows support needs an IOCP backend that meets the existing
+  completion-loop contract in full (`validateBackend` checks it), then live
+  tests and release artifacts. It waits on Windows hardware for the checks
+  ([plan to plan](planning/plan-to-plan.md)).
+
+## Removed from the work list
+
+**Keep observation read-only.** Adding endpoint controls to a trace grant
+would let a reader change the system it observes. Object payloads can
+disclose private content or authority. Keep both out of the trace stream
+under [ADR-0040](decisions/adr/ADR-0040-trace-observation-authority.md).
+An operator who needs control must obtain a separate application grant.
+
+**Keep application policy with applications.** A universal admission token
+or identity requirement would constrain anonymous and delegated use.
+Applications decide whom to admit and what to record. The
+[A2A sketch](planning/glowcap-a2a-on-captp-design.md) describes a possible
+adapter. Maintaining a second agent protocol in the core buys no OCapN
+interoperability. [ADR-0032](decisions/adr/ADR-0032-cli-and-product-boundaries.md)
+keeps that boundary explicit.
+
+**Avoid parallel distribution and reporting systems.** JSR already serves
+npm consumers. A second release channel adds credentials and another chance
+for versions to diverge. A public evidence ledger, a new version control
+workflow and a Rooms contribution portal add no protection to a tree check.
+Keep the check independent of all three.
+
+**Require a consumer before adding an interface.** OTLP export and
+[interface discovery](planning/interface-discovery.md) have no named
+consumer with a missing operation. An exporter belongs in an adapter.
+A discovery protocol would need its own authority review.
+
+**Keep the existing transport symbols.** The iroh and WebRTC providers
+are linked Rust libraries. Say that in prose. Renaming exported symbols,
+headers and build steps solely to replace the term in
+[ADR-0021](decisions/adr/ADR-0021-iroh-transport-sidecar.md) would break
+consumers without changing ownership or removing a process.
