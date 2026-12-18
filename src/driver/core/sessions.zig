@@ -252,7 +252,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
                 self.allocator,
                 identity,
                 remote,
-                seeds,
+                &seeds,
                 session.transport,
             ) catch |err| switch (err) {
                 // A designator whose key is degenerate for Diffie-Hellman
@@ -265,7 +265,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
         .responder => sealed.SealedChannel.initResponder(
             self.allocator,
             identity,
-            seeds,
+            &seeds,
             session.transport,
         ) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
