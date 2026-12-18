@@ -34,9 +34,9 @@ pub fn checkSecurityCase(
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const policy = read(io, arena, gpa, root, policy_path, violations) orelse return;
-    const case = read(io, arena, gpa, root, case_path, violations) orelse return;
-    const books = read(io, arena, gpa, root, books_path, violations) orelse return;
+    const policy = try read(io, arena, gpa, root, policy_path, violations) orelse return;
+    const case = try read(io, arena, gpa, root, case_path, violations) orelse return;
+    const books = try read(io, arena, gpa, root, books_path, violations) orelse return;
 
     const rules = try tableRows(arena, gpa, violations, policy_path, policy, policy_heading, policy_header);
     const rows = try tableRows(arena, gpa, violations, case_path, case, case_heading, case_header);
@@ -122,9 +122,9 @@ fn read(
     root: std.Io.Dir,
     path: []const u8,
     violations: *std.ArrayList([]const u8),
-) ?[]u8 {
+) !?[]u8 {
     return root.readFileAlloc(io, path, arena, .limited(1 << 20)) catch |err| {
-        appendViolation(gpa, violations, "{s}: failed to read for the security case check with {s}", .{ path, @errorName(err) }) catch {}; // tolerant: the read failure is the finding, and a report that cannot be appended is out of memory the gate reports itself
+        try appendViolation(gpa, violations, "{s}: failed to read for the security case check with {s}", .{ path, @errorName(err) });
         return null;
     };
 }
