@@ -115,8 +115,6 @@ class Run:
                 return status
         elif status in (126, 127):
             say("  The command could not be run at all (not found, or not executable).")
-        else:
-            say("  This is the gate's own failure, not the deadline's. Run it alone to see its output.")
         if kind == "prerequisite":
             say("  Later commands need this prerequisite, so the phase stops here.")
             return status

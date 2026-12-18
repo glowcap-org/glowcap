@@ -4,4 +4,4 @@
 
 ## Validation
 
-<!-- Give commands and results, including untested behavior. Say if results cover an earlier revision. Disclose material AI assistance and how you verified the change. -->
+<!-- Identify the revision tested, local results, CI coverage and remaining gaps. Disclose material AI assistance and how you verified the change. -->
