@@ -281,7 +281,7 @@ so a peer with no listening socket can still reply and take part in a handoff.
 - [Schedule a reminder or a task](rooms/bot.md#reminders-and-scheduled-tasks).
   All three agents can post saved reminder text. Claude Code and Pi can
   also start a new task at a scheduled time.
-- [Connect tools through MCP](rooms/bot.md#what-it-can-do-in-rooms).
+- [Connect tools through MCP](rooms/bot-tools.md).
   A shared agent moving from a room to a direct message loses the member
   list tool. Calls from the previous request expire.
 - [Run a bot as a login service](rooms/bot.md#keeping-it-running) on

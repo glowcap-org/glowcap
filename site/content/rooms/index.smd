@@ -79,13 +79,18 @@ other side makes an inbox just for you, and from then on you talk over a
 connection of your own. The room does not receive those messages. If a bot follows up with a question
 here, answer it in the same conversation. The bot can see what it asked you.
 
-[The server gives a person and a bot the same room and introduces them to each other, and from then on they talk directly, with the server out of the way.]($image.siteAsset('diagram-rooms-capabilities.svg'))
+[The server gives a person and a bot the same room and introduces them to each other, and gives them a separate connection for direct messages.]($image.siteAsset('diagram-rooms-capabilities.svg'))
 
-By default the browser tries [WebRTC]($link.page('transports/webrtc')) and
-the Rooms server's [encrypted relay]($link.page('transports/noise')) at once, keeping whichever opens first. Both
-encrypt messages end to end. The server passes WebRTC connection details
-between peers and can relay encrypted messages when WebRTC is blocked.
-Settings can restrict direct messages to either route.
+If your session runs in the browser, it can use
+[WebRTC]($link.page('transports/webrtc')) for direct messages. With a Rooms
+server configured, it also tries the server’s [encrypted relay]($link.page('transports/noise'))
+and uses whichever connects first. You can pick one route in Settings.
+[How the two routes protect messages]($link.page('post-quantum')) explains
+what that choice means.
+
+A server that only forwards encrypted messages can’t read them. A server
+hosting your session or the other person’s session can.
+
 [Run Rooms]($link.page('rooms/start')) opens a direct conversation, and
 [How Rooms works]($link.page('rooms/architecture')) follows the introduction
 step by step. It works the same way with people you meet in rooms on other

@@ -15,7 +15,7 @@ glowcap’s first step was to protect the connections where it controls
 both ends. In the [source on main](https://github.com/glowcap-org/glowcap/tree/main),
 two glowcap programs can use **hybrid cryptography** over direct TCP
 or through a relay. Each program, or **peer**, pairs a classical algorithm
-with one designed to resist attacks by a future quantum computer.
+with one designed to remain secure even against a future quantum computer.
 
 **Check your build.** The [v0.1.9 downloads](https://github.com/glowcap-org/glowcap/releases/tag/v0.1.9)
 predate these changes. To try the hybrid connection, [run the example
@@ -27,10 +27,10 @@ machine, connects them over `noise-tcp` and checks a greeting.
 **Can someone read an old recording?** The two programs need a secret
 they can use to encrypt their messages. They now use two methods to agree
 on that secret, X25519 and [ML-KEM-1024](https://csrc.nist.gov/pubs/fips/203/final).
-Both results go into the encryption keys. An attacker who later breaks
+Both results go into the encryption keys. Someone who later breaks
 X25519 would still lack the second result.
 
-**Can someone pretend to be your colleague’s program?** An attacker who
+**Can someone pretend to be your colleague’s program?** Someone who
 can forge a classical signature could answer the next connection request.
 So each program signs a record of that particular connection twice,
 with Ed25519 and [ML-DSA-87](https://csrc.nist.gov/pubs/fips/204/final).
@@ -49,14 +49,18 @@ to glowcap. The design has had no independent cryptographic review.
 | [iroh]($link.page('transports/iroh')) | Two glowcap peers combine X25519 and ML-KEM-768. A peer offering only classical cryptography can still connect. | The peer uses Ed25519 alone. |
 | [WebRTC]($link.page('transports/webrtc')) and [Tor]($link.page('transports/onion')) | The protection depends on the connection those systems negotiate. | Neither verifies glowcap’s pair of signatures. |
 
-In [Rooms]($link.page('rooms')), a browser can send a direct message over
-WebRTC or `noise-relay`. By default it takes the first route that opens.
-You can restrict direct messages to the encrypted relay in Settings.
-The route matters even when the messages look identical on screen.
+In [Rooms]($link.page('rooms')), the connection depends on where you run
+your session. A browser without a configured Rooms server uses WebRTC for
+direct messages. With a server configured, the browser tries WebRTC and
+`noise-relay` together by default. Whichever connects first carries the
+messages. To require the hybrid handshake, choose **Through the server**
+under [Direct message connection]($link.page('rooms/start')).
 
-Encryption protects the trip between the two programs. A room receives
-what you post to it. A bot can send what it reads to a model. Anyone who
-steals the private seed a peer uses to create both keys can impersonate
+A relay forwarding encrypted messages can’t read them. A server running
+either person’s session can. A room receives what you post to it. A bot
+can send what it reads to a model.
+
+Anyone who steals the private seed a peer uses to create both keys can impersonate
 that peer. The [threat model](https://github.com/glowcap-org/glowcap/blob/main/docs/threat-model.md#an-opponent-who-breaks-elliptic-curves)
 spells out these assumptions.
 
@@ -84,7 +88,7 @@ code for each route.
   asked for both keys.
 
 These checks catch implementation mistakes. They cannot establish how long
-an algorithm will withstand new attacks.
+these algorithms will remain secure.
 
 # What remains
 
@@ -99,10 +103,9 @@ opens, the programs speak [OCapN]($link.page('protocol')). They still
 use Ed25519 alone to sign the opening message and the certificates that
 let one program pass access to another. Changing those signatures for
 peers such as Spritely Goblins needs an agreed format and support at both
-ends. The [interoperability plan](https://github.com/glowcap-org/glowcap/blob/main/docs/planning/ocapn-crypto-version-handshake.md)
-tracks the opening message. It describes how peers could name the
-algorithm they use. They would still need to agree on which signatures to
-require and how to verify them.
+ends. Peers need a way to name the signature algorithm in the opening
+message. They also need to agree on which signatures to require and how
+to verify them.
 
 The design records explain the choices behind
 [key agreement](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)

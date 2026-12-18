@@ -95,6 +95,6 @@ For example, a bot can look up the room’s members when answering in a
 room. That tool disappears in a direct message. Calls from an earlier
 request expire.
 
-The [Rooms tool guide](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#what-it-can-do-in-rooms)
+The [Rooms tool guide](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot-tools.md)
 lists the supported configurations. To call objects from an editor
 assistant outside Rooms, use the [glowcap CLI]($link.page('cli')).
