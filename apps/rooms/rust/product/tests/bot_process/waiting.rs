@@ -96,29 +96,35 @@ fn a_reply_resumed_while_the_access_is_paused_is_not_sent_until_it_resumes() {
 fn a_pause_found_with_a_full_queue_ends_when_the_access_resumes() {
 	let rig = Rig::new("bot-full-queue-pause");
 	let bot = rig.serve(json!({"conversation-limit": ["1000"]}), None);
-	for at in 1..=16_u64 {
+	const OPEN: u64 = 16;
+	const QUEUED: u64 = 256;
+	for at in 1..=OPEN {
 		rig.direct(at, &format!("busy-{at}"), "wait-file:answered late");
 	}
-	for at in 17..=400_u64 {
+	// Stop exactly at the read limit. Whether a final batch runs past
+	// it depends on how many rows the bot sees per read.
+	for at in OPEN + 1..=OPEN + QUEUED {
 		rig.direct(at, "queued", "reply:queued");
 	}
-	eventually("the ledger to be full and the queue past the read-ahead bound", || {
+	eventually("the ledger and queue to fill", || {
 		let status = rig.status();
-		(status["status"]["open_turns"] == 16 && status["status"]["queued"].as_u64() > Some(256)).then_some(())
+		(status["status"]["open_turns"] == OPEN && status["status"]["queued"] == QUEUED).then_some(())
 	});
 	let first = rig.workdir("busy-1").join("harness.pid");
 	eventually("a turn to be running", || first.exists().then_some(()));
 	rig.send_faults(&["paused"]);
 	std::fs::write(rig.workdir("busy-1").join("release"), "").unwrap();
-	eventually("status to show the pause", || {
-		(rig.status()["status"]["access"] == "paused").then_some(())
+	eventually("a read to probe the paused access with a full queue", || {
+		let status = rig.status();
+		(status["status"]["access"] == "paused" && status["status"]["queued"] == QUEUED && rig.failed_reads() > 0)
+			.then_some(())
 	});
 	rig.events_fault(None);
 	eventually("status to show the access active again", || {
 		(rig.status()["status"]["access"] == "active").then_some(())
 	});
 	// Every harness that recorded its pid is running, parked on its release file.
-	let running: Vec<i32> = (1..=16_u64)
+	let running: Vec<i32> = (1..=OPEN)
 		.filter_map(|at| {
 			let pid = rig.workdir(&format!("busy-{at}")).join("harness.pid");
 			std::fs::read_to_string(pid).ok()?.trim().parse().ok()
