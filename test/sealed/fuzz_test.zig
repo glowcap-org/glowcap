@@ -59,7 +59,6 @@ const Budget = @import("../support/fuzz_budget.zig").Budget;
 /// finds one.
 const regression_seeds = [_][]const u8{};
 
-const transport = "noise-tcp";
 /// One step's chunk: the frame a side seals, or the bytes the fuzzer feeds.
 /// Under one record's plaintext, so a damaged unit is exactly one record.
 const max_chunk = 1024;

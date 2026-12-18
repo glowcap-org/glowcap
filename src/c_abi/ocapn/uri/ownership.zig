@@ -7,7 +7,6 @@
 const std = @import("std");
 
 const model = @import("model");
-const c = @import("../mod.zig");
 const shared = @import("c_abi_shared");
 const locator_adapter = shared.locator_adapter;
 

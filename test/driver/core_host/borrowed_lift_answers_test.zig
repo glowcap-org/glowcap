@@ -4,8 +4,6 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const shapes = @import("../../support/depth_shapes.zig");
-const test_host = @import("../../support/core_host.zig");
 const host_pair = @import("../../support/host_pair.zig");
 const capture = @import("../../support/capture.zig");
 const fixture = @import("borrowed_lift_fixture.zig");

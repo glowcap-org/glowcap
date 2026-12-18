@@ -13,7 +13,6 @@
 //! promises in `capability_promise/chain.zig`.
 
 const std = @import("std");
-const capability_lower = @import("host/capabilities/lower.zig");
 const identity = @import("host/capabilities/identity.zig");
 
 const actors = @import("actors");

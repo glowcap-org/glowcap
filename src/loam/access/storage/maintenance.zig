@@ -1,6 +1,5 @@
 //! One prepared, revision-bound owner maintenance step in the ordinary Store.
 const std = @import("std");
-const core = @import("loam_access_core");
 const loam = @import("loam_core");
 const records = @import("loam_access_records");
 const Read = @import("read.zig").Read;

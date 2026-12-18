@@ -24,7 +24,6 @@ const completion = @import("../../../completion/loop.zig");
 const onion_control = @import("../control.zig");
 const onion_session = @import("../session.zig");
 const socks5 = @import("../socks5.zig");
-const state_mod = @import("state.zig");
 
 pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: type) type {
     return struct {

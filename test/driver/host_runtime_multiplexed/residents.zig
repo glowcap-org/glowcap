@@ -12,7 +12,6 @@ const support_actors = @import("../../support/actors.zig");
 
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
-const driver_core = driver.core;
 const net = glowcap.net;
 const tcp = net.tcp;
 const linux = std.os.linux;

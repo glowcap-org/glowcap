@@ -6,7 +6,6 @@
 const std = @import("std");
 
 const c = @import("c_abi");
-const cd = @import("c_abi_host");
 const cdrv = @import("c_abi_driver");
 const ctcp = @import("c_abi_net_transport_tcp");
 const glowcap = @import("glowcap");

@@ -10,7 +10,6 @@ const netlayer_test = @import("../../support/netlayer.zig");
 
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
-const driver_core = driver.core;
 const net = glowcap.net;
 const tcp = net.tcp;
 const linux = std.os.linux;
