@@ -1,6 +1,5 @@
 //! Process probe for the public offline replacement phases and real file limits.
 const std = @import("std");
-const core = @import("loam_core");
 const Lmdb = @import("loam_lmdb").Lmdb;
 const f = @import("loam/lmdb/compaction_fixture.zig");
 extern "c" fn pause() c_int;

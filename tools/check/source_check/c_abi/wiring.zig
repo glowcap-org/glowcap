@@ -145,39 +145,6 @@ pub fn checkNoAdrInRuntimeStrings(
     }
 }
 
-fn srcHasCallOutsideDef(
-    io: std.Io,
-    gpa: std.mem.Allocator,
-    root: std.Io.Dir,
-    violations: *std.ArrayList([]const u8),
-    call_needle: []const u8,
-    def_path: []const u8,
-) !bool {
-    var dir = try root.openDir(io, "src", .{ .iterate = true });
-    defer dir.close(io);
-    var walker = try dir.walk(gpa);
-    defer walker.deinit();
-    while (try walker.next(io)) |entry| {
-        if (entry.kind != .file) continue;
-        if (!std.mem.endsWith(u8, entry.path, ".zig")) continue;
-        const path = try gpa.print("src/{s}", .{entry.path});
-        defer gpa.free(path);
-        if (std.mem.eql(u8, path, def_path)) continue;
-        const contents = root.readFileAlloc(io, path, gpa, .limited(4 << 20)) catch |err| {
-            try appendViolation(gpa, violations, "{s}: cannot be read for the C-ABI wiring check ({s})", .{ path, @errorName(err) });
-            continue;
-        };
-        defer gpa.free(contents);
-        var lines = std.mem.splitScalar(u8, contents, '\n');
-        while (lines.next()) |line| {
-            const trimmed = std.mem.trimStart(u8, line, " \t");
-            if (std.mem.startsWith(u8, trimmed, "//")) continue;
-            if (std.mem.find(u8, line, call_needle) != null) return true;
-        }
-    }
-    return false;
-}
-
 /// True when a double-quoted Zig string literal on `line` contains `ADR-`.
 /// Line comments (`//`) outside strings are ignored. Multiline strings and
 /// character literals are out of scope (ADR citations do not live there).

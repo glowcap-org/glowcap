@@ -35,7 +35,6 @@ const setText = records.setText;
 
 const argument_data_words: u16 = 2;
 const argument_ptr_words: u16 = 1;
-const argument_stride: usize = argument_data_words + argument_ptr_words;
 
 pub fn encodeArgument(b: *wire.Builder, allocator: std.mem.Allocator, arg: anytype) EncodeError!StructLoc {
     const loc = try allocStruct(b, allocator, argument_data_words, argument_ptr_words);

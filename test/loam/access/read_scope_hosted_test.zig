@@ -1,7 +1,6 @@
 //! Recursive readers use real source grants and exact upstream authority.
 const std = @import("std");
 const h = @import("hosting_fixture.zig");
-const Scope = h.loam.hosting.ReadScope;
 
 const App = struct {
     target: ?h.driver.Capability = null,

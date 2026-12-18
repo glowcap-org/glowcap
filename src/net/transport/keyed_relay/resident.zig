@@ -91,8 +91,6 @@ pub const max_rendezvous_relay_hint_bytes = route.max_rendezvous_relay_hint_byte
 const RelayStream = relay_stream.RelayStream;
 pub const RawConnection = raw_connection.Connection;
 const openLegOutcome = pollable_carrier.openOutcome;
-const listener_poll_slice_ms: i32 = 50;
-const registration_retry_delay_ms: i64 = 100;
 // --- The keyed-relay netlayer resident -------------------------------------
 
 /// The relay netlayer's state: the selected channel profile, host `std.Io`, the

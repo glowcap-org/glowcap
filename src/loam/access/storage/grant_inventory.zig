@@ -1,6 +1,5 @@
 //! A held control walks its own child index with one revision-bound path.
 const std = @import("std");
-const core = @import("loam_access_core");
 const records = @import("loam_access_records");
 const loam = @import("loam_core");
 const op = @import("capability_operation.zig");

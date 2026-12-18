@@ -245,12 +245,6 @@ pub fn checkDurablePinWriters(
     }
 }
 
-/// Zig sources only, and not a vendored dependency's: those carry no glowcap
-/// rule, and skipping them by name keeps the walk from reading their sources.
-fn keepFirstPartyZig(path: []const u8) bool {
-    return std.mem.endsWith(u8, path, ".zig") and std.mem.find(u8, path, "node_modules/") == null;
-}
-
 /// A file the check must read, or null after a violation that names it and
 /// its cause. A check that cannot read a file never passes on it.
 fn readOrReport(

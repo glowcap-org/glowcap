@@ -35,7 +35,6 @@ const burst = 48;
 
 const Face = enum { blocking, stepped };
 
-const retry_ms = HostRuntime.testing.memory_retry_ms;
 /// Monotonic bound on every wait in this file, past the handshake budget of a
 /// partner the runtime stopped serving, so a lost re-arm fails the test.
 const budget_ms: i64 = 8_000;

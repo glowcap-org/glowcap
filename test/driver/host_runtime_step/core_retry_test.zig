@@ -14,7 +14,6 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 const driver = glowcap.driver;
-const driver_core = driver.core;
 const HostRuntime = driver.HostRuntime;
 const pressure_rig = @import("pressure_rig.zig");
 const test_host = @import("../../support/core_host.zig");
