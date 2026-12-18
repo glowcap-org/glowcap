@@ -37,7 +37,9 @@ glowcap_fetch_verified() {
     local dest="$2"
     local sha256="$3"
     echo "downloading ${url}" >&2
-    curl --fail --location --silent --show-error --output "${dest}" "${url}"
+    # A failed transfer may leave an older file at dest. Only verify a completed download.
+    glowcap_retry 3 curl --fail --location --silent --show-error --connect-timeout 20 --max-time 600 \
+        --output "${dest}" "${url}" || return
     glowcap_verify_sha256 "${dest}" "${sha256}"
 }
 
