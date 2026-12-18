@@ -136,6 +136,22 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	return { page, room, session, retried, journal, report, current, render, press, settled, close };
 }
 
+Deno.test("a workspace outage keeps Retry joining until a fresh membership report arrives", async () => {
+	const opening = await opened(false);
+	try {
+		opening.report(uncertain);
+		for (let i = 0; i < 2; i++) opening.report({ sourceFailure: "Workspace access is paused", failures: [] });
+		assertEquals(opening.current().membership, "unavailable");
+		assert(opening.press().markup.includes(composerRetryJoining));
+		opening.report(uncertain);
+		assertEquals(opening.journal.length, 2, "the same failure is reported once across the gap");
+		opening.report({ failures: [] });
+		assertEquals(opening.current().membership, "joining");
+	} finally {
+		await opening.close();
+	}
+});
+
 Deno.test("Retry joining after an unknown join outcome retries that room's join", async () => {
 	const opening = await opened(false);
 	try {

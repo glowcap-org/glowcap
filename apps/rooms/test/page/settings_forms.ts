@@ -5,6 +5,7 @@
 
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
+import { activeComposer } from "./harness.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { keepWorkspace, proveReturnToSetupDoesNotFlashACrash } from "./shared_session_moves.ts";
@@ -234,15 +235,22 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		await page.getByRole("button", { name: "Save", exact: true }).click();
 		await page.waitForSelector("#capabilityValueTitle", { state: "detached" });
 		await page.click("#connectionTab");
+		const room = new URL(page.url());
 		await page.click("#dmSave");
 		await page.waitForSelector("#settingsUnsavedTitle");
+		// Saving rewrites the URL before the old session closes. Only the next
+		// document can demonstrate restoration of the saved membership.
 		await Promise.all([
-			page.waitForNavigation(),
+			page.waitForEvent("domcontentloaded"),
 			page.click("#settingsUnsavedDiscard"),
 		]);
 		await page.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
-		await page.waitForSelector("#line:not([disabled])", { timeout: 20_000 })
-			.catch(() => fail("refresh left a saved room without reclaiming its exact nickname"));
+		const restored = new URL(page.url());
+		if (restored.pathname !== room.pathname || restored.hash !== room.hash) {
+			fail("Saving the connection changed the open room address");
+		}
+		await activeComposer(page).waitFor({ timeout: 20_000 })
+			.catch(() => fail("The saved room did not become interactive after reload"));
 		await page.waitForFunction(() =>
 			[...document.querySelectorAll("#members li")].some((row) => row.textContent?.includes("refresh-member"))
 		).catch(() => fail("refresh rejoined under no name or a changed nickname"));

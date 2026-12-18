@@ -77,7 +77,7 @@ Deno.test("what the journal held when a reader began is the past, and again afte
 			Promise.resolve({
 				submit: () =>
 					Promise.resolve({
-						poll: () => Promise.resolve(update),
+						confirmed: () => Promise.resolve({ ...update, snapshot: snapshot() }),
 						receive: () => parked.promise,
 						cancel: () => {
 							parked.resolve(update);
@@ -177,7 +177,7 @@ Deno.test("a failed read and a stretch with no reader both leave activity to cat
 			Promise.resolve({
 				submit: () =>
 					Promise.resolve({
-						poll: () => Promise.resolve(update),
+						confirmed: () => Promise.resolve({ ...update, snapshot: snapshot() }),
 						receive: () => parked.promise,
 						cancel: () => {
 							parked.resolve(update);

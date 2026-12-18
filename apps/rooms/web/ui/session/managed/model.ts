@@ -172,6 +172,11 @@ export interface ObservationView {
 	changed: boolean;
 	resync: boolean;
 }
+/** The binding verifies both halves on the same receiver. */
+export interface ConfirmedWorkspace extends ObservationView {
+	readonly checkedAt: number;
+	snapshot: WorkspaceSnapshot | null;
+}
 export interface EffectView {
 	operation: string;
 	status: string;

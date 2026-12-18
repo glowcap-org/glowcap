@@ -84,6 +84,17 @@ unsafe extern "C" {
 	) -> c_int;
 	pub fn glowcap_host_set_session_limits(host: *mut GlowcapHost, options: *const GlowcapSessionLimitOptions)
 	-> c_int;
+	pub fn glowcap_host_observer_begin(bytes: *mut c_uchar, now: u64) -> u64;
+	pub fn glowcap_host_observer_finish(
+		bytes: *mut c_uchar,
+		ticket: u64,
+		available: u8,
+		changed: u8,
+		resync: u8,
+	) -> c_uint;
+	pub fn glowcap_host_observer_invalidate(bytes: *mut c_uchar);
+	pub fn glowcap_host_observer_close(bytes: *mut c_uchar);
+	pub fn glowcap_host_observer_state(bytes: *const c_uchar, now: u64, max_age: u64) -> c_uint;
 	pub fn glowcap_host_set_ingress_limits(
 		host: *mut GlowcapHost,
 		max_pending_turns: c_uint,

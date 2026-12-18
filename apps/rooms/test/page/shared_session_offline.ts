@@ -13,7 +13,7 @@ import { managedAccessText } from "../../lib/text/managed_access.ts";
 import { composerUseSessionDraft } from "../../lib/text/controls.ts";
 import { holdControl } from "./shared_session_access.ts";
 import { keepWorkspace } from "./shared_session_moves.ts";
-import { keptItself, markKept } from "./harness.ts";
+import { activeComposer, keptItself, markKept } from "./harness.ts";
 import { until, within } from "../support/wait.ts";
 
 /** A page's sockets to the relay, which a test can break. A device that loses
@@ -108,7 +108,7 @@ export async function proveSharedSessionOffline(
 	await context.setOffline(true);
 	wire.cut();
 	try {
-		await page.locator("#line").fill(line);
+		await activeComposer(page).fill(line);
 		await page.locator(".session-link-notice").getByText(sessionOffline, { exact: true }).waitFor({
 			timeout: 30_000,
 		}).catch(async () => fail(`a page did not say it was offline: view=${await page.locator("body").innerText()}`));
@@ -120,12 +120,19 @@ export async function proveSharedSessionOffline(
 		fail(`a page did not reconnect after the network returned: view=${await page.locator("body").innerText()}`)
 	);
 	if (!await keptItself(page)) fail("a page reloaded instead of reconnecting");
-	if (await page.inputValue("#line") !== line) fail("the draft did not survive the network loss");
-	await page.press("#line", "Enter");
+	const composer = activeComposer(page);
+	await composer.waitFor({ timeout: 30_000 }).catch(() => fail("the composer stayed unavailable after reconnect"));
+	if (await composer.inputValue() !== line) fail("the draft did not survive the network loss");
+	await composer.press("Enter");
 	const bubbles = page.locator(".bubble").filter({ hasText: line });
-	await bubbles.first().waitFor({ timeout: 30_000 }).catch(() =>
-		fail("a line sent after the network returned never landed")
-	);
+	await bubbles.first().waitFor({ timeout: 30_000 }).catch(async () => {
+		const state = await page.evaluate(() => ({
+			draftLength: document.querySelector<HTMLTextAreaElement>("#line")?.value.length,
+			sendDisabled: document.querySelector<HTMLButtonElement>("#sendBtn")?.disabled,
+			disconnected: document.querySelector(".session-link-notice") != null,
+		}));
+		fail(`a line sent after the network returned never landed: ${JSON.stringify(state)}`);
+	});
 	// Count only once the page has settled the line as sent and the other page
 	// shows it, so a second copy a resend would have made has been made by now.
 	await page.locator(".bubble:not(.sending):not(.unconfirmed):not(.failed)").filter({ hasText: line }).first()

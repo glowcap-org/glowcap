@@ -44,7 +44,7 @@ import { endpointPeer, type StageEvent, statesOnlyWhatHappened, str } from "../t
 import { fail } from "../support/fail.ts";
 import { takesPress } from "../support/takes_press.ts";
 import { joinAs } from "../support/join.ts";
-import { awaitBubble, openDmTo, say } from "../page/harness.ts";
+import { activeComposer, awaitBubble, openDmTo, say } from "../page/harness.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { until } from "../support/wait.ts";
@@ -438,7 +438,7 @@ try {
 	const beforeRoom = picture.messages.length;
 	// Typed a key at a time, the way a person writes it, so the line is
 	// preceded by a typing start the other member is shown.
-	const composer = tab1.locator("#line:not(:disabled):not([inert] *)");
+	const composer = activeComposer(tab1);
 	const fromSender = (from: number) => picture.messages.slice(from).filter((m) => m.from === peer1).map((m) => m.op);
 	const shownTyping = () =>
 		tab2.waitForFunction(

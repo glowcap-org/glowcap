@@ -314,6 +314,25 @@ the devcontainer includes. Each language README lists focused build steps.
 - Packagers and release operators:
   [Finding and publishing the C archives](PACKAGING.md).
 
+## Observing a view
+
+[Track one view](../docs/loam/access-observation.md#following-a-snapshot)
+with the Host archive. The same API works with a local object and one
+reached through a session. Your application drives the read and chooses
+the age budget. Use one observer per source.
+
+| Language | Create | Start and settle | Query and withdraw |
+| --- | --- | --- | --- |
+| Rust | `Observer::default()` | `begin`, `finish` with `ObservationEvidence` | `state`, `invalidate`, `close` |
+| TypeScript | `new Observer()` | `begin`, `finish` with boolean fields | `state`, `invalidate`, `close` |
+| Python | `Observer()` | `begin`, `finish` with keyword arguments | `state`, `invalidate`, `close` |
+| Racket | `make-observer` | `observer-begin!`, `observer-finish!` | `observer-state`, `observer-invalidate!`, `observer-close!` |
+
+The fields are `available`, `changed` and `resync`. Time and tickets are
+unsigned 64-bit integers, represented by `bigint` in TypeScript. C callers
+use zeroed storage of `GLOWCAP_OBSERVER_SIZE` bytes and the
+`glowcap_host_observer_*` functions in [the header](../include/glowcap_host.h).
+
 ## Loam resources
 
 Rust's optional `loam` feature provides a storage API through

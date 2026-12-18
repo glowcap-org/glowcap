@@ -163,6 +163,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 							if ask_directory {
 								directory_answered = Some(platform.monotonic_millis());
 							}
+							if changes.invalidated() {
+								continue;
+							}
 							signals.ready.send_replace(Some(Ok(())));
 							tokio::select! { biased;
 								_ = signals.stopping.changed() => return Ok(()),
@@ -249,24 +252,29 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 							if held.contains_key(&id) {
 								continue;
 							}
-							match session.signaling_route(&row).await {
+							let route = session.signaling_route(&row).await;
+							if changes.invalidated() || *signals.stopping.borrow() {
+								break;
+							}
+							match route {
 								Ok(route) => {
 									held.insert(id, (selection, route));
 								}
 								Err(failure) => session.state.writer.report("Signaling routes", &failure),
 							}
 						}
-						publish(
-							held.iter()
-								.map(|(id, (_, route))| (id.clone(), route.clone()))
-								.collect(),
-						);
 						Ok::<(), Error>(())
 					}
 					.await;
 					let failed = match followed {
 						Err(failure) => Some(failure),
+						Ok(()) if changes.invalidated() || *signals.stopping.borrow() => continue,
 						Ok(()) => {
+							publish(
+								held.iter()
+									.map(|(id, (_, route))| (id.clone(), route.clone()))
+									.collect(),
+							);
 							signals.ready.send_replace(Some(Ok(())));
 							tokio::select! { biased;
 								_ = signals.stopping.changed() => return Ok(()),

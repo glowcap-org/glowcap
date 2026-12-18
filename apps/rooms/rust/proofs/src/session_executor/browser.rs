@@ -1,6 +1,7 @@
 //! One inventory names complete scenarios, their groups, and their execution.
 //! The browser gives each scenario an independent deadline.
 use super::*;
+use membership_supervision::scenarios as membership;
 use std::{future::Future, pin::Pin};
 use wasm_bindgen::prelude::*;
 
@@ -23,7 +24,17 @@ const SCENARIOS: &[Scenario] = &[
 	scenario!(1, results::run),
 	scenario!(1, live_results::run),
 	scenario!(1, membership_results::run),
-	scenario!(1, membership_supervision::run),
+	scenario!(1, membership::installation_preserves_edits_and_retains_failed_cleanup),
+	scenario!(1, membership::standing_recovers_from_lost_updates_and_busy_seats),
+	scenario!(1, membership::standing_retains_stalled_receipts),
+	scenario!(1, membership::workspace_reconciles_memberships),
+	scenario!(1, membership::retry_joins_independently),
+	scenario!(1, membership::stalled_rooms_release_request_capacity),
+	scenario!(1, membership::revoking_the_child_retires_the_upstream_seat),
+	scenario!(1, membership::pending_admission_keeps_cleanup_custody),
+	scenario!(1, membership::uncertain_join_retries_after_delay_or_on_request),
+	scenario!(1, membership::uncertain_registration_retries_on_request),
+	scenario!(1, membership::refused_subscription_retries_with_a_new_receipt),
 	scenario!(1, invitation_results::run),
 	scenario!(1, publication_results::run),
 	scenario!(1, sharing_results::run),

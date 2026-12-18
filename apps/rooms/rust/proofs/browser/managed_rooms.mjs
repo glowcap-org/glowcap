@@ -799,6 +799,8 @@ export async function managedRooms({ location, moduleUrl = "/rooms_contract_proo
 		while (!report.sourceFailure) await new Promise((resolve) => reported = resolve);
 		if (report.ready !== 0) throw new Error("paused workspace startup reported readiness");
 		await lifecycle(root, "resume", (await root.inspect()).revision);
+		// Restoration wakes the same worker without another start or retry.
+		while (report.sourceFailure) await new Promise((resolve) => reported = resolve);
 		await app.stopRooms();
 	} catch (error) {
 		console.error("managed Rooms journey failed before cleanup:", error);

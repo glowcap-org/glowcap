@@ -118,23 +118,19 @@ function RoomCardBody(
 	const held = conv.grants.has("steward");
 	const roomAvailable = conv.membership === "joined";
 	const canModerate = (held && roomAvailable) || administeredBridge !== null;
-	const ownSeat = dir === null ? undefined : roster.get(dir.nick)?.seat;
+	// The roster can arrive before the workspace installs the seat that
+	// authorizes a form read. A new seat must discard the old form's secrets.
+	const ownSeat = canInteract && conv.seat != null && dir != null ? roster.get(dir.nick)?.seat : undefined;
 	const bridgeOrigin = bridgedOrigin(dir ?? undefined, conv.publicationId);
 	const publication = roomPublication(dir ?? undefined, conv.publicationId);
 	const authoritySource = conv.publicationId === undefined ? "local" : publication?.kind ?? "unknown";
 	const tabs: TabFace<RoomPane>[] = [
 		ABOUT_TAB,
-		...(canInteract && ownSeat !== undefined ? [bridgeTab(conv.bridge?.badge ?? roomBridgeDefault)] : []),
+		...(ownSeat !== undefined ? [bridgeTab(conv.bridge?.badge ?? roomBridgeDefault)] : []),
 		...(canInteract ? [CAPABILITIES_TAB] : []),
 		...(canInteract && canModerate ? [MODERATION_TAB] : []),
 	];
-	const [chosen, setChosen] = useState<RoomPane>(
-		initialPane === "bridge" && ownSeat !== undefined
-			? "bridge"
-			: initialPane === "capabilities" && canInteract
-			? "capabilities"
-			: "about",
-	);
+	const [chosen, setChosen] = useState<RoomPane>(initialPane);
 	const pane = !canInteract
 		? "about"
 		: chosen === "moderation" && !canModerate
@@ -200,6 +196,7 @@ function RoomCardBody(
 					aria-labelledby="convcardBridgeTab"
 				>
 					<BridgeIdentityForm
+						key={conv.seat?.key}
 						conv={conv}
 						connected={roomAvailable}
 						stateKey={`${ownSeat.state}\u0000${ownSeat.nick}`}

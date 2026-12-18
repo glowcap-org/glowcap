@@ -16,7 +16,34 @@ import {
 	ResultExpired,
 	TerminalObservationError,
 } from "../../web/ui/session/managed/operation.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { FakeClock, fakeHandle } from "../support/managed_link.ts";
+import { confirmWorkspace } from "../../web/ui/session/managed/workspace_view.ts";
+import type { RoomsManagedObservation } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
+
+Deno.test("a burst of edits retries verification with backoff and a fresh access check", async () => {
+	const clock = new FakeClock();
+	const cursor = new Uint8Array(56);
+	const positions: (Uint8Array | null | undefined)[] = [];
+	const observation = fakeHandle<RoomsManagedObservation>({
+		confirmed: (position) => {
+			positions.push(position);
+			return Promise.resolve(positions.length < 3 ? null : { cursor, snapshot: snapshot() });
+		},
+	});
+	const pending = confirmWorkspace(observation, clock, new AbortController().signal, cursor);
+	await settle();
+	assertEquals(positions, [cursor]);
+	clock.advance(25);
+	await settle();
+	assertEquals(positions, [cursor, undefined]);
+	clock.advance(49);
+	await settle();
+	assertEquals(positions.length, 2);
+	clock.advance(1);
+	assertEquals((await pending).checkedAt, 75);
+	assertEquals(positions, [cursor, undefined, undefined]);
+	assertEquals(clock.waiting, 0);
+});
 
 Deno.test("paused unknown execution resumes before reading its unavailable result", async () => {
 	let reads = 0;
@@ -66,7 +93,7 @@ Deno.test("startup releases terminal diagnostics and retains interrupted or refu
 			Promise.resolve({
 				submit: () =>
 					Promise.resolve({
-						poll: () => Promise.resolve(view),
+						confirmed: () => Promise.resolve({ ...view, snapshot: null }),
 						receive: () => parked.promise,
 						cancel: () => {
 							parked.resolve(view);
@@ -132,7 +159,7 @@ for (const expiredDuringResult of [false, true]) {
 				Promise.resolve({
 					submit: () =>
 						Promise.resolve({
-							poll: () => Promise.resolve(view),
+							confirmed: () => Promise.resolve({ ...view, snapshot: null }),
 							receive: () => parked.promise,
 							cancel: () => {
 								parked.resolve(view);

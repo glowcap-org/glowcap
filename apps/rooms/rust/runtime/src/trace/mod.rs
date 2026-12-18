@@ -156,6 +156,11 @@ impl<T: Transport> Trace<T> {
 						break;
 					}
 					if let Some((selected, scope, swiss, label)) = selected {
+						// Retiring the old socket awaited I/O. Do not install a hook
+						// for a selection superseded while that close was in flight.
+						if changes.invalidated() || *stopping.borrow() != 0 {
+							continue;
+						}
 						let publisher =
 							Publisher::start(physical.clone(), scope.clone(), swiss.clone(), Rc::new(|_| {}), {
 								let report = report.clone();
@@ -185,7 +190,9 @@ impl<T: Transport> Trace<T> {
 							break;
 						}
 					}
-				} else if let Some((_, _, _, label)) = selected {
+				} else if let Some((_, _, _, label)) = selected
+					&& !changes.invalidated()
+				{
 					let mut held = owned.held.borrow_mut();
 					if let Some(held) = held.as_mut()
 						&& held.label != label

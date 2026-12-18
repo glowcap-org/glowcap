@@ -10,19 +10,19 @@ import type {
 	RoomsManagedWorkspace,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
+import { confirmWorkspace } from "./workspace_view.ts";
+import type { LinkClock } from "./link.ts";
 import { registerObservation } from "./observation_registration.ts";
 import { reportMoveFailure } from "./control_reach.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import type { ManagedRoomsSession } from "./session.ts";
-import { ACTIVE_VIEW, type ObservationView, permitted, type WorkspaceSnapshot } from "./model.ts";
+import { ACTIVE_VIEW, type ConfirmedWorkspace } from "./model.ts";
 
 /** Everything a new link answers before the page adopts it. */
 export interface DialedLink {
 	readonly workspace: RoomsManagedWorkspace;
 	readonly observation: RoomsManagedObservation;
-	readonly first: ObservationView;
-	/** The accepted workspace, or null while this access may not observe it. */
-	readonly snapshot: WorkspaceSnapshot | null;
+	readonly first: ConfirmedWorkspace;
 }
 
 /** Dial the saved access again in place of `stale`, read what the page needs
@@ -35,20 +35,18 @@ export interface DialedLink {
 export async function dialAgain(
 	application: RoomsManagedApplication,
 	stale: RoomsManagedWorkspace,
-	stopped: () => boolean,
+	clock: LinkClock,
+	signal: AbortSignal,
 	adopt: (dialed: DialedLink) => void,
 ): Promise<void> {
 	const workspace: RoomsManagedWorkspace = await application.relink(ACTIVE_VIEW, stale);
 	let observation: RoomsManagedObservation | null = null;
 	try {
-		if (stopped()) throw new LocalRefusal("session-closed");
+		if (signal.aborted) throw new LocalRefusal("session-closed");
 		observation = await registerObservation(workspace);
-		const first: ObservationView = await observation.poll();
-		const snapshot: WorkspaceSnapshot | null = permitted(first.source, "observeWorkspace")
-			? await workspace.snapshot()
-			: null;
-		if (stopped()) throw new LocalRefusal("session-closed");
-		adopt({ workspace, observation, first, snapshot });
+		const first = await confirmWorkspace(observation, clock, signal);
+		if (signal.aborted) throw new LocalRefusal("session-closed");
+		adopt({ workspace, observation, first });
 	} catch (error) {
 		observation?.free();
 		await workspace.retire().catch(() => {

@@ -47,11 +47,17 @@ export class Changes {
 	wait(count: number, signal?: AbortSignal): Promise<void> {
 		if (this.#stopped() || count !== this.#count || signal?.aborted) return Promise.resolve();
 		return new Promise<void>((resolve) => {
-			this.#waiters.add(resolve);
-			signal?.addEventListener("abort", () => {
-				this.#waiters.delete(resolve);
+			if (!signal) {
+				this.#waiters.add(resolve);
+				return;
+			}
+			const wake = () => {
+				this.#waiters.delete(wake);
+				signal.removeEventListener("abort", wake);
 				resolve();
-			}, { once: true });
+			};
+			this.#waiters.add(wake);
+			signal.addEventListener("abort", wake, { once: true });
 		});
 	}
 	/** Forget every listener and wait, once the session has closed. */

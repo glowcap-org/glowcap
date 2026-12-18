@@ -13,6 +13,7 @@
 const vat = @import("vat/mod.zig");
 const ocap_mod = @import("ocap.zig");
 
+pub const Observer = @import("observer.zig").Observer;
 pub const Vat = vat.Vat;
 pub const Port = vat.Port;
 pub const Turn = vat.Turn;

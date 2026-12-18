@@ -3,11 +3,11 @@
 use crate::Error;
 type Result<T> = core::result::Result<T, Error>;
 use super::{Membership, MembershipReceiver, MembershipReport, MembershipTarget, Memberships, Session, supervision};
-use glowcap::{Ref, loam};
+use glowcap::{ObservationState, Ref};
 use rooms_glowcap::client::{
 	Deadline, Tasks,
-	access::{Observation, ObservationRequest},
-	workspace::Workspace,
+	access::ObservationRequest,
+	workspace::{Workspace, WorkspaceFollower},
 };
 use std::rc::Weak;
 mod discovery;
@@ -79,10 +79,10 @@ impl<P: Tasks> WorkspaceActivity<P> {
 		self.0.close().await
 	}
 }
-impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
+impl<P: Tasks + Deadline + crate::clock::Clock + Clone + 'static> Session<P> {
 	/// Observe the supplied held use endpoint. Rows still restore and execute
 	/// only through their saved initiating sources, never this observer or root.
-	/// One fixed observation/cursor and one bounded temporary snapshot serve the
+	/// One fixed observation/cursor and one bounded verified snapshot serve the
 	/// whole workspace. The session admits at most one such owner at a time.
 	pub fn supervise_workspace<E: crate::entropy::Entropy + 'static>(
 		&self,
@@ -134,7 +134,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					discover: kinds.discovery,
 					discovery: discovery::Discoveries::default(),
 					watch: Watch::Idle,
-					pending_receive: super::changes::Receive::default(),
 					refresh,
 					refreshed: 0,
 					recovery_delay: 200,
@@ -182,169 +181,165 @@ struct Worker<P: Tasks + Deadline + Clone + 'static, E, F, R> {
 	discovery: discovery::Discoveries<P>,
 	discover: bool,
 	watch: Watch<P>,
-	pending_receive: super::changes::Receive,
 	refresh: std::rc::Rc<Refresh>,
 	refreshed: u64,
 	recovery_delay: u64,
 }
-/// Where the worker is in establishing its workspace observation. `run` walks
-/// the phases forward. `changed` reads only a polled observation, and
-/// `cleanup` cancels whichever phase was reached.
-enum Watch<P: Tasks + Deadline + Clone + 'static> {
+/// Keep the exact request until registration succeeds, even if shutdown
+/// interrupts admission. The driver then owns the receive and cancellation.
+enum Watch<P: Deadline + 'static> {
 	Idle,
 	Requested(Box<ObservationRequest>),
-	Observing(Observation<P>),
-	Polled {
-		observation: Observation<P>,
-		cursor: loam::ObservationCursor,
-	},
+	Active(Box<WorkspaceFollower<P>>),
 }
-impl<P: Tasks + Deadline + Clone + 'static> Watch<P> {
-	/// Record the cursor a poll or change delivered. A phase without an
-	/// observation has no cursor to move.
-	fn polled(&mut self, cursor: loam::ObservationCursor) {
-		*self = match std::mem::replace(self, Self::Idle) {
-			Self::Observing(observation) | Self::Polled { observation, .. } => Self::Polled { observation, cursor },
-			other => other,
-		};
-	}
-}
+
+const MAX_AGE_MS: u64 = 30_000;
 impl<P, E, F, R> Worker<P, E, F, R>
 where
-	P: Tasks + Deadline + Clone + 'static,
+	P: Tasks + Deadline + crate::clock::Clock + Clone + 'static,
 	E: crate::entropy::Entropy,
 	F: FnMut(&MembershipTarget) -> MembershipReceiver,
 	R: FnMut(Result<&MembershipReport>),
 {
+	async fn register(&mut self) -> Result<()> {
+		if let Watch::Requested(request) = &self.watch {
+			let source = self.workspace.clone().snapshots(request).await?;
+			self.watch = Watch::Active(Box::new(source.follow()));
+		}
+		Ok(())
+	}
+	async fn start(&mut self) -> Result<()> {
+		if matches!(self.watch, Watch::Idle) {
+			let sequence = self.workspace.mutation_sequence().await?;
+			let mut identity = [0; 16];
+			self.entropy
+				.fill(&mut identity)
+				.map_err(|error| Error::platform_message(error.to_string()))?;
+			self.watch = Watch::Requested(Box::new(ObservationRequest::new_live(sequence, identity)?));
+		}
+		self.register().await
+	}
 	async fn run(&mut self) {
-		loop {
-			let observed = match &self.watch {
-				Watch::Idle => None,
-				Watch::Requested(request) => Some(self.workspace.observe(request).await),
-				Watch::Observing(_) | Watch::Polled { .. } => break,
-			};
-			match observed {
-				None => match self.workspace.mutation_sequence().await {
-					Ok(sequence) => {
-						let mut identity = [0; 16];
-						if let Err(failure) = self.entropy.fill(&mut identity) {
-							self.fail(Error::platform_message(failure.to_string()));
-							self.retry().await;
-							continue;
-						}
-						match ObservationRequest::new_live(sequence, identity) {
-							Ok(request) => self.watch = Watch::Requested(Box::new(request)),
-							Err(failure) => {
-								self.fail(Error::from(failure));
-								self.retry().await;
-							}
-						}
-					}
-					Err(failure) => {
-						self.fail(Error::from(failure));
+		while let Err(failure) = self.start().await {
+			self.fail(failure);
+			self.retry().await;
+		}
+		let mut retry_ms = 25;
+		while let Watch::Active(observer) = &mut self.watch {
+			// A successful reconciliation covers only the previous sample.
+			self.signals.ready.send_if_modified(|ready| {
+				if matches!(ready, Some(Ok(()))) {
+					*ready = None;
+					return true;
+				}
+				false
+			});
+			let started = self.platform.monotonic_millis();
+			let snapshot = match observer.refresh().await {
+				Ok(Some(snapshot)) if observer.state(MAX_AGE_MS) == ObservationState::Current => snapshot,
+				Ok(_) => {
+					// Pace competing reads on the executor clock. No request
+					// is in flight, and shutdown can interrupt this sleep.
+					let next = self.platform.now() + std::time::Duration::from_millis(retry_ms);
+					self.platform.sleep_until(next).await;
+					retry_ms = (retry_ms * 2).min(1_000);
+					continue;
+				}
+				Err(failure) => {
+					let denied = observer.state(MAX_AGE_MS) == ObservationState::Unavailable;
+					self.fail(Error::from(failure));
+					if denied {
+						self.changed(false).await;
+					} else {
 						self.retry().await;
 					}
+					continue;
+				}
+			};
+			retry_ms = 25;
+			// A person's retry starts before the sample, so the report shows
+			// that membership under way while reconciliation waits on its
+			// outcome.
+			let mut retried = false;
+			for id in self.refresh.retries.take() {
+				retried |= self.memberships.retry(&id);
+			}
+			// Report known losses before waiting on restoration. Otherwise an
+			// unavailable directory can hide a sibling's connection failure.
+			let mut status = MembershipReport::default();
+			self.discovery.append_status(&mut status);
+			self.memberships.append_status(&mut status);
+			if retried || !status.failures.is_empty() {
+				(self.report)(Ok(&status));
+			}
+			let recovery_generation = self.refresh.recovery_generation.get();
+			let generation = self.refresh.generation.get();
+			if self.discover && generation != self.refreshed {
+				// Join every previous callback and exact UNWATCH before creating
+				// replacement observers. Their WATCH snapshots cover the gap;
+				// old queued notifications cannot overwrite the new snapshot.
+				if let Err(failure) = self.discovery.close().await {
+					self.fail(failure);
+					self.retry().await;
+					continue;
+				}
+				self.refreshed = generation;
+			}
+			// A workspace change can retire a row while its effect is
+			// pending. Interrupt only this reconciliation observer; the
+			// registry retains every inserted worker and exact request.
+			let Some(state) = self.session.upgrade() else {
+				self.fail(Error::closed("Workspace session owner has closed"));
+				return;
+			};
+			let session = Session { state };
+			if observer.state(MAX_AGE_MS) != ObservationState::Current {
+				continue;
+			}
+			let remaining = MAX_AGE_MS.saturating_sub(self.platform.monotonic_millis().saturating_sub(started));
+			let outcome = tokio::select! {
+				biased;
+				_ = self.refresh.wake.notified() => None,
+				_ = self.platform.within(remaining, std::future::pending::<()>()) => None,
+				change = observer.wait_for_change() => {
+					if let Err(error) = change {
+						self.fail(Error::from(error));
+						self.retry().await;
+					}
+					None
 				},
-				Some(Ok(observation)) => {
-					self.watch = Watch::Observing(observation);
-					break;
-				}
-				Some(Err(failure)) => {
-					self.fail(Error::from(failure));
-					self.retry().await;
-				}
+				report = async {
+					let mut report = if self.discover { self.discovery.reconcile(&session, &snapshot.intent, &mut self.receive).await }
+					else { MembershipReport::default() };
+					let members = self.memberships.reconcile(&session, &snapshot.intent, &self.locator, &mut self.entropy, &mut self.receive).await;
+					report.ready += members.ready;
+					report.failures.extend(members.failures);
+					report
+				} => Some(report),
+			};
+			let Some(report) = outcome else { continue };
+			// A single poll of reconciliation can itself cross the deadline.
+			// Do not publish readiness until the source confirms the view again.
+			let Watch::Active(current) = &self.watch else { return };
+			if current.state(MAX_AGE_MS) != ObservationState::Current {
+				continue;
 			}
-		}
-		while let Watch::Observing(observation) = &self.watch {
-			match observation.poll(None).await {
-				Ok(state) => self.watch.polled(*state.view().cursor),
-				Err(failure) => {
-					self.fail(Error::from(failure));
-					self.retry().await;
-				}
+			self.signals.ready.send_replace(Some(match report.failures.first() {
+				Some((_, failure)) => Err(failure.clone()),
+				None => Ok(()),
+			}));
+			(self.report)(Ok(&report));
+			// A standing refusal holds no timer: an explicit retry or a
+			// changed row wakes this loop itself.
+			let settled = report
+				.failures
+				.iter()
+				.all(|(_, failure)| super::coordination::stands(failure));
+			if settled && recovery_generation == self.refresh.recovery_generation.get() {
+				self.refresh.recovering.set(false);
+				self.recovery_delay = 200;
 			}
-		}
-		loop {
-			match self.workspace.snapshot().await {
-				Ok(snapshot) => {
-					// A person's retry starts before the sample, so the report shows
-					// that membership under way while reconciliation waits on its
-					// outcome.
-					let mut retried = false;
-					for id in self.refresh.retries.take() {
-						retried |= self.memberships.retry(&id);
-					}
-					// Report known losses before waiting on restoration. Otherwise an
-					// unavailable directory can hide a sibling's connection failure.
-					let mut status = MembershipReport::default();
-					self.discovery.append_status(&mut status);
-					self.memberships.append_status(&mut status);
-					if retried || !status.failures.is_empty() {
-						(self.report)(Ok(&status));
-					}
-					let recovery_generation = self.refresh.recovery_generation.get();
-					let generation = self.refresh.generation.get();
-					if self.discover && generation != self.refreshed {
-						// Join every previous callback and exact UNWATCH before creating
-						// replacement observers. Their WATCH snapshots cover the gap;
-						// old queued notifications cannot overwrite the new snapshot.
-						if let Err(failure) = self.discovery.close().await {
-							self.fail(failure);
-							self.retry().await;
-							continue;
-						}
-						self.refreshed = generation;
-					}
-					// A workspace change can retire a row while its effect is
-					// pending. Interrupt only this reconciliation observer; the
-					// registry retains every inserted worker and exact request.
-					let Watch::Polled { observation, cursor } = &self.watch else {
-						return;
-					};
-					let Some(state) = self.session.upgrade() else {
-						self.fail(Error::closed("Workspace session owner has closed"));
-						return;
-					};
-					let session = Session { state };
-					let outcome = tokio::select! {
-						biased;
-						_ = self.refresh.wake.notified() => None,
-						change = self.pending_receive.next(observation, cursor) => {
-							match change {
-								Ok(state) => self.watch.polled(*state.view().cursor),
-								Err(failure) => { self.fail(Error::from(failure)); self.retry().await; }
-							}
-							None
-						},
-						report = async {
-							let mut report = if self.discover { self.discovery.reconcile(&session, &snapshot.intent, &mut self.receive).await }
-							else { MembershipReport::default() };
-							let members = self.memberships.reconcile(&session, &snapshot.intent, &self.locator, &mut self.entropy, &mut self.receive).await;
-							report.ready += members.ready;
-							report.failures.extend(members.failures);
-							report
-						} => Some(report),
-					};
-					let Some(report) = outcome else { continue };
-					self.signals.ready.send_replace(Some(match report.failures.first() {
-						Some((_, failure)) => Err(failure.clone()),
-						None => Ok(()),
-					}));
-					(self.report)(Ok(&report));
-					// A standing refusal holds no timer: an explicit retry or a
-					// changed row wakes this loop itself.
-					let settled = report
-						.failures
-						.iter()
-						.all(|(_, failure)| super::coordination::stands(failure));
-					if settled && recovery_generation == self.refresh.recovery_generation.get() {
-						self.refresh.recovering.set(false);
-						self.recovery_delay = 200;
-					}
-				}
-				Err(failure) => self.fail(Error::from(failure)),
-			}
-			self.changed().await;
+			self.changed(true).await;
 		}
 	}
 	fn fail(&mut self, failure: crate::Error) {
@@ -357,8 +352,8 @@ where
 			self.discovery.retry_failed();
 		}
 	}
-	async fn changed(&mut self) {
-		let Watch::Polled { observation, cursor } = &self.watch else {
+	async fn changed(&mut self, allow_recovery: bool) {
+		let Watch::Active(observer) = &mut self.watch else {
 			return;
 		};
 		let result = tokio::select! {
@@ -368,18 +363,15 @@ where
 				if result.is_ok() { self.memberships.retry_failed(); self.discovery.retry_failed(); }
 				return;
 			},
-			_ = self.platform.within(self.recovery_delay, std::future::pending::<()>()), if self.refresh.recovering.get() => {
+			_ = self.platform.within(self.recovery_delay, std::future::pending::<()>()), if allow_recovery && self.refresh.recovering.get() => {
 				self.recovery_delay = (self.recovery_delay * 2).min(5_000);
 				return;
 			},
-			result = self.pending_receive.next(observation, cursor) => result,
+			result = observer.wait_for_change() => result,
 		};
-		match result {
-			Ok(state) => self.watch.polled(*state.view().cursor),
-			Err(failure) => {
-				self.fail(Error::from(failure));
-				self.retry().await;
-			}
+		if let Err(error) = result {
+			self.fail(Error::from(error));
+			self.retry().await;
 		}
 	}
 	async fn cleanup(&mut self) -> Result<()> {
@@ -390,13 +382,9 @@ where
 			Err(error) => Err(crate::cleanup::failed(error, discovery)),
 		};
 		let observation = async {
-			if let Watch::Requested(request) = &self.watch {
-				let observation = self.workspace.observe(request).await.map_err(Error::from)?;
-				self.watch = Watch::Observing(observation);
-			}
-			if let Watch::Observing(observation) | Watch::Polled { observation, .. } = &self.watch {
-				observation.cancel().await.map_err(Error::from)?;
-				self.pending_receive.drain().await;
+			self.register().await?;
+			if let Watch::Active(observer) = &mut self.watch {
+				observer.cancel().await?;
 				self.watch = Watch::Idle;
 			}
 			Ok(())

@@ -69,6 +69,7 @@ const State = struct {
                 try observation.deinit();
                 self.observation = null;
                 self.waiting = true;
+                self.call.preparation.?.concurrent_read = "poll";
                 return .waiting;
             }
             self.result = result;

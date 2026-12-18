@@ -195,7 +195,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		kinds: super::MembershipKinds,
 		receive: impl FnMut(&super::MembershipTarget) -> super::MembershipReceiver + 'static,
 		report: impl FnMut(core::result::Result<&super::MembershipReport, crate::Error>) + 'static,
-	) -> core::result::Result<&super::WorkspaceActivity<P>, crate::Error> {
+	) -> core::result::Result<&super::WorkspaceActivity<P>, crate::Error>
+	where
+		P: crate::clock::Clock,
+	{
 		if self.activity.is_some() {
 			return Err(crate::Error::busy("Workspace realization is already owned"));
 		}

@@ -163,6 +163,14 @@ fn disclose(owner: *h.Attachment, op: *calls.Operation, index: usize) Flow {
     return .fall_through;
 }
 
+fn allowsConcurrentRead(op: *const calls.Operation, verb: []const u8) bool {
+    if (op.phase != .waiting) return false;
+    const call = op.call orelse return false;
+    const working = call.preparation orelse return false;
+    const allowed = working.concurrent_read orelse return false;
+    return std.mem.eql(u8, allowed, verb);
+}
+
 /// Prepare a waiting operation and send its invocation through the owning
 /// ingress once no earlier operation on the same entry still holds it.
 fn schedule(owner: *h.Attachment, op: *calls.Operation, index: usize) !void {
@@ -170,7 +178,8 @@ fn schedule(owner: *h.Attachment, op: *calls.Operation, index: usize) !void {
         // Forwarded calls hold immutable intent/result custody, not the
         // source's preparation or storage lease. Waiting on their target
         // cannot exclude that target's own invocation of this entry.
-        if (other.phase != .free and other.phase != .forwarded and other.entry == op.entry and other.sequence < op.sequence) return;
+        if (other.phase == .free or other.phase == .forwarded or other.entry != op.entry or other.sequence >= op.sequence) continue;
+        if (!allowsConcurrentRead(other, op.verb)) return;
     }
     const ready = prepareCurrent(owner, op, index) catch |err| {
         op.failure = err;

@@ -184,6 +184,18 @@ export const TRACE_DIGEST_BYTES = 16;
 export const DESIGNATOR_SCHEME_ADDRESS = 0;
 /** A `GlowcapTransportProfile.designator_scheme` value: whether a transport's locator designator is a dialable address or a peer key. Mirrors `GLOWCAP_DESIGNATOR_SCHEME_KEY`. */
 export const DESIGNATOR_SCHEME_KEY = 1;
+/** Observer storage size in bytes and freshness states from the Host archive. Mirrors `GLOWCAP_OBSERVER_SIZE`. */
+export const OBSERVER_SIZE = 24;
+/** Observer storage size in bytes and freshness states from the Host archive. Mirrors `GLOWCAP_OBSERVER_WAITING`. */
+export const OBSERVER_WAITING = 0;
+/** Observer storage size in bytes and freshness states from the Host archive. Mirrors `GLOWCAP_OBSERVER_CURRENT`. */
+export const OBSERVER_CURRENT = 1;
+/** Observer storage size in bytes and freshness states from the Host archive. Mirrors `GLOWCAP_OBSERVER_STALE`. */
+export const OBSERVER_STALE = 2;
+/** Observer storage size in bytes and freshness states from the Host archive. Mirrors `GLOWCAP_OBSERVER_UNAVAILABLE`. */
+export const OBSERVER_UNAVAILABLE = 3;
+/** Observer storage size in bytes and freshness states from the Host archive. Mirrors `GLOWCAP_OBSERVER_CLOSED`. */
+export const OBSERVER_CLOSED = 4;
 /** A host outbound buffer capacity, or a durable swiss-number entropy or length, in bytes (libglowcap_host). Mirrors `GLOWCAP_HOST_OUTBOUND_PREFIX_CAP`. */
 export const HOST_OUTBOUND_PREFIX_CAP = 32;
 /** A host outbound buffer capacity, or a durable swiss-number entropy or length, in bytes (libglowcap_host). Mirrors `GLOWCAP_HOST_DURABLE_ENTROPY_LEN`. */
@@ -447,7 +459,7 @@ export const ABORT_DOMAIN_FOREIGN = 2;
 /** The C contract fingerprint of `libglowcap_ocapn`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const OCAPN_ARCHIVE_FINGERPRINT = 14772782998875676485n;
 /** The C contract fingerprint of `libglowcap_host`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const HOST_ARCHIVE_FINGERPRINT = 3085951158061820727n;
+export const HOST_ARCHIVE_FINGERPRINT = 6287342248514547235n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const DRIVER_ARCHIVE_FINGERPRINT = 15627938340304158807n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */

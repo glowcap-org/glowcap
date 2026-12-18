@@ -14,6 +14,7 @@ import {
 	GlowcapError,
 	HANDSHAKE_TIMEOUT_MS,
 	Host,
+	Observer,
 	Ref,
 	type Runtime,
 	Session,
@@ -23,6 +24,26 @@ import { refFromId } from "../../runtime/value.ts";
 import { assert, counterBehavior, ok, within } from "./support.ts";
 
 export async function run(managed: Runtime): Promise<void> {
+	{
+		const view = new Observer();
+		const ticket = view.begin(7n);
+		for (const invalid of [-1n, 1n << 64n]) {
+			try {
+				view.begin(invalid);
+				throw new Error("invalid observation time was admitted");
+			} catch (error) {
+				if (!(error instanceof RangeError)) throw error;
+			}
+		}
+		const evidence = { available: true, changed: false, resync: false };
+		assert(ticket != null && view.finish(ticket, evidence) === "current", "confirmed observer");
+		assert(view.state(12n, 5n) === "stale", "expired observer");
+		const late = view.begin(13n);
+		view.invalidate();
+		assert(late != null && view.finish(late, evidence) === "stale", "invalidated observer");
+		view.close();
+		assert(view.begin(14n) == null, "closed observer");
+	}
 	{
 		await using host = new Host();
 		const counter = host.spawn(counterBehavior(0n));

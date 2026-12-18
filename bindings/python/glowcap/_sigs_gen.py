@@ -85,6 +85,7 @@ def driver_sigs(
     """``libglowcap_host`` signatures, in the inventory's order."""
     P = ctypes.c_void_p
     size = ctypes.c_size_t
+    u8 = ctypes.c_uint8
     u32 = ctypes.c_uint32
     u64 = ctypes.c_uint64
     i32 = ctypes.c_int32
@@ -106,6 +107,11 @@ def driver_sigs(
         "glowcap_host_set_advertised_locator": ([P, ctypes.POINTER(_LocatorView)], i32),
         "glowcap_host_remove_advertised_locator": ([P, P, size], i32),
         "glowcap_host_set_session_limits": ([P, ctypes.POINTER(_SessionLimitOptions)], i32),
+        "glowcap_host_observer_begin": ([P, u64], u64),
+        "glowcap_host_observer_finish": ([P, u64, u8, u8, u8], u32),
+        "glowcap_host_observer_invalidate": ([P], None),
+        "glowcap_host_observer_close": ([P], None),
+        "glowcap_host_observer_state": ([P, u64, u64], u32),
         "glowcap_host_set_ingress_limits": ([P, u32, u32, u32], i32),
         "glowcap_host_session_open_dialed_locator": ([P, ctypes.POINTER(_LocatorView), ctypes.POINTER(P)], i32),
         "glowcap_host_session_open_pending_dial": ([P, u64, size, ctypes.POINTER(P)], i32),

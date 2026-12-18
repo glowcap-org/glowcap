@@ -579,6 +579,7 @@ comptime {
         _ = @import("actors/vat_footprint_budget_test.zig");
         _ = @import("actors/ocap_test.zig");
         _ = @import("actors/host_test.zig");
+        _ = @import("actors/observer_test.zig");
         _ = @import("actors/resolver_vow_test.zig");
     }
     if (wanted(.c_abi)) {

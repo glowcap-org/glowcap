@@ -86,11 +86,15 @@ export async function fillSettled(tab: Page, selector: string, value: string): P
 	fail(`filling ${selector} with ${JSON.stringify(value)} did not take; the field kept what it had`);
 }
 
+/** During a layout change or reconnection the field may still be inert.
+ * Playwright can deliver a key elsewhere or fill without an input event. */
+export function activeComposer(tab: Page): Locator {
+	return tab.locator("#line:not(:disabled):not([inert] *)");
+}
+
 /** Type `text` into the composer and send it. */
 export async function say(tab: Page, text: string): Promise<void> {
-	// Resizing can leave the conversation inert until its layout commits.
-	// Playwright fill reports success there without delivering an input event.
-	const composer = tab.locator("#line:not(:disabled):not([inert] *)");
+	const composer = activeComposer(tab);
 	await composer.fill(text);
 	await composer.press("Enter");
 }

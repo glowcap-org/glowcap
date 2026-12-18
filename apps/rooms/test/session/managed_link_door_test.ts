@@ -6,10 +6,10 @@
 import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle, until, within } from "../support/wait.ts";
-import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
-import { closed, FakeClock, linkedWorkspace, relinking } from "../support/managed_link.ts";
+import { deferred, parkedReceive, snapshot, viewer } from "../support/managed_viewer.ts";
+import { closed, FakeClock, linkedWorkspace, relinking, update } from "../support/managed_link.ts";
 import { browserFailure } from "../support/browser_failure.ts";
-import { connectionLost } from "../../lib/text/failure.ts";
+import { connectionLost, LocalRefusal } from "../../lib/text/failure.ts";
 const { ManagedHistory } = await import("../../web/ui/session/managed/history.ts");
 const { managedOperations } = await import("../../web/ui/session/managed/operations.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
@@ -223,5 +223,153 @@ Deno.test("an operations pane that failed while the link was gone shows its cont
 	await until(() => page.projection.get().listeners != null, "the pane to read again over the new link");
 	assertEquals(page.projection.get().listeners, [{ id: 1 }]);
 	first.lose();
+	await session.close();
+});
+
+for (const outcome of ["registered", "replaced", "cancelled"] as const) {
+	Deno.test(`managed directory readiness retains its original choice: ${outcome}`, async () => {
+		const current = snapshot();
+		const original = {
+			id: "directory",
+			access: "access",
+			source: "source",
+			home: true,
+			nick: "ada",
+			nickAllocation: "exact" as const,
+			standing: null,
+		};
+		current.intent.directories.push(original);
+		const link = linkedWorkspace("directory", [], {
+			snapshot: () => Promise.resolve(structuredClone(current)),
+		});
+		const session = viewer(link.workspace);
+		await session.readNow();
+		assertEquals(session.freshness, "waiting");
+		await session.start();
+		const abort = new AbortController();
+		let settled = false;
+		const ready = session.directoryRegistered(original, abort.signal).finally(() => settled = true);
+		const result = Promise.allSettled([ready]);
+		await Promise.resolve();
+		assertEquals(settled, false, "directory custody alone supplies no registered name");
+		if (outcome === "cancelled") abort.abort();
+		else {
+			current.intent.directories[0] = outcome === "registered"
+				? { ...original, name: "registration", assignedNick: "ada" }
+				: { ...original, source: "replacement" };
+			current.revision = "2";
+			await session.readNow();
+			assertEquals(session.freshness, "stale");
+			assertEquals(settled, false);
+			link.changed();
+		}
+		assertEquals(
+			(await within(result, "the directory readiness result"))[0].status,
+			outcome === "replaced" ? "rejected" : "fulfilled",
+		);
+		await session.close();
+	});
+}
+
+Deno.test("a renewal denial wins over a command read on the same link", async () => {
+	const clock = new FakeClock();
+	const latest = snapshot();
+	const first = linkedWorkspace("first", [], { snapshot: () => Promise.resolve(structuredClone(latest)) });
+	const session = viewer(first.workspace, undefined, {}, true, clock);
+	await session.start();
+	clock.advance(30_000);
+	const poll = deferred<typeof update>();
+	first.polling(() => poll.promise);
+	const abort = new AbortController();
+	const pending = session.whenReady(() => true, "registration-unfinished", abort.signal);
+	latest.revision = "2";
+	await session.readNow();
+	assertEquals(session.current?.revision, "2");
+	poll.resolve({ ...update, source: { status: "paused" } });
+	await until(() => session.freshness === "unavailable", "the denied poll to withdraw the workspace");
+	assertEquals(session.current, null);
+	abort.abort();
+	await pending;
+	await session.close();
+});
+
+Deno.test("closing a receiver interrupts a raced read without advancing the clock", async () => {
+	const clock = new FakeClock();
+	const observation = {
+		confirmed: () => Promise.resolve(null),
+		cancel: () => Promise.resolve(),
+		free() {},
+	};
+	const session = viewer(
+		{
+			prepareObservation: () => Promise.resolve({ submit: () => Promise.resolve(observation), free() {} }),
+		},
+		undefined,
+		{},
+		true,
+		clock,
+	);
+	const starting = Promise.allSettled([session.start()]);
+	await until(() => clock.waiting === 1, "the first retry timer");
+	await session.close();
+	const [result] = await within(starting, "the interrupted registration");
+	assert(result.status === "rejected" && LocalRefusal.is(result.reason, "session-closed"), "the viewer closed");
+	assertEquals(clock.waiting, 0);
+});
+
+Deno.test("a quiet probe alone withdraws revoked access", async () => {
+	const clock = new FakeClock();
+	const first = linkedWorkspace("first", []);
+	const session = viewer(first.workspace, undefined, {}, false, clock);
+	await session.start();
+	first.polling(() => Promise.resolve({ ...update, source: { status: "revoked" } }));
+	session.link?.wake();
+	await until(() => session.access.status === "revoked", "the probe to report revocation");
+	assertEquals(session.current, null);
+	assertEquals(session.freshness, "unavailable");
+	await session.close();
+});
+
+Deno.test("a pause preserves a failed receiver's retry and fences its pending read", async () => {
+	const active: typeof update = {
+		...update,
+		source: { status: "active", effective: { permissions: ["observeWorkspace"] } },
+	};
+	const first = { ...active, snapshot: snapshot() };
+	const late = deferred<typeof first>();
+	const parked = parkedReceive(active);
+	let reads = 0;
+	let receives = 0;
+	const observation = {
+		confirmed: () => ++reads === 2 ? late.promise : Promise.resolve(first),
+		receive: () => ++receives === 1 ? Promise.reject(new Error("receive failed")) : parked.promise,
+		poll: () => Promise.resolve({ ...active, source: { status: "paused" } }),
+		cancel: parked.cancel,
+		free() {},
+	};
+	const session = viewer(
+		{ prepareObservation: () => Promise.resolve({ submit: () => Promise.resolve(observation), free() {} }) },
+		undefined,
+		{},
+		false,
+		new FakeClock(),
+	);
+	await session.start();
+	await until(() => session.updatesFailure != null, "a failed receive");
+	session.link?.wake();
+	await until(() => session.access.status === "paused", "a pause reported by the probe");
+	assertEquals(session.current, null);
+	assertEquals(session.freshness, "unavailable");
+	assert(session.updatesFailure != null, "the receiver still needs a retry");
+	const pause = session.access;
+	session.retryUpdates();
+	await until(() => reads === 2, "the retry to read again");
+	session.link?.wake();
+	await until(() => session.access !== pause, "the second withdrawal");
+	late.resolve(first);
+	await until(() => receives === 2, "the receiver to resume after confirmation");
+	assertEquals(reads, 3);
+	assertEquals(session.freshness, "current");
+	assertEquals(session.updatesFailure, null);
 	await session.close();
 });

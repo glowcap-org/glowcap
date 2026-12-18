@@ -272,3 +272,26 @@ test "libglowcap_host: uncommon typed values and a nested capability cross the H
     try expectOk(cd.glowcap_host_ref_release(client, &nested, 1));
     try expectOk(cd.glowcap_host_ref_release(client, &target, 1));
 }
+
+test "Host observer uses exactly the caller's unaligned byte range" {
+    const size = cd.GLOWCAP_OBSERVER_SIZE;
+    var storage: [size + 2]u8 align(8) = @splat(0);
+    storage[0] = 0xa5;
+    storage[size + 1] = 0x5a;
+    const bytes: [*]u8 = storage[1..][0..size];
+    const expect = std.testing.expect;
+    try expect(cd.glowcap_host_observer_state(bytes, 0, 1) == cd.GLOWCAP_OBSERVER_WAITING);
+    const ticket = cd.glowcap_host_observer_begin(bytes, 10);
+    try expect(ticket != 0);
+    try expect(cd.glowcap_host_observer_finish(bytes, ticket, 1, 0, 0) == cd.GLOWCAP_OBSERVER_CURRENT);
+    try expect(cd.glowcap_host_observer_state(bytes, 11, 1) == cd.GLOWCAP_OBSERVER_STALE);
+    const late = cd.glowcap_host_observer_begin(bytes, 11);
+    cd.glowcap_host_observer_invalidate(bytes);
+    try expect(cd.glowcap_host_observer_finish(bytes, late, 1, 0, 0) == cd.GLOWCAP_OBSERVER_STALE);
+    const denied = cd.glowcap_host_observer_begin(bytes, 12);
+    try expect(cd.glowcap_host_observer_finish(bytes, denied, 2, 0, 0) == cd.GLOWCAP_OBSERVER_UNAVAILABLE);
+    cd.glowcap_host_observer_close(bytes);
+    try expect(cd.glowcap_host_observer_begin(bytes, 13) == 0);
+    try expect(cd.glowcap_host_observer_state(bytes, 13, 1) == cd.GLOWCAP_OBSERVER_CLOSED);
+    try expect(storage[0] == 0xa5 and storage[size + 1] == 0x5a);
+}

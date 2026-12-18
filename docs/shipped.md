@@ -250,6 +250,13 @@ transactions over SQLite, LMDB, or an in-memory engine.
 
 Loam supplies separate use and control capabilities, scoped policy, durable issuance with exact recovery, and paged
 management and observation. [Managed access coverage](loam/coverage.md) lists the tests for each API.
+
+The [actor observer](loam/access-observation.md#following-a-snapshot) tracks freshness in Zig and the Host
+bindings. Rooms follows workspaces locally and over CapTP.
+Membership and directory discovery use verified snapshots and wake when paused access returns.
+
+The Rooms page checks the same observation cursor around each update. It keeps stale display data
+during reconnect and clears it when access is withdrawn.
 [Known limitations](boundaries.md#managed-access) lists what remains.
 
 ## Actors and hosting

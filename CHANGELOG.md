@@ -13,6 +13,9 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- Zig, C, Rust, TypeScript, Python and Racket can [track the freshness of a view](docs/loam/access-observation.md#following-a-snapshot). Rebuild the Host archive with the bindings.
+- Rooms verifies workspace updates for the page, membership and discovery. Retry now works on a quiet workspace. The page clears withdrawn data and keeps pending join retries when access pauses.
+
 - TypeScript and Python can keep a far call's answer as a reference with `host.retain(promise)`. Racket uses `(host-retain-reference host vow)`. Awaiting the call leaves the reference usable.
 - Rust applications can call `glowcap::finish_thread_releases()` before the executor thread exits. A `WouldBlock` result means the thread still owns deferred releases. Let the outstanding borrow finish and retry on the same thread.
 - A Rooms message shown as **Not confirmed** keeps its words on its line and offers **Send again**. The room answers with the first message if it arrived, so sending again adds no second one while the room still holds it. The room's own copy of such a message now also clears **Not confirmed**.

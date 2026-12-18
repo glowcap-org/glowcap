@@ -9,6 +9,8 @@ use rooms_application::{
 	},
 	session::command::Request,
 };
+mod snapshots;
+pub use snapshots::{Sample, WorkspaceFollower, WorkspaceSnapshots};
 mod acquisition;
 mod activity;
 mod authority;

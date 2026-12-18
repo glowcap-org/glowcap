@@ -100,6 +100,7 @@ async def _typed_integer_array_sends_as_a_list() -> None:
 
 
 def main() -> int:
+    host_actors.observer()
     assert not _lifecycle_closed(LIFECYCLE_ACTIVE)
     assert _lifecycle_closed(LIFECYCLE_CLOSED)
     for decode in (_lifecycle_closed, _provenance_from_abi):

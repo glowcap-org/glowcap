@@ -130,6 +130,7 @@ from ._locator import (
     parse_locator,
     parse_sturdyref,
 )
+from ._observer import ObservationState, Observer
 from ._promise import RemotePromise
 from ._session import PartnerIdentity, SendRedeemingResult, Session, SessionProfile
 from ._trace import annotate_session, enable_trace
@@ -176,6 +177,8 @@ __all__ = [
     "PartnerIdentity",
     "RemotePromise",
     "Host",
+    "ObservationState",
+    "Observer",
     "PendingWork",
     "Caretaker",
     "Runtime",

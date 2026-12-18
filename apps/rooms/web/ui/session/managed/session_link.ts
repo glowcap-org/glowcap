@@ -3,12 +3,10 @@
 // replaces it, and the move of what the page keeps onto each new link, one move
 // at a time. A session this browser runs has no link to lose, so its port only
 // stamps calls with the first link.
-import { invariant } from "../../../../lib/invariant.ts";
 import { connectionLost, LocalRefusal } from "../../../../lib/text/failure.ts";
 import type { LocalRefusalKey } from "../../../../lib/text/local_refusals.ts";
 import type {
 	RoomsManagedApplication,
-	RoomsManagedObservation,
 	RoomsManagedWorkspace,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { LINK_WAIT_MS, type LinkClock, ManagedLink } from "./link.ts";
@@ -19,9 +17,9 @@ import { dialAgain, type DialedLink, type LinkOwners, resumeLink } from "./relin
 export interface LinkedSession {
 	/** The workspace handle of the current link. */
 	workspace(): RoomsManagedWorkspace;
-	/** The observation registered over the current link, once start has. */
-	observation(): RoomsManagedObservation | null;
-	stopped(): boolean;
+	/** Check the current receiver, sharing any readiness poll. */
+	probe(): Promise<unknown>;
+	lifetime(): AbortSignal;
 	changed(): void;
 	/** Put `dialed`'s handles in place, making the link live with `live` in the
 	 * same turn. A throw comes before anything is replaced. */
@@ -57,8 +55,8 @@ export class SessionLink {
 		this.#session = session;
 		this.#owners = owners;
 		this.link = local ? null : new ManagedLink({
-			dial: (live) => this.#dial(live),
-			probe: () => this.#probe(),
+			dial: (live) => this.#dial(live, clock),
+			probe: () => session.probe(),
 			changed: () => session.changed(),
 		}, clock);
 		this.port = linkPort({
@@ -93,16 +91,6 @@ export class SessionLink {
 	clear(): void {
 		this.#listeners.clear();
 	}
-	/** Ask whether the current link still answers. Only the link reads the
-	 * answer: a refusal the session answers with keeps the link, and the
-	 * observation's own loop hears any failure of the observation itself. A
-	 * live link is probed only once start has registered its observation, so
-	 * a missing one is a broken invariant, thrown at once. */
-	#probe(): Promise<unknown> {
-		const observation = this.#session.observation();
-		invariant(observation != null, "a live link is probed only after its observation is registered");
-		return observation.poll();
-	}
 	/** Hold a first send while the link is being replaced, until the new link
 	 * is live, for as long as recovery may take. A refusal the session answered
 	 * says why, in its own words, and with none the bound says `unsent`. */
@@ -110,7 +98,7 @@ export class SessionLink {
 		const link = this.link;
 		if (link == null || link.live) return;
 		if (await link.available(LINK_WAIT_MS)) return;
-		if (this.#session.stopped()) throw new LocalRefusal("session-closed");
+		if (this.#session.lifetime().aborted) throw new LocalRefusal("session-closed");
 		const refusal = link.refusal ?? new LocalRefusal(unsent);
 		if (typeof refusal === "object" && refusal != null) this.#heldBack.add(refusal);
 		throw refusal;
@@ -120,9 +108,9 @@ export class SessionLink {
 	 * The application closes the lost connection before it dials. The dial
 	 * ends once the new handles are in place, which makes the link live, and the
 	 * rest of the move follows as work of the link's own owners. */
-	#dial(live: () => void): Promise<void> {
+	#dial(live: () => void, clock: LinkClock): Promise<void> {
 		const session = this.#session;
-		return dialAgain(this.#application, session.workspace(), () => session.stopped(), (dialed) => {
+		return dialAgain(this.#application, session.workspace(), clock, session.lifetime(), (dialed) => {
 			session.install(dialed, live);
 			this.#move(this.port.current());
 		});
@@ -134,7 +122,7 @@ export class SessionLink {
 		const session = this.#session;
 		const moved = this.#moving.then(() =>
 			resumeLink(this.#owners, {
-				current: () => !session.stopped() && this.port.isCurrent(stamp),
+				current: () => !session.lifetime().aborted && this.port.isCurrent(stamp),
 				probe: () => {
 					if (this.port.isCurrent(stamp)) this.link?.probeIfSeen();
 				},

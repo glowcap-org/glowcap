@@ -191,3 +191,33 @@ impl<D: Deadline> Observation<D> {
 async fn read(pending: impl Future<Output = Result<Argument, Error>>) -> Result<ObservationState, Error> {
 	ObservationState::validated(pending.await?)
 }
+
+/// One admitted receive survives interruption. Cancelling its registration
+/// wakes this same call. Observing it drains the work borrowing the attachment.
+#[derive(Default)]
+pub struct PendingReceive {
+	pending: Option<ReceiveFuture>,
+}
+type ReceiveFuture = std::pin::Pin<Box<dyn Future<Output = Result<ObservationState, Error>>>>;
+impl PendingReceive {
+	pub async fn next<P: Deadline + 'static>(
+		&mut self,
+		observation: &Observation<P>,
+		cursor: &ObservationCursor,
+	) -> Result<ObservationState, Error> {
+		let pending = self
+			.pending
+			.get_or_insert_with(|| Box::pin(observation.receive(cursor)));
+		let result = pending.await;
+		self.pending.take();
+		result
+	}
+	pub async fn drain(&mut self) {
+		if let Some(pending) = self.pending.as_mut() {
+			// Cancellation or revoked authority can refuse the receive. Either
+			// terminal outcome establishes that its admitted work has retired.
+			let _ = pending.await;
+			self.pending.take();
+		}
+	}
+}

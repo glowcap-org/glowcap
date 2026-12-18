@@ -80,6 +80,12 @@ const Spec = struct {
         .{ .name = "GLOWCAP_LOCAL_TURN_BUDGET_DEFAULT", .doc = "glowcap_host_new local_turn_budget: the Host's finite default cap, the same one the Zig Host applies." },
         .{ .name = "GLOWCAP_LOCAL_TURN_BUDGET_UNBOUNDED", .doc = "glowcap_host_new local_turn_budget: no cap. Safe only when every partner is trusted." },
         .{ .name = "GLOWCAP_HOST_OUTBOUND_PREFIX_CAP", .doc = "Minimum out_prefix capacity for glowcap_host_session_take_outbound." },
+        .{ .name = "GLOWCAP_OBSERVER_SIZE", .doc = "Observer byte storage." },
+        .{ .name = "GLOWCAP_OBSERVER_WAITING", .doc = "Observer state waiting." },
+        .{ .name = "GLOWCAP_OBSERVER_CURRENT", .doc = "Observer state current." },
+        .{ .name = "GLOWCAP_OBSERVER_STALE", .doc = "Observer state stale." },
+        .{ .name = "GLOWCAP_OBSERVER_UNAVAILABLE", .doc = "Observer state unavailable." },
+        .{ .name = "GLOWCAP_OBSERVER_CLOSED", .doc = "Observer state closed." },
         .{ .name = "GLOWCAP_HOST_DURABLE_ENTROPY_LEN", .doc = "Exact caller-supplied entropy length for glowcap_host_publish_durable." },
         .{ .name = "GLOWCAP_HOST_DURABLE_SWISS_LEN", .doc = "Required output capacity and written length for glowcap_host_publish_durable." },
         .{ .name = "GLOWCAP_DURABLE_PROVENANCE_AUTHENTICATED_TRANSPORT", .doc = "GlowcapPartnerIdentity.provenance: a lower layer proved the partner holds the durable key it claims, and that key names the far end of the byte channel this session runs over, so the partner and the endpoint this session is encrypted to are one node." },
@@ -154,6 +160,12 @@ const host_setting_consts = [_][]const u8{
     "GLOWCAP_LOCAL_TURN_BUDGET_DEFAULT",
     "GLOWCAP_LOCAL_TURN_BUDGET_UNBOUNDED",
     "GLOWCAP_HOST_OUTBOUND_PREFIX_CAP",
+    "GLOWCAP_OBSERVER_SIZE",
+    "GLOWCAP_OBSERVER_WAITING",
+    "GLOWCAP_OBSERVER_CURRENT",
+    "GLOWCAP_OBSERVER_STALE",
+    "GLOWCAP_OBSERVER_UNAVAILABLE",
+    "GLOWCAP_OBSERVER_CLOSED",
     "GLOWCAP_HOST_DURABLE_ENTROPY_LEN",
     "GLOWCAP_HOST_DURABLE_SWISS_LEN",
 };
@@ -456,6 +468,11 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try emitFn(&b, gpa, "glowcap_host_ensure_advertised_locator", &.{ "host", "transport", "transport_len" }, "Retain a dial fallback for transport unless one already exists. It becomes the\nacceptable location only when the Host has no selection; it never displaces a\nroute selected for another transport. Key-designator transports use this Host's\npublic key; address transports use the unreachable-client placeholder. A\nreachable adapter must publish its complete locator explicitly.");
     try emitFn(&b, gpa, "glowcap_host_remove_advertised_locator", &.{ "host", "transport", "transport_len" }, "Remove the retained locator for transport. Removing the selected route leaves\nno acceptable location until one is set or ensured; another retained route is\nnever chosen implicitly. Existing sessions retain the signed hello snapshot\nthey already sent.");
     try emitFn(&b, gpa, "glowcap_host_set_session_limits", &.{ "host", "options" }, "Apply versioned selective session-limit overrides before minting sessions.\nZero fields leave the current value unchanged. Already-open peers keep the\nlimits they were minted with. `options` is borrowed and must not be NULL.");
+    try emitFn(&b, gpa, "glowcap_host_observer_begin", &.{ "bytes", "now" }, "Begin an observation before asking the source. Supply GLOWCAP_OBSERVER_SIZE zeroed bytes for a new observer and retain them privately for all calls. Returns a nonzero ticket, or zero after close. No Host or allocation is required.");
+    try emitFn(&b, gpa, "glowcap_host_observer_finish", &.{ "bytes", "ticket", "available", "changed", "resync" }, "Supply the source verdict for this ticket as booleans. Only CURRENT admits the sample, subject to the age limit. A superseded answer returns STALE without changing the observer.");
+    try emitFn(&b, gpa, "glowcap_host_observer_invalidate", &.{"bytes"}, "Withdraw freshness and fence pending reads after a wake or lost attachment.");
+    try emitFn(&b, gpa, "glowcap_host_observer_close", &.{"bytes"}, "Permanently stop publication without releasing the caller-owned storage. The caller retires its own subscription.");
+    try emitFn(&b, gpa, "glowcap_host_observer_state", &.{ "bytes", "now", "max_age" }, "Query freshness with the same monotonic units as begin. A zero budget cannot certify a view.");
     try emitFn(&b, gpa, "glowcap_host_set_ingress_limits", &.{ "host", "max_pending_turns", "max_pending_bytes", "max_chunk_bytes" }, "Configure independent per-ingress queue bounds before any session or\neventual send. Bytes include spines and queue rows. All limits are positive;\na complete queue chunk must fit the aggregate byte allowance. No eager\npayload allocation occurs. Later reconfiguration is refused.");
     try emitFn(&b, gpa, "glowcap_host_session_open_dialed_locator", &.{ "host", "locator", "out_session" }, "Mint the dialing half after an embedder has opened the byte channel for\nlocator. The one locator vocabulary is taken whole: the designator keys\nduplicate-dial refusal and, on a key transport, demands the partner's durable\nkey; route hints carry no semantics here because the caller's dial executor\nspent them realizing the channel. Use glowcap_host_session_open_pending_dial\nwhen answering a DIAL action. The host retains its own dial default for the locator's transport\nfirst, never displacing an advertised locator the embedder explicitly selected,\nso a bare client host dials without publishing anything. A refused open\nremoves the route and selection that default added. A sealed session\nderives its Noise ephemeral from the Host's unique per-session seed under a\nseparate KDF domain, so callers do not branch on transport policy or supply\nper-open entropy. The keyed op:start-session is signed under the host identity\nand encoded before this returns, so drain take_outbound (a FLUSH action is\nqueued) and drive the handshake byte-fed. Host-wide aliases remain lazily\ndiscoverable through the new session. *out_session is host-owned; release with\nglowcap_host_session_release.");
     try emitFn(&b, gpa, "glowcap_host_session_open_pending_dial", &.{ "host", "ticket", "route_index", "out_session" }, "Mint the dialing half for a running DIAL action after opening its byte channel.\nThe ticket and route associate the session with that action while it handshakes.\nA terminating or closed host returns GLOWCAP_ERR_CLOSED. An inactive route or a\nroute with a retained opening session returns GLOWCAP_ERR_INVALID_ARGUMENT.\nNeither refusal writes *out_session.\nOn success drive the handshake, then report glowcap_host_dialed. Release the\nsession with glowcap_host_session_release.");

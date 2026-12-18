@@ -1,11 +1,22 @@
 // Controlled product wrappers for managed viewer recovery scenarios.
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import type { WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
+import type { ObservationView, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import type { LinkClock } from "../../web/ui/session/managed/link.ts";
 import { bindingHandle, fakeHandle } from "./managed_link.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 export function deferred<T>() {
 	return Promise.withResolvers<T>();
+}
+/** Cancellation wakes the pending receive and acknowledges retirement separately. */
+export function parkedReceive(view: ObservationView) {
+	const { promise, resolve } = deferred<ObservationView>();
+	return {
+		promise,
+		cancel(): Promise<void> {
+			resolve(view);
+			return Promise.resolve();
+		},
+	};
 }
 export function snapshot(): WorkspaceSnapshot {
 	return {

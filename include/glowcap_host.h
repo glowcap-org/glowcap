@@ -427,6 +427,16 @@ int32_t glowcap_host_remove_advertised_locator(GlowcapHost *host, const uint8_t 
    Zero fields leave the current value unchanged. Already-open peers keep the
    limits they were minted with. `options` is borrowed and must not be NULL. */
 int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionLimitOptions *options);
+/* Begin an observation before asking the source. Supply GLOWCAP_OBSERVER_SIZE zeroed bytes for a new observer and retain them privately for all calls. Returns a nonzero ticket, or zero after close. No Host or allocation is required. */
+uint64_t glowcap_host_observer_begin(uint8_t *bytes, uint64_t now);
+/* Supply the source verdict for this ticket as booleans. Only CURRENT admits the sample, subject to the age limit. A superseded answer returns STALE without changing the observer. */
+uint32_t glowcap_host_observer_finish(uint8_t *bytes, uint64_t ticket, uint8_t available, uint8_t changed, uint8_t resync);
+/* Withdraw freshness and fence pending reads after a wake or lost attachment. */
+void glowcap_host_observer_invalidate(uint8_t *bytes);
+/* Permanently stop publication without releasing the caller-owned storage. The caller retires its own subscription. */
+void glowcap_host_observer_close(uint8_t *bytes);
+/* Query freshness with the same monotonic units as begin. A zero budget cannot certify a view. */
+uint32_t glowcap_host_observer_state(const uint8_t *bytes, uint64_t now, uint64_t max_age);
 /* Configure independent per-ingress queue bounds before any session or
    eventual send. Bytes include spines and queue rows. All limits are positive;
    a complete queue chunk must fit the aggregate byte allowance. No eager
@@ -502,6 +512,18 @@ int32_t glowcap_host_session_open_accepted(GlowcapHost *host, const uint8_t *tra
 #define GLOWCAP_LOCAL_TURN_BUDGET_UNBOUNDED 4294967295
 /* Minimum out_prefix capacity for glowcap_host_session_take_outbound. */
 #define GLOWCAP_HOST_OUTBOUND_PREFIX_CAP 32
+/* Observer byte storage. */
+#define GLOWCAP_OBSERVER_SIZE 24
+/* Observer state waiting. */
+#define GLOWCAP_OBSERVER_WAITING 0
+/* Observer state current. */
+#define GLOWCAP_OBSERVER_CURRENT 1
+/* Observer state stale. */
+#define GLOWCAP_OBSERVER_STALE 2
+/* Observer state unavailable. */
+#define GLOWCAP_OBSERVER_UNAVAILABLE 3
+/* Observer state closed. */
+#define GLOWCAP_OBSERVER_CLOSED 4
 /* Exact caller-supplied entropy length for glowcap_host_publish_durable. */
 #define GLOWCAP_HOST_DURABLE_ENTROPY_LEN 16
 /* Required output capacity and written length for glowcap_host_publish_durable. */
