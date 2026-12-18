@@ -200,26 +200,25 @@ pub const SealedChannel = struct {
 
     /// Start the dialing side. `local` is the Host's signing keys, borrowed
     /// until the handshake completes or fails, `remote` is the exact name the
-    /// dial asked for, and `seeds` is fresh entropy supplied by the embedder.
+    /// dial asked for, and `seeds` is fresh entropy supplied by the embedder, read
+    /// in place.
     /// `gpa` allocates the handshake block after every other refusal, so a
     /// refusal leaves nothing behind. Message one is pending on return.
     pub fn initInitiator(
         gpa: std.mem.Allocator,
         local_identity: *identity.SealedIdentity,
         remote: crypto.HybridPeerKey,
-        seeds: Seeds,
+        seeds: *const Seeds,
         transport: []const u8,
     ) (noise.NoiseError || std.mem.Allocator.Error || error{ InvalidIdentity, InvalidRemoteKey, TransportTooLong })!SealedChannel {
         var local = crypto.x25519FromSecretKey(&local_identity.ed25519) orelse return error.InvalidIdentity;
         defer std.crypto.secureZero(u8, &local.secret);
         const remote_x = crypto.x25519FromPeerKey(remote.ed25519) orelse return error.InvalidRemoteKey;
-        const ephemeral_seed = seeds.ephemeral;
-        const kem_seed = seeds.kem;
-        var ephemeral = crypto.X25519KeyMaterial.fromSecret(ephemeral_seed);
+        var ephemeral = crypto.X25519KeyMaterial.fromSecret(seeds.ephemeral);
         defer std.crypto.secureZero(u8, &ephemeral.secret);
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &remote.toDesignator());
-        var started = noise.HandshakeState.initInitiator(&local, remote_x, &ephemeral, &kem_seed, prologue);
+        var started = noise.HandshakeState.initInitiator(&local, remote_x, &ephemeral, &seeds.kem, prologue);
         defer started.deinit();
         const hs = try Handshake.create(gpa, &started, local_identity, local.public, seeds.proof);
         errdefer hs.destroy(gpa);
@@ -243,18 +242,16 @@ pub const SealedChannel = struct {
     pub fn initResponder(
         gpa: std.mem.Allocator,
         local_identity: *identity.SealedIdentity,
-        seeds: Seeds,
+        seeds: *const Seeds,
         transport: []const u8,
     ) (std.mem.Allocator.Error || error{ InvalidIdentity, TransportTooLong })!SealedChannel {
         var local = crypto.x25519FromSecretKey(&local_identity.ed25519) orelse return error.InvalidIdentity;
         defer std.crypto.secureZero(u8, &local.secret);
-        const ephemeral_seed = seeds.ephemeral;
-        const kem_seed = seeds.kem;
-        var ephemeral = crypto.X25519KeyMaterial.fromSecret(ephemeral_seed);
+        var ephemeral = crypto.X25519KeyMaterial.fromSecret(seeds.ephemeral);
         defer std.crypto.secureZero(u8, &ephemeral.secret);
         var prologue_buf: [identity_binding.prologue_max_bytes]u8 = undefined;
         const prologue = try identity_binding.buildPrologue(&prologue_buf, transport, &local_identity.key.toDesignator());
-        var started = noise.HandshakeState.initResponder(&local, &ephemeral, &kem_seed, prologue);
+        var started = noise.HandshakeState.initResponder(&local, &ephemeral, &seeds.kem, prologue);
         defer started.deinit();
         const hs = try Handshake.create(gpa, &started, local_identity, local.public, seeds.proof);
         return .{
