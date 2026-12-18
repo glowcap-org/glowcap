@@ -110,26 +110,37 @@ try {
 	);
 
 	const probe = await session.fetch("glowcapGcProbeSwissnumABCDEF1234");
-	const made = await session.send(probe, "make", []);
-	if (!Array.isArray(made) || made.length !== 2 || !(made[0] instanceof Ref) || !(made[1] instanceof Ref)) {
-		fail("deno-goblins-interop", "GC probe did not return two capabilities");
-	}
-	const [first, second] = made as [Ref, Ref];
-	session.release(first);
-	if (
-		await session.send(second, "read", []) !== "still held" || await session.send(probe, "collected?", []) !== false
-	) {
-		fail("deno-goblins-interop", "releasing one occurrence lost the held capability");
-	}
-	session.release(second);
-	const deadline = performance.now() + 5_000;
-	while (await session.send(probe, "collected?", []) !== true) {
-		if (performance.now() >= deadline) fail("deno-goblins-interop", "Goblins retained the released object");
-		gc();
-		await new Promise((resolve) => setTimeout(resolve, 0));
+	// Keep both the answer and its elements out of the collection loop.
+	const exercise = async (automatic: boolean) => {
+		const made = await session.send(probe, "make", []);
+		if (!Array.isArray(made) || made.length !== 2 || !(made[0] instanceof Ref) || !(made[1] instanceof Ref)) {
+			fail("deno-goblins-interop", "GC probe did not return two capabilities");
+		}
+		const [first, second] = made as [Ref, Ref];
+		if (!automatic) session.release(first);
+		if (
+			await session.send(probe, "collected?", []) !== false ||
+			await session.send(second, "read", []) !== "still held"
+		) {
+			fail("deno-goblins-interop", "lost the held capability");
+		}
+		if (!automatic) session.release(second);
+	};
+	for (const mode of ["release", "finalization"]) {
+		const automatic = mode === "finalization";
+		if (automatic) session.withGc();
+		await exercise(automatic);
+		const deadline = performance.now() + 5_000;
+		while (await session.send(probe, "collected?", []) !== true) {
+			if (performance.now() >= deadline) {
+				fail("deno-goblins-interop", `Goblins retained the object after ${mode}`);
+			}
+			gc();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		}
+		console.log(`deno-goblins-interop: Goblins reclaimed the object after ${mode} with the session open`);
 	}
 	session.release(probe);
-	console.log("deno-goblins-interop: Goblins reclaimed the released object with the session open");
 
 	ok = true;
 	console.log(

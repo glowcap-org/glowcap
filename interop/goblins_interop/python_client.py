@@ -74,22 +74,32 @@ async def converse() -> None:
             print("python-goblins-interop: repeat enliven same import (dedup), second call resolved")
 
             probe = await session.fetch("glowcapGcProbeSwissnumABCDEF1234")
-            made = await session.send(probe, "make", [])
-            if not isinstance(made, list) or len(made) != 2 or not all(isinstance(cap, Ref) for cap in made):
-                fail("python-goblins-interop", "GC probe did not return two capabilities")
-            first, second = made
-            session.release(first)
-            if (
-                await session.send(second, "read", []) != "still held"
-                or await session.send(probe, "collected?", []) is not False
-            ):
-                fail("python-goblins-interop", "releasing one occurrence lost the held capability")
-            session.release(second)
-            async with asyncio.timeout(5):
-                while await session.send(probe, "collected?", []) is not True:
-                    gc.collect()
+
+            async def exercise(*, automatic: bool) -> None:
+                made = await session.send(probe, "make", [])
+                if not isinstance(made, list) or len(made) != 2 or not all(isinstance(cap, Ref) for cap in made):
+                    fail("python-goblins-interop", "GC probe did not return two capabilities")
+                first, second = made
+                if not automatic:
+                    session.release(first)
+                if (
+                    await session.send(probe, "collected?", []) is not False
+                    or await session.send(second, "read", []) != "still held"
+                ):
+                    fail("python-goblins-interop", "lost the held capability")
+                if not automatic:
+                    session.release(second)
+
+            for mode in ("release", "finalization"):
+                automatic = mode == "finalization"
+                if automatic:
+                    session.with_gc()
+                await exercise(automatic=automatic)
+                async with asyncio.timeout(5):
+                    while await session.send(probe, "collected?", []) is not True:
+                        gc.collect()
+                print(f"python-goblins-interop: Goblins reclaimed the object after {mode} with the session open")
             session.release(probe)
-            print("python-goblins-interop: Goblins reclaimed the released object with the session open")
 
             print("python-goblins-interop OK: keyed handshake + enliven/dedup + echo deliver/resolve with live Goblins")
             await session.close()

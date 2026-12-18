@@ -1,31 +1,24 @@
 import * as tcp from "@glowcap/tcp";
 // The live Goblins leg of the relay proof. A wasm browser peer holds a keyed
 // OCapN session with a real Spritely Goblins vat when its WebSocket routes
-// through the byte-transparent Deno reference relay to the vat's TCP port.
+// through the selected byte-transparent relay to the vat's TCP port.
 //
 // Three processes: the conformance Goblins vat on a fixed loopback TCP port,
-// the reference relay forwarding WebSocket ↔ TCP, and the browser peer (wasm)
-// dialing through it. The relay links no codec and never parses a frame, so
-// byte transparency is structural; what this harness observes is its
-// consequence. The keyed handshake is signature-verified end to end: a relay
-// that re-framed, re-encoded, or reordered one byte would fail it. Then
-// the enliven settles, the echo returns the exact bytes sent, and a repeat
-// enliven of the same sturdyref dedups to the same import (ADR-0007), so the
-// proof covers more than one frame shape.
+// the selected relay forwarding WebSocket ↔ TCP, and the browser peer (wasm)
+// dialing through it. The signed session opening, echo payload and repeat
+// enliven test interoperability. Plain TCP does not authenticate a durable
+// peer identity or protect subsequent messages from a malicious relay.
 //
 // Needs `racket` + `goblins` on PATH; `zig build goblins-relay`. The vat's
 // fixed port defaults to 22160; `--port=N` (from -Dport=N) moves it.
 
 import { init } from "@glowcap/web";
-import { RELAY_READY_MARKER } from "../../relay/mod.ts";
 import { fail } from "../../test/assert.ts";
-import { kill, readToken, ROOT, WASM } from "./relay_harness_common.ts";
+import { kill, parseHarnessArgs, readToken, ROOT, spawnRelay, WASM } from "./relay_harness_common.ts";
 
-let goblinsPort = 22160;
-for (const a of Deno.args) {
-	if (a.startsWith("--port=")) goblinsPort = Number(a.slice("--port=".length));
-	else fail(`unknown argument "${a}"`);
-}
+const [port, ...args] = Deno.args;
+const goblinsPort = Number(port?.match(/^--port=(\d+)$/)?.[1]);
+const inv = parseHarnessArgs(args);
 if (!Number.isInteger(goblinsPort) || goblinsPort < 1 || goblinsPort > 65535) {
 	fail("--port must be an integer in 1..65535");
 }
@@ -36,7 +29,7 @@ let failure: string | null = null;
 const deadline = setTimeout(() => {
 	if (relayProcess !== null) kill(relayProcess);
 	if (goblinsProcess !== null) kill(goblinsProcess);
-	fail("Goblins relay scenario timed out after 60s");
+	fail(`Goblins ${inv.label} relay scenario timed out after 60s`);
 }, 60_000);
 
 try {
@@ -55,21 +48,9 @@ try {
 	}).spawn();
 	const sturdyrefPath = await readToken(goblinsProcess, /"sturdyref-path":"([^"]+)"/);
 
-	// 2. The Deno reference relay on an ephemeral port.
-	relayProcess = new Deno.Command(Deno.execPath(), {
-		args: [
-			"run",
-			"--allow-net",
-			"--allow-read",
-			"--allow-env",
-			"bindings/ts/relay/serve.ts",
-			"0",
-		],
-		cwd: ROOT,
-		stdout: "piped",
-		stderr: "inherit",
-	}).spawn();
-	const relayPort = await readToken(relayProcess, new RegExp(`${RELAY_READY_MARKER} (\\d+)`));
+	// 2. The same relay command and readiness marker as the TCP matrix.
+	relayProcess = spawnRelay(inv);
+	const relayPort = await readToken(relayProcess, new RegExp(`${inv.marker} (\\d+)`));
 
 	// 3. Load the wasm browser peer; every dial's WebSocket routes through the
 	// relay, which is told the target via `?to=host:port`.
@@ -110,14 +91,15 @@ try {
 		throw new Error("repeat enliven did not return the same far import (dedup miss)");
 	}
 
-	console.log("OK: browser peer held a keyed session with live Goblins through the relay");
-	session.close();
+	await session.close();
+	console.log(`OK: browser peer held a keyed session with live Goblins through the ${inv.label} relay`);
 } catch (err) {
-	failure = `Goblins relay scenario failed: ${err instanceof Error ? err.message : String(err)}`;
+	failure = `Goblins ${inv.label} relay scenario failed: ${err instanceof Error ? err.message : String(err)}`;
 } finally {
-	clearTimeout(deadline);
 	if (relayProcess !== null) kill(relayProcess);
 	if (goblinsProcess !== null) kill(goblinsProcess);
+	await Promise.all([relayProcess?.status, goblinsProcess?.status]);
+	clearTimeout(deadline);
 }
 if (failure !== null) fail(failure);
 Deno.exit(0);

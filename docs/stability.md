@@ -35,8 +35,8 @@ upgrades.
 | Zig package | `consumer-check` builds core-only and every public module from a Zig-fetched source archive on Linux. The core build blocks Cargo, Bash, and curl. | Zig still resolves LMDB and SQLite sources for core-only use. Optional-module cross-compilation is unchecked. |
 | Zig driver and actor layer | Session, Host, handoff, turn-loop, hosting, and snapshot tests run under `check`. | These are glowcap's own APIs with no outside implementation to compare. |
 | Loam storage | Shared storage scenarios run on SQLite and LMDB. Crash and I/O-fault probes check recovery, and C, Rust, and browser tests exercise the foreign interfaces. [Storage failure coverage](#storage-failure-coverage) details their scope. | Power loss and arbitrary corruption are untested. Some managed-access failure cases lack evidence, as detailed below. |
-| Distributed GC | Live Goblins checks prove release in both directions from Zig and every binding, as community review details. | Automatic capability finalizers lack live Goblins coverage. They have in-tree checks only. Live binding checks finalize answer wrappers and release capability handles explicitly. |
-| Relay | Every runtime runs TCP, backpressure, idle-reclaim, and iroh checks. The TypeScript relay also carries a live Goblins session. | The Goblins interoperability check does not run through the Python, Rust, or Racket relays. |
+| Distributed GC | Zig and all four bindings check explicit release against live Goblins. The bindings also check automatic cleanup with the session open. | The collector controls timing. Use explicit release for deterministic cleanup. |
+| Relay | Deno, Python, Rust, and Racket run TCP, backpressure, idle-reclaim, and iroh checks. Each relay also forwards a Wasm peer's session to a live Goblins TCP vat. | The Goblins proof uses local WebSocket connections and Deno to run Wasm. |
 | Rooms | `goblins-rooms` and `goblins-rooms-irc` put a real Goblins vat in a room, as community review details. The recurring `demo-rooms` tour puts every one-shot client in one room. `rooms-web-proofs` runs every shipped-page journey in Chromium. In-tree checks cover room authority, operator revocation, the bounded browser state bundle, archives, and a durable session peer with two attached OCapN clients. | Installed iPhone Home Screen relaunch needs a [device check](roadmap.md#waiting-on-hardware-or-a-hostname). Bot process proofs use scripted model responses. Provider throughput depends on the chosen service and workload. |
 | CLI and MCP | In-tree command, exit-code, deadline, and listen/call tests run under `check`. | No independent tool drives the CLI as a compatibility test. |
 | Browser WebAssembly | JavaScript-to-Wasm handshake and ABI checks run in CI. The recurring `web-peer-test` drives a Chromium Wasm peer and proves Zig-peer-to-browser Noise rendezvous over local WSS. The recurring `ocapnviz-live-browser` drives the production visualizer bundle as an OCapN peer. | Public-certificate WSS scenarios are unsupported as named above. |
@@ -63,8 +63,12 @@ whose backing file changes while the caller still holds a value.
 
 These tests do not cover power loss, reordered writes, faults in the engines'
 mapped coordination files, or arbitrary damaged pages. Read tests empty
-Loam's record cache, not the OS file cache. Managed access also lacks tests
-for a panic during commit and owner retirement while unrelated actors run.
+Loam's record cache, not the OS file cache.
+
+During managed owner retirement, an ordinary actor answers while a write
+is pending. A refused write leaves the owner usable. On retry, a second
+owner on the same Host commits a change that survives cleanup. This covers
+a known failed write. A panic during commit remains untested.
 
 The [C/Rust guide](loam/c-and-rust.md#tests) owns foreign-interface test
 coverage, including the browser. Rooms additionally checks cold session

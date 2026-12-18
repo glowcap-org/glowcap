@@ -5,9 +5,13 @@ const h = d.h;
 const f = d.f;
 const records = h.loam.access.records;
 
+fn request(server: *h.Hosted, owner: h.driver.Capability, verb: []const u8, sequence: u64, capture: *d.Capture) !void {
+    _ = try server.host.vat.sendObservedFromIngress(.local, server.host.localActorFor(owner).?, .{ .verb = verb, .args = &.{.{ .integer = @intCast(sequence) }} }, .{ .ctx = capture, .func = d.Capture.record });
+}
+
 pub fn step(server: *h.Hosted, backend: anytype, owner: h.driver.Capability, verb: []const u8, sequence: u64, allocator: std.mem.Allocator) !h.c.storage.Maintenance.Result {
     var capture: d.Capture = .{ .arena = allocator };
-    _ = try server.host.vat.sendObservedFromIngress(.local, server.host.localActorFor(owner).?, .{ .verb = verb, .args = &.{.{ .integer = @intCast(sequence) }} }, .{ .ctx = &capture, .func = d.Capture.record });
+    try request(server, owner, verb, sequence, &capture);
     try server.drain(backend);
     const reply = try capture.require();
     if (reply != .tagged or !std.mem.eql(u8, reply.tagged.tag, "access:maintenance") or reply.tagged.value.len != 4) return error.InvalidMaintenanceReply;
@@ -21,6 +25,68 @@ pub fn finish(server: *h.Hosted, backend: anytype, owner: h.driver.Capability, v
         result = try step(server, backend, owner, "maintenance-step", result.sequence, allocator);
     }
     return error.NoProgress;
+}
+
+/// Two independent owners share one store and one Host. Only the storage
+/// completion is withheld. The Vat must still deliver an ordinary turn.
+pub fn retirementIsolation(store: *h.loam.core.Store, backend: anytype) !void {
+    const retiring = try h.seed(store, backend);
+    const survivor = try h.seedAuthority(store, backend, @fromBackingInt(82));
+    var server: h.Hosted = undefined;
+    try server.init(store, backend, retiring);
+    defer server.deinit();
+    const admin = try server.restore(backend, retiring.owner);
+    defer server.host.releaseCapabilityTerminal(admin, null);
+    const sibling = try server.restore(backend, survivor.use);
+    defer server.host.releaseCapabilityTerminal(sibling, null);
+    var memory = std.heap.ArenaAllocator.init(h.a);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const Other = struct {
+        pub fn handle(_: *@This(), _: *h.actors.Turn, _: h.actors.Delivery) !f.model.Argument {
+            return .{ .integer = 77 };
+        }
+    };
+    const vat = &server.host.vat;
+    const other = try vat.spawn(Other, .{});
+    defer vat.releaseActor(other.local);
+
+    const revision = store.metadata.revision;
+    var failed: d.Capture = .{ .arena = arena };
+    try request(&server, admin, "retire-owner", 0, &failed);
+    const batch = try server.untilWrite(backend);
+    var progress: h.Answer = .{};
+    _ = try vat.sendObservedFromIngress(.local, other, .{ .verb = "get", .args = &.{} }, .{ .ctx = &progress, .func = h.Answer.record });
+    _ = try vat.driveIngressBudgeted(.local, 64);
+    try std.testing.expectEqual(@as(?i64, 77), progress.number);
+    try std.testing.expect(!failed.failed and failed.value == null);
+    try server.attached.completeWrite(batch.ticket, .{ .unchanged = error.InjectedWriteFailure });
+    try server.drain(backend);
+    try std.testing.expect(failed.failed and failed.value == null);
+    try std.testing.expectEqual(revision, store.metadata.revision);
+    var retained: h.Answer = .{};
+    try server.send(server.use, "get", &.{}, &retained);
+    try server.drain(backend);
+    try std.testing.expectEqual(@as(?i64, 0), retained.number);
+
+    // Retry the exact request. Make a durable change under the other owner
+    // between closing admission and reclaiming the retired owner's records.
+    const started = try step(&server, backend, admin, "retire-owner", 0, arena);
+    try std.testing.expect(!started.replay and started.phase != .idle);
+    var added: h.Answer = .{};
+    try server.mutate(sibling, 1, "add", &.{.{ .integer = 9 }}, &added);
+    try server.drain(backend);
+    try std.testing.expectEqual(@as(?i64, 9), added.number);
+    const retired = try finish(&server, backend, admin, "maintenance-step", started.sequence, arena);
+    try std.testing.expect(retired.retired);
+    store.evict();
+    var refused: h.Answer = .{};
+    var persisted: h.Answer = .{};
+    try server.send(server.use, "get", &.{}, &refused);
+    try server.send(sibling, "get", &.{}, &persisted);
+    try server.drain(backend);
+    try std.testing.expectEqualStrings("CapabilityRetired", refused.reason());
+    try std.testing.expectEqual(@as(?i64, 9), persisted.number);
 }
 
 pub fn replay(store: *h.loam.core.Store, backend: anytype, collect: anytype) !void {

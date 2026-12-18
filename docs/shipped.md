@@ -118,7 +118,8 @@ listening, and events through one transport-independent ABI.
   from the failure code. All four bindings read generated accessors, so a
   failed teardown cannot invite a second release of a consumed handle.
 - **Distributed garbage collection.** Zig and the Rust, TypeScript, Python, and Racket bindings release Goblins objects independently and
-  observe Goblins reclaim them. Rust releases on drop by default, set on the Host. TypeScript, Python, and Racket
+  observe Goblins reclaim them. Each binding checks both explicit and automatic release before the session closes.
+  Rust releases on drop by default, set on the Host. TypeScript, Python, and Racket
   select finalizers per Session for ordinary received values. Explicit retains and resolution results
   receive finalizer cleanup even when Session GC is off ([reference lifetime](../bindings/ts/runtime/README.md#reference-lifetime)).
 - **Three-party handoff.** A capability from one peer can be passed on to another, recursively. Outbound gives wait
@@ -205,6 +206,7 @@ Cap'n Proto socket. Zig applications can register another codec.
 
 A relay locator can carry its own `rendezvous-relay` route. The Rust WebRTC stack accepts ICE server records, including
 TURN credentials. The relay forwards bytes without parsing CapTP or holding a capability.
+The live Goblins TCP check runs through the Deno, Python, Rust, and Racket relays.
 
 On Linux the TCP completion loop uses io_uring and falls back to epoll
 ([how the backend is chosen and reported](architecture.md#transports-and-connection-loops)).
