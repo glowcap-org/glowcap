@@ -29,6 +29,7 @@ use crate::sys::host as ffi;
 mod labels;
 mod projection;
 pub use labels::set_trace_label;
+pub use projection::designator_key;
 use projection::{base64, captp_version, codec, hex, view};
 
 /// One wire event in the versioned timeline schema (`{v:1, sim_t_ns, kind, …}`).

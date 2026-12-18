@@ -243,14 +243,19 @@ async fn trace() {
 	producer.send(Message::Text(swiss.clone().into())).await.unwrap();
 	let mark = producer.next().await.unwrap().unwrap();
 	assert!(mark.to_text().unwrap().contains("trace.publish-ready"), "{mark:?}");
-	producer
-		.send(Message::Text(
-			r#"{"v":1,"sim_t_ns":3,"kind":"ocapn.session-opened","session":"live-h1-s1","a":"alpha","b":"beta","transport":"tcp","captp_version":"1.0","seq":77}"#.into(),
-		))
-		.await
-		.unwrap();
+	let key = "a".repeat(64);
+	let address = key.clone() + &"b".repeat(64);
+	let open = serde_json::json!({
+		"v": 1, "sim_t_ns": 3, "kind": "ocapn.session-opened", "session": "live-h1-s1",
+		"a": "alpha", "b": address, "transport": "noise-relay", "captp_version": "1.0",
+		"provenance": "authenticated-transport", "seq": 77
+	});
+	producer.send(Message::Text(open.to_string().into())).await.unwrap();
 	let forwarded = viewer.heard("\"a\":\"alpha\"", patience).await;
 	assert!(forwarded.contains("/live-h1-s1\""), "{forwarded}");
+	let observed: serde_json::Value = serde_json::from_str(&forwarded).unwrap();
+	assert_eq!(observed["b_key"], key);
+	assert_eq!(observed["b"], address);
 	assert!(
 		forwarded.contains("\"seq\":") && !forwarded.contains("\"seq\":77"),
 		"{forwarded}"

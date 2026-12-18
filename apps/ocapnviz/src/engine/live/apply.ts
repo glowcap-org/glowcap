@@ -26,7 +26,7 @@ import {
  *  id and this list leaves out fails there. */
 export function idValuesOf(ev: BaseTimelineEvent): string[] {
 	const ids: string[] = [];
-	for (const field of [ev.session, ev.a, ev.b, ev.src, ev.dst, ev.session_id]) {
+	for (const field of [ev.session, ev.a, ev.b, ev.b_key, ev.src, ev.dst, ev.session_id]) {
 		const id = stringFromWire(field);
 		if (id !== undefined) ids.push(id);
 	}
@@ -80,12 +80,10 @@ export function applyEvent(
 			const aLabel = stringFromWire(ev.a_label);
 			const aProfile = nonEmptyStringFromWire(ev.a_profile);
 			const sessionId = nonEmptyStringFromWire(ev.session_id);
-			const row = ledger.openSession(session, a, b, t_ms, out, {
+			const partnerKey = proved === undefined ? b : nonEmptyStringFromWire(ev.b_key) ?? b;
+			const row = ledger.openSession(session, a, partnerKey, t_ms, out, {
 				...(provenance != null && { verified: proved !== undefined }),
-				// Display only. `a` is the reporting host's own designator, which is
-				// what a partner names it by and therefore the one honest merge key
-				// across producers; `a_label` is what a human reads instead of 64 hex
-				// digits, and it reaches no key and no merge.
+				// The host identifies itself with `a`. Its display label never joins peers.
 				...(aLabel != null && { aLabel }),
 				// What the producer says it runs, which is the only thing that names
 				// its own end. An empty string is a producer saying nothing, not an

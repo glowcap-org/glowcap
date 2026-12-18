@@ -15,6 +15,21 @@ const c = @import("mod.zig");
 const host_error = @import("error.zig");
 const instance = @import("instance.zig");
 
+/// The canonical host key is the leading component of a durable name.
+/// This projects a name only. The channel supplies authentication.
+pub fn glowcap_host_designator_key_len(
+    transport: ?[*]const u8,
+    transport_len: usize,
+    designator: ?[*]const u8,
+    designator_len: usize,
+) callconv(.c) usize {
+    const symbol = (transport orelse return 0)[0..transport_len];
+    const profile = model.transport.parseKnown(symbol) orelse return 0;
+    const name = (designator orelse return 0)[0..designator_len];
+    _ = profile.metadata().durableName(name) orelse return 0;
+    return crypto.PeerKey.designator_len;
+}
+
 /// Derive the canonical key designator (exactly 64 lowercase hex digits) from
 /// a 32-byte Ed25519 durable-identity seed, the public half represented by
 /// the first half of `glowcap_host_new`'s 64-byte input. Session signing keys

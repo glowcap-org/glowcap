@@ -455,6 +455,7 @@ pub const glowcap_host_close_progress = host.glowcap_host_close_progress;
 pub const glowcap_host_close_wait_ms = host.glowcap_host_close_wait_ms;
 pub const glowcap_host_lifecycle_state = host.glowcap_host_lifecycle_state;
 pub const glowcap_host_release = host.glowcap_host_release;
+pub const glowcap_host_designator_key_len = locators.glowcap_host_designator_key_len;
 pub const glowcap_host_designator_from_seed = locators.glowcap_host_designator_from_seed;
 pub const glowcap_host_sealed_designator_from_seed = locators.glowcap_host_sealed_designator_from_seed;
 pub const glowcap_host_set_advertised_locator = locators.glowcap_host_set_advertised_locator;
