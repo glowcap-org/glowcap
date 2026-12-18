@@ -1,15 +1,18 @@
 # Rooms
 
-Rooms is a chat application built on glowcap. Members can join from a browser,
-a terminal, a program, or a [Spritely Goblins](https://spritely.institute/goblins/)
-vat (a container of objects). They can send direct messages and files, edit
-messages, and carry their session between devices. Access comes from held
-references to rooms and conversations, without accounts. Direct messages
-travel between members without passing through the room.
+Rooms is a chat app built on glowcap. Join a room, send files and message
+another member directly. Your conversation with that member bypasses the room.
+You can take your session to another device or leave it running on a server.
 
-The [Rooms site](https://glowcap.org/rooms/) shows the application.
-The [host guide](host.md) explains installing glowcap on Linux or macOS, running Rooms, and letting an AI agent join a room
-as one peer or as a team.
+A member can be a person or a bot. Ask a bot to review a plan, open its
+reply to follow the work and answer questions as they come up.
+[AI agents in Rooms](https://glowcap.org/rooms/agents/) shows the conversation.
+[Run a bot](../../docs/rooms/bot.md) covers setup and permissions.
+
+Start with the [browser walkthrough](https://glowcap.org/rooms/start/) or
+the [host guide](host.md) for Linux and macOS. A terminal, a program or a
+[Spritely Goblins](https://spritely.institute/goblins/) application can join
+the same room.
 
 ## Run it
 

@@ -10,8 +10,9 @@ Glowcap LLC maintains glowcap under Apache-2.0. Get the
 [source](https://github.com/glowcap-org/glowcap) or download a release from
 [GitHub Releases](https://github.com/glowcap-org/glowcap/releases).
 
-The software version is `0.1.10` alpha. CapTP `1.0` is one of the wire protocol
-versions it supports.
+This site follows the source on `main`, version `0.1.10` alpha. A download
+may predate features described here. Check the release notes for your
+version. CapTP `1.0` names a protocol version that glowcap supports.
 
 Under the [alpha release policy](https://github.com/glowcap-org/glowcap/blob/main/docs/maintaining.md#release-status),
 APIs, ABIs, and storage formats can change before 1.0, including in patch
@@ -30,6 +31,8 @@ vulnerabilities [privately](https://github.com/glowcap-org/glowcap/blob/main/SEC
   identity, encryption, reachability, browser support, and interoperability.
 - **[What you can depend on]($link.page('stability'))** shows which behaviors
   are tested and where coverage is missing.
+- **[Post-quantum cryptography]($link.page('post-quantum'))** explains
+  what a recording could reveal and which protections work today.
 - **[Performance]($link.page('performance'))** reports measured throughput,
   memory use, and latency, with workloads and methods.
 

@@ -1,31 +1,39 @@
 ---
-.title = "Noise: sealed channels on TCP and the relay",
-.description = "noise-tcp and noise-relay seal CapTP over TCP and the relay with Noise_XK, so the dialed key is proved and the path carries ciphertext.",
+.title = "Noise over TCP and through a relay",
+.description = "How glowcap combines classical and post-quantum cryptography to encrypt a connection and verify each peer on noise-tcp and noise-relay.",
 .date = .date("2026-08-11T00:00:00"),
 .layout = "page.shtml",
 .draft = false,
 ---
 
-`noise-tcp` seals a CapTP session between two glowcap peers over ordinary TCP.
-Before any CapTP byte moves, the peers run a
-[Noise_XK](https://noiseprotocol.org/noise.html) handshake, and after that
-they exchange only encrypted records. Completing the handshake proves the far
-end holds the two keys the dialed name stands for: the peer's Ed25519 key and
-an ML-DSA-87 key. A replayed handshake is refused.
-`keyed-tcp` names the peer by the Ed25519 key alone and leaves CapTP frames in
-the clear.
-[ADR-0041](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0041-sealed-byte-channels.md)
-explains the design.
+Use `noise-tcp` when two glowcap programs can reach each other directly.
+Use `noise-relay` when they need a server to forward their messages.
+Both encrypt the connection between the two programs. A relay can see
+when data passes and how much, but it cannot read the messages.
+
+Get the other program's address from a source you trust. Each program
+proves it holds the private keys for its name before sending a request.
+If someone substitutes their own address, you could end up talking to them
+over a perfectly encrypted connection.
 
 [keyed-tcp is cleartext. noise-tcp seals the same sockets. noise-relay seals the CapTP stream so a relay only forwards ciphertext.]($image.siteAsset('diagram-noise-seal.svg'))
 
-[Spritely Goblins](https://spritely.institute/goblins/) ships no Noise
-netlayer, so these transports connect glowcap to glowcap. To connect to Goblins, use
-[onion]($link.page('transports/onion')), [iroh]($link.page('transports/iroh'))
-with glowcap's Goblins adapter, or cleartext `tcp` for testing. Prefer
-`noise-tcp` when two glowcap peers already share a TCP route and only need the
-stream sealed, and iroh when they also need discovery or NAT traversal.
-[Choosing a transport]($link.page('transports/choosing')) compares them all.
+# What both sides need
+
+Use matching builds of glowcap. The [v0.1.9 release](https://github.com/glowcap-org/glowcap/releases/tag/v0.1.9)
+uses an earlier handshake and shorter names. To use the examples below,
+[build from main]($link.page('start')) and exchange new addresses.
+
+glowcap’s [Noise](https://noiseprotocol.org/noise.html) handshake combines
+X25519 with ML-KEM-1024 to agree on encryption keys. Each peer signs the
+exchange with both Ed25519 and ML-DSA-87. The connection fails if either
+signature is missing or invalid. [Post-quantum cryptography in glowcap]($link.page('post-quantum'))
+explains why the two steps matter and what they protect.
+
+For automatic peer discovery, consider [iroh]($link.page('transports/iroh')).
+To reach [Spritely Goblins](https://spritely.institute/goblins/) as shipped,
+use [onion services]($link.page('transports/onion')). These Noise transports
+connect glowcap peers to each other. [Compare transports]($link.page('transports/choosing')).
 
 # Dial
 
@@ -403,19 +411,16 @@ on the relay means registering: the peer publishes its key at the relay and wait
 
 # Transport details
 
-The designator is the peer's sealed name: its durable Ed25519 public key, then
-the fingerprint of its ML-DSA-87 key. The bound address rides in the
-`direct-addresses` hint:
+The first half of the 128-character name is the peer's Ed25519 public key.
+The second half is a fingerprint of its ML-DSA-87 public key. The
+`direct-addresses` hint tells the caller where to try that name.
 
 ```
 ocapn://<128 hex chars>.noise-tcp?direct-addresses=127.0.0.1%3A9099
 ```
 
-Both keys come from the one 32-byte seed. The handshake carries a proof made
-with both, so forging a peer takes breaking Ed25519 and ML-DSA-87 together.
-[ADR-0082](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md)
-explains the name. A listener binds a durable key, and the advertised locator
-is what partners dial. The C driver loop and the Rust, Python, TypeScript, and Racket bindings
+A listener publishes its address and name together in a locator.
+The C driver loop and the Rust, Python, TypeScript, and Racket bindings
 dial and listen through the TCP provider package, which owns `noise-tcp`,
 `keyed-tcp`, and testing `tcp` together.
 

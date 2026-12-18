@@ -1,16 +1,20 @@
 ---
 .title = "Capability networking and durable state in Zig",
-.description = "OCapN and CapTP networking with Loam transactional storage and durable actors. A low-level Zig library, Apache-2.0, 0.1.10 alpha.",
+.description = "Build networked apps in Zig. Give another program access to one object, keep its state across restarts, and try it with people and AI agents in Rooms.",
 .date = .date("2026-06-12T00:00:00"),
 .layout = "index.shtml",
 .draft = false,
 ---
 
-# Try it
+# Try it in Rooms
 
-[Rooms]($link.page('rooms')) is a chat app built on glowcap. The
-[browser app]($link.siteAsset('rooms/app/index.html')) connects to a server
-that lists rooms and assigns nicknames. Run the server on your machine:
+When you post a message in [Rooms]($link.page('rooms')), the room gives
+your app a reference to that message. Your app can use it to edit what
+you wrote. You don’t need permission to edit anyone else’s messages.
+That reference is a **capability**.
+
+Try it with two browser windows on one computer. First, install glowcap
+and start a Rooms server.
 
 ```sh
 curl -fsSL https://glowcap.org/install.sh | sh
@@ -18,32 +22,41 @@ export PATH="$HOME/.local/bin:$PATH"
 glowcap apps rooms serve
 ```
 
-Open the printed link. It includes your server's address, and your session
-stays in your browser. Pick a member in a room and press **Message *name*
-directly** to talk without the room in the middle. [Run Rooms]($link.page('rooms/start'))
-covers joining and direct messages. The [CapTP CLI]($link.page('cli')) calls
-and hosts capabilities from your shell, with a REPL and MCP tools.
+Open the printed link in a regular window and a private window. Join
+`workshop` with a different name in each. Send a message, then hover over
+it in the first window to edit it. Watch the change appear in the second.
+[Run Rooms]($link.page('rooms/start')) walks through each step.
 
 The install script verifies the archive against the release checksum before
 running the installer inside the archive.
 [GitHub Releases](https://github.com/glowcap-org/glowcap/releases) lists the
 downloads and their provenance.
 
-# What glowcap is
+# What you can build
 
-glowcap implements [OCapN](https://github.com/ocapn/ocapn) and CapTP in
-[Zig](https://ziglang.org/). [Loam]($link.page('loam')) provides transactional
-storage and durable actors. Your application controls memory, I/O, and
+glowcap is a Zig library. Two programs can pass references to each other
+and call the objects they point to over a network. The protocol is
+[OCapN]($link.page('why')). Your application controls memory, I/O and
 scheduling.
 
-[Their program hands yours a reference to an object called "greeter." Holding that reference is what lets you call it.]($image.siteAsset('diagram-capability.svg'))
+[Their program gives yours a reference to a greeter object. Your program can now call the greeter.]($image.siteAsset('diagram-capability.svg'))
 
-[Why OCapN]($link.page('why')) compares capabilities with bearer tokens and
-login tables. [What about identity?]($link.page('identity')) covers how
-access, identity, and responsibility differ for people and agents.
+The guides below cover the [source on main](https://github.com/glowcap-org/glowcap/tree/main).
+[Release notes](https://github.com/glowcap-org/glowcap/releases) list what’s in each download.
 
-APIs, ABIs, and storage formats can change before 1.0. Read
-[Project & status]($link.page('project')) before depending on it.
+- **Work with an AI agent.** In [Rooms]($link.page('rooms/agents')),
+  a bot joins under its own name. Ask it a question, see the steps it reports
+  and steer the work while it runs. You choose its permissions.
+- **Keep an object across restarts.** [Loam]($link.page('loam')) saves
+  the object's state and its links to other objects. A peer can use a
+  durable name to find it again.
+- **Protect a conversation against later decryption.** Two glowcap peers can
+  combine classical and post-quantum cryptography to encrypt a connection
+  and verify each other's keys. [Post-quantum cryptography]($link.page('post-quantum'))
+  covers which connections have this protection and what remains to do.
+
+The source version is `0.1.10` alpha. glowcap has had no independent security audit.
+[Project status]($link.page('project')) covers what may change before 1.0.
 
 # Build with it
 

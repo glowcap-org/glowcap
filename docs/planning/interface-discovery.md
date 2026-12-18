@@ -20,7 +20,7 @@ It does not establish community endorsement of a glowcap convention.
 
 ## Rooms as a candidate consumer
 
-A [Rooms bot](../rooms/bot.md#what-it-can-do-in-rooms) changes audiences while its agent stays connected.
+A [Rooms bot](../rooms/bot-tools.md) changes audiences while its agent stays connected.
 Its host can publish the current subset of known verbs through MCP using committed descriptions.
 A room can offer a roster and a direct conversation can withdraw it without inspecting any remote object.
 

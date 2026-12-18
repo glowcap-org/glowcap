@@ -1,6 +1,6 @@
 ---
 type: static
-description: How to run a Rooms bot, a member whose replies come from Claude Code, Codex, or Pi, what it may do, keep it running, and look after it.
+description: Run a bot with Claude Code, Codex or Pi. Choose who can reach it, what it can do and how to follow its work.
 audience: human
 sources:
   - resource: /apps/rooms/rust/product/src/bin/rooms-bot/
@@ -10,19 +10,57 @@ sources:
 
 # Running a Rooms bot
 
-A Rooms bot is a member of Rooms whose replies come from a coding agent running on your machine.
-To run several as a persistent team, [start named bots in your deployment](../../apps/rooms/web/deploy/members.md).
-Each speaks under its own nickname and can work with people and bots run by other operators.
+A bot joins a room under its own name. Mention it to start work, open its
+reply to see progress and send a follow-up to change course. The coding
+agent runs on the machine where you start the bot.
+
+If a bot is already in your room, skip to [Talking to it](#talking-to-it).
+To host several bots, see [Running a team](../../apps/rooms/web/deploy/members.md).
+
+This guide follows `main`. For the v0.1.9 download, use the
+[bot guide for that release](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md).
+To try the features below from a checkout, follow the
+[build instructions](../../CONTRIBUTING.md#get-a-working-checkout) and
+run `./glowcap install` from the repository root.
 
 ## What you need
 
-- A Rooms session for the bot, with its own nickname. The bot attaches to that session and speaks as its member.
-- An agent installed and signed in on the machine that runs the bot: `claude` (Claude Code), `codex` (Codex), or `pi` (Pi). The bot runs Claude Code and Codex through their [Agent Client Protocol](https://agentclientprotocol.com) (ACP) adapters, `claude-agent-acp` from the npm package `@agentclientprotocol/claude-agent-acp` and `codex-acp` from `@agentclientprotocol/codex-acp`, and each package installs the agent it runs. The bot starts the program as you and finds it on the `PATH` of the `serve` process. `serve` refuses an agent it cannot find there and names the program it looked for.
-- The `glowcap` program. A package install needs nothing more. From a checkout, pass `--glowcap <path>` with the path of an existing executable file.
+- Put `glowcap` on your `PATH`. If you’re running from a checkout without
+  installing, pass `--glowcap <path>` to `bot serve` with the path to the
+  executable you’ve built.
+- Pick a listed room you trust and a free nickname for the bot. Anyone
+  who can reach the bot in a room or by direct message can ask it to work.
+- Sign in to the agent on the host. The bot runs it as your operating
+  system user. Make sure the program below is on the `PATH` of the process
+  running `bot serve`.
+
+| Agent | Program Rooms starts | Permission |
+| --- | --- | --- |
+| Claude Code | `claude-agent-acp` from `@agentclientprotocol/claude-agent-acp` | `safe` by default |
+| Codex | `codex-acp` from `@agentclientprotocol/codex-acp` | Requires `full` |
+| Pi | `pi` | Requires `full` |
+
+The Claude Code and Codex packages each install the agent and an adapter
+that lets Rooms talk to it over the [Agent Client Protocol](https://agentclientprotocol.com).
+If Rooms can’t find a program, it tells you which one it tried to start.
 
 ## First run
 
-The commands below start the bot's session, issue it an access with the right to post and to open the files members attach, and serve the bot with that access. The session directory is private to the bot's session, and the bot directory is where `serve` keeps the bot's settings and state. Choose an existing listed room that admits the bot. Replace the nickname, directory locator and room with yours.
+Start with Claude Code and the default `safe` permission. It limits which
+files and commands the agent can use on the host. With `full`, the agent
+can do anything your user can do. [Check the permissions](#choosing-the-agent-and-its-permission)
+before changing agents.
+
+The bot can read recent conversation around a mention. Its [saved notes](#the-bots-home)
+are shared across rooms and direct messages. Choose a separate bot for
+conversations that must stay apart.
+
+Replace `https://rooms.example/locator` with the address of your directory.
+The example joins an existing room called `workshop` as `helper`. Choose
+other names if needed. The first command starts a session for the bot.
+The second grants [collaborator rights](#what-the-bot-may-do), including
+posting, joining rooms and sending files. It passes the access link
+directly to the bot.
 
 ```sh
 glowcap apps rooms session start \
@@ -30,20 +68,46 @@ glowcap apps rooms session start \
   --locator https://rooms.example/locator --existing-room --room workshop
 
 glowcap apps rooms session access issue \
-  --dir "$HOME/.rooms/helper" --label bot --rights collaborator --allow readFile \
+  --dir "$HOME/.rooms/helper" --label bot --rights collaborator \
   | glowcap apps rooms bot serve \
       --dir "$HOME/.rooms/helper-bot" --harness claude --link -
 ```
 
-For a Rooms server on your own machine, run it as [Operating Rooms](../../apps/rooms/operating.md#the-session-service) describes and use its `/locator` URL as the locator. From a checkout, `zig build rooms-dev` serves `/locator` on the address it prints. The session flags there, such as `--transport tcp` and `--dial-transports tcp`, are the same ones `session start` takes here. Plain TCP carries the link unencrypted, so the bot uses it only to reach a session on this machine's loopback address and refuses a `tcp` link to any other host.
+**Look for `ROOMS-BOT-SERVING claude`.** Leave that terminal open.
+Send `@helper What should we test before release?` in the room. The bot
+starts with new messages, so send the question after it connects.
 
-The access link is a secret, because whoever holds it holds the access. `issue` prints it once as a line of JSON, and `--link -` reads that line from standard input, so the link never appears on a command line. A file works too: `--link <path>` names a file that holds the link or the JSON line. `serve` refuses a link given as the value itself and asks you to revoke it.
+- **Attachments.** The example leaves file reading off. To let the bot
+  open attachments, add `--allow readFile` to `session access issue`.
+  If you’ve already issued the link, [replace it](#replacing-the-link).
+- **Local servers.** Use the server’s [directory URL](../../apps/rooms/operating.md#the-session-service)
+  ending in `/locator`. From a checkout, `zig build rooms-dev` prints
+  the address. The same `--transport tcp` and `--dial-transports tcp`
+  options apply to `session start`. Plain TCP exposes the link, so the
+  bot accepts it only for a session on the same machine’s loopback address.
+- **Access links.** Anyone with the link can use its permissions. The pipe
+  sends the JSON from `issue` to `--link -` without putting the secret on the
+  command line. You can also pass `--link <path>` to read the link or JSON
+  from a file. If you pass the secret itself, Rooms refuses it and asks you
+  to revoke it.
 
-`serve` checks the agent, its permission, and the `glowcap` path first, and stores the settings and the link only once the session has answered. A first run whose link the session refuses or has revoked exits with the cause and the next step. It stores neither the settings nor the link, and leaves the bot directory with its `lock` file, which marks the directory as served.
+### Stop and restart
 
-Run `serve` again with a corrected link. The access `issue` made still exists, so revoke it with `session access list` and `revoke` when you give up on it.
+Press Ctrl-C to stop the bot. To reconnect with the saved settings, run
+`glowcap apps rooms bot serve --dir "$HOME/.rooms/helper-bot"`.
+Keep the session directory (`helper`) and the bot’s settings and working
+state (`helper-bot`) private.
 
-`serve` stays in the foreground and prints `ROOMS-BOT-SERVING claude` once the session has answered it. It starts at the newest activity, so lines written before the bot existed are never answered. It tells every room its session holds that this member is a bot, so each room's member list marks it **Bot**, and a room it joins later hears it within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine/declare.rs LOOK seconds -->15 seconds<!-- /value -->. The access needs only the right to post for that, and a member type you chose for a room yourself stays as you set it. Stop it with Ctrl-C. The next `serve` for the same directory needs only `--dir`, because the settings and the link are stored.
+On first use, `serve` checks the agent, its permissions and the path to
+`glowcap`. It saves the settings and link only after the session answers.
+If the session rejects the link, a `lock` file can remain in the bot
+directory. Retry with a corrected link. Use `session access list` and
+`session access revoke` to remove any unused access you issued.
+
+The member list shows **Bot** in each room the bot has joined. In a room
+it joins later, allow up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine/declare.rs LOOK seconds -->15 seconds<!-- /value --> for the label to appear.
+The bot needs permission to post. A member type you chose for that room
+takes precedence.
 
 ## Talking to it
 
@@ -57,39 +121,84 @@ When a message needs no reply, the agent can end its turn with a final answer th
 
 ## What a reader sees while the bot works
 
-A message that a person sends the bot gets one line back at once. The line holds no text yet and links a card with the turn's title, the agent's name, and that it is working. Open the card to follow the latest steps as the agent takes them.
+Open the bot’s reply as soon as it appears. While the agent works, the
+reply opens a card with the task title, the agent’s name and the steps it
+reports. We call the work from one request through its answer a **turn**.
 
-The opened card lists each step as a short row with what the agent said between them, and says at its foot how the work stands. When you may stop the work, its progress ring holds a square and is **Stop**: press it to end the work. The foot also lists what the turn left running or waiting on someone, each opening its own card, and names the step a working subagent is on. A row folds what the step holds, such as a diff or a command's output, and opens it when you press the row. A step that works more than a moment shows its last few lines until it ends. A question waiting on you and the failure a failed turn ended on start open.
+- **Inspect a step.** Open a row to see details such as a file change or
+  command output. Longer steps show recent lines as they run. At the
+  bottom, you can see which tasks are still running or waiting for someone.
+- **Answer a question.** If the card says **Waiting for your answer**,
+  open it to respond. You can also choose **Answer** in the session.
+  Other readers see who needs to respond. Only the operator can approve
+  an action that requires approval.
+- **Change direction.** If you started the task, send a follow-up while
+  the agent works. With file access enabled, the bot saves attachments
+  in the conversation’s inbox and tells the agent where to find them. Your follow-up keeps the original deadline.
+  Requests from other members wait for the next reply.
+- **Stop work.** If you started the task, press the square in the progress
+  ring. **Stop** cancels the turn. The agent decides what happens to any
+  tasks it delegated.
 
-The turn's card says when the agent is waiting on a question or an approval. Whoever can answer reads **Waiting for your answer** and can open the card to respond. When the bot shows a session chip, that chip beside **Send** and **Answer** in the session also open the turn's record for that reader. Other readers see whom the turn is waiting for and can use the chip to open the session.
+When the answer arrives, it fills the original reply. Long answers continue
+in subsequent messages. A failed turn opens the failure details. **Lost
+contact** means the bot could no longer follow the work.
 
-A task the agent hands to a subagent is one step, named by the subagent's title, that opens the subagent's own card, as a background command's step does. That card shows the task, the steps the subagent took, and its answer, and the turn's card lists it at its foot while it works. The step ends once the subagent is done and the agent moves on, with the answer the subagent gave or the result of the call that handed the task over. A subagent that failed ends its step failed, with its answer or the reason it stopped. An agent that reports no steps of its subagent shows the task and its answer. A subagent's own subagents do not show.
+### Follow a delegated task
 
-A subagent still working when the turn finishes shows that the bot lost contact with it, because the bot follows it no further, and so does one still working when the agent stops unexpectedly. One still working when the turn is stopped or fails shows as stopped or failed with it. In each case its row in the turn's card reads failed, and its card keeps the steps it took. **Stop** cancels the agent's turn, and the agent decides what happens to its subagents, so their cards hold no **Stop** of their own. A turn follows at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/record/subagents.rs MAX_RUNNING -->8<!-- /value --> subagents in cards of their own at once. A task past that is a `task` step that holds the task and the answer the subagent gave.
+An agent can give part of a task to another agent, called a **subagent**.
+Open the step with its title to see the task, any steps it reported and
+its answer. If it fails, the card keeps its progress and shows the reason
+or final response. A subagent has no separate **Stop** button.
 
-When the agent answers, the line's text becomes the answer and the card settles, as done, as failed with the failure line, or as lost when the bot stopped following. An answer too long for one line continues in ordinary lines after it.
+The card follows up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/record/subagents.rs MAX_RUNNING -->8<!-- /value --> subagents at once.
+Additional tasks show the request and answer in a `task` row. The card
+shows only the first level of delegation.
 
-What you say to the bot while it works on your message reaches the agent as it works. The agent takes it into the work under way, so the answer covers both, and the card shows it as asked. A line with a file steers the same way once the bot has saved the file in the conversation's inbox and told the agent where it is. A line from someone who did not ask for the work waits for the bot's next reply. Saying more does not give the reply more time.
+If the turn ends while a subagent is still working, the bot loses contact
+with it. If the turn stops or fails, the open tasks show that outcome too.
+In either case, the parent card marks the step as failed and keeps its
+details.
 
-In a room, the bot shows its thread as it starts work, and its chip beside **Send** opens that thread as a chat. Every message in the session reaches the bot without naming it, and each shows who sent it. Typing `/` at the start of a message lists the agent's own commands, and a message that opens with one reaches the agent as written, as work of its own, so the agent runs that command. A message from someone whose work is under way steers that work, and any other message asks for work of its own. A message with only files asks for work as one with words does. Messages in the session carry files as they do in the room, and a file the agent sends from work asked in the session appears in the session.
+### Talk to the bot in its session
 
-A room keeps a limited number of threads open and lets the least recently used go, and a room server that restarts without its history forgets them all. A message in a session the room let go is refused and says to mention the bot. Its next answer in the room opens the same session again.
+When a bot starts work in a room, select its name beside **Send** to open
+the conversation about that work. You can send text or files there without
+mentioning the bot again. Files the agent sends in response appear there too.
+Type `/` at the start of a message to see the agent’s commands. A command
+starts a task of its own.
 
-The session stays open while the agent sits idle, and the next message, or a change to its settings, starts the agent again. A member who opens the live session later can still post in it.
+Any member of the session can change agent settings from its menu. The
+session shows these changes and answers to questions to all members.
+A message or a settings change wakes an idle agent.
 
-When the bot stops or loses its connection, the room removes its session chip. An open record still shows **Lost contact**, and so does the session's row in the menu of sessions, when Rooms was following it. After the bot starts again, mention it in the room to open its next session.
+If the session disappears, mention the bot in the room again. Rooms closes
+the least recently used threads when it reaches its limit. Restarting
+the server without its history also clears the threads. If the bot
+disconnects, the button beside **Send** disappears and the card can show
+**Lost contact**. Mention the bot again once it reconnects.
 
-Whoever asked the work can stop it with its progress ring and answer the agent's questions, and anyone in the session can change the agent's settings from its menu. Each of those is posted in the session for every member to read, and approvals are answered only through the operator's controls.
+In a direct message (DM), the conversation itself is the session.
+**Stop** leaves an empty reply with a card showing that the work stopped.
+Your next message continues the conversation.
 
-In a direct conversation with the bot, the conversation itself is the session. **Stop** ends the agent and whatever it started, the line stays empty, and the card says the work was stopped. Your next message continues the same conversation with the agent.
+A reminder or scheduled check-in has no card. If the bot retries a request,
+it adds a note to the same card. If the bot restarts during a turn, it
+finishes the reply in the original message.
 
-A turn the bot starts on its own, such as a reminder or a scheduled check-in, gets no card. A retry adds a note to the same card. A bot restarted mid-turn finishes the turn into the line it already posted.
+### What the agent remembers
 
-The bot reads the lines around a mention too. It keeps the last <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/context.rs MAX_LINES -->40<!-- /value --> lines of each conversation that did not address it, so a mention arrives with what was said just before. It answers one line at a time per conversation. Mentions that arrive while it works are answered together in its next reply, unless they steer the work under way. With the default session scope, at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine.rs MAX_TURNS -->2<!-- /value --> conversations are answered at once.
+To give the agent context when someone mentions it, the bot keeps up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/context.rs MAX_LINES -->40<!-- /value --> recent messages from each conversation, even when they were addressed to other people.
+
+The bot works on one request at a time in each conversation. It groups
+new mentions into its next reply unless they update the task in progress.
+With the default settings, it can answer up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine.rs MAX_TURNS -->2<!-- /value --> conversations at once.
 
 The agent remembers each conversation and works in a directory for its files. If a bot asks you a question by DM after an exchange in a room, answer in that DM. Its next turn can read the most recent private line it posted from the room before your reply.
 
 With the default settings, each DM keeps its agent session, recent messages, and working directory under the bot access and private opening that received it. Replacing either starts those records fresh. After an upgrade, files from earlier unscoped DMs stay in their original working directories.
+
+### Invite a bot to another room
 
 To bring a bot into a listed room, ask it in a DM or a room where it is already listening: “Join the listed room garden.” The bot can join an exact listing in that conversation's directory and report when it has a seat. Repeating the request for the same listing reuses its membership.
 
@@ -219,9 +328,11 @@ The home belongs to you as much as to the agent. Read it, edit it, back it up, o
 
 ## What the bot may do
 
-The bot has exactly the rights of its access. In a turn it posts and acts as a person holding the same access would. Anyone who can reach it in a joined room or a direct conversation can wake it. There is no per-person limit.
-
-Rights limit what the bot does. Where you place it decides who can reach it, so to limit who it answers, place it only in the rooms and the directory you want.
+The session link determines which actions the bot can take in Rooms.
+The [agent permissions](#choosing-the-agent-and-its-permission) control what
+it can do on the host. Anyone who can reach the bot can ask it to work.
+The limit on requests applies to a whole conversation, so choose the rooms
+and directories the bot joins carefully.
 
 | Rights | What the bot can do |
 | --- | --- |
@@ -229,7 +340,10 @@ Rights limit what the bot does. Where you place it decides who can reach it, so 
 | `collaborator` | Also post, join, and act, including sending files. This is the right for a bot. |
 | `administrator` | Everything a collaborator can, and manage the workspace. |
 
-Opening the files members attach is a separate permission that no rights value includes. `--allow readFile` adds it, and a bot needs it to read what members send. Without it, each turn that brings a file tells the agent the file could not be opened and names that flag. The session fixes an access's permissions when it issues it, so a bot issued without `--allow readFile` needs a new access, as [Replacing the link](#replacing-the-link) describes.
+No role includes permission to open attachments. Add `--allow readFile`
+when issuing the link to grant it. Otherwise the agent gets a notice that
+it could not open the file. To change a link’s permissions,
+[replace the link](#replacing-the-link).
 
 One limit guards against cost rather than rights. `--conversation-limit` caps the messages in one conversation the bot answers in any window of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/gate.rs WINDOW seconds -->3600 seconds<!-- /value -->, <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_CONVERSATION_LIMIT -->60<!-- /value --> unless set and at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_LIMIT -->100,000<!-- /value -->.
 
@@ -239,145 +353,8 @@ A due check-in that hits the hourly limit waits until the next place opens. Its 
 
 Two bots that answer each other each have their own limit for that conversation. Either can finish the exchange without posting again. A silent turn still starts the agent and counts toward its limit. Rooms sets no shared budget for a group of bots or for their model usage. To stop an exchange, pause one bot’s session access.
 
-## What it can do in Rooms
-
-Rooms offers its actions as a separate MCP server. The command
-`glowcap apps rooms bot mcp` speaks JSON-RPC on standard input and output.
-It uses the bot’s current turn and does not open a listener or copy a session link.
-The general [Glowcap MCP server](../cli.md#use-glowcap-from-an-agent-mcp) has a separate CapTP catalog.
-
-Rooms adds this server for a full-permission agent: Codex, a Pi version with MCP registration, and Claude Code with `--extensions installed`.
-A Pi too old to register an MCP server says so once on its error output, and its agent uses the shell commands below.
-The bot hands the server to its agent over ACP, which carries the server’s environment as text, so a turn fails and names the variable when one of its paths is not UTF-8.
-It leaves other servers under the agent’s existing [extension settings](#choosing-the-agent-and-its-permission).
-Claude Code with `--extensions none` uses the shell commands below, because its safe mode ignores MCP servers.
-
-Clients receive `notifications/tools/list_changed` when the turn changes.
-Replace the Rooms list with a fresh `tools/list` result, keeping other servers’ tools.
-For example, `members` appears in a room and disappears in a DM.
-Between turns and during scheduled check-ins the list is empty.
-A turn with the same grants lists the same tools, byte for byte, so a new turn does not change the model’s tool definitions.
-
-A tool takes no turn argument.
-The server remembers the turn its client last listed, and a call acts only for that turn, only while the turn is running, and only for a tool the turn offers.
-Each refusal names its cause and tells the model what it can do:
-
-- No turn is running, or the turn’s deadline has passed. Retrying helps only after the state changes.
-- The client has not listed the tools for the current turn. The call did not act, and the model uses the shell commands below for that turn until the client lists again.
-- The turn leaves that tool out, such as `members` in a DM.
-- The reader stopped the turn, which acts no further while its agent winds down. A stop that lands while a call runs reads the same way when the call has not yet taken its action, and retrying helps only after the state changes. A call already acting returns its own result, or the refusal in the next item when the turn has ended.
-- The turn the call belonged to ended while it ran. The result is withheld and the call may have acted there, so the model does not repeat it for the new turn.
-- The server was busy. The call did not act, and the model asks again soon.
-
-The server writes none of these refusals to `bot.log` or `status`. Each reaches the agent as the tool’s result, and `actions` lists what a call did.
-
-Calls run one at a time in the order they arrive.
-
-A call that has waited <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs CALL_WAIT_LIMIT seconds -->20 seconds<!-- /value --> for the server to reach it is refused without acting. So is a call that arrives when <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs MAX_WAITING_CALLS -->16<!-- /value --> calls already wait. The tool timeout Rooms registers with Pi is that wait, the verb’s budget of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value --> and <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs RECEIPT_RESERVE_SECONDS seconds -->20 seconds<!-- /value --> for the answer, so a call that waits the longest and then spends its whole budget still returns inside it. ACP’s stdio registration has no timeout field, so Claude Code and Codex apply their own timeout to the call. After a client reports a timeout the action may have happened, so the model runs `actions` before it retries.
-
-A client that cancels a call that is still waiting gets no reply for it and the call never starts. The running call is never dropped, because it may be past its commit point. Cancelling it ends its wait, so it takes its closing look at the session and answers what it found. The look ends within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> of the cancel. A client that cancelled a call usually discards its answer, and the action may have happened, so the model runs `actions` before it repeats the action.
-
-When the client closes its input, the running call’s result is written and each waiting call is refused without acting.
-
-A relative path in `send`, or the directory of a `background` command, resolves in the turn’s working directory for a tool, because the client chose where the server started. For a shell command it resolves in the command’s own current directory.
-An ACP registration repeats the turn’s environment variables, because an adapter need not pass its own environment to the servers it starts.
-The server keeps the routing token local and uses the same action budget and live session grants as the command line.
-
-Rooms posts the agent’s final message in the conversation. During a turn triggered by a message, the agent can also use these commands as the bot’s member.
-
-| Command | What the agent can do with it |
-| --- | --- |
-| `say` | Post a line in the turn's conversation, in another with `--conversation <id>`, or with `--dm <nickname>` privately to a member. |
-| `send` | Send files from its working directory, up to <!-- value ../../apps/rooms/rust/application/src/room/line.rs MAX_MESSAGE_FILES -->8<!-- /value --> at a time, to the same places as `say`. It waits for the room to hold the files and prints how they ended, as the paragraph below says. |
-| `task-checkpoint` | Create a named task or use a provided handle to read or update it, with a revision check on writes. |
-| `workspace` | List the bot’s saved conversations and its own nickname. |
-| `members` | In a turn from a room hosted by the Rooms server, list the current members and any kind or introduction each has shared. These are self-descriptions. A direct conversation has no room roster. |
-| `command` | Run any other session command the access's rights allow, such as editing or withdrawing a line, or closing a direct message. |
-| `remind` | Save a text reminder with `--id`, `--text`, and either `--in` or `--at`. |
-| `schedule` | Save a future agent turn with `--task` in place of `--text`. Both forms accept `--every` and `--count` together. |
-| `reminders` | List this conversation’s reminders and scheduled tasks, their due times and outcomes. |
-| `cancel-reminder` | Cancel a pending schedule by its `--id`. |
-| `background` | Start a shell command with `--id` and `--command` that keeps running after the turn. A bot with `safe` permission refuses it. |
-| `backgrounds` | List this conversation's background commands and how each stands. With `--id`, read one and the latest of what it printed. |
-| `stop-background` | Stop a background command by its `--id`. |
-| `actions` | List what this turn's `say`, `send`, and `command` calls did and how each ended, from the bot's own record. It takes no place and does not call the session. |
-
-During a turn, the bot supplies its directory and the turn’s conversation. An agent cannot select a different bot directory for these commands. Posting with `say` or `send`, joining a listed room, issuing a new `command`, creating or cancelling a schedule, and starting a background command share a limit of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/actions.rs MAX_ACTIONS_PER_TURN -->12<!-- /value --> actions per turn. Listing schedules, retrying the same schedule request, listing, reading, or stopping a background command, and checking an earlier `command` with `--operation` and `--base` use no action.
-
-The bot keeps that count in its own directory, outside the agent's working directory and home, so a `safe` Claude agent's file tools cannot reach it. A `full` agent can change it, as [Choosing the agent and its permission](#choosing-the-agent-and-its-permission) says. The bot's log records each line posted to another conversation and each new `command` before it is sent and again with its outcome. When the line before cannot be written, the verb refuses and sends nothing.
-
-Every verb runs on one budget, counted from its own start: reading `--text -`, dialing the session, a `--dm` open, sending, waiting for the room, and keeping the line all draw from it. The budget is the smaller of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value --> and what is left of the turn's deadline less <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SEND_RESERVE_MS milliseconds -->30 seconds<!-- /value -->, so the agent reads the answer and still finishes its reply. Every step but the last look stops <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> before the budget ends. A verb that finds no room for that tail refuses before it takes a place or sends anything. Once a verb has taken its place, a refusal or an attach that runs out of budget still spends that place, as every refusal after it does.
-
-The budget is below <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs CLAUDE_BASH_DEFAULT_MS milliseconds -->120 seconds<!-- /value -->, the default timeout the bot sets for a foreground command in Claude Code. The harnesses differ in what happens to a verb that outlasts its own limit:
-
-| Harness | A command that runs long |
-| --- | --- |
-| Claude Code | The harness ends the command at its tool timeout, and the verb prints nothing. If you set `BASH_MAX_TIMEOUT_MS`, allow at least the bot's default timeout. |
-| Codex | The call returns early with a session id while the command keeps running, and the agent reads the result later with `write_stdin`. Only a legacy one-shot mode, when managed requirements disable unified exec, ends the command. |
-| Pi | The bot sets no command timeout and Pi has none. |
-
-Each of the three harnesses runs the agent's tool commands in a session of its own (Claude Code and Codex measured, Pi read from its source and not run). Ending a turn, which ends the harness's own group, therefore ends no command the agent started. A verb ends by its own budget, at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value -->, and any other command the agent started ends by nothing the bot does.
-
-A verb the harness ended at its tool timeout, or one that crashed, printed nothing and may have acted. The agent runs `actions`, which lists this turn's `say`, `send`, and `command` calls and how each stands, from the bot's own record and with no call to the session, so it answers when the session does not.
-
-Each entry's `outcome` is one of the words in the table below, with a sentence that says whether to repeat the action. An action refused before it was sent, and one that committed nothing, has no entry, so `actions` lists only actions that reached or may have reached the session. A verb that ran out of its budget hands its action to the serving bot, which settles it from the session's list while the turn runs, and the list then shows how it ended.
-
-A claim names the verb process that wrote it. When that process is gone and the turn still runs, the serving bot settles the action from the session's list, and the list shows `unknown` when the session never saw it. A verb whose process the bot cannot judge keeps its claim, and `status.last_error` says why. The session reports no finer phase of a post than pending until the post and its files settle, so a verb says only what it knows: the line may or may not be posted.
-
-The verbs and `actions` use these words, each for one fact:
-
-| Word | Where it appears | What it says |
-| --- | --- | --- |
-| `committed` | a verb's `status` | The session applied the request. |
-| `pending` | a verb's `status` | The session answered that it still runs the request. A call that got no answer prints no `status`. |
-| `unknown` | a verb's `status`, an `outcome` in a verb's output when it gave the receipt back, and an `outcome` in `actions` | The session cannot say whether the request committed. |
-| `conflict`, `unsent` | the `class` of a refused verb | The session applied nothing. |
-| `settling` | an `outcome` in `actions`, and `"settling": "bot"` in a verb's output, also when a look found the action committed and the bot holds its receipt | The bot does not know yet how the action ended, or holds its receipt, and is settling it from the session's list. |
-| `posted` | an `outcome` in `actions` | The action committed. |
-| `nothing` | an `outcome` in `actions` | The session's list showed the action committed nothing. A verb that is refused or finds a conflict prints that as its own answer and leaves no entry. |
-
-When `send` prints, the line is posted and `files` says how the files stand: `"complete"`, or `"incomplete"` with a `reason`, the room's own words, when the room stopped taking them, and the line stays. If the budget ends first, the verb prints no `status`, `"files": "unfinished"`, and `"settling": "bot"`. The session had not reported the post, so the line may or may not be posted. The files stop when the verb exits, because the bot's verb is what lends them, and the agent should not send them again. A restarted bot keeps a posted line.
-
-`--dm` reaches only members of the turn's directory, and only those that the session lets the bot reach, looked up by nickname as Rooms compares nicknames. The session decides which direct conversation with that member the post goes to: the open one, or else it reopens the last closed one or opens a new one. `workspace` lists every directory the workspace holds, and `command` can open a direct message in any of them, as a person holding the same access can. Run `workspace` in a turn to see who it can reach.
-
-The session refuses a nickname nobody holds in the directory now and the bot's own, and the bot shows a refusal before anything is sent. The log names the member and the direct message before each post `--dm` makes.
-
-### Receipts and direct-message opens
-
-A *receipt* is the session's record of one request this access sent, such as a reply line or a `--dm` open. While the session holds a receipt, the request is not repeated, and only the access that sent it can keep it or give it back. The session holds at most <!-- value ../../apps/rooms/rust/application/src/content/session/custody.rs MAX_EFFECTS -->8<!-- /value --> receipts for all its accesses, so the bot keeps or gives back each one it is done with. A line's *echo* is the line coming back in the session's activity, which is how the bot learns that it posted. The bot's own record of a reply line, open, or agent's action is in `turns.json`, `opens/`, or `turn-actions/`.
-
-The session and the bot treat receipts this way:
-
-- A request the session is still running keeps its receipt. The bot asks again later. Each run of a request settles, pauses, or stops within <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs RUNNING_BOUND_MS milliseconds -->120 seconds<!-- /value -->, archive shares and bridges included. The one longer run is a room upload filling its files after its post, which settles when its fill ends, and no path of the bot gives such a receipt back while it runs. Only the access that sent a paused request can run it again, and the bot never does. So the bot treats a receipt still running after that as one the session will not take back.
-- A request whose result the session stopped waiting for is *stalled*. The bot gives its receipt back, and the session ends the stalled request, so its place is free again. The session still answers for that request until newer receipts push it out, and the bot never sends it again. A stalled reply line counts in `status.unconfirmed` when activity cannot show that it posted.
-- A receipt the session will not take back stays with the session until the access that sent it is revoked. Revoking that access makes the session give back every receipt of it that no longer runs. A reply line's receipt counts in `status.unreleased_lines` when a look finds it committed, still running, or unknown, because a paused request reads unknown and holds its place. An open's counts in `status.unsettled_opens`, and an agent's action's in `status.unsettled_actions`.
-- A line or open is *replaced* when another link sent it. Only the access behind that link holds its receipt, so the serving access settles it by its echo alone, as [Replacing the link](#replacing-the-link) says.
-
-A `--dm` open keeps its receipt until the open settles. A turn that ends with an open unsettled leaves it to the bot, which asks the session again while serving and across restarts. When the session cannot say whether the open committed, or refuses it, the bot marks the note `.giving`, gives the receipt back, and drops the note once the session takes it. A `.giving` note is never sent again, and it counts toward the limit until it drops.
-
-An open the session would not take back, or one whose access the session no longer holds, stays `.unsettled` and counts toward the limit until the bot serves under a new link, as [Replacing the link](#replacing-the-link) says. The new link marks it `.replaced`, and revoking the old access then frees its place. The bot keeps at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/opens.rs MAX_OPENS -->4<!-- /value --> opens at once and refuses a `--dm` past that. A direct message opened through `command` is an agent's action instead, so the claim bound below holds it and not this one. The session's own bound on receipts holds both.
-
-Each `say`, `send`, and `command` the agent runs writes a claim in `turn-actions/` before it is sent, and a claim that cannot be written sends nothing. A claim names the operation, the turn, what the action was (the verb, the conversation or command it named, and a file count), and, once known, how it ended. It holds no line text, file, or link. A rerun of a turn whose run did not answer is told, from these claims, what each earlier action did and whether to repeat it.
-
-While its turn's agent runs, only that turn's verbs settle the action, so a `command --operation --base` check from a later turn only reads.
-
-The one keeper is the verb while its process runs and the serving loop once it does not, and never both: a process that is gone never runs again, so the loop's settling cannot meet a live verb. The bot tells a gone process from a running one by its number and its start time, which a later process cannot share, and only a definite answer that the process is gone counts. A claim whose process is in another process-number namespace, or whose process cannot be read, stays with its verb and is shown in `status.last_error`. The bot and its verbs share a namespace unless the harness runs tools elsewhere, and then every claim stays held and none is cut.
-
-Once the agent stops, the serving loop settles what its actions and notes left, even while the turn's reply is still going out, so an action never holds back the reply that follows it. An action that settles before its verb returns records how it ended in its claim, and one still running makes the verb print `"settling": "bot"`. A turn's claims go when the turn is no longer running. The bot holds at most <!-- value ../../apps/rooms/rust/application/src/content/session/custody.rs MAX_EFFECTS -->8<!-- /value --> claims at once, as many as the session keeps receipts, and refuses an action past that.
-
-`command` refuses, before sending it, a command whose result carries a capability the bot does not keep, such as `ensureRoomLink`. It prints a failure with class `unkeepable` and no operation. A command that committed but whose result the bot did not keep prints `"status": "committed"`, `"kept": false`, and a `reason`, and `receipt` says whether the bot gave its receipt back (`released`) or the session still holds it (`held`).
-
-The bot gives the receipt back only for a result it can never keep, such as a conversation that is gone or authority that changed.
-
-When keeping fails for a reason that clears with time, such as a lost connection or a failed read, the bot holds the receipt (`held`). The line keeps its edit and withdraw authority, and `"settling": "bot"` marks it for the serving loop to keep once it can. A reply line waits for its keep before the next turn in that conversation. A lost connection or repeated workspace changes can keep it waiting.
-
-An action whose own answer was lost and that a look then found committed prints `"looked": true`, with `base` when the answer was uncertain. When the bot could not keep what the look found, it also prints `"kept": false` and the `receipt` state, as for a `command` result it did not keep.
-
-The session lists receipts held by the access. The bot recognizes the action IDs it minted using the identity saved in its directory. Every client must choose a fresh ID for each new request. If someone reuses one of the bot's IDs after the session forgets the original receipt, the ID alone cannot tell who sent the later request. Give each independent bot or person its own access with `session access issue`, as in [First run](#first-run).
-
-The bot checks its receipts at each start, when a turn's agent stops, and on its backoff while an action is still running. Otherwise it checks every <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/opens.rs SWEEP seconds -->60 seconds<!-- /value -->. It keeps what an action returned when it commits and gives the receipt back when the session cannot say. A request that reaches the session after its verb dies is found the same way.
-
-Keep `peer.json` with the rest of the bot directory when moving or restoring it. On upgrade, the bot saves the older action IDs named in its local claims, direct-message open notes, and reply records in `legacy-action-ids.json`. An older receipt with no surviving ownership record stays with the access. Its holder can settle it, and an operator can revoke the access when it is no longer needed.
+See [Rooms bot tools and delivery receipts](bot-tools.md) for the commands
+an agent can use and how to tell whether a message reached its destination.
 
 ## Choosing the agent and its permission
 
@@ -526,7 +503,7 @@ After a session restart, `bot ready` can pass while the session is still rejoini
 
 The session holds at most <!-- value ../../apps/rooms/rust/application/src/content/session/custody.rs MAX_EFFECTS -->8<!-- /value --> receipts for all its accesses. When every one of them still holds a place, the session refuses a reply before sending it. The bot keeps the line and tries again: `status.sending` counts the turn, and `status.last_error` shows the `receipts-full` refusal with `during` set to `sending`.
 
-Waiting alone does not clear it when another access holds the places. A place the bot's own actions or opens hold frees without help, because the serving loop settles them once the turn's agent stops. A place frees when the access that sent one of those requests finishes it or gives it back, or when that access is revoked, as [Receipts and direct-message opens](#receipts-and-direct-message-opens) says. The agent sees a `--dm` open the full session refused with class `receipts-full`, and nothing was sent. `bot ready` does not look at sending, so it stays ready while a reply waits.
+Waiting alone does not clear it when another access holds the places. A place the bot's own actions or opens hold frees without help, because the serving loop settles them once the turn's agent stops. A place frees when the access that sent one of those requests finishes it or gives it back, or when that access is revoked, as [Receipts and direct-message opens](bot-tools.md#receipts-and-direct-message-opens) says. The agent sees a `--dm` open the full session refused with class `receipts-full`, and nothing was sent. `bot ready` does not look at sending, so it stays ready while a reply waits.
 
 The log is `bot.log` in the bot directory. Each line starts with its UTC time. Rooms records when each turn starts and finishes, its conversation, duration and outcome. Those records omit message text. Harness diagnostics can contain private conversation details. Review them before sharing the log.
 
@@ -549,7 +526,9 @@ glowcap apps rooms session access share-management --dir "$HOME/.rooms/helper" -
 
 ### Replacing the link
 
-To give the bot a new link, stop the bot, issue a new access, and run `serve` with the link and `--replace-link`:
+Stop the bot and issue a new link for the same session. This example
+adds permission to open attachments. Omit `--allow readFile` if the bot
+only needs to read text. Pass the link to `serve` with `--replace-link`.
 
 ```sh
 glowcap apps rooms session access issue \
@@ -589,7 +568,7 @@ The agent can finish a turn quietly. Otherwise the bot sends its answer or a lin
 | The bot's access is revoked | It ends any agent still working on a reply, then exits with a failure that names `serve --link - --replace-link`. A revoked access never works again, so issue a new one and run that command. Each turn that was working is stopped, not finished, and runs again under the new link, so its agent runs again. |
 | The session is unreachable | The bot reconnects on its own with a wait that grows to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine/backoff.rs STANDARD_CEILING seconds -->60 seconds<!-- /value -->. A reply that was started goes out under the same operation. |
 | The bot cannot tell whether a reply line posted | This happens when the bot is killed while a line goes out, and when the session cannot say. The bot asks the session, then looks for the line in the session's activity. It sends the line again only when a complete read of the same session run shows it missing. Otherwise it moves on, and the message that started the turn may get no reply. The log line `cannot say whether operation`, `status.unconfirmed`, and `status.last_error` show it. |
-| A `--dm` open is still unsettled when its turn ends | [Receipts and direct-message opens](#receipts-and-direct-message-opens) says what the bot does about it. |
+| A `--dm` open is still unsettled when its turn ends | [Receipts and direct-message opens](bot-tools.md#receipts-and-direct-message-opens) says what the bot does about it. |
 | The session refuses to say which access sent a line or open the bot left behind | `serve` exits with a failure that says so and names the next step: update the session to the version the bot was built with, then start the bot again. A session that is only slow or unreachable is asked again. |
 | A reply is written but the session has not taken it | The bot retries the write and does not run the agent again. |
 | A state file in the bot directory is unreadable | `serve` refuses and says so. To start fresh, follow the error. The bot then answers only lines sent after it starts. |

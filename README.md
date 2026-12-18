@@ -7,10 +7,17 @@
 [![checks](https://github.com/glowcap-org/glowcap/actions/workflows/check.yml/badge.svg)](https://github.com/glowcap-org/glowcap/actions/workflows/check.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glowcap-org/glowcap/badge)](https://scorecard.dev/viewer/?uri=github.com/glowcap-org/glowcap)
 
-glowcap is a low-level Zig library for capability-based communication and
-durable application state. It combines [OCapN](https://github.com/ocapn/ocapn)
-and CapTP networking with [Loam](https://github.com/glowcap-org/glowcap/blob/main/docs/loam.md), its transactional storage and
-durable actor system. Applications control memory, I/O, and scheduling.
+glowcap is a Zig library for giving one program access to an object in
+another. In [Rooms](https://glowcap.org/rooms/), for example, posting a
+message gives you a reference you can use to edit it. The room can let
+you change your own words without giving you control of the conversation.
+
+That reference is a [capability](https://github.com/glowcap-org/glowcap/blob/main/docs/capabilities.md).
+[OCapN](https://github.com/ocapn/ocapn) lets programs pass capabilities
+over a network and call the objects they refer to.
+[Loam](https://github.com/glowcap-org/glowcap/blob/main/docs/loam.md) can
+keep objects and their relationships across restarts. Your application
+controls memory, I/O and scheduling.
 
 **0.1.10 alpha · Apache-2.0.** Public APIs, ABIs, and storage formats can
 change before 1.0, including in patch releases. Pin a release or commit and
@@ -19,11 +26,8 @@ glowcap has not received an independent security audit.
 Read [what ships](https://github.com/glowcap-org/glowcap/blob/main/docs/shipped.md) and the [known limitations](https://github.com/glowcap-org/glowcap/blob/main/docs/boundaries.md)
 before depending on it.
 
-A capability is a reference that gives its holder access to an object.
-OCapN lets programs pass those references and call methods across a network.
-Loam stores object state and relationships, wakes actors on demand, and
-provides durable names that peers can use after a restart. If capabilities
-are new to you, [the introduction](https://github.com/glowcap-org/glowcap/blob/main/docs/capabilities.md) explains the model.
+This guide follows the source on `main`. Check the [release notes](https://github.com/glowcap-org/glowcap/releases)
+for the features in your download.
 
 <br clear="left" />
 
@@ -60,6 +64,11 @@ glowcap apps rooms serve
 Open the link it prints under **open the page**: the
 [Rooms page](https://glowcap.org/rooms/app/) with your server filled in. [Run Rooms](https://glowcap.org/rooms/start/) walks through joining
 a room and messaging another member directly.
+
+[Work with an AI agent in Rooms](https://glowcap.org/rooms/agents/).
+Ask a bot to summarize a discussion, follow the steps it reports and
+send a correction while it works. The [bot guide](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md)
+explains how to run one and choose its permissions.
 
 ## Quick start
 
@@ -168,12 +177,15 @@ OCapN's session protocol and a descendant of
 and encode it in [Syrup](https://github.com/ocapn/syrup), OCapN's canonical
 format.
 
-For an encrypted session, use [iroh](https://www.iroh.computer/), which is
-QUIC with peer discovery, or `noise-tcp`, which is TCP that proves you reached
-the key you dialed. To reach Spritely Goblins as it ships, use Tor onion services.
-Plain `tcp` is a testing transport, cleartext with no identity proof.
-[Choosing a transport](https://glowcap.org/transports/choosing/)
-lists the rest.
+For an encrypted session with peer discovery, use [iroh](https://www.iroh.computer/).
+For two glowcap peers, `noise-tcp` and `noise-relay` in `main` combine
+classical and post-quantum cryptography for both key agreement and peer
+authentication. [What this protects](https://glowcap.org/post-quantum/)
+explains why the connection matters and what still uses classical signatures.
+
+To reach Spritely Goblins as it ships, use Tor onion services.
+Plain `tcp` sends data in the clear and provides no proof of identity.
+[Compare connection options](https://glowcap.org/transports/choosing/).
 
 Applications can opt into Loam to keep state in atomic records backed by
 SQLite, LMDB, or memory. Durable actors can sleep outside memory,

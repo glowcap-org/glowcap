@@ -1,27 +1,30 @@
 ---
 .title = "Transports",
-.description = "A transport carries CapTP between two peers. The session above it stays the same. What changes is how a peer is named and how the bytes travel.",
+.description = "How two programs find each other, check who answered and decide which connection to use.",
 .date = .date("2026-06-12T00:00:00"),
 .layout = "page.shtml",
 .draft = false,
 ---
 
-[CapTP]($link.page('concepts')) handles calls, promises, and handoffs between
-two peers. A transport, or *netlayer*, carries its bytes and determines how
-you reach the peer: encrypted QUIC, a sealed TCP stream, a Tor circuit,
-a browser DataChannel, or a cleartext testing socket.
+When two programs talk to each other, each is a **peer**.
+[CapTP]($link.page('concepts')) describes the calls they can make and
+how to pass access to another peer. A **transport** carries those calls.
+Your choice affects who can connect, who can read the messages and how
+you know you reached the right program.
 
 # How a peer is named
 
-You reach a peer through an OCapN locator:
+An OCapN address, called a **locator**, has two main parts.
 
 ```
 ocapn://<designator>.<transport>
 ```
 
-The **designator** is the peer's name for that transport:
+The **designator** names the peer. Its form depends on the transport.
 
-- The keyed and sealed transports use an Ed25519 public key.
+- `keyed-tcp` and `keyed-relay` use an Ed25519 public key.
+- `noise-tcp` and `noise-relay` on `main` add the fingerprint of a second
+  key, ML-DSA-87. [Why two keys?]($link.page('post-quantum'))
 - iroh uses a node id.
 - Onion uses a Tor service id.
 - Plain `tcp` uses a `host:port` and is testing-only.
@@ -33,26 +36,26 @@ you can save and redeem later) in full.
 
 # What proves who answered
 
-Every CapTP session signs its opening message (the hello) with a fresh key.
-That signature holds the handshake together but does not prove who the durable peer is. The channel has
-to supply that:
+Each new CapTP session signs its opening message with a fresh key.
+That key changes when you reconnect. To recognize the peer across
+connections, you need a check that lasts beyond one session.
 
-- On [Noise]($link.page('transports/noise')), completing the handshake proves the dialed key.
+- On [Noise]($link.page('transports/noise')), the peers prove they hold both private keys for their names.
 - On [iroh]($link.page('transports/iroh')), the QUIC handshake authenticates the node id.
 - On [WebRTC]($link.page('transports/webrtc')), the signaling service vouches for which peer is on the DataChannel.
 - On [onion]($link.page('transports/onion')), Tor proves the dialed service.
 
-A key written into a cleartext locator is only a dial target until one of
-these proves possession of it.
-
 # Picking one
 
-On a cleartext transport, anyone on the path can read and alter the frames.
-[Choosing a transport]($link.page('transports/choosing')) is the decision
-table. A browser that cannot open a raw socket uses the
-[relay]($link.page('relay')).
+On a cleartext connection, anyone on the path can read and alter messages.
+A public key in a `keyed-tcp` address tells the caller which peer to ask
+for. The address alone cannot prove who answered.
 
-One program can listen on several of these at once, but a standard locator
-names one transport, so two listeners look like two peers. [Multi-home peers]($link.page('multihome'))
-is glowcap's `id` locator: one durable key as the name, with the routes
-underneath it.
+A browser can use [WebRTC]($link.page('transports/webrtc')) or a
+[relay]($link.page('relay')). [Compare transports]($link.page('transports/choosing'))
+to see which ones fit your application.
+
+One program can listen on several transports. A standard locator names
+just one, so two addresses can look like two different peers.
+[Multi-home peers]($link.page('multihome')) explains how glowcap groups
+several routes under one name.
