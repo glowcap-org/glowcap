@@ -143,12 +143,14 @@ progressively larger implementation costs.
   ([plan to plan](planning/plan-to-plan.md)).
 - **Host multiple Rooms sessions.** Review the
   [hosting plan](planning/rooms-hosting.md) after the policy catalog and
-  room-owned grants land. First name the owner operations that a real
-  client needs. Project only those bounded tree and lifecycle operations
-  through the Host C ABI. Zig keeps admission, receipts and recovery.
-  Then prove isolation and bounded cost per session across shared storage,
-  transport and execution. The [account contract](planning/rooms-hosting-accounts.md)
-  needs separate approval. Login may restore only explicitly held access.
+  room-owned grants land. Identify which operations a client needs to
+  manage sessions and expose only those through the Host C ABI. Keep
+  admission, receipts and recovery in Zig. Prove that sessions remain
+  isolated and that each has bounded costs when they share storage,
+  transport and execution.
+
+  The [account contract](planning/rooms-hosting-accounts.md) needs separate
+  approval. Signing in may restore only access the account explicitly holds.
 
 ## Waiting on upstream
 
