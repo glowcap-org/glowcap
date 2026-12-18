@@ -332,7 +332,7 @@ test "sealed channel: an Ed25519 sign-bit alias cannot claim the initiator stati
         prologue,
     );
     defer other_hs.deinit();
-    var responder = try glowcap.sealed.SealedChannel.initResponder(allocator, responder_sealed, ends.seeds(0x70), noise_tcp);
+    var responder = try glowcap.sealed.SealedChannel.initResponder(allocator, responder_sealed, &ends.seeds(0x70), noise_tcp);
     defer responder.deinit(allocator);
 
     var wire: [glowcap.sealed.msg2_wire_bytes]u8 = undefined;
@@ -480,7 +480,7 @@ test "sealed channel: a split handshake retains only the consumed prefix" {
     const allocator = std.testing.allocator;
     const identity = try ends.identityFromSeed(allocator, 0x75);
     defer identity.destroy(allocator);
-    var channel = try sealed.SealedChannel.initResponder(allocator, identity, ends.seeds(0x76), noise_tcp);
+    var channel = try sealed.SealedChannel.initResponder(allocator, identity, &ends.seeds(0x76), noise_tcp);
     defer channel.deinit(allocator);
 
     const partial = [_]u8{0};
