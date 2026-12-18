@@ -71,11 +71,13 @@ pub const Parked = struct {
     fn deliverLocal(self: Parked, host: *Host, actor: capability.Ref, message: *const Message) !bool {
         const verb = message.verb;
         const values = message.values;
-        if (host.vat.localRoom(try local.inputCharge(host, verb, values)) == .full) return false;
+        // Measured once here for the room check and the queue's own charge.
+        const charge = try local.inputCharge(host, verb, values);
+        if (host.vat.localRoom(charge) == .full) return false;
         switch (self.answer) {
-            .row => |vow_id| try local.placeRow(host, answerRow(host, vow_id), self.producer, .{ .actor = actor }, verb, values),
-            .forward => |forward| try forward.deliverLocal(actor, verb, values),
-            .none => try local.tellFrom(host, self.producer, .{ .actor = actor }, verb, values),
+            .row => |vow_id| try local.placeRowOnActor(host, answerRow(host, vow_id), self.producer, actor, verb, values, charge),
+            .forward => |forward| try forward.deliverLocal(actor, verb, values, charge),
+            .none => try local.tellActor(host, self.producer, actor, verb, values, charge),
         }
         return true;
     }

@@ -257,12 +257,7 @@ pub fn callAdmitted(host: *host_mod.Host, allocator: std.mem.Allocator, target: 
 /// which calls this again with the actor the promise settled to.
 pub fn placeRow(host: *host_mod.Host, row: *settlement.VowRow, source: *Producer, target: routing.LocalTarget, verb: ?[]const u8, args: []const value_mod.Value) !void {
     switch (target) {
-        .actor => |actor| {
-            const charge = try inputCharge(host, verb, args);
-            const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
-            row.vow = try enqueue(host, source, actor, verb, args, charge, installed);
-            row.pending_cancel = .{ .row_listener = installed };
-        },
+        .actor => |actor| try placeRowOnActor(host, row, source, actor, verb, args, try inputCharge(host, verb, args)),
         .promise => |id| {
             try capability_promise.queueLocal(host, id, .{ .producer = source, .answer = .{ .row = row.id } }, verb, args);
             // No Vat vow exists until the promise settles. The queue's own
@@ -271,6 +266,13 @@ pub fn placeRow(host: *host_mod.Host, row: *settlement.VowRow, source: *Producer
             row.pending_cancel = .{ .fallible_no_answer = capability_promise.queuedCancel(id) };
         },
     }
+}
+
+/// `charge` is `inputCharge` of this message, measured once by the caller.
+pub fn placeRowOnActor(host: *host_mod.Host, row: *settlement.VowRow, source: *Producer, actor: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, charge: usize) !void {
+    const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
+    row.vow = try enqueue(host, source, actor, verb, args, charge, installed);
+    row.pending_cancel = .{ .row_listener = installed };
 }
 
 /// A dropped call that still waits on a promise is withdrawn from its queue.
@@ -284,10 +286,10 @@ pub fn withdrawWaiting(host: *host_mod.Host, vow_id: u64) void {
 
 /// Deliver on an answer a forwarder captured in a turn that has ended. The
 /// queued input shares `source`, and the Vat carries the terminal token.
-pub fn sendOnAnswer(source: *Producer, answer: actors.Turn.AnswerTransfer, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value) !void {
+/// `charge` is `inputCharge` of this message.
+pub fn sendOnAnswer(source: *Producer, answer: actors.Turn.AnswerTransfer, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, charge: usize) !void {
     const host = source.host;
     const actor = host.localActorFor(target) orelse return error.UnknownCapability;
-    const charge = try inputCharge(host, verb, args);
     var input: Input = .{ .producer = source, .target = target, .verb = verb, .args = args, .owned_bytes = charge };
     try host.vat.sendOpaqueOnAnswer(answer, .local, actor, input.message());
 }
@@ -375,12 +377,15 @@ pub fn tellLocal(host: *host_mod.Host, lease: *@import("admission.zig").PendingW
 /// The tell itself, under a discard producer that already holds its
 /// admission. Each queue it lands on takes its own reference.
 pub fn tellFrom(host: *host_mod.Host, source: *Producer, target: routing.LocalTarget, verb: ?[]const u8, args: []const value_mod.Value) !void {
-    const ref = switch (target) {
-        .actor => |ref| ref,
+    switch (target) {
+        .actor => |ref| return tellActor(host, source, ref, verb, args, try inputCharge(host, verb, args)),
         .promise => |id| return capability_promise.queueLocal(host, id, .{ .producer = source, .answer = .none }, verb, args),
-    };
+    }
+}
+
+/// `charge` is `inputCharge` of this message, measured once by the caller.
+pub fn tellActor(host: *host_mod.Host, source: *Producer, ref: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, charge: usize) !void {
     const actor = host.localActorFor(ref) orelse return error.UnknownCapability;
-    const charge = try inputCharge(host, verb, args);
     var input: Input = .{ .producer = source, .target = ref, .verb = verb, .args = args, .owned_bytes = charge };
     return host.vat.tellOpaqueFromIngress(.local, actor, input.message());
 }

@@ -40,9 +40,9 @@ pub const ForeignForward = struct {
     /// A waiting forward's promise settled to an actor of this Host. The Vat
     /// carries the answer from here, as for a direct local forward, and the
     /// box ends.
-    pub fn deliverLocal(self: *ForeignForward, actor: capability.Ref, verb: ?[]const u8, args: []const values.Value) !void {
+    pub fn deliverLocal(self: *ForeignForward, actor: capability.Ref, verb: ?[]const u8, args: []const values.Value, charge: usize) !void {
         const source = self.source;
-        try local.sendOnAnswer(source, self.transfer, actor, verb, args);
+        try local.sendOnAnswer(source, self.transfer, actor, verb, args, charge);
         source.host.allocator.destroy(self);
         source.release();
     }

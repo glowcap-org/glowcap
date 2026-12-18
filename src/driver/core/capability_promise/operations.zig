@@ -84,9 +84,9 @@ pub fn queueLocal(
 /// reserved its room there and in the running turn.
 fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
-    var queued = operation;
+    const queued = row.operations.addOneAssumeCapacity();
+    queued.* = operation;
     queued.standing = staging.note(self, id);
-    row.operations.appendAssumeCapacity(queued);
 }
 
 /// How a row whose delivery waits on promise `id` withdraws it.
@@ -249,7 +249,7 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
 
 /// Tell whoever waits on an operation that it will never be delivered. A
 /// tell has nobody, and neither does an operation with no session once it is
-/// delivered (`Parked.delivered`).
+/// delivered (`Parked.dispatch`).
 pub fn failAnswer(self: *Host, pending: *const Row.PendingOperation, reason: engine.Broken) void {
     switch (pending.source) {
         .session => {},
