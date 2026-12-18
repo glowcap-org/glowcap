@@ -16,15 +16,15 @@ review, and responsibility. Work within the contributor's authorization.
 
 Load rules for the files you touch and skills for the task. If your harness
 does not load scoped rules, read them from the [index](.agents/README.md).
-Run every gate through
-[`.agents/skills/work/bin/glowcap-dev`](.agents/skills/work/bin/glowcap-dev)
-([cli rule](.agents/rules/cli.md)).
+The table maps changes to evidence. Let PR CI run the checks it covers.
+For [local checks](.agents/rules/cli.md#gates), use
+[`.agents/skills/work/bin/glowcap-dev`](.agents/skills/work/bin/glowcap-dev).
 
 | Task | Load first | Gate |
 | --- | --- | --- |
 | Quick fix in one layer | the rule that loads with the file | `zig build test` or narrower |
 | Substantial feature, refactor, sweep, or release check | [work skill](.agents/skills/work/SKILL.md) | `zig build check`, plus `runtime-check` when process behavior changed |
-| Red gate, flake, or bug hunt | [debugging skill](.agents/skills/debugging/SKILL.md) | reproduce alone, then the narrowest failing step |
+| Red gate, flake, or bug hunt | [debugging skill](.agents/skills/debugging/SKILL.md) | read the first failure and identify the missing evidence |
 | Protocol semantics or layer boundary | [architecture](.agents/rules/architecture.md) + [tests](.agents/rules/tests.md) | `zig build oracle-check`, then `ocapn-conformance` and `goblins-interop`; `check-external` adds every Rooms browser proof |
 | Performance claim or slow path | [profiling skill](.agents/skills/profiling/SKILL.md) | the bench's `profile-*` step, then its ReleaseFast run |
 | Wire-path allocation or copy | [memory](.agents/rules/memory.md) + [memory-ledger skill](.agents/skills/memory-ledger/SKILL.md) | `zig build test` + `source-check` |

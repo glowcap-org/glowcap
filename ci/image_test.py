@@ -265,12 +265,11 @@ class ImageTest(unittest.TestCase):
                     IMAGE.login()
                 run.assert_not_called()
 
-    def test_archive_start_uses_verified_id_for_uid_adjustment(self):
+    def test_same_job_and_archive_starts_use_verified_id_for_uid_adjustment(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / ".devcontainer").mkdir()
             archive = root / "devcontainer.tar"
-            archive.write_bytes(b"fixture")
             config = {"configuration": {"service": "glowcap-dev"}}
             compose = {
                 "services": {
@@ -291,22 +290,36 @@ class ImageTest(unittest.TestCase):
                     return json.dumps(compose)
                 return ""
 
-            with (
-                mock.patch.object(IMAGE, "ROOT", root),
-                mock.patch.dict(os.environ, {"RUNNER_TEMP": str(root)}),
-                mock.patch.object(IMAGE.Path, "home", return_value=root),
-                mock.patch.object(IMAGE, "run", side_effect=response) as run,
-            ):
-                IMAGE.start(DIGEST)
-                calls = [call.args for call in run.call_args_list]
-                local_name = "glowcap-ci:" + "a" * 64
-                self.assertIn(("docker", "tag", DIGEST, local_name), calls)
-                self.assertFalse(archive.exists())
-                rendered = json.loads((root / ".devcontainer/.ci/compose.json").read_text())
-                self.assertEqual(rendered["services"]["glowcap-dev"]["image"], local_name)
-                self.assertFalse(any(call[:2] == ("devcontainer", "build") for call in calls))
-                with self.assertRaises(ValueError):
-                    IMAGE.start("ghcr.io/glowcap-org/glowcap/devcontainer:ci")
+            for same_job in (True, False):
+                archive.write_bytes(b"fixture")
+                with (
+                    self.subTest(same_job=same_job),
+                    mock.patch.object(IMAGE, "ROOT", root),
+                    mock.patch.dict(os.environ, {"RUNNER_TEMP": str(root)}),
+                    mock.patch.object(IMAGE, "CI_CACHE", root / "cache"),
+                    mock.patch.object(IMAGE, "run", side_effect=response) as run,
+                    mock.patch.object(IMAGE, "resolve_or_build", return_value=DIGEST),
+                    mock.patch.object(IMAGE, "output") as output,
+                ):
+                    if same_job:
+                        IMAGE.prepare(False, start_here=True)
+                        output.assert_called_once_with(image=DIGEST, archive="false")
+                    else:
+                        IMAGE.start(DIGEST)
+                    calls = [call.args for call in run.call_args_list]
+                    local_name = "glowcap-ci:" + "a" * 64
+                    self.assertEqual(archive.exists(), same_job)
+                    self.assertFalse(any(call[:2] == ("docker", "save") for call in calls))
+                    self.assertEqual(any(call[:2] == ("docker", "load") for call in calls), not same_job)
+                    self.assertLess(
+                        calls.index(("docker", "image", "inspect", DIGEST)),
+                        calls.index(("docker", "tag", DIGEST, local_name)),
+                    )
+                    rendered = json.loads((root / ".devcontainer/.ci/compose.json").read_text())
+                    self.assertEqual(rendered["services"]["glowcap-dev"]["image"], local_name)
+                    self.assertFalse(any(call[:2] == ("devcontainer", "build") for call in calls))
+                    with self.assertRaises(ValueError):
+                        IMAGE.start("ghcr.io/glowcap-org/glowcap/devcontainer:ci")
 
     def test_runner_disk_is_reclaimed_before_the_image_starts(self):
         # Every job that starts the devcontainer frees the hosted runner's disk
@@ -320,7 +333,8 @@ class ImageTest(unittest.TestCase):
         for path in (".github/workflows/pages.yml", ".github/workflows/agent-tools.yml"):
             with self.subTest(path=path):
                 steps = [step for job in jobs(path).values() for step in job["steps"]]
-                self.assertIn("./.github/actions/image", [step.get("uses") for step in steps])
+                consumers = [step for step in steps if step.get("uses") == "./.github/actions/image"]
+                self.assertEqual([step["with"]["start"] for step in consumers], [True])
         self.assertIn("/usr/share/dotnet", IMAGE.RUNNER_SDKS)
 
     def test_runner_disk_is_reclaimed_only_below_what_a_job_needs(self):

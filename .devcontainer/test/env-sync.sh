@@ -82,7 +82,7 @@ require_literal "${dockerfile}" "ZIG_GLOBAL_CACHE_DIR=${ZIG_CACHE_DIR}" "Dockerf
 require_literal "${dockerfile}" "UV_TOOL_DIR=${UV_TOOL_DIR}" "Dockerfile UV_TOOL_DIR"
 require_literal "${dockerfile}" "UV_TOOL_BIN_DIR=${UV_TOOL_BIN_DIR}" "Dockerfile UV_TOOL_BIN_DIR"
 require_literal "${dockerfile}" "UV_PYTHON_INSTALL_DIR=${UV_PYTHON_INSTALL_DIR}" "Dockerfile UV_PYTHON_INSTALL_DIR"
-require_literal "${dockerfile}" "CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR}" "Dockerfile CLAUDE_CONFIG_DIR"
+require_literal "${dockerfile}" "CLAUDE_CONFIG_DIR=${CLAUDE_STATE_DIR}" "Dockerfile CLAUDE_CONFIG_DIR"
 require_literal "${dockerfile}" "CURSOR_CONFIG_DIR=${CURSOR_STATE_DIR}" "Dockerfile CURSOR_CONFIG_DIR"
 require_literal "${dockerfile}" "CURSOR_DATA_DIR=${CURSOR_STATE_DIR}" "Dockerfile CURSOR_DATA_DIR"
 
@@ -95,7 +95,7 @@ require_literal "${devcontainer_json}" "\"ZIG_GLOBAL_CACHE_DIR\": \"${ZIG_CACHE_
 require_literal "${devcontainer_json}" "\"UV_CACHE_DIR\": \"${UV_CACHE_DIR}\"" "devcontainer.json UV_CACHE_DIR"
 require_literal "${devcontainer_json}" "\"npm_config_cache\": \"${NPM_CACHE_DIR}\"" "devcontainer.json npm_config_cache"
 require_literal "${devcontainer_json}" "\"PIP_CACHE_DIR\": \"${PIP_CACHE_DIR}\"" "devcontainer.json PIP_CACHE_DIR"
-require_literal "${devcontainer_json}" "\"CLAUDE_CONFIG_DIR\": \"${CLAUDE_CONFIG_DIR}\"" "devcontainer.json CLAUDE_CONFIG_DIR"
+require_literal "${devcontainer_json}" "\"CLAUDE_CONFIG_DIR\": \"${CLAUDE_STATE_DIR}\"" "devcontainer.json CLAUDE_CONFIG_DIR"
 require_literal "${devcontainer_json}" "\"CURSOR_CONFIG_DIR\": \"${CURSOR_STATE_DIR}\"" "devcontainer.json CURSOR_CONFIG_DIR"
 require_literal "${devcontainer_json}" "\"CURSOR_DATA_DIR\": \"${CURSOR_STATE_DIR}\"" "devcontainer.json CURSOR_DATA_DIR"
 require_literal "${devcontainer_json}" '"zls.enable": true' "devcontainer.json enables the installed ZLS"
@@ -169,7 +169,7 @@ require_shared_target() {
     echo "${label}=${wanted} is not a shared host-state mount target" >&2
     return 1
 }
-require_shared_target CLAUDE_CONFIG_DIR "${CLAUDE_CONFIG_DIR}"
+require_shared_target CLAUDE_CONFIG_DIR "${CLAUDE_STATE_DIR}"
 require_shared_target CURSOR_CONFIG_DIR "${CURSOR_STATE_DIR}"
 require_shared_target CURSOR_DATA_DIR "${CURSOR_STATE_DIR}"
 require_shared_target CURSOR_AUTH_DIR "${CURSOR_AUTH_DIR}"

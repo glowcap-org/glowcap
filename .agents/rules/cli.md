@@ -7,7 +7,7 @@ alwaysApply: true
 
 ## Gates
 
-Run every gate from the repository root through the front, as in
+Run local gates from the repository root through the front, as in
 `.agents/skills/work/bin/glowcap-dev zig build check`. The front enters this
 worktree's devcontainer (the pinned toolchain), applies the per-test deadline,
 and holds one build lease per worktree. When a contender exits 75, inspect the
@@ -22,24 +22,21 @@ lists the aggregate gates. Choose evidence by the boundary that changed:
   `tail`/`grep`: a pipe reports the last command's status, a green log can
   echo `failed command:` stderr, and color codes hide errors from a plain
   `grep error`.
-- Locally, run the narrowest check, and none the pull request's CI runs.
-  A draft's CI skips most checks: mark it ready first.
+- Match the PR head and tested base to the change. Use the
+  [CI plan](../../ci/README.md#how-a-run-is-built) and job logs. Leave
+  covered checks to CI. Run locally only for uncovered behavior, unavailable
+  runners or a specific unanswered question that needs a different probe.
+  Respect draft status and the user's limits on local work.
 - `-Dtest-filter=<name>` takes one literal substring and skips analysis: code
   reached only by unmatched tests is never compiled, so a filtered green says
   nothing about their callers. No matching tests is no evidence.
 - `-Dtest-layer=<layer>[,<layer>]` compiles only those layers' tests, so a
   changed signature needs every layer that implements it.
-- Run bare suites once at plan integration, then combine compatible final gates.
 - Take options from the owning phase in `ci/groups.py`; gates with different
   optimization modes need separate invocations.
-- Before running, name the changed boundary and the prior evidence it
-  invalidates. After a review, compaction, or gate failure, rerun only the
-  affected step and keep successful sibling evidence for unchanged inputs.
-- Record command, exit status, scope, and environment limits in the handoff.
-- A prose-only edit needs `source-check`. An executable example also needs its
-  owning check.
-- Reproduce a failure with a focused run before another aggregate run (the
-  [debugging skill](../skills/debugging/SKILL.md)). Zig error-set mechanics
+- Keep successful evidence for unchanged inputs. Report what ran, where,
+  and which results are pending. For failures use the
+  [debugging skill](../skills/debugging/SKILL.md). Zig error-set mechanics
   live in the [zig-error-sets skill](../skills/zig-error-sets/SKILL.md).
 - Bound CapTP and socket work with a deadline of tens of seconds. A silent hang
   is an unbounded wait, not a slow test.
@@ -87,8 +84,7 @@ publication workflow, including the `tools/release-tag.py` tag front. Local inte
 publication. Only the promote workflow moves `main`, and an agent review is
 never human approval. Remote actions still require the maintainer's direction.
 
-Commit, rebase, or integrate within the user's authorized scope. A request to
-commit for another agent's handoff includes integration into local `dev`.
+Keep commits, pull requests and integration within the user’s authorization.
 
 - One session owns one linked worktree. Read the branch with
   `git branch --show-current`, never infer it.
@@ -105,8 +101,8 @@ commit for another agent's handoff includes integration into local `dev`.
   friends): the maintainer decides what a commit says about how it was made,
   and [`PROVENANCE.md`](../../PROVENANCE.md) owns the disclosure. Existing
   trailers in history stay.
-- Commit small on the worktree, because `dev` takes one commit per change.
-  Start with `.agents/skills/work/bin/glowcap-integrate --sync`. Publish
+- For authorized direct integration into `dev`, start with
+  `.agents/skills/work/bin/glowcap-integrate --sync`. Publish
   without `--sync`: it rebases onto `main` and `dev`, makes one commit from
   the branch's tree (several commits squash under `-m "<subject>"`), signs it
   with the maintainer's key, and compare-and-swaps `dev`. Without a reachable

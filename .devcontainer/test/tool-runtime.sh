@@ -156,6 +156,12 @@ glowcap_tools_stub_a_download() {
 #!/bin/sh
 printf '%s\n' "stub-a-${version} args:\$* env:\${STUB_A_EXEC_ENV:-unset}"
 case "\${1-}" in
+    --version)
+        if [ "\${STUB_A_EXEC_ENV:-}" = 1 ]; then
+            [ "\$(pwd)" = "\$HOME" ] || exit 1
+            [ "\${CLAUDE_CONFIG_DIR:-}" = "\$HOME/claude" ] && [ -z "\${PROBE_SECRET:-}" ] || exit 1
+        fi
+        ;;
     exit-42) exit 42 ;;
     stderr-probe) printf '%s\n' "tool-stderr-line" >&2 ;;
     stdin-probe) IFS= read -r input; printf 'input:%s\\n' "\${input}" ;;
@@ -616,6 +622,19 @@ expect_contains "exactly the two requirements remain" "7.0.0
 expect_rc 64 "a pinned tool refuses update" tools update stub-pinned
 out="$(tools update stub-pinned 2>&1)"
 expect_contains "the pinned refusal names the pin updater" "update-pins.sh" "${out}"
+
+# The cold proof discovers the sandbox agent, ignores pinned assets and runs
+# its public command without the caller's credentials or mounted Claude state.
+mkdir -p "${sandbox}/test"
+cp "${dir}/test/tool-install.sh" "${sandbox}/test/"
+cat >> "${sandbox}/tools/lib/registry.sh" <<'REG'
+glowcap_tools_registry_rows() {
+    printf '%s\n' 'stub-a|stub-a|STUB_A_VERSION|stub-a|seed' 'stub-pinned|-|STUB_PINNED_VERSION|stub-pinned|pinned'
+}
+REG
+out="$(PROBE_SECRET=private bash "${sandbox}/test/tool-install.sh" --agents 2>&1)" ||
+    fail "cold install in isolation: ${out}"
+expect_contains "cold proof runs the registered agent" "stub-a " "${out}"
 
 echo "tool-runtime: ${checks} checks, ${failures} failures"
 if [[ "${failures}" -gt 0 ]]; then

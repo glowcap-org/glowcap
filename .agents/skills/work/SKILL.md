@@ -136,33 +136,17 @@ touched is not this read, and a green gate does not stand in for it. Answer:
 Fix findings within scope. Name any untested path or remaining boundary, and
 never present an unresolved design question as a green check. A reviewer's
 fix direction is a hypothesis: derive it again from the owning rule before
-applying it. A comment of your own that names an exception ("except",
-"repaired", "never past") is a finding, so align both sides of that boundary
-to the stricter one.
+applying it. Check that each exception has an owner and a demonstrated need.
 
-### Review until a sweep is empty
-
-The author's pass does not finish substantial work. Give independent
-reviewers the diff and the acceptance bar, never the author's conclusion,
-on mixed models and personas (designer, newcomer, expert, operator, skeptic).
-Fix what a round finds and run another, for at most four rounds. Commit a set
-of changes only after a sweep over that set returns nothing, so keep each set
-small enough to sweep quickly. Drop a change that cannot reach an empty
-sweep, and report it.
+Where independent review is requested, give reviewers the diff and
+acceptance criteria. Resolve findings against the owning contract and
+review affected paths again.
 
 ## 3. Verify
 
-Use the [execution rule](../../rules/cli.md#gates) to choose focused checks
-while iterating and the final gates for the changed boundaries. It owns evidence
-reuse, build leases, deadlines, and failure diagnosis. A scaffolding-only edit
-uses `source-check`, plus `infrastructure-check` when executable workflow
-behavior changes, and skips the product gate.
-
-Invoke builds through the worktree's environment front:
-
-```sh
-.agents/skills/work/bin/glowcap-dev zig build source-check
-```
+Use the [execution rule](../../rules/cli.md#gates) to map changed boundaries
+to CI coverage and identify any missing evidence. A check selected by CI
+can still be pending, skipped, or blocked by a failed prerequisite.
 
 `glowcap-dev` and `glowcap-build-lease` link to `.devcontainer/bin/`. During a
 long check, continue independent work that leaves its inputs unchanged. A
@@ -179,24 +163,19 @@ Commit or integrate only when the user has authorized it. The
 
 Once commits are authorized:
 
-- Commit each coherent change when its focused check passes, and open the pull
-  request at the first commit. A later red gate is a follow-up commit. Related
-  items share the worktree's branch and one pull request, and an item splits
-  off only when it must merge on a different schedule.
+- Group related changes and review the complete diff before pushing.
+  Keep fixes on the same pull request. Split work that needs a separate
+  landing schedule.
 - A commit message is its subject and at most three lines. Evidence and review
   history go in the pull request body.
-- Fetch and rebase onto `origin/dev` at the start of a lane and after every
-  merge to `dev`, before a gate runs. Capture a remote head once as an oid and
-  rebase or reset to that oid, because the remote-tracking name can move
-  between two commands and a reset across unseen commits stages their revert.
-  Compare the staged file count with the change's own before committing.
+- Fetch the base before starting. If integration needs a rebase, capture
+  the remote head once and use that object ID throughout. A remote-tracking
+  name can move between commands.
 - Read a pull request, branch, release, or alert live in the same turn before
   acting on it or advising on it. A commit pushed since the last read is
   unreviewed work.
-- A short prompt about a pull request asks for the whole job. A follow-up
-  review preserves an existing authorization to fix that PR unless the user
-  narrows it. Carry findings through their fixes, checks, and authorized
-  publication instead of handing back recommendations for the same work.
+- Carry authorized PR fixes through publication. Preserve the scope of a
+  request for inspection or explanation.
 - After a merge to `dev`, follow every run it causes (the `dev` push `check`
   run, `promote`, and `pages` on `main`) before reporting it landed.
 - When a claim's truth lives on a remote service, such as branch protection or

@@ -7,21 +7,16 @@
 # wiring and cannot establish that a seed bump is installable.
 # Called by .github/workflows/agent-tools.yml, separately from product checks.
 #
-#   tool-install.sh <tool>...     (claude codex cursor-agent opencode pi)
+#   tool-install.sh --agents | <tool>...
 #
 # It never touches the shared cache (temporary root), never reads or writes
 # real credentials (isolated configuration directories), and never sends a
 # prompt to a vendor. Exit 0 only when every requested tool installed its
 # exact seed and answered it. Runs inside the devcontainer; needs network.
 
-set -uo pipefail
+set -euo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-if [[ $# -eq 0 ]]; then
-    echo "usage: tool-install.sh <tool>... (e.g. claude codex cursor-agent opencode pi)" >&2
-    exit 64
-fi
 
 # shellcheck source=../lib/mod.sh
 source "${dir}/lib/mod.sh"
@@ -30,7 +25,22 @@ glowcap_require_devcontainer "test/tool-install"
 
 # shellcheck source=../tools/lib/registry.sh
 source "${dir}/tools/lib/registry.sh"
-platform="$(glowcap_devcontainer_tools_platform)"
+# shellcheck source=../tools/lib/lifecycle.sh
+source "${dir}/tools/lib/lifecycle.sh"
+
+if [[ $# -eq 1 && "$1" == --agents ]]; then
+    shift
+    for tool in $(glowcap_tools_all); do
+        policy="$(glowcap_tools_policy "${tool}")"
+        if [[ "${policy}" == seed ]]; then
+            set -- "$@" "${tool}"
+        fi
+    done
+fi
+if [[ $# -eq 0 ]]; then
+    echo "usage: tool-install.sh --agents | <tool>..." >&2
+    exit 64
+fi
 
 failures=0
 checks=0
@@ -53,10 +63,9 @@ cleanup() {
 trap cleanup EXIT
 
 scratch="$(mktemp -d)"
-cache_root="${scratch}/installed"
+export GLOWCAP_TOOLS_CACHE_ROOT="${scratch}/installed"
 bin_dir="${scratch}/bin"
-state="${scratch}/state"
-mkdir -p "${cache_root}" "${bin_dir}" "${state}"
+mkdir -p "${bin_dir}"
 
 # Every PATH name the registry manages answers through the real dispatcher.
 for name in $(glowcap_tools_path_names); do
@@ -64,18 +73,8 @@ for name in $(glowcap_tools_path_names); do
 done
 
 run_name() {
-    env \
-        GLOWCAP_TOOLS_CACHE_ROOT="${cache_root}" \
-        CLAUDE_CONFIG_DIR="${state}/claude" \
-        CODEX_HOME="${state}/codex" \
-        PI_CODING_AGENT_DIR="${state}/pi" \
-        CURSOR_CONFIG_DIR="${state}/cursor" \
-        CURSOR_DATA_DIR="${state}/cursor" \
-        XDG_CONFIG_HOME="${state}/xdg-config" \
-        XDG_DATA_HOME="${state}/xdg-data" \
-        npm_config_cache="${state}/npm-cache" \
-        PATH="${bin_dir}:${PATH}" \
-        "$@"
+    glowcap_tools_isolated env PATH="${bin_dir}:${PATH}" GLOWCAP_DEVCONTAINER_DIR="${dir}" \
+        GLOWCAP_TOOLS_CACHE_ROOT="${GLOWCAP_TOOLS_CACHE_ROOT}" npm_config_cache="${scratch}/npm-cache" "$@"
 }
 
 for tool in "$@"; do
@@ -83,14 +82,12 @@ for tool in "$@"; do
         fail "'${tool}' is not a managed tool"
         continue
     fi
-    seed="$(GLOWCAP_TOOLS_CACHE_ROOT="${cache_root}" bash -c \
-        "source '${dir}/lib/mod.sh' >/dev/null 2>&1; glowcap_devcontainer_init '${dir}' >/dev/null 2>&1; source '${dir}/tools/lib/registry.sh'; glowcap_tools_seed '${tool}'")" || seed=""
-    if [[ -z "${seed}" ]]; then
+    if ! seed="$(glowcap_tools_seed "${tool}")" || [[ -z "${seed}" ]]; then
         fail "'${tool}': cannot read its seed"
         continue
     fi
     started="$SECONDS"
-    ok=1
+    before="${failures}"
     if [[ "${tool}" == "playwright" ]]; then
         # No PATH names: the pinned browser asset is proven through the exec
         # front, which must supply the private browser directory, resolve both
@@ -121,56 +118,41 @@ printf "pkg-version:%s\n" "${pkg_version}"
 PROOF
         if ! out="$(run_name bash "${dir}/bin/tools.sh" exec playwright -- bash "${scratch}/pw-proof.sh" 2>"${scratch}/err-pw")"; then
             fail "'playwright': exec-front browser proof failed: $(tail -3 "${scratch}/err-pw")"
-            ok=0
+            continue
         fi
-        if [[ "${out}" != *"pkg-version:${seed}"* ]]; then
+        if ! grep -Fxq "pkg-version:${seed}" <<< "${out}"; then
             fail "'playwright': expected the pinned package to be ${seed} in: ${out}"
-            ok=0
-        else
-            pass
+            continue
         fi
-        if [[ "${ok}" -eq 1 ]]; then
-            pass
-            echo "tool-install: playwright ${seed} cold-installed and launched on every browser form in $((SECONDS - started))s"
-        fi
+        pass
+    elif [[ "$(glowcap_tools_policy "${tool}")" != seed ]]; then
+        fail "'${tool}' has no cold install proof"
+        continue
     fi
     for name in $(glowcap_tools_names_for "${tool}"); do
         if ! out="$(run_name "${name}" --version 2>"${scratch}/err-${name}")"; then
             fail "'${tool}' via '${name}': cold install or exec failed: $(tail -3 "${scratch}/err-${name}")"
-            ok=0
             continue
         fi
         if [[ "${out}" != *"${seed}"* ]]; then
             fail "'${tool}' via '${name}': expected seed ${seed} in: ${out}"
-            ok=0
         else
             pass
         fi
     done
-    if [[ "${ok}" -eq 1 && "${tool}" != "playwright" ]]; then
-        pass
-        echo "tool-install: ${tool} ${seed} cold-installed and answered on every name in $((SECONDS - started))s"
-    fi
-    # The selection is a complete install: receipt policy, version, and, for
-    # pinned assets, the requirement it was installed for. Seed tools publish
-    # `current`; pinned tools publish `required/<requirement>`.
-    if [[ "$(glowcap_tools_policy "${tool}")" == pinned ]]; then
-        current="$(readlink -f "${cache_root}/${platform}/${tool}/required/${seed}" 2>/dev/null || true)"
-    else
-        current="$(readlink -f "${cache_root}/${platform}/${tool}/current" 2>/dev/null || true)"
-    fi
-    if [[ -z "${current}" ]]; then
-        fail "'${tool}': no selection after cold install"
+    [[ "${failures}" == "${before}" ]] || continue
+    if ! current="$(glowcap_tools_selected_dir "${tool}")" || [[ -z "${current}" ]]; then
+        fail "'${tool}': no valid selection after cold install"
         continue
     fi
-    receipt="$(cat "${current}/receipt" 2>/dev/null || true)"
-    want_policy="seed"
-    [[ "$(glowcap_tools_policy "${tool}")" == pinned ]] && want_policy="pinned"
-    if [[ "${receipt}" != *"tool=${tool}"* || "${receipt}" != *"version=${seed}"* || "${receipt}" != *"policy=${want_policy}"* ]]; then
-        fail "'${tool}': receipt does not record the exact seed install: ${receipt}"
-    else
-        pass
+    if [[ "$(glowcap_tools_receipt_field "${current}" tool)" != "${tool}" ||
+          "$(glowcap_tools_receipt_field "${current}" version)" != "${seed}" ||
+          "$(glowcap_tools_receipt_field "${current}" policy)" != "$(glowcap_tools_policy "${tool}")" ]]; then
+        fail "'${tool}': expected a receipt for ${seed}"
+        continue
     fi
+    pass
+    echo "tool-install: ${tool} ${seed} verified in $((SECONDS - started))s"
 done
 
 echo "tool-install: ${checks} checks, ${failures} failures"

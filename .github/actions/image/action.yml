@@ -25,11 +25,6 @@ runs:
       id: prepare
       env:
         PUBLISH: ${{ inputs.publish }}
+        START: ${{ inputs.start }}
       shell: bash
-      run: python3 ci/image.py prepare --publish "$PUBLISH"
-    - name: Start the prepared devcontainer
-      if: inputs.start == 'true'
-      env:
-        IMAGE: ${{ steps.prepare.outputs.image }}
-      shell: bash
-      run: python3 ci/image.py start "$IMAGE"
+      run: python3 ci/image.py prepare --publish "$PUBLISH" --start "$START"
