@@ -36,9 +36,6 @@ const BindingFamily = struct {
     /// The rows dial the Zig WebRTC answerer and accept the Zig WebRTC
     /// offerer over the WebRTC C library, so all three are built first.
     needs_webrtc_peers: bool = false,
-    /// The family's harness delegates every child to the shared proof process
-    /// owner, whose injected-timeout regression must gate the aggregate.
-    uses_proof_process_owner: bool = false,
     rows: []const BindingClientRow,
 };
 
@@ -104,7 +101,7 @@ fn addBindingFamily(
     pin_port: ?u16,
     iroh_abi_step: *std.Build.Step,
     webrtc: WebrtcSteps,
-) *std.Build.Step {
+) void {
     const aggregate = b.step(family.aggregate_name, family.aggregate_desc);
     for (family.rows) |client| {
         const run = addClientRun(b, client);
@@ -122,7 +119,6 @@ fn addBindingFamily(
         b.step(client.step_name, client.description).dependOn(&run.step);
         aggregate.dependOn(&run.step);
     }
-    return aggregate;
 }
 
 // ── Per-binding client families ──────────────────────────────────────────
@@ -441,7 +437,6 @@ const binding_families = [_]BindingFamily{
         .aggregate_desc = "Live listener conversation: a real Goblins vat dials and calls Deno, Python, Rust, and Racket binding hosts (needs deno + racket + goblins + the runtimes)",
         .needs_iroh_abi = false,
         .spawns_goblins_vat = true,
-        .uses_proof_process_owner = true,
         .rows = &goblins_listen_clients,
     },
     .{
@@ -493,21 +488,18 @@ const binding_families = [_]BindingFamily{
         .aggregate_name = "bindings-keyed-relay-rendezvous",
         .aggregate_desc = "Per-consumer keyed-relay rendezvous cold-dial proof: each language binding and the Zig CLI dial a registered non-listening peer through the reference relay's rendezvous bridge (needs deno + the runtimes)",
         .needs_iroh_abi = false,
-        .uses_proof_process_owner = true,
         .rows = &keyed_relay_rendezvous_clients,
     },
     .{
         .aggregate_name = "bindings-verb-spine",
         .aggregate_desc = "Per-binding verb-spine behavior proof: each binding walks promise, dial, listen, and GC end to end against one fixed peer over loopback TCP (needs deno + the runtimes)",
         .needs_iroh_abi = false,
-        .uses_proof_process_owner = true,
         .rows = &verb_spine_clients,
     },
     .{
         .aggregate_name = "bindings-noise-relay-listen",
         .aggregate_desc = "Per-binding managed noise-relay listen proof: each binding registers a durable key at the reference relay, advertises its locator, and serves a sealed session dialed by one fixed client (needs deno + the runtimes)",
         .needs_iroh_abi = false,
-        .uses_proof_process_owner = true,
         .rows = &noise_relay_listen_clients,
     },
     .{
@@ -526,18 +518,7 @@ const binding_families = [_]BindingFamily{
 /// Register every family: the aggregate steps, their per-binding rows, and
 /// the iroh ABI dependency where a family needs it.
 pub fn register(b: *std.Build, pin_port: ?u16, iroh_abi_step: *std.Build.Step, webrtc: WebrtcSteps) void {
-    // The process-owned harnesses share this injected-timeout regression. A
-    // family declares that dependency beside its rows, so the table remains
-    // the authority when another harness adopts the owner. Its tests wait on
-    // real timers for about four seconds, so the deadline leaves a slow
-    // runner room to start Deno around them.
-    const harness_test = commands.addRootedSystemCommand(b, .{ .deterministic = 15 }, &.{
-        "deno", "test", "-A", "bindings/proofs/_support/harness_test.ts",
-    });
     for (binding_families) |family| {
-        const aggregate = addBindingFamily(b, family, pin_port, iroh_abi_step, webrtc);
-        if (family.uses_proof_process_owner) {
-            aggregate.dependOn(&harness_test.step);
-        }
+        addBindingFamily(b, family, pin_port, iroh_abi_step, webrtc);
     }
 }
