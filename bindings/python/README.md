@@ -110,6 +110,7 @@ and its failure reaches `host.take_failures()`.
 naming a session. They raise a `GlowcapError` whose `code`
 is `WOULD_BLOCK`, committing nothing, while another plan's staged dial serves the same peer or a session reaching the peer is still handshaking, finishing, or cancelling. A retry succeeds once that dial settles or that session opens or ends.
 
+`host.retain(promise)` keeps a far call's answer as a reference across `await`.
 `host.retain(ref)` returns an independent reference occurrence. Releasing the
 source wrapper leaves it usable. `await session.resolve(ref)` returns an owned
 reference for a live object without wire traffic, or waits for a promise's settled

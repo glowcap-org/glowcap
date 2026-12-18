@@ -14,6 +14,7 @@
          "vat.rkt"
          "host/state.rkt"
          "action.rkt"
+         (only-in "promise.rkt" session-vow? retain-vow-id)
          "pump.rkt"
          "session/state.rkt")
 
@@ -228,10 +229,15 @@
     (lambda ()
       (parameterize-break #f
         (void (host-gc-state m))
-        (define-values (rc retained)
-          (glowcap_host_ref_retain (host-ptr m) (ref->c capability)))
-        (check/host rc)
-        (adopt-host-reference m (GlowcapReference-id retained))))))
+        (define id
+          (cond
+            [(session-vow? capability) (retain-vow-id m capability 'host-retain-reference)]
+            [else
+             (define-values (rc retained)
+               (glowcap_host_ref_retain (host-ptr m) (ref->c capability)))
+             (check/host rc)
+             (GlowcapReference-id retained)]))
+        (adopt-host-reference m id)))))
 
 ;; Adopt one C retain or transfer it to the Host release queue on failure.
 (define (adopt-host-reference m id)

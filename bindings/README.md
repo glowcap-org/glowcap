@@ -23,10 +23,11 @@ All four wrap the same C ABI and present the same application model:
   `driver.Capability`.
 
 A Host spawns, sends to, and tells actors without a Session in every binding.
-Inside a behavior those calls join its turn. A Rust promise can also be
-retained as a reference. TypeScript, Python, and Racket can pass pending
-promises as arguments and send to them, but cannot retain one as a reference.
-That is an [adapter gap](../docs/roadmap.md#what-starts-next) on the roadmap.
+Inside a behavior those calls join its turn. All four bindings can retain a
+far call's answer as a reference before the call settles. Use
+`promise.retain()` in Rust, `host.retain(promise)` in TypeScript and Python,
+or `(host-retain-reference host vow)` in Racket. Awaiting the original call
+leaves the reference usable. Only the Host that issued the call can retain it.
 
 ## Shared API
 

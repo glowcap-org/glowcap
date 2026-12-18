@@ -70,6 +70,8 @@ struct FailedDriverCompletion {
 // destructor, so releases from other TLS destructors can still be parked.
 // Successful drains return the empty queue's allocation below.
 thread_local! {
+	// A release may run user destructors while the claimed item is outside PENDING.
+	static DRAINING: RefCell<()> = const { RefCell::new(()) };
 	static PENDING: RefCell<ManuallyDrop<VecDeque<PendingRelease>>> =
 		const { RefCell::new(ManuallyDrop::new(VecDeque::new())) };
 }
@@ -174,6 +176,14 @@ pub(crate) fn drain() {
 	if count == 0 {
 		return;
 	}
+	DRAINING.with(|active| {
+		if let Ok(_guard) = active.try_borrow_mut() {
+			drain_batch(count);
+		}
+	});
+}
+
+fn drain_batch(count: usize) {
 	for _ in 0..count {
 		let Some(item) = PENDING.with(|pending| pending.borrow_mut().pop_front()) else {
 			break;
@@ -312,7 +322,31 @@ pub(crate) fn drain() {
 	reclaim_empty_queue();
 }
 
-#[cfg(test)]
+/// Finish deferred FFI releases on the current executor thread after closing
+/// its Hosts and dropping its tasks. Each call tries one batch, across all
+/// Runtimes on this thread. A successful return means the queue is empty.
+///
+/// On [`crate::ErrorKind::WouldBlock`], keep the thread alive, let outstanding
+/// borrows or callbacks finish, and retry here. The queue retains ownership.
+/// An exit with outstanding releases keeps their owners alive for process safety.
+pub fn finish_thread_releases() -> Result<()> {
+	if crate::trampoline::inside_turn() || DRAINING.with(|active| active.try_borrow().is_err()) {
+		return Err(Error::with_detail(
+			sys::WOULD_BLOCK,
+			"finish thread releases outside callbacks and finalizers".into(),
+		));
+	}
+	drain();
+	let pending = pending_count();
+	if pending == 0 {
+		return Ok(());
+	}
+	Err(Error::with_detail(
+		sys::WOULD_BLOCK,
+		format!("deferred FFI releases still pending on this thread: {pending}"),
+	))
+}
+
 pub(crate) fn pending_count() -> usize {
 	PENDING.with(|pending| pending.borrow().len())
 }
@@ -419,10 +453,11 @@ mod tests {
 						refusals_left: 1,
 					})
 				});
-				drain();
+				let failure = crate::finish_thread_releases().unwrap_err();
+				assert_eq!(failure.kind(), crate::ErrorKind::WouldBlock);
 				assert_eq!(pending_count(), 1);
 				if finish {
-					drain();
+					crate::finish_thread_releases().unwrap();
 					assert_eq!(pending_count(), 0);
 					PENDING.with(|pending| assert_eq!(pending.borrow().capacity(), 0));
 				}
@@ -431,6 +466,17 @@ mod tests {
 			.unwrap();
 			assert_eq!(observed.load(Ordering::SeqCst), usize::from(finish));
 		}
+	}
+
+	#[test]
+	fn shutdown_cannot_report_success_while_a_release_is_in_flight() {
+		DRAINING.with_borrow_mut(|_| {
+			assert_eq!(
+				crate::finish_thread_releases().unwrap_err().kind(),
+				crate::ErrorKind::WouldBlock
+			);
+		});
+		crate::finish_thread_releases().unwrap();
 	}
 
 	#[test]

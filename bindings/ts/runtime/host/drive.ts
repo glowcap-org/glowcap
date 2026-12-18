@@ -21,6 +21,7 @@ import { releaseRef } from "../gc.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { ab, outU64 } from "../internal/seam.ts";
 import { NULL } from "../internal/ffi/runtime.ts";
+import { RemotePromise, retainPromiseId } from "../promise.ts";
 import { traceDrainHost } from "../trace.ts";
 import { enterDeliver, exitDeliver, insideTurn } from "../trampoline.ts";
 import { type Argument, Ref } from "../value.ts";
@@ -186,10 +187,11 @@ export abstract class HostDrive extends HostApplication {
 		this._gc.discardArgument(value);
 	}
 
-	/** Keep an independent occurrence of a live reference from this Host.
+	/** Keep an independent occurrence of a reference or far answer from this Host.
 	 * Releasing either wrapper leaves the other usable. The returned occurrence
 	 * is collected when unreachable, even when ordinary Session GC is off. */
-	retain(ref: Ref): Ref {
+	retain(ref: Ref | RemotePromise): Ref {
+		if (ref instanceof RemotePromise) return this.adoptOwnedRef(retainPromiseId(this.raw, this, ref));
 		const out = new Uint8Array(8);
 		checkHost(hostS.glowcap_host_ref_retain(this.raw, ab(refStruct(ref)), ab(out)));
 		return this.adoptOwnedRef(outU64(out));

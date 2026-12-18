@@ -200,8 +200,8 @@ when the sender's session ends, even when the message remains.
 - **Rust recovery requires its owning thread.** If that thread exits while a
   C release is still refused, the callbacks and Rust owners the C code may
   borrow stay allocated for the process lifetime.
-  Finish recovery before thread exit. The
-  [adapter audit](roadmap.md#what-starts-next) must establish a safe terminal outcome.
+  Call [`finish_thread_releases()`](../bindings/rust/README.md) before thread exit.
+  A `WouldBlock` result means recovery still needs this thread.
 - **An accepted plain-TCP session cannot prove a sturdyref's peer.** Enlivening
   refuses unless `assertion_only` is explicit, and then reports asserted identity.
   Enlivening also does not prove equality with a capability already held.

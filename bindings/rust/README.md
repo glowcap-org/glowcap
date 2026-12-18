@@ -63,6 +63,12 @@ async fn main() -> glowcap::Result<()> {
 }
 ```
 
+After closing all Runtimes on a thread and dropping their tasks, call
+`glowcap::finish_thread_releases()?` before leaving the executor. It tries
+each deferred release once. If it returns `ErrorKind::WouldBlock`, let the
+outstanding callback or borrow finish and retry on this thread. A Host's
+`close` covers its own work. The final check covers every Runtime on the thread.
+
 The TCP provider registers `noise-tcp` alone. Plain `tcp` and `keyed-tcp` send cleartext with no
 peer proof, so each is an explicit opt-in:
 `tcp::Config { profiles: tcp::Profiles::TCP.with(tcp::Profiles::KEYED_TCP), ..Default::default() }`.
