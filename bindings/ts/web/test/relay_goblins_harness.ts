@@ -5,13 +5,9 @@ import * as tcp from "@glowcap/tcp";
 //
 // Three processes: the conformance Goblins vat on a fixed loopback TCP port,
 // the selected relay forwarding WebSocket ↔ TCP, and the browser peer (wasm)
-// dialing through it. The relay links no codec and never parses a frame, so
-// byte transparency is structural; what this harness observes is its
-// consequence. The keyed handshake is signature-verified end to end: a relay
-// that re-framed, re-encoded, or reordered one byte would fail it. Then
-// the enliven settles, the echo returns the exact bytes sent, and a repeat
-// enliven of the same sturdyref dedups to the same import (ADR-0007), so the
-// proof covers more than one frame shape.
+// dialing through it. The signed session opening, echo payload and repeat
+// enliven test interoperability. Plain TCP does not authenticate a durable
+// peer identity or protect subsequent messages from a malicious relay.
 //
 // Needs `racket` + `goblins` on PATH; `zig build goblins-relay`. The vat's
 // fixed port defaults to 22160; `--port=N` (from -Dport=N) moves it.

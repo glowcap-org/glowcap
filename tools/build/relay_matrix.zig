@@ -244,7 +244,7 @@ pub fn register(
     // Reuse each TCP invocation. The vat binds the same port in every
     // scenario, so retire each pair of processes before starting the next.
     const goblins_relay_step = b.step("goblins-relay", "Run a Wasm peer's TCP session with live Goblins through the Deno, Python, Rust and Racket relays (needs deno + uv + cargo + racket + goblins)");
-    var previous = wasm_driver_install_step;
+    var relay_tail = wasm_driver_install_step;
     for (core.rows) |row| {
         if (row.harness != .tcp) continue;
         const run = addInstalledSystemRun(b, .{ .deterministic = 30 }, &.{
@@ -254,10 +254,10 @@ pub fn register(
         run.addArg(b.fmt("--port={d}", .{pin_port orelse 22160}));
         addRelayArgs(b, run, row);
         run.step.dependOn(goblins_build.goblinsPeerModules(b));
-        run.step.dependOn(previous);
-        previous = &run.step;
+        run.step.dependOn(relay_tail);
+        relay_tail = &run.step;
     }
-    goblins_relay_step.dependOn(previous);
+    goblins_relay_step.dependOn(relay_tail);
 
     // A real Goblins vat as an ordinary member of the rooms chat. The rooms
     // fleet prefers glowcap-next over Cap'n Proto and a Goblins vat speaks only
