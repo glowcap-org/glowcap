@@ -105,6 +105,14 @@ jobs:
         with:
           image: ${{ inputs.image }}
 
+      - &zig-packages
+        name: Restore Linux Zig packages
+        timeout-minutes: 5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/glowcap/ci/zig-pkg
+          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', '.devcontainer/pins.sh', '.devcontainer/checksums.sh') }}
+
       # Download stores are shared between runs. Installed tools and
       # credentials are never restored. The first shard, which runs every
       # Cargo and Deno build, saves them after its compile.
@@ -114,7 +122,6 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: &download-stores |
-            ~/.cache/glowcap/ci/zig-pkg
             ~/.cache/glowcap/cargo/registry
             ~/.cache/glowcap/cargo/git
             ~/.cache/glowcap/tool/deno/remote
@@ -161,13 +168,15 @@ jobs:
           PHASES: ${{ join(fromJSON(inputs.phases), ' ') }}
         run: $EXEC python3 ci/gates.py compile "$SHARD" $PHASES
 
+      # Compilation can generate lockfiles. Save under the key computed
+      # from the checkout before any build ran.
       - name: Save dependency downloads
         if: ${{ !cancelled() && matrix.shard == 1 && steps.fetch.outcome == 'success' && steps.downloads.outputs.cache-hit != 'true' }}
         timeout-minutes: 5
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *download-stores
-          key: *download-key
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
 
       # The test jobs need the state even when one compile failed: each test
       # job compiles what is missing itself, so one run reports every failure
@@ -234,6 +243,7 @@ jobs:
       - *image-download
       - *image-download-again
       - *start
+      - *zig-packages
 
       - name: Restore dependency downloads
         timeout-minutes: 5

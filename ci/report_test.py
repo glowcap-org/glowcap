@@ -10,7 +10,8 @@ from pathlib import Path
 from workflows import ROOT
 
 PASS: dict[str, dict[str, object]] = {
-    name: {"result": "success"} for name in ("plan", "image", "linux", "macos-runtime", "workflows", "dependencies")
+    name: {"result": "success"}
+    for name in ("plan", "sources", "image", "linux", "macos-runtime", "workflows", "dependencies")
 }
 PASS["plan"]["outputs"] = {"scope": "full"}
 

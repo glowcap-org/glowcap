@@ -60,6 +60,50 @@ jobs:
         id: select
         run: python3 ci/plan.py
 
+  # Prepare shared sources alongside the image so a pin change sends one
+  # Linux runner to the upstream hosts before the groups start.
+  sources:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - &submodules-key
+        name: Name the pinned submodules
+        id: submodules
+        run: python3 ci/submodules.py key
+
+      - &submodules-restore
+        name: Restore the pinned submodule objects
+        timeout-minutes: 5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/modules
+          key: ${{ steps.submodules.outputs.key }}
+
+      - &submodules-checkout
+        name: Check out the pinned submodules
+        run: python3 ci/submodules.py checkout
+
+      - name: Restore Linux Zig packages
+        id: packages
+        timeout-minutes: 5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/glowcap/ci/zig-pkg
+          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', '.devcontainer/pins.sh', '.devcontainer/checksums.sh') }}
+
+      - uses: ./.github/actions/zig
+        if: steps.packages.outputs.cache-hit != 'true'
+      - name: Fetch pinned Zig dependencies
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: ZIG_LOCAL_PKG_DIR="$HOME/.cache/glowcap/ci/zig-pkg" python3 ci/gates.py fetch
+
   image:
     needs: plan
     permissions:
@@ -69,7 +113,7 @@ jobs:
 
   # Groups run side by side, so a group's tests wait only for its own build.
   linux:
-    needs: [plan, image]
+    needs: [plan, sources, image]
     name: linux (${{ matrix.group.name }})
     strategy:
       fail-fast: false
@@ -140,7 +184,7 @@ jobs:
     name: >-
       ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-edit' ||
       needs.plan.outputs.scope == 'full' && 'gates' || needs.plan.outputs.scope == 'draft' && 'draft-checks' || 'dev-gates' }}
-    needs: [plan, image, linux, macos-runtime, workflows, dependencies]
+    needs: [plan, sources, image, linux, macos-runtime, workflows, dependencies]
     if: >-
       !cancelled() && (
       github.event_name == 'push' ||
@@ -176,26 +220,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # The submodule and Zig package caches are transfers, which keep their
-      # step deadlines here rather than in a composite action. macos-runtime
-      # repeats these steps by alias.
-      - &submodules-key
-        name: Name the pinned submodules
-        id: submodules
-        run: python3 ci/submodules.py key
-
-      - &submodules-restore
-        name: Restore the pinned submodule objects
-        timeout-minutes: 5
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .git/modules
-          key: ${{ steps.submodules.outputs.key }}
-
-      - &submodules-checkout
-        name: Check out the pinned submodules
-        run: python3 ci/submodules.py checkout
-
+      - *submodules-key
+      - *submodules-restore
+      - *submodules-checkout
       - uses: ./.github/actions/zig
 
       - &zig-packages

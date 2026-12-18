@@ -38,7 +38,12 @@ stays in its workflow, where its step deadline lives.
 request's base and the tree GitHub tests. A follow-up prose edit keeps the
 coverage selected by earlier code changes in the same pull request.
 
-Draft pull requests get source checks and report `draft-checks`. Mark a pull
+In a GitHub stack targeting `dev`, the top pull request runs full validation.
+Its diff against `dev` selects nightly checks for changes anywhere in the stack.
+Lower pull requests run source checks. After editing a lower branch, restack
+the branches above it and verify the new top commit before merging the stack.
+
+Standalone draft pull requests get source checks and report `draft-checks`. Mark a pull
 request ready for review to run its selected checks, or return it to draft to
 free the product runners. The workflow also audits workflows and reviews
 dependencies on both routes.
@@ -104,7 +109,12 @@ A deadline holds on the slowest machine that runs it: a hosted runner compiles
 cold, an order of magnitude slower than a warm workstation. Tests that use
 more than half their deadline warn, locally too.
 
-Every Linux job runs in the same immutable toolchain image, which the
+While the image is prepared, one Linux job checks out the pinned submodules
+and fills the Zig package cache on a miss. The groups then restore the same
+sources even when their Cargo or Deno dependencies differ. Each runner still
+checks the submodule pins and asks Zig to fetch any missing packages.
+
+Every Linux group runs in the same immutable toolchain image, which the
 [image workflow](../.github/workflows/devcontainer-image.yml) resolves or
 builds once per run. Only trusted `dev` and `main` runs publish an image, and a
 pull request with new image inputs hands its build to its jobs as a run-scoped
