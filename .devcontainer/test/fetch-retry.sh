@@ -46,9 +46,11 @@ expect "no attempts runs nothing" missing "$(cat "${scratch}/never" 2> /dev/null
 cat > "${scratch}/curl" <<'SCRIPT'
 #!/usr/bin/env bash
 set -eu
+[[ "$1" == --disable && "$2" == --proto && "$3" == '=https' ]]
 while [[ "$1" != --output ]]; do shift; done
+[[ "$3" == --url ]]
 # The test URL names the counter file and the attempt that succeeds.
-"$(dirname "$0")/flaky" "${3%/*}" "${3##*/}"
+"$(dirname "$0")/flaky" "${4%/*}" "${4##*/}"
 printf abc > "$2"
 SCRIPT
 chmod +x "${scratch}/curl"
