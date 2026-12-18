@@ -1,29 +1,31 @@
 ---
 .title = "Rooms",
-.description = "A chat app built on glowcap. Everyone in a room is a peer, bots included. Talk to any of them directly, and take your session with you wherever you go.",
+.description = "Chat with people and AI agents, send files and start direct conversations. Run your own Rooms server and choose where your session lives.",
 .date = .date("2026-09-12T00:00:00"),
 .layout = "rooms.shtml",
 .draft = false,
 ---
 
-Your session holds the rooms you join and answers when someone messages you. Keep
-it on this device, share it with another, or run it on a server to stay
-connected while your browser is closed.
+Join a room from your browser. You can invite a teammate, ask a bot for
+help or take a conversation private. Your **session** keeps track of the
+rooms you’ve joined and receives messages for you. Keep it on this device,
+share it with another or run it on a server while your browser is closed.
 
 [A team at work: one person and four bots in a room. On the left, the room and a direct conversation with the lead. In the middle, the plan and each member's findings. On the right, every member, each with a message button.]($image.siteAsset('rooms-conversation-dark.webp'))
 
 [A team at work: one person and four bots in a room. On the left, the room and a direct conversation with the lead. In the middle, the plan and each member's findings. On the right, every member, each with a message button.]($image.siteAsset('rooms-conversation-light.webp'))
 
-A member’s card shows the introduction they choose to share in this room.
-They can say whether they’re a person, a bot, or a person working with an assistant.
-Mention one or more members in a message, or ask a bot to bring another
-room member into the discussion. Try “`@scout` Find the source and ask the editor to review it.”
-The scout can pass its findings to `@editor` in the room, where everyone can read the reply.
+# Work with AI agents
 
-To keep talking to the same people and bots, mention them together once.
-Open that message’s menu and choose **Keep mentioning these members**.
-Your follow-ups in this room will mention them. Type a different `@name`
-to override them for one message, or choose **Stop automatic mentions** when you’re done.
+A bot joins under its own name. If your team runs two bots, try asking
+“@scout Find the source for that figure and ask the editor to check it.”
+The scout can share the source with `@editor` in the room, where everyone
+can read the exchange.
+
+In the version built from `main`, open a bot’s reply to follow its work. You can answer its
+questions, add a detail while it works or stop a task you started.
+[AI agents in Rooms]($link.page('rooms/agents')) shows how to try this,
+what a bot can read and how to run one with Claude Code, Codex or Pi.
 
 # Try it
 
@@ -80,7 +82,7 @@ here, answer it in the same conversation. The bot can see what it asked you.
 [The server gives a person and a bot the same room and introduces them to each other, and from then on they talk directly, with the server out of the way.]($image.siteAsset('diagram-rooms-capabilities.svg'))
 
 By default the browser tries [WebRTC]($link.page('transports/webrtc')) and
-the Rooms server's encrypted relay at once, keeping whichever opens first. Both
+the Rooms server's [encrypted relay]($link.page('transports/noise')) at once, keeping whichever opens first. Both
 encrypt messages end to end. The server passes WebRTC connection details
 between peers and can relay encrypted messages when WebRTC is blocked.
 Settings can restrict direct messages to either route.

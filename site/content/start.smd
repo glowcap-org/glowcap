@@ -24,7 +24,7 @@ If you prefer another language, choose its guide:
 
 # [Run a complete example]($section.id('run-a-complete-example'))
 
-On Linux or macOS, clone the release branch, `main`, and install its pinned
+On Linux or macOS, clone `main` and install its pinned
 Zig compiler under your home directory. You need Git, Python 3, Bash, curl,
 tar, and xz support.
 The installer verifies the compiler download.
@@ -39,7 +39,8 @@ zig build quick-start
 
 The program starts a listener on a free local port, publishes a greeter,
 connects a second peer, and checks its `Hello, world` reply. A line beginning
-`01: greeter fetched by name` confirms success.
+`01: greeter fetched by name` confirms success. The peers used
+`noise-tcp`. [What protected the connection?]($link.page('post-quantum'))
 
 Read [the complete program](https://github.com/glowcap-org/glowcap/blob/main/examples/zig/01_connect_and_serve.zig)
 alongside the walkthrough below. [Examples]($link.page('examples')) continues

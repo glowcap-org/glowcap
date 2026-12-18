@@ -80,7 +80,7 @@
 					<div class="apps-popover">
 						<a class="app-link app-rooms" href="$site.asset('rooms/app/index.html').link()" data-rooms-app>
 							<svg class="app-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a7 7 0 0 1-7 7H7l-4 3V8a5 5 0 0 1 5-5h5a7 7 0 0 1 7 8Z"/><path d="M7 8h8M7 12h5"/></svg>
-							<span><span class="app-name">glowcap rooms</span><span class="app-note">Decentralized chat on OCapN</span></span>
+							<span><span class="app-name">glowcap rooms</span><span class="app-note">Chat with people and AI agents</span></span>
 							<svg class="app-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
 						</a>
 						<a class="app-link app-viz" href="$site.asset('ocapnviz/index.html').link()">
@@ -139,6 +139,7 @@
 					<span class="nav-heading">Know</span>
 					<a class="$site.page('project').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('project').isCurrent().then('page', 'false')" href="$site.page('project').link()">Project &amp; status</a>
 					<a class="$site.page('stability').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('stability').isCurrent().then('page', 'false')" href="$site.page('stability').link()">What you can depend on</a>
+					<a class="$site.page('post-quantum').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('post-quantum').isCurrent().then('page', 'false')" href="$site.page('post-quantum').link()">Post-quantum cryptography</a>
 					<a class="$site.page('performance').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('performance').isCurrent().then('page', 'false')" href="$site.page('performance').link()">Performance</a>
 					<div class="nav-sub">
 						<a class="$site.page('performance/compared').isCurrent().then('is-current', '')" aria-current="$site.page('performance/compared').isCurrent().then('page', 'false')" href="$site.page('performance/compared').link()">Beside other systems</a>
@@ -151,6 +152,7 @@
 					<span class="nav-heading">glowcap rooms</span>
 					<a class="$site.page('rooms').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('rooms').isCurrent().then('page', 'false')" href="$site.page('rooms').link()">Overview</a>
 					<a class="$site.page('rooms/start').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('rooms/start').isCurrent().then('page', 'false')" href="$site.page('rooms/start').link()">Run Rooms</a>
+					<a class="$site.page('rooms/agents').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('rooms/agents').isCurrent().then('page', 'false')" href="$site.page('rooms/agents').link()">AI agents</a>
 					<a class="$site.page('rooms/directories').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('rooms/directories').isCurrent().then('page', 'false')" href="$site.page('rooms/directories').link()">Across directories</a>
 					<a class="$site.page('rooms/architecture').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('rooms/architecture').isCurrent().then('page', 'false')" href="$site.page('rooms/architecture').link()">How it works</a>
 					<a class="$site.page('rooms/protocol').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('rooms/protocol').isCurrent().then('page', 'false')" href="$site.page('rooms/protocol').link()">The protocol</a>

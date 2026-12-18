@@ -1,19 +1,23 @@
 ---
 .title = "iroh: encrypted peer-to-peer",
-.description = "iroh carries CapTP over encrypted QUIC with discovery and NAT traversal, and names each peer by a self-authenticating key rather than a host and port.",
+.description = "Use iroh to reach a peer by its public key, even when it changes networks or sits behind a home router.",
 .date = .date("2026-06-17T00:00:00"),
 .layout = "page.shtml",
 .draft = false,
 ---
 
-[iroh](https://www.iroh.computer/) lets two peers find each other without a
-fixed address. It carries session bytes over
-[QUIC](https://www.rfc-editor.org/rfc/rfc9000.html), whose handshake proves
-possession of the peer's key. Discovery, relays, and NAT traversal help
-peers connect through home routers and firewalls. The CapTP session on top
-is unchanged.
-For a direct TCP route between glowcap peers that only needs encryption, use
-[Noise]($link.page('transports/noise')) (`noise-tcp`) instead.
+[iroh](https://www.iroh.computer/) lets two programs find each other
+without a fixed address. A program can move from home Wi-Fi to a mobile
+network and keep the same name. That name is a public key. When the
+program answers, it proves that it holds the corresponding private key.
+
+iroh encrypts the connection using [QUIC](https://www.rfc-editor.org/rfc/rfc9000.html).
+With the code on `main`, two glowcap peers combine X25519 and ML-KEM-768
+to agree on encryption keys. A peer that supports only classical key
+agreement can still connect. The identity check uses Ed25519 in either case.
+
+If you need both sides to require a post-quantum algorithm for encryption
+and identity, [compare iroh with Noise]($link.page('post-quantum')).
 
 [Spritely Goblins](https://spritely.institute/goblins/) ships no iroh
 netlayer, so glowcap's live Goblins-over-iroh check (`zig build goblins-iroh`)

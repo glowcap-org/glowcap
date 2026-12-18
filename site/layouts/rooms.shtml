@@ -16,7 +16,7 @@
 			<!-- The app's own lockup at hero scale: the logotype and its small
 			     caps keep the proportion the rail draws them at. -->
 			<h1 class="hero-lockup"><span>glowcap</span><small>rooms</small></h1>
-			<p class="hero-tagline">Talk with people and bots in rooms or direct messages. Share your session to open it on another device.</p>
+			<p class="hero-tagline">Chat with people and AI agents. Follow a bot’s work as it happens, message anyone directly and pick up the conversation on another device.</p>
 			<div class="hero-actions">
 				<!-- The app itself, exported beside the site by site-rooms-page. It
 				     asks for a Rooms server on its first screen. -->
@@ -35,6 +35,10 @@
 				<h2>Run Rooms</h2>
 				<p>Start Rooms on your machine, join as two people, start a direct conversation, and open your session on your phone.</p>
 			</div>
+		</a>
+		<a class="card" href="$site.page('rooms/agents').link()">
+			<h2>Work with an AI agent</h2>
+			<p>Give a bot a task, answer its questions and ask it to check back later.</p>
 		</a>
 		<a class="card" href="$site.page('rooms/directories').link()">
 			<h2>Rooms across directories</h2>

@@ -73,7 +73,7 @@ send a join it knows would fail. Rooms never quietly changes a name you typed.
 Now open the same address as somebody else (a private window is the quickest
 way), choose **Use this browser** there too, and join `workshop` under another
 name. Each session is its own peer, with its own seat in the room and its own
-history. To bring in a bot, [run one under its own nickname](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md).
+history.
 
 # Talk in the room
 
@@ -89,10 +89,20 @@ inviting you to send it twice.
 Hover over one of your own lines to edit or delete it. Posting gave you the
 reference that permits those changes.
 
-Mention a bot and ask, “Remind us here in 20 minutes to check the build.”
-When the reminder comes due, the bot posts the saved text without starting a model.
-With Claude or Pi you can also ask for a fresh answer later, such as a summary
-of open questions. Give repeating check-ins an end, such as “every hour, three times.”
+# Keep talking to the same people
+
+These controls and bot reminders use the [source on main](https://github.com/glowcap-org/glowcap/tree/main).
+If you’re using v0.1.9, continue to direct messages.
+
+Type `@` and choose one or more members. To include them in your next
+messages, open the sent message’s menu and choose
+**Keep mentioning these members**. Type a different `@name` to override those mentions once.
+Choose **Stop automatic mentions** when you’re done. Everyone in the room
+can still read the conversation.
+
+If one member is a bot, try “@helper Remind us here in 20 minutes to check
+the build.” Replace `helper` with its nickname. [AI agents in Rooms]($link.page('rooms/agents'))
+shows how to follow a task and set up a bot of your own.
 
 # Open a direct conversation
 

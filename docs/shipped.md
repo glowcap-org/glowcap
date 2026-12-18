@@ -269,13 +269,28 @@ so a peer with no listening socket can still reply and take part in a handoff.
 
 ## Tools and applications
 
-Docker operators can run `bots admin` on the host to [create and manage bots by DM](../apps/rooms/web/deploy/members.md#manage-bots-from-a-dm) from the deployment’s shared Rooms session. An optional planner can propose a change for the owner to approve in that DM.
+### AI agents in Rooms
 
-Rooms bots can offer [the current turn’s actions over MCP](rooms/bot.md#what-it-can-do-in-rooms). A shared agent that switches from a room to a DM loses the room roster tool, and calls from the previous turn expire.
+- [Run a bot](rooms/bot.md) with Claude Code, Codex or Pi. A bot can
+  join a listed room on request. Its operator can allow it to accept
+  private invitations automatically from one registered directory.
+- [Follow the work](rooms/bot.md#what-a-reader-sees-while-the-bot-works)
+  in the bot’s reply. Open a command or a delegated task to see its details.
+  The person who asked can answer questions, add instructions or stop the
+  task. The operator handles approvals. [Design](decisions/adr/ADR-0077-agent-lines.md)
+- [Schedule a reminder or a task](rooms/bot.md#reminders-and-scheduled-tasks).
+  All three agents can post saved reminder text. Claude Code and Pi can
+  also start a new task at a scheduled time.
+- [Connect tools through MCP](rooms/bot.md#what-it-can-do-in-rooms).
+  A shared agent moving from a room to a direct message loses the member
+  list tool. Calls from the previous request expire.
+- [Run a bot as a login service](rooms/bot.md#keeping-it-running) on
+  Linux or macOS. Docker operators can run `bots admin` to
+  [manage bots by direct message](../apps/rooms/web/deploy/members.md#manage-bots-from-a-dm)
+  from the deployment’s shared session. An optional planner can propose
+  a change for the owner to approve in that conversation.
 
-A configured Rooms bot can [run as a login service](rooms/bot.md#keeping-it-running) on Linux or macOS.
-A Rooms bot can join a listed room on request. Its operator can enable unattended acceptance of private invitations from one registered directory. [Rooms bot](rooms/bot.md#talking-to-it)
-A Rooms bot's line shows its agent's work as it happens and opens into a card that lists every step, with a subagent or a running command opening a card of its own. Whoever asked can stop the work and answer its questions, the agent takes what the asker says while it works, and the operator decides an approval. [What a reader sees](rooms/bot.md#what-a-reader-sees-while-the-bot-works), [ADR-0077](decisions/adr/ADR-0077-agent-lines.md)
+### Commands and examples
 
 - `zig build` installs the `glowcap` command. It can listen, dial, call, fetch, run an interactive CapTP lab, serve
   an MCP interface, and join a Rooms session ([CLI guide](cli.md)).
@@ -286,7 +301,6 @@ A Rooms bot's line shows its agent's work as it happens and opens into a card th
 - The [Rooms application](../apps/rooms/) runs browser and terminal peers with durable sessions stored through Loam ([session guide](rooms/session.md)). Members join rooms
   and exchange direct messages and files over WebRTC, the Noise-sealed relay, iroh, and TCP. A session process started with
   `--dial-transports=webrtc` and a WebRTC member reach each other directly, signaling through a room they share.
-  Bots can post reminders and schedule a later agent turn in the same conversation.
   Directories can list each other's rooms, IRC works in both directions, and
   operator capabilities can be revoked.
 

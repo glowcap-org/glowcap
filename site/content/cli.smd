@@ -1,14 +1,14 @@
 ---
 .title = "CapTP CLI",
-.description = "Call a capability from your shell, host a short-lived peer, open a REPL, or expose CapTP tools over MCP.",
+.description = "Call a remote object from your terminal, inspect a connection or give an AI assistant tools to make calls.",
 .date = .date("2026-07-16T00:00:00"),
 .layout = "page.shtml",
 .draft = false,
 ---
 
-Use the CLI to call capabilities, host a peer, or inspect a live session in
-the REPL. It also provides tools for AI assistants over MCP (Model Context
-Protocol). The
+Use `glowcap` to call an object from your terminal, run a program that
+answers calls or inspect a connection while it’s open. You can also
+give an AI assistant tools to make those calls. The
 [CLI guide](https://github.com/glowcap-org/glowcap/blob/main/docs/cli.md)
 lists the commands and options.
 
@@ -71,19 +71,26 @@ glowcap --json ocapn call "$LOC" greeter greet world
 # {"ok":true,"value":"Hello, world"}
 ```
 
-# REPL, MCP, and completion
+# Explore a live connection
 
-`glowcap repl` is an interactive CapTP session. Start it empty and dial from
-inside, or pass a locator to dial first. In a terminal it shows the session's
-exports, imports, and answers beside the prompt as you type. Type `guide` for
-a staged walkthrough. The
-[CLI guide](https://github.com/glowcap-org/glowcap/blob/main/docs/cli.md) has
-recipes for the REPL and for `probe`, which needs a live listener to dial.
+Run `glowcap repl` to open an interactive prompt. Type `guide` for a
+walkthrough. As you make calls, the terminal shows the objects you’ve
+shared, the references you’ve received and the answers to your calls.
+For Bash tab completion, run `eval "$(glowcap completion bash)"`.
+
+# Connect an AI assistant
+
+An editor assistant can call objects through the Model Context Protocol
+(MCP). Configure your editor to start this command as a local MCP server.
 
 ```sh
-glowcap mcp --tools default                # CapTP tools for an editor assistant (MCP)
-eval "$(glowcap completion bash)"          # tab completion
+glowcap mcp --tools default
 ```
+
+The editor sends requests to the command’s standard input and reads
+responses from standard output. [The setup guide](https://github.com/glowcap-org/glowcap/blob/main/docs/cli.md#use-glowcap-from-an-agent-mcp)
+covers tool selection and where the assistant’s identity is stored.
+To put a bot in a conversation, see [AI agents in Rooms]($link.page('rooms/agents')).
 
 For the library API behind these commands, continue to [Start
 building]($link.page('start')). The [demo apps]($link.page('examples')) use the

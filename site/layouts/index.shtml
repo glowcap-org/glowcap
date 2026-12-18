@@ -15,7 +15,7 @@
 		<div class="hero-copy">
 			<p class="hero-eyebrow">Capability networking and durable state in Zig</p>
 			<h1>glowcap</h1>
-			<p class="hero-tagline">Share a reference so another program can call an object over the network. That program can pass on or narrow access. Loam keeps object state across restarts.</p>
+			<p class="hero-tagline">Give another program access to one object, like a chat room or a shared document. It can call that object across the network. You decide what the object lets it do.</p>
 			<p class="hero-kicker">Alpha · Apache-2.0</p>
 			<div class="hero-actions">
 				<a class="btn btn-primary" href="$site.page('start').link()">Start building <svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
@@ -110,8 +110,8 @@
 		<a class="card card-lead" href="$site.page('rooms').link()">
 			<span class="card-lead-mark" aria-hidden="true"></span>
 			<div>
-				<h2>Rooms: glowcap as a chat</h2>
-				<p>Open a room and message any member directly, without the room in the middle.</p>
+				<h2>Chat with people and AI agents</h2>
+				<p>Ask a bot for help, follow its work and talk directly to anyone in the room.</p>
 			</div>
 		</a>
 		<a class="card" href="$site.page('cli').link()">
@@ -132,15 +132,15 @@
 		</a>
 		<a class="card" href="$site.page('why').link()">
 			<h2>Why OCapN</h2>
-			<p>Capabilities from zero, using protocols you already know.</p>
+			<p>Compare sharing a reference with handing someone a token or adding them to an account.</p>
 		</a>
 		<a class="card" href="$site.page('transports/iroh').link()">
 			<h2>iroh: encrypted P2P</h2>
 			<p>Dial a peer by key over encrypted QUIC, with discovery and NAT traversal.</p>
 		</a>
-		<a class="card" href="$site.page('transports/noise').link()">
-			<h2>Noise: sealed TCP</h2>
-			<p>Encrypt a direct glowcap-to-glowcap route and prove the dialed key, without pulling in iroh.</p>
+		<a class="card" href="$site.page('post-quantum').link()">
+			<h2>Post-quantum cryptography</h2>
+			<p>What would happen if someone recorded your traffic today and tried to read it years later?</p>
 		</a>
 		<a class="card" href="$site.page('examples').link()">
 			<h2>Examples</h2>
