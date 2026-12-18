@@ -94,11 +94,13 @@ listening, and events through one transport-independent ABI.
   from the C ABI and every binding ([ADR-0068](decisions/adr/ADR-0068-promise-arguments.md)). A resolution
   this side sends holds the partner objects it names until the partner releases the answer, so a late call
   reaches them ([ADR-0070](decisions/adr/ADR-0070-stored-resolutions-hold-imports.md)).
-  Rust's `RemotePromise::retain()` exposes the C API's owned answer capability,
-  so a retained argument survives dropping or awaiting the original handle.
+  [All four bindings](../bindings/README.md) can retain a far answer as a capability
+  that survives dropping or awaiting the original handle.
   Observing a retained broken promise preserves its reason after settlement.
   TypeScript async handlers can return capabilities through the owning-thread
   resolver API, including capabilities nested in data.
+- **Rust shutdown.** `finish_thread_releases()` checks deferred FFI releases across the current thread.
+  It returns `WouldBlock` while recovery still needs the thread ([Rust guide](../bindings/rust/README.md)).
 - **Persistent references.** A sturdyref is a durable peer locator plus a swiss number. Enlivening one checks the
   whole peer locator before sending the swiss number and refuses a mismatched peer or an accepted plain-TCP assertion. Repeated
   enlivening on a session shares one import.

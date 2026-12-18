@@ -6,7 +6,7 @@ import weakref
 from unittest.mock import patch
 
 from glowcap import Forward, GlowcapError, Host, Ref, Tagged, tcp
-from glowcap._constants import BINDING_UNOBSERVED_OUTCOME_CAP, ERR_NOT_FOUND
+from glowcap._constants import BINDING_UNOBSERVED_OUTCOME_CAP, ERR_INVALID_ARGUMENT, ERR_NOT_FOUND
 from glowcap._value import _ref_from_id
 
 from scenarios.runtime import tcp_connect
@@ -92,6 +92,16 @@ async def run() -> None:
                 remote_resolved = await session.resolve(remote)
                 assert isinstance(remote_resolved, Ref)
                 pending = session.send(remote, "pending", [remote])
+                try:
+                    foreign.retain(pending)
+                except GlowcapError as error:
+                    assert error.code == ERR_INVALID_ARGUMENT
+                else:
+                    raise AssertionError("retained a promise from another Host")
+                first = owner.retain(pending)
+                second = owner.retain(pending)
+                assert first is not second and first == second
+                owner.release(first)
                 promise_ref = await session.send(remote, "echo", [pending])
                 assert isinstance(promise_ref, Ref)
                 resolving = asyncio.create_task(session.resolve(promise_ref))
@@ -103,6 +113,10 @@ async def run() -> None:
                 owner.release(settled[0])
                 owner.release((await pending)[0])
                 owner.release(promise_ref)
+                reply = await asyncio.wait_for(session.resolve(second), timeout=2)
+                owner.release(second)
+                assert await session.send(reply[0], "echo", [42]) == 42
+                owner.release(reply[0])
 
                 source = session.spawn(lambda verb, args: "temporary")
                 final_owner = owner.retain(source)

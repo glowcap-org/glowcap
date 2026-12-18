@@ -82,6 +82,8 @@ pub use trampoline::current_session;
 #[cfg(feature = "async")]
 mod finalizer;
 #[cfg(feature = "async")]
+pub use finalizer::finish_thread_releases;
+#[cfg(feature = "async")]
 mod host;
 #[cfg(feature = "async")]
 mod lifecycle;

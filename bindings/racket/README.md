@@ -188,6 +188,7 @@ the partner and keeps the session open. Driver-owned sessions refuse this
 operation. `session-partner-abort` returns the `partner-abort` the partner sent
 before ending the session, or `#f`, and stays readable after close.
 
+`(host-retain-reference host vow)` keeps a far call's answer as a reference across `session-await`.
 `host-retain-reference` returns an independent occurrence of a held reference.
 Releasing the source leaves that occurrence usable. `session-resolve` returns an
 owned reference for a live object without wire traffic, or waits for a promise's

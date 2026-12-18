@@ -465,17 +465,12 @@ def _listen_far(session, target) -> RemotePromise:
     return _promise_for(session, vow, pipelineable=False)
 
 
-def _lower_promise(host, promise: RemotePromise, minted: list[Ref]) -> Ref:
-    """What a far promise passes as (ADR-0068): the capability its Host mints
-    for the vow, in whatever state the vow is in while this handle lives, one
-    application retain pushed on ``minted`` for the caller to give back.
-    ``glowcap_host_vow_capability`` says what the partner receives."""
+def _retain_promise_id(host, promise: RemotePromise) -> int:
+    """Mint one answer occurrence for adoption or temporary argument custody."""
     vow = promise.far_vow(host)
     out = _Reference()
     _check_host(_host.glowcap_host_vow_capability(host.raw, vow, ctypes.byref(out)))
-    ref = _ref_from_id(out.id)
-    minted.append(ref)
-    return ref
+    return out.id
 
 
 class _FarArguments:
@@ -516,7 +511,9 @@ class _FarArguments:
     def _lower(self, promise: asyncio.Future) -> Ref:
         if not isinstance(promise, RemotePromise):
             raise GlowcapError(_ERR_UNSUPPORTED_VALUE, "only the promise a send returned is passable as a capability")
-        return _lower_promise(self._host, promise, self._minted)
+        ref = _ref_from_id(_retain_promise_id(self._host, promise))
+        self._minted.append(ref)
+        return ref
 
     def _release(self) -> None:
         failure: BaseException | None = None

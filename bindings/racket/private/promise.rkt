@@ -28,6 +28,7 @@
  ["gc.rkt" (session-gc-enabled? discard-host-argument! track-vow! park-vow-release! release-host-unit! adopt-host-reference track-host-argument!)])
 
 (provide (struct-out session-vow)
+         retain-vow-id
          listen-far
          resolve-reference
          failed-vow
@@ -394,16 +395,16 @@
     (raise-glowcap who ERR-INVALID-ARGUMENT "this vow belongs to another Host"))
   home)
 
-;; What a far vow passes as (ADR-0068): the capability Host `m` mints for it,
-;; in whatever state the vow is in while this handle lives, one application
-;; retain pushed on `minted` for the caller to give back.
-;; `glowcap_host_vow_capability` says what the partner receives.
-(define (lower-vow m v minted)
-  (far-vow-home m v 'session-send)
+;; Mint one answer occurrence for adoption or temporary argument custody.
+(define (retain-vow-id m v who)
+  (far-vow-home m v who)
   (define-values (rc capability)
     (glowcap_host_vow_capability (host-ptr m) (session-vow-id v)))
   (check/host rc)
-  (define ref (make-ref/internal (GlowcapReference-id capability)))
+  (GlowcapReference-id capability))
+
+(define (lower-vow m v minted)
+  (define ref (make-ref/internal (retain-vow-id m v 'session-send)))
   (set-box! minted (cons ref (unbox minted)))
   ref)
 

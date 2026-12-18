@@ -34,13 +34,9 @@ Items run side by side when their plans' lanes allow, so a later item waits
 for an earlier one to start, not to finish. A plan marked as waiting for
 review needs that review before its first step.
 
-1. **Adapter contract gaps.** Make Rust shutdown finish finalizer recovery or
-   return an owned failure before its executor exits. Prove refused C releases
-   cannot silently strand recovery. Support Unix-socket Tor endpoints
-   through Zig's public runtime. Project explicit promise-to-reference
-   retention into TypeScript, Python, and Racket. Done when public API tests
-   cover successful and refused shutdown, retained promise lifetimes, and a
-   connection through a Unix-socket Tor endpoint ([plan to plan](planning/plan-to-plan.md)).
+1. **Unix-socket Tor endpoints.** Support Unix-socket SOCKS and control
+   endpoints through Zig's public runtime. Done when a public API test
+   publishes a service and connects to it through those sockets ([plan to plan](planning/plan-to-plan.md)).
 2. **Interop coverage.** Extend live binding checks to automatic capability
    finalization, and live Goblins relay checks to Python, Rust and Racket.
    Keep the exact role and transport coverage in community review. Work that

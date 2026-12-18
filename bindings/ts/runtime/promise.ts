@@ -238,17 +238,12 @@ export function listenFar(h: PromiseFactoryHandle, target: Ref): RemotePromise {
 	return promiseFor(h, vow, false);
 }
 
-/** What a far promise passes as (ADR-0068): the capability its Host mints
- * for the vow, in whatever state the vow is in while this handle lives, one
- * application retain pushed on `minted` for the caller to give back.
- * `glowcap_host_vow_capability` says what the partner receives. */
-function lowerPromise(h: FarArgsHandle, promise: RemotePromise, minted: Ref[]): Ref {
-	const vow = promise.farVow(h.hostOwner);
+/** Mint one answer occurrence for adoption or temporary argument custody. */
+export function retainPromiseId(hostRaw: Ptr, hostOwner: object, promise: RemotePromise): bigint {
+	const vow = promise.farVow(hostOwner);
 	const out = new Uint8Array(8);
-	checkHost(hostS.glowcap_host_vow_capability(h.hostRaw, vow, ab(out)));
-	const ref = refFromId(outU64(out));
-	minted.push(ref);
-	return ref;
+	checkHost(hostS.glowcap_host_vow_capability(hostRaw, vow, ab(out)));
+	return outU64(out);
 }
 
 /** Far send or tell arguments encoded for the FFI, with each promise among
@@ -281,7 +276,9 @@ function encodeFarArgs(
 					"only the promise a send returned is passable as a capability",
 				);
 			}
-			return lowerPromise(h, promise, minted);
+			const ref = refFromId(retainPromiseId(h.hostRaw, h.hostOwner, promise));
+			minted.push(ref);
+			return ref;
 		});
 		return { buf, release };
 	} catch (failure) {

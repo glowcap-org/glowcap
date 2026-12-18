@@ -1,6 +1,7 @@
 // Independent reference occurrences retain their own lifetime through release and resolution.
+import { INVALID_ARGUMENT } from "@glowcap/abi";
 import * as tcp from "@glowcap/tcp";
-import { Host, Ref, Runtime, type Session } from "../../runtime/mod.ts";
+import { GlowcapError, Host, Ref, Runtime, type Session } from "../../runtime/mod.ts";
 import { refFromId } from "../../runtime/value.ts";
 import { assert, ok, within } from "./support.ts";
 
@@ -49,6 +50,17 @@ export async function run(managed: Runtime): Promise<void> {
 			const remoteResolved = await session.resolve(remote);
 			assert(remoteResolved instanceof Ref, "remote object resolution did not return a reference");
 			const pending = session.send(remote, "pending", [remote]);
+			let foreignError: unknown;
+			try {
+				foreign.retain(pending);
+			} catch (error) {
+				foreignError = error;
+			}
+			assert(foreignError instanceof GlowcapError && foreignError.code === INVALID_ARGUMENT, "foreign vow");
+			const first = host.retain(pending);
+			const second = host.retain(pending);
+			assert(first !== second && first.equals(second), "answer retains must share identity");
+			host.release(first);
 			const promiseRef = await session.send(remote, "echo", [pending]);
 			assert(promiseRef instanceof Ref, "echo did not return a pending capability");
 			const resolving = session.resolve(promiseRef as Ref);
@@ -63,6 +75,11 @@ export async function run(managed: Runtime): Promise<void> {
 			);
 			host.release((originalReply as Ref[])[0]);
 			host.release(promiseRef as Ref);
+			const reply = await within(session.resolve(second), 2000, "retained answer");
+			assert(Array.isArray(reply) && reply[0] instanceof Ref, "retained answer lost its result");
+			host.release(second);
+			assert(await session.send((reply as Ref[])[0], "echo", [42]) === 42, "retained result unusable");
+			host.release((reply as Ref[])[0]);
 
 			const dropped = (() => {
 				const source = session.spawn(() => "temporary");

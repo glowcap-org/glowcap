@@ -196,7 +196,8 @@ fn a_refused_driver_keeps_its_context_until_the_finalizer_consumes_it() {
 	let second = context.next_failure().unwrap();
 	drop(context);
 	assert_eq!(crate::finalizer::pending_count(), before + 1);
-	crate::finalizer::drain();
+	let refusal = crate::finish_thread_releases().unwrap_err();
+	assert_eq!(refusal.kind(), crate::ErrorKind::WouldBlock);
 	assert_eq!(crate::finalizer::pending_count(), before + 1);
 
 	assert_eq!(
@@ -209,7 +210,7 @@ fn a_refused_driver_keeps_its_context_until_the_finalizer_consumes_it() {
 		reader.upgrade().is_some(),
 		"the finalizer owns the last Context reference"
 	);
-	crate::finalizer::drain();
+	crate::finish_thread_releases().unwrap();
 	assert_eq!(crate::finalizer::pending_count(), before);
 	assert!(reader.upgrade().is_none());
 	let refusal = first.expect("the driver drop reports its refusal to the caller's Context");
