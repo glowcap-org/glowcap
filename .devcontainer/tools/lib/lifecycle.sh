@@ -165,15 +165,15 @@ glowcap_tools_npm_install() {
     glowcap_tools_record "npm:${spec}" registry-integrity
 }
 
-# Run <command...> with every harness state location pointed into a private
-# scratch directory, so a version probe never reads or writes a real login.
+# Run probes outside the checkout with a private home and no inherited
+# credentials. Keep PATH for interpreters used by the installed commands.
 glowcap_tools_isolated() {
     local scratch rc=0
     scratch="$(mktemp -d)" || return 1
-    HOME="${scratch}" XDG_CONFIG_HOME="${scratch}/config" XDG_DATA_HOME="${scratch}/data" \
+    env -i PATH="${PATH}" HOME="${scratch}" XDG_CONFIG_HOME="${scratch}/config" XDG_DATA_HOME="${scratch}/data" \
         XDG_CACHE_HOME="${scratch}/cache" CLAUDE_CONFIG_DIR="${scratch}/claude" \
         CODEX_HOME="${scratch}/codex" CURSOR_CONFIG_DIR="${scratch}/cursor" \
-        CURSOR_DATA_DIR="${scratch}/cursor-data" "$@" || rc=$?
+        CURSOR_DATA_DIR="${scratch}/cursor-data" PI_CODING_AGENT_DIR="${scratch}/pi" "$@" || rc=$?
     rm -rf "${scratch}"
     return "${rc}"
 }
