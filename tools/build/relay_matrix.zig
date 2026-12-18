@@ -105,6 +105,19 @@ const RelayFamily = struct {
     rows: []const RelayRow,
 };
 
+fn addRelayArgs(b: *std.Build, run: *std.Build.Step.Run, row: RelayRow) void {
+    run.addArgs(&.{ "--marker", row.marker, "--label", row.label });
+    for (row.relay_env) |pair| {
+        run.addArgs(&.{ "--env", b.fmt("{s}={s}", .{ pair[0], pair[1] }) });
+    }
+    if (row.needs_iroh_lib_path) {
+        run.addArgs(&.{ "--env", b.fmt("LD_LIBRARY_PATH={s}", .{commands.hostLibDir(b)}) });
+    }
+    run.addArg("--");
+    run.addArgs(row.relay_argv);
+    if (row.build_dep) |dep| run.step.dependOn(dep);
+}
+
 /// Register a relay matrix family: one aggregate plus every per-row proof. The
 /// harness, its permissions, and its build dependencies come from the row's
 /// harness kind, so proving a new runtime's relay is a row, never a forked test.
@@ -120,19 +133,10 @@ fn addRelayFamily(
         const run = addInstalledSystemRun(b, .{ .deterministic = 30 }, &.{ "deno", "run" });
         run.addArgs(spec.perms);
         run.addArg(spec.script);
-        run.addArgs(&.{ "--marker", row.marker, "--label", row.label });
-        for (row.relay_env) |pair| {
-            run.addArgs(&.{ "--env", b.fmt("{s}={s}", .{ pair[0], pair[1] }) });
-        }
-        if (row.needs_iroh_lib_path) {
-            run.addArgs(&.{ "--env", b.fmt("LD_LIBRARY_PATH={s}", .{commands.hostLibDir(b)}) });
-        }
-        run.addArg("--");
-        run.addArgs(row.relay_argv);
+        addRelayArgs(b, run, row);
 
         if (spec.needs_wasm) run.step.dependOn(wasm_install);
         if (spec.needs_iroh_abi) run.step.dependOn(iroh_abi_step);
-        if (row.build_dep) |dep| run.step.dependOn(dep);
 
         b.step(row.step_name, row.description).dependOn(&run.step);
         aggregate.dependOn(&run.step);
@@ -184,7 +188,7 @@ pub fn register(
 
     // The core contract: byte-transparent TCP forwarding and the backpressure
     // clause, across every runtime's relay.
-    addRelayFamily(b, .{
+    const core: RelayFamily = .{
         .aggregate_name = "bindings-relay",
         .aggregate_desc = "Prove the byte-transparent relay contract (TCP forwarding + backpressure + the idle-timeout bounded-resources clause) across every runtime's relay: Deno, Python, Rust, Racket (needs deno + uv + cargo + racket)",
         .rows = &.{
@@ -205,7 +209,8 @@ pub fn register(
             .{ .step_name = "rust-relay-idle-refusal-test", .description = "Prove the Rust relay refuses a bad GLOWCAP_RELAY_IDLE_MS at start (needs deno + cargo)", .harness = .idle_refusal, .label = "Rust", .marker = "RUST-RELAY-READY", .relay_argv = &rust_relay, .build_dep = &rust_relay_build.step },
             .{ .step_name = "racket-relay-idle-refusal-test", .description = "Prove the Racket relay refuses a bad GLOWCAP_RELAY_IDLE_MS at start (needs deno + racket)", .harness = .idle_refusal, .label = "Racket", .marker = "RACKET-RELAY-READY", .relay_argv = &racket_relay },
         },
-    }, wasm_driver_install_step, iroh_abi_step);
+    };
+    addRelayFamily(b, core, wasm_driver_install_step, iroh_abi_step);
 
     // The iroh leg: each runtime's relay dials a real iroh endpoint over QUIC and
     // carries the browser peer's live session through it. The browser probe is
@@ -236,22 +241,23 @@ pub fn register(
     const relay_scaling_step = b.step("relay-scaling", "Measure the reference relay's per-connection footprint, prove it holds thousands of connections at once, and extrapolate to a host's descriptor and RAM ceiling, the relay-tier sibling of bench-peer-scaling (needs deno)");
     relay_scaling_step.dependOn(&relay_scaling.step);
 
-    // The relay's live Goblins leg: the same keyed conversation `goblins-interop`
-    // proves, held through the byte-transparent reference relay. The relay links
-    // no codec, so a re-framed or reordered byte would fail the signed
-    // handshake; the harness observes that consequence against a real Goblins
-    // vat, then the echo round-trip and the repeat-enliven dedup. A sibling of
-    // `check`, like the binding Goblins steps. The Goblins vat's fixed port
-    // defaults to 22160; `-Dport` moves it.
-    const goblins_relay = addInstalledSystemRun(b, .{ .deterministic = 30 }, &.{
-        "deno",                                          "run",         "--allow-read",
-        "--allow-net",                                   "--allow-run", "--allow-env",
-        "bindings/ts/web/test/relay_goblins_harness.ts",
-    });
-    goblins_relay.step.dependOn(wasm_driver_install_step);
-    if (pin_port) |p| goblins_relay.addArg(b.fmt("--port={d}", .{p}));
-    const goblins_relay_step = b.step("goblins-relay", "Live Goblins through the byte-transparent relay: a browser peer holds a keyed OCapN session with a real Goblins vat through the Deno reference relay (needs deno + racket + goblins)");
-    goblins_relay_step.dependOn(&goblins_relay.step);
+    // Reuse each TCP invocation. The vat binds the same port in every
+    // scenario, so retire each pair of processes before starting the next.
+    const goblins_relay_step = b.step("goblins-relay", "Run a Wasm peer's TCP session with live Goblins through the Deno, Python, Rust and Racket relays (needs deno + uv + cargo + racket + goblins)");
+    var previous = wasm_driver_install_step;
+    for (core.rows) |row| {
+        if (row.harness != .tcp) continue;
+        const run = addInstalledSystemRun(b, .{ .deterministic = 30 }, &.{
+            "deno",                                          "run", "--allow-read", "--allow-net", "--allow-run", "--allow-env",
+            "bindings/ts/web/test/relay_goblins_harness.ts",
+        });
+        run.addArg(b.fmt("--port={d}", .{pin_port orelse 22160}));
+        addRelayArgs(b, run, row);
+        run.step.dependOn(goblins_build.goblinsPeerModules(b));
+        run.step.dependOn(previous);
+        previous = &run.step;
+    }
+    goblins_relay_step.dependOn(previous);
 
     // A real Goblins vat as an ordinary member of the rooms chat. The rooms
     // fleet prefers glowcap-next over Cap'n Proto and a Goblins vat speaks only

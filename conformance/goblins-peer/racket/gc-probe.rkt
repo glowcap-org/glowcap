@@ -13,7 +13,9 @@
   (define leaf-box #f)
   (methods
    [(make)
-    (when leaf-box (error 'gc-probe "one object per probe"))
+    ;; A later round cannot hide a leak from the preceding one.
+    (when (and leaf-box (weak-box-value leaf-box))
+      (error 'gc-probe "previous object still held"))
     (define leaf (spawn ^leaf))
     (set! leaf-box (make-weak-box leaf))
     ;; Two independently owned wire occurrences of the same object.
