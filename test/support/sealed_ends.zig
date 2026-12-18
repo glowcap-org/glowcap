@@ -77,12 +77,12 @@ pub const Identities = struct {
 
     /// The dialing end, naming the answering identity.
     pub fn dial(self: *const Identities, gpa: std.mem.Allocator, seed: u8) !sealed.SealedChannel {
-        return sealed.SealedChannel.initInitiator(gpa, self.initiator, self.responder.key, seeds(seed), transport);
+        return sealed.SealedChannel.initInitiator(gpa, self.initiator, self.responder.key, &seeds(seed), transport);
     }
 
     /// The answering end.
     pub fn answer(self: *const Identities, gpa: std.mem.Allocator, seed: u8) !sealed.SealedChannel {
-        return sealed.SealedChannel.initResponder(gpa, self.responder, seeds(seed), transport);
+        return sealed.SealedChannel.initResponder(gpa, self.responder, &seeds(seed), transport);
     }
 };
 

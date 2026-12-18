@@ -172,17 +172,17 @@ test "a transport symbol past the prologue bound is refused before any key work"
     try std.testing.expectError(error.TransportTooLong, sealed.SealedChannel.initResponder(
         gpa,
         ids.responder,
-        pair.seeds(6),
+        &pair.seeds(6),
         &long_symbol,
     ));
     try std.testing.expectError(error.TransportTooLong, sealed.SealedChannel.initInitiator(
         gpa,
         ids.initiator,
         ids.responder.key,
-        pair.seeds(8),
+        &pair.seeds(8),
         &long_symbol,
     ));
-    var at_bound = try sealed.SealedChannel.initResponder(gpa, ids.responder, pair.seeds(9), long_symbol[1..]);
+    var at_bound = try sealed.SealedChannel.initResponder(gpa, ids.responder, &pair.seeds(9), long_symbol[1..]);
     at_bound.deinit(gpa);
 }
 
