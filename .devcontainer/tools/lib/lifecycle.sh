@@ -170,7 +170,7 @@ glowcap_tools_npm_install() {
 glowcap_tools_isolated() {
     local scratch rc=0
     scratch="$(mktemp -d)" || return 1
-    env -i PATH="${PATH}" HOME="${scratch}" XDG_CONFIG_HOME="${scratch}/config" XDG_DATA_HOME="${scratch}/data" \
+    env -i -C "${scratch}" PATH="${PATH}" HOME="${scratch}" XDG_CONFIG_HOME="${scratch}/config" XDG_DATA_HOME="${scratch}/data" \
         XDG_CACHE_HOME="${scratch}/cache" CLAUDE_CONFIG_DIR="${scratch}/claude" \
         CODEX_HOME="${scratch}/codex" CURSOR_CONFIG_DIR="${scratch}/cursor" \
         CURSOR_DATA_DIR="${scratch}/cursor-data" PI_CODING_AGENT_DIR="${scratch}/pi" "$@" || rc=$?

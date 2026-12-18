@@ -158,6 +158,7 @@ printf '%s\n' "stub-a-${version} args:\$* env:\${STUB_A_EXEC_ENV:-unset}"
 case "\${1-}" in
     --version)
         if [ "\${STUB_A_EXEC_ENV:-}" = 1 ]; then
+            [ "\$(pwd)" = "\$HOME" ] || exit 1
             [ "\${CLAUDE_CONFIG_DIR:-}" = "\$HOME/claude" ] && [ -z "\${PROBE_SECRET:-}" ] || exit 1
         fi
         ;;
