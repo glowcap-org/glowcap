@@ -5,7 +5,7 @@ use crate::ALPN;
 use crate::tests::{direct_endpoint, free_endpoint};
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, presets};
-use rustls::NamedGroup;
+use rustls::{NamedGroup, crypto::aws_lc_rs};
 use std::sync::Arc;
 
 fn negotiated_group(conn: &Connection) -> NamedGroup {
@@ -34,18 +34,14 @@ fn two_endpoints_agree_on_the_hybrid_group() {
 	assert_eq!(free_endpoint(server), 0);
 }
 
-/// A partner bound the way iroh binds by default, with elliptic-curve groups
-/// alone. It connects in both directions and the group is X25519.
 #[test]
-fn a_peer_offering_only_elliptic_curves_still_connects() {
+fn an_x25519_only_peer_connects_in_both_directions() {
 	let host = direct_endpoint(5_000);
-	let mut curves_only = rustls::crypto::aws_lc_rs::default_provider();
-	curves_only
-		.kx_groups
-		.retain(|group| group.name() != NamedGroup::X25519MLKEM768);
+	let mut partner_provider = aws_lc_rs::default_provider();
+	partner_provider.kx_groups = vec![aws_lc_rs::kx_group::X25519];
 	host.rt.block_on(async {
 		let partner = Endpoint::builder(presets::Minimal)
-			.crypto_provider(Arc::new(curves_only))
+			.crypto_provider(Arc::new(partner_provider))
 			.alpns(vec![ALPN.to_vec()])
 			.bind()
 			.await

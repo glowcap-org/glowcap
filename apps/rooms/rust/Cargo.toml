@@ -16,13 +16,13 @@ publish = false
 
 [workspace.dependencies]
 # dep serde: Serializes Rooms records and configuration.
-serde = { version = "=1.0.229", default-features = false, features = ["derive", "alloc", "rc"] }
+serde = { version = "=1.0.230", default-features = false, features = ["derive", "alloc", "rc"] }
 # dep serde_json: JSON for Rooms records, configuration and the web protocol.
-serde_json = { version = "=1.0.154", default-features = false, features = ["alloc", "raw_value"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["alloc", "raw_value"] }
 # dep hmac: Signs grant, share and link tokens.
 hmac = { version = "=0.13.0", default-features = false }
 # dep sha2: SHA-256 for tokens and content history.
-sha2 = { version = "=0.11.1", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }
 glowcap = { package = "glowcap", path = "../../../bindings/rust", default-features = false, features = ["async"] }
 # dep tokio: The async runtime for the Rooms server, sessions and services.
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "macros", "sync", "time"] }
@@ -33,7 +33,7 @@ tokio-tungstenite = { version = "=0.30.0", default-features = false }
 # dep futures-util: Stream and sink helpers for WebSockets.
 futures-util = { version = "=0.3.34", default-features = false }
 # dep tokio-rustls: TLS for the Rooms server and its bootstrap client.
-tokio-rustls = { version = "=0.26.6", default-features = false }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # dep bytes: Byte buffers for WebSocket frames.
 bytes = "=1.12.2"
 # dep wasm-bindgen: Rooms' browser build.
@@ -47,9 +47,9 @@ web-sys = "0.3"
 # dep gloo-timers: Timers in the browser build.
 gloo-timers = "0.4"
 # dep hyper: The Rooms HTTP server.
-hyper = { version = "=1.13.0", default-features = false, features = ["http1"] }
+hyper = { version = "=1.13.1", default-features = false, features = ["http1"] }
 # dep hyper-util: Connection helpers for the HTTP server.
-hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"] }
 # dep http-body-util: Request and response bodies for the HTTP server.
 http-body-util = { version = "=0.1.5", default-features = false }
 # dep rustix: Observes a harness process exiting before the bot ends its group and reaps it.

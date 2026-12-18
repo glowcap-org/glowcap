@@ -45,13 +45,13 @@ glowcap-sidecar-runtime.workspace = true
 # hybrid key agreement group `X25519MLKEM768`. It builds C with the host
 # compiler.
 # dep iroh: QUIC connections with relay fallback behind the `iroh` transport.
-iroh = { version = "=1.5.0", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs"] }
+iroh = { version = "=1.7.0", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs"] }
 # dep rustls: Names the TLS key agreement groups the iroh endpoint offers.
-rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
 tokio.workspace = true
 
 [dev-dependencies]
 # dep noq: The QUIC stack iroh runs on. A test reads the key agreement group a connection negotiated from it.
-noq = { version = "=1.5.0", default-features = false }
+noq = { version = "=1.7.0", default-features = false }
 # The same crate with its test helpers switched on for this crate's own tests.
 glowcap-sidecar-runtime = { workspace = true, features = ["test-support"] }

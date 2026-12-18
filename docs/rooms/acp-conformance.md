@@ -65,21 +65,25 @@ relies on.
 
 | Method | Profile | State | Evidence | Decision | Text |
 | --- | --- | --- | --- | --- | --- |
-| `initialize` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 5a885e807686 |
+| `initialize` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 6f1f9aef5356 |
 | `auth/login` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 4d3a2bf1d0a1 |
-| `session/new` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | aeb0860547e5 |
-| `session/set_config_option` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | 79a153177ea3 |
+| `auth/status_update` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | c1962b419f64 |
+| `auth/status` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 3e90f254de7d |
+| `session/new` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 80e9db737ce4 |
+| `session/set_title` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | dbd145d7d2e1 |
+| `session/options` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | f921cfd73ed8 |
+| `session/set_config_option` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | 0af59bec006a |
 | `session/prompt` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 53655421b557 |
 | `session/cancel` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/thread.rs` | none | 78d14fcfbe2a |
 | `session/list` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 0a2da3c08990 |
 | `session/delete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | e16cfb4ec5c3 |
-| `session/resume` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/restore.rs` | none | 402be2cfcf69 |
+| `session/resume` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/restore.rs` | none | 84b6344265f4 |
 | `session/close` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/thread.rs` | none | f34d10b9da9d |
 | `tool_call/cancel` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 91409f0a1b34 |
 | `terminal/cancel` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | e3c086aeefff |
 | `auth/logout` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | f4c41f9dc00b |
 | `session/request_permission` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/ceiling/tests.rs` | none | 6fcf3548c77f |
-| `session/update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 6028c9d3e8bf |
+| `session/update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 72da83a5783c |
 | `elicitation/create` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests/forms.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/adapter/claude/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs` | none | f57e3e74cc2b |
 | `elicitation/complete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 8743d02611cc |
 | `$/cancel_request` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs` | none | e23e9ea2d50b |
@@ -129,9 +133,9 @@ prove it.
 | `plan_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/updates/tests.rs` | none | dc5f6ea2053a |
 | `plan_removed` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 00ac4e831dc5 |
 | `available_commands_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | b15d200417f8 |
-| `config_option_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | 509d5dba6a06 |
+| `config_option_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | a2633fb2d823 |
 | `session_info_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | d6d697323e1f |
-| `usage_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | 909023059503 |
+| `usage_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 7e9ac3f0acfb |
 | `notice` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/updates/tests.rs` | none | c556ba5ac05f |
 | `compaction_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 16b9c572d8b5 |
 | `compaction_summary_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | b339b0238c3b |

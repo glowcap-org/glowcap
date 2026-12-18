@@ -17,7 +17,7 @@ struct Issuer {
 impl Issuer {
 	async fn new() -> Self {
 		let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../test/net/fixtures");
-		let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+		let config = rustls::ServerConfig::builder_with_provider(rooms_platform::tls::provider())
 			.with_safe_default_protocol_versions()
 			.unwrap()
 			.with_no_client_auth()

@@ -38,8 +38,14 @@ records until the contract is consistent and the suite and Goblins agree.
 Session codecs, fixtures, live Goblins checks, and both profiles move together
 when that transition is adopted.
 
-The Racket and Guile Goblins issues for this change are open and unassigned.
-Racket Goblins `master` and the pinned OCapN suite use the four-field record.
+The [message size change](https://github.com/ocapn/ocapn/commit/31e6168)
+adds a sixth field. A peer declares its maximum encoded message size in
+bytes just after the crypto token. A sender must respect that limit.
+
+The [suite at 924a6fba6952](https://github.com/ocapn/ocapn-test-suite/commit/924a6fba6952)
+uses the intermediate five-field form. The pinned Racket Goblins and the
+suite used by the live checks still agree on four fields. Neither suite
+revision exercises the six-field opening.
 
 The [transition plan](planning/ocapn-crypto-version-handshake.md) lists what
 must be ready upstream and the steps after that.

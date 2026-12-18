@@ -1,14 +1,15 @@
 import Base
 
-# Pinned five-field draft. Keep the incompatible sender and receiver
-# requirements observable. Neither selects a new production grammar.
+# Pinned six-field draft. Nat models the decoded unsigned size in bytes.
+# The sender and receiver disagree on the tag. Neither selects a new
+# production grammar.
 type Crypto is Data:
   Ed25519Sha256{}
   Ed25519{}
   Other{}
 
 type Hello is Data:
-  Hello{version_one: Bool, crypto: Crypto, key_bytes: Nat, signature_bytes: Nat, signed_location: Bool}
+  Hello{version_one: Bool, crypto: Crypto, max_bytes: Nat, key_bytes: Nat, signature_bytes: Nat, signed_location: Bool}
 
 type State is Data:
   Fresh{}
@@ -25,8 +26,8 @@ def send(+state: State) -> State:
 
 def valid(hello: Hello) -> Bool:
   match hello:
-    case Hello{True{}, Ed25519{}, key, signature, True{}}:
-      Bool.and(Nat.is_eq(key, 32n), Nat.is_eq(signature, 64n))
+    case Hello{True{}, Ed25519{}, limit, key, signature, True{}}:
+      Bool.and(Nat.is_lt(0n, limit), Bool.and(Nat.is_eq(key, 32n), Nat.is_eq(signature, 64n)))
     case _: False{}
 
 def step(state: State, another_active: Bool, accepted: Bool) -> State:
@@ -70,15 +71,17 @@ def receiver_tag(tag: Crypto) -> Bool:
     case Ed25519{}: True{}
     case _: False{}
 
-law the_receiver_requires_version_one_its_tag_both_widths_and_the_location_signature:
+law the_receiver_requires_version_tag_positive_limit_widths_and_signature:
   for +version: Bool
   for +tag: Crypto
+  for +limit: Nat
   for +key: Nat
   for +signature: Nat
   for +signed: Bool
-  {valid(Hello{version, tag, key, signature, signed}) ==
+  {valid(Hello{version, tag, limit, key, signature, signed}) ==
     Bool.and(version, Bool.and(receiver_tag(tag),
-      Bool.and(signed, Bool.and(Nat.is_eq(key, 32n), Nat.is_eq(signature, 64n))))) : Bool}
+      Bool.and(signed, Bool.and(Nat.is_lt(0n, limit),
+        Bool.and(Nat.is_eq(key, 32n), Nat.is_eq(signature, 64n)))))) : Bool}
 
 law either_arrival_order_installs_the_bootstrap_only_after_both_hellos:
   for +h: Hello

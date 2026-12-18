@@ -337,6 +337,11 @@ agent from an empty cache. Each version check runs outside the checkout
 in a temporary home with a clean environment. To check one agent inside
 the container, replace `--agents` with its name.
 
+The updater stays on the selected Node major and Python minor. Check Serena
+and the conformance environments before changing Python minors. Playwright
+also runs in the Deno workspaces, so its image pin follows the release age
+in the root `deno.json`.
+
 A few pins are restated outside `pins.sh`, because a Dockerfile and a
 `deno.json` cannot source a shell file. A bump rewrites those copies, and
 `test/env-sync.sh` fails the build if one drifts. Path changes are hand edits:

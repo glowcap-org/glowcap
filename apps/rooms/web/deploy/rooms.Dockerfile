@@ -1,7 +1,7 @@
 # Build context: a complete Linux product, never the source checkout.
 # Distroless supplies glibc, the GCC runtime, and certificates without a shell
 # or package manager. Existing deployment volumes retain their ownership.
-FROM gcr.io/distroless/cc-debian13@sha256:809d04afa1be033c441f76bb0051878c342fb76d0ea236bc6dc94b655fa0fbd6
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a
 LABEL org.opencontainers.image.title="glowcap Rooms" \
       org.opencontainers.image.description="The glowcap Rooms chat directory and web app" \
       org.opencontainers.image.vendor="Glowcap LLC" \

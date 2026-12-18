@@ -3,6 +3,7 @@
 import hashlib
 import json
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -60,6 +61,18 @@ class NoticeTests(unittest.TestCase):
         output = self.render()
         self.assertIn("MIT original text", output)
         self.assertIn("Declared license file", output)
+
+    def test_supplements_track_the_release_lockfiles(self):
+        # Report every stale pin before staging compiles the product. Staging
+        # still checks the selected crates, their revisions and the exact text.
+        locked = set()
+        for path in ("transports/Cargo.lock", "apps/rooms/rust/Cargo.lock"):
+            with (notices.ROOT / path).open("rb") as lock:
+                for package in tomllib.load(lock)["package"]:
+                    locked.add(f"cargo:{package['name']}@{package['version']}")
+        groups = json.loads((notices.SUPPLEMENTS / "supplements.json").read_text())
+        stale = {key for group in groups for key in group["packages"]} - locked
+        self.assertFalse(stale, f"Review tools/gen/notices/supplements.json for {sorted(stale)}")
 
     def test_supplements_are_exact_version_revision_and_digest(self):
         body = b"Upstream root license\n"

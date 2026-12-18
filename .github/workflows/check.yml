@@ -144,7 +144,7 @@ jobs:
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         id: zizmor
         with:
-          version: 1.32.0
+          version: 1.33.1
           persona: regular
           min-severity: low
           advanced-security: true
@@ -275,6 +275,7 @@ jobs:
         with:
           version: ${{ steps.pins.outputs.uv }}
           enable-cache: false
+          checksum: ${{ steps.pins.outputs.uv_checksum }}
           require-checksums: true
 
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5

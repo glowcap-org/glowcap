@@ -2,6 +2,12 @@
 //! their protocol when reporting failures. Certificate policy lives here.
 use std::sync::Arc;
 use tokio_rustls::rustls;
+
+/// Choose the same TLS provider for clients and listeners without changing process defaults.
+pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+	Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
 pub async fn system_config() -> Result<rustls::ClientConfig, String> {
 	tokio::task::spawn_blocking(|| {
 		let loaded = rustls_native_certs::load_native_certs();
@@ -17,7 +23,7 @@ pub async fn system_config() -> Result<rustls::ClientConfig, String> {
 		if roots.is_empty() {
 			return Err("TLS trust store is empty".into());
 		}
-		let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+		let config = rustls::ClientConfig::builder_with_provider(provider())
 			.with_safe_default_protocol_versions()
 			.map_err(|e| e.to_string())?
 			.with_root_certificates(roots)

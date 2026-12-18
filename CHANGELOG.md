@@ -23,6 +23,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Rebuild the devcontainer to pick up ZLS 0.17.1, Deno 2.9.9, Python 3.14.11 and Playwright 1.66.0. Zig stays on 0.17.1. The updated OCapN draft adds a message size limit to the proposed handshake. Live peers still use the four-field handshake.
 - The vow of a send between two actors of one Host passes on as a promise: `vowCapability` and `glowcap_host_vow_capability` accept it, where they refused it with `SessionlessVow`. No session's close ends that promise. A send, tell, call, or forward waits on it while it is unsettled, with or without a session of its own, and a promise's queue holds those with no session up to the Host's `queue_cap`. Releasing a waiting send's vow withdraws it unless that vow was passed on as a promise, and dropping a waiting call withdraws it. A settled local vow now keeps its completion until `vowRelease`, as a session vow does, and under a drive with no embedder it keeps the capabilities that completion names. Release each one.
 - When that promise settles to an actor whose queue is full, what waited with no session keeps its place until the actor's turns make room. A message too large for an empty queue fails with `ResourceExhausted`.
 - A turn that fails after queueing a send, tell, or forward on a pending promise withdraws it and fails its waiter with the turn's failure. Before, the promise's later settlement delivered it.
