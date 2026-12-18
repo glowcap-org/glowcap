@@ -117,7 +117,9 @@ so the push that validates `main` reuses nothing compiled. State past a size
 limit is dropped, and a job frees the hosted runner's unused SDKs only when it
 has less free disk than it needs. Coding-agent installation has a
 [separate workflow](../.github/workflows/agent-tools.yml) for devcontainer
-changes, so product checks never wait for agent downloads.
+changes, so product checks never wait for agent downloads. That workflow and
+Pages can start a locally built image by its immutable ID. Only a job that
+hands an unpublished image to another runner writes an archive.
 
 The conformance submodules are pinned commits on other forges. A job checks them
 out from a cache named by those pins, so it clones only when a pin moves. A
@@ -191,7 +193,11 @@ history and slot count so the three orders have identical proof coverage.
 | [`workflows.py`](workflows.py) | The workflow files as mappings, the Actions predicates they select by, and a loader for the programs `import` cannot reach, for the tests | Imported |
 | [`pyproject.toml`](pyproject.toml) | The tests' one dependency, PyYAML, which [`uv.lock`](uv.lock) pins | `uv run --project ci --locked` |
 
-Reproduce a phase locally with `glowcap-dev python3 ci/gates.py run <phase>`.
+## Running a phase
+
+To reproduce a phase in order from the repository root, run
+`.agents/skills/work/bin/glowcap-dev python3 ci/gates.py run <phase>`.
+
 Each program's test sits beside it as `<name>_test.py`, a workflow's test is
 named after the workflow, and `zig build infrastructure-check` runs them all
 through `uv run --project ci --locked`.

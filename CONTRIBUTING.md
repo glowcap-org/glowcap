@@ -61,8 +61,7 @@ Compiler and toolchain versions live in
 
 For the full checks, use the committed [devcontainer](.devcontainer/README.md).
 Open the checkout with **Dev Containers: Reopen in Container**. Setup installs
-the other toolchains and initializes the conformance submodules. Once setup
-finishes, run `zig build check`. A host setup can use
+the other toolchains and initializes the conformance submodules. A host setup can use
 [the dependency list](docs/dependencies.md) and
 `conformance/bootstrap-submodules.sh` instead.
 
@@ -112,8 +111,10 @@ zig build test -Dtest-layer=session --test-timeout 30s
 zig build test -Dtest-filter=session --test-timeout 30s
 ```
 
-A passing filtered run covers only the selected tests. Before submitting, run
-the unfiltered check for the affected area:
+A filtered run covers only the selected tests. Use the
+[CI plan](ci/README.md#how-a-run-is-built) to see which checks the pull
+request will run. These are the corresponding local commands when you need
+coverage outside CI.
 
 | Change | Check |
 | --- | --- |
@@ -122,8 +123,8 @@ the unfiltered check for the affected area:
 | Documentation | `zig build source-check` |
 
 [Build steps](docs/build-steps.md) lists focused checks for bindings, examples,
-protocol conformance, and other areas. If you cannot run a required check,
-say which one and why in the pull request.
+protocol conformance, and other areas. Report local results, pending CI and any
+coverage gaps separately in the pull request.
 
 Keep these design constraints:
 
@@ -194,19 +195,14 @@ command each step calls, and how a run selects and builds its groups.
 Workflows call Python commands under `ci/` and `zig build`. Tests for the CI
 commands live in [`ci/`](ci/).
 
-Mark a draft pull request ready when you want it to run the checks selected
-for its changes. Diagnose a test deadline failure before rerunning it,
-because a later pass does not explain the failure. Reproduce a phase locally
-with `.agents/skills/work/bin/glowcap-dev python3 ci/gates.py run <phase>`,
-which enters the devcontainer. To run only CI's process checks:
+Draft pull requests run source checks and audits. Mark yours ready to run
+the checks selected for its changes. Before repeating a failure, match the
+run to the revision and read the first error in each failed job. A passing
+retry alone cannot explain a timeout.
 
-```sh
-zig build runtime-check-build -Doptimize=safe
-zig build runtime-check -Doptimize=safe
-```
-
-When hosted runners are unavailable, local checks remain the way to validate a
-change.
+If a job leaves a question open, isolate the smallest case that answers it.
+When hosted runners are unavailable or a failure depends on the order of
+steps, use the [phase command](ci/README.md#running-a-phase) from the repository root.
 
 ## License
 

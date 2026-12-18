@@ -137,7 +137,7 @@ PLTUSERHOME="/opt/glowcap-racket-userhome"
 # die with the container, and every new container would open on the login screen.
 # Pointing CLAUDE_CONFIG_DIR at the directory puts `.claude.json` inside it, so
 # one bind carries the whole tool the way `~/.codex` already does.
-CLAUDE_CONFIG_DIR="/home/vscode/.claude"
+CLAUDE_STATE_DIR="/home/vscode/.claude"
 # Settings and session history live under CURSOR_CONFIG_DIR / CURSOR_DATA_DIR
 # (then XDG_CONFIG_HOME/cursor, then ~/.cursor). Access and refresh tokens on
 # Linux live separately at ~/.config/cursor/auth.json; that directory is its

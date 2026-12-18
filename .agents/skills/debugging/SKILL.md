@@ -12,30 +12,23 @@ the assertion each destroy it.
 
 - Read the first error and the exit code, not the last line or the log's tone.
   A gate passes by exit code ([cli rule](../../rules/cli.md#gates)).
-- Reproduce alone and small before changing anything: the narrowest failing
-  step, `-Dtest-filter=<name>`, and a deadline around anything that dials. A
-  failure that disappears alone still needs investigation. Preserve the failing
-  run and compare its environment, timing, and shared state with the passing run.
-- Before any bisect, record the failure rate: alone, with its suite siblings,
-  under CPU load on every core, and ten or more repeats on a freshly linked
-  binary. A red that passes alone may be a race only load exposes. Only a
-  deterministic failure earns a bisect, and each step needs the same repeated
-  sample.
+- Match the failed job to its commit, base and attempt. A log that shows
+  the cause is already a reproduction. If a question remains, name the
+  observation that would distinguish the causes before choosing a probe.
+- For intermittent failures compare the failing and passing runs for
+  timing, environment and shared state. Vary one condition at a time.
+  A bisect needs a reliable signal. A passing retry alone explains nothing.
 - For protocol behavior, read `conformance/` (pinned Goblins source, upstream
   suite, draft spec) before designing around the failure.
 
 ## Many failures at once
 
-A CI phase keeps running after a failed test and lists each failure in its
-summary. A build that runs out of time stops it.
-Fix the whole list before pushing again. `glowcap-dev python3 ci/gates.py run <phase>`
-reproduces a phase locally the same way. Then rerun the changed or unresolved
-paths. CI should confirm the repair, not discover its next known gate.
+Read every failed job for this revision. A phase continues after a failed
+test, but a failed prerequisite or timed-out build can leave later checks
+unrun. Group failures by their first error and fix related causes together.
 
-When several proofs fail, take the whole inventory in one concurrent run (the
-Rooms browser family runs in parallel, per `apps/rooms/developing.md`), then
-group failures by first error before fixing any, since one cause often owns a
-cluster. Probe in a copy of the failing proof kept outside the repository,
+For browser failures, inspect the captured evidence first. If a probe is
+needed, instrument a copy of the failing proof outside the repository
 with console capture, DOM dumps and screenshots, so product sources never
 carry diagnostic logging into the next build. When a proof's wait passes but
 the next step fails, suspect the wait: a transitional state can satisfy it,

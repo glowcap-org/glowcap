@@ -2,7 +2,7 @@
 
 Called by the CI workflows at the checkout root. Requires
 Docker and the pinned Dev Containers CLI. Registry writes require --publish;
-read-only misses use a run-scoped Docker archive in RUNNER_TEMP. Outputs go to
+only cross-job transfers of unpublished images need an archive in RUNNER_TEMP. Outputs go to
 GITHUB_OUTPUT. Subprocess failures stop the job; workflow timeouts bound builds.
 A refused registry sign-in, pull, or push is tried again (ci/registry.py) before
 it stops the job.
@@ -10,7 +10,7 @@ it stops the job.
     image.py login                   sign in to the image registry as GITHUB_ACTOR with
                                      GH_TOKEN on stdin; refused when either is unset
     image.py reclaim [--need-gb N]   free hosted-runner disk before the image lands
-    image.py prepare --publish true|false   resolve the toolchain image or build it once
+    image.py prepare --publish true|false --start true|false   prepare for this job or for other jobs
     image.py start IMAGE             start the prepared devcontainer
 """
 
@@ -172,7 +172,7 @@ def resolve(tag, *, readonly):
     return tag.split(":")[0] + "@" + digest
 
 
-def prepare(publish):
+def resolve_or_build(publish):
     if publish and (
         os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
         or os.environ.get("GITHUB_REF") not in ("refs/heads/main", "refs/heads/dev")
@@ -182,8 +182,7 @@ def prepare(publish):
     image = resolve(tag, readonly=not publish)
     if image:
         print(f"Reusing {image}", flush=True)
-        output(image=image, archive="false")
-        return
+        return image
     run("bash", ".devcontainer/bin/configure.sh", timeout=QUICK)
     run(
         "devcontainer",
@@ -207,13 +206,21 @@ def prepare(publish):
         image = resolve(tag, readonly=False)
         if image is None:
             raise RuntimeError("published image is unavailable")
-        output(image=image, archive="false")
-    else:
-        image = run("docker", "image", "inspect", tag, "--format", "{{.Id}}", capture=True, timeout=QUICK).strip()
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
-            raise ValueError("invalid local image ID")
-        run("docker", "save", "-o", str(Path(os.environ["RUNNER_TEMP"]) / "devcontainer.tar"), tag, timeout=TRANSFER)
-        output(image=image, archive="true")
+        return image
+    image = run("docker", "image", "inspect", tag, "--format", "{{.Id}}", capture=True, timeout=QUICK).strip()
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+        raise ValueError("invalid local image ID")
+    return image
+
+
+def prepare(publish, *, start_here=False):
+    image = resolve_or_build(publish)
+    archive = not start_here and image.startswith("sha256:")
+    if start_here:
+        start(image, load_archive=False)
+    elif archive:
+        run("docker", "save", "-o", str(Path(os.environ["RUNNER_TEMP"]) / "devcontainer.tar"), image, timeout=TRANSFER)
+    output(image=image, archive="true" if archive else "false")
 
 
 def consumer_config(config, compose, image, compose_path):
@@ -250,7 +257,7 @@ def ci_stores(work, environment):
     }
 
 
-def start(image):
+def start(image, *, load_archive=True):
     reference = re.fullmatch(
         rf"(?P<registry>{re.escape(registry.HOST)}/[a-z0-9_.-]+/[a-z0-9_.-]+/devcontainer@)?sha256:[0-9a-f]{{64}}",
         image,
@@ -260,12 +267,13 @@ def start(image):
     if reference["registry"]:
         pull(image)
     else:
-        archive = Path(os.environ["RUNNER_TEMP"]) / "devcontainer.tar"
-        run("docker", "load", "-i", str(archive), timeout=TRANSFER)
-        archive.unlink()
+        if load_archive:
+            archive = Path(os.environ["RUNNER_TEMP"]) / "devcontainer.tar"
+            run("docker", "load", "-i", str(archive), timeout=TRANSFER)
+            archive.unlink()
         run("docker", "image", "inspect", image, timeout=QUICK)
         # Dockerfile FROM needs a name, even for the CLI's small UID adjustment.
-        # Bind that local name to the verified archive ID before creating it.
+        # Bind that local name to the verified image ID before creating it.
         local_name = "glowcap-ci:" + image.removeprefix("sha256:")
         run("docker", "tag", image, local_name, timeout=QUICK)
         image = local_name
@@ -322,7 +330,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("login")
     commands.add_parser("reclaim").add_argument("--need-gb", type=int, default=60)
-    commands.add_parser("prepare").add_argument("--publish", choices=("true", "false"), required=True)
+    preparation = commands.add_parser("prepare")
+    preparation.add_argument("--publish", choices=("true", "false"), required=True)
+    preparation.add_argument("--start", choices=("true", "false"), required=True)
     commands.add_parser("start").add_argument("image")
     args = parser.parse_args()
     if args.command == "login":
@@ -330,7 +340,7 @@ def main():
     elif args.command == "reclaim":
         reclaim(args.need_gb)
     elif args.command == "prepare":
-        prepare(args.publish == "true")
+        prepare(args.publish == "true", start_here=args.start == "true")
     else:
         start(args.image)
 

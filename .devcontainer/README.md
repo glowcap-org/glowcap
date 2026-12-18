@@ -323,15 +323,19 @@ Use [`bin/update-pins.sh`](bin/update-pins.sh) to update a tool:
 .devcontainer/bin/update-pins.sh bump --safe   # bump everything outside the build graph
 ```
 
-It fetches versions and hashes from each dependency's release channel and
-validates every edit before replacing a file. Rebuild the container when an
-updated tool is installed there. Harness seeds are checked by the cold-seed
-smoke run (`test/tool-install.sh <name>`) in the [agent-tools
-workflow](../.github/workflows/agent-tools.yml), and the running cache adopts a
-bumped seed on the next `tools.sh ensure` or cold first use. The report also
-lists the checks each dependency requires: Zig requires `zig build check`,
-Racket and Goblins require `zig build check-external`, and the Distroless base
-lists the release workflow's image proofs.
+The script fetches versions and hashes from each dependency's release
+channel and validates every edit before replacing a file. Rebuild the
+container if the image includes the updated tool.
+
+The report lists the checks for each dependency. Zig requires
+`zig build check`, and Racket and Goblins require `zig build check-external`.
+For the Distroless base, the release workflow checks the Linux images.
+
+The [agent-tools workflow](../.github/workflows/agent-tools.yml) runs
+`.devcontainer/test/tool-install.sh --agents` to install every registered
+agent from an empty cache. Each version check runs outside the checkout
+in a temporary home with a clean environment. To check one agent inside
+the container, replace `--agents` with its name.
 
 A few pins are restated outside `pins.sh`, because a Dockerfile and a
 `deno.json` cannot source a shell file. A bump rewrites those copies, and
