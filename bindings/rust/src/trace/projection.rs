@@ -2,6 +2,21 @@
 
 use crate::abi_constants_gen::{CAPTP_NEXT, CAPTP_V1_0, CODEC_CAPNP, CODEC_SYRUP};
 
+/// Project the host key from a built-in transport's durable designator.
+/// This reads a name. Only the transport can authenticate the peer.
+pub fn designator_key<'a>(transport: &str, name: &'a str) -> Option<&'a str> {
+	// SAFETY: both slices live through this pure call. Zig retains neither.
+	let len = unsafe {
+		crate::sys::host::glowcap_host_designator_key_len(
+			transport.as_ptr(),
+			transport.len(),
+			name.as_ptr(),
+			name.len(),
+		)
+	};
+	name.get(..len).filter(|key| !key.is_empty())
+}
+
 /// # Safety
 ///
 /// `ptr` and `len` are one text view of the `GlowcapTraceEvent` the core hands the trace callback, which stays

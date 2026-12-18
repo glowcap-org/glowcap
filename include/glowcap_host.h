@@ -394,6 +394,8 @@ int32_t glowcap_host_lifecycle_state(GlowcapHost *host, uint32_t *out_state);
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */
 int32_t glowcap_host_release(GlowcapHost *host);
+/* Return the byte length of the host key prefix of a valid durable designator for a built-in transport, or zero if none. This pure projection does not authenticate the key. */
+size_t glowcap_host_designator_key_len(const uint8_t *transport, size_t transport_len, const uint8_t *designator, size_t designator_len);
 /* Derive the canonical key designator (exactly 64 lowercase hex digits) from a
    32-byte Ed25519 durable identity seed, the public half of the first half of
    the 64-byte buffer glowcap_host_new takes. CapTP session signing keys come

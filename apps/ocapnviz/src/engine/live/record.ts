@@ -45,6 +45,8 @@ export type BaseTimelineEvent = {
 	replay?: boolean;
 	a?: unknown;
 	b?: unknown;
+	/** Host key reported separately when the verified address carries additional material. */
+	b_key?: unknown;
 	src?: unknown;
 	dst?: unknown;
 	/** `ocapn.message-decoded`: departure time of the message in

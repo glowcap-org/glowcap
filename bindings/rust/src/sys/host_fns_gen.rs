@@ -58,6 +58,12 @@ unsafe extern "C" {
 	pub fn glowcap_host_close_progress(host: *mut GlowcapHost, now_ms: i64, out_state: *mut u32) -> c_int;
 	pub fn glowcap_host_close_wait_ms(host: *mut GlowcapHost, now_ms: i64, out_wait_ms: *mut i64) -> c_int;
 	pub fn glowcap_host_release(host: *mut GlowcapHost) -> c_int;
+	pub fn glowcap_host_designator_key_len(
+		transport: *const c_uchar,
+		transport_len: usize,
+		designator: *const c_uchar,
+		designator_len: usize,
+	) -> usize;
 	pub fn glowcap_host_designator_from_seed(
 		seed: *const c_uchar,
 		seed_len: usize,

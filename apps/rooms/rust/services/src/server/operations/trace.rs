@@ -63,6 +63,16 @@ struct Feed {
 type Shared = Rc<RefCell<Feed>>;
 
 impl Feed {
+	fn ingest(&mut self, scope: &str, mut rec: Map<String, Value>) {
+		if let Some(key) = partner_key(&rec) {
+			rec.insert("b_key".into(), Value::from(key));
+		}
+		let now = self.now_ns();
+		for stamped in self.endpoint.ingest(scope, rec, now) {
+			self.broadcast(&stamped.line);
+		}
+	}
+
 	fn now_ns(&self) -> u64 {
 		u64::try_from(self.start.elapsed().as_nanos()).unwrap_or(u64::MAX)
 	}
@@ -238,11 +248,8 @@ impl Trace {
 						{
 							let mut feed = feed.borrow_mut();
 							if feed.admits_own(&rec) {
-								let now = feed.now_ns();
 								let scope = feed.local_scope.clone();
-								for stamped in feed.endpoint.ingest(&scope, rec, now) {
-									feed.broadcast(&stamped.line);
-								}
+								feed.ingest(&scope, rec);
 							}
 						}
 						// A burst of the room's own records must not starve
@@ -327,6 +334,18 @@ impl Feed {
 			.and_then(Value::as_str)
 			.is_some_and(|wire| self.ignored_wire.contains(wire))
 	}
+}
+
+/// Only the endpoint adds this field. A producer supplies the full address
+/// and its provenance. The stage also needs the host key when those differ.
+fn partner_key(rec: &Map<String, Value>) -> Option<&str> {
+	if rec.get("kind")?.as_str()? != trace::records::OPENED
+		|| rec.get("provenance")?.as_str()? != "authenticated-transport"
+	{
+		return None;
+	}
+	let name = rec.get("b")?.as_str()?;
+	glowcap::designator_key(rec.get("transport")?.as_str()?, name).filter(|key| *key != name)
 }
 
 /// One trace fact in the versioned timeline schema.

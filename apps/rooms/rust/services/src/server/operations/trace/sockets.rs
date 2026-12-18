@@ -202,10 +202,7 @@ async fn connection(mut stream: TcpStream, feed: Shared, trace_host: Host, swiss
 				if !feed.admits_remote(&rec) {
 					continue;
 				}
-				let now = feed.now_ns();
-				for stamped in feed.endpoint.ingest(&scope, rec, now) {
-					feed.broadcast(&stamped.line);
-				}
+				feed.ingest(&scope, rec);
 			}
 			// A producer's burst arrives already buffered on its socket, so
 			// the socket never parks this loop; the drains get their turn

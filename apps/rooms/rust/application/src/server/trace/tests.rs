@@ -48,6 +48,13 @@ fn two_producers_identical_ids_stay_apart_and_replay_is_the_live_topology() {
 }
 
 #[test]
+fn a_producer_cannot_supply_the_endpoints_partner_key() {
+	let mut open = opened("s");
+	open.insert("b_key".into(), "a".repeat(64).into());
+	assert!(parse_record(&serde_json::to_string(&open).unwrap()).is_none());
+}
+
+#[test]
 fn a_line_that_is_not_a_timeline_record_is_refused() {
 	assert!(parse_record("nope").is_none());
 	assert!(parse_record("[1]").is_none());

@@ -16,6 +16,7 @@ const runtime_allocator = "A caller-supplied Context allocator for a relay runti
 
 pub const omissions = .{
     // host
+    .{ .name = "glowcap_host_designator_key_len", .reason = "The Rooms trace endpoint projects host keys in Rust. This binding forwards complete designators." },
     .{ .name = "glowcap_host_pump_drain", .reason = pump_drain },
     .{ .name = "glowcap_host_release_on_drop", .reason = release_on_drop },
     .{ .name = "glowcap_host_resolver_break", .reason = resolver_break },

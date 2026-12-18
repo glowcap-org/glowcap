@@ -24,6 +24,7 @@ const context_allocator = "Caller-supplied allocator callbacks serve a C embedde
 
 pub const omissions = .{
     // host
+    .{ .name = "glowcap_host_designator_key_len", .reason = "The Rooms trace endpoint projects host keys in Rust. This binding forwards complete designators." },
     .{ .name = "glowcap_host_new", .reason = host_new },
     .{ .name = "glowcap_host_next_action", .reason = next_action },
     .{ .name = "glowcap_host_next_trace", .reason = next_trace },

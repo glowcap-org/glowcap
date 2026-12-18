@@ -95,7 +95,8 @@ pub use host::{Host, HostOptions, HostPromise, ListenerIdentity, Resolver, Sessi
 pub use lifecycle::PendingWork;
 #[cfg(feature = "async")]
 pub use trace::{
-	PayloadSummary, SessionMeta, TraceEvent, TraceKind, TraceSink, annotate_session, enable_trace, set_trace_label,
+	PayloadSummary, SessionMeta, TraceEvent, TraceKind, TraceSink, annotate_session, designator_key, enable_trace,
+	set_trace_label,
 };
 #[cfg(feature = "async")]
 mod trampoline;

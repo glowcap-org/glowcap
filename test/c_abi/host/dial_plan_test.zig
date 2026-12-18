@@ -8,6 +8,22 @@ const harness = @import("harness.zig");
 const expectOk = harness.expectOk;
 const key64 = harness.key_designator;
 
+test "a host key projection follows the transport's durable name grammar" {
+    const project = cd.glowcap_host_designator_key_len;
+    const key = key64;
+    const sealed_name = key ++ key;
+    for ([_][]const u8{ "noise-tcp", "noise-relay" }) |transport| {
+        const len = project(transport.ptr, transport.len, sealed_name, sealed_name.len);
+        try std.testing.expectEqualStrings(key, sealed_name[0..len]);
+        try std.testing.expectEqual(0, project(transport.ptr, transport.len, key, key.len));
+        const invalid = key ++ key[0..63] ++ "x";
+        try std.testing.expectEqual(0, project(transport.ptr, transport.len, invalid, invalid.len));
+    }
+    try std.testing.expectEqual(key.len, project("iroh", 4, key, key.len));
+    try std.testing.expectEqual(0, project("tcp", 3, sealed_name, sealed_name.len));
+    try std.testing.expectEqual(0, project(null, 3, key, key.len));
+}
+
 fn planDialC(
     transport: []const u8,
     designator: []const u8,
