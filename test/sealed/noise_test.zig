@@ -377,10 +377,9 @@ test "handshake secrets are wiped at split and at deinit" {
 
     const msg1 = try dialer.writeMessage("", &a_to_b);
     _ = try abandoned.readMessage(msg1, &scratch);
-    try std.testing.expect(!std.mem.allEqual(u8, &abandoned.re1, 0));
+    try std.testing.expect(!std.mem.allEqual(u8, &abandoned.kem.reply.shared, 0));
     abandoned.deinit();
-    try std.testing.expect(std.mem.allEqual(u8, &abandoned.kem_seed, 0));
-    try std.testing.expect(std.mem.allEqual(u8, &abandoned.re1, 0));
+    try std.testing.expect(std.mem.allEqual(u8, std.mem.asBytes(&abandoned.kem), 0));
 
     _ = try answerer.readMessage(msg1, &scratch);
     _ = try dialer.readMessage(try answerer.writeMessage("", &b_to_a), &scratch);
@@ -388,8 +387,7 @@ test "handshake secrets are wiped at split and at deinit" {
     var dialer_keys = try dialer.split();
     var answerer_keys = try answerer.split();
     for ([_]*const noise.HandshakeState{ &dialer, &answerer }) |state| {
-        try std.testing.expect(std.mem.allEqual(u8, &state.kem_seed, 0));
-        try std.testing.expect(std.mem.allEqual(u8, &state.re1, 0));
+        try std.testing.expect(std.mem.allEqual(u8, std.mem.asBytes(&state.kem), 0));
     }
     dialer_keys.send.deinit();
     dialer_keys.recv.deinit();

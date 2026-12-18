@@ -37,23 +37,20 @@ const Hmac = std.crypto.auth.hmac.Hmac(Blake2s);
 const Hkdf = std.crypto.kdf.hkdf.Hkdf(Hmac);
 const Aead = std.crypto.aead.chacha_poly.ChaCha20Poly1305;
 const X25519 = std.crypto.dh.X25519;
-const MlKem = std.crypto.kem.ml_kem.MLKem1024;
+const kem = @import("kem.zig");
 
 /// The protocol name the symmetric state is seeded with, exactly as the Noise
 /// specification spells it.
 pub const protocol_name = "Noise_XKhfs_25519+MLKEM1024_ChaChaPoly_BLAKE2s";
 
 /// Width in bytes of an encoded ML-KEM-1024 public key.
-pub const kem_public_bytes: usize = MlKem.PublicKey.encoded_length;
+pub const kem_public_bytes: usize = kem.public_bytes;
 
 /// Width in bytes of an ML-KEM-1024 ciphertext.
-pub const kem_ciphertext_bytes: usize = MlKem.ciphertext_length;
+pub const kem_ciphertext_bytes: usize = kem.ciphertext_bytes;
 
 /// Width in bytes of the seed one side's ML-KEM randomness comes from.
-pub const kem_seed_bytes: usize = MlKem.seed_length;
-
-/// How much of that seed an encapsulation uses.
-pub const kem_encaps_seed_bytes: usize = MlKem.encaps_seed_length;
+pub const kem_seed_bytes: usize = kem.seed_bytes;
 
 /// Width in bytes of an X25519 key, a chaining key, and a BLAKE2s digest.
 pub const key_bytes: usize = 32;
@@ -222,12 +219,8 @@ pub const HandshakeState = struct {
     /// for the initiator, learned inside message three by the responder.
     rs: ?[key_bytes]u8,
     re: ?[key_bytes]u8,
-    /// Dialer: the seed its ML-KEM key pair is rebuilt from. Answerer: the
-    /// first `kem_encaps_seed_bytes` are its encapsulation randomness.
-    kem_seed: [kem_seed_bytes]u8,
-    /// The dialer's ML-KEM public key, held by the answerer from message one
-    /// until it writes message two. Unused by the dialer.
-    re1: [kem_public_bytes]u8,
+    /// What this side holds of ML-KEM between its steps.
+    kem: kem.Held,
     /// What `payloadTranscript` returns. A public hash, so it is not wiped.
     payload_transcript: [key_bytes]u8 = @splat(0),
 
@@ -335,8 +328,7 @@ pub const HandshakeState = struct {
             .e = ephemeral.*,
             .rs = null,
             .re = null,
-            .kem_seed = kem_seed.*,
-            .re1 = @splat(0),
+            .kem = .{ .seed = kem_seed.* },
         };
         // The protocol name is longer than one digest, so the specification
         // hashes it; ck starts equal to h.
@@ -381,9 +373,7 @@ pub const HandshakeState = struct {
                 out[0..key_bytes].* = self.e.public;
                 self.mixHash(&self.e.public);
                 try self.mixKeyDh(&self.e, self.rs.?);
-                var pair = self.kemPair();
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&pair));
-                _ = try self.encryptAndHash(&pair.public_key.toBytes(), out[key_bytes..kem_field_end]);
+                _ = try self.encryptAndHash(&self.kem.offer(), out[key_bytes..kem_field_end]);
                 cursor = kem_field_end;
             },
             .message_two => {
@@ -391,12 +381,10 @@ pub const HandshakeState = struct {
                 out[0..key_bytes].* = self.e.public;
                 self.mixHash(&self.e.public);
                 try self.mixKeyDh(&self.e, self.re.?);
-                const public = MlKem.PublicKey.fromBytes(&self.re1) catch
-                    return NoiseError.KemKeyNonCanonical;
-                var secret = public.encapsDeterministic(self.kem_seed[0..kem_encaps_seed_bytes]);
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
-                _ = try self.encryptAndHash(&secret.ciphertext, out[key_bytes..kem_field_end]);
-                self.mixKey(&secret.shared_secret);
+                const reply = &self.kem.reply;
+                _ = try self.encryptAndHash(&reply.ciphertext, out[key_bytes..kem_field_end]);
+                self.mixKey(&reply.shared);
+                self.kem.wipe();
                 cursor = kem_field_end;
             },
             .message_three => {
@@ -447,9 +435,11 @@ pub const HandshakeState = struct {
                 self.re = re;
                 self.mixHash(&re);
                 try self.mixKeyDh(&self.s, re);
-                _ = try self.decryptAndHash(message[key_bytes..kem_field_end], &self.re1);
-                _ = MlKem.PublicKey.fromBytes(&self.re1) catch
-                    return NoiseError.KemKeyNonCanonical;
+                var public_bytes: [kem_public_bytes]u8 = undefined;
+                _ = try self.decryptAndHash(message[key_bytes..kem_field_end], &public_bytes);
+                // Message two sends the ciphertext and mixes the secret
+                // where the pattern puts them.
+                try self.kem.answer(&public_bytes);
                 cursor = kem_field_end;
             },
             .message_two => {
@@ -459,12 +449,9 @@ pub const HandshakeState = struct {
                 try self.mixKeyDh(&self.e, re);
                 var ciphertext: [kem_ciphertext_bytes]u8 = undefined;
                 _ = try self.decryptAndHash(message[key_bytes..kem_field_end], &ciphertext);
-                var pair = self.kemPair();
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&pair));
-                var shared = pair.secret_key.decaps(&ciphertext) catch |err| switch (err) {};
+                var shared = self.kem.open(&ciphertext);
                 defer std.crypto.secureZero(u8, &shared);
                 self.mixKey(&shared);
-                std.crypto.secureZero(u8, &self.kem_seed);
                 cursor = kem_field_end;
             },
             .message_three => {
@@ -528,7 +515,7 @@ pub const HandshakeState = struct {
         std.crypto.secureZero(u8, &self.ck);
         std.crypto.secureZero(u8, &self.e.secret);
         std.crypto.secureZero(u8, &self.s.secret);
-        self.wipeKem();
+        self.kem.wipe();
         if (self.cipher) |*cipher| cipher.deinit();
 
         return switch (self.role) {
@@ -551,20 +538,9 @@ pub const HandshakeState = struct {
         std.crypto.secureZero(u8, &self.h);
         std.crypto.secureZero(u8, &self.e.secret);
         std.crypto.secureZero(u8, &self.s.secret);
-        self.wipeKem();
+        self.kem.wipe();
         if (self.cipher) |*cipher| cipher.deinit();
         self.stage = .retired;
-    }
-
-    fn wipeKem(self: *HandshakeState) void {
-        std.crypto.secureZero(u8, &self.kem_seed);
-        std.crypto.secureZero(u8, &self.re1);
-    }
-
-    /// The dialer's ML-KEM key pair, rebuilt from its seed for message one
-    /// and again to open message two. The caller wipes it.
-    fn kemPair(self: *const HandshakeState) MlKem.KeyPair {
-        return MlKem.KeyPair.generateDeterministic(self.kem_seed) catch |err| switch (err) {};
     }
 
     fn mixHash(self: *HandshakeState, data: []const u8) void {
