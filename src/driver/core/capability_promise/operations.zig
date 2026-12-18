@@ -343,16 +343,13 @@ const Dispatched = enum { dispatched, settled_in_place, local_queue_full };
 fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, resolved: capability.Ref) !Dispatched {
     const source_peer = switch (pending.source) {
         .session => |session| session.peer,
-        .local => |parked| {
+        .local => |*parked| {
             const message = switch (pending.action) {
                 .send, .tell => |*message| message,
                 .listen => unreachable,
             };
-            return switch (try parked.dispatch(self, resolved, message.verb, message.values, message.arena.allocator())) {
-                .delivered => |home| delivered: {
-                    pending.source.local.delivered();
-                    break :delivered dispatchedOn(self, pending, home);
-                },
+            return switch (try parked.dispatch(self, resolved, message)) {
+                .delivered => |home| dispatchedOn(self, pending, home),
                 .local_queue_full => .local_queue_full,
             };
         },

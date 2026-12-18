@@ -62,57 +62,70 @@ pub fn note(host: *Host, id: capability.PromiseId) Standing {
     return .provisional;
 }
 
-/// The last operation on `id`'s queue with this standing. One its turn
-/// cancelled is gone, and its entry finds nothing.
-fn last(host: *Host, id: capability.PromiseId, standing: Standing) ?struct { row: *Row, index: usize } {
-    const row = host.capability_promises.getPtr(id) orelse return null;
+/// Move the last operation on `id`'s queue standing `from` to `to`. False
+/// when there is none: its turn cancelled it, and its entry has nothing left.
+fn restand(host: *Host, id: capability.PromiseId, from: Standing, to: Standing) bool {
+    const row = host.capability_promises.getPtr(id) orelse return false;
+    const index = lastStanding(row, from) orelse return false;
+    row.operations.items[index].standing = to;
+    return true;
+}
+
+fn lastStanding(row: *const Row, standing: Standing) ?usize {
     var index = row.operations.items.len;
     while (index > row.operation_head) {
         index -= 1;
-        if (row.operations.items[index].standing == standing) return .{ .row = row, .index = index };
+        if (row.operations.items[index].standing == standing) return index;
     }
     return null;
 }
 
-/// Move the running turn's operations to `to`, and keep only the entries a
-/// failed turn's notify still owes.
-fn settle(queue: *TurnQueue, to: Standing) void {
-    const host: *Host = @alignCast(@fieldParentPtr("turn_queue", queue));
-    var kept: usize = 0;
-    for (queue.entries.items) |entry| {
-        var owed = entry;
-        if (!owed.withdrawn) {
-            const found = last(host, owed.promise, .provisional) orelse continue;
-            found.row.operations.items[found.index].standing = to;
-            if (to == .kept) continue;
-            owed.withdrawn = true;
-        }
-        queue.entries.items[kept] = owed;
-        kept += 1;
-    }
-    queue.entries.shrinkRetainingCapacity(kept);
+fn owner(queue: *TurnQueue) *Host {
+    return @alignCast(@fieldParentPtr("turn_queue", queue));
 }
 
+/// Keep the running turn's operations. Entries a failed turn's notify still
+/// owes stay: that turn ran this one from inside its notify.
 fn commit(ctx: *anyopaque, _: *actors.Vat) void {
-    settle(@ptrCast(@alignCast(ctx)), .kept);
+    const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
+    const host = owner(queue);
+    var owed: usize = 0;
+    for (queue.entries.items) |entry| {
+        if (!entry.withdrawn) {
+            _ = restand(host, entry.promise, .provisional, .kept);
+            continue;
+        }
+        queue.entries.items[owed] = entry;
+        owed += 1;
+    }
+    queue.entries.shrinkRetainingCapacity(owed);
 }
 
 /// Mark the failed turn's operations withdrawn. Nothing is told here:
 /// `notifyAbort` fails their waiters once every participant has rolled back.
 fn abort(ctx: *anyopaque, _: *actors.Vat, _: engine.Broken) void {
-    settle(@ptrCast(@alignCast(ctx)), .withdrawn);
+    const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
+    const host = owner(queue);
+    var owed: usize = 0;
+    for (queue.entries.items) |entry| {
+        if (!entry.withdrawn and !restand(host, entry.promise, .provisional, .withdrawn)) continue;
+        queue.entries.items[owed] = .{ .promise = entry.promise, .withdrawn = true };
+        owed += 1;
+    }
+    queue.entries.shrinkRetainingCapacity(owed);
 }
 
 fn notifyAbort(ctx: *anyopaque, _: *actors.Vat, broken: engine.Broken) void {
     const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
-    const host: *Host = @alignCast(@fieldParentPtr("turn_queue", queue));
+    const host = owner(queue);
     // A waiter this fails may run a turn that queues again, so detach first.
     var entries = queue.entries;
     queue.entries = .empty;
     defer entries.deinit(host.allocator);
     for (entries.items) |entry| {
-        const found = last(host, entry.promise, .withdrawn) orelse continue;
-        var pending = found.row.operations.orderedRemove(found.index);
+        const row = host.capability_promises.getPtr(entry.promise) orelse continue;
+        const index = lastStanding(row, .withdrawn) orelse continue;
+        var pending = row.operations.orderedRemove(index);
         operations.retireOperationTerminal(host, &pending, broken, null);
     }
 }

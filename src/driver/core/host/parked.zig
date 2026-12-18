@@ -7,7 +7,6 @@ const std = @import("std");
 const actors = @import("actors");
 const engine = @import("engine");
 const capability = @import("../capability.zig");
-const value_mod = @import("../value.zig");
 const host_mod = @import("../host.zig");
 const local = @import("local_delivery.zig");
 const delivery = @import("delivery.zig");
@@ -15,6 +14,10 @@ const foreign_forward = @import("foreign_forward.zig");
 const routing = @import("capabilities/routing.zig");
 const settlement = @import("../vows/settlement.zig");
 const release = @import("../vows/release.zig");
+const WorkAdmission = @import("admission.zig").WorkAdmission;
+const Message = @import("../capability_promise/row.zig").Row.PendingOperation.OwnedMessage;
+
+const Host = host_mod.Host;
 
 pub const Parked = struct {
     /// One reference, taken when the operation queues and given back when
@@ -34,14 +37,9 @@ pub const Parked = struct {
         none,
     };
 
-    /// The delivery owns the answer from here, and a forward's box went
-    /// with it.
-    pub fn delivered(self: *Parked) void {
-        self.answer = .none;
-    }
-
     pub const Delivery = union(enum) {
-        /// The session the delivery rides, or null for a local actor.
+        /// The session the delivery rides, or null for a local actor. The
+        /// delivery owns the answer now, and a forward's box went with it.
         delivered: ?engine.PeerHandle,
         /// A local actor's queue is full and its turns will drain it. Nothing
         /// was committed.
@@ -50,50 +48,58 @@ pub const Parked = struct {
 
     /// Deliver to what the promise settled to. A refusal commits nothing,
     /// so the operation stays queued for a retry or retires with the reason.
-    pub fn dispatch(
-        self: Parked,
-        host: *host_mod.Host,
-        resolved: capability.Ref,
-        verb: ?[]const u8,
-        values: []const value_mod.Value,
-        arena: std.mem.Allocator,
-    ) !Delivery {
-        const far = switch (try routing.applicationTarget(host, resolved)) {
-            .session => |far| far,
-            .local => |to| {
-                // The queue hands on to a promise still pending before it
-                // dispatches, so the chain ends at an actor here.
-                const actor: routing.LocalTarget = .{ .actor = to.actor };
-                // A direct send returns a full queue to a caller who can
-                // send again. Nobody is here to, so this one waits for room.
-                if (host.vat.localRoom(try local.inputCharge(host, verb, values)) == .full) return .local_queue_full;
-                switch (self.answer) {
-                    .row => |vow_id| try local.placeRow(host, host.vows.get(vow_id) orelse unreachable, self.producer, actor, verb, values),
-                    .forward => |forward| try forward.deliverLocal(actor.actor, verb, values),
-                    .none => try local.tellFrom(host, self.producer, actor, verb, values),
-                }
-                return .{ .delivered = null };
+    pub fn dispatch(self: *Parked, host: *Host, resolved: capability.Ref, message: *Message) !Delivery {
+        const home = switch (try routing.applicationTarget(host, resolved)) {
+            // The queue hands on to a promise still pending before it
+            // dispatches, so a local chain ends at an actor here.
+            .local => |to| home: {
+                if (!try self.deliverLocal(host, to.actor, message)) return .local_queue_full;
+                break :home null;
+            },
+            .session => |far| home: {
+                try self.deliverFar(host, far.home, far.ref, message);
+                break :home far.home.peer_handle;
             },
         };
+        self.answer = .none;
+        return .{ .delivered = home };
+    }
+
+    /// Returns false when the actor's queue is full. A direct send returns
+    /// that to a caller who can send again. Nobody is here to, so this
+    /// operation waits for the actor's turns to make room.
+    fn deliverLocal(self: Parked, host: *Host, actor: capability.Ref, message: *const Message) !bool {
+        const verb = message.verb;
+        const values = message.values;
+        if (host.vat.localRoom(try local.inputCharge(host, verb, values)) == .full) return false;
+        switch (self.answer) {
+            .row => |vow_id| try local.placeRow(host, answerRow(host, vow_id), self.producer, .{ .actor = actor }, verb, values),
+            .forward => |forward| try forward.deliverLocal(actor, verb, values),
+            .none => try local.tellFrom(host, self.producer, .{ .actor = actor }, verb, values),
+        }
+        return true;
+    }
+
+    fn deliverFar(self: Parked, host: *Host, home: *host_mod.HostSession, target: capability.Ref, message: *Message) !void {
         const lease = if (self.producer.lease) |*lease| lease else return error.NoPendingWork;
-        const admission: @import("admission.zig").WorkAdmission = .{ .retained = lease };
+        const admission: WorkAdmission = .{ .retained = lease };
+        const arena = message.arena.allocator();
         switch (self.answer) {
             .row => |vow_id| {
-                const row = host.vows.get(vow_id) orelse unreachable;
-                const sent = try delivery.sendObservedValuesAdmitted(host, far.home, far.ref, verb, values, arena, .{
+                const row = answerRow(host, vow_id);
+                const sent = try delivery.sendObservedValuesAdmitted(host, home, target, message.verb, message.values, arena, .{
                     .forward = .{ .ctx = row, .func = rowAnswer },
                 }, admission);
                 row.pending_cancel = .{ .infallible = .{ .owner = sent, .func = cancelRowAnswer } };
             },
-            .forward => |forward| try forward.deliverFar(far.home, far.ref, verb, values, arena, admission),
+            .forward => |forward| try forward.deliverFar(home, target, message.verb, message.values, arena, admission),
             .none => {
                 try admission.check(host);
-                const routed = try host.routeCapability(far.home, far.ref, .any_target);
+                const routed = try host.routeCapability(home, target, .any_target);
                 try host.checkOutboundAdmission(routed.session);
-                try delivery.tellRouted(host, routed, verb, values, arena);
+                try delivery.tellRouted(host, routed, message.verb, message.values, arena);
             },
         }
-        return .{ .delivered = far.home.peer_handle };
     }
 
     /// The Host row that hears the answer, for a send or a call.
@@ -107,7 +113,10 @@ pub const Parked = struct {
     /// The promise broke, or settled to something no message reaches. A
     /// send's or a call's row hears it through the operation's result vow.
     pub fn failForward(self: Parked, reason: engine.Broken) void {
-        if (self.answer == .forward) self.answer.forward.fail(reason);
+        switch (self.answer) {
+            .forward => |forward| forward.fail(reason),
+            .row, .none => {},
+        }
     }
 };
 
@@ -120,6 +129,12 @@ fn rowAnswer(ctx: *anyopaque, home: ?engine.PeerHandle, resolution: actors.Resol
 }
 
 /// A released row stops observing the session answer it waited for.
-fn cancelRowAnswer(host: *host_mod.Host, vow_id: u64, sent: u64) void {
-    release.cancelObserved(host, sent, host.vows.get(vow_id) orelse unreachable);
+fn cancelRowAnswer(host: *Host, vow_id: u64, sent: u64) void {
+    release.cancelObserved(host, sent, answerRow(host, vow_id));
+}
+
+/// The row lives while its operation waits: releasing it withdraws the
+/// operation first.
+fn answerRow(host: *Host, vow_id: u64) *settlement.VowRow {
+    return host.vows.get(vow_id) orelse unreachable;
 }
