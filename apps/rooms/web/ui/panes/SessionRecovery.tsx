@@ -192,6 +192,7 @@ export function SessionRecoveryModal(
 						<ul className="entries" id="sessionRecoveryList" aria-busy={rows == null}>
 							{items.map((item) => {
 								const move = item.act;
+								const typed = words(item.id);
 								return (
 									<li
 										className="entry"
@@ -243,7 +244,7 @@ export function SessionRecoveryModal(
 												</div>
 											)}
 										</div>
-										{words(item.id) != null && <p className="hint">{words(item.id)}</p>}
+										{typed != null && <p className="hint">{typed}</p>}
 										<p className="hint guidance">{recoveryRowHint[item.state]}</p>
 										{asking?.id === item.id && (
 											<Confirm
