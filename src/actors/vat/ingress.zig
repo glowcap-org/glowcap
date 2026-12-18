@@ -68,7 +68,10 @@ pub fn localRoom(self: *const Vat, owned_bytes: usize) Room {
     const charge = std.math.add(usize, @sizeOf(QueuedTurn), owned_bytes) catch return .never;
     if (!limits.fits(charge)) return .never;
     const state = &self.local_ingress;
-    return if (limits.hasRoom(state.pending_turns, state.pending_bytes, @intCast(charge))) .admits else .full;
+    if (limits.hasRoom(state.pending_turns, state.pending_bytes, @intCast(charge))) return .admits;
+    // Valid limits refuse a turn that fits only behind turns already held.
+    std.debug.assert(state.pending_turns != 0);
+    return .full;
 }
 
 const QueuedTurn = struct {

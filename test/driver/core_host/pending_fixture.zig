@@ -68,18 +68,31 @@ pub const Fixture = struct {
     }
 
     pub fn initLimits(self: *Fixture, seed: u8, address: []const u8, limits: glowcap.ocapn.engine.SessionLimits) !void {
-        return self.initOver(seed, address, limits, a);
+        return self.initWith(seed, address, .{ .limits = limits });
     }
 
-    /// `allocator` backs the first Host, so a test can refuse its allocations.
-    pub fn initOver(self: *Fixture, seed: u8, address: []const u8, limits: glowcap.ocapn.engine.SessionLimits, allocator: std.mem.Allocator) !void {
+    pub const Setup = struct {
+        limits: glowcap.ocapn.engine.SessionLimits = .{},
+        /// The first Host's actor queue limits, when not the defaults.
+        queue: ?glowcap.actors.QueueLimits = null,
+        /// Backs the first Host, so a test can refuse its allocations.
+        allocator: std.mem.Allocator = a,
+    };
+
+    pub fn initWith(self: *Fixture, seed: u8, address: []const u8, setup: Setup) !void {
         self.* = .{
-            .host = test_host.init(allocator, @splat(seed), .{ .thread_policy = .unchecked, .limits = limits }),
+            .host = test_host.init(setup.allocator, @splat(seed), .{ .thread_policy = .unchecked, .limits = setup.limits }),
             .partner = test_host.init(a, @splat(seed + 1), .{ .thread_policy = .unchecked }),
             .pair = undefined,
             .arena = std.heap.ArenaAllocator.init(a),
             .target = undefined,
         };
+        errdefer {
+            self.arena.deinit();
+            self.partner.deinit();
+            self.host.deinit();
+        }
+        if (setup.queue) |queue| try self.host.setIngressLimits(queue);
         self.pair = try h.host_pair.openPair(&self.host, &self.partner, address);
         self.target = try spawn(&self.host, Target, .{ .log = &self.log });
     }

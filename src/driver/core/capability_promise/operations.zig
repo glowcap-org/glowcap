@@ -85,7 +85,7 @@ pub fn queueLocal(
 fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     var queued = operation;
-    queued.provisional = staging.note(self, id);
+    queued.standing = staging.note(self, id);
     row.operations.appendAssumeCapacity(queued);
 }
 
@@ -314,7 +314,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         if (current.operation_head >= current.operations.items.len) return null;
         const pending = &current.operations.items[current.operation_head];
         // The pump runs between turns, never inside one (`staging.zig`).
-        std.debug.assert(!pending.provisional);
+        std.debug.assert(pending.standing == .kept);
         if (pending.stage == .queued) switch (dispatchQueued(self, current, pending, resolved) catch |err| {
             if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a

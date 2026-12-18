@@ -88,8 +88,8 @@ pub const Row = struct {
             /// The session the delivery rides, or null for a local actor.
             dispatched: ?engine.PeerHandle,
         } = .queued,
-        /// Queued inside a turn whose outcome is still open (`staging.zig`).
-        provisional: bool = false,
+        /// Where the operation stands with the turn that queued it.
+        standing: @import("staging.zig").Standing = .kept,
         action: Action,
 
         /// Who queued the operation. A session is charged for it and hears

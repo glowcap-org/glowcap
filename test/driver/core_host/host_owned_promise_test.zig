@@ -6,6 +6,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 const fixture = @import("pending_fixture.zig");
 const h = @import("harness.zig");
+const test_host = @import("../../support/core_host.zig");
 
 const core = glowcap.driver.core;
 const a = std.testing.allocator;
@@ -314,7 +315,8 @@ test "core host owned promise: the Host's queue bound admits what waits with no 
 
 test "core host owned promise: a full actor queue holds what waited until its turns run" {
     var f: Fixture = undefined;
-    try f.init(0xac, "127.0.0.1:7979");
+    // Six operations wait and the actor queue admits two at a time.
+    try f.initWith(0xac, "127.0.0.1:7979", .{ .queue = .{ .max_pending_turns = 2 } });
     defer f.deinit();
     var promise: Promise = undefined;
     try promise.init(&f);
@@ -322,8 +324,6 @@ test "core host owned promise: a full actor queue holds what waited until its tu
     var waiting: Waiting = undefined;
     try waiting.begin(&f, promise.capability);
     defer waiting.end(&f);
-    // Six operations wait and the actor queue admits two at a time.
-    f.host.vat.queue_limits.max_pending_turns = 2;
 
     try f.settle(promise.resolver, f.target);
     try f.expectLog(Waiting.order);
@@ -332,21 +332,21 @@ test "core host owned promise: a full actor queue holds what waited until its tu
 
 test "core host owned promise: what an empty actor queue refuses fails with that cause" {
     var f: Fixture = undefined;
-    try f.init(0xad, "127.0.0.1:7980");
+    try f.initWith(0xad, "127.0.0.1:7980", .{ .queue = .{ .max_chunk_bytes = 1024 } });
     defer f.deinit();
     var promise: Promise = undefined;
     try promise.init(&f);
     defer promise.deinit(&f);
-    var waiting: Waiting = undefined;
-    try waiting.begin(&f, promise.capability);
-    defer waiting.end(&f);
-    // No message fits, so waiting on turns could never deliver one.
-    f.host.vat.queue_limits.max_chunk_bytes = 1;
+    // No queue takes this message, so waiting on turns could never deliver it.
+    const large: [2048]u8 = @splat('x');
+    const arena = f.arena.allocator();
+    const sent = try f.host.sendApplicationValues(promise.capability, "large", &.{.{ .string = &large }}, arena);
+    try f.host.tellApplicationValues(promise.capability, "tell", &.{}, arena);
 
     try f.settle(promise.resolver, f.target);
-    try f.expectLog(&.{});
-    try waiting.expectFailed(&f);
-    try std.testing.expectEqualStrings("ResourceExhausted", f.host.vows.get(waiting.sent).?.completion.failed.message.bytes());
+    try f.expectLog(&.{"tell"});
+    try std.testing.expectEqualStrings("ResourceExhausted", f.host.vows.get(sent).?.completion.failed.message.bytes());
+    try f.host.vowRelease(sent);
 }
 
 test "core host owned promise: Host teardown frees what still waits with no session" {
@@ -479,7 +479,7 @@ test "core host owned promise: the session ending fails what it carried for a se
 fn refusedAt(offset: usize, far: bool, recover: bool) !bool {
     var failing = std.testing.FailingAllocator.init(a, .{});
     var f: Fixture = undefined;
-    try f.initOver(0xaa, "127.0.0.1:7977", .{}, failing.allocator());
+    try f.initWith(0xaa, "127.0.0.1:7977", .{ .allocator = failing.allocator() });
     defer f.deinit();
     var far_log: std.ArrayList([]const u8) = .empty;
     defer {
@@ -562,4 +562,65 @@ test "core host owned promise: a refused allocation while delivering over a sess
 test "core host owned promise: Host teardown after a refused allocation frees every waiter" {
     try sweepRefusals(false, false);
     try sweepRefusals(true, false);
+}
+
+/// One Host with no session, a call and a send waiting on a promise it owns,
+/// and a close begun over them.
+fn closeOverWaiting(pending: core.PendingWork) !void {
+    var host = test_host.init(a, @splat(0xb0), .{ .thread_policy = .unchecked });
+    defer host.deinit();
+    var dials: std.ArrayList(h.ParkedDial) = .empty;
+    defer dials.deinit(a);
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    var log: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (log.items) |verb| a.free(verb);
+        log.deinit(a);
+    }
+    const target = try fixture.spawn(&host, fixture.Target, .{ .log = &log });
+    defer host.releaseCapabilityTerminal(target, null);
+    var resolver: u64 = 0;
+    const holder = try fixture.spawn(&host, fixture.Holder, .{ .resolver = &resolver });
+    defer host.releaseCapabilityTerminal(holder, null);
+    const vow = try host.sendApplicationValues(holder, "hold", &.{}, arena.allocator());
+    try h.pumpToQuiescence(a, &.{&host}, &.{}, &dials);
+    const promise = try host.vowCapability(vow);
+    defer host.releaseCapabilityTerminal(promise, null);
+    const sent = try host.sendApplicationValues(promise, "send", &.{}, arena.allocator());
+    var lease = try host.admitPendingWork();
+    const call = try lease.call(a, promise, "call", &.{}, 512, null);
+    lease.complete();
+    defer call.deinit();
+
+    host.beginClose(pending, 0);
+    try host.progressClose(0);
+    if (pending == .cancel) {
+        try std.testing.expect(call.result() == .failed);
+        try std.testing.expectEqual(@as(usize, 0), log.items.len);
+        while (try host.nextAction()) |_| {}
+        try host.progressClose(0);
+        try std.testing.expectEqual(core.Host.LifecyclePhase.closed, host.lifecyclePhase());
+        return;
+    }
+    // A finishing Host keeps what it admitted, as it keeps a deferred answer.
+    try std.testing.expect(call.result() == .pending);
+    try std.testing.expectEqual(core.Host.LifecyclePhase.finishing, host.lifecyclePhase());
+    try host.resolverFulfillValue(resolver, .{ .capability = target }, arena.allocator());
+    try host.progressClose(0);
+    try fixture.expectTargetReply(call);
+    try std.testing.expectEqual(@as(usize, 2), log.items.len);
+    try host.vowRelease(sent);
+    try host.vowRelease(vow);
+    while (try host.nextAction()) |_| {}
+    try host.progressClose(0);
+    try std.testing.expectEqual(core.Host.LifecyclePhase.closed, host.lifecyclePhase());
+}
+
+test "core host owned promise: a finishing Host delivers what waits with no session, then closes" {
+    try closeOverWaiting(.{ .finish = .unbounded });
+}
+
+test "core host owned promise: a cancelled Host fails what waits with no session and closes" {
+    try closeOverWaiting(.cancel);
 }

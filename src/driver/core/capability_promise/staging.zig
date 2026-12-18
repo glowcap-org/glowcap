@@ -22,15 +22,27 @@ pub const TurnQueue = struct {
 
     const Entry = struct {
         promise: capability.PromiseId,
-        /// What a failed turn took back off the queue, held from its abort
-        /// to its notify.
-        withdrawn: ?Row.PendingOperation = null,
+        /// A failed turn marked this entry's operation withdrawn, and its
+        /// notify owes that operation's waiter the failure.
+        withdrawn: bool = false,
     };
 
     pub fn deinit(self: *TurnQueue, allocator: std.mem.Allocator) void {
         std.debug.assert(self.entries.items.len == 0);
         self.entries.deinit(allocator);
     }
+};
+
+/// Where an operation stands with the turn that queued it. The pump
+/// dispatches only `.kept`.
+pub const Standing = enum {
+    /// Queued outside a turn, or its turn committed.
+    kept,
+    /// Its turn is still running.
+    provisional,
+    /// Its turn failed. It stays on the queue, where its vow's cancel still
+    /// finds it, until the turn's notify fails its waiter.
+    withdrawn,
 };
 
 /// Reserve what one more operation needs from the running turn. Outside a
@@ -42,56 +54,53 @@ pub fn reserve(host: *Host) !void {
     try queue.entries.ensureUnusedCapacity(host.allocator, 1);
 }
 
-/// Record the operation about to queue on `id`, and say whether it is
-/// provisional. `reserve` made the room.
-pub fn note(host: *Host, id: capability.PromiseId) bool {
-    if (host.vat.turn_depth == 0) return false;
+/// Record the operation about to queue on `id`, and say where it stands.
+/// `reserve` made the room.
+pub fn note(host: *Host, id: capability.PromiseId) Standing {
+    if (host.vat.turn_depth == 0) return .kept;
     host.turn_queue.entries.appendAssumeCapacity(.{ .promise = id });
-    return true;
+    return .provisional;
 }
 
-/// Only the running turn queues while it runs, so its operations are the
-/// tail of each queue they sit on. One it cancelled itself is gone.
-fn provisionalTail(host: *Host, id: capability.PromiseId) ?*Row {
+/// The last operation on `id`'s queue with this standing. One its turn
+/// cancelled is gone, and its entry finds nothing.
+fn last(host: *Host, id: capability.PromiseId, standing: Standing) ?struct { row: *Row, index: usize } {
     const row = host.capability_promises.getPtr(id) orelse return null;
-    const len = row.operations.items.len;
-    if (len == row.operation_head or !row.operations.items[len - 1].provisional) return null;
-    return row;
+    var index = row.operations.items.len;
+    while (index > row.operation_head) {
+        index -= 1;
+        if (row.operations.items[index].standing == standing) return .{ .row = row, .index = index };
+    }
+    return null;
 }
 
-fn commit(ctx: *anyopaque, _: *actors.Vat) void {
-    const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
+/// Move the running turn's operations to `to`, and keep only the entries a
+/// failed turn's notify still owes.
+fn settle(queue: *TurnQueue, to: Standing) void {
     const host: *Host = @alignCast(@fieldParentPtr("turn_queue", queue));
-    for (queue.entries.items) |entry| {
-        const row = provisionalTail(host, entry.promise) orelse continue;
-        var index = row.operations.items.len;
-        while (index > row.operation_head and row.operations.items[index - 1].provisional) : (index -= 1)
-            row.operations.items[index - 1].provisional = false;
-    }
-    // A turn run from inside a failed turn's notify commits beside what that
-    // turn withdrew, which its own notify still owes a failure.
     var kept: usize = 0;
-    for (queue.entries.items) |entry| if (entry.withdrawn != null) {
-        queue.entries.items[kept] = entry;
+    for (queue.entries.items) |entry| {
+        var owed = entry;
+        if (!owed.withdrawn) {
+            const found = last(host, owed.promise, .provisional) orelse continue;
+            found.row.operations.items[found.index].standing = to;
+            if (to == .kept) continue;
+            owed.withdrawn = true;
+        }
+        queue.entries.items[kept] = owed;
         kept += 1;
-    };
+    }
     queue.entries.shrinkRetainingCapacity(kept);
 }
 
-/// Take the failed turn's operations off their queues, last first. Nothing
-/// is told here: `notifyAbort` fails their waiters once every participant
-/// has rolled back.
+fn commit(ctx: *anyopaque, _: *actors.Vat) void {
+    settle(@ptrCast(@alignCast(ctx)), .kept);
+}
+
+/// Mark the failed turn's operations withdrawn. Nothing is told here:
+/// `notifyAbort` fails their waiters once every participant has rolled back.
 fn abort(ctx: *anyopaque, _: *actors.Vat, _: engine.Broken) void {
-    const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
-    const host: *Host = @alignCast(@fieldParentPtr("turn_queue", queue));
-    var index = queue.entries.items.len;
-    while (index != 0) {
-        index -= 1;
-        const entry = &queue.entries.items[index];
-        if (entry.withdrawn != null) continue;
-        const row = provisionalTail(host, entry.promise) orelse continue;
-        entry.withdrawn = row.operations.pop();
-    }
+    settle(@ptrCast(@alignCast(ctx)), .withdrawn);
 }
 
 fn notifyAbort(ctx: *anyopaque, _: *actors.Vat, broken: engine.Broken) void {
@@ -101,6 +110,9 @@ fn notifyAbort(ctx: *anyopaque, _: *actors.Vat, broken: engine.Broken) void {
     var entries = queue.entries;
     queue.entries = .empty;
     defer entries.deinit(host.allocator);
-    for (entries.items) |*entry| if (entry.withdrawn) |*pending|
-        operations.retireOperationTerminal(host, pending, broken, null);
+    for (entries.items) |entry| {
+        const found = last(host, entry.promise, .withdrawn) orelse continue;
+        var pending = found.row.operations.orderedRemove(found.index);
+        operations.retireOperationTerminal(host, &pending, broken, null);
+    }
 }
