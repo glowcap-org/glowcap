@@ -1,4 +1,6 @@
 //! Forward a turn to a foreign session while retaining its original answer.
+//! A forward to a promise no session owns waits on that promise's queue in
+//! the same box, and goes to a session or to a local actor when it settles.
 const std = @import("std");
 const actors = @import("actors");
 const engine = @import("engine");
@@ -13,40 +15,93 @@ const lift = @import("capabilities/lift.zig");
 const pump = @import("pump.zig");
 
 /// One completion box contains the existing Actors answer transfer plus its
-/// actual wire home and strong original producer. The wire vow owns this box.
+/// actual wire home and strong original producer. The wire vow owns this box,
+/// or the promise's queue while the forward waits there.
 /// No child Call, resolver pair, result buffer or intermediate Value is
 /// created. Input lowering and the wire row retain their existing independent
 /// budgets.
-const ForeignForward = struct {
+pub const ForeignForward = struct {
     transfer: actors.Turn.AnswerTransfer,
     source: *local.Producer,
 
     fn complete(ctx: *anyopaque, peer: ?engine.PeerHandle, resolution: actors.Resolution) void {
         const self: *ForeignForward = @ptrCast(@alignCast(ctx));
+        self.finish(reply(self.source, peer, resolution));
+    }
+
+    fn finish(self: *ForeignForward, token: actors.Resolution) void {
         const source = self.source;
         const host = source.host;
         defer host.allocator.destroy(self);
         defer source.release();
-        const session = if (peer) |handle| host.sessionForPeer(handle) else null;
-        const token: actors.Resolution = switch (resolution) {
-            .fulfilled => |value| reply: {
-                const home = session orelse {
-                    source.failure_kind = .closed;
-                    break :reply .{ .broken = engine.Broken.unnamed("session closed") };
-                };
-                source.prepareWire(home, value) catch |err|
-                    break :reply .{ .broken = engine.Broken.unnamed(@errorName(err)) };
-                break :reply .{ .fulfilled = .{ .void = {} } };
-            },
-            .broken => |reason| failed: {
-                source.failure_kind = if (peer) |handle| @import("../vows/completion.zig").classifyFailure(host, handle) else .closed;
-                break :failed .{ .broken = reason };
-            },
-            .give => .{ .broken = engine.Broken.unnamed("UnsupportedValue") },
-        };
         self.transfer.complete(token);
     }
+
+    /// A waiting forward's promise settled to an actor of this Host. The Vat
+    /// carries the answer from here, as for a direct local forward, and the
+    /// box ends.
+    pub fn deliverLocal(self: *ForeignForward, actor: capability.Ref, verb: ?[]const u8, args: []const values.Value, charge: usize) !void {
+        const source = self.source;
+        try local.sendOnAnswer(source, self.transfer, actor, verb, args, charge);
+        source.host.allocator.destroy(self);
+        source.release();
+    }
+
+    /// A waiting forward's promise settled to a capability `home` carries.
+    pub fn deliverFar(self: *ForeignForward, home: *host_mod.HostSession, target: capability.Ref, verb: ?[]const u8, args: []const values.Value, arena: std.mem.Allocator, proof: admission.WorkAdmission) !void {
+        _ = try delivery.sendObservedValuesAdmitted(self.source.host, home, target, verb, args, arena, .{
+            .forward = .{ .ctx = self, .func = complete },
+        }, proof);
+    }
+
+    /// A waiting forward's promise broke, or its turn failed, before any delivery.
+    pub fn fail(self: *ForeignForward, reason: engine.Broken) void {
+        self.finish(.{ .broken = reason });
+    }
 };
+
+/// Read a session's answer into a local producer's reply, and name the token
+/// that producer settles with. A session gone before the answer is `closed`.
+pub fn reply(source: *local.Producer, peer: ?engine.PeerHandle, resolution: actors.Resolution) actors.Resolution {
+    const host = source.host;
+    const session = if (peer) |handle| host.sessionForPeer(handle) else null;
+    return switch (resolution) {
+        .fulfilled => |value| fulfilled: {
+            const home = session orelse {
+                source.failure_kind = .closed;
+                break :fulfilled .{ .broken = engine.Broken.unnamed("session closed") };
+            };
+            source.prepareWire(home, value) catch |err|
+                break :fulfilled .{ .broken = engine.Broken.unnamed(@errorName(err)) };
+            break :fulfilled .{ .fulfilled = .{ .void = {} } };
+        },
+        .broken => |reason| failed: {
+            source.failure_kind = if (peer) |handle| @import("../vows/completion.zig").classifyFailure(host, handle) else .closed;
+            break :failed .{ .broken = reason };
+        },
+        .give => .{ .broken = engine.Broken.unnamed("UnsupportedValue") },
+    };
+}
+
+/// Forward a turn to a promise no session owns. The forward waits on the
+/// promise's queue and is delivered when it settles.
+pub fn park(turn: *actors.Turn, source: *local.Producer, promise: capability.PromiseId, verb: ?[]const u8, args: []const values.Value) !void {
+    const transfer = try turn.prepareAnswerTransfer();
+    const host = source.host;
+    const lease = if (source.lease) |*lease| lease else return error.NoPendingWork;
+    try lease.checkHost(host);
+    const answer = transfer orelse {
+        try local.tellLocal(host, lease, .{ .promise = promise }, verb, args);
+        turn.forwardNoAnswer();
+        return;
+    };
+    const self = try host.allocator.create(ForeignForward);
+    errdefer host.allocator.destroy(self);
+    self.* = .{ .transfer = answer, .source = source };
+    try @import("../capability_promise.zig").queueLocal(host, promise, .{ .producer = source, .answer = .{ .forward = self } }, verb, args);
+    source.retain();
+    answer.commit(turn);
+}
 
 comptime {
     if (@sizeOf(usize) == 8 and @sizeOf(ForeignForward) != 56)

@@ -82,7 +82,9 @@ pub const VowRow = struct {
         /// It keeps its drained completion until its release.
         public_local,
         /// Strong producer custody. Its observer is weak, so cancellation
-        /// detaches only the result buffer, not this row or queued input.
+        /// detaches only the result buffer, not this row or an input already
+        /// on an actor's queue. A delivery still waiting on a promise is
+        /// withdrawn.
         owning: *@import("../host/local_delivery.zig").Producer,
         /// A resolver row owing a deferred answer to a local listener.
         local_resolver: SessionResolver,
@@ -298,7 +300,7 @@ pub fn retireAnswerInSession(row: *const VowRow, session: *HostSession) void {
 /// The row's single terminal transition. An in-process listener consumes the
 /// row. An embedder row remains addressable until explicit release and queues
 /// its completion instead.
-fn settleRow(self: *Host, row: *VowRow, resolution: actors.Resolution) void {
+pub fn settleRow(self: *Host, row: *VowRow, resolution: actors.Resolution) void {
     std.debug.assert(!row.settled);
     const inner = row.inner;
     const kind = row.kind;

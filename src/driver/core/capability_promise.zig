@@ -55,6 +55,9 @@ pub const resolvedRef = promise_chain.resolvedRef;
 pub const queueSendValues = promise_operations.queueSendValues;
 pub const queueTellValues = promise_operations.queueTellValues;
 pub const queueListen = promise_operations.queueListen;
+pub const queueLocal = promise_operations.queueLocal;
+pub const queuedCancel = promise_operations.queuedCancel;
+pub const TurnQueue = @import("capability_promise/staging.zig").TurnQueue;
 const dispatchQueuedOperations = promise_operations.dispatchQueuedOperations;
 const retireOperationTerminal = promise_operations.retireOperationTerminal;
 
@@ -249,7 +252,7 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
     }
     // Operations first: a listen settled in place runs an in-process
     // listener, which may pass the promise on and owe one more projection.
-    try dispatchQueuedOperations(self, id, resolved);
+    if (try dispatchQueuedOperations(self, id, resolved)) |waits| return waits;
     if (try settleProjections(self, id, resolved)) |parked| return parked;
     const row = self.capability_promises.getPtr(id) orelse return .done;
     row.operations.clearRetainingCapacity();
@@ -555,6 +558,18 @@ pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []co
 
     promise_projection.forgetSession(self, peer_handle);
 
+    retireOperationsOf(self, peer_handle, reason);
+}
+
+/// Host teardown: fail every operation still waiting with no session, while
+/// the Vat, the registry, and the sessions it may name are alive.
+pub fn hostReleased(self: *Host, reason: []const u8) void {
+    retireOperationsOf(self, null, reason);
+}
+
+/// Retire each queued operation `owner` answers for: a session's own, or
+/// with null those no session queued.
+fn retireOperationsOf(self: *Host, owner: ?engine.PeerHandle, reason: []const u8) void {
     // A listener may enqueue more Host work and rehash the promise map. Detach
     // one operation before each callback and restart the scan. Teardown is a
     // cold path; an extra scan is preferable to a second lifecycle index.
@@ -564,21 +579,14 @@ pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []co
         while (send_rows.next()) |row| {
             var index = row.operation_head;
             while (index < row.operations.items.len) : (index += 1) {
-                const pending = row.operations.items[index];
-                const owner_peer = if (pending.action == .tell)
-                    pending.source_peer
-                else switch (pending.stage) {
-                    .queued => pending.source_peer,
-                    .dispatched => |target_peer| target_peer,
-                };
-                if (owner_peer != peer_handle) continue;
+                if (row.operations.items[index].owner() != owner) continue;
                 detached = row.operations.orderedRemove(index);
                 break;
             }
             if (detached != null) break;
         }
         var pending = detached orelse break;
-        retireOperationTerminal(self, &pending, engine.Broken.unnamed(reason), peer_handle);
+        retireOperationTerminal(self, &pending, engine.Broken.unnamed(reason), owner);
     }
 }
 

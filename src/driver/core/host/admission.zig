@@ -94,10 +94,10 @@ pub const PendingWorkLease = struct {
         const host = self.host orelse return error.NoPendingWork;
         const admission: WorkAdmission = .{ .retained = self };
         try admission.check(host);
-        const selected = try @import("capabilities/routing.zig").applicationTarget(host, target);
-        const home = selected.session orelse
-            return @import("local_delivery.zig").callAdmitted(host, allocator, selected.ref, verb, args, reply_bytes, admission, via);
-        return @import("owned_call.zig").callAdmitted(host, allocator, home, selected.ref, verb, args, reply_bytes, admission);
+        return switch (try @import("capabilities/routing.zig").applicationTarget(host, target)) {
+            .local => |to| @import("local_delivery.zig").callAdmitted(host, allocator, to, verb, args, reply_bytes, admission, via),
+            .session => |far| @import("owned_call.zig").callAdmitted(host, allocator, far.home, far.ref, verb, args, reply_bytes, admission),
+        };
     }
 
     /// Cold reference preparation remains a child of the admitted operation.

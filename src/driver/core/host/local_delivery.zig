@@ -11,8 +11,10 @@ const lower = @import("capabilities/lower.zig");
 const routing = @import("capabilities/routing.zig");
 const vows = @import("../vows.zig");
 const settlement = @import("../vows/settlement.zig");
+const release = @import("../vows/release.zig");
 const owned = @import("owned_call.zig");
 const FailureText = @import("failure_text.zig");
+const capability_promise = @import("../capability_promise.zig");
 
 pub const Producer = struct {
     host: *host_mod.Host,
@@ -224,34 +226,72 @@ pub fn arguments(turn: *actors.Turn) !struct { verb: ?[]const u8, args: []const 
 /// Admit one exact local target on the Host's trusted local progress lane.
 /// Queued inputs belong to the Host/Vat, while
 /// the operation and bounded reply buffer belong to `allocator`.
-pub fn callLocalCapability(host: *host_mod.Host, allocator: std.mem.Allocator, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, reply_bytes: usize) !*owned.Call {
-    return callAdmitted(host, allocator, target, verb, args, reply_bytes, .application, null);
+pub fn callLocalCapability(host: *host_mod.Host, allocator: std.mem.Allocator, actor: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, reply_bytes: usize) !*owned.Call {
+    return callAdmitted(host, allocator, .{ .actor = actor }, verb, args, reply_bytes, .application, null);
 }
 
 /// One constructor for top-level and lease-authorized retained child calls.
 /// `via` names the session whose turn the forwarder is continuing, or null for
 /// a call the application itself originates.
-pub fn callAdmitted(host: *host_mod.Host, allocator: std.mem.Allocator, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, reply_bytes: usize, admission: @import("admission.zig").WorkAdmission, via: ?engine.PeerHandle) !*owned.Call {
+pub fn callAdmitted(host: *host_mod.Host, allocator: std.mem.Allocator, target: routing.LocalTarget, verb: ?[]const u8, args: []const value_mod.Value, reply_bytes: usize, admission: @import("admission.zig").WorkAdmission, via: ?engine.PeerHandle) !*owned.Call {
     try host.refuseReentry();
     try admission.check(host);
-    if (host.localActorFor(target) == null) return error.UnknownCapability;
-    const charge = try inputCharge(host, verb, args);
     const id = try vows.peekVowId(host);
     const source = try host.allocator.create(Producer);
     source.* = .{ .host = host, .via = via };
     errdefer source.release();
     source.lease = try admission.retain(host);
-    const call = try owned.createLocal(host, allocator, reply_bytes, source);
+    const call = try owned.createLocal(host, allocator, reply_bytes, source, id);
     errdefer call.deinit();
     const row = try vows.reserveRow(host, null, .plain, .none, id);
     errdefer host.allocator.destroy(row);
     row.role = .{ .owning = source };
-    const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
-    row.vow = try enqueue(host, source, target, verb, args, charge, installed);
-    row.pending_cancel = .{ .row_listener = installed };
+    try placeRow(host, row, source, target, verb, args);
     vows.publishRow(host, row, null);
     host.vow_ids.commit(id);
     return call;
+}
+
+/// Put a row's delivery where it goes: on the actor's queue, where the row
+/// listens for the answer, or on the queue of the promise it waits for,
+/// which calls this again with the actor the promise settled to.
+pub fn placeRow(host: *host_mod.Host, row: *settlement.VowRow, source: *Producer, target: routing.LocalTarget, verb: ?[]const u8, args: []const value_mod.Value) !void {
+    switch (target) {
+        .actor => |actor| try placeRowOnActor(host, row, source, actor, verb, args, try inputCharge(host, verb, args)),
+        .promise => |id| {
+            try capability_promise.queueLocal(host, id, .{ .producer = source, .answer = .{ .row = row.id } }, verb, args);
+            // No Vat vow exists until the promise settles. The queue's own
+            // cancel withdraws the delivery.
+            row.vow = .{ .local = row.id };
+            row.pending_cancel = .{ .fallible_no_answer = capability_promise.queuedCancel(id) };
+        },
+    }
+}
+
+/// `charge` is `inputCharge` of this message, measured once by the caller.
+pub fn placeRowOnActor(host: *host_mod.Host, row: *settlement.VowRow, source: *Producer, actor: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, charge: usize) !void {
+    const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
+    row.vow = try enqueue(host, source, actor, verb, args, charge, installed);
+    row.pending_cancel = .{ .row_listener = installed };
+}
+
+/// A dropped call that still waits on a promise is withdrawn from its queue.
+/// It reached no target, so nothing runs for it. One already delivered runs
+/// on, and a promise watching the row keeps it.
+pub fn withdrawWaiting(host: *host_mod.Host, vow_id: u64) void {
+    const row = host.vows.get(vow_id) orelse return;
+    if (row.pending_cancel != .fallible_no_answer or row.watcher != null) return;
+    @import("local_completion.zig").releasePendingWith(host, row, .terminal);
+}
+
+/// Deliver on an answer a forwarder captured in a turn that has ended. The
+/// queued input shares `source`, and the Vat carries the terminal token.
+/// `charge` is `inputCharge` of this message.
+pub fn sendOnAnswer(source: *Producer, answer: actors.Turn.AnswerTransfer, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, charge: usize) !void {
+    const host = source.host;
+    const actor = host.localActorFor(target) orelse return error.UnknownCapability;
+    var input: Input = .{ .producer = source, .target = target, .verb = verb, .args = args, .owned_bytes = charge };
+    try host.vat.sendOpaqueOnAnswer(answer, .local, actor, input.message());
 }
 
 pub fn inputCharge(host: *host_mod.Host, verb: ?[]const u8, args: []const value_mod.Value) !usize {
@@ -277,13 +317,20 @@ pub fn inputCharge(host: *host_mod.Host, verb: ?[]const u8, args: []const value_
 /// Local forwarding retains the original completion owner. Each actual
 /// delivery owns its input, but no hop allocates another result buffer, Host
 /// vow row or producer. Existing Vat forwarding carries the terminal token.
+/// A forward to a promise no session owns waits on its queue in one
+/// completion box (`foreign_forward.park`).
 /// This turn has no session of its own, so its route comes from
 /// `routing.applicationTarget`, as for `send` and `tell` below.
 pub fn forward(turn: *actors.Turn, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value) !void {
     const source = try producer(turn);
-    const selected = try routing.applicationTarget(source.host, target);
-    const home = selected.session orelse return forwardLocal(turn, source, selected.ref, verb, args);
-    return @import("foreign_forward.zig").begin(turn, source, home, selected.ref, verb, args);
+    const foreign_forward = @import("foreign_forward.zig");
+    switch (try routing.applicationTarget(source.host, target)) {
+        .session => |far| return foreign_forward.begin(turn, source, far.home, far.ref, verb, args),
+        .local => |to| switch (to) {
+            .actor => |actor| return forwardLocal(turn, source, actor, verb, args),
+            .promise => |id| return foreign_forward.park(turn, source, id, verb, args),
+        },
+    }
 }
 
 fn forwardLocal(turn: *actors.Turn, source: *Producer, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value) !void {
@@ -298,33 +345,48 @@ pub fn send(turn: *actors.Turn, target: capability.Ref, verb: ?[]const u8, args:
     const parent = try producer(turn);
     const lease = if (parent.lease) |*lease| lease else return error.NoPendingWork;
     try lease.checkHost(parent.host);
-    const selected = try routing.applicationTarget(parent.host, target);
-    const home = selected.session orelse return @import("local_completion.zig").send(parent.host, lease, selected.ref, verb, args);
-    return @import("delivery.zig").sendValuesAdmitted(parent.host, home, selected.ref, verb, args, turn.arena, .{ .retained = lease });
+    return switch (try routing.applicationTarget(parent.host, target)) {
+        .local => |to| @import("local_completion.zig").send(parent.host, lease, to, verb, args),
+        .session => |far| @import("delivery.zig").sendValuesAdmitted(parent.host, far.home, far.ref, verb, args, turn.arena, .{ .retained = lease }),
+    };
 }
 
 pub fn tell(turn: *actors.Turn, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value) !void {
     const parent = try producer(turn);
     const lease = if (parent.lease) |*lease| lease else return error.NoPendingWork;
     try lease.checkHost(parent.host);
-    const selected = try routing.applicationTarget(parent.host, target);
-    const home = selected.session orelse return tellLocal(parent.host, lease, selected.ref, verb, args);
-    return @import("delivery.zig").tellValuesAdmitted(parent.host, home, selected.ref, verb, args, turn.arena, .{ .retained = lease });
+    return switch (try routing.applicationTarget(parent.host, target)) {
+        .local => |to| tellLocal(parent.host, lease, to, verb, args),
+        .session => |far| @import("delivery.zig").tellValuesAdmitted(parent.host, far.home, far.ref, verb, args, turn.arena, .{ .retained = lease }),
+    };
 }
 
 /// The queue and its producer retain admitted notification work without an
 /// answer vow. Turn tells and sessionless Host tells use the same ownership.
 /// The discard Producer and copied ingress input survive the caller's borrowed
 /// values and target release. Reusing queue custody avoids an answer allocation.
-pub fn tellLocal(host: *host_mod.Host, lease: *@import("admission.zig").PendingWorkLease, target: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value) !void {
+pub fn tellLocal(host: *host_mod.Host, lease: *@import("admission.zig").PendingWorkLease, target: routing.LocalTarget, verb: ?[]const u8, args: []const value_mod.Value) !void {
     try lease.checkHost(host);
-    const actor = host.localActorFor(target) orelse return error.UnknownCapability;
-    const charge = try inputCharge(host, verb, args);
     const source = try host.allocator.create(Producer);
     source.* = .{ .host = host, .destination = .discard };
     defer source.release();
     source.lease = try lease.fork();
-    var input: Input = .{ .producer = source, .target = target, .verb = verb, .args = args, .owned_bytes = charge };
+    return tellFrom(host, source, target, verb, args);
+}
+
+/// The tell itself, under a discard producer that already holds its
+/// admission. Each queue it lands on takes its own reference.
+pub fn tellFrom(host: *host_mod.Host, source: *Producer, target: routing.LocalTarget, verb: ?[]const u8, args: []const value_mod.Value) !void {
+    switch (target) {
+        .actor => |ref| return tellActor(host, source, ref, verb, args, try inputCharge(host, verb, args)),
+        .promise => |id| return capability_promise.queueLocal(host, id, .{ .producer = source, .answer = .none }, verb, args),
+    }
+}
+
+/// `charge` is `inputCharge` of this message, measured once by the caller.
+pub fn tellActor(host: *host_mod.Host, source: *Producer, ref: capability.Ref, verb: ?[]const u8, args: []const value_mod.Value, charge: usize) !void {
+    const actor = host.localActorFor(ref) orelse return error.UnknownCapability;
+    var input: Input = .{ .producer = source, .target = ref, .verb = verb, .args = args, .owned_bytes = charge };
     return host.vat.tellOpaqueFromIngress(.local, actor, input.message());
 }
 

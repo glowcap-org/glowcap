@@ -69,9 +69,28 @@ A send between two actors of one Host rides no session, and its vow is a
 promise all the same. The Host owns that promise row, so no session's close
 ends it. The local reply stages the promise as it publishes, and a public
 local row keeps its drained completion until its release, as a session row
-does. An operation queued on a promise is charged to its sender's session.
-A sender with no session has none to charge, so its send to such a promise
-is refused while the promise is unsettled.
+does.
+
+An operation queued on a promise is charged to its sender's session. A send,
+tell, call, or forward with no session is charged to the Host instead, and
+waits on a promise no session owns. The promise's queue holds them with every
+other operation there, up to the Host's own `queue_cap`. Each keeps the reply owner a direct send would
+have used. When the promise settles it is delivered as that direct send would
+have been: onto the actor's queue, or over the settled capability's home
+session, whose answer is read into the same reply. Releasing a send's vow or
+dropping a call while it still waits withdraws it, as for a session's queued
+send.
+
+A full actor queue is the one place the two differ. A direct send returns
+that refusal to a caller who can send again. A waiting operation has no
+caller, so it keeps its place and the settlement finishes once the actor's
+turns make room. A message that an empty queue would refuse can never fit,
+and fails with that cause.
+
+An operation queued inside a turn waits for that turn's outcome, whoever
+queued it. A failed turn withdraws it and fails its waiter with the turn's
+failure, as the [turn sends decision](ADR-0058-transactional-turn-sends.md) does for
+the turn's other sends.
 
 Each session is held to a bound on lifted answer promises, a `SessionLimits`
 field beside `max_pending_withdraws`, with a typed refusal before any retain
@@ -138,7 +157,8 @@ answer. Driver tests on `capability_promise` cover data settlement and the
 bound. `test/driver/core_host/pending_target_test.zig` covers a call and a
 forward waiting on a pending promise, the hand-on, and its bound.
 `test/driver/vow_capability_local_test.zig` covers a local send's vow passed
-on as a promise. The live Goblins interop step holds the wire evidence in both
+on as a promise, and `test/driver/core_host/host_owned_promise_test.zig`
+covers a send, tell, call, and forward with no session waiting on it. The live Goblins interop step holds the wire evidence in both
 directions: Goblins awaits a promise glowcap passes, and a glowcap actor reads
 a question a hand-built Goblins frame names, because Goblins has no
 application form for an answer in argument position.

@@ -166,6 +166,8 @@ pub const Host = struct {
     publication_secret: u64,
     /// Lowering receipts held until the running turn's outcome (ADR-0058).
     turn_receipts: host_capability_lower.TurnReceipts = .{},
+    /// Operations queued on a promise inside the running turn (ADR-0058).
+    turn_queue: capability_promise.TurnQueue = .{},
     publication_lookup: ?*const @import("publication_lookup.zig").Lookup = null,
     /// The embedder-facing action FIFO. `nextAction` drains it.
     actions: engine.ActionFifo(HostAction) = .{},

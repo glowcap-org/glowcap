@@ -161,25 +161,27 @@ pub fn sendValues(
 /// same routed delivery as an explicitly selected session.
 pub fn sendApplicationValues(self: *Host, target: capability.Ref, verb: ?[]const u8, values: []const value_mod.Value, arena: std.mem.Allocator) !u64 {
     try self.refuseReentry();
-    const selected = try routing.applicationTarget(self, target);
-    if (selected.session == null) {
-        var lease = try self.admitPendingWork();
-        defer lease.complete();
-        return self.sendLocalValues(&lease, selected.ref, verb, values);
+    switch (try routing.applicationTarget(self, target)) {
+        .session => |far| return sendValues(self, far.home, far.ref, verb, values, arena),
+        .local => |to| {
+            var lease = try self.admitPendingWork();
+            defer lease.complete();
+            return self.sendLocalValues(&lease, to, verb, values);
+        },
     }
-    return sendValues(self, selected.session.?, selected.ref, verb, values, arena);
 }
 
 /// Notification admission uses the actual capability home and no answer vow.
 pub fn tellApplicationValues(self: *Host, target: capability.Ref, verb: ?[]const u8, values: []const value_mod.Value, arena: std.mem.Allocator) !void {
     try self.refuseReentry();
-    const selected = try routing.applicationTarget(self, target);
-    if (selected.session == null) {
-        var lease = try self.admitPendingWork();
-        defer lease.complete();
-        return @import("local_delivery.zig").tellLocal(self, &lease, selected.ref, verb, values);
+    switch (try routing.applicationTarget(self, target)) {
+        .session => |far| return tellValues(self, far.home, far.ref, verb, values, arena),
+        .local => |to| {
+            var lease = try self.admitPendingWork();
+            defer lease.complete();
+            return @import("local_delivery.zig").tellLocal(self, &lease, to, verb, values);
+        },
     }
-    return tellValues(self, selected.session.?, selected.ref, verb, values, arena);
 }
 
 pub fn queueSendValues(
@@ -360,6 +362,14 @@ pub fn tellValuesAdmitted(self: *Host, session: *HostSession, target: capability
     const routed = try routing.routeCapability(self, session, target, .any_target);
     try self.checkOutboundAdmission(routed.session);
     if (freightOf(routed, verb, values)) |freight| return commitRoutedTell(self, routed, freight);
+    try tellRouted(self, routed, verb, values, arena);
+    self.node.exporterApplicationOwned(routed.session.peer_handle);
+    try host_pump.dirtyThenPump(self, routed.session.peer_handle);
+}
+
+/// Lower a tell's values and put it on the route it resolved to. Nothing is
+/// pumped here: the caller pumps, or is the pump.
+pub fn tellRouted(self: *Host, routed: routing.RoutedSend, verb: ?[]const u8, values: []const value_mod.Value, arena: std.mem.Allocator) !void {
     var prepared = try lower.prepareValues(self, routed.session, arena, values);
     defer prepared.deinit();
     try lower.holdForTurn(self, &prepared);
@@ -371,8 +381,6 @@ pub fn tellValuesAdmitted(self: *Host, session: *HostSession, target: capability
         &prepared,
     );
     _ = prepared.commit();
-    self.node.exporterApplicationOwned(routed.session.peer_handle);
-    try host_pump.dirtyThenPump(self, routed.session.peer_handle);
 }
 
 fn commitRoutedTell(self: *Host, routed: routing.RoutedSend, delivery: actors.Delivery) !void {

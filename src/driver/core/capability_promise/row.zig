@@ -82,13 +82,55 @@ pub const Row = struct {
     };
 
     pub const PendingOperation = struct {
-        source_peer: engine.PeerHandle,
-        result_vow: ?u64,
+        source: Source,
         stage: union(enum) {
             queued,
-            dispatched: engine.PeerHandle,
+            /// The session the delivery rides, or null for a local actor.
+            dispatched: ?engine.PeerHandle,
         } = .queued,
+        /// Where the operation stands with the turn that queued it.
+        standing: @import("staging.zig").Standing = .kept,
         action: Action,
+
+        /// Who queued the operation. A session is charged for it and hears
+        /// its answer. A send with no session keeps the reply owner a direct
+        /// send would have used.
+        pub const Source = union(enum) {
+            session: struct {
+                peer: engine.PeerHandle,
+                /// The vow minted for a send or a listen. A tell has none.
+                vow: ?u64,
+            },
+            local: @import("../host/parked.zig").Parked,
+
+            pub fn peer(self: Source) ?engine.PeerHandle {
+                return switch (self) {
+                    .session => |session| session.peer,
+                    .local => null,
+                };
+            }
+        };
+
+        /// The Host vow that hears the answer and cancels the operation
+        /// while it waits.
+        pub fn resultVow(self: *const PendingOperation) ?u64 {
+            return switch (self.source) {
+                .session => |session| session.vow,
+                .local => |parked| parked.resultVow(),
+            };
+        }
+
+        /// The session whose close ends the operation: the one that queued
+        /// it, or once its send or listen is out, the one that carries it.
+        /// Null for one no session queued, which the Host ends.
+        pub fn owner(self: *const PendingOperation) ?engine.PeerHandle {
+            const source = self.source.peer() orelse return null;
+            if (self.action == .tell) return source;
+            return switch (self.stage) {
+                .queued => source,
+                .dispatched => |carrier| carrier,
+            };
+        }
 
         pub const Action = union(enum) {
             send: OwnedMessage,
@@ -111,6 +153,10 @@ pub const Row = struct {
                     message.arena.deinit();
                 },
                 .listen => {},
+            }
+            switch (self.source) {
+                .session => {},
+                .local => |parked| parked.producer.release(),
             }
         }
     };

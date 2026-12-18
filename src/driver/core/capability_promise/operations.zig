@@ -1,8 +1,9 @@
 //! Operations an application queues against a capability promise before it
 //! settles: eventual sends, tells, and listens. Each is admitted against the
-//! source session, owned by the row until settlement dispatches it here onto
-//! the capability the promise settled to, and cancellable through the Host
-//! vow it minted. `capability_promise.zig` retires the ones a break leaves.
+//! source session, or against the Host for a send with no session
+//! (`host/parked.zig`). The row owns it until settlement dispatches it here
+//! onto the capability the promise settled to, and its Host vow cancels it.
+//! `capability_promise.zig` retires the ones a break leaves.
 
 const std = @import("std");
 
@@ -16,8 +17,10 @@ const host_delivery = @import("../host/delivery.zig");
 const host_pump = @import("../host/pump.zig");
 const promise_row = @import("row.zig");
 const promise_values = @import("values.zig");
+const staging = @import("staging.zig");
 const host_mod = @import("../host.zig");
 const PendingCancel = @import("../vows/settlement.zig").PendingCancel;
+const Parked = @import("../host/parked.zig").Parked;
 const value_mod = @import("../value.zig");
 const vows = @import("../vows.zig");
 
@@ -55,6 +58,59 @@ pub fn queueTellValues(
 
 const MessageKind = enum { send, tell };
 
+/// Admit one delivery with no session against a pending promise. `source`
+/// already owns its answer, so no vow is minted here, and the queue takes
+/// one reference to its producer.
+pub fn queueLocal(
+    self: *Host,
+    id: capability.PromiseId,
+    source: Parked,
+    verb: ?[]const u8,
+    values: []const value_mod.Value,
+) !void {
+    try prepareOperationSlot(self, id, null);
+    const message = try ownMessage(self, verb, values);
+    append(self, id, .{
+        .source = .{ .local = source },
+        .action = switch (source.answer) {
+            .row, .forward => .{ .send = message },
+            .none => .{ .tell = message },
+        },
+    });
+    source.producer.retain();
+}
+
+/// Put an admitted operation on its promise's queue. `prepareOperationSlot`
+/// reserved its room there and in the running turn.
+fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation) void {
+    const row = self.capability_promises.getPtr(id) orelse unreachable;
+    const queued = row.operations.addOneAssumeCapacity();
+    queued.* = operation;
+    queued.standing = staging.note(self, id);
+}
+
+/// How a row whose delivery waits on promise `id` withdraws it.
+pub fn queuedCancel(id: capability.PromiseId) PendingCancel.Fallible {
+    return .{ .owner = @backingInt(id), .func = cancelQueuedVow, .terminal_func = cancelQueuedVowTerminal };
+}
+
+/// Clone a message into storage the queue owns, with one Host retain per
+/// capability it names.
+fn ownMessage(self: *Host, verb: ?[]const u8, values: []const value_mod.Value) !Row.PendingOperation.OwnedMessage {
+    var arena = std.heap.ArenaAllocator.init(self.allocator);
+    errdefer arena.deinit();
+    var retained: std.ArrayList(capability.Ref) = .empty;
+    errdefer promise_values.rollbackRetains(self, retained.items);
+    const owned_verb = if (verb) |method| try arena.allocator().dupe(u8, method) else null;
+    const owned_values = try promise_values.cloneForSend(self, arena.allocator(), values, &retained);
+    return .{
+        .arena = arena,
+        .verb = owned_verb,
+        .values = owned_values,
+        .retained_capabilities = retained.items,
+    };
+}
+
 fn queueMessage(
     self: *Host,
     id: capability.PromiseId,
@@ -65,31 +121,18 @@ fn queueMessage(
     observer: ?host_delivery.Observation,
 ) !?u64 {
     try prepareOperationSlot(self, id, source);
-    const row = self.capability_promises.getPtr(id) orelse unreachable;
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    errdefer arena.deinit();
-    var retained: std.ArrayList(capability.Ref) = .empty;
-    errdefer promise_values.rollbackRetains(self, retained.items);
-    const owned_verb = if (verb) |method| try arena.allocator().dupe(u8, method) else null;
-    const owned_values = try promise_values.cloneForSend(self, arena.allocator(), values, &retained);
+    var message = try ownMessage(self, verb, values);
+    errdefer {
+        promise_values.rollbackRetains(self, message.retained_capabilities);
+        message.arena.deinit();
+    }
     const result_vow = switch (kind) {
-        .send => try self.mintDeferredVow(source, .{
-            .owner = @backingInt(id),
-            .func = cancelQueuedVow,
-            .terminal_func = cancelQueuedVowTerminal,
-        }),
+        .send => try self.mintDeferredVow(source, queuedCancel(id)),
         .tell => null,
     };
-    const message: Row.PendingOperation.OwnedMessage = .{
-        .arena = arena,
-        .verb = owned_verb,
-        .values = owned_values,
-        .retained_capabilities = retained.items,
-    };
     if (observer) |recipient| recipient.install(self.vows.get(result_vow.?) orelse unreachable);
-    row.operations.appendAssumeCapacity(.{
-        .source_peer = source.peer_handle,
-        .result_vow = result_vow,
+    append(self, id, .{
+        .source = .{ .session = .{ .peer = source.peer_handle, .vow = result_vow } },
         .action = switch (kind) {
             .send => .{ .send = message },
             .tell => .{ .tell = message },
@@ -101,28 +144,28 @@ fn queueMessage(
 
 pub fn queueListen(self: *Host, id: capability.PromiseId, source: *HostSession) !u64 {
     try prepareOperationSlot(self, id, source);
-    const row = self.capability_promises.getPtr(id) orelse unreachable;
-    const vow_id = try self.mintDeferredVow(source, .{
-        .owner = @backingInt(id),
-        .func = cancelQueuedVow,
-        .terminal_func = cancelQueuedVowTerminal,
-    });
-    row.operations.appendAssumeCapacity(.{
-        .source_peer = source.peer_handle,
-        .result_vow = vow_id,
+    const vow_id = try self.mintDeferredVow(source, queuedCancel(id));
+    append(self, id, .{
+        .source = .{ .session = .{ .peer = source.peer_handle, .vow = vow_id } },
         .action = .listen,
     });
     return vow_id;
 }
 
-fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: *HostSession) !void {
-    try self.admitSessionOperation(source);
-    try self.checkSession(source);
+/// A session's operation is bounded by that session's `queue_cap`. One with
+/// no session is bounded by the Host's, and its caller holds the admission.
+fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSession) !void {
+    const queue_cap = if (source) |session| cap: {
+        try self.admitSessionOperation(session);
+        try self.checkSession(session);
+        break :cap session.served.port.peer.limits().queue_cap;
+    } else self.opts.limits.queue_cap;
     const row = self.capability_promises.getPtr(id) orelse return error.UnknownCapability;
     if (!row.state.isPending()) return error.PromiseNotPending;
-    if (row.operations.items.len - row.operation_head >= source.served.port.peer.limits().queue_cap)
+    if (row.operations.items.len - row.operation_head >= queue_cap)
         return error.QueueCapExceeded;
     try row.operations.ensureUnusedCapacity(self.allocator, 1);
+    try staging.reserve(self);
 }
 
 // The explicit set breaks an inferred-error dependency loop through the
@@ -164,7 +207,7 @@ pub fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.Prom
 pub fn moveQueuedReserved(self: *Host, from: *Row, onward: capability.PromiseId) void {
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
     for (from.operations.items[from.operation_head..]) |pending| {
-        if (pending.result_vow) |vow_id| reown(self, vow_id, onward);
+        if (pending.resultVow()) |vow_id| reown(self, vow_id, onward);
         to.operations.appendAssumeCapacity(pending);
     }
     from.operations.clearRetainingCapacity();
@@ -174,7 +217,7 @@ pub fn moveQueuedReserved(self: *Host, from: *Row, onward: capability.PromiseId)
 fn operationForVow(row: *const Row, vow_id: u64) usize {
     var index = row.operation_head;
     while (index < row.operations.items.len) : (index += 1) {
-        if (row.operations.items[index].result_vow == vow_id) return index;
+        if (row.operations.items[index].resultVow() == vow_id) return index;
     }
     unreachable;
 }
@@ -190,7 +233,7 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
     row = self.capability_promises.getPtr(id) orelse unreachable;
     index = operationForVow(row, vow_id);
     var owned = row.operations.orderedRemove(index);
-    std.debug.assert(owned.stage == .queued and owned.result_vow == vow_id);
+    std.debug.assert(owned.stage == .queued and owned.resultVow() == vow_id);
     owned.deinit();
 }
 
@@ -199,20 +242,36 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
     const row = self.capability_promises.getPtr(id) orelse return;
     const index = operationForVow(row, vow_id);
     var owned = row.operations.orderedRemove(index);
-    std.debug.assert(owned.stage == .queued and owned.result_vow == vow_id);
-    releaseRetainedCapabilitiesTerminal(self, &owned, owned.source_peer);
+    std.debug.assert(owned.stage == .queued and owned.resultVow() == vow_id);
+    releaseRetainedCapabilitiesTerminal(self, &owned, owned.source.peer());
     owned.deinit();
+}
+
+/// Tell whoever waits on an operation that it will never be delivered. A
+/// tell has nobody, and neither does an operation with no session once it is
+/// delivered (`Parked.dispatch`).
+pub fn failAnswer(self: *Host, pending: *const Row.PendingOperation, reason: engine.Broken) void {
+    switch (pending.source) {
+        .session => {},
+        .local => |parked| parked.failForward(reason),
+    }
+    if (pending.resultVow()) |vow_id| if (self.vows.contains(vow_id))
+        self.fireVow(vow_id, .{ .broken = reason });
+}
+
+/// A session's tell has no result vow to end the operation it began there.
+pub fn finishTell(self: *Host, pending: *const Row.PendingOperation) void {
+    if (pending.action != .tell) return;
+    const source = self.sessions.get(pending.source.peer() orelse return) orelse return;
+    self.finishSessionOperation(source);
 }
 
 /// Terminal callers detach the operation before entering this boundary:
 /// releasing arguments or firing a result may invoke callbacks that mutate rows.
-/// A tell has no result vow to retire its source-session operation for it.
 pub fn retireOperationTerminal(self: *Host, pending: *Row.PendingOperation, reason: engine.Broken, closing_peer: ?engine.PeerHandle) void {
     releaseRetainedCapabilitiesTerminal(self, pending, closing_peer);
-    if (pending.result_vow) |vow_id| if (self.vows.contains(vow_id))
-        self.fireVow(vow_id, .{ .broken = reason });
-    if (pending.action == .tell) if (self.sessions.get(pending.source_peer)) |source|
-        self.finishSessionOperation(source);
+    failAnswer(self, pending, reason);
+    finishTell(self, pending);
     pending.deinit();
 }
 
@@ -244,13 +303,18 @@ pub fn releaseRetainedForSettle(self: *Host, pending: *Row.PendingOperation) hos
 /// pending. A directly settled listen may run an in-process vow listener, so
 /// the row is refetched after every operation instead of holding a pointer
 /// across code that may release this promise or rehash the Host tables.
-pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved: capability.Ref) !void {
+pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved: capability.Ref) !?host_pump.ActionOutcome {
     // Settled to a promise that is still pending: the work waits there.
-    if (capability_promise.pendingEnd(self, resolved)) |onward| return moveQueued(self, id, onward);
+    if (capability_promise.pendingEnd(self, resolved)) |onward| {
+        try moveQueued(self, id, onward);
+        return null;
+    }
     while (true) {
-        const current = self.capability_promises.getPtr(id) orelse return;
-        if (current.operation_head >= current.operations.items.len) return;
+        const current = self.capability_promises.getPtr(id) orelse return null;
+        if (current.operation_head >= current.operations.items.len) return null;
         const pending = &current.operations.items[current.operation_head];
+        // The pump runs between turns, never inside one (`staging.zig`).
+        std.debug.assert(pending.standing == .kept);
         if (pending.stage == .queued) switch (dispatchQueued(self, current, pending, resolved) catch |err| {
             if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a
@@ -262,10 +326,10 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         }) {
             .dispatched => {},
             .settled_in_place => continue,
+            .local_queue_full => return .local_queue_full,
         };
         try releaseRetainedForSettle(self, pending);
-        if (pending.action == .tell) if (self.sessions.get(pending.source_peer)) |source|
-            self.finishSessionOperation(source);
+        finishTell(self, pending);
         pending.deinit();
         current.operation_head += 1;
     }
@@ -273,30 +337,32 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
 
 /// A queued operation either went out on the capability's home session and
 /// awaits that session, or was a listen the Host settled in place, which
-/// consumed its own row entry.
-const Dispatched = enum { dispatched, settled_in_place };
+/// consumed its own row entry, or still waits on a full local actor queue.
+const Dispatched = enum { dispatched, settled_in_place, local_queue_full };
 
 fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, resolved: capability.Ref) !Dispatched {
-    const source = self.sessions.get(pending.source_peer) orelse return error.UnknownCapability;
+    const source_peer = switch (pending.source) {
+        .session => |session| session.peer,
+        .local => |*parked| {
+            const message = switch (pending.action) {
+                .send, .tell => |*message| message,
+                .listen => unreachable,
+            };
+            return switch (try parked.dispatch(self, resolved, message)) {
+                .delivered => |home| dispatchedOn(self, pending, home),
+                .local_queue_full => .local_queue_full,
+            };
+        },
+    };
+    const source = self.sessions.get(source_peer) orelse return error.UnknownCapability;
     const routed = try self.routeCapability(source, resolved, .any_target);
     try self.checkOutboundAdmission(routed.session);
     switch (pending.action) {
-        .send => |*message| try dispatchQueuedSend(self, routed, message, pending.result_vow.?),
-        .tell => |*message| {
-            var prepared = try self.prepareValues(routed.session, message.arena.allocator(), message.values);
-            defer prepared.deinit();
-            try capability_lower.holdForTurn(self, &prepared);
-            try self.servedTellWithStaging(
-                routed.session,
-                routed.target,
-                .{ .verb = message.verb, .args = prepared.values },
-                &prepared,
-            );
-            _ = prepared.commit();
-        },
+        .send => |*message| try dispatchQueuedSend(self, routed, message, pending.resultVow().?),
+        .tell => |*message| try host_delivery.tellRouted(self, routed, message.verb, message.values, message.arena.allocator()),
         .listen => {
             if (routed.target == .local or routed.target.far.kind == .object) {
-                const vow_id = pending.result_vow.?;
+                const vow_id = pending.resultVow().?;
                 // The resolution belongs to its home session, just as a
                 // deferred wire listen does after attachDeferredVow.
                 // Moving first keeps completion projection on that
@@ -318,7 +384,7 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
             const listener = try routed.session.served.port.reserveListener(&self.vat, .far);
             const vow = try routed.session.served.listenTo(wire);
             self.attachDeferredVow(
-                pending.result_vow.?,
+                pending.resultVow().?,
                 routed.session,
                 listener,
                 vow,
@@ -327,9 +393,17 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
             );
         },
     }
-    self.node.exporterApplicationOwned(routed.session.peer_handle);
-    host_pump.markDirty(self, routed.session.peer_handle);
-    pending.stage = .{ .dispatched = routed.session.peer_handle };
+    return dispatchedOn(self, pending, routed.session.peer_handle);
+}
+
+/// The delivery left the queue. The session that carries it, if one does,
+/// has output for the pump that dispatched it.
+fn dispatchedOn(self: *Host, pending: *Row.PendingOperation, home: ?engine.PeerHandle) Dispatched {
+    if (home) |peer_handle| {
+        self.node.exporterApplicationOwned(peer_handle);
+        host_pump.markDirty(self, peer_handle);
+    }
+    pending.stage = .{ .dispatched = home };
     return .dispatched;
 }
 

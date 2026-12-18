@@ -20,7 +20,7 @@ A turn can fail after preparing sends or capability handoffs. Publishing those e
 
 A participant's admission occurs during the turn. The Vat tells each enrolled participant to commit or abort once.
 
-On failure the Peer retracts the provisional sends, the Host rolls back their capability lowering and the Node withdraws staged output and deposits. A send awaiting gift ids reserves its recipient queue position immediately. Later work cannot overtake that hole, and abort removes it.
+On failure the Peer retracts the provisional sends, the Host rolls back their capability lowering and withdraws what the turn queued on a pending promise, and the Node withdraws staged output and deposits. A send awaiting gift ids reserves its recipient queue position immediately. Later work cannot overtake that hole, and abort removes it.
 
 The existing forward transitions prepare atomically. Rollback is their bounded inverse, not a whole-session snapshot or a per-mutation undo log charged to every send.
 

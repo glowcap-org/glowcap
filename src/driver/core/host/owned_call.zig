@@ -76,7 +76,7 @@ const State = struct {
     state: union(enum) {
         starting,
         pending: struct { id: u64 },
-        local: struct { producer: *@import("local_delivery.zig").Producer, prepared: ?value_mod.Value = null },
+        local: struct { id: u64, producer: *@import("local_delivery.zig").Producer, prepared: ?value_mod.Value = null },
         ready: value_mod.Value,
         failed: struct { kind: action.VowFailure, text: FailureText },
     } = .starting,
@@ -99,7 +99,8 @@ const State = struct {
     }
 
     /// Detach the exact pending observer or release its completed value. This
-    /// does not undo an already admitted target effect. Inside a Host callback
+    /// does not undo an already admitted target effect. A call still waiting
+    /// on a promise has reached no target, and is withdrawn. Inside a Host callback
     /// it runs when the callback's verb tail does. Before Host destruction.
     /// Cancellation needs no allocator after admission.
     fn deinit(self: *State) void {
@@ -115,6 +116,7 @@ const State = struct {
                 std.debug.assert(producer.destination == .owning and producer.destination.owning == @as(*Call, @ptrCast(self)));
                 producer.destination.owning = null;
                 if (self.state.local.prepared) |value| lower.releaseValueCapabilitiesTerminalAt(self.host, &.{value}, null);
+                @import("local_delivery.zig").withdrawWaiting(self.host, local.id);
             },
             .ready => |value| lower.releaseValueCapabilitiesTerminalAt(self.host, &.{value}, null),
             .failed => {},
@@ -206,12 +208,12 @@ pub fn callAdmitted(host: *host_mod.Host, allocator: std.mem.Allocator, session:
 
 /// Internal local producer admission. State and its fixed reply buffer are
 /// observer storage. The Host row and queue own all producer/input custody.
-pub fn createLocal(host: *host_mod.Host, allocator: std.mem.Allocator, reply_bytes: usize, producer: *@import("local_delivery.zig").Producer) !*Call {
+pub fn createLocal(host: *host_mod.Host, allocator: std.mem.Allocator, reply_bytes: usize, producer: *@import("local_delivery.zig").Producer, id: u64) !*Call {
     if (reply_bytes == 0) return error.InvalidLimits;
     const self = try allocator.create(State);
     errdefer allocator.destroy(self);
     const memory = try allocator.alloc(u8, reply_bytes);
-    self.* = .{ .host = host, .allocator = allocator, .fixed = .init(memory), .state = .{ .local = .{ .producer = producer } } };
+    self.* = .{ .host = host, .allocator = allocator, .fixed = .init(memory), .state = .{ .local = .{ .id = id, .producer = producer } } };
     producer.destination = .{ .owning = @ptrCast(self) };
     return @ptrCast(self);
 }
