@@ -219,6 +219,13 @@ glowcap apps rooms deployment status --dir "$PWD"
 Named members keep the version they started on until their next `bots up`, which rebuilds their agents' image on
 the new selection. [Upgrade the members](members.md#look-after-the-members)
 
+If `bots up` reports `captp`, check connectivity and compare the member's saved routes with the
+locator from the trusted directory. Keep session output private. A session can retain an older route
+even after you change the locator for new joins. In particular, a 64-digit Noise address lacks the
+additional key fingerprint required by the 128-digit format. Verify the new address with the directory
+operator before replacing any saved references. If you cannot verify or update them, roll back the
+image and restore the matching backup as described below.
+
 With the updated image these probes report readiness by exit status. An older template calls a command that prints
 the use link into Docker health history, even with the updated image. Older images can also retain bearer links
 in startup logs. Treat those records as credentials, including any retained after a rollback.

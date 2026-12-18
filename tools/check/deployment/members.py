@@ -144,6 +144,10 @@ def named_members(deploy):
     assert "join" in register and "--locator=http://custom/locator" in register
     assert all(not arg.startswith("--home-locator") for arg in register)
     call("bots", "session", "scout", "--", "access", "list")
+    failure = deploy.call("bots", "up", "scout", env={"MEMBER_CAPTP_FAILURE": "1"}, ok=False)
+    assert "reported captp" in failure.stderr and "trusted directory locator" in failure.stderr
+    for private in ("private-route", "private-diagnostic"):
+        assert private not in failure.stdout + failure.stderr
     multiple_rooms(deploy)
     independent_member_changes(deploy)
     missing_project(deploy, "editor", "up", "editor")
