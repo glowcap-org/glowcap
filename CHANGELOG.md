@@ -59,6 +59,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- Rooms deployment commands now report a member session's `captp` failure and suggest checking connectivity and saved routes. The command keeps the session's private diagnostics out of the deployment log.
 - A call or a forward to a promise that has not settled waits on it and answers with what the settled target replies. Before, a call and a forward that carried an answer were refused with `NotResolved` or `PromisePending`, while a plain send waited.
 - A promise that settles to another promise still pending hands its waiting sends, tells, calls, and listens to that promise in order. Before, each one broke with `PromisePending`.
 - A vow sent to a pending promise, passed on as a promise argument, and then released no longer stops the process when the promise settles to a capability on another peer.

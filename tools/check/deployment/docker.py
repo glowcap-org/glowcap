@@ -311,6 +311,10 @@ elif 'exec' in a and a[-5:] == ['apps', 'rooms', 'bot', 'status', '--dir=/bot-st
         sys.exit(1)
     print(json.dumps({'running': True, 'status': {'unanswered': {'kind': 'sign-in'}}}))
 elif 'exec' in a and 'member-session' in a:
+    if 'join' in a and os.environ.get('MEMBER_CAPTP_FAILURE'):
+        print(json.dumps({'error': {'class': 'captp', 'message': 'ocapn://fixture/s/private-route'}}))
+        print('private-diagnostic', file=sys.stderr)
+        sys.exit(9)
     if 'join' in a and os.environ.get('SLOW_MEMBER_JOIN'):
         rooms = [arg for arg in a if arg.startswith('--room=')]
         assert len(rooms) == 1

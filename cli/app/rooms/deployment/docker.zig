@@ -39,6 +39,11 @@ pub const Client = struct {
         if (!result.term.success()) {
             const Report = struct { @"error": struct { class: []const u8 } };
             const report = std.json.parseFromSlice(Report, self.gpa, result.stdout, .{ .ignore_unknown_fields = true }) catch return error.MemberSessionCommandFailed;
+            defer report.deinit();
+            if (std.mem.eql(u8, report.value.@"error".class, "captp")) {
+                log.err(self.io, "member session reported captp. Check peer reachability and verify saved routes against the trusted directory locator", .{});
+                return error.MemberSessionCommandFailed;
+            }
             for ([_][]const u8{ "nick-taken", "no-such-room", "room-full", "timeout", "invalid", "conflict", "storage", "uncertain", "receipt-expired" }) |known| {
                 if (std.mem.eql(u8, known, report.value.@"error".class)) {
                     log.err(self.io, "member session reported {s}", .{known});
