@@ -297,7 +297,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn a_lost_reply_does_not_permit_resending_a_setting_change() {
+	async fn only_unread_setting_changes_can_be_retried() {
 		let (commands, mut incoming) = mpsc::unbounded_channel();
 		let (_, reported) = watch::channel(Reported::default());
 		let watch = Watch {
@@ -317,7 +317,13 @@ mod tests {
 		});
 		assert_eq!(result, Err(Unset::Unanswered));
 
-		drop(incoming);
+		// Poll the sender first so exit finds the setting behind another command.
+		commands.send(Command::Cancel { only_waiting: true }).unwrap();
+		let (queued, ()) = tokio::join!(biased; watch.set(set()), async {
+			assert_eq!(incoming.len(), 2);
+			super::super::close_commands(incoming).await;
+		});
+		assert_eq!(queued, Err(Unset::Unsent(set())));
 		assert_eq!(watch.set(set()).await, Err(Unset::Unsent(set())));
 	}
 }
