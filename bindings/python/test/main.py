@@ -11,7 +11,6 @@ import array
 import asyncio
 import gc
 import socket
-import sys
 import threading
 from contextvars import ContextVar
 
@@ -594,8 +593,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except AssertionError as exc:
-        print(f"python test FAILED: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+    raise SystemExit(main())

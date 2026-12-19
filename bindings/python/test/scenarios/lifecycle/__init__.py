@@ -380,9 +380,13 @@ async def _cancelled_endpoint_open_joins_release() -> None:
     from glowcap.iroh import IrohConfig, IrohNetlayer, Reachability
     from glowcap.webrtc import WebrtcConfig, _Netlayer
 
+    loop = asyncio.get_running_loop()
+
+    # Wait on the loop for worker progress. A blocking wait in the executor
+    # can occupy the very worker that must construct or release the endpoint.
     class ControlledIroh(IrohNetlayer):
         def __init__(self, *_args, **_kwargs):
-            started.set()
+            loop.call_soon_threadsafe(started.set)
             constructed.wait()
 
         async def close(self) -> None:
@@ -392,11 +396,11 @@ async def _cancelled_endpoint_open_joins_release() -> None:
 
     class ControlledWebrtc(_Netlayer):
         def __init__(self, *_args, **_kwargs):
-            started.set()
+            loop.call_soon_threadsafe(started.set)
             constructed.wait()
 
         def _release_blocking(self) -> None:
-            releasing.set()
+            loop.call_soon_threadsafe(releasing.set)
             finish.wait()
             raise RuntimeError("webrtc release failed")
 
@@ -405,14 +409,14 @@ async def _cancelled_endpoint_open_joins_release() -> None:
         ("iroh", lambda: ControlledIroh.open(IrohConfig(Reachability.DIRECT))),
         ("webrtc", lambda: ControlledWebrtc.open(WebrtcConfig(), None)),
     ):
-        started, constructed = threading.Event(), threading.Event()
-        releasing, finish = threading.Event(), threading.Event()
+        started, releasing = asyncio.Event(), asyncio.Event()
+        constructed, finish = threading.Event(), threading.Event()
         opening = asyncio.create_task(construct())
         try:
-            assert await asyncio.to_thread(started.wait, 2)
+            await asyncio.wait_for(started.wait(), 2)
             opening.cancel()
             constructed.set()
-            assert await asyncio.to_thread(releasing.wait, 2)
+            await asyncio.wait_for(releasing.wait(), 2)
             opening.cancel()
             await asyncio.sleep(0)
             assert not opening.done(), f"a second cancellation detached {name} release"
@@ -426,8 +430,9 @@ async def _cancelled_endpoint_open_joins_release() -> None:
         else:
             raise AssertionError(f"cancelled {name} startup returned an endpoint")
         diagnostics = glowcap.take_runtime_failures()
-        assert [failure.operation for failure in diagnostics] == [f"{name}-release-after-cancel"]
-        assert diagnostics[0].primary_message == f"{name} release failed"
+        assert [(failure.operation, failure.primary_message) for failure in diagnostics] == [
+            (f"{name}-release-after-cancel", f"{name} release failed")
+        ], diagnostics
 
 
 async def _iroh_close_joins_after_cancellation() -> None:
