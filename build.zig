@@ -280,7 +280,7 @@ pub fn build(b: *std.Build) void {
     const ocapn_static = ocapn_archive.static;
     const tcp_archive = installArchive(b, "glowcap_net_transport_tcp", tcp_abi_mod, abi_version);
     const relay_archive = relay_tls_build.installArchive(b, target, relay_abi_mod, abi_version);
-    relay_tls_build.addArchiveChecks(b, target, optimize, relay_tls.secure_check, relay_archive.static, relay_archive.dynamic);
+    relay_tls_build.addArchiveChecks(b, target, optimize, relay_tls.secure_check, relay_archive.static, relay_archive.dynamic_install);
     const inproc_archive = installArchive(b, "glowcap_net_transport_inproc", inproc_abi_mod, abi_version);
     const onion_archive = installArchive(b, "glowcap_net_transport_onion", onion_abi_mod, abi_version);
     const host_archive = installArchive(b, "glowcap_host", host_archive_mod, abi_version);

@@ -93,6 +93,40 @@ pub fn rustSidecar(b: *std.Build, manifest: []const u8, library: []const u8) Rus
     return .{ .build = run, .target_dir = target_dir, .archive = lib.path(b, name) };
 }
 
+const macos_frameworks = [_][]const u8{
+    "CoreFoundation",
+    "CoreWLAN",
+    "Foundation",
+    "Security",
+    "SystemConfiguration",
+};
+
+/// Both transport libraries expose their C ABI and keep the Rust runtime
+/// private. Only the final linker consumes the sidecar archive.
+pub fn installTransportAbi(
+    b: *std.Build,
+    comptime family: []const u8,
+    mod: *std.Build.Module,
+    version: std.SemanticVersion,
+    archive: std.Build.LazyPath,
+) *std.Build.Step {
+    const target = mod.resolved_target.?;
+    if (archives.nativeMacLink(b, target.result)) {
+        mod.link_libc = true;
+    } else {
+        linkRustSidecar(b, mod, target, archive);
+    }
+    const shared = b.addLibrary(.{
+        .name = "glowcap_net_transport_" ++ family,
+        .linkage = .dynamic,
+        .root_module = mod,
+        .version = version,
+    });
+    archives.configureSharedArchive(shared);
+    if (target.result.ofmt == .elf) shared.version_script = b.path("tools/build/exports/" ++ family ++ ".map");
+    return archives.installShared(b, shared, .{ .sidecar = .{ .archive = archive, .frameworks = &macos_frameworks } });
+}
+
 /// Link Cargo's static archive and system dependencies into a Zig module.
 /// Cargo's library and framework link directives do not reach Zig. The
 /// LazyPath ties linking to the Cargo build, and both backend families share
@@ -114,13 +148,7 @@ pub fn linkRustSidecar(
             mod.addFrameworkPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "System", "Library", "Frameworks" })));
         }
         // The macOS release builds exercise these Rust dependencies.
-        inline for (&.{
-            "CoreFoundation",
-            "CoreWLAN",
-            "Foundation",
-            "Security",
-            "SystemConfiguration",
-        }) |framework| mod.linkFramework(framework, .{});
+        inline for (macos_frameworks) |framework| mod.linkFramework(framework, .{});
         mod.linkSystemLibrary("objc", .{});
     }
 }

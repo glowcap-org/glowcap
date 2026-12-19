@@ -1,8 +1,7 @@
-"""Check an ELF C archive's glowcap exports against its generated header.
+"""Link native macOS libraries and verify the installed C ABI.
 
-Build-owned caller: archives.installArchive, before static/shared installation.
-Non-ABI implementation symbols are outside this manifest. nm must be available;
-its subprocess has a finite deadline and output is replayed only on refusal.
+The generated header supplies the export list. Shared libraries must expose
+exactly that API. Static archives also carry private compiler support.
 """
 
 import re
@@ -19,26 +18,44 @@ def declarations(header):
     return names
 
 
+def link_macos(header, output, arguments):
+    # Root each entry point in the static archive and hide everything else.
+    symbols = []
+    for name in sorted(declarations(header.read_text())):
+        symbols.extend([f"-Wl,-u,_{name}", f"-Wl,-exported_symbol,_{name}"])
+    subprocess.run(
+        ["xcrun", "clang", "-dynamiclib", "-Wl,-dead_strip", *symbols, *arguments, "-o", output],
+        check=True,
+        timeout=120,
+    )
+
+
 def exports(library):
     with library.open("rb") as source:
         magic = source.read(8)
+    if magic[:4] == b"\xcf\xfa\xed\xfe":
+        result = subprocess.run(["nm", "-gUj", str(library)], capture_output=True, text=True, check=True, timeout=10)
+        return {name.removeprefix("_") for name in result.stdout.splitlines() if name}
     flags = ["--defined-only", "--extern-only"]
     if magic[:4] == b"\x7fELF":
         flags.append("--dynamic")
     elif magic != b"!<arch>\n":
-        raise ValueError("expected an ELF library or static archive")
+        raise ValueError("expected a shared library or static archive")
     result = subprocess.run(["nm", *flags, str(library)], capture_output=True, text=True, check=True, timeout=10)
     names = set()
     for line in result.stdout.splitlines():
         words = line.split()
         if len(words) >= 2:
             name = words[-1].split("@", 1)[0]
-            if name.startswith("glowcap_"):
+            if magic != b"!<arch>\n" or name.startswith("glowcap_"):
                 names.add(name)
     return names
 
 
 def main():
+    if len(sys.argv) >= 5 and sys.argv[1] == "link-macos":
+        link_macos(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4:])
+        return
     if len(sys.argv) != 3:
         sys.exit("usage: archive_symbols.py LIBRARY HEADER")
     library, header = map(Path, sys.argv[1:])
