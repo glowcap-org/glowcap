@@ -84,7 +84,7 @@ const mkdirSync = host?.fs.mkdirSync ?? hostOnly;
 const readFileSync = host?.fs.readFileSync ?? hostOnly;
 const renameSync = host?.fs.renameSync ?? hostOnly;
 const rmSync = host?.fs.rmSync ?? hostOnly;
-const statSync = host?.fs.statSync ?? hostOnly;
+const lstatSync = host?.fs.lstatSync ?? hostOnly;
 const dirname = host?.path.dirname ?? hostOnly;
 const join = host?.path.join ?? hostOnly;
 const fileURLToPath = host?.url.fileURLToPath ?? hostOnly;
@@ -473,7 +473,10 @@ function fetchIntoCache(
 		}
 		const extracted = join(stage, extractPrefix);
 		const marker = markerPath(extracted, contract);
-		if (!existsSync(marker) || !statSync(marker).isFile()) {
+		if (
+			!lstatSync(extracted, { throwIfNoEntry: false })?.isDirectory() ||
+			!lstatSync(marker, { throwIfNoEntry: false })?.isFile()
+		) {
 			failArchiveSecurity(`tarball missing shared library in ${extractPrefix}/`);
 		}
 		rmSync(cacheLib, { recursive: true, force: true });
