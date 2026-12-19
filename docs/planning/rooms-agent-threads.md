@@ -46,6 +46,13 @@ Codex's instructions or drop its tools.
 The [ACP manifest](../rooms/acp-conformance.md) records each message
 the client speaks.
 
+The bot displays context usage when the harness sends both token counts
+together. ACP v2 beta 8 lets the harness update either count separately
+or clear it with `null`. Until the bot tracks those changes per session,
+the displayed counts can be out of date. A missing field must keep its
+previous value, and clearing either count must hide the ratio until both
+are known again.
+
 One adapter process holds each conversation's thread across turns. Stop,
 and a halt when the bot's access stops working, cancel the turn's work
 with `session/cancel` and keep the process. The bot closes the

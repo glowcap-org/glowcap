@@ -75,24 +75,24 @@
   },
   {
     "packages": [
-      "cargo:iroh-base@1.5.0",
-      "cargo:iroh-dns@1.5.0"
+      "cargo:iroh-base@1.7.0",
+      "cargo:iroh-dns@1.7.0"
     ],
     "files": [
       {
         "file": "licenses/iroh-LICENSE-APACHE.txt",
         "path": "LICENSE-APACHE",
         "sha256": "903131e2786f073a942fbf8fae122d9e576e4dad758c6da7f9f2ba58fd8611ab",
-        "url": "https://raw.githubusercontent.com/n0-computer/iroh/ea3bbb6ab41fa23816d7f9e3220ab77d444435b2/LICENSE-APACHE"
+        "url": "https://raw.githubusercontent.com/n0-computer/iroh/21eba9a79aacee3542db5ca2e820c8414e36f26f/LICENSE-APACHE"
       },
       {
         "file": "licenses/iroh-LICENSE-MIT.txt",
         "path": "LICENSE-MIT",
         "sha256": "f169adb8124d3b005416d8485d00777c9a7bdd9099982c52a4493f9732e6d050",
-        "url": "https://raw.githubusercontent.com/n0-computer/iroh/ea3bbb6ab41fa23816d7f9e3220ab77d444435b2/LICENSE-MIT"
+        "url": "https://raw.githubusercontent.com/n0-computer/iroh/21eba9a79aacee3542db5ca2e820c8414e36f26f/LICENSE-MIT"
       }
     ],
-    "revision": "ea3bbb6ab41fa23816d7f9e3220ab77d444435b2"
+    "revision": "21eba9a79aacee3542db5ca2e820c8414e36f26f"
   },
   {
     "packages": [
@@ -136,58 +136,58 @@
   },
   {
     "packages": [
-      "cargo:netwatch@0.20.2",
-      "cargo:portmapper@0.20.2"
+      "cargo:netwatch@0.20.3",
+      "cargo:portmapper@0.20.3"
     ],
     "files": [
       {
         "file": "licenses/net-tools-LICENSE-APACHE.txt",
         "path": "LICENSE-APACHE",
         "sha256": "7986218ec4ea89de3511a843ae27fea2584a525036c220ff7b26589179f07888",
-        "url": "https://raw.githubusercontent.com/n0-computer/net-tools/334793cfdaf3487db0c721b9312179a8ae3b0dcb/LICENSE-APACHE"
+        "url": "https://raw.githubusercontent.com/n0-computer/net-tools/900a2e64d244f21bbf0dfd610506d511fae5a45a/LICENSE-APACHE"
       },
       {
         "file": "licenses/net-tools-LICENSE-MIT.txt",
         "path": "LICENSE-MIT",
         "sha256": "33616ec4c88b6e00de66e6c06f1a55d80bb32a9d7939f3aa83d28e673a1adcae",
-        "url": "https://raw.githubusercontent.com/n0-computer/net-tools/334793cfdaf3487db0c721b9312179a8ae3b0dcb/LICENSE-MIT"
+        "url": "https://raw.githubusercontent.com/n0-computer/net-tools/900a2e64d244f21bbf0dfd610506d511fae5a45a/LICENSE-MIT"
       }
     ],
-    "revision": "334793cfdaf3487db0c721b9312179a8ae3b0dcb"
+    "revision": "900a2e64d244f21bbf0dfd610506d511fae5a45a"
   },
   {
     "packages": [
-      "cargo:rtc-crypto@0.21.1",
-      "cargo:rtc-datachannel@0.21.1",
-      "cargo:rtc-dtls@0.21.1",
-      "cargo:rtc-ice@0.21.1",
-      "cargo:rtc-interceptor@0.21.1",
-      "cargo:rtc-mdns@0.21.1",
-      "cargo:rtc-media@0.21.1",
-      "cargo:rtc-rtcp@0.21.1",
-      "cargo:rtc-rtp@0.21.1",
-      "cargo:rtc-sctp@0.21.1",
-      "cargo:rtc-sdp@0.21.1",
-      "cargo:rtc-shared@0.21.1",
-      "cargo:rtc-srtp@0.21.1",
-      "cargo:rtc-stun@0.21.1",
-      "cargo:rtc-turn@0.21.1"
+      "cargo:rtc-crypto@0.21.3",
+      "cargo:rtc-datachannel@0.21.3",
+      "cargo:rtc-dtls@0.21.3",
+      "cargo:rtc-ice@0.21.3",
+      "cargo:rtc-interceptor@0.21.3",
+      "cargo:rtc-mdns@0.21.3",
+      "cargo:rtc-media@0.21.3",
+      "cargo:rtc-rtcp@0.21.3",
+      "cargo:rtc-rtp@0.21.3",
+      "cargo:rtc-sctp@0.21.3",
+      "cargo:rtc-sdp@0.21.3",
+      "cargo:rtc-shared@0.21.3",
+      "cargo:rtc-srtp@0.21.3",
+      "cargo:rtc-stun@0.21.3",
+      "cargo:rtc-turn@0.21.3"
     ],
     "files": [
       {
         "file": "licenses/asn1-rs-LICENSE-APACHE.txt",
         "path": "LICENSE-APACHE",
         "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-        "url": "https://raw.githubusercontent.com/webrtc-rs/rtc/2a732df55ca4bcf26b80914fa0f570cfaf74cfcb/LICENSE-APACHE"
+        "url": "https://raw.githubusercontent.com/webrtc-rs/rtc/faec193535109de6d2d3ce4fda5185e2f03c23ba/LICENSE-APACHE"
       },
       {
         "file": "licenses/rtc-LICENSE-MIT.txt",
         "path": "LICENSE-MIT",
         "sha256": "56cc6c08157f4faf70d351b3a7ceac143399d5359a78c180e06dcd0390784f4d",
-        "url": "https://raw.githubusercontent.com/webrtc-rs/rtc/2a732df55ca4bcf26b80914fa0f570cfaf74cfcb/LICENSE-MIT"
+        "url": "https://raw.githubusercontent.com/webrtc-rs/rtc/faec193535109de6d2d3ce4fda5185e2f03c23ba/LICENSE-MIT"
       }
     ],
-    "revision": "2a732df55ca4bcf26b80914fa0f570cfaf74cfcb"
+    "revision": "faec193535109de6d2d3ce4fda5185e2f03c23ba"
   },
   {
     "packages": [

@@ -6,9 +6,9 @@
   "minimumDependencyAge": "P7D",
   "exports": "./src/main.tsx",
   "tasks": {
-    "dev": "deno run -A npm:vite@8.3.8",
-    "build": "deno run -A npm:vite@8.3.8 build",
-    "preview": "deno run -A npm:vite@8.3.8 preview",
+    "dev": "deno run -A npm:vite@8.4.2",
+    "build": "deno run -A npm:vite@8.4.2 build",
+    "preview": "deno run -A npm:vite@8.4.2 preview",
     "test:live-browser": "deno task build && deno run -A browser/live-mode-production-test.ts",
     "typecheck": "deno check src/main.tsx scripts/*.ts",
     "test": "deno test -A --parallel",
@@ -34,7 +34,7 @@
     // dep pixi.js: Draws the session graph on the GPU.
     "pixi.js": "npm:pixi.js@8.23.0",
     // dep pixi-viewport: Pan and zoom for the graph.
-    "pixi-viewport": "npm:pixi-viewport@7.0.3",
+    "pixi-viewport": "npm:pixi-viewport@7.1.0",
     // dep miniplex: The entity store behind the graph.
     "miniplex": "npm:miniplex@2.0.0",
     // dep d3-force: Lays out the graph.
@@ -42,9 +42,9 @@
     // dep @types/d3-force: d3-force's types for the type checker.
     "@types/d3-force": "npm:@types/d3-force@3.0.10",
     // dep vite: Builds and serves ocapnviz.
-    "vite": "npm:vite@8.3.8",
+    "vite": "npm:vite@8.4.2",
     // dep @vitejs/plugin-react: Vite's React support.
-    "@vitejs/plugin-react": "npm:@vitejs/plugin-react@6.3.0",
+    "@vitejs/plugin-react": "npm:@vitejs/plugin-react@6.3.1",
     // dep @deno/vite-plugin: Lets Vite resolve Deno imports.
     "@deno/vite-plugin": "npm:@deno/vite-plugin@2.0.4",
     "@glowcap/abi": "../../bindings/ts/abi/constants.ts",
@@ -69,7 +69,7 @@
     // a range here would let the library drift off the browser on disk.
     // `zig build source-check` holds the two together.
     // dep playwright: Drives ocapnviz's browser scripts.
-    "playwright": "npm:playwright@1.65.1"
+    "playwright": "npm:playwright@1.66.0"
   },
   "lock": {
     "path": "./deno.lock",

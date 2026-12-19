@@ -13,7 +13,7 @@ Rooms bot to them.
 
 | File | Commit |
 | --- | --- |
-| `schema/v2/schema.json` | `840484ff59b3deb1314d1a74e351cd16ef052b30` |
+| `schema/v2/schema.json` | `0514d64fa228df0b9def0446829d49046fc2e0f4` |
 | `proposals/error-classification.mdx` | `4d5301a1a7b6e1a9d977a41b7ae08bc9a42462e0` |
 | `proposals/prompt-delivery.mdx` | `0ecd247b7379b3efd1c127a6b4897ef4ba71a200` |
 

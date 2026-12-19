@@ -3,7 +3,7 @@
 # Call only after pins.sh is sourced (racket_tarball_and_sha256 uses RACKET_VERSION).
 #
 # Single-value functions select through lib.sh's glowcap_pick_by_arch: x86_64 first,
-# then aarch64. Zig keys on OS-arch instead, and Racket returns a
+# then aarch64. Zig and uv key on OS-arch instead, and Racket returns a
 # tarball-and-hash pair, so each keeps its own case.
 
 # Keyed on OS-arch, not arch alone: CI installs the same
@@ -24,8 +24,8 @@ zig_sha256() {
 
 bend_sha256() {
     glowcap_pick_by_arch bend_sha256 \
-        "c9ff8d67bd903fb6ad9a26b43d8a62c01021de82a44d55ce4a3dcd4732113d6b" \
-        "2f42a6fa34ecdaa71ae105e5fa734f9a07e129d333e45448ab6d2ff03a837570"
+        "dd76436bd4f9fca944ca3a9afe5c4bfeb1d0049ec82186f174da470ffb73e25b" \
+        "1e4b6a30b60b5f0186d69230a3d1ffacf7fb01d00e40573880a0c44e6074ee00"
 }
 
 lean_sha256() {
@@ -36,14 +36,14 @@ lean_sha256() {
 
 deno_sha256() {
     glowcap_pick_by_arch deno_sha256 \
-        "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609" \
-        "d49596c20b9788cf8f5d8ddf644103d4bde56ed239753f0bdb92ba9361d51905"
+        "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909" \
+        "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1"
 }
 
 node_sha256() {
     glowcap_pick_by_arch node_sha256 \
-        "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864" \
-        "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd"
+        "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae" \
+        "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420"
 }
 
 bun_sha256() {
@@ -56,26 +56,33 @@ bun_sha256() {
 # https://static.rust-lang.org/rustup/archive/<ver>/x86_64-unknown-linux-gnu/rustup-init.sha256
 rustup_init_sha256() {
     glowcap_pick_by_arch rustup_init_sha256 \
-        "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55" \
-        "9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282"
+        "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13" \
+        "62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125"
 }
 
 opencode_sha256() {
     glowcap_pick_by_arch opencode_sha256 \
-        "47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057" \
-        "5b68c1f4c5e75b4134e664cc8f36d634d64208d4fcfe5bcf3b48bab699c2dbac"
+        "df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170" \
+        "14416c34a8b777a9f4f1631eb17b6c4d075c0c7b9a715d45eb7782217437af19"
 }
 
 cursor_agent_sha256() {
     glowcap_pick_by_arch cursor_agent_sha256 \
-        "a25986eaf0c9330aeeec599a139711cb9f267c64562d073a72b751edf5161695" \
-        "5ff05be0d7c0b7754574dbcd677c35254a3ff190ed6457e71bbee0f276237e29"
+        "af67770ce88e20bd9271acf9f72f2b734aa8a1b4d2d3b557691358ced1c46343" \
+        "9a0046ecf1269b3f58e2254ac2329f2694e40c6ecc1829434597f0bf8bf37c3c"
 }
 
 uv_sha256() {
-    glowcap_pick_by_arch uv_sha256 \
-        "a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5" \
-        "0797542018e541a9288855df555c8077eed06f7a47d206362030480e8ecc9f3d"
+    case "$(uname -s)-$(uname -m)" in
+        Linux-x86_64) echo "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9" ;;
+        Linux-aarch64) echo "8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef" ;;
+        Darwin-arm64) echo "9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1" ;;
+        Darwin-x86_64) echo "07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45" ;;
+        *)
+            echo "uv_sha256: unsupported platform: $(uname -s)-$(uname -m)" >&2
+            return 1
+            ;;
+    esac
 }
 
 racket_tarball_and_sha256() {

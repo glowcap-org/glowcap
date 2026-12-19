@@ -16,7 +16,6 @@ from pathlib import Path
 
 CHECKOUT = Path(__file__).resolve().parents[2]
 HOOKS = CHECKOUT / ".agents/hooks"
-GIT = shutil.which("git")
 
 UNFORMATTED_PY = "x   =   {'a':1,\n   'b':2}\n"
 FORMATTED_PY = 'x = {"a": 1, "b": 2}\n'
@@ -37,6 +36,10 @@ class PreCommitTests(unittest.TestCase):
         self.assertTrue(os.access(HOOKS / "pre-commit", os.X_OK))
 
     def setUp(self):
+        git = shutil.which("git")
+        if git is None:
+            self.fail("git is required for the hook tests")
+        self.git_path = git
         scratch = tempfile.TemporaryDirectory(prefix="glowcap-git-hooks-")
         self.addCleanup(scratch.cleanup)
         self.home = Path(scratch.name) / "home"
@@ -63,7 +66,7 @@ class PreCommitTests(unittest.TestCase):
 
     def git(self, *args, env=None):
         return subprocess.run(
-            [GIT, *args], cwd=self.repo, env=env or self.env, text=True, capture_output=True, timeout=20
+            [self.git_path, *args], cwd=self.repo, env=env or self.env, text=True, capture_output=True, timeout=20
         )
 
     def write(self, path, text):

@@ -63,7 +63,9 @@ wire witness exercises the corresponding implementation boundary. The last
 column identifies where the evidence stops.
 
 These are contracts over abstract inputs. The [draft handshake](../test/engine/opening_laws/LAWS.bend)
-models the conflicting sender and receiver crypto names independently.
+requires a positive message limit and models the conflicting sender and
+receiver crypto names independently. Enforcing the peer's limit on outgoing
+messages is deferred with the opening record.
 Its session transcript orders the two serialized identifier ranks before
 hashing. The [crossed hello laws](../test/driver/crossed_hellos_laws/LAWS.bend)
 cover the winner and the implementation tie rule. Actual hashes, key
@@ -178,7 +180,7 @@ not stronger ordering between an introducing route and a redeemed direct route.
 | `deposit-gift` | next | adopted | `zig build test`, `zig build ocapn-conformance-next` | none | db4d18d75a9b |
 | `withdraw-gift` | both | deferred | none | `docs/planning/ocapn-crypto-version-handshake.md` | 2e7533f1c183 |
 | Operations | both | adopted | `zig build test` | none | 8b26b571a1c1 |
-| `op:start-session` | both | deferred | none | `docs/planning/ocapn-crypto-version-handshake.md` | 86ae02d05167 |
+| `op:start-session` | both | deferred | none | `docs/planning/ocapn-crypto-version-handshake.md` | d7646182420b |
 | `op:deliver-only` | next | adopted | `zig build test`, `zig build ocapn-conformance-next` | none | e604032ff445 |
 | `op:deliver` | next | adopted | `zig build test`, `zig build ocapn-conformance-next` | none | 470a67a16c59 |
 | `op:abort` | both | adopted | `zig build test`, `zig build oracle-check`, `zig build ocapn-conformance`, `test/oracle/corpus/op_abort.bin` | none | 74f1ff26a307 |
@@ -201,6 +203,9 @@ not stronger ordering between an introducing route and a redeemed direct route.
 
 This table covers every Python source in the separately pinned suite: test
 modules, shared session setup, message types, and netlayers.
+The suite at `31f0b806108a` speaks the four-field opening used by Goblins.
+[Upstream watch](upstream-watch.md#session-cryptography-shape) records
+why the newer suite and the draft require different opening records.
 
 The baseline TCP runner runs all discovered test modules except
 `tests.op_abort`, replaced by the strict portable abort probe. These rows are

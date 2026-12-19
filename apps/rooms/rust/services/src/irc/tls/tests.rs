@@ -31,7 +31,7 @@ fn trust(trusted: bool) -> Tls {
 			)
 			.unwrap();
 	}
-	let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+	let config = rustls::ClientConfig::builder_with_provider(rooms_platform::tls::provider())
 		.with_safe_default_protocol_versions()
 		.unwrap()
 		.with_root_certificates(roots)
@@ -50,7 +50,7 @@ fn acceptor() -> TlsAcceptor {
 		"/../../../../test/net/fixtures/tls_server.key"
 	)))
 	.unwrap();
-	let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+	let config = rustls::ServerConfig::builder_with_provider(rooms_platform::tls::provider())
 		.with_safe_default_protocol_versions()
 		.unwrap()
 		.with_no_client_auth()
@@ -83,7 +83,10 @@ async fn authentication(role: Role, accepted: bool) {
 	.unwrap();
 	let task = tokio::task::spawn_local(worker.run());
 	let (socket, _) = listener.accept().await.unwrap();
-	let mut server = BufReader::new(acceptor().accept(socket).await.unwrap());
+	let stream = acceptor().accept(socket).await.unwrap();
+	let group = stream.get_ref().1.negotiated_key_exchange_group().unwrap();
+	assert_eq!(group.name(), rustls::NamedGroup::X25519MLKEM768);
+	let mut server = BufReader::new(stream);
 	assert_eq!(line(&mut server).await, "CAP LS 302\r\n");
 	assert_eq!(line(&mut server).await, "NICK alice\r\n");
 	assert!(line(&mut server).await.starts_with("USER alice "));

@@ -69,18 +69,20 @@ glowcap_pins_replace_arch_hashes() {
     mv "${tmp}" "${file}"
 }
 
-# Rewrite one platform arm of zig_sha256's OS-arch case.
-glowcap_pins_replace_zig_hash() {
-    local file="$1" key="$2" hash="$3" tmp="$1.edit"
-    glowcap_pins_require_hex64 "zig ${key}" "${hash}"
-    awk -v key="${key}" -v hash="${hash}" '
-        $0 ~ key "\\) echo \"[0-9a-f]*\"" {
+# Rewrite one platform arm inside the selected checksum function.
+glowcap_pins_replace_platform_hash() {
+    local file="$1" dep="$2" key="$3" hash="$4" tmp="$1.edit"
+    glowcap_pins_require_hex64 "${dep} ${key}" "${hash}"
+    awk -v fn="${dep}_sha256()" -v key="${key}" -v hash="${hash}" '
+        $1 == fn { inside = 1 }
+        /^}/ { inside = 0 }
+        inside && $0 ~ key "\\) echo \"[0-9a-f]*\"" {
             sub(/echo "[0-9a-f]*"/, "echo \"" hash "\""); done = 1
         }
         { print }
         END { if (!done) exit 3 }
     ' "${file}" > "${tmp}" || {
-        echo "update-pins: zig_sha256 arm ${key} not found in checksums.sh" >&2
+        echo "update-pins: ${dep}_sha256 arm ${key} not found in checksums.sh" >&2
         rm -f "${tmp}"
         return 1
     }
@@ -103,7 +105,7 @@ glowcap_pins_refresh_hashes() {
                     echo "update-pins: zig index has no ${platform} for ${version}" >&2
                     return 1
                 fi
-                glowcap_pins_replace_zig_hash "${file}" "${key}" "${hash}"
+                glowcap_pins_replace_platform_hash "${file}" zig "${key}" "${hash}"
             done <<'EOF'
 Linux-x86_64 x86_64-linux
 Linux-aarch64 aarch64-linux
@@ -145,9 +147,16 @@ EOF
                 "$(glowcap_pins_github_asset_sha256 oven-sh/bun "bun-v${version}" bun-linux-aarch64.zip)"
             ;;
         uv)
-            glowcap_pins_replace_arch_hashes "${file}" uv_sha256 \
-                "$(glowcap_pins_github_asset_sha256 astral-sh/uv "${version}" uv-x86_64-unknown-linux-gnu.tar.gz)" \
-                "$(glowcap_pins_github_asset_sha256 astral-sh/uv "${version}" uv-aarch64-unknown-linux-gnu.tar.gz)"
+            local key platform hash
+            while read -r key platform; do
+                hash="$(glowcap_pins_github_asset_sha256 astral-sh/uv "${version}" "uv-${platform}.tar.gz")"
+                glowcap_pins_replace_platform_hash "${file}" uv "${key}" "${hash}"
+            done <<'EOF'
+Linux-x86_64 x86_64-unknown-linux-gnu
+Linux-aarch64 aarch64-unknown-linux-gnu
+Darwin-arm64 aarch64-apple-darwin
+Darwin-x86_64 x86_64-apple-darwin
+EOF
             ;;
         cursor-agent)
             local cursor_base="https://downloads.cursor.com/lab/${version}/linux"

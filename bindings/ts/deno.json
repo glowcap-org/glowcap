@@ -15,7 +15,7 @@
   ],
   "imports": {
     // dep playwright: Drives the binding's browser tests.
-    "playwright": "npm:playwright@1.65.1"
+    "playwright": "npm:playwright@1.66.0"
   },
   "lock": {
     "path": "./deno.lock",

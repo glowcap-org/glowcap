@@ -28,7 +28,7 @@ serde = { workspace = true, features = ["std"] }
 sha2.workspace = true
 tokio-tungstenite = { workspace = true, optional = true, features = ["connect"] }
 futures-util = { workspace = true, optional = true, features = ["async-await", "sink"] }
-tokio-rustls = { workspace = true, optional = true, features = ["ring", "tls12"] }
+tokio-rustls = { workspace = true, optional = true }
 hyper = { workspace = true, optional = true, features = ["server", "client"] }
 hyper-util = { workspace = true, optional = true }
 http-body-util = { workspace = true, optional = true }

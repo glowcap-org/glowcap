@@ -11,31 +11,31 @@
 # update-pins tracks them and env-sync checks their Dockerfile consumers.
 # dep Debian: The base image for the development container and the Rooms runtime.
 DEBIAN_BASE_TAG="trixie-slim"
-DEBIAN_BASE_DIGEST="sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"
+DEBIAN_BASE_DIGEST="sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
 
 # --- Production service images ---
 # dep Distroless: The minimal base for the Rooms server image.
-DISTROLESS_BASE_DIGEST="sha256:809d04afa1be033c441f76bb0051878c342fb76d0ea236bc6dc94b655fa0fbd6"
+DISTROLESS_BASE_DIGEST="sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a"
 
 # dep rooms-bot-base: The Node runtime for the members' agent image.
 ROOMS_BOT_BASE_TAG="24-trixie-slim"
-ROOMS_BOT_BASE_DIGEST="sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4"
+ROOMS_BOT_BASE_DIGEST="sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7"
 
 # dep claude-agent-acp: Claude Code's ACP adapter, the default agent of the
 #   members' image, which brings the Claude Code it runs.
-CLAUDE_AGENT_ACP_VERSION="0.117.1"
+CLAUDE_AGENT_ACP_VERSION="0.118.1"
 
 # --- Zig ---
 # dep Zig: Builds the library, the C archives, the CLI and every check.
 ZIG_VERSION="0.17.1"
 # dep ZLS: The Zig language server for editors, built against the pinned Zig.
-ZLS_VERSION="0.17.1-dev"
-ZLS_SOURCE_REVISION="8c0a6c0ca21c58fc0a09ca4c15522b5ad86f5579"
-ZLS_SOURCE_SHA256="c178080fafe877d8433748419d157b0f3b59567efa2f60064ae007b97a71b53a"
+ZLS_VERSION="0.17.1"
+ZLS_SOURCE_REVISION="7ca5d2f35aeb996c7ced24213145bdffa48dd2f1"
+ZLS_SOURCE_SHA256="4d0b0ef90b71987ecdc8ef77bab67e77f88d1850fa068efd8594c307e0fc8cf7"
 
 # --- Bend proofs (installed on demand) ---
 # dep Bend: Checks the laws in the shared proof phase.
-BEND_VERSION="2.0.40"
+BEND_VERSION="2.0.41"
 # Bend checks this exact Lean version when it compiles the kernel.
 # dep Lean: Compiles Bend's independent proof kernel.
 LEAN_VERSION="4.34.0"
@@ -44,13 +44,13 @@ BEND_REQUIREMENT="${BEND_VERSION}-lean-${LEAN_VERSION}"
 # --- Rust ---
 # dep Rust and rustup: The Rust binding, the iroh and WebRTC transports, and Rooms.
 RUST_VERSION="1.100.1"
-RUSTUP_INIT_VERSION="1.29.3"
+RUSTUP_INIT_VERSION="1.29.4"
 
 # --- JavaScript / TypeScript ---
 # dep Deno: The TypeScript binding, Rooms' web client, ocapnviz and the browser tests.
-DENO_VERSION="2.9.8"
+DENO_VERSION="2.9.9"
 # dep Node and npm: Install the coding agents the container offers.
-NODE_VERSION="26.13.1"
+NODE_VERSION="26.15.1"
 NPM_VERSION="12.2.3"
 # dep Bun: Runs the TypeScript binding's tests on a second JavaScript runtime.
 BUN_VERSION="1.4.5"
@@ -61,19 +61,19 @@ BUN_VERSION="1.4.5"
 # `zig build source-check` fails if the two ever disagree. The browser build
 # number (chromium-<rev>) is Playwright's to choose, so nothing here restates it.
 # dep Playwright: Drives Chromium for the browser tests.
-PLAYWRIGHT_VERSION="1.65.1"
+PLAYWRIGHT_VERSION="1.66.0"
 
 # --- Python (uv) / agent tools ---
 # dep uv: Installs Python and the Python projects' packages.
-UV_VERSION="0.13.9"
+UV_VERSION="0.14.0"
 # dep Python: The Python binding and the OCapN test suite.
-PYTHON_VERSION="3.14.10"
+PYTHON_VERSION="3.14.11"
 # dep Serena: Symbol-level navigation of the Zig code for coding agents.
 SERENA_AGENT_VERSION="2.1.0"
 # dep ruff: Formats and lints every first-party Python file (`zig build python-check`).
-RUFF_VERSION="0.17.6"
+RUFF_VERSION="0.17.8"
 # dep mypy: Type-checks the CI programs, the build tools, the Python binding and its site snippets (`zig build python-check`, `bindings-fmt-check`, `site-python-examples-check`).
-MYPY_VERSION="2.4.1"
+MYPY_VERSION="2.5.0"
 # The AI harnesses are managed tools, not image content: these versions
 # are the verified cold-install seeds the dispatcher installs on first use
 # (.devcontainer/tools), and update-pins keeps them fresh. An explicit
@@ -84,15 +84,15 @@ MYPY_VERSION="2.4.1"
 # parts.
 # dep Coding agents: Claude Code, opencode, Codex, Cursor Agent and Pi,
 #   installed on first use.
-CLAUDE_CODE_VERSION="2.1.330"
-OPENCODE_VERSION="1.19.6"
-CODEX_VERSION="0.171.0"
-CURSOR_AGENT_VERSION="2026.11.19-f005e9d"
-PI_VERSION="1.5.2"
+CLAUDE_CODE_VERSION="2.1.352"
+OPENCODE_VERSION="2.6.4"
+CODEX_VERSION="0.179.0"
+CURSOR_AGENT_VERSION="2026.12.15-99da7c2"
+PI_VERSION="1.10.0"
 
 # --- Host side (not in the image; used by up.sh when no CLI is installed) ---
 # dep Dev Container CLI: Starts and rebuilds the container from the host.
-DEVCONTAINER_CLI_VERSION="0.91.0"
+DEVCONTAINER_CLI_VERSION="0.93.0"
 
 # --- Racket / Spritely Goblins ---
 # dep Racket and Spritely Goblins: The reference peer for interop tests.

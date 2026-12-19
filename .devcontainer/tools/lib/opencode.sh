@@ -42,7 +42,7 @@ glowcap_tools_opencode_download() {
 }
 
 glowcap_tools_opencode_verify() {
-    glowcap_tools_expect_version opencode "$2*" "$1/opencode"
+    glowcap_tools_expect_version opencode "opencode v$2" "$1/opencode"
 }
 
 glowcap_tools_opencode_exec_path() {

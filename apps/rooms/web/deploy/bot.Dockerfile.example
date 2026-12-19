@@ -7,8 +7,8 @@
 ARG GLOWCAP_ROOMS_IMAGE=glowcap-rooms:selected
 FROM ${GLOWCAP_ROOMS_IMAGE} AS rooms
 
-FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
-ARG AGENT_PACKAGE=@agentclientprotocol/claude-agent-acp@0.117.1
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+ARG AGENT_PACKAGE=@agentclientprotocol/claude-agent-acp@0.118.1
 ARG AGENT_DIR=.claude
 RUN apt-get update \
  && apt-get install --yes --no-install-recommends ca-certificates \

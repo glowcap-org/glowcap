@@ -160,13 +160,13 @@ The `1.0` profile preserves pinned Goblins interoperability, and
 pending sections independently of the specification reference.
 [Upstream watch](upstream-watch.md) holds what glowcap cannot settle alone.
 
-- **Five-field `op:start-session`.** The merged draft moves `crypto-version`
-  into the hello and replaces the structured key and signature records with
-  raw bytes. The hello is the one message both profiles share, because a peer
-  sends it before it knows the partner's profile
+- **Six-field `op:start-session`.** The draft adds `crypto-version`
+  and a positive `max-message-size` to the hello. It replaces the structured
+  key and signature records with raw bytes. Both profiles share this message
+  because a peer sends it before it knows the partner's profile
   ([ADR-0001](decisions/adr/ADR-0001-codec-profiles-and-negotiation.md)), so
   this cannot land in `glowcap-next` alone. Nothing moves until the text names
-  one version and a Goblins release speaks it
+  one version and both the suite and Goblins speak the same record
   ([upstream watch](upstream-watch.md#session-cryptography-shape)).
   The [transition plan](planning/ocapn-crypto-version-handshake.md) lists what
   must be ready and the steps after that.

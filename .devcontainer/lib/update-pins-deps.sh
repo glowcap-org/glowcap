@@ -214,13 +214,27 @@ glowcap_pins_query_version() {
                 '[.[] | select(.version | startswith($p))][0].version' | sed 's/^v//' ;;
         npm) glowcap_pins_npm_latest npm ;;
         bun) glowcap_pins_github_latest_tag oven-sh/bun | sed 's/^bun-v//' ;;
-        playwright) glowcap_pins_npm_latest playwright ;;
+        # Playwright is also a frozen Deno import. Respect its release
+        # hold before moving the image and all four manifests together.
+        playwright)
+            local days
+            days="$(sed -nE 's/.*"minimumDependencyAge": *"P([0-9]+)D".*/\1/p' "${BASH_SOURCE[0]%/*}/../../deno.json")"
+            [[ "${days}" =~ ^[0-9]+$ ]] || return 1
+            glowcap_pins_fetch https://registry.npmjs.org/playwright | jq -er --argjson days "${days}" '
+                (now - $days * 86400 | todateiso8601) as $cutoff |
+                .time as $published |
+                [.versions[] | select(.deprecated | not) | .version |
+                    select(test("^[0-9]+[.][0-9]+[.][0-9]+$")) |
+                    select($published[.] != null and $published[.] < $cutoff)] | max_by(split(".") | map(tonumber))' ;;
         uv) glowcap_pins_github_latest_tag astral-sh/uv ;;
-        # Newest stable CPython that the pinned uv can install. The trailing
-        # hyphen excludes prerelease spellings such as 3.15.0rc2.
+        # A Python minor change requires agreement from the tools and
+        # conformance environments sharing the interpreter.
+        # An older uv catalog must never roll the pinned patch back.
         python) uv python list --all-versions 2>/dev/null \
             | grep -oE 'cpython-[0-9]+\.[0-9]+\.[0-9]+-' \
-            | sed 's/^cpython-//; s/-$//' | sort -uV | tail -1 ;;
+            | awk -F '[-.]' -v minor="${PYTHON_VERSION%.*}" -v patch="${PYTHON_VERSION##*.}" '
+                ($2 "." $3) == minor && $4 + 0 >= patch { patch = $4; found = 1 }
+                END { if (!found) exit 1; print minor "." patch }' ;;
         serena) glowcap_pins_fetch https://pypi.org/pypi/serena-agent/json | jq -r .info.version ;;
         ruff) glowcap_pins_fetch https://pypi.org/pypi/ruff/json | jq -r .info.version ;;
         mypy) glowcap_pins_fetch https://pypi.org/pypi/mypy/json | jq -r .info.version ;;

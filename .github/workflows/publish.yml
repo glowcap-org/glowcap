@@ -92,6 +92,7 @@ jobs:
         with:
           version: ${{ steps.pins.outputs.uv }}
           enable-cache: false
+          checksum: ${{ steps.pins.outputs.uv_checksum }}
           require-checksums: true
 
       - name: Build the distributions

@@ -10,9 +10,9 @@ the result.
 When two peers connect, the first CapTP message each sends is its hello, the
 opening record that carries the protocol version, the session's public key,
 and a signed statement of where the peer can be reached. OCapN is changing
-the shape of that record upstream: a fifth field names the cryptographic
-suite, and the key and signature become raw bytes instead of the structures
-borrowed from gcrypt. Every peer on the network must agree on the record's
+the record upstream. Two new fields name the cryptographic suite and
+the largest encoded message the sender accepts. The public key and
+signature become raw bytes. Every peer on the network must agree on the record's
 shape before anything else can be said, so glowcap cannot adopt the change
 piecemeal or only on its experimental profile.
 
@@ -30,13 +30,14 @@ The current four-field handshake and pinned external checks remain unchanged
 while that work settles upstream.
 
 Once the specification, OCapN suite, and Goblins implementations agree on the
-new contract, glowcap will make one prerelease cutover to the shared five-field
+new contract, glowcap will make one prerelease cutover to the shared six-field
 `op:start-session` record. Standard CapTP 1.0 and `glowcap-next` will both begin
 with that record:
 
 ```text
 <op:start-session "1.0"
                   crypto-version
+                  max-message-size
                   session-pubkey
                   acceptable-location
                   acceptable-location-sig>
@@ -76,6 +77,11 @@ record from four fields to five. It adds `crypto-version`, replaces the gcrypt
 public-key structure with a raw 32-byte key, and replaces the gcrypt signature
 structure with a raw 64-byte signature. The `captp-version` value remains
 `"1.0"`.
+
+The [size limit change](https://github.com/ocapn/ocapn/commit/31e6168)
+adds a positive integer after the crypto token. The peer must respect
+that bound for each encoded message. The draft recommends 8 MiB or 1 KiB
+to reduce fingerprinting. Neither value overrides a smaller local budget.
 
 The merged text does not yet state one complete contract. The sender rule says
 `Ed25519_SHA256`, while the receiver rule and implementation guide say
@@ -152,9 +158,9 @@ Implementation starts only after all of these are observable in public source:
 
 1. The OCapN sender rule, receiver rule, cryptography section, and complete
    implementation-guide example use one crypto token and define the same suite.
-2. The OCapN suite parses the five-field record, checks the crypto token and raw
-   widths, and includes malformed and signed-handoff coverage.
-3. Racket Goblins sends, receives, and verifies the five-field record on its
+2. The OCapN suite parses the six-field record, checks the crypto token and raw
+   widths, tests the peer size limit, and includes malformed and signed-handoff coverage.
+3. Racket Goblins sends, receives, and verifies the six-field record on its
    default branch or an accepted release branch.
 4. The Guile Goblins tracker has reached a compatible implementation or a
    public resolution that identifies no additional wire requirement for this
@@ -169,13 +175,13 @@ the pins.
 ## 1. Refresh and pin the shared contract
 
 Update the OCapN specification and suite pins together. Update the Racket
-Goblins pin to the revision that implements the same five-field record. Record
+Goblins pin to the revision that implements the same six-field record. Record
 the Guile Goblins resolution in the upstream watch without claiming live Guile
 interop that glowcap does not run.
 
 Read the adopted specification, implementation guide, suite fixtures, and both
 Goblins changes before editing the glowcap model. Extract one table containing
-the token, field order, key width, signature width, signed bytes, and identifier
+the token, field order, size limit, key width, signature width, signed bytes, and identifier
 derivations. The table is review input only, and the code and fixtures own the
 facts once they land.
 
@@ -195,18 +201,23 @@ field, a profile-dependent Boolean, or a second copy of the suite rules in a
 codec.
 
 This step is complete when every hello constructor and validator receives the
-same suite value and no caller can combine the final five-field form with the
+same suite value and no caller can combine the final six-field form with the
 old structured key representation.
 
 ## 3. Replace the shared opening record
 
-Change the Syrup hello encoder and decoder to the adopted five-field order.
+Change the Syrup hello encoder and decoder to the adopted six-field order.
+Validate the positive integer before using it. Never allocate from the
+peer's declaration. Bound outbound encoded messages by both the peer's
+limit and the local budget. Test zero, a very large integer, the exact
+limit and one byte over for every negotiated encoding.
+
 Require the final suite token, the raw 32-byte public key, and the raw 64-byte
 signature. Preserve the exact received locator representation used for
 signature verification.
 
 Update the Cap'n Proto projection of the neutral model so it cannot lose or
-invent the suite, even though the external opening record remains Syrup. Add
+invent the suite or size limit, even though the external opening record remains Syrup. Add
 separate outcomes for the wrong field count, unknown suite, wrong key width,
 wrong signature width, invalid signature, and valid hello under an unsupported
 suite.
@@ -215,7 +226,7 @@ Remove the four-field form from production parsing and encoding in the same
 change. It may remain only as a rejection fixture that proves the cutover does
 not silently reinterpret old bytes.
 
-This step is complete when one fixture reproduces the upstream five-field
+This step is complete when one fixture reproduces the upstream six-field
 bytes and changing any field, width, or signed locator byte breaks the focused
 check.
 
@@ -226,7 +237,7 @@ CapTP, codec, and feature offer in the signed locator hints. After both hellos
 arrive, run the existing symmetric settle operation and store its result on the
 session.
 
-The standard session and the glowcap session use the same five-field grammar,
+The standard session and the glowcap session use the same six-field grammar,
 with no pre-hello selector. The onion knowledge rule continues to govern when
 profile hints may appear in a locator, and does not govern hello syntax.
 
@@ -277,23 +288,23 @@ Zig, the C ABI, Rust, TypeScript, Python, and Racket keep choosing `interop` or
 `glowcap` with their existing profile vocabulary.
 
 This step is complete when the byte-fed Host, blocking adapter, and completion
-loop all open the same five-field handshake and retain independent settled
+loop all open the same six-field handshake and retain independent settled
 profiles for concurrent sessions.
 
 ## 7. Replace the evidence in one cutover
 
-Add an upstream-derived byte fixture for the complete five-field hello. Its
-assertions must name the field count, final token, key width, signature width,
+Add an upstream-derived byte fixture for the complete six-field hello. Its
+assertions must name the field count, final token, size limit, key width, signature width,
 and exact signed locator bytes.
 
 Run the updated OCapN suite against the production Host. Run live Racket
 Goblins checks in both directions for the handshake, bootstrap fetch, calls,
 promise settlement, and every handoff role. The Goblins peer itself must use
-the five-field record. A wrapper that adapts four fields to five is not
+the six-field record. A wrapper that adapts four fields to six is not
 interoperability evidence.
 
 Update the mixed-profile Host scenario so both sessions begin with the
-five-field hello. One session must settle standard CapTP 1.0 with Goblins. The
+six-field hello. One session must settle standard CapTP 1.0 with Goblins. The
 other must settle `glowcap-next` between glowcap peers. Both must complete a
 bootstrap fetch and a sustained call, and the trace must show that no probe or
 replacement session occurred.
@@ -316,7 +327,7 @@ still selects each session independently.
 
 ## 8. Update decisions and public claims
 
-Amend the handshake decision to make the five-field record and crypto-suite
+Amend the handshake decision to make the six-field record and crypto-suite
 ownership explicit. Update ADR-0001 only where it describes the common hello.
 Keep its signed-hint negotiation decision. Update the handoff decision for raw
 key and signature representation.
@@ -356,7 +367,7 @@ visible. Never weaken a check to accommodate an old external revision.
 Delete this file in the final implementation change after all of these facts
 are true:
 
-1. every supported session uses the shared five-field opening record
+1. every supported session uses the shared six-field opening record
 2. the crypto suite has one model owner and one adopted token
 3. the updated suite and live Goblins peer pass without an adapter
 4. standard CapTP 1.0 and `glowcap-next` still coexist on one Host

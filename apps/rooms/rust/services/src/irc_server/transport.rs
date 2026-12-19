@@ -22,7 +22,7 @@ pub(super) async fn tls(config: &Config) -> Result<Option<TlsAcceptor>, String> 
 			.collect::<Result<Vec<_>, _>>()
 			.map_err(|e| e.to_string())?;
 		let key = PrivateKeyDer::from_pem_slice(&key).map_err(|e| e.to_string())?;
-		rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+		rustls::ServerConfig::builder_with_provider(rooms_platform::tls::provider())
 			.with_safe_default_protocol_versions()
 			.map_err(|e| e.to_string())?
 			.with_no_client_auth()

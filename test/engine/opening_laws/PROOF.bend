@@ -64,7 +64,7 @@ def L.the_transcript_contains_both_identifiers_in_octet_order(low, gap):
   %upper_second(low, gap) : {L.session(low, high) == L.HashTwiceProt0Pair{Nat.min(low, high), _} : L.Transcript}
   {==}
 
-def L.the_receiver_requires_version_one_its_tag_both_widths_and_the_location_signature(version, tag, key, signature, signed):
+def L.the_receiver_requires_version_tag_positive_limit_widths_and_signature(version, tag, limit, key, signature, signed):
   match version tag signed:
     case False{} _ _: {==}
     case True{} L.Ed25519Sha256{} _: {==}
