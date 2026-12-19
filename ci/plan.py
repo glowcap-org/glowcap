@@ -43,6 +43,13 @@ def coverage(event_name, ref, event, paths):
         or paths is None
     ):
         return GROUP_NAMES, (), FULL
+    if event_name == "pull_request" and pull.get("stack") is not None:
+        match pull["stack"]:
+            case {"base": {"ref": "dev"}, "position": position, "size": size} if (
+                type(position) is int and type(size) is int and 1 <= position < size
+            ):
+                return (), (SOURCE,), SOURCE
+        return GROUP_NAMES, (), FULL
     if event_name == "pull_request" and pull.get("draft") is True and base:
         # Ready for review drives an independent validation run.
         return (), (SOURCE,), DRAFT
@@ -102,7 +109,10 @@ def plan(event_name, ref, event, paths):
 def changed_paths(event, cwd, *, head="HEAD"):
     # A follow-up cancels the prior PR run, so it must cover the whole PR.
     if "pull_request" in event:
-        base = event["pull_request"].get("base", {}).get("sha", "")
+        pull = event["pull_request"]
+        # Include nightly witnesses owned by changes in earlier stack layers.
+        target = pull if pull.get("stack") is None else pull["stack"]
+        base = target.get("base", {}).get("sha", "")
     else:
         base = event.get("before", "")
     if not re.fullmatch(r"[0-9a-f]{40}", base) or base == "0" * 40:

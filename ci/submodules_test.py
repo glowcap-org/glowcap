@@ -67,6 +67,15 @@ class SubmodulesTest(unittest.TestCase):
             SUBMODULES.checkout(root, waits=(1, 2), sleep=slept.append)
         self.assertEqual(slept, [1, 2])
 
+    def test_a_deadline_retries_but_cancellation_stops_the_checkout(self):
+        slept: list[int] = []
+        with mock.patch.object(SUBMODULES, "git") as attempt:
+            attempt.side_effect = [subprocess.CompletedProcess([], code, stderr="") for code in (124, 143)]
+            with self.assertRaises(SystemExit) as stopped:
+                SUBMODULES.checkout(self.clone("interrupted"), waits=(1, 2), sleep=slept.append)
+        self.assertEqual(stopped.exception.code, 143)
+        self.assertEqual(slept, [1])
+
     def test_the_key_follows_the_pin_and_its_source(self):
         root = self.clone("keyed")
         before = SUBMODULES.key(root)

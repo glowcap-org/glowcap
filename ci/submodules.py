@@ -28,8 +28,8 @@ ATTEMPT_SECONDS = 180
 WAITS = (15, 60)
 
 
-def git(root, *args, timeout=None):
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=timeout)
+def git(root, *args, prefix=()):
+    return subprocess.run([*prefix, "git", "-C", str(root), *args], capture_output=True, text=True)
 
 
 def key(root=ROOT):
@@ -51,15 +51,16 @@ def unsettled(root):
 
 
 def checkout(root=ROOT, waits=WAITS, sleep=time.sleep):
+    # Git starts a helper and a clone for each missing repository. Give the
+    # whole process group time to clean up before another attempt uses it.
+    limit = (sys.executable, str(ROOT / "tools/run-with-timeout.py"), "--kill-after", "5s", f"{ATTEMPT_SECONDS}s")
     for attempt, wait in enumerate((*waits, None), start=1):
-        try:
-            update = git(root, "submodule", "update", "--init", "--recursive", timeout=ATTEMPT_SECONDS)
-            said = update.stderr.strip()
-        except subprocess.TimeoutExpired:
-            update, said = None, f"no result in {ATTEMPT_SECONDS} s"
-        if update is not None and update.returncode == 0:
+        update = git(root, "submodule", "update", "--init", "--recursive", prefix=limit)
+        if update.returncode == 0:
             break
-        print(f"submodules: attempt {attempt} failed: {said}", file=sys.stderr)
+        if update.returncode in (129, 130, 143):
+            raise SystemExit(update.returncode)
+        print(f"submodules: attempt {attempt} failed: {update.stderr.strip()}", file=sys.stderr)
         if wait is None:
             raise SystemExit("submodules: the pinned commits could not be fetched")
         sleep(wait)

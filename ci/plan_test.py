@@ -68,6 +68,20 @@ class PlanTest(unittest.TestCase):
             (DEVELOPMENT, PLAN.DEVELOPMENT),
         )
 
+    def test_only_lower_layers_of_a_dev_stack_get_source_checks(self):
+        def scope(position, size, target="dev", paths=("README.md",)):
+            stack = {"base": {"ref": target}, "position": position, "size": size}
+            event = {"pull_request": {"base": {"ref": "topic"}, "stack": stack}}
+            return PLAN.select("pull_request", "refs/pull/7/merge", event, paths)
+
+        self.assertEqual(scope(1, 2, paths=["src/root.zig"]), (["source"], PLAN.SOURCE))
+        full = (list(PLAN.GROUP_NAMES), PLAN.FULL)
+        self.assertEqual(scope(2, 2), full)
+        self.assertEqual(scope(1, 2, "main"), full)
+        self.assertEqual(scope(1, 2, paths=None), full)
+        self.assertEqual(scope(None, 2), full)
+        self.assertEqual(scope(0, 2), full)
+
     def test_prose_and_drafts_only_schedule_source_checks(self):
         draft = {"pull_request": {"base": {"ref": "topic/parent"}, "draft": True}}
         ready = {"pull_request": {"base": {"ref": "topic/parent"}, "draft": False}}
@@ -311,6 +325,9 @@ class PlanTest(unittest.TestCase):
             self.assertIn("transports", groups)
             self.assertEqual(scope, PLAN.DEVELOPMENT)
             self.assertEqual(PLAN.changed_paths({"before": before}, root), ["README.md"])
+            stack = {"base": {"ref": "dev", "sha": base}, "position": 2, "size": 2}
+            stacked = {"pull_request": {"base": {"sha": before}, "stack": stack}}
+            self.assertEqual(PLAN.changed_paths(stacked, root), paths)
             for metadata in ({}, {"sha": ""}, {"sha": "--help"}, {"sha": "0" * 40}, {"sha": "1" * 40}):
                 with self.subTest(base=metadata):
                     event["pull_request"]["base"] = metadata

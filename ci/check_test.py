@@ -436,6 +436,21 @@ class GroupTest(unittest.TestCase):
                     )
         self.assertGreater(builders, 2)
 
+    def test_linux_groups_share_the_prepared_packages_across_shards(self):
+        check = jobs(CHECK)
+        self.assertIn("sources", check["linux"]["needs"])
+        source = step(check["sources"], "Restore Linux Zig packages")["with"]
+        self.assertIn("build.zig.zon", source["key"])
+        for job in jobs(GROUP).values():
+            self.assertEqual(step(job, "Restore Linux Zig packages")["with"], source)
+            self.assertNotIn(source["path"], step(job, "Restore dependency downloads")["with"]["path"])
+
+    def test_generated_lockfiles_cannot_change_the_download_key_at_save(self):
+        build = jobs(GROUP)["build"]
+        restore = step(build, "Restore dependency downloads")
+        save = step(build, "Save dependency downloads")
+        self.assertEqual(save["with"]["key"], "${{ steps." + restore["id"] + ".outputs.cache-primary-key }}")
+
     def test_a_group_compiles_in_shards_then_runs_each_phase(self):
         found = jobs(GROUP)
         build, test = found["build"], found["test"]
