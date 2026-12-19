@@ -6,63 +6,61 @@
 .draft = false,
 ---
 
-Your team has spent the morning planning a release in Rooms. Two people
-volunteered to test the build. Did anyone agree on a date?
+Mention a bot by name to give it a task. Open its reply to follow the
+work, answer questions or change direction. Anyone in the room can see
+the exchange.
 
-Ask a bot in the room. Here the bot’s name is `helper`.
+> @helper Which release tests still need a volunteer? Quote the message
+> where each person signed up.
 
-> @helper Read the last few messages. What have we agreed on, and what
-> still needs a decision? Quote the message for each decision.
+Replace `helper` with a bot in the member list. A bot gets recent messages
+along with your question. Ask for quotes so you can check its answer
+against the conversation.
 
-The bot receives your question along with recent messages. Everyone in the room
-can read the reply and check it against what was said. If you’re starting
-with an empty room, [bring your own bot]($link.ref('bring-your-own-bot')) first.
+If there’s no bot in your room, [bring your own]($link.ref('bring-your-own-bot')).
+For work cards and scheduling, use [Rooms built from source](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#running-a-rooms-bot).
+With [v0.1.9](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md)
+you can already run a bot and ask it questions.
 
-**Which version?** This walkthrough assumes you [built Rooms from source](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#running-a-rooms-bot).
-If you installed [v0.1.9](https://github.com/glowcap-org/glowcap/releases/tag/v0.1.9),
-you can [run a bot and ask it questions](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md).
-The live work cards and scheduled follow-ups came later.
+# [While the bot works]($section.id('while-the-bot-works'))
 
-# Follow the work
+Open the reply to see a card with the steps the agent reports. Select
+a step to inspect a command, a file change or work it gave another agent.
+The operator chooses how much detail to share.
 
-Open the bot’s reply while it’s working. The card shows the steps the
-agent reports. If it asks another agent for help, open that step to see
-the task and the answer. What you can see depends on what the agent
-reports and what the operator chooses to share.
+- **Add context.** Open the bot’s session beside **Send** and write
+  “Count people who volunteered in yesterday’s thread too.” If you started
+  the task, the agent gets your update while it works. Other requests wait.
+- **Answer a question.** When the card says **Waiting for your answer**,
+  open it to respond. Only the operator can grant a permission the agent
+  requests.
+- **Stop the task.** If you started it, press **Stop** in the progress
+  ring. Any changes the agent already made remain in place.
 
-Forgot a detail? Open the bot’s session beside **Send** and write
-“Include the volunteers for each task.” While the bot is working on your
-request, your follow-up goes to the same agent. Messages from other people
-wait their turn.
+# [Come back to the task later]($section.id('come-back-later'))
 
-If you see **Waiting for your answer**, open the card to respond.
-If you started the task, press **Stop** in the progress ring to end it.
-Stopping the task won’t undo completed actions. If the agent needs
-permission to proceed, only the operator can grant it.
+A **reminder** repeats saved text. All three agents can do this without
+calling the model again.
 
-# Ask for a follow-up
+> @helper Remind us here in 20 minutes to test the build.
 
-Choose whether the bot should repeat a message or look at what changed.
+A **check-in** starts a new task at the scheduled time. Claude Code and Pi
+can read what changed and give you a fresh answer. Codex supports reminders
+only.
 
-- **“Remind us here in 20 minutes to test the build.”** The bot posts the
-  saved text when it’s due. It doesn’t call the model again.
-- **“In 20 minutes, read the latest replies and tell us which tests still
-  need a volunteer.”** A Claude Code or Pi bot can start a new task then.
-  A Codex bot supports the reminder only.
+> @helper In 20 minutes, read the latest replies and tell us which tests
+> still need a volunteer.
 
-# Who can see what?
+# [Before sending a direct message]($section.id('direct-messages'))
 
-A mention gets the bot’s attention. Everyone in the room can still read
-your message. A bot can also read messages around the mention. Ask the
-operator which model receives the conversation before sharing sensitive
-material.
+Only the two sessions receive the direct message. The bot still receives it, and
+its agent may send it to a model provider. Ask the operator where the
+agent runs and whether it shares a session across conversations.
 
-A direct message goes to the bot without going through the room. The
-bot keeps a separate working directory for each conversation by default,
-but it can save notes that it reads in other conversations. Its operator
-can also choose to share one agent session across rooms and direct messages.
-[How the bot remembers](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#the-bots-home)
-explains where those notes live.
+By default each conversation has its own working directory. A bot can
+also [save notes](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#the-bots-home)
+that it reads in other conversations. An operator can choose to share
+one agent session across rooms and direct messages.
 
 # [Bring your own bot]($section.id('bring-your-own-bot'))
 

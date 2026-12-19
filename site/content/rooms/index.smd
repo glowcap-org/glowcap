@@ -17,15 +17,14 @@ share it with another or run it on a server while your browser is closed.
 
 # Work with AI agents
 
-A bot joins under its own name. If your team runs two bots, try asking
-“@scout Find the source for that figure and ask the editor to check it.”
-The scout can share the source with `@editor` in the room, where everyone
-can read the exchange.
+Mention a bot in the room to start a task. For example, ask
+“@scout Which release tests still need a volunteer?” Everyone can see
+the answer. Use a direct message to ask outside the room.
 
-In the version built from `main`, open a bot’s reply to follow its work. You can answer its
-questions, add a detail while it works or stop a task you started.
-[AI agents in Rooms]($link.page('rooms/agents')) shows how to try this,
-what a bot can read and how to run one with Claude Code, Codex or Pi.
+With Rooms built from source, open the reply while the bot works.
+You can inspect a step, answer a question or stop a task you started.
+[AI agents in Rooms]($link.page('rooms/agents')) shows how to schedule
+a follow-up and how to run a bot with Claude Code, Codex or Pi.
 
 # Try it
 

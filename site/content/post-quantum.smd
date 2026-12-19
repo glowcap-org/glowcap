@@ -1,113 +1,113 @@
 ---
-.title = "Post-quantum cryptography in glowcap",
-.description = "Could someone read a recording years from now or impersonate a peer tomorrow? See what glowcap protects, how to try it and what work remains.",
-.date = .date("2026-12-18T00:00:00"),
-.layout = "page.shtml",
+.title = "Post-quantum protection",
+.description = "Which connections require post-quantum cryptography, how to choose one in Rooms, and why some OCapN signatures still use Ed25519 alone.",
+.date = .date("2026-12-19T00:00:00"),
+.layout = "post-quantum.shtml",
 .draft = false,
 ---
 
-You send a design to a colleague. It needs to stay private for twenty
-years. Someone who records the encrypted connection today has all twenty
-years to find a way to read it. You can upgrade your software tomorrow,
-but you can’t change the copy they already have.
+In glowcap’s [source on main](https://github.com/glowcap-org/glowcap/tree/main),
+**noise-tcp** and **noise-relay** require post-quantum cryptography
+both to encrypt a connection and to verify who’s at the other end.
 
-glowcap’s first step was to protect the connections where it controls
-both ends. In the [source on main](https://github.com/glowcap-org/glowcap/tree/main),
-two glowcap programs can use **hybrid cryptography** over direct TCP
-or through a relay. Each program, or **peer**, pairs a classical algorithm
-with one designed to remain secure even against a future quantum computer.
+[Routes]($link.ref('choose-a-connection')) ·
+[Next steps]($link.ref('what-remains')) ·
+[Design and tests]($link.ref('check-the-design'))
 
-**Check your build.** The [v0.1.9 downloads](https://github.com/glowcap-org/glowcap/releases/tag/v0.1.9)
-predate these changes. To try the hybrid connection, [run the example
-from source]($link.page('start')). The example starts both ends on your
-machine, connects them over `noise-tcp` and checks a greeting.
+Someone can record encrypted traffic now and save it in case a future
+quantum computer can recover the keys. To protect that traffic, glowcap
+pairs classical and post-quantum algorithms in a **hybrid handshake**.
 
-# Two different problems
+```=html
+<figure class="handshake">
+<figcaption>One Noise connection</figcaption>
+<div class="peers">
+<span>Peer A</span>
+<div><span>Classical</span><span>Post-quantum</span></div>
+<span>Peer B</span>
+</div>
+<dl>
+<div><dt>Who can read the traffic?</dt>
+<dd><span>X25519</span> + <span>ML-KEM-1024</span></dd>
+<dd>The peers combine two secrets to make the encryption keys. Someone who records the traffic and later learns just one secret still can’t read it.</dd></div>
+<div><dt>Who answered the call?</dt>
+<dd><span>Ed25519</span> + <span>ML-DSA-87</span></dd>
+<dd>Each peer signs this exchange twice. Both signatures must match the expected identity. A signature copied from another connection fails.</dd></div>
+</dl>
+</figure>
+```
 
-**Can someone read an old recording?** The two programs need a secret
-they can use to encrypt their messages. They now use two methods to agree
-on that secret, X25519 and [ML-KEM-1024](https://csrc.nist.gov/pubs/fips/203/final).
-Both results go into the encryption keys. Someone who later breaks
-X25519 would still lack the second result.
+Once the connection opens, [OCapN]($link.page('protocol'))
+still uses classical signatures to open a session and to pass access to
+another program. The hybrid handshake itself has had no independent cryptographic review.
 
-**Can someone pretend to be your colleague’s program?** Someone who
-can forge a classical signature could answer the next connection request.
-So each program signs a record of that particular connection twice,
-with Ed25519 and [ML-DSA-87](https://csrc.nist.gov/pubs/fips/204/final).
-The other end checks both signatures against the name it expects.
-Replaying a genuine signature from yesterday’s connection fails too.
+# [Choose a connection]($section.id('choose-a-connection'))
 
-The post-quantum algorithms are NIST standards. The way glowcap combines
-them in its [Noise handshake]($link.page('transports/noise')) is specific
-to glowcap. The design has had no independent cryptographic review.
+## In an application
 
-# Which connections have both protections?
+Use `noise-tcp` if the two programs can reach
+each other directly. Choose `noise-relay` if they need a server to forward
+the traffic. [Run two peers from source]($link.page('start')).
+The example uses `noise-tcp`.
 
-| Connection | Protection for recordings | How the peer proves its identity |
-| --- | --- | --- |
-| `noise-tcp` and `noise-relay` | Hybrid key agreement is required. | Both signatures are required. |
-| [iroh]($link.page('transports/iroh')) | Two glowcap peers combine X25519 and ML-KEM-768. A peer offering only classical cryptography can still connect. | The peer uses Ed25519 alone. |
-| [WebRTC]($link.page('transports/webrtc')) and [Tor]($link.page('transports/onion')) | The protection depends on the connection those systems negotiate. | Neither verifies glowcap’s pair of signatures. |
+The [v0.1.9 binaries](https://github.com/glowcap-org/glowcap/releases/tag/v0.1.9)
+predate this handshake. Upgrade both peers together and exchange their new
+[Noise addresses]($link.page('transports/noise')) through a channel you
+trust. The name grew from 64 to 128 hexadecimal characters to identify
+both keys. Older peers can’t connect. The relay needs no upgrade.
 
-In [Rooms]($link.page('rooms')), the connection depends on where you run
-your session. A browser without a configured Rooms server uses WebRTC for
-direct messages. With a server configured, the browser tries WebRTC and
-`noise-relay` together by default. Whichever connects first carries the
-messages. To require the hybrid handshake, choose **Through the server**
-under [Direct message connection]($link.page('rooms/start')).
+## In a Rooms direct message
 
-A relay forwarding encrypted messages can’t read them. A server running
-either person’s session can. A room receives what you post to it. A bot
-can send what it reads to a model.
+Open **Settings → Connection** in a browser
+session with a Rooms server configured. Under **Direct message connection**,
+choose **Through the server** to require `noise-relay`. The default,
+**Fastest**, can also select WebRTC. Without a server, the browser uses
+WebRTC alone. [Check the route in the conversation]($link.page('rooms/start')).
 
-Anyone who steals the private seed a peer uses to create both keys can impersonate
-that peer. The [threat model](https://github.com/glowcap-org/glowcap/blob/main/docs/threat-model.md#an-opponent-who-breaks-elliptic-curves)
-spells out these assumptions.
+A relay can see timing and traffic volume. Only the endpoints can read
+the messages. That includes a server running either person’s session.
+If you message a bot, its agent can also send the conversation to a
+[model provider]($link.page('rooms/agents')).
 
-# Upgrading a pair of peers
+## Other routes
 
-Upgrade both ends together. Share the new address through a channel you
-trust. The name in a Noise address grew from 64 to 128 hexadecimal
-characters so it can identify both keys. The first half names the
-classical key. The second is a fingerprint of the post-quantum key.
+- [iroh]($link.page('transports/iroh')) combines X25519 and ML-KEM-768
+  between two glowcap peers. It also accepts a classical exchange if that’s
+  all the other peer offers. Identity uses Ed25519 alone.
+- [WebRTC]($link.page('transports/webrtc')) and [Tor]($link.page('transports/onion'))
+  negotiate their own encryption. Neither checks the pair of Noise signatures.
 
-An older Noise peer cannot complete the new handshake. The connection
-fails if either side can’t complete both checks. The relay only
-forwards encrypted data, so its operator can keep the same relay server.
-[Connect two peers]($link.page('transports/noise')) shows the address and
-code for each route.
+# [What remains]($section.id('what-remains'))
 
-# What we’ve checked
+## Measure the cost of encrypted connections
 
-- A [second implementation of the handshake](https://github.com/glowcap-org/glowcap/blob/main/tools/check/noise_vectors.ts)
-  produces a known exchange. The [Zig tests](https://github.com/glowcap-org/glowcap/blob/main/test/sealed/noise_test.zig)
-  compare the bytes each side sends with that exchange.
-- The [identity tests](https://github.com/glowcap-org/glowcap/blob/main/test/sealed/identity_test.zig)
-  try reusing a proof on another connection. The [connection tests](https://github.com/glowcap-org/glowcap/blob/main/test/driver/sealed_name_rules_test.zig)
-  give a peer the classical key alone and require rejection when the caller
-  asked for both keys.
+The [500,000 connection test]($link.page('performance')) used cleartext TCP
+on one machine. It tells us how many open connections the runtime could hold
+there. The [planned measurements](https://github.com/glowcap-org/glowcap/blob/main/docs/roadmap.md)
+are the cost of opening a Noise connection and how many connections the
+same machine can hold when each peer has its own identity.
 
-These checks catch implementation mistakes. They cannot establish how long
-these algorithms will remain secure.
+## Agree on a signature format with other implementations
 
-# What remains
+A program can introduce two peers so one can call an object the other
+holds. The signed certificate that authorizes this handoff may travel
+over another connection. Its recipient needs to verify it independently.
 
-**Measure the cost at scale.** The [500,000 live connections]($link.page('performance'))
-measurement used cleartext TCP on one machine. The [roadmap](https://github.com/glowcap-org/glowcap/blob/main/docs/roadmap.md)
-calls for measuring the cost of opening connections and repeating the
-capacity test over `noise-tcp`, with a separate identity for each peer.
-We don’t yet know how many encrypted connections the same machine can hold.
+OCapN peers such as Spritely Goblins expect Ed25519 on that certificate
+and on the message that opens a session. Adding another signature requires
+agreement on how to name the algorithm, which signatures to require and
+how every implementation verifies them.
 
-**Agree on signatures with other implementations.** Once the connection
-opens, the programs speak [OCapN]($link.page('protocol')). They still
-use Ed25519 alone to sign the opening message and the certificates that
-let one program pass access to another. Changing those signatures for
-peers such as Spritely Goblins needs an agreed format and support at both
-ends. Peers need a way to name the signature algorithm in the opening
-message. They also need to agree on which signatures to require and how
-to verify them.
+# [Check the design]($section.id('check-the-design'))
 
-The design records explain the choices behind
-[key agreement](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)
-and [peer identity](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md),
-including the changes that would make us revisit them.
+NIST specifies [ML-KEM](https://csrc.nist.gov/pubs/fips/203/final) and
+[ML-DSA](https://csrc.nist.gov/pubs/fips/204/final). The way glowcap pairs
+them with classical algorithms is specific to glowcap.
+
+- **Assumptions.** The [threat model](https://github.com/glowcap-org/glowcap/blob/main/docs/threat-model.md#an-opponent-who-breaks-elliptic-curves)
+  compares the routes. The design records explain [key agreement](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)
+  and [peer identity](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md).
+- **Interoperability.** The [Zig tests](https://github.com/glowcap-org/glowcap/blob/main/test/sealed/noise_test.zig)
+  compare the handshake byte for byte with a [second implementation](https://github.com/glowcap-org/glowcap/blob/main/tools/check/noise_vectors.ts).
+- **Rejection.** Tests cover [replayed signatures](https://github.com/glowcap-org/glowcap/blob/main/test/sealed/identity_test.zig)
+  and [a peer presenting only the classical key](https://github.com/glowcap-org/glowcap/blob/main/test/driver/sealed_name_rules_test.zig).
