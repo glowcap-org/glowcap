@@ -1,4 +1,4 @@
-// The binding-internal seam: the pointer, byte, and raw-socket plumbing the
+// The binding-internal seam: the pointer and byte plumbing the
 // core `../mod.ts` and the transport modules (`@glowcap/tcp/transport`,
 // `../../inproc/mod.ts`, and the `@glowcap/iroh` package) share, so every
 // module marshals frames through the same helpers. Nothing here rides the
@@ -8,7 +8,7 @@
 // `connect` / `listen` and never these.
 
 import { ocapnS as s } from "./ffi/ocapn.ts";
-import { ffi, net, type NetConn, type NetListener, NULL, type Ptr } from "./ffi/runtime.ts";
+import { ffi, NULL, type Ptr } from "./ffi/runtime.ts";
 import { L } from "./layout.ts";
 
 /** Narrow a `Uint8Array` to an `ArrayBuffer`-backed one, because Deno's FFI typing rejects the `ArrayBufferLike`
@@ -73,18 +73,4 @@ export function readErrorSlot(
  * `readFrame` returns one). */
 export function releaseManagedFrame(mf: Uint8Array): void {
 	s.glowcap_managed_frame_release(ab(mf));
-}
-
-// The runtime socket seam for transports and tests that drive a raw
-// connection (the keyed handshake, an unframed shuttle).
-export type { NetConn, NetListener };
-
-/** Dial a raw TCP socket through the host runtime. */
-export function connectTcp(host: string, port: number): Promise<NetConn> {
-	return net.connect(host, port);
-}
-
-/** Bind a raw TCP listener through the host runtime. */
-export function listenTcp(host: string, port: number): Promise<NetListener> {
-	return net.listen(host, port);
 }

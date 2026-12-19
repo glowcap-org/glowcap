@@ -7,7 +7,7 @@
 
 import * as tcp from "@glowcap/tcp";
 import { DESIGNATOR_SCHEME_ADDRESS, INVALID_ARGUMENT } from "@glowcap/abi";
-import { connectTcp, listenTcp } from "../../runtime/internal/seam.ts";
+import { connectTcp, listenLoopback } from "../tcp.ts";
 import {
 	type Argument,
 	bareLocator,
@@ -125,7 +125,7 @@ export async function run(managed: Runtime): Promise<void> {
 	}
 
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = await listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		await using serverHost = new Host();
 		await using host = new Host();

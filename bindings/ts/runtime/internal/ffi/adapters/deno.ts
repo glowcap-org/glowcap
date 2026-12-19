@@ -1,25 +1,6 @@
-// Internal: the Deno runtime adapter.
-//
-// Deno's FFI (`Deno.dlopen`, `Deno.UnsafePointer`, `Deno.UnsafePointerView`,
-// `Deno.UnsafeCallback`) and its sockets (`Deno.connect`/`Deno.listen`)
-// implement the runtime seams declared in `../runtime.ts`. Pointers cross the
-// seam as `bigint`; the shared spine in `ptr_wrap.ts` converts to and from
-// Deno's opaque `PointerValue` at each call so the layers above hold one
-// representation.
+// Deno FFI adapter. The shared pointer wrapper keeps native pointers opaque.
 
-import type {
-	FfiCallback,
-	FfiType,
-	NetConn,
-	NetListener,
-	Ptr,
-	RuntimeAdapter,
-	RuntimeFfi,
-	RuntimeNet,
-	SymbolDef,
-	Symbols,
-} from "../runtime.ts";
-import { BINDING_STREAM_READ_CHUNK_BYTES } from "@glowcap/abi";
+import type { FfiCallback, FfiType, Ptr, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "../runtime.ts";
 import { type PtrBridge, wrapCallbackFn, wrapSymbols } from "./ptr_wrap.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -100,57 +81,4 @@ const ffi: RuntimeFfi = {
 	},
 };
 
-function wrapConn(conn: Deno.Conn): NetConn {
-	return {
-		async read(): Promise<Uint8Array | null> {
-			const buf = new Uint8Array(BINDING_STREAM_READ_CHUNK_BYTES);
-			const n = await conn.read(buf);
-			return n === null ? null : buf.subarray(0, n);
-		},
-		async write(data: Uint8Array): Promise<void> {
-			let off = 0;
-			while (off < data.length) off += await conn.write(data.subarray(off));
-		},
-		close(): void {
-			try {
-				conn.close();
-			} catch {
-				// already closed
-			}
-		},
-		localAddr() {
-			const a = conn.localAddr as Deno.NetAddr;
-			return { hostname: a.hostname, port: a.port };
-		},
-	};
-}
-
-const net: RuntimeNet = {
-	async connect(host: string, port: number): Promise<NetConn> {
-		return wrapConn(await D.connect({ hostname: host, port }));
-	},
-	listen(host: string, port: number): Promise<NetListener> {
-		const listener = D.listen({ hostname: host, port });
-		const addr = listener.addr as Deno.NetAddr;
-		const boundHost = addr.hostname;
-		const boundPort = addr.port;
-		return Promise.resolve({
-			port: boundPort,
-			localAddr(): { hostname: string; port: number } {
-				return { hostname: boundHost, port: boundPort };
-			},
-			async accept(): Promise<NetConn> {
-				return wrapConn(await listener.accept());
-			},
-			close(): void {
-				try {
-					listener.close();
-				} catch {
-					// Idempotent: the async-iterator finally may already have closed.
-				}
-			},
-		});
-	},
-};
-
-export const adapter: RuntimeAdapter = { ffi, net };
+export const adapter: RuntimeAdapter = { ffi };

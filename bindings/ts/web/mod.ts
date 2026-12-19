@@ -5,8 +5,8 @@
 // `glowcap_host.wasm`), with the byte channel on a WebSocket. The proof
 // (`zig build web-peer-test`) covers the keyed handshake, fetch and call, and
 // a host call back into a wasm-hosted object. `init` instantiates the module,
-// builds the runtime adapter over it (FFI over linear memory, sockets over
-// WebSocket, struct layout from the module's own descriptor), installs the
+// builds the runtime adapter over it (FFI over linear memory,
+// struct layout from the module's own descriptor), installs the
 // adapter, and only then loads `@glowcap/runtime`, so the same `Session` /
 // `Server` / `connect` surface every dlopen runtime uses runs unchanged on
 // top of it.
@@ -19,7 +19,7 @@
 // maps onto the WebSocket URL that carries its bytes (dial the peer directly
 // by default, or point every dial at a byte gateway).
 
-import { makeWebAdapter, type WsUrl } from "./adapter.ts";
+import { makeWebAdapter } from "./adapter.ts";
 import { IROH_RELAY_DIAL_ALLOWANCE_MS } from "./relay_budget.ts";
 import { INVALID_ARGUMENT, TRANSPORT_ONION } from "@glowcap/abi";
 import type {
@@ -95,7 +95,8 @@ export type WebRuntime = RuntimeModule & {
 // (importing it would run its adapter selection before ours is installed).
 const injected_adapter_key = Symbol.for("glowcap.runtime.adapter");
 
-export type { WsUrl } from "./adapter.ts";
+/** Map a peer address to a direct WebSocket or a byte gateway. */
+export type WsUrl = (host: string, port: number) => string;
 export { IROH_RELAY_DIAL_ALLOWANCE_MS } from "./relay_budget.ts";
 // The WebSocket byte channel and the rendezvous accept half are runtime-neutral
 // runtime surface (ADR-0034); re-exported here so a page keeps one import. The
@@ -179,7 +180,7 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 		exports.glowcap_wasm_free(ptr, byteLen);
 	}
 
-	const web = makeWebAdapter(exports, words, { wsUrl: options.wsUrl });
+	const web = makeWebAdapter(exports, words);
 	// Route the module's trampoline import through the adapter: it converts
 	// the raw i32s to the runtime's bigint vocabulary and forwards to whatever
 	// callback the runtime registered through `makeCallback`.

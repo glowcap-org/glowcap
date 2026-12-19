@@ -1,6 +1,5 @@
 // The browser runtime adapter (ADR-0034): the runtime's FFI seam implemented
-// over a WebAssembly instance of `glowcap_host.wasm`, and its socket seam
-// implemented over WebSocket. Installed by `mod.ts`'s `init` before the runtime
+// over a WebAssembly instance of `glowcap_host.wasm`. Installed before the runtime
 // loads, so `internal/ffi/runtime.ts` resolves this adapter instead of probing
 // for Deno or Bun.
 //
@@ -21,17 +20,8 @@
 // aliases the same linear-memory copy a later `pointerOf` of the same buffer
 // reports.
 
-import type {
-	FfiCallback,
-	FfiType,
-	RuntimeAdapter,
-	RuntimeFfi,
-	RuntimeNet,
-	SymbolDef,
-	Symbols,
-} from "@glowcap/runtime/adapter";
+import type { FfiCallback, FfiType, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "@glowcap/runtime/adapter";
 import { type AbiLayout, layoutFromWasmDescriptor } from "@glowcap/runtime/adapter";
-import { webSocketChannel } from "@glowcap/runtime/websocket";
 import { INVALID_ARGUMENT } from "@glowcap/abi";
 
 /** The wasm exports the adapter itself drives; every `glowcap_*` symbol the
@@ -44,13 +34,6 @@ type WasmExports = {
 	glowcap_wasm_behavior_trampoline_addr: () => number;
 	glowcap_wasm_hosted_free_trampoline_addr: () => number;
 } & Record<string, CallableFunction>;
-
-/** How a dial's host:port maps to the WebSocket URL that carries its bytes.
- * The default dials the peer directly (`ws://host:port/`); a deployment with
- * a byte gateway in front of its peers supplies its own mapping. */
-export type WsUrl = (host: string, port: number) => string;
-
-const defaultWsUrl: WsUrl = (host, port) => `ws://${host}:${port}/`;
 
 /** What `makeWebAdapter` hands back: the runtime adapter plus the behavior and
  * hosted-free functions the module's imports forward to (`mod.ts` wires their
@@ -75,9 +58,7 @@ export interface WebAdapter {
 export function makeWebAdapter(
 	exports: WasmExports,
 	descriptorWords: Uint32Array,
-	urls: { wsUrl?: WsUrl } = {},
 ): WebAdapter {
-	const wsUrl = urls.wsUrl ?? defaultWsUrl;
 	const layout: AbiLayout = layoutFromWasmDescriptor(descriptorWords);
 
 	// A memory view must be re-taken after any call that can grow memory.
@@ -342,44 +323,5 @@ export function makeWebAdapter(
 		},
 	};
 
-	const net: RuntimeNet = {
-		connect(host: string, port: number) {
-			return connectWebSocket(wsUrl(host, port));
-		},
-		listen(): never {
-			throw new Error(
-				"a browser cannot bind a listener; host the accepting side on a dlopen runtime",
-			);
-		},
-	};
-
-	return { adapter: { ffi, net, layout }, behaviorTrampolineImport, hostedFreeTrampolineImport };
-}
-
-/** Open a WebSocket carrying raw OCapN frame bytes and adapt it to the
- * runtime's byte-channel seam. Each binary message is one inbound chunk; the
- * host's stream delimiter owns framing, as over TCP. */
-function connectWebSocket(url: string): Promise<{
-	read(): Promise<Uint8Array | null>;
-	write(data: Uint8Array): Promise<void>;
-	close(): void;
-	localAddr(): { hostname: string; port: number };
-}> {
-	return new Promise((resolve, reject) => {
-		const ws = new WebSocket(url);
-		// A pre-open error rejects the connect. Once open, `webSocketChannel`
-		// re-wires the handlers for the byte lifecycle (a later error is then
-		// an end-of-stream the session's teardown classifies).
-		ws.onerror = () => reject(new Error(`WebSocket connect failed: ${url}`));
-		ws.onopen = () => {
-			resolve({
-				...webSocketChannel(ws),
-				localAddr(): { hostname: string; port: number } {
-					// A browser socket has no kernel-visible local address; only
-					// the accepting side (a dlopen runtime) ever signs one.
-					throw new Error("a browser WebSocket has no local address");
-				},
-			});
-		};
-	});
+	return { adapter: { ffi, layout }, behaviorTrampolineImport, hostedFreeTrampolineImport };
 }

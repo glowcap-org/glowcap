@@ -15,7 +15,7 @@
 import process from "node:process";
 import { Connector, type ConnectorRequest, designatorHostPort, Ref, Runtime, Session } from "@glowcap/runtime";
 import { listen, locator, plain, provider } from "@glowcap/tcp";
-import { connectTcp } from "../runtime/internal/seam.ts";
+import { connectTcp } from "./tcp.ts";
 import { fail } from "./assert.ts";
 
 async function main(): Promise<void> {

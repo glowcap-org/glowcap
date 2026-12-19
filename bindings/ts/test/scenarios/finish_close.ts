@@ -1,6 +1,6 @@
 import * as tcp from "@glowcap/tcp";
 import { CLOSED, DESIGNATOR_SCHEME_ADDRESS, TIMEOUT } from "@glowcap/abi";
-import { connectTcp, listenTcp } from "../../runtime/internal/seam.ts";
+import { connectTcp, listenLoopback } from "../tcp.ts";
 import {
 	bareLocator,
 	GlowcapError,
@@ -82,7 +82,7 @@ export async function runFinishClosePolicy(): Promise<void> {
 	// Work admitted before the close barrier may settle within its grace. Repeated
 	// close calls observe the one barrier rather than starting parallel teardown.
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = await listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		await using serverHost = new Host();
 		const host = new Host();
@@ -131,7 +131,7 @@ export async function runFinishClosePolicy(): Promise<void> {
 	// A negotiating byte-fed session that cannot settle spends its grace,
 	// escalates to cancel, reaches release, and records the typed timeout.
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = await listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		const host = new Host();
 		const silent = listener.accept();
@@ -167,7 +167,7 @@ export async function runFinishClosePolicy(): Promise<void> {
 	// The loop-backed twin must wake its parked driver step at the same deadline
 	// and report the same typed outcome.
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = await listenLoopback();
 		const runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
 		const silent = listener.accept();
 		const negotiating = runtime.connect(tcp.locator("127.0.0.1", listener.port)).catch(() => null);

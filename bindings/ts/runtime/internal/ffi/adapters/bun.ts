@@ -1,26 +1,8 @@
-// Internal: the Bun runtime adapter.
-//
-// Bun's FFI (`bun:ffi`: `dlopen`, `ptr`, `toArrayBuffer`, `JSCallback`,
-// `FFIType`) and the `node:net` sockets Bun implements provide the runtime seams
-// declared in `../runtime.ts`. Bun models a pointer as a JavaScript number; the
-// shared spine in `ptr_wrap.ts` converts to and from `bigint` at the seam so the
-// layers above hold one representation.
+// Bun FFI adapter. The shared pointer wrapper keeps native pointers opaque.
 
 // @ts-nocheck, typed against Bun's ambient types, which only exist under Bun.
 import { dlopen as bunDlopen, FFIType, JSCallback, ptr, toArrayBuffer } from "bun:ffi";
-import { socketConnect, socketListen } from "./node_net.ts";
-import type {
-	FfiCallback,
-	FfiType,
-	NetConn,
-	NetListener,
-	Ptr,
-	RuntimeAdapter,
-	RuntimeFfi,
-	RuntimeNet,
-	SymbolDef,
-	Symbols,
-} from "../runtime.ts";
+import type { FfiCallback, FfiType, Ptr, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "../runtime.ts";
 import { type PtrBridge, wrapCallbackFn, wrapSymbols } from "./ptr_wrap.ts";
 
 function bunType(t: FfiType): FFIType {
@@ -108,13 +90,4 @@ const ffi: RuntimeFfi = {
 	},
 };
 
-const net: RuntimeNet = {
-	connect(host: string, port: number): Promise<NetConn> {
-		return socketConnect(host, port);
-	},
-	listen(host: string, port: number): Promise<NetListener> {
-		return socketListen(host, port);
-	},
-};
-
-export const adapter: RuntimeAdapter = { ffi, net };
+export const adapter: RuntimeAdapter = { ffi };

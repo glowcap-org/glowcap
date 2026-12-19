@@ -1,6 +1,6 @@
 import process from "node:process";
 
-import { connectTcp, listenTcp, type NetConn } from "../../runtime/internal/seam.ts";
+import { connectTcp, listenLoopback, type NetConn } from "../tcp.ts";
 import { type Argument } from "../../runtime/mod.ts";
 
 import { _connectIroh } from "../../iroh/impl.ts";
@@ -51,7 +51,7 @@ export async function startRelay(
 	rewriteToServer: (chunk: Uint8Array) => Uint8Array = (c) => c,
 	observe: (chunk: Uint8Array, toServer: boolean) => void = () => {},
 ): Promise<{ port: number; close: () => void }> {
-	const listener = await listenTcp("127.0.0.1", 0);
+	const listener = await listenLoopback();
 	const open: NetConn[] = [];
 	void (async () => {
 		while (true) {
