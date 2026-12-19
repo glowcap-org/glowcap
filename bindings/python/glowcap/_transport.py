@@ -11,7 +11,7 @@ import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from ._errors import _retain_cleanup_failure
 from ._failure import FailureLayer, _record_runtime_failure
@@ -23,8 +23,30 @@ if TYPE_CHECKING:
     from ._session import Session
 
 
-def _record_transport_cleanup_failure(source: str, error: BaseException) -> None:
-    _record_runtime_failure(FailureLayer.TRANSPORT, source, error)
+_Endpoint = TypeVar("_Endpoint")
+
+
+async def _open_netlayer(
+    name: str, construct: Callable[[], _Endpoint], release: Callable[[_Endpoint], Awaitable[None]]
+) -> _Endpoint:
+    """A worker cannot abandon an FFI constructor once it has started."""
+    opening = asyncio.create_task(asyncio.to_thread(construct))
+    cancelled = await _join_owned(opening)
+    if cancelled is None:
+        return opening.result()
+
+    try:
+        endpoint = opening.result()
+    except BaseException as error:
+        _record_runtime_failure(FailureLayer.TRANSPORT, f"{name}-construction-after-cancel", error)
+    else:
+        try:
+            closing = asyncio.ensure_future(release(endpoint))
+            await _join_owned(closing)
+            closing.result()
+        except BaseException as error:
+            _record_runtime_failure(FailureLayer.TRANSPORT, f"{name}-release-after-cancel", error)
+    raise cancelled
 
 
 async def _await_maybe(value):
@@ -33,9 +55,8 @@ async def _await_maybe(value):
     return value
 
 
-async def _join_retirement(work: Awaitable[None]) -> None:
-    """Keep a rollback owned even if cancellation interrupts its observer."""
-    task = asyncio.ensure_future(work)
+async def _join_owned(task: asyncio.Future) -> asyncio.CancelledError | None:
+    """Delay caller cancellation until the owned operation has finished."""
     cancelled: asyncio.CancelledError | None = None
     while not task.done():
         try:
@@ -43,7 +64,13 @@ async def _join_retirement(work: Awaitable[None]) -> None:
             # cancellation into the transport or projects its result early.
             await asyncio.wait((task,))
         except asyncio.CancelledError as error:
-            cancelled = error
+            cancelled = cancelled or error
+    return cancelled
+
+
+async def _join_retirement(work: Awaitable[None]) -> None:
+    task = asyncio.ensure_future(work)
+    cancelled = await _join_owned(task)
     try:
         task.result()
     except BaseException as cleanup:

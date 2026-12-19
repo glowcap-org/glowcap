@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import gc
+import threading
 from contextvars import ContextVar
 
 import glowcap
@@ -299,6 +300,31 @@ async def _local_tell_failure_belongs_to_host() -> None:
     finally:
         host._unregister_behavior(ctx)
         await host.close()
+
+
+def _interrupt_during_lease_join_still_releases_once() -> None:
+    events = []
+    interrupt = KeyboardInterrupt()
+    handle = FfiHandle(object(), lambda _: events.append("release"), lambda _: events.append("shutdown"))
+    lease = handle.lease()
+
+    class InterruptedWait(threading.Condition):
+        def wait(self, timeout=None):
+            # The last user returned its lease, but the closer wakes on a signal.
+            events.append("return lease")
+            lease.__exit__(None, None, None)
+            raise interrupt
+
+    handle._condition = InterruptedWait()
+    lease.__enter__()
+    for _ in range(2):
+        try:
+            handle.close()
+        except KeyboardInterrupt as error:
+            assert error is interrupt
+        else:
+            raise AssertionError("close lost the interrupt")
+        assert events == ["shutdown", "return lease", "release"], events
 
 
 def _netlayer_joins_children_after_failure() -> None:

@@ -11,7 +11,6 @@ import array
 import asyncio
 import gc
 import socket
-import sys
 import threading
 from contextvars import ContextVar
 
@@ -146,6 +145,8 @@ def main() -> int:
     print("python test OK: an interrupted iroh transport close runs every step in order")
     asyncio.run(failures._local_tell_failure_belongs_to_host())
     print("python test OK: local tell failure enters its Host diagnostic seam")
+    failures._interrupt_during_lease_join_still_releases_once()
+    print("python test OK: an interrupted lease join still releases the handle once")
     failures._netlayer_joins_children_after_failure()
     failures._ffi_finalizer_failure_is_nonfatal_and_observable()
     print("python test OK: FFI finalizer failures stay nonfatal and observable")
@@ -482,8 +483,8 @@ def main() -> int:
     runtime.run_managed(lifecycle._proof_refusal_releases_minted_session())
     print("python test OK: proof refusal releases the newly minted session")
 
-    runtime.run_managed(lifecycle._cancelled_iroh_open_releases_constructed_endpoint())
-    print("python test OK: canceled iroh startup joins and releases its endpoint")
+    runtime.run_managed(lifecycle._cancelled_endpoint_open_joins_release())
+    print("python test OK: repeated cancellation joins iroh and WebRTC endpoint release")
 
     runtime.run_managed(lifecycle._iroh_close_joins_after_cancellation())
     print("python test OK: canceled iroh close still joins FFI teardown")
@@ -592,8 +593,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except AssertionError as exc:
-        print(f"python test FAILED: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+    raise SystemExit(main())
