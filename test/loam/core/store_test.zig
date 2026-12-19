@@ -192,10 +192,18 @@ test "loam leases preserve old data while new acquisitions see committed revisio
     try std.testing.expectEqualStrings("new", (try store.view(new)).payload);
     try std.testing.expectError(error.LeaseCapacity, store.acquire(id));
     try std.testing.expectError(error.Busy, store.deinit());
-    try store.release(old);
-    try std.testing.expectError(error.InvalidLease, store.release(old));
     try store.release(new);
-    store.evict();
+    try std.testing.expectError(error.Busy, store.evictObject(id));
+    try store.release(old);
+    const reused = (try store.acquire(id)).ready;
+    try std.testing.expectEqual(old.slot, reused.slot);
+    try std.testing.expectError(error.InvalidLease, store.view(old));
+    try std.testing.expectError(error.InvalidLease, store.release(old));
+    try std.testing.expectEqualStrings("new", (try store.view(reused)).payload);
+    try store.release(reused);
+    try std.testing.expect(try store.evictObject(id));
+    try std.testing.expect(!try store.evictObject(id));
+    try std.testing.expectEqual(@as(usize, 0), store.cache.allocated_bytes);
     try std.testing.expectError(error.InvalidLease, store.view(new));
 }
 
