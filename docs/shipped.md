@@ -286,7 +286,9 @@ so a peer with no listening socket can still reply and take part in a handoff.
   join a listed room on request. Its operator can allow it to accept
   private invitations automatically from one registered directory.
 - [Follow the work](rooms/bot.md#what-a-reader-sees-while-the-bot-works)
-  in the bot’s reply. Open a command or a delegated task to see its details.
+  in the bot’s reply. For a Codex file edit, the transcript can show the
+  summary the adapter shares and a diff of the changed lines.
+  Open a command or a delegated task to see its details.
   The person who asked can answer questions, add instructions or stop the
   task. The operator handles approvals. [Design](decisions/adr/ADR-0077-agent-lines.md)
 - [Schedule a reminder or a task](rooms/bot.md#reminders-and-scheduled-tasks).

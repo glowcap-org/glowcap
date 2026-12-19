@@ -3,6 +3,7 @@
 //! but its echoes, in whose place the agent writes its own.
 use super::*;
 
+const EDIT: &str = include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.edit.jsonl");
 const STEERED: &str = include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.steered-turn.jsonl");
 const TERMINAL: &str =
 	include_str!("../../../../../../../tests/bot_harness/acp/codex-acp-2.15.0.terminal-output.jsonl");
@@ -39,9 +40,8 @@ pub(super) fn said(signal: &Signal) -> String {
 /// The client's reading of `recording`, a turn whose first prompt the run
 /// inserted. `steer`, when given, is said once the first tool call is under
 /// way, and the agent's echo of it is the adapter's next echo.
-fn replayed(recording: &str, steer: Option<&str>) -> (Run, Vec<String>) {
+fn replay(recording: &str, steer: Option<&str>, mut receive: impl FnMut(Signal)) -> Run {
 	let mut run = working(true);
-	let mut told = Vec::new();
 	let mut steered = false;
 	for line in recording.lines() {
 		let recorded: Value = serde_json::from_str(line).unwrap();
@@ -58,7 +58,9 @@ fn replayed(recording: &str, steer: Option<&str>) -> (Run, Vec<String>) {
 			continue;
 		}
 		let (signals, _) = run.update(update.clone());
-		told.extend(signals.iter().map(said));
+		for signal in signals {
+			receive(signal);
+		}
 		if let Some(words) = steer
 			&& !steered
 			&& update["status"] == "in_progress"
@@ -68,12 +70,63 @@ fn replayed(recording: &str, steer: Option<&str>) -> (Run, Vec<String>) {
 			steered = true;
 		}
 	}
+	run
+}
+
+fn replayed(recording: &str, steer: Option<&str>) -> (Run, Vec<String>) {
+	let mut told = Vec::new();
+	let run = replay(recording, steer, |signal| told.push(said(&signal)));
 	(run, told)
 }
 
 /// Codex used across the recorded turns. Each usage report is the thread's
 /// context.
 const CONTEXT: &str = "thread Context(Context { used: 105, size: 258400 })";
+
+#[test]
+fn a_recorded_codex_summary_and_edit_reach_the_reader_once_in_order() {
+	use crate::bot::record::{Places, Record};
+	use rooms_application::live::transcript::{Body, Content, Status};
+
+	let places = Places {
+		workdir: "/workspace".into(),
+		home: "/bot".into(),
+		inbox: None,
+	};
+	let mut record = Record::new(
+		"Turn",
+		"codex",
+		("Change the greeting to hello, world.", None),
+		places,
+		Vec::new(),
+	)
+	.unwrap();
+	let run = replay(EDIT, None, |signal| {
+		if let Signal::Step(step) = signal {
+			record.step(step, 1);
+		}
+	});
+	assert!(run.client.settled());
+	record.release_held(2);
+	assert!(!record.unplaced().any());
+	let [_, summary, edit, reply] = record.transcript().entries() else {
+		panic!("unexpected transcript: {:?}", record.transcript().entries());
+	};
+	assert_eq!(summary.label.as_str(), "thought");
+	assert_eq!(summary.content, Content::Body(Body::Text("Check the greeting".into())));
+	assert_eq!(
+		(edit.label.as_str(), edit.title.as_str(), edit.status),
+		("edit", "greeting.txt", Status::Done)
+	);
+	assert_eq!(
+		edit.content,
+		Content::Body(Body::Diff {
+			path: "/workspace/greeting.txt".into(),
+			patch: "@@ -1 +1 @@\n-hello\n+hello, world\n".into(),
+		})
+	);
+	assert_eq!(reply.content, Content::Body(Body::Text("Updated.".into())));
+}
 
 /// Words said while the command ran steer the work, and the turn is one
 /// command and its answer, with no row for Codex's terminal or cursor.
