@@ -1,7 +1,9 @@
 import process from "node:process";
 
 import { connectTcp, listenLoopback, type NetConn } from "../tcp.ts";
-import { type Argument } from "../../runtime/mod.ts";
+import { NOT_FOUND } from "@glowcap/abi";
+import { type Argument, GlowcapError, type Host, type Ref } from "../../runtime/mod.ts";
+import { refFromId } from "../../runtime/value.ts";
 
 import { _connectIroh } from "../../iroh/impl.ts";
 
@@ -16,6 +18,31 @@ export function assert(cond: boolean, msg: string): asserts cond {
 		console.error(`${runtime} test FAILED: ${msg}`);
 		process.exit(1);
 	}
+}
+
+// A cleared WeakRef can precede the registry callback that queues the native
+// release. Observe both events and return every temporary retain to the Host.
+export async function assertRetired(host: Host, dropped: { weak: WeakRef<Ref>; id: bigint }): Promise<void> {
+	const collect = (globalThis as { gc?: () => void }).gc;
+	assert(typeof collect === "function", "this scenario requires --expose-gc");
+	for (let attempt = 0; attempt < 40; attempt++) {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		collect();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		host.drainGc();
+		if (dropped.weak.deref() !== undefined) continue;
+		// Probe the native ID without consulting a released wrapper.
+		let probe: Ref;
+		try {
+			probe = host.retain(refFromId(dropped.id));
+		} catch (error) {
+			if (error instanceof GlowcapError && error.code === NOT_FOUND) return;
+			throw error;
+		}
+		host.release(probe);
+	}
+	assert(dropped.weak.deref() === undefined, "reference wrapper was not collected");
+	throw new Error("collected wrapper still owns a native retain");
 }
 
 export function ok(msg: string): void {
