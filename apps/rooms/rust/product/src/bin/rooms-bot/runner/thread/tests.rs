@@ -329,6 +329,25 @@ async fn what_the_thread_reports_between_turns_is_kept_until_its_process_ends() 
 	assert_eq!(watch.set(toggle()).await, Err(Unset::Unsent(toggle())));
 }
 
+#[tokio::test]
+async fn process_exit_returns_a_setting_still_in_the_command_queue() {
+	let (send, commands) = mpsc::unbounded_channel();
+	let (settled, answer) = oneshot::channel();
+	let set = Set {
+		id: "used".into(),
+		value: SetValue::Toggle(true),
+	};
+	send.send(Command::Cancel { only_waiting: true }).unwrap();
+	send.send(Command::Set {
+		set: set.clone(),
+		settled,
+	})
+	.unwrap();
+	close_commands(commands).await;
+	assert!(send.is_closed());
+	assert_eq!(answer.await.unwrap(), Err(Unset::Unsent(set)));
+}
+
 /// A change asked once the session is closing is refused as ended at once,
 /// so its caller starts the session again, while the process that took the
 /// close lingers until its grace runs out.
