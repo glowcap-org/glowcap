@@ -7,13 +7,11 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 const ctx_mod = @import("../ctx.zig");
 const Ctx = ctx_mod.Ctx;
-const argv = @import("../argv.zig");
 const exit_codes = @import("../exit_codes.zig");
 const signals = @import("../operability/signals.zig");
 const Parsed = @import("../cmd/types.zig").Parsed;
 const relay_runtime = @import("relay_runtime.zig");
 const listen_target = @import("listen_target.zig");
-const session_opts = @import("session_opts.zig");
 const listen_close = @import("listen_close.zig");
 const builtins = @import("builtins.zig");
 const partner_failure = @import("partner_failure.zig");
@@ -26,68 +24,28 @@ const FailureChain = glowcap.foundation.FailureChain;
 pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     // The accept loop reads the stop latch, so the descriptor is not kept.
     _ = ctx.installStop() catch |err| return ctx_mod.stopExit(err);
-    const publish_name = parsed.flagString("publish");
-    const once = parsed.flagBool("once");
-    if (publish_name) |name| {
-        if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
-    }
-    var choice = listen_target.choose(
-        ctx,
-        parsed.flagString("bind"),
-        parsed.flagString("rendezvous"),
-        parsed.flagString("rendezvous-relay"),
-    ) catch |err| switch (err) {
-        error.Usage => return exit_codes.usage,
-        error.OutOfMemory => return err,
-    };
-    defer choice.deinit(ctx.gpa);
-
-    // Built before the identity, so a trust file the TLS runtime refuses
-    // makes no state.
     var relay: ?relay_runtime.Provider = null;
-    const target = listen_target.build(ctx, &choice, &relay) catch |err| switch (err) {
-        error.Usage => return exit_codes.usage,
-        error.OutOfMemory => return err,
-        else => return exit_codes.dial,
+    const opened = switch (listen_target.open(ctx, parsed, &relay) catch |err| {
+        _ = finishListen(ctx, null, &relay, exit_codes.internal);
+        return err;
+    }) {
+        .refused => |code| return finishListen(ctx, null, &relay, code),
+        .listening => |listener| listener,
     };
-    // The TLS runtime holds its own copy of the trust, so the read bytes go
-    // now rather than at the end of a listen that may run for days.
-    choice.deinit(ctx.gpa);
-    const accept_key = ctx.identity() catch |err| return finishListen(ctx, null, &relay, ctx_mod.identityExit(err));
-
-    var server = driver.listen(
-        ctx.gpa,
-        ctx.io,
-        target.transports,
-        target.transport,
-        .{ .designator = target.designator },
-        .{ .keyed = accept_key.* },
-        session_opts.sessionOptsReporting(ctx),
-    ) catch |err| {
-        ctx.logErr("listen: {s}", .{@errorName(err)});
-        return finishListen(ctx, null, &relay, exit_codes.dial);
-    };
+    const server = opened.server;
+    const publish_name = opened.publish;
+    const once = opened.once;
     var server_open = true;
     errdefer if (server_open) {
         _ = finishListen(ctx, server, &relay, exit_codes.internal);
     };
 
-    const uri = try model.uri.writePeer(ctx.gpa, (try server.advertisedLocator()));
-    defer ctx.gpa.free(uri);
-    const locator_copy = try ctx.gpa.dupe(u8, uri);
-    ctx.publishLocator(locator_copy);
-
-    if (ctx.json == .json) {
-        var out: std.ArrayList(u8) = .empty;
-        defer out.deinit(ctx.gpa);
-        try out.appendSlice(ctx.gpa, "{\"ok\":true,\"locator\":");
-        try argv.writeJsonString(&out, ctx.gpa, uri);
-        try out.appendSlice(ctx.gpa, "}\n");
-        try ctx.writeResult(out.items);
-    } else {
-        var buf: [512]u8 = undefined;
-        const line = try std.mem.print(&buf, "{s}\n", .{uri});
-        try ctx.writeResult(line);
+    {
+        const uri = try model.uri.writePeer(ctx.gpa, try server.advertisedLocator());
+        ctx.publishLocator(uri);
+        var line = try listen_target.announcement(ctx, uri, .foreground);
+        defer line.deinit(ctx.gpa);
+        try ctx.writeResult(line.items);
     }
 
     // `--publish` / `--once` accept one partner then exit; until then this
