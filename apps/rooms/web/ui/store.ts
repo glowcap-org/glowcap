@@ -19,6 +19,7 @@ import { patchDir } from "./store/dirs.ts";
 // not a change to what a caller may ask for.
 export * from "./store/projection.ts";
 export * from "./store/chrome.ts";
+export * from "./store/drafts.ts";
 export * from "./store/archive.ts";
 export * from "./store/convs.ts";
 export * from "./store/rooms.ts";
