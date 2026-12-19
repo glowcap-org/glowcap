@@ -9,7 +9,7 @@
 import * as tcp from "@glowcap/tcp";
 
 import { DESIGNATOR_SCHEME_ADDRESS, INVALID_ARGUMENT, TIMEOUT } from "@glowcap/abi";
-import { connectTcp, listenTcp, type NetConn } from "../../runtime/internal/seam.ts";
+import { connectTcp, listenLoopback, type NetConn } from "../tcp.ts";
 import { bareLocator, GlowcapError, HANDSHAKE_TIMEOUT_MS, Host, Runtime, Session, Sym } from "../../runtime/mod.ts";
 
 import { _connectIroh, IrohNetlayer, Reachability } from "../../iroh/impl.ts";
@@ -198,7 +198,7 @@ export async function run(managed: Runtime): Promise<void> {
 	// uses raw runtime sockets plus Session.establish* so the proof
 	// stays on the byte-fed Host seam; a DriverLoop owns its own drain.
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		await using serverHost = new Host();
 		const host = new Host();
@@ -273,7 +273,7 @@ export async function run(managed: Runtime): Promise<void> {
 	// that Host. The Session retains the exact first fault and reports it through
 	// its user-visible operation and both terminal boundaries instead.
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		const serverHost = new Host();
 		const host = new Host();
@@ -341,7 +341,7 @@ export async function run(managed: Runtime): Promise<void> {
 	// no later Session owner once the FFI Host is consumed, so the Host close
 	// must return it rather than merely marking the rejected promise handled.
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		const serverHost = new Host();
 		const host = new Host();
@@ -384,7 +384,7 @@ export async function run(managed: Runtime): Promise<void> {
 	// itself is collected. Reconnect uses the same Host and the same address, the
 	// shape a browser keeps across a room-server restart.
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		await using serverHost = new Host();
 		await using host = new Host();
@@ -456,7 +456,7 @@ export async function run(managed: Runtime): Promise<void> {
 	// fails. Unbounded, the dialer parks forever; the bound makes it a typed
 	// TIMEOUT, and the abandoned handshake closes the socket on the way out.
 	{
-		const listener = await listenTcp("127.0.0.1", 0);
+		const listener = listenLoopback();
 		const accepted: NetConn[] = [];
 		// Accept the socket and say nothing on it, ever.
 		const accepting = listener.accept().then(

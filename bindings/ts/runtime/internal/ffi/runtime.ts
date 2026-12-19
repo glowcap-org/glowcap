@@ -1,12 +1,5 @@
-// Internal: the one place the binding touches a runtime.
-//
-// The whole binding is runtime-neutral TypeScript except for two seams: the FFI
-// that loads the glowcap archives and calls their symbols, and the sockets the
-// async transport rides. This module declares both as interfaces, detects which
-// JavaScript runtime is hosting the binding (Deno or Bun), and loads the
-// matching adapter. Everything above (`mod.ts`, the transport modules, the
-// actor and connection layers) speaks these interfaces and never names a
-// runtime.
+// Select the FFI adapter that loads archives and calls their symbols.
+// Transport providers own networking.
 //
 // Deno's adapter is selected synchronously. Bun's adapter is pulled in with a
 // dynamic `import()` only when `ensureRuntimeReady` is awaited, so `bun:ffi`
@@ -123,39 +116,9 @@ export interface RuntimeFfi {
 	libSuffix(): "so" | "dylib" | "dll";
 }
 
-/** One end of a TCP connection: whole-duplex byte I/O the async pump drives. */
-export interface NetConn {
-	/** The next chunk of inbound bytes, or `null` at a clean end of stream. */
-	read(): Promise<Uint8Array | null>;
-	/** Write every byte of `data`, awaiting the runtime's flush/backpressure. */
-	write(data: Uint8Array): Promise<void>;
-	close(): void;
-	/** This socket's own bound address, the locator a keyed start-session signs. */
-	localAddr(): { hostname: string; port: number };
-}
-
-/** A bound TCP listener that hands back one `NetConn` per accepted partner. */
-export interface NetListener {
-	readonly port: number;
-	/** This listener's own bound address (kernel view; IPv6 hosts unbracketed). */
-	localAddr(): { hostname: string; port: number };
-	accept(): Promise<NetConn>;
-	close(): void;
-}
-
-/** The socket seam: dial a partner, bind a listener. Both resolve once the
- * runtime reports the operation complete (so a listener's `port` is known). */
-export interface RuntimeNet {
-	connect(host: string, port: number): Promise<NetConn>;
-	listen(host: string, port: number): Promise<NetListener>;
-}
-
-/** The adapter a runtime provides: its FFI seam and its socket seam, plus an
- * optional ABI layout when the target's struct offsets differ from the
- * generated 64-bit mirror (the browser adapter reports wasm32 offsets). */
+/** Runtime FFI and optional target-specific ABI layout. */
 export interface RuntimeAdapter {
 	ffi: RuntimeFfi;
-	net: RuntimeNet;
 	layout?: AbiLayout;
 }
 
@@ -174,12 +137,8 @@ function detectRuntime(): RuntimeName {
 	throw new Error("unsupported runtime (Deno and Bun are supported)");
 }
 
-/** The global key an out-of-package adapter installs itself under, before it
- * imports the runtime. The browser package (`bindings/ts/web`) instantiates the
- * wasm module, builds its adapter (FFI over linear memory, sockets over
- * WebSocket, layout from the module's own descriptor), sets this global, and
- * only then imports `@glowcap/runtime`, so this seam resolves it here instead
- * of probing for a runtime the browser does not have. */
+/** The browser installs its Wasm adapter under this key before it imports
+ * `@glowcap/runtime`. An injected adapter bypasses native runtime detection. */
 export const injected_adapter_key = Symbol.for("glowcap.runtime.adapter");
 
 /** The active adapter, resolved without a top-level await. An injected
@@ -201,7 +160,7 @@ let selected: RuntimeAdapter | undefined = resolveSync();
 if (selected) setActiveLayout(selected.layout ?? layout64);
 
 // True once the active adapter has been used for real work (`active()` handed
-// it to an FFI or socket op). Before this, an explicit injection may still
+// it to an FFI op). Before this, an explicit injection may still
 // override an auto-resolved adapter; after it, the adapter is committed and can
 // never be swapped, because a cached symbol table would point at the wrong
 // runtime.
@@ -231,7 +190,7 @@ function adoptInjectedAdapter(): void {
 
 /** Ensure the FFI runtime is resolved. Deno and the injected browser adapter
  * are ready synchronously at import; Bun loads its adapter here (its `bun:ffi`
- * import is off the static graph). Await this before the first FFI or socket
+ * import is off the static graph). Await this before the first FFI
  * use on Bun; the async public entry points (`connect`, `listen`, a `Server`'s
  * accept) already do. Idempotent. */
 export function ensureRuntimeReady(): Promise<RuntimeAdapter> {
@@ -257,10 +216,10 @@ function active(): RuntimeAdapter {
 	if (!selected) {
 		throw new Error(
 			"glowcap: FFI runtime not ready — await ensureRuntimeReady() before " +
-				"the first FFI/socket use (Bun); Deno and the browser resolve synchronously",
+				"the first FFI use (Bun); Deno and the browser resolve synchronously",
 		);
 	}
-	// The adapter is handed to a real FFI/socket op; lock it so a later
+	// The adapter is handed to a real FFI op; lock it so a later
 	// injection cannot swap a runtime whose symbol tables are already live.
 	committed = true;
 	return selected;
@@ -278,13 +237,6 @@ export const ffi: RuntimeFfi = {
 	readMemory: (ptr, len) => active().ffi.readMemory(ptr, len),
 	writeMemory: (ptr, bytes) => active().ffi.writeMemory(ptr, bytes),
 	libSuffix: () => active().ffi.libSuffix(),
-};
-
-/** The host runtime's socket seam. Delegates to the active adapter for the
- * same reason as `ffi`. */
-export const net: RuntimeNet = {
-	connect: (host, port) => active().net.connect(host, port),
-	listen: (host, port) => active().net.listen(host, port),
 };
 
 /** Throw when `symbols` lacks the fingerprint reader `contract` names, or when it reports a fingerprint other than the

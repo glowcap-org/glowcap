@@ -3,7 +3,7 @@
 // archives (ADR-0024), with `libglowcap_ocapn` owning their shared value and
 // locator vocabulary (ADR-0022). Host owns `glowcap_host_*`; driver exports
 // only `glowcap_driver_*` and adopts a quiescent Host. One module
-// runs on Deno and Bun; the runtime-specific FFI and sockets are isolated
+// runs on Deno and Bun; the runtime-specific FFI is isolated
 // behind `./internal/ffi/runtime.ts`.
 //
 // The library owns every CapTP decision: routing, three-party redemption,
