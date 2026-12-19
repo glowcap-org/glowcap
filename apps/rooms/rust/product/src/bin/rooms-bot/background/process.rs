@@ -187,7 +187,7 @@ impl Process {
 	/// the command ended. `stopped` says it was asked to end.
 	pub async fn finish(mut self, stopped: bool) -> End {
 		use std::os::unix::process::ExitStatusExt;
-		if self.group.stop(&mut self.child).is_err() {
+		if self.group.stop(&mut self.child, &mut self.exits).await.is_err() {
 			return End::Lost;
 		}
 		let status = self.child.wait().await;
