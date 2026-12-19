@@ -120,8 +120,13 @@ class FfiHandle:
                 failures.append(error)
 
         with self._condition:
+            # This closer alone can release the handle and wake other closers.
+            # Report an interrupted wait only after the last lease returns.
             while self._active != 0:
-                self._condition.wait()
+                try:
+                    self._condition.wait()
+                except BaseException as error:
+                    failures.append(error)
             claimed = self._raw
             if claimed:
                 self._finalizer.detach()
@@ -185,7 +190,7 @@ class _ChildRetiringNetlayer(_FfiHandleOwner):
                 self._release_requested = True
                 children = list(self._children)
             # Each child returns its diagnostics only after joining all leases
-            # and releasing its handle. An interrupted join cannot pass this point.
+            # and releasing its handle.
             prior = tuple(error for child in children for error in child._retire())
             if failures := self._ffi._retire(shutdown=True, prior=prior):
                 raise failures[0]
