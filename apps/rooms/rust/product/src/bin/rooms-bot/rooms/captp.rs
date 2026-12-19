@@ -249,11 +249,7 @@ impl Rooms for Attached {
 			.events
 			.iter()
 			.any(|event| event.conversation.kind == attached::Kind::Room);
-		let own_direct = crate::bot::direct_context::present(&self.root)
-			&& raw.events.iter().any(|event| {
-				event.conversation.kind == attached::Kind::Direct
-					&& matches!(&event.notice, attached::Notice::Line(line) if line.operation.is_some() && line.from.is_some())
-			});
+		let own_direct = crate::bot::direct_context::present(&self.root) && direct_events::own_line(&raw);
 		let peers = direct_events::peers(&raw);
 		let snapshot = if in_rooms || own_direct || !peers.is_empty() {
 			match live.view.snapshot().await {
@@ -266,11 +262,11 @@ impl Rooms for Attached {
 		if in_rooms && let Some(snapshot) = &snapshot {
 			self.publications.observe(snapshot);
 		}
-		if in_rooms
-			&& snapshot
-				.as_ref()
-				.is_some_and(|snapshot| names::undeclared_room_name(snapshot.intent.conversations.as_slice()).is_some())
-		{
+		if direct_events::routes_changed(&raw)
+			|| in_rooms
+				&& snapshot.as_ref().is_some_and(|snapshot| {
+					names::undeclared_room_name(snapshot.intent.conversations.as_slice()).is_some()
+				}) {
 			self.room_needs_kind.notify_one();
 		}
 		let mut scopes = std::collections::BTreeMap::new();

@@ -44,6 +44,7 @@ mod direct;
 mod publication;
 mod reports;
 mod routes;
+mod setup;
 pub(super) mod turn_link;
 use direct::{publish_direct, withdraw_direct};
 pub(super) use publication::publish;
@@ -94,6 +95,7 @@ struct One {
 	watch: Watch,
 	publication: Option<publication::Watch>,
 	direct_watch: Option<LineLink>,
+	retry_after: Option<tokio::time::Instant>,
 	/// The public watch once its exact route has accepted the publication.
 	advertised_link: Option<LineLink>,
 	origin: Origin,
@@ -121,7 +123,7 @@ pub struct Shown {
 }
 
 impl Shown {
-	fn require_view(&self, handle: Handle) -> Result<(), &'static str> {
+	pub(super) fn require_view(&self, handle: Handle) -> Result<(), &'static str> {
 		if self.held.borrow().iter().any(|one| one.handle == handle) {
 			Ok(())
 		} else {
@@ -142,12 +144,10 @@ impl Shown {
 		if call.verb.as_str() != thread::SET {
 			return Some(Err(refusal));
 		}
-		let Ok(set) = serde_json::from_slice::<Set>(&call.body) else {
-			return Some(Err(refusal));
+		let set = match setup::Request::read(one, &call.body) {
+			Ok(set) => set,
+			Err(()) => return Some(Err(NOT_OFFERED)),
 		};
-		if !one.thread.takes(&set) {
-			return Some(Err(NOT_OFFERED));
-		}
 		Some(Ok(Asked {
 			handle: one.handle,
 			watch: one.watch.clone(),
@@ -216,7 +216,9 @@ impl Shown {
 
 	fn update_shared_watch(&self, watch: &Watch) {
 		for one in self.held.borrow_mut().iter_mut() {
-			one.set_watch(watch);
+			if !one.watch.is_offer() {
+				one.set_watch(watch);
+			}
 		}
 	}
 }
@@ -227,11 +229,15 @@ impl Shown {
 pub struct Asked {
 	handle: Handle,
 	watch: Watch,
-	set: Set,
+	set: setup::Request,
 	parked: (Origin, String),
 }
 
 impl Asked {
+	pub fn prepares(&self) -> bool {
+		matches!(self.set, setup::Request::Prepare { .. })
+	}
+
 	/// Ask the agent, and wait for its answer within the bound every hosting
 	/// call has.
 	pub async fn settle<R: Rooms>(self, env: &Env<'_, R>) -> Result<(), &'static str> {
@@ -241,9 +247,18 @@ impl Asked {
 			set,
 			parked: (origin, stem),
 		} = self;
+		let setup::Request::Change(set) = set else {
+			return setup::start(env, handle, &origin, &stem).await;
+		};
 		// All views of a shared agent follow the same live watch. Send the
 		// change there even during work, and serialize only opening a worker.
-		if env.config.shared_session() {
+		if let Some(scope) = &origin.direct_scope {
+			within(HOSTING_DEADLINE, env.rooms.scoped_base(scope))
+				.await
+				.map_err(|_| NOT_NOW)?
+				.ok_or(VIEW_RETIRED)?;
+		}
+		if env.config.shared_session() || origin.direct_scope.is_some() {
 			env.shown_threads.require_view(handle)?;
 		}
 		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
@@ -297,7 +312,7 @@ async fn change_parked<R: Rooms>(
 		if timeout(wait, vacated(&env.threads, agent_stem)).await.is_err() {
 			return Err(UNANSWERED);
 		}
-		if shared {
+		if shared || origin.direct_scope.is_some() {
 			env.shown_threads.require_view(handle)?;
 		}
 		// A thread parked meanwhile takes the change itself.
@@ -365,7 +380,13 @@ pub async fn show<R: Rooms>(
 	admitted: u64,
 ) -> Option<Handle> {
 	let shown = &env.shown_threads;
-	let current_watch = || watch.clone().or_else(|| shown.shared.borrow().watch_for(stem));
+	let offer = watch.as_ref().is_some_and(Watch::is_offer);
+	let current_watch = || {
+		if offer && (!shown.shared.borrow().offering(stem) || shown.held.borrow().iter().any(|one| one.stem == stem)) {
+			return None;
+		}
+		watch.clone().or_else(|| shown.shared.borrow().watch_for(stem))
+	};
 	let watch = current_watch()?;
 	let standing = {
 		let mut held = shown.held.borrow_mut();
@@ -391,8 +412,10 @@ pub async fn show<R: Rooms>(
 		return Some(handle);
 	}
 	let control = Word::new(OPERATE).map(|word| Control { word, reference: SET });
-	let thread = Thread::new(env.harness.name().to_owned(), control)
-		.map(|thread| thread.with_shared_settings(env.config.shared_session()));
+	let thread = Thread::new(env.harness.name().to_owned(), control).map(|thread| {
+		let thread = thread.with_shared_settings(env.config.shared_session());
+		if offer { thread.offer_setup() } else { thread }
+	});
 	let opened = match thread {
 		Ok(thread) => turn_link::open_standing(env, &thread)
 			.await
@@ -417,6 +440,25 @@ pub async fn show<R: Rooms>(
 		turn_link::retire(env, handle, Disposition::Withdraw, None).await;
 		return None;
 	};
+	// A DM offer may have landed while the first turn opened its object.
+	// Preserve the already published link and discard the redundant host.
+	let existing = shown
+		.held
+		.borrow_mut()
+		.iter_mut()
+		.find(|one| one.stem == stem)
+		.map(|one| {
+			if one.origin == origin {
+				one.set_watch(&watch);
+				Some(one.handle)
+			} else {
+				None
+			}
+		});
+	if let Some(existing) = existing {
+		turn_link::retire(env, handle, Disposition::Withdraw, None).await;
+		return existing;
+	}
 	let conversation = origin.conversation.clone();
 	let (reporting, following) = Following::new(handle, watch.reported.clone());
 	let one = One {
@@ -426,6 +468,7 @@ pub async fn show<R: Rooms>(
 		watch,
 		publication: None,
 		direct_watch: None,
+		retry_after: None,
 		advertised_link: None,
 		origin,
 		admitted,
@@ -546,6 +589,7 @@ pub async fn turn<R: Rooms>(
 /// Follow the provider for each standing view. `ended` resolves once every
 /// process has ended, and the run returns once every object has closed.
 pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
+	env.rooms.publication_probe();
 	let mut following = FuturesUnordered::new();
 	let mut publishing = FuturesUnordered::new();
 	let mut retiring = FuturesUnordered::new();
@@ -586,7 +630,7 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 		tokio::select! {
 			() = env.shown_threads.news.notified() => {}
 			rooms = env.rooms.publication_seats_changed(), if serving => turn_link::reseated(&env.shown_threads, &rooms),
-			routes = env.rooms.publication_routes(), if serving && env.config.shared_session() => {
+			routes = env.rooms.publication_routes(), if serving => {
 				if routes::inspect(&env.shown_threads, &routes) {
 					env.operator.changed();
 				}

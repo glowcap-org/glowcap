@@ -227,6 +227,9 @@ pub struct Thread {
 	/// Changes affect the bot's shared agent session.
 	#[serde(default, skip_serializing_if = "core::ops::Not::not")]
 	shared_settings: bool,
+	/// An installed direct route can request a session before its first turn.
+	#[serde(default, skip_serializing_if = "core::ops::Not::not")]
+	setup: bool,
 	settings: Vec<Setting>,
 	context: Option<Context>,
 	commands: Vec<Command>,
@@ -266,6 +269,7 @@ impl Thread {
 		let thread = Self {
 			harness,
 			shared_settings: false,
+			setup: false,
 			settings: Vec::new(),
 			context: None,
 			commands: Vec::new(),
@@ -282,6 +286,15 @@ impl Thread {
 	pub fn with_shared_settings(mut self, shared: bool) -> Self {
 		self.shared_settings = shared;
 		self
+	}
+
+	/// Offer setup without allocating a provider process.
+	pub fn offer_setup(mut self) -> Self {
+		self.setup = true;
+		self
+	}
+	pub fn setup(&self) -> bool {
+		self.setup
 	}
 
 	pub fn harness(&self) -> &str {
@@ -325,6 +338,14 @@ impl Thread {
 
 	fn check(&self) -> Result<(), Refusal> {
 		name(&self.harness, MAX_TITLE_BYTES)?;
+		if self.setup
+			&& (self.status != Status::Open
+				|| self.word.is_some()
+				|| !self.turns.is_empty()
+				|| !self.settings.is_empty())
+		{
+			return Err(Refusal::Setting);
+		}
 		check_settings(&self.settings)?;
 		check_commands(&self.commands)?;
 		if let Some(context) = self.context {
@@ -393,6 +414,9 @@ impl Thread {
 
 	fn apply_change(&mut self, change: Change) -> Result<(), Refusal> {
 		self.need(&change)?;
+		if matches!(change, Change::Settings(_) | Change::Turn(_) | Change::End(_)) {
+			self.setup = false;
+		}
 		match change {
 			Change::Settings(settings) => self.settings = settings,
 			Change::Context(context) => self.context = Some(context),
@@ -584,6 +608,7 @@ impl Live for Thread {
 			return Self {
 				harness: self.harness.clone(),
 				shared_settings: false,
+				setup: false,
 				settings: Vec::new(),
 				context: self.context,
 				commands: Vec::new(),

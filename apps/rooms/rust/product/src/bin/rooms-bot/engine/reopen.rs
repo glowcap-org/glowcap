@@ -43,7 +43,7 @@ pub enum Reopened {
 pub struct Started<'a> {
 	process: Unkept<'a>,
 	pub watch: Watch,
-	shown: Option<Handle>,
+	pub(super) shown: Option<Handle>,
 	system: String,
 }
 
@@ -52,28 +52,46 @@ pub struct Started<'a> {
 /// [`Watch`] takes the change, and [`park`] keeps the process for the
 /// conversation's next turn.
 pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &str) -> Result<Started<'a>, Reopened> {
+	let mut started = start(env, origin, stem, None).await?;
+	if env.config.shared_session() {
+		shown_threads::turn_link::bind_shared_worker(&env.shown_threads, &started.watch);
+	} else {
+		started.shown = shown_threads::show(env, Some(started.watch.clone()), origin.clone(), stem, 0).await;
+	}
+	Ok(started)
+}
+
+/// Only an explicit setup request on a current DM may create a new session.
+pub(super) async fn start<'a, R: Rooms>(
+	env: &'a Env<'_, R>,
+	origin: &Origin,
+	stem: &str,
+	setup: Option<Handle>,
+) -> Result<Started<'a>, Reopened> {
 	let conversation = &origin.conversation;
 	let name = env.harness.name();
 	let shared = env.config.shared_session();
+	let session = {
+		let sessions = env.harness_sessions.borrow();
+		if shared {
+			sessions.shared(name)
+		} else if origin.direct_scope.is_none() || sessions.scope(name, conversation) == origin.direct_scope.as_ref() {
+			sessions.get(name, conversation)
+		} else {
+			None
+		}
+		.map(str::to_owned)
+	};
+	if session.is_none() && setup.is_none() {
+		return Err(Reopened::Gone);
+	}
 	let whose = if shared {
 		Whose::Shared
 	} else {
 		Whose::Conversation { id: conversation, stem }
 	};
 	let agent_stem = whose.record();
-	let session = {
-		let sessions = env.harness_sessions.borrow();
-		if shared {
-			sessions.shared(name)
-		} else {
-			sessions.get(name, conversation)
-		}
-		.map(str::to_owned)
-	};
-	let Some(session) = session else {
-		return Err(Reopened::Gone);
-	};
-	let chosen = env.chosen_in(&session);
+	let chosen = session.as_deref().map_or_else(Default::default, |id| env.chosen_in(id));
 	let failed = |error: Error| Reopened::Failed(error.to_string());
 	let managed_workdir = env.store.workdir(stem).map_err(failed)?;
 	let workdir = env
@@ -100,10 +118,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	let mut invocation = env.harness.invocation(&Turn {
 		prompt: "",
 		system: &system,
-		session: Some(Resume {
-			id: session.clone(),
-			chosen,
-		}),
+		session: session.as_ref().map(|id| Resume { id: id.clone(), chosen }),
 		workdir: &workdir,
 		home: &home,
 		inbox: inbox.as_ref(),
@@ -130,17 +145,23 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		log: &log,
 		chosen: &env.chosen,
 	};
-	// No turn is under way to stop it: the bot's stop closes it as a parked
-	// thread.
 	let (_keep, mut shutdown) = watch::channel(false);
-	let opened = match thread::open(invocation, crate::bot::fault::thread_idle(), &place, &mut shutdown) {
+	let opened = match session {
+		Some(_) => thread::open(invocation, crate::bot::fault::thread_idle(), &place, &mut shutdown),
+		None => thread::open_for_turn(
+			invocation,
+			crate::bot::fault::thread_idle(),
+			&place,
+			&mut shutdown,
+			true,
+		),
+	};
+	let opened = match opened {
 		Ok(Ok(opened)) => opened,
 		Ok(Err(_)) => return Err(Reopened::Failed("the agent did not start".into())),
 		Err(error) => return Err(failed(error)),
 	};
 	let watch = opened.watch();
-	// From here a cancelled reopen lets the process go, and the stem reads
-	// closing until it has.
 	let mut started = Started {
 		process: Unkept::new(&env.threads, agent_stem, conversation.clone(), opened.into_live()),
 		watch,
@@ -148,24 +169,42 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		system,
 	};
 	crate::bot::fault::slow_reopen().await;
-	if shared {
-		match started.process.resumed(&session).await {
-			Ok(()) => {}
-			Err(ResumeFailure::Missing(detail)) => {
-				env.store.log(&format!(
-					"the shared agent session was not found during a setting change: {detail}"
-				));
-				env.clear_missing_shared_session()
-					.map_err(Reopened::SharedSessionNotSaved)?;
-				return Err(Reopened::SharedSessionLost);
+	if let Some(id) = session {
+		if shared || setup.is_some() {
+			match started.process.resumed(&id).await {
+				Ok(()) => {}
+				Err(ResumeFailure::Missing(detail)) if shared => {
+					env.store
+						.log(&format!("the shared agent session was not found: {detail}"));
+					env.clear_missing_shared_session()
+						.map_err(Reopened::SharedSessionNotSaved)?;
+					return Err(Reopened::SharedSessionLost);
+				}
+				Err(ResumeFailure::Missing(detail) | ResumeFailure::Unconfirmed(detail)) => {
+					return Err(Reopened::Failed(detail));
+				}
 			}
-			Err(ResumeFailure::Unconfirmed(detail)) => return Err(Reopened::Failed(detail)),
 		}
-		// Reopening a shared provider can outlive the view whose setting
-		// started it. Rebind existing views without republishing that origin.
-		shown_threads::turn_link::bind_shared_worker(&env.shown_threads, &started.watch);
 	} else {
-		started.shown = shown_threads::show(env, Some(started.watch.clone()), origin.clone(), stem, 0).await;
+		let (id, confirmation) = started.process.opened().await.map_err(Reopened::Failed)?;
+		let scope = origin.direct_scope.as_ref().ok_or(Reopened::Gone)?;
+		let handle = setup.ok_or(Reopened::Gone)?;
+		if !matches!(env.rooms.scoped_base(scope).await, Ok(Some(_))) || env.shown_threads.require_view(handle).is_err()
+		{
+			return Err(Reopened::Gone);
+		}
+		// The opening lease still excludes other turns on this session.
+		let mut sessions = env.harness_sessions.borrow_mut();
+		if shared {
+			sessions
+				.keep_shared(env.store, name, Some(&id))
+				.map_err(Reopened::SharedSessionNotSaved)?;
+		} else {
+			sessions
+				.remember_scoped(env.store, name, conversation, &id, Some(scope))
+				.map_err(failed)?;
+		}
+		let _ = confirmation.send(());
 	}
 	Ok(started)
 }

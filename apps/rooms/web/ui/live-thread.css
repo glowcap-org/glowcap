@@ -67,6 +67,14 @@
 	text-overflow: ellipsis;
 	color: var(--ink-soft);
 }
+.live-chip[data-setup] {
+	border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+	background: color-mix(in srgb, var(--accent) 10%, var(--paper-raised));
+}
+.live-chip[data-setup] .live-chip-mark,
+.live-chip[data-setup] .live-chip-said {
+	color: var(--accent-ink);
+}
 .live-chip-figure {
 	flex: none;
 	color: var(--ink-soft);
@@ -82,6 +90,16 @@
 /* The chip's mark takes the chip's colour for how the work stands. */
 .live-chip .live-progress-mark {
 	color: inherit;
+}
+.live-session-setup {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--gap-tight) var(--gap-row);
+}
+.live-session-setup > p {
+	flex: 1 1 15rem;
+	margin: 0;
 }
 .live-chip[data-progress="working"] .live-chip-mark {
 	color: var(--accent);
@@ -319,11 +337,11 @@
 	background: var(--accent);
 }
 /* Pills stand apart by their own edges, so the dots between words go. */
-.live-thread-settings:has(.live-setting) {
+.live-thread-settings:has(.live-setting, .live-session-setup) {
 	gap: var(--gap-line) var(--gap-tight);
 	align-items: center;
 }
-.live-thread-settings:has(.live-setting) > ::after {
+.live-thread-settings:has(.live-setting, .live-session-setup) > ::after {
 	content: none;
 }
 /* The harness and settings read as words, not as a command. */

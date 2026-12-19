@@ -12,6 +12,12 @@ export const liveSettingOn = (name: string) => `${name} on`;
 export const liveSettingOff = (name: string) => `${name} off`;
 export const liveSettingChange = "Agent setting";
 export const liveSharedSettings = "This bot shares memory and settings across chats. It may mention DMs in a room.";
+export const liveSessionSetup = "Set up session";
+export const liveSessionPrepare = "Prepare session";
+export const liveSessionPrepareNotice = "Check the model and settings without sending your draft.";
+export const liveSessionUnconfirmed = "The bot hasn’t confirmed setup. Your draft is still here. Try again.";
+export const liveSessionPreparing = "Preparing session";
+export const liveSessionSettingsUnavailable = "The agent hasn’t reported any settings.";
 export const liveSettingUnconfirmed =
 	"The bot hasn’t confirmed this change. Check the current setting before trying again.";
 export const liveThreadReset = (inRoom: boolean) =>

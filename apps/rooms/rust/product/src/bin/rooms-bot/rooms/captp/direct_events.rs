@@ -87,3 +87,19 @@ pub(super) async fn opening(live: &Live, scope: &Scope, events: &[Cursor]) -> Re
 		},
 	)
 }
+
+pub(super) fn own_line(raw: &attached::Batch) -> bool {
+	raw.events.iter().any(|event| {
+		event.conversation.kind == attached::Kind::Direct
+			&& matches!(&event.notice, attached::Notice::Line(line) if line.operation.is_some() && line.from.is_some())
+	})
+}
+
+/// A reciprocal DM can become ready without a line. Wake the existing
+/// workspace inspection, which validates the actual installed route.
+pub(super) fn routes_changed(raw: &attached::Batch) -> bool {
+	raw.events.iter().any(|event| {
+		event.conversation.kind == attached::Kind::Direct
+			&& matches!(&event.notice, attached::Notice::Other(kind) if kind == "ready" || kind == "closed")
+	})
+}

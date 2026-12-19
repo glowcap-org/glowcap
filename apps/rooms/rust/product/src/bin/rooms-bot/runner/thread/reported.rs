@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 /// What the harness last reported of its thread.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reported {
+	offer: bool,
 	settings: Option<Vec<Setting>>,
 	commands: Option<Vec<Offered>>,
 	pub(super) context: Option<Context>,
@@ -48,7 +49,10 @@ impl Reported {
 	/// holds. A replacement worker can report an empty list explicitly.
 	pub fn changes(&self, shown: &Shown) -> Vec<Change> {
 		let mut changes = Vec::new();
-		if let Some(settings) = &self.settings
+		// An empty list also confirms that a prepared agent offers no settings.
+		if shown.setup() && !self.offer {
+			changes.push(Change::Settings(self.settings.clone().unwrap_or_default()));
+		} else if let Some(settings) = &self.settings
 			&& settings.as_slice() != shown.settings()
 		{
 			changes.push(Change::Settings(settings.clone()));
@@ -186,16 +190,28 @@ impl Watch {
 	pub(crate) fn reporting_for_test(change: Change) -> (Self, watch::Sender<Reported>) {
 		let mut initial = Reported::default();
 		initial.take(change);
-		Self::test_watch(initial)
+		Self::channel(initial)
 	}
 
 	#[cfg(all(test, feature = "test-support"))]
 	pub(crate) fn closed_for_test() -> Self {
-		Self::test_watch(Reported::default()).0
+		Self::channel(Reported::default()).0
 	}
 
-	#[cfg(all(test, feature = "test-support"))]
-	fn test_watch(initial: Reported) -> (Self, watch::Sender<Reported>) {
+	/// A published invitation has no process to hold or settings to report.
+	pub fn offer() -> Self {
+		Self::channel(Reported {
+			offer: true,
+			..Reported::default()
+		})
+		.0
+	}
+
+	pub fn is_offer(&self) -> bool {
+		self.reported.borrow().offer
+	}
+
+	fn channel(initial: Reported) -> (Self, watch::Sender<Reported>) {
 		let (report, reported) = watch::channel(initial);
 		let (commands, _) = mpsc::unbounded_channel();
 		(

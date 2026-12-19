@@ -2,8 +2,8 @@
 //! Coordinates can check an already held authority. They cannot recreate it.
 use rooms_application::{
 	content::session::{
-		custody::{DirectInbox, FieldKey},
-		workspace::Conversation,
+		custody::{DirectAccess, DirectInbox, FieldKey},
+		workspace::{Conversation, Direct, Directory, FIRST_RECIPROCAL, reciprocal_key},
 	},
 	fields::lower_hex,
 };
@@ -88,6 +88,31 @@ impl Scope {
 		Self::direct_or_room(grant, conversation, view, false)
 	}
 
+	/// Every installed direct route held by this grant, built in one pass over
+	/// conversations and an index of the snapshot's directories.
+	pub fn held_directs(grant: &str, view: &Snapshot) -> Vec<Self> {
+		let directories: std::collections::BTreeMap<_, _> = view
+			.intent
+			.directories
+			.as_slice()
+			.iter()
+			.filter_map(|row| Some((row.id.text().as_str()?.to_owned(), row)))
+			.collect();
+		view.intent
+			.conversations
+			.as_slice()
+			.iter()
+			.filter_map(|conversation| {
+				let Conversation::Direct(dm) = conversation else {
+					return None;
+				};
+				dm.inbox?;
+				let directory = directories.get(dm.directory.text().as_str()?)?;
+				Self::from_direct(grant, dm, directory, false)
+			})
+			.collect()
+	}
+
 	/// An uninstalled first return route identifies a pending receiver. This
 	/// comparison never authorizes a send. Only held() observes real custody.
 	pub fn opening(grant: &str, conversation: &str, view: &Snapshot) -> Option<Self> {
@@ -95,19 +120,29 @@ impl Scope {
 	}
 
 	fn direct_or_room(grant: &str, conversation: &str, view: &Snapshot, opening: bool) -> Option<Self> {
-		use rooms_application::content::session::workspace::{FIRST_RECIPROCAL, reciprocal_key};
 		let row = view
 			.intent
 			.conversations
 			.as_slice()
 			.iter()
 			.find(|row| row.id().text().as_str() == Some(conversation))?;
-		let (kind, directory, target, direct_inbox) = match row {
-			Conversation::Room(_) if opening => return None,
-			Conversation::Room(room) => (
-				super::Kind::Room,
-				&room.directory,
-				json!([
+		let directory_id = match row {
+			Conversation::Room(room) => &room.directory,
+			Conversation::Direct(dm) => &dm.directory,
+		};
+		let directory = view
+			.intent
+			.directories
+			.as_slice()
+			.iter()
+			.find(|candidate| &candidate.id == directory_id)?;
+		match row {
+			Conversation::Direct(dm) => Self::from_direct(grant, dm, directory, opening),
+			Conversation::Room(room) => {
+				if opening {
+					return None;
+				}
+				let target = json!([
 					"room",
 					room.source,
 					room.inbox,
@@ -116,41 +151,55 @@ impl Scope {
 					room.public_entry,
 					room.publication,
 					room.seat?
-				]),
-				None,
-			),
-			Conversation::Direct(dm) => {
-				let inbox = dm.inbox;
-				let key = if opening {
-					if dm.closed || dm.introduction.is_none() || dm.access.is_some() {
-						return None;
-					}
-					reciprocal_key(inbox?, FIRST_RECIPROCAL)
-				} else {
-					dm.installed_access()?
-				};
-				(
-					super::Kind::Direct,
-					&dm.directory,
-					json!(["direct", dm.peer, dm.source, dm.introduction, key]),
-					inbox,
-				)
+				]);
+				Some(Self::new(
+					grant,
+					super::Kind::Room,
+					conversation,
+					directory,
+					target,
+					None,
+				))
 			}
+		}
+	}
+
+	fn from_direct(grant: &str, dm: &Direct, directory: &Directory, opening: bool) -> Option<Self> {
+		let key: FieldKey<DirectAccess> = if opening {
+			if dm.closed || dm.introduction.is_none() || dm.access.is_some() {
+				return None;
+			}
+			reciprocal_key(dm.inbox?, FIRST_RECIPROCAL)
+		} else {
+			dm.installed_access()?
 		};
-		let directory = view
-			.intent
-			.directories
-			.as_slice()
-			.iter()
-			.find(|row| &row.id == directory)?;
+		let target = json!(["direct", dm.peer, dm.source, dm.introduction, key]);
+		Some(Self::new(
+			grant,
+			super::Kind::Direct,
+			dm.id.text().as_str()?,
+			directory,
+			target,
+			dm.inbox,
+		))
+	}
+
+	fn new(
+		grant: &str,
+		kind: super::Kind,
+		conversation: &str,
+		directory: &Directory,
+		target: serde_json::Value,
+		direct_inbox: Option<FieldKey<DirectInbox>>,
+	) -> Self {
 		let target = json!([directory.id, directory.access, directory.source, target]);
-		Some(Self {
+		Self {
 			kind,
 			grant: grant.into(),
 			conversation: conversation.into(),
 			target: lower_hex(&Sha256::digest(target.to_string().as_bytes())),
 			direct_inbox,
-		})
+		}
 	}
 }
 

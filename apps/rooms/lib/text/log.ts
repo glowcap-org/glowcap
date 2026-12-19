@@ -58,9 +58,11 @@ export function logActLine(
 	from: string,
 	verb: "stop" | "answer" | "set",
 	setting: { name: string; value: string } | null = null,
+	prepare = false,
 ): string {
 	if (verb === "stop") return `${from} asked to stop the turn`;
 	if (verb === "answer") return `${from} posted an answer`;
+	if (prepare) return `${from} requested session setup`;
 	return setting == null
 		? `${from} asked to change a setting`
 		: `${from} asked to set ${setting.name} to ${setting.value}`;

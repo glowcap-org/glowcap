@@ -142,13 +142,22 @@ const SessionChip = memo(function SessionChip(
 				: sessionWanted(publicTurn, null).turn;
 			select(opener, {
 				kind: "turn",
+				id,
 				whole,
 				poster,
 				thread: word,
 				turn: answering == null ? null : answeringTurn,
 			});
 		} else {
-			select(opener, { kind: "session", whole: openingSession, poster, thread: word, turn: null });
+			select(opener, {
+				kind: "session",
+				id,
+				whole: openingSession,
+				poster,
+				thread: word,
+				turn: null,
+				setup: showing?.thread?.setup === true,
+			});
 		}
 	}, [
 		select,
@@ -161,22 +170,29 @@ const SessionChip = memo(function SessionChip(
 		room,
 		link,
 		poster,
+		id,
 		word,
+		showing?.thread?.setup,
 	]);
 	const context = showing?.thread?.context ?? null;
 	const live = showing != null;
 	const lost = session.thread?.status === "lost";
 	const stale = showing?.stale === true;
-	const standing = useMemo(() => live ? { progress, stale, said, asks, context, waitsOn } : lost ? LOST : null, [
-		live,
-		lost,
-		stale,
-		progress,
-		said,
-		asks,
-		context,
-		waitsOn,
-	]);
+	const setup = showing?.thread?.setup === true;
+	const standing = useMemo(
+		() => live ? { progress, stale, said, asks, context, waitsOn, setup } : lost ? LOST : null,
+		[
+			live,
+			lost,
+			stale,
+			progress,
+			said,
+			asks,
+			context,
+			waitsOn,
+			setup,
+		],
+	);
 	useEffect(() => report(id, standing == null ? null : { link, standing, open: onOpen }), [
 		report,
 		id,
@@ -195,8 +211,10 @@ const SessionChip = memo(function SessionChip(
 
 interface SelectedRecord {
 	kind: "session" | "turn";
+	id: string;
 	whole: Wanted;
 	poster: string;
+	setup?: boolean;
 	thread?: string | null;
 	turn: TurnPlace | null;
 }
@@ -293,6 +311,12 @@ export function SessionChips(
 		}
 		return sources;
 	}, [rows, standing]);
+	useLayoutEffect(() => {
+		if (selected?.setup === true && links.get(selected.id)?.link !== selected.whole.link) {
+			setRecordOpen(false);
+			setSelected(null);
+		}
+	}, [links, selected]);
 	const posters = useMemo(() => [...links.keys()], [links]);
 	// The sessions the reader picked from the menu, newest first, and the one
 	// to open as soon as it is reached.

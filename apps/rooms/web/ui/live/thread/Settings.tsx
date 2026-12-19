@@ -13,17 +13,24 @@ import { useId, useLayoutEffect, useState } from "react";
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
 import {
+	liveSessionPrepare,
+	liveSessionPrepareNotice,
+	liveSessionPreparing,
+	liveSessionSettingsUnavailable,
+	liveSessionUnconfirmed,
 	liveSettingChange,
 	liveSettingNamed,
 	liveSettingOff,
 	liveSettingOn,
 	liveSharedSettings,
 } from "../../../../lib/text/live_opened.ts";
+import { Button } from "../../Button.tsx";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../../Menu.tsx";
 import { ControlProgress, useProgress } from "../../presentation.ts";
 import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveDrawn } from "../kind.ts";
+import { useLivePlace } from "../place.ts";
 
 /** A setting as a person reads it: the name of the value it holds, or its
  * own name with on or off. */
@@ -45,10 +52,14 @@ export function holdsSetting(settings: readonly ThreadSetting[], body: string): 
 	return held != null && ("toggle" in held ? held.toggle : held.choice.current) === value;
 }
 
+/** The explicit setup act carries no prompt and cannot start an agent turn. */
+export const PREPARE = JSON.stringify({ prepare: true });
+
 /** The harness, then the session's settings, in one row. A chosen value
  * is named by its setting for a screen reader and for a pointer over it, and
  * a toggle's words already hold its name. */
 export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
+	const place = useLivePlace();
 	// The operator's copy holds the session's own control. Every other member
 	// in the conversation changes a setting by a set act the thread reads.
 	const control = useControl(readOnly ? null : call, value.control, THREAD_SET_VERB);
@@ -57,6 +68,13 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 		!readOnly && value.status === "open" && control == null,
 		undefined,
 		(body) => holdsSetting(value.settings, body),
+	);
+	const prepare = useAct(
+		"set",
+		!readOnly && value.setup === true && place?.room === null,
+		undefined,
+		() => value.setup !== true,
+		{ ms: 22_000, message: liveSessionUnconfirmed },
 	);
 	const press = control ?? act;
 	const hasControl = press != null;
@@ -74,7 +92,29 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 		<>
 			<div className="live-meta live-thread-settings">
 				<span>{value.harness}</span>
-				{value.settings.map((setting) => (
+				{value.setup === true
+					? (
+						<div className="live-session-setup">
+							<p>{liveSessionPrepareNotice}</p>
+							{!readOnly && (
+								<Button
+									variant="quiet"
+									aria-describedby={shared ? scopeId : undefined}
+									disabled={prepare == null}
+									busy={prepare?.busy}
+									busyLabel={liveSessionPreparing}
+									onClick={() => void prepare?.run(PREPARE)}
+								>
+									{liveSessionPrepare}
+								</Button>
+							)}
+							<ControlRefused press={prepare} />
+						</div>
+					)
+					: open && value.settings.length === 0
+					? <span className="guidance">{liveSessionSettingsUnavailable}</span>
+					: null}
+				{value.setup !== true && value.settings.map((setting) => (
 					<Setting
 						key={setting.id}
 						setting={setting}

@@ -29,6 +29,8 @@ pub(super) struct Turn {
 }
 
 pub(super) enum Job {
+	Offer(View),
+	RetryDirect(Handle),
 	Open(View, Option<Box<super::One>>),
 	List(Handle, Turn),
 	Reseat(Handle, ConversationId),
@@ -44,6 +46,7 @@ pub(super) struct View {
 
 #[derive(Default)]
 pub(super) struct Shared {
+	offers: VecDeque<View>,
 	watch: Option<Watch>,
 	waiting: VecDeque<View>,
 	active: BTreeMap<String, Opening>,
@@ -71,6 +74,10 @@ impl Shared {
 		self.active.contains_key(stem) || self.waiting.iter().any(|view| view.stem == stem)
 	}
 
+	pub(super) fn offering(&self, stem: &str) -> bool {
+		self.active.get(stem).is_some_and(|open| !open.retired)
+	}
+
 	pub(super) fn watch_for(&self, stem: &str) -> Option<Watch> {
 		self.active.get(stem).filter(|active| !active.retired)?;
 		self.watch.clone()
@@ -86,6 +93,25 @@ impl Shared {
 	}
 
 	pub(super) fn inspected(&mut self, routes: &PublicationRoutes) -> bool {
+		// Replace the queue on each inspection. Never retain an offer for a
+		// previous inbox or reserve a worker just because a peer opened a DM.
+		self.offers = routes
+			.direct_scopes()
+			.into_iter()
+			.map(|scope| {
+				let conversation = ConversationId::new(scope.conversation());
+				View {
+					stem: crate::bot::store::data_stem(&conversation, Some(&scope)),
+					origin: Origin {
+						conversation,
+						kind: Kind::Direct,
+						direct_scope: Some(scope),
+					},
+					admitted: routes.probe(),
+					turn: None,
+				}
+			})
+			.collect();
 		self.unconfirmed.inspect(routes.probe(), routes.connection())
 	}
 
@@ -94,6 +120,7 @@ impl Shared {
 	}
 
 	pub(super) fn forget(&mut self, stem: &str) {
+		self.offers.retain(|view| view.stem != stem);
 		self.waiting.retain(|view| view.stem != stem);
 		if let Some(active) = self.active.get_mut(stem) {
 			active.retire();
@@ -101,6 +128,7 @@ impl Shared {
 	}
 
 	pub(super) fn reset(&mut self) {
+		self.offers.clear();
 		self.watch = None;
 		self.waiting.clear();
 		// Each in-flight open still owns its place until its writes settle.
@@ -354,6 +382,37 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 		);
 		ready.push(Job::Open(view, archive));
 	}
+	// Keep half of the publication slots available for live turns, even
+	// when a workspace reconnects with many private conversations.
+	while active + ready.len() < MAX_OPEN / 2 {
+		let Some(view) = shared.offers.pop_front() else { break };
+		if shared.busy(&view.stem) {
+			continue;
+		}
+		if let Some(one) = held.iter_mut().find(|one| one.stem == view.stem) {
+			if one.origin == view.origin && one.advertised_link.is_none() && !one.turn_links.sending {
+				one.turn_links.sending = true;
+				ready.push(Job::RetryDirect(one.handle));
+			}
+			continue;
+		}
+		if !matches!(
+			view_budget::space(env, &held, &shared, retiring),
+			view_budget::Space::Free
+		) {
+			continue;
+		}
+		shared.active.insert(
+			view.stem.clone(),
+			Opening {
+				origin: view.origin.clone(),
+				admitted: view.admitted,
+				turn: None,
+				retired: false,
+			},
+		);
+		ready.push(Job::Offer(view));
+	}
 	ready
 }
 
@@ -363,6 +422,11 @@ pub(super) fn retirement_ready(one: &super::One, shared: &Shared) -> bool {
 
 pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 	let shown = match job {
+		Job::Offer(view) => {
+			super::show(env, Some(Watch::offer()), view.origin, &view.stem, view.admitted).await;
+			env.shown_threads.shared.borrow_mut().active.remove(&view.stem);
+			return;
+		}
 		Job::Open(view, archive) => {
 			if let Some(old) = archive
 				&& !retire(env, old.handle, Disposition::Archive(super::Status::Closed), Some(&old)).await
@@ -389,6 +453,10 @@ pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 			}
 			env.shown_threads.shared.borrow_mut().active.remove(&stem);
 			return;
+		}
+		Job::RetryDirect(shown) => {
+			super::publish_direct(env, shown).await;
+			shown
 		}
 		Job::List(shown, turn) => {
 			list(env, shown, turn).await;

@@ -12,6 +12,7 @@ import {
 	liveSessionsMoreName,
 	liveSessionTitle,
 } from "../../../lib/text/live.ts";
+import { liveSessionSetup } from "../../../lib/text/live_opened.ts";
 import {
 	liveSessionAnswerName,
 	liveSessionOpenName,
@@ -35,6 +36,8 @@ export interface SessionStanding {
 	readonly progress: "working" | "waiting" | null;
 	readonly stale?: boolean;
 	readonly lost?: boolean;
+	/** The reader must prepare this direct-message session before asking it. */
+	readonly setup?: boolean;
 	readonly said: string | null;
 	readonly asks: boolean;
 	readonly context: ThreadContext | null;
@@ -62,10 +65,15 @@ export function SessionChipView(
 			progress={progress}
 			asks={asks}
 			dim={standing.stale === true}
+			setup={standing.setup === true}
 			label={sessionSpoken(poster, room, standing, opensRecord)}
 			onOpen={onOpen}
 		>
-			<SessionFace standing={standing} poster={poster} said={mobile || brief ? null : saidShown(standing)}>
+			<SessionFace
+				standing={standing}
+				poster={poster}
+				said={standing.setup ? liveSessionSetup : mobile || brief ? null : saidShown(standing)}
+			>
 				{mobile ? null : figure?.figure ?? null}
 			</SessionFace>
 		</LiveChip>
@@ -86,6 +94,7 @@ function sessionSpoken(poster: string, room: string | null, standing: SessionSta
 	const percent = context == null ? null : contextPercent(context);
 	const parts = [
 		liveSessionTitle(poster, room),
+		...(standing.setup ? [liveSessionSetup] : []),
 		...(progress == null
 			? []
 			: [progress === "waiting" ? standing.waitsOn ?? liveProgressWords.waiting : liveProgressWords[progress]]),
@@ -133,7 +142,7 @@ export interface SessionReport {
 
 export function sameStanding(a: SessionStanding, b: SessionStanding): boolean {
 	return a.progress === b.progress && a.said === b.said && a.asks === b.asks && a.waitsOn === b.waitsOn &&
-		a.stale === b.stale && a.lost === b.lost &&
+		a.stale === b.stale && a.lost === b.lost && a.setup === b.setup &&
 		a.context?.used === b.context?.used && a.context?.size === b.context?.size;
 }
 

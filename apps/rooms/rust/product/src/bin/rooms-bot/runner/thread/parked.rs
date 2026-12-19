@@ -279,6 +279,32 @@ impl<'a> Unkept<'a> {
 		))
 	}
 
+	/// The provider confirmed the session it created while opening this
+	/// process. Fresh sessions use the same ordered handshake as shared turns:
+	/// the provider waits for this receipt before it can observe later work.
+	pub async fn opened(&mut self) -> Result<(String, tokio::sync::oneshot::Sender<()>), String> {
+		let Some(live) = self.live.as_mut() else {
+			return Err("the prepared agent was released".into());
+		};
+		while let Some(event) = live.events.recv().await {
+			match event {
+				Event::SessionOpened(id, receipt) => {
+					return Ok((id, receipt));
+				}
+				Event::Signals(signals, _) => {
+					if let Some(Signal::Failure(kind, detail)) =
+						signals.into_iter().find(|signal| matches!(signal, Signal::Failure(..)))
+					{
+						return Err(kind.logged(&detail));
+					}
+				}
+				Event::Ended(_) => break,
+				_ => {}
+			}
+		}
+		Err("the agent ended before confirming its new session".into())
+	}
+
 	/// Keep the process for the stem's next turn, as [`Threads::put`] does,
 	/// with the system prompt its session opened with.
 	pub fn park(mut self, system: String, shown: Option<Handle>) {
@@ -319,6 +345,7 @@ pub async fn vacated(threads: &RefCell<Threads>, stem: &str) {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::bot::runner::thread::{Command, Live, events::Publisher};
 	use std::time::Duration;
 
 	#[tokio::test]
@@ -337,5 +364,33 @@ mod tests {
 		tokio::time::timeout(Duration::from_secs(1), vacated(&threads, "s"))
 			.await
 			.expect("a vacant stem is not waited on");
+	}
+
+	#[tokio::test]
+	async fn a_prepared_session_acknowledges_the_provider_handshake() {
+		let threads = RefCell::new(Threads::default());
+		let (publisher, events) = Publisher::channel();
+		let (commands, _command_rx) = tokio::sync::mpsc::unbounded_channel::<Command>();
+		let (_reported, reported_rx) = watch::channel(crate::bot::runner::thread::Reported::default());
+		let (_ended_tx, ended) = watch::channel(());
+		let live = Live {
+			commands,
+			events,
+			reported: reported_rx,
+			task: tokio::spawn(async {}),
+			ended,
+		};
+		let mut process = Unkept::new(&threads, "s", ConversationId::new("dm"), live);
+		let (receipt, confirmed) = tokio::sync::oneshot::channel();
+		publisher
+			.tell(Event::SessionOpened("provider-session".into(), receipt))
+			.await;
+		let (session, receipt) = process.opened().await.expect("new session");
+		assert_eq!(session, "provider-session");
+		receipt.send(()).expect("provider is waiting for persistence");
+		tokio::time::timeout(Duration::from_secs(1), confirmed)
+			.await
+			.expect("preparation releases the provider after recording the session")
+			.expect("the handshake receipt is sent");
 	}
 }
