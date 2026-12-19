@@ -25,6 +25,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
+import { useVisualViewport } from "./viewport.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { RailToggle } from "./RailToggle.tsx";
 import { MenuScope } from "../Menu.tsx";
@@ -109,34 +110,7 @@ function DocumentTitle({ where }: { where: string }) {
 }
 
 export function App() {
-	// Safari pans and shrinks the visible area for the keyboard while leaving
-	// the layout viewport intact. Ignore temporary zoom while measuring.
-	useLayoutEffect(() => {
-		const view = window.visualViewport;
-		if (!view) return;
-		const style = document.documentElement.style;
-		let frame = 0;
-		const fit = () => {
-			frame = 0;
-			if (view.scale !== 1 || view.height <= 0) return;
-			style.setProperty("--view-height", view.height + "px");
-			style.setProperty("--view-top", Math.max(0, view.offsetTop) + "px");
-		};
-		const schedule = () => {
-			frame ||= requestAnimationFrame(fit);
-		};
-		fit();
-		view.addEventListener("resize", schedule);
-		view.addEventListener("scroll", schedule);
-		return () => {
-			view.removeEventListener("resize", schedule);
-			view.removeEventListener("scroll", schedule);
-			cancelAnimationFrame(frame);
-			style.removeProperty("--view-height");
-			style.removeProperty("--view-top");
-		};
-	}, []);
-
+	useVisualViewport();
 	// Drafts, last-sent recall, typing flags, room rosters, and the conversation
 	// map subscribe where they are drawn. Including them here rebuilds Settings
 	// and overlays for a peer's keystroke, a join, or a line in another room.

@@ -1,6 +1,6 @@
 //! Standing thread publications use the same current attachment and exact room
 //! seat as the bot's ordinary conversation calls.
-use super::{Ask, Attached, Base, ConversationId, HOSTING_ENDED, Handle, RoomWatch, RoomsError, RoomsErrorKind, names};
+use super::{Ask, Attached, Base, ConversationId, HOSTING_ENDED, Handle, RoomWatch, RoomsError, RoomsErrorKind};
 use crate::bot::rooms::PublicationRoutes;
 use rooms_application::{
 	content::session::{
@@ -100,7 +100,9 @@ pub(super) async fn undeclared_room(attached: &Attached) -> Result<Option<(Conve
 		Ok(snapshot) => snapshot,
 		Err(cause) => return Err(attached.failed(&live, cause, Ask::Read).await),
 	};
-	let room = names::undeclared_room_name(snapshot.intent.conversations.as_slice(), &attached.model)
+	let room = attached
+		.declaration
+		.pending(&snapshot)
 		.map(|room| (ConversationId::new(room), Base(snapshot.revision)));
 	if let Some(probe) = probe
 		&& attached

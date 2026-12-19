@@ -67,13 +67,3 @@ impl Names {
 		self.own.get(room).is_some_and(|nick| same_nick(nick, from))
 	}
 }
-
-pub(super) fn undeclared_room_name<'a>(
-	conversations: &'a [Conversation],
-	model: &rooms_application::room::profile::PublicModel,
-) -> Option<&'a str> {
-	conversations.iter().find_map(|row| match row {
-		Conversation::Room(room) if room.profile.needs_declaration(model) => room.id.text().as_str(),
-		_ => None,
-	})
-}

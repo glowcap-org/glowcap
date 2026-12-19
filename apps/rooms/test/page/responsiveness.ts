@@ -69,7 +69,11 @@ async function watch(page: Page, who: string): Promise<void> {
 
 async function proveMobileComposer(page: Page): Promise<void> {
 	await page.locator("#line").blur();
-	await page.setViewportSize({ width: 390, height: 844 });
+	const resize = async (height: number) => {
+		await page.setViewportSize({ width: 390, height });
+		await page.waitForFunction(() => document.querySelector(".app")!.clientHeight === innerHeight);
+	};
+	await resize(844);
 	const composer = page.locator(".log-scroll + .scroll-foot > .composer");
 	const measure = () =>
 		composer.evaluate((band) => ({
@@ -77,21 +81,25 @@ async function proveMobileComposer(page: Page): Promise<void> {
 			viewport: globalThis.innerHeight,
 			scroll: document.querySelector(".log-scroll")!.scrollTop,
 		}));
-	await page.evaluate(() => {
-		const scroll = document.querySelector(".log-scroll")!;
-		scroll.scrollTop = scroll.scrollHeight;
-	});
+	const scrollLog = (end: boolean) =>
+		page.locator(".log-scroll").evaluate(async (log, end) => {
+			log.scrollTop = end ? log.scrollHeight : 0;
+			// Scroll events are delivered before animation frames.
+			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+		}, end);
+	await scrollLog(true);
 	const latest = await measure();
 	if (latest.scroll < 100) fail("mobile composer proof needs overflowing history");
-	await page.evaluate(() => {
-		document.querySelector(".log-scroll")!.scrollTop = 0;
-	});
-	const earlier = await measure();
-	// A shorter viewport exercises the layout resize that browsers with
-	// interactive-widget=resizes-content deliver when a keyboard opens.
-	await page.setViewportSize({ width: 390, height: 480 });
-	await page.waitForFunction(() => document.querySelector(".app")!.clientHeight === innerHeight);
+	const atEnd = () => {
+		const log = document.querySelector(".log-scroll")!;
+		return log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+	};
+	await page.waitForFunction(atEnd);
+	await resize(480);
+	await page.waitForFunction(atEnd);
 	const resized = await measure();
+	await scrollLog(false);
+	const earlier = await measure();
 	// Safari can pan the visual viewport without resizing the layout viewport.
 	await page.locator("#line").focus();
 	await page.evaluate(() => {
@@ -120,7 +128,9 @@ async function proveMobileComposer(page: Page): Promise<void> {
 			fail(`the mobile composer left the lower edge: ${JSON.stringify(result)}`);
 		}
 	}
-	if (earlier.scroll !== 0 || resized.scroll !== 0) fail("docking the composer scrolled away from earlier messages");
+	if (earlier.scroll !== 0 || (await measure()).scroll !== 0) {
+		fail("docking the composer scrolled away from earlier messages");
+	}
 }
 
 export async function run(browser: Browser, port: number, transport: "TCP" | "iroh" = "TCP"): Promise<void> {
