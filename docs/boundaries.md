@@ -143,6 +143,10 @@ recognized-failure syntax remain unsupported
 
 ### Managed access
 
+- **Snapshot freshness is bounded.** A [current view](loam/access-observation.md#following-a-snapshot)
+  confirms a read at its cursor. An unseen commit or a silent disconnection may follow that check.
+  Recheck authority and revision when acting. A reader can keep data it already received.
+
 - **The standalone in-memory graph and grant ledger reserve capacity up front.**
   They have no restore path and require fresh identities when recreated.
   [Record-backed owners](loam/access.md#durable-owner-operations) support persistence

@@ -125,19 +125,29 @@ export function linkedWorkspace(
 	const state = { freed: 0, retired: 0, observations: 0, readers: 0, observationFreed: 0, readerFreed: 0 };
 	const reads: string[] = [];
 	const script: { reply(cursor: string): unknown }[] = [];
+	let receive: PromiseWithResolvers<ObservationView> | null = null;
 	let answerPoll = (): Promise<ObservationView> => Promise.resolve(update);
 	const observation = {
+		confirmed: async () => {
+			const view = await observation.poll();
+			return { ...view, snapshot: await workspace.snapshot() };
+		},
 		poll: () => {
 			log.push(`${name}:poll`);
 			return answerPoll();
 		},
 		receive: () => {
 			log.push(`${name}:receive`);
-			return park<ObservationView>();
+			if (broken != null) return Promise.reject(broken);
+			if (receive != null) throw new Error("a workspace receive is already pending");
+			receive = Promise.withResolvers<ObservationView>();
+			return receive.promise;
 		},
 		cancel: () => {
 			log.push(`${name}:cancel`);
 			// Cancelling ends the read parked on the observation, as it does for a real one.
+			receive?.reject(new Error("observation cancelled"));
+			receive = null;
 			for (const reject of [...waiting]) reject(new Error("observation cancelled"));
 			waiting.clear();
 			return Promise.resolve();
@@ -194,6 +204,11 @@ export function linkedWorkspace(
 		script,
 		/** A call that parks on the link and fails when it breaks. */
 		park,
+		changed() {
+			if (!receive) throw new Error("no pending workspace receive");
+			receive.resolve(update);
+			receive = null;
+		},
 		/** Answer every later poll, a probe's among them, with `answer`. */
 		polling(answer: () => Promise<ObservationView>) {
 			answerPoll = answer;
@@ -204,6 +219,8 @@ export function linkedWorkspace(
 		/** Break the link: every call parked on it rejects as a closed connection does. */
 		lose(error: Error = closed()) {
 			broken = error;
+			receive?.reject(error);
+			receive = null;
 			for (const reject of [...waiting]) reject(error);
 			waiting.clear();
 		},

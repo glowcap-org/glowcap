@@ -13,7 +13,7 @@ import {
 	relinking,
 	request,
 } from "../support/managed_link.ts";
-import { settle, until } from "../support/wait.ts";
+import { settle, until, within } from "../support/wait.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { ManagedOperation, ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";
 import { RELEASE_ASK_MS } from "../../web/ui/session/managed/release.ts";
@@ -243,37 +243,33 @@ for (
 		const clock = new FakeClock();
 		const sent: string[][] = [];
 		const receipt = Promise.withResolvers<void>();
-		const session = viewer(
-			{
-				snapshot: () => Promise.resolve(current),
-				directoryReader: () =>
-					Promise.resolve({
-						memberRegistration: () => Promise.resolve("peer-registration"),
-						free() {},
-					}),
-				prepareCommand: (id: string, revision: string, name: string, args: string[]) =>
-					Promise.resolve({
-						originalIntent: () => [id, Number(revision), name, args],
-						submit: () => {
-							sent.push([name, ...args]);
-							return Promise.resolve({ status: "committed" });
-						},
-						status: () => Promise.resolve("committed"),
-						result: async () => {
-							if (change === "rotated after sending") await receipt.promise;
-							return null;
-						},
-						adopted: () => Promise.resolve(true),
-						release: () => Promise.resolve("released"),
-						free() {},
-					}),
-			},
-			undefined,
-			undefined,
-			true,
-			clock,
-		);
+		const link = linkedWorkspace("invite", [], {
+			snapshot: () => Promise.resolve(structuredClone(current)),
+			directoryReader: () =>
+				Promise.resolve({
+					memberRegistration: () => Promise.resolve("peer-registration"),
+					free() {},
+				}),
+			prepareCommand: (id: string, revision: string, name: string, args: string[]) =>
+				Promise.resolve({
+					originalIntent: () => [id, Number(revision), name, args],
+					submit: () => {
+						sent.push([name, ...args]);
+						return Promise.resolve({ status: "committed" });
+					},
+					status: () => Promise.resolve("committed"),
+					result: async () => {
+						if (change === "rotated after sending") await receipt.promise;
+						return null;
+					},
+					adopted: () => Promise.resolve(true),
+					release: () => Promise.resolve("released"),
+					free() {},
+				}),
+		});
+		const session = viewer(link.workspace, undefined, undefined, true, clock);
 		try {
+			await session.start();
 			const invites = Promise.allSettled([
 				session.actions.invite(room, "Bob"),
 				session.actions.invite(room, "Bob"),
@@ -292,9 +288,14 @@ for (
 			if (change === "other inbox") line.inbox = "replacement-inbox";
 			if (change === "closed") line.closed = true;
 			if (change === "expired") clock.advance(30_000);
-			else await session.readNow();
+			else {
+				await session.readNow();
+				assertEquals(session.freshness, "stale");
+				assertEquals(sent, []);
+				link.changed();
+			}
 			if (change === "rotated after sending") {
-				await until(() => sent.length === 1, "the invitation on the original route");
+				await until(() => sent.length === 1, "the invitation on the original route", 1_000);
 				current = structuredClone(current);
 				current.revision = "3";
 				direct(current).access = "replacement-route";
@@ -302,13 +303,13 @@ for (
 				const later = Promise.allSettled([session.actions.invite(room, "Bob")]);
 				await settle();
 				receipt.resolve();
-				const [result] = await later;
+				const [result] = await within(later, "the replacement route to settle");
 				assert(
 					result.status === "rejected" && LocalRefusal.is(result.reason, "invite-selection-changed"),
 					"the replacement cannot claim the original invitation",
 				);
 			}
-			const outcomes = await invites;
+			const outcomes = await within(invites, "both invitations to settle", 1_000);
 			const offered = change === "ready" || change === "rotated after sending";
 			assertEquals(sent, offered ? [["offerRoom", room.id, line.id]] : []);
 			for (const result of outcomes) {

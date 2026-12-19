@@ -19,7 +19,7 @@ import { CALL_BOUND_MS } from "../../lib/limits.ts";
 const { told } = await import("../../web/ui/panes/SessionLinkNotice.tsx");
 
 /** A link whose dials answer from the test. */
-function bare() {
+function bare(changed: () => void = () => {}) {
 	const clock = new FakeClock();
 	/** Each dial, which `resolve` answers by putting its link in place. */
 	const dials: { resolve: () => void }[] = [];
@@ -37,7 +37,7 @@ function bare() {
 				rejections.push(reject);
 			}),
 		probe: () => probe(),
-		changed: () => {},
+		changed,
 	}, clock);
 	return {
 		clock,
@@ -327,6 +327,21 @@ Deno.test("a device with no network waits for one, and says so", async () => {
 	assertEquals(dials.length, 1);
 	fail(0, closed());
 	await settle();
+});
+
+Deno.test("an early browser timer cannot skip the offline notice", () => {
+	const notices: string[] = [];
+	const { link, clock } = bare(() => {
+		if (link.notice != null) notices.push(link.notice);
+	});
+	const after = clock.after.bind(clock);
+	clock.after = (ms, run) => after(ms === NOTICE_AFTER_MS ? ms - 0.25 : ms, run);
+	link.connectivity(false);
+	link.lost(closed(), link);
+	clock.advance(NOTICE_AFTER_MS - 0.25);
+	assertEquals(notices, []);
+	clock.advance(1);
+	assertEquals(notices, ["offline"]);
 });
 
 Deno.test("the notice names the wait only after it has lasted", async () => {

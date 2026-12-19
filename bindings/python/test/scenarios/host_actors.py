@@ -16,7 +16,7 @@ import asyncio
 import gc
 import threading
 
-from glowcap import GlowcapError, Host, Locator, PartnerAbort, Ref, Symbol, VowBroken, tcp
+from glowcap import GlowcapError, Host, Locator, ObservationState, Observer, PartnerAbort, Ref, Symbol, VowBroken, tcp
 from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_INVALID_ARGUMENT, TRANSPORT_TCP
 
 from scenarios.runtime import run_managed, tcp_connect
@@ -340,3 +340,24 @@ def run() -> None:
     print(
         "python test OK: breaking far promises failed the waiting send and kept the session, and a close left its partner abort"
     )
+
+
+def observer() -> None:
+    view = Observer()
+    ticket = view.begin(7)
+    assert ticket is not None
+    for invalid in (-1, 1 << 64):
+        try:
+            view.begin(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid observation time was admitted")
+    assert view.finish(ticket, available=True, changed=False, resync=False) is ObservationState.CURRENT
+    assert view.state(12, 5) is ObservationState.STALE
+    late = view.begin(13)
+    assert late is not None
+    view.invalidate()
+    assert view.finish(late, available=True, changed=False, resync=False) is ObservationState.STALE
+    view.close()
+    assert view.begin(14) is None

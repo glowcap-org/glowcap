@@ -75,7 +75,7 @@ export interface LinkClock extends AfterClock {
 }
 
 export const realClock: LinkClock = {
-	now: () => Date.now(),
+	now: () => performance.now(),
 	after: realTimers.after,
 	random: () => Math.random(),
 };
@@ -426,8 +426,18 @@ export class ManagedLink {
 		this.#cancelNotice = [];
 		if (!this.#visible) return;
 		for (const threshold of [NOTICE_AFTER_MS, LINK_WAIT_MS]) {
-			const remaining = lostAt + threshold - this.#clock.now();
-			if (remaining > 0) this.#cancelNotice.push(this.#clock.after(remaining, () => this.#ports.changed()));
+			// Browser timers take whole milliseconds. Recheck the monotonic
+			// deadline so an early wake cannot suppress the notice.
+			const due = lostAt + threshold;
+			const remaining = due - this.#clock.now();
+			if (remaining <= 0) continue;
+			const notify = () => {
+				const left = due - this.#clock.now();
+				if (left > 0) cancel = this.#clock.after(Math.ceil(left), notify);
+				else this.#ports.changed();
+			};
+			let cancel = this.#clock.after(Math.ceil(remaining), notify);
+			this.#cancelNotice.push(() => cancel());
 		}
 	}
 	/** Start the quiet bound over for the read that holds it. */

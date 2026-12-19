@@ -69,7 +69,10 @@ export async function managedApplication(binding, tab, reopening) {
 			held.push(registering);
 			const observation = await registering.submit();
 			held.push(observation);
-			const first = await observation.poll();
+			const first = await observation.confirmed();
+			if (first.snapshot?.revision !== snapshot.revision) {
+				throw new Error("workspace confirmation changed the revision");
+			}
 			if (
 				!(first.cursor instanceof Uint8Array) || first.cursor.length !== 56 || first.source.status !== "active"
 			) {
@@ -89,6 +92,10 @@ export async function managedApplication(binding, tab, reopening) {
 			const changed = await receiving;
 			if (!changed.changed || !changed.notices.target) {
 				throw new Error("workspace commit did not wake its held observation");
+			}
+			const verified = await observation.confirmed(changed.cursor);
+			if (verified.snapshot?.intent.standing !== "Loam application") {
+				throw new Error("unconfirmed workspace edit");
 			}
 			await observation.cancel();
 			await observation.cancel();

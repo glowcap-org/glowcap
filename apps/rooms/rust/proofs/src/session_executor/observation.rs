@@ -1,7 +1,9 @@
 //! Durable source observation shares the managed owner on SQLite and IndexedDB.
 use super::*;
+use glowcap::ObservationState as State;
 use glowcap::loam::{AccessStatus, ControlDescription, ObservedDescription, UseDescription};
 use rooms_application::{content::permissions::Permission, fields::Text};
+use rooms_glowcap::client::workspace::Workspace;
 use rooms_glowcap::client::{
 	Client,
 	access::{Control, Issuance, Observation, ObservationRequest},
@@ -75,6 +77,14 @@ pub(super) async fn run() {
 			assert_eq!(active(&first).effective.permissions().collect::<Vec<_>>(), vec![Permission::ObserveWorkspace.key()]);
 			let cursor = *first.view().cursor;
 			assert!(!observation.poll(Some(&cursor)).await.unwrap().view().changed);
+			let budget = 30_000;
+			let source = Workspace::new(client.clone(), issued.access.clone()).snapshots(&registration).await.unwrap();
+			let mut remote = source.follow();
+			assert_eq!(remote.state(budget), State::Waiting);
+			let initial = remote.refresh().await.unwrap().unwrap();
+			let renewed = remote.refresh().await.unwrap().unwrap();
+			assert!(std::rc::Rc::ptr_eq(&initial, &renewed), "a quiet renewal reuses the confirmed value");
+			assert_eq!(remote.state(budget), State::Current);
 			let mut intent = Intent::empty();
 			intent.standing = Text::new("changed while observing".into()).unwrap();
 			let changed = {
@@ -96,6 +106,12 @@ pub(super) async fn run() {
 			};
 			assert!(changed.view().changed && changed.view().notices.target);
 			let cursor = *changed.view().cursor;
+			remote.wait_for_change().await.unwrap();
+			assert_eq!(remote.state(budget), State::Stale);
+			let updated = remote.refresh().await.unwrap().unwrap();
+			assert!(updated.revision > initial.revision);
+			assert_eq!(updated.intent.standing, intent.standing);
+			drop(remote);
 			// Close only local observation custody. Durable registration and its
 			// receipt survive independently of the client and physical attachment.
 			drop((observation, replay));
@@ -121,12 +137,55 @@ pub(super) async fn run() {
 			assert_eq!(names(&client, &restored).await, original_names, "exact durable receiver and cancellation restore through the original receipt");
 			let observation = Observation::new(client.clone(), restored.receiver().clone(), restored.canceller().clone());
 			assert!(!observation.poll(Some(&cursor)).await.unwrap().view().changed);
+			// A second, independently scoped local observer follows the same
+			// object while the remote reader has no attachment.
+			let (access, _) = owner.derive(observe, 1, loam::ControlPowers::default()).await.unwrap();
+			let local = Workspace::local(host.clone(), Platform::default(), access);
+			let request_local = ObservationRequest::new(local.mutation_sequence().await.unwrap()).unwrap();
+			let mut local = local.snapshots(&request_local).await.unwrap().follow();
+			let mut latest = local.refresh().await.unwrap().unwrap();
+			assert_eq!(latest.intent.standing,intent.standing);
+			for line in ["first missed edit", "second missed edit", "last missed edit"] {
+				intent.standing = Text::new(line.into()).unwrap();
+				owner.replace_workspace(&intent).await.unwrap();
+				local.wait_for_change().await.unwrap();
+				latest = local.refresh().await.unwrap().unwrap();
+				assert_eq!(latest.intent.standing, intent.standing);
+			}
+			let source = Workspace::new(client.clone(), issued.access.clone()).snapshots(&registration).await.unwrap();
+			let mut remote = source.follow();
+			assert_eq!(remote.state(budget), State::Waiting);
+			let updated = remote.refresh().await.unwrap().unwrap();
+			assert_eq!(updated.revision, latest.revision);
+			assert_eq!(updated.intent.standing, intent.standing);
+			local.cancel().await.unwrap();
+			assert_eq!(local.state(budget), State::Closed);
 			let control = Control::new(client.clone(), issued.control.clone());
+			// A paused receiver remains useful for learning when access returns.
+			control.pause(management::revision(&control).await).await.unwrap();
+			assert!(remote.refresh().await.is_err());
+			assert_eq!(remote.state(budget), State::Unavailable);
+			{
+				let wake = remote.wait_for_change();
+				tokio::pin!(wake);
+				tokio::select! {
+					biased;
+					_ = &mut wake => panic!("the paused cursor must park"),
+					_ = environment::yield_turn() => {}
+				}
+				control.resume(management::revision(&control).await).await.unwrap();
+				wake.await.unwrap();
+			}
+			assert_eq!(remote.state(budget), State::Stale);
+			let updated = remote.refresh().await.unwrap().unwrap();
+			assert_eq!(updated.intent.standing, intent.standing);
 			let control_request = request(&client, &issued.control).await;
 			let control_observation = Observation::register(client.clone(), &issued.control, &control_request).await.unwrap();
 			let control_state = control_observation.poll(None).await.unwrap();
 			let control_cursor = *control_state.view().cursor;
 			control.pause(management::revision(&control).await).await.unwrap();
+			assert!(remote.refresh().await.is_err());
+			assert_eq!(remote.state(budget), State::Unavailable);
 			let paused = observation.poll(Some(&cursor)).await.unwrap();
 			assert!(paused.view().changed && paused.view().notices.access);
 			assert!(matches!(paused.view().source, ObservedDescription::Use(UseDescription::Paused)));
@@ -143,6 +202,9 @@ pub(super) async fn run() {
 			let narrowed = observation.poll(Some(&paused_cursor)).await.unwrap();
 			assert_eq!(active(&narrowed).effective.permissions().len(), 0);
 			assert!(client.session().send(&issued.access, "snapshot", &[]).await.is_err(), "observation metadata grants no content authority");
+			assert!(remote.refresh().await.is_err());
+			assert_eq!(remote.state(budget), State::Unavailable);
+			drop(remote);
 			let narrowed_cursor = *narrowed.view().cursor;
 			control.revoke(management::revision(&control).await).await.unwrap();
 			let revoked = observation.poll(Some(&narrowed_cursor)).await.unwrap();

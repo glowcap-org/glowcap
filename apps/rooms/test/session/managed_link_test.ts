@@ -15,6 +15,7 @@ import {
 	recovered,
 	relinking,
 	request,
+	update,
 } from "../support/managed_link.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import {
@@ -46,6 +47,51 @@ Deno.test("a broken link is replaced, the old handles are released once, and not
 	// The fake holds one object as both workspace and custody, so close frees it a second time.
 	assertEquals([first.state.freed, first.state.observationFreed], [2, 1], "released exactly once");
 	assertEquals(second.state.observationFreed, 1);
+});
+
+Deno.test("an old link cannot overwrite its replacement even with a higher revision", async () => {
+	const late = deferred<ReturnType<typeof snapshot>>();
+	let opening = true;
+	const first = linkedWorkspace("first", [], {
+		snapshot: () => opening ? Promise.resolve(snapshot()) : late.promise,
+	});
+	const second = linkedWorkspace("second", [], { snapshot: () => Promise.resolve({ ...snapshot(), revision: "2" }) });
+	const { session, relinked } = relinking(first.workspace, second.workspace);
+	await session.start();
+	opening = false;
+	const read = session.readNow();
+	first.lose();
+	await relinked();
+	late.resolve({ ...snapshot(), revision: "99" });
+	const [result] = await Promise.allSettled([read]);
+	assert(result.status === "rejected" && connectionLost(result.reason), "old read ends with its link");
+	assertEquals(session.current?.revision, "2");
+	assertEquals(session.freshness, "current");
+	await session.close();
+	assertEquals(session.freshness, "closed");
+	assertEquals(session.current, null);
+	assertEquals(session.permits("observeWorkspace"), false);
+});
+
+Deno.test("the quiet probe and concurrent readiness checks share one cursor poll", async () => {
+	const { session, clock, first } = await attached([]);
+	const poll = deferred<typeof update>();
+	let polls = 0;
+	first.polling(() => {
+		polls++;
+		return poll.promise;
+	});
+	clock.advance(QUIET_PROBE_MS);
+	assertEquals(polls, 1);
+	await session.readNow();
+	assertEquals(session.freshness, "stale");
+	const ready = () => session.whenReady((view) => view?.revision === "1", "registration-unfinished");
+	const both = Promise.all([ready(), ready()]);
+	poll.resolve({ ...update, changed: false });
+	await within(both, "both readiness checks to share the probe");
+	assertEquals(polls, 1);
+	assertEquals(session.freshness, "current");
+	await session.close();
 });
 
 Deno.test("the page keeps its activity cursor across the link and reads on from it", async () => {

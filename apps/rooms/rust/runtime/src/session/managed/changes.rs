@@ -3,13 +3,12 @@
 use crate::Error;
 type Result<T> = core::result::Result<T, Error>;
 use super::{Membership, State, supervision};
-use glowcap::loam;
 use rooms_glowcap::client::{
 	Deadline, Tasks,
-	access::{Observation, ObservationRequest, ObservationState},
+	access::{Observation, ObservationRequest, PendingReceive},
 	workspace::Workspace,
 };
-use std::{cell::RefCell, future::Future, pin::Pin, rc::Rc};
+use std::{cell::RefCell, future::Future, rc::Rc};
 use tokio::sync::watch;
 
 pub(super) struct Owner<P: Tasks> {
@@ -90,6 +89,11 @@ impl Wake {
 				.map_err(|_| Error::closed("Session change feed has closed"))?;
 		}
 	}
+	/// A wake during preparation invalidates a pending publication. Its
+	/// absence conveys no authority. Each consumer still checks its source.
+	pub(crate) fn invalidated(&self) -> bool {
+		self.updates.has_changed().unwrap_or(true)
+	}
 	pub fn retry(&self) {
 		// A stopped feed's previous failure is not a new retry outcome. Clear
 		// that evidence before signaling restart; retain healthy sibling state.
@@ -144,7 +148,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 							workspace,
 							request: None,
 							observation: None,
-							receive: Receive::default(),
+							receive: PendingReceive::default(),
 							signals,
 							updates,
 							index,
@@ -232,41 +236,11 @@ struct Feed<P: Tasks> {
 	workspace: Workspace<P>,
 	request: Option<ObservationRequest>,
 	observation: Option<Observation<P>>,
-	receive: Receive,
+	receive: PendingReceive,
 	signals: supervision::Signals,
 	updates: watch::Sender<[Option<Result<()>>; 2]>,
 	index: usize,
 	writer: Rc<super::executor::Writer>,
-}
-/// One admitted receive survives interruption. Cancelling its registration
-/// wakes this same call. Observing it drains the work borrowing the attachment.
-#[derive(Default)]
-pub(super) struct Receive {
-	pending: Option<PendingReceive>,
-}
-type PendingReceive =
-	Pin<Box<dyn Future<Output = std::result::Result<ObservationState, rooms_glowcap::client::Error>>>>;
-impl Receive {
-	pub(super) async fn next<P: Deadline + 'static>(
-		&mut self,
-		observation: &Observation<P>,
-		cursor: &loam::ObservationCursor,
-	) -> std::result::Result<ObservationState, rooms_glowcap::client::Error> {
-		let pending = self
-			.pending
-			.get_or_insert_with(|| Box::pin(observation.receive(cursor)));
-		let result = pending.await;
-		self.pending.take();
-		result
-	}
-	pub(super) async fn drain(&mut self) {
-		if let Some(pending) = self.pending.as_mut() {
-			// Cancellation or revoked authority can refuse the receive. Either
-			// terminal outcome establishes that its admitted work has retired.
-			let _ = pending.await;
-			self.pending.take();
-		}
-	}
 }
 impl<P: Tasks + Deadline + Clone + 'static> Feed<P> {
 	async fn run(&mut self) {

@@ -9,6 +9,10 @@ pub const Preparation = struct {
     advanceFn: *const fn (*anyopaque) anyerror!Step,
     completeFn: *const fn (*anyopaque, core.Ticket, core.ReadResult) anyerror!void,
     deinitFn: *const fn (*anyopaque) void,
+    /// A parked preparation may admit this read-only verb on its own entry.
+    /// Set only after releasing the working set. The read still goes through
+    /// ordinary preparation and authority checks. Restart clears the grant.
+    concurrent_read: ?[]const u8 = null,
     pub const Step = union(enum) { ready, read: core.Read, waiting };
     /// A row for a preparation: its lease, the read to park on, or
     /// `.waiting` while the Store's room is spoken for.

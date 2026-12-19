@@ -76,6 +76,30 @@ const driver_core = @import("driver_core");
 // exports (ADR-0022 companion split).
 const shared = @import("c_abi_shared");
 
+const observer = @import("observer.zig");
+const Observer = @import("actors").Observer;
+pub const GLOWCAP_OBSERVER_SIZE: usize = @sizeOf(Observer);
+pub const GLOWCAP_OBSERVER_WAITING: u32 = @backingInt(Observer.State.waiting);
+pub const GLOWCAP_OBSERVER_CURRENT: u32 = @backingInt(Observer.State.current);
+pub const GLOWCAP_OBSERVER_STALE: u32 = @backingInt(Observer.State.stale);
+pub const GLOWCAP_OBSERVER_UNAVAILABLE: u32 = @backingInt(Observer.State.unavailable);
+pub const GLOWCAP_OBSERVER_CLOSED: u32 = @backingInt(Observer.State.closed);
+// Every actor verdict must reach the reflected Host constants. The
+// archive fingerprint and binding generators cover the exported names.
+comptime {
+    for (std.enums.values(Observer.State)) |state| {
+        const tag = @tagName(state);
+        var buf: [tag.len]u8 = undefined;
+        const name = "GLOWCAP_OBSERVER_" ++ std.ascii.upperString(&buf, tag);
+        if (@field(@This(), name) != @backingInt(state)) @compileError(name ++ " disagrees with the actor");
+    }
+}
+pub const glowcap_host_observer_begin = observer.glowcap_host_observer_begin;
+pub const glowcap_host_observer_finish = observer.glowcap_host_observer_finish;
+pub const glowcap_host_observer_invalidate = observer.glowcap_host_observer_invalidate;
+pub const glowcap_host_observer_close = observer.glowcap_host_observer_close;
+pub const glowcap_host_observer_state = observer.glowcap_host_observer_state;
+
 const host = @import("host.zig");
 const publications = @import("publications.zig");
 const locators = @import("locators.zig");

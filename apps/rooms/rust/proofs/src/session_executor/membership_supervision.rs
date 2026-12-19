@@ -2,66 +2,15 @@
 use super::*;
 use rooms_glowcap::client::workspace::Workspace;
 
-/// A validated upstream refusal happens before the subscription effect. The
-/// same membership worker must obtain a new receipt after its finite wait.
-struct RefuseFirstSubscription {
-	inner: Box<dyn Content>,
-	attempts: Rc<Cell<usize>>,
-}
-impl Content for RefuseFirstSubscription {
-	fn dependent_requirement(&self, input: Invocation<'_>) -> Result<Requirement> {
-		self.inner.dependent_requirement(input)
-	}
-	fn requirement(&self, input: Invocation<'_>) -> Result<Requirement> {
-		self.inner.requirement(input)
-	}
-	fn references(&self, input: Invocation<'_>) -> Result<Vec<loam::ReferenceRequest>> {
-		self.inner.references(input)
-	}
-	fn invoke(&self, call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
-		if input.verb == "subscribe" {
-			let previous = self.attempts.get();
-			self.attempts.set(previous + 1);
-			if previous == 0 {
-				return Err(loam::refusal("rate-limited: retry-after-ms=1; scope=room-join"));
-			}
-		}
-		self.inner.invoke(call, input)
-	}
-}
+mod faults;
+use faults::{HoldExecution, RefuseFirstSubscription};
+pub(super) mod scenarios;
+use scenarios::Scenario;
 
-struct HoldExecution {
-	inner: Box<dyn Content>,
-	platform: Platform,
-	admitted: Rc<Cell<bool>>,
-}
-impl Content for HoldExecution {
-	fn dependent_requirement(&self, input: Invocation<'_>) -> Result<Requirement> {
-		self.inner.dependent_requirement(input)
-	}
-	fn requirement(&self, input: Invocation<'_>) -> Result<Requirement> {
-		self.inner.requirement(input)
-	}
-	fn references(&self, input: Invocation<'_>) -> Result<Vec<loam::ReferenceRequest>> {
-		self.inner.references(input)
-	}
-	fn invoke(&self, call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
-		let reply = self.inner.invoke(call, input)?;
-		if input.verb == "command" {
-			self.platform.suspended.set(true);
-			self.admitted.set(true);
-		}
-		Ok(reply)
-	}
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[tokio::test]
-async fn supervised_room_keeps_actual_inbox_and_independent_lifetime() {
-	run().await;
-}
-pub(super) async fn run() {
-	for options in [0, 3, 4, 5, 6, 7, 8] {
+impl Scenario {
+	async fn run(self) {
+		let scenario = self;
+		let options = scenario.options();
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				environment::within(10_000, async {
@@ -102,7 +51,7 @@ pub(super) async fn run() {
 						3,
 					)
 					.await;
-					let foreign = if options == 4 {
+					let foreign = if scenario == Scenario::Revocation {
 						Some(
 							environment::create(
 								&store,
@@ -122,7 +71,11 @@ pub(super) async fn run() {
 					let mut resources = Vec::new();
 					for payload in [
 						b"entrance".as_slice(),
-						if options == 7 { b"name" } else { b"seat" },
+						if scenario == Scenario::UncertainRegistration {
+							b"name"
+						} else {
+							b"seat"
+						},
 						b"subject",
 						b"files",
 					] {
@@ -150,21 +103,21 @@ pub(super) async fn run() {
 					let admitted = Rc::new(Cell::new(false));
 					let mut content = owner.registration();
 					let status_held = Rc::new(Cell::new(false));
-					if options == 0 {
+					if scenario == Scenario::Receipts {
 						content.content = Box::new(super::awaited_receipts::HoldStatus {
 							inner: content.content,
 							held: status_held.clone(),
 						});
 					}
 					let standing_armed = Rc::new(Cell::new(false));
-					if options == 3 {
+					if scenario == Scenario::Workspace {
 						content.content = Box::new(super::membership_standing::HoldStanding {
 							inner: content.content,
 							platform: platform.clone(),
 							armed: standing_armed.clone(),
 						});
 					}
-					if options == 5 {
+					if scenario == Scenario::Pending {
 						content.content = Box::new(HoldExecution {
 							inner: content.content,
 							platform: platform.clone(),
@@ -179,7 +132,7 @@ pub(super) async fn run() {
 						options,
 						retirements.clone(),
 					);
-					if options == 8 {
+					if scenario == Scenario::RefusedSubscription {
 						upstream.content = Box::new(RefuseFirstSubscription {
 							inner: upstream.content,
 							attempts: attempts.clone(),
@@ -244,7 +197,7 @@ pub(super) async fn run() {
 					let mut intent = Case::kick().workspace(1);
 					intent.directories.as_mut_slice()[0].nick =
 						rooms_application::fields::Text::new("member".into()).unwrap();
-					if options == 7 {
+					if scenario == Scenario::UncertainRegistration {
 						intent.directories.as_mut_slice()[0].source = Some(custody::FieldKey::new(
 							NonZeroU64::new(7).unwrap(),
 							NonZeroU64::new(1).unwrap(),
@@ -303,13 +256,13 @@ pub(super) async fn run() {
 					// The wait a refused join sits out runs on a clock this scenario
 					// moves, so its retry waits on no timer.
 					let cooldown = tokio::sync::watch::channel(0u64).0;
-					if options == 6 || options == 8 {
+					if scenario == Scenario::UncertainJoin || scenario == Scenario::RefusedSubscription {
 						*platform.clock_ms.borrow_mut() = Some(cooldown.clone());
 					}
-					if options == 7 {
+					if scenario == Scenario::UncertainRegistration {
 						host.send(&held[0], "break-next-joins", &[1i64.into()]).await.unwrap();
 					}
-					let mut live = if options == 7 {
+					let mut live = if scenario == Scenario::UncertainRegistration {
 						owner
 							.supervise_directory(
 								&intent.directories.as_slice()[0],
@@ -327,7 +280,7 @@ pub(super) async fn run() {
 							.await
 					}
 					.unwrap();
-					if options == 0 {
+					if scenario == Scenario::Installation {
 						// Installation has retained its candidate while this worker
 						// is suspended. An unrelated edit must survive re-preparation.
 						let mut intervening = intent.clone();
@@ -336,7 +289,7 @@ pub(super) async fn run() {
 						owner.replace_workspace(&intervening).await.unwrap();
 					}
 					publication_results::lifecycle(&host, &control, "pause").await;
-					if options == 4 {
+					if scenario == Scenario::Revocation {
 						platform.refuse_observation.set(true);
 					}
 					platform.suspended.set(false);
@@ -348,7 +301,7 @@ pub(super) async fn run() {
 					assert_eq!(joins.get(), 0, "paused startup cannot subscribe");
 					publication_results::lifecycle(&host, &control, "resume").await;
 					live.retry();
-					if options == 5 {
+					if scenario == Scenario::Pending {
 						while !admitted.get() {
 							environment::yield_turn().await;
 						}
@@ -382,7 +335,7 @@ pub(super) async fn run() {
 						database.remove();
 						return;
 					}
-					if options == 6 {
+					if scenario == Scenario::UncertainJoin {
 						// An admission whose outcome is unknown gives up its receipt.
 						// The room answers a join asked again with the seat the
 						// first one made, so the worker asks again once its delay
@@ -441,7 +394,7 @@ pub(super) async fn run() {
 						database.remove();
 						return;
 					}
-					if options == 7 {
+					if scenario == Scenario::UncertainRegistration {
 						// A registration whose outcome is unknown says so in its own
 						// words, and the person's retry asks again at once.
 						let failure = live.ready().await.unwrap_err();
@@ -460,7 +413,7 @@ pub(super) async fn run() {
 						database.remove();
 						return;
 					}
-					if options == 8 {
+					if scenario == Scenario::RefusedSubscription {
 						let failure = live.ready().await.unwrap_err();
 						assert!(failure.to_string().contains("rate-limited:"), "{failure}");
 						assert_eq!(attempts.get(), 1);
@@ -490,7 +443,7 @@ pub(super) async fn run() {
 					assert_eq!(joins.get(), 1, "readiness observes one exact subscription");
 					let workspace = Workspace::local(host.clone(), platform.clone(), source.clone());
 					let installed = workspace.snapshot().await.unwrap();
-					if options == 0 {
+					if scenario == Scenario::Installation {
 						assert_eq!(
 							installed.intent.standing.text().as_str(),
 							Some("intervening installation edit")
@@ -512,19 +465,20 @@ pub(super) async fn run() {
 						.remove(0);
 					// Each standing and profile proof counts the notices it delivers.
 					let mut notices = 0;
-					if options == 0 {
+					if scenario == Scenario::Standing {
 						super::membership_standing::run(&host, &owner, &workspace, &held[1], &control).await;
 						notices += super::membership_standing::broken(
 							&host, &workspace, &held[1], &callback, &platform, &live,
 						)
 						.await;
 						super::membership_standing::busy(&host, &workspace, &held[1], &callback, &platform).await;
+						notices += 4; // The busy proof delivered four.
+					} else if scenario == Scenario::Installation {
 						super::activity::run(&host, &owner, &platform, &source, &control, &callback).await;
-						// The busy proof delivered four.
-						notices += 4 + super::membership_standing::profile(
-							&host, &owner, &workspace, &held[1], &callback, &live,
-						)
-						.await;
+						notices +=
+							super::membership_standing::profile(&host, &owner, &workspace, &held[1], &callback, &live)
+								.await;
+					} else if scenario == Scenario::Receipts {
 						super::awaited_receipts::standing(&host, &workspace, &held[1], &status_held).await;
 						super::membership_standing::stalled(&host, &workspace, &held[1], &platform, &live).await;
 						notices +=
@@ -538,7 +492,7 @@ pub(super) async fn run() {
 					publication_results::lifecycle(&host, &control, "resume").await;
 					host.send(&callback, "notify", &[]).await.unwrap();
 					assert_eq!(received.get(), notices + 2);
-					if options == 4 {
+					if scenario == Scenario::Revocation {
 						publication_results::lifecycle(&host, &control, "revoke").await;
 						assert!(
 							environment::within(2_000, async {
@@ -553,7 +507,7 @@ pub(super) async fn run() {
 						live.close().await.unwrap();
 						assert_eq!(retirements.get(), 1, "revocation retires the upstream seat");
 						assert!(host.send(&callback, "notify", &[]).await.is_err());
-					} else if options == 0 {
+					} else if scenario == Scenario::Installation {
 						platform.refuse_observation.set(true);
 						assert!(
 							live.close().await.is_err(),
@@ -583,7 +537,7 @@ pub(super) async fn run() {
 							environment::yield_turn().await;
 						}
 					} else {
-						if options == 3 {
+						if scenario == Scenario::Workspace {
 							super::membership_standing::closed_while_running(
 								&workspace,
 								&platform,
@@ -595,43 +549,67 @@ pub(super) async fn run() {
 						live.close().await.unwrap();
 						live.close().await.unwrap();
 						assert_eq!(retirements.get(), 1, "repeated close retires one exact seat");
-						super::membership_coordination::run(&host, &owner, &source, &platform, &joins).await;
-						super::workspace_supervision::run(&host, &owner, &source, &platform, &joins).await;
-						super::room_join_retry::run(&host, &owner, &source, &platform, &held[0], &joins).await;
-						super::stalled_rooms::run(&host, &owner, &source, &platform, &joins).await;
-						let latest = workspace.snapshot().await.unwrap();
-						let session::workspace::Conversation::Room(row) = &latest.intent.conversations.as_slice()[1]
-						else {
-							unreachable!()
-						};
-						platform.suspended.set(true);
-						let abandoned_observer = owner
-							.supervise_workspace(
-								&source,
-								"ocapn://member.id",
-								realization::Entropy::seeded(500),
-								managed::MembershipKinds::ALL,
-								|_| Box::new(|_| Ok(Argument::Void)),
-								|_| {},
-							)
-							.unwrap();
-						drop(abandoned_observer);
-						let abandoned = owner
-							.supervise_room(row, &latest.intent, &mut realization::Entropy::new(), |_, _| Ok(()))
-							.await
-							.unwrap();
-						drop(abandoned);
-						assert!(
-							owner.close().await.is_err(),
-							"session waits for actual callback retirement"
-						);
-						platform.suspended.set(false);
-						while owner.close().await.is_err() {
-							environment::yield_turn().await;
+						match scenario {
+							Scenario::JoinRetry => {
+								super::room_join_retry::run(&host, &owner, &source, &platform, &held[0], &joins).await
+							}
+							Scenario::Stalled => {
+								super::stalled_rooms::run(&host, &owner, &source, &platform, &joins).await
+							}
+							Scenario::Workspace => {
+								super::membership_coordination::run(&host, &owner, &source, &platform, &joins).await;
+								super::workspace_supervision::run(&host, &owner, &source, &platform, &joins).await;
+								let latest = workspace.snapshot().await.unwrap();
+								let session::workspace::Conversation::Room(row) =
+									&latest.intent.conversations.as_slice()[1]
+								else {
+									unreachable!()
+								};
+								platform.suspended.set(true);
+								let abandoned_observer = owner
+									.supervise_workspace(
+										&source,
+										"ocapn://member.id",
+										realization::Entropy::seeded(500),
+										managed::MembershipKinds::ALL,
+										|_| Box::new(|_| Ok(Argument::Void)),
+										|_| {},
+									)
+									.unwrap();
+								drop(abandoned_observer);
+								let abandoned = owner
+									.supervise_room(
+										row,
+										&latest.intent,
+										&mut realization::Entropy::new(),
+										|_, _| Ok(()),
+									)
+									.await
+									.unwrap();
+								drop(abandoned);
+								assert!(
+									owner.close().await.is_err(),
+									"session waits for actual callback retirement"
+								);
+								platform.suspended.set(false);
+								while owner.close().await.is_err() {
+									environment::yield_turn().await;
+								}
+							}
+							Scenario::Standing | Scenario::Receipts => {}
+							_ => unreachable!(),
 						}
 					}
 					assert!(host.send(&callback, "notify", &[]).await.is_err());
-					assert_eq!(joins.get(), if options == 3 { 28 } else { 1 });
+					assert_eq!(
+						joins.get(),
+						match scenario {
+							Scenario::Workspace => 10,
+							Scenario::JoinRetry => 11,
+							Scenario::Stalled => 9,
+							_ => 1,
+						}
+					);
 					owner.close().await.unwrap();
 					attachment.close().await.unwrap();
 					host.close(PendingWork::Cancel).await.unwrap();
@@ -639,7 +617,7 @@ pub(super) async fn run() {
 					database.remove();
 				})
 				.await
-				.expect("membership supervision has bounded progress");
+				.unwrap_or_else(|| panic!("membership supervision timed out in {scenario:?}"));
 			})
 			.await;
 	}

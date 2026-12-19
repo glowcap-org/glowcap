@@ -22,7 +22,7 @@ pub(super) async fn run(
 	let workspace::Conversation::Room(model) = intent.conversations.as_slice()[0].clone() else {
 		unreachable!()
 	};
-	for id in ["room-6", "room-7", "room-8"] {
+	for id in ["room-2", "room-3", "room-4", "room-5", "room-6", "room-7", "room-8"] {
 		let mut room = model.clone();
 		room.id = rooms_application::fields::Text::new(id.into()).unwrap();
 		intent

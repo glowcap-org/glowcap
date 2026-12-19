@@ -105,6 +105,9 @@ export function bindRoomsRouting(page: RoomsPageContext): void {
 	mirroredHeld = heldOf(mirrored);
 	stopAddressMirror?.();
 	stopAddressMirror = page.projection.subscribe(() => {
+		// Closing clears the projection. The outgoing page must leave the
+		// destination chosen by the reload intact.
+		if (coveringReload()) return;
 		const active = page.projection.get().activeKey;
 		const held = heldOf(active);
 		if (active === mirrored && held === mirroredHeld) return;

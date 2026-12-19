@@ -39,7 +39,7 @@ use publication::{Publication, PublicationHome};
 use rooms_application::content::session::{custody, workspace};
 use rooms_glowcap::client::{
 	access::Control,
-	workspace::{Acquisition, Command, Import, Workspace},
+	workspace::{Acquisition, AddressedSnapshot, Command, Import, Workspace},
 };
 use rooms_runtime::session::managed::{Opened, production_limits};
 use std::num::NonZeroU64;
@@ -407,6 +407,18 @@ pub struct RoomsManagedWorkspace {
 	workspace: Held<Workspace<Platform>>,
 	home: PublicationHome,
 }
+fn project_snapshot(addressed: &AddressedSnapshot) -> Result<JsValue> {
+	let snapshot = addressed.snapshot();
+	json(
+		&serde_json::json!({
+			"revision": snapshot.revision.to_string(),
+			"intent": snapshot.intent,
+			"addresses": addressed.addresses(),
+		})
+		.to_string(),
+	)
+}
+
 #[wasm_bindgen]
 impl RoomsManagedWorkspace {
 	/// The page's snapshot: revision, intent, and one dialed address or null
@@ -415,15 +427,7 @@ impl RoomsManagedWorkspace {
 		let workspace = self.workspace.clone();
 		self.driver.submit(0, move |_| async move {
 			let addressed = workspace.addressed_snapshot().await.map_err(RuntimeError::from)?;
-			let snapshot = addressed.snapshot();
-			json(
-				&serde_json::json!({
-					"revision": snapshot.revision.to_string(),
-					"intent": snapshot.intent,
-					"addresses": addressed.addresses(),
-				})
-				.to_string(),
-			)
+			project_snapshot(&addressed)
 		})
 	}
 	#[wasm_bindgen(js_name = prepareCommand)]

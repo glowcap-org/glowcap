@@ -2,7 +2,10 @@
 //! capabilities. A UI retry submits the same sequence and source.
 use super::*;
 use glowcap::loam::{ObservationCursor, ObservedDescription};
-use rooms_glowcap::client::access::{Observation, ObservationRequest};
+use rooms_glowcap::client::{
+	access::ObservationRequest,
+	workspace::{Sample, WorkspaceSnapshots},
+};
 use rooms_runtime::Error as RuntimeError;
 
 #[wasm_bindgen]
@@ -44,16 +47,20 @@ impl RoomsManagedObservationRequest {
 		let request = self.request.clone();
 		let driver = self.driver.clone();
 		self.driver.submit(0, move |_| async move {
-			let observation = workspace.observe(&request).await.map_err(RuntimeError::from)?;
-			let observation = driver.hold(observation, size_of::<Observation<Platform>>())?;
-			Ok(RoomsManagedObservation { driver, observation }.into())
+			let source = (*workspace)
+				.clone()
+				.snapshots(&request)
+				.await
+				.map_err(RuntimeError::from)?;
+			let source = driver.hold(source, size_of::<WorkspaceSnapshots<Platform>>())?;
+			Ok(RoomsManagedObservation { driver, source }.into())
 		})
 	}
 }
 #[wasm_bindgen]
 pub struct RoomsManagedObservation {
 	driver: Driver,
-	observation: Held<Observation<Platform>>,
+	source: Held<WorkspaceSnapshots<Platform>>,
 }
 fn cursor(raw: js_sys::Uint8Array) -> Result<ObservationCursor> {
 	if raw.length() != 56 {
@@ -65,14 +72,44 @@ fn cursor(raw: js_sys::Uint8Array) -> Result<ObservationCursor> {
 }
 #[wasm_bindgen]
 impl RoomsManagedObservation {
+	/// Null means an edit raced the read. A confirmed
+	/// denial returns a populated status with a null snapshot.
+	pub fn confirmed(&self, position: Option<js_sys::Uint8Array>) -> js_sys::Promise {
+		let position = match position.map(cursor).transpose() {
+			Ok(position) => position,
+			Err(error) => return rejected(error),
+		};
+		let source = self.source.clone();
+		self.driver.submit(56, move |_| async move {
+			let (reply, addressed) = match source.addressed(position).await {
+				Ok(Sample::Current(reply, snapshot)) => (reply, Some(snapshot)),
+				Ok(Sample::Unavailable(reply, _)) => (reply, None),
+				Ok(Sample::Stale(_)) => return Ok(JsValue::NULL),
+				Err(error) => return Err(RuntimeError::from(error)),
+			};
+			let output = project(reply.view())?;
+			let snapshot = addressed
+				.as_ref()
+				.map(project_snapshot)
+				.transpose()?
+				.unwrap_or(JsValue::NULL);
+			js_sys::Reflect::set(&output, &"snapshot".into(), &snapshot)
+				.map_err(|_| RuntimeError::invalid("Workspace snapshot projection failed"))?;
+			Ok(output)
+		})
+	}
 	pub fn poll(&self, position: Option<js_sys::Uint8Array>) -> js_sys::Promise {
 		let position = match position.map(cursor).transpose() {
 			Ok(position) => position,
 			Err(error) => return rejected(error),
 		};
-		let observation = self.observation.clone();
+		let source = self.source.clone();
 		self.driver.submit(56, move |_| async move {
-			let reply = observation.poll(position.as_ref()).await.map_err(RuntimeError::from)?;
+			let reply = source
+				.observation()
+				.poll(position.as_ref())
+				.await
+				.map_err(RuntimeError::from)?;
 			project(reply.view())
 		})
 	}
@@ -81,18 +118,27 @@ impl RoomsManagedObservation {
 			Ok(position) => position,
 			Err(error) => return rejected(error),
 		};
-		let observation = self.observation.clone();
+		let source = self.source.clone();
 		self.driver.submit(56, move |_| async move {
-			let reply = observation.receive(&position).await.map_err(RuntimeError::from)?;
+			let reply = source
+				.observation()
+				.receive(&position)
+				.await
+				.map_err(RuntimeError::from)?;
 			project(reply.view())
 		})
 	}
 	/// Free releases local custody. Cancel retires the durable registration and
 	/// keeps this exact handle available if its acknowledgement is lost.
 	pub fn cancel(&self) -> js_sys::Promise {
-		let observation = self.observation.clone();
+		let source = self.source.clone();
 		self.driver.submit(0, move |_| async move {
-			observation.cancel().await.map(Into::into).map_err(RuntimeError::from)
+			source
+				.observation()
+				.cancel()
+				.await
+				.map(Into::into)
+				.map_err(RuntimeError::from)
 		})
 	}
 }

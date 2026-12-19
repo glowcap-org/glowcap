@@ -19,10 +19,11 @@ import type {
 	RoomsManagedWorkspace,
 } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
+import { until, within } from "../support/wait.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
-import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { deferred, parkedReceive, snapshot, viewer } from "../support/managed_viewer.ts";
+import { FakeClock, fakeHandle } from "../support/managed_link.ts";
 import { FIRST_LINK } from "../../web/ui/session/managed/link_port.ts";
 
 const FIRST = { generation: FIRST_LINK };
@@ -96,39 +97,6 @@ Deno.test("managed command admission reads past a delayed presentation revision"
 	await session.close();
 });
 
-for (const outcome of ["registered", "replaced", "cancelled"] as const) {
-	Deno.test(`managed directory readiness retains its original choice: ${outcome}`, async () => {
-		const current = snapshot();
-		const original = {
-			id: "directory",
-			access: "access",
-			source: "source",
-			home: true,
-			nick: "ada",
-			nickAllocation: "exact" as const,
-			standing: null,
-		};
-		current.intent.directories.push(original);
-		const session = viewer({ snapshot: () => Promise.resolve(current) });
-		await session.readNow();
-		const abort = new AbortController();
-		let settled = false;
-		const ready = session.directoryRegistered(original, abort.signal).finally(() => settled = true);
-		const result = Promise.allSettled([ready]);
-		await Promise.resolve();
-		assertEquals(settled, false, "directory custody alone supplies no registered name");
-		if (outcome === "cancelled") abort.abort();
-		else {
-			current.intent.directories[0] = outcome === "registered"
-				? { ...original, name: "registration", assignedNick: "ada" }
-				: { ...original, source: "replacement" };
-			await session.readNow();
-		}
-		assertEquals((await result)[0].status, outcome === "replaced" ? "rejected" : "fulfilled");
-		await session.close();
-	});
-}
-
 Deno.test("cold managed result adoption survives a lost acknowledgement and later workspace changes", async () => {
 	let current = snapshot();
 	current.intent.directories.push({
@@ -180,71 +148,128 @@ Deno.test("cold managed result adoption survives a lost acknowledgement and late
 	await session.close();
 });
 
-Deno.test("managed observation retries a failed projection with its original registration and cursor", async () => {
-	const accepted = snapshot();
-	const reported = deferred<void>();
-	const recovered = deferred<void>();
-	const parked = deferred<ObservationView>();
-	const update: ObservationView = {
+for (const failure of ["receive", "projection"]) {
+	Deno.test(`managed observation retries a failed ${failure} without waiting for another change`, async () => {
+		const accepted = snapshot();
+		const reported = deferred<void>();
+		const recovered = deferred<void>();
+		const update: ObservationView = {
+			cursor: new Uint8Array(56),
+			source: { status: "active", effective: { permissions: ["observeWorkspace"] } },
+			changed: true,
+			resync: false,
+		};
+		const parked = parkedReceive(update);
+		let snapshots = 0;
+		let receives = 0;
+		let registrations = 0;
+		let fail = true;
+		const observation = {
+			confirmed: () => {
+				snapshots++;
+				if (failure === "projection" && snapshots > 1 && fail) {
+					return Promise.reject(new Error("snapshot unavailable"));
+				}
+				return Promise.resolve({ ...update, snapshot: accepted });
+			},
+			receive: (cursor: Uint8Array) => {
+				assert(cursor === update.cursor, "retry must keep the accepted cursor");
+				receives++;
+				if (failure === "receive" && fail) return Promise.reject(new Error("receive failed"));
+				return receives === 1 ? Promise.resolve(update) : parked.promise;
+			},
+			cancel: parked.cancel,
+			free() {},
+		};
+		const session = viewer({
+			prepareObservation: () => {
+				registrations++;
+				return Promise.resolve({ submit: () => Promise.resolve(observation), free() {} });
+			},
+		}, () => reported.resolve());
+		await session.start();
+		await within(reported.promise, "the observation failure");
+		assertEquals(receives, 1);
+		assertEquals(session.freshness, "stale");
+		assertEquals(session.current, accepted);
+		assertEquals(registrations, 1);
+		fail = false;
+		const stop = session.subscribe(() => {
+			if (!fail && session.updatesFailure == null) recovered.resolve();
+		});
+		session.retryUpdates();
+		assertEquals(session.updatesRetrying, true);
+		await within(recovered.promise, "the retry to restore updates");
+		assertEquals(session.freshness, "current");
+		assertEquals([session.updatesRetrying, session.updatesFailure], [false, null]);
+		assertEquals(registrations, 1);
+		stop();
+		await session.close();
+	});
+}
+
+Deno.test("withdrawing access fences a workspace read already in flight", async () => {
+	const clock = new FakeClock();
+	const poll = deferred<ObservationView>();
+	const late = deferred<ReturnType<typeof snapshot>>();
+	const wake = deferred<ObservationView>();
+	const first: ObservationView = {
 		cursor: new Uint8Array(56),
 		source: { status: "active", effective: { permissions: ["observeWorkspace"] } },
 		changed: true,
 		resync: false,
 	};
-	let snapshots = 0;
-	let receives = 0;
-	let registrations = 0;
-	let fail = true;
+	const parked = parkedReceive(first);
+	let polls = 0;
 	const observation = {
-		poll: () => Promise.resolve(update),
-		receive: (cursor: Uint8Array) => {
-			assert(cursor === update.cursor, "retry must keep the accepted cursor");
-			receives++;
-			return receives === 1 ? Promise.resolve(update) : parked.promise;
+		confirmed: () => Promise.resolve({ ...first, snapshot: snapshot() }),
+		poll: () => {
+			polls++;
+			return poll.promise;
 		},
-		cancel: () => {
-			parked.resolve(update);
-			return Promise.resolve();
-		},
+		receive: (cursor: Uint8Array) => cursor === first.cursor ? wake.promise : parked.promise,
+		cancel: parked.cancel,
 		free() {},
 	};
-	const session = viewer({
-		snapshot: () => {
-			snapshots++;
-			return snapshots > 1 && fail
-				? Promise.reject(new Error("snapshot unavailable"))
-				: Promise.resolve(accepted);
+	const session = viewer(
+		{
+			prepareObservation: () => Promise.resolve({ submit: () => Promise.resolve(observation), free() {} }),
+			snapshot: () => late.promise,
 		},
-		prepareObservation: () => {
-			registrations++;
-			return Promise.resolve({ submit: () => Promise.resolve(observation), free() {} });
-		},
-	}, () => reported.resolve());
+		undefined,
+		{},
+		true,
+		clock,
+	);
 	await session.start();
-	await reported.promise;
-	assertEquals(receives, 1);
-	assertEquals(registrations, 1);
-	fail = false;
-	const stop = session.subscribe(() => {
-		if (snapshots >= 3 && session.updatesFailure == null) recovered.resolve();
-	});
-	session.retryUpdates();
-	assertEquals(session.updatesRetrying, true);
-	await recovered.promise;
-	assertEquals([session.updatesRetrying, session.updatesFailure], [false, null]);
-	assertEquals(registrations, 1);
-	stop();
+	clock.advance(30_000);
+	const pending = Promise.allSettled([session.readNow(), session.whenReady(() => true, "invite-route-pending")]);
+	assertEquals(polls, 1);
+	wake.resolve({ ...first, cursor: new Uint8Array(56).fill(1), source: { status: "revoked" } });
+	await until(() => session.freshness === "unavailable", "access withdrawal");
+	late.resolve(snapshot());
+	for (const result of await within(pending, "revocation to end both operations")) {
+		assert(
+			result.status === "rejected" && LocalRefusal.is(result.reason, "access-changed"),
+			"revocation explains the refusal",
+		);
+	}
+	assertEquals(session.access.status, "revoked");
+	assertEquals((await Promise.allSettled([session.readNow()]))[0].status, "rejected");
+	assertEquals(session.current, null);
+	poll.resolve({ ...first, changed: false });
 	await session.close();
+	assertEquals(session.current, null);
 });
 
 Deno.test("activity failure waits for another change before retrying its exact reader", async () => {
-	const parked = deferred<ObservationView>();
 	const update: ObservationView = {
 		cursor: new Uint8Array(56),
 		source: { status: "active", effective: { permissions: ["observeWorkspace"] } },
 		changed: true,
 		resync: false,
 	};
+	const parked = parkedReceive(update);
 	const reported = deferred<void>();
 	const activity = deferred<ActivityRead>();
 	let reads = 0;
@@ -269,12 +294,9 @@ Deno.test("activity failure waits for another change before retrying its exact r
 			Promise.resolve({
 				submit: () =>
 					Promise.resolve({
-						poll: () => Promise.resolve(update),
+						confirmed: () => Promise.resolve({ ...update, snapshot: snapshot() }),
 						receive: () => parked.promise,
-						cancel: () => {
-							parked.resolve(update);
-							return Promise.resolve();
-						},
+						cancel: parked.cancel,
 						free() {},
 					}),
 				free() {},

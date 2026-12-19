@@ -14,7 +14,7 @@ import type {
 import { ManagedAccess } from "./access.ts";
 import { OWN_CONTROL } from "./held_control.ts";
 import { type LinkClock, type ManagedLink, realClock } from "./link.ts";
-import type { LinkPort, Stamp } from "./link_port.ts";
+import { type LinkPort, requireCurrent, type Stamp } from "./link_port.ts";
 import { SessionLink } from "./session_link.ts";
 import type { ManagedOperation } from "./operation.ts";
 import { ManagedReads } from "./reads.ts";
@@ -34,8 +34,9 @@ import { ManagedNavigation } from "./navigation.ts";
 import { ManagedFollowing } from "./following.ts";
 import { ManagedTyping } from "./typing.ts";
 import { ManagedSelection } from "./selection.ts";
-import { indexAcceptedConversations } from "./conversation_lookup.ts";
+import { confirmWorkspace, WorkspaceView } from "./workspace_view.ts";
 import {
+	type ConfirmedWorkspace,
 	type DirectoryIntent,
 	type ObservationView,
 	permitted,
@@ -85,14 +86,16 @@ export class ManagedRoomsSession {
 	#workspace: RoomsManagedWorkspace;
 	readonly #link: SessionLink;
 	readonly #port: LinkPort;
-	#snapshot: WorkspaceSnapshot | null = null;
-	#access: UseView = { status: "outOfScope" };
+	readonly #view = new WorkspaceView();
 	#observation: RoomsManagedObservation | null = null;
 	#observationRequest: RoomsManagedObservationRequest | null = null;
 	#observing: Promise<void> | null = null;
 	#closing: Promise<void> | null = null;
 	#presentation: (() => Promise<void>) | null = null;
-	#stopped = false;
+	#receiver = new AbortController();
+	get #stopped() {
+		return this.#receiver.signal.aborted;
+	}
 	#observationFailure: unknown = null;
 	#retryObservation = 0;
 	#retryingUpdates = false;
@@ -119,8 +122,12 @@ export class ManagedRoomsSession {
 			application,
 			{
 				workspace: () => this.#workspace,
-				observation: () => this.#observation,
-				stopped: () => this.#stopped,
+				probe: () => {
+					const observation = this.#observation;
+					invariant(observation != null, "a live link is probed only after its observation is registered");
+					return this.#renew((cursor) => observation.poll(cursor))?.done ?? observation.poll();
+				},
+				lifetime: () => this.#receiver.signal,
 				changed: () => this.#changes.changed(),
 				install: (dialed, live) => this.#install(dialed, live),
 				report,
@@ -215,8 +222,18 @@ export class ManagedRoomsSession {
 			activity: this.#activity.open,
 		};
 	}
+	/** A retained view can still be displayed while the link recovers.
+	 * Only a confirmed view can establish readiness for another action. */
+	get freshness() {
+		if (this.#stopped) return "closed";
+		const freshness = this.#view.freshness(this.#clock.now());
+		if (freshness === "unavailable") return freshness;
+		if (this.link?.live === false || this.#observationFailure != null) return "stale";
+		return freshness;
+	}
+	/** Last accepted display data. Check freshness before relying on it. */
 	get current(): WorkspaceSnapshot | null {
-		return this.#snapshot;
+		return this.#view.snapshot;
 	}
 	/** Whether a reload would drop what the person did: an edit with no write
 	 * the session holds, or a change still being prepared. Everything the
@@ -225,7 +242,7 @@ export class ManagedRoomsSession {
 		return this.drafts.reloadLoses || this.effects.preparing;
 	}
 	get access(): UseView {
-		return this.#access;
+		return this.#view.access;
 	}
 	get pending(): readonly string[] {
 		return this.effects.pending;
@@ -246,13 +263,18 @@ export class ManagedRoomsSession {
 		return this.effects.pendingOperations;
 	}
 	permits(permission: RoomsPermission): boolean {
-		return permitted(this.#access, permission);
+		return permitted(this.#view.access, permission);
 	}
-	/** Take the access the session now answers under, and tell the follows,
-	 * which were asked for under what the last one allowed. */
-	#admit(access: UseView): void {
-		this.#access = access;
-		this.following.admitted();
+	/** Publish access and content together. Never retain a workspace across
+	 * loss of read authority, including a delayed read from before the loss. */
+	#received(next: ConfirmedWorkspace, install?: () => void): void {
+		if (this.#stopped) throw new LocalRefusal("session-closed");
+		this.#view.publish(next, this.drafts);
+		this.#observationFailure = null;
+		this.#retryingUpdates = false;
+		if (install != null) install();
+		else this.following.admitted();
+		this.#changes.changed();
 	}
 	subscribe = (listener: () => void): () => void => this.#changes.subscribe(listener);
 	onActivity(listener: (delivery: ActivityDelivery) => void | Promise<void>): () => void {
@@ -289,32 +311,18 @@ export class ManagedRoomsSession {
 	 * as if nothing was sent. */
 	async readNow(): Promise<WorkspaceSnapshot> {
 		if (this.#stopped) throw new LocalRefusal("session-closed");
-		const snapshot: WorkspaceSnapshot = await this.#port.over((link) => link.workspace.snapshot());
+		if (this.access.status === "revoked") throw new LocalRefusal("access-changed");
+		const link = this.#port.current();
+		const withdrawal = this.#view.withdrawal;
+		const snapshot: WorkspaceSnapshot = await this.#port.overStamped(link, () => link.workspace.snapshot());
 		if (this.#stopped) throw new LocalRefusal("session-closed");
-		return this.#accept(snapshot);
-	}
-	/** Keep `snapshot` unless a newer revision is already accepted. Command
-	 * preparation and presentation share the accepted revision, including when
-	 * concurrent reads finish out of order. */
-	#accept(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
-		const newer = this.#newer(snapshot);
-		if (newer != null) return newer;
-		this.#take(snapshot);
-		return snapshot;
-	}
-	/** The accepted snapshot when it is newer than `snapshot`, or null once
-	 * `snapshot` is indexed for lookup to be taken. Everything in accepting a
-	 * snapshot that can throw runs here. */
-	#newer(snapshot: WorkspaceSnapshot): WorkspaceSnapshot | null {
-		const accepted = this.#snapshot;
-		if (accepted != null && BigInt(snapshot.revision) < BigInt(accepted.revision)) return accepted;
-		indexAcceptedConversations(snapshot);
-		return null;
-	}
-	#take(snapshot: WorkspaceSnapshot): void {
-		this.drafts.followRoomLinks(this.#snapshot, snapshot);
-		this.#snapshot = snapshot;
-		this.#changes.changed();
+		requireCurrent(this.#port, link);
+		if (withdrawal !== this.#view.withdrawal || this.#view.freshness(this.#clock.now()) === "unavailable") {
+			throw new LocalRefusal("access-changed");
+		}
+		const accepted = this.#view.accept(snapshot, this.drafts);
+		if (accepted === snapshot) this.#changes.changed();
+		return accepted;
 	}
 	// A staged edit must not mutate the accepted projection before commitment.
 	// One bounded candidate copy belongs to the gesture, then Rust serializes
@@ -338,26 +346,31 @@ export class ManagedRoomsSession {
 		timeout: "registration-unfinished" | "invite-route-pending",
 		signal?: AbortSignal,
 	): Promise<void> {
-		let expired = false;
-		const wake = () => this.#changes.changed();
-		const cancelDeadline = this.#clock.after(WORKSPACE_READINESS_WAIT_MS, () => {
-			expired = true;
-			wake();
-		});
-		signal?.addEventListener("abort", wake, { once: true });
+		const deadline = new AbortController();
+		const cancelDeadline = this.#clock.after(WORKSPACE_READINESS_WAIT_MS, () => deadline.abort());
+		const stop = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
 		try {
 			while (!this.#stopped && !signal?.aborted) {
 				const change = this.#changes.count;
-				if (ready(this.#snapshot)) return;
+				if (this.access.status === "revoked") throw new LocalRefusal("access-changed");
 				if (this.#observationFailure != null) throw this.#observationFailure;
-				if (expired) throw new LocalRefusal(timeout);
-				await this.#changes.wait(change);
+				if (deadline.signal.aborted) throw new LocalRefusal(timeout);
+				if (this.freshness === "current" && ready(this.current)) return;
+				const observation = this.#observation;
+				const renewal = observation && this.link?.live !== false && this.#view.expired(this.#clock.now())
+					? this.#renew((cursor) => this.#inFlight.track(this.#port.over(() => observation.poll(cursor))))
+					: null;
+				// A receive, relink or close can supersede a poll that never answers.
+				await this.#changes.wait(change, stop);
+				if (!stop.aborted && !this.#stopped && renewal && "error" in renewal) throw renewal.error;
 			}
 			if (this.#stopped) throw new LocalRefusal("session-closed");
 		} finally {
 			cancelDeadline();
-			signal?.removeEventListener("abort", wake);
 		}
+	}
+	#renew(poll: (cursor: Uint8Array) => Promise<ObservationView>) {
+		return this.#view.renew(this.#clock, poll, () => this.following.admitted(), () => this.#changes.changed());
 	}
 	initializeManagement(local: boolean, saved: readonly string[]): void {
 		void this.#inFlight.track((async () => {
@@ -388,26 +401,23 @@ export class ManagedRoomsSession {
 	async start(): Promise<void> {
 		invariant(this.#observation == null, "this workspace viewer is already running");
 		let observation: RoomsManagedObservation | null = null;
-		let observed = false;
 		try {
 			// A registration a refused submit leaves is kept for close to retry.
 			observation = await this.#port.over((link) =>
 				registerObservation(link.workspace, (request) => this.#observationRequest = request)
 			);
 			this.#observation = observation;
-			const polled = observation;
-			const first: ObservationView = await this.#port.over(() => polled.poll());
-			this.#admit(first.source);
-			if (this.permits("observeWorkspace")) await this.readNow();
-			this.#observing = this.#observe(first.cursor, polled, this.#port.current());
-			observed = true;
+			const registered = observation;
+			const first = await this.#port.over(() => confirmWorkspace(registered, this.#clock, this.#receiver.signal));
+			this.#received(first);
+			this.#observing = this.#observe(first.cursor, registered, this.#port.current());
 		} catch (error) {
 			if (!this.linkTells(error)) throw error;
 			// A registration the loss cut off retired with its link.
 			this.#observationRequest?.free();
 			this.#observationRequest = null;
 			// No loop observes what this registered, and the new link holds its own.
-			if (observation != null && !observed) {
+			if (observation != null) {
 				if (this.#observation === observation) this.#observation = null;
 				observation.free();
 			}
@@ -416,38 +426,50 @@ export class ManagedRoomsSession {
 		await this.effects.restore();
 	}
 	async #observe(cursor: Uint8Array, observation: RoomsManagedObservation, stamp: Stamp): Promise<void> {
-		let project = false;
+		let refresh: Uint8Array | null = null;
 		try {
 			while (!this.#stopped && this.#port.isCurrent(stamp)) {
 				const retry = this.#retryObservation;
 				try {
-					if (!project) {
-						// A read parked on the live link probes it when the session stays quiet.
+					if (refresh == null) {
 						const update: ObservationView = await this.#port.overStamped(
 							stamp,
 							() => observation.receive(cursor),
 						)
 							.finally(this.link?.quiet());
 						if (this.#stopped || !this.#port.isCurrent(stamp)) break;
-						cursor = update.cursor;
-						this.#admit(update.source);
-						project = true;
-					}
-					if (this.permits("observeWorkspace")) await this.readNow();
-					else {
-						this.#snapshot = null;
+						if (!permitted(update.source, "observeWorkspace")) {
+							cursor = update.cursor;
+							this.#received({ ...update, snapshot: null, checkedAt: this.#clock.now() });
+							continue;
+						}
+						this.#view.invalidate();
 						this.#changes.changed();
+						refresh = update.cursor;
 					}
-					project = false;
-					this.#observationFailure = null;
-					this.#retryingUpdates = false;
-					this.#changes.changed();
+					const withdrawal = this.#view.withdrawal;
+					const start = refresh;
+					const next: ConfirmedWorkspace = await this.#port.overStamped(
+						stamp,
+						() =>
+							confirmWorkspace(
+								observation,
+								this.#clock,
+								this.#receiver.signal,
+								start,
+							),
+					);
+					if (this.#stopped || !this.#port.isCurrent(stamp)) break;
+					if (withdrawal !== this.#view.withdrawal && next.snapshot != null) continue;
+					this.#received(next);
+					cursor = next.cursor;
+					refresh = null;
 				} catch (error) {
 					// A replaced link's failures belong to the link, not to its successor.
 					if (this.#stopped || !this.#port.isCurrent(stamp)) break;
 					this.#observationFailed(error);
-					// Keep the same registration and accepted cursor. A failed
-					// snapshot retries projection before waiting for another event.
+					// Retry must also recover a failed receive on a quiet workspace.
+					refresh ??= cursor;
 					while (
 						!this.#stopped && this.#port.isCurrent(stamp) && retry === this.#retryObservation
 					) await this.#changes.wait(this.#changes.count);
@@ -481,30 +503,20 @@ export class ManagedRoomsSession {
 	/** Put the new link's handles in place and make it live, in one turn. Its
 	 * snapshot is admitted first, the one step that can refuse it, so a refusal
 	 * leaves every old handle in place. */
-	#install({ workspace, observation, first, snapshot }: DialedLink, live: () => void): void {
-		const admitted = snapshot != null && this.#newer(snapshot) == null;
-		const stale = this.#workspace;
-		this.#workspace = workspace;
-		this.#observation = observation;
-		this.#access = first.source;
-		this.#observationFailure = null;
-		this.#retryingUpdates = false;
-		// Every call over the new handles starts after this, stamped with the new link.
-		live();
-		this.#activity.relink();
-		// A call still waiting on the old handles holds its own clone, so this
-		// frees nothing under it: the old connection's close fails it as a lost
-		// connection, charged to the old link.
-		stale.free();
-		// An access that may not observe shows no workspace, so the old one goes.
-		if (snapshot == null) this.#snapshot = null;
-		else if (admitted) this.#take(snapshot);
-		const previous = this.#observing;
-		if (previous != null) {
-			void this.#replaced.track(previous);
-		}
-		this.#observing = this.#observe(first.cursor, observation, this.#port.current());
-		this.#changes.changed();
+	#install({ workspace, observation, first }: DialedLink, live: () => void): void {
+		this.#received(first, () => {
+			const stale = this.#workspace;
+			this.#workspace = workspace;
+			this.#observation = observation;
+			this.#receiver.abort();
+			this.#receiver = new AbortController();
+			live();
+			this.#activity.relink();
+			// Pending calls own their handles and remain stamped with the old link.
+			stale.free();
+			if (this.#observing != null) void this.#replaced.track(this.#observing);
+			this.#observing = this.#observe(first.cursor, observation, this.#port.current());
+		});
 	}
 	command(...args: Parameters<ManagedEffects["command"]>): Promise<ManagedOperation> {
 		return this.effects.command(...args);
@@ -566,7 +578,8 @@ export class ManagedRoomsSession {
 		});
 	}
 	async #close(): Promise<void> {
-		this.#stopped = true;
+		this.#receiver.abort();
+		this.#view.close();
 		// The link stops first, so no dial starts while the page closes. Closing
 		// the application below ends a dial in flight, which the link waits for.
 		const linked = this.link?.live ?? true;

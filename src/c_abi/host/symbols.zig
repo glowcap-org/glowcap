@@ -59,6 +59,11 @@ pub const symbols = [_]Symbol{
     },
     .{ .name = "glowcap_host_remove_advertised_locator", .out_params = &.{} },
     .{ .name = "glowcap_host_set_session_limits" },
+    .{ .name = "glowcap_host_observer_begin", .out_params = &.{0} },
+    .{ .name = "glowcap_host_observer_finish", .out_params = &.{0} },
+    .{ .name = "glowcap_host_observer_invalidate", .out_params = &.{0} },
+    .{ .name = "glowcap_host_observer_close", .out_params = &.{0} },
+    .{ .name = "glowcap_host_observer_state", .out_params = &.{} },
     .{ .name = "glowcap_host_set_ingress_limits" },
     .{
         .name = "glowcap_host_session_open_dialed_locator",

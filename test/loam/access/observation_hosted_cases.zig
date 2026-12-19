@@ -71,6 +71,13 @@ pub fn live(store: *h.loam.core.Store, backend: anytype) !void {
     try driveWaiting(&server, backend);
     try client.pump();
     try std.testing.expect(waiting.value == null and !waiting.failed);
+    // Checking freshness must leave the original receive parked.
+    var check: d.Capture = .{ .arena = arena };
+    try client.send(receiver, "poll", &.{.{ .bytes = &cursor }}, &check);
+    try driveWaiting(&server, backend);
+    try client.pump();
+    try std.testing.expectEqual(cursor, try response(try check.require(), "active", false));
+    try std.testing.expect(waiting.value == null and !waiting.failed);
     for (0..40) |_| _ = try h.f.resource(store, backend, data.owner, null);
     try driveWaiting(&server, backend);
     try client.pump();

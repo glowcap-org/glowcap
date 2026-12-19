@@ -23,7 +23,7 @@ macro_rules! validated_reply {
 mod mutation;
 mod observation;
 pub use mutation::Mutation;
-pub use observation::{Observation, ObservationRequest, ObservationState};
+pub use observation::{Observation, ObservationRequest, ObservationState, PendingReceive};
 
 pub struct Control<D> {
 	caller: Caller<D>,

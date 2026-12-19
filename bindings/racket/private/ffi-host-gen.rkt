@@ -87,6 +87,11 @@
 (define-host glowcap_host_remove_advertised_locator (_fun _pointer _pointer _size -> _int32))
 (define-host glowcap_host_set_session_limits
   (_fun _pointer (_or-null _GlowcapSessionLimitOptions-pointer) -> _int32))
+(define-host glowcap_host_observer_begin (_fun _pointer _uint64 -> _uint64))
+(define-host glowcap_host_observer_finish (_fun _pointer _uint64 _uint8 _uint8 _uint8 -> _uint32))
+(define-host glowcap_host_observer_invalidate (_fun _pointer -> _void))
+(define-host glowcap_host_observer_close (_fun _pointer -> _void))
+(define-host glowcap_host_observer_state (_fun _pointer _uint64 _uint64 -> _uint32))
 (define-host glowcap_host_set_ingress_limits (_fun _pointer _uint32 _uint32 _uint32 -> _int32))
 (define-host glowcap_host_session_open_dialed_locator*
   (_fun _pointer (_or-null _GlowcapLocatorView-pointer) _pointer -> _int32)

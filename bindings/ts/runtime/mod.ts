@@ -86,6 +86,7 @@ export {
 	type HostProfile,
 	type SessionLimitOptions,
 } from "./host.ts";
+export { type ObservationState, Observer } from "./observer.ts";
 export { type CloseOptions } from "./lifecycle.ts";
 export { RemotePromise } from "./promise.ts";
 export { SignalingSendOwner } from "./signaling.ts";

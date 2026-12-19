@@ -28,6 +28,7 @@
          "private/locator.rkt"
          "private/async.rkt"
          "private/host.rkt"
+         "private/observer.rkt"
          "private/host/state.rkt"
          "private/host/actors.rkt"
          "private/promise.rkt"
@@ -79,6 +80,7 @@
 ;; keeps the full prefix so the application-surface close reads distinctly from
 ;; the netlayer's `connection-release!`. The Goblins verbs (`spawn`, `$`, `<-`, `on`, `bcom`, `methods`)
 ;; are unchanged, you use them through the session's vat.
+(provide (all-from-out "private/observer.rkt"))
 (provide open-runtime runtime? runtime-host runtime-connect runtime-close!
          HANDSHAKE-TIMEOUT-MS
          make-host make-fresh-host

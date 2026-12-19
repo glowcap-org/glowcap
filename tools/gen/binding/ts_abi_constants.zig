@@ -320,6 +320,17 @@ pub const groups = [_]Group{
         },
     },
     .{
+        .doc = "Observer storage size in bytes and freshness states from the Host archive.",
+        .entries = &.{
+            kd("OBSERVER_SIZE", "GLOWCAP_OBSERVER_SIZE"),
+            kd("OBSERVER_WAITING", "GLOWCAP_OBSERVER_WAITING"),
+            kd("OBSERVER_CURRENT", "GLOWCAP_OBSERVER_CURRENT"),
+            kd("OBSERVER_STALE", "GLOWCAP_OBSERVER_STALE"),
+            kd("OBSERVER_UNAVAILABLE", "GLOWCAP_OBSERVER_UNAVAILABLE"),
+            kd("OBSERVER_CLOSED", "GLOWCAP_OBSERVER_CLOSED"),
+        },
+    },
+    .{
         .doc = "A host outbound buffer capacity, or a durable swiss-number entropy or length, in bytes (libglowcap_host).",
         .entries = &.{
             kd("HOST_OUTBOUND_PREFIX_CAP", "GLOWCAP_HOST_OUTBOUND_PREFIX_CAP"),

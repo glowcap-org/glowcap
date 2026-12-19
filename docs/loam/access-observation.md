@@ -3,6 +3,9 @@ type: static
 description: How to observe managed access by registering a receiver, keeping it alive, and canceling it.
 audience: human
 sources:
+  - resource: /src/actors/observer.zig
+  - resource: /bindings/rust/src/observer.rs
+  - resource: /apps/rooms/rust/glowcap/src/client/workspace/
   - resource: /src/loam/access/hosting/
   - resource: /src/loam/access/storage/
 ---
@@ -51,7 +54,9 @@ A receiver that should end with the Host process registers with
 
 The receiver accepts `poll()` or `receive()`, optionally with the last cursor
 as one bytes argument. `poll` returns the current result at once. `receive`
-waits if nothing has changed since that cursor.
+waits if nothing has changed since that cursor. A read-only `poll` can
+check freshness while that receive remains parked. It goes through the
+same permission checks and leaves the original wait intact.
 
 The tagged `access:observation` reply holds, in order:
 
@@ -82,6 +87,49 @@ cursor.
 - A paused or revoked use, or a control you can no longer use, sees only its
   status. Policy or content edits while paused do not move the cursor.
 - Every reply checks current permissions, as ordinary calls do.
+
+## Following a snapshot
+
+Use [`actors.Observer`](../../src/actors/observer.zig) to track one view
+of a local or remote object. It holds a ticket, a start time and a phase.
+You supply a monotonic clock, keep the value and drive the receiver. The
+observer allocates nothing and starts no work.
+
+1. Call `begin(now)` before sampling. Keep the returned ticket with that
+   read. Starting another read supersedes the ticket. A late answer
+   returns stale without changing the newer view.
+2. Get a cursor from a poll or a completed receive. Read under the same
+   grant and poll again with that cursor. The receiver must cover every
+   change to the value and its access.
+3. Call `finish` with the ticket and the source's availability, change and
+   resync verdicts. Count a different cursor as a change. Discard a raced
+   read. A denial withdraws the value even if the content changed too.
+4. Check `state(now, max_age)` before relying on the result. Only `current`
+   within that budget qualifies. The age includes the read itself.
+5. Invalidate on a wake, failed read or broken attachment. Close before
+   retiring the receiver. Neither operation releases the receiver for you.
+
+The states are waiting, current, stale, unavailable and closed. A ticket
+orders local work. It grants no authority and cannot detect a change the
+source has yet to report. A reader may retain an earlier value, so share
+only data the reader may keep independently.
+
+The [Host bindings](../../bindings/README.md#observing-a-view) use the
+same Zig observer. Rooms checks the workspace before reconciling membership
+and discovery. An unchanged cursor renews the existing snapshot in one
+poll. A quiet workspace holds one receive. A wake or a 30-second age limit
+interrupts reconciliation without abandoning the membership workers.
+
+The Rooms page pairs each addressed workspace with the access description
+from its confirming poll. It clears withdrawn data and keeps stale display
+data while reconnecting.
+
+Readiness checks and quiet link probes share a poll on the same receiver.
+A revocation ends a pending readiness check even if that poll is still
+in flight. Closing or replacing the receiver cancels its retry timer.
+A command read cannot renew the observation. If edits race a read, the
+page and membership worker back off before sampling again. Retry checks
+immediately even on a quiet workspace.
 
 ## Canceling
 

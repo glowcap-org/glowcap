@@ -32,9 +32,13 @@ export interface LinkHandle extends Stamp {
  * new link. Read it after the last await and call it in the same turn. */
 export function liveWorkspace(port: Pick<LinkPort, "isCurrent">, link: LinkHandle): () => RoomsManagedWorkspace {
 	return () => {
-		if (!port.isCurrent(link)) throw new RoomsError(SESSION_UNREACHABLE, "a newer link replaced this one");
+		requireCurrent(port, link);
 		return link.workspace;
 	};
+}
+
+export function requireCurrent(port: Pick<LinkPort, "isCurrent">, stamp: Stamp): void {
+	if (!port.isCurrent(stamp)) throw new RoomsError(SESSION_UNREACHABLE, "a newer link replaced this one");
 }
 
 /** What the session supplies to build its port. */

@@ -86,6 +86,10 @@ pub use finalizer::finish_thread_releases;
 #[cfg(feature = "async")]
 mod host;
 #[cfg(feature = "async")]
+mod observer;
+#[cfg(feature = "async")]
+pub use observer::{Evidence as ObservationEvidence, ObservationState, Observer};
+#[cfg(feature = "async")]
 mod lifecycle;
 #[cfg(feature = "async")]
 mod trace;

@@ -44,6 +44,13 @@ export function membershipStatus(
 	let waiting = new Map<string, string>();
 	let unopened = new Set<string>();
 	return (state) => {
+		if (state.sourceFailure != null && state.sourceFailure !== sourceFailure) {
+			report(text.workspaceAccess, state.sourceFailure);
+		}
+		sourceFailure = state.sourceFailure;
+		// A failed workspace read tells us nothing about pending joins.
+		// Keep their retry actions until a membership report supersedes them.
+		if (sourceFailure != null && !state.failures?.length) return;
 		const current = new Map<string, string>();
 		const nextFeedback = new Map<string, ActionRefusal>();
 		const nextWaiting = new Map<string, string>();
@@ -128,9 +135,5 @@ export function membershipStatus(
 			}
 		}
 		feedback = nextFeedback;
-		if (state.sourceFailure != null && state.sourceFailure !== sourceFailure) {
-			report(text.workspaceAccess, state.sourceFailure);
-		}
-		sourceFailure = state.sourceFailure;
 	};
 }
