@@ -3,12 +3,6 @@
  * the schema's reference graph to delete or rewrite an entity and all
  * its references.
  *
- * `cascadeDelete` uses a worklist algorithm, removing a peer queues
- * any session that referenced it for cascade-delete, which in turn
- * queues its messages, etc. A `visited` set guards against cycles
- * (which the current schema can't produce but cheap insurance for
- * future schema changes).
- *
  * `cascadeRewrite` is a single-pass rewrite, every reference to
  * `oldId` becomes `newId`, including the entity definition's own key.
  *
@@ -20,7 +14,7 @@
  * See `docs/schema-driven-transactions.md`.
  */
 
-import type { TimelineDocument } from "../timeline.ts";
+import type { TimelineDocument, TimelineEvent } from "../timeline.ts";
 import { collisionError, type EngineResult, err, ok, reservedIdError } from "../errors.ts";
 import { isReservedEntityId } from "../../schema/entity-id.ts";
 import type { EntityKind } from "./refs.ts";
@@ -29,48 +23,26 @@ import { DOC_INDEX_EDGES, docIndexesForTarget } from "./doc-index.ts";
 import { assertNoRefsTo, findEntityRefs } from "./walk.ts";
 import { editEntityMap, entityMapOf, hasEntry } from "./entity-maps.ts";
 
-/** Strip a single entity from `doc.entities` and clean up empty maps so
- * `entities` becomes `undefined` when nothing is left. Pure. */
-function removeEntity(
-	doc: TimelineDocument,
-	kind: EntityKind,
-	id: string,
-): TimelineDocument {
-	return editEntityMap(doc, kind, (map) => {
-		if (!hasEntry(map, id)) return map;
-		const nextMap = { ...map };
-		delete nextMap[id];
-		return nextMap;
-	});
-}
+type Deletions = Record<EntityKind, Set<string>>;
 
-/** Whether one observation belongs to the entity being deleted,
- *  its creation, its end, or its per-entity keyframes. References
- *  FROM other entities' observations (a message naming a session)
- *  are not matched here. The cascade queue visits those entities
- *  and each purges its own. */
-function observationBelongsTo(
-	ev: { readonly kind: string } & Readonly<Record<string, unknown>>,
-	kind: EntityKind,
-	id: string,
-): boolean {
-	switch (kind) {
-		case "peer":
-			return (ev.kind === "peer-joined" || ev.kind === "peer-updated" ||
-				ev.kind === "peer-left") && ev.peerId === id;
-		case "session":
-			// Every moment on the session's own trajectory belongs to it,
-			// the state changes and the ends attaching alike, so a deleted
-			// session takes its whole row rather than stranding half of it.
-			return (ev.kind === "session-opened" ||
-				ev.kind === "session-closed" ||
-				ev.kind === "session-state-changed" ||
-				ev.kind === "session-endpoint-attributed") &&
-				ev.sessionId === id;
-		case "message":
-			return (ev.kind === "message-sent" ||
-				ev.kind === "message-delivered") &&
-				ev.messageId === id;
+// A message belongs to its message id even when it also names a session
+// and peers. Each observation leaves with the entity whose history it records.
+function deletedObservation(ev: TimelineEvent, removed: Deletions): boolean {
+	switch (ev.kind) {
+		case "peer-joined":
+		case "peer-updated":
+		case "peer-left":
+		case "peer-unobserved":
+			return removed.peer.has(ev.peerId);
+		case "session-opened":
+		case "session-closed":
+		case "session-unobserved":
+		case "session-state-changed":
+		case "session-endpoint-attributed":
+			return removed.session.has(ev.sessionId);
+		case "message-sent":
+		case "message-delivered":
+			return removed.message.has(ev.messageId);
 	}
 }
 
@@ -118,19 +90,13 @@ function rewriteObservationIds(
 	return { ...doc, recording: { ...recording, sources } };
 }
 
-/** Strip the entity's own observations from every recording source.
- *  Pure. Returns the input doc when nothing matched. */
-function withoutEntityObservations(
-	doc: TimelineDocument,
-	kind: EntityKind,
-	id: string,
-): TimelineDocument {
+function withoutEntityObservations(doc: TimelineDocument, removed: Deletions): TimelineDocument {
 	const recording = doc.recording;
 	if (!recording) return doc;
 	let touched = false;
 	const sources = recording.sources.map((src) => {
 		const kept = src.observations.filter(
-			(ev) => !observationBelongsTo(ev, kind, id),
+			(ev) => !deletedObservation(ev, removed),
 		);
 		if (kept.length === src.observations.length) return src;
 		touched = true;
@@ -140,64 +106,46 @@ function withoutEntityObservations(
 	return { ...doc, recording: { ...recording, sources } };
 }
 
-/** Cascade-delete a target entity and everything that references it.
- *
- * Steps per visited entity:
- *
- *   1. Remove the entity from `doc.entities`.
- *   2. Queue every entity whose class-2 ref targets it (cascade).
- *   3. Purge the id from every doc-level index (class-3).
- *
- * Observations are purged along with each visited entity. In Build
- * the observation log IS the document being authored, gestures
- * already move event times and identity edits rewrite payloads,
- * and the projection re-synthesizes a definition for any id a
- * creation observation still mentions, so a delete that spared the
- * observations would resurrect its ghost on the next re-projection.
- *
- * Pure. Returns the new doc.
- */
+/** Collect dependents by kind before copying any maps or filtering the recording. */
 export function cascadeDelete(
 	doc: TimelineDocument,
 	kind: EntityKind,
 	id: string,
 ): TimelineDocument {
-	const visited = new Set<string>();
-	const queue: Array<{ kind: EntityKind; id: string }> = [{ kind, id }];
-	let result = doc;
-
-	while (queue.length > 0) {
-		const target = queue.shift()!;
-		const visitKey = `${target.kind}:${target.id}`;
-		if (visited.has(visitKey)) continue;
-		visited.add(visitKey);
-
-		// 1. Remove from doc.entities, and purge the observations that
-		//    would re-synthesize it.
-		result = removeEntity(result, target.kind, target.id);
-		result = withoutEntityObservations(result, target.kind, target.id);
-
-		// 2. Queue entities that reference the target (cascade).
-		const entityRefs = findEntityRefs(result, target.kind, target.id);
-		for (const ref of entityRefs) {
-			const refKey = `${ref.entityKind}:${ref.entityId}`;
-			if (!visited.has(refKey)) {
-				queue.push({ kind: ref.entityKind, id: ref.entityId });
-			}
-		}
-
-		// 3. Purge from doc-indexes.
-		for (const idx of docIndexesForTarget(target.kind)) {
-			const list = idx.read(result);
-			if (!list) continue;
-			const filtered = list.filter((x) => x !== target.id);
-			if (filtered.length !== list.length) {
-				result = idx.replace(result, filtered);
-			}
+	const removed: Deletions = { peer: new Set(), session: new Set(), message: new Set() };
+	removed[kind].add(id);
+	const pending = new Set<EntityKind>([kind]);
+	for (const target of pending) {
+		pending.delete(target);
+		for (const ref of findEntityRefs(doc, target, removed[target])) {
+			const ids = removed[ref.entityKind];
+			if (ids.has(ref.entityId)) continue;
+			ids.add(ref.entityId);
+			pending.add(ref.entityKind);
 		}
 	}
 
-	return result;
+	let result = doc;
+	for (const target of ["peer", "session", "message"] as const) {
+		const ids = removed[target];
+		if (ids.size === 0) continue;
+		result = editEntityMap(result, target, (map) => {
+			let next: typeof map | undefined;
+			for (const key of ids) {
+				if (!hasEntry(map, key)) continue;
+				next ??= { ...map };
+				delete next[key];
+			}
+			return next ?? map;
+		});
+		for (const idx of docIndexesForTarget(target)) {
+			const list = idx.read(result);
+			if (!list) continue;
+			const kept = list.filter((key) => !ids.has(key));
+			if (kept.length !== list.length) result = idx.replace(result, kept);
+		}
+	}
+	return withoutEntityObservations(result, removed);
 }
 
 /** Cascade-rewrite every reference to `oldId` so it points at `newId`,
