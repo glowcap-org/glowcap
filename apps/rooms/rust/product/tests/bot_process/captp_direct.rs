@@ -8,11 +8,21 @@
 use super::captp::{FRIEND, World, action};
 use super::captp_crashes::answered;
 use super::rig::{HARNESS, continued, eventually};
-use super::session_rig::{call, run_within};
+use super::session_rig::{call, run_within, wait_for_return_route};
 use super::words;
 use rooms_application::content::session::custody::MAX_EFFECTS;
 use serde_json::{Value, json};
 use std::time::Duration;
+
+// Receiving the first line does not mean the peer can send one back yet.
+// Observe the exact opening without admitting a new command on every poll.
+fn reply_to_opening(world: &World, first: &Value, text: &str) {
+	wait_for_return_route(
+		world.friend(),
+		first["opened"]["operation"].as_str().expect("bot opened the DM"),
+	);
+	world.dm(text);
+}
 
 fn prompt_work(world: &World, last: &str) -> std::path::PathBuf {
 	eventually("the exact incoming turn's working directory", || {
@@ -42,11 +52,12 @@ fn a_private_answer_recovers_the_bots_confirmed_question_after_restart() {
 		turn(&world, &[say(FRIEND, "Would you prefer amber or cobalt?")]),
 		"exit=0"
 	);
-	assert_eq!(output(&world, 0)["looked"], true, "the verb lost its post answer");
+	let first = output(&world, 0);
+	assert_eq!(first["looked"], true, "the verb lost its post answer");
 	world.await_line("direct", "Would you prefer amber or cobalt?");
 	world.stopped(bot);
 	let bot = world.serve();
-	world.dm_again("the second");
+	reply_to_opening(&world, &first, "the second");
 	world.await_line("direct", "cobalt");
 	let prompt = std::fs::read_to_string(prompt_work(&world, "the second").join("prompt.txt")).unwrap();
 	assert!(
@@ -71,7 +82,7 @@ fn a_replaced_grant_does_not_resume_the_provider_or_read_the_private_question() 
 		world.await_line("direct", "private conversation already started");
 		assert_eq!(turn(&world, &[say(FRIEND, "Would you prefer rust or zig?")]), "exit=0");
 		let conversation = output(&world, 0)["conversation"].as_str().unwrap().to_owned();
-		world.dm_again("the second");
+		world.dm("the second");
 		world.await_line("direct", "zig");
 		assert!(continued(&prompt_work(&world, "the second")));
 		assert_eq!(turn(&world, &[say(FRIEND, "Would you prefer lime or mint?")]), "exit=0");
@@ -109,26 +120,25 @@ fn ordinary_private_work_and_a_running_answer_stay_with_their_original_opening()
 	let world = World::new("bot-private-same-id");
 	let bot = world.serve();
 	let session = &world.fixture.peers[0].state;
-	let open_id = || {
+	let ready_id = || {
 		let status = call(session, "status", json!({}));
-		status["workspace"]["conversations"]
+		let direct = status["workspace"]["conversations"]
 			.as_array()
 			.unwrap()
 			.iter()
 			.find(|row| row["kind"] == "direct" && row["closed"] == false)
-			.unwrap()["id"]
-			.as_str()
-			.unwrap()
-			.to_owned()
+			.unwrap();
+		wait_for_return_route(world.friend(), direct["introduction"]["opening"].as_str().unwrap());
+		direct["id"].as_str().unwrap().to_owned()
 	};
 	// Posted by the session owner, without any cross-conversation bot action.
 	call(session, "reply", json!({"dm":[FRIEND],"text":["hello"]}));
 	world.await_line("direct", "hello");
-	let conversation = open_id();
+	let conversation = ready_id();
 	let legacy = world.rig.dir.join("work").join(&conversation);
 	std::fs::create_dir_all(&legacy).unwrap();
 	std::fs::write(legacy.join("operator-note.txt"), "legacy operator file").unwrap();
-	world.dm_again("reply:ordinary private first");
+	world.dm("reply:ordinary private first");
 	world.await_line("direct", "ordinary private first");
 	let work = prompt_work(&world, "reply:ordinary private first");
 	std::fs::write(work.join("private-customer-note.txt"), "first opening only").unwrap();
@@ -144,7 +154,7 @@ fn ordinary_private_work_and_a_running_answer_stay_with_their_original_opening()
 		"act:{}",
 		json!([{"after":"continue"},action("say",json!({"text":["late private action"]}),&[])])
 	);
-	world.dm_again(&action_text);
+	world.dm(&action_text);
 	prompt_work(&world, &action_text);
 
 	assert_eq!(
@@ -152,7 +162,7 @@ fn ordinary_private_work_and_a_running_answer_stay_with_their_original_opening()
 		"exit=0"
 	);
 	call(session, "reply", json!({"dm":[FRIEND],"text":["new route"]}));
-	assert_eq!(open_id(), conversation);
+	assert_eq!(ready_id(), conversation);
 	world.await_line("direct", "new route");
 	std::fs::write(work.join("continue"), "").unwrap();
 	eventually("the protected verb to refuse its obsolete route", || {
@@ -160,7 +170,7 @@ fn ordinary_private_work_and_a_running_answer_stay_with_their_original_opening()
 			.ok()
 			.filter(|s| s.contains(r#""ok":false"#))
 	});
-	world.dm_again("the second");
+	world.dm("the second");
 	world.await_line("direct", "no prior private choice");
 	let next = prompt_work(&world, "the second");
 	assert!(!continued(&next));
@@ -276,14 +286,13 @@ fn a_member_answered_privately_from_a_room_gets_one_direct_conversation() {
 	);
 	let first = output(&world, 0);
 	assert_eq!(first["ok"], true, "{first}");
-	assert!(first["opened"]["operation"].is_string(), "{first}");
 	answered(&world, "answered privately");
 	// The member's answer reaches the bot through the same access.
-	world.dm_again("reply:heard privately");
+	reply_to_opening(&world, &first, "reply:heard privately");
 	answered(&world, "heard privately");
 	// A direct turn reaches its own other person through its own conversation.
 	clear_outputs(&world);
-	world.dm_again(&format!("act:{}", Value::Array(vec![say("BOT-friend", "in place")])));
+	world.dm(&format!("act:{}", Value::Array(vec![say("BOT-friend", "in place")])));
 	answered(&world, "in place");
 	let in_place = output(&world, 0);
 	assert_eq!(in_place["conversation"], first["conversation"], "{in_place}");
@@ -313,7 +322,7 @@ fn a_member_answered_privately_from_a_room_gets_one_direct_conversation() {
 	eventually("the bot's side of the closed conversation to close", || {
 		(directs() == [(first["conversation"].clone(), json!(true))]).then_some(())
 	});
-	world.dm_again("reply:heard after reopening");
+	world.dm("reply:heard after reopening");
 	answered(&world, "heard after reopening");
 	assert_eq!(
 		turn(&world, &[say(FRIEND, "still one conversation")]),
@@ -458,8 +467,7 @@ fn a_closed_direct_conversation_is_reopened_and_an_unknown_member_is_refused() {
 	let first = output(&world, 0);
 	let conversation = first["conversation"].as_str().unwrap().to_owned();
 	answered(&world, "before closing");
-	// The member answers there once the session has installed the route back.
-	world.dm_again("reply:heard privately");
+	reply_to_opening(&world, &first, "reply:heard privately");
 	answered(&world, "heard privately");
 	let actions = [
 		action("command", json!({}), &["closeDirect", conversation.as_str()]),
