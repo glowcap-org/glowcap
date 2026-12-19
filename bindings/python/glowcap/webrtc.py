@@ -46,7 +46,7 @@ from ._ffi_webrtc import (
 from ._host import Host
 from ._locator import Locator
 from ._server import DriverServer, _rollback_listener_construction, listener_seed, prepare_driver_loop
-from ._transport import Provider, _record_transport_cleanup_failure, _rollback_failed_provider
+from ._transport import Provider, _open_netlayer, _rollback_failed_provider
 
 __all__ = [
     "IceServer",
@@ -402,25 +402,11 @@ class _Netlayer(_FfiHandleOwner):
     @classmethod
     async def open(cls, config: WebrtcConfig, signaler: _Signaler) -> _Netlayer:
         """Construct off the reactor and keep ownership through cancellation."""
-        construction = asyncio.ensure_future(
-            asyncio.to_thread(cls, config, signaler, _construction_token=_NETLAYER_CONSTRUCTION)
+        return await _open_netlayer(
+            "webrtc",
+            lambda: cls(config, signaler, _construction_token=_NETLAYER_CONSTRUCTION),
+            lambda endpoint: asyncio.to_thread(endpoint._release_blocking),
         )
-        try:
-            return await asyncio.shield(construction)
-        except asyncio.CancelledError:
-            while not construction.done():
-                try:
-                    await asyncio.shield(construction)
-                except asyncio.CancelledError:
-                    continue
-                except BaseException:
-                    break
-            if not construction.cancelled() and construction.exception() is None:
-                try:
-                    await asyncio.to_thread(construction.result()._release_blocking)
-                except BaseException as error:
-                    _record_transport_cleanup_failure("webrtc-release-after-cancel", error)
-            raise
 
     def _transport_provider(self):
         """Borrow this netlayer's archive-owned provider package."""

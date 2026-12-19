@@ -375,40 +375,59 @@ async def _proof_refusal_releases_minted_session() -> None:
         await host.close()
 
 
-async def _cancelled_iroh_open_releases_constructed_endpoint() -> None:
-    """Cancellation cannot abandon an endpoint still constructing off-thread."""
+async def _cancelled_endpoint_open_joins_release() -> None:
+    """Neither construction nor release can be detached by cancellation."""
     from glowcap.iroh import IrohConfig, IrohNetlayer, Reachability
+    from glowcap.webrtc import WebrtcConfig, _Netlayer
 
-    started = threading.Event()
-    finish = threading.Event()
-    released = threading.Event()
-    cleanup_failure = RuntimeError("canceled iroh construction cleanup failed")
-    glowcap.take_runtime_failures()
-
-    class ControlledNetlayer(IrohNetlayer):
-        def __init__(self, _config, _secret_seed=None, *, _construction_token=None) -> None:
+    class ControlledIroh(IrohNetlayer):
+        def __init__(self, *_args, **_kwargs):
             started.set()
-            finish.wait()
+            constructed.wait()
 
         async def close(self) -> None:
-            released.set()
-            raise cleanup_failure
+            releasing.set()
+            await asyncio.to_thread(finish.wait)
+            raise RuntimeError("iroh release failed")
 
-    opening = asyncio.create_task(ControlledNetlayer.open(IrohConfig(Reachability.DIRECT)))
-    assert await asyncio.to_thread(started.wait, 1), "iroh constructor did not start"
-    opening.cancel()
-    finish.set()
-    try:
-        await opening
-    except asyncio.CancelledError:
-        pass
-    else:
-        raise AssertionError("cancelled iroh startup returned an endpoint")
-    assert released.is_set(), "cancelled iroh startup abandoned the constructed endpoint"
-    diagnostics = glowcap.take_runtime_failures()
-    assert len(diagnostics) == 1, diagnostics
-    assert diagnostics[0].operation == "iroh-release-after-cancel"
-    assert diagnostics[0].primary_message == str(cleanup_failure)
+    class ControlledWebrtc(_Netlayer):
+        def __init__(self, *_args, **_kwargs):
+            started.set()
+            constructed.wait()
+
+        def _release_blocking(self) -> None:
+            releasing.set()
+            finish.wait()
+            raise RuntimeError("webrtc release failed")
+
+    glowcap.take_runtime_failures()
+    for name, construct in (
+        ("iroh", lambda: ControlledIroh.open(IrohConfig(Reachability.DIRECT))),
+        ("webrtc", lambda: ControlledWebrtc.open(WebrtcConfig(), None)),
+    ):
+        started, constructed = threading.Event(), threading.Event()
+        releasing, finish = threading.Event(), threading.Event()
+        opening = asyncio.create_task(construct())
+        try:
+            assert await asyncio.to_thread(started.wait, 2)
+            opening.cancel()
+            constructed.set()
+            assert await asyncio.to_thread(releasing.wait, 2)
+            opening.cancel()
+            await asyncio.sleep(0)
+            assert not opening.done(), f"a second cancellation detached {name} release"
+        finally:
+            constructed.set()
+            finish.set()
+        try:
+            await opening
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError(f"cancelled {name} startup returned an endpoint")
+        diagnostics = glowcap.take_runtime_failures()
+        assert [failure.operation for failure in diagnostics] == [f"{name}-release-after-cancel"]
+        assert diagnostics[0].primary_message == f"{name} release failed"
 
 
 async def _iroh_close_joins_after_cancellation() -> None:

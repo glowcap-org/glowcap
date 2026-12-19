@@ -482,8 +482,8 @@ def main() -> int:
     runtime.run_managed(lifecycle._proof_refusal_releases_minted_session())
     print("python test OK: proof refusal releases the newly minted session")
 
-    runtime.run_managed(lifecycle._cancelled_iroh_open_releases_constructed_endpoint())
-    print("python test OK: canceled iroh startup joins and releases its endpoint")
+    runtime.run_managed(lifecycle._cancelled_endpoint_open_joins_release())
+    print("python test OK: repeated cancellation joins iroh and WebRTC endpoint release")
 
     runtime.run_managed(lifecycle._iroh_close_joins_after_cancellation())
     print("python test OK: canceled iroh close still joins FFI teardown")

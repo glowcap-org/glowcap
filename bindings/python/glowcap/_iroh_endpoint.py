@@ -24,7 +24,7 @@ from ._ffi import FfiHandle, _FfiHandleOwner
 from ._ffi_iroh import _iroh, _IrohConfig
 from ._ffi_ocapn import _byte_buf, _read_last_error
 from ._locator import Locator
-from ._transport import Provider, _record_transport_cleanup_failure, _rollback_failed_provider
+from ._transport import Provider, _open_netlayer, _rollback_failed_provider
 
 
 def locator(node_id: str, direct_addresses: str | None = None) -> Locator:
@@ -245,40 +245,11 @@ class IrohNetlayer(_FfiHandleOwner):
         starts. Cancellation therefore joins that construction and explicitly
         releases the resulting endpoint before it propagates.
         """
-        construction = asyncio.create_task(
-            asyncio.to_thread(cls, config, secret_seed, _construction_token=_NETLAYER_CONSTRUCTION)
+        return await _open_netlayer(
+            "iroh",
+            lambda: cls(config, secret_seed, _construction_token=_NETLAYER_CONSTRUCTION),
+            lambda endpoint: endpoint.close(),
         )
-        try:
-            return await asyncio.shield(construction)
-        except asyncio.CancelledError:
-            # Further cancel requests must not detach the non-cancelable worker
-            # or its cleanup. Keep joining until each owned task is terminal.
-            while not construction.done():
-                try:
-                    await asyncio.shield(construction)
-                except asyncio.CancelledError:
-                    continue
-                except BaseException:
-                    break
-            if not construction.cancelled() and construction.exception() is not None:
-                error = construction.exception()
-                assert error is not None
-                _record_transport_cleanup_failure("iroh-construction-after-cancel", error)
-            elif not construction.cancelled():
-                netlayer = construction.result()
-                release = asyncio.create_task(netlayer.close())
-                while not release.done():
-                    try:
-                        await asyncio.shield(release)
-                    except asyncio.CancelledError:
-                        continue
-                    except BaseException:
-                        break
-                try:
-                    release.result()
-                except BaseException as error:
-                    _record_transport_cleanup_failure("iroh-release-after-cancel", error)
-            raise
 
     def node_id(self) -> str:
         """This endpoint's id, its Ed25519 public key as lowercase hex, the
