@@ -439,7 +439,8 @@ async def _iroh_close_joins_after_cancellation() -> None:
     """A canceled close waiter cannot detach the FFI release task."""
     from glowcap.iroh import IrohNetlayer
 
-    started = threading.Event()
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
     finish = threading.Event()
     calls = 0
 
@@ -450,15 +451,18 @@ async def _iroh_close_joins_after_cancellation() -> None:
         def _release_blocking(self) -> None:
             nonlocal calls
             calls += 1
-            started.set()
+            loop.call_soon_threadsafe(started.set)
             finish.wait()
 
     netlayer = ControlledNetlayer()
     close = asyncio.create_task(netlayer.close())
-    assert await asyncio.to_thread(started.wait, 1), "close did not start"
-    close.cancel()
-    assert not close.done(), "close waiter detached before FFI teardown"
-    finish.set()
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        close.cancel()
+        await asyncio.sleep(0)
+        assert not close.done(), "close waiter detached before FFI teardown"
+    finally:
+        finish.set()
     try:
         await close
     except asyncio.CancelledError:
