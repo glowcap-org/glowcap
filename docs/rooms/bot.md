@@ -162,12 +162,16 @@ details.
 
 ### Talk to the bot in its session
 
-In a DM, select **Set up session** beside the composer, then **Prepare session**.
-The bot opens or resumes its agent session. Your draft stays in the composer.
-The setup request appears in the DM and sends no prompt to the agent.
-Choose from the settings the agent reports, such as model and reasoning effort.
-If the bot shares one session across conversations, changes apply to all of them.
-You can also send a first message directly to use the current settings.
+You can send a DM right away to use the bot’s current settings. To choose
+the model or reasoning effort before your first message, select
+**Set up session** beside **Send**.
+
+Check whether the bot shares its session across conversations. If it does,
+your changes apply to all of them.
+
+Select **Prepare session** to see the settings the agent offers. The setup
+request appears in the DM, but the agent receives no prompt. Your draft
+stays in the composer until you send it.
 
 When a bot starts work in a room, select its name beside **Send** to open
 the conversation about that work. You can send text or files there without
