@@ -37,8 +37,8 @@ pub const History = struct {
     pub fn prev(self: *History, current: []const u8) ?[]const u8 {
         if (self.entries.len == 0) return null;
         if (self.cursor == null) {
-            // Leave the editor untouched unless its draft can be restored.
             self.draft.clearRetainingCapacity();
+            // best-effort: skip this history step so the editor keeps the unsaved draft.
             self.draft.appendSlice(self.gpa, current) catch return null;
         }
         const index = (self.cursor orelse self.entries.len) -| 1;
