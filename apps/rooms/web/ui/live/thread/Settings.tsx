@@ -86,12 +86,13 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 	}, [open, hasControl]);
 	const controls = hasControl || (open && held);
 	const pending = useProgress(press?.busy === true);
-	// Hand focus to the choices only if the reader stayed on Load settings.
+	// The worker can report readiness before its settings. Follow focus through
+	// the interim message only while the reader stays on the replaced element.
 	const focusedRow = useRef<HTMLElement | null>(null);
-	const loadRef = useCallback((button: HTMLButtonElement | null) => {
-		if (button == null) return;
+	const handoffRef = useCallback((element: HTMLElement | null) => {
+		if (element == null) return;
 		return () => {
-			focusedRow.current = document.activeElement === button ? button.closest(".live-thread-settings") : null;
+			focusedRow.current = document.activeElement === element ? element.closest(".live-thread-settings") : null;
 		};
 	}, []);
 	useLayoutEffect(() => {
@@ -101,7 +102,7 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 		if (row?.isConnected && document.activeElement === document.body) {
 			row.querySelector<HTMLElement>("button, .guidance")?.focus({ preventScroll: true });
 		}
-	}, [setup]);
+	});
 	const guidanceId = useId();
 	const shared = value.shared_settings === true;
 	const guidance = [setup && liveSessionPrepareNotice, shared && liveSharedSettings].filter(Boolean).join(" ");
@@ -114,7 +115,7 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 						<button
 							type="button"
 							className="live-setting"
-							ref={loadRef}
+							ref={handoffRef}
 							aria-describedby={guidanceId}
 							aria-disabled={prepare == null || prepare.busy || undefined}
 							data-setting-pending={prepare?.busy || undefined}
@@ -127,7 +128,7 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 					</span>
 				)}
 				{!value.setup && open && value.settings.length === 0 && (
-					<span className="guidance" tabIndex={-1}>{liveSessionSettingsUnavailable}</span>
+					<span className="guidance" ref={handoffRef} tabIndex={-1}>{liveSessionSettingsUnavailable}</span>
 				)}
 				{value.settings.map((setting) => (
 					<Setting

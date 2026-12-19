@@ -24,7 +24,7 @@ use super::{
 	Env,
 	deliver::within,
 	feed::HOSTING_DEADLINE,
-	reopen::{Reopened, park, reopen},
+	reopen::{park, reopen},
 };
 use crate::bot::{
 	ledger::MAX_OPEN,
@@ -65,9 +65,6 @@ const NOT_OFFERED: &str = "The agent does not offer that setting.";
 /// Refuses a change to a session the bot could not start again.
 const NOT_RESUMED: &str = "The agent could not start again. Send it a message.";
 const VIEW_RETIRED: &str = "This agent session view closed. Open the current session and try again.";
-const SHARED_SESSION_LOST: &str = "The shared agent lost its session history. Send the details it needs again, or include your task handle if you saved one.";
-const SHARED_SESSION_NOT_SAVED: &str =
-	"The bot could not save the shared agent session. Ask the bot operator to check it before retrying.";
 /// Refuses a change the agent's session cannot take now: it is not open,
 /// or it still waits on earlier changes.
 const NOT_NOW: &str = "The agent cannot take a change now. Try again.";
@@ -82,6 +79,13 @@ pub struct Origin {
 	pub conversation: ConversationId,
 	pub kind: Kind,
 	pub direct_scope: Option<Scope>,
+}
+
+impl Origin {
+	/// Only the explicitly shared worker can serve more than one direct inbox.
+	pub(super) fn worker_scope(&self, shared: bool) -> Option<&Scope> {
+		if shared { None } else { self.direct_scope.as_ref() }
+	}
 }
 
 /// One thread shown as an object.
@@ -123,7 +127,7 @@ pub struct Shown {
 }
 
 impl Shown {
-	pub(super) fn require_view(&self, handle: Handle) -> Result<(), &'static str> {
+	fn require_view(&self, handle: Handle) -> Result<(), &'static str> {
 		if self.held.borrow().iter().any(|one| one.handle == handle) {
 			Ok(())
 		} else {
@@ -309,7 +313,10 @@ async fn change_parked<R: Rooms>(
 		stem
 	};
 	loop {
-		if timeout(wait, vacated(&env.threads, agent_stem)).await.is_err() {
+		if timeout(wait, vacated(&env.threads, agent_stem, origin.worker_scope(shared)))
+			.await
+			.is_err()
+		{
 			return Err(UNANSWERED);
 		}
 		if shared || origin.direct_scope.is_some() {
@@ -331,23 +338,10 @@ async fn change_parked<R: Rooms>(
 		}
 	}
 	let _opening = Threads::opening(&env.threads, agent_stem);
-	let started = match timeout(wait, reopen(env, origin, stem)).await {
-		Ok(Ok(started)) => started,
-		Ok(Err(Reopened::Gone)) => return Err(NOT_RESUMED),
-		Ok(Err(Reopened::SharedSessionLost)) => return Err(SHARED_SESSION_LOST),
-		Ok(Err(Reopened::SharedSessionNotSaved(error))) => {
-			let file = crate::bot::harness_sessions::SHARED_FILE;
-			env.store
-				.log(&format!("a setting change could not keep {file}: {error}"));
-			return Err(SHARED_SESSION_NOT_SAVED);
-		}
-		Ok(Err(Reopened::Failed(why))) => {
-			env.store
-				.log(&format!("the agent's session could not start again: {why}"));
-			return Err(NOT_RESUMED);
-		}
-		Err(_) => return Err(UNANSWERED),
-	};
+	let started = timeout(wait, reopen(env, origin, stem))
+		.await
+		.map_err(|_| UNANSWERED)?
+		.map_err(|failure| failure.refusal(env, NOT_RESUMED))?;
 	// A shared reopen already confirmed the session. Its provider may omit
 	// settings and other reports when resuming.
 	if !shared {

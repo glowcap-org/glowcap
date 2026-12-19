@@ -495,6 +495,7 @@ async fn the_table_closes_the_thread_whose_turn_ended_longest_ago() {
 		threads.put(
 			format!("s{n}"),
 			ConversationId::new(format!("c{n}")),
+			None,
 			String::new(),
 			live.unwrap(),
 			None,
@@ -531,7 +532,7 @@ async fn an_evicted_thread_holds_its_stem_until_it_closes() {
 		let conversation = ConversationId::new(format!("c{n}"));
 		threads
 			.borrow_mut()
-			.put(format!("s{n}"), conversation, String::new(), live.unwrap(), None);
+			.put(format!("s{n}"), conversation, None, String::new(), live.unwrap(), None);
 	}
 	let Holder::Closing(mut ended) = threads.borrow().holder("s0") else {
 		panic!("the evicted thread holds its stem while it closes");

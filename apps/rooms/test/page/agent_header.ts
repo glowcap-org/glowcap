@@ -96,7 +96,7 @@ export async function proveAgentHeader(page: Page, dialog: Locator): Promise<voi
 	await model.and(page.locator(":focus")).waitFor();
 	await page.keyboard.press("Enter");
 	await selected.waitFor();
-	const fits = await choices.evaluate((menu) => {
+	const fits = await choices.evaluate(async (menu) => {
 		const row = menu.querySelector("button")!;
 		if (row.offsetHeight < parseFloat(getComputedStyle(row).getPropertyValue("--hit"))) {
 			throw new Error("A model row is smaller than the touch target");
@@ -108,27 +108,41 @@ export async function proveAgentHeader(page: Page, dialog: Locator): Promise<voi
 			menu.append(extra);
 		}
 		const last = menu.lastElementChild as HTMLButtonElement;
+		const view = visualViewport!;
 		const reachable = () => {
 			last.focus();
 			const box = menu.getBoundingClientRect();
 			const end = last.getBoundingClientRect();
 			return menu.scrollWidth <= menu.clientWidth && box.left >= 0 &&
 				box.right <= globalThis.innerWidth &&
-				box.top >= 0 && box.bottom <= globalThis.innerHeight && end.bottom <= box.bottom &&
+				box.top >= view.offsetTop && box.bottom <= view.offsetTop + view.height &&
+				end.bottom <= box.bottom &&
 				end.top >= box.top;
 		};
 		if (!reachable()) return false;
-		// Force the other placement with only a few pixels below the trigger.
+		// The keyboard can shrink and pan the visible area while the menu is open.
 		const anchor = document.querySelector<HTMLElement>(".live-setting-holder:has([aria-expanded=true])")!;
-		const offset = globalThis.innerHeight - anchor.getBoundingClientRect().bottom - 4;
-		anchor.style.translate = `0 ${offset}px`;
+		const resize = async () => {
+			view.dispatchEvent(new Event("resize"));
+			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+		};
 		try {
+			Object.defineProperty(view, "height", { configurable: true, value: 320 });
+			Object.defineProperty(view, "offsetTop", { configurable: true, value: 44 });
+			await resize();
+			row.focus();
+			if (!reachable()) return false;
+			// Force the other placement with only a few pixels below the trigger.
+			const offset = view.offsetTop + view.height - anchor.getBoundingClientRect().bottom - 4;
+			anchor.style.translate = `0 ${offset}px`;
 			globalThis.dispatchEvent(new Event("resize"));
 			row.focus();
 			return reachable();
 		} finally {
 			anchor.style.removeProperty("translate");
-			globalThis.dispatchEvent(new Event("resize"));
+			Reflect.deleteProperty(view, "height");
+			Reflect.deleteProperty(view, "offsetTop");
+			await resize();
 		}
 	});
 	if (!fits) throw new Error("the last model cannot be reached on a phone");

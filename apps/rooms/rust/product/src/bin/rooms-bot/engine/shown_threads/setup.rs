@@ -1,6 +1,6 @@
 //! Only a deliberate request on the published DM view can start a worker.
 //! Discovery holds a watch, never a process or a provider session.
-use super::{Env, Handle, NOT_NOW, One, Origin, Rooms, Set, Threads, UNANSWERED, VIEW_RETIRED, park, timeout, vacated};
+use super::{Env, Handle, NOT_NOW, One, Origin, Rooms, Set, Threads, VIEW_RETIRED, Watch, park, timeout, vacated};
 use crate::bot::{engine::reopen, harness_sessions::SHARED_STEM};
 use serde::Deserialize;
 use std::time::Duration;
@@ -36,7 +36,7 @@ pub(super) async fn start<R: Rooms>(
 ) -> Result<(), &'static str> {
 	timeout(crate::bot::fault::reopen_wait(), open(env, handle, origin, stem))
 		.await
-		.map_err(|_| UNANSWERED)?
+		.map_err(|_| "The agent did not finish loading settings. Try again.")?
 }
 
 async fn open<R: Rooms>(env: &Env<'_, R>, handle: Handle, origin: &Origin, stem: &str) -> Result<(), &'static str> {
@@ -48,66 +48,60 @@ async fn open<R: Rooms>(env: &Env<'_, R>, handle: Handle, origin: &Origin, stem:
 		None
 	};
 	let key = if shared { SHARED_STEM } else { stem };
-	vacated(&env.threads, key).await;
+	env.shown_threads.require_view(handle)?;
+	vacated(&env.threads, key, origin.worker_scope(shared)).await;
 	let _opening = Threads::opening(&env.threads, key);
 	let current = async || {
 		env.rooms
 			.scoped_base(scope)
 			.await
-			.map_err(|_| NOT_NOW)?
+			.map_err(|error| {
+				env.store
+					.log(&format!("could not check the direct session route: {}", error.message));
+				NOT_NOW
+			})?
 			.ok_or(VIEW_RETIRED)?;
 		env.shown_threads.require_view(handle)
 	};
 	current().await?;
-	if !shared {
-		let saved = env.harness_sessions.borrow();
-		let name = env.harness.name();
-		if saved.get(name, &origin.conversation).is_some() && saved.scope(name, &origin.conversation) != Some(scope) {
-			return Err(VIEW_RETIRED);
-		}
-	}
-	// A first message can win the lease while setup waits. Reuse its
-	// worker instead of starting a second provider session.
-	let parked = env.threads.borrow().watch(key);
-	let mut started = None;
-	let watch = if let Some(watch) = parked {
-		watch
-	} else {
-		// A failing provider must not let a peer respawn it on every act.
-		let now = Instant::now();
+	let refuse = |failure: reopen::Reopened| failure.refusal(env, NOT_NOW);
+	let bind = |watch: &Watch, fresh: Option<reopen::NewSession>| {
 		{
 			let mut held = env.shown_threads.held.borrow_mut();
 			let one = held.iter_mut().find(|one| one.handle == handle).ok_or(VIEW_RETIRED)?;
-			if !one.watch.is_offer() || one.retry_after.is_some_and(|at| now < at) {
-				return Err(NOT_NOW);
+			// Saving the session commits setup. Bind and park under the same lease
+			// without another fallible operation or suspension.
+			if let Some(session) = fresh {
+				session.keep(env, origin, scope).map_err(refuse)?;
 			}
-			one.retry_after = Some(now + Duration::from_secs(10));
+			one.set_watch(watch);
 		}
-		let mut worker = reopen::start(env, origin, stem, Some(handle))
-			.await
-			.map_err(|failure| {
-				if let reopen::Reopened::Failed(reason) = failure {
-					env.store.log(&format!("could not prepare the agent session: {reason}"));
-				}
-				NOT_NOW
-			})?;
-		current().await?;
-		if !shared {
-			worker.shown = Some(handle);
+		if shared {
+			super::turn_link::bind_shared_worker(&env.shown_threads, watch);
 		}
-		let watch = worker.watch.clone();
-		started = Some(worker);
-		watch
+		Ok(())
 	};
-	if shared {
-		super::turn_link::bind_shared_worker(&env.shown_threads, &watch);
+	// A first message can win the lease while setup waits. Reuse its worker.
+	if let Some(watch) = env.threads.borrow().watch(key) {
+		return bind(&watch, None);
 	}
-	let mut held = env.shown_threads.held.borrow_mut();
-	let one = held.iter_mut().find(|one| one.handle == handle).ok_or(VIEW_RETIRED)?;
-	one.set_watch(&watch);
-	if let Some(worker) = started {
-		park(worker);
+	// A failing provider must not let a peer respawn it on every act.
+	let now = Instant::now();
+	{
+		let mut held = env.shown_threads.held.borrow_mut();
+		let one = held.iter_mut().find(|one| one.handle == handle).ok_or(VIEW_RETIRED)?;
+		if !one.watch.is_offer() || one.retry_after.is_some_and(|at| now < at) {
+			return Err(NOT_NOW);
+		}
+		one.retry_after = Some(now + Duration::from_secs(10));
 	}
+	let (mut worker, fresh) = reopen::start(env, origin, stem, true).await.map_err(refuse)?;
+	current().await?;
+	if !shared {
+		worker.shown = Some(handle);
+	}
+	bind(&worker.watch, fresh)?;
+	park(worker);
 	Ok(())
 }
 

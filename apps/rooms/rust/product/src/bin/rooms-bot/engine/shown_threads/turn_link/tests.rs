@@ -172,3 +172,39 @@ fn a_stalled_conversations_newest_card_leaves_room_for_an_unrelated_view() {
 		format!("waiting-{}", MAX_OPEN - 2)
 	);
 }
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_full_host_reclaims_one_idle_offer_and_waits_for_its_retirement() {
+	let parts = crate::bot::engine::fixture::parts("dm-offer-capacity");
+	std::fs::write(parts.scratch.join("session/hosting"), "").unwrap();
+	let env = parts.env();
+	let shown = &env.shown_threads;
+	let offer = |n| View {
+		origin: Origin {
+			conversation: ConversationId::new(format!("dm{n}")),
+			kind: Kind::Direct,
+			direct_scope: None,
+		},
+		stem: format!("s{n}"),
+		admitted: 1,
+		turn: None,
+	};
+	for n in 0..view_budget::MAX_STANDING {
+		shown.shared.borrow_mut().offers.push_back(offer(n));
+		show(&env, ready(&env, 0, 0).pop().unwrap()).await;
+	}
+	let _opening = crate::bot::runner::thread::Threads::opening(&env.threads, "s0");
+	shown.shared.borrow_mut().offers.extend([offer(100), offer(101)]);
+	assert!(ready(&env, 0, 0).is_empty());
+	assert_eq!(shown.retiring.borrow()[0].view.stem, "s1");
+	assert!(ready(&env, 0, 0).is_empty());
+	let retired = shown.retiring.borrow_mut().pop().unwrap();
+	assert!(retire(&env, retired.view.handle, retired.disposition, Some(&retired.view)).await);
+	let mut jobs = ready(&env, 0, 0);
+	assert_eq!(jobs.len(), 1);
+	assert!(matches!(&jobs[0], Job::Offer(view) if view.stem == "s100"));
+	show(&env, jobs.pop().unwrap()).await;
+	assert_eq!(shown.held.borrow().len(), view_budget::MAX_STANDING);
+	assert!(shown.retiring.borrow().is_empty());
+}

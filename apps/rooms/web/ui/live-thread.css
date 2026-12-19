@@ -345,14 +345,13 @@
 	min-width: 0;
 	right: auto;
 	left: clamp(12px - var(--anchor-left), 0px, 100vw - var(--anchor-left) - var(--menu-width) - 12px);
-	max-height: calc(100dvh - var(--anchor-bottom) - 18px);
+	max-height: calc(var(--anchor-space) - 18px);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
 .menu-layer[data-room-above] .live-setting-menu {
 	top: auto;
 	bottom: calc(100% + 6px);
-	max-height: calc(var(--anchor-bottom) - 100% - 18px);
 }
 .live-setting-menu .line-menu-row {
 	min-height: var(--hit);

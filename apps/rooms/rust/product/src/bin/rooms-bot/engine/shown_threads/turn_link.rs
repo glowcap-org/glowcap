@@ -47,6 +47,8 @@ pub(super) struct View {
 #[derive(Default)]
 pub(super) struct Shared {
 	offers: VecDeque<View>,
+	last_offer: Option<String>,
+	next_rotation: Option<tokio::time::Instant>,
 	watch: Option<Watch>,
 	waiting: VecDeque<View>,
 	active: BTreeMap<String, Opening>,
@@ -112,6 +114,15 @@ impl Shared {
 				}
 			})
 			.collect();
+		// Resume after the most recent admission, even if the same snapshot
+		// arrives repeatedly while the host is full.
+		if let Some(at) = self
+			.offers
+			.iter()
+			.position(|view| Some(&view.stem) == self.last_offer.as_ref())
+		{
+			self.offers.rotate_left(at + 1);
+		}
 		self.unconfirmed.inspect(routes.probe(), routes.connection())
 	}
 
@@ -129,6 +140,8 @@ impl Shared {
 
 	pub(super) fn reset(&mut self) {
 		self.offers.clear();
+		self.last_offer = None;
+		self.next_rotation = None;
 		self.watch = None;
 		self.waiting.clear();
 		// Each in-flight open still owns its place until its writes settle.
@@ -384,6 +397,7 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 	}
 	// Keep half of the publication slots available for live turns, even
 	// when a workspace reconnects with many private conversations.
+	let mut full = false;
 	while active + ready.len() < MAX_OPEN / 2 {
 		let Some(view) = shared.offers.pop_front() else { break };
 		if shared.busy(&view.stem) {
@@ -396,12 +410,38 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 			}
 			continue;
 		}
-		if !matches!(
-			view_budget::space(env, &held, &shared, retiring),
-			view_budget::Space::Free
-		) {
+		// Even at capacity, keep retrying existing publications above.
+		if full {
 			continue;
 		}
+		let space = view_budget::space(env, &held, &shared, retiring);
+		if !matches!(space, view_budget::Space::Free) {
+			if retiring > 0 {
+				shared.offers.push_front(view);
+				break;
+			}
+			// Prefer an idle invitation. If all views have history, archive
+			// one idle view just as a new turn would. Never stop its worker.
+			// Wait for cleanup and limit rotation even during a burst of probes.
+			let now = tokio::time::Instant::now();
+			if let view_budget::Space::Replace(at) = space
+				&& shared.next_rotation.is_none_or(|after| now >= after)
+			{
+				shared.next_rotation = Some(now + std::time::Duration::from_secs(15));
+				let old = held.remove(at);
+				let disposition = if old.watch.is_offer() {
+					Disposition::CloseAndWithdraw
+				} else {
+					Disposition::Archive(super::Status::Closed)
+				};
+				shown.retire(old, disposition);
+				shared.offers.push_front(view);
+				break;
+			}
+			full = true;
+			continue;
+		}
+		shared.last_offer = Some(view.stem.clone());
 		shared.active.insert(
 			view.stem.clone(),
 			Opening {

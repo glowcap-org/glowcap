@@ -120,7 +120,7 @@ async fn invoke_with<R: Rooms>(
 					notes: Vec::new(),
 				});
 			}
-			() = thread::vacated(&env.threads, stem) => {}
+			() = thread::vacated(&env.threads, stem, inputs.origin.worker_scope(inputs.shared)) => {}
 		}
 		if !inputs.scheduled || !env.threads.borrow_mut().let_go_parked(stem) {
 			break;
@@ -316,6 +316,7 @@ fn park<R: Rooms>(
 		env.threads.borrow_mut().put(
 			inputs.place.whose.record().to_owned(),
 			inputs.conversation.clone(),
+			inputs.origin.worker_scope(inputs.shared).cloned(),
 			inputs.system.to_owned(),
 			live,
 			shown,

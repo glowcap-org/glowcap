@@ -5,7 +5,7 @@
 //! still closing, and a turn or a setting change running a process for it,
 //! so a second process for the stem waits for the first.
 use super::{Event, Live, MAX_LIVE_THREADS, Signal};
-use crate::bot::rooms::{ConversationId, Handle};
+use crate::bot::rooms::{ConversationId, Handle, Scope};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use tokio::{
 	sync::{Notify, watch},
@@ -15,6 +15,7 @@ use tokio::{
 /// A live thread waiting for its conversation's next turn.
 pub struct Parked {
 	conversation: ConversationId,
+	scope: Option<Scope>,
 	/// The system prompt its session opened with.
 	pub system: String,
 	pub live: Live,
@@ -92,6 +93,10 @@ impl Threads {
 			.map(|parked| parked.live.watch())
 	}
 
+	pub fn is_opening(&self, stem: &str) -> bool {
+		self.opening.contains_key(stem)
+	}
+
 	/// Hold `stem` until the guard drops.
 	pub fn opening<'a>(threads: &'a RefCell<Threads>, stem: &str) -> Opening<'a> {
 		let done = Rc::new(Notify::new());
@@ -109,6 +114,7 @@ impl Threads {
 		&mut self,
 		stem: String,
 		conversation: ConversationId,
+		scope: Option<Scope>,
 		system: String,
 		live: Live,
 		shown: Option<Handle>,
@@ -118,6 +124,7 @@ impl Threads {
 			stem,
 			Parked {
 				conversation,
+				scope,
 				system,
 				live,
 				shown,
@@ -220,6 +227,7 @@ pub struct Unkept<'a> {
 	threads: &'a RefCell<Threads>,
 	stem: String,
 	conversation: ConversationId,
+	scope: Option<Scope>,
 	live: Option<Live>,
 }
 
@@ -230,11 +238,18 @@ pub enum ResumeFailure {
 }
 
 impl<'a> Unkept<'a> {
-	pub fn new(threads: &'a RefCell<Threads>, stem: &str, conversation: ConversationId, live: Live) -> Self {
+	pub fn new(
+		threads: &'a RefCell<Threads>,
+		stem: &str,
+		conversation: ConversationId,
+		scope: Option<Scope>,
+		live: Live,
+	) -> Self {
 		Self {
 			threads,
 			stem: stem.to_owned(),
 			conversation,
+			scope,
 			live: Some(live),
 		}
 	}
@@ -311,7 +326,9 @@ impl<'a> Unkept<'a> {
 		if let Some(live) = self.live.take() {
 			let stem = std::mem::take(&mut self.stem);
 			let conversation = self.conversation.clone();
-			self.threads.borrow_mut().put(stem, conversation, system, live, shown);
+			self.threads
+				.borrow_mut()
+				.put(stem, conversation, self.scope.take(), system, live, shown);
 		}
 	}
 }
@@ -331,10 +348,14 @@ impl Drop for Unkept<'_> {
 /// by its holder: a close by its grace, a turn by its deadline, and a reopen
 /// by its own timeouts. A `Notified` made before the guard drops is woken by
 /// it, and nothing runs between reading the holder and that wait.
-pub async fn vacated(threads: &RefCell<Threads>, stem: &str) {
+pub async fn vacated(threads: &RefCell<Threads>, stem: &str, scope: Option<&Scope>) {
 	loop {
 		let holder = threads.borrow().holder(stem);
 		match holder {
+			// A replaced callback keeps the workspace stem, never the process.
+			Holder::Parked if threads.borrow().parked[stem].scope.as_ref() != scope => {
+				threads.borrow_mut().let_go_parked(stem);
+			}
 			Holder::Vacant | Holder::Parked => return,
 			Holder::Closing(mut ended) => while ended.changed().await.is_ok() {},
 			Holder::Opening(done) => done.notified().await,
@@ -361,9 +382,51 @@ mod tests {
 			.await
 			.expect("dropping the guard notifies its waiters");
 		assert!(matches!(threads.borrow().holder("s"), Holder::Vacant));
-		tokio::time::timeout(Duration::from_secs(1), vacated(&threads, "s"))
+		tokio::time::timeout(Duration::from_secs(1), vacated(&threads, "s", None))
 			.await
 			.expect("a vacant stem is not waited on");
+	}
+
+	#[tokio::test]
+	async fn a_replacement_inbox_waits_for_the_original_worker_to_exit() {
+		let scope = |generation: u64| {
+			serde_json::from_value::<Scope>(serde_json::json!({
+				"kind": "direct", "conversation": "dm",
+				"grant": "8".repeat(64), "target": "9".repeat(64),
+				"direct_inbox": format!("{:016x}{generation:016x}", 12_u64),
+			}))
+			.unwrap()
+		};
+		let threads = RefCell::new(Threads::default());
+		let (_, events) = Publisher::channel();
+		let (commands, mut incoming) = tokio::sync::mpsc::unbounded_channel::<Command>();
+		let (_, reported) = watch::channel(crate::bot::runner::thread::Reported::default());
+		let (exit, ended) = watch::channel(());
+		let task = tokio::spawn(async move {
+			assert!(incoming.recv().await.is_none());
+			drop(exit);
+		});
+		let live = Live {
+			commands,
+			events,
+			reported,
+			task,
+			ended,
+		};
+		threads.borrow_mut().put(
+			"s".into(),
+			ConversationId::new("dm"),
+			Some(scope(1)),
+			String::new(),
+			live,
+			None,
+		);
+		vacated(&threads, "s", Some(&scope(1))).await;
+		assert!(threads.borrow().watch("s").is_some());
+		tokio::time::timeout(Duration::from_secs(1), vacated(&threads, "s", Some(&scope(2))))
+			.await
+			.unwrap();
+		assert!(matches!(threads.borrow().holder("s"), Holder::Vacant));
 	}
 
 	#[tokio::test]
@@ -380,7 +443,7 @@ mod tests {
 			task: tokio::spawn(async {}),
 			ended,
 		};
-		let mut process = Unkept::new(&threads, "s", ConversationId::new("dm"), live);
+		let mut process = Unkept::new(&threads, "s", ConversationId::new("dm"), None, live);
 		let (receipt, confirmed) = tokio::sync::oneshot::channel();
 		publisher
 			.tell(Event::SessionOpened("provider-session".into(), receipt))

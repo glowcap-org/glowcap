@@ -12,7 +12,7 @@ use crate::bot::{
 	error::Error,
 	harness::{Resume, Turn},
 	home, prompt,
-	rooms::{Handle, Rooms},
+	rooms::{Handle, Rooms, Scope},
 	runner::{
 		Place, Whose,
 		thread::{self, ResumeFailure, Unkept, Watch},
@@ -37,6 +37,28 @@ pub enum Reopened {
 	Failed(String),
 }
 
+const SHARED_SESSION_LOST: &str = "The shared agent lost its session history. Send the details it needs again, or include your task handle if you saved one.";
+const SHARED_SESSION_NOT_SAVED: &str =
+	"The bot could not save the shared agent session. Ask the bot operator to check it before retrying.";
+
+impl Reopened {
+	pub(super) fn refusal<R: Rooms>(self, env: &Env<'_, R>, fallback: &'static str) -> &'static str {
+		match self {
+			Self::Gone => fallback,
+			Self::SharedSessionLost => SHARED_SESSION_LOST,
+			Self::SharedSessionNotSaved(error) => {
+				let file = crate::bot::harness_sessions::SHARED_FILE;
+				env.store.log(&format!("could not keep {file}: {error}"));
+				SHARED_SESSION_NOT_SAVED
+			}
+			Self::Failed(why) => {
+				env.store.log(&format!("could not start the agent session: {why}"));
+				fallback
+			}
+		}
+	}
+}
+
 /// A session's process started again: the process, its view, the object it
 /// reports into, and the instructions it opened with. The process is let go
 /// of when this drops unparked.
@@ -52,7 +74,7 @@ pub struct Started<'a> {
 /// [`Watch`] takes the change, and [`park`] keeps the process for the
 /// conversation's next turn.
 pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &str) -> Result<Started<'a>, Reopened> {
-	let mut started = start(env, origin, stem, None).await?;
+	let (mut started, _) = start(env, origin, stem, false).await?;
 	if env.config.shared_session() {
 		shown_threads::turn_link::bind_shared_worker(&env.shown_threads, &started.watch);
 	} else {
@@ -61,13 +83,38 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	Ok(started)
 }
 
+/// A fresh provider waits for this receipt while setup checks the route.
+pub(super) struct NewSession {
+	id: String,
+	confirmation: tokio::sync::oneshot::Sender<()>,
+}
+
+impl NewSession {
+	pub(super) fn keep<R: Rooms>(self, env: &Env<'_, R>, origin: &Origin, scope: &Scope) -> Result<(), Reopened> {
+		let mut sessions = env.harness_sessions.borrow_mut();
+		let name = env.harness.name();
+		if env.config.shared_session() {
+			sessions
+				.keep_shared(env.store, name, Some(&self.id))
+				.map_err(Reopened::SharedSessionNotSaved)?;
+		} else {
+			sessions
+				.remember_scoped(env.store, name, &origin.conversation, &self.id, Some(scope))
+				.map_err(|error| Reopened::Failed(error.to_string()))?;
+		}
+		// The saved session can resume even if its provider has already exited.
+		let _ = self.confirmation.send(());
+		Ok(())
+	}
+}
+
 /// Only an explicit setup request on a current DM may create a new session.
 pub(super) async fn start<'a, R: Rooms>(
 	env: &'a Env<'_, R>,
 	origin: &Origin,
 	stem: &str,
-	setup: Option<Handle>,
-) -> Result<Started<'a>, Reopened> {
+	setup: bool,
+) -> Result<(Started<'a>, Option<NewSession>), Reopened> {
 	let conversation = &origin.conversation;
 	let name = env.harness.name();
 	let shared = env.config.shared_session();
@@ -82,7 +129,7 @@ pub(super) async fn start<'a, R: Rooms>(
 		}
 		.map(str::to_owned)
 	};
-	if session.is_none() && setup.is_none() {
+	if session.is_none() && !setup {
 		return Err(Reopened::Gone);
 	}
 	let whose = if shared {
@@ -163,14 +210,20 @@ pub(super) async fn start<'a, R: Rooms>(
 	};
 	let watch = opened.watch();
 	let mut started = Started {
-		process: Unkept::new(&env.threads, agent_stem, conversation.clone(), opened.into_live()),
+		process: Unkept::new(
+			&env.threads,
+			agent_stem,
+			conversation.clone(),
+			origin.worker_scope(shared).cloned(),
+			opened.into_live(),
+		),
 		watch,
 		shown: None,
 		system,
 	};
 	crate::bot::fault::slow_reopen().await;
 	if let Some(id) = session {
-		if shared || setup.is_some() {
+		if shared || setup {
 			match started.process.resumed(&id).await {
 				Ok(()) => {}
 				Err(ResumeFailure::Missing(detail)) if shared => {
@@ -185,28 +238,11 @@ pub(super) async fn start<'a, R: Rooms>(
 				}
 			}
 		}
+		Ok((started, None))
 	} else {
 		let (id, confirmation) = started.process.opened().await.map_err(Reopened::Failed)?;
-		let scope = origin.direct_scope.as_ref().ok_or(Reopened::Gone)?;
-		let handle = setup.ok_or(Reopened::Gone)?;
-		if !matches!(env.rooms.scoped_base(scope).await, Ok(Some(_))) || env.shown_threads.require_view(handle).is_err()
-		{
-			return Err(Reopened::Gone);
-		}
-		// The opening lease still excludes other turns on this session.
-		let mut sessions = env.harness_sessions.borrow_mut();
-		if shared {
-			sessions
-				.keep_shared(env.store, name, Some(&id))
-				.map_err(Reopened::SharedSessionNotSaved)?;
-		} else {
-			sessions
-				.remember_scoped(env.store, name, conversation, &id, Some(scope))
-				.map_err(failed)?;
-		}
-		let _ = confirmation.send(());
+		Ok((started, Some(NewSession { id, confirmation })))
 	}
-	Ok(started)
 }
 
 /// Keep the process `started` for its conversation's next turn, which
@@ -216,4 +252,37 @@ pub fn park(started: Started<'_>) {
 		process, shown, system, ..
 	} = started;
 	process.park(system, shown);
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[tokio::test]
+async fn a_failed_shared_save_withholds_the_provider_receipt_and_names_the_failure() {
+	use crate::bot::{
+		config::SessionScope,
+		engine::fixture,
+		harness_sessions::SHARED_FILE,
+		rooms::{ConversationId, Kind},
+	};
+	let mut parts = fixture::parts("setup-shared-save-failure");
+	parts.config.session_scope = SessionScope::Bot;
+	let env = parts.env();
+	std::fs::create_dir(env.store.root().join(SHARED_FILE)).unwrap();
+	let scope: Scope = serde_json::from_value(serde_json::json!({
+		"kind": "direct", "conversation": "dm", "grant": "a".repeat(64), "target": "b".repeat(64)
+	}))
+	.unwrap();
+	let origin = Origin {
+		conversation: ConversationId::new("dm"),
+		kind: Kind::Direct,
+		direct_scope: Some(scope.clone()),
+	};
+	let (confirmation, receipt) = tokio::sync::oneshot::channel();
+	let fresh = NewSession {
+		id: "fresh".into(),
+		confirmation,
+	};
+	let failure = fresh.keep(&env, &origin, &scope).expect_err("save must fail");
+	assert_eq!(failure.refusal(&env, "retry"), SHARED_SESSION_NOT_SAVED);
+	assert!(receipt.await.is_err());
+	assert!(env.harness_sessions.borrow().shared(env.harness.name()).is_none());
 }

@@ -176,6 +176,7 @@ export function MenuLayer(
 			layer.hidePopover();
 			return;
 		}
+		const root = document.documentElement;
 		const place = () => {
 			const at = host.getBoundingClientRect();
 			// A box of no size is not a position. An element that has been hidden
@@ -188,8 +189,12 @@ export function MenuLayer(
 			layer.style.width = `${at.width}px`;
 			layer.style.height = `${at.height}px`;
 			layer.style.setProperty("--anchor-left", `${at.left}px`);
-			layer.style.setProperty("--anchor-bottom", `${at.bottom}px`);
-			layer.toggleAttribute("data-room-above", at.top > globalThis.innerHeight - at.bottom);
+			const top = parseFloat(root.style.getPropertyValue("--view-top")) || 0;
+			const height = parseFloat(root.style.getPropertyValue("--view-height")) || globalThis.innerHeight;
+			const above = at.top - top;
+			const below = top + height - at.bottom;
+			layer.style.setProperty("--anchor-space", `${Math.max(above, below)}px`);
+			layer.toggleAttribute("data-room-above", above > below);
 		};
 		place();
 		layer.showPopover();
@@ -197,6 +202,10 @@ export function MenuLayer(
 		// some box on the way up rather than the document's own.
 		globalThis.addEventListener("scroll", place, true);
 		globalThis.addEventListener("resize", place);
+		// A keyboard pan moves the shell without resizing the anchor. Measure
+		// after the shell applies its visual viewport bounds.
+		const viewport = new MutationObserver(place);
+		viewport.observe(root, { attributes: true, attributeFilter: ["style"] });
 		const watching = new ResizeObserver(place);
 		watching.observe(host);
 		if (watchRow && host.parentElement != null) {
@@ -206,6 +215,7 @@ export function MenuLayer(
 		return () => {
 			globalThis.removeEventListener("scroll", place, true);
 			globalThis.removeEventListener("resize", place);
+			viewport.disconnect();
 			watching.disconnect();
 		};
 	}, [holder, anchor, box, host, hiddenBy, watchRow]);

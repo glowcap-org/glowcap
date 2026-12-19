@@ -313,6 +313,11 @@
 	}
 }
 .composer-files {
+	/* Keep the field and Send reachable when the keyboard leaves only a
+	   few rows. A draft can have both kept files and new attachments. */
+	max-height: calc(var(--view-height, 100dvh) * 0.2);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.45rem;
@@ -455,7 +460,7 @@
 .menu-layer {
 	/* MenuLayer updates these viewport coordinates as its anchor moves. */
 	--anchor-left: 0px;
-	--anchor-bottom: 0px;
+	--anchor-space: 0px;
 	position: fixed;
 	inset: auto;
 	margin: 0;
