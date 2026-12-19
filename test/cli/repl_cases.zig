@@ -31,7 +31,8 @@ test "every repl meta command has an exec arm" {
         // A meta token without its own exec arm falls through to registry
         // dispatch and lands an error block; the single `repl_meta` owner
         // means Tab, the help footer, and dispatch must agree.
-        for (store.items.items) |item| {
+        var rows = store.items.iterator();
+        while (rows.next()) |item| {
             try std.testing.expect(item.kind != .error_line);
         }
     }
@@ -41,9 +42,9 @@ test "blocks setLine rewrites pending" {
     var store = cli.repl_blocks.Store.init(std.testing.allocator);
     defer store.deinit();
     try store.appendLine(.pending, "⠋ call #0 greet world");
-    try store.setLine(0, .error_line, "! cancelled");
-    try std.testing.expect(store.items.items[0].kind == .error_line);
-    try std.testing.expectEqualStrings("! cancelled", store.items.items[0].body);
+    try store.setLine(.start, .error_line, "! cancelled");
+    try std.testing.expect(store.items.at(0).kind == .error_line);
+    try std.testing.expectEqualStrings("! cancelled", store.items.at(0).body);
 }
 
 test "complete suggests verbs for empty line" {
@@ -282,7 +283,7 @@ test "parseTourPane names a pane or returns null" {
     try std.testing.expect(cli.repl_teach.parseTourPane("nope") == null);
 }
 
-test "blocks collapse and blockAtViewRow" {
+test "blocks collapse and rowAt" {
     var s = cli.repl_blocks.Store.init(std.testing.allocator);
     defer s.deinit();
     var big: std.ArrayList(u8) = .empty;
@@ -292,9 +293,9 @@ test "blocks collapse and blockAtViewRow" {
         try big.appendSlice(std.testing.allocator, "line\n");
     }
     try s.appendMultiline(.result, big.items);
-    try std.testing.expect(!s.items.items[0].expanded);
+    try std.testing.expect(!s.items.at(0).expanded);
     try s.appendLine(.user, "› hello");
-    try std.testing.expect(s.blockAtViewRow(20, 0) != null);
+    try std.testing.expect(s.rowAt(20, 0) != null);
     s.scroll_off = 1;
     try s.appendLine(.result, "paused");
     try std.testing.expect(s.new_while_paused >= 1);

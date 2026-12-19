@@ -258,7 +258,8 @@ fn drainCaptpQueue(
 
 fn expectConnectionDeath(store: *const cli.repl_blocks.Store) !void {
     var saw_death = false;
-    for (store.items.items) |block| {
+    var rows = store.items.iterator();
+    while (rows.next()) |block| {
         if (block.kind != .error_line) continue;
         try std.testing.expect(std.mem.find(u8, block.summary, "WaitTimedOut") == null);
         try std.testing.expect(std.mem.find(u8, block.summary, "wait timed out") == null);
@@ -419,7 +420,8 @@ test "await queue detaches its vat listener when the partner vanishes mid-wait" 
 
 fn errorLines(store: *const cli.repl_blocks.Store, text: []const u8) usize {
     var count: usize = 0;
-    for (store.items.items) |block| {
+    var rows = store.items.iterator();
+    while (rows.next()) |block| {
         if (block.kind == .error_line and std.mem.eql(u8, block.body, text)) count += 1;
     }
     return count;
@@ -427,7 +429,8 @@ fn errorLines(store: *const cli.repl_blocks.Store, text: []const u8) usize {
 
 fn lastErrorLine(store: *const cli.repl_blocks.Store) ?[]const u8 {
     var last: ?[]const u8 = null;
-    for (store.items.items) |block| {
+    var rows = store.items.iterator();
+    while (rows.next()) |block| {
         if (block.kind == .error_line) last = block.body;
     }
     return last;

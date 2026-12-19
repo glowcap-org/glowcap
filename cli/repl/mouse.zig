@@ -106,7 +106,8 @@ pub fn handleMouse(
             const local_row: usize = @intCast(@as(i32, m.row) - @as(i32, transcript_inner.y));
             if (m.mods.ctrl) {
                 const local_col: usize = @intCast(@as(i32, m.col) - @as(i32, transcript_inner.x));
-                if (flatLineAt(store, view_h, local_row)) |line| {
+                if (store.rowAt(view_h, local_row)) |visible| {
+                    const line = visible.text;
                     // Cell to byte offset, as in hover: the click has to open
                     // the link the pointer was over.
                     if (select_mod.byteAtCell(line, local_col, width_mod.ofScreen(&vx.screen))) |offset| {
@@ -118,8 +119,8 @@ pub fn handleMouse(
                 }
                 return;
             }
-            if (store.blockAtViewRow(view_h, local_row)) |bi| {
-                store.toggle(bi);
+            if (store.rowAt(view_h, local_row)) |visible| {
+                store.toggle(visible.index);
                 return;
             }
         }
@@ -240,15 +241,14 @@ fn updateHoverAndCursor(
 
     if (transcript_inner.contains(col, row)) {
         const local_row: usize = @intCast(@as(i32, row) - @as(i32, transcript_inner.y));
-        if (store.blockAtViewRow(view_h, local_row)) |bi| {
-            if (bi < store.items.items.len and store.items.items[bi].hasMore()) {
+        if (store.rowAt(view_h, local_row)) |visible| {
+            if (visible.block.hasMore()) {
                 shape = .pointer;
                 vx.setMouseShape(shape);
                 return;
             }
-        }
-        const local_col: usize = @intCast(@as(i32, col) - @as(i32, transcript_inner.x));
-        if (flatLineAt(store, view_h, local_row)) |line| {
+            const local_col: usize = @intCast(@as(i32, col) - @as(i32, transcript_inner.x));
+            const line = visible.text;
             // The pointer names a cell and a scanned link is a byte range, so
             // the column converts through the same walk the underline is
             // painted from. Compared raw, a wide glyph earlier in the line
@@ -266,21 +266,6 @@ fn updateHoverAndCursor(
     }
 
     vx.setMouseShape(shape);
-}
-
-fn flatLineAt(store: *const blocks.Store, view_h: usize, row_in_view: usize) ?[]const u8 {
-    const line_count = store.flatLineCount();
-    const start = layout.transcriptStart(store.scroll_off, line_count, view_h);
-    var flat: usize = 0;
-    for (store.items.items) |b| {
-        const text = if (b.expanded) b.body else b.summary;
-        var it = std.mem.splitScalar(u8, text, '\n');
-        while (it.next()) |line| {
-            if (flat == start + row_in_view) return line;
-            flat += 1;
-        }
-    }
-    return null;
 }
 
 fn activateLink(ctx: *Ctx, text_input: *vaxis.widgets.TextInput, url: []const u8, kind: links.Kind) !void {
@@ -322,10 +307,10 @@ pub fn fillAndCopySelection(
 ) !void {
     buf.clearRetainingCapacity();
     if (transcript_inner.h == 0) return;
-    // One store walk (same shape as paint); forbid per-row flatLineAt re-scan.
     var view_lines: std.ArrayList([]const u8) = .empty;
     defer view_lines.deinit(ctx.gpa);
-    try collectViewLines(store, view_h, &view_lines, ctx.gpa);
+    var rows = store.view(view_h);
+    while (rows.next()) |visible| try view_lines.append(ctx.gpa, visible.text);
     try select_mod.appendSelected(
         lab.res.selection.anchors.a,
         lab.res.selection.anchors.b,
@@ -338,31 +323,6 @@ pub fn fillAndCopySelection(
     );
     if (buf.items.len == 0) return;
     try osc52Copy(ctx, buf.items);
-}
-
-fn collectViewLines(
-    store: *const blocks.Store,
-    view_h: usize,
-    out: *std.ArrayList([]const u8),
-    gpa: std.mem.Allocator,
-) !void {
-    out.clearRetainingCapacity();
-    const line_count = store.flatLineCount();
-    const start = layout.transcriptStart(store.scroll_off, line_count, view_h);
-    var flat: usize = 0;
-    var row: usize = 0;
-    for (store.items.items) |b| {
-        const text = if (b.expanded) b.body else b.summary;
-        var it = std.mem.splitScalar(u8, text, '\n');
-        while (it.next()) |line| {
-            if (flat >= start and row < view_h) {
-                try out.append(gpa, line);
-                row += 1;
-            }
-            flat += 1;
-            if (row >= view_h) return;
-        }
-    }
 }
 
 pub fn osc52Copy(ctx: *Ctx, text: []const u8) !void {

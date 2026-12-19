@@ -322,58 +322,49 @@ pub fn drawTranscriptBlocks(
     if (inner.height == 0) return;
     const view_h: usize = inner.height;
     const line_count = store.flatLineCount();
-    const start = layout.transcriptStart(store.scroll_off, line_count, view_h);
     const sel_style = theme.styleSelected();
     // Selection geometry is measured in the cells this screen draws.
     const cells = width_mod.ofScreen(win.screen);
 
-    var flat: usize = 0;
     var row: u16 = 0;
-    for (store.items.items) |b| {
-        const text = if (b.expanded) b.body else b.summary;
-        var it = std.mem.splitScalar(u8, text, '\n');
-        while (it.next()) |line| {
-            if (flat >= start and row < inner.height) {
-                const screen_row = origin_y + row;
-                const span = if (range) |r|
-                    select_mod.contentSpan(r.a, r.b, screen_row, origin_x, line, cells)
-                else
-                    null;
-                var style = styleForBlockKind(b.kind);
-                if (!b.expanded and b.hasMore()) style = theme.styleExpandable();
-                printLine(inner, row, 0, line, style);
-                if (span) |sp| {
-                    const slice = select_mod.sliceLine(line, sp.start, sp.end_excl, cells);
-                    var c: u16 = @intCast(sp.start);
-                    const end_c: u16 = @intCast(sp.end_excl);
-                    while (c < end_c and c < inner.width) : (c += 1) {
-                        printLine(inner, row, c, " ", sel_style);
-                    }
-                    if (slice.len > 0 and sp.start < inner.width) {
-                        printLine(inner, row, @intCast(sp.start), slice, sel_style);
-                    }
-                } else {
-                    var spans: [4]links_mod.Span = undefined;
-                    const n = links_mod.scan(line, &spans);
-                    var si: usize = 0;
-                    while (si < n) : (si += 1) {
-                        if (spans[si].start < line.len) {
-                            const sl = spans[si].slice(line);
-                            // The scanner reports byte offsets; the screen
-                            // counts cells, so a link after any accented or
-                            // wide text would otherwise underline the wrong
-                            // cells.
-                            const col = select_mod.cellCount(line[0..spans[si].start], cells);
-                            printLine(inner, row, @intCast(@min(col, inner.width)), sl, theme.styleLink());
-                        }
-                    }
-                }
-                row += 1;
+    var rows = store.view(view_h);
+    while (rows.next()) |visible| : (row += 1) {
+        const b = visible.block;
+        const line = visible.text;
+        const screen_row = origin_y + row;
+        const span = if (range) |r|
+            select_mod.contentSpan(r.a, r.b, screen_row, origin_x, line, cells)
+        else
+            null;
+        var style = styleForBlockKind(b.kind);
+        if (!b.expanded and b.hasMore()) style = theme.styleExpandable();
+        printLine(inner, row, 0, line, style);
+        if (span) |sp| {
+            const slice = select_mod.sliceLine(line, sp.start, sp.end_excl, cells);
+            var c: u16 = @intCast(sp.start);
+            const end_c: u16 = @intCast(sp.end_excl);
+            while (c < end_c and c < inner.width) : (c += 1) {
+                printLine(inner, row, c, " ", sel_style);
             }
-            flat += 1;
-            if (row >= inner.height) break;
+            if (slice.len > 0 and sp.start < inner.width) {
+                printLine(inner, row, @intCast(sp.start), slice, sel_style);
+            }
+        } else {
+            var spans: [4]links_mod.Span = undefined;
+            const n = links_mod.scan(line, &spans);
+            var si: usize = 0;
+            while (si < n) : (si += 1) {
+                if (spans[si].start < line.len) {
+                    const sl = spans[si].slice(line);
+                    // The scanner reports byte offsets; the screen
+                    // counts cells, so a link after any accented or
+                    // wide text would otherwise underline the wrong
+                    // cells.
+                    const col = select_mod.cellCount(line[0..spans[si].start], cells);
+                    printLine(inner, row, @intCast(@min(col, inner.width)), sl, theme.styleLink());
+                }
+            }
         }
-        if (row >= inner.height) break;
     }
     drawScrollbar(inner, store.scroll_off, line_count, view_h);
 }

@@ -46,10 +46,10 @@ fn runAttachedLine(ctx: *Ctx) !u8 {
 
     if (!progress.quiet) {
         try exec.appendWorkbenchReady(&store);
-        try flushNewBlocks(ctx, &store, 0);
+        try flushNewBlocks(ctx, &store, .start);
     }
 
-    var printed: usize = store.items.items.len;
+    var printed = store.cursor();
     var read_buf: [4096]u8 = undefined;
     var reader = std.Io.File.stdin().reader(ctx.io, &read_buf);
     while (true) {
@@ -66,7 +66,7 @@ fn runAttachedLine(ctx: *Ctx) !u8 {
         if (line.len == 0) continue;
         const turn = try exec.handleLine(ctx, line, &store, &progress, &complete_state, null);
         try flushNewBlocks(ctx, &store, printed);
-        printed = store.items.items.len;
+        printed = store.cursor();
         if (turn.quit) break;
     }
     if (ctx.closeOwned(.cancel)) |failure| {
@@ -76,11 +76,10 @@ fn runAttachedLine(ctx: *Ctx) !u8 {
     return exit_codes.ok;
 }
 
-fn flushNewBlocks(ctx: *Ctx, store: *const blocks.Store, from: usize) !void {
-    var i = from;
-    while (i < store.items.items.len) : (i += 1) {
-        const b = store.items.items[i];
-        const text = if (b.expanded) b.body else b.summary;
+fn flushNewBlocks(ctx: *Ctx, store: *const blocks.Store, from: blocks.Position) !void {
+    var it = store.since(from);
+    while (it.next()) |b| {
+        const text = b.textShown();
         try std.Io.File.stdout().writeStreamingAll(ctx.io, text);
         try std.Io.File.stdout().writeStreamingAll(ctx.io, "\n");
     }
