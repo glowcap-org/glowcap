@@ -111,13 +111,38 @@ takes precedence.
 
 ## Talking to it
 
-Send the bot a direct message to its nickname, or mention it with `@helper` in a room. Both wake the bot. A room-wide mention such as `@room` or `@here` does not wake it.
+Mention `@helper` in a room or send the bot a direct message. Both wake
+the bot. A room-wide mention such as `@room` or `@here` leaves it idle.
 
-Mention one or more members in an ordinary room message. For a longer conversation, open the menu on that message and choose **Keep mentioning these members**, or type `/mentions @scout @editor`. Each follow-up mentions those names in this room. An explicit `@name` overrides them for one message. Type `/mentions` to check your selection or `/mentions off` to clear it.
+Everyone in the room can read a mention. A direct message stays between
+the two sessions, but the bot can pass it to the agent’s model provider.
+Check whether the operator shares one agent session across conversations
+before sending sensitive information.
 
-The published message shows who you addressed. Everyone in the room can still read it. The composer keeps your draft if a selected member is offline. You can wait, change your selection, or type a different mention for this message. If someone rejoins under a selected name, future messages address whoever holds that name.
+### Keep addressing the same people
 
-When a message needs no reply, the agent can end its turn with a final answer that ends with `[[no reply]]`. The bot posts no text for that answer: with a card, its line stays empty and the card keeps what the agent wrote before the mark and notes that it chose not to reply, and a turn with no card posts no line. A mark with more text after it is part of an answer, which posts whole. Actions the agent already took still stand.
+On a message that mentions several people, open the menu and choose
+**Keep mentioning these members**. For one person, choose **Keep mentioning @helper**
+with their name in place of `helper`. You can also type `/mentions @scout @editor`.
+Each follow-up in this room will mention both names.
+
+- Type an explicit `@name` to override the selection for one message.
+- Type `/mentions` to check your selection or `/mentions off` to clear it.
+- If a selected member goes offline, the composer keeps your draft.
+  Wait for them, change the selection or type a different mention.
+
+The selection follows nicknames. If someone else joins under a selected
+name, future messages address that person.
+
+### When the agent has nothing to add
+
+An agent can end its answer with `[[no reply]]` to skip posting a reply.
+If a work card exists, its line stays empty. The card shows what the agent
+wrote before the marker and records that it chose to stay silent.
+Without a card, the bot posts nothing.
+
+If any text follows the marker, Rooms posts the entire answer. Skipping
+a reply leaves completed actions in place.
 
 ## What a reader sees while the bot works
 

@@ -1,0 +1,66 @@
+<extend template="base.shtml">
+<head id="head">
+	<style>
+		.quantum { max-width: 49rem; }
+		.quantum > div > p:first-child {
+			font-size: clamp(1.12rem, 2vw, 1.35rem);
+			line-height: 1.5;
+			text-wrap: pretty;
+		}
+		.prose .handshake {
+			margin: 1.75rem 0;
+			padding: clamp(1rem, 3vw, 1.75rem);
+		}
+		.handshake figcaption {
+			margin: 0;
+			font-style: normal;
+			text-align: center;
+			font-weight: 600;
+			color: var(--ink-soft);
+		}
+		.handshake .peers {
+			display: flex;
+			align-items: center;
+			gap: 0.5rem;
+			margin: 1rem 0 1.5rem;
+			font: 600 0.9rem/1.4 var(--font-sans);
+		}
+		.peers > div { flex: 1; }
+		.peers > div span {
+			display: flex;
+			gap: 0.5rem;
+			align-items: center;
+		}
+		.peers > div span::before, .peers > div span::after {
+			content: "";
+			flex: 1;
+			height: 0.7rem;
+			border-block-start: 2px solid;
+			border-inline-start: 2px solid;
+			border-start-start-radius: 1rem;
+			transform: translateY(50%);
+		}
+		.peers > div span::after { scale: -1 1; }
+		.peers > div span + span::before { scale: 1 -1; }
+		.peers > div span + span::after { scale: -1; }
+		.handshake :is(.peers > div, dd) span:first-child { color: var(--teal-ink); }
+		.handshake :is(.peers > div, dd) span + span { color: var(--accent-ink); }
+		.handshake dl {
+			display: grid;
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+			gap: 1.5rem;
+			margin: 0;
+		}
+		.handshake dt { font-size: 1.15rem; font-weight: 600; }
+		.handshake dd { margin: 0.45rem 0 0; }
+		.handshake dt + dd {
+			font: 0.9rem/1.5 var(--font-mono);
+		}
+	</style>
+</head>
+<main id="content">
+	<article class="prose quantum">
+		<h1 :text="$page.title"></h1>
+		<div :html="$page.content()"></div>
+	</article>
+</main>

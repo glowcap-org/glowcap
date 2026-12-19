@@ -178,10 +178,11 @@ and encode it in [Syrup](https://github.com/ocapn/syrup), OCapN's canonical
 format.
 
 For an encrypted session with peer discovery, use [iroh](https://www.iroh.computer/).
-For two glowcap peers, `noise-tcp` and `noise-relay` in `main` combine
-classical and post-quantum cryptography for both key agreement and peer
-authentication. [What this protects](https://glowcap.org/post-quantum/)
-explains why the connection matters and what still uses classical signatures.
+For two glowcap peers built from `main`, choose `noise-tcp` for a direct
+connection or `noise-relay` when a server needs to forward the traffic.
+Both require classical and post-quantum algorithms for key agreement and
+peer authentication. [What this protects](https://glowcap.org/post-quantum/)
+explains why OCapN session and handoff signatures still use Ed25519 alone.
 
 To reach Spritely Goblins as it ships, use Tor onion services.
 Plain `tcp` sends data in the clear and provides no proof of identity.
