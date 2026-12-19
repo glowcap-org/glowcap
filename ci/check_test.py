@@ -150,13 +150,13 @@ class EventsTest(unittest.TestCase):
         found = jobs(CHECK)
         key = workflow(CHECK)["concurrency"]["group"]
 
-        def event(action, changes, attempt="1"):
+        def event(action, changes, attempt="1", *, draft=False):
             return {
                 "workflow": "check",
                 "event_name": "pull_request",
                 "run_id": "100",
                 "run_attempt": attempt,
-                "event": {"action": action, "changes": changes, "pull_request": {"number": 7}},
+                "event": {"action": action, "changes": changes, "pull_request": {"number": 7, "draft": draft}},
             }
 
         def group_name(context):
@@ -167,6 +167,11 @@ class EventsTest(unittest.TestCase):
         self.assertEqual(group_name(retarget), group_name(event("synchronize", {})))
         self.assertNotEqual(group_name(retarget), group_name(metadata))
         ready = event("ready_for_review", {})
+        opening = event("opened", {}, draft=True)
+        self.assertNotEqual(group_name(ready), group_name(opening))
+        self.assertEqual(group_name(opening), group_name(event("synchronize", {}, draft=True)))
+        self.assertEqual(group_name(ready), group_name(event("converted_to_draft", {}, draft=True)))
+        self.assertEqual(group_name(ready), group_name(event("closed", {}, draft=True)))
         stale_retry = event("opened", {}, attempt="2")
         self.assertEqual(group_name(ready), group_name(retarget))
         self.assertNotEqual(group_name(ready), group_name(stale_retry))

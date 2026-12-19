@@ -24,10 +24,13 @@ on:
         options: [check, fuzz]
 
 concurrency:
-  # A closed pull request starts a run that skips every job, so it only cancels
-  # the one in flight. Metadata edits and PR reruns have their own keys. A rerun of an older
-  # event must not cancel validation of the current decision to review a PR.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.inputs.suite || 'check' }}${{ (github.event.action == 'edited' && !github.event.changes.base || github.event_name == 'pull_request' && github.run_attempt != '1') && github.run_id || '' }}
+  # Draft events can arrive after ready_for_review. Let them replace only
+  # other draft checks. Converting back to draft or closing the PR still
+  # cancels product validation. Metadata edits and retries run independently.
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.inputs.suite || 'check' }}${{
+    (github.event.action == 'edited' && !github.event.changes.base || github.event_name == 'pull_request' && github.run_attempt != '1') && github.run_id ||
+    github.event.pull_request.draft && github.event.action != 'converted_to_draft' && github.event.action != 'closed' && '-draft' || '' }}
   # A dev push run finishes when a newer push arrives, because its success is
   # what moves main. The newest waiting push runs next. Any other event's newer
   # run replaces the one in progress.

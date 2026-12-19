@@ -46,14 +46,15 @@ source checks. Marking the tip ready starts full validation. Its diff against
 If you edit a lower branch, restack the branches above it. Before merging,
 check that `gates` passed on the latest commit of the top pull request.
 
-Standalone draft pull requests get source checks and report `draft-checks`. Mark a pull
-request ready for review to run its selected checks, or return it to draft to
-free the product runners. The workflow also audits workflows and reviews
-dependencies on both routes.
-Closing a pull request starts a run that skips every job, so it only cancels
-the validation in flight. Changing a pull request's base starts a new validation run. Re-running a
-previous check uses its original revision and base and runs independently of
-current pull request validation. Phase evidence is named by attempt.
+Standalone drafts also run source checks and report `draft-checks`.
+A delayed draft check can finish alongside a ready run without cancelling it.
+Returning a pull request to draft or closing it stops product validation.
+The workflow audits workflows and reviews dependencies on drafts and ready
+pull requests.
+
+Changing the base starts a new validation run. Re-running a previous check
+uses its original revision and base and runs independently of current pull
+request validation. Phase evidence is named by attempt.
 
 | Changed files in a ready pull request | Linux checks |
 | --- | --- |
