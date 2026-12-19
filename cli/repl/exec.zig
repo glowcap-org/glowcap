@@ -206,8 +206,7 @@ pub fn handleLine(
     if (out.items.len > 0) {
         try store.appendMultiline(.result, std.mem.trimEnd(u8, out.items, "\n"));
     } else if (code != exit_codes.ok) {
-        const items = store.items.items;
-        const already = items.len > 0 and items[items.len - 1].kind == .error_line;
+        const already = if (store.items.back()) |last| last.kind == .error_line else false;
         if (!already) {
             var ebuf: [32]u8 = undefined;
             const em = std.mem.print(&ebuf, "! exit {d}", .{code}) catch "! exit";
@@ -238,12 +237,12 @@ pub fn handleLine(
 }
 
 fn tipFromRecent(store: *blocks.Store) void {
-    var i = store.items.items.len;
+    var i = store.items.len;
     var checked: usize = 0;
     while (i > 0 and checked < 8) {
         i -= 1;
         checked += 1;
-        if (copy.tipForErrorDetail(store.items.items[i].body)) |tip| {
+        if (copy.tipForErrorDetail(store.items.at(i).body)) |tip| {
             var tbuf: [256]u8 = undefined;
             const tm = std.mem.print(&tbuf, "tip: {s}", .{tip}) catch return;
             // best-effort: a tip is decoration, so one the store refuses is dropped.

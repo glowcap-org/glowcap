@@ -44,7 +44,7 @@ pub const Flash = flash_mod.Flash;
 
 const Queued = struct {
     line: []u8,
-    block_idx: usize,
+    position: blocks.Position,
 };
 
 const StartResult = enum { waiting, finished };
@@ -54,7 +54,7 @@ const Active = struct {
     arena: std.heap.ArenaAllocator,
     capture: driver.SettleCapture,
     flag: driver.SettleFlag,
-    block_idx: usize,
+    position: blocks.Position,
     label: []u8,
     started_ms: i64,
     timeout_ms: i32,
@@ -66,14 +66,35 @@ const Active = struct {
     /// this queue keeps no continuation state of its own.
     pending: driver.PendingSend = undefined,
     composed: bool = false,
-    tokens_owned: [][]u8,
+    // Slices borrow the queued line, which remains owned as the spinner label.
     tokens: []const []const u8,
     verb: []const u8,
 
+    /// Consume the queued line, including on failure.
+    fn init(gpa: std.mem.Allocator, queued: Queued) !*Active {
+        errdefer gpa.free(queued.line);
+        const tokens = try splitLine(gpa, queued.line);
+        errdefer gpa.free(tokens);
+        if (tokens.len == 0) return error.Usage;
+        const active = try gpa.create(Active);
+        active.* = .{
+            .gpa = gpa,
+            .arena = std.heap.ArenaAllocator.init(gpa),
+            .capture = undefined,
+            .flag = undefined,
+            .position = queued.position,
+            .label = queued.line,
+            .started_ms = clock.nowMs(),
+            .timeout_ms = ocapn.default_settle_timeout_ms,
+            .tokens = tokens,
+            .verb = tokens[0],
+        };
+        active.resetListener();
+        return active;
+    }
+
     fn deinit(self: *Active) void {
         if (self.composed) self.pending.deinit();
-        for (self.tokens_owned) |t| self.gpa.free(t);
-        self.gpa.free(self.tokens_owned);
         self.gpa.free(self.tokens);
         self.gpa.free(self.label);
         self.arena.deinit();
@@ -98,7 +119,7 @@ pub fn nextSpinnerFrame(i: usize, reduced_motion: bool) usize {
 
 pub const Queue = struct {
     gpa: std.mem.Allocator,
-    pending: std.ArrayList(Queued) = .empty,
+    pending: std.Deque(Queued) = .empty,
     active: ?*Active = null,
     spin_i: usize = 0,
     /// Holds the wait spinner on its first glyph.
@@ -111,12 +132,12 @@ pub const Queue = struct {
     pub fn deinit(self: *Queue) void {
         if (self.active) |a| a.deinit();
         self.active = null;
-        for (self.pending.items) |q| self.gpa.free(q.line);
+        while (self.pending.popFront()) |q| self.gpa.free(q.line);
         self.pending.deinit(self.gpa);
     }
 
     pub fn busy(self: *const Queue) bool {
-        return self.active != null or self.pending.items.len > 0;
+        return self.active != null or self.pending.len > 0;
     }
 
     /// Whether the active line still waits on its partner. A line whose
@@ -127,12 +148,14 @@ pub const Queue = struct {
     }
 
     pub fn enqueue(self: *Queue, ctx: *Ctx, line: []const u8, store: *blocks.Store, progress: *teach.Progress) !void {
-        const owned = try self.gpa.dupe(u8, line);
-        errdefer self.gpa.free(owned);
-        // Plain label until a wait outlives `spinner_show_after_ms`.
-        try store.appendLine(.pending, line);
-        const block_idx = store.items.items.len - 1;
-        try self.pending.append(self.gpa, .{ .line = owned, .block_idx = block_idx });
+        {
+            try self.pending.ensureUnusedCapacity(self.gpa, 1);
+            const owned = try self.gpa.dupe(u8, line);
+            errdefer self.gpa.free(owned);
+            const position = store.cursor();
+            try store.appendLine(.pending, line);
+            self.pending.pushBackAssumeCapacity(.{ .line = owned, .position = position });
+        }
         if (self.active == null) try self.startNext(ctx, store, progress);
     }
 
@@ -170,7 +193,7 @@ pub const Queue = struct {
         var buf: [520]u8 = undefined;
         const text = std.mem.print(&buf, "{s} {s}", .{ spinner_frames[self.spin_i], a.label }) catch a.label;
         // best-effort: a missed spinner repaint; the next frame paints again.
-        store.setLine(a.block_idx, .pending, text) catch {};
+        store.setLine(a.position, .pending, text) catch {};
     }
 
     /// Drain until the queue is idle or the active vow needs socket progress.
@@ -190,7 +213,7 @@ pub const Queue = struct {
                 continue;
             };
             const session = ctx.activeSession() orelse {
-                try store.setLine(active.block_idx, .error_line, "! No open session.");
+                try store.setLine(active.position, .error_line, "! No open session.");
                 self.clearActive();
                 continue;
             };
@@ -209,7 +232,7 @@ pub const Queue = struct {
             if (!active.flag.done) return flash;
 
             const settled = active.capture.finish() catch |err| {
-                try finishErr(store, active.block_idx, err);
+                try finishErr(store, active.position, err);
                 self.clearActive();
                 continue;
             };
@@ -233,22 +256,22 @@ pub const Queue = struct {
                 var reason_buffer: [glowcap.driver.core.Broken.diagnostic_capacity]u8 = undefined;
                 const reason = failure.render(&reason_buffer);
                 if (active.ended == .cancelled) {
-                    try store.setLine(active.block_idx, .error_line, "! cancelled");
+                    try store.setLine(active.position, .error_line, "! cancelled");
                     try store.appendLine(.tip, "tip: Esc cancels the active wait. Queued CapTP turns still run");
                 } else if (active.ended == .timed_out) {
-                    try store.setLine(active.block_idx, .error_line, "! WaitTimedOut");
+                    try store.setLine(active.position, .error_line, "! WaitTimedOut");
                     try store.appendLine(.tip, "tip: fetch a name, then call #<cap> with the id it prints");
                 } else if (active.composed and active.pending.stage == .fetching) {
                     // The chain broke at the fetch leg: the name is not
                     // published on the peer, so say so and coach the fix.
                     var buf: [600]u8 = undefined;
                     const msg = std.mem.print(&buf, "! fetch: {s}", .{reason}) catch "! fetch broken";
-                    try store.setLine(active.block_idx, .error_line, msg);
+                    try store.setLine(active.position, .error_line, msg);
                     try store.appendLine(.tip, "tip: publish that name on the peer, then fetch again");
                 } else {
                     var buf: [600]u8 = undefined;
                     const msg = std.mem.print(&buf, "broken: {s}", .{reason}) catch "broken";
-                    try store.setLine(active.block_idx, .error_line, msg);
+                    try store.setLine(active.position, .error_line, msg);
                 }
                 const flash = flashForVerb(active.verb);
                 self.clearActive();
@@ -261,7 +284,7 @@ pub const Queue = struct {
         if (std.mem.eql(u8, active.verb, "tell")) {
             // A composed tell settles `.void` once the fire-and-forget deliver
             // is queued; render it exactly as the direct-target tell does.
-            try store.setLine(active.block_idx, .result, "told");
+            try store.setLine(active.position, .result, "told");
             if (progress.glossOnce("tell")) |g| {
                 var gbuf: [256]u8 = undefined;
                 const gm = std.mem.print(&gbuf, "↳ {s}", .{g}) catch "↳ ok";
@@ -277,7 +300,7 @@ pub const Queue = struct {
 
         if (std.mem.eql(u8, active.verb, "fetch")) {
             const import_pos = capIdFromFetch(ctx.activeSession(), settled) catch |err| {
-                try finishErr(store, active.block_idx, err);
+                try finishErr(store, active.position, err);
                 self.clearActive();
                 try self.startNext(ctx, store, progress);
                 return .none;
@@ -285,7 +308,7 @@ pub const Queue = struct {
             const name = active.tokens[1];
             var fbuf: [256]u8 = undefined;
             const msg = std.mem.print(&fbuf, ocapn.fetched_fmt, .{ name, import_pos }) catch "fetched";
-            try store.setLine(active.block_idx, .result, msg);
+            try store.setLine(active.position, .result, msg);
             var nbuf: [256]u8 = undefined;
             const next = std.mem.print(&nbuf, ocapn.fetch_next_fmt, .{ name, import_pos }) catch copy.next_deliver;
             try store.appendLine(.tip, next);
@@ -306,9 +329,9 @@ pub const Queue = struct {
             try ocapn.printSettled(ctx, reply);
             const text = std.mem.trimEnd(u8, out.items, "\n");
             if (text.len == 0) {
-                try store.setLine(active.block_idx, .result, "ok");
+                try store.setLine(active.position, .result, "ok");
             } else {
-                try store.setLine(active.block_idx, .result, text);
+                try store.setLine(active.position, .result, text);
             }
         }
 
@@ -359,75 +382,38 @@ pub const Queue = struct {
         const a = self.active orelse return;
         session.breakFarVows("connection failed");
         if (a.flag.done) return;
-        try finishErr(store, a.block_idx, err);
+        try finishErr(store, a.position, err);
         self.clearActive();
     }
 
     fn startNext(self: *Queue, ctx: *Ctx, store: *blocks.Store, progress: *teach.Progress) !void {
-        while (self.active == null and self.pending.items.len > 0) {
-            const q = self.pending.orderedRemove(0);
-            defer self.gpa.free(q.line);
-
+        while (self.active == null) {
+            const q = self.pending.popFront() orelse return;
             const session = ctx.activeSession() orelse {
-                try store.setLine(q.block_idx, .error_line, "! No open session.");
+                self.gpa.free(q.line);
+                try store.setLine(q.position, .error_line, "! No open session.");
                 try store.appendLine(.tip, copy.tip_no_session);
                 continue;
             };
 
-            const raw_tokens = try splitLine(self.gpa, q.line);
-            defer self.gpa.free(raw_tokens);
-            if (raw_tokens.len == 0) continue;
-
-            var owned_toks: std.ArrayList([]u8) = .empty;
-            errdefer {
-                for (owned_toks.items) |t| self.gpa.free(t);
-                owned_toks.deinit(self.gpa);
-            }
-            for (raw_tokens) |t| try owned_toks.append(self.gpa, try self.gpa.dupe(u8, t));
-            const tokens_owned = try owned_toks.toOwnedSlice(self.gpa);
-            errdefer {
-                for (tokens_owned) |t| self.gpa.free(t);
-                self.gpa.free(tokens_owned);
-            }
-            const tokens = try self.gpa.alloc([]const u8, tokens_owned.len);
-            errdefer self.gpa.free(tokens);
-            for (tokens_owned, 0..) |t, i| tokens[i] = t;
-
-            const verb = tokens[0];
-            const label = try self.gpa.dupe(u8, q.line);
-            errdefer self.gpa.free(label);
-
-            const active = try self.gpa.create(Active);
-            errdefer self.gpa.destroy(active);
-            active.* = .{
-                .gpa = self.gpa,
-                .arena = std.heap.ArenaAllocator.init(self.gpa),
-                .capture = undefined,
-                .flag = undefined,
-                .block_idx = q.block_idx,
-                .label = label,
-                .started_ms = clock.nowMs(),
-                .timeout_ms = ocapn.default_settle_timeout_ms,
-                .tokens_owned = tokens_owned,
-                .tokens = tokens,
-                .verb = verb,
-            };
-            active.resetListener();
-
-            const result = self.beginVerb(session, active, store, progress) catch |err| {
-                try finishErr(store, active.block_idx, err);
+            const active = try Active.init(self.gpa, q);
+            const result = beginVerb(session, active, store, progress) catch |err| {
+                defer active.deinit();
+                try finishErr(store, active.position, err);
                 if (err == error.Usage) try store.appendLine(.tip, copy.tip_missing_verb);
-                active.deinit();
                 continue;
             };
             switch (result) {
-                .waiting => return,
-                .finished => continue,
+                .finished => active.deinit(),
+                .waiting => {
+                    self.active = active;
+                    try self.advanceSession(session, store, 0);
+                },
             }
         }
     }
 
-    fn beginVerb(self: *Queue, session: *driver.Session, active: *Active, store: *blocks.Store, progress: *teach.Progress) !StartResult {
+    fn beginVerb(session: *driver.Session, active: *Active, store: *blocks.Store, progress: *teach.Progress) !StartResult {
         const tokens = active.tokens;
         // Exhaustive on the registry's SessionVerb: a new member fails to
         // compile here instead of dying as a runtime usage error.
@@ -435,17 +421,14 @@ pub const Queue = struct {
 
         switch (sverb) {
             .publish => {
-                try runPublish(session, tokens, active.block_idx, store, progress);
-                active.deinit();
+                try runPublish(session, tokens, active.position, store, progress);
                 return .finished;
             },
             .fetch => {
                 if (tokens.len < 2) return error.Usage;
                 const vow = try session.beginFetch(tokens[1]);
                 try vow.on(.{ .ctx = &active.flag, .func = driver.SettleFlag.fire });
-                self.active = active;
-                try self.advanceSession(session, store, 0);
-                return if (self.active == null) .finished else .waiting;
+                return .waiting;
             },
             .call, .tell => {
                 if (tokens.len < 3) return error.Usage;
@@ -459,20 +442,17 @@ pub const Queue = struct {
                     const target = session.runtime.core.capabilityFromRaw(raw);
                     if (sverb == .tell) {
                         try session.tell(target, active.tokens[2], args);
-                        try store.setLine(active.block_idx, .result, "told");
+                        try store.setLine(active.position, .result, "told");
                         if (progress.glossOnce("tell")) |g| {
                             var gbuf: [256]u8 = undefined;
                             const gm = std.mem.print(&gbuf, "↳ {s}", .{g}) catch "↳ ok";
                             try store.appendLine(.gloss, gm);
                         }
-                        active.deinit();
                         return .finished;
                     }
                     const vow = try session.send(target, active.tokens[2], args);
                     try vow.on(.{ .ctx = &active.flag, .func = driver.SettleFlag.fire });
-                    self.active = active;
-                    try self.advanceSession(session, store, 0);
-                    return if (self.active == null) .finished else .waiting;
+                    return .waiting;
                 }
 
                 // A name target rides the driver's cooperative compose: one
@@ -489,9 +469,7 @@ pub const Queue = struct {
                     try session.beginSendNamed(&active.pending, target_tok, active.tokens[2], args, listener);
                 }
                 active.composed = true;
-                self.active = active;
-                try self.advanceSession(session, store, 0);
-                return if (self.active == null) .finished else .waiting;
+                return .waiting;
             },
         }
     }
@@ -511,16 +489,16 @@ fn capIdFromFetch(session_opt: ?*driver.Session, settled: driver.Settled) !u64 {
     };
 }
 
-fn runPublish(session: *driver.Session, tokens: []const []const u8, block_idx: usize, store: *blocks.Store, progress: *teach.Progress) !void {
+fn runPublish(session: *driver.Session, tokens: []const []const u8, position: blocks.Position, store: *blocks.Store, progress: *teach.Progress) !void {
     // Matches the command line: the name defaults to greeter.
     const name = if (tokens.len < 2) "greeter" else tokens[1];
     ocapn.publishBuiltin(session, name) catch |err| {
-        try finishErr(store, block_idx, err);
+        try finishErr(store, position, err);
         return;
     };
     var buf: [128]u8 = undefined;
     const msg = std.mem.print(&buf, "published {s}", .{name}) catch "published";
-    try store.setLine(block_idx, .result, msg);
+    try store.setLine(position, .result, msg);
     if (progress.glossOnce("publish")) |g| {
         var gbuf: [256]u8 = undefined;
         const gm = std.mem.print(&gbuf, "↳ {s}", .{g}) catch "↳ ok";
@@ -530,10 +508,10 @@ fn runPublish(session: *driver.Session, tokens: []const []const u8, block_idx: u
 
 const flashForVerb = flash_mod.flashForVerb;
 
-fn finishErr(store: *blocks.Store, block_idx: usize, err: anyerror) !void {
+fn finishErr(store: *blocks.Store, position: blocks.Position, err: anyerror) !void {
     var buf: [128]u8 = undefined;
     const msg = std.mem.print(&buf, "! {s}", .{@errorName(err)}) catch "! error";
-    try store.setLine(block_idx, .error_line, msg);
+    try store.setLine(position, .error_line, msg);
     if (err == error.WaitTimedOut) {
         try store.appendLine(.tip, "tip: Esc cancels. Fetch a name, then call #<cap> with the id it prints");
         return;
