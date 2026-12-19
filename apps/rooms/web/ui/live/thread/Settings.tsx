@@ -9,7 +9,7 @@
 // keyboard can reach it, so the control a reader chose with keys keeps focus.
 // A copy outside the conversation, or of an ended session, shows the same
 // words as plain text. The session's view is the one place a setting changes.
-import { useId, useLayoutEffect, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
 import {
@@ -24,7 +24,6 @@ import {
 	liveSettingOn,
 	liveSharedSettings,
 } from "../../../../lib/text/live_opened.ts";
-import { Button } from "../../Button.tsx";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../../Menu.tsx";
 import { ControlProgress, useProgress } from "../../presentation.ts";
 import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
@@ -76,7 +75,8 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 		() => value.setup !== true,
 		{ ms: 22_000, message: liveSessionUnconfirmed },
 	);
-	const press = control ?? act;
+	const setup = value.setup === true && !readOnly;
+	const press = setup ? prepare : control ?? act;
 	const hasControl = press != null;
 	const [held, setHeld] = useState(hasControl);
 	const open = value.status === "open";
@@ -86,46 +86,61 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 	}, [open, hasControl]);
 	const controls = hasControl || (open && held);
 	const pending = useProgress(press?.busy === true);
-	const scopeId = useId();
+	// Hand focus to the choices only if the reader stayed on Load settings.
+	const focusedRow = useRef<HTMLElement | null>(null);
+	const loadRef = useCallback((button: HTMLButtonElement | null) => {
+		if (button == null) return;
+		return () => {
+			focusedRow.current = document.activeElement === button ? button.closest(".live-thread-settings") : null;
+		};
+	}, []);
+	useLayoutEffect(() => {
+		if (setup) return;
+		const row = focusedRow.current;
+		focusedRow.current = null;
+		if (row?.isConnected && document.activeElement === document.body) {
+			row.querySelector<HTMLElement>("button, .guidance")?.focus({ preventScroll: true });
+		}
+	}, [setup]);
+	const guidanceId = useId();
 	const shared = value.shared_settings === true;
+	const guidance = [setup && liveSessionPrepareNotice, shared && liveSharedSettings].filter(Boolean).join(" ");
 	return (
 		<>
 			<div className="live-meta live-thread-settings">
 				<span>{value.harness}</span>
-				{value.setup === true
-					? (
-						<div className="live-session-setup">
-							<p>{liveSessionPrepareNotice}</p>
-							{!readOnly && (
-								<Button
-									variant="quiet"
-									aria-describedby={shared ? scopeId : undefined}
-									disabled={prepare == null}
-									busy={prepare?.busy}
-									busyLabel={liveSessionPreparing}
-									onClick={() => void prepare?.run(PREPARE)}
-								>
-									{liveSessionPrepare}
-								</Button>
-							)}
-							<ControlRefused press={prepare} />
-						</div>
-					)
-					: open && value.settings.length === 0
-					? <span className="guidance">{liveSessionSettingsUnavailable}</span>
-					: null}
-				{value.setup !== true && value.settings.map((setting) => (
+				{setup && (
+					<span className="live-setting-holder">
+						<button
+							type="button"
+							className="live-setting"
+							ref={loadRef}
+							aria-describedby={guidanceId}
+							aria-disabled={prepare == null || prepare.busy || undefined}
+							data-setting-pending={prepare?.busy || undefined}
+							onClick={() => {
+								if (prepare != null && !prepare.busy) void prepare.run(PREPARE);
+							}}
+						>
+							{pending ? liveSessionPreparing : liveSessionPrepare}
+						</button>
+					</span>
+				)}
+				{!value.setup && open && value.settings.length === 0 && (
+					<span className="guidance" tabIndex={-1}>{liveSessionSettingsUnavailable}</span>
+				)}
+				{value.settings.map((setting) => (
 					<Setting
 						key={setting.id}
 						setting={setting}
 						press={press}
 						keepControl={controls}
-						description={shared ? scopeId : undefined}
+						description={shared ? guidanceId : undefined}
 					/>
 				))}
-				<ControlProgress active={pending} label={liveSettingChange} />
+				<ControlProgress active={pending} label={setup ? liveSessionPreparing : liveSettingChange} />
 			</div>
-			{shared && <p className="live-meta guidance" id={scopeId} data-arrival="rise">{liveSharedSettings}</p>}
+			{guidance && <p className="live-meta guidance" id={guidanceId} data-arrival="rise">{guidance}</p>}
 			<ControlRefused press={press} />
 		</>
 	);

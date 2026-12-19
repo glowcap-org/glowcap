@@ -169,7 +169,7 @@ the model or reasoning effort before your first message, select
 Check whether the bot shares its session across conversations. If it does,
 your changes apply to all of them.
 
-Select **Prepare session** to see the settings the agent offers. The setup
+Select **Load settings** to see the settings the agent offers. The setup
 request appears in the DM, but the agent receives no prompt. Your draft
 stays in the composer until you send it.
 

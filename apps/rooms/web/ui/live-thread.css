@@ -91,16 +91,6 @@
 .live-chip .live-progress-mark {
 	color: inherit;
 }
-.live-session-setup {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--gap-tight) var(--gap-row);
-}
-.live-session-setup > p {
-	flex: 1 1 15rem;
-	margin: 0;
-}
 .live-chip[data-progress="working"] .live-chip-mark {
 	color: var(--accent);
 }
@@ -337,11 +327,11 @@
 	background: var(--accent);
 }
 /* Pills stand apart by their own edges, so the dots between words go. */
-.live-thread-settings:has(.live-setting, .live-session-setup) {
+.live-thread-settings:has(.live-setting) {
 	gap: var(--gap-line) var(--gap-tight);
 	align-items: center;
 }
-.live-thread-settings:has(.live-setting, .live-session-setup) > ::after {
+.live-thread-settings:has(.live-setting) > ::after {
 	content: none;
 }
 /* The harness and settings read as words, not as a command. */

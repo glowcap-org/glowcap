@@ -521,8 +521,10 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 				return paths;
 			};
 			if ((await privateWork()).length) throw new Error("reading a DM started an agent");
-			await prepare.click();
-			await directDialog.getByRole("button", { name: /^Model:.*Small/ }).click();
+			await prepare.press("Enter");
+			const initialModel = directDialog.getByRole("button", { name: /^Model:.*Small/ });
+			await initialModel.and(reader.locator(":focus")).waitFor();
+			await reader.keyboard.press("Enter");
 			await reader.getByRole("menuitemradio", { name: "Large", exact: true }).click();
 			const large = directDialog.getByRole("button", { name: /^Model:.*Large/ });
 			await large.waitFor();
