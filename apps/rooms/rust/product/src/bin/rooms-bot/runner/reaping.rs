@@ -25,13 +25,14 @@ impl Drop for Watched {
 /// end is what stopped it otherwise. What went wrong goes to `note`.
 pub(super) async fn reap(
 	watched: &mut Watched,
+	changes: &mut tokio::signal::unix::Signal,
 	exited: bool,
 	note: &mut (dyn FnMut(&str) + Send),
 ) -> (Option<i32>, String) {
 	let Watched { child, group, tail } = watched;
 	// Every group signal precedes reaping. Darwin can reap an exited
 	// leader during stop to confirm that the refused group has disappeared.
-	let code = match group.stop(child) {
+	let code = match group.stop(child, changes).await {
 		Ok(()) => {
 			let code = match child.wait().await {
 				Ok(status) if exited => status.code(),

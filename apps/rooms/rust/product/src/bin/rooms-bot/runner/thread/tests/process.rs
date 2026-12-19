@@ -127,13 +127,13 @@ os.execv(sys.argv[1], sys.argv[1:])"#,
 		.await
 		.unwrap()
 		.unwrap();
-	group.stop(&mut watched.child).unwrap();
+	group.stop(&mut watched.child, &mut child_signal).await.unwrap();
 	assert_eq!(watched.child.wait().await.unwrap().code(), Some(23));
 	assert_eq!(
 		group.exited(&mut child_signal).await.unwrap_err().raw_os_error(),
 		Some(Errno::ECHILD as i32)
 	);
-	assert!(group.stop(&mut watched.child).is_err());
+	assert!(group.stop(&mut watched.child, &mut child_signal).await.is_err());
 	drop(watched);
 	let record = groups.join(place.whose.record());
 	let retained = std::fs::read(&record).unwrap();

@@ -425,7 +425,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	if reading.skipped_any() {
 		notes.push(LONG_LINE.into());
 	}
-	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
+	let (code, tail) = reap(&mut watched, &mut child_signal, exited, &mut |note| {
+		notes.push(note.to_owned())
+	})
+	.await;
 	if let Some(line) = ended_between_turns(&whose, &phase, exited, crate::bot::harness::adapter_exit(code, &tail)) {
 		log.line(&line);
 	}

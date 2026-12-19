@@ -1,4 +1,4 @@
-//! A harness runs in its own process group so one signal ends the harness and
+//! A harness runs in its own process group so the bot can end the harness and
 //! every process still in that group. A process that leaves the group, as one
 //! started with `setsid` does, is not ended, and Claude Code, Codex, and Pi
 //! each start the agent's tool commands in a session of their own, so no
@@ -313,16 +313,41 @@ impl Group {
 		Ok(())
 	}
 
+	fn checked_exit(&mut self) -> Result<bool, Error> {
+		self.leader_exited()
+			.map_err(|error| Error::io("checking the harness group leader")(error.into()))
+	}
+
 	/// The target of a group signal, only while we still own its leader.
 	fn target(&mut self) -> Result<Pid, Error> {
-		self.leader_exited()
-			.map_err(|error| Error::io("checking the harness group leader")(error.into()))?;
+		self.checked_exit()?;
 		pid(self.leader)
+	}
+
+	/// XNU snapshots group members before signalling them. A shell can
+	/// fork between that snapshot and delivery. Stop the leader first and
+	/// observe its exit with WNOWAIT so the group id stays ours until the
+	/// remaining members have been signalled.
+	pub async fn stop(
+		&mut self,
+		child: &mut tokio::process::Child,
+		changes: &mut tokio::signal::unix::Signal,
+	) -> Result<(), Error> {
+		if cfg!(target_os = "macos") && !self.checked_exit()? {
+			match nix::sys::signal::kill(pid(self.leader)?, Signal::SIGKILL) {
+				Ok(()) | Err(Errno::ESRCH) => {}
+				Err(errno) => return Err(signal_error(errno)),
+			}
+			self.exited(changes)
+				.await
+				.map_err(Error::io("waiting for the harness group leader"))?;
+		}
+		self.signal_group(child)
 	}
 
 	/// XNU's killpg1 skips zombies. If an exited leader was the only member,
 	/// signalling the group reports EPERM until the leader is reaped.
-	pub fn stop(&mut self, child: &mut tokio::process::Child) -> Result<(), Error> {
+	fn signal_group(&mut self, child: &mut tokio::process::Child) -> Result<(), Error> {
 		let result = kill(self.target()?);
 		if cfg!(target_os = "macos") && result == Err(Errno::EPERM) && self.gone_after_reap(child)? {
 			return Ok(());
@@ -331,11 +356,7 @@ impl Group {
 	}
 
 	fn gone_after_reap(&mut self, child: &mut tokio::process::Child) -> Result<bool, Error> {
-		if child.id() != Some(self.leader)
-			|| !self
-				.leader_exited()
-				.map_err(|error| Error::io("checking the harness group leader")(error.into()))?
-		{
+		if child.id() != Some(self.leader) || !self.checked_exit()? {
 			return Ok(false);
 		}
 		// From this point even Drop may only leave the record. Tokio caches
@@ -357,7 +378,7 @@ impl Group {
 	/// A cancelled run still owns the child handle. Use it while its cached
 	/// status and, on Darwin, the read-only group check are available.
 	pub fn abandon(&mut self, child: &mut tokio::process::Child) {
-		if self.live && self.stop(child).is_ok() {
+		if self.live && self.signal_group(child).is_ok() {
 			// best-effort: startup reconciles a record that could not be removed.
 			let _ = self.end();
 		}
