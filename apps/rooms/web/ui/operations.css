@@ -197,15 +197,6 @@
 	   the members rail may take a column without changing the viewport. */
 	container-type: inline-size;
 }
-/* The phone's scroll region is the document, exactly as the conversation's
-   (stream.css's 820px block): here an inner scroller never overflows, so its
-   contain would trap the touch chain and leave the page unmoved. */
-@media (max-width: 820px) {
-	.ops-main {
-		overflow-y: visible;
-		overscroll-behavior: auto;
-	}
-}
 /* Operations panes are bookmarkable addresses, so this is a nav rather than
    the Settings dialog's segmented Tabs control. Every pane fits as one calm
    destination when there is room, then the row reflows as the content cell

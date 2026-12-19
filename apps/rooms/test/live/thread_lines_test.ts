@@ -185,7 +185,6 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 		enabled: true,
 		phase: "connected",
 		availability: "",
-		keepLatestInView: () => {},
 	});
 	const page = onPage(
 		h(Stream, {

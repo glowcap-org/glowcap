@@ -301,5 +301,5 @@
 	resize: none;
 	height: var(--control-h);
 	min-height: var(--control-h);
-	max-height: 140px;
+	max-height: min(140px, calc(var(--view-height, 100dvh) * 0.3));
 }

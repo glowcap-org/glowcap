@@ -158,13 +158,13 @@ async function presenceScroll(
 		});
 	const before = await mark(pinned);
 	await mark(reading);
-	await pinned.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
-	await reading.evaluate(() => globalThis.scrollTo(0, 0));
+	await pinned.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, Number.MAX_SAFE_INTEGER));
+	await reading.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, 0));
 	await pinned.waitForFunction(() => {
-		const root = document.documentElement;
-		return root.scrollHeight > root.clientHeight && root.scrollHeight - scrollY - root.clientHeight <= 1;
+		const root = document.querySelector(".log-scroll")!;
+		return root.scrollHeight > root.clientHeight && root.scrollHeight - root.scrollTop - root.clientHeight <= 1;
 	});
-	await reading.waitForFunction(() => scrollY === 0);
+	await reading.waitForFunction(() => document.querySelector(".log-scroll")!.scrollTop === 0);
 
 	await confirmTitleLeave(second);
 	const updated = "#log .sys-line[data-presence-proof]";
@@ -175,11 +175,13 @@ async function presenceScroll(
 	const after = await pinned.locator(updated).evaluate((row) => row.getBoundingClientRect().height);
 	if (after <= before) fail("the presence notice did not wrap when the second member left");
 	await pinned.waitForFunction(() => {
-		const root = document.documentElement;
-		return root.scrollHeight - scrollY - root.clientHeight <= 1;
+		const root = document.querySelector(".log-scroll")!;
+		return root.scrollHeight - root.scrollTop - root.clientHeight <= 1;
 	});
 	await reading.locator(updated).filter({ hasText: secondName }).waitFor({ timeout: 5_000 });
-	if (await reading.evaluate(() => scrollY) !== 0) fail("a presence notice moved a reader who had scrolled up");
+	if (await reading.evaluate(() => document.querySelector(".log-scroll")!.scrollTop) !== 0) {
+		fail("a presence notice moved a reader who had scrolled up");
+	}
 }
 
 export async function run(browser: Browser, port: number): Promise<void> {

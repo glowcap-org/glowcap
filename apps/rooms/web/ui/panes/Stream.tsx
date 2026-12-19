@@ -1,12 +1,5 @@
 // The conversation column: the log, the join card, the jump-to-latest button,
 // and the composer.
-//
-// This is where scrolling is owned, and it is owned in one place because the
-// region that scrolls is not the same element on both layouts. On a wide screen
-// the log has its own overflow area and the composer stands below it. On a phone
-// the whole document scrolls, the way a native chat does. Every read and every
-// write goes through `scroller`, so there is one answer to "where are we"
-// rather than one per caller.
 
 import type React from "react";
 import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../../../lib/text/controls.ts";
@@ -134,7 +127,7 @@ export function Stream(
 	const history = useRoomsState((state) => conv == null ? NO_HISTORY : state.histories.get(conv.key) ?? NO_HISTORY);
 	const unread = useRoomsState((state) => conv == null ? CAUGHT_UP : state.unreads.get(conv.key) ?? CAUGHT_UP);
 	const log = useRef<HTMLElement>(null);
-	// The region the log scrolls in on a wide screen, which ends where the
+	// The region the log scrolls in, which ends where the
 	// composer's band begins.
 	const region = useRef<HTMLDivElement>(null);
 	// The conversation on screen, read through a ref rather than depended on.
@@ -224,9 +217,6 @@ export function Stream(
 			if (saved === undefined) toEnd(e);
 			else if (coveredNow.current) owed.current = saved;
 			else e.scrollTop = saved;
-			// A long conversation may not have finished laying out yet, especially
-			// on the phone's page scroll, so a second pass on the next frame actually
-			// reaches the end instead of falling a screen short.
 			if (saved === undefined) arrival.current.start(() => keepLatestInView(true));
 			// The new log fades and rises at its final width. The roster control
 			// is the only action that animates the conversation's width.
@@ -425,7 +415,6 @@ export function Stream(
 						enabled={composerEnabled}
 						phase={composerPhase}
 						availability={composerAvailability}
-						keepLatestInView={keepLatestInView}
 						beside={<ConversationSessions conv={conv} mobile={mobile} />}
 					/>
 				</div>

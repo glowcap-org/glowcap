@@ -73,13 +73,12 @@ export function place(log: Element | null): Place | null {
 }
 
 /** How far `log` must scroll to put the reader back at `kept`, or null when
- * what they were reading has left the log. `page` says the page is what
- * scrolls: the log's region then rises with its lines, and the reader sees
- * the log from the top of the window once it has. */
-export function awayFrom(log: Element | null, kept: Place, page: boolean): number | null {
+ * what they were reading has left the log.
+ */
+export function awayFrom(log: Element | null, kept: Place): number | null {
 	if (log == null || !kept.at.isConnected) return null;
 	const box = kept.at.getBoundingClientRect();
-	return box.top + kept.above * box.height - (page ? 0 : view(log).top);
+	return box.top + kept.above * box.height - view(log).top;
 }
 
 /** The rows within one screen of what the reader sees, first to last. A row
@@ -226,12 +225,9 @@ export function overhang(log: Element | null): number {
 /** The place a new row drawn lower would lengthen what the log can scroll:
  * the end of a log that scrolls, where the log puts the bottom of its last
  * row, whatever move the row is on, and under it the clear the log keeps for
- * the composer's band. The last row's own margin is left as room. A log that
- * cuts off what passes its end, as the page that scrolls whole does, has no
- * such place. */
+ * the composer's band. The last row's own margin is left as room. */
 function endOf(log: Element): number {
 	const style = getComputedStyle(log);
-	if (style.overflowY === "clip") return Infinity;
 	const last = log.lastElementChild;
 	const resting = last == null ? 0 : last.getBoundingClientRect().bottom - underway(last);
 	return resting + (parseFloat(style.paddingBottom) || 0);

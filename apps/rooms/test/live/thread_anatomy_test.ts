@@ -359,7 +359,6 @@ Deno.test("typing is the main stream's, so a room session's composer names no on
 			enabled: true,
 			phase: "connected",
 			availability: "",
-			keepLatestInView: () => {},
 		}),
 		room,
 		ROOM_HISTORY,

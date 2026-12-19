@@ -25,6 +25,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
+import { useVisualViewport } from "./viewport.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { RailToggle } from "./RailToggle.tsx";
 import { MenuScope } from "../Menu.tsx";
@@ -109,6 +110,7 @@ function DocumentTitle({ where }: { where: string }) {
 }
 
 export function App() {
+	useVisualViewport();
 	// Drafts, last-sent recall, typing flags, room rosters, and the conversation
 	// map subscribe where they are drawn. Including them here rebuilds Settings
 	// and overlays for a peer's keystroke, a join, or a line in another room.

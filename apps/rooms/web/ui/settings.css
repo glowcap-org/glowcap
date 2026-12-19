@@ -7,9 +7,9 @@
 .modal {
 	box-sizing: border-box;
 	position: fixed;
-	inset: 0;
+	inset: var(--view-top, 0px) 0 auto;
 	width: auto;
-	height: auto;
+	height: var(--view-height, 100dvh);
 	max-width: none;
 	max-height: none;
 	margin: 0;
@@ -197,7 +197,7 @@ html:has(.app.covered) {
 /* The body keeps its own viewport cap while the card around it changes height.
    The observer measures the body's destination independently of the animation. */
 .modal-card[data-fit-height] {
-	--modal-fit-cap: min(90dvh, 720px, calc(100dvh - 2 * var(--modal-padding)));
+	--modal-fit-cap: min(90dvh, 720px, calc(var(--view-height, 100dvh) - 2 * var(--modal-padding)));
 	max-height: var(--modal-fit-cap);
 	overflow: clip;
 }
@@ -208,7 +208,7 @@ html:has(.app.covered) {
 }
 @media (max-width: 820px) {
 	.modal-card[data-fit-height] {
-		--modal-fit-cap: calc(100dvh - 2 * var(--modal-padding));
+		--modal-fit-cap: calc(var(--view-height, 100dvh) - 2 * var(--modal-padding));
 	}
 }
 .settings-head {

@@ -37,9 +37,7 @@ export function useLogPlace(
 	// place only in the region and at the width it was read in.
 	const reading = useRef<Place | null>(null);
 
-	const scroller = useCallback((): Element | null => {
-		return mobile ? document.scrollingElement ?? document.documentElement : region.current;
-	}, [mobile]);
+	const scroller = useCallback(() => region.current, [region]);
 
 	// How far a scroll position is from the end of the conversation, which
 	// leaves out what a row of the log on its way to its place is drawn past
@@ -59,12 +57,7 @@ export function useLogPlace(
 		return readingEnd(fromEnd(e, e.scrollTop), movedUp);
 	}, [fromEnd]);
 
-	// On a phone the page is the scroll region, and a layer drawn over it is as
-	// tall as the window: a dialog, or the list or sheet the shell says is
-	// `over` it. A write to the page's scroll under that layer moves a page
-	// the reader is not looking at. A write skipped under the layer is owed:
-	// the page's end, or the position recalled for a conversation shown under
-	// it, and it is paid when the layer goes.
+	// Defer scroll writes until the reader can see the conversation again.
 	const covered = over || layered;
 	const coveredNow = useRef(covered);
 	coveredNow.current = covered;
@@ -82,13 +75,6 @@ export function useLogPlace(
 	// Everything that puts the end of the conversation back on screen comes
 	// through here: the composer changing height, the keyboard settling, the jump
 	// button, arriving somewhere new, and a row that grew where it stands.
-	//
-	// With no conversation there is no end to go to, and this must do nothing at
-	// all. The composer's own resize observer calls it as the composer goes away
-	// with the room being left, and on the phone the scroll region is the page
-	// itself, so the join screen standing in for the conversation was sent to the
-	// end of a document taller than the window and its card started above the
-	// fold.
 	const keepLatestInView = useCallback((force?: boolean) => {
 		const e = scroller();
 		if (!e || latest.current === null || !(force || pinned.current)) return;
@@ -107,36 +93,18 @@ export function useLogPlace(
 		if (pinned.current) setShowJump(false);
 	}, [scrolledToEnd]);
 
-	// A phone turned across the width where the layout changes swaps which
-	// region scrolls. A turn that stays inside one layout keeps its region,
-	// and nothing here runs. The new region starts wherever the browser put
-	// it, which is no scroll of the reader's. A reader at the end is still at
-	// the end, and one reading earlier lines is put back on the line they
-	// were on. When that line has left the log, or no scroll here ever said
-	// where they were, the page has no place to put back, so they arrive at
-	// the end as at a conversation they have not read.
-	//
-	// A layer that rises takes the reader's last scroll with it: the browser
-	// reports a scroll a frame later, and under the layer no scroll is heard.
-	//
-	// Where the layer's going puts the page's end back, the rows glide there
-	// from where they stood, as they do for a line that lands. This runs before
-	// the effect that answers `stood`, so each row is read where it ends. Only
-	// the conversation on show since the layer rose glides: one shown under
-	// the layer is placed with no travel, since the reader never saw it
-	// anywhere else, or saw it where another left the page. One that arrives
-	// as the layer goes owes nothing: what was owed was the last one's, and
-	// arriving places this one.
+	// Rewrapping at the layout breakpoint changes the scroll offset of a
+	// line. Restore the same fraction of that line, even under a sheet.
 	const wasCovered = useRef(false);
 	const coveredOver = useRef<string | null>(null);
-	const lastScroller = useRef<Element | null>(null);
+	const lastMobile = useRef(mobile);
 	useLayoutEffect(() => {
 		const e = scroller();
-		const last = lastScroller.current;
-		lastScroller.current = e;
-		if (e && last !== null && last !== e) {
+		const turned = lastMobile.current !== mobile;
+		lastMobile.current = mobile;
+		if (e && turned) {
 			const kept = pinned.current ? null : reading.current;
-			const by = kept && awayFrom(log.current, kept, mobile);
+			const by = kept && awayFrom(log.current, kept);
 			// A recalled position this visit has not shown yet stays owed, and
 			// goes to the new region as one recalled after the turn would. Any
 			// other position owed was one in the region that scrolled before.
@@ -169,25 +137,20 @@ export function useLogPlace(
 		wasCovered.current = covered;
 	}, [covered, scroller, mobile, heard, atBottom, keepLatestInView]);
 
-	// One listener for both scroll regions. It records where this conversation has
-	// been left and whether the reader is still at the end. Under a layer the
-	// reader cannot scroll the page, so a move there is the browser's, as
-	// when it clamps the page to a shorter conversation. So is a move while
-	// the layout has turned and the page has not yet drawn it: the region
-	// read here no longer scrolls, and would say the reader is at its end.
 	useLayoutEffect(() => {
-		const onScroll = () => {
-			const e = scroller();
-			if (e && !coveredNow.current && phoneLayout() === mobile) heard(e);
-		};
 		const own = region.current;
-		own?.addEventListener("scroll", onScroll, { passive: true });
-		addEventListener("scroll", onScroll, { passive: true });
-		return () => {
-			own?.removeEventListener("scroll", onScroll);
-			removeEventListener("scroll", onScroll);
+		if (!own) return;
+		const onScroll = () => {
+			if (!coveredNow.current && phoneLayout() === mobile) heard(own);
 		};
-	}, [scroller, heard, mobile]);
+		const resize = new ResizeObserver(() => keepLatestInView());
+		resize.observe(own);
+		own.addEventListener("scroll", onScroll, { passive: true });
+		return () => {
+			own.removeEventListener("scroll", onScroll);
+			resize.disconnect();
+		};
+	}, [region, heard, mobile, keepLatestInView]);
 
 	return {
 		pinned,

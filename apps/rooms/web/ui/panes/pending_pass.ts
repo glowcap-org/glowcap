@@ -29,11 +29,3 @@ export function onNextFrame(run: () => void): () => void {
 	const frame = requestAnimationFrame(run);
 	return () => cancelAnimationFrame(frame);
 }
-
-/** Runs the pass after `ms` milliseconds. */
-export function afterDelay(ms: number): (run: () => void) => () => void {
-	return (run) => {
-		const timer = setTimeout(run, ms);
-		return () => clearTimeout(timer);
-	};
-}

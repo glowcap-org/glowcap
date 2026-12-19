@@ -182,40 +182,15 @@
 		   Wide enough to tap, narrow enough that the list is still the screen. */
 		--rail-peek: calc(56px + env(safe-area-inset-right, 0px));
 	}
-	/* Master-detail on a phone: opening the list slides the whole screen.
-	   The conversation keeps its full width and moves right with the rail.
-	   The strip on the right is the left of that conversation, the part that
-	   sits next to the rail, not a window onto its far edge. Tapping the
-	   cover there puts the list away. */
-	/* Keep the document as the scroll region, so the browser can move the page
-	   for its keyboard. The column's minimum height and the log's auto margin
-	   keep a short conversation above the composer. */
 	.app {
 		display: block;
-		height: auto;
-		min-height: 100dvh;
+		overflow: clip;
 	}
-	/* Already a column. What the phone adds is that it fills the window, carries
-	   the dim below, and slides. */
 	.workarea {
-		min-height: 100dvh;
+		height: 100%;
 		position: relative;
 		transition: transform var(--motion-open) var(--ease-travel);
 	}
-	/* The dim sits on the conversation, so it is the conversation's size and
-	   travels with its transform. A viewport strip that only exists at the peek
-	   would fade in already parked on the right, which is a different motion
-	   from the slide. It has to paint above the sticky topbar, or the peek keeps
-	   a clear title. Paint is this pseudo. `#cover` is only the tap target on
-	   the peek, because the workarea is inert.
-
-	   Being the conversation's size means this box is as tall as the whole
-	   history, and a backdrop blur over a box that tall is expensive to redraw
-	   while the slide runs. Making it `fixed` does not shrink it: a transformed
-	   ancestor is the containing block for a fixed descendant, so `fixed` here
-	   resolves against the conversation exactly as `absolute` does. The
-	   transformed ancestor therefore keeps the backdrop at full conversation
-	   height throughout the slide. */
 	.workarea::after {
 		content: "";
 		position: absolute;
@@ -231,34 +206,6 @@
 	.app.show-list .workarea::after {
 		opacity: 1;
 	}
-	.content {
-		display: flex;
-		flex-direction: column;
-		flex: 1 0 auto;
-	}
-	.stream {
-		display: flex;
-		flex-direction: column;
-		flex: 1 0 auto;
-	}
-	/* The log flows in the document. Its composer keeps its place in that flow
-	   and sticks at the lower edge while earlier messages pass behind it. */
-	.log-scroll {
-		position: static;
-		overflow: visible;
-		flex: 1 0 auto;
-	}
-	.log-scroll:has(> #log:not([hidden])) + .scroll-foot {
-		position: sticky;
-		inset-block-end: 0;
-		z-index: 3;
-	}
-	#log {
-		/* A row that is moving to its place is cut off at this box's end, so a
-		   line rises from the composer's edge and is not drawn over the composer
-		   or past the end of the page. */
-		overflow-y: clip;
-	}
 	.composer {
 		--composer-side: var(--gap-group);
 	}
@@ -270,12 +217,12 @@
 		--rooms-rail-fade: var(--motion-press);
 		--rooms-rail-hide-delay: var(--rooms-rail-hide-time, var(--motion-open));
 		display: flex;
-		position: fixed;
+		position: absolute;
 		z-index: 2;
 		left: 0;
 		top: 0;
 		width: calc(100% - var(--rail-peek));
-		height: 100dvh;
+		height: 100%;
 		overflow: hidden;
 		border-right: 1px solid var(--rule);
 		padding-top: env(safe-area-inset-top);
@@ -302,32 +249,6 @@
 		pointer-events: none;
 		user-select: none;
 	}
-	/* The page must not scroll behind the list, and it must not be relaid to stop
-	   it. Here the page itself is the scroller and the conversation is as tall as
-	   its whole history, so clamping the page's height to the viewport for the
-	   duration was a full-document reflow on the frame the slide began and
-	   another on the frame it ended, which are the two frames that most need to
-	   be cheap. `touch-action` takes the gesture away instead and takes away
-	   nothing else: no box changes size, and the scroll offset is still there to
-	   go back to.
-
-	   The clipping stays. It is not the reflow, and it is what makes the peek a
-	   peek: the conversation is translated most of the way off to the right, and
-	   without a clip at this box that overflow widens the document instead of
-	   leaving a strip. */
-	/* Holding the page still is not stated here: an overlay is up, and what
-	   that means to the page is settled once beside the cover's own paint.
-	   This is the slide's own concern, which is that the gesture would fight
-	   an animation nothing can afford to reflow through. */
-	body:has(.app.show-list) {
-		touch-action: none;
-	}
-	.app.show-list {
-		/* `clip` and not `hidden`, which would make this box the scroller the
-		   sticky header follows. */
-		overflow: clip;
-	}
-
 	/* The list keeps its base vertical layout and gains touch-sized rows and add
 	   buttons. Nothing is hidden, so creating a room and starting a DM work just
 	   like on desktop. */
@@ -366,14 +287,6 @@
 	   roster opens as a bottom sheet instead (below). */
 	.content {
 		grid-template-columns: minmax(0, 1fr);
-	}
-	/* Here the screen itself scrolls, so the wrap takes its place in the column
-	   rather than covering one. The card's own margins still centre it. */
-	.join-wrap {
-		position: static;
-		flex: 1 0 auto;
-		overflow: visible;
-		min-height: 100%;
 	}
 	/* The rail's header, measured to match the conversation's, and inset to the
 	   same column as the names under it. The inset grows the bar rather than
@@ -460,12 +373,12 @@
 	.members {
 		--roster-fade: var(--motion-press);
 		display: flex;
-		position: fixed;
+		position: absolute;
 		left: 0;
 		right: 0;
 		bottom: 0;
 		z-index: 40;
-		max-height: 72dvh;
+		max-height: 72%;
 		margin: 0;
 		border-left: 0;
 		border-top: 1px solid var(--rule);
@@ -528,7 +441,7 @@
 	   stopping it, and `Menu.tsx` says why. */
 	#cover {
 		display: block;
-		position: fixed;
+		position: absolute;
 		inset: 0;
 		z-index: 3;
 		margin: 0;
@@ -544,7 +457,7 @@
 		top: 0;
 		right: 0;
 		width: var(--rail-peek);
-		height: 100dvh;
+		height: 100%;
 		background: transparent;
 		backdrop-filter: none;
 		-webkit-backdrop-filter: none;

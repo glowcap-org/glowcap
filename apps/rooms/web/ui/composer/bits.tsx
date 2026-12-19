@@ -43,10 +43,6 @@ export function useTypingSignal(
 	};
 }
 
-// Long enough for a phone's keyboard to finish sliding in, so the second pass
-// measures the layout it leaves behind rather than the one mid-animation.
-export const KEYBOARD_SETTLE_MS = 300;
-
 /** One file chip in the composer: its kind, its name and size, and the × that
  * takes it back out. One shape for both a newly-picked file and a file kept from
  * a line being refiled. They differ only in what removing means, which is the

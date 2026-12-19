@@ -125,6 +125,36 @@ async function coveredOnPhone(tab: Page): Promise<string[]> {
 	return covered;
 }
 
+/** A tap on Send should submit once and leave the caret ready for another line. */
+async function sendByTouch(tab: Page) {
+	const line = tab.locator("#line");
+	await line.tap();
+	const screen = tab.viewportSize()!;
+	await tab.setViewportSize({ width: screen.width, height: 420 });
+	await tab.waitForFunction(() => document.querySelector(".app")!.clientHeight === innerHeight);
+	await tab.keyboard.insertText("First line");
+	await tab.keyboard.press("Shift+Enter");
+	await tab.keyboard.insertText("Second line");
+	if (await line.inputValue() !== "First line\nSecond line") fail("touch input lost part of the draft");
+	if (
+		!await line.evaluate((el) => {
+			const box = el.getBoundingClientRect();
+			return box.top >= 0 && box.bottom <= innerHeight;
+		})
+	) fail("the multiline draft left the phone screen");
+	await tab.locator("#sendBtn").tap();
+	const sent = tab.locator("#log .bubble").filter({ hasText: "Second line" });
+	await sent.first().waitFor();
+	if (
+		await sent.count() !== 1 || await line.inputValue() !== "" || !await line.evaluate((el) => el.matches(":focus"))
+	) {
+		fail("tapping Send must post once, clear the draft and keep the caret in the composer");
+	}
+	await line.blur();
+	await tab.setViewportSize(screen);
+	await tab.waitForFunction(() => document.querySelector(".app")!.clientHeight === innerHeight);
+}
+
 export async function run(browser: Browser, port: number): Promise<void> {
 	const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 	try {
@@ -132,6 +162,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		if (!await tab.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
 			fail("the touch target scene did not present a coarse pointer");
 		}
+		await sendByTouch(tab);
 		const covered = await coveredOnPhone(tab);
 		if (covered.length > 0) fail(`a touch margin covers a neighbor's drawn box:\n${covered.join("\n")}`);
 	} finally {
