@@ -190,29 +190,7 @@ impl LoopShared {
 		)?;
 		let mut seed32 = [0u8; 32];
 		seed32.copy_from_slice(&seed[..32]);
-		Ok(Rc::new(LoopShared {
-			driver,
-			seed: seed32,
-			released: Cell::new(false),
-			terminal_failure: RefCell::new(None),
-			close_task_started: Cell::new(false),
-			stepping: Cell::new(false),
-			step_scheduled: Cell::new(false),
-			parked: Cell::new(false),
-			park: RefCell::new(None),
-			pending_dials: RefCell::new(HashMap::new()),
-			pending_listeners: RefCell::new(HashMap::new()),
-			accepts: RefCell::new(VecDeque::new()),
-			unclaimed_sessions: RefCell::new(HashMap::new()),
-			listeners: RefCell::new(HashSet::new()),
-			closing_listeners: RefCell::new(HashSet::new()),
-			listener_failures: RefCell::new(HashMap::new()),
-			accept_wake: Notify::new(),
-			activity: Notify::new(),
-			wrapper: RefCell::new(None),
-			#[cfg(feature = "webrtc")]
-			retained: RefCell::new(Vec::new()),
-		}))
+		Ok(Self::from_driver(driver, seed32, None))
 	}
 
 	/// Promote an existing wrapper Host to the FFI driver before its first
@@ -228,9 +206,17 @@ impl LoopShared {
 				..DriverLoopOptions::default()
 			},
 		)?;
-		Ok(Rc::new(LoopShared {
+		Ok(Self::from_driver(
 			driver,
-			seed: host.durable_seed(),
+			host.durable_seed(),
+			Some(Rc::downgrade(host)),
+		))
+	}
+
+	fn from_driver(driver: DriverLoop, seed: [u8; 32], wrapper: Option<Weak<HostShared>>) -> Rc<Self> {
+		Rc::new(Self {
+			driver,
+			seed,
 			released: Cell::new(false),
 			terminal_failure: RefCell::new(None),
 			close_task_started: Cell::new(false),
@@ -247,10 +233,10 @@ impl LoopShared {
 			listener_failures: RefCell::new(HashMap::new()),
 			accept_wake: Notify::new(),
 			activity: Notify::new(),
-			wrapper: RefCell::new(Some(Rc::downgrade(host))),
+			wrapper: RefCell::new(wrapper),
 			#[cfg(feature = "webrtc")]
 			retained: RefCell::new(Vec::new()),
-		}))
+		})
 	}
 
 	/// Keep `value` alive until this loop drops, after the C driver's release

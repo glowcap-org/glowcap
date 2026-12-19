@@ -248,12 +248,7 @@ impl HostShared {
 		})?;
 		// Compute every fallible wrapper-side value before FFI Host
 		// construction, so `?` cannot leak a raw Host during setup.
-		let mut designator = [0u8; 64];
-		// SAFETY: `seed` is a borrowed `[u8; 32]` and `designator` a local `[u8; 64]`, both live for the call; the
-		// callee reads `seed.len()` bytes and writes at most `designator.len()`.
-		check_host(unsafe {
-			ffi::glowcap_host_designator_from_seed(seed.as_ptr(), seed.len(), designator.as_mut_ptr(), designator.len())
-		})?;
+		let designator = Self::key_designator(&seed)?;
 		let context = match context {
 			Some(context) => context.retain_inner(),
 			None => Rc::new(ContextInner::new()?),
@@ -289,6 +284,63 @@ impl HostShared {
 			}
 			return Err(crate::retain_cleanup_failure(error, cleanup));
 		}
+		Ok(Self::attach(
+			raw,
+			seed,
+			designator,
+			context,
+			diagnostic_id,
+			#[cfg(not(target_arch = "wasm32"))]
+			None,
+		))
+	}
+
+	/// Adopt the FFI Host a `DriverLoop` minted (ADR-0024): the wrapper
+	/// every application verb, publish trampoline, and vow settle works on,
+	/// while the loop stays the one action drain and the one release
+	/// authority. `seed` is the identity half of the loop's 64-byte seed, so
+	/// `Host::designator` answers the same as on a byte-fed Host.
+	#[cfg(not(target_arch = "wasm32"))]
+	pub(crate) fn adopt_loop(
+		raw: *mut ffi::GlowcapHost,
+		seed: [u8; 32],
+		driver_loop: Rc<crate::driver_loop::LoopShared>,
+	) -> Result<Rc<HostShared>> {
+		let designator = Self::key_designator(&seed)?;
+		let context = driver_loop.retained_context()?;
+		let mut diagnostic_id = 0;
+		// SAFETY: `raw` is the Host handle the driver loop minted and still owns; `diagnostic_id` is an out-parameter
+		// the callee writes.
+		check_host(unsafe { ffi::glowcap_host_diagnostic_id(raw, &mut diagnostic_id) })?;
+		Ok(Self::attach(
+			raw,
+			seed,
+			designator,
+			context,
+			diagnostic_id,
+			Some(driver_loop),
+		))
+	}
+
+	fn key_designator(seed: &[u8; 32]) -> Result<[u8; 64]> {
+		let mut designator = [0u8; 64];
+		// SAFETY: `seed` is a borrowed `[u8; 32]` and `designator` a local `[u8; 64]`, both live for the call; the
+		// callee reads `seed.len()` bytes and writes at most `designator.len()`.
+		check_host(unsafe {
+			ffi::glowcap_host_designator_from_seed(seed.as_ptr(), seed.len(), designator.as_mut_ptr(), designator.len())
+		})?;
+		Ok(designator)
+	}
+
+	// All fallible setup finishes under the original owner's release rules.
+	fn attach(
+		raw: *mut ffi::GlowcapHost,
+		seed: [u8; 32],
+		designator: [u8; 64],
+		context: Rc<ContextInner>,
+		diagnostic_id: u64,
+		#[cfg(not(target_arch = "wasm32"))] driver_loop: Option<Rc<crate::driver_loop::LoopShared>>,
+	) -> Rc<Self> {
 		// The host's own key designator labels the live trace so one peer
 		// remains one node in a feed several producers share.
 		crate::trace::attach_host(
@@ -297,7 +349,7 @@ impl HostShared {
 			Rc::clone(&context),
 			diagnostic_id,
 		);
-		Ok(Rc::new(HostShared {
+		Rc::new(Self {
 			#[cfg(feature = "loam")]
 			loam: crate::loam::Registry::default(),
 			applications: Default::default(),
@@ -321,64 +373,9 @@ impl HostShared {
 			context,
 			diagnostic_id,
 			#[cfg(not(target_arch = "wasm32"))]
-			driver_loop: RefCell::new(None),
+			driver_loop: RefCell::new(driver_loop),
 			connectors: RefCell::new(HashMap::new()),
-		}))
-	}
-
-	/// Adopt the FFI Host a `DriverLoop` minted (ADR-0024): the wrapper
-	/// every application verb, publish trampoline, and vow settle works on,
-	/// while the loop stays the one action drain and the one release
-	/// authority. `seed` is the identity half of the loop's 64-byte seed, so
-	/// `Host::designator` answers the same as on a byte-fed Host.
-	#[cfg(not(target_arch = "wasm32"))]
-	pub(crate) fn adopt_loop(
-		raw: *mut ffi::GlowcapHost,
-		seed: [u8; 32],
-		driver_loop: Rc<crate::driver_loop::LoopShared>,
-	) -> Result<Rc<HostShared>> {
-		let mut designator = [0u8; 64];
-		// SAFETY: as `new` above, for `seed` and `designator`.
-		check_host(unsafe {
-			ffi::glowcap_host_designator_from_seed(seed.as_ptr(), seed.len(), designator.as_mut_ptr(), designator.len())
-		})?;
-		let context = driver_loop.retained_context()?;
-		let mut diagnostic_id = 0;
-		// SAFETY: `raw` is the Host handle the driver loop minted and still owns; `diagnostic_id` is an out-parameter
-		// the callee writes.
-		check_host(unsafe { ffi::glowcap_host_diagnostic_id(raw, &mut diagnostic_id) })?;
-		crate::trace::attach_host(
-			raw,
-			String::from_utf8_lossy(&designator).into_owned(),
-			Rc::clone(&context),
-			diagnostic_id,
-		);
-		Ok(Rc::new(HostShared {
-			#[cfg(feature = "loam")]
-			loam: crate::loam::Registry::default(),
-			applications: Default::default(),
-			raw: Cell::new(raw),
-			close_barrier: Cell::new(CloseBarrierState::Idle),
-			close_failure: RefCell::new(None),
-			sessions: RefCell::new(HashMap::new()),
-			owned_tasks: Cell::new(0),
-			kicks: progress::Kicks::default(),
-			release_notify: Notify::new(),
-			activity: Notify::new(),
-			dial_tasks: RefCell::new(HashMap::new()),
-			close_task_started: Cell::new(false),
-			vows: VowTable::new(),
-			gc_pending: RefCell::new(VecDeque::new()),
-			vow_gc_pending: RefCell::new(VecDeque::new()),
-			resolver_abandon_pending: RefCell::new(VecDeque::new()),
-			background_failure: RefCell::new(None),
-			retirement_failure: RefCell::new(None),
-			seed,
-			context,
-			diagnostic_id,
-			driver_loop: RefCell::new(Some(driver_loop)),
-			connectors: RefCell::new(HashMap::new()),
-		}))
+		})
 	}
 
 	pub(crate) fn install_connectors(&self, connectors: &[crate::Connector]) -> Result<()> {

@@ -235,8 +235,6 @@ pub use carrier_failure::{CarrierFailure, CarrierPhase};
 mod runtime_failure;
 #[cfg(all(test, feature = "async"))]
 pub(crate) use runtime_failure::RUNTIME_FAILURE_TEST_LOCK;
-#[cfg(test)]
-pub(crate) use runtime_failure::{FAILURE_PAYLOAD_CAP, RUNTIME_FAILURE_CAP, RuntimeFailureJournal};
 
 /// An actor behavior: handle a `(verb, args)` call, returning a reply or an
 /// error message (which becomes a broken answer carrying those words). This is
@@ -258,8 +256,6 @@ mod context;
 pub(crate) use context::ContextInner;
 pub(crate) use context::check;
 pub use context::{Context, ContextAllocator, abi_version, last_error};
-#[cfg(test)]
-pub(crate) use context::{alloc_trampoline, free_trampoline};
 mod value;
 #[cfg(any(feature = "async", feature = "tcp", feature = "inproc", feature = "onion"))]
 pub(crate) use value::owned_from_view;
@@ -275,6 +271,10 @@ pub use profile::{CaptpVersion, Codec, FeatureSet, HostProfile, SessionProfile};
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[cfg(feature = "async")]
+	use crate::context::{alloc_trampoline, free_trampoline};
+	#[cfg(feature = "async")]
+	use crate::runtime_failure::{FAILURE_PAYLOAD_CAP, RUNTIME_FAILURE_CAP, RuntimeFailureJournal};
 
 	#[test]
 	fn archive_fingerprint_refuses_a_stale_callable_surface() {

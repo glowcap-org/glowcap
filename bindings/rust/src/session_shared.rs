@@ -87,29 +87,32 @@ impl Caretaker {
 	}
 }
 
+// Driver sessions never allocate channel halves, a writer lock or a pump.
+// The wire owner is fixed when the host registers the session (ADR-0024).
+enum Wire {
+	Channel(Rc<ChannelWire>),
+	#[cfg(not(target_arch = "wasm32"))]
+	Loop(Rc<crate::driver_loop::LoopShared>),
+}
+
+pub(crate) struct ChannelWire {
+	pub(crate) reader: RefCell<Option<crate::channel::Reader>>,
+	pub(crate) writer: tokio::sync::Mutex<Option<crate::channel::Writer>>,
+	close: RefCell<Option<Box<dyn crate::ChannelClose>>>,
+	close_started: Cell<bool>,
+	pub(crate) retiring: Cell<bool>,
+	// Cancelling a partial frame poisons subsequent writes, even after unlocking.
+	pub(crate) torn: Cell<bool>,
+	pub(crate) outbound: crate::pump::writer::Outbound,
+}
+
 /// The per-session state the handle, the serve task, and the host's action
 /// drain share. Fields the [`crate::pump`] path reads are `pub(crate)`.
 pub(crate) struct SessionShared {
 	pub(crate) ptr: Cell<*mut ffi::GlowcapHostSession>,
 	key: usize,
 	pub(crate) host: Rc<HostShared>,
-	// The transport halves: the serve task takes the read half for its life,
-	// and the writer task (`outbound`) writes through the write half's async
-	// lock, which keeps frames in submission order. Order is all the lock gives: a write dropped
-	// mid-frame still leaves a partial one on the wire, which `torn` records.
-	// Both stay `None` on a loop-backed session, whose wire the driver loop
-	// owns (`loop_wire`).
-	pub(crate) reader: RefCell<Option<crate::channel::Reader>>,
-	pub(crate) writer: Rc<tokio::sync::Mutex<Option<crate::channel::Writer>>>,
-	pub(super) channel_close: RefCell<Option<Box<dyn crate::ChannelClose>>>,
-	pub(super) channel_close_started: Cell<bool>,
-	pub(super) channel_retiring: Cell<bool>,
-	// The driver loop that owns this session's wire and its release (ADR-0024),
-	// or `None` for a byte-fed session this binding pumps itself. A loop-backed
-	// session has no byte pump: the loop reads, feeds, and flushes inside its
-	// steps, and `glowcap_driver_session_release` is its one release verb.
-	#[cfg(not(target_arch = "wasm32"))]
-	pub(crate) loop_wire: Option<Rc<crate::driver_loop::LoopShared>>,
+	wire: Wire,
 	// Set the moment teardown begins (an application close, or the transport
 	// reporting EOF), so the serve loop can tell a read cancelled by our own
 	// close from a real fault.
@@ -138,18 +141,8 @@ pub(crate) struct SessionShared {
 	/// The Host adopted this dial independently of application handles. An
 	/// implicit final-handle drop must not condemn it. Explicit close still can.
 	pub(crate) host_retained: Cell<bool>,
-	// Set when an outbound write was dropped part-way through a frame, as a
-	// runtime shutting down under the writer task does. `write_all` is not
-	// cancellation-safe, so some prefix of the frame is already on the wire and
-	// the partner's framing is unrecoverable. The lock orders writes but cannot
-	// make one atomic. Once this is set the
-	// session refuses further writes rather than appending to a stream the
-	// partner can no longer parse.
-	pub(crate) torn: Cell<bool>,
 	// Wakes the serve task off its parked read when the connection closes.
 	pub(crate) closed: Notify,
-	// The writer task that owns every write to the transport.
-	pub(crate) outbound: crate::pump::writer::Outbound,
 	// The auto-started serve task's handle; `Session::serve` takes it.
 	serving: Cell<Option<tokio::task::JoinHandle<Result<()>>>>,
 }
@@ -174,36 +167,19 @@ impl SessionShared {
 		channel: crate::Channel,
 	) -> Rc<SessionShared> {
 		let crate::Channel { reader, writer, close } = channel;
-		let shared = Rc::new(SessionShared {
-			ptr: Cell::new(ptr),
-			key: ptr as usize,
-			host: Rc::clone(&host),
-			reader: RefCell::new(Some(reader)),
-			writer: Rc::new(tokio::sync::Mutex::new(Some(writer))),
-			#[cfg(not(target_arch = "wasm32"))]
-			loop_wire: None,
-			channel_close: RefCell::new(close),
-			channel_close_started: Cell::new(false),
-			channel_retiring: Cell::new(false),
-			closing: Cell::new(false),
-			released: Cell::new(false),
-			served: Cell::new(false),
-			release_pending: Cell::new(false),
-			close_result: Cell::new(None),
-			wire_failure: RefCell::new(None),
-			partner_abort: RefCell::new(None),
-			close_task: RefCell::new(None),
-			owner_handles: Cell::new(0),
-			host_retained: Cell::new(false),
-			torn: Cell::new(false),
-			closed: Notify::new(),
-			outbound: crate::pump::writer::Outbound::new(),
-			serving: Cell::new(None),
-		});
-		// Join the host's registry so a FLUSH action can find the transport and
-		// a dialed exporter stays reachable for teardown.
-		host.register_session(shared.key, Rc::clone(&shared));
-		shared
+		Self::register(
+			ptr,
+			host,
+			Wire::Channel(Rc::new(ChannelWire {
+				reader: RefCell::new(Some(reader)),
+				writer: tokio::sync::Mutex::new(Some(writer)),
+				close: RefCell::new(close),
+				close_started: Cell::new(false),
+				retiring: Cell::new(false),
+				torn: Cell::new(false),
+				outbound: crate::pump::writer::Outbound::new(),
+			})),
+		)
 	}
 
 	/// The loop-backed shell (ADR-0024): a real `GlowcapHostSession` the FFI
@@ -217,16 +193,15 @@ impl SessionShared {
 		host: Rc<HostShared>,
 		loop_wire: Rc<crate::driver_loop::LoopShared>,
 	) -> Rc<SessionShared> {
+		Self::register(ptr, host, Wire::Loop(loop_wire))
+	}
+
+	fn register(ptr: *mut ffi::GlowcapHostSession, host: Rc<HostShared>, wire: Wire) -> Rc<Self> {
 		let shared = Rc::new(SessionShared {
 			ptr: Cell::new(ptr),
 			key: ptr as usize,
-			host: Rc::clone(&host),
-			reader: RefCell::new(None),
-			writer: Rc::new(tokio::sync::Mutex::new(None)),
-			loop_wire: Some(loop_wire),
-			channel_close: RefCell::new(None),
-			channel_close_started: Cell::new(false),
-			channel_retiring: Cell::new(false),
+			host,
+			wire,
 			closing: Cell::new(false),
 			released: Cell::new(false),
 			served: Cell::new(false),
@@ -237,13 +212,34 @@ impl SessionShared {
 			close_task: RefCell::new(None),
 			owner_handles: Cell::new(0),
 			host_retained: Cell::new(false),
-			torn: Cell::new(false),
 			closed: Notify::new(),
-			outbound: crate::pump::writer::Outbound::new(),
 			serving: Cell::new(None),
 		});
-		host.register_session(shared.key, Rc::clone(&shared));
+		// Join the host's registry so a FLUSH action can find the transport and
+		// a dialed exporter stays reachable for teardown.
+		shared.host.register_session(shared.key, Rc::clone(&shared));
 		shared
+	}
+
+	pub(crate) fn pump(&self) -> Result<&Rc<ChannelWire>> {
+		self.channel()
+			.ok_or_else(|| Error::with_detail(sys::ERR_INTERNAL, "the driver owns this session's wire".into()))
+	}
+
+	fn channel(&self) -> Option<&Rc<ChannelWire>> {
+		match &self.wire {
+			Wire::Channel(channel) => Some(channel),
+			#[cfg(not(target_arch = "wasm32"))]
+			Wire::Loop(_) => None,
+		}
+	}
+
+	#[cfg(not(target_arch = "wasm32"))]
+	pub(crate) fn loop_wire(&self) -> Option<&Rc<crate::driver_loop::LoopShared>> {
+		match &self.wire {
+			Wire::Loop(driver) => Some(driver),
+			Wire::Channel(_) => None,
+		}
 	}
 
 	pub(crate) fn raw_session(&self) -> *mut ffi::GlowcapHostSession {
@@ -282,7 +278,7 @@ impl SessionShared {
 			return Ok(());
 		}
 		#[cfg(not(target_arch = "wasm32"))]
-		if let Some(loop_) = self.loop_wire.as_ref() {
+		if let Some(loop_) = self.loop_wire() {
 			loop_.serve_session(self.raw_session())?;
 		}
 		self.served.set(true);
@@ -312,7 +308,7 @@ impl SessionShared {
 	pub(crate) fn spawn_serve(self: &Rc<SessionShared>) {
 		let shared = Rc::clone(self);
 		#[cfg(not(target_arch = "wasm32"))]
-		if self.loop_wire.is_some() {
+		if self.loop_wire().is_some() {
 			let handle = tokio::task::spawn_local(async move {
 				let notified = shared.closed.notified();
 				tokio::pin!(notified);
@@ -338,14 +334,14 @@ impl SessionShared {
 	/// behavior callback is parked for the next drain, never dropped.
 	pub(crate) fn close_transport(self: &Rc<SessionShared>) {
 		self.closing.set(true);
-		self.channel_retiring.set(true);
-		self.closed.notify_waiters();
-		// Drop the halves this handle still holds so the fd closes promptly;
-		// the serve task's read half drops as its loop exits.
-		*self.reader.borrow_mut() = None;
-		if let Ok(mut writer) = self.writer.try_lock() {
-			*writer = None;
+		if let Some(channel) = self.channel() {
+			channel.retiring.set(true);
+			*channel.reader.borrow_mut() = None;
+			if let Ok(mut writer) = channel.writer.try_lock() {
+				*writer = None;
+			}
 		}
+		self.closed.notify_waiters();
 		if self.released.get() {
 			return;
 		}
