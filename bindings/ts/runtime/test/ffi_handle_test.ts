@@ -146,6 +146,39 @@ Deno.test("FfiHandle distinguishes consumed release failures", async () => {
 	assertDeepEquals(retirements, [{ released: true, outcome: { ok: false, error: failure } }]);
 });
 
+Deno.test("FfiParent retains a child only once", async () => {
+	const events: string[] = [];
+	const parent = new FfiParent<TestChild>("parent", 1n, undefined, () => {
+		events.push("parent");
+	});
+	const child = new TestChild(parent, () => {}, () => {
+		events.push("child");
+	});
+	assertDeepEquals(parent.adopt(child), true);
+	await parent.waitClosed();
+	assertDeepEquals(events, ["child", "parent"]);
+});
+
+Deno.test("FfiParent joins siblings and pins the backend if a child throws before retirement", async () => {
+	const failure = new Error("child interrupted");
+	const events: string[] = [];
+	const parent = new FfiParent<{ close(): void }>("parent", 1n, () => events.push("shutdown"), () => {
+		events.push("released");
+	});
+	parent.adopt({
+		close() {
+			throw failure;
+		},
+	});
+	parent.adopt({
+		close() {
+			events.push("sibling");
+		},
+	});
+	assertDeepEquals(await assertRejects(() => parent.waitClosed()), failure);
+	assertDeepEquals(events, ["sibling", "shutdown"]);
+});
+
 Deno.test("FfiParent retains a rejected late child through release", async () => {
 	let constructChild!: () => void;
 	const construct = new Promise<void>((resolve) => {

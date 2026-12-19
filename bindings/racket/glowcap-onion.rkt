@@ -366,11 +366,7 @@
     (loop-connect-session lp partner)))
 
 (define (onion-netlayer-release! nl)
-  (ffi-parent-release!
-   (onion-netlayer-owner nl)
-   (lambda (child)
-     (cond [(onion-listener? child) (onion-listener-release! child)]
-           [(onion-connection? child) (onion-connection-release! child)]))))
+  (ffi-parent-release! (onion-netlayer-owner nl)))
 
 ;; Ask Tor for an onion service and bind its local end. Requires a control
 ;; endpoint; without one this raises rather than reporting a service nothing could

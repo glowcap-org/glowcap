@@ -51,7 +51,7 @@ from ._abi_value import _DEFAULT_CODEC, _codec_id
 from ._constants import OK as _OK
 from ._constants import release_result_code
 from ._errors import GlowcapError
-from ._ffi import FfiHandle, _ChildRetiringNetlayer, _FfiHandleOwner
+from ._ffi import FfiHandle, _ChildRetiringNetlayer, _TransportChild
 from ._ffi_ocapn import _borrowed_byte_frame, _copy_managed_frame, _ManagedFrame, _read_last_error
 from ._ffi_onion import _onion_lib, _OnionConfig
 from ._host import Host
@@ -144,28 +144,15 @@ def _shutdown_conn(raw) -> None:
     _check_onion(_onion_lib.glowcap_onion_conn_shutdown(raw))
 
 
-class OnionConnection(_FfiHandleOwner):
+class OnionConnection(_TransportChild["OnionNetlayer"]):
     """One onion connection carrying one OCapN session, framed on the codec its
     constructor named. Closed on release / context exit."""
 
     def __init__(self, raw, netlayer: OnionNetlayer):
-        self._netlayer = netlayer
         self._ffi = FfiHandle(raw, _release_conn, _shutdown_conn, label="onion connection", keepalive=netlayer)
         self._reads = threading.Lock()
         self._writes = threading.Lock()
-        if not netlayer._adopt(self):
-            self._ffi.close()
-            raise RuntimeError("onion netlayer is released")
-
-    def __enter__(self) -> OnionConnection:
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self._ffi.close()
-        self._netlayer._forget(self)
+        self._attach(netlayer)
 
     def readiness_fd(self) -> int:
         """The connection's byte-readiness descriptor for a caller-owned loop.
@@ -194,7 +181,7 @@ class OnionConnection(_FfiHandleOwner):
             _check_onion(_onion_lib.glowcap_onion_conn_write_frame(raw, ctypes.byref(f), None, 0, None))
 
 
-class OnionListener(_FfiHandleOwner):
+class OnionListener(_TransportChild["OnionNetlayer"]):
     """A live onion service: the control session keeping it published plus the local
     endpoint Tor forwards it to.
 
@@ -202,7 +189,6 @@ class OnionListener(_FfiHandleOwner):
     release in this family with an effect a partner can observe."""
 
     def __init__(self, raw, service_id: str, service_key: bytes, netlayer: OnionNetlayer):
-        self._netlayer = netlayer
         self._ffi = FfiHandle(
             raw,
             _release_listener,
@@ -211,9 +197,6 @@ class OnionListener(_FfiHandleOwner):
             keepalive=netlayer,
         )
         self._accepts = threading.Lock()
-        if not netlayer._adopt(self):
-            self._ffi.close()
-            raise RuntimeError("onion netlayer is released")
         #: The version 3 service id Tor minted or restored, without its ``.onion``
         #: suffix. This is the designator a partner dials.
         self.service_id = service_id
@@ -221,16 +204,7 @@ class OnionListener(_FfiHandleOwner):
         #: restored rather than minted. Store it and pass it back as
         #: ``service_key=`` for an address that survives a restart.
         self.service_key = service_key
-
-    def __enter__(self) -> OnionListener:
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self._ffi.close()
-        self._netlayer._forget(self)
+        self._attach(netlayer)
 
     def readiness_fd(self) -> int:
         """The descriptor this listener's circuits arrive on.
@@ -270,7 +244,7 @@ class OnionListener(_FfiHandleOwner):
             return OnionConnection(out, self._netlayer)
 
 
-class OnionNetlayer(_ChildRetiringNetlayer[OnionConnection | OnionListener]):
+class OnionNetlayer(_ChildRetiringNetlayer):
     """Owns where Tor listens and the one I/O backend its streams block on. Outlives
     the connections and listeners made from it. Released on :meth:`release` / context
     exit.

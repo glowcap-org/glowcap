@@ -14,7 +14,7 @@ import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
-from typing import Generic, Protocol, Self, TypeVar
+from typing import Generic, Self, TypeVar
 
 from ._failure import FailureLayer, _record_runtime_failure
 
@@ -85,7 +85,8 @@ class FfiHandle:
 
     def close(self) -> None:
         """Shut the resource down, then drop this handle's reference."""
-        self._retire(shutdown=True)
+        if failures := self._retire(shutdown=True):
+            raise failures[0]
 
     def drop_reference(self) -> None:
         """Drop this handle's reference without shutting the resource down.
@@ -93,7 +94,8 @@ class FfiHandle:
         This is the ownership-transfer operation for an FFI object whose
         new owner has already retained an independent reference.
         """
-        self._retire(shutdown=False)
+        if failures := self._retire(shutdown=False):
+            raise failures[0]
 
     @property
     def terminal_failures(self) -> tuple[BaseException, ...]:
@@ -101,19 +103,16 @@ class FfiHandle:
         with self._condition:
             return tuple(self._terminal_failures)
 
-    def _retire(self, *, shutdown: bool) -> None:
+    def _retire(self, *, shutdown: bool, prior: tuple[BaseException, ...] = ()) -> tuple[BaseException, ...]:
         with self._condition:
             if self._closing:
                 while not self._released:
                     self._condition.wait()
-                terminal_failures = tuple(self._terminal_failures)
-                if terminal_failures:
-                    raise terminal_failures[0]
-                return
+                return tuple(self._terminal_failures)
             self._closing = True
             raw = self._raw
 
-        failures: list[BaseException] = []
+        failures = list(prior)
         if shutdown and raw and self._shutdown is not None:
             try:
                 self._shutdown(raw)
@@ -140,15 +139,7 @@ class FfiHandle:
                 self._released = True
                 self._condition.notify_all()
 
-        if failures:
-            raise failures[0]
-
-
-class _Closable(Protocol):
-    def close(self) -> None: ...
-
-
-_Child = TypeVar("_Child", bound=_Closable)
+        return tuple(failures)
 
 
 class _FfiHandleOwner:
@@ -161,7 +152,7 @@ class _FfiHandleOwner:
         return self._ffi.terminal_failures
 
 
-class _ChildRetiringNetlayer(_FfiHandleOwner, Generic[_Child]):
+class _ChildRetiringNetlayer(_FfiHandleOwner):
     """A netlayer whose connections and listeners borrow its backend.
 
     A child registers through :meth:`_adopt` and leaves through :meth:`_forget`.
@@ -171,7 +162,7 @@ class _ChildRetiringNetlayer(_FfiHandleOwner, Generic[_Child]):
     instead of outliving its backend. The subclass calls :meth:`_init_children`
     once ``self._ffi`` is set."""
 
-    _children: weakref.WeakSet[_Child]
+    _children: weakref.WeakSet[_TransportChild]
     _children_lock: threading.Lock
     _release_lock: threading.Lock
     _release_requested: bool
@@ -191,23 +182,22 @@ class _ChildRetiringNetlayer(_FfiHandleOwner, Generic[_Child]):
     def release(self) -> None:
         with self._release_lock:
             with self._children_lock:
-                if self._release_requested:
-                    children = []
-                else:
-                    self._release_requested = True
-                    children = list(self._children)
-            for child in children:
-                child.close()
-            self._ffi.close()
+                self._release_requested = True
+                children = list(self._children)
+            # Each child returns its diagnostics only after joining all leases
+            # and releasing its handle. An interrupted join cannot pass this point.
+            prior = tuple(error for child in children for error in child._retire())
+            if failures := self._ffi._retire(shutdown=True, prior=prior):
+                raise failures[0]
 
-    def _adopt(self, child: _Child) -> bool:
+    def _adopt(self, child: _TransportChild) -> bool:
         with self._children_lock:
             if self._release_requested:
                 return False
             self._children.add(child)
             return True
 
-    def _forget(self, child: _Child) -> None:
+    def _forget(self, child: _TransportChild) -> None:
         with self._children_lock:
             self._children.discard(child)
 
@@ -219,3 +209,31 @@ class _ChildRetiringNetlayer(_FfiHandleOwner, Generic[_Child]):
                     raise RuntimeError(f"{self._ffi._label} is not transferable")
                 self._release_requested = True
             self._ffi.drop_reference()
+
+
+_Parent = TypeVar("_Parent", bound=_ChildRetiringNetlayer)
+
+
+class _TransportChild(_FfiHandleOwner, Generic[_Parent]):
+    """Register only a fully initialized listener or connection."""
+
+    def _attach(self, netlayer: _Parent) -> None:
+        self._netlayer = netlayer
+        if not netlayer._adopt(self):
+            self._ffi.close()
+            raise RuntimeError(f"{netlayer._ffi._label} is released")
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if failures := self._retire():
+            raise failures[0]
+
+    def _retire(self) -> tuple[BaseException, ...]:
+        failures = self._ffi._retire(shutdown=True)
+        self._netlayer._forget(self)
+        return failures

@@ -94,11 +94,7 @@
         #:handshake-timeout-ms handshake-timeout-ms)))))
 
 (define (inproc-netlayer-release! nl)
-  (ffi-parent-release!
-   (inproc-netlayer-owner nl)
-   (lambda (child)
-     (cond [(inproc-listener? child) (inproc-listener-release! child)]
-           [(inproc-connection? child) (inproc-connection-release! child)]))))
+  (ffi-parent-release! (inproc-netlayer-owner nl)))
 
 (define (inproc-netlayer-listen nl designator)
   (define bs (designator-bytes designator))
