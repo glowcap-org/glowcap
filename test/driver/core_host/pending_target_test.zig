@@ -82,6 +82,11 @@ test "core host pending target: a forward waits on the promise and answers its c
 }
 
 test "core host pending target: a promise settled to a pending promise hands its operations on in order" {
+    try expectHandoff(false);
+    try expectHandoff(true);
+}
+
+fn expectHandoff(destination_busy: bool) !void {
     var f: Fixture = undefined;
     try f.init(0x74, "127.0.0.1:7933");
     defer f.deinit();
@@ -93,13 +98,20 @@ test "core host pending target: a promise settled to a pending promise hands its
     defer f.host.releaseCapabilityTerminal(second, null);
     const arena = f.arena.allocator();
 
-    _ = try f.host.sendValues(f.pair.a, second, "held by the second", &.{}, arena);
+    if (destination_busy) _ = try f.host.sendValues(f.pair.a, second, "held by the second", &.{}, arena);
     const moved = try f.host.callCapability(a, f.pair.a, first, "moved call", &.{}, 512);
     defer moved.deinit();
     try f.host.tellValues(f.pair.a, first, "moved tell", &.{}, arena);
     const released = try f.host.sendValues(f.pair.a, first, "released after the move", &.{}, arena);
 
+    const source = f.host.capabilities.resolve(first).?.deferred;
+    const destination = f.host.capabilities.resolve(second).?.deferred;
+    const storage = @intFromPtr(f.host.capability_promises.get(source).?.operations.items.ptr);
     try f.settle(first_resolver, second);
+    if (!destination_busy) {
+        const queue = f.host.capability_promises.get(destination).?.operations.items;
+        try std.testing.expectEqual(storage, @intFromPtr(queue.ptr));
+    }
     try f.expectLog(&.{});
     try std.testing.expect(moved.result() == .pending);
     // The moved vow still withdraws its own operation, now from the second.
@@ -108,7 +120,8 @@ test "core host pending target: a promise settled to a pending promise hands its
     _ = try f.host.sendValues(f.pair.a, first, "sent after the move", &.{}, arena);
 
     try f.settle(second_resolver, f.target);
-    try f.expectLog(&.{ "held by the second", "moved call", "moved tell", "sent after the move" });
+    const expected = [_][]const u8{ "held by the second", "moved call", "moved tell", "sent after the move" };
+    try f.expectLog(if (destination_busy) &expected else expected[1..]);
     try expectTargetReply(moved);
 }
 
