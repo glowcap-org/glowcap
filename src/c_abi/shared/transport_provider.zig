@@ -15,6 +15,7 @@ const std = @import("std");
 const model = @import("model");
 const foundation = @import("foundation");
 const locator = @import("locator.zig");
+const locator_adapter = @import("locator_adapter.zig");
 const codes = @import("result.zig");
 
 pub const GLOWCAP_TRANSPORT_PROVIDER_ABI_VERSION: u32 = 1;
@@ -310,6 +311,23 @@ pub fn providerFailureEmpty(report: GlowcapProviderFailure) bool {
 pub fn failProvider(out: ?*GlowcapProviderFailure, result: i32, cause: anyerror) i32 {
     setProviderFailure(out, result, cause);
     return result;
+}
+
+/// Lend the locator only for the duration of the sink call. The provider
+/// still owns the bytes. Large hint sets need temporary view storage even
+/// when the sink refuses the locator.
+pub fn publishLocator(
+    allocator: std.mem.Allocator,
+    value: model.PeerLocator,
+    sink_ctx: ?*anyopaque,
+    sink: locator.GlowcapLocatorSinkFn,
+    out_failure: ?*GlowcapProviderFailure,
+) i32 {
+    var hints: [locator_adapter.inline_hint_capacity]locator.GlowcapLocatorHintView = undefined;
+    var projection = locator_adapter.Projection.init(allocator, value, &hints) catch |err|
+        return failProvider(out_failure, codes.locatorAdapterErrorCode(err), err);
+    defer projection.deinit(allocator);
+    return sink(sink_ctx, &projection.view);
 }
 
 pub fn operationOptionsAreInherited(raw: ?*const GlowcapTransportOperationOptions) bool {

@@ -478,14 +478,7 @@ fn providerListenerLocator(
     out_failure: ?*c.GlowcapProviderFailure,
 ) callconv(.c) i32 {
     const listener = rawListener(listener_raw);
-    var hint_stack: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
-    var projection = c.locator_adapter.Projection.init(
-        listener.owner.allocator,
-        listener.locator,
-        &hint_stack,
-    ) catch |err| return c.transport_provider.failProvider(out_failure, c.locatorAdapterErrorCode(err), err);
-    defer projection.deinit(listener.owner.allocator);
-    return sink(sink_ctx, &projection.view);
+    return c.transport_provider.publishLocator(listener.owner.allocator, listener.locator, sink_ctx, sink, out_failure);
 }
 
 fn providerListenerAdvertise(

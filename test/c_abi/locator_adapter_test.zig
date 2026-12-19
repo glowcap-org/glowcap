@@ -29,6 +29,10 @@ fn locatorView(hints: []const c.GlowcapLocatorHintView) c.GlowcapLocatorView {
     };
 }
 
+fn countHints(_: ?*anyopaque, view: ?*const c.GlowcapLocatorView) callconv(.c) i32 {
+    return @intCast(view.?.hint_count);
+}
+
 test "locator adapters keep the common callback path allocation-free" {
     var hint_views = [_]c.GlowcapLocatorHintView{
         integerHint("a", 1),
@@ -43,6 +47,13 @@ test "locator adapters keep the common callback path allocation-free" {
     defer borrowed.deinit(fixed.allocator());
     try std.testing.expectEqual(null, borrowed.heap_hints);
     try std.testing.expectEqual(@as(usize, 2), borrowed.value.hints.entries.len);
+    try std.testing.expectEqual(@as(i32, 2), c.transport_provider.publishLocator(
+        fixed.allocator(),
+        borrowed.value,
+        null,
+        countHints,
+        null,
+    ));
     try std.testing.expectEqual(@as(i64, 2), borrowed.value.hints.entries[1].value.integer);
 
     var c_stack: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
@@ -64,6 +75,21 @@ test "locator adapters own spill storage for large hint sets" {
     defer borrowed.deinit(std.testing.allocator);
     try std.testing.expect(borrowed.heap_hints != null);
     try std.testing.expectEqual(@as(usize, 9), borrowed.value.hints.entries.len);
+    try std.testing.expectEqual(@as(i32, 9), c.transport_provider.publishLocator(
+        std.testing.allocator,
+        borrowed.value,
+        null,
+        countHints,
+        null,
+    ));
+    var empty = std.heap.FixedBufferAllocator.init(&.{});
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, c.transport_provider.publishLocator(
+        empty.allocator(),
+        borrowed.value,
+        null,
+        countHints,
+        null,
+    ));
 
     var c_stack: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
     var projection = try c.locator_adapter.Projection.init(std.testing.allocator, borrowed.value, &c_stack);

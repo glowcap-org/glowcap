@@ -322,11 +322,7 @@ pub fn Projection(
             const listener = listenerFrom(ctx);
             if (listener.stopped.load(.acquire))
                 return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
-            var hints: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
-            var projection = c.locator_adapter.Projection.init(listener.runtime.allocator, listener.locator, &hints) catch |err|
-                return c.transport_provider.failProvider(out_failure, c.locatorAdapterErrorCode(err), err);
-            defer projection.deinit(listener.runtime.allocator);
-            return sink(sink_ctx, &projection.view);
+            return c.transport_provider.publishLocator(listener.runtime.allocator, listener.locator, sink_ctx, sink, out_failure);
         }
 
         fn listenerAdvertise(
@@ -350,11 +346,7 @@ pub fn Projection(
             const canonical = listener.raw.canonicalizeLocator(listener.runtime.allocator, borrowed.value) catch |err|
                 return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, err);
             defer model.freePeerLocator(listener.runtime.allocator, canonical);
-            var canonical_hints: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
-            var projection = c.locator_adapter.Projection.init(listener.runtime.allocator, canonical, &canonical_hints) catch |err|
-                return c.transport_provider.failProvider(out_failure, c.locatorAdapterErrorCode(err), err);
-            defer projection.deinit(listener.runtime.allocator);
-            return sink(sink_ctx, &projection.view);
+            return c.transport_provider.publishLocator(listener.runtime.allocator, canonical, sink_ctx, sink, out_failure);
         }
 
         fn finishAccept(

@@ -109,14 +109,7 @@ pub fn listenerLocator(
     const payload: *NetlayerPayload = @ptrCast(@alignCast(listener_ctx.?));
     const listener = listenerOf(listener_ctx) orelse
         return failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, error.NotListening);
-    var hint_stack: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
-    var projection = c.locator_adapter.Projection.init(
-        payload.allocator,
-        webrtc.locator(&listener.designator),
-        &hint_stack,
-    ) catch |err| return failProvider(out_failure, c.locatorAdapterErrorCode(err), err);
-    defer projection.deinit(payload.allocator);
-    return sink(sink_ctx, &projection.view);
+    return c.transport_provider.publishLocator(payload.allocator, webrtc.locator(&listener.designator), sink_ctx, sink, out_failure);
 }
 
 /// The multiplexed provider's `listener_advertise`. A WebRTC peer is reachable
