@@ -1,13 +1,11 @@
 // How tall the message field is.
 //
-// The field grows with its draft up to the stylesheet's cap. The band's width
-// is what re-wraps the field, so the band is watched here too, and a band
-// that changes height tells whoever keeps the newest line in view.
+// CSS caps the field height. Refit the draft when the column rewraps it.
 
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 
 export function useComposerFit(
-	{ field, band, draft, enabled, placeholder, onResize }: {
+	{ field, band, draft, enabled, placeholder }: {
 		/** The message box being fitted. */
 		field: RefObject<HTMLTextAreaElement | null>;
 		/** The band it sits in. */
@@ -18,24 +16,13 @@ export function useComposerFit(
 		draft: string;
 		enabled: boolean;
 		placeholder: string;
-		/** Run whenever the band changes size, so the newest line can be kept
-		 * clear of a band that grew over it. */
-		onResize: () => void;
 	},
 ): void {
-	// The cap is the stylesheet's `max-height`, read rather than repeated: two
-	// copies of one number drift the moment either moves. It is read when the
-	// band first has a width and whenever that width changes, which is when a
-	// media query could have moved it, and remembered between, because asking
-	// for it is a style recalculation and asking on every character is one per
-	// keystroke. The band's first answer comes before the first paint, so the
-	// first fit, made before the cap is known, is never drawn.
-	const cap = useRef(Infinity);
 	const fit = useCallback(() => {
 		const box = field.current;
 		if (!box) return;
 		box.style.height = "auto";
-		box.style.height = Math.min(box.scrollHeight, cap.current) + "px";
+		box.style.height = box.scrollHeight + "px";
 	}, [field]);
 
 	// The placeholder is content too. A field that cannot be used carries the
@@ -45,9 +32,6 @@ export function useComposerFit(
 	// inside a box still sized for the first.
 	useLayoutEffect(fit, [draft, enabled, placeholder, fit]);
 
-	// The band stands below the scroll region it serves, so a band that grows
-	// shortens the region from its end and covers the newest line until the
-	// region scrolls to its new end.
 	const fitted = useRef(0);
 	useLayoutEffect(() => {
 		const box = band.current;
@@ -61,13 +45,10 @@ export function useComposerFit(
 			// call this again.
 			if (width !== fitted.current) {
 				fitted.current = width;
-				const area = field.current;
-				if (area) cap.current = parseFloat(getComputedStyle(area).maxHeight) || Infinity;
 				fit();
 			}
-			onResize();
 		});
 		observer.observe(box);
 		return () => observer.disconnect();
-	}, [band, field, fit, onResize]);
+	}, [band, field, fit]);
 }

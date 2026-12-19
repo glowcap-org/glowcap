@@ -456,18 +456,16 @@ pub trait Rooms {
 	/// This member's nickname in `conversation`, which names the lines it
 	/// posts there, or none when the session holds none.
 	fn own_nick(&self, conversation: &ConversationId) -> impl Future<Output = Result<Option<String>, RoomsError>>;
-	/// One room of the session where this member names no kind, with the
-	/// revision it was read at, or none when every room names one. A backend
-	/// with no rooms of its own has none.
+	/// One missing or stale declaration and its workspace revision.
 	fn undeclared_room(&self) -> impl Future<Output = Result<Option<(ConversationId, Base)>, RoomsError>> {
 		std::future::ready(Ok(None))
 	}
-	/// Wake the profile scan when activity reaches a room that has no kind yet.
+	/// Wake the profile scan when activity reaches a room with a stale declaration.
 	fn room_needs_kind(&self) -> impl Future<Output = ()> {
 		std::future::pending()
 	}
-	/// Say, under `operation` at `base`, that this member is a bot in `room`,
-	/// which names no kind. A session that moved on from `base` says nothing,
+	/// Say, under `operation` at `base`, that this member is a bot in `room`.
+	/// A session that moved on from `base` says nothing,
 	/// and the next read finds the room again.
 	fn declare_bot(
 		&self,

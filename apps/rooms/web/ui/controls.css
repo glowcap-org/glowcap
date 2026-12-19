@@ -380,17 +380,7 @@ body {
 	color: var(--ink);
 	background: none;
 }
-/* The ground is a property of the window, not of the document. On a phone the
-   document scrolls, and a ground painted on `body` would carry the floor away
-   with it: the composer, its tucked banner, and the log fade are anchored to
-   the viewport and resolve to the solid floor, so mid-scroll they would sit on
-   a ground that had not settled yet. A fixed layer keeps the crown at the top
-   of the window and the floor under the composer wherever the conversation has
-   scrolled to. (`background-attachment: fixed` says the same thing, but iOS
-   Safari has never honored it. A fixed element is honored everywhere.) The
-   `html` backstop paints the same picture over the canvas so overscroll
-   rubber-banding shows the crown above and the floor below rather than a flat
-   flash. */
+/* Keep the background behind the shell and any exposed safe area. */
 html {
 	background: var(--page-bg);
 }
@@ -401,12 +391,18 @@ body::before {
 	z-index: -1;
 	background: var(--page-bg);
 }
+html:has(.app) {
+	overflow: hidden;
+	overscroll-behavior: none;
+}
 /* The app shell: a fixed two-column grid on desktop (sidebar + main column).
    On a phone the conversation is the screen. Opening the list slides that
    screen right and brings the rail with it, leaving a peek of its left edge. */
 .app {
-	position: relative;
-	height: 100dvh;
+	position: fixed;
+	inset-inline: 0;
+	top: var(--view-top, 0px);
+	height: var(--view-height, 100dvh);
 	display: grid;
 	grid-template-columns: var(--rail-w) minmax(0, 1fr);
 }

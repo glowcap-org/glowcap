@@ -13,6 +13,7 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- Rooms bots can show a default model in their room introduction before the first message. Set `--public-model` when starting the bot. [Running a bot](docs/rooms/bot.md)
 - Zig, C, Rust, TypeScript, Python and Racket can [track the freshness of a view](docs/loam/access-observation.md#following-a-snapshot). Rebuild the Host archive with the bindings.
 - Rooms verifies workspace updates for the page, membership and discovery. Retry now works on a quiet workspace. The page clears withdrawn data and keeps pending join retries when access pauses.
 

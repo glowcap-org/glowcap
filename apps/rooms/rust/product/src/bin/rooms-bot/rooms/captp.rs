@@ -47,6 +47,7 @@ const DECLARE_BOT: &str = "declareBot";
 const MAX_ECHO_READS: usize = attached::MAX_ACTIVITY_EVENTS / attached::MAX_BATCH + 1;
 
 pub struct Attached {
+	model: rooms_application::room::profile::PublicModel,
 	root: std::path::PathBuf,
 	dial: Dial,
 	log: Log,
@@ -66,11 +67,16 @@ pub struct Attached {
 
 impl Attached {
 	/// Prepare to attach with the bot's own identity. Nothing is dialed yet.
-	pub fn open(store: &Store, link: Link) -> Result<Self, Error> {
+	pub fn open(
+		store: &Store,
+		link: Link,
+		model: rooms_application::room::profile::PublicModel,
+	) -> Result<Self, Error> {
 		let seed = identity::seed(store)?;
 		let (calls, called) = mpsc::channel(rooms_application::live::hosting::MAX_CALLS);
 		let (direct_calls, direct_called) = mpsc::channel(hosting::DIRECT_CALLS);
 		Ok(Self {
+			model,
 			root: store.root().to_owned(),
 			dial: Dial::new(link, Some(seed))?,
 			log: store.logger(),
@@ -267,10 +273,9 @@ impl Rooms for Attached {
 			self.publications.observe(snapshot);
 		}
 		if in_rooms
-			&& snapshot
-				.as_ref()
-				.is_some_and(|snapshot| names::undeclared_room_name(snapshot.intent.conversations.as_slice()).is_some())
-		{
+			&& snapshot.as_ref().is_some_and(|snapshot| {
+				names::undeclared_room_name(snapshot.intent.conversations.as_slice(), &self.model).is_some()
+			}) {
 			self.room_needs_kind.notify_one();
 		}
 		let mut scopes = std::collections::BTreeMap::new();
@@ -423,7 +428,12 @@ impl Rooms for Attached {
 		let live = self.live().await?;
 		let said = match live
 			.view
-			.command(operation, base.0, DECLARE_BOT, &[room.as_str().to_owned()])
+			.command(
+				operation,
+				base.0,
+				DECLARE_BOT,
+				&[room.as_str().to_owned(), self.model.id().to_owned()],
+			)
 			.await
 		{
 			// The room says so now. A receipt the session would not take back

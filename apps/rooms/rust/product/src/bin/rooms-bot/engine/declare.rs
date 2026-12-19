@@ -1,15 +1,11 @@
-//! The bot says it is a bot in every room its session holds, so each room's
-//! member list names it as one from its first look. Once the link answers,
-//! the bot tells every room where its member names no kind. Room activity
-//! wakes the scan, and a periodic look covers gaps in activity.
-//! A kind the session's owner chose for a room stands.
+//! Keep the bot declaration and any public default model current as rooms
+//! join. The session protects the owner's introduction on every write.
 use super::{Backoff, Env};
 use crate::bot::rooms::Rooms;
 use rooms_application::content::session::workspace::MAX_CONVERSATIONS;
 use std::{convert::Infallible, time::Duration};
 
-/// How long the bot waits between looks for a room where its member names no
-/// kind. A look that finds none reads the session's workspace once.
+/// Reconcile after a missed activity notice.
 const LOOK: Duration = Duration::from_secs(15);
 
 /// Keep every room saying what this member is while the bot serves. It never
@@ -41,7 +37,7 @@ pub async fn declare<R: Rooms>(env: &Env<'_, R>) -> Infallible {
 	}
 }
 
-/// Tell each room where the member names no kind, one operation each. A
+/// Refresh stale declarations, one operation each. A
 /// session holds at most [`MAX_CONVERSATIONS`] rooms, so the looks are bounded
 /// by that many however often the session moves on under one.
 async fn told<R: Rooms>(env: &Env<'_, R>) -> Result<(), String> {

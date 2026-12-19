@@ -1,18 +1,6 @@
-// On a phone the page is the scroll region, and a layer drawn over it must not
-// have the page scrolled under it.
-//
-// This phase covers the page with Settings, the members sheet and the room
-// list while lines land, and shows other conversations under them. The page
-// stays where it was. When the layer goes, the conversation that was on show
-// ends at its foot with its rows traveling there, and one shown under the
-// layer or opened from the list is placed with no travel. A conversation the
-// reader had left away from its end comes back where they left it, and so
-// does a scroll made as the layer rose.
-//
-// A phone turned on its side has room for the wide layout, where the
-// conversation scrolls in a region of its own. A reader at the end stays at
-// the end of whichever region scrolls, and a reader on an earlier line stays
-// on that line each way the phone turns, under Settings too.
+// A covered conversation holds its position as lines arrive. When the cover
+// lifts, follow the latest line only for a reader who was already at the end.
+// Turning the phone should preserve the line being read even under Settings.
 
 import type { Browser, Page } from "playwright";
 import { fail } from "../support/fail.ts";
@@ -32,8 +20,8 @@ const TALKER = "phone-talker";
 /** How far the page's end is below what the phone shows. */
 function footGap(tab: Page): Promise<number> {
 	return tab.evaluate(() => {
-		const root = document.documentElement;
-		return root.scrollHeight - scrollY - root.clientHeight;
+		const root = document.querySelector(".log-scroll")!;
+		return root.scrollHeight - root.scrollTop - root.clientHeight;
 	});
 }
 
@@ -42,8 +30,8 @@ async function atFoot(tab: Page, who: string): Promise<void> {
 	await rowsAtRest(tab, who);
 	await tab.waitForFunction(
 		() => {
-			const root = document.documentElement;
-			return root.scrollHeight > root.clientHeight && root.scrollHeight - scrollY - root.clientHeight <= 1;
+			const root = document.querySelector(".log-scroll")!;
+			return root.scrollHeight > root.clientHeight && root.scrollHeight - root.scrollTop - root.clientHeight <= 1;
 		},
 		undefined,
 		{ timeout: 10_000 },
@@ -93,7 +81,7 @@ async function showDirect(tab: Page): Promise<void> {
  * direct line shown under the sheet. */
 async function directUnderSheet(phone: Page): Promise<void> {
 	await showRoom(phone);
-	await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
+	await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, Number.MAX_SAFE_INTEGER));
 	await atFoot(phone, READER);
 	await phone.click("#settingsBtn");
 	await phone.locator("#settingsTitle").waitFor();
@@ -132,13 +120,16 @@ export async function run(browser: Browser, port: number): Promise<void> {
 			await say(talker, tall(`phone line ${at}`));
 			await awaitBubble(phone, `phone line ${at}`, READER);
 		}
-		await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
+		await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, Number.MAX_SAFE_INTEGER));
 		await atFoot(phone, READER);
 
 		// Lines land under the sheet and the page is not written.
 		await phone.click("#settingsBtn");
 		await phone.locator("#settingsTitle").waitFor();
-		const covered = await phone.evaluate(() => ({ top: scrollY, height: document.documentElement.scrollHeight }));
+		const covered = await phone.evaluate(() => ({
+			top: document.querySelector(".log-scroll")!.scrollTop,
+			height: document.querySelector(".log-scroll")!.scrollHeight,
+		}));
 		// Short lines, so the page's end is less than a screen from where the
 		// reader stood and the rows near them can travel there.
 		for (const at of [1, 2, 3]) {
@@ -146,7 +137,10 @@ export async function run(browser: Browser, port: number): Promise<void> {
 			await awaitBubble(phone, `covered line ${at}`, READER);
 		}
 		await twoFrames(phone);
-		const under = await phone.evaluate(() => ({ top: scrollY, height: document.documentElement.scrollHeight }));
+		const under = await phone.evaluate(() => ({
+			top: document.querySelector(".log-scroll")!.scrollTop,
+			height: document.querySelector(".log-scroll")!.scrollHeight,
+		}));
 		if (under.height <= covered.height) {
 			fail(`no line landed under the sheet: ${JSON.stringify({ covered, under })}`);
 		}
@@ -182,11 +176,11 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		// The members sheet covers the page as a dialog does.
 		await phone.click("#membersToggle");
 		await phone.waitForSelector(".app.members-open");
-		const sheeted = await phone.evaluate(() => scrollY);
+		const sheeted = await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTop);
 		await say(talker, tall("a line under the members"));
 		await awaitBubble(phone, "a line under the members", READER);
 		await twoFrames(phone);
-		const moved = await phone.evaluate(() => scrollY);
+		const moved = await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTop);
 		if (moved !== sheeted) fail(`the page was scrolled from ${sheeted} to ${moved} under the members sheet`);
 		await phone.keyboard.press("Escape");
 		await phone.waitForSelector(".app:not(.members-open)");
@@ -195,7 +189,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		// A reader who scrolls away and raises the sheet before the page has
 		// heard of the scroll keeps that place when a line lands under it.
 		await phone.evaluate(() => {
-			globalThis.scrollTo(0, 0);
+			document.querySelector(".log-scroll")!.scrollTo(0, 0);
 			document.getElementById("membersToggle")?.click();
 		});
 		await phone.waitForSelector(".app.members-open");
@@ -204,7 +198,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await phone.keyboard.press("Escape");
 		await phone.waitForSelector(".app:not(.members-open)");
 		await rowsAtRest(phone, READER);
-		const kept = await phone.evaluate(() => scrollY);
+		const kept = await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTop);
 		if (kept !== 0) fail(`a reader who scrolled to the top and raised the members sheet came back ${kept}px down`);
 
 		// A conversation shown under the sheet ends at its own foot, though the
@@ -213,14 +207,16 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		// Short enough that its foot is within a glide of its top.
 		await say(talker, tall("direct line", 10));
 		await phone.waitForSelector("#dmList .dm-open", { state: "attached", timeout: 30_000 });
-		await phone.evaluate(() => globalThis.scrollTo(0, 0));
-		await phone.waitForFunction(() => scrollY === 0);
+		await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, 0));
+		await phone.waitForFunction(() => document.querySelector(".log-scroll")!.scrollTop === 0);
 		if ((await phone.textContent("#roomName"))?.trim() === TALKER) fail("the direct line opened by itself");
 		await phone.click("#settingsBtn");
 		await phone.locator("#settingsTitle").waitFor();
 		await showDirect(phone);
 		await awaitBubble(phone, "direct line", READER);
-		if (await phone.evaluate(() => scrollY) !== 0) fail("showing a conversation under the sheet scrolled the page");
+		if (await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTop) !== 0) {
+			fail("showing a conversation under the sheet scrolled the page");
+		}
 		// The reader first sees it where it ends, so none of its rows travel
 		// once the moves of its own arrival have ended.
 		await rowsAtRest(phone, READER);
@@ -228,14 +224,17 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await closeSheet(phone);
 		// The page is written to the conversation's foot in the pass that would
 		// start a travel, so a row on its way is on show once the page has moved.
-		await phone.waitForFunction(() => scrollY > 0, undefined, { timeout: 10_000 }).catch(() =>
-			fail("the page stayed at its top when the sheet over a conversation first shown under it went")
-		);
+		await phone.waitForFunction(() => document.querySelector(".log-scroll")!.scrollTop > 0, undefined, {
+			timeout: 10_000,
+		}).catch(() => fail("the page stayed at its top when the sheet over a conversation first shown under it went"));
 		const arrived = await rowTravels(phone);
 		if (arrived.length > 0) {
 			fail(`a conversation first shown under the sheet traveled into place: ${JSON.stringify(arrived)}`);
 		}
-		const placed = await phone.evaluate(() => ({ by: scrollY, screen: innerHeight }));
+		const placed = await phone.evaluate(() => ({
+			by: document.querySelector(".log-scroll")!.scrollTop,
+			screen: innerHeight,
+		}));
 		if (placed.by <= 0 || placed.by >= placed.screen / 2) {
 			fail(
 				`the direct line was placed ${placed.by}px on, which is not within a glide on a ${placed.screen}px screen`,
@@ -263,20 +262,25 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		// A conversation the reader left away from its end keeps that place
 		// when it is shown under the sheet and a line lands in it, though the
 		// reader was at the end of the one before it.
-		await phone.evaluate(() => globalThis.scrollTo(0, 0));
-		await phone.waitForFunction(() => scrollY === 0);
+		await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, 0));
+		await phone.waitForFunction(() => document.querySelector(".log-scroll")!.scrollTop === 0);
 		await twoFrames(phone);
 		await directUnderSheet(phone);
 		await say(talker, "a third direct line");
 		await awaitBubble(phone, "a third direct line", READER);
 		await closeSheet(phone);
 		await rowsAtRest(phone, READER);
-		await phone.waitForFunction(() => scrollY === 0, undefined, { timeout: 10_000 }).catch(async () =>
+		await phone.waitForFunction(() => document.querySelector(".log-scroll")!.scrollTop === 0, undefined, {
+			timeout: 10_000,
+		}).catch(async () =>
 			fail(
 				`a conversation left at its top came back ${await phone.evaluate(() =>
-					scrollY
+					document.querySelector(".log-scroll")!.scrollTop
 				)}px down a page that scrolls ${await phone
-					.evaluate(() => document.documentElement.scrollHeight - innerHeight)}px`,
+					.evaluate(() =>
+						document.querySelector(".log-scroll")!.scrollHeight -
+						document.querySelector(".log-scroll")!.clientHeight
+					)}px`,
 			)
 		);
 
@@ -284,27 +288,27 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		// arrives as the list goes, so none of its rows travel from where the
 		// conversation before it left the page. The room is left a short glide
 		// from that place, so a row that did travel would show.
-		await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
+		await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, Number.MAX_SAFE_INTEGER));
 		await atFoot(phone, READER);
 		await twoFrames(phone);
-		const foot = await phone.evaluate(() => scrollY);
+		const foot = await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTop);
 		const left = foot + 300;
 		await showRoom(phone);
-		await phone.evaluate((top) => globalThis.scrollTo(0, top), left);
-		await phone.waitForFunction((top) => scrollY === top, left, { timeout: 10_000 }).catch(() =>
-			fail(`the room is too short to be left ${left}px down`)
-		);
+		await phone.evaluate((top) => document.querySelector(".log-scroll")!.scrollTo(0, top), left);
+		await phone.waitForFunction((top) => document.querySelector(".log-scroll")!.scrollTop === top, left, {
+			timeout: 10_000,
+		}).catch(() => fail(`the room is too short to be left ${left}px down`));
 		await twoFrames(phone);
 		await showDirect(phone);
 		await atFoot(phone, READER);
 		await twoFrames(phone);
 		await phone.click("#roomsRailToggle");
 		await phone.waitForSelector(".app.show-list");
-		const listed = await phone.evaluate(() => scrollY);
+		const listed = await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTop);
 		await say(talker, tall("a line under the list"));
 		await awaitBubble(phone, "a line under the list", READER);
 		await twoFrames(phone);
-		const underList = await phone.evaluate(() => scrollY);
+		const underList = await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTop);
 		if (underList !== listed) fail(`the page was scrolled from ${listed} to ${underList} under the room list`);
 		await rowsAtRest(phone, READER);
 		await holdMoves(phone, true);
@@ -312,8 +316,16 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await shows(phone, PHONE_ROOM);
 		// The page is written back to where the room was left in the pass that
 		// would start a travel, so a row on its way is on show once it is there.
-		await phone.waitForFunction((top) => Math.abs(scrollY - top) <= 1, left, { timeout: 10_000 }).catch(async () =>
-			fail(`a room left ${left}px down came back at ${await phone.evaluate(() => scrollY)}px from the list`)
+		await phone.waitForFunction(
+			(top) => Math.abs(document.querySelector(".log-scroll")!.scrollTop - top) <= 1,
+			left,
+			{ timeout: 10_000 },
+		).catch(async () =>
+			fail(
+				`a room left ${left}px down came back at ${await phone.evaluate(() =>
+					document.querySelector(".log-scroll")!.scrollTop
+				)}px from the list`,
+			)
 		);
 		const opened = await rowTravels(phone);
 		if (opened.length > 0) fail(`a room opened from the list traveled into place: ${JSON.stringify(opened)}`);
@@ -323,7 +335,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		// conversation scrolls in a region of its own. A reader at the end is
 		// at the end of whichever region scrolls, and turning the phone
 		// upright under Settings is no scroll of theirs.
-		await phone.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
+		await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, Number.MAX_SAFE_INTEGER));
 		await atFoot(phone, READER);
 		await twoFrames(phone);
 		await phone.setViewportSize({ width: 900, height: 414 });
@@ -340,9 +352,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await phone.click("#settingsBtn");
 		await phone.locator("#settingsTitle").waitFor();
 		await phone.setViewportSize({ width: 360, height: 640 });
-		await phone.waitForFunction(() =>
-			document.documentElement.scrollHeight > document.documentElement.clientHeight
-		);
+		await phone.waitForFunction(() => matchMedia("(max-width: 820px)").matches);
 		await twoFrames(phone);
 		await closeSheet(phone);
 		await atFoot(phone, READER);
@@ -350,7 +360,12 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		// A reader on an earlier line is on that line in whichever region
 		// scrolls, though the lines wrap anew at each width: the same share
 		// of the same line is above what they see.
-		await phone.evaluate(() => globalThis.scrollTo(0, Math.round(document.documentElement.scrollHeight / 3)));
+		await phone.evaluate(() =>
+			document.querySelector(".log-scroll")!.scrollTo(
+				0,
+				Math.round(document.querySelector(".log-scroll")!.scrollHeight / 3),
+			)
+		);
 		await twoFrames(phone);
 		const reads = () => {
 			const log = document.querySelector("#log");
@@ -374,7 +389,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 					const log = document.querySelector("#log");
 					const region = document.querySelector(".log-scroll");
 					if (log == null || log.parentElement == null || region == null) return false;
-					if ((region.scrollHeight > region.clientHeight) !== wide) return false;
+					if (region.scrollHeight <= region.clientHeight || (innerWidth > 820) !== wide) return false;
 					const top = Math.max(log.parentElement.getBoundingClientRect().top, 0);
 					const box = [...log.querySelectorAll("[data-chat-line]")]
 						.find((each) => each.getAttribute("data-chat-line") === line)?.getBoundingClientRect();
@@ -408,9 +423,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await phone.locator("#settingsTitle").waitFor();
 		const upright = async () => {
 			await phone.setViewportSize({ width: 360, height: 640 });
-			await phone.waitForFunction(() =>
-				document.documentElement.scrollHeight > document.documentElement.clientHeight
-			);
+			await phone.waitForFunction(() => matchMedia("(max-width: 820px)").matches);
 			await twoFrames(phone);
 		};
 		await upright();

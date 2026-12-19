@@ -204,16 +204,16 @@ export async function stickyBarUnderList(tab: Page): Promise<void> {
 	if (await tab.locator(listed).count() > 0) await tab.click("#roomsRailToggle");
 	await tab.waitForSelector(listed, { state: "detached", timeout: 5_000 });
 	// Rows enough for a long conversation, whatever the room holds. They sit
-	// in the box the bar sticks within, so the bar's range is the whole scroll.
+	// inside the scroll region while the header stays in the shell.
 	await tab.evaluate(() => {
 		const rows = document.createElement("div");
 		rows.id = "stickyProofRows";
 		rows.style.cssText = "height:3000px;flex:none";
-		document.querySelector(".topbar")!.parentElement!.append(rows);
+		document.querySelector(".log-scroll")!.append(rows);
 	});
 	const scrolled = await tab.evaluate(() => {
-		globalThis.scrollTo(0, 1500);
-		return { y: globalThis.scrollY, screen: globalThis.innerHeight };
+		document.querySelector(".log-scroll")!.scrollTo(0, 1500);
+		return { y: document.querySelector(".log-scroll")!.scrollTop, screen: globalThis.innerHeight };
 	});
 	if (scrolled.y <= scrolled.screen) {
 		fail(`the phone page did not scroll past one screen for the sticky bar proof: scrollY=${scrolled.y}`);
@@ -225,7 +225,7 @@ export async function stickyBarUnderList(tab: Page): Promise<void> {
 	await slidAside(tab).catch(() => fail("the conversation did not slide aside for the sticky bar proof"));
 	const bar = await tab.evaluate(() => ({
 		top: document.querySelector(".topbar")!.getBoundingClientRect().top,
-		scrollY: globalThis.scrollY,
+		scrollY: document.querySelector(".log-scroll")!.scrollTop,
 		scrollWidth: document.documentElement.scrollWidth,
 		view: globalThis.innerWidth,
 	}));
@@ -238,6 +238,6 @@ export async function stickyBarUnderList(tab: Page): Promise<void> {
 	await tab.waitForSelector(listed, { state: "detached", timeout: 5_000 });
 	await tab.evaluate(() => {
 		document.querySelector("#stickyProofRows")?.remove();
-		globalThis.scrollTo(0, 0);
+		document.querySelector(".log-scroll")!.scrollTo(0, 0);
 	});
 }

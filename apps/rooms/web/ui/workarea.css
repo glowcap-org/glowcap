@@ -510,6 +510,7 @@
    is drawn over the region, with what it paints kept behind what it holds. It
    takes no clicks, and what it holds does. */
 .scroll-foot {
+	flex: none;
 	position: relative;
 	isolation: isolate;
 	pointer-events: none;

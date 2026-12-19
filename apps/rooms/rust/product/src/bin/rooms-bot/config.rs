@@ -95,7 +95,11 @@ pub const FLAGS: [&str; 11] = [
 /// Every setting `serve` reads as a flag or as a variable: [`FLAGS`] and the
 /// session link.
 pub fn variable_flags() -> Vec<&'static str> {
-	FLAGS.iter().copied().chain([super::link::FLAG]).collect()
+	FLAGS
+		.iter()
+		.copied()
+		.chain([super::link::FLAG, "public-model"])
+		.collect()
 }
 
 /// The operator's instructions at `path`, bounded by [`MAX_INSTRUCTIONS_BYTES`].

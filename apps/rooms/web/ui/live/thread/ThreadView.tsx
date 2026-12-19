@@ -155,8 +155,6 @@ function useComposing(value: Thread) {
 	return { conv, settings, thread: conv.type === "room" ? value.word ?? undefined : undefined };
 }
 
-function keepInView() {}
-
 /** Whether a drag carries files, as the conversation's column asks. */
 function carriesFiles(event: DragEvent): boolean {
 	return event.dataTransfer.types.includes("Files");
@@ -207,7 +205,6 @@ export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 				enabled={settings.composerEnabled}
 				phase={settings.composerPhase}
 				availability={settings.composerAvailability}
-				keepLatestInView={keepInView}
 			/>
 		</div>
 	);

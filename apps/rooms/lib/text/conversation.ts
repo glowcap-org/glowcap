@@ -387,6 +387,7 @@ export function memberManageBridgeIdentity(bridge: string): string {
 export const memberProfileText = {
 	introduction: "Introduction",
 	card: "Room introduction",
+	modelUnpublished: "Default model not shared",
 	type: "Member type",
 	undeclared: "Unspecified",
 	add: "Introduce yourself",

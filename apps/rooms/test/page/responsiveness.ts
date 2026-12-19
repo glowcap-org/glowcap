@@ -75,22 +75,46 @@ async function proveMobileComposer(page: Page): Promise<void> {
 		composer.evaluate((band) => ({
 			bottom: band.getBoundingClientRect().bottom,
 			viewport: globalThis.innerHeight,
-			scroll: globalThis.scrollY,
+			scroll: document.querySelector(".log-scroll")!.scrollTop,
 		}));
 	await page.evaluate(() => {
-		const scroll = document.scrollingElement!;
+		const scroll = document.querySelector(".log-scroll")!;
 		scroll.scrollTop = scroll.scrollHeight;
 	});
 	const latest = await measure();
 	if (latest.scroll < 100) fail("mobile composer proof needs overflowing history");
 	await page.evaluate(() => {
-		document.scrollingElement!.scrollTop = 0;
+		document.querySelector(".log-scroll")!.scrollTop = 0;
 	});
 	const earlier = await measure();
 	// A shorter viewport exercises the layout resize that browsers with
 	// interactive-widget=resizes-content deliver when a keyboard opens.
 	await page.setViewportSize({ width: 390, height: 480 });
+	await page.waitForFunction(() => document.querySelector(".app")!.clientHeight === innerHeight);
 	const resized = await measure();
+	// Safari can pan the visual viewport without resizing the layout viewport.
+	await page.locator("#line").focus();
+	await page.evaluate(() => {
+		const view = visualViewport!;
+		Object.defineProperty(view, "height", { configurable: true, value: 320 });
+		Object.defineProperty(view, "offsetTop", { configurable: true, value: 44 });
+		view.dispatchEvent(new Event("resize"));
+		view.dispatchEvent(new Event("scroll"));
+	});
+	await page.waitForFunction(() =>
+		Math.abs(document.querySelector(".composer")!.getBoundingClientRect().bottom - 364) <= 1 &&
+		Math.abs(document.querySelector(".topbar")!.getBoundingClientRect().top - 44) <= 1
+	);
+	if ((await measure()).scroll !== 0 || await page.evaluate(() => scrollY !== 0)) {
+		fail("opening the keyboard displaced the reader");
+	}
+	await page.evaluate(() => {
+		const view = visualViewport!;
+		Reflect.deleteProperty(view, "height");
+		Reflect.deleteProperty(view, "offsetTop");
+		view.dispatchEvent(new Event("resize"));
+	});
+	await page.waitForFunction(() => document.querySelector(".app")!.clientHeight === innerHeight);
 	for (const result of [latest, earlier, resized]) {
 		if (Math.abs(result.bottom - result.viewport) > 1) {
 			fail(`the mobile composer left the lower edge: ${JSON.stringify(result)}`);

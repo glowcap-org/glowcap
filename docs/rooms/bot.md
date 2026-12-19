@@ -162,6 +162,12 @@ details.
 
 ### Talk to the bot in its session
 
+Before sending a message, open **Members** and select the bot. Its room introduction can show the default model for new sessions. An existing session may use a different model. Check its settings to see which one.
+
+To share the default with everyone in rooms the bot joins, pass `--public-model provider/id` on each start or set `GLOWCAP_ROOMS_BOT_PUBLIC_MODEL` in the member's `bot.env`. Use the actual model ID from your agent configuration. This label does not select a model or start a session. Leave it out if the provider picks a model at startup or you want to keep it private.
+
+The bot leaves an introduction you wrote alone. When you restart without a label, the bot removes the label it supplied the next time it connects to each room.
+
 When a bot starts work in a room, select its name beside **Send** to open
 the conversation about that work. You can send text or files there without
 mentioning the bot again. Files the agent sends in response appear there too.

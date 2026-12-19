@@ -193,7 +193,7 @@
 	height: var(--rail-toggle-size);
 }
 #roomsRailToggle {
-	position: fixed;
+	position: absolute;
 	z-index: 6;
 	inset-inline-start: calc(var(--rail-pad) + var(--row-pad));
 	inset-block-start: calc(var(--rail-toggle-inset) + (var(--header-h) - var(--rail-toggle-size) + var(--accent-line) - 1px) / 2);

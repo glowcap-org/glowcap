@@ -68,15 +68,12 @@ impl Names {
 	}
 }
 
-pub(super) fn undeclared_room_name(
-	conversations: &[rooms_application::content::session::workspace::Conversation],
-) -> Option<&str> {
+pub(super) fn undeclared_room_name<'a>(
+	conversations: &'a [Conversation],
+	model: &rooms_application::room::profile::PublicModel,
+) -> Option<&'a str> {
 	conversations.iter().find_map(|row| match row {
-		rooms_application::content::session::workspace::Conversation::Room(room)
-			if room.profile.kind == rooms_application::room::profile::MemberKind::Undeclared =>
-		{
-			room.id.text().as_str()
-		}
+		Conversation::Room(room) if room.profile.needs_declaration(model) => room.id.text().as_str(),
 		_ => None,
 	})
 }

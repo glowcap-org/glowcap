@@ -96,20 +96,35 @@ pub fn run() {
 		"room intent survives retiring the old seat"
 	);
 	let worded = apply(&initial, "setRoomProfile", &["conversation", "", "Here today"]).unwrap();
-	let bot = apply(&worded, "declareBot", &["conversation"]).unwrap();
+	let bot = apply(&worded, "declareBot", &["conversation", "local/small"]).unwrap();
 	assert_eq!(room(&bot).profile.kind.as_str(), "bot");
 	assert_eq!(
 		room(&bot).profile.about(),
 		"Here today",
 		"saying bot keeps the member's own words"
 	);
-	let kept = apply(&declared, "declareBot", &["conversation"]).unwrap();
+	let kept = apply(&declared, "declareBot", &["conversation", "local/small"]).unwrap();
 	assert_eq!(
 		room(&kept).profile.kind.as_str(),
 		"person",
 		"a kind the owner chose stands"
 	);
-	assert!(apply(&initial, "declareBot", &["missing"]).is_err());
+	assert!(apply(&initial, "declareBot", &["missing", ""]).is_err());
+	assert!(apply(&initial, "declareBot", &["conversation", "not an id"]).is_err());
+	let shown = apply(&initial, "declareBot", &["conversation", "local/small"]).unwrap();
+	assert_eq!(room(&shown).profile.about(), "Default model · local/small");
+	let changed = apply(&shown, "declareBot", &["conversation", "local/large"]).unwrap();
+	assert_eq!(room(&changed).profile.about(), "Default model · local/large");
+	let hidden = apply(&changed, "declareBot", &["conversation", ""]).unwrap();
+	assert_eq!(room(&hidden).profile.about(), "");
+	let owned = apply(
+		&shown,
+		"setRoomProfile",
+		&["conversation", "bot", "Default model · local/small"],
+	)
+	.unwrap();
+	let kept = apply(&owned, "declareBot", &["conversation", ""]).unwrap();
+	assert_eq!(room(&kept).profile.about(), "Default model · local/small");
 	let cleared = apply(&restored, "setRoomProfile", &["conversation", "", ""]).unwrap();
 	assert!(serde_json::to_value(room(&cleared)).unwrap().get("profile").is_none());
 	assert!(apply(&initial, "setRoomProfile", &["conversation", "bogus", ""]).is_err());

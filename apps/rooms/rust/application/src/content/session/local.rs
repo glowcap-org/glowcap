@@ -248,11 +248,12 @@ pub fn apply<R: References>(
 			};
 			row.profile = profile;
 		}
-		(Route::Checkpoint(Command::DeclareBot), [id]) => {
+		(Route::Checkpoint(Command::DeclareBot), [id, model]) => {
 			let Conversation::Room(row) = conversation(intent, id)? else {
 				return Err(Refusal::Missing);
 			};
-			row.profile.declare_bot();
+			let model = crate::room::profile::PublicModel::parse(model).ok_or(Refusal::Arguments)?;
+			row.profile.declare_bot(model);
 		}
 		(Route::Checkpoint(Command::SetRoomAudience), [id, names @ ..]) => {
 			let Conversation::Room(room) = conversation(intent, id)? else {

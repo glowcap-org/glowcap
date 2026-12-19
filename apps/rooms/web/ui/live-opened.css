@@ -399,7 +399,7 @@
 	}
 	.modal > .modal-card.live-opened:not(.live-opened-compact) {
 		width: var(--card-screen);
-		height: 100dvh;
+		height: var(--view-height, 100dvh);
 		max-height: none;
 		border: 0;
 		border-radius: 0;

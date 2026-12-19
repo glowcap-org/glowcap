@@ -37,8 +37,7 @@ import { CompletionList, ComposerScope, EmojiTray } from "../composer/pops.tsx";
 
 import { IconButton } from "../IconButton.tsx";
 import { kindOf } from "../media.ts";
-import { FileChip, KEYBOARD_SETTLE_MS, useTypingSignal } from "../composer/bits.tsx";
-import { afterDelay, PendingPass } from "./pending_pass.ts";
+import { FileChip, useTypingSignal } from "../composer/bits.tsx";
 import { ComposerEditContext } from "../composer/ComposerContext.tsx";
 import { SavedMentions } from "../composer/SavedMentions.tsx";
 import { ComposerStatus } from "../composer/status.tsx";
@@ -63,7 +62,6 @@ export function Composer(
 		enabled,
 		phase,
 		availability,
-		keepLatestInView,
 		thread,
 		to,
 		agentCommands = null,
@@ -86,9 +84,6 @@ export function Composer(
 		/** A room-membership realization that is more specific than its
 		 * directory connection, empty while the membership is live. */
 		availability: string;
-		/** Keep the newest message in view. `force` scrolls even when the reader
-		 * had scrolled up, as focusing the field on a phone requires. */
-		keepLatestInView: (force?: boolean) => void;
 		/** The room thread this composer posts into, or the main stream when
 		 * absent. Typing and saved mentions are the main stream's, so a thread's
 		 * composer carries neither. */
@@ -238,15 +233,6 @@ export function Composer(
 		dispatch({ kind: "recalled", line: null });
 	}, [conv?.key]);
 
-	// The second pass belongs to the conversation that took focus. Leaving it
-	// takes the pass back, so it cannot push the next conversation to its end.
-	// It is a layout effect so the cancel lands before the new conversation paints.
-	const settle = useRef(new PendingPass(afterDelay(KEYBOARD_SETTLE_MS)));
-	useLayoutEffect(() => {
-		const pass = settle.current;
-		return () => pass.cancel();
-	}, [conv?.key]);
-
 	// Pressing Edit hands the words over; this hands the caret over with them, at
 	// the end of what is being rewritten. Without it the field fills up while the
 	// focus stays on the mark that was pressed, and that mark is gone the moment
@@ -309,7 +295,7 @@ export function Composer(
 	const sendCooldown = useActionCooldown(sendKey);
 	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
 	const placeholder = enabled ? addressee : "";
-	useComposerFit({ field, band: bar, draft, enabled, placeholder, onResize: keepLatestInView });
+	useComposerFit({ field, band: bar, draft, enabled, placeholder });
 
 	return (
 		<ComposerScope.Provider value={scope}>
@@ -429,15 +415,7 @@ export function Composer(
 								browser.addFiles(files, thread);
 							}}
 							onBlur={() => dispatch({ kind: "focused", held: false })}
-							onFocus={() => {
-								dispatch({ kind: "focused", held: true });
-								// The keyboard slides in on a phone; once it has settled, bring
-								// the newest messages into view so you see what you are replying
-								// to. Two passes ride out the animation without a magic delay.
-								if (!mobile) return;
-								keepLatestInView(true);
-								settle.current.start(() => keepLatestInView(true));
-							}}
+							onFocus={() => dispatch({ kind: "focused", held: true })}
 							onKeyDown={(e) => {
 								// Let native text entry finish before a shortcut, completion, or send.
 								if (e.nativeEvent.isComposing) return;
@@ -589,7 +567,7 @@ export function Composer(
 										shape="circle"
 										type="submit"
 										disabled={!enabled || !canSend || sendCooldown > 0 || draftFailure?.conflict}
-										onMouseDown={(e) => e.preventDefault()}
+										onPointerDown={(e) => e.preventDefault()}
 									/>
 								}
 							/>

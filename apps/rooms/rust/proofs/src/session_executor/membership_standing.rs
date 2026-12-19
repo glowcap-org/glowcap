@@ -88,7 +88,7 @@ pub(super) async fn profile(
 		blocked.submit().await.is_err(),
 		"posting-only access cannot declare who is speaking"
 	);
-	command(&posting, 12, "declareBot", &["conversation"]).await;
+	command(&posting, 12, "declareBot", &["conversation", ""]).await;
 	assert_eq!(
 		workspace
 			.snapshot()
