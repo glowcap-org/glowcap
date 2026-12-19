@@ -60,6 +60,7 @@ comptime {
     _ = mcp_tests;
     _ = ocapn_partner_failure;
     _ = ocapn_listen_background;
+    _ = @import("ocapn/listen_target.zig");
     // CLI tests cover registry and orchestration without opening iroh. Link the
     // trap-on-use sidecar test double so this hermetic root needs no Cargo
     // cache; any accidental live iroh call fails at its exact boundary.

@@ -254,7 +254,6 @@ fn refuseTarget(ctx: *Ctx, comptime verb: []const u8) u8 {
     return exit_codes.usage;
 }
 
-pub const ListenTarget = listen_target.ListenTarget;
 pub const listen_default_bind = listen_target.default_bind;
 
 pub fn cmdListen(ctx: *Ctx, parsed: *Parsed) !u8 {

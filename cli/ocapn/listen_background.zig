@@ -17,7 +17,6 @@ const zig_builtin = @import("builtin");
 const glowcap = @import("glowcap");
 const ctx_mod = @import("../ctx.zig");
 const cmd_types = @import("../cmd/types.zig");
-const argv = @import("../argv.zig");
 const exit_codes = @import("../exit_codes.zig");
 const ocapn = @import("mod.zig");
 const builtins = @import("builtins.zig");
@@ -29,7 +28,6 @@ const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
 const Ctx = ctx_mod.Ctx;
 const FailureChain = glowcap.foundation.FailureChain;
-const session_opts = @import("session_opts.zig");
 const partner_failure = @import("partner_failure.zig");
 const listen_close = @import("listen_close.zig");
 
@@ -167,23 +165,6 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         ctx.logErr("a listener is already running (see `info`). `close` it first", .{});
         return exit_codes.usage;
     }
-    const publish_name = parsed.flagString("publish");
-    const once = parsed.flagBool("once");
-    if (publish_name) |name| {
-        if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
-    }
-
-    var choice = listen_target.choose(
-        ctx,
-        parsed.flagString("bind"),
-        parsed.flagString("rendezvous"),
-        parsed.flagString("rendezvous-relay"),
-    ) catch |err| switch (err) {
-        error.Usage => return exit_codes.usage,
-        error.OutOfMemory => return err,
-    };
-    defer choice.deinit(ctx.gpa);
-
     // The handle is allocated before the server because it owns the relay
     // TLS runtime the server's relay backend leases.
     const handle = try ctx.gpa.create(Handle);
@@ -198,30 +179,26 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         }
         ctx.gpa.destroy(handle);
     };
-    // Built before the identity, so a trust file the TLS runtime refuses
-    // makes no state.
-    const target = listen_target.build(ctx, &choice, &handle.relay) catch |err| switch (err) {
-        error.Usage => return exit_codes.usage,
-        error.OutOfMemory => return err,
-        else => return exit_codes.dial,
+    const opened = switch (try listen_target.open(ctx, parsed, &handle.relay)) {
+        .refused => |code| return code,
+        .listening => |listener| listener,
     };
-    const accept_key = ctx.identity() catch |err| return ctx_mod.identityExit(err);
-    var server = driver.listen(ctx.gpa, ctx.io, target.transports, target.transport, .{ .designator = target.designator }, .{ .keyed = accept_key.* }, session_opts.sessionOptsReporting(ctx)) catch |err| {
-        ctx.logErr("listen: {s}", .{@errorName(err)});
-        return exit_codes.dial;
+    const server = opened.server;
+    defer if (!handed_over) {
+        if (listen_close.closeServer(ctx, server)) |failure| ctx.logCloseFailure("listen cleanup", failure);
     };
-    var server_owned = true;
-    defer if (server_owned) server.deinit();
 
-    const uri = try model.uri.writePeer(ctx.gpa, (try server.advertisedLocator()));
-    defer ctx.gpa.free(uri);
+    const uri = try model.uri.writePeer(ctx.gpa, try server.advertisedLocator());
+    defer if (!handed_over) ctx.gpa.free(uri);
+    var line = try listen_target.announcement(ctx, uri, .background);
+    defer line.deinit(ctx.gpa);
 
     // Flag-guarded like the handle: once the thread is live these belong to
     // it, and an `errdefer` firing afterwards would free memory the thread is
     // still reading and `shutdown` will free again.
     const locator_copy = try ctx.gpa.dupe(u8, uri);
     defer if (!handed_over) ctx.gpa.free(locator_copy);
-    const publish_copy: ?[]u8 = if (publish_name) |name| try ctx.gpa.dupe(u8, name) else null;
+    const publish_copy: ?[]u8 = if (opened.publish) |name| try ctx.gpa.dupe(u8, name) else null;
     defer if (!handed_over) if (publish_copy) |name| ctx.gpa.free(name);
     // Field-wise: `relay` already holds the TLS runtime the server leases,
     // so the whole struct must not be overwritten.
@@ -230,7 +207,7 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
     handle.stop = .init(false);
     handle.accepted = .init(0);
     handle.publish = publish_copy;
-    handle.once = once;
+    handle.once = opened.once;
     handle.locator = locator_copy;
     handle.stop_reason = .init(null);
     handle.terminal_failure = null;
@@ -238,27 +215,11 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
     handle.server_closed = false;
     handle.thread = try std.Thread.spawn(.{}, acceptLoop, .{handle});
     // The handle owns the server and itself; the accept thread is live.
-    server_owned = false;
     handed_over = true;
     ctx.background_listener = handle;
 
-    // From here nothing may fail into a cleanup the live thread owns; the
-    // flags above are already flipped, so the defers are inert.
-    const last_copy = try ctx.gpa.dupe(u8, uri);
-    ctx.publishLocator(last_copy);
-
-    if (ctx.json == .json) {
-        var out: std.ArrayList(u8) = .empty;
-        defer out.deinit(ctx.gpa);
-        try out.appendSlice(ctx.gpa, "{\"ok\":true,\"locator\":");
-        try argv.writeJsonString(&out, ctx.gpa, uri);
-        try out.appendSlice(ctx.gpa, ",\"listening\":true}\n");
-        try ctx.writeResult(out.items);
-    } else {
-        var buf: [512]u8 = undefined;
-        const line = try std.mem.print(&buf, "{s}\n", .{uri});
-        try ctx.writeResult(line);
-    }
+    ctx.publishLocator(uri);
+    try ctx.writeResult(line.items);
     ctx.logInfo("listening in the background. `close` stops it", .{});
     return exit_codes.ok;
 }
