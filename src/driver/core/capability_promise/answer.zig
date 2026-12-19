@@ -281,7 +281,7 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
     }
     row.projections.clearRetainingCapacity();
     finished(self, &row.origin.answer);
-    return capability_promise.completeFulfilled(self, id, .{ .ref = ref, .claimed_wire_retain = false });
+    return capability_promise.completeFulfilled(self, id, ref);
 }
 
 /// Own the settled data under the origin session, then finish what was
@@ -399,22 +399,13 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
         };
         _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
     }
-    row.operations.clearRetainingCapacity();
-    row.operation_head = 0;
     capability_promise.finishOrigin(self, id, row);
     var data = row.state.settling_data;
-    if (row.abandoned) {
-        row.projections.deinit(self.allocator);
-        row.operations.deinit(self.allocator);
-        std.debug.assert(self.capability_promises.remove(id));
+    if (capability_promise.prepareFulfillment(self, id, row)) {
+        row.state = .{ .fulfilled_data = data };
+    } else {
         releaseData(self, &data, null);
-        return .done;
     }
-    row.projections.deinit(self.allocator);
-    row.projections = .empty;
-    row.operations.deinit(self.allocator);
-    row.operations = .empty;
-    row.state = .{ .fulfilled_data = data };
     return .done;
 }
 

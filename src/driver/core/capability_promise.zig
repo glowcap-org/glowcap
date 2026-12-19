@@ -254,10 +254,8 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
     if (try dispatchQueuedOperations(self, id, resolved)) |waits| return waits;
     if (try settleProjections(self, id, resolved)) |parked| return parked;
     const row = self.capability_promises.getPtr(id) orelse return .done;
-    row.operations.clearRetainingCapacity();
-    row.operation_head = 0;
     finishOrigin(self, id, row);
-    return completeFulfilled(self, id, lifted);
+    return completeFulfilled(self, id, resolved);
 }
 
 /// The data a promise settled to, through promises that settled to other
@@ -277,25 +275,39 @@ pub fn settledData(self: *Host, id: capability.PromiseId) ?*const value_mod.Valu
     };
 }
 
-/// The last step of a fulfillment whose projections and operations are done.
-/// The lift is already committed. An abandoned row releases its canonical
-/// retain, preserving ownership acquired by projections or queued calls.
-pub fn completeFulfilled(self: *Host, id: capability.PromiseId, lifted: Host.CapabilityLift) host_pump.ActionOutcome {
-    const completed = self.capability_promises.getPtr(id) orelse return .done;
-    if (completed.abandoned) {
-        // The release may condemn the target's home, whose listeners can
-        // grow this map, so the row is gone first, as in `abandon`.
-        completed.projections.deinit(self.allocator);
-        completed.operations.deinit(self.allocator);
-        std.debug.assert(self.capability_promises.remove(id));
-        self.releaseCapabilityTerminalNested(lifted.ref, null);
-        return .done;
+/// Both kinds of fulfillment leave a drained row or retire it before
+/// releasing the result. A release can invoke listeners that grow the map.
+pub fn prepareFulfillment(self: *Host, id: capability.PromiseId, row: *Row) bool {
+    if (row.abandoned) {
+        discardDrained(self, id, row);
+        return false;
     }
-    completed.projections.deinit(self.allocator);
-    completed.projections = .empty;
-    completed.operations.deinit(self.allocator);
-    completed.operations = .empty;
-    completed.state = .{ .fulfilled = lifted.ref };
+    freeDrainedQueues(self, row);
+    return true;
+}
+
+fn freeDrainedQueues(self: *Host, row: *Row) void {
+    std.debug.assert(row.projections.items.len == 0);
+    std.debug.assert(row.operation_head == row.operations.items.len);
+    row.projections.deinit(self.allocator);
+    row.projections = .empty;
+    row.operations.deinit(self.allocator);
+    row.operations = .empty;
+    row.operation_head = 0;
+}
+
+fn discardDrained(self: *Host, id: capability.PromiseId, row: *Row) void {
+    freeDrainedQueues(self, row);
+    std.debug.assert(self.capability_promises.remove(id));
+}
+
+pub fn completeFulfilled(self: *Host, id: capability.PromiseId, ref: capability.Ref) host_pump.ActionOutcome {
+    const row = self.capability_promises.getPtr(id) orelse return .done;
+    if (prepareFulfillment(self, id, row)) {
+        row.state = .{ .fulfilled = ref };
+    } else {
+        self.releaseCapabilityTerminalNested(ref, null);
+    }
     return .done;
 }
 
@@ -463,11 +475,8 @@ fn breakPromiseImpl(
 /// one, so this frees only the row and its arena and never reads the value.
 pub fn retireProvisionalData(self: *Host, id: capability.PromiseId) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
-    std.debug.assert(row.projections.items.len == 0 and row.operations.items.len == 0);
     var settled = row.state.fulfilled_data;
-    row.projections.deinit(self.allocator);
-    row.operations.deinit(self.allocator);
-    std.debug.assert(self.capability_promises.remove(id));
+    discardDrained(self, id, row);
     settled.arena.deinit();
 }
 
@@ -499,9 +508,7 @@ fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
             // settlement. One a settle has begun keeps its state.
             if (row.origin != .inline_give and row.projections.items.len == 0 and row.operation_head >= row.operations.items.len) {
                 finishOrigin(self, id, row);
-                row.projections.deinit(self.allocator);
-                row.operations.deinit(self.allocator);
-                std.debug.assert(self.capability_promises.remove(id));
+                discardDrained(self, id, row);
                 return null;
             }
             row.abandoned = true;
@@ -520,9 +527,7 @@ fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
             return null;
         },
     }
-    row.projections.deinit(self.allocator);
-    row.operations.deinit(self.allocator);
-    std.debug.assert(self.capability_promises.remove(id));
+    discardDrained(self, id, row);
     // Terminal GC failure may condemn the home and invoke listeners that
     // grow this map. Finish retiring its row before releasing the result.
     if (data) |*settled| promise_answer.releaseData(self, settled, null);
