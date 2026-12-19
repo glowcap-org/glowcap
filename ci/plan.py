@@ -46,9 +46,12 @@ def coverage(event_name, ref, event, paths):
     if event_name == "pull_request" and pull.get("stack") is not None:
         match pull["stack"]:
             case {"base": {"ref": "dev"}, "position": position, "size": size} if (
-                type(position) is int and type(size) is int and 1 <= position < size
+                type(position) is int and type(size) is int and 1 <= position <= size
             ):
-                return (), (SOURCE,), SOURCE
+                if position < size:
+                    return (), (SOURCE,), SOURCE
+                if pull.get("draft") is True:
+                    return (), (SOURCE,), DRAFT
         return GROUP_NAMES, (), FULL
     if event_name == "pull_request" and pull.get("draft") is True and base:
         # Ready for review drives an independent validation run.

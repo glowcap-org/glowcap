@@ -38,10 +38,13 @@ stays in its workflow, where its step deadline lives.
 request's base and the tree GitHub tests. A follow-up prose edit keeps the
 coverage selected by earlier code changes in the same pull request.
 
-In a GitHub stack targeting `dev`, the top pull request runs full validation.
-Its diff against `dev` selects nightly checks for changes anywhere in the stack.
-Lower pull requests run source checks. After editing a lower branch, restack
-the branches above it and verify the new top commit before merging the stack.
+When building a GitHub stack against `dev`, keep the top pull request in
+draft until all the branches are in place. Draft tips and lower branches run
+source checks. Marking the tip ready starts full validation. Its diff against
+`dev` selects nightly checks for changes anywhere in the stack.
+
+If you edit a lower branch, restack the branches above it. Before merging,
+check that `gates` passed on the latest commit of the top pull request.
 
 Standalone draft pull requests get source checks and report `draft-checks`. Mark a pull
 request ready for review to run its selected checks, or return it to draft to

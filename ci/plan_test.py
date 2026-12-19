@@ -68,15 +68,19 @@ class PlanTest(unittest.TestCase):
             (DEVELOPMENT, PLAN.DEVELOPMENT),
         )
 
-    def test_only_lower_layers_of_a_dev_stack_get_source_checks(self):
-        def scope(position, size, target="dev", paths=("README.md",)):
+    def test_ready_dev_stack_tip_runs_full_validation(self):
+        def scope(position, size, target="dev", paths=("README.md",), *, draft=False):
             stack = {"base": {"ref": target}, "position": position, "size": size}
-            event = {"pull_request": {"base": {"ref": "topic"}, "stack": stack}}
+            event = {"pull_request": {"base": {"ref": "topic"}, "stack": stack, "draft": draft}}
             return PLAN.select("pull_request", "refs/pull/7/merge", event, paths)
 
         self.assertEqual(scope(1, 2, paths=["src/root.zig"]), (["source"], PLAN.SOURCE))
         full = (list(PLAN.GROUP_NAMES), PLAN.FULL)
+        self.assertEqual(scope(2, 2, draft=True), (["source"], PLAN.DRAFT))
         self.assertEqual(scope(2, 2), full)
+        self.assertEqual(scope(2, 2, "main", draft=True), full)
+        self.assertEqual(scope(2, 2, paths=None, draft=True), full)
+        self.assertEqual(scope(3, 2, draft=True), full)
         self.assertEqual(scope(1, 2, "main"), full)
         self.assertEqual(scope(1, 2, paths=None), full)
         self.assertEqual(scope(None, 2), full)
