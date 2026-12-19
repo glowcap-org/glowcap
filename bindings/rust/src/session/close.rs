@@ -118,7 +118,7 @@ fn ensure_session_close_driver(shared: &Rc<SessionShared>) -> Result<()> {
 async fn drive_session_close(shared: Rc<SessionShared>) {
 	while !shared.released.get() {
 		#[cfg(not(target_arch = "wasm32"))]
-		if let Some(loop_) = shared.loop_wire.as_ref() {
+		if let Some(loop_) = shared.loop_wire() {
 			// The loop tier's discipline: progress happens only inside
 			// `glowcap_driver_step`, so this driver is the deadline-stepper.
 			// Register the loop-activity waiter before stepping, so a rival
@@ -283,7 +283,7 @@ fn request_session_close(shared: &Rc<SessionShared>, pending: PendingWork) -> Re
 
 fn request_close_on_owner(shared: &Rc<SessionShared>, pending: PendingWork) -> Result<()> {
 	#[cfg(not(target_arch = "wasm32"))]
-	if let Some(loop_) = shared.loop_wire.as_ref() {
+	if let Some(loop_) = shared.loop_wire() {
 		return loop_.request_session_close(shared.ptr.get(), pending);
 	}
 	let options = pending.to_ffi()?;

@@ -49,7 +49,8 @@ impl Outbound {
 /// use. Returns before any byte is written, with the number of the pass that
 /// takes every frame queued so far, for [`written`].
 pub(crate) fn request_flush(shared: &Rc<SessionShared>) -> Result<u64> {
-	let outbound = &shared.outbound;
+	let channel = shared.pump()?;
+	let outbound = &channel.outbound;
 	outbound.wanted.notify_one();
 	let covering = outbound.started.get() + 1;
 	if outbound.phase.get() == Phase::Idle {
@@ -57,9 +58,10 @@ pub(crate) fn request_flush(shared: &Rc<SessionShared>) -> Result<u64> {
 		// and the Host's release must wait for it.
 		let registration = shared.host.start_owned_task()?;
 		let writer = Rc::clone(shared);
+		let channel = Rc::clone(channel);
 		let spawned = crate::host::try_spawn_local_handle(async move {
 			let _registration = registration;
-			write_loop(writer).await;
+			write_loop(writer, &channel).await;
 		});
 		if spawned.is_none() {
 			return Err(Error::with_detail(
@@ -75,7 +77,7 @@ pub(crate) fn request_flush(shared: &Rc<SessionShared>) -> Result<u64> {
 /// Wait until pass `covering` has finished. A writer that exited first closed
 /// the transport, so frames it had not taken never leave.
 pub(crate) async fn written(shared: &SessionShared, covering: u64) -> Result<()> {
-	let outbound = &shared.outbound;
+	let outbound = &shared.pump()?.outbound;
 	loop {
 		let progress = outbound.progress.notified();
 		tokio::pin!(progress);
@@ -98,8 +100,9 @@ pub(crate) async fn written(shared: &SessionShared, covering: u64) -> Result<()>
 /// partner.
 pub(crate) fn close_after_flush(shared: &Rc<SessionShared>) -> Result<()> {
 	request_flush(shared)?;
-	match shared.outbound.phase.get() {
-		Phase::Running => shared.outbound.phase.set(Phase::Closing),
+	let outbound = &shared.pump()?.outbound;
+	match outbound.phase.get() {
+		Phase::Running => outbound.phase.set(Phase::Closing),
 		Phase::Exited => shared.close_transport(),
 		Phase::Idle | Phase::Closing => {}
 	}
@@ -109,13 +112,13 @@ pub(crate) fn close_after_flush(shared: &Rc<SessionShared>) -> Result<()> {
 /// Each wake drains everything queued, so FLUSH actions coalesce. Taken frames
 /// lower the queue the core's backpressure measures, so a pass that wrote
 /// schedules a drain for the work that pressure parked.
-async fn write_loop(shared: Rc<SessionShared>) {
-	let outbound = &shared.outbound;
+async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::ChannelWire) {
+	let outbound = &channel.outbound;
 	loop {
 		let closed = shared.closed.notified();
 		tokio::pin!(closed);
 		closed.as_mut().enable();
-		if shared.released.get() || shared.channel_retiring.get() {
+		if shared.released.get() || channel.retiring.get() {
 			break;
 		}
 		tokio::select! {

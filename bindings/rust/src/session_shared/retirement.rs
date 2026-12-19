@@ -4,27 +4,25 @@ use super::*;
 
 impl SessionShared {
 	pub(super) fn retire_channel(self: &Rc<Self>) -> Result<bool> {
-		if self.channel_close_started.get() {
+		let Some(channel) = self.channel() else { return Ok(true) };
+		if channel.close_started.get() {
 			return Ok(false);
 		}
-		if self.channel_close.borrow().is_none() {
+		if channel.close.borrow().is_none() {
 			return Ok(true);
 		}
 		let registration = self.host.start_owned_task()?;
 		let shared = Rc::clone(self);
+		let owner = Rc::clone(channel);
 		// Take the resource inside the admitted task. If spawn is refused during
 		// executor teardown, the Session/finalizer still retains its close owner.
 		let task = crate::host::try_spawn_local_handle(async move {
 			let _registration = registration;
-			let mut close = shared
-				.channel_close
-				.borrow_mut()
-				.take()
-				.expect("one channel close owner");
+			let mut close = owner.close.borrow_mut().take().expect("one channel close owner");
 			let outcome =
 				crate::channel::catch_io_panic("channel close", std::future::poll_fn(|cx| close.poll_close(cx))).await;
 			drop(close);
-			shared.channel_close_started.set(false);
+			owner.close_started.set(false);
 			if let Err(error) = outcome {
 				let error = io_err(error);
 				shared.record_wire_failure(error.clone());
@@ -39,7 +37,7 @@ impl SessionShared {
 				"channel retirement requires a running LocalSet".into(),
 			));
 		}
-		self.channel_close_started.set(true);
+		channel.close_started.set(true);
 		Ok(false)
 	}
 }

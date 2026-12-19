@@ -34,7 +34,8 @@ pub(crate) mod writer;
 pub(crate) async fn run_handshake(shared: &Rc<SessionShared>, retained_dial: bool) -> Result<()> {
 	shared.host.kick_actions().await?;
 	handshake_live(shared, retained_dial)?;
-	let Some(mut reader) = shared.reader.borrow_mut().take() else {
+	let channel = shared.pump()?;
+	let Some(mut reader) = channel.reader.borrow_mut().take() else {
 		return Err(Error::with_detail(
 			sys::ERR_INTERNAL,
 			"the connection's read half is already taken".to_string(),
@@ -54,8 +55,8 @@ pub(crate) async fn run_handshake(shared: &Rc<SessionShared>, retained_dial: boo
 		handshake_live(shared, retained_dial)
 	}
 	.await;
-	if !shared.channel_retiring.get() && !shared.released.get() {
-		*shared.reader.borrow_mut() = Some(reader);
+	if !channel.retiring.get() && !shared.released.get() {
+		*channel.reader.borrow_mut() = Some(reader);
 	}
 	result
 }
@@ -66,7 +67,7 @@ pub(crate) fn handshake_live(shared: &SessionShared, retained_dial: bool) -> Res
 	// keeps other sessions progressing. Observe that outcome before claiming a
 	// read half that retirement may already have released.
 	shared.terminal_result()?;
-	let closed = shared.released.get() || shared.channel_retiring.get() || shared.close_delivered();
+	let closed = shared.released.get() || shared.pump()?.retiring.get() || shared.close_delivered();
 	let closing = if !closed && retained_dial && shared.host.closing() {
 		// FINISH seals new work but preserves the ticket that owns this
 		// handshake. The core session state changes when cancellation wins.
@@ -89,7 +90,8 @@ pub(crate) fn handshake_live(shared: &SessionShared, retained_dial: bool) -> Res
 /// transport or protocol error ends the loop and the teardown below breaks
 /// the vows.
 pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
-	let Some(mut reader) = shared.reader.borrow_mut().take() else {
+	let channel = shared.pump()?;
+	let Some(mut reader) = channel.reader.borrow_mut().take() else {
 		return Err(Error::with_detail(
 			sys::ERR_INTERNAL,
 			"the connection's read half is already taken".to_string(),
@@ -131,7 +133,7 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 	// session and settles pending work, then release the connection.
 	// Idempotent with an application `close()`. A delivered CLOSE already
 	// retired the session, and its writer owns the transport close.
-	if !shared.released.get() && !shared.channel_retiring.get() && !shared.close_delivered() {
+	if !shared.released.get() && !channel.retiring.get() && !shared.close_delivered() {
 		shared.closing.set(true);
 		let message = b"connection closed";
 		// SAFETY: `shared.ptr.get()` is this `SessionShared`'s `GlowcapHostSession` handle, live because
@@ -356,12 +358,16 @@ fn last_abort(shared: &SessionShared) -> Result<Option<AbortInfo>> {
 /// a stream nobody can parse.
 /// Returns whether any frame left the core.
 pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<bool> {
-	if shared.torn.get() {
+	let channel = shared.pump()?;
+	if channel.torn.get() {
 		return Err(Error::from_code(sys::ERR_CLOSED));
 	}
-	let writer = Rc::clone(&shared.writer);
-	let guard = writer.lock().await;
-	let mut guard = WriterLease { inner: guard, shared };
+	let guard = channel.writer.lock().await;
+	let mut guard = WriterLease {
+		inner: guard,
+		channel,
+		released: &shared.released,
+	};
 	let mut in_flight = None;
 	loop {
 		if shared.released.get() {
@@ -396,7 +402,7 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<bool> {
 		// Once a frame leaves the core, cancellation is terminal until the
 		// transport flush confirms every buffered byte was handed onward.
 		if in_flight.is_none() {
-			in_flight = Some(TornOnDrop { shared });
+			in_flight = Some(TornOnDrop(&channel.torn));
 		}
 		write_or_closed(shared, sink, &prefix[..prefix_len], frame.bytes()).await?;
 	}
@@ -439,12 +445,13 @@ async fn flush_or_closed(shared: &SessionShared, sink: &mut crate::channel::Writ
 // when close raced it or cancellation marked the stream torn.
 struct WriterLease<'a> {
 	inner: tokio::sync::MutexGuard<'a, Option<crate::channel::Writer>>,
-	shared: &'a SessionShared,
+	channel: &'a crate::session_shared::ChannelWire,
+	released: &'a std::cell::Cell<bool>,
 }
 
 impl Drop for WriterLease<'_> {
 	fn drop(&mut self) {
-		if self.shared.released.get() || self.shared.torn.get() {
+		if self.released.get() || self.channel.retiring.get() || self.channel.torn.get() {
 			*self.inner = None;
 		}
 	}
@@ -453,9 +460,7 @@ impl Drop for WriterLease<'_> {
 // Marks the session torn unless every transferred frame reaches a successful
 // transport flush. A dropped write future is indistinguishable from a partial
 // frame or a frame stranded in a buffered sink.
-struct TornOnDrop<'a> {
-	shared: &'a Rc<SessionShared>,
-}
+struct TornOnDrop<'a>(&'a std::cell::Cell<bool>);
 
 impl TornOnDrop<'_> {
 	fn finished(self) {
@@ -465,7 +470,7 @@ impl TornOnDrop<'_> {
 
 impl Drop for TornOnDrop<'_> {
 	fn drop(&mut self) {
-		self.shared.torn.set(true);
+		self.0.set(true);
 	}
 }
 
