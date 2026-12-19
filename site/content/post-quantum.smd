@@ -58,9 +58,9 @@ both keys. Older peers can’t connect. The relay needs no upgrade.
 
 ## In a Rooms direct message
 
-Open **Settings → Connection** in a browser
-session with a Rooms server configured. Under **Direct message connection**,
-choose **Through the server** to require `noise-relay`. The default,
+If your browser session has a Rooms server configured, open **Settings**,
+then select **Connection**. Under **Direct message connection**, choose
+**Through the server** to require `noise-relay`. The default,
 **Fastest**, can also select WebRTC. Without a server, the browser uses
 WebRTC alone. [Check the route in the conversation]($link.page('rooms/start')).
 
