@@ -8,7 +8,7 @@ import {
 import { Rendezvous } from "../rendezvous.ts";
 import { relayBytes, type RelayChannel, type RelayConfig } from "../relay.ts";
 import { isKeyDesignator, secondaryFailures } from "@glowcap/runtime";
-import { assertEquals, assertIncludes } from "../../test/assert.ts";
+import { assertEquals, assertIncludes, assertRejects } from "../../test/assert.ts";
 
 class FakeWebSocket {
 	binaryType: BinaryType = "blob";
@@ -344,25 +344,72 @@ Deno.test("rendezvous accounts insert, error, take, and close exactly once", asy
 	taken.close();
 });
 
-Deno.test("rendezvous close is one physical-release barrier", async () => {
-	class DelayedCloseWebSocket extends FakeWebSocket {
-		override close(code?: number, reason?: string): void {
-			this.closeCode = code;
-			this.closeReason = reason;
-			this.readyState = WebSocket.CLOSING;
-		}
-
-		finishClose(): void {
-			super.close(this.closeCode, this.closeReason);
-		}
+class DelayedCloseWebSocket extends FakeWebSocket {
+	override close(code?: number, reason?: string): void {
+		this.closeCode = code;
+		this.closeReason = reason;
+		this.readyState = WebSocket.CLOSING;
 	}
+
+	finishClose(): void {
+		super.close(this.closeCode, this.closeReason);
+	}
+}
+
+Deno.test("rendezvous skips a closing socket but owns it until release", async () => {
+	const registry = new Rendezvous();
+	const id = "a".repeat(64);
+	const closing = new DelayedCloseWebSocket();
+	const live = new FakeWebSocket();
+	for (const socket of [closing, live]) {
+		assertEquals(registry.register(id, socket as unknown as WebSocket), true);
+	}
+	closing.close();
+	const taken = registry.take(id);
+	if (!taken) throw new Error("missing live registration");
+	try {
+		assertEquals(registry.has(id), false);
+		assertEquals(registry.registered().length, 0);
+		assertEquals(registry.take(id), undefined);
+		assertEquals(registry.heldFor(id), 1);
+		await taken.write(new Uint8Array([1]));
+		assertEquals(live.sentLengths[0], 1);
+	} finally {
+		closing.finishClose();
+		await taken.close();
+		await registry.close();
+	}
+});
+
+Deno.test("rendezvous accounts for a failed socket until shutdown joins its close", async () => {
+	const registry = new Rendezvous();
+	const id = "b".repeat(64);
+	const socket = new DelayedCloseWebSocket();
+	assertEquals(registry.register(id, socket as unknown as WebSocket), true);
+	socket.error();
+	assertEquals(registry.heldCount(), 1);
+	assertEquals(registry.take(id), undefined);
+	const closing = registry.close();
+	socket.finishClose();
+	const reason = await assertRejects(() => closing);
+	assertEquals(reason instanceof Error && reason.message, "WebSocket error");
+});
+
+Deno.test("rendezvous close is one physical-release barrier", async () => {
 	const socket = new DelayedCloseWebSocket();
 	const rendezvous = new Rendezvous();
 	if (!rendezvous.register("a".repeat(64), socket as unknown as WebSocket)) {
 		throw new Error("registration should be admitted");
 	}
+	let nested: Promise<void> | undefined;
+	const close = socket.close.bind(socket);
+	socket.close = () => {
+		nested = rendezvous.close();
+		close();
+	};
 	const first = rendezvous.close();
 	assertEquals(first, rendezvous.close());
+	assertEquals(first, nested);
 	let settled = false;
 	void first.then(() => settled = true);
 	await new Promise((resolve) => setTimeout(resolve, 0));
