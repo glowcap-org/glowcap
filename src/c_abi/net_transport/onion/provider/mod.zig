@@ -419,15 +419,7 @@ fn providerListenerLocator(
     if (!listener.operations.acquire(listener.owner.io()))
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
     defer listener.operations.release(listener.owner.io());
-    var hint_stack: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
-    const view = c.locator_adapter.project(
-        listener.locator,
-        hint_stack[0..listener.locator.hints.entries.len],
-    ) catch |err| {
-        c.setLastError("onion listener locator projection: {s}", .{@errorName(err)});
-        return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, err);
-    };
-    return sink(sink_ctx, &view);
+    return c.transport_provider.publishLocator(listener.owner.allocator, listener.locator, sink_ctx, sink, out_failure);
 }
 
 fn providerListenerAdvertise(
@@ -456,13 +448,7 @@ fn providerListenerAdvertise(
         err,
     );
     defer model.freePeerLocator(listener.owner.allocator, canonical);
-    var c_hint_stack: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
-    const canonical_view = c.locator_adapter.project(
-        canonical,
-        c_hint_stack[0..canonical.hints.entries.len],
-    ) catch |err|
-        return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, err);
-    return sink(sink_ctx, &canonical_view);
+    return c.transport_provider.publishLocator(listener.owner.allocator, canonical, sink_ctx, sink, out_failure);
 }
 
 fn providerAccept(_: ?*anyopaque, listener_raw: ?*anyopaque, out_conn: ?*?*anyopaque, out_readiness_fd: ?*i32, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {

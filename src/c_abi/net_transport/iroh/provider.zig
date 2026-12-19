@@ -266,14 +266,7 @@ fn multiplexedListenerLocator(
     const adapter = MultiplexedAdapter.fromOpaque(ctx);
     const locator = adapter.zig.borrowListenerLocator() catch |err|
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, err);
-    var hint_stack: [c.locator_adapter.inline_hint_capacity]c.GlowcapLocatorHintView = undefined;
-    var projection = c.locator_adapter.Projection.init(
-        adapter.payload.allocator,
-        locator,
-        &hint_stack,
-    ) catch |err| return c.transport_provider.failProvider(out_failure, c.locatorAdapterErrorCode(err), err);
-    defer projection.deinit(adapter.payload.allocator);
-    return sink(sink_ctx, &projection.view);
+    return c.transport_provider.publishLocator(adapter.payload.allocator, locator, sink_ctx, sink, out_failure);
 }
 
 fn multiplexedListenerAdvertise(
