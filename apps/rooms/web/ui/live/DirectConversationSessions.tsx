@@ -33,7 +33,7 @@ export default function DirectConversationSessions(
 			conv={conv}
 			mobile={mobile}
 			standing={standing}
-			continued={direct != null && (
+			continued={direct?.continued != null && (
 				<ContinuedDirectTurns
 					key={JSON.stringify([direct.route, direct.generation])}
 					watches={direct.continued}

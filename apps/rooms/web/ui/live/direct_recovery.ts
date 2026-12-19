@@ -11,24 +11,34 @@ export type DirectRecoveryPhase = "quiet" | "checking" | "pending" | "retry" | "
 export type DirectRecoveryEvent = DirectRecoveryPhase | "starting";
 
 export interface DirectRecoveryView {
-	route: string;
-	generation: number;
+	owner: symbol;
 	watches: readonly string[];
 	phase: DirectRecoveryPhase;
 	retry: () => void;
 }
 
 /** A Retry still on screen follows the worker now reading its route. */
-export function rebindDirectRecovery(
+export function updateDirectRecovery(
 	prior: DirectRecoveryView | undefined,
-	route: string,
-	generation: number,
+	owner: symbol,
 	retry: () => void,
+	phase: DirectRecoveryEvent,
+	result?: DirectRecoveryRead,
 ): DirectRecoveryView | undefined {
-	return prior?.route === route && prior.generation === generation &&
-			(prior.phase === "retry" || prior.phase === "pending")
-		? { ...prior, phase: "pending", retry }
-		: prior;
+	const previous = prior?.owner === owner ? prior : undefined;
+	const keepRetry = previous?.phase === "retry" || previous?.phase === "pending";
+	if (phase === "starting") return keepRetry ? { ...previous, phase: "pending", retry } : previous;
+	const watches = previous?.watches ?? [];
+	return {
+		owner,
+		watches: result == null
+			? watches
+			: result.retry
+			? [...new Set([...watches, ...result.watches])]
+			: result.watches,
+		phase: phase === "checking" && keepRetry ? "pending" : phase,
+		retry,
+	};
 }
 
 export function directRecovery(
