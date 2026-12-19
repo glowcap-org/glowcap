@@ -2,8 +2,7 @@
 import { INVALID_ARGUMENT } from "@glowcap/abi";
 import * as tcp from "@glowcap/tcp";
 import { GlowcapError, Host, Ref, Runtime, type Session } from "../../runtime/mod.ts";
-import { refFromId } from "../../runtime/value.ts";
-import { assert, ok, within } from "./support.ts";
+import { assert, assertRetired, ok, within } from "./support.ts";
 
 export async function run(managed: Runtime): Promise<void> {
 	await using serverHost = new Host();
@@ -87,25 +86,7 @@ export async function run(managed: Runtime): Promise<void> {
 				host.release(source);
 				return { weak: new WeakRef(finalOwner), id: finalOwner.id };
 			})();
-			const collect = (globalThis as unknown as { gc: () => void }).gc;
-			assert(typeof collect === "function", "this scenario requires --expose-gc");
-			for (let attempt = 0; attempt < 40; attempt++) {
-				await new Promise((resolve) => setTimeout(resolve, 0));
-				collect();
-				await new Promise((resolve) => setTimeout(resolve, 0));
-				host.drainGc();
-				if (dropped.weak.deref() === undefined) break;
-			}
-			assert(dropped.weak.deref() === undefined, "retained wrapper was not collected");
-			// Reconstruct only the expired id to test native retirement, bypassing
-			// the binding's released-wrapper guard. This probe owns no C retain.
-			let retired = false;
-			try {
-				host.retain(refFromId(dropped.id));
-			} catch {
-				retired = true;
-			}
-			assert(retired, "collection did not retire the final C retain");
+			await assertRetired(host, dropped);
 			assert(await session.send(remote, "echo", [19]) === 19, "collection closed the live session");
 			session.release(remote);
 			assert(

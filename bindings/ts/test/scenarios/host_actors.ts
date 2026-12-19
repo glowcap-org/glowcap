@@ -20,8 +20,7 @@ import {
 	Session,
 	Sym,
 } from "../../runtime/mod.ts";
-import { refFromId } from "../../runtime/value.ts";
-import { assert, counterBehavior, ok, within } from "./support.ts";
+import { assert, assertRetired, counterBehavior, ok, within } from "./support.ts";
 
 export async function run(managed: Runtime): Promise<void> {
 	{
@@ -76,22 +75,7 @@ export async function run(managed: Runtime): Promise<void> {
 			assert(child instanceof Ref, "the answer carries a capability");
 			return { weak: new WeakRef(child), id: child.id };
 		})();
-		const collect = (globalThis as unknown as { gc: () => void }).gc;
-		assert(typeof collect === "function", "this scenario requires --expose-gc");
-		for (let attempt = 0; attempt < 40 && answered.weak.deref() !== undefined; attempt++) {
-			await new Promise((resolve) => setTimeout(resolve, 0));
-			collect();
-			await new Promise((resolve) => setTimeout(resolve, 0));
-			host.drainGc();
-		}
-		assert(answered.weak.deref() === undefined, "the answer's wrapper was not collected");
-		let retired = false;
-		try {
-			host.retain(refFromId(answered.id));
-		} catch {
-			retired = true;
-		}
-		assert(retired, "collecting the answer's capability did not release its C retain");
+		await assertRetired(host, answered);
 		ok("a Host spawned, sent to, and told actors with no session");
 	}
 
