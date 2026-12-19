@@ -36,7 +36,7 @@ pub(super) fn space<R: Rooms>(env: &Env<'_, R>, held: &[One], shared: &Shared, r
 	let opening = shared
 		.active
 		.keys()
-		.filter(|stem| !held.iter().any(|one| &one.stem == *stem))
+		.filter(|stem| !held.iter().any(|one| &one.route.stem == *stem))
 		.count();
 	if held.len() + opening + retiring + shared.unconfirmed.len() < MAX_STANDING {
 		return Space::Free;
@@ -50,12 +50,12 @@ pub(super) fn space<R: Rooms>(env: &Env<'_, R>, held: &[One], shared: &Shared, r
 			let pending = &one.turn_links;
 			!pending.sending
 				&& one.retry_after.is_none_or(|after| now >= after)
-				&& std::rc::Rc::strong_count(&one.settings) == 1
+				&& std::rc::Rc::strong_count(&one.route) == 1
 				&& !pending.reseat
 				&& pending.waiting.is_empty()
-				&& !shared.busy(&one.stem)
+				&& !shared.busy(&one.route.stem)
 				&& !turns.iter().any(|id| {
-					ledger.phase(*id).and_then(|phase| phase.conversation()) == Some(&one.origin.conversation)
+					ledger.phase(*id).and_then(|phase| phase.conversation()) == Some(&one.route.origin.conversation)
 				})
 		})
 		.min_by_key(|(_, one)| !one.watch.is_offer())

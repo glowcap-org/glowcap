@@ -326,7 +326,7 @@ async fn what_the_thread_reports_between_turns_is_kept_until_its_process_ends() 
 		watch.reported.changed().await.is_err(),
 		"the report ends with its process"
 	);
-	assert_eq!(watch.set(toggle()).await, Err(Unset::Ended));
+	assert_eq!(watch.set(toggle()).await, Err(Unset::Unsent(toggle())));
 }
 
 /// A change asked once the session is closing is refused as ended at once,
@@ -352,8 +352,8 @@ async fn a_change_asked_of_a_closing_session_is_refused_as_ended() {
 		id: "used".into(),
 		value: SetValue::Choice("7".into()),
 	};
-	let refused = timeout(Duration::from_secs(2), live.watch().set(set)).await;
-	assert_eq!(refused, Ok(Err(Unset::Ended)));
+	let refused = timeout(Duration::from_secs(2), live.watch().set(set.clone())).await;
+	assert_eq!(refused, Ok(Err(Unset::Unsent(set))));
 	live.close().await;
 }
 

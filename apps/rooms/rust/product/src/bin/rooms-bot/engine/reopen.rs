@@ -3,10 +3,7 @@
 //! the stored session with no prompt, reports into the session's standing
 //! object, and waits parked for the conversation's next turn like one a turn
 //! left.
-use super::{
-	Env,
-	shown_threads::{self, Origin},
-};
+use super::{Env, shown_threads::Origin};
 use crate::bot::{
 	act,
 	error::Error,
@@ -67,20 +64,6 @@ pub struct Started<'a> {
 	pub watch: Watch,
 	pub(super) shown: Option<Handle>,
 	system: String,
-}
-
-/// Start the process of the session whose records `stem` names, in the
-/// conversation of `origin`, and show it in the session's object. Its
-/// [`Watch`] takes the change, and [`park`] keeps the process for the
-/// conversation's next turn.
-pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &str) -> Result<Started<'a>, Reopened> {
-	let (mut started, _) = start(env, origin, stem, false).await?;
-	if env.config.shared_session() {
-		shown_threads::turn_link::bind_shared_worker(&env.shown_threads, &started.watch);
-	} else {
-		started.shown = shown_threads::show(env, Some(started.watch.clone()), origin.clone(), stem, 0).await;
-	}
-	Ok(started)
 }
 
 /// A fresh provider waits for this receipt while setup checks the route.

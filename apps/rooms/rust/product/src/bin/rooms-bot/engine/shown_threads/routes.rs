@@ -19,7 +19,7 @@ pub(super) fn inspect(shown: &Shown, routes: &PublicationRoutes) -> bool {
 	shared.retire_departed(departed);
 	let mut held = shown.held.borrow_mut();
 	for one in held.extract_if(.., |one| {
-		shared.host_has_ended(one.handle) || departed(&one.origin, one.admitted)
+		shared.host_has_ended(one.handle) || departed(&one.route.origin, one.admitted)
 	}) {
 		shown.retire(one, Disposition::CloseAndWithdraw);
 	}

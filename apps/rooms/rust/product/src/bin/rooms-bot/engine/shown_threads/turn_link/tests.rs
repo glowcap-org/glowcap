@@ -79,16 +79,16 @@ async fn a_standing_dm_settings_link_survives_turn_link_rollover_until_its_route
 	);
 	{
 		let mut held = env.shown_threads.held.borrow_mut();
-		assert!(held[0].origin == original);
+		assert!(held[0].route.origin == original);
 		// The next workspace inspection confirms this exact callback departed.
-		held.retain(|one| one.origin != original);
+		held.retain(|one| one.route.origin != original);
 	}
 	let mut openings = ready(&env, 0, 0);
 	assert_eq!(openings.len(), 1, "one replacement view");
 	show(&env, openings.pop().unwrap()).await;
 
 	let held = env.shown_threads.held.borrow();
-	assert!(held[0].origin == replacement);
+	assert!(held[0].route.origin == replacement);
 	assert_ne!(held[0].handle, old_handle);
 	let new_handle = held[0].handle;
 	let new_link = held[0].direct_watch.as_ref().unwrap().link().to_owned();
@@ -210,7 +210,7 @@ async fn a_full_host_reclaims_one_idle_offer_and_waits_for_its_retirement() {
 	let setting = shown.take(&request, "unknown").unwrap().unwrap();
 	shown.shared.borrow_mut().offers.extend([offer(100), offer(101)]);
 	assert!(ready(&env, 0, 0).is_empty());
-	assert_eq!(shown.retiring.borrow()[0].view.stem, "s1");
+	assert_eq!(shown.retiring.borrow()[0].view.route.stem, "s1");
 	drop(setting);
 	assert!(ready(&env, 0, 0).is_empty());
 	let retired = shown.retiring.borrow_mut().pop().unwrap();
