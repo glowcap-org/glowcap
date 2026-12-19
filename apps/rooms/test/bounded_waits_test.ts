@@ -61,6 +61,21 @@ Deno.test("A chunk that ends inside the announced value reads on to the line's e
 	assertEquals(token, "4242");
 });
 
+Deno.test("An announcement is matched once per line even after noisy startup", async () => {
+	const stream = pipe(["booting\n".repeat(10_000), "ready\nROOMS-SERVER-", "LISTENING 42\nafter\n"], true);
+	const [, token] = await readAnnouncement(stream, /^ROOMS-SERVER-LISTENING (\S+)$/, MISS);
+	assertEquals(token, "42");
+});
+
+Deno.test("A child cannot fill the failure report or grow an unfinished line forever", async () => {
+	const noisy = pipe(["noise\n".repeat(10_000), "last line\n"], true);
+	const message = await refusal(readAnnouncement(noisy, PATTERN, MISS));
+	assert(message.endsWith("last line\n") && message.length < 5000, "expected a bounded output tail");
+	const unfinished = pipe(["x".repeat(1024 * 1024), "x"], false);
+	assertEquals(await refusal(readAnnouncement(unfinished, PATTERN, MISS)), `${MISS}: announcement line too long`);
+	assert(!unfinished.locked, "the oversized line left the stream locked");
+});
+
 Deno.test("A server that closes its output before announcing says so", async () => {
 	const read = readAnnouncement(pipe(["panic\n"], true), PATTERN, MISS, 1_000);
 	const closed = await read.then(() => null, (error: unknown) => error);

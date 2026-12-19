@@ -103,16 +103,11 @@ export async function buildRust(
 /** The child's output ended before the line a reader waited for. */
 export class OutputClosed extends Error {}
 
-/** Read `reader` until its complete lines match `pattern`, and return the
- * match.
- *
- * Only text through the last newline is matched, because a chunk can end
- * inside the value a pattern captures and `\S+` would match its first half.
- * The deadline bounds the whole wait, including a read the child never
- * answers, so a child that stays up without printing the line fails as fast as
- * one that exits. Either failure starts with `miss` and carries what the child
- * printed, and an ended output is `OutputClosed`. The caller keeps the
- * reader. */
+// Bound a malformed child's partial line and the output copied into a failure.
+const MAX_ANNOUNCEMENT_LINE = 1024 * 1024;
+const DIAGNOSTIC_TAIL = 4096;
+
+/** Match one complete line. The caller keeps the reader on success and failure. */
 export async function readUntil(
 	reader: ReadableStreamDefaultReader<Uint8Array>,
 	pattern: RegExp,
@@ -120,21 +115,40 @@ export async function readUntil(
 	deadlineMs: number,
 ): Promise<RegExpMatchArray> {
 	const decoder = new TextDecoder();
-	let buf = "";
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const expired = new Promise<null>((resolve) => {
-		timer = setTimeout(() => resolve(null), deadlineMs);
-	});
-	try {
+	const deadline = performance.now() + deadlineMs;
+	let tail = "";
+	const timeout = () => new Error(`${miss} within ${deadlineMs} ms\n${tail}`);
+	async function scan(): Promise<RegExpMatchArray> {
+		let pending = "";
 		for (;;) {
-			// A read still pending at the deadline stays observed by this race.
-			const next = await Promise.race([reader.read(), expired]);
-			if (next === null) throw new Error(`${miss} within ${deadlineMs} ms\n${buf}`);
-			if (next.done) throw new OutputClosed(`${miss}: its output closed\n${buf}`);
-			buf += decoder.decode(next.value, { stream: true });
-			const m = buf.slice(0, buf.lastIndexOf("\n") + 1).match(pattern);
-			if (m) return m;
+			const next = await reader.read();
+			// A continuously readable pipe can starve the timer.
+			if (performance.now() >= deadline) throw timeout();
+			if (next.done) throw new OutputClosed(`${miss}: its output closed\n${tail}`);
+			const text = decoder.decode(next.value, { stream: true });
+			tail = (tail + text).slice(-DIAGNOSTIC_TAIL);
+			let start = 0;
+			while (start < text.length) {
+				const end = text.indexOf("\n", start);
+				const part = text.slice(start, end < 0 ? text.length : end);
+				if (pending.length + part.length > MAX_ANNOUNCEMENT_LINE) {
+					throw new Error(`${miss}: announcement line too long`);
+				}
+				pending += part;
+				if (end < 0) break;
+				const match = pending.match(pattern);
+				if (match) return match;
+				pending = "";
+				start = end + 1;
+			}
 		}
+	}
+
+	// Race the scan once so a chatty child cannot accumulate timer listeners.
+	const expired = Promise.withResolvers<never>();
+	const timer = setTimeout(() => expired.reject(timeout()), deadlineMs);
+	try {
+		return await Promise.race([scan(), expired.promise]);
 	} finally {
 		clearTimeout(timer);
 	}
