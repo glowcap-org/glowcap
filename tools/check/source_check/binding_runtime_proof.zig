@@ -109,16 +109,15 @@ pub fn check(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    var arena_state = std.heap.ArenaAllocator.init(gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-
     for (bindings) |binding| {
+        var arena_state = std.heap.ArenaAllocator.init(gpa);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
         var graph = Graph.init(arena, &host_verbs);
         for (binding.lib) |path| try graph.absorbTree(io, gpa, root, violations, binding, path, .library);
         for (proof_roots) |path| try graph.absorbTree(io, gpa, root, violations, binding, path, .proof);
         for (binding.proof) |path| try graph.absorbTree(io, gpa, root, violations, binding, path, .proof);
-        if (graph.defs.count() == 0) {
+        if (graph.edges.count() == 0) {
             try appendViolation(gpa, violations, "{s}: no wrapper definitions found under {s} — the runtime-proof scanner no longer matches this binding", .{ binding.name, binding.lib[0] });
             continue;
         }
@@ -163,8 +162,6 @@ const module_owner = "<module>";
 const Graph = struct {
     arena: std.mem.Allocator,
     verbs: []const []const u8,
-    /// Wrapper definitions found in the binding's library.
-    defs: NameSet,
     /// Definition name to the identifiers its body names.
     edges: std.StringHashMap(NameSet),
     /// Verb to the definition names whose bodies call it.
@@ -178,7 +175,6 @@ const Graph = struct {
         return .{
             .arena = arena,
             .verbs = verbs,
-            .defs = NameSet.init(arena),
             .edges = std.StringHashMap(NameSet).init(arena),
             .sites = std.StringHashMap(NameSet).init(arena),
             .roots = NameSet.init(arena),
@@ -196,11 +192,15 @@ const Graph = struct {
         path: []const u8,
         role: Role,
     ) !void {
+        // Only library text backs the graph. Proof identifiers resolve to
+        // existing library keys, so each proof buffer dies after its scan.
+        const storage = if (role == .proof) gpa else self.arena;
         if (std.mem.endsWith(u8, path, binding.ext)) {
-            const contents = root.readFileAlloc(io, path, self.arena, .limited(4 << 20)) catch |err| {
+            const contents = root.readFileAlloc(io, path, storage, .limited(4 << 20)) catch |err| {
                 try appendViolation(gpa, violations, "{s}: failed to read for runtime-proof check with {s}", .{ path, @errorName(err) });
                 return;
             };
+            defer if (role == .proof) gpa.free(contents);
             try self.absorbFile(binding, contents, role);
             return;
         }
@@ -221,23 +221,28 @@ const Graph = struct {
             if (entry.kind != .file) continue;
             if (!std.mem.endsWith(u8, entry.basename, binding.ext)) continue;
             if (role == .library and isFfiTier(binding, entry.basename)) continue;
-            const contents = dir.readFileAlloc(io, entry.path, self.arena, .limited(4 << 20)) catch |err| {
+            const contents = dir.readFileAlloc(io, entry.path, storage, .limited(4 << 20)) catch |err| {
                 try appendViolation(gpa, violations, "{s}/{s}: failed to read for runtime-proof check with {s}", .{ path, entry.path, @errorName(err) });
                 continue;
             };
+            defer if (role == .proof) gpa.free(contents);
             try self.absorbFile(binding, contents, role);
         }
     }
 
-    fn absorbFile(self: *Graph, binding: Binding, raw: []const u8, role: Role) !void {
-        const stripped = try lex.stripProse(self.arena, binding.lang, raw);
+    fn absorbFile(self: *Graph, binding: Binding, raw: []u8, role: Role) !void {
+        lex.stripProse(binding.lang, raw);
         var owners = lex.Owners.init(binding.lang);
-        var lines = std.mem.splitScalar(u8, stripped, '\n');
+        var lines = std.mem.splitScalar(u8, raw, '\n');
         while (lines.next()) |line| {
             const owner = owners.advance(line);
             if (owner == .inert) continue;
             if (role == .proof) {
-                try self.collect(&self.roots, binding.lang, line);
+                var identifiers = lex.IdentIter{ .lang = binding.lang, .rest = line };
+                while (identifiers.next()) |ident| {
+                    const name = self.edges.getKey(ident) orelse continue;
+                    try self.roots.put(name, {});
+                }
                 continue;
             }
             switch (owner) {
@@ -249,7 +254,6 @@ const Graph = struct {
                 },
                 .definition => |names| {
                     for (names) |name| {
-                        try self.defs.put(name, {});
                         // A dunder is called by the interpreter, never by name.
                         if (isDunder(name)) try self.roots.put(name, {});
                         const slot = try self.edges.getOrPut(name);
@@ -280,25 +284,20 @@ const Graph = struct {
         while (it.next()) |ident| try set.put(ident, {});
     }
 
+    fn enqueue(self: *Graph, names: NameSet, frontier: *std.ArrayList([]const u8)) !void {
+        var it = names.keyIterator();
+        while (it.next()) |name| {
+            if (!self.edges.contains(name.*)) continue;
+            if ((try self.reached.getOrPut(name.*)).found_existing) continue;
+            try frontier.append(self.arena, name.*);
+        }
+    }
+
     fn close(self: *Graph) !void {
         var frontier: std.ArrayList([]const u8) = .empty;
         try self.reached.put(module_owner, {});
-        var it = self.roots.keyIterator();
-        while (it.next()) |key| {
-            if (!self.defs.contains(key.*)) continue;
-            if ((try self.reached.getOrPut(key.*)).found_existing) continue;
-            try frontier.append(self.arena, key.*);
-        }
-        var cursor: usize = 0;
-        while (cursor < frontier.items.len) : (cursor += 1) {
-            const refs = self.edges.get(frontier.items[cursor]) orelse continue;
-            var refs_it = refs.keyIterator();
-            while (refs_it.next()) |ref| {
-                if (!self.defs.contains(ref.*)) continue;
-                if ((try self.reached.getOrPut(ref.*)).found_existing) continue;
-                try frontier.append(self.arena, ref.*);
-            }
-        }
+        try self.enqueue(self.roots, &frontier);
+        while (frontier.pop()) |name| try self.enqueue(self.edges.get(name).?, &frontier);
     }
 
     fn anyReached(self: *Graph, set: NameSet) bool {
@@ -327,7 +326,20 @@ fn isDunder(name: []const u8) bool {
     return name.len > 4 and std.mem.startsWith(u8, name, "__") and std.mem.endsWith(u8, name, "__");
 }
 
-// -- lexing ------------------------------------------------------------------
+test "proof roots borrow library names and survive reuse of the proof buffer" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var graph = Graph.init(arena.allocator(), &.{"glowcap_host_session_send"});
+    var library = "def call():\n    send()\ndef send():\n    glowcap_host_session_send()\ndef unused():\n    pass".*;
+    var proof = "call() # unused()\nother()".*;
+    try graph.absorbFile(bindings[0], &library, .library);
+    try graph.absorbFile(bindings[0], &proof, .proof);
+    @memset(&proof, 0);
+    try graph.close();
+    try std.testing.expect(graph.anyReached(graph.sites.get("glowcap_host_session_send").?));
+    try std.testing.expect(!graph.reached.contains("unused"));
+    try std.testing.expect(!graph.roots.contains("other"));
+}
 
 test "the Python binding omits a verb its compiled policy lists and demands one it does not" {
     const python = bindings[0];
