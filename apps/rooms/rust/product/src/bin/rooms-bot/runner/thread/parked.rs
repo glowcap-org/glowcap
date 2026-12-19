@@ -93,10 +93,6 @@ impl Threads {
 			.map(|parked| parked.live.watch())
 	}
 
-	pub fn is_opening(&self, stem: &str) -> bool {
-		self.opening.contains_key(stem)
-	}
-
 	/// Hold `stem` until the guard drops.
 	pub fn opening<'a>(threads: &'a RefCell<Threads>, stem: &str) -> Opening<'a> {
 		let done = Rc::new(Notify::new());

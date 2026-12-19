@@ -39,7 +39,7 @@ use rooms_application::{
 	room::line_ref::LineRef,
 	word::Word,
 };
-use std::cell::RefCell;
+use std::{cell::RefCell, rc::Rc};
 mod direct;
 mod publication;
 mod reports;
@@ -99,6 +99,8 @@ struct One {
 	watch: Watch,
 	publication: Option<publication::Watch>,
 	direct_watch: Option<LineLink>,
+	/// Each pending setting holds this view until completion or cancellation.
+	settings: Rc<()>,
 	retry_after: Option<tokio::time::Instant>,
 	/// The public watch once its exact route has accepted the publication.
 	advertised_link: Option<LineLink>,
@@ -153,6 +155,7 @@ impl Shown {
 			Err(()) => return Some(Err(NOT_OFFERED)),
 		};
 		Some(Ok(Asked {
+			settings: Rc::clone(&one.settings),
 			handle: one.handle,
 			watch: one.watch.clone(),
 			set,
@@ -231,6 +234,7 @@ impl Shown {
 /// thread's agent answers. A change to a session whose process closed starts
 /// the process again from `parked`, the session's origin and record stem.
 pub struct Asked {
+	settings: Rc<()>,
 	handle: Handle,
 	watch: Watch,
 	set: setup::Request,
@@ -249,6 +253,7 @@ impl Asked {
 			handle,
 			watch,
 			set,
+			settings: _reservation,
 			parked: (origin, stem),
 		} = self;
 		let setup::Request::Change(set) = set else {
@@ -461,6 +466,7 @@ pub async fn show<R: Rooms>(
 		watch,
 		publication: None,
 		direct_watch: None,
+		settings: Rc::default(),
 		retry_after: None,
 		advertised_link: None,
 		origin,

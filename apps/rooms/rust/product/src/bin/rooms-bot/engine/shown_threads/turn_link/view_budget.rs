@@ -43,7 +43,6 @@ pub(super) fn space<R: Rooms>(env: &Env<'_, R>, held: &[One], shared: &Shared, r
 	}
 	let ledger = env.ledger.borrow();
 	let turns = ledger.open();
-	let threads = env.threads.borrow();
 	let now = Instant::now();
 	held.iter()
 		.enumerate()
@@ -51,11 +50,7 @@ pub(super) fn space<R: Rooms>(env: &Env<'_, R>, held: &[One], shared: &Shared, r
 			let pending = &one.turn_links;
 			!pending.sending
 				&& one.retry_after.is_none_or(|after| now >= after)
-				&& !threads.is_opening(if env.config.shared_session() {
-					crate::bot::harness_sessions::SHARED_STEM
-				} else {
-					&one.stem
-				})
+				&& std::rc::Rc::strong_count(&one.settings) == 1
 				&& !pending.reseat
 				&& pending.waiting.is_empty()
 				&& !shared.busy(&one.stem)
