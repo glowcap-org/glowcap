@@ -146,19 +146,19 @@ Deno.test("a refused send restarts the restored preview, and the ended request's
 		assertEquals(f.title(), "Example");
 	}));
 
-Deno.test("a load on another service ends the request on the first, and only the second answer lands", () =>
+Deno.test("a delayed preview timer cannot send a draft URL to a former server", () =>
 	previewing(async (f) => {
+		f.page.projection.set({ server: { base: OTHER, chosen: true, directory: null } });
 		f.load();
 		await settle();
+		assertEquals([f.asked.length, f.clock.armed.size, f.preview()?.state], [0, 0, "offered"]);
 		f.load(f.id, OTHER);
 		await settle();
-		assertEquals(f.asked.length, 2, "a load on another service did not start its own request");
-		assert(f.request(0).signal.aborted, "the request on the first service kept running");
-		assertEquals(f.clock.armed.size, 1, "the request on the first service left its deadline armed");
-		f.request(0).answer("Old");
+		f.load();
 		await settle();
-		assertEquals(f.title(), "fetching", "the first service's answer settled the preview");
-		f.request(1).answer("New");
+		assertEquals(f.asked.length, 1, "a stale timer started another fetch");
+		assert(!f.request(0).signal.aborted, "a stale timer cancelled the current server's request");
+		f.request(0).answer("New");
 		await settle();
 		assertEquals(f.title(), "New");
 	}));
@@ -194,34 +194,31 @@ Deno.test("a change to another draft, or one that keeps the link, ends no reques
 		assertEquals(f.title(), "Example");
 	}));
 
-Deno.test("the page's requests read no draft while none is held", () =>
+Deno.test("preview requests inspect drafts only when a relevant part of the page changes", () =>
 	previewing(async (f) => {
 		const projection = f.page.projection;
-		const get = projection.get.bind(projection);
 		let reads = 0;
-		const glance = () => {
-			reads = 0;
-			projection.get = () =>
-				new Proxy(get(), {
-					get(state, field, receiver) {
-						if (field === "drafts") reads++;
-						return Reflect.get(state, field, receiver);
-					},
-				});
-			try {
-				projection.set({ visible: !get().visible });
-			} finally {
-				projection.get = get;
+		class CountedDrafts extends Map<string, import("../../../web/ui/store/projection.ts").Draft> {
+			override get(key: string) {
+				reads++;
+				return super.get(key);
 			}
+		}
+		const publish = () => {
+			reads = 0;
+			projection.set({ drafts: new CountedDrafts(projection.get().drafts) });
 			return reads;
 		};
-		assertEquals(glance(), 0, "a store change read a draft with no request held");
+		assertEquals(publish(), 0, "no requests are waiting");
 		f.load();
 		await settle();
-		assert(glance() > 0, "a store change with a request held did not look at its draft");
+		assert(publish() > 0, "a pending request must check its replacement draft");
+		reads = 0;
+		projection.set({ visible: !projection.get().visible });
+		assertEquals(reads, 0, "a visibility change scanned drafts");
 		f.request(0).answer("Example");
 		await settle();
-		assertEquals(glance(), 0, "a store change read a draft after the request answered");
+		assertEquals(publish(), 0, "the settled request still inspected drafts");
 	}));
 
 Deno.test("a request the send ended fails nothing, and the restored preview starts again", () =>

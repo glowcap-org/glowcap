@@ -3,7 +3,7 @@ import { type AfterClock, realTimers } from "../after_clock.ts";
 import * as store from "../store.ts";
 import type { PageProjection } from "../store/projection.ts";
 import type { DraftKey } from "../store/convs.ts";
-import { fetchPreview, previewFailure } from "../link_preview.ts";
+import { type DraftPreview, fetchPreview, previewFailure } from "../link_preview.ts";
 import { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } from "../application_data.ts";
 
 /** How long the page holds one preview request: the Rooms server's bound on
@@ -18,16 +18,13 @@ export const PREVIEW_DEADLINE_MS = LINK_PREVIEW_FETCH_TIMEOUT_MS + SERVER_ANSWER
  * settles failed. An answer settles only a request still held,
  * so a failed preview holds none and its retry aborts nothing. */
 export interface DraftPreviewRequests {
-	/** Start the request for a preview that is offered, or fetching with no
-	 * request held for its attempt on `service`. A request held on another
-	 * service is aborted first. Any other preview is left as it is. */
+	/** The timer names the server selected when it started. Ignore it if
+	 * the page has since moved to a different server. */
 	load(key: DraftKey, id: number, service: string): void;
 }
 
 interface Held {
 	readonly key: DraftKey;
-	readonly id: number;
-	readonly attempt: number;
 	/** The Rooms server the request went to. */
 	readonly service: string;
 	readonly abort: AbortController;
@@ -36,49 +33,39 @@ interface Held {
 }
 
 export function draftPreviewRequests(projection: PageProjection, clock: AfterClock = realTimers): DraftPreviewRequests {
-	const held = new Map<string, Held>();
-	const release = (name: string, request: Held) => {
-		held.delete(name);
+	const held = new Map<DraftPreview, Held>();
+	const release = (preview: DraftPreview, request: Held) => {
+		held.delete(preview);
 		request.cancel();
 	};
-	const slot = (key: DraftKey, id: number, attempt: number) => `${key}\n${id}\n${attempt}`;
-	const previewOf = (key: DraftKey, id: number) =>
-		store.draftFor(projection, key).previews.find((preview) => preview.id === id);
-	// The page's controller lives as long as its page, so this follower is never stopped.
-	projection.subscribe(() => {
-		if (held.size === 0) return;
-		const service = projection.get().server?.base;
-		for (const [name, request] of held) {
-			const preview = previewOf(request.key, request.id);
-			const waiting = preview?.state === "fetching" && preview.attempt === request.attempt;
-			if (waiting && request.service === service) continue;
-			release(name, request);
+	const owns = (key: DraftKey, preview: DraftPreview, service: string) =>
+		projection.get().server?.base === service && store.draftFor(projection, key).previews.includes(preview);
+
+	projection.api.subscribe((state, prior) => {
+		if (held.size === 0 || (state.drafts === prior.drafts && state.server === prior.server)) return;
+		for (const [preview, request] of held) {
+			if (owns(request.key, preview, request.service)) continue;
+			release(preview, request);
 			request.abort.abort();
 		}
 	});
 	return {
 		load(key, id, service) {
-			const preview = previewOf(key, id);
-			const holding = preview?.state === "fetching" ? held.get(slot(key, id, preview.attempt)) : undefined;
-			if (holding?.service === service) return;
-			if (holding != null) {
-				release(slot(key, id, holding.attempt), holding);
-				holding.abort.abort();
-			}
+			if (projection.get().server?.base !== service) return;
 			const started = store.startDraftPreview(projection, key, id);
-			if (started == null) return;
+			// Publishing "fetching" can synchronously change the draft or its server.
+			if (started == null || held.has(started) || !owns(key, started, service)) return;
 			const { url, attempt } = started;
-			const name = slot(key, id, attempt);
 			const abort = new AbortController();
 			// The deadline is armed last, so a clock that runs it at once finds every name it reads.
 			let disarm = () => {};
-			const request: Held = { key, id, attempt, service, abort, cancel: () => disarm() };
+			const request: Held = { key, service, abort, cancel: () => disarm() };
 			const answered = (outcome: Parameters<typeof store.settleDraftPreview>[4]) => {
-				if (held.get(name) !== request) return;
-				release(name, request);
+				if (held.get(started) !== request) return;
+				release(started, request);
 				store.settleDraftPreview(projection, key, id, attempt, outcome);
 			};
-			held.set(name, request);
+			held.set(started, request);
 			disarm = clock.after(PREVIEW_DEADLINE_MS, () => {
 				abort.abort();
 				answered({ state: "failed", failure: previewFailure(abort.signal.reason) });
