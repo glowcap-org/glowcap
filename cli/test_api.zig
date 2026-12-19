@@ -51,6 +51,7 @@ comptime {
     _ = @import("app/rooms/deployment/admin_delete.zig");
     _ = @import("app/rooms/deployment/admin_tree.zig");
     _ = @import("app/rooms/deployment/admin_policy.zig");
+    _ = griddle_sim;
     _ = repl_blocks;
     _ = repl_history;
     _ = repl_links;
