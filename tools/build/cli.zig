@@ -1,6 +1,7 @@
 //! Product CLI and hermetic CLI test roots.
 
 const std = @import("std");
+const archives = @import("archives.zig");
 const commands = @import("commands.zig");
 const iroh_build = @import("iroh.zig");
 const execution = @import("execution.zig");
@@ -36,8 +37,7 @@ pub fn add(b: *std.Build, in: Inputs) void {
 
     const product = cliModule(b, in, vaxis, options, "cli/main.zig", true, in.relay_tls);
     const exe = b.addExecutable(.{ .name = "glowcap", .root_module = product });
-    // Keep source-level backtraces in the shipped ELF without carrying uncompressed DWARF.
-    if (in.target.result.os.tag == .linux and in.optimize == .safe) exe.compress_debug_sections = .zlib;
+    archives.compressReleaseDebugInfo(exe);
     const install = b.addInstallArtifact(exe, .{});
     b.getInstallStep().dependOn(&install.step);
     // The dev bot's agent runs this CLI, which the bot finds installed at

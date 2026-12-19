@@ -57,6 +57,13 @@ pub fn installIfChanged(b: *std.Build, artifact: *std.Build.Step.Compile, dir: s
     return &run.step;
 }
 
+/// Keep source-level backtraces without shipping uncompressed DWARF.
+pub fn compressReleaseDebugInfo(artifact: *std.Build.Step.Compile) void {
+    if (artifact.rootModuleTarget().os.tag == .linux and artifact.root_module.optimize == .safe) {
+        artifact.compress_debug_sections = .zlib;
+    }
+}
+
 /// Shared archives use their ABI major as the runtime identity. ELF export
 /// visibility and version scripts require LLVM/lld. Zig's non-LLVM x86 backend
 /// leaks hidden exports and does not enforce version scripts.
@@ -68,6 +75,7 @@ pub fn configureSharedArchive(artifact: *std.Build.Step.Compile) void {
     } else if (target.ofmt == .elf) {
         artifact.use_llvm = true;
         artifact.use_lld = true;
+        compressReleaseDebugInfo(artifact);
     }
 }
 

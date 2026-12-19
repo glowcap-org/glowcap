@@ -4,9 +4,8 @@
 The release workflow calls this after loading the exact single-platform image
 artifact it uploads. Docker runs the public commands and the packaged session
 healthcheck in the distroless container. The 256 MiB filesystem
-ceiling covers the measured 206 MiB ReleaseSafe product plus the 27 MiB pinned
-base, while rejecting a duplicated runtime. The exact manifest inventory
-separately rejects extra files and SDK content.
+ceiling includes the ReleaseSafe product and its pinned base. The manifest
+inventory separately rejects extra files and SDK content.
 """
 
 import hashlib
