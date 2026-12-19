@@ -289,9 +289,10 @@ impl Thread {
 	}
 
 	/// Offer setup without allocating a provider process.
-	pub fn offer_setup(mut self) -> Self {
-		self.setup = true;
-		self
+	pub fn setup_offer(harness: String, control: Option<Control>) -> Result<Self, Refusal> {
+		let mut thread = Self::new(harness, control)?;
+		thread.setup = true;
+		Ok(thread)
 	}
 	pub fn setup(&self) -> bool {
 		self.setup
@@ -395,6 +396,7 @@ impl Thread {
 			Change::Settings(settings) => check_settings(settings),
 			Change::Context(context) => context.check(),
 			Change::Commands(commands) => check_commands(commands),
+			Change::Word(_) if self.setup => Err(Refusal::Word),
 			Change::Word(word) => check_word(word),
 			Change::Turn(turn) => {
 				if self

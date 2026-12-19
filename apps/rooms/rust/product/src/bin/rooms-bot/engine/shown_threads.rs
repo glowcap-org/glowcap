@@ -412,10 +412,9 @@ pub async fn show<R: Rooms>(
 		return Some(handle);
 	}
 	let control = Word::new(OPERATE).map(|word| Control { word, reference: SET });
-	let thread = Thread::new(env.harness.name().to_owned(), control).map(|thread| {
-		let thread = thread.with_shared_settings(env.config.shared_session());
-		if offer { thread.offer_setup() } else { thread }
-	});
+	let create = if offer { Thread::setup_offer } else { Thread::new };
+	let thread = create(env.harness.name().to_owned(), control)
+		.map(|thread| thread.with_shared_settings(env.config.shared_session()));
 	let opened = match thread {
 		Ok(thread) => turn_link::open_standing(env, &thread)
 			.await
