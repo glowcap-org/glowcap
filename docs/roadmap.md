@@ -58,12 +58,7 @@ A review or an external requirement can still block a small change.
    [session report](https://glowcap.org/performance/#live-sessions), explain
    any total above twice the measured component costs or fix its source
    ([plan to plan](planning/plan-to-plan.md)).
-6. **State disk durability limits.** Start with SQLite. Document the flush,
-   filesystem and device assumptions for each supported configuration.
-   Identify what the fault probes establish and which power-loss cases
-   remain untested. Repeat for LMDB before making any stronger guarantee
-   ([plan to plan](planning/plan-to-plan.md)).
-7. **Finish agent command handling.** Prove terminal resize and notification
+6. **Finish agent command handling.** Prove terminal resize and notification
    when a background command ends. Compare the visible structure of a live
    run with each harness recording. Keep model wording out of assertions.
    See the [agent lines](planning/rooms-agent-lines.md) and
@@ -72,23 +67,23 @@ A review or an external requirement can still block a small change.
 
 ### Runtime and storage work
 
-8. **Isolate a panic during commit.** Hold unrelated actors active while a
+7. **Isolate a panic during commit.** Hold unrelated actors active while a
    managed owner commits. Prove recovery or explicit refusal, no premature
    publication and progress for independent owners. The retirement test
    injects a known failed write. A process kill stops every actor. Neither
    exercises this failure ([plan to plan](planning/plan-to-plan.md)).
-9. **Unix-socket Tor endpoints.** Carry Unix addresses through the public
+8. **Unix-socket Tor endpoints.** Carry Unix addresses through the public
    completion backends. Publish an onion service and connect to it using
    Unix sockets for both control and SOCKS. Preserve TCP operation
    ([plan to plan](planning/plan-to-plan.md)).
-10. **Measure access under load.** Follow the
+9. **Measure access under load.** Follow the
     [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
     and [missing load conditions](stability.md#measurement-coverage).
     Measure warm reads by depth, scope selection, descendant growth, reads
     under slow writes, churn and browser responsiveness. Revisit
     [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
     if a workload finds its limit ([plan to plan](planning/plan-to-plan.md)).
-11. **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
+10. **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
     Give every load connection its own fresh identity and seal the stream
     between its socket and raw peer. Keep the product's duplicate-session
     refusal. Record the setup and completed run beside the
@@ -97,14 +92,14 @@ A review or an external requirement can still block a small change.
 
 ### Product and interface changes
 
-12. **Integrate Rooms content and access.** Deliver the shared access editor
+11. **Integrate Rooms content and access.** Deliver the shared access editor
     with recursive rooms, directory access, branching conversations and
     reorganization. Start with the policy catalog and room-owned grants.
     The [Rooms plan](planning/rooms.md) and
     [interaction contract](planning/rooms-design.md) define acceptance.
     Preserve the [session](rooms/session.md) and
     [committed effect](rooms/session-effects.md) guarantees.
-13. **Prove interface generation.** Generate clients and server checks from
+12. **Prove interface generation.** Generate clients and server checks from
     one canonical Syrup description covering capabilities, promises,
     ownership and retained mutations. Compare authoring options and their
     costs before migrating Tasks. Require the Rooms, TypeScript and no-Zig

@@ -63,7 +63,9 @@ whose backing file changes while the caller still holds a value.
 
 These tests do not cover power loss, reordered writes, faults in the engines'
 mapped coordination files, or arbitrary damaged pages. Read tests empty
-Loam's record cache, not the OS file cache.
+Loam's record cache, not the OS file cache. See the
+[disk requirements](loam/store.md#what-must-survive-a-restart) for the flush
+and device assumptions each engine makes.
 
 During managed owner retirement, an ordinary actor answers while a write
 is pending. A refused write leaves the owner usable. On retry, a second

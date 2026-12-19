@@ -114,7 +114,10 @@ test "loam SQLite engine flushes fully from the writer and bounds every connecti
     defer tmp.deinit();
     var db = try create(tmp.path);
     defer db.close() catch unreachable;
-    try std.testing.expectEqual(@as(i64, 1), try Foreign.readInt(@ptrCast(db.writer.db), "PRAGMA fullfsync"));
+    const writer = @as(*anyopaque, @ptrCast(db.writer.db));
+    try std.testing.expectEqual(@as(i64, 1), try Foreign.readInt(writer, "SELECT journal_mode = 'wal' FROM pragma_journal_mode"));
+    try std.testing.expectEqual(@as(i64, 2), try Foreign.readInt(writer, "PRAGMA synchronous")); // FULL
+    try std.testing.expectEqual(@as(i64, 1), try Foreign.readInt(writer, "PRAGMA fullfsync"));
     const cache_kib = -@as(i64, Sqlite.page_cache_bytes / 1024);
     try std.testing.expectEqual(cache_kib, try Foreign.readInt(@ptrCast(db.writer.db), "PRAGMA cache_size"));
     for (db.readers[0..db.reader_count]) |reader| {

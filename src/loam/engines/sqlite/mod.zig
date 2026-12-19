@@ -424,14 +424,12 @@ fn configure(db: *c.Db, capacity_bytes: usize, creating: bool) !void {
         if (try connection.readInt(db, "PRAGMA user_version") != user_version) return error.UnsupportedVersion;
     }
     if (empty) try connection.exec(db, std.fmt.comptimePrint("PRAGMA page_size={d}", .{page_bytes}));
-    try connection.exec(db, "PRAGMA journal_mode=WAL");
+    try connection.enableWal(db);
     try connection.exec(db, std.fmt.comptimePrint("PRAGMA wal_autocheckpoint={d}", .{log_checkpoint_pages}));
     try connection.exec(db, std.fmt.comptimePrint("PRAGMA journal_size_limit={d}", .{log_bytes}));
     try connection.exec(db, "PRAGMA synchronous=FULL");
-    // On Apple systems fsync stops at the drive's cache, so commits and
-    // checkpoints flush with F_FULLFSYNC, as LMDB's do. Elsewhere the setting
-    // changes nothing. This connection does every commit, vacuum, and closing
-    // checkpoint, and reader connections never write.
+    // Ask macOS to flush the drive cache at commit and checkpoint.
+    // SQLite falls back to fsync if the filesystem refuses F_FULLFSYNC.
     try connection.exec(db, "PRAGMA fullfsync=1");
     try setCapacity(db, capacity_bytes);
     if (!empty) return;

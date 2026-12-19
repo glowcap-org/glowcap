@@ -28,6 +28,21 @@ The module exposes `Lmdb`, which runs blocking storage work on the
 thread that calls it. The engine uses the LMDB commit pinned in
 `build.zig.zon` and requires the LMDB 1.x disk format.
 
+## Durability
+
+Loam opens LMDB with synchronous commits. For a write, LMDB flushes the new
+data pages before updating the metadata page that selects them. On Linux it
+uses `fdatasync` or `fsync` for the data and a synchronous write for the
+metadata. On macOS it requests `F_FULLFSYNC` for both stages. A failure at
+the second stage can leave the new metadata visible even when the caller
+received an error.
+
+The [storage requirements](store.md#what-must-survive-a-restart) apply to both
+stages. Offline compaction also requires atomic replacement within the same
+directory and a successful directory sync. See the
+[replacement procedure](../decisions/adr/ADR-0055-offline-lmdb-replacement.md)
+before moving a store to a different filesystem.
+
 ## Commits
 
 `beginWrite` returns a write transaction that owns one LMDB transaction.
