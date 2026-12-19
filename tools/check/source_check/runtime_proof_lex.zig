@@ -10,59 +10,47 @@ pub const Lang = enum { python, racket };
 /// often written without being called: the Python `enroll` this check was built
 /// for was named in three neighbouring docstrings and called from nowhere, and a
 /// scan that reads prose as code believes them.
-pub fn stripProse(arena: std.mem.Allocator, lang: Lang, text: []const u8) ![]u8 {
-    const out = try arena.alloc(u8, text.len);
-    @memset(out, ' ');
-    const line_comment: u8 = switch (lang) {
-        .python => '#',
-        .racket => ';',
-    };
-    // A Python docstring is the one construct here that spans lines.
-    var block: ?[]const u8 = null;
+pub fn stripProse(lang: Lang, text: []u8) void {
+    const comment: u8 = if (lang == .python) '#' else ';';
     var i: usize = 0;
     while (i < text.len) {
         const ch = text[i];
-        if (ch == '\n') {
-            out[i] = '\n';
+        if (ch == comment) {
+            const end = std.mem.findScalarPos(u8, text, i, '\n') orelse text.len;
+            @memset(text[i..end], ' ');
+            i = end;
+            continue;
+        }
+        // A single quote in Racket quotes a datum.
+        if (ch != '"' and !(lang == .python and ch == '\'')) {
             i += 1;
             continue;
         }
-        if (block) |close| {
-            if (std.mem.startsWith(u8, text[i..], close)) {
-                block = null;
-                i += close.len;
-            } else i += 1;
-            continue;
-        }
-        if (lang == .python and (std.mem.startsWith(u8, text[i..], "\"\"\"") or std.mem.startsWith(u8, text[i..], "'''"))) {
-            block = text[i .. i + 3];
-            i += 3;
-            continue;
-        }
-        if (ch == line_comment) {
-            while (i < text.len and text[i] != '\n') i += 1;
-            continue;
-        }
-        // Racket's `'` quotes a datum; only Python spells a string with it.
-        if (ch == '"' or (ch == '\'' and lang == .python)) {
-            i += 1;
-            while (i < text.len and text[i] != '\n') {
-                if (text[i] == '\\') {
-                    i += 2;
-                    continue;
-                }
-                if (text[i] == ch) {
+        const triple = lang == .python and i + 2 < text.len and text[i + 1] == ch and text[i + 2] == ch;
+        const width: usize = if (triple) 3 else 1;
+        @memset(text[i..][0..width], ' ');
+        i += width;
+        while (i < text.len) {
+            if (text[i] == '\n') {
+                if (!triple) break;
+                i += 1;
+            } else if (text[i] == '\\') {
+                text[i] = ' ';
+                i += 1;
+                if (i < text.len) {
+                    if (text[i] != '\n') text[i] = ' ';
                     i += 1;
-                    break;
                 }
+            } else if (text[i] == ch and (!triple or (i + 2 < text.len and text[i + 1] == ch and text[i + 2] == ch))) {
+                @memset(text[i..][0..width], ' ');
+                i += width;
+                break;
+            } else {
+                text[i] = ' ';
                 i += 1;
             }
-            continue;
         }
-        out[i] = ch;
-        i += 1;
     }
-    return out;
 }
 
 pub const IdentIter = struct {
@@ -283,11 +271,11 @@ test "a racket identifier lexes through its dashes and its bang" {
 }
 
 test "prose cannot forge a call" {
-    const gpa = std.testing.allocator;
-    const python = try stripProse(gpa, .python, "x = 1  # calls enroll\n\"\"\"names enroll\"\"\"\ny = enroll\n");
-    defer gpa.free(python);
-    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, python, "enroll"));
-    const racket = try stripProse(gpa, .racket, ";; names session-get\n(session-get c)\n");
-    defer gpa.free(racket);
-    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, racket, "session-get"));
+    var python = "x = 1  # calls enroll\n\"\"\"names enroll\nsecond line\"\"\"\ny = enroll\n".*;
+    stripProse(.python, &python);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, &python, "enroll"));
+    try std.testing.expectEqual(@as(usize, 4), std.mem.count(u8, &python, "\n"));
+    var racket = ";; names session-get\n(session-get c)\n".*;
+    stripProse(.racket, &racket);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, &racket, "session-get"));
 }
