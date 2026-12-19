@@ -260,6 +260,12 @@ test "a dial and an offer with one peer each run under their own id" {
     try std.testing.expectEqual(c.GLOWCAP_OK, provideOffer(&fx, &second));
     try std.testing.expect(first != 1 and second != 1 and first != second);
 
+    // Dial operations cannot consume or cancel an incoming offer.
+    var conn: u64 = 0;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, t.finish_connect.?(t.ctx, first, &conn, &fx.failure));
+    try std.testing.expectEqual(c.GLOWCAP_OK, t.cancel_connect.?(t.ctx, second, &fx.failure));
+    try std.testing.expectEqual(0, fixture.signals.done_calls);
+
     // Each ends on its own.
     try std.testing.expectEqual(c.GLOWCAP_OK, t.cancel_connect.?(t.ctx, 1, &fx.failure));
     try std.testing.expectEqual(@as(?u64, 1), fixture.signals.done_exchange);

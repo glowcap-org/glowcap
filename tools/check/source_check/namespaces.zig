@@ -279,9 +279,15 @@ const registered = [_]Table{
     },
     .{
         .file = "c_abi/net_transport/webrtc/ownership.zig",
-        .name = "exchanges",
-        .owner = "Exchange ids in two disjoint ranges: request ids the driver registry mints for this provider's dials, and ids with the high bit set that this netlayer mints for its accepts in `provide_offer`. Both are named again in the provider verbs and the application's `provide_*` calls.",
-        .epoch = "One row from `start_connect` or `provide_offer` until the exchange ends. The registry never reuses a request id while its dial is pending, the accept counter is monotonic, and a `provide_*` call naming a finished exchange is refused.",
+        .name = "dials",
+        .owner = "Request ids minted by the driver registry for this provider. The high bit is reserved for incoming offers.",
+        .epoch = "The registry keeps the id unique through completion or cancellation. A late dial operation cannot claim an accept.",
+    },
+    .{
+        .file = "c_abi/net_transport/webrtc/ownership.zig",
+        .name = "accepts",
+        .owner = "This netlayer mints high-bit ids for inbound offers.",
+        .epoch = "The counter survives listener replacement and refuses exhaustion. A claim or retirement removes the exchange.",
     },
     .{
         .file = "c_abi/net_transport/relay/runtime/mod.zig",
@@ -401,6 +407,7 @@ fn isBareKeyType(key: []const u8) bool {
 /// `identity_hash.MapOf` names the key's provenance first.
 const map_forms = [_]struct { needle: []const u8, key_arg: usize }{
     .{ .needle = "AutoHashMapUnmanaged(", .key_arg = 0 },
+    .{ .needle = "array_hash_map.Auto(", .key_arg = 0 },
     .{ .needle = "AutoHashMap(", .key_arg = 0 },
     .{ .needle = "identity_hash.Map(", .key_arg = 0 },
     .{ .needle = "identity_hash.ArrayMap(", .key_arg = 0 },
