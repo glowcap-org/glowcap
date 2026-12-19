@@ -20,7 +20,7 @@
 // a `library-resolution` event in `takeRuntimeFailures()`, and the cause a
 // failed load of the resolved path names.
 
-import { injected_adapter_key } from "./runtime.ts";
+import { ffi, injected_adapter_key } from "./runtime.ts";
 import { noteResolution, resolveNoting } from "./resolution_notes.ts";
 import { archiveListingViolation } from "./archive_hygiene.ts";
 import { libFile } from "./surface.ts";
@@ -83,7 +83,6 @@ const existsSync = host?.fs.existsSync ?? hostOnly;
 const mkdirSync = host?.fs.mkdirSync ?? hostOnly;
 const readFileSync = host?.fs.readFileSync ?? hostOnly;
 const renameSync = host?.fs.renameSync ?? hostOnly;
-const rmdirSync = host?.fs.rmdirSync ?? hostOnly;
 const rmSync = host?.fs.rmSync ?? hostOnly;
 const statSync = host?.fs.statSync ?? hostOnly;
 const dirname = host?.path.dirname ?? hostOnly;
@@ -384,6 +383,21 @@ export function safeExtractPrefix(
 	return true;
 }
 
+// Never unlink the lock. All waiters must contend on the same inode.
+// Deno file handles are not OS descriptors. Bun exposes a POSIX descriptor.
+function cacheLock(path: string) {
+	if (typeof Deno !== "undefined") {
+		const file = Deno.openSync(path, { append: true, create: true, mode: 0o600 });
+		return { acquire: () => file.tryLockSync(true), close: () => file.close() };
+	}
+	const fs = host?.fs ?? hostOnly();
+	const { flock } = ffi.dlopen(ffi.libSuffix() === "dylib" ? "libSystem.B.dylib" : "libc.so.6", {
+		flock: { parameters: ["i32", "i32"], result: "i32" },
+	});
+	const fd = fs.openSync(path, "a", 0o600);
+	return { acquire: () => flock(fd, 2 | 4) === 0, close: () => fs.closeSync(fd) }; // LOCK_EX | LOCK_NB
+}
+
 function fetchIntoCache(
 	contract: Contract,
 	version: string,
@@ -401,50 +415,34 @@ function fetchIntoCache(
 	const tarball = applyContractTemplate(contract.tarball_template, version, target);
 	const url = `${base}/${tag}/${tarball}`;
 	const cacheRoot = join(cacheLib, "..");
-	const lockDir = join(cacheRoot, ".lock");
-
+	const incoming = join(cacheRoot, ".incoming");
+	let lock: ReturnType<typeof cacheLock> | undefined;
+	let acquired = false;
 	try {
 		mkdirSync(cacheRoot, { recursive: true });
-	} catch { /* soft-fail */ }
-
-	let waited = 0;
-	while (true) {
-		try {
-			mkdirSync(lockDir);
-			break;
-		} catch {
-			waited += 1;
-			if (waited > 300) {
-				softFail(`timed out waiting for cache lock at ${lockDir}`);
-				return;
-			}
-			if (!sleepSync(100)) {
-				softFail("host runtime cannot park while waiting for cache lock");
+		lock = cacheLock(join(cacheRoot, ".install.lock"));
+		const deadline = performance.now() + 30_000;
+		while (!lock.acquire()) {
+			if (performance.now() >= deadline || !sleepSync(100)) {
+				softFail("could not wait for cache lock");
 				return;
 			}
 		}
-	}
-
-	try {
+		acquired = true;
 		if (existsSync(markerPath(cacheLib, contract))) return;
-
-		const tarballPath = join(cacheRoot, tarball);
+		rmSync(incoming, { recursive: true, force: true });
+		mkdirSync(incoming);
+		const stage = (host?.fs ?? hostOnly()).mkdtempSync(join(incoming, "ts-"));
+		const tarballPath = join(stage, tarball);
 		console.error(`glowcap: downloading ${url}`);
 		if (!curlDownload(url, tarballPath, userAgent, maxBytes)) {
-			try {
-				rmSync(tarballPath, { force: true });
-			} catch { /* soft-fail */ }
 			softFail(`download failed: ${url}`);
 			return;
 		}
 
 		const sumsUrl = `${base}/${tag}/SHA256SUMS`;
-		const sumsPath = join(cacheRoot, "SHA256SUMS");
+		const sumsPath = join(stage, "SHA256SUMS");
 		if (!curlDownload(sumsUrl, sumsPath, userAgent, maxSums)) {
-			try {
-				rmSync(tarballPath, { force: true });
-				rmSync(sumsPath, { force: true });
-			} catch { /* soft-fail */ }
 			failArchiveSecurity("checksum required before extract: SHA256SUMS download failed");
 		}
 		try {
@@ -469,32 +467,17 @@ function fetchIntoCache(
 			failArchiveSecurity(`checksum required before extract: ${err}`);
 		}
 
-		const stage = join(cacheRoot, `stage.${process.pid}`);
-		try {
-			rmSync(stage, { recursive: true, force: true });
-		} catch { /* soft-fail */ }
-		mkdirSync(stage, { recursive: true });
 		if (!safeExtractPrefix(tarballPath, stage, extractPrefix)) {
 			softFail("tar list failed");
 			return;
 		}
 		const extracted = join(stage, extractPrefix);
-		let extractedIsDir = false;
-		try {
-			extractedIsDir = statSync(extracted).isDirectory();
-		} catch {
-			extractedIsDir = false;
+		const marker = markerPath(extracted, contract);
+		if (!existsSync(marker) || !statSync(marker).isFile()) {
+			failArchiveSecurity(`tarball missing shared library in ${extractPrefix}/`);
 		}
-		if (!extractedIsDir) {
-			failArchiveSecurity(`tarball missing ${extractPrefix}/`);
-		}
-		try {
-			rmSync(cacheLib, { recursive: true, force: true });
-		} catch { /* soft-fail */ }
+		rmSync(cacheLib, { recursive: true, force: true });
 		renameSync(extracted, cacheLib);
-		try {
-			rmSync(stage, { recursive: true, force: true });
-		} catch { /* soft-fail */ }
 	} catch (err) {
 		// Soft-fail: missing curl/tar, denied permissions, or I/O error.
 		// HardFailError and STRICT always re-throw. Do not swallow them.
@@ -505,8 +488,10 @@ function fetchIntoCache(
 		);
 	} finally {
 		try {
-			rmdirSync(lockDir);
-		} catch { /* soft-fail */ }
+			if (acquired) rmSync(incoming, { recursive: true, force: true });
+		} finally {
+			lock?.close();
+		}
 	}
 }
 

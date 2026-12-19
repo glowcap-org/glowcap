@@ -176,22 +176,12 @@ validate_tarball_members() {
 	hard_fail "$violation"
 }
 
-acquire_lock() {
-	lock_dir=$1
-	i=0
-	while ! mkdir "$lock_dir" 2>/dev/null; do
-		i=$((i + 1))
-		[ "$i" -lt 300 ] || soft_fail "timed out waiting for cache lock at $lock_dir"
-		sleep 0.1
-	done
-}
-
 # ---------------------------------------------------------------------------
 # Args and prerequisites
 # ---------------------------------------------------------------------------
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-REPO_ROOT=${GLOWCAP_REPO_ROOT:-$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)}
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=${GLOWCAP_REPO_ROOT:-$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)}
 CONTRACT="$REPO_ROOT/bindings/c-abi-resolve.json"
 . "$SCRIPT_DIR/archive-hygiene.sh"
 
@@ -261,12 +251,15 @@ MARKER_SHARED=$(shared_marker_name "$(jq -r .marker_shared_stem "$CONTRACT")")
 
 mkdir -p "$CACHE_ROOT"
 
-LOCK_DIR="${CACHE_ROOT}/.lock"
-acquire_lock "$LOCK_DIR"
-cleanup_lock() {
-	rmdir "$LOCK_DIR" 2>/dev/null || true
-}
-trap cleanup_lock EXIT INT TERM
+# The shell keeps the locked descriptor open through publication. Never
+# unlink the file: a waiter could still be holding its inode.
+exec 9>>"$CACHE_ROOT/.install.lock"
+if command -v flock >/dev/null 2>&1; then
+	flock -w 30 9 || soft_fail "cannot acquire cache lock"
+else
+	need_cmd perl
+	perl -e 'alarm 30; flock(STDIN, 2) or die $!' <&9 || soft_fail "cannot acquire cache lock"
+fi
 
 # Another waiter may have finished while we waited for the lock.
 if [ -f "$CACHE_LIB/$MARKER_STATIC" ] || [ -f "$CACHE_LIB/$MARKER_SHARED" ]; then
@@ -313,19 +306,20 @@ if [ "$got" != "$expect" ]; then
 	hard_fail "SHA256 mismatch for $TARBALL"
 fi
 
-STAGE="${CACHE_ROOT}/stage.$$"
+STAGE="${CACHE_ROOT}/.incoming"
 rm -rf "$STAGE"
-mkdir -p "$STAGE"
+mkdir "$STAGE"
+trap 'rm -rf "$STAGE"' EXIT
 
 validate_tarball_members "$TARBALL_PATH" "$EXTRACT_PREFIX"
 
 # Same environment the listing was validated under: `TAR_OPTIONS` could
 # otherwise add flags to an extract nothing checked.
-if ! LC_ALL=C TAR_OPTIONS= tar -xzf "$TARBALL_PATH" -C "$STAGE" --no-same-owner "$EXTRACT_PREFIX"; then
+if ! LC_ALL=C TAR_OPTIONS='' tar -xzf "$TARBALL_PATH" -C "$STAGE" --no-same-owner "$EXTRACT_PREFIX"; then
 	rm -rf "$STAGE"
 	hard_fail "tar extract failed"
 fi
-if [ ! -d "$STAGE/$EXTRACT_PREFIX" ]; then
+if [ ! -f "$STAGE/$EXTRACT_PREFIX/$MARKER_STATIC" ] && [ ! -f "$STAGE/$EXTRACT_PREFIX/$MARKER_SHARED" ]; then
 	rm -rf "$STAGE"
 	hard_fail "tarball missing ${EXTRACT_PREFIX}/"
 fi

@@ -459,16 +459,16 @@
       [(exn:fail:glowcap-hard? e) (raise e)]
       [(env-truthy? "GLOWCAP_STRICT") (raise e)]
       [else (void)]))
-  (define (under-lock!)
+  (define (under-lock! stage)
     (define marker (build-path cache-lib (ocapn-shared-marker contract)))
     (unless (file-exists? marker)
-      (define tarball-path (build-path cache-root tarball))
+      (define tarball-path (build-path stage tarball))
       (eprintf "glowcap: downloading ~a\n" url)
       (unless (curl-download curl url tarball-path ua max-bytes)
         (when (file-exists? tarball-path) (delete-file tarball-path))
         (soft-fail! (format "download failed: ~a" url)))
       (when (file-exists? tarball-path)
-        (define sums-path (build-path cache-root "SHA256SUMS"))
+        (define sums-path (build-path stage "SHA256SUMS"))
         (define sums-url (format "~a/~a/SHA256SUMS" base tag))
         (unless (curl-download curl sums-url sums-path ua max-sums)
           (when (file-exists? tarball-path) (delete-file tarball-path))
@@ -488,10 +488,6 @@
              (when (file-exists? tarball-path) (delete-file tarball-path))
              (hard-fail! (format "SHA256 mismatch for ~a" tarball))]
             [else
-             (define stage (build-path cache-root (format "stage.~a" (current-seconds))))
-             (when (directory-exists? stage)
-               (delete-directory/files stage #:must-exist? #f))
-             (make-directory* stage)
              (define untar-ok
                (safe-extract-prefix! tar tarball-path stage extract-prefix))
              (define extracted (build-path stage extract-prefix))
@@ -499,14 +495,12 @@
                [(not untar-ok)
                 ;; tar list soft-failed inside safe-extract-prefix!
                 (void)]
-               [(not (directory-exists? extracted))
-                (hard-fail! (format "tarball missing ~a/" extract-prefix))]
+               [(not (file-exists? (build-path extracted (ocapn-shared-marker contract))))
+                (hard-fail! (format "tarball missing shared library in ~a/" extract-prefix))]
                [else
                 (when (directory-exists? cache-lib)
                   (delete-directory/files cache-lib #:must-exist? #f))
-                (rename-file-or-directory extracted cache-lib)
-                (when (directory-exists? stage)
-                  (delete-directory/files stage #:must-exist? #f))])])))))
+                (rename-file-or-directory extracted cache-lib)])])))))
   (unless curl
     (soft-fail! "curl not on PATH; cannot download C ABI archives"))
   (unless tar
@@ -514,15 +508,21 @@
   (when (and curl tar cache-root (require-https? base))
     (with-handlers ([exn:fail? swallow-or-raise])
       (make-directory* cache-root)
-      (define lock-dir (build-path cache-root ".lock"))
-      (let lock-loop ([n 0])
-        (cond
-          [(with-handlers ([exn:fail? (λ (_) #f)])
-             (make-directory lock-dir) #t)
-           (dynamic-wind void under-lock! (lambda () (delete-directory lock-dir)))]
-          [(>= n 300)
-           (soft-fail! (format "timed out waiting for cache lock at ~a" lock-dir))]
-          [else (sleep 0.1) (lock-loop (add1 n))])))))
+      (define incoming (build-path cache-root ".incoming"))
+      (call-with-output-file* (build-path cache-root ".install.lock")
+        #:exists 'append
+        (lambda (lock)
+          (let lock-loop ([n 0])
+            (cond
+              [(port-try-file-lock? lock 'exclusive)
+               (dynamic-wind
+                (lambda ()
+                  (delete-directory/files incoming #:must-exist? #f)
+                  (make-directory incoming))
+                (lambda () (under-lock! (make-temporary-directory "racket-~a" #:base-dir incoming)))
+                (lambda () (delete-directory/files incoming #:must-exist? #f)))]
+              [(>= n 300) (soft-fail! "timed out waiting for cache lock")]
+              [else (sleep 0.1) (lock-loop (add1 n))])))))))
 
 (define (zig-out-lib)
   ;; In-tree checkout: discoverable glowcap checkout → zig-out/lib.

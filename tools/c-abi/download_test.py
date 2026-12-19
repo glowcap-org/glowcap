@@ -11,9 +11,11 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -70,6 +72,113 @@ class DownloadPolicy(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn(temporary, result.stdout)
             self.assertEqual(list(scratch.iterdir()), [])
+
+    def test_killed_writer_yields_one_verified_installation_to_two_bindings(self):
+        marker = "libglowcap_ocapn.dylib" if sys.platform == "darwin" else "libglowcap_ocapn.so"
+        payload = b"complete library"
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+            member = tarfile.TarInfo(f"lib/{marker}")
+            member.size = len(payload)
+            archive.addfile(member, io.BytesIO(payload))
+        content = stream.getvalue()
+        requests = []
+        verifying = threading.Event()
+        release = threading.Event()
+
+        class Mirror(BaseHTTPRequestHandler):
+            def do_GET(self):
+                name = self.path.split("/")[-1]
+                requests.append(name)
+                if len(requests) == 2:
+                    verifying.set()
+                    release.wait(15)
+                    return
+                self.send_response(200)
+                self.end_headers()
+                if name == "SHA256SUMS":
+                    self.wfile.write(f"{hashlib.sha256(content).hexdigest()}  {requests[0]}\n".encode())
+                else:
+                    self.wfile.write(content)
+
+            def log_message(self, *_):
+                pass
+
+        # Signal only after the real kernel lock refused a waiter. Starting
+        # a subprocess alone would leave a race with killing the writer.
+        python = """
+import fcntl, pathlib, runpy
+lock = fcntl.flock
+def acquire(file, flags):
+    try:
+        return lock(file, flags)
+    except BlockingIOError:
+        pathlib.Path(file.name).with_name("python-waiting").touch()
+        raise
+fcntl.flock = acquire
+loader = runpy.run_path("bindings/python/glowcap/_lib_resolve.py")
+print(loader["_lib_path"]("glowcap_ocapn"))
+"""
+        deno = """
+import { libPath } from "./bindings/ts/runtime/internal/ffi/load.ts";
+const acquire = Deno.FsFile.prototype.tryLockSync;
+Deno.FsFile.prototype.tryLockSync = function(exclusive) {
+    const ok = acquire.call(this, exclusive);
+    if (!ok) Deno.writeTextFileSync(Deno.env.get("GLOWCAP_CACHE_DIR") + "/deno-waiting", "");
+    return ok;
+};
+console.log(libPath("glowcap_ocapn"));
+"""
+        with tempfile.TemporaryDirectory() as temporary, ThreadingHTTPServer(("127.0.0.1", 0), Mirror) as server:
+            cache = Path(temporary)
+            env = dict(
+                os.environ,
+                GLOWCAP_CACHE_DIR=temporary,
+                GLOWCAP_DOWNLOAD="1",
+                GLOWCAP_STRICT="1",
+                GLOWCAP_ALLOW_INSECURE="1",
+                GLOWCAP_RELEASE_BASE_URL=f"http://127.0.0.1:{server.server_port}",
+                NO_PROXY="127.0.0.1",
+                no_proxy="127.0.0.1",
+            )
+            env.pop("GLOWCAP_LIB_DIR", None)
+            readers = []
+            thread = threading.Thread(target=server.serve_forever, args=(0.02,))
+            thread.start()
+            try:
+                with subprocess.Popen([sys.executable, "-c", python], cwd=ROOT, env=env) as writer:
+                    try:
+                        self.assertTrue(verifying.wait(8), requests)
+                        root = next(cache.glob("*/*/.install.lock")).parent
+                        for command in ([sys.executable, "-c", python], ["deno", "eval", deno]):
+                            readers.append(
+                                subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
+                            )
+                        deadline = time.monotonic() + 8
+                        for signal in (root / "python-waiting", cache / "deno-waiting"):
+                            while not signal.exists():
+                                self.assertTrue(all(p.poll() is None for p in readers), signal)
+                                self.assertLess(time.monotonic(), deadline, signal)
+                                time.sleep(0.02)
+                        self.assertEqual(len(requests), 2)
+                        self.assertFalse((root / "lib").exists())
+                    finally:
+                        writer.kill()
+                        writer.wait(timeout=3)
+                        release.set()
+                for reader in readers:
+                    output, _ = reader.communicate(timeout=8)
+                    self.assertEqual(reader.returncode, 0)
+                    self.assertEqual(Path(output.strip()), root / "lib" / marker)
+                self.assertEqual(requests, [requests[0], "SHA256SUMS"] * 2)
+                self.assertEqual((root / "lib" / marker).read_bytes(), payload)
+                self.assertFalse((root / ".incoming").exists())
+            finally:
+                for reader in readers:
+                    reader.kill()
+                    reader.communicate(timeout=3)
+                server.shutdown()
+                thread.join(timeout=2)
 
     def test_curl_configuration_cannot_change_release_requests(self):
         payload = b"checked release library\n"
