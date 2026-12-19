@@ -66,7 +66,7 @@ pub const Backend = struct {
     /// Completions that need no further readiness, drained before blocking.
     ready: completion.ReadyQueue = .{},
     /// Adopted-answer outcomes waiting for a submitAccept owner.
-    accept_stash: std.ArrayList(signaling.AcceptOutcome) = .empty,
+    accept_stash: std.Deque(signaling.AcceptOutcome) = .empty,
     accept_ud: ?u64 = null,
     /// Synthetic descriptors minted monotonically by this backend.
     conns: std.AutoHashMap(Fd, connections.Entry),
@@ -121,9 +121,8 @@ pub const Backend = struct {
         var signal_work = std.ArrayList(signaling.SignalIn).empty;
         errdefer signal_work.deinit(allocator);
         try signal_work.ensureTotalCapacity(allocator, signaling.max_signal_in);
-        var accept_stash = std.ArrayList(signaling.AcceptOutcome).empty;
+        var accept_stash = try std.Deque(signaling.AcceptOutcome).initCapacity(allocator, signaling.max_accept_stash);
         errdefer accept_stash.deinit(allocator);
-        try accept_stash.ensureTotalCapacity(allocator, signaling.max_accept_stash);
         var signal_payloads = try signaling.SignalPayloadPool.init(allocator);
         errdefer signal_payloads.deinit(allocator);
         var park_fds = std.ArrayList(std.posix.pollfd).empty;
@@ -176,11 +175,8 @@ pub const Backend = struct {
             peer.deinit();
         }
         self.conns.deinit();
+        LifecycleOps.discardAccepts(self);
         self.by_id.deinit();
-        for (self.accept_stash.items) |*outcome| switch (outcome.*) {
-            .connected => |*held| held.peer.deinit(),
-            .failed => {},
-        };
         self.accept_stash.deinit(self.allocator);
         for (self.signal_in.items) |queued| SignalingOps.freeQueued(self, queued);
         self.signal_in.deinit(self.allocator);

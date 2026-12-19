@@ -140,7 +140,7 @@ fn Tests(comptime Backend: type) type {
             const row: *Resident.Listener = @ptrCast(@alignCast(listener));
             for (0..3) |_| _ = try park(server.resident(), 20);
             try std.testing.expect(!try server_events.take(route, er.ev_accept));
-            try std.testing.expectEqual(bound, row.accepted.items.len);
+            try std.testing.expectEqual(bound, row.accepted.len);
             try std.testing.expect(!row.accept_armed);
 
             // One claim makes room and the next arrival is accepted.
@@ -149,9 +149,9 @@ fn Tests(comptime Backend: type) type {
                 .arrival_failed, .failed => |failure| return failure.chain.cause,
             }
             // A readiness backend may accept the next arrival inside finish_accept.
-            try std.testing.expect(row.accept_armed or row.accepted.items.len == bound);
+            try std.testing.expect(row.accept_armed or row.accepted.len == bound);
             try server_events.await(route, er.ev_accept);
-            try std.testing.expectEqual(bound, row.accepted.items.len);
+            try std.testing.expectEqual(bound, row.accepted.len);
         }
     };
 }

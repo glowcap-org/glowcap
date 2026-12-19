@@ -209,10 +209,10 @@ pub fn Harness(comptime Backend: type) type {
         /// One real client dials `locator` and the kernel's accept completes
         /// for it, leaving one more descriptor in `row.accepted`.
         pub fn arrival(server: *Resident, client: *Resident, row: *Resident.Listener, locator: model.PeerLocator, request: usize) !void {
-            const before = row.accepted.items.len;
+            const before = row.accepted.len;
             try std.testing.expect(client.resident().vtable.dial.?.start_connect(client, request, locator, .{}, .application) == .admitted);
             const deadline = net.clock.nowMonotonicMs() + wait_budget_ms;
-            while (row.accepted.items.len == before) {
+            while (row.accepted.len == before) {
                 if (net.clock.nowMonotonicMs() >= deadline) return error.ArrivalNeverCompleted;
                 client.resident().beforeWait(.park);
                 server.resident().beforeWait(.park);

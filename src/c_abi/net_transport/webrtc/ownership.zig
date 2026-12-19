@@ -41,7 +41,7 @@ pub const Exchange = struct {
 pub const Listener = struct {
     route_id: u64,
     designator: [crypto.PeerKey.designator_len]u8,
-    ready: std.ArrayList(*PeerPayload),
+    ready: std.Deque(*PeerPayload),
 };
 
 pub const PeerPayload = struct {

@@ -152,7 +152,7 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
             const self = of(ctx);
             defer self.pump();
             const listener: *Listener = @ptrCast(@alignCast(listener_ctx));
-            if (listener.accepted.items.len == 0) {
+            const fd = listener.accepted.popFront() orelse {
                 // Arrivals accepted before the refusal are claimed first;
                 // the refusal follows them once, and the runtime decides.
                 const failure = listener.accept_failure orelse return .{ .connection = null };
@@ -164,8 +164,7 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
                         break :blk .{ .arrival_failed = .fromChain(if (chain.cause == error.OutOfMemory) error.OutOfMemory else error.ConnectionLost, chain) };
                     },
                 };
-            }
-            const fd = listener.accepted.orderedRemove(0);
+            };
             // A listener that stopped at the unclaimed bound accepts again
             // once a claim makes room.
             if (!listener.accept_armed and listener.accept_failure == null and listener.setup == .ready)
@@ -181,7 +180,7 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
             const self = of(ctx);
             const listener: *Listener = @ptrCast(@alignCast(listener_ctx));
             defer self.pump();
-            for (listener.accepted.items) |fd| self.backend.closeFd(fd);
+            while (listener.accepted.popFront()) |fd| self.backend.closeFd(fd);
             listener.accepted.deinit(self.allocator);
             // The armed accept's seat returns. Its late completion finds no
             // listener and takes none.

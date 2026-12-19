@@ -140,7 +140,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
         /// after sidecar bytes or an event have been consumed.
         /// Accepted connections waiting for a `submitAccept` to claim them, edge-
         /// triggered accept can queue several before the loop re-arms.
-        accept_stash: std.ArrayList(*CConn) = .empty,
+        accept_stash: std.Deque(*CConn) = .empty,
         accept_ud: ?u64 = null,
         /// Synthetic fd to sidecar connection. Fd 0 is the listen sentinel.
         conns: std.AutoHashMap(Fd, ConnEntry),
@@ -189,10 +189,9 @@ pub fn CompletionBackend(comptime Platform: type) type {
             errdefer wake_channel.deinit();
             var buffer_pool = try BufferPool.init(allocator, read_buffers, read_buffer_bytes);
             errdefer buffer_pool.deinit();
-            var accept_stash: std.ArrayList(*CConn) = .empty;
-            try accept_stash.ensureTotalCapacity(allocator, max_accept_stash);
+            var accept_stash = try std.Deque(*CConn).initCapacity(allocator, max_accept_stash);
             errdefer accept_stash.deinit(allocator);
-            std.debug.assert(accept_stash.capacity * @sizeOf(*CConn) >= accept_stash_bytes);
+            std.debug.assert(accept_stash.buffer.len * @sizeOf(*CConn) == accept_stash_bytes);
             const readiness_source = sidecar.glowcap_iroh_sidecar_endpoint_readiness_fd(resident.endpoint);
             if (readiness_source < 0) return error.ListenFailed;
 
@@ -223,7 +222,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             }
             self.conns.deinit();
             self.by_id.deinit();
-            for (self.accept_stash.items) |cconn| sidecar.glowcap_iroh_sidecar_conn_free(cconn);
+            while (self.accept_stash.popFront()) |cconn| sidecar.glowcap_iroh_sidecar_conn_free(cconn);
             self.accept_stash.deinit(self.allocator);
             self.platform.deinit();
             self.wake_channel.deinit();
@@ -371,8 +370,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
         fn takeAccept(self: *Self) void {
             if (!self.accept_enabled) return;
             const ud = self.accept_ud orelse return;
-            if (self.accept_stash.items.len == 0) return;
-            const cconn = self.accept_stash.orderedRemove(0);
+            const cconn = self.accept_stash.popFront() orelse return;
             const fd = self.allocFd(cconn) catch |err| {
                 sidecar.glowcap_iroh_sidecar_conn_free(cconn);
                 self.ready.appendReserved(.{ .user_data = ud, .result = -1, .failure = err, .failure_origin = .retired_arrival });
@@ -389,7 +387,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
                     sidecar.glowcap_iroh_sidecar_conn_free(cconn);
                     continue;
                 }
-                if (self.accept_stash.items.len >= max_accept_stash) {
+                if (self.accept_stash.len >= max_accept_stash) {
                     // Overload policy: the Zig-side stash is the admission boundary
                     // for accepted loop connections. Drop excess accepts and keep
                     // the backend live; sidecar producer queues are bounded too.
@@ -400,7 +398,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
                     sidecar.glowcap_iroh_sidecar_conn_free(cconn);
                     continue;
                 }
-                self.accept_stash.appendAssumeCapacity(cconn);
+                self.accept_stash.pushBackAssumeCapacity(cconn);
             }
         }
 
@@ -464,8 +462,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
                     self.ready.appendReserved(.{ .user_data = ud, .result = -1 });
                     self.accept_ud = null;
                 }
-                for (self.accept_stash.items) |cconn| sidecar.glowcap_iroh_sidecar_conn_free(cconn);
-                self.accept_stash.clearRetainingCapacity();
+                while (self.accept_stash.popFront()) |cconn| sidecar.glowcap_iroh_sidecar_conn_free(cconn);
                 self.stashAccepts();
                 self.ready.appendReserved(.{ .user_data = user_data, .result = 0 });
                 return;

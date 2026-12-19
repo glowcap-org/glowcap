@@ -172,7 +172,7 @@ pub fn routeEvent(payload: *NetlayerPayload, peer: *PeerPayload, events: u32) ?c
             .dial => .{ .subject = exchange.id, .events = c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CONNECT },
             .accept => blk: {
                 const listener = if (payload.listener) |*listener| listener else unreachable;
-                listener.ready.appendAssumeCapacity(peer);
+                listener.ready.pushBackAssumeCapacity(peer);
                 break :blk .{ .subject = listener.route_id, .events = c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_ACCEPT };
             },
         };

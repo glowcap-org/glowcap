@@ -289,16 +289,13 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             if (self.accept_ud != null) return error.AlreadyAccepting;
             try self.ready.ensureUnusedCapacity(self.allocator, 1);
             self.accept_ud = user_data;
-            takeAccept(
-                self,
-            );
+            takeAccept(self);
         }
 
         /// Requires one unused ready-queue seat when an accept is stashed.
         pub fn takeAccept(self: *Self) void {
             const ud = self.accept_ud orelse return;
-            if (self.accept_stash.items.len == 0) return;
-            const outcome = self.accept_stash.orderedRemove(0);
+            const outcome = self.accept_stash.popFront() orelse return;
             switch (outcome) {
                 .connected => |held| {
                     self.conns.put(held.fd, .{ .peer = held.peer, .pending = .{} }) catch |err| {
@@ -352,8 +349,8 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
                 self.accept_ud = null;
                 return;
             }
-            if (self.accept_stash.items.len >= max_accept_stash) return error.AcceptBacklogFull;
-            self.accept_stash.appendAssumeCapacity(.{ .failed = cause });
+            if (self.accept_stash.len >= max_accept_stash) return error.AcceptBacklogFull;
+            self.accept_stash.pushBackAssumeCapacity(.{ .failed = cause });
         }
 
         /// Remove and close an answerer whose bring-up failed, then preserve that
@@ -370,16 +367,14 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         /// on it. Future submissions observe the same originating cause.
         pub fn openAdopted(self: *Self, fd: Fd) !void {
             const kv = self.adopting.fetchRemove(fd) orelse return;
-            if (self.accept_stash.items.len >= max_accept_stash) {
+            if (self.accept_stash.len >= max_accept_stash) {
                 var peer = kv.value.peer;
                 std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
                 peer.deinit();
                 return error.AcceptBacklogFull;
             }
-            self.accept_stash.appendAssumeCapacity(.{ .connected = .{ .fd = fd, .peer = kv.value.peer } });
-            takeAccept(
-                self,
-            );
+            self.accept_stash.pushBackAssumeCapacity(.{ .connected = .{ .fd = fd, .peer = kv.value.peer } });
+            takeAccept(self);
         }
 
         /// Apply the thread-safe queue on the loop thread: register adopted

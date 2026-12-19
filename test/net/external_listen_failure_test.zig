@@ -501,7 +501,7 @@ test "an established external listener at the unclaimed bound owes its re-arm wh
     // Real accepted handles, one per nudge, until the listener waits for a claim.
     for (0..bound) |i| {
         _ = try script.wake.nudge();
-        while (row.accepted.items.len == i) {
+        while (row.accepted.len == i) {
             if (net.clock.nowMonotonicMs() >= deadline) return error.ArrivalNeverCompleted;
             try parkOnce(&resident);
         }
@@ -537,7 +537,7 @@ test "an established external listener at the unclaimed bound owes its re-arm wh
     try std.testing.expectEqual(@as(usize, 0), resident.accept_seats);
     try std.testing.expectEqual(@as(usize, 1), resident.rearm_owed_count);
     try std.testing.expectEqual(@as(?anyerror, null), resident.failure);
-    try std.testing.expectEqual(bound - 1, row.accepted.items.len);
+    try std.testing.expectEqual(bound - 1, row.accepted.len);
     try std.testing.expect(resident.backend.ready.reserved >= reserved);
     try std.testing.expectEqual(@as(usize, 0), script.dial_cancels);
     const retry = resident.resident().memoryRetry().?;
@@ -585,7 +585,7 @@ fn expectPersistentRefusal(refusal: anyerror) !void {
 
     // An arrival answered with a handle re-arms and takes its seat again.
     _ = try script.wake.nudge();
-    while (row.accepted.items.len == 0) {
+    while (row.accepted.len == 0) {
         if (net.clock.nowMonotonicMs() >= deadline) return error.ArrivalNeverCompleted;
         try parkOnce(&resident);
     }
