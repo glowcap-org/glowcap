@@ -85,6 +85,7 @@ INPUTS = (
     "apps/rooms/rust/product/src/bin/rooms-bot/engine/lanes.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/engine/reopen.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/engine/shown_threads.rs",
+    "apps/rooms/rust/product/src/bin/rooms-bot/engine/shown_threads/",
     "apps/rooms/rust/product/src/bin/rooms-bot/engine/think/invocation.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/engine/think/invocation/",
     "apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/",

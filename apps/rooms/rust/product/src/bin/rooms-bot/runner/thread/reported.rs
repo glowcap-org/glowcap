@@ -81,7 +81,7 @@ pub enum Unset {
 	Refused(String),
 	/// The process ended, or its session was closing, before the request
 	/// could be sent to it.
-	Ended,
+	Unsent(Set),
 	/// The request was queued and its owner ended without settling it.
 	Unanswered,
 }
@@ -228,10 +228,10 @@ impl Watch {
 	pub async fn set(&self, set: Set) -> Result<(), Unset> {
 		let (settled, answer) = oneshot::channel();
 		let Some(commands) = self.commands.upgrade() else {
-			return Err(Unset::Ended);
+			return Err(Unset::Unsent(set));
 		};
-		if commands.send(Command::Set { set, settled }).is_err() {
-			return Err(Unset::Ended);
+		if let Err(mpsc::error::SendError(Command::Set { set, .. })) = commands.send(Command::Set { set, settled }) {
+			return Err(Unset::Unsent(set));
 		}
 		drop(commands);
 		answer.await.unwrap_or(Err(Unset::Unanswered))
@@ -318,6 +318,6 @@ mod tests {
 		assert_eq!(result, Err(Unset::Unanswered));
 
 		drop(incoming);
-		assert_eq!(watch.set(set()).await, Err(Unset::Ended));
+		assert_eq!(watch.set(set()).await, Err(Unset::Unsent(set())));
 	}
 }

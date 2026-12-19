@@ -195,7 +195,7 @@ pub(in crate::bot::engine) fn queued<R: Rooms>(
 		.held
 		.borrow()
 		.iter()
-		.find(|one| one.stem == stem && one.origin == *origin)
+		.find(|one| one.route.stem == stem && one.route.origin == *origin)
 		.map(|one| one.handle);
 	if let Some(shown) = shown {
 		let source = source(env, id);
@@ -241,7 +241,7 @@ pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 		let handle = feed.handle();
 		let listed = held
 			.iter()
-			.any(|one| one.stem == stem && one.turn_links.last == Some(handle))
+			.any(|one| one.route.stem == stem && one.turn_links.last == Some(handle))
 			|| shared
 				.active
 				.get(stem)
@@ -280,7 +280,7 @@ fn admit_view(held: &[super::One], shared: &mut Shared, stem: &str) -> bool {
 	if waiting_count(held, shared) < MAX_OPEN {
 		return true;
 	}
-	if shared.busy(stem) || held.iter().any(|one| one.stem == stem && one.turn_links.sending) {
+	if shared.busy(stem) || held.iter().any(|one| one.route.stem == stem && one.turn_links.sending) {
 		return false;
 	}
 	let displaced = shared
@@ -289,7 +289,9 @@ fn admit_view(held: &[super::One], shared: &mut Shared, stem: &str) -> bool {
 		.enumerate()
 		.rfind(|(at, view)| {
 			(shared.active.contains_key(&view.stem)
-				|| held.iter().any(|one| one.stem == view.stem && one.turn_links.sending))
+				|| held
+					.iter()
+					.any(|one| one.route.stem == view.stem && one.turn_links.sending))
 				&& shared.waiting.iter().take(*at).any(|earlier| earlier.stem == view.stem)
 		})
 		.map(|(at, _)| at);
@@ -324,7 +326,10 @@ fn enqueue(shown: &Shown, handle: Handle, (id, conversation, kind): Place<'_>, f
 /// follows each shown room, even while its earlier publication is in flight.
 pub(super) fn reseated(shown: &Shown, changed: &[ConversationId]) {
 	for one in shown.held.borrow_mut().iter_mut() {
-		if one.origin.kind == Kind::Room && one.publication.is_some() && changed.contains(&one.origin.conversation) {
+		if one.route.origin.kind == Kind::Room
+			&& one.publication.is_some()
+			&& changed.contains(&one.route.origin.conversation)
+		{
 			one.turn_links.reseat = true;
 		}
 	}
@@ -338,10 +343,10 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 	let mut shared = shown.shared.borrow_mut();
 	let mut ready: Vec<_> = held
 		.iter_mut()
-		.filter(|one| !one.turn_links.sending && !shared.active.contains_key(&one.stem))
+		.filter(|one| !one.turn_links.sending && !shared.active.contains_key(&one.route.stem))
 		.filter_map(|one| {
 			let job = if std::mem::take(&mut one.turn_links.reseat) {
-				Job::Reseat(one.handle, one.origin.conversation.clone())
+				Job::Reseat(one.handle, one.route.origin.conversation.clone())
 			} else {
 				let turn = one.turn_links.waiting.pop_front()?;
 				one.turn_links.publication = Rc::downgrade(&turn.publication);
@@ -363,18 +368,18 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 		let Some(at) = shared.waiting.iter().position(|view| {
 			view.turn.as_ref().is_none_or(|turn| matches!(turn.source.1, AgentNumber::Settled(_)))
 				&& !shared.active.contains_key(&view.stem)
-				&& !held.iter().any(|one| one.stem == view.stem && one.turn_links.sending)
+				&& !held.iter().any(|one| one.route.stem == view.stem && one.turn_links.sending)
 				// A view from the same saved workspace may own a different DM callback.
 				// Leave the new view pending until inspection retires the old one.
-				&& held.iter().find(|one| one.stem == view.stem).map_or_else(
+				&& held.iter().find(|one| one.route.stem == view.stem).map_or_else(
 					|| space.can_open(),
-					|one| one.origin == view.origin,
+					|one| one.route.origin == view.origin,
 				)
 		}) else {
 			break;
 		};
 		let Some(view) = shared.waiting.remove(at) else { break };
-		let archive = if let Some(at) = held.iter().position(|one| one.stem == view.stem) {
+		let archive = if let Some(at) = held.iter().position(|one| one.route.stem == view.stem) {
 			let one = held.remove(at);
 			held.push(one);
 			None
@@ -403,8 +408,8 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 		if shared.busy(&view.stem) {
 			continue;
 		}
-		if let Some(one) = held.iter_mut().find(|one| one.stem == view.stem) {
-			if one.origin == view.origin && one.advertised_link.is_none() && !one.turn_links.sending {
+		if let Some(one) = held.iter_mut().find(|one| one.route.stem == view.stem) {
+			if one.route.origin == view.origin && one.advertised_link.is_none() && !one.turn_links.sending {
 				one.turn_links.sending = true;
 				ready.push(Job::RetryDirect(one.handle));
 			}
@@ -457,7 +462,7 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 }
 
 pub(super) fn retirement_ready(one: &super::One, shared: &Shared) -> bool {
-	!one.turn_links.sending && shared.active.get(&one.stem).is_none_or(|job| !job.retired)
+	!one.turn_links.sending && shared.active.get(&one.route.stem).is_none_or(|job| !job.retired)
 }
 
 pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {

@@ -73,6 +73,22 @@ enum Command {
 	End,
 }
 
+/// Only a command still in our hands is safe to offer to a new process.
+/// Once dispatched, losing the provider's reply must never trigger a retry.
+fn refuse_unread(command: Command) {
+	if let Command::Set { set, settled } = command {
+		// tolerant: a caller that stopped waiting needs no answer.
+		let _ = settled.send(Err(Unset::Unsent(set)));
+	}
+}
+
+async fn close_commands(mut commands: mpsc::UnboundedReceiver<Command>) {
+	commands.close();
+	while let Some(command) = commands.recv().await {
+		refuse_unread(command);
+	}
+}
+
 /// A turn's hold on a live thread. Dropping it closes the process.
 pub struct Live {
 	commands: mpsc::UnboundedSender<Command>,
@@ -272,15 +288,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 							phase = closing(&mut *thread, &mut input);
 						}
 					}
-					// A closing session takes no more requests. A change asked
-					// of it goes to the process that starts the session again,
-					// and any other command is dropped, as the process's end
-					// drops it.
-					Some(Command::Set { settled, .. }) if matches!(phase, Phase::Closing { .. }) => {
-						// tolerant: a caller that stopped waiting needs no answer.
-						let _ = settled.send(Err(Unset::Ended));
-					}
-					Some(_) if matches!(phase, Phase::Closing { .. }) => {}
+					Some(command) if matches!(phase, Phase::Closing { .. }) => refuse_unread(command),
 					Some(Command::End) => break false,
 					Some(Command::Begin { prompt, separate_audience }) => {
 						let opens = matches!(phase, Phase::Between { .. })
@@ -404,6 +412,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 				},
 			}
 		};
+		close_commands(commands).await;
 		if exited
 			&& matches!(exit, Exit::Watching)
 			&& let Ok(Err(error)) = timeout(EXIT_GRACE, exited_group).await

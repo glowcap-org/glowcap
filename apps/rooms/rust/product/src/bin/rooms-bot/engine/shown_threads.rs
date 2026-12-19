@@ -20,21 +20,16 @@
 //! the next. A report the kind refuses, such as a list past its bounds,
 //! leaves that part as the object holds it. A call the session fails stops
 //! showing the thread, and the thread goes on unshown.
-use super::{
-	Env,
-	deliver::within,
-	feed::HOSTING_DEADLINE,
-	reopen::{park, reopen},
-};
+use super::{Env, deliver::within, feed::HOSTING_DEADLINE};
 use crate::bot::{
 	ledger::MAX_OPEN,
 	record::OPERATE,
-	rooms::{Called, ConversationId, Handle, Kind, LineLink, Rooms, Scope},
-	runner::thread::{Reported, Threads, Unset, Watch, vacated},
+	rooms::{ConversationId, Handle, Kind, LineLink, Rooms, Scope},
+	runner::thread::{Reported, Watch},
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::{
-	agents::thread::{self, Change, Set, Status, Thread},
+	agents::thread::{self, Change, Status, Thread},
 	live::{Control, Held, Linked, Live, transcript},
 	room::line_ref::LineRef,
 	word::Word,
@@ -44,35 +39,19 @@ mod direct;
 mod publication;
 mod reports;
 mod routes;
-mod setup;
+mod settings;
+pub use settings::Asked;
 pub(super) mod turn_link;
 use direct::{publish_direct, withdraw_direct};
 pub(super) use publication::publish;
 use reports::Following;
-use tokio::{
-	sync::{Notify, watch},
-	time::timeout,
-};
+use tokio::sync::{Notify, watch};
 use turn_link::Disposition;
 
 /// The number the thread's one control goes by.
 const SET: Held = Held(1);
 /// The number the thread's first turn goes by. Each later turn takes the next.
 const FIRST_TURN: Held = Held(2);
-/// Refuses a setting the agent does not offer, or a value the setting does
-/// not take.
-const NOT_OFFERED: &str = "The agent does not offer that setting.";
-/// Refuses a change to a session the bot could not start again.
-const NOT_RESUMED: &str = "The agent could not start again. Send it a message.";
-const VIEW_RETIRED: &str = "This agent session view closed. Open the current session and try again.";
-/// Refuses a change the agent's session cannot take now: it is not open,
-/// or it still waits on earlier changes.
-const NOT_NOW: &str = "The agent cannot take a change now. Try again.";
-/// Refuses a change the agent refused.
-const REFUSED: &str = "The agent refused the change.";
-/// A change without an answer may have taken effect.
-const UNANSWERED: &str = "The agent did not confirm whether the setting changed.";
-
 /// A standing view belongs to its conversation and, in a DM, its exact callback.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Origin {
@@ -88,23 +67,25 @@ impl Origin {
 	}
 }
 
+/// Only a view and settings requests admitted on that view hold its route.
+/// Reopening the same conversation creates a distinct allocation.
+struct Route {
+	origin: Origin,
+	stem: String,
+}
+
 /// One thread shown as an object.
 struct One {
 	handle: Handle,
-	/// The conversation's record stem, which names its session however many
-	/// processes it runs in.
-	stem: String,
+	route: Rc<Route>,
 	/// The object's state through the last confirmed host change.
 	thread: Thread,
 	watch: Watch,
 	publication: Option<publication::Watch>,
 	direct_watch: Option<LineLink>,
-	/// Each pending setting holds this view until completion or cancellation.
-	settings: Rc<()>,
 	retry_after: Option<tokio::time::Instant>,
 	/// The public watch once its exact route has accepted the publication.
 	advertised_link: Option<LineLink>,
-	origin: Origin,
 	admitted: u64,
 	reporting: reports::Reporting,
 	/// The number the next turn goes by, or none once every number is taken.
@@ -129,40 +110,6 @@ pub struct Shown {
 }
 
 impl Shown {
-	fn require_view(&self, handle: Handle) -> Result<(), &'static str> {
-		if self.held.borrow().iter().any(|one| one.handle == handle) {
-			Ok(())
-		} else {
-			Err(VIEW_RETIRED)
-		}
-	}
-
-	/// The change a reader's call asks of the thread whose object it names,
-	/// or nothing when it names none. `refusal` refuses a call the thread's
-	/// control does not take.
-	pub fn take(&self, called: &Called, refusal: &'static str) -> Option<Result<Asked, &'static str>> {
-		let held = self.held.borrow();
-		let one = held.iter().find(|one| one.handle == called.handle)?;
-		let call = &called.call;
-		if call.control != SET {
-			return Some(Err(refusal));
-		}
-		if call.verb.as_str() != thread::SET {
-			return Some(Err(refusal));
-		}
-		let set = match setup::Request::read(one, &call.body) {
-			Ok(set) => set,
-			Err(()) => return Some(Err(NOT_OFFERED)),
-		};
-		Some(Ok(Asked {
-			settings: Rc::clone(&one.settings),
-			handle: one.handle,
-			watch: one.watch.clone(),
-			set,
-			parked: (one.origin.clone(), one.stem.clone()),
-		}))
-	}
-
 	/// The current view's setting control and whether its standing watch names it.
 	pub fn setting(
 		&self,
@@ -173,8 +120,9 @@ impl Shown {
 		let held = self.held.borrow();
 		held.iter()
 			.find(|one| {
-				&one.origin.conversation == conversation
+				&one.route.origin.conversation == conversation
 					&& one
+						.route
 						.origin
 						.direct_scope
 						.as_ref()
@@ -190,7 +138,9 @@ impl Shown {
 	/// offers the command `name`, as it last reported.
 	pub fn offers(&self, stem: &str, origin: &Origin, name: &str) -> bool {
 		self.held.borrow().iter().any(|one| {
-			one.stem == stem && one.origin == *origin && one.watch.reported.borrow().offers(&one.thread, name)
+			one.route.stem == stem
+				&& one.route.origin == *origin
+				&& one.watch.reported.borrow().offers(&one.thread, name)
 		})
 	}
 
@@ -199,7 +149,7 @@ impl Shown {
 	pub fn forget(&self, stem: &str) {
 		self.shared.borrow_mut().forget(stem);
 		let mut held = self.held.borrow_mut();
-		if let Some(at) = held.iter().position(|one| one.stem == stem) {
+		if let Some(at) = held.iter().position(|one| one.route.stem == stem) {
 			self.retire(held.remove(at), Disposition::CloseAndWithdraw);
 		}
 	}
@@ -230,143 +180,6 @@ impl Shown {
 	}
 }
 
-/// What a reader asked of a thread: a setting change, which settles when the
-/// thread's agent answers. A change to a session whose process closed starts
-/// the process again from `parked`, the session's origin and record stem.
-pub struct Asked {
-	settings: Rc<()>,
-	handle: Handle,
-	watch: Watch,
-	set: setup::Request,
-	parked: (Origin, String),
-}
-
-impl Asked {
-	pub fn prepares(&self) -> bool {
-		matches!(self.set, setup::Request::Prepare { .. })
-	}
-
-	/// Ask the agent, and wait for its answer within the bound every hosting
-	/// call has.
-	pub async fn settle<R: Rooms>(self, env: &Env<'_, R>) -> Result<(), &'static str> {
-		let Self {
-			handle,
-			watch,
-			set,
-			settings: _reservation,
-			parked: (origin, stem),
-		} = self;
-		let setup::Request::Change(set) = set else {
-			return setup::start(env, handle, &origin, &stem).await;
-		};
-		// All views of a shared agent follow the same live watch. Send the
-		// change there even during work, and serialize only opening a worker.
-		if let Some(scope) = &origin.direct_scope {
-			within(HOSTING_DEADLINE, env.rooms.scoped_base(scope))
-				.await
-				.map_err(|_| NOT_NOW)?
-				.ok_or(VIEW_RETIRED)?;
-		}
-		if env.config.shared_session() || origin.direct_scope.is_some() {
-			env.shown_threads.require_view(handle)?;
-		}
-		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
-			// A request the old process may have taken must never be sent again.
-			Ok(Err(Unset::Ended)) => change_parked(env, set, (handle, &origin, &stem)).await,
-			answered => answer(env, answered),
-		}
-	}
-}
-
-/// What a reader hears of an agent's answer to a change.
-fn answer<R: Rooms>(
-	env: &Env<'_, R>,
-	answered: Result<Result<(), Unset>, tokio::time::error::Elapsed>,
-) -> Result<(), &'static str> {
-	match answered {
-		Ok(Ok(())) => Ok(()),
-		Ok(Err(Unset::NotNow)) => Err(NOT_NOW),
-		Ok(Err(Unset::Ended)) => Err(NOT_RESUMED),
-		Ok(Err(Unset::Refused(why))) => {
-			env.store.log(&format!("the agent refused a setting change: {why}"));
-			Err(REFUSED)
-		}
-		Ok(Err(Unset::Unanswered)) | Err(_) => Err(UNANSWERED),
-	}
-}
-
-/// Change a setting of a session whose process closed: start the process
-/// again on the stored session, make the change there, and park the process
-/// for the conversation's next turn.
-async fn change_parked<R: Rooms>(
-	env: &Env<'_, R>,
-	set: Set,
-	(handle, origin, stem): (Handle, &Origin, &str),
-) -> Result<(), &'static str> {
-	let wait = crate::bot::fault::reopen_wait();
-	let shared = env.config.shared_session();
-	let _agent = if shared {
-		let lease = timeout(wait, env.shared_agent.lock()).await.map_err(|_| UNANSWERED)?;
-		env.shown_threads.require_view(handle)?;
-		Some(lease)
-	} else {
-		None
-	};
-	let agent_stem = if shared {
-		crate::bot::harness_sessions::SHARED_STEM
-	} else {
-		stem
-	};
-	loop {
-		if timeout(wait, vacated(&env.threads, agent_stem, origin.worker_scope(shared)))
-			.await
-			.is_err()
-		{
-			return Err(UNANSWERED);
-		}
-		if shared || origin.direct_scope.is_some() {
-			env.shown_threads.require_view(handle)?;
-		}
-		// A thread parked meanwhile takes the change itself.
-		let watch = env.threads.borrow().watch(agent_stem);
-		let Some(watch) = watch else {
-			break;
-		};
-		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
-			// The parked thread is closing on its idle bound, and it reads
-			// parked until its task ends. Let go of it, so the stem reads
-			// closing, and wait for it to end before starting it again.
-			Ok(Err(Unset::Ended)) => {
-				env.threads.borrow_mut().let_go_parked(agent_stem);
-			}
-			answered => return answer(env, answered),
-		}
-	}
-	let _opening = Threads::opening(&env.threads, agent_stem);
-	let started = timeout(wait, reopen(env, origin, stem))
-		.await
-		.map_err(|_| UNANSWERED)?
-		.map_err(|failure| failure.refusal(env, NOT_RESUMED))?;
-	// A shared reopen already confirmed the session. Its provider may omit
-	// settings and other reports when resuming.
-	if !shared {
-		let mut opening = started.watch.reported.clone();
-		if !matches!(timeout(wait, opening.changed()).await, Ok(Ok(()))) {
-			return Err(UNANSWERED);
-		}
-	}
-	// The provider is shared, but this call still belongs to its exact view.
-	// Preserve the resumed worker for other views even if this one departed.
-	if shared && let Err(retired) = env.shown_threads.require_view(handle) {
-		park(started);
-		return Err(retired);
-	}
-	let answered = timeout(HOSTING_DEADLINE, started.watch.set(set)).await;
-	let result = answer(env, answered);
-	park(started);
-	result
-}
-
 /// Show the thread whose turns run in `origin` as an
 /// object of its own, which the turns on it link. The conversation record
 /// `stem` names the session. A shared publication reads the current watch
@@ -381,7 +194,9 @@ pub async fn show<R: Rooms>(
 	let shown = &env.shown_threads;
 	let offer = watch.as_ref().is_some_and(Watch::is_offer);
 	let current_watch = || {
-		if offer && (!shown.shared.borrow().offering(stem) || shown.held.borrow().iter().any(|one| one.stem == stem)) {
+		if offer
+			&& (!shown.shared.borrow().offering(stem) || shown.held.borrow().iter().any(|one| one.route.stem == stem))
+		{
 			return None;
 		}
 		watch.clone().or_else(|| shown.shared.borrow().watch_for(stem))
@@ -389,9 +204,9 @@ pub async fn show<R: Rooms>(
 	let watch = current_watch()?;
 	let standing = {
 		let mut held = shown.held.borrow_mut();
-		let prior = held.iter().position(|one| one.stem == stem);
+		let prior = held.iter().position(|one| one.route.stem == stem);
 		match prior {
-			Some(at) if held[at].origin == origin => {
+			Some(at) if held[at].route.origin == origin => {
 				let one = &mut held[at];
 				one.set_watch(&watch);
 				Some(one.handle)
@@ -444,9 +259,9 @@ pub async fn show<R: Rooms>(
 		.held
 		.borrow_mut()
 		.iter_mut()
-		.find(|one| one.stem == stem)
+		.find(|one| one.route.stem == stem)
 		.map(|one| {
-			if one.origin == origin {
+			if one.route.origin == origin {
 				one.set_watch(&watch);
 				Some(one.handle)
 			} else {
@@ -461,15 +276,16 @@ pub async fn show<R: Rooms>(
 	let (reporting, following) = Following::new(handle, watch.reported.clone());
 	let one = One {
 		handle,
-		stem: stem.to_owned(),
+		route: Rc::new(Route {
+			origin,
+			stem: stem.to_owned(),
+		}),
 		thread,
 		watch,
 		publication: None,
 		direct_watch: None,
-		settings: Rc::default(),
 		retry_after: None,
 		advertised_link: None,
-		origin,
 		admitted,
 		reporting,
 		next_turn: Some(FIRST_TURN),
