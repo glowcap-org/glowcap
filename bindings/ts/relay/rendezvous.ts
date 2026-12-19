@@ -14,7 +14,8 @@
 
 import type { RelayChannel } from "./relay.ts";
 import { MAX_RELAY_WEBSOCKET_MESSAGE_BYTES, webSocketChannel } from "./ws_relay.ts";
-import { isKeyDesignator, recordProcessBindingFailure, retainSecondaryFailure } from "@glowcap/runtime/transport";
+import { FirstFailure } from "@glowcap/runtime/cleanup";
+import { isKeyDesignator, recordProcessBindingFailure } from "@glowcap/runtime/transport";
 
 /** A rendezvous table keyed by peer identity (the designator a `keyed-tcp` /
  * iroh locator would name). Server-side state a relay embedder owns; the byte
@@ -41,9 +42,8 @@ export class Rendezvous {
 	// A FIFO queue of held inbound sockets per registered identity, each already
 	// wrapped as a buffering channel (see `register`). Empty queues are pruned,
 	// so a key present in the map always has at least one entry.
-	readonly #held = new Map<string, Held[]>();
+	#held = new Map<string, Held[]>();
 	#heldCount = 0;
-	#closed = false;
 	#closePromise: Promise<void> | null = null;
 
 	static #socketClosing(socket: WebSocket): boolean {
@@ -56,12 +56,12 @@ export class Rendezvous {
 	 * side sends its signed `op:start-session` as soon as its socket opens, well
 	 * before any dialer is bridged onto it, and those early bytes must be
 	 * captured or the dialer waits forever for a hello it never sees. The socket
-	 * drops itself out of the queue when it closes or errors, so a gone tab
-	 * leaves no ghost and a corpse never sits ahead of a live sibling. */
+	 * stays charged to the registration limit until close completes. Only
+	 * live registrations can be handed to a dialer. */
 	register(designator: string, socket: WebSocket): boolean {
 		if (
 			!isKeyDesignator(designator) ||
-			this.#closed ||
+			this.#closePromise !== null ||
 			Rendezvous.#socketClosing(socket)
 		) return false;
 		const entry: Held = {
@@ -74,8 +74,7 @@ export class Rendezvous {
 		};
 		socket.addEventListener("close", entry.onDrop);
 		socket.addEventListener("error", entry.onDrop);
-		if (Rendezvous.#socketClosing(socket) || this.#closed) {
-			this.#detach(entry);
+		if (Rendezvous.#socketClosing(socket) || this.#closePromise !== null) {
 			this.#closeHeld(entry, "relay.rendezvous.register.rollback");
 			return false;
 		}
@@ -86,18 +85,26 @@ export class Rendezvous {
 		return true;
 	}
 
-	// Remove one specific socket from an identity's queue wherever it sits,
-	// pruning the entry when its last socket goes.
+	// An error may precede physical close. Keep the slot charged while
+	// the channel finishes and let shutdown join the same close promise.
 	#drop(entry: Held): void {
-		const queue = this.#held.get(entry.designator);
-		if (queue === undefined) return;
-		const at = queue.indexOf(entry);
-		if (at >= 0) {
-			queue.splice(at, 1);
-			this.#heldCount--;
-			this.#detach(entry);
-			this.#closeHeld(entry, "relay.rendezvous.registration.close");
+		const closed = this.#closeHeld(entry, "relay.rendezvous.registration.close");
+		if (entry.socket.readyState === WebSocket.CLOSED) {
+			this.#remove(entry);
+		} else {
+			const release = () => this.#remove(entry);
+			void closed.then(release, release);
 		}
+	}
+
+	#remove(entry: Held): void {
+		const queue = this.#held.get(entry.designator);
+		if (!queue) return;
+		const at = queue.indexOf(entry);
+		if (at < 0) return;
+		if (at === 0) queue.shift();
+		else queue.splice(at, 1);
+		this.#heldCount--;
 		if (queue.length === 0) this.#held.delete(entry.designator);
 	}
 
@@ -107,20 +114,26 @@ export class Rendezvous {
 	}
 
 	#closeHeld(entry: Held, operation: string): Promise<void> {
+		if (entry.closing) return entry.closing;
+		this.#detach(entry);
 		const closed = entry.channel.close();
+		entry.closing = closed;
 		void closed.catch((error) => recordProcessBindingFailure(operation, error));
 		return closed;
 	}
 
-	/** Whether an identity holds at least one socket (an
-	 * admission/presence check). */
-	has(designator: string): boolean {
-		const queue = this.#held.get(designator);
-		return queue !== undefined && queue.length > 0;
+	// A channel can enter CLOSING before the close event removes it.
+	// CONNECTING is eligible because the channel waits for open on write.
+	#next(designator: string): Held | undefined {
+		return this.#held.get(designator)?.find((entry) => !entry.closing && !Rendezvous.#socketClosing(entry.socket));
 	}
 
-	/** Number of held sockets across every identity. This, not the number of
-	 * map keys, is the relay's descriptor and memory admission quantity. */
+	/** Whether a dial can claim a registration now. */
+	has(designator: string): boolean {
+		return this.#next(designator) !== undefined;
+	}
+
+	/** Count sockets across identities for admission, including pending closes. */
 	heldCount(): number {
 		return this.#heldCount;
 	}
@@ -132,7 +145,9 @@ export class Rendezvous {
 
 	/** The identities registered (for a presence roster). */
 	registered(): string[] {
-		return [...this.#held.keys()];
+		const ids: string[] = [];
+		for (const id of this.#held.keys()) if (this.has(id)) ids.push(id);
+		return ids;
 	}
 
 	/**
@@ -145,43 +160,37 @@ export class Rendezvous {
 	 */
 	take(designator: string): RelayChannel | undefined {
 		if (!isKeyDesignator(designator)) return undefined;
-		const queue = this.#held.get(designator);
-		if (queue === undefined || queue.length === 0) return undefined;
-		const entry = queue.shift()!;
-		this.#heldCount--;
+		const entry = this.#next(designator);
+		if (!entry) return undefined;
+		this.#remove(entry);
 		this.#detach(entry);
-		if (queue.length === 0) this.#held.delete(designator);
 		return entry.channel;
 	}
 
-	/** Close and join every still-held registration, then release its accounting. This is
-	 * the registry's shutdown boundary: a taken channel belongs to its relay
-	 * session and is outside this table. Idempotence
-	 * makes signal/error teardown safe when both paths race. */
+	/** Join every registration still owned by the registry. A channel
+	 * already taken belongs to its relay session. */
 	close(): Promise<void> {
-		if (this.#closePromise != null) return this.#closePromise;
-		this.#closed = true;
-		const entries = [...this.#held.values()].flat();
-		this.#held.clear();
-		this.#heldCount = 0;
+		if (this.#closePromise) return this.#closePromise;
+		// Socket callbacks can reenter close synchronously.
+		const barrier = Promise.withResolvers<void>();
+		this.#closePromise = barrier.promise;
+		barrier.resolve(this.#shutdown());
+		return barrier.promise;
+	}
+
+	async #shutdown(): Promise<void> {
 		const closing: Promise<void>[] = [];
-		for (const entry of entries) {
-			this.#detach(entry);
-			closing.push(this.#closeHeld(entry, "relay.rendezvous.shutdown.close"));
-		}
-		this.#closePromise = (async () => {
-			// Boxed so a falsy rejection reason still counts as a failure.
-			let failure: { error: unknown } | null = null;
-			for (const outcome of await Promise.allSettled(closing)) {
-				if (outcome.status === "fulfilled") continue;
-				if (failure === null) failure = { error: outcome.reason };
-				else retainSecondaryFailure(failure.error, outcome.reason);
+		const queues = this.#held;
+		this.#held = new Map();
+		this.#heldCount = 0;
+		for (const queue of queues.values()) {
+			for (const entry of queue) {
+				closing.push(this.#closeHeld(entry, "relay.rendezvous.shutdown.close"));
 			}
-			if (failure !== null) throw failure.error;
-		})();
-		// best-effort: `close()` returns this same promise to its caller, who reads the failure.
-		void this.#closePromise.catch(() => {});
-		return this.#closePromise;
+		}
+		const failure = new FirstFailure();
+		failure.addRejections(await Promise.allSettled(closing));
+		failure.throwIfAny();
 	}
 }
 
@@ -192,4 +201,5 @@ interface Held {
 	socket: WebSocket;
 	channel: RelayChannel;
 	onDrop: () => void;
+	closing?: Promise<void>;
 }
