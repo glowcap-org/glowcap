@@ -146,9 +146,6 @@ pub(super) async fn run(request: &Request, mode: Mode) -> Result<(), Error> {
 			request
 		}
 	};
-	let model =
-		rooms_application::room::profile::PublicModel::parse(request.single("public-model")?.unwrap_or_default())
-			.ok_or_else(|| Error::Config("--public-model requires a short model ID without spaces".into()))?;
 	let directory = stand_in::directory(request)?;
 	let prepared = prepare(
 		request,
@@ -165,7 +162,7 @@ pub(super) async fn run(request: &Request, mode: Mode) -> Result<(), Error> {
 	)]
 	match directory {
 		Some(directory) => stand_in::run(directory, prepared, shutdown).await,
-		None => reach(prepared, shutdown, model).await,
+		None => reach(prepared, shutdown).await,
 	}
 }
 
@@ -247,11 +244,7 @@ fn prepare(request: &Request, session: Session) -> Result<Prepared, Error> {
 
 /// Reach the session with the link and serve. A replacement link is saved
 /// only after the old access settled what it sent (`serve/replace.rs`).
-async fn reach(
-	prepared: Prepared,
-	mut shutdown: watch::Receiver<bool>,
-	model: rooms_application::room::profile::PublicModel,
-) -> Result<(), Error> {
+async fn reach(prepared: Prepared, mut shutdown: watch::Receiver<bool>) -> Result<(), Error> {
 	let Prepared {
 		store,
 		stored,
@@ -272,7 +265,7 @@ async fn reach(
 	if *shutdown.borrow() {
 		return Ok(());
 	}
-	let rooms = captp::Attached::open(&store, linking.link().clone(), model)?;
+	let rooms = captp::Attached::open(&store, linking.link().clone())?;
 	let link = linking.link().clone();
 	let start = match linking.stage() {
 		LinkStage::Stored => Start::Stored,

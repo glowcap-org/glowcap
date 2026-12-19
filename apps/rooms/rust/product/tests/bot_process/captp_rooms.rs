@@ -24,7 +24,7 @@ fn offer(link: &str, operation: &str, room: &str, dm: &str) {
 
 /// Wait until the friend reads the bot, in the room the friend calls `name`,
 /// as a member of `kind`. A bot that never says so waits out the bound.
-fn named(world: &World, name: &str, kind: MemberKind, about: &str) {
+fn named(world: &World, name: &str, kind: MemberKind) {
 	let status = call(world.friend(), "status", json!({}));
 	let conversation = status["workspace"]["conversations"]
 		.as_array()
@@ -40,7 +40,7 @@ fn named(world: &World, name: &str, kind: MemberKind, about: &str) {
 			.await
 			.unwrap()
 			.iter()
-			.any(|member| member.name == super::captp::BOT && member.member_kind == kind && member.about == about)
+			.any(|member| member.name == super::captp::BOT && member.member_kind == kind)
 		{
 			tokio::time::sleep(Duration::from_millis(75)).await;
 		}
@@ -102,13 +102,8 @@ fn a_collaborator_reads_only_this_rooms_live_members_and_their_own_introductions
 		issuer.close(glowcap::PendingWork::Cancel).await.unwrap();
 		(issued.link, issued.name)
 	});
-	let bot = world.rig.serve_linked(&link, json!({"public-model":["local/small"]}));
-	named(
-		&world,
-		super::captp::ROOM,
-		MemberKind::Bot,
-		"Default model · local/small",
-	);
+	let bot = world.rig.serve_linked(&link, json!({}));
+	named(&world, super::captp::ROOM, MemberKind::Bot);
 	let members = action("members", json!({}), &[]);
 	assert_eq!(turn(&world, std::slice::from_ref(&members)), "exit=0");
 	let answer = output(&world, 0);
@@ -119,7 +114,7 @@ fn a_collaborator_reads_only_this_rooms_live_members_and_their_own_introductions
 		"{answer}"
 	);
 	assert!(
-		rows.contains(&json!({"name":super::captp::BOT,"memberKind":"bot","about":"Default model · local/small"})),
+		rows.contains(&json!({"name":super::captp::BOT,"memberKind":"bot","about":""})),
 		"{answer}"
 	);
 	assert!(
@@ -185,7 +180,7 @@ fn a_collaborator_joins_one_listed_room_in_one_turn_and_reuses_its_seat() {
 		host.close(glowcap::PendingWork::Cancel).await.unwrap();
 		(issued.link, issued.name)
 	});
-	named(&world, super::captp::ROOM, MemberKind::Assisted, "");
+	named(&world, super::captp::ROOM, MemberKind::Assisted);
 	let bot = world.rig.serve_linked(&link, json!({}));
 	let join = action("join", json!({"room":[room]}), &[]);
 	let response = turn(&world, &[join.clone(), join]);
@@ -206,8 +201,8 @@ fn a_collaborator_joins_one_listed_room_in_one_turn_and_reuses_its_seat() {
 	assert!(rows[0]["control"].is_null() && rows[0]["moderator"].is_null());
 	// A room the bot joined through its own access says it is a bot too, and
 	// the look that told it passed over the room whose kind the owner chose.
-	named(&world, room, MemberKind::Bot, "");
-	named(&world, super::captp::ROOM, MemberKind::Assisted, "");
+	named(&world, room, MemberKind::Bot);
+	named(&world, super::captp::ROOM, MemberKind::Assisted);
 	let missing = action("join", json!({"room":["absent-listing"]}), &[]);
 	assert_eq!(turn(&world, &[missing]), "exit=1");
 	let refusal = output(&world, 0);

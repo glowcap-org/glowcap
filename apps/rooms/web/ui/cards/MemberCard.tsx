@@ -288,11 +288,7 @@ function MemberDialog(
 									<dt>{memberProfileText.card}</dt>
 									<dd className="member-introduction">
 										{profile.kind && <span>{memberProfileLabels[profile.kind]}</span>}
-										{profile.about
-											? <span dir="auto">{profile.about}</span>
-											: profile.kind === "bot" && (
-												<span>{memberProfileText.modelUnpublished}</span>
-											)}
+										{profile.about && <span dir="auto">{profile.about}</span>}
 									</dd>
 								</>
 							)}
