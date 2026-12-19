@@ -37,7 +37,7 @@ from glowcap._constants import (
 from glowcap._driver_failure import _decode as _decode_driver_failure
 from glowcap._errors import TerminalFailures, _retain_cleanup_failure
 from glowcap._failure import _RuntimeFailureQueue
-from glowcap._ffi import FfiHandle
+from glowcap._ffi import FfiHandle, _ChildRetiringNetlayer, _TransportChild
 from glowcap._ffi_driver import _DriverFailure
 from glowcap._ws import _WebSocketTransport
 
@@ -299,6 +299,30 @@ async def _local_tell_failure_belongs_to_host() -> None:
     finally:
         host._unregister_behavior(ctx)
         await host.close()
+
+
+def _netlayer_joins_children_after_failure() -> None:
+    events = []
+    failure = RuntimeError("child shutdown")
+    parent = _ChildRetiringNetlayer()
+    parent._ffi = FfiHandle(object(), lambda _: events.append("parent"))
+    parent._init_children()
+
+    def shutdown(_) -> None:
+        raise failure
+
+    children = [_TransportChild(), _TransportChild()]
+    for child in children:
+        child._ffi = FfiHandle(object(), lambda _: events.append("child"), shutdown)
+        child._attach(parent)
+    for _ in range(2):
+        try:
+            parent.release()
+        except RuntimeError as error:
+            assert error is failure
+        else:
+            raise AssertionError("the parent lost its child failure")
+        assert events == ["child", "child", "parent"], events
 
 
 def _ffi_finalizer_failure_is_nonfatal_and_observable() -> None:

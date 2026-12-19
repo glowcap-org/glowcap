@@ -92,11 +92,7 @@
   nl)
 
 (define (netlayer-release! nl)
-  (ffi-parent-release!
-   (netlayer-owner nl)
-   (lambda (child)
-     (cond [(listener? child) (listener-release! child)]
-           [(connection? child) (connection-release! child)]))))
+  (ffi-parent-release! (netlayer-owner nl)))
 
 (define (netlayer-listen nl host [port 0])
   (define bs (string->bytes/utf-8 host))

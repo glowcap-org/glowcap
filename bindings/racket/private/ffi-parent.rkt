@@ -33,15 +33,16 @@
 ;; Adopt a completed child and retire its operation lease as one transition.
 ;; When close won, leave the lease active: the caller must release the late
 ;; child first because it still borrows the parent backend.
-(define (adopt-child-and-finish! parent child)
+(define (adopt-child! parent child release-child #:finish? [finish? #f])
   (call-with-semaphore
    (ffi-parent-gate parent)
    (lambda ()
      (cond
        [(and (not (ffi-parent-closing? parent))
              (ffi-parent-handle parent))
-        (hash-set! (ffi-parent-children parent) child #t)
-        (set-ffi-parent-active! parent (sub1 (ffi-parent-active parent)))
+        (hash-set! (ffi-parent-children parent) child release-child)
+        (when finish?
+          (set-ffi-parent-active! parent (sub1 (ffi-parent-active parent))))
         #t]
        [else #f]))))
 
@@ -66,7 +67,7 @@
                        (raise raised))])
       (make-child handle)))
   (cond
-    [(adopt-child-and-finish! parent child) child]
+    [(adopt-child! parent child release-child #:finish? #t) child]
     [else
      ;; Cleanup stays outside the gate, but the lease remains active through it.
      ;; `dynamic-wind` retires the lease even when a finalizer itself raises.
@@ -80,17 +81,7 @@
 ;; cancellation edge. Adopt its completed connection afterward, or free it when
 ;; parent close won the race.
 (define (ffi-parent-adopt-or-release! parent child release-child who)
-  (define adopted?
-    (call-with-semaphore
-     (ffi-parent-gate parent)
-     (lambda ()
-       (cond
-         [(or (ffi-parent-closing? parent)
-              (not (ffi-parent-handle parent))) #f]
-         [else
-          (hash-set! (ffi-parent-children parent) child #t)
-          #t]))))
-  (unless adopted?
+  (unless (adopt-child! parent child release-child)
     (release-child child)
     (error who "netlayer closed while accepting"))
   child)
@@ -98,12 +89,14 @@
 (define (ffi-parent-forget! parent child)
   (call-with-semaphore
    (ffi-parent-gate parent)
-   (lambda () (hash-remove! (ffi-parent-children parent) child))))
+   (lambda ()
+     (when (ffi-parent-children parent)
+       (hash-remove! (ffi-parent-children parent) child)))))
 
 ;; `release-child` and the FFI shutdown/release callbacks are idempotent.
 ;; Teardown remembers the first failure while still completing every phase, so a
 ;; bad finalizer cannot strand the parent or another close caller.
-(define (ffi-parent-release! parent release-child)
+(define (ffi-parent-release! parent)
   (define children #f)
   (define handle #f)
   (define first?
@@ -115,21 +108,23 @@
          [else
           (set-ffi-parent-closing?! parent #t)
           (set! handle (ffi-parent-handle parent))
-          (set! children (hash-keys (ffi-parent-children parent)))
-          (hash-clear! (ffi-parent-children parent))
+          ;; Transfer the registry under the gate. Each child already named
+          ;; its release operation when it was admitted.
+          (set! children (ffi-parent-children parent))
+          (set-ffi-parent-children! parent #f)
           #t]))))
   (cond
     [first?
      (define failure #f)
      (define (attempt thunk)
        (with-handlers ([(lambda (_) #t)
-                        (lambda (raised) (unless failure (set! failure raised)))])
+                        (lambda (raised) (unless failure (set! failure (box raised))))])
          (thunk)))
      ;; Cancellation precedes every join. This is the only ordering that lets a
      ;; stalled FFI open operation make progress toward releasing its lease.
      (when handle
        (attempt (lambda () ((ffi-parent-shutdown parent) handle))))
-     (for ([child (in-list children)])
+     (for ([(child release-child) (in-hash children)])
        (attempt (lambda () (release-child child))))
      (define wait-for-operations?
        (call-with-semaphore
@@ -149,6 +144,6 @@
      (when current
        (attempt (lambda () ((ffi-parent-release parent) current))))
      (semaphore-post (ffi-parent-closed parent))
-     (when failure (raise failure))]
+     (when failure (raise (unbox failure)))]
     [else
      (sync (semaphore-peek-evt (ffi-parent-closed parent)))]))

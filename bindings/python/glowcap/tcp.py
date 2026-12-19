@@ -51,7 +51,7 @@ from ._constants import (
 )
 from ._constants import OK as _OK
 from ._errors import GlowcapError
-from ._ffi import FfiHandle, _ChildRetiringNetlayer, _FfiHandleOwner
+from ._ffi import FfiHandle, _ChildRetiringNetlayer, _TransportChild
 from ._ffi_ocapn import _borrowed_byte_frame, _copy_managed_frame, _ManagedFrame, _read_last_error, _str_buf
 from ._ffi_tcp import _tcp_lib, _TcpConfig, _TcpStreamOptions
 from ._locator import Locator, designator_host_port
@@ -261,30 +261,17 @@ def _release_netlayer(raw) -> None:
     _tcp_lib.glowcap_tcp_netlayer_release(raw)
 
 
-class TcpConnection(_FfiHandleOwner):
+class TcpConnection(_TransportChild["TcpNetlayer"]):
     """A blocking TCP connection: the ``glowcap_tcp_*`` frame shuttle over one
     socket. Closed on release / context exit."""
 
     def __init__(self, raw, netlayer: TcpNetlayer):
-        self._netlayer = netlayer
         self._ffi = FfiHandle(
             raw, _release_connection, _shutdown_connection, label="TCP connection", keepalive=netlayer
         )
         self._reads = threading.Lock()
         self._writes = threading.Lock()
-        if not netlayer._adopt(self):
-            self._ffi.close()
-            raise RuntimeError("TCP netlayer is released")
-
-    def __enter__(self) -> TcpConnection:
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self._ffi.close()
-        self._netlayer._forget(self)
+        self._attach(netlayer)
 
     def read_frame(self) -> bytes:
         """Block for one whole frame. Raises GlowcapError(ERR_CLOSED) on clean EOF."""
@@ -299,28 +286,15 @@ class TcpConnection(_FfiHandleOwner):
             _check_tcp(_tcp_lib.glowcap_tcp_conn_write_frame(raw, ctypes.byref(f), None, 0, None))
 
 
-class TcpListener(_FfiHandleOwner):
+class TcpListener(_TransportChild["TcpNetlayer"]):
     """A bound TCP listener. Closed on release / context exit."""
 
     def __init__(self, raw, netlayer: TcpNetlayer):
-        self._netlayer = netlayer
         self._ffi = FfiHandle(
             raw, _release_listener, _tcp_lib.glowcap_tcp_listener_shutdown, label="TCP listener", keepalive=netlayer
         )
         self._accepts = threading.Lock()
-        if not netlayer._adopt(self):
-            self._ffi.close()
-            raise RuntimeError("TCP netlayer is released")
-
-    def __enter__(self) -> TcpListener:
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self._ffi.close()
-        self._netlayer._forget(self)
+        self._attach(netlayer)
 
     def port(self) -> int:
         out = ctypes.c_uint16()
@@ -358,7 +332,7 @@ class TcpListener(_FfiHandleOwner):
             return TcpConnection(out, self._netlayer)
 
 
-class TcpNetlayer(_ChildRetiringNetlayer[TcpConnection | TcpListener]):
+class TcpNetlayer(_ChildRetiringNetlayer):
     """Owns the blocking-TCP I/O backend. Outlives the connections made from it.
     Released on :meth:`release` / context exit."""
 

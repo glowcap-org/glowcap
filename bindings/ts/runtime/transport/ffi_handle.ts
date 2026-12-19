@@ -48,6 +48,15 @@ export type FfiRetirement = {
 const noFailure = Symbol("noFailure");
 type Failure = typeof noFailure | unknown;
 
+// Synchronous disposal has no waiter. Keep failures available to waitClosed
+// without reporting an unhandled rejection in the meantime.
+function closeBarrier() {
+	const barrier = Promise.withResolvers<void>();
+	// best-effort: waitClosed observes the original rejection.
+	void barrier.promise.catch(() => {});
+	return barrier;
+}
+
 class ConsumedReleaseFailure {
 	constructor(readonly cause: unknown) {}
 }
@@ -71,9 +80,7 @@ export class FfiHandle {
 	readonly #shutdown: ((raw: Ptr) => void) | undefined;
 	readonly #release: (raw: Ptr) => void | Promise<void>;
 	readonly #retired: (retirement: FfiRetirement) => void;
-	readonly #closed: Promise<void>;
-	readonly #resolveClosed: () => void;
-	readonly #rejectClosed: (reason: unknown) => void;
+	readonly #closed = closeBarrier();
 
 	constructor(
 		label: string,
@@ -88,19 +95,6 @@ export class FfiHandle {
 		this.#shutdown = shutdown;
 		this.#release = release;
 		this.#retired = retired;
-		let resolveClosed!: () => void;
-		let rejectClosed!: (reason: unknown) => void;
-		this.#closed = new Promise<void>((resolve, reject) => {
-			resolveClosed = resolve;
-			rejectClosed = reject;
-		});
-		// `close` is usable from synchronous disposal. The release
-		// still starts, and an explicit `waitClosed` observes any failure without an
-		// unhandled-rejection report when the caller only requests cancellation.
-		// best-effort: a close failure nobody waits for is dropped; `waitClosed` returns this same promise.
-		void this.#closed.catch(() => {});
-		this.#resolveClosed = resolveClosed;
-		this.#rejectClosed = rejectClosed;
 	}
 
 	borrow(): Ptr {
@@ -151,7 +145,7 @@ export class FfiHandle {
 	 * both completed. Required when the release itself is dispatched off-thread. */
 	waitClosed(): Promise<void> {
 		this.close();
-		return this.#closed;
+		return this.#closed.promise;
 	}
 
 	#rememberFailure(error: unknown): void {
@@ -196,9 +190,9 @@ export class FfiHandle {
 			this.#rememberFailure(error);
 		}
 		if (this.#failure === noFailure) {
-			this.#resolveClosed();
+			this.#closed.resolve();
 		} else {
-			this.#rejectClosed(this.#failure);
+			this.#closed.reject(this.#failure);
 		}
 	}
 }
@@ -219,9 +213,7 @@ export class FfiParent<C extends FfiDependent> {
 	#unsafeToRelease = false;
 	#settled = false;
 	#failure: Failure = noFailure;
-	readonly #closed: Promise<void>;
-	readonly #resolveClosed: () => void;
-	readonly #rejectClosed: (reason: unknown) => void;
+	readonly #closed = closeBarrier();
 
 	constructor(
 		label: string,
@@ -230,16 +222,6 @@ export class FfiParent<C extends FfiDependent> {
 		release: (raw: Ptr) => void | Promise<void>,
 	) {
 		this.#ffi = new FfiHandle(label, raw, shutdown, release);
-		let resolveClosed!: () => void;
-		let rejectClosed!: (reason: unknown) => void;
-		this.#closed = new Promise<void>((resolve, reject) => {
-			resolveClosed = resolve;
-			rejectClosed = reject;
-		});
-		// best-effort: a close failure nobody waits for is dropped; `waitClosed` returns this same promise.
-		void this.#closed.catch(() => {});
-		this.#resolveClosed = resolveClosed;
-		this.#rejectClosed = rejectClosed;
 	}
 
 	borrow(): Ptr {
@@ -253,6 +235,7 @@ export class FfiParent<C extends FfiDependent> {
 	/** Adopt `child` even when close raced its construction. A rejected late
 	 * child is closed here but remains retained until its FFI release settles. */
 	adopt(child: C): boolean {
+		if (this.#children.has(child)) return !this.#closing;
 		const releaseLease = this.#ffi.retain();
 		if (releaseLease == null) {
 			child.close();
@@ -282,7 +265,14 @@ export class FfiParent<C extends FfiDependent> {
 	close(): void {
 		if (this.#closing) return;
 		this.#closing = true;
-		for (const child of [...this.#children.keys()]) child.close();
+		for (const child of [...this.#children.keys()]) {
+			try {
+				child.close();
+			} catch (error) {
+				this.#rememberFailure(error);
+				if (this.#children.has(child)) this.#unsafeToRelease = true;
+			}
+		}
 		this.#ffi.close();
 		void this.#ffi.waitClosed().then(
 			() => {
@@ -300,7 +290,7 @@ export class FfiParent<C extends FfiDependent> {
 
 	waitClosed(): Promise<void> {
 		this.close();
-		return this.#closed;
+		return this.#closed.promise;
 	}
 
 	#rememberFailure(error: unknown): void {
@@ -311,7 +301,7 @@ export class FfiParent<C extends FfiDependent> {
 		if (this.#settled || !this.#closing) return;
 		if (this.#unsafeToRelease) {
 			this.#settled = true;
-			this.#rejectClosed(
+			this.#closed.reject(
 				this.#failure === noFailure ? new Error("FFI child release failed") : this.#failure,
 			);
 			return;
@@ -319,9 +309,9 @@ export class FfiParent<C extends FfiDependent> {
 		if (!this.#ffiSettled || this.#children.size !== 0) return;
 		this.#settled = true;
 		if (this.#failure === noFailure) {
-			this.#resolveClosed();
+			this.#closed.resolve();
 		} else {
-			this.#rejectClosed(this.#failure);
+			this.#closed.reject(this.#failure);
 		}
 	}
 }

@@ -553,7 +553,7 @@
           (set-box! child-released? #t)))))))
 (semaphore-wait child-created)
 (define parent-closer
-  (thread (lambda () (ffi-parent-release! test-parent void))))
+  (thread (lambda () (ffi-parent-release! test-parent))))
 (semaphore-wait parent-closing)
 (semaphore-post allow-child-return)
 (semaphore-wait child-release-started)
@@ -575,19 +575,25 @@
 (let ([child (box 'child)])
   (set! retained-child-weak (make-weak-box child))
   (ffi-parent-open-child retaining-parent 'retained-child
-                            (lambda (_) child) void)
+                         (lambda (_) child)
+                         (lambda (_)
+                           (set-box! retained-child-release-count
+                                     (add1 (unbox retained-child-release-count)))))
   (void))
 (collect-garbage)
 (collect-garbage)
 (expect (weak-box-value retained-child-weak)
         "FFI parent strongly retains children through teardown")
-(ffi-parent-release!
- retaining-parent
- (lambda (_)
-   (set-box! retained-child-release-count
-             (add1 (unbox retained-child-release-count)))))
+(ffi-parent-release! retaining-parent)
 (expect (= 1 (unbox retained-child-release-count))
         "FFI parent releases each retained child exactly once")
+
+(define failed-parent (make-ffi-parent 'parent void))
+(void (ffi-parent-adopt-or-release! failed-parent 'accepted (lambda (_) (raise #f)) 'accept))
+(expect (with-handlers ([(lambda (raised) (eq? raised #f)) (lambda (_) #t)])
+          (ffi-parent-release! failed-parent)
+          #f)
+        "an accepted child can report any Racket failure value")
 
 ;; `box-cas!` can fail with no rival writer on aarch64, so one-shot transitions
 ;; go through `box-cas-strong!`, whose module is the only caller of the primitive.

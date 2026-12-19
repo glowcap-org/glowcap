@@ -35,7 +35,7 @@ from ._abi_value import _DEFAULT_CODEC, _codec_id
 from ._constants import OK as _OK
 from ._constants import RAW_TRANSPORT_DEFAULT_FRAME_CAP, TRANSPORT_INPROC, release_result_code
 from ._errors import GlowcapError
-from ._ffi import FfiHandle, _ChildRetiringNetlayer, _FfiHandleOwner
+from ._ffi import FfiHandle, _ChildRetiringNetlayer, _TransportChild
 from ._ffi_inproc import _inproc_lib
 from ._ffi_ocapn import _borrowed_byte_frame, _copy_managed_frame, _ManagedFrame, _read_last_error, _str_buf
 from ._locator import Locator
@@ -76,31 +76,18 @@ def _release_netlayer(raw) -> None:
     _inproc_lib.glowcap_inproc_netlayer_release(raw)
 
 
-class InprocConnection(_FfiHandleOwner):
+class InprocConnection(_TransportChild["InprocNetlayer"]):
     """One in-process connection carrying one OCapN session, framed on the
     netlayer's codec, the socket-free sibling of :class:`glowcap.tcp.TcpConnection`.
     Closed on release / context exit."""
 
     def __init__(self, raw, netlayer: InprocNetlayer):
-        self._netlayer = netlayer
         self._ffi = FfiHandle(
             raw, _release_conn, _inproc_lib.glowcap_inproc_conn_shutdown, label="inproc connection", keepalive=netlayer
         )
         self._reads = threading.Lock()
         self._writes = threading.Lock()
-        if not netlayer._adopt(self):
-            self._ffi.close()
-            raise RuntimeError("inproc netlayer is released")
-
-    def __enter__(self) -> InprocConnection:
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self._ffi.close()
-        self._netlayer._forget(self)
+        self._attach(netlayer)
 
     def read_frame(self) -> bytes:
         """Block for one whole frame. Raises GlowcapError(ERR_CLOSED) on clean EOF."""
@@ -115,12 +102,11 @@ class InprocConnection(_FfiHandleOwner):
             _check_inproc(_inproc_lib.glowcap_inproc_conn_write_frame(raw, ctypes.byref(f), None, 0, None))
 
 
-class InprocListener(_FfiHandleOwner):
+class InprocListener(_TransportChild["InprocNetlayer"]):
     """A bound in-process listener on a string designator. Closed on release /
     context exit."""
 
     def __init__(self, raw, netlayer: InprocNetlayer):
-        self._netlayer = netlayer
         self._ffi = FfiHandle(
             raw,
             _release_listener,
@@ -129,19 +115,7 @@ class InprocListener(_FfiHandleOwner):
             keepalive=netlayer,
         )
         self._accepts = threading.Lock()
-        if not netlayer._adopt(self):
-            self._ffi.close()
-            raise RuntimeError("inproc netlayer is released")
-
-    def __enter__(self) -> InprocListener:
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self._ffi.close()
-        self._netlayer._forget(self)
+        self._attach(netlayer)
 
     def accept(
         self, codec: str = _DEFAULT_CODEC, max_frame_bytes: int = RAW_TRANSPORT_DEFAULT_FRAME_CAP
@@ -169,7 +143,7 @@ class InprocListener(_FfiHandleOwner):
         return out.value
 
 
-class InprocNetlayer(_ChildRetiringNetlayer[InprocConnection | InprocListener]):
+class InprocNetlayer(_ChildRetiringNetlayer):
     """Owns the in-process switchboard and its one I/O backend. Outlives the
     connections and listeners made from it. Released on :meth:`release` / context
     exit."""
