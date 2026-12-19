@@ -451,3 +451,18 @@ fn the_widest_change_fits_its_bound() {
 	thread().apply(widest.clone()).unwrap();
 	laws::change_bound::<Thread>(&widest);
 }
+
+#[test]
+fn a_setup_offer_ends_even_when_the_provider_has_no_settings() {
+	for change in [
+		Change::Settings(Vec::new()),
+		Change::Settings(vec![model("opus")]),
+		Change::End(Status::Closed),
+	] {
+		let mut offered = Thread::setup_offer("agent".into(), control(1)).unwrap();
+		assert_eq!(offered.apply(Change::Word(WORD.into())), Err(Refusal::Word));
+		assert!(offered.setup());
+		offered.apply(change).unwrap();
+		assert!(!offered.setup());
+	}
+}

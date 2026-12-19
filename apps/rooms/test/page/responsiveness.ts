@@ -1,11 +1,13 @@
 // Real /relay traffic and DOM identities, including intermediate mutations that
 // a final screenshot cannot see. Called by rooms-web-responsiveness. No product hooks.
+import { Buffer } from "node:buffer";
 import type { Browser, Page } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
 import { takesPress } from "../support/takes_press.ts";
 import { awaitBubble, openDmTo, openLineMenu, say } from "./harness.ts";
 import { busyFieldKeepsKeyboard } from "./busy_keyboard.ts";
+import { MAX_MESSAGE_FILES } from "../../lib/limits.ts";
 import { memberProfileText } from "../../lib/text/conversation.ts";
 
 async function watch(page: Page, who: string): Promise<void> {
@@ -116,6 +118,30 @@ async function proveMobileComposer(page: Page): Promise<void> {
 	if ((await measure()).scroll !== 0 || await page.evaluate(() => scrollY !== 0)) {
 		fail("opening the keyboard displaced the reader");
 	}
+	// A full draft of wide file chips scrolls independently of the field.
+	const files = Array.from({ length: MAX_MESSAGE_FILES }, (_, i) => ({
+		name: `long-attachment-name-that-needs-a-row-${i}.txt`,
+		mimeType: "text/plain",
+		buffer: Buffer.from("file"),
+	}));
+	await page.setInputFiles("#filePick", files);
+	const remove = composer.locator(".composer-file-remove");
+	await remove.nth(files.length - 1).waitFor();
+	await remove.last().scrollIntoViewIfNeeded();
+	await composer.evaluate((band) => {
+		const list = band.querySelector(".composer-files")!;
+		const view = visualViewport!;
+		const bottom = view.offsetTop + view.height;
+		if (list.scrollTop <= 0 || list.getBoundingClientRect().top < view.offsetTop) {
+			throw new Error("The attachments did not scroll inside the composer");
+		}
+		for (const control of band.querySelectorAll("#line, #sendBtn")) {
+			if (control.getBoundingClientRect().bottom > bottom + 1) {
+				throw new Error(`Attachments pushed ${control.id} behind the keyboard`);
+			}
+		}
+	});
+	for (const _ of files) await remove.last().click();
 	await page.evaluate(() => {
 		const view = visualViewport!;
 		Reflect.deleteProperty(view, "height");

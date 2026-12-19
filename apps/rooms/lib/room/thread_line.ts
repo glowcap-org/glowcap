@@ -138,3 +138,14 @@ export function readSet(body: string): { id: string; value: string | boolean } |
 		return null;
 	}
 }
+
+/** Whether a set act requests setup of a dormant direct-message session. */
+export function readPrepare(body: string): boolean {
+	try {
+		const value: unknown = JSON.parse(actText(body) ?? "");
+		return typeof value === "object" && value !== null && Object.keys(value).length === 1 &&
+			"prepare" in value && value.prepare === true;
+	} catch {
+		return false;
+	}
+}

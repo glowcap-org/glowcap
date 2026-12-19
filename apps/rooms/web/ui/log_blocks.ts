@@ -9,7 +9,7 @@
 // the store and rides on the line as a field.
 
 import { type ChatItem, type Item, silencedByIgnore } from "./conversation.ts";
-import { type LineAct, outOfMain, readSet } from "../../lib/room/thread_line.ts";
+import { type LineAct, outOfMain, readPrepare, readSet } from "../../lib/room/thread_line.ts";
 import { dayLabel, fmtTime, GROUP_WINDOW_MS } from "./text.ts";
 import { onlyYou } from "../../lib/text/conversation.ts";
 import { dayKey, logActionLine, logActLine, logNoticeLine, logSettingToggled } from "../../lib/text/log.ts";
@@ -69,7 +69,7 @@ function actWords(from: string, act: LineAct, place: LogPlace): string {
 	const set = act.verb === "set" ? readSet(act.body) : null;
 	const value = set == null ? "" : typeof set.value === "boolean" ? logSettingToggled(set.value) : set.value;
 	const named = set == null ? null : place.setting?.(set.id, set.value) ?? { name: set.id, value };
-	return logActLine(from, act.verb, named);
+	return logActLine(from, act.verb, named, act.verb === "set" && readPrepare(act.body));
 }
 
 /** Everything the log draws for one conversation, in order.

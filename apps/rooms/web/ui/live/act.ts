@@ -32,6 +32,7 @@ export function waitForActConfirmation(
 	signal: AbortSignal,
 	verb: LineAct["verb"],
 	ms = CONFIRMATION_MS,
+	message = unconfirmed[verb],
 ): Promise<string | void> {
 	if (signal.aborted) return Promise.resolve();
 	return new Promise((resolve) => {
@@ -41,7 +42,7 @@ export function waitForActConfirmation(
 		};
 		const timer = setTimeout(() => {
 			signal.removeEventListener("abort", cancel);
-			resolve(unconfirmed[verb]);
+			resolve(message);
 		}, ms);
 		signal.addEventListener("abort", cancel, { once: true });
 	});
@@ -80,6 +81,7 @@ export function useAct(
 	allowed: boolean,
 	body: (taken: string) => string = (taken) => taken,
 	confirms?: (taken: string) => boolean,
+	confirmation?: { ms: number; message: string },
 ): ControlPress | null {
 	const place = useLivePlace();
 	const session = useContext(RoomsSessionContext);
@@ -109,7 +111,9 @@ export function useAct(
 			target.current = null;
 			return;
 		}
-		if (verb !== "set" || current.current != null) return await waitForActConfirmation(signal, verb);
+		if (verb !== "set" || current.current != null) {
+			return await waitForActConfirmation(signal, verb, confirmation?.ms, confirmation?.message);
+		}
 	});
 	// The question closing or the turn stopping withdraws its control. A
 	// change of target also ends the old wait while the view remains mounted.

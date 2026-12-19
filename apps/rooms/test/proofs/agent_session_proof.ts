@@ -8,6 +8,7 @@ import {
 	liveSessionsLabel,
 	liveThreadStatusWords,
 } from "../../lib/text/live.ts";
+import { liveSessionPrepare, liveSessionSetup } from "../../lib/text/live_opened.ts";
 import { composerSend } from "../../lib/text/controls.ts";
 import { proveAgentHeader } from "../page/agent_header.ts";
 import { logActLine } from "../../lib/text/log.ts";
@@ -501,11 +502,51 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await reader.keyboard.press("Escape");
 			if (await sessionDialog.isVisible()) await reader.keyboard.press("Escape");
 			await sessionDialog.waitFor({ state: "hidden" });
+			const workRoot = state + "/bot/work";
+			const existing = new Set<string>();
+			for await (const entry of Deno.readDir(workRoot)) existing.add(entry.name);
 			await openDmTo(reader, "scout");
-			await say(reader, "steps:starting from a direct conversation");
+			const directDialog = reader.getByRole("dialog", { name: "scout", exact: true });
+			const draft = reader.locator("#line");
+			await draft.fill("steps:starting from a direct conversation");
+			await reader.getByRole("button", { name: new RegExp(liveSessionSetup) }).click({ timeout: 35_000 });
+			const prepare = directDialog.getByRole("button", { name: liveSessionPrepare, exact: true });
+			await prepare.waitFor();
+			const privateWork = async () => {
+				const paths = [];
+				for await (const entry of Deno.readDir(workRoot)) {
+					const path = workRoot + "/" + entry.name;
+					if (entry.isDirectory && !existing.has(entry.name)) paths.push(path);
+				}
+				return paths;
+			};
+			if ((await privateWork()).length) throw new Error("reading a DM started an agent");
+			await prepare.press("Enter");
+			const initialModel = directDialog.getByRole("button", { name: /^Model:.*Small/ });
+			await initialModel.and(reader.locator(":focus")).waitFor();
+			await reader.keyboard.press("Enter");
+			await reader.getByRole("menuitemradio", { name: "Large", exact: true }).click();
+			const large = directDialog.getByRole("button", { name: /^Model:.*Large/ });
+			await large.waitFor();
+			const [dmWork] = await privateWork();
+			if (!dmWork) throw new Error("setup never opened a DM session");
+			for await (const file of Deno.readDir(dmWork)) {
+				if (file.name === "prompts.log") throw new Error("session setup sent a prompt");
+			}
+			await reader.keyboard.press("Escape");
+			await directDialog.waitFor({ state: "hidden" });
+			if (await draft.inputValue() !== "steps:starting from a direct conversation") {
+				throw new Error("setting up a DM displaced the draft");
+			}
+			await draft.press("Enter");
 			await reader.getByText("starting from a direct conversation", { exact: true }).waitFor();
 			await chip.press("Enter");
-			const directDialog = reader.getByRole("dialog", { name: "scout", exact: true });
+			await large.waitFor();
+			const opened = await Deno.readTextFile(dmWork + "/opens.log");
+			const prompts = await Deno.readTextFile(dmWork + "/prompts.log");
+			if (opened.trim().split("\n").length !== 1 || prompts.trim() !== "prompt") {
+				throw new Error("the first DM did not use the prepared session exactly once");
+			}
 			const directComposer = directDialog.getByRole("combobox");
 			await directComposer.waitFor();
 			await directDialog.getByRole("button", {

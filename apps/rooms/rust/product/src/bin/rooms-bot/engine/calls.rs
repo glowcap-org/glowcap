@@ -70,7 +70,7 @@ fn take<'a, R: Rooms>(env: &Env<'_, R>, called: &Called, shared_setting: &'a Sem
 			Ok(change) => change,
 			Err(refused) => return Taken::Now(Err(refused)),
 		};
-		let slot = if env.config.shared_session() {
+		let slot = if env.config.shared_session() || change.prepares() {
 			let Ok(slot) = shared_setting.try_acquire() else {
 				return Taken::Now(Err(SETTING_BUSY));
 			};

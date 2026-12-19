@@ -13,6 +13,7 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- In a Rooms DM, you can [prepare a bot session](docs/rooms/bot.md) and choose the model and reasoning effort before the first message when the agent offers those settings.
 - Zig, C, Rust, TypeScript, Python and Racket can [track the freshness of a view](docs/loam/access-observation.md#following-a-snapshot). Rebuild the Host archive with the bindings.
 - Rooms verifies workspace updates for the page, membership and discovery. Retry now works on a quiet workspace. The page clears withdrawn data and keeps pending join retries when access pauses.
 

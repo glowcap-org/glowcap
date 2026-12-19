@@ -9,10 +9,15 @@
 // keyboard can reach it, so the control a reader chose with keys keeps focus.
 // A copy outside the conversation, or of an ended session, shows the same
 // words as plain text. The session's view is the one place a setting changes.
-import { useId, useLayoutEffect, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
 import {
+	liveSessionPrepare,
+	liveSessionPrepareNotice,
+	liveSessionPreparing,
+	liveSessionSettingsUnavailable,
+	liveSessionUnconfirmed,
 	liveSettingChange,
 	liveSettingNamed,
 	liveSettingOff,
@@ -24,6 +29,7 @@ import { ControlProgress, useProgress } from "../../presentation.ts";
 import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveDrawn } from "../kind.ts";
+import { useLivePlace } from "../place.ts";
 
 /** A setting as a person reads it: the name of the value it holds, or its
  * own name with on or off. */
@@ -45,10 +51,14 @@ export function holdsSetting(settings: readonly ThreadSetting[], body: string): 
 	return held != null && ("toggle" in held ? held.toggle : held.choice.current) === value;
 }
 
+/** The explicit setup act carries no prompt and cannot start an agent turn. */
+export const PREPARE = JSON.stringify({ prepare: true });
+
 /** The harness, then the session's settings, in one row. A chosen value
  * is named by its setting for a screen reader and for a pointer over it, and
  * a toggle's words already hold its name. */
 export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
+	const place = useLivePlace();
 	// The operator's copy holds the session's own control. Every other member
 	// in the conversation changes a setting by a set act the thread reads.
 	const control = useControl(readOnly ? null : call, value.control, THREAD_SET_VERB);
@@ -58,7 +68,15 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 		undefined,
 		(body) => holdsSetting(value.settings, body),
 	);
-	const press = control ?? act;
+	const prepare = useAct(
+		"set",
+		!readOnly && value.setup === true && place?.room === null,
+		undefined,
+		() => value.setup !== true,
+		{ ms: 22_000, message: liveSessionUnconfirmed },
+	);
+	const setup = value.setup === true && !readOnly;
+	const press = setup ? prepare : control ?? act;
 	const hasControl = press != null;
 	const [held, setHeld] = useState(hasControl);
 	const open = value.status === "open";
@@ -68,24 +86,62 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 	}, [open, hasControl]);
 	const controls = hasControl || (open && held);
 	const pending = useProgress(press?.busy === true);
-	const scopeId = useId();
+	// The worker can report readiness before its settings. Follow focus through
+	// the interim message only while the reader stays on the replaced element.
+	const focusedRow = useRef<HTMLElement | null>(null);
+	const handoffRef = useCallback((element: HTMLElement | null) => {
+		if (element == null) return;
+		return () => {
+			focusedRow.current = document.activeElement === element ? element.closest(".live-thread-settings") : null;
+		};
+	}, []);
+	useLayoutEffect(() => {
+		if (setup) return;
+		const row = focusedRow.current;
+		focusedRow.current = null;
+		if (row?.isConnected && document.activeElement === document.body) {
+			row.querySelector<HTMLElement>("button, .guidance")?.focus({ preventScroll: true });
+		}
+	});
+	const guidanceId = useId();
 	const shared = value.shared_settings === true;
+	const guidance = [setup && liveSessionPrepareNotice, shared && liveSharedSettings].filter(Boolean).join(" ");
 	return (
 		<>
 			<div className="live-meta live-thread-settings">
 				<span>{value.harness}</span>
+				{setup && (
+					<span className="live-setting-holder">
+						<button
+							type="button"
+							className="live-setting"
+							ref={handoffRef}
+							aria-describedby={guidanceId}
+							aria-disabled={prepare == null || prepare.busy || undefined}
+							data-setting-pending={prepare?.busy || undefined}
+							onClick={() => {
+								if (prepare != null && !prepare.busy) void prepare.run(PREPARE);
+							}}
+						>
+							{pending ? liveSessionPreparing : liveSessionPrepare}
+						</button>
+					</span>
+				)}
+				{!value.setup && open && value.settings.length === 0 && (
+					<span className="guidance" ref={handoffRef} tabIndex={-1}>{liveSessionSettingsUnavailable}</span>
+				)}
 				{value.settings.map((setting) => (
 					<Setting
 						key={setting.id}
 						setting={setting}
 						press={press}
 						keepControl={controls}
-						description={shared ? scopeId : undefined}
+						description={shared ? guidanceId : undefined}
 					/>
 				))}
-				<ControlProgress active={pending} label={liveSettingChange} />
+				<ControlProgress active={pending} label={setup ? liveSessionPreparing : liveSettingChange} />
 			</div>
-			{shared && <p className="live-meta guidance" id={scopeId} data-arrival="rise">{liveSharedSettings}</p>}
+			{guidance && <p className="live-meta guidance" id={guidanceId} data-arrival="rise">{guidance}</p>}
 			<ControlRefused press={press} />
 		</>
 	);

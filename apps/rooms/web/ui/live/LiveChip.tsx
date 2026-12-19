@@ -46,11 +46,12 @@ export function LiveChipFace(
  * `label` is the chip's accessible name, or its words when left out, which
  * then hold every word it shows. */
 export function LiveChip(
-	{ children, progress = null, asks = false, dim = false, label, onOpen }: {
+	{ children, progress = null, asks = false, dim = false, setup = false, label, onOpen }: {
 		children: ReactNode;
 		progress?: ProgressWord | null;
 		asks?: boolean;
 		dim?: boolean;
+		setup?: boolean;
 		label?: string;
 		onOpen: (opener: HTMLElement) => void;
 	},
@@ -62,6 +63,7 @@ export function LiveChip(
 			data-progress={progress ?? undefined}
 			data-asks={asks ? "" : undefined}
 			data-dim={dim ? "" : undefined}
+			data-setup={setup ? "" : undefined}
 			aria-haspopup="dialog"
 			aria-label={label}
 			onClick={(event) => onOpen(event.currentTarget)}

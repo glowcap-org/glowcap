@@ -24,7 +24,7 @@ use super::{
 	Env,
 	deliver::within,
 	feed::HOSTING_DEADLINE,
-	reopen::{Reopened, park, reopen},
+	reopen::{park, reopen},
 };
 use crate::bot::{
 	ledger::MAX_OPEN,
@@ -39,11 +39,12 @@ use rooms_application::{
 	room::line_ref::LineRef,
 	word::Word,
 };
-use std::cell::RefCell;
+use std::{cell::RefCell, rc::Rc};
 mod direct;
 mod publication;
 mod reports;
 mod routes;
+mod setup;
 pub(super) mod turn_link;
 use direct::{publish_direct, withdraw_direct};
 pub(super) use publication::publish;
@@ -64,9 +65,6 @@ const NOT_OFFERED: &str = "The agent does not offer that setting.";
 /// Refuses a change to a session the bot could not start again.
 const NOT_RESUMED: &str = "The agent could not start again. Send it a message.";
 const VIEW_RETIRED: &str = "This agent session view closed. Open the current session and try again.";
-const SHARED_SESSION_LOST: &str = "The shared agent lost its session history. Send the details it needs again, or include your task handle if you saved one.";
-const SHARED_SESSION_NOT_SAVED: &str =
-	"The bot could not save the shared agent session. Ask the bot operator to check it before retrying.";
 /// Refuses a change the agent's session cannot take now: it is not open,
 /// or it still waits on earlier changes.
 const NOT_NOW: &str = "The agent cannot take a change now. Try again.";
@@ -83,6 +81,13 @@ pub struct Origin {
 	pub direct_scope: Option<Scope>,
 }
 
+impl Origin {
+	/// Only the explicitly shared worker can serve more than one direct inbox.
+	pub(super) fn worker_scope(&self, shared: bool) -> Option<&Scope> {
+		if shared { None } else { self.direct_scope.as_ref() }
+	}
+}
+
 /// One thread shown as an object.
 struct One {
 	handle: Handle,
@@ -94,6 +99,9 @@ struct One {
 	watch: Watch,
 	publication: Option<publication::Watch>,
 	direct_watch: Option<LineLink>,
+	/// Each pending setting holds this view until completion or cancellation.
+	settings: Rc<()>,
+	retry_after: Option<tokio::time::Instant>,
 	/// The public watch once its exact route has accepted the publication.
 	advertised_link: Option<LineLink>,
 	origin: Origin,
@@ -142,13 +150,12 @@ impl Shown {
 		if call.verb.as_str() != thread::SET {
 			return Some(Err(refusal));
 		}
-		let Ok(set) = serde_json::from_slice::<Set>(&call.body) else {
-			return Some(Err(refusal));
+		let set = match setup::Request::read(one, &call.body) {
+			Ok(set) => set,
+			Err(()) => return Some(Err(NOT_OFFERED)),
 		};
-		if !one.thread.takes(&set) {
-			return Some(Err(NOT_OFFERED));
-		}
 		Some(Ok(Asked {
+			settings: Rc::clone(&one.settings),
 			handle: one.handle,
 			watch: one.watch.clone(),
 			set,
@@ -216,7 +223,9 @@ impl Shown {
 
 	fn update_shared_watch(&self, watch: &Watch) {
 		for one in self.held.borrow_mut().iter_mut() {
-			one.set_watch(watch);
+			if !one.watch.is_offer() {
+				one.set_watch(watch);
+			}
 		}
 	}
 }
@@ -225,13 +234,18 @@ impl Shown {
 /// thread's agent answers. A change to a session whose process closed starts
 /// the process again from `parked`, the session's origin and record stem.
 pub struct Asked {
+	settings: Rc<()>,
 	handle: Handle,
 	watch: Watch,
-	set: Set,
+	set: setup::Request,
 	parked: (Origin, String),
 }
 
 impl Asked {
+	pub fn prepares(&self) -> bool {
+		matches!(self.set, setup::Request::Prepare { .. })
+	}
+
 	/// Ask the agent, and wait for its answer within the bound every hosting
 	/// call has.
 	pub async fn settle<R: Rooms>(self, env: &Env<'_, R>) -> Result<(), &'static str> {
@@ -239,11 +253,21 @@ impl Asked {
 			handle,
 			watch,
 			set,
+			settings: _reservation,
 			parked: (origin, stem),
 		} = self;
+		let setup::Request::Change(set) = set else {
+			return setup::start(env, handle, &origin, &stem).await;
+		};
 		// All views of a shared agent follow the same live watch. Send the
 		// change there even during work, and serialize only opening a worker.
-		if env.config.shared_session() {
+		if let Some(scope) = &origin.direct_scope {
+			within(HOSTING_DEADLINE, env.rooms.scoped_base(scope))
+				.await
+				.map_err(|_| NOT_NOW)?
+				.ok_or(VIEW_RETIRED)?;
+		}
+		if env.config.shared_session() || origin.direct_scope.is_some() {
 			env.shown_threads.require_view(handle)?;
 		}
 		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
@@ -294,10 +318,13 @@ async fn change_parked<R: Rooms>(
 		stem
 	};
 	loop {
-		if timeout(wait, vacated(&env.threads, agent_stem)).await.is_err() {
+		if timeout(wait, vacated(&env.threads, agent_stem, origin.worker_scope(shared)))
+			.await
+			.is_err()
+		{
 			return Err(UNANSWERED);
 		}
-		if shared {
+		if shared || origin.direct_scope.is_some() {
 			env.shown_threads.require_view(handle)?;
 		}
 		// A thread parked meanwhile takes the change itself.
@@ -316,23 +343,10 @@ async fn change_parked<R: Rooms>(
 		}
 	}
 	let _opening = Threads::opening(&env.threads, agent_stem);
-	let started = match timeout(wait, reopen(env, origin, stem)).await {
-		Ok(Ok(started)) => started,
-		Ok(Err(Reopened::Gone)) => return Err(NOT_RESUMED),
-		Ok(Err(Reopened::SharedSessionLost)) => return Err(SHARED_SESSION_LOST),
-		Ok(Err(Reopened::SharedSessionNotSaved(error))) => {
-			let file = crate::bot::harness_sessions::SHARED_FILE;
-			env.store
-				.log(&format!("a setting change could not keep {file}: {error}"));
-			return Err(SHARED_SESSION_NOT_SAVED);
-		}
-		Ok(Err(Reopened::Failed(why))) => {
-			env.store
-				.log(&format!("the agent's session could not start again: {why}"));
-			return Err(NOT_RESUMED);
-		}
-		Err(_) => return Err(UNANSWERED),
-	};
+	let started = timeout(wait, reopen(env, origin, stem))
+		.await
+		.map_err(|_| UNANSWERED)?
+		.map_err(|failure| failure.refusal(env, NOT_RESUMED))?;
 	// A shared reopen already confirmed the session. Its provider may omit
 	// settings and other reports when resuming.
 	if !shared {
@@ -365,7 +379,13 @@ pub async fn show<R: Rooms>(
 	admitted: u64,
 ) -> Option<Handle> {
 	let shown = &env.shown_threads;
-	let current_watch = || watch.clone().or_else(|| shown.shared.borrow().watch_for(stem));
+	let offer = watch.as_ref().is_some_and(Watch::is_offer);
+	let current_watch = || {
+		if offer && (!shown.shared.borrow().offering(stem) || shown.held.borrow().iter().any(|one| one.stem == stem)) {
+			return None;
+		}
+		watch.clone().or_else(|| shown.shared.borrow().watch_for(stem))
+	};
 	let watch = current_watch()?;
 	let standing = {
 		let mut held = shown.held.borrow_mut();
@@ -391,7 +411,8 @@ pub async fn show<R: Rooms>(
 		return Some(handle);
 	}
 	let control = Word::new(OPERATE).map(|word| Control { word, reference: SET });
-	let thread = Thread::new(env.harness.name().to_owned(), control)
+	let create = if offer { Thread::setup_offer } else { Thread::new };
+	let thread = create(env.harness.name().to_owned(), control)
 		.map(|thread| thread.with_shared_settings(env.config.shared_session()));
 	let opened = match thread {
 		Ok(thread) => turn_link::open_standing(env, &thread)
@@ -417,6 +438,25 @@ pub async fn show<R: Rooms>(
 		turn_link::retire(env, handle, Disposition::Withdraw, None).await;
 		return None;
 	};
+	// A DM offer may have landed while the first turn opened its object.
+	// Preserve the already published link and discard the redundant host.
+	let existing = shown
+		.held
+		.borrow_mut()
+		.iter_mut()
+		.find(|one| one.stem == stem)
+		.map(|one| {
+			if one.origin == origin {
+				one.set_watch(&watch);
+				Some(one.handle)
+			} else {
+				None
+			}
+		});
+	if let Some(existing) = existing {
+		turn_link::retire(env, handle, Disposition::Withdraw, None).await;
+		return existing;
+	}
 	let conversation = origin.conversation.clone();
 	let (reporting, following) = Following::new(handle, watch.reported.clone());
 	let one = One {
@@ -426,6 +466,8 @@ pub async fn show<R: Rooms>(
 		watch,
 		publication: None,
 		direct_watch: None,
+		settings: Rc::default(),
+		retry_after: None,
 		advertised_link: None,
 		origin,
 		admitted,
@@ -546,6 +588,7 @@ pub async fn turn<R: Rooms>(
 /// Follow the provider for each standing view. `ended` resolves once every
 /// process has ended, and the run returns once every object has closed.
 pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
+	env.rooms.publication_probe();
 	let mut following = FuturesUnordered::new();
 	let mut publishing = FuturesUnordered::new();
 	let mut retiring = FuturesUnordered::new();
@@ -586,7 +629,7 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 		tokio::select! {
 			() = env.shown_threads.news.notified() => {}
 			rooms = env.rooms.publication_seats_changed(), if serving => turn_link::reseated(&env.shown_threads, &rooms),
-			routes = env.rooms.publication_routes(), if serving && env.config.shared_session() => {
+			routes = env.rooms.publication_routes(), if serving => {
 				if routes::inspect(&env.shown_threads, &routes) {
 					env.operator.changed();
 				}

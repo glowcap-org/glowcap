@@ -28,6 +28,11 @@ impl PublicationRoutes {
 		self.connection
 	}
 
+	/// Exact DM routes that are still installed in this probed snapshot.
+	pub fn direct_scopes(&self) -> Vec<Scope> {
+		Scope::held_directs(&self.grant, &self.snapshot)
+	}
+
 	pub fn departed(
 		&self,
 		admitted: u64,
@@ -122,5 +127,50 @@ mod tests {
 		row["closed"] = json!(true);
 		let closed = PublicationRoutes::new(4, 1, grant, snapshot(&[row]));
 		assert!(closed.departed(3, &conversation, Kind::Direct, Some(&replacement)));
+	}
+
+	#[test]
+	fn direct_scopes_include_only_open_installed_routes() {
+		let grant = "8".repeat(64);
+		let dm = |id: &str, access: Option<&str>, inbox: Option<&str>, closed: bool| {
+			json!({
+				"kind": "direct", "id": id, "directory": "d", "peer": "Ann",
+				"source": "000000000000000b0000000000000001",
+				"access": access,
+				"inbox": inbox,
+				"introduction": {
+					"access": "00000000000000010000000000000001",
+					"name": "00000000000000020000000000000001",
+					"callback": "00000000000000040000000000000001",
+					"registration": "r1", "opening": "o"
+				},
+				"closed": closed, "draft": ""
+			})
+		};
+		let routes = PublicationRoutes::new(
+			1,
+			1,
+			grant.clone(),
+			snapshot(&[
+				dm(
+					"installed",
+					Some("00000000000000090000000000000001"),
+					Some("000000000000000c0000000000000001"),
+					false,
+				),
+				dm("uninstalled", None, Some("000000000000000c0000000000000002"), false),
+				dm("no-inbox", Some("00000000000000090000000000000003"), None, false),
+				dm(
+					"closed",
+					Some("00000000000000090000000000000002"),
+					Some("000000000000000c0000000000000004"),
+					true,
+				),
+			]),
+		);
+		let scopes = routes.direct_scopes();
+		assert_eq!(scopes.len(), 1);
+		assert_eq!(scopes[0].conversation(), "installed");
+		assert!(scopes[0].matches(&grant, &routes.snapshot));
 	}
 }

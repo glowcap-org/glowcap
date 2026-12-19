@@ -2,31 +2,32 @@
 use super::*;
 
 #[cfg(feature = "test-support")]
+fn direct_origin(dm: &str, generation: u64) -> Origin {
+	let scope = serde_json::from_value(serde_json::json!({
+		"kind": "direct", "conversation": dm,
+		"grant": "8".repeat(64), "target": "9".repeat(64),
+		"direct_inbox": format!("{:016x}{generation:016x}", 12_u64),
+	}))
+	.unwrap();
+	Origin {
+		conversation: ConversationId::new(dm),
+		kind: Kind::Direct,
+		direct_scope: Some(scope),
+	}
+}
+
+#[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_standing_dm_settings_link_survives_turn_link_rollover_until_its_route_retires() {
-	use crate::bot::{classify::ActLine, config::SessionScope, engine::acts, rooms::Scope, store::data_stem};
+	use crate::bot::{classify::ActLine, config::SessionScope, engine::acts, store::data_stem};
 	use rooms_application::{live::hosting::ObjectId, room::act::Act};
-	use serde_json::json;
 
 	let mut parts = crate::bot::engine::fixture::parts("shared-dm-view-ownership");
 	parts.config.session_scope = SessionScope::Bot;
 	std::fs::write(parts.scratch.join("session/hosting"), "").unwrap();
 	let env = parts.env();
-	let origin = |generation: u64| {
-		let scope: Scope = serde_json::from_value(json!({
-			"kind": "direct", "conversation": "dm",
-			"grant": "8".repeat(64), "target": "9".repeat(64),
-			"direct_inbox": format!("{:016x}{generation:016x}", 12_u64),
-		}))
-		.unwrap();
-		Origin {
-			conversation: ConversationId::new("dm"),
-			kind: Kind::Direct,
-			direct_scope: Some(scope),
-		}
-	};
-	let original = origin(1);
-	let replacement = origin(2);
+	let original = direct_origin("dm", 1);
+	let replacement = direct_origin("dm", 2);
 	let stem = data_stem(&original.conversation, original.direct_scope.as_ref());
 	assert_eq!(
 		stem,
@@ -171,4 +172,59 @@ fn a_stalled_conversations_newest_card_leaves_room_for_an_unrelated_view() {
 		shared.waiting.back().unwrap().origin.conversation.as_str(),
 		format!("waiting-{}", MAX_OPEN - 2)
 	);
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_full_host_reclaims_one_idle_offer_and_waits_for_its_retirement() {
+	let mut parts = crate::bot::engine::fixture::parts("dm-offer-capacity");
+	parts.config.session_scope = crate::bot::config::SessionScope::Bot;
+	std::fs::write(parts.scratch.join("session/hosting"), "").unwrap();
+	let env = parts.env();
+	let shown = &env.shown_threads;
+	let offer = |n: usize| View {
+		origin: direct_origin(&format!("dm{n}"), n as u64 + 1),
+		stem: format!("s{n}"),
+		admitted: 1,
+		turn: None,
+	};
+	for n in 0..view_budget::MAX_STANDING {
+		shown.shared.borrow_mut().offers.push_back(offer(n));
+		show(&env, ready(&env, 0, 0).pop().unwrap()).await;
+	}
+	// A shared worker can be busy without reserving every conversation.
+	let _opening =
+		crate::bot::runner::thread::Threads::opening(&env.threads, crate::bot::harness_sessions::SHARED_STEM);
+	let handle = shown.held.borrow()[0].handle;
+	let request = crate::bot::rooms::Called {
+		handle,
+		call: rooms_application::live::hosting::Call {
+			id: rooms_application::live::hosting::CallId(0),
+			share: rooms_application::live::hosting::ShareId(0),
+			object: handle.object,
+			control: super::super::SET,
+			verb: rooms_application::word::Word::new(rooms_application::agents::thread::SET).unwrap(),
+			body: br#"{"prepare":true}"#.to_vec(),
+		},
+	};
+	let setting = shown.take(&request, "unknown").unwrap().unwrap();
+	shown.shared.borrow_mut().offers.extend([offer(100), offer(101)]);
+	assert!(ready(&env, 0, 0).is_empty());
+	assert_eq!(shown.retiring.borrow()[0].view.stem, "s1");
+	drop(setting);
+	assert!(ready(&env, 0, 0).is_empty());
+	let retired = shown.retiring.borrow_mut().pop().unwrap();
+	assert!(retire(&env, retired.view.handle, retired.disposition, Some(&retired.view)).await);
+	let mut jobs = ready(&env, 0, 0);
+	assert_eq!(jobs.len(), 1);
+	assert!(matches!(&jobs[0], Job::Offer(view) if view.stem == "s100"));
+	show(&env, jobs.pop().unwrap()).await;
+	assert_eq!(shown.held.borrow().len(), view_budget::MAX_STANDING);
+	assert!(shown.retiring.borrow().is_empty());
+	let held = shown.held.borrow();
+	assert_eq!(held[0].handle, handle);
+	assert!(matches!(
+		view_budget::space(&env, &held, &shown.shared.borrow(), 0),
+		view_budget::Space::Replace(0)
+	));
 }

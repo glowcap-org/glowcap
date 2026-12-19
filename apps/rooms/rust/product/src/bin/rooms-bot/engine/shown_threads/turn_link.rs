@@ -29,6 +29,8 @@ pub(super) struct Turn {
 }
 
 pub(super) enum Job {
+	Offer(View),
+	RetryDirect(Handle),
 	Open(View, Option<Box<super::One>>),
 	List(Handle, Turn),
 	Reseat(Handle, ConversationId),
@@ -44,6 +46,9 @@ pub(super) struct View {
 
 #[derive(Default)]
 pub(super) struct Shared {
+	offers: VecDeque<View>,
+	last_offer: Option<String>,
+	next_rotation: Option<tokio::time::Instant>,
 	watch: Option<Watch>,
 	waiting: VecDeque<View>,
 	active: BTreeMap<String, Opening>,
@@ -71,6 +76,10 @@ impl Shared {
 		self.active.contains_key(stem) || self.waiting.iter().any(|view| view.stem == stem)
 	}
 
+	pub(super) fn offering(&self, stem: &str) -> bool {
+		self.active.get(stem).is_some_and(|open| !open.retired)
+	}
+
 	pub(super) fn watch_for(&self, stem: &str) -> Option<Watch> {
 		self.active.get(stem).filter(|active| !active.retired)?;
 		self.watch.clone()
@@ -86,6 +95,34 @@ impl Shared {
 	}
 
 	pub(super) fn inspected(&mut self, routes: &PublicationRoutes) -> bool {
+		// Replace the queue on each inspection. Never retain an offer for a
+		// previous inbox or reserve a worker just because a peer opened a DM.
+		self.offers = routes
+			.direct_scopes()
+			.into_iter()
+			.map(|scope| {
+				let conversation = ConversationId::new(scope.conversation());
+				View {
+					stem: crate::bot::store::data_stem(&conversation, Some(&scope)),
+					origin: Origin {
+						conversation,
+						kind: Kind::Direct,
+						direct_scope: Some(scope),
+					},
+					admitted: routes.probe(),
+					turn: None,
+				}
+			})
+			.collect();
+		// Resume after the most recent admission, even if the same snapshot
+		// arrives repeatedly while the host is full.
+		if let Some(at) = self
+			.offers
+			.iter()
+			.position(|view| Some(&view.stem) == self.last_offer.as_ref())
+		{
+			self.offers.rotate_left(at + 1);
+		}
 		self.unconfirmed.inspect(routes.probe(), routes.connection())
 	}
 
@@ -94,6 +131,7 @@ impl Shared {
 	}
 
 	pub(super) fn forget(&mut self, stem: &str) {
+		self.offers.retain(|view| view.stem != stem);
 		self.waiting.retain(|view| view.stem != stem);
 		if let Some(active) = self.active.get_mut(stem) {
 			active.retire();
@@ -101,6 +139,9 @@ impl Shared {
 	}
 
 	pub(super) fn reset(&mut self) {
+		self.offers.clear();
+		self.last_offer = None;
+		self.next_rotation = None;
 		self.watch = None;
 		self.waiting.clear();
 		// Each in-flight open still owns its place until its writes settle.
@@ -354,6 +395,64 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 		);
 		ready.push(Job::Open(view, archive));
 	}
+	// Keep half of the publication slots available for live turns, even
+	// when a workspace reconnects with many private conversations.
+	let mut full = false;
+	while active + ready.len() < MAX_OPEN / 2 {
+		let Some(view) = shared.offers.pop_front() else { break };
+		if shared.busy(&view.stem) {
+			continue;
+		}
+		if let Some(one) = held.iter_mut().find(|one| one.stem == view.stem) {
+			if one.origin == view.origin && one.advertised_link.is_none() && !one.turn_links.sending {
+				one.turn_links.sending = true;
+				ready.push(Job::RetryDirect(one.handle));
+			}
+			continue;
+		}
+		// Even at capacity, keep retrying existing publications above.
+		if full {
+			continue;
+		}
+		let space = view_budget::space(env, &held, &shared, retiring);
+		if !matches!(space, view_budget::Space::Free) {
+			if retiring > 0 {
+				shared.offers.push_front(view);
+				break;
+			}
+			// Prefer an idle invitation. If all views have history, archive
+			// one idle view just as a new turn would. Never stop its worker.
+			// Wait for cleanup and limit rotation even during a burst of probes.
+			let now = tokio::time::Instant::now();
+			if let view_budget::Space::Replace(at) = space
+				&& shared.next_rotation.is_none_or(|after| now >= after)
+			{
+				shared.next_rotation = Some(now + std::time::Duration::from_secs(15));
+				let old = held.remove(at);
+				let disposition = if old.watch.is_offer() {
+					Disposition::CloseAndWithdraw
+				} else {
+					Disposition::Archive(super::Status::Closed)
+				};
+				shown.retire(old, disposition);
+				shared.offers.push_front(view);
+				break;
+			}
+			full = true;
+			continue;
+		}
+		shared.last_offer = Some(view.stem.clone());
+		shared.active.insert(
+			view.stem.clone(),
+			Opening {
+				origin: view.origin.clone(),
+				admitted: view.admitted,
+				turn: None,
+				retired: false,
+			},
+		);
+		ready.push(Job::Offer(view));
+	}
 	ready
 }
 
@@ -363,6 +462,11 @@ pub(super) fn retirement_ready(one: &super::One, shared: &Shared) -> bool {
 
 pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 	let shown = match job {
+		Job::Offer(view) => {
+			super::show(env, Some(Watch::offer()), view.origin, &view.stem, view.admitted).await;
+			env.shown_threads.shared.borrow_mut().active.remove(&view.stem);
+			return;
+		}
 		Job::Open(view, archive) => {
 			if let Some(old) = archive
 				&& !retire(env, old.handle, Disposition::Archive(super::Status::Closed), Some(&old)).await
@@ -389,6 +493,10 @@ pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 			}
 			env.shown_threads.shared.borrow_mut().active.remove(&stem);
 			return;
+		}
+		Job::RetryDirect(shown) => {
+			super::publish_direct(env, shown).await;
+			shown
 		}
 		Job::List(shown, turn) => {
 			list(env, shown, turn).await;

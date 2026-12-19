@@ -23,7 +23,7 @@ import {
 	liveWaitingOnYou,
 } from "../../lib/text/live.ts";
 import { liveSessionAnswerName, liveSessionOpenName, liveSessionsMore } from "../../lib/text/session_chips.ts";
-import { liveContextTokens } from "../../lib/text/live_opened.ts";
+import { liveContextTokens, liveSessionSetup } from "../../lib/text/live_opened.ts";
 import { asksReader, parseTranscript } from "../../lib/live/transcript.ts";
 import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
 import type { Conv, Item } from "../../web/ui/conversation.ts";
@@ -81,6 +81,12 @@ Deno.test("a ready session's chip names its bot and how full its context is, and
 	const dm = chip({ progress: null, said: null, asks: false, context: null }, null);
 	assert(dm.includes(`aria-label="${liveSessionOpenName(["editor"])}"`), "a direct message names the bot alone");
 	assert(!dm.includes("live-chip-figure"), "no figure before the agent says how full it is");
+});
+
+Deno.test("a dormant direct session names setup on its composer-adjacent chip", () => {
+	const html = chip({ progress: null, said: null, asks: false, context: null, setup: true }, null, true);
+	assert(html.includes(`aria-label="${liveSessionOpenName(["editor", liveSessionSetup])}"`), html);
+	assert(html.includes(`data-setup=""`) && html.includes(`class="live-chip-said">${liveSessionSetup}</span>`), html);
 });
 
 Deno.test("a working chip names the step at work, and a waiting one the request, in the accent for one who can answer", () => {

@@ -102,6 +102,8 @@ export type TurnPlace = Pick<Turn, "line" | "actLink">;
 /** A thread's state. */
 export const ThreadSchema = z.strictObject({
 	harness: text(THREAD_MAX_HARNESS_BYTES),
+	/** A direct-message agent waiting for the reader to explicitly prepare it. */
+	setup: z.optional(z.boolean()),
 	shared_settings: z.optional(z.boolean()),
 	settings: z.array(SettingSchema).check(z.maxLength(THREAD_MAX_SETTINGS)),
 	context: z.nullable(z.strictObject({ used: Tokens, size: Tokens })),
@@ -112,7 +114,11 @@ export const ThreadSchema = z.strictObject({
 	control: z.nullable(ControlSchema),
 	/** The room thread word the thread answers in, or null in a direct conversation. */
 	word: z.nullable(z.string().check(z.regex(WORD))),
-});
+}).check(z.refine((thread) =>
+	!thread.setup || (
+		thread.status === "open" && thread.word == null && thread.settings.length === 0 && thread.turns.length === 0
+	)
+));
 
 export type Thread = z.infer<typeof ThreadSchema>;
 export type ThreadTurn = z.infer<typeof TurnSchema>;

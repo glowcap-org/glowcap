@@ -6,7 +6,7 @@ import "../support/match_media.ts";
 import { createElement as h } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
-import { actText, type LineAct } from "../../lib/room/thread_line.ts";
+import { actBody, actText, type LineAct, readPrepare } from "../../lib/room/thread_line.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { liveStopName, liveWaitingOnYou } from "../../lib/text/live.ts";
 import { logActLine } from "../../lib/text/log.ts";
@@ -64,6 +64,21 @@ Deno.test("an act line draws as one quiet line worded by its verb", () => {
 	assertEquals(logActLine("ann", "stop"), "ann asked to stop the turn");
 	assertEquals(logActLine("ann", "answer"), "ann posted an answer");
 	assertEquals(logActLine("bo", "set", { name: "Model", value: "Sonnet" }), "bo asked to set Model to Sonnet");
+});
+
+Deno.test("a session preparation act is strict and reads as setup in the session history", () => {
+	const body = actBody('{"prepare":true}');
+	assert(readPrepare(body), "the exact setup body is recognized");
+	assert(!readPrepare(actBody('{"prepare":true,"extra":true}')), "unknown fields do not become setup");
+	assert(!readPrepare(actBody('{"prepare":false}')), "false does not request setup");
+	const history = [
+		...HISTORY,
+		line(50, "ann", "", { place: { kind: "in", word: WORD }, act: act("set", '{"prepare":true}') }),
+	];
+	const html = threadLines("ann", history);
+	const words = logActLine("ann", "set", null, true);
+	assert(html.includes(`<div class="sys notice"><span class="sys-line">${words}</span></div>`), html);
+	assertEquals(words, "ann requested session setup");
 });
 
 /** The turn's line, read by `reader`, with no stop in the copy. The line

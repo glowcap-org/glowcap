@@ -10,7 +10,7 @@ use tokio::time::Instant;
 
 /// Leave room in the hosting table for transcripts, operator views and other
 /// hosted work alongside this bot's standing views.
-const MAX_STANDING: usize = hosting::MAX_OPEN / 2;
+pub(super) const MAX_STANDING: usize = hosting::MAX_OPEN / 2;
 
 pub(super) enum Space {
 	Free,
@@ -43,10 +43,14 @@ pub(super) fn space<R: Rooms>(env: &Env<'_, R>, held: &[One], shared: &Shared, r
 	}
 	let ledger = env.ledger.borrow();
 	let turns = ledger.open();
+	let now = Instant::now();
 	held.iter()
-		.position(|one| {
+		.enumerate()
+		.filter(|(_, one)| {
 			let pending = &one.turn_links;
 			!pending.sending
+				&& one.retry_after.is_none_or(|after| now >= after)
+				&& std::rc::Rc::strong_count(&one.settings) == 1
 				&& !pending.reseat
 				&& pending.waiting.is_empty()
 				&& !shared.busy(&one.stem)
@@ -54,7 +58,8 @@ pub(super) fn space<R: Rooms>(env: &Env<'_, R>, held: &[One], shared: &Shared, r
 					ledger.phase(*id).and_then(|phase| phase.conversation()) == Some(&one.origin.conversation)
 				})
 		})
-		.map_or(Space::Busy, Space::Replace)
+		.min_by_key(|(_, one)| !one.watch.is_offer())
+		.map_or(Space::Busy, |(at, _)| Space::Replace(at))
 }
 
 /// How to settle the exact host object once its standing view is removed.
