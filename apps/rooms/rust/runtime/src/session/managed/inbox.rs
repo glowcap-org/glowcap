@@ -10,7 +10,10 @@ use std::{
 use tokio::sync::{mpsc, watch};
 mod continuation;
 mod custody;
+mod delivery;
+mod method;
 use custody::{Charge, Pending, demand};
+use method::{Kind, Method};
 
 /// Shared identity of an installed callback. Child line actors recheck this
 /// exact source and callback, including retirement before workspace reconciliation.
@@ -106,15 +109,6 @@ impl InboxOrigin {
 			Err(error) => Err(loam::refusal(error.to_string())),
 		}
 	}
-}
-#[derive(Clone, Copy)]
-enum Kind {
-	Notification,
-	/// A directory's notifications. The delivering session is kept with each
-	/// so the registered notice can say which transport carries the directory.
-	Directory,
-	Direct,
-	Line,
 }
 enum Admission<P> {
 	Discovery {
@@ -315,38 +309,6 @@ pub(super) fn open_line<P: Tasks + Deadline + Clone + 'static>(
 	)
 }
 
-/// Read the publication under the current exact callback and reciprocal route.
-async fn current_direct_thread<P: Tasks + Deadline + Clone + 'static>(
-	origin: &InboxOrigin,
-	workspace: &Workspace<P>,
-	platform: &P,
-) -> Result<Argument> {
-	let (selected, inbox) = origin
-		.installed()
-		.ok_or_else(|| loam::refusal("direct inbox is unavailable"))?;
-	let live = origin
-		.0
-		.live
-		.upgrade()
-		.ok_or_else(|| loam::refusal("direct inbox is unavailable"))?;
-	let writer = live
-		.budget
-		.writer
-		.upgrade()
-		.ok_or_else(|| loam::refusal("direct inbox owner is unavailable"))?;
-	let selection = serde_json::to_string(selected).map_err(|_| loam::refusal("invalid direct inbox selection"))?;
-	let args = [writer.root()?.into(), selection.into(), inbox.clone().into()];
-	platform
-		.within(rooms_application::room::authority::REQUEST_TIMEOUT_MS, async {
-			writer
-				.host
-				.send(workspace.reference(), super::content::direct_thread::OWN, &args)
-				.await
-		})
-		.await
-		.ok_or_else(|| loam::refusal("direct thread admission did not answer"))?
-}
-
 /// Where an inbox's origin comes from: a line inbox reuses its parent's, and
 /// every other kind builds one from the selection it was admitted with.
 enum OriginSource {
@@ -409,38 +371,8 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 	let receiving_clock = platform.clone();
 	let mut remote = super::incoming::Sender::default();
 	let reference = host.spawn(move |verb, args| {
-		let verb = verb.ok_or("Unknown inbox method")?;
-		let verb = if matches!(kind, Kind::Line) {
-			use rooms_application::protocol_data as protocol;
-			match verb {
-				protocol::EDIT => protocol::EDIT,
-				protocol::REFILE => protocol::REFILE,
-				protocol::WITHDRAW => protocol::WITHDRAW,
-				_ => return Err("Unknown direct line method".into()),
-			}
-		} else if matches!(kind, Kind::Direct) {
-			use rooms_application::direct;
-			use rooms_glowcap::client::direct::continuation::{OFFER, REDEEM, RETIRE, VERIFY};
-			match verb {
-				direct::DM => direct::DM,
-				direct::READY => direct::READY,
-				OFFER => OFFER,
-				RETIRE => RETIRE,
-				REDEEM => REDEEM,
-				VERIFY => VERIFY,
-				direct::standing::READ if args.is_empty() => direct::standing::READ,
-				direct::TYPING => direct::TYPING,
-				direct::HAND_ROOM => direct::HAND_ROOM,
-				direct::OFFER_ROOM => direct::OFFER_ROOM,
-				direct::HAND_ARCHIVE => direct::HAND_ARCHIVE,
-				direct::OFFER_ARCHIVE => direct::OFFER_ARCHIVE,
-				_ => return Err("Unknown direct inbox method".into()),
-			}
-		} else if verb == rooms_application::protocol_data::NOTIFY {
-			rooms_application::protocol_data::NOTIFY
-		} else {
-			return Err("Session inbox accepts only notify".into());
-		};
+		let method = kind.method(verb.ok_or("Unknown inbox method")?, args)?;
+		let verb = method.name();
 		let live = weak.upgrade().ok_or("Session inbox owner has closed")?;
 		if live.closed.get() {
 			return Err("Session inbox owner has closed".into());
@@ -448,7 +380,7 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 		// Reserve both queue and aggregate custody before cloning arguments or
 		// creating a deferred answer. Refusal leaves the original call intact.
 		let cleanup = verb == rooms_application::protocol_data::WITHDRAW && args.is_empty();
-		let redeem = continuation::Verb::named(verb).is_some();
+		let redeem = matches!(method, Method::Decision(_));
 		let selected = if cleanup {
 			&cleanup_sender
 		} else if redeem {
@@ -460,29 +392,32 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 			.try_reserve()
 			.map_err(|_| "Session inbox queue is unavailable")?;
 		let bytes = demand(args)?;
-		continuation::check_wire(verb, args, bytes)?;
+		method.check_wire(args, bytes)?;
 		// Keep terminal notices ordered with offers, with cleanup custody.
-		let charge = Charge::reserve(&live.budget.custody, bytes, cleanup || verb == continuation::RETIRE)?;
-		let delivering = if matches!(kind, Kind::Direct | Kind::Directory) {
+		let charge = Charge::reserve(&live.budget.custody, bytes, cleanup || matches!(method, Method::Retire))?;
+		let mut delivering = if !matches!(kind, Kind::Notification) {
 			glowcap::current_session().map_err(|e| e.to_string())?
 		} else {
 			None
 		};
 		if matches!(kind, Kind::Direct | Kind::Line) {
-			let sender = glowcap::current_session().map_err(|e| e.to_string())?;
-			let key = remote.key(sender.as_ref())?;
+			let key = remote.key(delivering.as_ref())?;
 			live.budget
 				.admission
 				.borrow_mut()
 				.receive(key, verb, bytes, receiving_clock.monotonic_millis())?;
 		}
+		// A line uses the sender for rate accounting only.
+		if matches!(kind, Kind::Line) {
+			delivering = None;
+		}
 		let args = args.to_vec();
 		let resolver = actor_host.defer_turn_if_answer().map_err(|e| e.to_string())?;
-		if (redeem || verb == continuation::RETIRE) && resolver.is_none() {
+		if (redeem || matches!(method, Method::Retire)) && resolver.is_none() {
 			return Err("direct continuation operation requires an answer".into());
 		}
 		slot.send(Pending {
-			verb,
+			method,
 			args,
 			delivering,
 			resolver,
@@ -544,68 +479,14 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 				request = cleanups.recv() => match request { Some(request) => request, None => break },
 				request = requests.recv() => match request { Some(request) => request, None => break },
 			};
-			if continuation::receives_update(request.verb) {
-				let result = tokio::select! {
-					biased;
-					_ = stopping.changed() => {
-						resolve(&mut request, Err("Session inbox owner has closed".into()), &failures);
-						break;
-					}
-					result = async {
-						let writer = receiving.budget.writer.upgrade().ok_or_else(|| loam::refusal("callback owner closed"))?;
-						writer.receive_peer_update(&origin, request.delivering.take(), request.verb, &request.args).await
-					} => result,
-				};
-				resolve(&mut request, result.map_err(|error| error.to_string()), &failures);
-				continue;
-			}
-			if request.verb == rooms_application::direct::standing::READ {
-				let result = tokio::select! {
-					biased;
-					_ = stopping.changed() => {
-						resolve(&mut request, Err("Session inbox owner has closed".into()), &failures);
-						break;
-					}
-					result = current_direct_thread(&origin, &workspace, &callback_platform) => result,
-				};
-				resolve(&mut request, result.map_err(|error| error.to_string()), &failures);
-				continue;
-			}
-			// No projection, target lookup or separate authority cache intervenes
-			// between the shared check and synchronous event delivery.
-			let admission = tokio::select! {
+			let result = tokio::select! {
 				biased;
-				_ = stopping.changed() => { resolve(&mut request, Err("Session inbox owner has closed".into()), &failures); break; },
-				result = async {
-					match &origin.0.selected {
-						Selection::Installed(selected) => {
-							let writer = receiving.budget.writer.upgrade().ok_or_else(|| loam::refusal("callback owner closed"))?;
-							super::authority::retire(&writer, &workspace, selected,
-								&origin.0.installed, request.verb, &request.args).await?;
-							super::recording::admit(&writer, callback_platform.clone(), &workspace, selected, &origin.0.installed).await
-						},
-						Selection::Discovery(selected) => {
-							let writer = receiving.budget.writer.upgrade().ok_or_else(|| loam::refusal("callback owner closed"))?;
-							workspace.owner_check_discovery(&writer.root()?, selected).await.map(|()| None).map_err(|e| loam::refusal(e.to_string()))
-						},
-					}
-				} => result,
-			};
-			let result = match admission {
-				Ok(destination) if origin.is_open() => {
-					*origin.0.recording.borrow_mut() = destination;
-					let result = receive(request.verb, &request.args, request.delivering.take(), &origin);
-					origin.0.recording.borrow_mut().take();
-					result
+				_ = stopping.changed() => {
+					resolve(&mut request, Err("Session inbox owner has closed".into()), &failures);
+					break;
 				}
-				Ok(_) => Err("Original callback owner has closed".into()),
-				Err(error) => Err(error.to_string()),
+				result = delivery::dispatch(&receiving, &origin, &workspace, &callback_platform, &mut request, &mut receive) => result,
 			};
-			if let Err(reason) = &result
-				&& let Some(writer) = receiving.budget.writer.upgrade()
-			{
-				writer.report(request.verb, &loam::refusal(reason));
-			}
 			resolve(&mut request, result, &failures);
 		}
 		cleanups.close();
