@@ -164,6 +164,18 @@ async function proveBotExit(
 	console.log("A hard bot exit withdraws its session, and the replacement works from the same page and room seat.");
 }
 
+async function holdChunk(reader: Page, chunk: RegExp) {
+	const ready = Promise.withResolvers<void>();
+	await reader.route(chunk, async (route) => {
+		await ready.promise;
+		await route.continue();
+	});
+	return async () => {
+		ready.resolve();
+		await reader.unrouteAll({ behavior: "wait" });
+	};
+}
+
 async function proveLocalDirectReload(reader: Page) {
 	const pending = reader.getByRole("button", { name: /scout.*opens the full record to answer/i });
 	const opened = reader.getByRole("dialog").last();
@@ -212,12 +224,7 @@ async function proveLocalDirectReload(reader: Page) {
 	} finally {
 		await reader.unroute(recordChunk);
 	}
-	let releaseRecord!: () => void;
-	const recordReady = new Promise<void>((resolve) => releaseRecord = resolve);
-	await reader.route(recordChunk, async (route) => {
-		await recordReady;
-		await route.continue();
-	});
+	const releaseRecord = await holdChunk(reader, recordChunk);
 	try {
 		await reconnect();
 		await pending.press("Enter");
@@ -227,8 +234,7 @@ async function proveLocalDirectReload(reader: Page) {
 		await reader.locator(".live-continued-turns button:focus").waitFor();
 		await pending.press("Enter");
 	} finally {
-		releaseRecord();
-		await reader.unrouteAll({ behavior: "wait" });
+		await releaseRecord();
 	}
 	await opened.getByRole("button", { name: "red", exact: true }).click();
 	await reader.keyboard.press("Escape");
@@ -237,36 +243,38 @@ async function proveLocalDirectReload(reader: Page) {
 	// The delivered answer and the withdrawn question arrive on independent feeds.
 	await pending.waitFor({ state: "detached" });
 	await ask();
-	await reconnect();
-	await pending.click();
-	// Use the page's visibility seam since a headless browser need not mark a
-	// background tab hidden. Finish with the recovery refresh suspended.
-	await reader.evaluate(() => {
-		Object.defineProperty(document, "hidden", { configurable: true, value: true });
-		document.dispatchEvent(new Event("visibilitychange"));
-	});
+	// Keep the separate session list loading while the reader dismisses the record.
+	const releaseChips = await holdChunk(reader, /\/SessionChips-[^/]+\.js$/);
 	try {
-		await opened.getByRole("button", { name: /^Stop:/ }).click();
-		await opened.getByText("Stopped", { exact: true }).waitFor();
-		await reader.locator(".live-continued-turns").waitFor({ state: "attached" });
-	} finally {
+		await reconnect();
+		await pending.click();
+		// Use the page's visibility seam since a headless browser need not mark a
+		// background tab hidden. Finish with the recovery refresh suspended.
 		await reader.evaluate(() => {
-			Reflect.deleteProperty(document, "hidden");
+			Object.defineProperty(document, "hidden", { configurable: true, value: true });
 			document.dispatchEvent(new Event("visibilitychange"));
 		});
+		try {
+			await opened.getByRole("button", { name: /^Stop:/ }).click();
+			await opened.getByText("Stopped", { exact: true }).waitFor();
+			await reader.locator(".live-continued-turns").waitFor({ state: "attached" });
+		} finally {
+			await reader.evaluate(() => {
+				Reflect.deleteProperty(document, "hidden");
+				document.dispatchEvent(new Event("visibilitychange"));
+			});
+		}
+		// The next recovery read removes the composer listing. The record stays
+		// open at its terminal copy and no longer offers Stop or Answer.
+		await reader.locator(".live-continued-turns").waitFor({ state: "detached" });
+		await opened.getByText("Stopped", { exact: true }).waitFor({ state: "visible" });
+		await opened.getByRole("button", { name: /^Stop:/ }).waitFor({ state: "detached" });
+		await opened.getByRole("button", { name: "red", exact: true }).waitFor({ state: "detached" });
+		await reader.keyboard.press("Escape");
+		await reader.locator("#line:focus").waitFor();
+	} finally {
+		await releaseChips();
 	}
-	// The next recovery read removes the composer listing. The record stays
-	// open at its terminal copy and no longer offers Stop or Answer.
-	await reader.waitForFunction(() => {
-		const row = document.querySelector(".live-continued-turns");
-		return row == null || row.parentElement?.hidden === true;
-	});
-	await opened.getByText("Stopped", { exact: true }).waitFor({ state: "visible" });
-	await opened.getByRole("button", { name: /^Stop:/ }).waitFor({ state: "detached" });
-	await opened.getByRole("button", { name: "red", exact: true }).waitFor({ state: "detached" });
-	await reader.keyboard.press("Escape");
-	await reader.locator("#line:focus").waitFor();
-	await reader.locator(".live-continued-turns").waitFor({ state: "detached" });
 	await say(reader, "steps:after the stopped question");
 	await reader.locator("#log").getByText("after the stopped question", { exact: true }).waitFor();
 }
