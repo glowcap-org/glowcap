@@ -217,6 +217,9 @@ test "epoll cancel retires the exact recv and permits fd reuse" {
     try backend.submitRecv(11, channel.read);
     try std.testing.expectError(error.InvalidCancelTarget, backend.submitCancel(20, 12, channel.read));
     try std.testing.expectEqual(@as(usize, 1), white_box.pendingCount(&backend));
+    white_box.failNextControl(&backend, .INVAL);
+    try std.testing.expectError(error.EpollControlFailed, backend.submitCancel(20, 11, channel.read));
+    try std.testing.expect(!backend.readyPending());
     try backend.submitCancel(21, 11, channel.read);
 
     var completions: [2]completion.Completion = undefined;

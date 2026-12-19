@@ -26,7 +26,7 @@ pub extern "c" fn close(fd: c_int) c_int;
 
 const EV_ERROR: u16 = 0x4000;
 
-pub const Pending = @import("readiness_pending.zig").Pending;
+const Pending = @import("readiness_pending.zig").Pending;
 
 /// Complete `p`'s operation for readiness event `ev` on `fd`, appending at
 /// most one completion to `out[produced.*..]`.
