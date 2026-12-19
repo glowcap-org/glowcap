@@ -209,16 +209,16 @@ pub const Network = struct {
     fn register(self: *Network, designator: []const u8, listener: *InprocListener) error{ BindFailed, OutOfMemory }!void {
         self.lock.lockUncancelable(self.io);
         defer self.lock.unlock(self.io);
-        if (self.listeners.contains(designator)) return error.BindFailed;
-        self.listeners.put(self.allocator, designator, listener) catch return error.OutOfMemory;
+        const entry = try self.listeners.getOrPut(self.allocator, designator);
+        if (entry.found_existing) return error.BindFailed;
+        entry.value_ptr.* = listener;
     }
 
-    fn unregister(self: *Network, designator: []const u8) void {
+    fn unregister(self: *Network, listener: *InprocListener) void {
         self.lock.lockUncancelable(self.io);
         defer self.lock.unlock(self.io);
-        // idempotent: deregister teardown, tolerant of a designator that was
-        // never registered or already removed.
-        _ = self.listeners.remove(designator);
+        const removed = self.listeners.fetchRemove(listener.designator) orelse unreachable;
+        std.debug.assert(removed.value == listener);
     }
 };
 
@@ -297,7 +297,7 @@ pub const InprocListener = struct {
     /// Signaled by `Network.releaseDial` when a pinning dial finishes,
     /// releasing a closing `listenerClose` to free the listener.
     dial_drained: Io.Condition = .init,
-    pending: std.ArrayList(*Duplex) = .empty,
+    pending: std.Deque(*Duplex) = .empty,
     closed: bool = false,
     arrival_notifier: ?ArrivalNotifier = null,
     /// Notifier callbacks outside the listener mutex. Close waits
@@ -314,7 +314,7 @@ pub const InprocListener = struct {
         self.mutex.lockUncancelable(io);
         std.debug.assert(self.arrival_notifier == null);
         self.arrival_notifier = notifier;
-        const pending = self.pending.items.len != 0;
+        const pending = self.pending.len != 0;
         if (pending) self.notifyArrivalPinned();
         self.mutex.unlock(io);
     }
@@ -348,15 +348,14 @@ pub const InprocListener = struct {
             self.mutex.unlock(io);
             return error.ConnectionLost;
         }
-        self.pending.append(self.allocator, duplex) catch |err| {
+        self.pending.pushBack(self.allocator, duplex) catch |err| {
             self.mutex.unlock(io);
             return err;
         };
         _ = self.wake.nudge() catch |err| {
-            std.debug.assert(self.pending.pop() == duplex);
+            std.debug.assert(self.pending.popBack() == duplex);
             self.wake_failure.record(err);
-            self.closed = true;
-            self.arrived.broadcast(io);
+            shutdownLocked(self);
             self.mutex.unlock(io);
             return err;
         };
@@ -383,7 +382,7 @@ pub const InprocListener = struct {
 
     fn waitUntilPendingOrClosed(self: *InprocListener) void {
         const io = self.network.io;
-        while (self.pending.items.len == 0 and !self.closed) {
+        while (self.pending.len == 0 and !self.closed) {
             self.arrived.waitUncancelable(io, &self.mutex);
         }
     }
@@ -400,27 +399,27 @@ pub const InprocListener = struct {
         try self.wake_failure.check();
         self.waitUntilPendingOrClosed();
         try self.wake_failure.check();
-        if (self.pending.items.len == 0) {
+        if (self.pending.len == 0) {
             return error.ConnectionLost; // closed with nothing pending
         }
         self.wake.drain() catch |err| {
             self.wake_failure.record(err);
-            self.closed = true;
-            self.arrived.broadcast(io);
+            shutdownLocked(self);
             return err;
         };
-        const notify_more = self.pending.items.len > 1;
+        const notify_more = self.pending.len > 1;
         if (notify_more) {
             _ = self.wake.nudge() catch |err| {
                 self.wake_failure.record(err);
-                self.closed = true;
-                self.arrived.broadcast(io);
+                shutdownLocked(self);
                 return err;
             };
-            self.notifyArrivalPinned();
         }
+        // Notifying drops the mutex, so claim this arrival before shutdown can drain it.
+        const duplex = self.pending.popFront().?;
+        if (notify_more) self.notifyArrivalPinned();
         return .{
-            .duplex = self.pending.orderedRemove(0),
+            .duplex = duplex,
             .allocator = self.allocator,
             .network = self.network,
         };
@@ -482,7 +481,7 @@ fn listenerWaitAcceptable(self: *InprocListener, timeout_ms: i32) netlayer.Accep
         self.mutex.unlock(io);
     }
     try self.wake_failure.check();
-    if (self.pending.items.len != 0) return true;
+    if (self.pending.len != 0) return true;
     if (self.closed) return error.ConnectionLost;
     self.mutex.unlock(io);
     var fds = [_]std.posix.pollfd{.{
@@ -496,8 +495,8 @@ fn listenerWaitAcceptable(self: *InprocListener, timeout_ms: i32) netlayer.Accep
     };
     self.mutex.lockUncancelable(io);
     try self.wake_failure.check();
-    if (self.closed and self.pending.items.len == 0) return error.ConnectionLost;
-    return ready != 0 and self.pending.items.len != 0;
+    if (self.closed and self.pending.len == 0) return error.ConnectionLost;
+    return ready != 0 and self.pending.len != 0;
 }
 
 fn listenerAccept(self: *InprocListener, peer: *engine.Peer, bufs: Buffers) netlayer.AcceptError!Connection {
@@ -567,21 +566,27 @@ fn listenerClose(self: *InprocListener) ?netlayer.ListenerCloseFailure {
 
 fn listenerShutdown(self: *InprocListener) void {
     const io = self.network.io;
-    self.network.unregister(self.designator);
     self.mutex.lockUncancelable(io);
     defer self.mutex.unlock(io);
+    shutdownLocked(self);
+}
+
+/// Terminal wake failures and explicit shutdown retire the same ownership.
+/// Only the first transition owns the name, which can be rebound immediately.
+fn shutdownLocked(self: *InprocListener) void {
     if (self.closed) return;
     self.closed = true;
+    self.network.unregister(self);
     // A dialer parked on a never-accepted duplex gets EOF, and its endpoint slot
     // is released on its behalf since this listener will never build it.
-    for (self.pending.items) |duplex| {
+    while (self.pending.popFront()) |duplex| {
         duplex.dial_to_listen.close();
         duplex.listen_to_dial.close();
         duplex.release();
     }
-    self.pending.clearRetainingCapacity();
-    self.arrived.broadcast(io);
-    _ = self.wake.nudge() catch |err| self.wake_failure.record(err);
+    self.arrived.broadcast(self.network.io);
+    const failure = self.wake_failure.failure();
+    if (failure == null or failure.? != error.WakeNudgeFailed) self.wake_failure.nudge(self.wake);
     // The adapter readiness edge represents either an arrival or terminal
     // closure. A reactor parked on the synthetic fd must wake for both.
     self.notifyArrivalPinned();

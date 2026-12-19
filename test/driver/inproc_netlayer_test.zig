@@ -314,6 +314,59 @@ test "inproc netlayer: closing the listener races concurrent dials without touch
     try std.testing.expectError(error.ConnectionRefused, dialAgainstCloseDirect(&network, allocator));
 }
 
+test "inproc listener close leaves a replacement registered under the same name" {
+    var network = inproc.Network.init(std.testing.allocator, std.testing.io);
+    defer network.deinit();
+    const old = try network.bindFrame(std.testing.allocator, "notify-close");
+    old.shutdown();
+    const replacement = try network.bindFrame(std.testing.allocator, "notify-close");
+    defer std.testing.expect(replacement.close() == null) catch unreachable;
+    try std.testing.expect(old.close() == null);
+    try queueAndHangUp(&network);
+}
+
+test "inproc listener wake failure releases arrivals and preserves the failure on close" {
+    var network = inproc.Network.init(std.testing.allocator, std.testing.io);
+    defer network.deinit();
+    const listener = try network.bindFrame(std.testing.allocator, "notify-close");
+    try queueAndHangUp(&network);
+    var read: [256]u8 = undefined;
+    var write: [256]u8 = undefined;
+    const fd = listener.wake.read;
+    listener.wake.read = -1;
+    const result = listener.acceptFrameStream(std.testing.allocator, .syrup, frame_cap, &read, &write);
+    listener.wake.read = fd;
+    try std.testing.expectError(error.WakeDrainFailed, result);
+    try std.testing.expectEqual(error.WakeDrainFailed, listener.close().?.cause);
+}
+
+test "inproc listener claims an arrival before notifying outside the lock" {
+    const Probe = struct {
+        listener: *inproc.InprocListener,
+        remaining: ?usize = null,
+
+        fn notify(ctx: *anyopaque) void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            // This test drives every operation on one thread.
+            self.remaining = self.listener.pending.len;
+        }
+    };
+    var network = inproc.Network.init(std.testing.allocator, std.testing.io);
+    defer network.deinit();
+    const listener = try network.bindFrame(std.testing.allocator, "notify-close");
+    var probe = Probe{ .listener = listener };
+    defer std.testing.expect(listener.close() == null) catch unreachable;
+    try queueAndHangUp(&network);
+    try queueAndHangUp(&network);
+    listener.setArrivalNotifier(.{ .ctx = &probe, .notify_fn = Probe.notify });
+    try std.testing.expectEqual(2, probe.remaining.?);
+    var read: [256]u8 = undefined;
+    var write: [256]u8 = undefined;
+    var accepted = try listener.acceptFrameStream(std.testing.allocator, .syrup, frame_cap, &read, &write);
+    defer accepted.deinit();
+    try std.testing.expectEqual(1, probe.remaining.?);
+}
+
 const SlowArrival = struct {
     entered: *std.atomic.Value(bool),
     release: *std.atomic.Value(bool),
@@ -325,7 +378,7 @@ const SlowArrival = struct {
     }
 };
 
-fn dialWhileArrivalNotifies(network: *inproc.Network) anyerror!void {
+fn queueAndHangUp(network: *inproc.Network) anyerror!void {
     var read_buf: [256]u8 = undefined;
     var write_buf: [256]u8 = undefined;
     var stream = try network.connectFrameStream("notify-close", .syrup, frame_cap, &read_buf, &write_buf);
@@ -352,7 +405,7 @@ test "inproc listener close drains an in-flight arrival notification" {
     var slow = SlowArrival{ .entered = &entered, .release = &release };
     listener.setArrivalNotifier(.{ .ctx = &slow, .notify_fn = SlowArrival.notify });
 
-    var dial = try io.concurrent(dialWhileArrivalNotifies, .{&network});
+    var dial = try io.concurrent(queueAndHangUp, .{&network});
     while (!entered.load(.acquire)) std.Thread.yield() catch {};
 
     var close_returned = std.atomic.Value(bool).init(false);
