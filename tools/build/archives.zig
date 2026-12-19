@@ -38,9 +38,13 @@ pub const install_lib_dir: std.Build.LazyPath = .{ .relative = .{ .base = .insta
 /// only when its bytes change (`tools/build/install_if_changed.zig` says why).
 /// A shared library also gets the soname links the stock install step makes.
 pub fn installIfChanged(b: *std.Build, artifact: *std.Build.Step.Compile, dir: std.Build.LazyPath) *std.Build.Step {
+    return installFile(b, artifact, artifact.getEmittedBin(), dir);
+}
+
+fn installFile(b: *std.Build, artifact: *std.Build.Step.Compile, file: std.Build.LazyPath, dir: std.Build.LazyPath) *std.Build.Step {
     const run = execution.addArtifact(b, .build_tool, installIfChangedExe(b));
     run.setName(b.fmt("install {s} ({s})", .{ artifact.name, if (artifact.isDynamicLibrary()) "shared" else "static" }));
-    run.addFileArg(artifact.getEmittedBin());
+    run.addFileArg(file);
     run.addDirectoryArg2(dir, .{});
     const target = artifact.rootModuleTarget();
     if (artifact.isDynamicLibrary() and std.Build.wantSharedLibSymLinks(target)) {
@@ -95,7 +99,7 @@ pub fn installArchive(
     // Each shipped archive owns the runtime its generated code needs.
     static_lib.bundle_compiler_rt = true;
     const static_install = installIfChanged(b, static_lib, install_lib_dir);
-    checkArchiveSymbols(b, static_lib, static_install, name);
+    if (static_lib.rootModuleTarget().ofmt == .elf) checkArchiveSymbols(b, static_lib.getEmittedBin(), static_install, name);
     b.getInstallStep().dependOn(static_install);
     const shared_lib = b.addLibrary(.{
         .name = name,
@@ -104,10 +108,7 @@ pub fn installArchive(
         .version = version,
     });
     configureSharedArchive(shared_lib);
-    const dynamic_install = installIfChanged(b, shared_lib, install_lib_dir);
-    checkArchiveTls(b, shared_lib, dynamic_install);
-    checkArchiveResident(b, shared_lib, dynamic_install);
-    checkArchiveSymbols(b, shared_lib, dynamic_install, name);
+    const dynamic_install = installShared(b, shared_lib, .{ .archive = static_lib });
     b.getInstallStep().dependOn(dynamic_install);
     return .{
         .static = static_lib,
@@ -117,13 +118,59 @@ pub fn installArchive(
     };
 }
 
-/// Exact C-family ownership for ELF archives consumed by foreign linkers.
-/// Reflection supplies declarations, artifact inspection catches incidental
-/// exports pulled into companions by implementation imports.
-fn checkArchiveSymbols(b: *std.Build, artifact: *std.Build.Step.Compile, install: *std.Build.Step, name: []const u8) void {
-    if (artifact.root_module.resolved_target.?.result.ofmt != .elf) return;
+const SharedInput = union(enum) {
+    archive: *std.Build.Step.Compile,
+    sidecar: struct { archive: std.Build.LazyPath, frameworks: []const []const u8 },
+};
+
+/// Zig's Mach-O linker exports ___dso_handle. A client linking AWS-LC then
+/// binds its local destructor registration to an address in another image.
+/// Let Apple's linker own the image and export only the generated C API.
+fn macosLibrary(b: *std.Build, lib: *std.Build.Step.Compile, input: SharedInput) std.Build.LazyPath {
+    const target = lib.rootModuleTarget();
+    const min = target.os.version_range.semver.min;
+    const link = commands.addRootedSystemCommand(b, .build_tool, &.{"python3"});
+    link.addFileArg(b.path("tools/check/archive_symbols.py"));
+    link.addArg("link-macos");
+    link.addFileArg(b.path(b.fmt("include/{s}.h", .{lib.name})));
+    const output = link.addOutputFileArg2(lib.out_filename, .{});
+    link.addArgs(&.{ "-arch", if (target.cpu.arch == .aarch64) "arm64" else @tagName(target.cpu.arch) });
+    link.addArg(b.fmt("-mmacosx-version-min={d}.{d}.{d}", .{ min.major, min.minor, min.patch }));
+    link.addArgs(&.{ "-install_name", lib.install_name.? });
+    switch (input) {
+        .archive => |static| link.addFileArg(static.getEmittedBin()),
+        .sidecar => |sidecar| {
+            const abi = b.addLibrary(.{ .name = lib.name, .linkage = .static, .root_module = lib.root_module });
+            abi.bundle_compiler_rt = true;
+            link.addFileArg(abi.getEmittedBin());
+            link.addFileArg(sidecar.archive);
+            for (sidecar.frameworks) |framework| link.addArgs(&.{ "-framework", framework });
+            link.addArg("-lobjc");
+        },
+    }
+    return output;
+}
+
+pub fn nativeMacLink(b: *std.Build, target: std.Target) bool {
+    return target.os.tag == .macos and b.graph.host.result.os.tag == .macos;
+}
+
+pub fn installShared(b: *std.Build, lib: *std.Build.Step.Compile, input: SharedInput) *std.Build.Step {
+    const target = lib.rootModuleTarget();
+    const native_macos = nativeMacLink(b, target);
+    const file = if (native_macos) macosLibrary(b, lib, input) else lib.getEmittedBin();
+    const install = installFile(b, lib, file, install_lib_dir);
+    checkArchiveTls(b, lib, install);
+    checkArchiveResident(b, lib, install);
+    if (target.ofmt == .elf or native_macos) {
+        checkArchiveSymbols(b, file, install, lib.name);
+    }
+    return install;
+}
+
+fn checkArchiveSymbols(b: *std.Build, file: std.Build.LazyPath, install: *std.Build.Step, name: []const u8) void {
     const check = commands.addRootedSystemCommand(b, .{ .deterministic = 15 }, &.{ "python3", "tools/check/archive_symbols.py" });
-    check.addFileArg(artifact.getEmittedBin());
+    check.addFileArg(file);
     check.addFileArg(b.path(b.fmt("include/{s}.h", .{name})));
     install.dependOn(&check.step);
 }

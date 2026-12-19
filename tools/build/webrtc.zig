@@ -6,7 +6,6 @@
 //! tools.
 
 const std = @import("std");
-const archives = @import("archives.zig");
 const cargo = @import("cargo.zig");
 const commands = @import("commands.zig");
 const site_build = @import("site.zig");
@@ -403,33 +402,11 @@ pub fn register(ctx: Context) Registered {
     // `gen-header-net-transport-webrtc` pair; this step builds and installs
     // the library.
     const webrtc_abi_link_mod = abiModule(b, target, optimize, ctx.crypto_mod, ctx.c_abi_shared_mod, webrtc_resident_mod);
-    linkSidecar(b, webrtc_abi_link_mod, target, sidecar_archive);
-    const webrtc_abi_shared = b.addLibrary(.{
-        .name = "glowcap_net_transport_webrtc",
-        .linkage = .dynamic,
-        .root_module = webrtc_abi_link_mod,
-        .version = ctx.abi_version,
-    });
-    archives.configureSharedArchive(webrtc_abi_shared);
-    if (target.result.ofmt == .elf) {
-        // Keep the Rust sidecar and its runtime private to this artifact. The
-        // public companion surface is the generated glowcap_webrtc_* family.
-        webrtc_abi_shared.version_script = ctx.b.path("tools/build/exports/webrtc.map");
-    }
-    const webrtc_abi_install = archives.installIfChanged(b, webrtc_abi_shared, archives.install_lib_dir);
-    archives.checkArchiveTls(ctx.b, webrtc_abi_shared, webrtc_abi_install);
-    archives.checkArchiveResident(ctx.b, webrtc_abi_shared, webrtc_abi_install);
+    const webrtc_abi_install = cargo.installTransportAbi(b, "webrtc", webrtc_abi_link_mod, ctx.abi_version, sidecar_archive);
     const webrtc_abi_header_install = b.addInstallHeaderFile(b.path("include/glowcap_net_transport_webrtc.h"), "glowcap_net_transport_webrtc.h");
     const webrtc_abi_step = b.step("webrtc-abi", "Build libglowcap_net_transport_webrtc, the WebRTC transport's public C ABI companion (ADR-0035, needs cargo)");
     webrtc_abi_step.dependOn(webrtc_abi_install);
     webrtc_abi_step.dependOn(&webrtc_abi_header_install.step);
-    if (target.result.ofmt == .elf) {
-        const export_check = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{ "bash", "tools/check/sidecar-exports.sh" });
-        export_check.addFileArg(webrtc_abi_shared.getEmittedBin());
-        export_check.addArg("glowcap_webrtc_");
-        export_check.addArg("glowcap_webrtc_sidecar_");
-        webrtc_abi_step.dependOn(&export_check.step);
-    }
 
     return .{
         .resident_mod = webrtc_resident_mod,

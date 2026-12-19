@@ -3,7 +3,6 @@
 //! client share.
 
 const std = @import("std");
-const archives = @import("archives.zig");
 const cargo = @import("cargo.zig");
 const commands = @import("commands.zig");
 const site_build = @import("site.zig");
@@ -66,21 +65,7 @@ fn registerAbi(ctx: AbiContext) AbiRegistration {
         ctx.c_abi_shared_mod,
         ctx.resident_mod,
     );
-    linkIrohSidecar(b, link_mod, ctx.target, ctx.sidecar_archive);
-    const shared = b.addLibrary(.{
-        .name = "glowcap_net_transport_iroh",
-        .linkage = .dynamic,
-        .root_module = link_mod,
-        .version = ctx.version,
-    });
-    archives.configureSharedArchive(shared);
-    if (ctx.target.result.ofmt == .elf) {
-        shared.version_script = b.path("tools/build/exports/iroh.map");
-    }
-
-    const install = archives.installIfChanged(b, shared, archives.install_lib_dir);
-    archives.checkArchiveTls(b, shared, install);
-    archives.checkArchiveResident(b, shared, install);
+    const install = cargo.installTransportAbi(b, "iroh", link_mod, ctx.version, ctx.sidecar_archive);
     const header = b.addInstallHeaderFile(
         b.path("include/glowcap_net_transport_iroh.h"),
         "glowcap_net_transport_iroh.h",
@@ -89,13 +74,6 @@ fn registerAbi(ctx: AbiContext) AbiRegistration {
     step.dependOn(install);
     step.dependOn(&header.step);
 
-    if (ctx.target.result.ofmt == .elf) {
-        const export_check = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{ "bash", "tools/check/sidecar-exports.sh" });
-        export_check.addFileArg(shared.getEmittedBin());
-        export_check.addArg("glowcap_iroh_");
-        export_check.addArg("glowcap_iroh_sidecar_");
-        step.dependOn(&export_check.step);
-    }
     return .{ .install = install, .step = step };
 }
 

@@ -150,7 +150,7 @@ pub fn addArchiveChecks(
     optimize: std.lang.Optimize,
     secure_check: *std.Build.Step,
     static: *std.Build.Step.Compile,
-    dynamic: *std.Build.Step.Compile,
+    dynamic_install: *std.Build.Step,
 ) void {
     const consumer_module = b.createModule(.{
         .target = target,
@@ -169,10 +169,8 @@ pub fn addArchiveChecks(
     consumer.root_module.linkLibrary(static);
     secure_check.dependOn(&execution.addArtifact(b, .{ .deterministic = 30 }, consumer).step);
 
-    const symbols = execution.addSystemCommand(b, .{ .deterministic = 30 }, &.{"bash"});
-    symbols.addFileArg(b.path("tools/check/relay-archive-symbols.sh"));
-    symbols.addArtifactArg2(dynamic, .{});
-    secure_check.dependOn(&symbols.step);
+    // Installation verifies the full export set against the public header.
+    secure_check.dependOn(dynamic_install);
 }
 
 fn relayAbiModule(
