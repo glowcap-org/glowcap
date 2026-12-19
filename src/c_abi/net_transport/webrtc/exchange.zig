@@ -2,7 +2,7 @@
 //!
 //! A dial's exchange is the driver's request id, and `dial.zig` runs it. An
 //! accept's exchange is an id this netlayer mints, and `accept.zig` runs it.
-//! Both are rows in `NetlayerPayload.exchanges`. They share the application's
+//! The high bit selects the owner. Both share the application's
 //! signaling callbacks, the conversion of a readiness record for an exchanging
 //! peer into the driver's record, and the calls made under an exchange id:
 //! `provide_answer`, `provide_candidate`, and `fail_exchange`.
@@ -117,14 +117,32 @@ pub fn accepts(signaling: GlowcapWebrtcSignaling) bool {
 /// Whether retiring an exchange tells the application through `done`.
 pub const Notice = enum { announced, silent };
 
+fn detach(payload: *NetlayerPayload, peer: *PeerPayload) u64 {
+    const id = peer.exchange.?.id;
+    const removed = switch (ownership.Exchange.role(id)) {
+        .dial => payload.dials.remove(id),
+        .accept => payload.accepts.swapRemove(id),
+    };
+    std.debug.assert(removed);
+    peer.exchange = null;
+    return id;
+}
+
+/// Transfer the exchange's one peer reference to the driver before notifying
+/// signaling. The driver releases it through conn_close.
+pub fn claim(payload: *NetlayerPayload, peer: *PeerPayload, slot: *u64) void {
+    const id = detach(payload, peer);
+    peer.provider_claimed = true;
+    slot.* = @backingInt(peer.peer.id());
+    if (payload.signaling.done) |done| done(payload.signaling.ctx, id);
+}
+
 /// End an exchange: forget it, tell the application when it had learned of
 /// the exchange, and release the peer. Returns the release outcome, which is
 /// clean while the provider lease holds the netlayer.
 pub fn retire(payload: *NetlayerPayload, peer: *PeerPayload, notice: Notice) ?anyerror {
-    const id = peer.exchange.?.id;
-    std.debug.assert(payload.exchanges.remove(id));
+    const id = detach(payload, peer);
     std.debug.assert(payload.peers.remove(@backingInt(peer.peer.id())));
-    peer.exchange = null;
     if (notice == .announced) if (payload.signaling.done) |done| done(payload.signaling.ctx, id);
     return ownership.releasePeer(peer);
 }
@@ -168,7 +186,7 @@ pub fn routeEvent(payload: *NetlayerPayload, peer: *PeerPayload, events: u32) ?c
             error.Failed => failExchange(payload, peer, GLOWCAP_ERR_IO, err),
         };
         exchange.state = .open;
-        return switch (exchange.role) {
+        return switch (ownership.Exchange.role(exchange.id)) {
             .dial => .{ .subject = exchange.id, .events = c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CONNECT },
             .accept => blk: {
                 const listener = if (payload.listener) |*listener| listener else unreachable;
@@ -185,7 +203,7 @@ pub fn routeEvent(payload: *NetlayerPayload, peer: *PeerPayload, events: u32) ?c
 /// An accept has no driver record to carry a cause, so it ends at once.
 fn failExchange(payload: *NetlayerPayload, peer: *PeerPayload, code: i32, err: anyerror) ?c.GlowcapMultiplexedReadyEvent {
     const exchange = &peer.exchange.?;
-    switch (exchange.role) {
+    switch (ownership.Exchange.role(exchange.id)) {
         .dial => {
             exchange.state = .failed;
             if (c.transport_provider.providerFailureEmpty(peer.failure))
@@ -211,7 +229,11 @@ fn pumpCandidates(payload: *NetlayerPayload, peer: *PeerPayload) (webrtc.SignalE
 }
 
 pub fn exchangePeer(payload: *NetlayerPayload, exchange: u64, operation: []const u8) ?*PeerPayload {
-    return payload.exchanges.get(exchange) orelse {
+    const peer = switch (ownership.Exchange.role(exchange)) {
+        .dial => payload.dials.get(exchange),
+        .accept => payload.accepts.get(exchange),
+    };
+    return peer orelse {
         setLastError("webrtc {s}: no exchange {d} is in progress", .{ operation, exchange });
         return null;
     };
@@ -244,7 +266,7 @@ pub export fn glowcap_webrtc_netlayer_provide_answer(
     c.lastErrorClear();
     const payload = ownership.netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
     const peer = signalingPeer(payload, exchange, "provide_answer") orelse return GLOWCAP_ERR_INVALID_ARGUMENT;
-    if (peer.exchange.?.role == .accept) {
+    if (ownership.Exchange.role(exchange) == .accept) {
         setLastError("webrtc provide_answer: exchange {d} is an accept, whose answer this netlayer sent", .{exchange});
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     }

@@ -39,10 +39,6 @@ const GLOWCAP_ERR_WOULD_BLOCK = c.GLOWCAP_ERR_WOULD_BLOCK;
 const GLOWCAP_ERR_CLOSED = c.GLOWCAP_ERR_CLOSED;
 const GLOWCAP_ERR_IO = c.GLOWCAP_ERR_IO;
 
-/// The bit every accept exchange id carries and no driver request id does.
-/// The driver mints request ids by counting from one.
-pub const accept_id_bit: u64 = 1 << 63;
-
 /// The multiplexed provider's `listen`. Ready at once: reachability is the
 /// signaling the application carries, not a socket. The listener is named
 /// by the requested designator, or by the Host's identity designator when
@@ -139,14 +135,7 @@ pub fn finishAccept(listener_ctx: ?*anyopaque, out_conn: ?*u64, out_failure: ?*c
     const slot = out_conn orelse return failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
     const listener = listenerOf(listener_ctx) orelse return GLOWCAP_ERR_WOULD_BLOCK;
     const peer = listener.ready.popFront() orelse return GLOWCAP_ERR_WOULD_BLOCK;
-    const id = peer.exchange.?.id;
-    std.debug.assert(payload.exchanges.remove(id));
-    peer.exchange = null;
-    // The driver's connection is the peer's one reference: no handle was
-    // ever handed out, so `conn_close` frees it.
-    peer.provider_claimed = true;
-    slot.* = @backingInt(peer.peer.id());
-    if (payload.signaling.done) |done| done(payload.signaling.ctx, id);
+    exchange.claim(payload, peer, slot);
     return GLOWCAP_OK;
 }
 
@@ -158,17 +147,12 @@ pub fn stopListen(listener_ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFai
     payload.listener = null;
     listener.ready.deinit(payload.allocator);
     var failure: ?anyerror = null;
-    while (firstAccept(payload)) |peer| {
+    while (payload.accepts.count() != 0) {
+        const peer = payload.accepts.values()[payload.accepts.count() - 1];
         if (retire(payload, peer, .announced)) |err| failure = failure orelse err;
     }
     if (failure) |err| return failProvider(out_failure, GLOWCAP_ERR_IO, err);
     return GLOWCAP_OK;
-}
-
-fn firstAccept(payload: *NetlayerPayload) ?*PeerPayload {
-    var it = payload.exchanges.valueIterator();
-    while (it.next()) |peer| if (peer.*.exchange.?.role == .accept) return peer.*;
-    return null;
 }
 
 /// Answer an inbound offer from the peer `designator` names. Call it on the
@@ -207,11 +191,13 @@ pub export fn glowcap_webrtc_netlayer_provide_offer(
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     };
     const offer = peer_signaling.signalInput(sdp, sdp_len) catch |err| return peer_signaling.signalInputError(err, "provide_offer", "SDP offer");
-    if (acceptsInFlight(payload) >= webrtc.max_accepts_in_flight) {
+    if (payload.accepts.count() >= webrtc.max_accepts_in_flight) {
         setLastError("webrtc provide_offer: {d} accepts are already in flight", .{webrtc.max_accepts_in_flight});
         return GLOWCAP_ERR_WOULD_BLOCK;
     }
-    payload.exchanges.ensureUnusedCapacity(payload.allocator, 1) catch |err|
+    if (payload.next_accept >= ownership.Exchange.accept_bit)
+        return c.failInternal("webrtc provide_offer", error.ExchangeIdExhausted);
+    payload.accepts.ensureUnusedCapacity(payload.allocator, 1) catch |err|
         return c.failInternal("webrtc provide_offer", err);
 
     const peer = ownership.createPeer(payload.allocator, payload, false) catch |err| return switch (err) {
@@ -220,10 +206,10 @@ pub export fn glowcap_webrtc_netlayer_provide_offer(
         error.PeerCreateFailed => peer_signaling.ioError("provide_offer: the WebRTC library could not create the answerer"),
     };
     peer.peer.authorizeRemote(key);
-    const id = accept_id_bit | payload.next_accept;
+    const id = ownership.Exchange.accept_bit | payload.next_accept;
     payload.next_accept += 1;
-    peer.exchange = .{ .id = id, .role = .accept };
-    payload.exchanges.putAssumeCapacity(id, peer);
+    peer.exchange = .{ .id = id };
+    payload.accepts.putAssumeCapacity(id, peer);
 
     // The provider lease pins the netlayer, so each release below frees the
     // peer alone and cannot fail.
@@ -247,11 +233,4 @@ pub export fn glowcap_webrtc_netlayer_provide_offer(
     }
     slot.* = id;
     return GLOWCAP_OK;
-}
-
-fn acceptsInFlight(payload: *NetlayerPayload) usize {
-    var count: usize = 0;
-    var it = payload.exchanges.valueIterator();
-    while (it.next()) |peer| count += @intFromBool(peer.*.exchange.?.role == .accept);
-    return count;
 }

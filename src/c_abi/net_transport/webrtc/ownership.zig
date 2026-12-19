@@ -19,7 +19,7 @@ pub const GlowcapWebrtcNetlayer = opaque {};
 
 /// A managed exchange in flight: its id, which side of it this peer is, and
 /// how far it has come. A dial's id is the driver's request id, and an
-/// accept's is one this netlayer minted with `accept.accept_id_bit` set.
+/// accept's is one this netlayer minted with `Exchange.accept_bit` set.
 /// `signaling` pumps candidates and waits for the channel. `open` has sent
 /// the driver its connect or accept record and passes I/O readiness through
 /// until `finish_connect` or `finish_accept` claims the peer. `failed` is a
@@ -28,10 +28,16 @@ pub const GlowcapWebrtcNetlayer = opaque {};
 /// is released at once instead.
 pub const Exchange = struct {
     id: u64,
-    role: enum { dial, accept },
     /// `refused` is the window between `glowcap_webrtc_netlayer_fail_exchange`
     /// closing the peer and the closed record that ends the exchange.
     state: enum { signaling, refused, open, failed } = .signaling,
+
+    pub const accept_bit: u64 = 1 << 63;
+    pub const Role = enum { dial, accept };
+
+    pub fn role(id: u64) Role {
+        return if (id & accept_bit == 0) .dial else .accept;
+    }
 };
 
 /// The one active listener: the driver's route its accept records name, the
@@ -69,9 +75,10 @@ pub const NetlayerPayload = struct {
     /// count already at zero must be refused.
     references: std.atomic.Value(usize) = .init(1),
     peers: std.AutoHashMapUnmanaged(usize, *PeerPayload) = .empty,
-    /// Exchanges in flight by id. Every value is also in `peers` under its
-    /// peer id, so readiness records find it either way.
-    exchanges: std.AutoHashMapUnmanaged(u64, *PeerPayload) = .empty,
+    /// Dial operations can only address driver requests. Accept admission and
+    /// shutdown depend on the bounded inbound set, regardless of dial volume.
+    dials: std.AutoHashMapUnmanaged(u64, *PeerPayload) = .empty,
+    accepts: std.array_hash_map.Auto(u64, *PeerPayload) = .empty,
     listener: ?Listener = null,
     /// The counter behind the next accept exchange id.
     next_accept: u64 = 1,
@@ -105,10 +112,11 @@ pub fn releaseNetlayer(payload: *NetlayerPayload) ?anyerror {
     std.debug.assert(prior != 0);
     if (prior != 1) return null;
     std.debug.assert(payload.peers.count() == 0);
-    std.debug.assert(payload.exchanges.count() == 0);
+    std.debug.assert(payload.dials.count() == 0 and payload.accepts.count() == 0);
     std.debug.assert(payload.listener == null);
     payload.peers.deinit(payload.allocator);
-    payload.exchanges.deinit(payload.allocator);
+    payload.dials.deinit(payload.allocator);
+    payload.accepts.deinit(payload.allocator);
     var failure: ?anyerror = null;
     payload.resident.deinit() catch |err| {
         failure = err;
