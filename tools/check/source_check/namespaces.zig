@@ -240,18 +240,12 @@ const registered = [_]Table{
         .epoch = "A row enters when `finishConnect` or `finishAccept` claims the connection and leaves at `closeConnection` (or adapter teardown, which sweeps stragglers). A stale id looks up nothing — the resident contract's drain-to-nothing rule.",
     },
     .{
-        .file = "net/completion/kqueue.zig",
-        .name = "pending",
-        .owner = "File descriptors this backend opened or accepted, in one process's descriptor table. No peer names one.",
-        .epoch = "NOT CLOSED by the key. The OS reuses a descriptor as soon as it closes, so a row outliving its socket would be read for the next socket to land on that number. What holds it is the submit/complete discipline: the row is inserted when the completion is submitted and removed when it fires or the fd closes, and the fd cannot be reused while the backend still holds it open.",
-    },
-    .{
-        .file = "net/completion/epoll.zig",
-        .name = "pending",
-        .owner = "File descriptors with an operation armed on them, in one process's descriptor table: sockets this backend opened or accepted, and descriptors its caller hands it, such as a provider's listener or the io_uring backend's listeners. No peer names one.",
-        .epoch = "NOT CLOSED by the key. Linux can reuse a descriptor as soon as it closes. " ++
-            "The row enters only after epoll registration accepts an operation and normally leaves when its directions complete, cancel, or close while the backend still owns the descriptor. " ++
-            "A failed post-completion control call retains the row and old kernel mask until a later successful control or close, so userspace does not assume the kernel registration vanished.",
+        .file = "net/completion/readiness_pending.zig",
+        .name = "Rows",
+        .owner = "Process-local descriptors for sockets the backend opened or accepted and listeners its caller supplies. No peer names one.",
+        .epoch = "NOT CLOSED by the key. The OS can reuse a descriptor immediately after close. " ++
+            "Both backends reserve a row before registration and roll back a new reservation on failure. Completion, cancellation or close retires the last direction. " ++
+            "If epoll cannot update its mask after completion, the row retains the previous mask until a successful update or close.",
     },
     .{
         .file = "net/transport/iroh/backend.zig",

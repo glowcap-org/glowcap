@@ -51,7 +51,8 @@ const close = readiness.close;
 
 const sockaddr_in = socket_tcp.SockaddrIn(tcp_os);
 
-const Pending = readiness.Pending;
+const slots = @import("readiness_pending.zig");
+const Pending = slots.Pending;
 
 pub const Backend = struct {
     pub const Fd = c.fd_t;
@@ -68,7 +69,7 @@ pub const Backend = struct {
     /// steady re-arm is allocation-free. A readiness event names an fd, and
     /// one fd may carry both a read and a write operation, so the backend needs
     /// this join from kernel identity to the two exact completion identities.
-    pending: std.AutoHashMap(c.fd_t, Pending),
+    pending: slots.Rows,
     /// Completions that need no readiness (closes), drained before blocking.
     ready: completion.ReadyQueue,
     /// The shared recv scratch pool (ADR-0019).
@@ -117,7 +118,7 @@ pub const Backend = struct {
         return .{
             .allocator = allocator,
             .kq = kq,
-            .pending = std.AutoHashMap(c.fd_t, Pending).init(allocator),
+            .pending = slots.Rows.init(allocator),
             .ready = .{},
             .buffer_pool = buffer_pool,
             .listener_ip4 = listener_ip4,
@@ -152,23 +153,6 @@ pub const Backend = struct {
     pub fn recycleBorrowed(self: *Backend, comp: completion.Completion) void {
         std.debug.assert(comp.borrowed.kind == .recv);
         self.buffer_pool.release(@intCast(comp.borrowed.token));
-    }
-
-    const ReservedSlot = struct {
-        pending: *Pending,
-        inserted: bool,
-    };
-
-    fn reserveSlot(self: *Backend, fd: c.fd_t) !ReservedSlot {
-        const gop = try self.pending.getOrPut(fd);
-        if (!gop.found_existing) gop.value_ptr.* = .{};
-        return .{ .pending = gop.value_ptr, .inserted = !gop.found_existing };
-    }
-
-    fn rollbackSlot(self: *Backend, fd: c.fd_t, reserved: ReservedSlot) void {
-        if (!reserved.inserted) return;
-        std.debug.assert(reserved.pending.read == .idle and reserved.pending.write == .idle);
-        std.debug.assert(self.pending.remove(fd));
     }
 
     /// The one `kevent` call that adds a one-shot interest. A refusal for lack
@@ -266,8 +250,8 @@ pub const Backend = struct {
     }
 
     pub fn submitAccept(self: *Backend, user_data: u64, listen_fd: Fd) !void {
-        const reserved = try self.reserveSlot(listen_fd);
-        errdefer self.rollbackSlot(listen_fd, reserved);
+        const reserved = try slots.reserve(&self.pending, listen_fd);
+        errdefer reserved.rollback();
         if (reserved.pending.read != .idle) return error.DescriptorBusy;
         try self.register(listen_fd, c.EVFILT.READ);
         reserved.pending.read = .{ .accept = user_data };
@@ -287,19 +271,19 @@ pub const Backend = struct {
         const ip4 = try socket_tcp.ip4FromTarget(target);
         var addr = socket_tcp.sockaddrIn4(tcp_os, ip4);
         // Refuse a busy descriptor before `connect(2)` starts a connection.
-        const reserved = try self.reserveSlot(fd);
-        errdefer self.rollbackSlot(fd, reserved);
+        const reserved = try slots.reserve(&self.pending, fd);
+        errdefer reserved.rollback();
         if (reserved.pending.write != .idle) return error.DescriptorBusy;
         const rc = c.connect(fd, @ptrCast(&addr), @sizeOf(sockaddr_in));
         if (rc == 0) {
             try self.ready.append(self.allocator, .{ .user_data = user_data, .result = 0 });
-            return self.rollbackSlot(fd, reserved);
+            return reserved.rollback();
         }
         switch (std.posix.errno(rc)) {
             .INPROGRESS, .ALREADY => {},
             else => {
                 try self.ready.append(self.allocator, .{ .user_data = user_data, .result = -1 });
-                return self.rollbackSlot(fd, reserved);
+                return reserved.rollback();
             },
         }
         try self.register(fd, c.EVFILT.WRITE);
@@ -307,16 +291,16 @@ pub const Backend = struct {
     }
 
     pub fn submitRecv(self: *Backend, user_data: u64, fd: Fd) !void {
-        const reserved = try self.reserveSlot(fd);
-        errdefer self.rollbackSlot(fd, reserved);
+        const reserved = try slots.reserve(&self.pending, fd);
+        errdefer reserved.rollback();
         if (reserved.pending.read != .idle) return error.DescriptorBusy;
         try self.register(fd, c.EVFILT.READ);
         reserved.pending.read = .{ .recv = user_data };
     }
 
     pub fn submitPoll(self: *Backend, user_data: u64, fd: Fd, interest: completion.Interest) !void {
-        const reserved = try self.reserveSlot(fd);
-        errdefer self.rollbackSlot(fd, reserved);
+        const reserved = try slots.reserve(&self.pending, fd);
+        errdefer reserved.rollback();
         switch (interest) {
             .readable, .listener => {
                 if (reserved.pending.read != .idle) return error.DescriptorBusy;
@@ -332,8 +316,8 @@ pub const Backend = struct {
     }
 
     pub fn submitSend(self: *Backend, user_data: u64, fd: Fd, bytes: []const u8) !void {
-        const reserved = try self.reserveSlot(fd);
-        errdefer self.rollbackSlot(fd, reserved);
+        const reserved = try slots.reserve(&self.pending, fd);
+        errdefer reserved.rollback();
         if (reserved.pending.write != .idle) return error.DescriptorBusy;
         try self.register(fd, c.EVFILT.WRITE);
         reserved.pending.write = .{ .send = .{ .ud = user_data, .bytes = bytes } };
@@ -345,40 +329,18 @@ pub const Backend = struct {
         target_user_data: u64,
         fd: Fd,
     ) !void {
-        const pending = self.pending.getPtr(fd) orelse return error.InvalidCancelTarget;
-        const read_target = switch (pending.read) {
-            .recv, .poll => |ud| ud == target_user_data,
-            .idle, .accept => false,
-        };
-        const write_target = switch (pending.write) {
-            .poll => |ud| ud == target_user_data,
-            .idle, .send, .connect => false,
-        };
-        if (!read_target and !write_target) return error.InvalidCancelTarget;
-        // Reserve both publications before changing the filter or pending row.
-        // Once the delete succeeds, this backend owns retirement of the target.
-        try self.ready.ensureUnusedCapacity(self.allocator, 2);
-        if (read_target) {
-            try self.unregister(fd, c.EVFILT.READ);
-            pending.read = .idle;
-        } else {
-            try self.unregister(fd, c.EVFILT.WRITE);
-            pending.write = .idle;
-        }
-        self.ready.appendAssumeCapacity(.{ .user_data = target_user_data, .result = -1 });
-        self.ready.appendAssumeCapacity(.{ .user_data = cancel_user_data, .result = 0 });
-        if (pending.read == .idle and pending.write == .idle) std.debug.assert(self.pending.remove(fd));
+        try slots.cancel(self, fd, target_user_data, cancel_user_data, disarm);
+    }
+
+    fn disarm(self: *Backend, fd: Fd, direction: slots.Direction, _: Pending) !void {
+        try self.unregister(fd, switch (direction) {
+            .read => c.EVFILT.READ,
+            .write => c.EVFILT.WRITE,
+        });
     }
 
     pub fn submitClose(self: *Backend, user_data: u64, fd: Fd) !void {
-        // Reserve every completion slot before touching any state: a failed
-        // append after the fd closes (or after only one synthetic completion
-        // lands) would strand the slot with ops still counted in flight.
-        try self.ready.ensureUnusedCapacity(self.allocator, Pending.max_cancellations + 1);
-        if (self.pending.get(fd)) |pending| pending.cancelInto(&self.ready);
-        // tolerant: an fd with no pending op was never inserted, so the guard
-        // above may have found nothing and this removal need not be present.
-        _ = self.pending.remove(fd);
+        try slots.retire(self, fd);
         _ = close(fd);
         self.ready.appendAssumeCapacity(.{ .user_data = user_data, .result = 0 });
     }
