@@ -95,13 +95,21 @@ const Slot = struct {
         };
     }
 };
-const Pin = struct { sequence: u64 = 0, slot: usize = 0, revision: u64 = 0 };
+
+const Pin = struct {
+    sequence: u64 = 0,
+    revision: u64 = 0,
+    /// Resident slot while leased. A zero sequence links to the next free pin.
+    slot_or_next: usize,
+};
 const no_slot = std.math.maxInt(u32);
 
 pub const Cache = struct {
     allocator: std.mem.Allocator,
     slots: []Slot,
     pins: []Pin,
+    /// The free list ends at pins.len.
+    free_pin: usize = 0,
     /// The newest-placed slot holding each record. Its `chain` reaches any
     /// older snapshot still resident. Sized to the slot count at `init`, so
     /// no later operation allocates for it.
@@ -128,7 +136,7 @@ pub const Cache = struct {
         errdefer index.deinit(allocator);
         try index.ensureTotalCapacity(allocator, slot_count);
         @memset(entries, .{});
-        @memset(pins, .{});
+        for (pins, 0..) |*entry, i| entry.* = .{ .slot_or_next = i + 1 };
         return .{ .allocator = allocator, .slots = entries, .pins = pins, .index = index, .limits = limits, .schemas = schemas, .budget = budget, .read_ahead = read_ahead };
     }
 
@@ -154,17 +162,21 @@ pub const Cache = struct {
     }
 
     pub fn evictObject(self: *Cache, id: records.ObjectId) !bool {
-        for (self.slots) |*slot| {
-            if (slot.holds(id) and (slot.contents == .loading or slot.pins != 0)) return error.Busy;
+        const head = self.index.get(id) orelse return false;
+        // Verify the whole chain before detaching even its newest snapshot.
+        var index = head;
+        while (index != no_slot) : (index = self.slots[index].chain) {
+            const slot = &self.slots[index];
+            if (slot.contents == .loading or slot.pins != 0) return error.Busy;
         }
-        var removed = false;
-        for (self.slots) |*slot| {
-            if (slot.holds(id)) {
-                self.discard(slot);
-                removed = true;
-            }
+        std.debug.assert(self.index.swapRemove(id));
+        index = head;
+        while (index != no_slot) {
+            const slot = &self.slots[index];
+            index = slot.chain;
+            self.clearUnlinked(slot);
         }
-        return removed;
+        return true;
     }
 
     /// Carry proven unchanged resident bytes into the installed revision.
@@ -321,20 +333,21 @@ pub const Cache = struct {
 
     pub fn view(self: *Cache, metadata: tx.Metadata, lease: Lease) !records.View {
         const pin_entry = try self.checkedPin(metadata, lease);
-        const slot = &self.slots[pin_entry.slot];
+        const slot = &self.slots[pin_entry.slot_or_next];
         return slot.contents.resident.view;
     }
 
     pub fn currentView(self: *Cache, metadata: tx.Metadata, lease: Lease) !records.View {
         const pin_entry = try self.checkedPin(metadata, lease);
         if (pin_entry.revision != metadata.revision) return error.StaleSnapshot;
-        return self.slots[pin_entry.slot].contents.resident.view;
+        return self.slots[pin_entry.slot_or_next].contents.resident.view;
     }
 
     pub fn release(self: *Cache, metadata: tx.Metadata, lease: Lease) !void {
         const pin_entry = try self.checkedPin(metadata, lease);
-        self.slots[pin_entry.slot].pins -= 1;
-        pin_entry.sequence = 0;
+        self.slots[pin_entry.slot_or_next].pins -= 1;
+        pin_entry.* = .{ .slot_or_next = self.free_pin };
+        self.free_pin = lease.slot;
     }
 
     fn checkedPin(self: *Cache, metadata: tx.Metadata, lease: Lease) !*Pin {
@@ -346,22 +359,25 @@ pub const Cache = struct {
 
     fn pin(self: *Cache, metadata: tx.Metadata, index: usize, collector: ?*custody.Custody) !Lease {
         std.debug.assert(self.slots[index].contents == .resident);
-        for (self.pins, 0..) |*entry, i| {
-            if (entry.sequence != 0) continue;
-            const portrait = &self.slots[index].contents.resident;
-            if (collector) |work| if (!portrait.collection_reported) try work.reserveRecord(portrait.view);
-            const seq = try self.sequence();
-            entry.* = .{ .sequence = seq, .slot = index, .revision = metadata.revision };
-            self.slots[index].pins += 1;
-            self.slots[index].used = seq;
-            portrait.ahead = false;
-            if (collector) |work| if (!portrait.collection_reported) {
-                work.appendRecord(portrait.view);
-                portrait.collection_reported = true;
-            };
-            return .{ .store = metadata.store, .incarnation = metadata.incarnation, .slot = i, .sequence = seq };
+        const i = self.free_pin;
+        if (i == self.pins.len) return error.LeaseCapacity;
+        const entry = &self.pins[i];
+        std.debug.assert(entry.sequence == 0);
+        const portrait = &self.slots[index].contents.resident;
+        const report = if (portrait.collection_reported) null else collector;
+        if (report) |work| try work.reserveRecord(portrait.view);
+        const seq = try self.sequence();
+
+        self.free_pin = entry.slot_or_next;
+        entry.* = .{ .sequence = seq, .slot_or_next = index, .revision = metadata.revision };
+        self.slots[index].pins += 1;
+        self.slots[index].used = seq;
+        portrait.ahead = false;
+        if (report) |work| {
+            work.appendRecord(portrait.view);
+            portrait.collection_reported = true;
         }
-        return error.LeaseCapacity;
+        return .{ .store = metadata.store, .incarnation = metadata.incarnation, .slot = i, .sequence = seq };
     }
 
     fn sequence(self: *Cache) !u64 {
@@ -445,6 +461,10 @@ pub const Cache = struct {
 
     fn discard(self: *Cache, slot: *Slot) void {
         self.unlink(slot);
+        self.clearUnlinked(slot);
+    }
+
+    fn clearUnlinked(self: *Cache, slot: *Slot) void {
         if (slot.bytes()) |bytes| {
             self.allocated_bytes -= bytes.len;
             self.allocator.free(bytes);
