@@ -125,7 +125,7 @@ export async function run(managed: Runtime): Promise<void> {
 	}
 
 	{
-		const listener = listenLoopback();
+		const listener = await listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		await using serverHost = new Host();
 		await using host = new Host();

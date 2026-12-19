@@ -82,7 +82,7 @@ export async function runFinishClosePolicy(): Promise<void> {
 	// Work admitted before the close barrier may settle within its grace. Repeated
 	// close calls observe the one barrier rather than starting parallel teardown.
 	{
-		const listener = listenLoopback();
+		const listener = await listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		await using serverHost = new Host();
 		const host = new Host();
@@ -131,7 +131,7 @@ export async function runFinishClosePolicy(): Promise<void> {
 	// A negotiating byte-fed session that cannot settle spends its grace,
 	// escalates to cancel, reaches release, and records the typed timeout.
 	{
-		const listener = listenLoopback();
+		const listener = await listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		const host = new Host();
 		const silent = listener.accept();
@@ -167,7 +167,7 @@ export async function runFinishClosePolicy(): Promise<void> {
 	// The loop-backed twin must wake its parked driver step at the same deadline
 	// and report the same typed outcome.
 	{
-		const listener = listenLoopback();
+		const listener = await listenLoopback();
 		const runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
 		const silent = listener.accept();
 		const negotiating = runtime.connect(tcp.locator("127.0.0.1", listener.port)).catch(() => null);

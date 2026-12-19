@@ -51,7 +51,7 @@ export async function startRelay(
 	rewriteToServer: (chunk: Uint8Array) => Uint8Array = (c) => c,
 	observe: (chunk: Uint8Array, toServer: boolean) => void = () => {},
 ): Promise<{ port: number; close: () => void }> {
-	const listener = listenLoopback();
+	const listener = await listenLoopback();
 	const open: NetConn[] = [];
 	void (async () => {
 		while (true) {
