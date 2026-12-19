@@ -4,6 +4,17 @@ const std = @import("std");
 
 pub fn Machine(comptime Self: type, comptime Fd: type) type {
     return struct {
+        pub fn discardAccepts(self: *Self) void {
+            while (self.accept_stash.popFront()) |outcome| switch (outcome) {
+                .connected => |held| {
+                    var peer = held.peer;
+                    std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
+                    peer.deinit();
+                },
+                .failed => {},
+            };
+        }
+
         /// A peer's pending operations go with its row.
         pub fn closeCompletesArmed(_: *const Self, _: Fd) bool {
             return false;
@@ -46,14 +57,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type) type {
                     self.ready.appendAssumeCapacity(.{ .user_data = ud, .result = -1 });
                     self.accept_ud = null;
                 }
-                for (self.accept_stash.items) |*outcome| switch (outcome.*) {
-                    .connected => |*held| {
-                        std.debug.assert(self.by_id.remove(@backingInt(held.peer.id())));
-                        held.peer.deinit();
-                    },
-                    .failed => {},
-                };
-                self.accept_stash.clearRetainingCapacity();
+                discardAccepts(self);
                 self.ready.appendAssumeCapacity(.{ .user_data = user_data, .result = 0 });
                 return;
             }

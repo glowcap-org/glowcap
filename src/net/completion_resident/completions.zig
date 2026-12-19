@@ -454,7 +454,7 @@ pub fn Machine(comptime Self: type) type {
                     listener.accept_armed = false;
                     self.accept_seats -= 1;
                     if (comp.result >= 0) {
-                        listener.accepted.appendAssumeCapacity(acceptedFd(comp));
+                        listener.accepted.pushBackAssumeCapacity(acceptedFd(comp));
                         self.records.appendAssumeCapacity(.{ .subject = listener.route, .events = resident_mod.ev_accept });
                     } else {
                         const chain = report orelse foundation.FailureChain.init(comp.failure orelse error.AcceptFailed);
@@ -467,7 +467,7 @@ pub fn Machine(comptime Self: type) type {
                     }
                     // Past the unclaimed bound the listener waits for a
                     // claim, which re-arms it (`finishAccept`).
-                    if (listener.accepted.items.len < Self.max_unclaimed_accepts)
+                    if (listener.accepted.len < Self.max_unclaimed_accepts)
                         rearmOrOwe(self, listener);
                 },
             }

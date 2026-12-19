@@ -57,9 +57,8 @@ test "supported WebRTC type surfaces and footprints stay exact" {
         expectSignature(@TypeOf(webrtc.Backend.poll), &.{ *webrtc.Backend, []net.completion.Completion, i32 }, usize);
     }
 
-    // The `Backend` footprint is stated under runtime safety, where each
-    // embedded `std.ArrayList` header carries std's one-word
-    // `pointer_stability` lock: 64 of these bytes, one fixed charge per loop.
+    // Under runtime safety the accept deque's head occupies the same space
+    // as the former ArrayList header's pointer stability lock.
     // The readiness set is another 24, the cost of presenting a single
     // readiness descriptor plus the held-seat count every ready queue
     // carries for the backends that reserve. The watch list and the park's poll set are 64,
@@ -434,8 +433,19 @@ test "backend maps failed pre-open WebRTC peer distinctly from clean close" {
 
     try std.testing.expectEqual(@as(usize, 1), stub.freed_peers);
     try std.testing.expectEqual(@as(usize, 0), backend.adopting.count());
-    try std.testing.expectEqual(@as(usize, 1), backend.accept_stash.items.len);
-    try std.testing.expectEqual(error.WebRtcChannelFailed, backend.accept_stash.items[0].failed);
+    try std.testing.expectEqual(@as(usize, 1), backend.accept_stash.len);
+    // Fill the remaining seats, claim the first refusal and wrap the tail.
+    // Each subsequent accept must see its own cause in arrival order.
+    const bound = backend.accept_stash.buffer.len;
+    for (1..bound) |_| backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.TestBacklog });
+    for (0..bound + 1) |i| {
+        try backend.submitAccept(i + 1, webrtc.Backend.listen_fd);
+        try std.testing.expectEqual(1, try backend.peek(&completions));
+        const expected: anyerror = if (i == 0) error.WebRtcChannelFailed else if (i == bound) error.LastArrival else error.TestBacklog;
+        try std.testing.expectEqual(expected, completions[0].failure.?);
+        if (i == 0) backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.LastArrival });
+    }
+    try std.testing.expectEqual(0, backend.accept_stash.len);
 }
 
 test "the backend answers an offer, sends the answer under the exchange fd, and adopts the answerer" {
@@ -562,8 +572,9 @@ test "signal drain failure retires current row and retries the next exactly once
     );
     defer backend.deinit();
 
-    while (backend.accept_stash.items.len < 128) {
-        backend.accept_stash.appendAssumeCapacity(.{ .failed = error.TestBacklog });
+    try std.testing.expectEqual(128, backend.accept_stash.buffer.len);
+    while (backend.accept_stash.len < backend.accept_stash.buffer.len) {
+        backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.TestBacklog });
     }
     const first_fd: i32 = 41;
     const first_peer: webrtc.Peer = .{ .peer = @ptrFromInt(101) };

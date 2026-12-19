@@ -53,7 +53,7 @@ fn Tests(comptime Backend: type) type {
             defer model.freePeerLocator(allocator, locator);
             var request = 1000 + 100 * row.route;
             while (switch (which) {
-                .accepted => row.accepted.items.len + 1 < row.accepted.capacity,
+                .accepted => row.accepted.len + 1 < row.accepted.buffer.len,
                 .records => server.records.items.len + 1 < server.records.capacity,
             }) : (request += 1) {
                 try arrival(server, client, row, locator, request);
@@ -80,7 +80,7 @@ fn Tests(comptime Backend: type) type {
             try std.testing.expectEqual(@as(?anyerror, null), server.failure);
             try std.testing.expectEqual(@as(usize, 1), server.rearm_owed_count);
             try std.testing.expectEqual(@as(usize, 0), server.accept_seats);
-            try std.testing.expect(row.accepted.items.len >= 1);
+            try std.testing.expect(row.accepted.len >= 1);
             try std.testing.expect(server.records.items.len >= 1);
             try std.testing.expect(server.resident().memoryRetry().?.owes());
         }
@@ -208,7 +208,7 @@ fn Tests(comptime Backend: type) type {
             defer model.freePeerLocator(server.allocator, locator);
             try arrival(&server, &client, row, locator, 1500);
             try std.testing.expectEqual(@as(usize, 1), server.accept_seats);
-            try std.testing.expectEqual(@as(usize, 1), row.accepted.items.len);
+            try std.testing.expectEqual(@as(usize, 1), row.accepted.len);
             try expectCapacityLaw(&server);
 
             // Stopping an armed listener returns its seat.
@@ -268,7 +268,7 @@ fn Tests(comptime Backend: type) type {
             const fd = saved.accepted_fd orelse saved.result;
             try std.testing.expect(row.accept_armed);
             try std.testing.expectEqual(@as(usize, 1), server.accept_seats);
-            try std.testing.expectEqual(@as(usize, 0), row.accepted.items.len);
+            try std.testing.expectEqual(@as(usize, 0), row.accepted.len);
 
             // The stop returns the seat the withheld completion would have
             // consumed.

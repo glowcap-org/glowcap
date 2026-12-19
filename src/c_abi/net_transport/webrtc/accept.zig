@@ -76,8 +76,7 @@ pub fn listen(
         return failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, error.InvalidAddress);
     if (requested.len != 0 and identity.len != 0 and !std.mem.eql(u8, requested, identity))
         return failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, error.InvalidAddress);
-    var ready: std.ArrayList(*PeerPayload) = .empty;
-    ready.ensureTotalCapacity(payload.allocator, webrtc.max_accepts_in_flight) catch |err|
+    const ready = std.Deque(*PeerPayload).initCapacity(payload.allocator, webrtc.max_accepts_in_flight) catch |err|
         return failProvider(out_failure, GLOWCAP_ERR_INTERNAL, err);
     payload.listener = .{
         .route_id = route_id,
@@ -139,8 +138,7 @@ pub fn finishAccept(listener_ctx: ?*anyopaque, out_conn: ?*u64, out_failure: ?*c
     const payload: *NetlayerPayload = @ptrCast(@alignCast(listener_ctx.?));
     const slot = out_conn orelse return failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
     const listener = listenerOf(listener_ctx) orelse return GLOWCAP_ERR_WOULD_BLOCK;
-    if (listener.ready.items.len == 0) return GLOWCAP_ERR_WOULD_BLOCK;
-    const peer = listener.ready.orderedRemove(0);
+    const peer = listener.ready.popFront() orelse return GLOWCAP_ERR_WOULD_BLOCK;
     const id = peer.exchange.?.id;
     std.debug.assert(payload.exchanges.remove(id));
     peer.exchange = null;

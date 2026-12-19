@@ -202,7 +202,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             route: usize,
             fd: Fd,
             identity: ?crypto.DurableName,
-            accepted: std.ArrayList(Fd) = .empty,
+            accepted: std.Deque(Fd) = .empty,
             accept_armed: bool = false,
             /// A failed accept follows earlier queued connections. Claiming
             /// an arrival failure re-arms the listener. A listener failure
