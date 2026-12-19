@@ -114,6 +114,11 @@ codegen-units = 1
 # alive around state that can no longer be trusted.
 panic = "abort"
 
+# Static symbol tables add about 16 MiB across the eight Linux helpers.
+# Keep the dynamic symbols used by the loader and leave test diagnostics intact.
+[profile.release.package.rooms-product]
+strip = "symbols"
+
 [profile.browser]
 # A reader downloads the browser module before the page opens, and each call
 # into it is short. It is built for size, like the Zig archives it links.
