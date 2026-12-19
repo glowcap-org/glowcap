@@ -53,6 +53,7 @@ comptime {
     _ = @import("app/rooms/deployment/admin_policy.zig");
     _ = repl_blocks;
     _ = repl_history;
+    _ = @import("repl/input.zig");
     _ = repl_links;
     _ = repl_select;
     _ = repl_ecs;

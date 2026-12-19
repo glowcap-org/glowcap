@@ -1,5 +1,4 @@
-//! Input intents. Key and mouse events become an Intent, which the systems consume.
-const std = @import("std");
+//! Interpret each key in the mode left by the preceding event.
 const vaxis = @import("vaxis");
 const Mode = @import("resources.zig").Mode;
 
@@ -23,25 +22,6 @@ pub const Intent = union(enum) {
     history_next,
     /// Cancel the active CapTP wait (Esc at the prompt while a turn is pending).
     cancel_pending,
-};
-
-pub const Queue = struct {
-    items: [32]Intent = undefined,
-    len: usize = 0,
-
-    pub fn push(self: *Queue, intent: Intent) void {
-        if (self.len >= self.items.len) return;
-        self.items[self.len] = intent;
-        self.len += 1;
-    }
-
-    pub fn clear(self: *Queue) void {
-        self.len = 0;
-    }
-
-    pub fn slice(self: *const Queue) []const Intent {
-        return self.items[0..self.len];
-    }
 };
 
 /// Map a key to an intent given mode. Returns null → fall through to TextInput.
@@ -122,11 +102,4 @@ pub fn fromKey(key: vaxis.Key, mode: Mode, menu_open: bool) ?Intent {
     }
 
     return null; // TextInput
-}
-
-test "a pushed intent can be queued" {
-    var q: Queue = .{};
-    q.push(.quit);
-    q.push(.redraw);
-    try std.testing.expectEqual(@as(usize, 2), q.len);
 }

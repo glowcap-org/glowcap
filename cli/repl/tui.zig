@@ -12,19 +12,12 @@ const panes = @import("panes.zig");
 const flash_mod = @import("flash.zig");
 const blocks = @import("blocks.zig");
 const exec = @import("exec.zig");
-const history_mod = @import("history.zig");
 const await_queue = @import("await_queue.zig");
 const select_mod = @import("select.zig");
-const width_mod = @import("width.zig");
 const ecs = @import("ecs/mod.zig");
-const mouse = @import("mouse.zig");
-const prompt_edit = @import("prompt_edit.zig");
 
-const Event = union(enum) {
-    key_press: vaxis.Key,
-    winsize: vaxis.Winsize,
-    mouse: vaxis.Mouse,
-};
+const input_mod = @import("input.zig");
+const Event = input_mod.Event;
 
 const LabDivert = struct {
     store: *blocks.Store,
@@ -75,9 +68,6 @@ pub fn run(ctx: *Ctx) !u8 {
         try vx.resize(ctx.gpa, tty.writer(), ws);
     }
 
-    var text_input = vaxis.widgets.TextInput.init(ctx.gpa);
-    defer text_input.deinit();
-
     var progress = teach.Progress.fromEnv(ctx.environ);
     progress.syncFromCtx(ctx);
 
@@ -96,32 +86,16 @@ pub fn run(ctx: *Ctx) !u8 {
     log.setDivert(.{ .ptr = @ptrCast(&lab_divert), .writeFn = LabDivert.write });
     defer log.setDivert(null);
 
-    var complete_state = complete.State.init(ctx.gpa);
-    defer complete_state.deinit();
-    var hist = history_mod.History.init(ctx.gpa);
-    defer hist.deinit();
-
     if (!progress.quiet) {
         try exec.appendWorkbenchReady(&store);
     }
 
-    var menu_open = false;
-    var menu_sel: usize = 0;
-    var menu_buf: [32]complete.Candidate = undefined;
-    var menu_n: usize = 0;
-    var flash: panes.Flash = .none;
-    var flash_frames: u8 = 0;
-    var transcript_view_h: usize = 8;
-    var transcript_inner: RectCompat = .{};
-    var jump_btn: ?panes.JumpButton = null;
-    var selection_text: std.ArrayList(u8) = .empty;
-    defer selection_text.deinit(ctx.gpa);
-
-    var line_scratch: [4096]u8 = undefined;
     // Bounded drain buffer: one paint per burst keeps hover/scroll/select fluid.
     var burst: [64]Event = undefined;
 
     var captp_q = await_queue.Queue.init(ctx.gpa);
+    var input = input_mod.Input.init(ctx, &lab, &store, &progress, &captp_q, &vx);
+    defer input.deinit();
     const reduced_motion = envTruthy(ctx.environ, "GLOWCAP_REPL_REDUCED_MOTION");
     captp_q.reduced_motion = reduced_motion;
     var closed = false;
@@ -152,7 +126,7 @@ pub fn run(ctx: *Ctx) !u8 {
             } else {
                 try std.Io.sleep(ctx.io, std.Io.Duration.fromMilliseconds(await_queue.frame_ms), .real);
             }
-        } else if (flash_frames > 0) {
+        } else if (input.flash_frames > 0) {
             if (try loop.tryEvent()) |ev| {
                 burst[0] = ev;
                 burst_n = 1;
@@ -179,103 +153,32 @@ pub fn run(ctx: *Ctx) !u8 {
             burst_n += 1;
         }
 
-        lab.intents.clear();
-        var bi: usize = 0;
-        while (bi < burst_n) : (bi += 1) {
-            switch (burst[bi]) {
-                .key_press => |key| {
-                    const mapped = ecs.intent.fromKey(key, lab.res.mode, menu_open);
-                    if (mapped) |intent| {
-                        lab.intents.push(intent);
-                    } else if (lab.res.mode == .prompt or lab.res.mode == .quiet or lab.res.mode == .complete) {
-                        try text_input.update(.{ .key_press = key });
-                        if (!key.mods.ctrl and !key.mods.alt and key.codepoint >= 32) {
-                            lab.res.panel = .prompt;
-                        }
-                    }
-                },
-                .winsize => |ws| {
-                    try vx.resize(ctx.gpa, tty.writer(), ws);
-                    vx.queueRefresh();
-                },
-                .mouse => |m| {
-                    if (lab.res.no_mouse) continue;
-                    try mouse.handleMouse(
-                        &vx,
-                        &lab,
-                        &store,
-                        &text_input,
-                        &line_scratch,
-                        m,
-                        transcript_view_h,
-                        transcript_inner,
-                        jump_btn,
-                        &menu_open,
-                        menu_buf[0..menu_n],
-                        &menu_sel,
-                        &selection_text,
-                        ctx,
-                    );
-                },
-            }
-        }
-
-        var quit = false;
-        for (lab.intents.slice()) |intent| {
-            if (try applyIntent(
-                ctx,
-                intent,
-                &lab,
-                &store,
-                &text_input,
-                &line_scratch,
-                &progress,
-                &complete_state,
-                &hist,
-                &menu_open,
-                &menu_sel,
-                &menu_buf,
-                &menu_n,
-                &flash,
-                &flash_frames,
-                transcript_view_h,
-                transcript_inner,
-                &selection_text,
-                &vx,
-                &tty,
-                &captp_q,
-            )) quit = true;
-        }
-        if (quit) break;
+        if (try input.handle(burst[0..burst_n], &tty)) break;
 
         if (captp_q.busy()) {
-            const cf = try captp_q.tick(ctx, &store, &progress, &complete_state);
-            if (cf != .none) {
-                flash = cf;
-                flash_frames = 2; // one visible paint, then clear (no invented delay)
-            }
+            input.showFlash(try captp_q.tick(ctx, &store, &progress, &input.completions));
         }
 
-        if (flash_frames > 0) {
-            flash_frames -= 1;
-            if (flash_frames == 0) flash = .none;
+        if (input.flash_frames > 0) {
+            input.flash_frames -= 1;
+            if (input.flash_frames == 0) input.flash = .none;
         }
 
         progress.syncFromCtx(ctx);
-        transcript_inner = try render(
+        input.transcript_inner = try render(
             &vx,
             &tty,
             ctx,
-            &text_input,
+            &input.editor,
             &store,
             &lab,
             &progress,
-            menu_open,
-            menu_buf[0..menu_n],
-            menu_sel,
-            flash_mod.shown(flash, reduced_motion),
-            &transcript_view_h,
-            &jump_btn,
+            input.menu_open,
+            input.menu_buf[0..input.menu_n],
+            input.menu_sel,
+            flash_mod.shown(input.flash, reduced_motion),
+            &input.transcript_view_h,
+            &input.jump_btn,
         );
     }
 
@@ -290,140 +193,6 @@ pub fn run(ctx: *Ctx) !u8 {
 
 /// Screen rect shared with layout helpers (same space as mouse col/row).
 const RectCompat = layout.ScreenRect;
-
-fn applyIntent(
-    ctx: *Ctx,
-    intent: ecs.Intent,
-    lab: *ecs.LabWorld,
-    store: *blocks.Store,
-    text_input: *vaxis.widgets.TextInput,
-    line_scratch: []u8,
-    progress: *teach.Progress,
-    complete_state: *complete.State,
-    hist: *history_mod.History,
-    menu_open: *bool,
-    menu_sel: *usize,
-    menu_buf: *[32]complete.Candidate,
-    menu_n: *usize,
-    flash: *panes.Flash,
-    flash_frames: *u8,
-    transcript_view_h: usize,
-    transcript_inner: RectCompat,
-    selection_text: *std.ArrayList(u8),
-    vx: *vaxis.Vaxis,
-    tty: *vaxis.Tty,
-    captp_q: *await_queue.Queue,
-) !bool {
-    _ = tty;
-    switch (intent) {
-        .quit => return true,
-        .redraw => vx.queueRefresh(),
-        .cancel_pending => {
-            if (captp_q.active != null) {
-                const cf = try captp_q.cancelActive(ctx, store, progress, complete_state);
-                if (cf != .none) {
-                    flash.* = cf;
-                    flash_frames.* = 2;
-                }
-            } else if (lab.res.mode == .quiet) {
-                lab.res.mode = .prompt;
-            }
-        },
-        .scroll => |d| store.scroll(transcript_view_h, d),
-        .scroll_page => |d| {
-            const page: i32 = @intCast(@max(transcript_view_h, @as(usize, 1)));
-            store.scroll(transcript_view_h, d * page);
-        },
-        .jump_top => {
-            store.scroll_off = layout.clampScroll(std.math.maxInt(usize), store.flatLineCount(), transcript_view_h);
-        },
-        .jump_live => store.pinLive(),
-        .jump_user_turn => |d| store.jumpUserTurn(transcript_view_h, d),
-        .toggle_mode => |m| {
-            if (lab.res.mode == m) {
-                lab.res.mode = .prompt;
-            } else {
-                lab.res.mode = m;
-            }
-            if (lab.res.mode != .complete) menu_open.* = false;
-        },
-        .exit_overlay => {
-            lab.res.mode = .prompt;
-            menu_open.* = false;
-        },
-        .focus_next_panel => {
-            lab.res.panel = switch (lab.res.panel) {
-                .prompt => .transcript,
-                .transcript => .rail_exports,
-                .rail_exports => .rail_imports,
-                .rail_imports => .rail_answers,
-                .rail_answers => .prompt,
-            };
-        },
-        .complete_tab => |dir| {
-            menu_n.* = complete.candidates(complete_state, prompt_edit.currentLine(text_input, line_scratch), menu_buf);
-            if (menu_n.* == 0) {
-                menu_open.* = false;
-            } else if (menu_n.* == 1) {
-                try prompt_edit.acceptCandidate(text_input, line_scratch, menu_buf[0].token);
-                menu_open.* = false;
-                lab.res.mode = .prompt;
-            } else {
-                menu_sel.* = if (dir == .backward) menu_n.* - 1 else 0;
-                menu_open.* = true;
-                lab.res.mode = .complete;
-                try prompt_edit.previewCandidate(text_input, line_scratch, menu_buf[menu_sel.*].token);
-            }
-        },
-        .complete_cycle => |d| {
-            if (menu_open.* and menu_n.* > 0) {
-                menu_sel.* = complete.cycleSel(menu_sel.*, menu_n.*, d);
-                try prompt_edit.previewCandidate(text_input, line_scratch, menu_buf[menu_sel.*].token);
-            }
-        },
-        .complete_accept => {
-            if (menu_open.* and menu_n.* > 0) try prompt_edit.acceptCandidate(text_input, line_scratch, menu_buf[menu_sel.*].token);
-            menu_open.* = false;
-            lab.res.mode = .prompt;
-        },
-        .submit_line => {
-            const line = prompt_edit.currentLine(text_input, line_scratch);
-            const trimmed = std.mem.trim(u8, line, " \t\r\n");
-            if (trimmed.len > 0) {
-                try hist.push(trimmed);
-                store.pinLive();
-                const turn = try exec.handleLine(ctx, trimmed, store, progress, complete_state, captp_q);
-                if (turn.quit) return true;
-                if (turn.enqueue_captp) |cap_line| {
-                    try captp_q.enqueue(ctx, cap_line, store, progress);
-                }
-                if (turn.toggle_quiet) {
-                    lab.res.mode = if (lab.res.mode == .quiet) .prompt else .quiet;
-                }
-                if (turn.focus_pane) |p| lab.res.panel = panelFromTour(p);
-                flash.* = turn.flash;
-                if (flash.* != .none) flash_frames.* = 2;
-            }
-            text_input.clearRetainingCapacity();
-            hist.resetBrowse();
-        },
-        .history_prev => {
-            const cur = prompt_edit.currentLine(text_input, line_scratch);
-            if (hist.prev(cur)) |entry| try prompt_edit.replaceEditorLine(text_input, entry);
-        },
-        .history_next => {
-            if (hist.next()) |entry| try prompt_edit.replaceEditorLine(text_input, entry);
-        },
-        .copy_selection => {
-            if (selection_text.items.len > 0) {
-                try mouse.osc52Copy(ctx, selection_text.items);
-            } else {
-                try mouse.fillAndCopySelection(ctx, selection_text, store, lab, transcript_view_h, transcript_inner, width_mod.ofScreen(&vx.screen));
-            }
-        },
-    }
-    return false;
-}
 
 fn modeBadge(mode: ecs.Mode) []const u8 {
     return switch (mode) {
@@ -442,14 +211,6 @@ fn panelBadge(panel: ecs.PanelFocus) []const u8 {
         .rail_exports => "exports",
         .rail_imports => "imports",
         .rail_answers => "answers",
-    };
-}
-
-fn panelFromTour(pane: teach.Pane) ecs.PanelFocus {
-    return switch (pane) {
-        .exports => .rail_exports,
-        .imports => .rail_imports,
-        .answers => .rail_answers,
     };
 }
 
