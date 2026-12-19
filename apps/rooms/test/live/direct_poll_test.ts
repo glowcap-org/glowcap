@@ -5,8 +5,10 @@ import {
 	type DirectRecoveryEvent,
 	type DirectRecoveryRead,
 	type DirectRecoveryView,
-	rebindDirectRecovery,
+	updateDirectRecovery,
 } from "../../web/ui/live/direct_recovery.ts";
+import { observeDirectRoute } from "../../web/ui/session/managed/direct_route.ts";
+import { snapshot } from "../support/managed_viewer.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { PRESENTATION } from "../../web/ui/presentation.ts";
 import { assert } from "../assert.ts";
@@ -220,24 +222,77 @@ Deno.test("a replacement recovery claims the existing Retry before its read sett
 	current.start();
 	assert(phases.at(-1) === "starting", "the replacement publishes before the delayed notice");
 	const view: DirectRecoveryView = {
-		route: "direct route",
-		generation: 1,
+		owner: Symbol(),
 		watches: ["current route"],
 		phase: "retry",
 		retry: prior.retry,
 	};
-	const resumed = rebindDirectRecovery(view, view.route, view.generation, current.retry);
+	const resumed = updateDirectRecovery(view, view.owner, current.retry, "starting");
 	assert(resumed?.phase === "pending" && resumed.retry === current.retry, "visible Retry belongs to the new read");
 	assert(resumed.watches === view.watches, "the recovered watches remain available");
 	assert(
-		rebindDirectRecovery(undefined, view.route, view.generation, current.retry) === undefined,
+		updateDirectRecovery(undefined, view.owner, current.retry, "starting") === undefined,
 		"a first read stays quiet",
 	);
-	assert(rebindDirectRecovery(view, view.route, 2, current.retry) === view, "another generation keeps its owner");
+	assert(
+		updateDirectRecovery(view, Symbol(), current.retry, "starting") === undefined,
+		"a new grant drops the prior retry",
+	);
 	prior.retry();
 	current.retry();
 	assert(reads === 2, "neither the retired nor the already-reading worker starts an extra read");
 	held.resolve({ watches: ["current route"], retry: false });
 	await settle();
 	assert(phases.at(-1) === "quiet", "the replacement settles the automatic read");
+});
+
+Deno.test("direct reads survive draft edits but never a withdrawn grant or lost connection", () => {
+	const current = snapshot();
+	const row = {
+		kind: "direct" as const,
+		id: "dm",
+		directory: "directory",
+		peer: "bo",
+		access: "access",
+		source: "source",
+		inbox: "inbox",
+		closed: false,
+		draft: "",
+	};
+	current.intent.conversations.push(row);
+	const link = { live: true, generation: 1 };
+	let interact = true;
+	let observe = true;
+	const read = observeDirectRoute({
+		current,
+		link,
+		permits: (permission) => permission === "observeWorkspace" ? observe : interact,
+	}, row.id);
+	const first = read();
+	assert(first?.recovery != null, "interaction permits recovery");
+	row.draft = "typing";
+	assert(read() === first, "typing preserves the read");
+	interact = false;
+	assert(read()?.recovery === null, "read-only access has no retry");
+	interact = true;
+	const restored = read();
+	assert(
+		restored?.recovery != null && restored.recovery !== first.recovery,
+		"restoring access owns a fresh recovery",
+	);
+	observe = false;
+	assert(read() === null, "read access was withdrawn");
+	observe = true;
+	assert(read() !== restored, "restored read dropped the old route");
+	link.live = false;
+	assert(read() === null, "offline reads are retired");
+	link.live = true;
+	const revived = read();
+	link.generation++;
+	assert(read() !== revived, "reconnect replaces handles");
+	const previous = read();
+	row.inbox = "replacement";
+	assert(read() !== previous, "a different inbox replaces the read");
+	row.closed = true;
+	assert(read() === null, "closed conversations have no route");
 });
