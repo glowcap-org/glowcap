@@ -235,6 +235,12 @@ pub fn register(
     }
 
     const bindings_step = b.step("bindings", "Run every binding's test suite and verify the published examples (rust, deno, bun, python, racket)");
+    // Test process ownership once across the binding families. The suite
+    // deadline leaves room for a stalled child's 20-second diagnostic.
+    const harness_test = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
+        "deno", "test", "--no-config", "--allow-read", "--allow-write", "--allow-run", "--allow-net=127.0.0.1", "bindings/proofs/_support/harness_test.ts",
+    });
+    bindings_step.dependOn(&harness_test.step);
     for (suite_runs) |run| bindings_step.dependOn(&run.step);
     bindings_step.dependOn(site_reg.python_examples_check);
     bindings_step.dependOn(site_reg.rust_examples_check);

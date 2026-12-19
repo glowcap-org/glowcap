@@ -36,18 +36,9 @@ Deno.test("a proof deadline reaps a SIGTERM-resistant child before it reports", 
 				killGraceMs: 100,
 				timeoutMessage: () => `injected deadline after child ${victimPid} started`,
 			}, async (processes) => {
-				const victim = processes.spawn(Deno.execPath(), {
-					args: [
-						"eval",
-						'const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 }); Deno.addSignalListener("SIGTERM", () => {}); console.log(`READY ${Deno.pid} ${(listener.addr as Deno.NetAddr).port}`); setInterval(() => {}, 1_000);',
-					],
-					stdout: "piped",
-					stderr: "inherit",
-				});
-				const marker = await awaitMarker(victim, "READY", "resistant child");
-				const [pidText, portText] = marker.split(/\s+/);
-				victimPid = Number(pidText);
-				victimPort = Number(portText);
+				const victim = await spawnVictim(processes);
+				victimPid = victim.pid;
+				victimPort = victim.port;
 				await new Promise<never>(() => {});
 			}),
 		);
@@ -63,18 +54,7 @@ Deno.test("a proof deadline reaps a SIGTERM-resistant child before it reports", 
 		`deadline lost its live diagnostic: ${failure}`,
 	);
 
-	let survived = false;
-	let probe: Deno.TcpListener | undefined;
-	try {
-		// Prove cleanup through release of an operating-system resource rather
-		// than signalling a PID that the kernel may already have reused.
-		probe = Deno.listen({ hostname: "127.0.0.1", port: victimPort });
-	} catch (raised) {
-		if (raised instanceof Deno.errors.AddrInUse) survived = true;
-		else throw raised;
-	} finally {
-		probe?.close();
-	}
+	const survived = portHeld(victimPort);
 	if (survived) {
 		// Keep a red regression run from becoming the process leak it detects.
 		try {
@@ -105,7 +85,7 @@ function portHeld(port: number): boolean {
 
 async function spawnVictim(processes: ProofProcesses): Promise<{ pid: number; port: number }> {
 	const victim = processes.spawn(Deno.execPath(), {
-		args: ["eval", VICTIM],
+		args: ["eval", "--no-config", VICTIM],
 		stdout: "piped",
 		stderr: "inherit",
 	});
@@ -211,7 +191,7 @@ Deno.test("a SIGTERM joins every child, prints the held progress once, and exits
 			JSON.stringify(new URL("./harness.ts", import.meta.url).href)
 		};
 await runProofOrFail({ deadlineMs: 60_000, killGraceMs: 100, timeoutMessage: () => "deadline" }, async (processes) => {
-	const victim = processes.spawn(Deno.execPath(), { args: ["eval", ${
+	const victim = processes.spawn(Deno.execPath(), { args: ["eval", "--no-config", ${
 			JSON.stringify(VICTIM)
 		}], stdout: "piped", stderr: "inherit" });
 	console.error("MARK " + await awaitMarker(victim, "READY", "victim"));
@@ -223,7 +203,7 @@ await runProofOrFail({ deadlineMs: 60_000, killGraceMs: 100, timeoutMessage: () 
 `,
 	);
 	const proof = new Deno.Command(Deno.execPath(), {
-		args: ["run", "-A", script],
+		args: ["run", "--no-config", "--allow-read", "--allow-run", script],
 		stdout: "piped",
 		stderr: "piped",
 	}).spawn();
