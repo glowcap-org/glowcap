@@ -2,15 +2,8 @@
 //! messages and from the root writer. Each installed direct inbox holds two
 //! queued decisions and one active decision under shared callback custody.
 use super::{Live, Pending, resolve};
-use glowcap::{Argument, loam};
-pub(super) use rooms_glowcap::client::direct::continuation::{RETIRE, Verb};
-use rooms_glowcap::client::{
-	Deadline,
-	direct::continuation::{
-		OFFER, OFFER_ARG_COUNT, OFFER_MATERIAL_BYTES, REDEMPTION_ARG_COUNT, REDEMPTION_MATERIAL_BYTES,
-		RETIRE_ARG_COUNT, RETIRE_MATERIAL_BYTES,
-	},
-};
+use glowcap::loam;
+use rooms_glowcap::client::Deadline;
 use std::{cell::RefCell, rc::Rc};
 use tokio::sync::{mpsc, watch};
 
@@ -23,26 +16,6 @@ pub(super) fn queue(direct: bool) -> (Option<mpsc::Sender<Pending>>, Option<mpsc
 	} else {
 		(None, None)
 	}
-}
-
-pub(super) fn receives_update(verb: &str) -> bool {
-	matches!(verb, OFFER | RETIRE)
-}
-
-pub(super) fn check_wire(verb: &str, args: &[Argument], bytes: usize) -> Result<(), String> {
-	let (count, material) = if verb == OFFER {
-		(OFFER_ARG_COUNT, OFFER_MATERIAL_BYTES)
-	} else if verb == RETIRE {
-		(RETIRE_ARG_COUNT, RETIRE_MATERIAL_BYTES)
-	} else if Verb::named(verb).is_some() {
-		(REDEMPTION_ARG_COUNT, REDEMPTION_MATERIAL_BYTES)
-	} else {
-		return Ok(());
-	};
-	if args.len() != count || bytes > size_of::<Pending>() + count * size_of::<Argument>() + material {
-		return Err("direct continuation exceeds its wire bound".into());
-	}
-	Ok(())
 }
 
 pub(super) struct Worker {
@@ -82,8 +55,9 @@ impl Worker {
 				request = requests.recv() => match request { Some(request) => request, None => break },
 			};
 			let decision = async {
-				let verb =
-					Verb::named(request.verb).ok_or_else(|| loam::refusal("unknown direct continuation operation"))?;
+				let super::Method::Decision(verb) = request.method else {
+					return Err(loam::refusal("unknown direct continuation operation"));
+				};
 				let writer = self
 					.receiving
 					.budget
@@ -91,7 +65,7 @@ impl Worker {
 					.upgrade()
 					.ok_or_else(|| loam::refusal("callback owner closed"))?;
 				writer
-					.receive_redemption(&platform, &self.origin, request.delivering.take(), verb, &request.args)
+					.receive_redemption(&platform, &self.origin, request.delivering.take(), *verb, &request.args)
 					.await
 			};
 			let result = tokio::select! {

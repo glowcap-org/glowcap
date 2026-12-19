@@ -7,7 +7,7 @@ const MAX_VALUES: usize = 4096;
 const MAX_DEPTH: usize = 32;
 
 pub(super) struct Pending {
-	pub(super) verb: &'static str,
+	pub(super) method: &'static super::Method,
 	pub(super) args: Vec<Argument>,
 	pub(super) delivering: Option<glowcap::Session>,
 	pub(super) resolver: Option<glowcap::Resolver>,
