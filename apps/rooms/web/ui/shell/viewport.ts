@@ -4,7 +4,7 @@ export function useVisualViewport() {
 	// Safari pans and shrinks the visible area for the keyboard while leaving
 	// the layout viewport intact. Ignore temporary zoom while measuring.
 	useLayoutEffect(() => {
-		const view = window.visualViewport;
+		const view = globalThis.visualViewport;
 		if (!view) return;
 		const style = document.documentElement.style;
 		let frame = 0;
