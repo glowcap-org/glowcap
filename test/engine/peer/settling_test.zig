@@ -398,7 +398,7 @@ test "settling convergence OOM closes without partially shortening either subscr
     var failed_frame = try codec.syrup.encodeMessageForProfile(std.testing.allocator, .next, shortening_message);
     defer failed_frame.deinit();
     // The borrowed-frame ownership copy succeeds; the next allocation belongs
-    // to callback validation or the precommitted merged follower list.
+    // to callback validation or the destination follower reservation.
     failing.fail_index = failing.alloc_index + 1;
     try std.testing.expectError(error.OutOfMemory, peer.recvBorrowed(failed_frame.view()));
     failing.fail_index = std.math.maxInt(usize);

@@ -14,20 +14,16 @@ const Error = session.Error;
 const ImportedPromise = session.ImportedPromise;
 const ImportRelease = session.ImportRelease;
 
-/// Prepared local-consumer move for a shortening callback. A target with no
-/// subscription takes the source's row directly. A subscribed target keeps
-/// its wire listener and receives this preallocated merged follower list.
+/// Preparation reserves space on the destination. Aborting may leave
+/// spare capacity, but only commit transfers answers or changes their links.
 pub const SettlingMovePlan = struct {
     source: session.PromiseIncarnation,
     target: model.ImportPosition,
     converges: bool,
-    primary: ?model.AnswerPosition = null,
-    followers: std.ArrayList(session.OutboundAnswerTarget) = .empty,
     /// The hold the target takes when the source's consumers are its first.
     target_hold: ?*ImportRelease = null,
 
     pub fn deinit(self: *SettlingMovePlan, allocator: std.mem.Allocator) void {
-        self.followers.deinit(allocator);
         if (self.target_hold) |hold| hold.destroyListener(allocator);
         self.* = undefined;
     }
@@ -384,6 +380,7 @@ pub fn prepareSettlingMove(
     source: session.PromiseIncarnation,
     target: model.ImportPosition,
 ) !SettlingMovePlan {
+    if (source.position == target) return error.InvalidReference;
     const source_entry = findImportedPromise(self, source.position) orelse return error.InvalidReference;
     if (source_entry.row_id != source.row_id or !source_entry.listenerArmed())
         return error.InvalidReference;
@@ -396,16 +393,10 @@ pub fn prepareSettlingMove(
     errdefer plan.deinit(self.allocator);
     if (target_entry.settling_hold == null)
         plan.target_hold = try ImportRelease.prepareForListener(self, target);
-    if (!plan.converges) return plan;
-
-    const target_count = @as(usize, @intFromBool(target_entry.settling_answer != null)) + target_entry.settling_followers.items.len;
-    const source_count = @as(usize, @intFromBool(source_entry.settling_answer != null)) + source_entry.settling_followers.items.len;
-    const total = target_count + source_count;
-    if (total == 0) return plan;
-    plan.primary = target_entry.settling_answer orelse source_entry.settling_answer.?;
-    try plan.followers.ensureTotalCapacityPrecise(self.allocator, total - 1);
-    appendAnswersExceptPrimary(self, &plan.followers, target_entry, plan.primary.?);
-    appendAnswersExceptPrimary(self, &plan.followers, source_entry, plan.primary.?);
+    if (target_entry.settling_answer != null and source_entry.settling_answer != null) {
+        // The incoming primary becomes a follower alongside its own followers.
+        try target_entry.settling_followers.ensureUnusedCapacity(self.allocator, 1 + source_entry.settling_followers.items.len);
+    }
     return plan;
 }
 
@@ -422,11 +413,6 @@ pub fn commitSettlingMove(
 
     if (!plan.converges) {
         target_entry.settling_listener_export = source_entry.settling_listener_export;
-        target_entry.settling_answer = source_entry.settling_answer;
-        target_entry.settling_followers = source_entry.settling_followers;
-        target_entry.settling_node_claimed = source_entry.settling_node_claimed;
-        source_entry.settling_followers = .empty;
-        relinkSettlingAnswers(self, target_entry, plan.target);
     } else {
         std.debug.assert(target_entry.listenerArmed());
         const source_listener = source_entry.settling_listener_export;
@@ -445,16 +431,10 @@ pub fn commitSettlingMove(
         // wire mention. The partner may have returned it before the shortening
         // callback reached us, so conclude that ordering here as well.
         self.releaseRetiredResolverIfUnmentioned(source_listener);
-        target_entry.settling_followers.deinit(self.allocator);
-        source_entry.settling_followers.deinit(self.allocator);
-        target_entry.settling_answer = plan.primary;
-        target_entry.settling_followers = plan.followers;
-        target_entry.settling_node_claimed = target_entry.settling_node_claimed or source_entry.settling_node_claimed;
-        plan.followers = .empty;
-        source_entry.settling_followers = .empty;
-        relinkSettlingAnswers(self, target_entry, plan.target);
     }
 
+    moveAnswers(self, source_entry, target_entry, plan.target);
+    target_entry.settling_node_claimed = target_entry.settling_node_claimed or source_entry.settling_node_claimed;
     giveBackHold(self, source_entry);
     // Shortening discards the source's listen, and the target's own records
     // the listen that moved there.
@@ -467,23 +447,26 @@ pub fn commitSettlingMove(
     followConsumers(self, target_entry, plan.target);
 }
 
-fn appendAnswersExceptPrimary(
-    self: *const Session,
-    out: *std.ArrayList(session.OutboundAnswerTarget),
-    entry: *const ImportedPromise,
-    primary: model.AnswerPosition,
-) void {
-    if (entry.settling_answer) |answer| {
-        if (answer != primary) out.appendAssumeCapacity(self.outbound_answers.targetOf(answer) orelse unreachable);
+/// Existing destination links stay valid across backing growth because
+/// they store indices. Only the incoming answers change their home.
+fn moveAnswers(self: *Session, source: *ImportedPromise, dest: *ImportedPromise, target: model.ImportPosition) void {
+    const followers = &dest.settling_followers;
+    const start = followers.items.len;
+    if (dest.settling_answer == null) {
+        std.debug.assert(start == 0);
+        dest.settling_answer = source.settling_answer;
+        if (dest.settling_answer) |answer| setAnswerSettlingLink(self, answer, target, 0);
+        followers.deinit(self.allocator);
+        followers.* = source.settling_followers;
+        source.settling_followers = .empty;
+    } else {
+        if (source.settling_answer) |answer| {
+            followers.appendAssumeCapacity(self.outbound_answers.targetOf(answer) orelse unreachable);
+            followers.appendSliceAssumeCapacity(source.settling_followers.items);
+        }
+        source.settling_followers.clearAndFree(self.allocator);
     }
-    for (entry.settling_followers.items) |follower| {
-        if (follower.position != primary) out.appendAssumeCapacity(follower);
-    }
-}
-
-fn relinkSettlingAnswers(self: *Session, entry: *const ImportedPromise, target: model.ImportPosition) void {
-    if (entry.settling_answer) |answer| setAnswerSettlingLink(self, answer, target, 0);
-    for (entry.settling_followers.items, 1..) |follower, index|
+    for (followers.items[start..], start + 1..) |follower, index|
         setAnswerSettlingLink(self, follower.position, target, index);
 }
 

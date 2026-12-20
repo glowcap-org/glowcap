@@ -428,57 +428,81 @@ test "Node listener teardown releases an already returned wire mention" {
     try std.testing.expect(!s.promiseSettlingListenerClaimed(source));
 }
 
+fn subscribe(s: *session.Session, position: model.ImportPosition) !model.AnswerPosition {
+    try s.registerImport(position);
+    try sendRequiredShortening(s, position);
+    const n = try s.nominateResolverExport();
+    try std.testing.expect(try s.claimPromiseSettlingListener(position, n.resolver_export, n.answer));
+    try s.recordSend(.{ .listen = .{
+        .target = .{ .far = model.FarRef.promise(position.int()) },
+        .listener = session.slot.toReference(s.exportSlot(n.resolver_export).?).?,
+        .mode = .settling_only,
+    } });
+    return n.answer;
+}
+
+fn attachFollower(s: *session.Session, position: model.ImportPosition, dest: model.ImportPosition) !model.AnswerPosition {
+    const answer = try subscribe(s, position);
+    var move = try s.preparePromiseSettlingMove(s.shorteningIncarnationForImport(position).?, dest);
+    defer move.deinit(s.allocator);
+    s.commitPromiseSettlingMove(&move);
+    return answer;
+}
+
+test "settling convergence reuses reserved capacity without publishing an abandoned move" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var s = session.Session.initWith(failing.allocator(), .{ .captp_version = .next });
+    defer s.deinit();
+    const primary = try subscribe(&s, .from(5));
+    const incoming = try subscribe(&s, .from(6));
+    const old = try attachFollower(&s, .from(7), .from(5));
+    const moved = try attachFollower(&s, .from(8), .from(6));
+    const source = s.shorteningIncarnationForImport(.from(6)).?;
+    try std.testing.expectError(error.InvalidReference, s.preparePromiseSettlingMove(source, source.position));
+    var abandoned = try s.preparePromiseSettlingMove(source, .from(5));
+    abandoned.deinit(s.allocator);
+    try std.testing.expectEqual(incoming, s.promiseSettlingAnswer(source).?);
+    try std.testing.expectEqual(primary, s.promiseSettlingAnswer(s.shorteningIncarnationForImport(.from(5)).?).?);
+
+    failing.fail_index = failing.alloc_index;
+    defer failing.fail_index = std.math.maxInt(usize);
+    var move = try s.preparePromiseSettlingMove(source, .from(5));
+    defer move.deinit(s.allocator);
+    s.commitPromiseSettlingMove(&move);
+    // Remove an incoming follower by its new index, then swap its primary
+    // into the old follower's position. Only the incoming primary remains.
+    _ = s.unlinkPromiseSettlingAnswer(moved);
+    _ = s.unlinkPromiseSettlingAnswer(old);
+    var followers = s.takePromiseSettlingFollowers(primary);
+    defer followers.deinit(s.allocator);
+    try std.testing.expectEqual(1, followers.items.len);
+    try std.testing.expectEqual(incoming, followers.items[0].position);
+}
+
 test "settling convergence releases an already returned source listener" {
     const allocator = std.testing.allocator;
-    var s = session.Session.initWith(allocator, .{
-        .captp_version = .next,
-    });
+    var s = session.Session.initWith(allocator, .{ .captp_version = .next });
     defer s.deinit();
-    try s.registerImport(.from(5));
-    try s.registerImport(.from(6));
-
-    try sendRequiredShortening(&s, .from(5));
-    try sendRequiredShortening(&s, .from(6));
-    const source_nomination = try s.nominateResolverExport();
-    try std.testing.expect(try s.claimPromiseSettlingListener(
-        .from(5),
-        source_nomination.resolver_export,
-        source_nomination.answer,
-    ));
-    try s.recordSend(.{ .listen = .{
-        .target = .{ .far = model.FarRef.promise(5) },
-        .listener = session.slot.toReference(s.exportSlot(source_nomination.resolver_export).?).?,
-        .mode = .settling_only,
-    } });
-
-    const target_nomination = try s.nominateResolverExport();
-    try std.testing.expect(try s.claimPromiseSettlingListener(
-        .from(6),
-        target_nomination.resolver_export,
-        target_nomination.answer,
-    ));
-    try s.recordSend(.{ .listen = .{
-        .target = .{ .far = model.FarRef.promise(6) },
-        .listener = session.slot.toReference(s.exportSlot(target_nomination.resolver_export).?).?,
-        .mode = .settling_only,
-    } });
+    const source_listener = s.resolverExportForAnswer(try subscribe(&s, .from(5))).?;
+    const target_answer = try subscribe(&s, .from(6));
+    const target_listener = s.resolverExportForAnswer(target_answer).?;
 
     try s.recordRecv(.{ .gc_export = .{
-        .positions = &.{source_nomination.resolver_export.int()},
+        .positions = &.{source_listener.int()},
         .deltas = &.{1},
     } });
-    try std.testing.expectEqual(@as(u64, 1), s.exportRefcount(source_nomination.resolver_export));
+    try std.testing.expectEqual(@as(u64, 1), s.exportRefcount(source_listener));
 
     const source = s.shorteningIncarnationForImport(.from(5)).?;
     var move = try s.preparePromiseSettlingMove(source, .from(6));
     defer move.deinit(allocator);
     s.commitPromiseSettlingMove(&move);
 
-    try std.testing.expect(s.exportSlot(source_nomination.resolver_export) == null);
-    try std.testing.expect(s.retiredResolverState(source_nomination.resolver_export) == null);
+    try std.testing.expect(s.exportSlot(source_listener) == null);
+    try std.testing.expect(s.retiredResolverState(source_listener) == null);
     try std.testing.expectEqual(
-        target_nomination.resolver_export,
-        s.resolverExportForAnswer(target_nomination.answer).?,
+        target_listener,
+        s.resolverExportForAnswer(target_answer).?,
     );
 }
 
