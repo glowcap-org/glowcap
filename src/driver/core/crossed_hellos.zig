@@ -1,29 +1,7 @@
-//! Crossed-hellos tiebreak state (ADR-0012): the outbound-dial table an
-//! accepted session's inbound `op:start-session` is compared against, unlocked
-//! because one thread drives one host by contract. `enroll` registers the
-//! outbound before its hello moves, and `finishSessionOpen` removes it when
-//! the partner's hello lands or the dial dies, so a later claim on the same
-//! address never condemns an open session. The host condemns the losing
-//! session immediately rather than deferring a flag to a later pump. Public for
-//! its unit tests. Embedders never touch it, since the host runs the tiebreak.
-//!
-//! The tiebreak is **two operations over two different values**, and keeping
-//! them apart is the whole design (ADR-0028):
-//!
-//!   1. **Matching** asks which two connection attempts are racing. That is a
-//!      question about the dial target, so the key is its transport and the
-//!      partner's claimed designator. A session signature binds that claim to
-//!      the fresh session key but does not prove ownership of the locator. The
-//!      host separately decides whether channel evidence authenticated a peer.
-//!   2. **Ordering** asks which of the two racing sessions survives. That is a
-//!      question about *session identity*, so it compares the OCapN session
-//!      identifiers derived from the two connections' `session_pubkey`s, ours
-//!      on the outbound, the partner's on the inbound.
-//!
-//! These values do not coincide: each session has a fresh signing key, while
-//! a locator designator names the dial target. A single conflated key would
-//! silently perform the wrong operation. The field names here keep the two axes
-//! visible at each call site.
+//! Crossed hellos (ADR-0012, ADR-0028). The transport and designator
+//! identify which pending dial races an accepted hello. The initiators'
+//! fresh session keys decide which connection survives. Only a collision
+//! needs both public identifiers.
 
 const std = @import("std");
 
@@ -34,131 +12,38 @@ const crypto = @import("crypto");
 
 const host_mod = @import("host.zig");
 const host_pump = @import("host/pump.zig");
-const sessions_mod = @import("sessions.zig");
-const PeerHandle = @import("engine").PeerHandle;
 
-pub const DialTarget = struct {
-    transport: []const u8,
-    designator: []const u8,
+/// Both the locator match and the later verified partner match compare
+/// the same two initiators. On a tie each side keeps its own outbound.
+pub fn preferAccepted(dialed: crypto.PeerKey, accepted_partner: crypto.PeerKey) bool {
+    const ours = crypto.derivePublicIdentifier(dialed);
+    const theirs = crypto.derivePublicIdentifier(accepted_partner);
+    return std.mem.order(u8, &ours.bytes, &theirs.bytes) == .lt;
+}
 
-    pub fn eql(a: DialTarget, b: DialTarget) bool {
-        return std.mem.eql(u8, a.transport, b.transport) and
-            std.mem.eql(u8, a.designator, b.designator);
-    }
-};
-
-pub const CrossedHellos = struct {
-    entries: std.ArrayList(Entry) = .empty,
-
-    const Entry = struct {
-        /// The matching axis: the complete locator identity this outbound dial
-        /// is trying to reach, borrowed from the session shell, which outlives
-        /// the entry. Authentication is a separate Host fact.
-        target: DialTarget,
-        /// The ordering axis: the OCapN session identifier derived from *this
-        /// outbound session attempt's* own key.
-        our_session_id: foundation.PeerId,
-        peer: PeerHandle,
-    };
-
-    /// The tiebreak verdict for a crossed inbound: the side whose identifier
-    /// is *not* lower aborts its inbound session, so both peers keep the
-    /// session the higher-keyed peer opened.
-    pub const Verdict = struct {
-        abort_inbound: bool,
-        outbound: PeerHandle,
-    };
-
-    /// Make room for one more outbound, before the dial is minted, so
-    /// `registerOutbound` cannot fail once the session's open is pending.
-    pub fn reserveOutbound(self: *CrossedHellos, allocator: std.mem.Allocator) error{OutOfMemory}!void {
-        try self.entries.ensureUnusedCapacity(allocator, 1);
-    }
-
-    /// Track one outbound dial under the room `reserveOutbound` made.
-    pub fn registerOutbound(self: *CrossedHellos, target: DialTarget, our_session_id: foundation.PeerId, peer: PeerHandle) void {
-        self.entries.appendAssumeCapacity(.{ .target = target, .our_session_id = our_session_id, .peer = peer });
-    }
-
-    /// Match an inbound start-session against the registered outbound dials by
-    /// complete dial target, then order the two racing sessions by their session
-    /// identifiers. Null when no dial to `target` is outstanding (no
-    /// collision), so the caller does nothing.
-    pub fn checkInbound(
-        self: *const CrossedHellos,
-        target: DialTarget,
-        inbound_session_id: foundation.PeerId,
-    ) ?Verdict {
-        for (self.entries.items) |entry| {
-            if (entry.target.eql(target)) {
-                const order = std.mem.order(u8, &entry.our_session_id.bytes, &inbound_session_id.bytes);
-                return .{ .abort_inbound = order != .lt, .outbound = entry.peer };
-            }
-        }
-        return null;
-    }
-
-    /// Remove only this registration. Sibling dials can share its target.
-    pub fn unregister(self: *CrossedHellos, peer: PeerHandle) void {
-        for (self.entries.items, 0..) |entry, i| {
-            if (entry.peer == peer) {
-                _ = self.entries.orderedRemove(i);
-                return;
-            }
-        }
-    }
-
-    pub fn deinit(self: *CrossedHellos, allocator: std.mem.Allocator) void {
-        self.entries.deinit(allocator);
-    }
-};
-
-/// Run the crossed-hellos tiebreak for an inbound start-session on an accepted
-/// CapTP session (ADR-0012): with an outbound dial registered to the same
-/// partner, the not-lower side condemns its accepted session, and the strictly
-/// lower side condemns its own dialed one. Both act immediately with no
-/// deferred flag, because one thread drives the host.
 pub const TiebreakError = foundation.error_sets.Of(crypto.PeerKey.fromSlice) ||
     host_mod.HostError ||
     host_pump.CondemnError;
 
 pub fn tiebreakInbound(self: *host_mod.Host, session: *host_mod.HostSession, ss: model.view.StartSession) TiebreakError!void {
     const partner_key = try crypto.PeerKey.fromSlice(ss.session_pubkey);
-    const partner_pid = crypto.derivePublicIdentifier(partner_key);
     const designator = ss.acceptable_location.designator;
-    // The designator here is a claim, not a proof. The handshake signature
-    // establishes that the partner holds `session_pubkey` and made this locator
-    // claim; it does not establish ownership of the durable key or address the
-    // claim names. On the transports whose designator *is* the identity, the
-    // two must agree, or any peer able to open a connection could name a
-    // designator we are dialing and have us abort our own verified outbound
-    // session to it, repeatedly and against an exporter it never has to reach
-    // or hold a key for. `liveSessionForDial` already refuses to trust this
-    // same field as a dial match key for the same reason.
-    //
-    // An address designator stays an unverifiable claim, and it still decides
-    // the tiebreak, because the OCapN suite's crossed-hellos test requires it:
-    // an address transport has nothing else to match on at hello time. Refusing
-    // to act on it there is not ours to choose. Dropping it makes that test
-    // hang waiting for the abort. So on an address transport a peer that can
-    // open a connection and name an address we are dialing can condemn that
-    // dial, for as long as its handshake is outstanding: `finishSessionOpen`
-    // drops the entry once the partner's hello lands. `docs/boundaries.md`
-    // states what remains, and a designator that *is* an identity is the one
-    // that gets checked.
-
+    // Signing a locator binds the claim to the session key. For a key
+    // designator the two must agree before this peer can cancel our dial.
+    // An address transport has no ownership proof at hello time. The
+    // OCapN tiebreak uses the claimed address during the pending open
+    // only. See docs/boundaries.md for the remaining exposure.
     const profile = try self.transportProfile(ss.acceptable_location.transport);
     if (profile.designator_scheme == .key) {
         const claimed = profile.durableName(designator) orelse return;
         if (!claimed.ed25519.eql(partner_key)) return;
     }
-    const dial_target: DialTarget = .{
+    const dial_target: host_mod.DialTarget = .{
         .transport = ss.acceptable_location.transport,
         .designator = designator,
     };
-    const verdict = self.hellos.checkInbound(dial_target, partner_pid) orelse return;
-    const outbound = sessions_mod.liveIndexedSession(self, verdict.outbound) orelse return;
-    if (verdict.abort_inbound) {
+    const outbound = dial_target.oldestOpening(self) orelse return;
+    if (!preferAccepted(outbound.sessionPublicKey(), partner_key)) {
         // Not lower: this accepted session is the loser; the pair keeps
         // the session our own dial opened.
         try host_pump.condemn(self, session, .crossed_hellos, "crossed hellos: higher-keyed side aborting its inbound session");

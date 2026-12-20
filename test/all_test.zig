@@ -349,7 +349,6 @@ comptime {
         _ = @import("driver/served_budget_test.zig");
         _ = @import("driver/core_host_budget_test.zig");
         _ = @import("driver/core_host_adopt_test.zig");
-        _ = @import("driver/crossed_hellos_test.zig");
         _ = @import("driver/gc_stateless_test.zig");
         _ = @import("driver/inproc_netlayer_test.zig");
         _ = @import("driver/onion_host_test.zig");

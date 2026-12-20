@@ -43,8 +43,7 @@ pub const Publish = *const fn (ctx: ?*anyopaque, served: *Served, vat: *actors.V
 /// Adapter options for a CapTP session's serve core. Stateless GC is driver
 /// policy, not CapTP semantics added below the engine. Crossed-hellos is
 /// host-tier serve policy: it runs in the host's `before_serve` hook, not
-/// here, and its `CrossedHellos` table is sans-io and lockless by contract:
-/// one thread drives one host (ADR-0022).
+/// here. One thread drives one host (ADR-0022).
 pub const ServeOptions = struct {
     /// Emit `op:gc-exports` / `op:gc-answers` after each inbound deliver/resolve
     /// the vat does not retain imports from.

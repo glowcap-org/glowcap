@@ -90,6 +90,26 @@ test "core host: a crossed-hellos loser refuses every verb condemned; release st
     try a.releaseSession(condemned);
 }
 
+test "core host: crossed hellos keep the outbound on an exact identifier tie" {
+    // Deliberately give two fixtures the same first session key.
+    var client = test_host.init(std.testing.allocator, @splat(0x3a), Host.Options.init(.unchecked, frame_cap));
+    defer client.deinit();
+    var server = test_host.init(std.testing.allocator, @splat(0x3a), Host.Options.init(.unchecked, frame_cap));
+    defer server.deinit();
+    const target = tcpLocator("127.0.0.1:7001");
+    try client.ensureAdvertisedLocator("tcp");
+    try server.setAdvertisedLocator(target);
+    const opening = try client.openDialedLocator(target);
+    const incoming = try client.openAcceptedAdvertised("tcp");
+    const remote = try server.openDialedLocator(tcpLocator("127.0.0.1:7002"));
+    try std.testing.expect(opening.sessionPublicKey().eql(remote.sessionPublicKey()));
+    var hello = (try remote.takeOutbound()) orelse return error.MissingHello;
+    defer hello.deinit();
+    try client.feed(incoming, hello.view());
+    try std.testing.expect(incoming.isTerminating());
+    try std.testing.expect(!opening.isTerminating());
+}
+
 test "core host: a cancelled opening leaves the crossed-hello match before deferred teardown" {
     const allocator = std.testing.allocator;
     var client = test_host.init(allocator, @splat(0x3a), Host.Options.init(.unchecked, frame_cap));
@@ -105,10 +125,9 @@ test "core host: a cancelled opening leaves the crossed-hello match before defer
     const remote = try server.openDialedLocator(tcpLocator("127.0.0.1:7002"));
 
     const key: driver.core.DialTarget = .{ .transport = target.transport, .designator = target.designator };
-    const remote_id = crypto.derivePublicIdentifier(remote.sessionSecret().publicKey());
-    try std.testing.expectEqual(opening.peer_handle, client.hellos.checkInbound(key, remote_id).?.outbound);
+    try std.testing.expect(key.oldestOpening(&client) == opening);
     try client.beginSessionClose(opening, .cancel, 0);
-    try std.testing.expect(client.hellos.checkInbound(key, remote_id) == null);
+    try std.testing.expect(key.oldestOpening(&client) == null);
 
     var hello = (try remote.takeOutbound()) orelse return error.MissingHello;
     defer hello.deinit();
@@ -201,7 +220,10 @@ test "core host: equal designators on different transports remain distinct dials
 
     try std.testing.expectEqual(tcp, host.dialedSessionFor("tcp", designator).?);
     try std.testing.expectEqual(alternate, host.dialedSessionFor("test-alt", designator).?);
+    const key: driver.core.DialTarget = .{ .transport = "tcp", .designator = designator };
+    try std.testing.expect(key.oldestOpening(&host) == tcp);
     try host.releaseSession(tcp);
+    try std.testing.expect(key.oldestOpening(&host) == null);
     try host.releaseSession(alternate);
 }
 
@@ -387,8 +409,7 @@ test "session identity: crossed-hello ordering is per session over one advertise
     var b = test_host.init(allocator, @as([32]u8, @splat(0xff)), b_opts);
     defer b.deinit();
 
-    // Each side accepts on the address the other dials, so both crossed-hellos
-    // tables match by durable peer and each end runs the tiebreak itself.
+    // Each Host accepts on the address the other dials.
     const a_accept = try publishAndOpenAccepted(&a, "tcp", "127.0.0.1:9100", &.{});
     const b_accept = try publishAndOpenAccepted(&b, "tcp", "127.0.0.1:9101", &.{});
     const a_dialed = try a.openDialedLocator(tcpLocator("127.0.0.1:9101"));
@@ -419,7 +440,7 @@ test "session identity: crossed-hello ordering is per session over one advertise
     defer b_accept_hello.deinit();
 
     // Each dialed hello lands on the peer's accepted session. Because dial and
-    // accept now advertise the same Node snapshot, both crossed-hello tables
+    // accept now advertise the same Node snapshot, both dial directories
     // match and independently condemn the same physical connection. Only a
     // surviving dialed half may consume its partner's accepted hello.
     try b.feed(b_accept, a_hello.view());
@@ -427,6 +448,7 @@ test "session identity: crossed-hello ordering is per session over one advertise
     if (!b_dialed.isTerminating()) try b.feed(b_dialed, a_accept_hello.view());
     if (!a_dialed.isTerminating()) try a.feed(a_dialed, b_accept_hello.view());
 
+    try std.testing.expectEqual(std.mem.order(u8, &a_dial_id.bytes, &b_dial_id.bytes) == .lt, a_dialed.isTerminating());
     try std.testing.expect(a_accept.isTerminating() != a_dialed.isTerminating());
     try std.testing.expect(b_accept.isTerminating() != b_dialed.isTerminating());
     try std.testing.expectEqual(a_accept.isTerminating(), b_dialed.isTerminating());
