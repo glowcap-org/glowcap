@@ -32,7 +32,7 @@ pub fn report(ctx: *Ctx, rows: []const Row, skipped: []const Skip) !void {
     const pin_text: []const u8 = if (ctx.pin) |p| try std.mem.print(&pin_buf, "{d},{d}", .{ p[0], p[1] }) else "no";
     try term.print(ctx.gpa, "mode={s} lat_n={d} tput_n={d} conns={d} cold_samples={d} local_n={d} pin={s}\n\n", .{ mode_str, ctx.lat_n, ctx.tput_n, ctx.conns, ctx.cold_samples, ctx.local_n, pin_text });
     for (rows) |r| {
-        try term.print(ctx.gpa, "  {s} ({s})  p50={s}ms p99={s}ms p999={s}ms mean={s}ms rps={s} setup={s}ms/conn per_conn={s}kB cold={s}ms local={s}ns local_p99={s}ns via_host={s}ns via_p99={s}ns via/local={s}\n", .{ r.name, r.runtime, r.p50, r.p99, r.p999, r.mean, r.rps, r.conn_ms, r.per_conn_kb, r.cold_ms, r.local_in_ns, r.local_in_p99_ns, r.local_via_ns, r.local_via_p99_ns, r.local_ratio });
+        try term.print(ctx.gpa, "  {s} ({s})  p50={s}ms p99={s}ms p999={s}ms mean={s}ms rps={s} setup={s}ms/conn per_conn={s}KiB cold={s}ms local={s}ns local_p99={s}ns via_host={s}ns via_p99={s}ns via/local={s}\n", .{ r.name, r.runtime, r.p50, r.p99, r.p999, r.mean, r.rps, r.conn_ms, r.per_conn_kb, r.cold_ms, r.local_in_ns, r.local_in_p99_ns, r.local_via_ns, r.local_via_p99_ns, r.local_ratio });
     }
     try out(ctx.io, "{s}", .{term.items});
 
@@ -166,7 +166,7 @@ fn renderMarkdown(ctx: *Ctx, rows: []const Row, mode: []const u8, stamp: i64) ![
     try s.appendSlice(a, "> Each row is a whole consumer stack: runtime, that language's binding, the app rewritten in it, and its garbage collector, over one glowcap host. A faster row means that whole stack was faster on this one machine on this one day. Reproduce with `zig build bench-langs`, then read the [benchmark guide](../../bench/langs/README.md) and [methodology](../../bench/langs/methodology.md).\n\n");
     try s.appendSlice(a, "One unit creates, assigns, completes, and checks a task. Latency awaits each call in sequence. Throughput pipelines the calls and awaits the final status.\n\n");
     try s.appendSlice(a, "## Results\n\n");
-    try s.appendSlice(a, "| client | runtime | p50 ms/unit | p99 ms/unit | p999 ms/unit | mean ms/unit | units/s | setup ms/conn | mem kB/conn | cold ms | local ns/turn | local p99 ns | via-host ns/turn | via-host p99 ns | via/local |\n");
+    try s.appendSlice(a, "| client | runtime | p50 ms/unit | p99 ms/unit | p999 ms/unit | mean ms/unit | units/s | setup ms/conn | mem KiB/conn | cold ms | local ns/turn | local p99 ns | via-host ns/turn | via-host p99 ns | via/local |\n");
     try s.appendSlice(a, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
     for (rows) |r| {
         try s.print(a, "| {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} |\n", .{ r.name, r.runtime, r.p50, r.p99, r.p999, r.mean, r.rps, r.conn_ms, r.per_conn_kb, r.cold_ms, r.local_in_ns, r.local_in_p99_ns, r.local_via_ns, r.local_via_p99_ns, r.local_ratio });

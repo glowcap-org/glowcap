@@ -224,12 +224,16 @@ Each client creates a task, assigns it, marks it complete and checks
 its status. For latency, the client waits for each reply. For throughput,
 it sends the calls together and waits for the final status.
 
-The memory column includes a detail that matters if you’re sizing
-a server. A Host won’t open a second session to the same peer, so
-the test creates a fresh client runtime for every connection. We
-measure how much the client process grows and divide by the number
-of new connections. A runtime with room in its heap may take on
-more work without asking the operating system for another page.
+Each connection in this test has its own client runtime because
+a Host won’t open a second session to the same peer. We measure
+how much the client process grows as it opens 50 more connections,
+then divide that increase by 50.
+
+That includes any code the operating system brings into memory
+during the test. In two runs of the same Deno build, the difference
+in resident pages of the Deno executable alone came to 1,920 KiB.
+Spread across 50 connections, that moves the result by 38.4 KiB
+per connection even though the code hasn’t changed.
 
 See the [test setup](https://github.com/glowcap-org/glowcap/blob/main/bench/langs/methodology.md#session-setup-and-memory)
 for the sampling windows and [live sessions](#live-sessions) for
@@ -318,7 +322,7 @@ the server’s memory use.
 <p class="bench-note">Cold start includes launching the process, loading the runtime and completing the first task. All clients call the same Zig server. The Goblins client uses its own implementation of CapTP.</p>
 </div>
 </div><table>
-<thead><tr><th>client</th><th>runtime</th><th>median ms/task</th><th>tasks/s</th><th>setup (ms/conn)</th><th>mem (kB/conn)</th><th>cold (ms)</th></tr></thead>
+<thead><tr><th>client</th><th>runtime</th><th>median ms/task</th><th>tasks/s</th><th>setup (ms/conn)</th><th>mem (KiB/conn)</th><th>cold (ms)</th></tr></thead>
 <tbody>
 <tr><td>zig</td><td>zig</td><td>0.05</td><td>57,261</td><td>0.3334</td><td>57.5</td><td>0.7</td></tr>
 <tr><td>rust</td><td>rust</td><td>0.07</td><td>47,952</td><td>1.4126</td><td>84.1</td><td>1.6</td></tr>

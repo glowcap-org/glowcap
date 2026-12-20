@@ -54,7 +54,10 @@ else:
             os.close(1)
         signal.pause()
     if scenario == "success" or mode != os.environ["FAIL_MODE"] or os.environ["EMIT_METRIC"] == "yes":
+        if mode == "connections" and scenario != "missing-warmup":
+            print('{"event":"warmed"}', flush=True)
         print(json.dumps({"metric": mode, "p50_ms": 1, "p99_ms": 1,
+                          "conns": 0 if scenario == "wrong-count" else int(sys.argv[9]),
                           "p999_ms": 1, "rps": 1, "per_conn_ms": 1}, separators=(",", ":")))
     print("original client failure", file=sys.stderr, flush=True)
     sys.exit(0 if scenario == "success" else (7 if mode == os.environ["FAIL_MODE"] else 0))
@@ -162,6 +165,17 @@ class BenchmarkFailureTest(unittest.TestCase):
             self.assertIn("original server runtime failure", result.stderr)
             self.assertIn("original client failure", result.stderr)
             self.assert_children_gone(calls)
+
+    def test_connections_require_warmup_and_the_requested_count(self):
+        for scenario in ("missing-warmup", "wrong-count"):
+            with self.subTest(scenario=scenario), self.children(SCENARIO=scenario) as (calls, environment):
+                environment["FAIL_MODE"] = "none"
+                result = self.run_focused(
+                    '(parameterize ([child-timeout-seconds 5]) (run-connections "fake" "echo" 19800 1 1))', environment
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("no result", result.stderr)
+                self.assert_children_gone(calls)
 
     def test_successful_clients_require_server_alive_until_sample_commit(self):
         for scenario, succeeds in (("server-runtime-exit", False), ("success", True)):
