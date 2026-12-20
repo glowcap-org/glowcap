@@ -89,7 +89,7 @@ pub fn liftInlineGive(
     const ref = try self.capabilities.retain(self.allocator, .{ .deferred = id });
     var ref_live = true;
     errdefer if (ref_live) {
-        _ = self.capabilities.release(ref, 1) catch unreachable;
+        _ = self.capabilities.release(self.allocator, ref, 1) catch unreachable;
     };
 
     self.capability_promises.putAssumeCapacity(id, .{

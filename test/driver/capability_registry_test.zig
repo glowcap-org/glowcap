@@ -427,6 +427,29 @@ test "bootstrap is a canonical Host capability without wire-retain accounting" {
     try std.testing.expectError(error.UnknownCapability, host.lowerCapability(session, first));
 }
 
+test "drained capability registry sheds a burst and reuses small backing without reviving ids" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var host = test_host.init(failing.allocator(), @splat(0x48), .{ .thread_policy = .unchecked });
+    defer host.deinit();
+    var burst: [256]core.Capability = undefined;
+    for (&burst) |*ref| ref.* = try host.liftLocalActor(try host.vat.spawn(LocalActor, .{}));
+    for (burst) |ref| try host.releaseCapability(ref, 1);
+    try std.testing.expectEqual(0, host.capabilities.slots.capacity);
+    try std.testing.expectEqual(0, host.capabilities.by_id.capacity());
+    try std.testing.expectEqual(0, host.capabilities.by_target.capacity());
+
+    const actor = try host.vat.spawn(LocalActor, .{});
+    const first = try host.retainLocalCapability(actor);
+    try host.releaseCapability(first, 1);
+    failing.fail_index = failing.alloc_index;
+    const next = try host.retainLocalCapability(actor);
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expect(!first.eql(next));
+    try std.testing.expectError(error.UnknownCapability, host.releaseCapability(burst[0], 1));
+    try host.releaseCapability(next, 1);
+    host.vat.releaseActor(actor.local);
+}
+
 test "reclaimed Host slot receives a new public id before reuse" {
     var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x47)), .{
         .thread_policy = .unchecked,

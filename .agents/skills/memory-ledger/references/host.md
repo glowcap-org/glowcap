@@ -353,6 +353,9 @@ custody costs.
 - **Host capability registry**: `driver_core.capability.Registry` (ADR-0026).
   Three indexes so a repeated lift reuses one id, a stale or foreign id is
   rejected, and session close scans only capabilities homed there.
+  - The last release, including release-only handles, resets the slots and
+    all three indexes. Each follows the Host sparse storage policy
+    for ordinary reuse. The id issuer survives the reset.
   - Six allocations on a first remote lift
     (`test/driver/capability_registry_test.zig`), zero on a repeat or a lower.
     <!-- value ../../../../src/driver/core/capability.zig slot_budget_bytes bytes -->72 bytes<!-- /value --> per slot and `identity_budget_bytes` per identity row by comptime budget.

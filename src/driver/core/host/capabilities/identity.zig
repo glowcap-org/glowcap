@@ -115,7 +115,7 @@ pub fn liftCapabilityTracked(self: *Host, session: *HostSession, reference: mode
                 // without inventing wire authority the exporter never sent.
                 if (identity.lifted_retains < home.served.port.peer.session_state.importReleasable(far.import_position)) {
                     home.served.port.peer.session_state.claimHostCapabilityRetain(far.import_position, identity.ref) catch |err| {
-                        _ = self.capabilities.release(retained, 1) catch unreachable;
+                        _ = self.capabilities.release(self.allocator, retained, 1) catch unreachable;
                         return err;
                     };
                     claimed_wire_retain = true;
@@ -141,7 +141,7 @@ pub fn liftCapabilityTracked(self: *Host, session: *HostSession, reference: mode
         .claimed_wire_retain = false,
     };
     const ref = try self.capabilities.retain(self.allocator, target);
-    errdefer _ = self.capabilities.release(ref, 1) catch unreachable;
+    errdefer _ = self.capabilities.release(self.allocator, ref, 1) catch unreachable;
     const home = self.sessions.get(target.remote.peer_handle) orelse return HostError.CapabilityRouteUnavailable;
     const took_held_back = try home.served.port.peer.session_state.noteHostCapability(target.remote.far.import_position, ref.raw());
     claimed_wire_retain = target.remote.far.import_position.int() != engine.bootstrap_position;
@@ -261,7 +261,7 @@ pub fn rollbackCapabilityLift(self: *Host, lifted: CapabilityLift) void {
 /// the last, release the actor root, forget the import identity, or abandon the
 /// pending promise row.
 fn retireLiftClaim(self: *Host, lifted: CapabilityLift, target: capability.Target) void {
-    const retired = self.capabilities.release(lifted.ref, 1) catch unreachable;
+    const retired = self.capabilities.release(self.allocator, lifted.ref, 1) catch unreachable;
     // A provisional row holds the one retain its lift took.
     std.debug.assert(retired != null or !lifted.provisional_data);
     if (retired != null) switch (target) {
@@ -502,7 +502,7 @@ fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
     if (delta == 0) return .none;
 
     const target = held.target orelse {
-        const retired = try self.capabilities.release(ref, delta);
+        const retired = try self.capabilities.release(self.allocator, ref, delta);
         std.debug.assert(retired == null);
         return .none;
     };
@@ -539,7 +539,7 @@ fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
     // Every fallible protocol operation is above this commit point. The
     // retain count was validated before the wire release, so registry mutation
     // cannot now fail without an internal invariant breach.
-    const retired = self.capabilities.release(ref, delta) catch unreachable;
+    const retired = self.capabilities.release(self.allocator, ref, delta) catch unreachable;
     if (retired != null) switch (target) {
         .remote => if (self.sessions.get(target.remote.peer_handle)) |session| {
             const state = &session.served.port.peer.session_state;
@@ -615,7 +615,7 @@ fn retireFailedRelease(self: *Host, ref: capability.Ref, closing_peer: ?engine.P
                 "failed terminal capability cleanup",
             );
     }
-    const retired = self.capabilities.release(ref, 1) catch unreachable;
+    const retired = self.capabilities.release(self.allocator, ref, 1) catch unreachable;
     if (retired == null) return null;
     switch (target) {
         .local => self.vat.releaseActor(target.local),
