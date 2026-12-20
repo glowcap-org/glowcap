@@ -330,6 +330,28 @@ pub const Argument = union(enum) {
 pub const StructEntry = struct {
     key: []const u8,
     value: Argument,
+
+    /// The caller supplies disposable key views. Only the views change
+    /// order, so entries and their values stay in the author's order.
+    pub fn uniqueKeys(keys: [][]const u8) bool {
+        if (keys.len < 2) return true;
+        for (keys[1..], 0..) |key, i| {
+            switch (std.mem.order(u8, keys[i], key)) {
+                .lt => continue,
+                .eq => return false,
+                .gt => break,
+            }
+        } else return true;
+        std.mem.sort([]const u8, keys, {}, struct {
+            fn less(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.lessThan(u8, a, b);
+            }
+        }.less);
+        for (keys[1..], 0..) |key, i| {
+            if (std.mem.eql(u8, keys[i], key)) return false;
+        }
+        return true;
+    }
 };
 
 /// An arbitrary-precision OCapN Integer outside the `i64` range, as a sign
