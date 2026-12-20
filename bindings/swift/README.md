@@ -1,6 +1,6 @@
 # Swift client
 
-Use a checkout of glowcap and Swift 6. Build the four static libraries in an
+Use a checkout of glowcap and Swift 6.2 or newer. Build the four static libraries in an
 isolated prefix so the linker cannot select a shared library from another build.
 Run these commands at the repository root.
 
@@ -11,8 +11,8 @@ swift test --package-path bindings/swift -Xlinker -L"$PWD/zig-out/swift/lib"
 
 Use the local Swift package in this directory and the same library search
 path in the final executable. Build the Zig libraries for the executable's
-target. The package has been exercised on Linux arm64. Apple packaging and
-device builds remain unverified.
+target. Apple clients require iOS 26 or macOS 26. Signed distribution and
+physical device execution remain unverified.
 
 ```swift
 import Glowcap
