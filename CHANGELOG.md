@@ -71,6 +71,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- Rooms shows a bot’s registered nickname in **Your bots** instead of its storage directory. **Add bot** checks that the operator link opens a live bot before saving it. If you saved a session link there, use **Forget** and open it under **Attach a session**.
 - Rooms deployment commands now report a member session's `captp` failure and suggest checking connectivity and saved routes. The command keeps the session's private diagnostics out of the deployment log.
 - A call or a forward to a promise that has not settled waits on it and answers with what the settled target replies. Before, a call and a forward that carried an answer were refused with `NotResolved` or `PromisePending`, while a plain send waited.
 - OCapN Viz keeps a single peer in view when a Rooms direct message reopens over Noise. The session still shows the full sealed address when the dialer reports it. Rebuild the bindings and Host library together for the new `glowcap_host_designator_key_len` export.

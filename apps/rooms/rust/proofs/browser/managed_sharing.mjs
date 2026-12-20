@@ -94,9 +94,13 @@ export async function managedSharing({ moduleUrl = "/rooms_contract_proofs.js" }
 		if (await restoredUse.publish() !== useLink || await restoredControl.publish() !== controlLink) {
 			throw new Error("restored foreign capability lost its canonical publication home");
 		}
-		// A bot's operator link is kept as its own row. A link the other Host
-		// publishes stands in for one, and saving it again finds it kept.
+		// A real session link resolves, but the Add bot check must reject it.
 		const botLink = await first.publish();
+		if (await localCustody.checkBotLink(botLink) == null || (await localCustody.snapshot()).intent.bots != null) {
+			throw new Error("a session link passed as a bot or changed custody");
+		}
+		// Independently exercise storage with this durable reference. Custody
+		// preserves the exact link across relaunch without operating its target.
 		const saveBot = await localCustody.prepareSaveBot(botLink);
 		held.push(saveBot);
 		const savedBot = await saveBot.submit();

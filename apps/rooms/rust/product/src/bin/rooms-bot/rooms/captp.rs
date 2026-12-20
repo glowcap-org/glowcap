@@ -259,6 +259,15 @@ impl Rooms for Attached {
 		} else {
 			None
 		};
+		// Reuse the read that classifies incoming lines. Publishing the operator
+		// card must not issue a second workspace read or reveal a storage path.
+		if live.nickname.get().is_none()
+			&& let Some(snapshot) = &snapshot
+			&& let Some(home) = snapshot.intent.directories.as_slice().iter().find(|row| row.home)
+			&& let Some(nick) = home.assigned_nick.as_ref().and_then(|name| name.text().as_str())
+		{
+			live.nickname.get_or_init(|| nick.to_owned());
+		}
 		if in_rooms && let Some(snapshot) = &snapshot {
 			self.publications.observe(snapshot);
 		}
@@ -396,6 +405,10 @@ impl Rooms for Attached {
 		let live = self.live().await?;
 		self.answered(&live, Ask::Read, live.view.held().await, |held| held)
 			.await
+	}
+
+	fn operator_nick(&self) -> Option<String> {
+		self.connection.borrow().as_ref()?.nickname.get().cloned()
 	}
 
 	async fn own_nick(&self, conversation: &ConversationId) -> Result<Option<String>, RoomsError> {

@@ -19,7 +19,7 @@ import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import type { Opened } from "../../web/ui/session/managed/following.ts";
 import { initializeApplication } from "../support/application.ts";
 import { page } from "../support/held_access_page.ts";
-import { holdingsBotForget } from "../../lib/text/session_settings.ts";
+import { holdingsBotForget, holdingsBotHidden } from "../../lib/text/session_settings.ts";
 import { assert, assertEquals } from "../assert.ts";
 
 await initializeApplication();
@@ -96,7 +96,7 @@ Deno.test("a bot's view says at its foot whether the bot runs", () => {
 	}
 });
 
-const { KeptBot } = await import("../../web/ui/settings/BotOperator.tsx");
+const { BotOperator, KeptBot } = await import("../../web/ui/settings/BotOperator.tsx");
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
@@ -129,6 +129,26 @@ Deno.test("a bot kept in Settings stands on one line with its Forget, as a saved
 			}),
 		);
 		assert(line.includes(`<div class="live-line">${waiting}</div>`), html);
+	} finally {
+		await f.close();
+	}
+});
+
+Deno.test("Your bots only accepts links on a page that can read and update them", async () => {
+	const f = await page();
+	try {
+		const render = (...keys: string[]) => {
+			f.session.permits = (permission) => keys.includes(permission);
+			return renderToStaticMarkup(
+				createElement(ManagedSessionProvider, { value: f.session }, createElement(BotOperator)),
+			);
+		};
+		const hidden = render("interactWorkspace", "replaceWorkspace");
+		assert(hidden.includes(holdingsBotHidden) && !hidden.includes("<form"), hidden);
+		const read = render("shareCustody", "manageCustody", "interactWorkspace");
+		assert(!read.includes(holdingsBotHidden) && !read.includes("<form"), read);
+		const edit = render("shareCustody", "manageCustody", "replaceWorkspace");
+		assert(edit.includes("<form"), edit);
 	} finally {
 		await f.close();
 	}

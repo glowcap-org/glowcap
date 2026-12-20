@@ -3,12 +3,35 @@
 //! The page reads a saved link back with `custodyRecipe` and follows it, so
 //! nothing here dials the bot after the save.
 use super::*;
-use rooms_application::room::subject::{MAX_LINK, link_shaped};
+use rooms_application::{
+	agents::bot,
+	live::following::Wanted,
+	room::subject::{MAX_LINK, link_shaped},
+};
 use rooms_glowcap::client::Deadline;
 use rooms_runtime::Error as RuntimeError;
 
 #[wasm_bindgen]
 impl RoomsManagedWorkspace {
+	/// Check the pasted link once before preparing custody, even when a
+	/// workspace conflict makes the page retry the acquisition. A read-only
+	/// follow cannot operate the bot. Return the stop word or null on success.
+	#[wasm_bindgen(js_name = checkBotLink)]
+	pub fn check_bot_link(&self, link: js_sys::JsString) -> js_sys::Promise {
+		let wanted = match scalar(link, MAX_LINK)
+			.and_then(|link| Wanted::new(bot::KIND, &link, "brief").map_err(RuntimeError::invalid_by))
+		{
+			Ok(wanted) => wanted,
+			Err(error) => return rejected(error),
+		};
+		let workspace = self.workspace.clone();
+		self.driver.submit(wanted.link().len(), move |_| async move {
+			let hold = workspace.live_following(&wanted).await.map_err(RuntimeError::from)?;
+			let stopped = hold.probe().await.map_err(RuntimeError::from)?;
+			Ok(stopped.map_or(JsValue::NULL, |reason| reason.word().into()))
+		})
+	}
+
 	/// Hold `link`, a bot's operator link, under the row its text names
 	/// (`Bot::id_for`). Answers `null` when the workspace already keeps that
 	/// link, which also makes a retry after a committed save that lost its

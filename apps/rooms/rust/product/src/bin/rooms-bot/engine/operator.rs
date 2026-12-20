@@ -304,7 +304,10 @@ pub async fn close<R: Rooms>(env: &Env<'_, R>) {
 /// the operator. A failure after the open withdraws the object.
 async fn open<R: Rooms>(env: &Env<'_, R>, connection: u64, pending: &mut Option<PendingRoot>) -> Result<Shown, String> {
 	let secret = secret(env.store)?;
-	let bot = named(env)?;
+	let bot = match env.rooms.operator_nick().and_then(|nick| Bot::new(nick).ok()) {
+		Some(bot) => bot,
+		None => Bot::new(env.harness.name().to_owned()).map_err(|refusal| refusal.to_string())?,
+	};
 	let share = share().ok_or("the share's controls were refused")?;
 	let handle = if env.config.shared_session() {
 		match env.rooms.open_operator(&bot, connection, HOSTING_DEADLINE).await {
@@ -344,16 +347,6 @@ async fn open<R: Rooms>(env: &Env<'_, R>, connection: u64, pending: &mut Option<
 		turns: BTreeMap::new(),
 		next: Some(Held(1)),
 	})
-}
-
-/// The bot as its operator knows it: by its directory's name, or by its
-/// harness when that name is not one line of plain text.
-fn named<R: Rooms>(env: &Env<'_, R>) -> Result<Bot, String> {
-	let directory = env.store.root().file_name().and_then(|name| name.to_str());
-	directory.and_then(|name| Bot::new(name.to_owned()).ok()).map_or_else(
-		|| Bot::new(env.harness.name().to_owned()).map_err(|refusal| refusal.to_string()),
-		Ok,
-	)
 }
 
 /// The reference's one share: every step of each turn, and the word every
