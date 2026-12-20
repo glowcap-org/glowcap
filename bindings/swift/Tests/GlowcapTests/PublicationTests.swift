@@ -43,3 +43,14 @@ import Testing
     }
     try Driver.run { _ in () }
 }
+
+@Test func rejectsMalformedUTF8() {
+    let invalid: [UInt8] = [0xC3, 0x28]
+    invalid.withUnsafeBufferPointer { bytes in
+        var field = GlowcapArgument()
+        field.kind = UInt32(GLOWCAP_ARG_STRING)
+        field.bytes = bytes.baseAddress
+        field.bytes_len = bytes.count
+        #expect(throws: CallError.unsupportedReply) { try Reply(copying: field) }
+    }
+}
