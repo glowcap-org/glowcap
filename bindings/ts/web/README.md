@@ -8,9 +8,9 @@ The protocol core runs in WebAssembly.
 
 You can run the same example from a release or from your checkout.
 
-- **Release** — Download `glowcap-web-vVERSION-browser.tar.gz` from
+- For a **release**, download `glowcap-web-vVERSION-browser.tar.gz` from
   [GitHub Releases](https://github.com/glowcap-org/glowcap/releases).
-- **Checkout** — Run `zig build portable-pack` at the repository root.
+- From a **checkout**, run `zig build portable-pack` at the repository root.
   Look for the browser archive in `zig-out/portable-release/`.
 
 In the directory containing the archive, replace `VERSION` with the version
