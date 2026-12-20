@@ -68,6 +68,6 @@ Run `deployment up` again to attach the directories. The container reads the rep
 glowcap apps rooms deployment configure --dir "$PWD" --watch
 ```
 
-Under **Operations**, open **Directory** and choose **Deployment**. Expand a row to see the saved settings and what changed. **Review reset** restores the selected settings. It preserves history and unrelated memberships. A change to a bot's profile can restart it.
+Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. **Review reset** restores the selected settings. It preserves history and unrelated memberships. A change to a bot's profile can restart it.
 
 Every holder of the directory operator capability can request a check or a repair of a planned change. The controller checks the selected target again before acting. Repair changed prerequisites first. The host controls the target, retirements and all destructive resets. Stopping the controller leaves the last report visible with its timestamp.

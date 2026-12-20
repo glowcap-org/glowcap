@@ -221,7 +221,20 @@ impl Deployment<'_> {
 				}
 				return Ok(None);
 			}
-			docker(&["exec",&session,"/runtime/bin/glowcap","apps","rooms","session","join","--dir=/session-state","--home-locator=http://directory:8080/locator",&format!("--nick={name}"),"--exact-nick"]).await.map_err(|_|format!("Registration of {name} was not confirmed. Inspect Directory → Names for an existing holder before releasing a name"))?;
+			let join = [
+				"exec",
+				&session,
+				"/runtime/bin/glowcap",
+				"apps",
+				"rooms",
+				"session",
+				"join",
+				"--dir=/session-state",
+				"--home-locator=http://directory:8080/locator",
+				&format!("--nick={name}"),
+				"--exact-nick",
+			];
+			docker(&join).await.map_err(|_| registration_failure(name))?;
 		} else {
 			let d = home(&snap.intent)?;
 			if d.nick.text().as_str() != Some(name) {
@@ -423,6 +436,10 @@ async fn directory(w: &Space) -> Result<String> {
 		.ok_or("missing directory identity")?
 		.into())
 }
+fn registration_failure(name: &str) -> String {
+	format!("Registration of {name} is unconfirmed. Check the connection and Operator → Nicknames for a prior holder")
+}
+
 async fn registered(w: &Space, name: &str) -> Result<()> {
 	let snap = w.snapshot().await?;
 	if home(&snap.intent)?
@@ -431,7 +448,7 @@ async fn registered(w: &Space, name: &str) -> Result<()> {
 		.and_then(|n| n.text().as_str())
 		!= Some(name)
 	{
-		return Err(format!("No confirmed registration for {name}. Check Directory → Names for a prior holder and verify the session is connected").into());
+		return Err(registration_failure(name).into());
 	}
 	Ok(())
 }
