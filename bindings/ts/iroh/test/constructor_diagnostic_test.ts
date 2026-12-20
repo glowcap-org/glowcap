@@ -1,11 +1,44 @@
 import { Context, Reachability } from "@glowcap/runtime";
-import { INVALID_ARGUMENT, IROH_CONFIG_REACHABILITY_OFF, IROH_CONFIG_SIZE } from "@glowcap/runtime/ffi";
+import {
+	CLOSED,
+	INVALID_ARGUMENT,
+	IROH_CONFIG_REACHABILITY_OFF,
+	IROH_CONFIG_SIZE,
+	WOULD_BLOCK,
+} from "@glowcap/runtime/ffi";
 import { irohS } from "../ffi.ts";
 import { IrohNetlayer } from "../mod.ts";
 import { DriverLoop } from "@glowcap/runtime/transport";
 import { secondaryFailures } from "@glowcap/runtime";
 import { _ensureIrohProvider } from "../impl.ts";
-import { assert } from "../../test/assert.ts";
+import { IrohChannel, type IrohLoop } from "../channel.ts";
+import type { IrohConnection } from "../ffi_archive.ts";
+import { assert, assertEquals } from "../../test/assert.ts";
+
+Deno.test("one iroh readiness signal can supply multiple bounded reads", async () => {
+	const reads = [WOULD_BLOCK, 1, 2, CLOSED];
+	let waits = 0;
+	const channel = new IrohChannel({
+		tryReadInto(buf: Uint8Array) {
+			const value = reads.shift() ?? CLOSED;
+			if (value < 0) return value;
+			buf[0] = value;
+			return 1;
+		},
+	} as IrohConnection, {
+		waitReadable(_conn: IrohConnection) {
+			waits++;
+			return Promise.resolve(true);
+		},
+	} as IrohLoop);
+	const first = await channel.read();
+	const second = await channel.read();
+	assertEquals(first?.length, 1);
+	assertEquals(first?.[0], 1);
+	assertEquals(second?.[0], 2);
+	assertEquals(await channel.read(), null);
+	assertEquals(waits, 1);
+});
 
 Deno.test("iroh provider refusal retains a failed release without replacing its reason", async () => {
 	const primary = Object.freeze({

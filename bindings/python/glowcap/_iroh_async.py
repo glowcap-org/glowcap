@@ -316,24 +316,13 @@ class _IrohTransport:
 
     async def read(self) -> bytes | None:
         while True:
-            # Drain every byte available (the readiness signal is
-            # edge-ish, so leaving bytes buffered in the sidecar could stall
-            # until fresh data); the chunks are copied out so the read buffer
-            # can be reused by the next read.
-            chunks: list[bytes] = []
-            while True:
-                n = self._conn.try_read_into(self._read_buf)
-                if n == _WOULD_BLOCK:
-                    break
-                if n == _ERR_CLOSED:
-                    # Drained, then a clean end of stream: hand back what
-                    # arrived first; the next read reports the close.
-                    return b"".join(chunks) if chunks else None
-                chunks.append(ctypes.string_at(self._read_buf, n))
-            if chunks:
-                return b"".join(chunks)
-            # Nothing buffered yet: park on this connection's readiness, not a
-            # wire read. False means it was released/closed under us.
+            # Probe before parking on every read. Buffered bytes need no new
+            # readiness signal, and a busy peer cannot grow this result.
+            n = self._conn.try_read_into(self._read_buf)
+            if n == _ERR_CLOSED:
+                return None
+            if n != _WOULD_BLOCK:
+                return ctypes.string_at(self._read_buf, n)
             if not await self._loop.wait_readable(self._conn):
                 return None
 

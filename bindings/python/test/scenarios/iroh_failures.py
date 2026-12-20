@@ -10,6 +10,36 @@ from glowcap import GlowcapError
 from glowcap._constants import ERR_CLOSED as _ERR_CLOSED
 
 
+async def _iroh_read_returns_one_chunk() -> None:
+    from glowcap._constants import WOULD_BLOCK
+    from glowcap._iroh_async import _IrohTransport
+
+    reads = iter((WOULD_BLOCK, 1, 2, _ERR_CLOSED))
+
+    class Connection:
+        def try_read_into(self, buf):
+            value = next(reads, _ERR_CLOSED)
+            if value < 0:
+                return value
+            buf[0] = value
+            return 1
+
+    class Loop:
+        waits = 0
+
+        async def wait_readable(self, _conn):
+            self.waits += 1
+            return True
+
+    loop = Loop()
+    channel = _IrohTransport(Connection(), loop)
+    first = await channel.read()
+    assert await channel.read() == bytes([2])
+    assert first == bytes([1])
+    assert await channel.read() is None
+    assert loop.waits == 1
+
+
 async def _iroh_readiness_failure_settles_waiters_exactly() -> None:
     from glowcap.iroh import _IrohLoop
 
