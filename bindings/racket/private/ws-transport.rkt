@@ -123,10 +123,10 @@
          [(exn? value) (raise value)]
          [(eof-object? value) eof]
          [else value]))
-     (define ready (sync ch wake-evt close-evt))
+     (define ready (sync ch (wrap-evt wake-evt (lambda (_) 'woke)) close-evt))
      (cond
        [(eq? ready close-token) (deliver (or (unbox terminal) eof))]
-       [(eq? ready wake-evt)
+       [(eq? ready 'woke)
         (define again (channel-try-get ch))
         (cond
           [again (deliver again)]
@@ -159,6 +159,12 @@
      #:send (lambda (_connection bytes #:payload-type _payload-type)
               (set! sent (cons bytes sent)))
      #:close (lambda (_connection) (semaphore-post release-reader))))
+  ;; Only one branch can fire in each wait. A choice returns the winning
+  ;; branch's value, which differs from the event passed to the transport.
+  (define read-some! (async-transport-read-some! transport))
+  (define progress (semaphore-peek-evt (make-semaphore 1)))
+  (check-eq? (read-some! (choice-evt progress never-evt)) 'woke)
+  (check-eq? (read-some! (choice-evt never-evt (alarm-evt 0))) 'woke)
   (define ordinary #"ordinary")
   ((async-transport-write-frame! transport) ordinary)
   (check-eq? (car sent) ordinary)
