@@ -67,6 +67,17 @@ pub struct Live {
 }
 
 impl Live {
+	/// Reuse a workspace read for the operator card without exposing a local path.
+	pub(super) fn observe_home(&self, snapshot: Option<&attached::Snapshot>) {
+		if self.nickname.get().is_none()
+			&& let Some(snapshot) = snapshot
+			&& let Some(home) = snapshot.intent.directories.as_slice().iter().find(|row| row.home)
+			&& let Some(nick) = home.assigned_nick.as_ref().and_then(|name| name.text().as_str())
+		{
+			self.nickname.get_or_init(|| nick.to_owned());
+		}
+	}
+
 	/// The hosting of this connection, attached on first use. Each call of a
 	/// control the session sends its inbox joins `calls`, named with this
 	/// connection.
