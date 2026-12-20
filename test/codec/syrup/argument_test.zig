@@ -322,6 +322,16 @@ test "wire text is accepted as UTF-8 whether the non-ASCII byte sits in a word o
     }
 }
 
+test "fixed-width decimal readers reject an overwide prefix before consuming it" {
+    const syntax = syrup.RecordSyntax;
+    const input = "x" ++ repeatedByte(4096, '1') ++ "+";
+    inline for (.{ syntax.readInteger, syntax.readPositiveInt, syntax.readBytes, syntax.readString, syntax.readSymbol }) |read| {
+        var cursor: usize = 1;
+        try std.testing.expectError(error.MalformedFrame, read(input, &cursor));
+        try std.testing.expectEqual(1, cursor);
+    }
+}
+
 test "decimal word scans agree with scalar parsing at every byte and word boundary" {
     const syntax = syrup.RecordSyntax;
     var storage: [64]u8 align(8) = undefined;

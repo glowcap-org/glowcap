@@ -48,7 +48,7 @@ pub const SignatureView = struct {
 /// bound-checked without wrappable arithmetic, so an untrusted length fails
 /// closed as `MalformedFrame` rather than reading out of bounds.
 fn readLengthPrefixed(bytes: []const u8, cursor: *usize, comptime marker: u8) Error![]const u8 {
-    return readLengthPrefixedScanned(bytes, cursor, scanDecimal(bytes[cursor.*..]), marker);
+    return readLengthPrefixedScanned(bytes, cursor, try scanFixedDecimal(bytes[cursor.*..]), marker);
 }
 
 /// The leaf reader after its width was scanned: a caller that read the
@@ -70,7 +70,7 @@ fn readLengthPrefixedScanned(bytes: []const u8, cursor: *usize, run: DigitRun, c
 }
 
 pub fn readString(bytes: []const u8, cursor: *usize) Error![]const u8 {
-    return readLeafScanned(bytes, cursor, scanDecimal(bytes[cursor.*..]), '"');
+    return readLeafScanned(bytes, cursor, try scanFixedDecimal(bytes[cursor.*..]), '"');
 }
 
 /// Read one length-prefixed leaf whose width `run` the caller scanned and
@@ -127,7 +127,7 @@ pub fn readKnownLabel(bytes: []const u8, cursor: *usize, comptime label: []const
 /// Read a symbol the caller carries onward as data, such as a method name or
 /// a keyword. The bytes are checked as UTF-8 here, once, where they enter.
 pub fn readSymbol(bytes: []const u8, cursor: *usize) Error![]const u8 {
-    return readLeafScanned(bytes, cursor, scanDecimal(bytes[cursor.*..]), '\'');
+    return readLeafScanned(bytes, cursor, try scanFixedDecimal(bytes[cursor.*..]), '\'');
 }
 
 /// Read a record label the caller matches against known spellings. A label
@@ -270,24 +270,32 @@ pub const DigitRun = struct {
     }
 };
 
+/// A length, position or machine integer can never need more than
+/// max_width digits. One extra digit proves overflow even without a sign.
+/// Keep this probe bounded when a list falls back to arbitrary precision.
+fn scanFixedDecimal(bytes: []const u8) Error!DigitRun {
+    const run = scanDecimal(bytes[0..@min(bytes.len, decimal.max_width + 1)]);
+    if (run.len > decimal.max_width) return Error.MalformedFrame;
+    return run;
+}
+
 pub fn scanDecimal(bytes: []const u8) DigitRun {
     // Every run of fewer digits than `maxInt(u64)` has fits, so those digits
     // accumulate with no check. The twentieth and later take the checked
     // loop, and a run past the range still counts to its end so the caller
     // finds the terminator and refuses with the value.
     const unchecked_digits = decimal.max_width - 1;
-    var count: usize = 0;
     var value: u64 = 0;
-    // One bound for the unchecked loop, so each digit costs one compare.
-    const unchecked_end = @min(bytes.len, unchecked_digits);
-    // Positions and short lengths are runs of one to three digits, so those
-    // go one at a time and only a longer run pays the word test.
-    const short_run = @min(unchecked_end, 3);
-    while (count < short_run) : (count += 1) {
-        const digit = bytes[count] -% '0';
-        if (digit > 9) return .{ .len = count, .value = value };
+    // Most positions and short lengths end within three digits.
+    const short_digits = 3;
+    inline for (0..short_digits) |i| {
+        if (i == bytes.len) return .{ .len = i, .value = value };
+        const digit = bytes[i] -% '0';
+        if (digit > 9) return .{ .len = i, .value = value };
         value = value * 10 + digit;
     }
+    var count: usize = short_digits;
+    const unchecked_end = @min(bytes.len, unchecked_digits);
     // Four complete digits fold into two pairs, then one decimal chunk.
     // A failed word test leaves every byte for the scalar tail to classify.
     while (unchecked_end - count >= 4) {
@@ -333,7 +341,7 @@ pub fn scanDecimal(bytes: []const u8) DigitRun {
 const ScannedDigits = struct { digits: []const u8, value: ?u64 };
 
 fn scanDigits(bytes: []const u8, cursor: *usize) Error!ScannedDigits {
-    return finishDigits(bytes, cursor, scanDecimal(bytes[cursor.*..]));
+    return finishDigits(bytes, cursor, try scanFixedDecimal(bytes[cursor.*..]));
 }
 
 /// The prologue's checks after the run was scanned, for a caller that scanned
@@ -421,7 +429,7 @@ pub fn readIntegerArgumentScanned(bytes: []const u8, cursor: *usize, run: DigitR
 }
 
 pub fn readInteger(bytes: []const u8, cursor: *usize) Error!i64 {
-    return readIntegerScanned(bytes, cursor, scanDecimal(bytes[cursor.*..]));
+    return readIntegerScanned(bytes, cursor, try scanFixedDecimal(bytes[cursor.*..]));
 }
 
 /// `readInteger` after its caller scanned the magnitude's digits.

@@ -89,6 +89,9 @@ test "stream framing lends from the input or spill at the proved body boundary" 
     // and the transitions from an incomplete prefix into a held body.
     try expectPartition("0:", "", 0);
     try expectPartition("0:", "", 0b1);
+    for (1..frame.len) |split| {
+        try expectPartition("11:", "hello world", @as(usize, 1) << @intCast(split - 1));
+    }
     try expectPartition("11:", "hello world", 0b1001);
     try expectPartition("3:", "abc", 0);
     try expectPartition("3:", "abc", 0b1);
@@ -116,6 +119,22 @@ test "a malformed, oversize, or whole waiting frame is left to the caller's pars
     try whole.absorbBytes(allocator, "3:abc2:");
     try std.testing.expectEqual(stream_framing.Completed{ .parse = 0 }, try stream_framing.completeFirstFrame(&whole, allocator, "de", 64));
     try std.testing.expectEqualStrings("3:abc2:", whole.bytes());
+}
+
+test "a split maximum length consumes only the first excess digit" {
+    const allocator = std.testing.allocator;
+    const limit = std.math.maxInt(usize);
+    const digits = std.fmt.comptimePrint("{d}", .{limit});
+    const rest = digits ++ "0:trailing";
+    for (1..digits.len + 1) |split| {
+        var spill: Spill = .{};
+        defer spill.deinit(allocator);
+        try spill.absorbBytes(allocator, digits[0..split]);
+        const result = try stream_framing.completeFirstFrame(&spill, allocator, rest[split..], limit);
+        try std.testing.expectEqual(stream_framing.Completed{ .parse = digits.len + 1 - split }, result);
+        try std.testing.expectEqualStrings(digits ++ "0", spill.bytes());
+        try std.testing.expectEqual(.too_large, std.meta.activeTag(stream_framing.parsePrefix(spill.bytes(), limit)));
+    }
 }
 
 test "a refused absorb leaves the spill as it was on entry" {
@@ -180,6 +199,12 @@ test "a stream stops inside a frame only in a prefix or short of a promised body
     };
     for (cases) |case| {
         try std.testing.expectEqual(case.cut, stream_framing.endsMidFrame(case.parts, max));
+        const wire = try std.mem.concat(std.testing.allocator, u8, case.parts);
+        defer std.testing.allocator.free(wire);
+        for (0..wire.len + 1) |split| {
+            const parts = [_][]const u8{ wire[0..split], "", wire[split..] };
+            try std.testing.expectEqual(case.cut, stream_framing.endsMidFrame(&parts, max));
+        }
     }
 }
 
