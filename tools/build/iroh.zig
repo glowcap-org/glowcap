@@ -267,7 +267,7 @@ pub fn registerSteps(ctx: StepsContext) StepsRegistration {
     profiled_mod.addImport("iroh", profiled_resident);
     linkIrohSidecar(b, profiled_mod, profiles.target, sidecar_archive);
     const profiled = b.addExecutable(.{ .name = "glowcap-transport-bench-profile", .root_module = profiled_mod });
-    b.step("profile-transports", "Profile bench-transports under callgrind: self cost per file and function for each marked phase, taking bench-transports' filters after -- (needs cargo + valgrind)").dependOn(profile_build.addRun(b, profiles, profiled));
+    b.step("profile-transports", "Profile bench-transports under callgrind: self cost per file and function for each marked phase, taking bench-transports' filters after -- (needs cargo + valgrind)").dependOn(profile_build.addRun(b, profiles, profiled, null));
 
     // ── ADR-0024 seam proof: the driver archive drives iroh through the C
     // multiplexed-transport table. Bespoke wiring rather than an `iroh_drivers` row,

@@ -220,14 +220,14 @@ class RunnerTest(unittest.TestCase):
         recorder.run("run", "core", GATE_TIMEOUT="7m", BUILD_TIMEOUT="9m")
         self.assertEqual([timeout for _, timeout in recorder.calls], ["9m", "7m"])
         recorder.run("run", "memcheck", LONG_TIMEOUT="8m")
-        self.assertEqual([timeout for _, timeout in recorder.calls], ["60m", "8m"])
+        self.assertEqual([timeout for _, timeout in recorder.calls], ["60m", "8m", "20m"])
 
     def test_a_build_job_compiles_its_shard_and_runs_nothing(self):
         recorder = Recorder()
         self.assertEqual(recorder.run("compile", "2/3", "core", "memcheck"), 0)
         self.assertEqual(
             [argv[6:] for argv, _ in recorder.calls],
-            [["check-build"], ["check"], ["test-memcheck-build"], ["test-memcheck"]],
+            [["check-build"], ["check"], ["test-memcheck-build"], ["test-memcheck"], ["callgrind-check"]],
         )
         for argv, timeout in recorder.calls:
             self.assertEqual(argv[:6], ["zig", "build", "-Dcompile-only", "-Dcompile-shard=2/3", "--summary", "new"])

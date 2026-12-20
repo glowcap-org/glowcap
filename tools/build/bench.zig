@@ -49,6 +49,7 @@ pub fn register(
     // so only a structural regression, never machine noise, crosses one.
     const perf_check_step = b.step("perf-check", "Gate ReleaseFast wall-clock cost: warm inbound dispatch and the outbound answered-send path against the ceilings in the bench files, plus the gc-storm linearity ratio");
     check_step.dependOn(perf_check_step);
+    const callgrind_check = b.step("callgrind-check", "Check that passing back a promise and closing its session stay within twice the instruction count beside 4,096 unrelated promises (needs valgrind)");
     const benches = [_]struct {
         step_name: []const u8,
         description: []const u8,
@@ -60,6 +61,7 @@ pub fn register(
         /// A `profile-<name>` step for the bench's marked phases under
         /// callgrind, named from its `bench-<name>` step.
         profiled: bool = false,
+        growth: []const [2][]const u8 = &.{},
         /// The snapshot bench measures the persistent-actor divergence path, so
         /// it imports the dependency-free Loam collections leaf directly,
         /// matching the map's tests without linking storage or OS backends.
@@ -75,7 +77,7 @@ pub fn register(
         .{ .step_name = "bench-set-uniqueness", .description = "Measure borrowed set validation and collision scratch on both codecs", .name = "set-uniqueness-bench", .path = "bench/set_uniqueness_bench.zig" },
         .{ .step_name = "bench-codec", .description = "Run codec/dispatch throughput benchmark", .name = "codec-bench", .path = "bench/codec_bench.zig", .smoke_on_check = true },
         .{ .step_name = "bench-dispatch-scaling", .description = "Measure inbound dispatch ns/turn across N peers (cold-cache regime) with p50/p99", .name = "dispatch-scaling-bench", .path = "bench/dispatch_scaling_bench.zig", .gate_on_check = true, .profiled = true },
-        .{ .step_name = "bench-promise-projection", .description = "Measure the feed of a deliver frame that passes a projected promise back, and its session's close, beside 1 and 4,096 other promise rows", .name = "promise-projection-bench", .path = "bench/promise_projection_bench.zig", .smoke_on_check = true, .profiled = true },
+        .{ .step_name = "bench-promise-projection", .growth = &.{ .{ "pass-back-1", "pass-back-4096" }, .{ "close-1", "close-4096" } }, .description = "Measure the feed of a deliver frame that passes a projected promise back, and its session's close, beside 1 and 4,096 other promise rows", .name = "promise-projection-bench", .path = "bench/promise_projection_bench.zig", .smoke_on_check = true, .profiled = true },
         .{ .step_name = "bench-vow-close", .description = "Measure a session's close holding 0, 1, and 64 vow rows beside 0 and 4,096 other rows, and one vow's mint and settle", .name = "vow-close-bench", .path = "bench/vow_close_bench.zig", .smoke_on_check = true, .profiled = true },
         .{ .step_name = "bench-stream-drain", .description = "Measure the connection drain over a pipelined stream cut into chunks: ns per frame, aligned against 4 KiB and 64 KiB cuts, with the spill's peak buffer", .name = "stream-drain-bench", .path = "bench/stream_drain_bench.zig", .smoke_on_check = true, .profiled = true },
         .{ .step_name = "bench-outbound", .description = "Measure the outbound engine path (send/step/takeOutbound) and the op:gc-answers release storm", .name = "outbound-bench", .path = "bench/outbound_bench.zig", .gate_on_check = true, .profiled = true },
@@ -115,13 +117,16 @@ pub fn register(
         run.addPassthruArgs();
         b.step(bench.step_name, bench.description).dependOn(&run.step);
 
-        if (bench.profiled) {
+        if (bench.profiled or bench.growth.len != 0) {
             const module = b.createModule(profiles.moduleOptions(b, bench.path));
             module.addImport("glowcap", profiles.module("glowcap"));
             addTestSupport(b, module, profiles.module("glowcap"), profiles.target, profile_build.Profiles.optimize);
             const profiled = b.addExecutable(.{ .name = b.fmt("{s}-profile", .{bench.name}), .root_module = module });
             std.debug.assert(std.mem.startsWith(u8, bench.step_name, "bench-"));
-            b.step(b.fmt("profile-{s}", .{bench.step_name["bench-".len..]}), b.fmt("Profile {s} under callgrind: self cost per file and function for each marked phase (needs valgrind)", .{bench.step_name})).dependOn(profile_build.addRun(b, profiles, profiled));
+            b.step(b.fmt("profile-{s}", .{bench.step_name["bench-".len..]}), b.fmt("Profile {s} under callgrind: self cost per file and function for each marked phase (needs valgrind)", .{bench.step_name})).dependOn(profile_build.addRun(b, profiles, profiled, if (bench.growth.len == 0) null else .{
+                .step = callgrind_check,
+                .pairs = bench.growth,
+            }));
         }
 
         if (bench.gate_on_check) {
