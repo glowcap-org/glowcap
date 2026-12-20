@@ -6,10 +6,17 @@
 .draft = false,
 ---
 
-Hosting Rooms involves three connections you configure separately: browsers
-to the Rooms server, sessions to the directory, and peers to each other for
-direct messages. An HTTPS address for the server does not make every peer
-route reachable. Direct-message routes do not control session sharing.
+A browser can load Rooms even when it can’t join a room or deliver
+a direct message. Check the connection that handles the failing step.
+
+| What fails | What to check |
+| --- | --- |
+| Opening the app | Can the browser reach the server, and does the server allow the page’s origin? |
+| Joining a room | Can the session reach the directory? |
+| Sending a direct message | Can the two peers reach each other over a route they both support? |
+
+Session sharing has its own settings. Changing the route for direct
+messages won’t change which devices can share a session.
 
 # [Run the server]($section.id('choose-the-shape'))
 

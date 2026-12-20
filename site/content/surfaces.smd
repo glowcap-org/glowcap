@@ -6,23 +6,20 @@
 .draft = false,
 ---
 
-glowcap has one protocol implementation and several APIs. Choose the one that
-matches your language and runtime.
+If you want to try a call before writing a program, open the
+[command line]($link.page('cli')) with `glowcap repl` and type `guide`.
+For an application, choose who will handle connections and memory.
+
+| You’re building | Start here | What you control |
+| --- | --- | --- |
+| A Zig application | [Zig package]($link.page('start')) | Choose the allocator and I/O implementation for each session. |
+| A service in Rust, TypeScript, Python or Racket | [Language bindings]($link.page('bindings')) | Write the objects that answer calls. The binding handles socket I/O. |
+| A browser app | [TypeScript and WebAssembly]($link.page('bindings/browser')) | Choose WebRTC or a WebSocket relay to reach peers. |
+| A C program or a new binding | [C ABI](https://github.com/glowcap-org/glowcap/blob/main/docs/consuming-from-c.md) | Drive the protocol from your event loop and manage handles explicitly. |
+| An editor integration | [CLI tools for MCP]($link.page('cli')) | Choose which objects to make available to an assistant. |
 
 [The Zig package, C ABI, and language bindings share one protocol implementation.]($image.siteAsset('diagram-surfaces.svg'))
 
-| API | You write | Use it when |
-| --- | --- | --- |
-| [Zig package]($link.page('start')) | Zig | You own allocators and I/O, and you want the engine types in the same language. |
-| [C ABI](https://github.com/glowcap-org/glowcap/blob/main/docs/consuming-from-c.md) | C / any FFI | You are wrapping a language with no binding, or you already own the event loop and sockets. |
-| [Bindings]($link.page('bindings')) | Rust, TypeScript, Python, Racket | You want `async`/`await` (or Racket threads) and do not want to move bytes between the socket and glowcap yourself. |
-| [CapTP CLI]($link.page('cli')) | shell or MCP | You want to call or host from a terminal, or expose CapTP tools to an editor assistant via MCP. |
-
-The TypeScript binding also runs in the browser, on glowcap compiled to
-WebAssembly ([In the browser]($link.page('bindings/browser'))).
-
-# One engine
-
-Every API runs the same protocol engine. Peers negotiate a CapTP version and
-codec ([Concepts]($link.page('concepts'))), while your API determines how
-your program supplies I/O and manages lifetimes.
+Your peer can use a different API. Both programs need a common
+[transport]($link.page('transports/choosing')) to connect. During the
+handshake they agree on a [protocol version and message format]($link.page('concepts')).
