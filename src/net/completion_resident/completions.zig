@@ -91,7 +91,7 @@ pub fn Machine(comptime Self: type) type {
         pub fn armAccept(self: *Self, listener: *Listener) !void {
             if (listener.accept_armed) return;
             try listener.accepted.ensureUnusedCapacity(self.allocator, 1);
-            try self.records.ensureTotalCapacity(self.allocator, self.records.items.len + self.accept_seats + self.close_seats + 1);
+            try self.ensureRecord();
             try self.backend.submitAccept(userData(.accept, listener.token), listener.fd);
             self.accept_seats += 1;
             listener.accept_armed = true;
@@ -413,7 +413,7 @@ pub fn Machine(comptime Self: type) type {
                         const Backend = @TypeOf(self.backend);
                         const claimable = @hasDecl(Backend, "close_claimable") and comp.result == Backend.close_claimable;
                         conn.close_wait = if (claimable) .claimable else .none;
-                        self.records.appendAssumeCapacity(.{ .subject = id, .events = resident_mod.ev_closed });
+                        self.records.pushBackAssumeCapacity(.{ .subject = id, .events = resident_mod.ev_closed });
                     }
                     // A carrier can lend its terminal failure with the close.
                     // The borrow keeps its physical handle live until returned.
@@ -455,13 +455,13 @@ pub fn Machine(comptime Self: type) type {
                     self.accept_seats -= 1;
                     if (comp.result >= 0) {
                         listener.accepted.pushBackAssumeCapacity(acceptedFd(comp));
-                        self.records.appendAssumeCapacity(.{ .subject = listener.route, .events = resident_mod.ev_accept });
+                        self.records.pushBackAssumeCapacity(.{ .subject = listener.route, .events = resident_mod.ev_accept });
                     } else {
                         const chain = report orelse foundation.FailureChain.init(comp.failure orelse error.AcceptFailed);
                         if (comp.failure_origin == .retired_arrival or acceptRefusalPersists(chain.cause)) {
                             std.debug.assert(listener.accept_failure == null);
                             listener.accept_failure = if (comp.failure_origin == .retired_arrival) .{ .arrival = chain } else .{ .listener = chain };
-                            self.records.appendAssumeCapacity(.{ .subject = listener.route, .events = resident_mod.ev_accept });
+                            self.records.pushBackAssumeCapacity(.{ .subject = listener.route, .events = resident_mod.ev_accept });
                             return;
                         }
                     }
@@ -548,10 +548,10 @@ pub fn Machine(comptime Self: type) type {
 
         /// Keeps the capacity law: armed accepts and awaitable closes hold their seats.
         fn record(self: *Self, subject: usize, events: u32) void {
-            self.records.ensureTotalCapacity(self.allocator, self.records.items.len + self.accept_seats + self.close_seats + 1) catch {
+            self.ensureRecord() catch {
                 return latch(self, error.OutOfMemory);
             };
-            self.records.appendAssumeCapacity(.{ .subject = subject, .events = events });
+            self.records.pushBackAssumeCapacity(.{ .subject = subject, .events = events });
         }
     };
 }

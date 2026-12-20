@@ -223,7 +223,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
         /// `ready_pending` reports them, because no descriptor does. It also
         /// reports work the backend still holds, which the next pump advances
         /// or surfaces.
-        records: std.ArrayList(ReadyEvent) = .empty,
+        records: std.Deque(ReadyEvent) = .empty,
         /// Connections whose flushed batch starts at the next `beforeWait`.
         /// Bounded by the connections with staged bytes. Capacity is kept.
         send_queue: std.ArrayList(usize) = .empty,
@@ -253,7 +253,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
         /// Armed accepts. Each holds one `records` seat and one `accepted`
         /// slot reserved before the submit, so its completion cannot fail to
         /// record. `accept_seats` and `close_seats` together are the seats
-        /// `records.capacity` keeps free beyond `records.items.len`.
+        /// `records.buffer.len` keeps free beyond `records.len`.
         accept_seats: usize = 0,
         /// Open connections that hold a `close_seat`. Each one's `ev_closed`
         /// record has its room reserved the same way an armed accept's does.
@@ -368,7 +368,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
         /// work may end in no record. Records and the failure answer first.
         fn readyPending(ctx: *anyopaque) bool {
             const self = of(ctx);
-            return self.records.items.len != 0 or self.failure != null or self.backend.readyPending();
+            return self.records.len != 0 or self.failure != null or self.backend.readyPending();
         }
 
         fn beforeWaitVerb(ctx: *anyopaque, after: resident_mod.AfterTurn) void {
@@ -394,11 +394,23 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             const self = of(ctx);
             self.pump();
             if (self.failure != null) return error.ProviderContract;
-            const count = @min(out.len, self.records.items.len);
-            @memcpy(out[0..count], self.records.items[0..count]);
-            @memmove(self.records.items[0 .. self.records.items.len - count], self.records.items[count..]);
-            self.records.shrinkRetainingCapacity(self.records.items.len - count);
+            // A batch occupies at most two spans of the ring. Copy only
+            // what the caller takes, leaving every later event in place.
+            const records = &self.records;
+            const count = @min(out.len, records.len);
+            if (count == 0) return 0;
+            const tail = records.buffer[records.head..];
+            const first = @min(count, tail.len);
+            @memcpy(out[0..first], tail[0..first]);
+            if (count > first) @memcpy(out[first..count], records.buffer[0 .. count - first]);
+            records.len -= count;
+            records.head = if (count >= tail.len) count - tail.len else records.head + count;
             return count;
+        }
+
+        /// Accept and close completions must always fit after admission.
+        pub fn ensureRecord(self: *Self) !void {
+            try self.records.ensureUnusedCapacity(self.allocator, self.accept_seats + self.close_seats + 1);
         }
 
         fn tryRead(ctx: *anyopaque, id: usize, buf: []u8) isize {
@@ -558,10 +570,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
         pub fn adopt(self: *Self, fd: Fd) !usize {
             try self.conns.ensureUnusedCapacity(self.allocator, 1);
             const seat = self.awaitsClose(fd);
-            if (seat) try self.records.ensureTotalCapacity(
-                self.allocator,
-                self.records.items.len + self.accept_seats + self.close_seats + 1,
-            );
+            if (seat) try self.ensureRecord();
             const id = self.next_conn;
             self.next_conn += 1;
             if (seat) self.close_seats += 1;

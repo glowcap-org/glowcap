@@ -128,7 +128,7 @@ fn adoptOne(resident: *Resident) !usize {
 
 /// The law every record publication relies on: no publication allocates.
 fn expectSeatLaw(resident: *const Resident) !void {
-    try std.testing.expect(resident.records.capacity >= resident.records.items.len + resident.accept_seats + resident.close_seats);
+    try std.testing.expect(resident.records.buffer.len >= resident.records.len + resident.accept_seats + resident.close_seats);
 }
 
 /// Drain the resident until `conn` reports `ev_closed`, counting each one.
