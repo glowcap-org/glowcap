@@ -10,7 +10,6 @@ pub const Mode = resources.Mode;
 pub const PanelFocus = resources.PanelFocus;
 pub const Resources = resources.Resources;
 pub const Intent = intent.Intent;
-const IntentQueue = intent.Queue;
 
 pub const max_entities: u16 = 256;
 
@@ -19,7 +18,6 @@ pub const LabWorld = struct {
     /// Screen rectangles, read back when the layout resolves a click.
     rect: components.Store(components.Rect, max_entities) = .{},
     res: Resources = .{},
-    intents: IntentQueue = .{},
 
     // Named chrome (stable across frames).
     transcript_e: ?Entity = null,
