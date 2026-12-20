@@ -190,15 +190,10 @@ pub const Peer = struct {
     allocator: std.mem.Allocator,
     session_state: session.Session,
     inbound: Queue(foundation.Frame, null),
-    pending_send: Queue(PendingOutbound, null),
+    pending_send: peer_queue.ReservableQueue(PendingOutbound),
     /// Bytes charged to staged outbound rows. Each row stores its charge so
     /// dequeueing is O(1) and cannot accidentally re-walk a message tree.
     pending_send_bytes: usize = 0,
-    /// Queue seats reserved by transactions that have not published their
-    /// carrier yet. Every later reservation includes these seats when growing
-    /// the backing store, so an infallible commit remains valid across a
-    /// callback or other intervening producer.
-    pending_send_reservations: usize = 0,
     outbound: Queue(foundation.Frame, frameByteLen),
     /// One shared ceiling for staged messages plus encoded frames. A standalone
     /// Peer is unlimited. Hosts install their explicit high-water

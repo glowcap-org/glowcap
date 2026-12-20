@@ -94,13 +94,16 @@ pub fn reservePending(self: *Peer, item: semantic.Outbound) !PendingReservation 
 /// open without it.
 pub fn reservePendingCharged(self: *Peer, charge: usize, handshake: bool) !PendingReservation {
     if (!handshake) try admitProducer(self, charge);
-    try self.pending_send.ensureUnusedCapacity(
-        self.allocator,
-        self.pending_send_reservations + 1,
-    );
-    self.pending_send_bytes = std.math.add(usize, self.pending_send_bytes, charge) catch
+    return reserveSeat(self, charge);
+}
+
+/// Admission has succeeded. Claim storage and bytes together, including
+/// when another producer has used the space a batch preflight observed.
+pub fn reserveSeat(self: *Peer, charge: usize) !PendingReservation {
+    const total = std.math.add(usize, self.pending_send_bytes, charge) catch
         return error.OutboundBackpressure;
-    self.pending_send_reservations += 1;
+    try self.pending_send.reserve(self.allocator);
+    self.pending_send_bytes = total;
     return .{ .charge = charge };
 }
 
@@ -185,10 +188,8 @@ pub fn transferInline(
     // this commit converts an admitted inline reservation into its pending
     // carrier, and refusing it here is how a saturated queue deadlocked
     // against its own drain. Only the single-item ceiling above remains.
-    try self.pending_send.ensureUnusedCapacity(
-        self.allocator,
-        self.pending_send_reservations + 1,
-    );
+    try self.pending_send.reserve(self.allocator);
+    errdefer self.pending_send.cancelReservation();
     if (charge > staged.charge) {
         self.pending_send_bytes = std.math.add(
             usize,
@@ -198,7 +199,6 @@ pub fn transferInline(
     } else {
         releaseCharge(self, staged.charge - charge);
     }
-    self.pending_send_reservations += 1;
     return .{ .charge = charge };
 }
 

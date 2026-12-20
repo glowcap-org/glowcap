@@ -317,7 +317,7 @@ fn replayDialContinuation(profile: glowcap.ocapn.model.CaptpVersion, codec: glow
         try std.testing.expect(retry.result() == .ready);
         if (client.vows.contains(public)) try client.vowRelease(public);
         try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
-        try std.testing.expectEqual(@as(usize, 0), dialed.served.port.peer.pending_send_reservations);
+        try std.testing.expectEqual(@as(usize, 0), dialed.served.port.peer.pending_send.reservations);
     }
     try std.testing.expectEqual(@as(usize, 0), client.pendingVowCount());
     try std.testing.expectEqual(@as(usize, 0), client.enliven_groups.count());

@@ -79,7 +79,7 @@ fn QueueStorage(comptime T: type, comptime weightOf: ?*const fn (*const T) usize
 
         pub fn reserve(self: *Self, allocator: std.mem.Allocator) !void {
             if (!reservable) @compileError("reservation requires a ReservableQueue");
-            try self.ensureUnusedCapacity(allocator, 1);
+            try self.ensureOneAvailable(allocator);
             self.reservations += 1;
         }
 
@@ -93,9 +93,9 @@ fn QueueStorage(comptime T: type, comptime weightOf: ?*const fn (*const T) usize
             self.pushAssumeCapacity(value);
         }
 
-        fn retainBytes(self: *const Self, ordinary: usize) usize {
+        fn retainBytes(self: *const Self) usize {
             if (reservable) if (self.reservations != 0) return fifo.retain_all;
-            return ordinary;
+            return steady_retain_bytes;
         }
 
         pub fn pop(self: *Self, allocator: std.mem.Allocator) ?T {
@@ -104,7 +104,7 @@ fn QueueStorage(comptime T: type, comptime weightOf: ?*const fn (*const T) usize
                 &self.items,
                 &self.head,
                 allocator,
-                self.retainBytes(steady_retain_bytes),
+                self.retainBytes(),
             ) orelse return null;
             self.subtractWeight(&value);
             return value;
@@ -113,27 +113,15 @@ fn QueueStorage(comptime T: type, comptime weightOf: ?*const fn (*const T) usize
         /// Remove the front row `peek` lent the caller, which consumed it, and
         /// reclaim the backing at once when that drained the queue.
         pub fn consumeFront(self: *Self, allocator: std.mem.Allocator) T {
-            return consumeFrontBounded(self, allocator, self.retainBytes(steady_retain_bytes));
-        }
-
-        /// Consume the front row `peek` lent the caller while retaining backing
-        /// promised to unpublished queue reservations. The ordinary
-        /// steady-footprint trim resumes as soon as the last reservation
-        /// publishes or cancels.
-        pub fn consumeFrontReserved(self: *Self, allocator: std.mem.Allocator) T {
-            return consumeFrontBounded(self, allocator, fifo.retain_all);
-        }
-
-        fn consumeFrontBounded(self: *Self, allocator: std.mem.Allocator, steady_bytes: usize) T {
             const value = self.pop(allocator) orelse unreachable;
-            if (self.isEmpty()) fifo.reclaimDrained(T, &self.items, &self.head, allocator, self.retainBytes(steady_bytes));
+            if (self.isEmpty()) self.trimDrained(allocator);
             return value;
         }
 
         /// Return a drained queue's burst capacity above the steady bound.
         pub fn trimDrained(self: *Self, allocator: std.mem.Allocator) void {
             std.debug.assert(self.isEmpty());
-            fifo.reclaimDrained(T, &self.items, &self.head, allocator, self.retainBytes(steady_retain_bytes));
+            fifo.reclaimDrained(T, &self.items, &self.head, allocator, self.retainBytes());
         }
 
         /// Roll back the most-recent append without crossing the drain cursor.

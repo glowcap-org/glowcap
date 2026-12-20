@@ -432,14 +432,14 @@ test "releasing a watched vow twice is one release" {
     // The first release reserves the answer's wire release for the fire.
     // The second finds a handle that is gone and reserves nothing more.
     try t.a.vowRelease(vow);
-    const reserved = t.ab.a.served.port.peer.pending_send_reservations;
+    const reserved = t.ab.a.served.port.peer.pending_send.reservations;
     try t.a.vowRelease(vow);
-    try std.testing.expectEqual(reserved, t.ab.a.served.port.peer.pending_send_reservations);
+    try std.testing.expectEqual(reserved, t.ab.a.served.port.peer.pending_send.reservations);
 
     try t.fulfill("hello");
     try std.testing.expectEqualStrings("hello", c_listened.text());
     try std.testing.expectEqual(@as(usize, 0), t.a.vows.count());
-    try std.testing.expectEqual(@as(usize, 0), t.ab.a.served.port.peer.pending_send_reservations);
+    try std.testing.expectEqual(@as(usize, 0), t.ab.a.served.port.peer.pending_send.reservations);
     try t.a.releaseCapability(cap, 1);
     try t.expectClean();
 }

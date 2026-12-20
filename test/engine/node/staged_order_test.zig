@@ -237,6 +237,6 @@ test "retracting a staged gift retires its queued release without sending either
         try std.testing.expect(!recipient.isWireAnswer(answer));
         try std.testing.expect(recipient.session_state.outboundAnswer(answer.position) == null);
         try std.testing.expectEqual(@as(usize, 0), recipient.pending_send_bytes);
-        try std.testing.expectEqual(@as(usize, 0), recipient.pending_send_reservations);
+        try std.testing.expectEqual(@as(usize, 0), recipient.pending_send.reservations);
     }
 }
