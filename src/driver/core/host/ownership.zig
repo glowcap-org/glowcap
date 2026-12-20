@@ -121,7 +121,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     while (publications.next()) |row| self.allocator.free(row.name);
     self.publications.deinit(self.allocator);
     self.turn_receipts.deinit(self.allocator);
-    self.turn_queue.deinit(self.allocator);
+    if (self.turn_queue) |queue| queue.deinit(self.allocator);
     self.hellos.deinit(self.allocator);
     self.partner_by_side.deinit(self.allocator);
     self.durable_peers.deinit(self.allocator);

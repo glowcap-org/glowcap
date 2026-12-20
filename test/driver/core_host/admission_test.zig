@@ -90,7 +90,8 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // The active queue index adds one list header per Host. Its backing
     // grows with queued promises and stays unallocated until the first one.
     try std.testing.expectEqual(@as(usize, 32), @sizeOf(@FieldType(Host, "queued_promises")));
-    try std.testing.expectEqual(@as(usize, 3040), @sizeOf(Host));
+    // The Host caches one reusable turn queue after the first provisional send.
+    try std.testing.expectEqual(@as(usize, 3016), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }
