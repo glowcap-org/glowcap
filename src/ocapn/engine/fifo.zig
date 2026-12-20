@@ -151,9 +151,20 @@ pub fn ActionFifo(comptime T: type) type {
             return popHead(T, &self.list, &self.head, allocator, retain_all);
         }
 
+        /// Return burst storage after the owner has discharged all reserved
+        /// pushes. An ordinary pop must preserve those reservations.
+        pub fn trimDrained(self: *Self, allocator: std.mem.Allocator, steady_bytes: usize) void {
+            reclaimDrained(T, &self.list, &self.head, allocator, steady_bytes);
+        }
+
         /// The rows pushed and never popped, in order: the owner's teardown
         /// sweep frees their payloads, and a queue-time dedup scans them.
         pub fn unpopped(self: *const Self) []const T {
+            return self.list.items[self.head..];
+        }
+
+        /// Borrow live entries until the next structural change to the queue.
+        pub fn unpoppedMut(self: *Self) []T {
             return self.list.items[self.head..];
         }
 

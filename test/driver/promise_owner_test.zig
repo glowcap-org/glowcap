@@ -386,5 +386,5 @@ test "sends queued on a promise that settles to a pending promise follow it, can
 /// The operations still queued in a promise's row.
 fn queuedOn(host: *@import("glowcap").driver.core.Host, id: u64) usize {
     const row = host.capability_promises.get(@fromBackingInt(id)) orelse return 0;
-    return row.operations.items.len - row.operation_head;
+    return row.operations.liveLen();
 }

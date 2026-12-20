@@ -1,5 +1,4 @@
-//! Retention for the Host's sparse operation indexes: maps that hold a row
-//! only while an enliven or an overlapping dial is in flight.
+//! Retention for the Host's sparse operation indexes and queues.
 
 const std = @import("std");
 const actors = @import("actors");
@@ -20,4 +19,11 @@ pub fn settleEmptied(map: anytype, allocator: std.mem.Allocator) void {
     } else {
         map.clearRetainingCapacity();
     }
+}
+
+/// A drained list may keep one small allocation for the next burst.
+pub fn trimEmptyList(list: anytype, allocator: std.mem.Allocator) void {
+    std.debug.assert(list.items.len == 0);
+    const T = @TypeOf(list.items[0]);
+    if (list.capacity > steady_index_bytes / @sizeOf(T)) list.clearAndFree(allocator);
 }

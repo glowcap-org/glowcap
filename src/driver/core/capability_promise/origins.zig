@@ -69,7 +69,7 @@ pub fn checkLists(host: *Host) void {
             queues += 1;
         }
         if (row.state.awaitsSettlement() and row.origin.peer() != null) expected += 1;
-        for (row.operations.items[row.operation_head..]) |*op| {
+        for (row.operations.unpopped()) |*op| {
             if (op.owner()) |peer| std.debug.assert(host.sessions.get(peer).?.flow.may_own_promise_operations);
         }
     }

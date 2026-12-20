@@ -280,12 +280,11 @@ pub fn prepareFulfillment(self: *Host, id: capability.PromiseId, row: *Row) bool
 
 fn freeDrainedQueues(self: *Host, row: *Row) void {
     std.debug.assert(row.projections.items.len == 0);
-    std.debug.assert(row.operation_head == row.operations.items.len);
+    std.debug.assert(!row.hasOperations());
     row.projections.deinit(self.allocator);
     row.projections = .empty;
     row.operations.deinit(self.allocator);
-    row.operations = .empty;
-    row.operation_head = 0;
+    row.operations = .{};
 }
 
 fn discardDrained(self: *Host, id: capability.PromiseId, row: *Row) void {
@@ -449,16 +448,14 @@ fn breakPromiseImpl(
     row.projections = .empty;
     if (row.hasOperations()) row.unlistQueue(self);
     var operations = row.operations;
-    const operation_head = row.operation_head;
-    row.operations = .empty;
-    row.operation_head = 0;
+    row.operations = .{};
     const abandoned = row.abandoned;
     if (abandoned) std.debug.assert(self.capability_promises.remove(id));
 
     if (settling_ref) |ref| self.releaseCapabilityTerminalNested(ref, null);
     if (settling_data) |*data| promise_answer.releaseData(self, data, null);
 
-    for (operations.items[operation_head..]) |pending| {
+    for (operations.unpopped()) |pending| {
         var owned = pending;
         retireOperationTerminal(self, &owned, failure.broken(), null);
     }
@@ -575,9 +572,8 @@ fn retireOperationsOf(self: *Host, owner: ?engine.PeerHandle, reason: []const u8
         var detached: ?Row.PendingOperation = null;
         for (self.queued_promises.items) |id| {
             const row = self.capability_promises.getPtr(id) orelse unreachable;
-            var index = row.operation_head;
-            while (index < row.operations.items.len) : (index += 1) {
-                if (row.operations.items[index].owner() != owner) continue;
+            for (row.operations.unpopped(), 0..) |*pending, index| {
+                if (pending.owner() != owner) continue;
                 detached = row.removeOperation(self, index);
                 break;
             }
@@ -591,7 +587,7 @@ fn retireOperationsOf(self: *Host, owner: ?engine.PeerHandle, reason: []const u8
 pub fn deinit(self: *Host) void {
     var rows = self.capability_promises.valueIterator();
     while (rows.next()) |row| {
-        for (row.operations.items[row.operation_head..]) |*pending| {
+        for (row.operations.unpoppedMut()) |*pending| {
             // Host destruction collapses the capability registry, every
             // session, and the Vat as one ownership barrier. Emitting wire GC
             // or releasing actor roots here would address owners that the

@@ -350,13 +350,12 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
     while (true) {
         row = self.capability_promises.getPtr(id) orelse return .done;
         if (!row.hasOperations()) break;
-        const pending = &row.operations.items[row.operation_head];
+        const pending = &row.operations.unpoppedMut()[0];
         switch (pending.action) {
             .send, .tell => {
                 try operations.releaseRetainedForSettle(self, pending);
                 row = self.capability_promises.getPtr(id) orelse return .done;
-                var owned = row.operations.items[row.operation_head];
-                row.advanceOperation(self);
+                var owned = row.removeOperation(self, 0);
                 operations.failAnswer(self, &owned, engine.Broken.unnamed(uncallable_reason));
                 operations.finishTell(self, &owned);
                 owned.deinit();

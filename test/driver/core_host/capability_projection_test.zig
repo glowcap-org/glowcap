@@ -413,7 +413,7 @@ test "unresolved-promise clone rejects overdepth without retain or queue mutatio
     const argument = try host.spawn(session, LocalActor, .{});
     defer host.releaseCapability(argument, 1) catch unreachable;
     const retains_before = host.capabilities.retainCount(argument).?;
-    const queued_before = host.capability_promises.get(promise_id).?.operations.items.len;
+    const queued_before = host.capability_promises.get(promise_id).?.operations.liveLen();
     var over_backing: [model.max_value_depth + 2][1]core.Value = undefined;
     const values = [_]core.Value{
         .{ .capability = argument },
@@ -427,7 +427,7 @@ test "unresolved-promise clone rejects overdepth without retain or queue mutatio
         host.queueSendValues(session, promise, "poke", &values, call_arena.allocator()),
     );
     try std.testing.expectEqual(retains_before, host.capabilities.retainCount(argument).?);
-    try std.testing.expectEqual(queued_before, host.capability_promises.get(promise_id).?.operations.items.len);
+    try std.testing.expectEqual(queued_before, host.capability_promises.get(promise_id).?.operations.liveLen());
 
     const integer = [_]core.Value{.{ .integer = 7 }};
     for ([_]core.Value{
@@ -444,6 +444,6 @@ test "unresolved-promise clone rejects overdepth without retain or queue mutatio
             call_arena.allocator(),
         ));
         try std.testing.expectEqual(retains_before, host.capabilities.retainCount(argument).?);
-        try std.testing.expectEqual(queued_before, host.capability_promises.get(promise_id).?.operations.items.len);
+        try std.testing.expectEqual(queued_before, host.capability_promises.get(promise_id).?.operations.liveLen());
     }
 }

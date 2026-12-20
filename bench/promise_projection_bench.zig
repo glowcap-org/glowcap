@@ -257,7 +257,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
     const target = Reader.held[0];
     try host.tellValues(holder.served, target, "waiting", &.{}, arena.allocator());
     const target_id = host.capabilities.resolve(target).?.deferred;
-    if (host.capability_promises.get(target_id).?.operations.items.len != 1) return error.MissingDelivery;
+    if (host.capability_promises.get(target_id).?.operations.liveLen() != 1) return error.MissingDelivery;
 
     const close_phase = try phaseName(&phase, "close", others);
     profile.begin();
@@ -268,7 +268,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
 
     // A cheap close must still break the right promise and leave the
     // other session's answers pending. Check outside the measured phase.
-    if (host.capability_promises.get(target_id).?.operations.items.len != 0) return error.DeliveryStillQueued;
+    if (host.capability_promises.get(target_id).?.operations.liveLen() != 0) return error.DeliveryStillQueued;
     if (host.capability_promises.get(id).?.state != .broken) return error.OwnerStillPending;
     for (Reader.held[0..others]) |cap| {
         const other = host.capabilities.resolve(cap).?.deferred;
