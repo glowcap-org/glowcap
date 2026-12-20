@@ -99,6 +99,44 @@ fn advance(cursor: *core.Batch.Evaluation, kv: *Kv) !core.Metadata {
     return error.EvaluationDidNotFinish;
 }
 
+test "loam batch bounds staged edges before using fixed commit scratch" {
+    const Limits = @import("glowcap").loam.records.Limits;
+    const cap = Limits.max_edges_bound;
+    const schema = [_]core.Schema{.{ .id = 7, .version = 1, .max_payload = 0, .max_edges = cap + 1 }};
+    const limits: Limits = .{ .max_edges = cap + 1, .max_record_bytes = 128 * 1024 };
+    const edges: [cap + 1]core.Edge = @splat(.{ .target = object(2), .strength = .weak });
+    for ([_]usize{ cap, cap + 1 }) |count| {
+        var kv: Kv = .{};
+        defer kv.deinit();
+        const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5 };
+        try kv.put("m", &old.encode());
+        kv.writes = 0;
+        const row: core.Record = .{ .id = object(1), .revision = 6, .schema = 7, .payload = "", .edges = edges[0..count] };
+        const bytes = try row.encodeAlloc(gpa, limits, &schema);
+        defer gpa.free(bytes);
+        const change: core.Mutation = .{ .id = row.id, .expected = null, .staged = try core.Staged.decode(bytes, limits, &schema) };
+        var submitted = batch(&.{change});
+        submitted.schemas = &schema;
+        submitted.limits = limits;
+        var invalid = core.Batch.Evaluation.init(&submitted);
+        try std.testing.expectError(error.InvalidLimits, advance(&invalid, &kv));
+        try std.testing.expectEqual(0, kv.reads);
+        submitted.limits.max_edges = cap;
+        submitted.limits.max_record_bytes = bytes.len - 1;
+        var oversized = core.Batch.Evaluation.init(&submitted);
+        try std.testing.expectError(error.RecordTooLarge, advance(&oversized, &kv));
+        try std.testing.expectEqual(0, kv.writes);
+        submitted.limits.max_record_bytes = bytes.len;
+        var cursor = core.Batch.Evaluation.init(&submitted);
+        if (count == cap) {
+            _ = try advance(&cursor, &kv);
+        } else {
+            try std.testing.expectError(error.RecordTooLarge, advance(&cursor, &kv));
+            try std.testing.expectEqual(0, kv.writes);
+        }
+    }
+}
+
 test "loam batch resumes every read without repeating writes or queue accounting" {
     try trace(null);
 }
