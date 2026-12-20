@@ -99,13 +99,23 @@ test "pending dial introducers remain local to each ticket and follow waiter ret
     try node.acceptInlineGive(second, 3, "joined", first_locator);
     try std.testing.expect(node.nextAction() == null);
     try std.testing.expectEqual(first, node.pendingDial(a.pending, 0).?.introducer.?);
-    node.cancelInlineGive(first, 1);
+    try node.acceptInlineGive(first, 4, "another", first_locator);
+    try node.acceptInlineGive(first, 5, "other ticket", second_locator);
+    try node.acceptInlineGive(second, 6, "last", first_locator);
+    try std.testing.expectEqual(6, node.redeems.dials.waiter_action_reservations);
+    node.cancelInlineGivesForPeer(first);
+    try std.testing.expectEqual(3, node.redeems.dials.waiter_action_reservations);
     try std.testing.expectEqual(second, node.pendingDial(a.pending, 0).?.introducer.?);
     try std.testing.expectEqual(second, node.pendingDial(b.pending, 0).?.introducer.?);
-    node.cancelInlineGive(second, 3);
-    try std.testing.expect(node.pendingDial(a.pending, 0).?.introducer == null);
-    _ = try node.dialFailed(a.pending, 0, .peer_unreachable, "no signaling source remains");
-    try std.testing.expect(node.pendingDial(a.pending, 0) == null);
+    _ = try node.dialFailed(a.pending, 0, .peer_unreachable, "shared dial failed");
+    try std.testing.expectEqual(3, node.nextAction().?.fail.dest.deferred.id);
+    try std.testing.expectEqual(6, node.nextAction().?.fail.dest.deferred.id);
+    try std.testing.expect(node.nextAction() == null);
+    node.cancelInlineGivesForPeer(second);
+    try std.testing.expectEqual(0, node.redeems.dials.waiter_action_reservations);
+    try std.testing.expect(node.pendingDial(b.pending, 0).?.introducer == null);
+    _ = try node.dialFailed(b.pending, 0, .peer_unreachable, "no signaling source remains");
+    try std.testing.expect(node.pendingDial(b.pending, 0) == null);
 
     const application = try node.stageDial(first_locator);
     try std.testing.expect(node.pendingDial(application.pending, 0).?.introducer == null);

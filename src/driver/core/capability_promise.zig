@@ -532,12 +532,11 @@ fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
 /// redemption authority, projections, queued sends, tells, and listeners.
 pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []const u8) void {
     const session = self.sessions.get(peer_handle) orelse unreachable;
+    if (self.pending_inline_gives.contains(peer_handle)) self.node.cancelInlineGivesForPeer(peer_handle);
     // A terminal callback can retire another row or grow the map. Read
     // the current head after each break, never a saved successor.
     while (session.promise_head != 0) {
         const id: capability.PromiseId = @fromBackingInt(session.promise_head);
-        if (self.capability_promises.get(id).?.origin == .inline_give)
-            self.node.cancelInlineGive(peer_handle, @backingInt(id));
         // Terminal: every projection is broken or its recipient condemned, so
         // no recipient is ever returned to park on.
         std.debug.assert((breakPromiseImpl(self, id, engine.Broken.unnamed(reason), true) catch unreachable) == .done);

@@ -505,7 +505,7 @@ pub const Node = struct {
 
     pub const pendingGiftEffects = gift_tickets.count;
     pub const hasPendingGift = gift_tickets.contains;
-    pub const cancelInlineGive = redeem_dials.cancelInlineGive;
+    pub const cancelInlineGivesForPeer = redeem_dials.cancelInlineGivesForPeer;
 
     /// Terminal owner cancellation spends every entropy request before an
     /// embedder can turn it into new handoff work. Queued ticket actions become

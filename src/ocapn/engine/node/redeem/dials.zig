@@ -296,9 +296,9 @@ pub fn hasInFlightDialEffect(self: *const Node) bool {
     return false;
 }
 
-/// Remove one Host-owned inline give waiter whose introducing session died.
-/// A shared or in-flight dial remains for its other owner.
-pub fn cancelInlineGive(self: *Node, recipient_peer: PeerHandle, deferred: u64) void {
+/// Withdraw every inline give from the departing session. The oldest
+/// remaining waiter still supplies the introducer for a shared dial.
+pub fn cancelInlineGivesForPeer(self: *Node, recipient_peer: PeerHandle) void {
     const state = &self.redeems.dials;
     var it = state.pending.iterator();
     while (it.next()) |entry| {
@@ -306,23 +306,20 @@ pub fn cancelInlineGive(self: *Node, recipient_peer: PeerHandle, deferred: u64) 
             .dialing => |*value| value,
             .retiring => continue,
         };
-        var index: usize = 0;
-        while (index < dialing.waiters.items.len) {
-            const waiter = dialing.waiters.items[index];
-            const matches = switch (waiter.dest) {
-                .answer => false,
-                .deferred => |dest| dest.recipient_peer == recipient_peer and
-                    dest.id == deferred,
-            };
-            if (!matches) {
-                index += 1;
+        const waiters = &dialing.waiters;
+        var kept: usize = 0;
+        for (waiters.items, 0..) |waiter, i| {
+            if (waiter.dest == .deferred and waiter.dest.deferred.recipient_peer == recipient_peer) {
+                self.allocator.free(waiter.give);
                 continue;
             }
-            const removed = dialing.waiters.orderedRemove(index);
-            releaseWaiterReservations(self, 1);
-            self.allocator.free(removed.give);
+            if (kept != i) waiters.items[kept] = waiter;
+            kept += 1;
         }
-        if (dialing.waiters.items.len != 0 or
+        if (kept == waiters.items.len) continue;
+        releaseWaiterReservations(self, waiters.items.len - kept);
+        waiters.shrinkRetainingCapacity(kept);
+        if (kept != 0 or
             dialing.application_owned or
             dialing.attempts.in_flight != 0)
             continue;
