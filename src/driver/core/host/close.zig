@@ -13,6 +13,7 @@ const builtin = @import("builtin");
 const model = @import("model");
 const engine = @import("engine");
 
+const sparse_index = @import("../sparse_index.zig");
 const host_mod = @import("../host.zig");
 const close_mod = @import("../close.zig");
 const host_pump = @import("pump.zig");
@@ -55,12 +56,12 @@ pub const Lifecycle = union(LifecyclePhase) {
 
 /// Finite finishes alone pay for a heap entry and a reverse index. Keeping
 /// the index lets cancellation remove any deadline without a search, a
-/// tombstone, or a later allocation. Expiry keeps just the outcome until
-/// shell release. Ordinary turns read the minimum without walking sessions.
+/// tombstone, or a later allocation. Ordinary turns read the minimum
+/// without walking sessions. The session owns its close outcome.
 pub const SessionTimers = struct {
     const Timer = struct { peer: engine.PeerHandle, deadline: i64 };
-    const expired = std.math.maxInt(u32);
-    positions: std.AutoHashMapUnmanaged(engine.PeerHandle, u32) = .empty,
+    const Positions = std.AutoHashMapUnmanaged(engine.PeerHandle, u32);
+    positions: Positions = .empty,
     heap: std.ArrayList(Timer) = .empty,
 
     pub fn deinit(self: *SessionTimers, allocator: std.mem.Allocator) void {
@@ -116,26 +117,26 @@ pub const SessionTimers = struct {
         self.put(index, timer);
     }
 
-    fn retire(self: *SessionTimers, index: u32) void {
+    fn retire(self: *SessionTimers, allocator: std.mem.Allocator, entry: Positions.Entry) void {
+        const index = entry.value_ptr.*;
+        self.positions.removeByPtr(entry.key_ptr);
         const last = self.heap.pop().?;
         if (index < self.heap.items.len) self.place(index, last);
-    }
-
-    fn timedOut(self: *const SessionTimers, peer: engine.PeerHandle) bool {
-        return self.positions.get(peer) == expired;
+        if (self.heap.items.len == 0) {
+            sparse_index.trimEmptyList(&self.heap, allocator);
+            sparse_index.settleEmptied(&self.positions, allocator);
+        }
     }
 
     /// Repeating a finish preserves its original deadline. Expiry wins
     /// over cancellation at the same instant. Unbounded finishes have no row.
-    fn endFinish(self: *SessionTimers, peer: engine.PeerHandle, now_ms: i64, cancel: bool) bool {
-        const entry = self.positions.getEntry(peer) orelse return cancel;
+    fn endFinish(self: *SessionTimers, allocator: std.mem.Allocator, session: *HostSession, now_ms: i64, cancel: bool) bool {
+        const entry = self.positions.getEntry(session.peer_handle) orelse return cancel;
         const index = entry.value_ptr.*;
-        if (now_ms >= self.heap.items[index].deadline) {
-            entry.value_ptr.* = expired;
-        } else if (cancel) {
-            self.positions.removeByPtr(entry.key_ptr);
-        } else return false;
-        self.retire(index);
+        const due = now_ms >= self.heap.items[index].deadline;
+        if (!due and !cancel) return false;
+        session.flow.close_timed_out = due;
+        self.retire(allocator, entry);
         return true;
     }
 
@@ -143,25 +144,17 @@ pub const SessionTimers = struct {
         while (self.nearest()) |deadline| {
             if (deadline > now_ms) return;
             const peer = self.heap.items[0].peer;
-            self.positions.getPtr(peer).?.* = expired;
-            self.retire(0);
             const session = host.sessions.get(peer).?;
             std.debug.assert(session.lifecyclePhase() == .finishing);
+            session.flow.close_timed_out = true;
+            self.retire(host.allocator, self.positions.getEntry(peer).?);
             startSessionCancellation(host, session);
         }
     }
 
-    fn terminate(self: *SessionTimers, peer: engine.PeerHandle) void {
+    pub fn release(self: *SessionTimers, allocator: std.mem.Allocator, peer: engine.PeerHandle) void {
         const entry = self.positions.getEntry(peer) orelse return;
-        const index = entry.value_ptr.*;
-        if (index == expired) return;
-        self.positions.removeByPtr(entry.key_ptr);
-        self.retire(index);
-    }
-
-    pub fn release(self: *SessionTimers, peer: engine.PeerHandle) void {
-        const removed = self.positions.fetchRemove(peer) orelse return;
-        if (removed.value != expired) self.retire(removed.value);
+        self.retire(allocator, entry);
     }
 };
 /// Seal application admission and begin terminal Host close. Finish waits for
@@ -275,7 +268,7 @@ pub fn beginSessionClose(
                 if (session.pendingOperations() == 0) host_pump.markDirty(self, session.peer_handle);
             },
         },
-        .finishing => if (self.session_close_timing.endFinish(session.peer_handle, now_ms, pending == .cancel))
+        .finishing => if (self.session_close_timing.endFinish(self.allocator, session, now_ms, pending == .cancel))
             startSessionCancellation(self, session),
         .cancel_pending, .terminating => return,
     }
@@ -321,13 +314,12 @@ pub fn progressSessionCloses(self: *Host, now_ms: i64) !void {
 }
 
 pub fn sessionCloseOutcome(
-    self: *const Host,
+    _: *const Host,
     session: *const HostSession,
     completion_reached: bool,
 ) close_mod.CloseOutcome {
     if (!completion_reached or session.lifecyclePhase() != .terminating) return .pending;
-    const timed_out = self.session_close_timing.timedOut(session.peer_handle);
-    return if (timed_out) .timed_out else .closed;
+    return if (session.flow.close_timed_out) .timed_out else .closed;
 }
 
 /// Whether the byte-fed terminal CLOSE action has crossed its retryable
@@ -343,11 +335,10 @@ pub fn sessionCloseActionDelivered(self: *const Host, session: *const HostSessio
 }
 
 /// Enter terminal session lifecycle through one mutation authority. A normal
-/// terminal path discards a live deadline. Timeout has already replaced that
-/// row with its sticky result and keeps it through release.
+/// terminal path discards a live deadline without changing the outcome.
 pub fn markSessionTerminating(self: *Host, session: *HostSession, reason: []const u8) void {
     if (self.publication_lookup) |lookup| lookup.cancel(lookup.context, .{ .origin = .{ .peer = session.peer_handle } });
-    self.session_close_timing.terminate(session.peer_handle);
+    self.session_close_timing.release(self.allocator, session.peer_handle);
     session.control.phase = .terminating;
     session.flow.feed_resume_pending = false;
     enliven_mod.parking.closeSession(self, session.peer_handle, reason);

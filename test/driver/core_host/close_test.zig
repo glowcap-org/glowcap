@@ -356,6 +356,10 @@ fn sharedCloseDeadline(bulk: bool) !void {
     var host = test_host.init(std.testing.allocator, @splat(0x37), Host.Options.init(.unchecked, frame_cap));
     defer host.deinit();
     try host.ensureAdvertisedLocator("tcp");
+    // Give both containers burst capacity without needing hundreds of peers.
+    const timers = &host.session_close_timing;
+    try timers.heap.ensureTotalCapacity(host.allocator, 1024);
+    try timers.positions.ensureTotalCapacity(host.allocator, 1024);
     const early = try host.openDialedLocator(tcpLocator("127.0.0.1:7091"));
     const due = try host.openDialedLocator(tcpLocator("127.0.0.1:7092"));
     const later = try host.openDialedLocator(tcpLocator("127.0.0.1:7093"));
@@ -371,6 +375,12 @@ fn sharedCloseDeadline(bulk: bool) !void {
     }
     try std.testing.expectEqual(40, host.closeWaitMs(110));
     try host.beginSessionClose(later, .cancel, 120);
+    try std.testing.expectEqual(0, timers.heap.capacity);
+    try std.testing.expectEqual(0, timers.positions.capacity());
+    if (!bulk) try std.testing.expectEqual(driver.core.CloseOutcome.pending, host.sessionCloseOutcome(due, true));
+    try host.progressSessionCloses(120);
+    try std.testing.expectEqual(driver.core.CloseOutcome.timed_out, host.sessionCloseOutcome(due, true));
+    try std.testing.expectEqual(driver.core.CloseOutcome.closed, host.sessionCloseOutcome(early, true));
     try std.testing.expectEqual(-1, host.closeWaitMs(120));
 }
 

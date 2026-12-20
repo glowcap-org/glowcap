@@ -289,9 +289,9 @@ custody costs.
   finite finish in a minimum heap and indexes its slot by peer. The heap
   holds a deadline and peer (16 bytes), the map a 32-bit position per peer.
   Open sessions and unbounded finishes need neither entry.
-  - Removing a deadline walks at most one path up or down the heap. After
-    timeout only the map entry remains until shell release. The Host keeps
-    both allocations for reuse until teardown.
+  - Removing a deadline walks at most one path up or down the heap. The last
+    removal returns each allocation above `steady_index_bytes`. The timeout
+    verdict uses one spare bit in the session’s flow byte until shell release.
 - **Parked Node actions**: `Host.parked_node_actions` (ADR-0017). One gpa
   row per recipient whose outbound pressure refused a Node action, holding
   the actions moved off the shared queue with their payload intact
