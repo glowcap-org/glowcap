@@ -9,22 +9,22 @@ sources:
 
 # Managed access model
 
-Managed access lets an application keep its data as a tree of resources and
-hand out narrowed, revocable access to parts of it. A grant covers part of the
-tree. A use reference calls a resource, a control reference manages a grant,
-and each reference held under a grant (a facet) stays within that grant. These are the rules every call keeps. The
-[managed access guide](access.md) lists the Zig calls, and the
-[C and Rust guide](c-and-rust.md) lists the binding calls.
+A grant limits what someone can do with a resource. A team might
+let a reviewer comment on one column of a board. The reviewer gets
+a **use reference** to comment there. The team keeps a **control
+reference** to change or revoke the grant. Each reference issued
+under the grant is a *facet* and stays within the grant’s limits.
+
+For the calls that create and manage these references, see
+[Zig](access.md) or [C and Rust](c-and-rust.md).
 
 ## What an application gets
 
 The application supplies the content, what each operation means, and its
 policies. The [Host](../architecture.md#from-a-peer-to-an-application) turns those
-decisions into local or remote capabilities. Loam stores everything and
-decides what stays in memory. The Host, its Vat (where its actors run, one
-message at a time), and your program's executor do the scheduling.
-
-Three kinds of code call into it:
+decisions into local or remote capabilities. Loam saves the records and manages which ones stay
+in memory. Your executor schedules the Host. Its Vat runs actors one
+message at a time.
 
 | Part | Caller | What it does |
 | --- | --- | --- |

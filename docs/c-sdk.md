@@ -60,11 +60,24 @@ The program prints the SDK's ABI version. The rpath tells the operating
 system where to find the SDK's shared library. If you move or ship
 your application, arrange a library path for that installation.
 
-Each library has its own header. Link the libraries your application uses.
-The [C ABI guide](https://github.com/glowcap-org/glowcap/blob/main/docs/consuming-from-c.md)
-explains ownership and calling conventions, and the
-[C examples](https://github.com/glowcap-org/glowcap/tree/main/examples/c)
-show complete conversations.
+## Run two peers in memory
+
+Save [host_embedder_pump.c](https://github.com/glowcap-org/glowcap/blob/main/examples/c/host_embedder_pump.c)
+beside `version.c`. Choose the revision recorded in
+`share/glowcap/release.json` in your SDK when downloading the example.
+It connects two hosts by passing bytes between them, so you can follow
+a handshake and see how the program handles a refusal without opening
+a socket.
+
+```sh
+cc -I"$sdk/include" host_embedder_pump.c -L"$sdk/lib" \
+  -Wl,-rpath,"$sdk/lib" -lglowcap_host -lglowcap_ocapn -o pump
+./pump
+```
+
+The last line should read `host_embedder_pump: embedder choreography OK`.
+Each library has its own header. The [C ABI guide](https://github.com/glowcap-org/glowcap/blob/main/docs/consuming-from-c.md)
+covers ownership and calling conventions for the [other examples](https://github.com/glowcap-org/glowcap/tree/main/examples/c).
 
 ## Use a language binding
 

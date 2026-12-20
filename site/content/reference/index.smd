@@ -6,23 +6,21 @@
 .draft = false,
 ---
 
-The Zig reference is generated from the library's declarations each time the
-site builds. The C headers are generated too, and a build check rejects a
-stale one. To choose an API, start with
-[Choose an API]($link.page('surfaces')). To build a first client, use [Start
-building]($link.page('start')).
+For a [first client]($link.page('start')), you can let glowcap handle
+connections or [use your own event loop]($link.page('surfaces')).
 
 # The Zig API
 
 The [Zig API reference]($link.page('reference/api')) documents the public
-`glowcap` module imported by applications. Ownership and lifetime notes live
-with the declarations they govern. [The modules]($link.page('modules'))
+`glowcap` module imported by applications. Each build generates the reference from the declarations,
+including their ownership and lifetime rules. [The modules]($link.page('modules'))
 explains how those declarations are divided by responsibility.
 
 # The C ABI
 
 The C ABI is split into composable archives. Each generated header describes
-one archive and includes only the shared definitions it needs.
+one archive and includes only the shared definitions it needs. The
+build checks that the headers match the implementation.
 
 | Archive | Header | What it carries |
 | --- | --- | --- |

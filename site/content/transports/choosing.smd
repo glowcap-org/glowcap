@@ -6,7 +6,7 @@
 .draft = false,
 ---
 
-If both programs can open a TCP connection to each other, start with
+If the client can open a TCP connection to the server, start with
 `noise-tcp`. For a browser, [compare WebRTC and a WebSocket relay](#browser-traffic).
 You can keep the same [CapTP]($link.page('concepts')) calls when you
 change transports.

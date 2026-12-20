@@ -6,19 +6,40 @@
 .draft = false,
 ---
 
-A browser can load Rooms even when it can’t join a room or deliver
-a direct message. Check the connection that handles the failing step.
-
-| What fails | What to check |
-| --- | --- |
-| Opening the app | Can the browser reach the server, and does the server allow the page’s origin? |
-| Joining a room | Can the session reach the directory? |
-| Sending a direct message | Can the two peers reach each other over a route they both support? |
-
-Session sharing has its own settings. Changing the route for direct
-messages won’t change which devices can share a session.
+To [try Rooms on your computer]($link.page('rooms/start')), run
+`glowcap apps rooms serve`. For a server that stays up after you log
+out, install the [Rooms CLI](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/host.md#install)
+and Docker with Compose v2.17 or later. Check that your account can
+run Docker and [verify the image](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/README.md)
+for your release.
 
 # [Run the server]($section.id('choose-the-shape'))
+
+```sh
+glowcap apps rooms deployment up
+```
+
+The installed CLI pulls the image for its release and starts the web
+server, an iroh directory and a shared session. Wait for the health
+checks to finish and open the page link on the host. **Keep the rest
+of the output private.** It includes links that let someone administer the
+directory and control the shared session.
+
+The default web address works only on the host. To let other devices
+connect, use a private network or put an HTTPS proxy in front of the
+server. The directory is reachable separately over iroh. A login on the
+proxy won’t restrict access to the directory.
+
+Follow the [deployment guide](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/README.md#host-it-publicly)
+to set the public address. If you require a
+[browser login](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/README.md#a-relay-behind-a-browser-login),
+give guests the page on your own server so their browser sends the
+login cookie. Hosted sessions need a private route to the same relay.
+
+Before sharing the page link, open it on a second device, join a room
+and exchange a direct message. If a step fails, [check that connection](#when-something-fails).
+
+# Run the server directly
 
 Rooms servers allow connections from the
 [app on this site]($link.siteAsset('rooms/app/index.html')) by default. To
@@ -35,8 +56,8 @@ Give the server the address browsers reach it at, with `--http-public`:
 --http-public=https://rooms.example/
 ```
 
-The link printed under **open the page** works for anyone who can reach
-that server:
+For a server that accepts requests from glowcap.org without a login,
+the **open the page** link looks like this.
 
 ```
 https://glowcap.org/rooms/app/?server=https://rooms.example/
@@ -53,24 +74,9 @@ machine, with its page and a directory over encrypted
 `zig build rooms-dev` keeps its state between runs and turns on every
 admin capability.
 
-To host it from a checkout, install Docker with Compose, then run:
-
-```sh
-./glowcap apps rooms deployment up
-```
-
-That builds an image from your source and starts a Rooms server, an iroh
-directory, and one durable session service. The same command can check the
-stack, show its logs, stop it, and reset one part of it after saying what will
-be lost.
-
-The example settings expose the Rooms server only on the host's loopback
-address. To let other people's browsers use it, put an HTTPS reverse proxy or
-a private network in front of it. That proxy does not guard the directory,
-which people reach over iroh with its own authentication. The
-[deployment guide](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/README.md) covers images, where state lives,
-and your own Compose settings. Its `docker-compose.yml` lists the environment
-variables.
+From a Linux checkout, `./glowcap apps rooms deployment up` builds
+a local image. [Back up the deployment](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/backup.md)
+before changing images or moving state.
 
 # Choose how people reach it
 
@@ -204,18 +210,29 @@ The full
 covers each flag, the saved files, the IRC forms, and
 how to set up the live view.
 
-# When something fails
+# [When something fails]($section.id('when-something-fails'))
 
-The deployment reports failed starts, stops after startup, and cleanup
-failures separately. Docker restarts
-services according to its Compose policy. Check their state and follow the
-directory's logs:
+Loading the page tells you the web server is reachable. Joining a room
+and sending a direct message each use a separate connection.
+
+| What fails | What to check |
+| --- | --- |
+| Opening the page | Can the guest reach the site that serves the app and sign in if required? |
+| Connecting to the server | Does the app have the right server address? Does the server allow that page’s origin? |
+| Joining a room | Can the session reach the directory? |
+| Sending a direct message | Do the two peers have a route in common? Can both reach the relay if they need it? |
+
+Session sharing has its own settings. Changing the route for direct
+messages won’t change which devices can share a session.
+
+Docker restarts services according to the Compose policy. Check their
+state and read the directory logs to tell a failed start from a later
+disconnect.
 
 ```sh
 glowcap apps rooms deployment status
 glowcap apps rooms deployment logs directory
 ```
 
-Your session reports its requests the same way. A request still in progress stays marked in
-progress, a known refusal offers the next step, and a request nobody can
-confirm stays marked unconfirmed.
+If a send stays **unconfirmed**, the room may have received it.
+Check the conversation before sending it again.

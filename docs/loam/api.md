@@ -9,16 +9,17 @@ sources:
 
 # Loam record, transaction, and hosting API
 
-The code below is sketch notation. The
-[Loam guide](../loam.md) covers integration and working Zig examples, and the
-[managed access model](access-api.md) covers resource management.
+Use records directly for local data. To let other programs call an
+object backed by those records, attach the store to a Host.
+The examples here use pseudocode. For working Zig, see the
+[Loam guide](../loam.md). The [managed access model](access-api.md)
+describes how grants restrict calls.
 
 ## How an application uses it
 
 An application opens a store with an identity, its schemas, an engine, and
-memory limits. It attaches the store to the [Host](../architecture.md) it already runs when it needs
-callable objects, or uses records locally with no Host at all. Managed access
-registers its schemas and checked behaviors on that same store and Host. None
+memory limits. Managed access registers its schemas and checked behaviors
+on that same store and Host. None
 of these steps creates another Vat (where the Host's actors run) or executor.
 
 ```text

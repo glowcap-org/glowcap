@@ -22,9 +22,10 @@ export PATH="$HOME/.local/bin:$PATH"
 glowcap apps rooms serve
 ```
 
-Open the printed link in a regular window and a private window. Join
-`workshop` with a different name in each. Send a message, then hover over
-it in the first window to edit it. Watch the change appear in the second.
+Open the **web ui** address in a regular window and a private window.
+Join `workshop` with a different name in each. In the first window,
+post a message and choose **Edit** from its menu. Watch the change
+appear in the other window.
 [Run Rooms]($link.page('rooms/start')) walks through each step.
 
 The install script verifies the archive against the release checksum before
@@ -32,54 +33,18 @@ running the installer inside the archive.
 [GitHub Releases](https://github.com/glowcap-org/glowcap/releases) lists the
 downloads and their provenance.
 
-# What you can build
+# Make the call in Zig
 
-glowcap is a Zig library. Two programs can pass references to each other
-and call the objects they point to over a network. The protocol is
-[OCapN]($link.page('why')). Your application controls memory, I/O and
-scheduling.
+In Rooms you got a reference by posting a message. In the
+[first Zig example]($link.page('start').ref('run-a-complete-example')),
+you get one by asking a server for an object it made public.
 
 [Their program gives yours a reference to a greeter object. Your program can now call the greeter.]($image.siteAsset('diagram-capability.svg'))
 
-Say you’re building a document editor. You’d like a reviewer to
-leave comments on a draft while you keep the ability to publish it.
-Give the reviewer a reference that offers just the methods to read
-and comment. [Loam]($link.page('loam')) can save the draft and the
-references to its comments so you can pick up where you left off
-after a restart.
-
-The reviewer could be another person or a program. In Rooms you can
-already [ask a bot]($link.page('rooms/agents')) to review a conversation,
-follow its progress and give it a correction while it works.
-
-These guides follow [main](https://github.com/glowcap-org/glowcap/tree/main),
-currently `0.1.10` alpha. glowcap has had no independent security audit.
-[Project status]($link.page('project')) covers what may change before 1.0.
-
-# Build with it
-
-This Zig client calls a greeter over encrypted TCP. The
-[`noise-tcp` handshake]($link.page('post-quantum')) uses classical
-and post-quantum keys to authenticate both peers. Supply `io`,
-`allocator`, the server’s public key identifier and its socket address.
+Once the client connects, it asks for `greeter` by name and calls
+`greet` on the object it gets back.
 
 ```zig
-var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
-const peer_key = "<128 lowercase hex characters from the server>";
-const partner = glowcap.net.tcp.noise.locator(
-    peer_key,
-    "127.0.0.1:9099",
-    &hint_storage,
-);
-const session = try glowcap.driver.connect(
-    allocator,
-    io,
-    .{ .symbols = &.{.noise_tcp} },
-    partner,
-    .ephemeral,
-    .{ .handshake = .{ .ms = 10_000 }, .settle = .{ .ms = 10_000 } },
-);
-defer session.deinit();
 const greeter = try session.fetch("greeter"); // a capability this peer published
 var arena = std.heap.ArenaAllocator.init(allocator);
 defer arena.deinit();
@@ -93,22 +58,28 @@ if (reply != .string or !std.mem.eql(u8, reply.string, "Hello, world"))
 std.debug.print("{s}\n", .{reply.string});
 ```
 
-[Start building]($link.page('start')) shows the listening side and the same
-call in other languages. Use glowcap as a Zig package, a C ABI, or a binding
-for Rust, TypeScript, Python, or Racket. The TypeScript binding also runs in
-the browser over WebAssembly. [Choose an API]($link.page('surfaces')) compares
-the entry points.
+Run `zig build quick-start` in a [working checkout]($link.page('start')).
+It runs both peers and checks the reply, `Hello, world`.
 
-The protocol core is a synchronous state machine with no I/O of its own, so
-sockets, threads, and scheduling stay in your program. Peers can connect over
-[iroh]($link.page('transports/iroh')), [Noise]($link.page('transports/noise')),
-[WebRTC]($link.page('transports/webrtc')), or [Tor]($link.page('transports/onion')),
-among other paths. [Choosing a transport]($link.page('transports/choosing'))
-compares reachability, encryption, and identity.
+Anyone who connects can ask for this greeter. If you’re building
+a document editor, you probably don’t want anyone who guesses a
+draft’s name to be able to comment on it. Instead, pass that reference
+to the reviewer you chose. [OCapN]($link.page('why')) lets you send
+it as an argument in a call. [Loam]($link.page('loam')) can keep the
+draft and its comments across restarts.
 
-[Performance]($link.page('performance')) reports measured costs and checked
-allocation and copy budgets. [What you can depend on]($link.page('stability'))
-explains which behavior is tested and where outside testing is still needed.
+# Using glowcap in your application
+
+The Zig protocol core does no I/O. Your program controls memory,
+sockets and scheduling. You can [choose an API]($link.page('surfaces'))
+that fits your event loop and [a transport]($link.page('transports/choosing'))
+that reaches your peers. The [benchmarks]($link.page('performance'))
+measure the cost of opening a connection and making calls on it.
+
+These guides follow [main](https://github.com/glowcap-org/glowcap/tree/main),
+currently `0.1.10` alpha. glowcap has had no independent security audit.
+Read [what we test]($link.page('stability')) and
+[what may change before 1.0]($link.page('project')) before deploying.
 
 AI coding assistants help write glowcap. The maintainer directs the work
 and is answerable for what lands.
