@@ -196,20 +196,35 @@ fn reown(self: *Host, vow_id: u64, owner: capability.PromiseId) void {
 /// operation was admitted on the row it first queued on, and a hand-on never
 /// fails one. A row past the bound after a hand-on admits nothing more until
 /// it drains.
-pub fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseId) error{OutOfMemory}!void {
+fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseId) error{OutOfMemory}!void {
     const from = self.capability_promises.getPtr(id) orelse return;
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
-    try to.operations.ensureUnusedCapacity(self.allocator, from.operations.items.len - from.operation_head);
-    moveQueuedReserved(self, from, onward);
+    try reserveMove(self, from, to);
+    moveQueuedReserved(self, from, to, onward);
 }
 
-/// The move itself, for a caller that reserved the room on `onward` first.
-pub fn moveQueuedReserved(self: *Host, from: *Row, onward: capability.PromiseId) void {
-    const to = self.capability_promises.getPtr(onward) orelse unreachable;
-    for (from.operations.items[from.operation_head..]) |pending| {
-        if (pending.resultVow()) |vow_id| reown(self, vow_id, onward);
-        to.operations.appendAssumeCapacity(pending);
+fn canTransferStorage(from: *const Row, to: *const Row) bool {
+    return from.operation_head == 0 and to.operations.items.len == 0;
+}
+
+/// Reserve before settlement commits. An empty destination can take the
+/// whole list unless the source has already dispatched a prefix.
+pub fn reserveMove(self: *Host, from: *const Row, to: *Row) error{OutOfMemory}!void {
+    if (canTransferStorage(from, to)) return;
+    try to.operations.ensureUnusedCapacity(self.allocator, from.operations.items.len - from.operation_head);
+}
+
+pub fn moveQueuedReserved(self: *Host, from: *Row, to: *Row, onward: capability.PromiseId) void {
+    const pending = from.operations.items[from.operation_head..];
+    if (pending.len == 0) return;
+    for (pending) |*operation| {
+        if (operation.resultVow()) |vow_id| reown(self, vow_id, onward);
     }
+    if (canTransferStorage(from, to)) {
+        std.mem.swap(@TypeOf(from.operations), &from.operations, &to.operations);
+        return;
+    }
+    to.operations.appendSliceAssumeCapacity(pending);
     from.operations.clearRetainingCapacity();
     from.operation_head = 0;
 }
