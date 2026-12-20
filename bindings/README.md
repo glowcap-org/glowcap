@@ -7,6 +7,7 @@ operations and transports that language supports.
 
 | Language | Start here | Runtime |
 | --- | --- | --- |
+| Swift (experimental) | [`swift/README.md`](swift/README.md) | Synchronous Noise TCP client with static linking. |
 | Rust | [Rust guide](rust/README.md) | Tokio for the async session API. |
 | TypeScript | [TypeScript guide](ts/README.md) | Deno, Bun, and browser WebAssembly. |
 | Python | [Python guide](python/README.md) | Python 3.11+ with `asyncio`. |

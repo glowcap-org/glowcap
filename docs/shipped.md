@@ -62,6 +62,10 @@ The Zig package includes optional iroh, WebRTC, relay TLS, LMDB, and SQLite modu
 
 ### How the bindings run
 
+The experimental [Swift client](../bindings/swift/README.md) calls named Noise TCP
+publications through the static C libraries. It supports scoped request and reply.
+The full binding feature lists below apply to Rust, TypeScript, Python and Racket.
+
 The bindings combine `libglowcap_host` and `libglowcap_driver`. The driver adopts a Host and exposes dialing,
 listening, and events through one transport-independent ABI.
 
