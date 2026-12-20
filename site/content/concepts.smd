@@ -6,21 +6,24 @@
 .draft = false,
 ---
 
-# A capability is a reference
+# What a reference lets you do
 
-Code that holds a reference to an object can call it. A session checks that
-the peer was granted the reference before allowing a call.
-[CapTP](https://web.archive.org/web/20250114141521/http://erights.org/elib/distrib/captp/) is the protocol that keeps
-this true between two programs on a network.
-[OCapN](https://github.com/ocapn/ocapn) is its standardization.
-[Spritely Goblins](https://spritely.institute/goblins/) is an implementation
-of it, and the peer glowcap checks against.
+Imagine a shared task board. You can give a colleague a reference to
+one card so they can update its title. If the card offers no way to
+reach the rest of the board, that reference alone gives them no way
+to edit another card.
 
-Passing a reference delegates its access. To give someone less access,
-wrap the reference in an object that forwards only selected methods. This is
-attenuation. If the wrapper can stop forwarding calls, it can revoke the
-access it granted.
-[Why OCapN]($link.page('why')) illustrates delegation, attenuation, and revocation.
+A reference that grants access is a **capability**. You can pass it
+to another program, including one running on another computer.
+[CapTP](https://web.archive.org/web/20250114141521/http://erights.org/elib/distrib/captp/)
+carries the calls and checks which references each peer has received.
+[OCapN](https://github.com/ocapn/ocapn) specifies how different
+implementations, such as glowcap and [Spritely Goblins](https://spritely.institute/goblins/),
+can talk to each other.
+
+To share a read-only view, give your colleague a wrapper that forwards
+only reads. To end that access later, have the wrapper stop forwarding.
+[Why OCapN]($link.page('why')) explains how that works.
 
 [A capability is a reference. Pass it as an argument and the partner can call it. Without it, the partner cannot reach the object at all.]($image.siteAsset('diagram-capability.svg'))
 
@@ -39,24 +42,23 @@ To reach a peer, start with a locator, an address string:
 ocapn://<designator>.<transport>
 ```
 
-The **designator** names the peer: an iroh node id, a public key for Noise
-and keyed transports, a Tor service id, or a `host:port` for testing-only
-`tcp`. Optional `?key=value` **hints** carry routing help, like the socket
-address for a keyed listener. Hints can only help you reach a peer. They
-give no access of their own.
+The **designator** names the peer. An iroh locator uses a node ID.
+A Noise locator identifies the peer's keys. Plain `tcp` uses a
+`host:port` address and provides no proof of identity.
+Optional **hints** after `?` tell the transport where to try connecting.
 
 Dialing a locator opens a session. The **bootstrap object** is the one
 capability available at first. You fetch a published name from it and get
 back a live reference. From there, new references come from the ones you
 already hold.
 
-A **sturdyref** combines a locator with a **swiss number**, the secret name
-you fetch from the bootstrap object. You can save it in a config file.
-Redeeming it means dialing the peer and fetching that object.
+A **sturdyref** pairs the locator with the published name of an object,
+called a **swiss number**. Following it opens a session if needed and
+asks the peer for that object.
 
-Treat the swiss number as a bearer secret wherever the peer has made it
-fetchable. The examples use short names like `"greeter"`
-for readability. Give anything private a long random name.
+Treat a private sturdyref like a password. Anyone who obtains it can
+try to fetch the object. Use a long random name for private objects.
+The short names in the examples, such as `"greeter"`, are public.
 
 A name can be published for one session or for every session on a
 [Host]($link.page('modules')), which manages a peer's sessions. A `Session`
@@ -70,12 +72,6 @@ publishes them again when it starts.
 [Loam]($link.page('loam')), glowcap's storage layer, keeps objects and their
 names on disk, and restores an object when a peer fetches its name.
 
-| Word | What it is |
-| --- | --- |
-| locator | A peer address, and how to dial it. |
-| swiss number | The secret name of one object at that peer. |
-| live reference | A capability your program holds and can call. |
-
 [The first URI is a peer locator: a designator, transport, and optional routing hints. The second adds a swiss number to name one object, making it a sturdyref.]($image.siteAsset('diagram-locator.svg'))
 
 The
@@ -86,18 +82,35 @@ transports under one key.
 
 # Promise pipelining
 
-A remote call hands back a **promise** before any bytes return, and you can
-call methods on that promise right away. Those calls travel to the peer and
-queue against the pending answer, so they run on the peer as soon as it
-settles, with no extra round trip. A promise is also an argument: hand it to
-another call, and the receiver gets a promise for the same answer.
+To get a card, you first need its column. Waiting for the column
+before asking for the card would cost two round trips.
 
-Ask a task board for a column, then ask that column for a card, and both
-questions cross the network in one flight. Chapter 06,
-[pipeline and attenuate](https://github.com/glowcap-org/glowcap/blob/main/examples/zig/06_pipeline_and_attenuate.zig),
-runs that, and the
-[promises and pipelining](https://github.com/glowcap-org/glowcap/blob/main/docs/protocol-diagrams/03-promises-and-pipelining.md)
-diagrams show the exchange.
+With **promise pipelining**, send the second request to the promise
+for the column. Both requests can travel in one round trip. The peer
+waits for the column and delivers the second request to it. If the
+first request fails, the second promise breaks too.
+
+Try it with the record player in
+[Chapter 06](https://github.com/glowcap-org/glowcap/blob/main/examples/zig/06_pipeline_and_attenuate.zig).
+You can ask to play a record before checkout finishes. The player
+accepts `play` and refuses `eject`. The
+[pipelining diagrams](https://github.com/glowcap-org/glowcap/blob/main/docs/protocol-diagrams/03-promises-and-pipelining.md)
+show when the messages cross the network.
+
+# [Keeping a view current]($section.id('current-view'))
+
+A reference lets you ask the card for its title. The title you read
+is a copy. Someone else could rename the card while the answer travels
+back to you.
+
+An **observer** tracks how recently your program confirmed a view.
+It works the same way whether the card lives in your process or on
+another machine. Your program supplies the value, checks for changes
+and decides how old a reading can be.
+
+[Loam]($link.page('loam').ref('following-changes')) shows how to catch
+a change during a read. [Rooms]($link.page('rooms/architecture').ref('workspace-view'))
+shows what to display when a connection breaks.
 
 # Three-party handoff
 

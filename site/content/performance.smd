@@ -6,11 +6,11 @@
 .draft = false,
 ---
 
-How long does a call take? That depends on where you start the clock.
-[Encoding a message](#codec-throughput) measures work in memory.
-[A round trip](#encrypted-transport-round-trip) includes the reply.
-[Starting a client](#cost-through-each-language-binding) includes the
-first task it completes.
+For a server that keeps connections open, start with
+[round trips](#encrypted-transport-round-trip) and [live sessions](#live-sessions).
+For a command that runs once and exits, look at
+[time to the first completed task](#cost-through-each-language-binding).
+Both include work that a [codec benchmark](#codec-throughput) leaves out.
 
 For side-by-side tests, see [Cap'n Proto RPC and Spritely Goblins]($link.page('performance/compared')).
 
@@ -445,14 +445,25 @@ Run `zig build bench-site-report` to regenerate both pages. The full
 report selects fast cores that share a cache for all but the live-session
 test. A standalone run can land on different cores.
 
-`zig build check` enforces limits on allocations, copies and protocol
-state size. `zig build perf-check` catches large timing regressions.
+# [How we check for regressions]($section.id('regression-checks'))
 
-To check how much work one client can cause for another, run
-`zig build callgrind-check` on Linux. It counts instructions as a client
-passes a promise back and disconnects while another client has one pending
-answer, then 4,096. Each operation must stay within twice its original
-instruction count. Network latency is measured separately.
+The charts capture one run. The build checks also measure costs that
+a fast machine can hide.
+
+- **Memory.** `zig build check` checks limits on allocations, copies
+  and the size of protocol state.
+- **Elapsed time.** `zig build perf-check` times message dispatch and
+  sending a call that expects an answer. It also checks how cleanup
+  time grows as more references are released.
+- **Work per client.** On Linux, `zig build callgrind-check` counts
+  instructions while one client disconnects. A second client has one
+  pending answer in the first run and 4,096 in the next. The disconnect
+  must cost at most twice as many instructions in the larger case.
+
+What if the clients share a queue? The [cleanup tests](https://github.com/glowcap-org/glowcap/blob/main/bench/README.md#session-cleanup-under-load)
+alternate their messages, then disconnect one client. The other client's messages
+must stay in the queue. The tests also check how
+much work it takes to cancel calls from either end of the queue.
 
 The [benchmark guide](https://github.com/glowcap-org/glowcap/blob/main/bench/README.md)
 explains how to compare two revisions on the same machine.

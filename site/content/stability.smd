@@ -6,32 +6,43 @@
 .draft = false,
 ---
 
-glowcap checks its protocol against the upstream OCapN suite and live
-[Spritely Goblins](https://spritely.institute/goblins/) peers. Test coverage
-varies by transport, language, and platform.
+Choose the [release or commit](https://github.com/glowcap-org/glowcap/releases)
+you plan to use, then open its [check results](https://github.com/glowcap-org/glowcap/actions/workflows/check.yml).
+A development build can pass after running only the checks for changed
+files. Look for the jobs that cover your application.
 
-- `zig build check` runs in-process scenarios, committed wire fixtures,
-  budgets, and public examples.
-- Recurring live checks talk to the upstream OCapN suite and to a
-  Goblins peer. A Chromium browser
-  running the WebAssembly build also connects over a local secure WebSocket,
-  and two Chromium Rooms members message each other over a WebRTC DataChannel.
-  Full CI validation runs them.
-- Recurring checks also cover a full Goblins session over iroh. Tor and
-  iroh dial-by-id through public relays run on demand. CI does not test iroh
-  across two separate NATs or relays with public TLS certificates.
+# OCapN and Spritely Goblins
 
-A live Goblins session proves protocol interop, not API stability. A live iroh
-endpoint proves the transport stack, not agreement with another CapTP
-implementation.
+Full validation runs the upstream OCapN suite and exchanges messages
+with live [Spritely Goblins](https://spritely.institute/goblins/) peers,
+including a session over iroh. The [interoperability guide](https://github.com/glowcap-org/glowcap/blob/main/docs/community-review.md)
+lists which conversations run in each direction.
 
-Check the [workflow results](https://github.com/glowcap-org/glowcap/actions/workflows/check.yml)
-for the commit you plan to use. Development runs select jobs by changed
-files, so a green run covers only those jobs. The
-[repository stability guide](https://github.com/glowcap-org/glowcap/blob/main/docs/stability.md)
-lists coverage and gaps for each area.
-[Community review](https://github.com/glowcap-org/glowcap/blob/main/docs/community-review.md)
-details the checks against OCapN and Goblins.
+# Network coverage
+
+Two Chromium users in Rooms exchange direct messages over WebRTC.
+A browser running the WebAssembly build also connects to a local secure
+WebSocket server. Both checks run in full validation.
+
+Test the route you plan to deploy. Live Tor connections and iroh
+connections by ID over public relays are manual checks. We don’t regularly test
+iroh peers behind separate NATs or relays with publicly issued
+TLS certificates.
+
+# Memory and performance
+
+The core tests check how much memory a session holds and how often a
+message is copied. A separate test counts the instructions needed to
+close a session while another client has thousands of pending answers.
+[How to read the results]($link.page('performance').ref('regression-checks'))
+explains what each measurement tells you.
+
+# Storage failures
+
+Loam tests interrupt writes, reopen the store and check what survived.
+They cover process crashes and selected disk errors. They do not simulate
+power loss. Review the [storage tests](https://github.com/glowcap-org/glowcap/blob/main/docs/stability.md#storage-failure-coverage)
+and [disk requirements](https://github.com/glowcap-org/glowcap/blob/main/docs/loam/store.md#what-must-survive-a-restart).
 
 Use [Choosing a transport]($link.page('transports/choosing')) for deployment
 tradeoffs and [Performance]($link.page('performance')) for measured costs. The

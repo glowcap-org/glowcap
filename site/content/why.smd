@@ -6,13 +6,14 @@
 .draft = false,
 ---
 
-Suppose you want a program to make thumbnails for one photo album.
-What do you give it? An account token might let it read every photo
-you own. A token scoped to one album would narrow that access.
+A thumbnail service needs to read one album. Giving it your account
+token might let it read every photo you own. If your service supports
+tokens scoped to an album, you can issue one of those.
 
-With [OCapN](https://github.com/ocapn/ocapn), you can pass a reference
-to the album itself. The program can call the methods that object
-offers. It can also pass a more limited reference to a helper.
+With [OCapN](https://github.com/ocapn/ocapn), pass the service a
+reference to the album. The album decides which methods to offer.
+The service can give a helper a narrower reference, perhaps to a single
+photo.
 The protocol handles the introduction even when the helper runs on
 another computer.
 

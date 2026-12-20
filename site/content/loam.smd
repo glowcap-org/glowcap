@@ -111,6 +111,25 @@ If Bob shares onward, the new grant sits under his and is never wider. Every
 use is checked against all the grants above it, so revoking Bob's grant cuts
 off everyone he shared with.
 
+# [Following changes to a card]($section.id('following-changes'))
+
+Bob opens a card just as Alice renames it. To avoid showing an old
+title as current, his app checks the card and Bob's access together.
+
+1. Ask the receiver watching the card for a **cursor**, a marker for
+   the last change it has seen.
+2. Read the card under the same grant.
+3. Check again with that cursor. If anything changed or the receiver
+   asks for a new snapshot, repeat the read. If Bob lost access, clear
+   the view even if the title also changed.
+
+Once the app confirms the title, it can wait for a change or check
+again when the view gets too old. Alice can revoke Bob's access
+without editing the card.
+
+The [observer guide](https://github.com/glowcap-org/glowcap/blob/main/docs/loam/access-observation.md#following-a-snapshot)
+explains how to handle late answers and set a time limit on a view.
+
 # [Limits]($section.id('limits'))
 
 - Timers, unresolved promises, subscriptions, and handles to outside

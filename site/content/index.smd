@@ -8,12 +8,12 @@
 
 # Try it in Rooms
 
-Post a message in [Rooms]($link.page('rooms')) and you can edit it.
-What gives you that permission? The room returns a reference to your
-message. Your app can send an edit through that reference. It gives you no
-power to change a message someone else wrote.
+When you post in [Rooms]($link.page('rooms')), the room gives you
+a reference to your message. You can edit it later through that
+reference. You can’t use it to edit mine.
 
-A reference that grants access like this is a **capability**.
+That reference is a **capability**. You’ll use the same idea when
+you share an object between two programs.
 
 Try it with two browser windows on one computer. First, install glowcap
 and start a Rooms server.

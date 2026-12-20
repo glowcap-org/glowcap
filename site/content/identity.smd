@@ -6,21 +6,16 @@
 .draft = false,
 ---
 
-Alice’s agent posted a message. Did Alice write it? Did she ask the
-agent to post it? Would the service accept another message from the same
-agent tomorrow?
+Alice’s agent posted a summary of the week’s discussion. The service
+can tell Alice which key her agent used and, if it kept a record of
+the grant, how the agent got permission to post. It can’t tell her
+who wrote the summary.
 
-Each question needs different evidence. A connection can establish
-which peer key answered. A **capability** lets the caller use an object.
-To explain how the caller got that access, the application needs a
-record of who granted it.
+# Sharing part of a job
 
-# Give an agent a job
-
-Suppose Alice runs a discussion group. She wants an agent to read
-the week’s messages and post a summary. The agent asks a helper to
-find every message about the release date. The helper needs to read
-the discussion. Should it also be able to post?
+The agent asks a helper to find every mention of the release date.
+The helper needs to read the discussion. Giving it the agent’s own
+reference would let it post as well.
 
 [Alice gives her agent a key that reads and posts, and the agent gives a helper a key that only reads. The helper reads the chat room, and the request traces back to Alice's key. Alice switches off the agent's key. The helper's next read is refused, because its key came from the agent's, and Alice still posts as herself.]($image.siteAsset('diagram-identity-delegation.svg'))
 
@@ -30,9 +25,8 @@ reading. Both grants have to stay valid for the helper to read.
 Alice can now revoke the agent’s access and stop the helper too.
 Her own access still works.
 
-This example depends on how the application handles delegation.
-If the agent simply shares its reference, the helper can post too.
-If the helper copies messages, revocation cannot recall the copies.
+Revocation stops future reads. Any messages the helper already
+copied stay with the helper.
 
 # What the service can tell Alice
 

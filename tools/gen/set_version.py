@@ -52,9 +52,8 @@ def stated_pages(root, old):
             for token in (f"{old} alpha", f"`{old}` alpha"):
                 if token in text:
                     yield str(page.relative_to(root)), token
-            # Installation guides name exact release assets and crate versions.
-            if f"glowcap-web-v{old}-browser.tar.gz" in text:
-                yield str(page.relative_to(root)), f"v{old}"
+            # A crate requirement follows the source ABI. Release downloads
+            # are published separately and may still name an earlier version.
             if f'glowcap = {{ version = "{old}"' in text:
                 yield str(page.relative_to(root)), f'version = "{old}"'
 
