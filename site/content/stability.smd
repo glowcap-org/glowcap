@@ -31,11 +31,10 @@ TLS certificates.
 
 # Memory and performance
 
-The core tests check how much memory a session holds and how often a
-message is copied. A separate test counts the instructions needed to
-close a session while another client has thousands of pending answers.
-[How to read the results]($link.page('performance').ref('regression-checks'))
-explains what each measurement tells you.
+The [regression checks]($link.page('performance').ref('regression-checks'))
+track how much memory a session holds and how often glowcap copies a
+message. We also count the instructions it takes to close one session
+while another client has thousands of pending answers.
 
 # Storage failures
 

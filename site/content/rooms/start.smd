@@ -6,20 +6,17 @@
 .draft = false,
 ---
 
-Run a local server and use two browser sessions to try room chat, direct
-messages, and sharing a session with another device.
+You can try Rooms on one computer with two browser windows.
+Your [browser]($link.siteAsset('rooms/app/index.html')) runs your
+session. A local server hosts the room you’ll join from both windows.
 
 # Start Rooms
 
-Rooms runs in [your browser]($link.siteAsset('rooms/app/index.html')). For
-this walkthrough, run a Rooms server on your machine to host the rooms you
-and another person will join.
-
-Install the [CLI + Rooms product](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/host.md#install)
-and start the server. The prebuilt product requires Linux with glibc 2.39
-or newer, or macOS 15 or newer. The installer verifies the release checksum.
-The product includes the server and a copy of the page, so you need no
-compiler. To install by hand, download `glowcap-vVERSION-ARCH-OS.tar.gz` from
+The [installer](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/host.md#install)
+checks the release checksum and installs the command line tools,
+the server and a copy of the web app. The prebuilt binaries require Linux
+with glibc 2.39 or newer, or macOS 15 or newer. For a manual install, get
+`glowcap-vVERSION-ARCH-OS.tar.gz` from
 [GitHub Releases](https://github.com/glowcap-org/glowcap/releases).
 
 ```sh
@@ -28,12 +25,11 @@ export PATH="$HOME/.local/bin:$PATH"
 glowcap apps rooms serve
 ```
 
-Open the link printed under **open the page**. It includes your server's
-address. The page asks once whether to use that server,
-and your browser may ask whether this site may reach a server on your
-computer. Say yes to both. The page loads from here, your session stays in
-your browser, and the server on your machine hosts the directory that lists
-rooms and hands out nicknames.
+Open the link printed under **open the page**. It includes the
+address of the server you just started. Check that address when the
+page asks which server to use. If your browser asks whether the site
+can reach your computer, allow it to connect to the local server.
+That server lists the rooms you can join and hands out nicknames.
 
 By default, only your machine can open the local web page. Other peers can
 still reach the directory over encrypted [iroh]($link.page('transports/iroh')).
@@ -44,17 +40,16 @@ to build and run from a checkout.
 
 # Choose where your session lives
 
-The first time you open Rooms, it asks where to keep your session: the
-rooms you join, your direct conversations, your drafts, and your history
-settings. Choose **Use this browser** to start.
+Choose **Use this browser** the first time you open Rooms. This
+device will keep track of the rooms you join, your direct conversations,
+your drafts and your history settings.
 
 [The first-run choice. Keep your session in this browser, or open one that another device or a server is already keeping.]($image.siteAsset('rooms-session-dark.webp'))
 
 [The first-run choice. Keep your session in this browser, or open one that another device or a server is already keeping.]($image.siteAsset('rooms-session-light.webp'))
 
-**Use this browser** keeps the session on this device. **Shared session**
-opens one already running in another browser or on a server. Both offer the
-same Rooms features. You can switch later in Settings.
+If you already have a session running in another browser or on a server,
+**Shared session** opens it here too. You can switch later in Settings.
 
 # Join a room
 
