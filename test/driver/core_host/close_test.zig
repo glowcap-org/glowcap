@@ -297,6 +297,33 @@ test "core close wait selects and safely clamps the nearest deadline" {
     try std.testing.expectEqual(@as(i64, 0), host.closeWaitMs(std.math.maxInt(i64)));
 }
 
+test "core close wait retires shared deadlines before deferred cancellation drains" {
+    try sharedCloseDeadline(false);
+    try sharedCloseDeadline(true);
+}
+
+fn sharedCloseDeadline(bulk: bool) !void {
+    var host = test_host.init(std.testing.allocator, @splat(0x37), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+    try host.ensureAdvertisedLocator("tcp");
+    const early = try host.openDialedLocator(tcpLocator("127.0.0.1:7091"));
+    const due = try host.openDialedLocator(tcpLocator("127.0.0.1:7092"));
+    const later = try host.openDialedLocator(tcpLocator("127.0.0.1:7093"));
+    try host.beginSessionClose(later, .{ .finish = .{ .ms = 50 } }, 100);
+    try host.beginSessionClose(early, .{ .finish = .{ .ms = 10 } }, 100);
+    try host.beginSessionClose(due, .{ .finish = .{ .ms = 10 } }, 100);
+    try host.beginSessionClose(early, .cancel, 105);
+    try std.testing.expectEqual(5, host.closeWaitMs(105));
+    if (bulk) {
+        try host.progressSessionCloses(110);
+    } else {
+        try host.beginSessionClose(due, .cancel, 110);
+    }
+    try std.testing.expectEqual(40, host.closeWaitMs(110));
+    try host.beginSessionClose(later, .cancel, 120);
+    try std.testing.expectEqual(-1, host.closeWaitMs(120));
+}
+
 test "core close wait advances when the nearest session deadline retires" {
     var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x36)), Host.Options.init(.unchecked, frame_cap));
     defer host.deinit();
