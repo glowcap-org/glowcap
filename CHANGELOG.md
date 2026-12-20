@@ -27,6 +27,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Zig callers using `session.SettlingMovePlan` should pass the plan directly to `commitPromiseSettlingMove`. The session now owns follower storage throughout the move. The plan no longer exposes `primary` or `followers`.
 - Zig users who registered dials with `driver.core.CrossedHellos` must remove those calls. The Host resolves simultaneous connections through its dial directory. To inspect the pending attempt, call `target.oldestOpening(&host)` on a `driver.core.DialTarget`.
 
 - Custom TypeScript runtime adapters now supply only FFI and optional ABI layout. Remove the `net` field and any `RuntimeNet` imports. Transport providers own dialing and listening.
