@@ -11,8 +11,9 @@ from glowcap._constants import ERR_CLOSED as _ERR_CLOSED
 
 
 async def _iroh_read_returns_one_chunk() -> None:
-    from glowcap._constants import WOULD_BLOCK
-    from glowcap._iroh_async import _IrohTransport
+    from glowcap._constants import ERR_IO, WOULD_BLOCK
+    from glowcap._constants_gen import IROH_EV_CLOSED, IROH_EV_READABLE
+    from glowcap._iroh_async import _IrohLoop, _IrohTransport
 
     reads = iter((WOULD_BLOCK, 1, 2, _ERR_CLOSED))
 
@@ -24,20 +25,41 @@ async def _iroh_read_returns_one_chunk() -> None:
             buf[0] = value
             return 1
 
-    class Loop:
-        waits = 0
+        def key(self):
+            return 7
 
-        async def wait_readable(self, _conn):
-            self.waits += 1
-            return True
+        def close(self):
+            pass
 
-    loop = Loop()
-    channel = _IrohTransport(Connection(), loop)
+    conn = Connection()
+    loop = _IrohLoop(None)
+    loop.register(conn)
+    channel = _IrohTransport(conn, loop)
+    asyncio.get_running_loop().call_soon(loop._dispatch, conn.key(), IROH_EV_READABLE | IROH_EV_CLOSED)
     first = await channel.read()
     assert await channel.read() == bytes([2])
     assert first == bytes([1])
     assert await channel.read() is None
-    assert loop.waits == 1
+    loop.unregister(conn)
+
+    reads = iter((WOULD_BLOCK, WOULD_BLOCK))
+    loop.register(conn)
+    asyncio.get_running_loop().call_soon(loop._dispatch, conn.key(), IROH_EV_CLOSED)
+    try:
+        await channel.read()
+    except GlowcapError as error:
+        assert error.code == ERR_IO
+    else:
+        raise AssertionError("connection loss became a clean EOF")
+    loop.unregister(conn)
+
+    reads = iter((WOULD_BLOCK, 1))
+    loop.register(conn)
+    aio = asyncio.get_running_loop()
+    aio.call_soon(loop._dispatch, conn.key(), IROH_EV_READABLE)
+    aio.call_soon(channel.close)
+    assert await channel.read() is None
+    assert next(reads) == 1
 
 
 async def _iroh_readiness_failure_settles_waiters_exactly() -> None:

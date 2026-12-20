@@ -10,6 +10,7 @@ from functools import partial
 from ._abi_value import _DEFAULT_CODEC
 from ._constants import ERR_CLOSED as _ERR_CLOSED
 from ._constants import ERR_INVALID_ARGUMENT as _ERR_INVALID_ARGUMENT
+from ._constants import ERR_IO as _ERR_IO
 from ._constants import HINT_DIRECT_ADDRESSES, TRANSPORT_IROH
 from ._constants import WOULD_BLOCK as _WOULD_BLOCK
 from ._constants_gen import BINDING_IROH_READ_CHUNK_BYTES, BINDING_READINESS_DRAIN_CAP
@@ -127,14 +128,16 @@ class _IrohLoop:
             self._wake_closed(w)
 
     def wait_readable(self, conn: IrohConnection) -> asyncio.Future:
-        """A future resolving ``True`` when this connection is readable, ``False``
-        if it closed."""
+        """Resolve True to probe the sidecar again, False to stop reading."""
         fut = asyncio.get_running_loop().create_future()
         w = self._conns.get(conn.key())
         if self._failure is not None:
             fut.set_exception(self._failure)
-        elif w is None or w.closed:
+        elif w is None:
             fut.set_result(False)
+        elif w.closed:
+            # The sidecar still reported WOULD_BLOCK after a terminal event.
+            fut.set_exception(GlowcapError(_ERR_IO, "iroh connection lost while reading"))
         elif w.readable_pending:
             w.readable_pending = False
             fut.set_result(True)
@@ -270,7 +273,9 @@ class _IrohLoop:
                 fut = w.readable
                 w.readable = None
                 if not fut.done():
-                    fut.set_result(not w.closed)
+                    # The sidecar returns buffered bytes before EOF or a read fault.
+                    # Only local teardown can end a parked read without a probe.
+                    fut.set_result(True)
             else:
                 w.readable_pending = True
         if events & (_IROH_EV_WRITABLE | _IROH_EV_CLOSED):
@@ -324,6 +329,11 @@ class _IrohTransport:
             if n != _WOULD_BLOCK:
                 return ctypes.string_at(self._read_buf, n)
             if not await self._loop.wait_readable(self._conn):
+                return None
+            # Local teardown can run between a wake and this task resuming.
+            if self._loop.failure is not None:
+                raise self._loop.failure
+            if self._closed or self._loop._closed:
                 return None
 
     async def write(self, data: bytes) -> None:

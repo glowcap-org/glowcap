@@ -4,40 +4,70 @@ import {
 	INVALID_ARGUMENT,
 	IROH_CONFIG_REACHABILITY_OFF,
 	IROH_CONFIG_SIZE,
+	IROH_EV_CLOSED,
+	IROH_EV_READABLE,
+	IROH_READY_EVENT_SIZE,
 	WOULD_BLOCK,
 } from "@glowcap/runtime/ffi";
 import { irohS } from "../ffi.ts";
 import { IrohNetlayer } from "../mod.ts";
 import { DriverLoop } from "@glowcap/runtime/transport";
-import { secondaryFailures } from "@glowcap/runtime";
+import { IO } from "@glowcap/abi";
+import { GlowcapError, secondaryFailures } from "@glowcap/runtime";
 import { _ensureIrohProvider } from "../impl.ts";
-import { IrohChannel, type IrohLoop } from "../channel.ts";
+import { IrohChannel, IrohLoop } from "../channel.ts";
 import type { IrohConnection } from "../ffi_archive.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
 
 Deno.test("one iroh readiness signal can supply multiple bounded reads", async () => {
 	const reads = [WOULD_BLOCK, 1, 2, CLOSED];
-	let waits = 0;
-	const channel = new IrohChannel({
+	const netlayer = await IrohNetlayer.open({ reachability: Reachability.Direct }, new Uint8Array(32));
+	const loop = new IrohLoop(netlayer);
+	const connection = (id: bigint, reads: number[]) => ({
+		key: () => id,
+		release() {},
 		tryReadInto(buf: Uint8Array) {
 			const value = reads.shift() ?? CLOSED;
 			if (value < 0) return value;
 			buf[0] = value;
 			return 1;
 		},
-	} as IrohConnection, {
-		waitReadable(_conn: IrohConnection) {
-			waits++;
-			return Promise.resolve(true);
-		},
-	} as IrohLoop);
-	const first = await channel.read();
-	const second = await channel.read();
-	assertEquals(first?.length, 1);
-	assertEquals(first?.[0], 1);
-	assertEquals(second?.[0], 2);
-	assertEquals(await channel.read(), null);
-	assertEquals(waits, 1);
+	} as IrohConnection);
+	const conn = connection(7n, reads);
+	const lost = connection(8n, [WOULD_BLOCK, WOULD_BLOCK]);
+	const closing = connection(9n, [WOULD_BLOCK, 1]);
+	try {
+		for (const c of [conn, lost, closing]) loop.register(c);
+		const channel = new IrohChannel(conn, loop);
+		const local = new IrohChannel(closing, loop);
+		const interrupted = local.read();
+		const fault = new IrohChannel(lost, loop).read().catch((error: unknown) => error);
+		const pending = channel.read();
+		netlayer.drainReady = (buf) => {
+			const view = new DataView(buf.buffer);
+			view.setBigUint64(0, conn.key(), true);
+			view.setUint32(8, IROH_EV_READABLE | IROH_EV_CLOSED, true);
+			view.setBigUint64(IROH_READY_EVENT_SIZE, lost.key(), true);
+			view.setUint32(IROH_READY_EVENT_SIZE + 8, IROH_EV_CLOSED, true);
+			view.setBigUint64(2 * IROH_READY_EVENT_SIZE, closing.key(), true);
+			view.setUint32(2 * IROH_READY_EVENT_SIZE + 8, IROH_EV_READABLE, true);
+			return 3;
+		};
+		loop.start();
+		await local.close();
+		assertEquals(await interrupted, null);
+		const error = await fault;
+		assert(error instanceof GlowcapError && error.code === IO);
+		const first = await pending;
+		const second = await channel.read();
+		assertEquals(first?.length, 1);
+		assertEquals(first?.[0], 1);
+		assertEquals(second?.[0], 2);
+		assertEquals(await channel.read(), null);
+	} finally {
+		loop.close();
+		await netlayer.release();
+	}
 });
 
 Deno.test("iroh provider refusal retains a failed release without replacing its reason", async () => {
