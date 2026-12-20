@@ -84,6 +84,7 @@ pub fn queueLocal(
 /// reserved its room there and in the running turn.
 fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
+    if (!row.hasOperations()) row.listQueue(self, id);
     const queued = row.operations.addOneAssumeCapacity();
     queued.* = operation;
     if (queued.owner()) |peer|
@@ -166,6 +167,7 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSes
     if (!row.state.isPending()) return error.PromiseNotPending;
     if (row.operations.items.len - row.operation_head >= queue_cap)
         return error.QueueCapExceeded;
+    if (!row.hasOperations()) try self.queued_promises.ensureUnusedCapacity(self.allocator, 1);
     try row.operations.ensureUnusedCapacity(self.allocator, 1);
     try staging.reserve(self);
 }
@@ -219,6 +221,8 @@ pub fn reserveMove(self: *Host, from: *const Row, to: *Row) error{OutOfMemory}!v
 pub fn moveQueuedReserved(self: *Host, from: *Row, to: *Row, onward: capability.PromiseId) void {
     const pending = from.operations.items[from.operation_head..];
     if (pending.len == 0) return;
+    from.unlistQueue(self);
+    if (!to.hasOperations()) to.listQueue(self, onward);
     for (pending) |*operation| {
         if (operation.resultVow()) |vow_id| reown(self, vow_id, onward);
     }
@@ -249,7 +253,7 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
 
     row = self.capability_promises.getPtr(id) orelse unreachable;
     index = operationForVow(row, vow_id);
-    var owned = row.operations.orderedRemove(index);
+    var owned = row.removeOperation(self, index);
     std.debug.assert(owned.stage == .queued and owned.resultVow() == vow_id);
     owned.deinit();
 }
@@ -258,7 +262,7 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
     const id: capability.PromiseId = @fromBackingInt(@intCast(owner));
     const row = self.capability_promises.getPtr(id) orelse return;
     const index = operationForVow(row, vow_id);
-    var owned = row.operations.orderedRemove(index);
+    var owned = row.removeOperation(self, index);
     std.debug.assert(owned.stage == .queued and owned.resultVow() == vow_id);
     releaseRetainedCapabilitiesTerminal(self, &owned, owned.source.peer());
     owned.deinit();
@@ -328,7 +332,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
     }
     while (true) {
         const current = self.capability_promises.getPtr(id) orelse return null;
-        if (current.operation_head >= current.operations.items.len) return null;
+        if (!current.hasOperations()) return null;
         const pending = &current.operations.items[current.operation_head];
         // The pump runs between turns, never inside one (`staging.zig`).
         std.debug.assert(pending.standing == .kept);
@@ -337,7 +341,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
             // The operation cannot reach what the promise settled to, as a
             // send to the capability itself could not. Its vow hears why.
             var owned = current.operations.items[current.operation_head];
-            current.operation_head += 1;
+            current.advanceOperation(self);
             retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(err)), null);
             continue;
         }) {
@@ -348,7 +352,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         try releaseRetainedForSettle(self, pending);
         finishTell(self, pending);
         pending.deinit();
-        current.operation_head += 1;
+        current.advanceOperation(self);
     }
 }
 
@@ -389,7 +393,7 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
                 var prepared = try self.prepareCapability(routed.session, resolved);
                 defer prepared.deinit();
                 pending.deinit();
-                current.operation_head += 1;
+                current.advanceOperation(self);
                 const reference = prepared.commit();
                 self.fireVow(vow_id, .{ .fulfilled = .{ .reference = reference } });
                 return .settled_in_place;

@@ -33,7 +33,9 @@ The base is extracted once under `zig-out/scratch/ab/<rev>` and reused.
 
 `zig build callgrind-check` runs in CI alongside Memcheck. One client
 holds a promise while another has one pending answer, then 4,096. Each
-time the first client passes its promise back 256 times and disconnects.
+time the first client passes its promise back 256 times, queues a delivery
+on one of the other client’s answers and disconnects. The delivery must
+be withdrawn and all the other client’s answers must remain pending.
 Callgrind counts the instructions for the calls and for closing the session
 separately. Neither may cost more than twice as much in the larger case.
 

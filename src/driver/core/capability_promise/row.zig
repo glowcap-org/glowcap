@@ -28,6 +28,42 @@ pub const Row = struct {
     projections: std.ArrayList(Projection) = .empty,
     operations: std.ArrayList(PendingOperation) = .empty,
     operation_head: usize = 0,
+    /// Valid exactly while the queue has live entries. The Host's promise
+    /// map uses u32 counts, so its dense subset fits the same index.
+    queue_index: u32 = undefined,
+
+    pub fn hasOperations(self: *const Row) bool {
+        return self.operation_head < self.operations.items.len;
+    }
+
+    /// The caller reserved a slot before admitting work. Moving work
+    /// from another promise reuses the slot its old queue just released.
+    pub fn listQueue(self: *Row, host: *Host, id: capability.PromiseId) void {
+        std.debug.assert(!self.hasOperations());
+        self.queue_index = @intCast(host.queued_promises.items.len);
+        host.queued_promises.appendAssumeCapacity(id);
+    }
+
+    pub fn unlistQueue(self: *Row, host: *Host) void {
+        const ids = &host.queued_promises;
+        const index = self.queue_index;
+        const removed = ids.swapRemove(index);
+        std.debug.assert(host.capability_promises.getPtr(removed) == self);
+        if (index < ids.items.len)
+            host.capability_promises.getPtr(ids.items[index]).?.queue_index = index;
+        self.queue_index = undefined;
+    }
+
+    pub fn advanceOperation(self: *Row, host: *Host) void {
+        self.operation_head += 1;
+        if (!self.hasOperations()) self.unlistQueue(host);
+    }
+
+    pub fn removeOperation(self: *Row, host: *Host, index: usize) PendingOperation {
+        const result = self.operations.orderedRemove(index);
+        if (!self.hasOperations()) self.unlistQueue(host);
+        return result;
+    }
 
     /// What the promise stands for, and which session's close ends it.
     pub const Origin = union(enum) {
