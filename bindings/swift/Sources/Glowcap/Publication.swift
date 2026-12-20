@@ -1,5 +1,4 @@
 import CGlowcap
-import Foundation
 
 public enum Reply: Sendable, Equatable {
     case integer(Int64)
@@ -13,7 +12,7 @@ public enum Reply: Sendable, Equatable {
             self = .integer(value.integer)
         case GLOWCAP_ARG_STRING:
             let bytes = UnsafeBufferPointer(start: value.bytes, count: value.bytes_len)
-            guard let string = String(bytes: bytes, encoding: .utf8) else {
+            guard let string = String(validating: bytes, as: UTF8.self) else {
                 throw CallError.unsupportedReply
             }
             self = .string(string)
