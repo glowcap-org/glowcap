@@ -89,6 +89,13 @@ pub fn Table(comptime V: type) type {
             self.inner.deinit(allocator);
         }
 
+        /// Drop every borrowed name before its owner releases the bytes.
+        /// Clearing the whole table leaves no tombstones to reclaim.
+        pub fn clearRetainingCapacity(self: *Self) void {
+            self.inner.clearRetainingCapacity();
+            self.removed = 0;
+        }
+
         pub fn count(self: *const Self) usize {
             return self.inner.count();
         }

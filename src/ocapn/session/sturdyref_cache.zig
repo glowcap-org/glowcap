@@ -67,7 +67,7 @@ pub fn cacheSturdyrefEnlivenment(
     far: model.FarRef,
 ) !void {
     if (self.limits.max_sturdyref_cache_entries == 0) return;
-    if (findSturdyrefCacheIndex(self, swissnum) != null) return overwrite(self, swissnum, far);
+    if (overwriteCached(self, swissnum, far)) return;
     try reserveCacheRow(self);
     const owned = try self.allocator.dupe(u8, swissnum);
     appendReservedSturdyrefCacheRow(self, owned, far);
@@ -90,8 +90,7 @@ pub fn settlePendingEnlivenIntoCache(self: *Session, swissnum: []const u8, far: 
         self.allocator.free(owned);
         return;
     }
-    if (findSturdyrefCacheIndex(self, owned) != null) {
-        overwrite(self, owned, far);
+    if (overwriteCached(self, owned, far)) {
         self.allocator.free(owned);
         return;
     }
@@ -168,23 +167,24 @@ fn nameImport(self: *Session, far: model.FarRef) u24 {
 /// generation issued after it. The list and index keep their capacity, so
 /// reservations promised to pending enlivens still hold.
 fn restartGenerations(self: *Session) void {
-    for (self.sturdyref_cache.items) |entry| {
-        std.debug.assert(self.sturdyref_cache_index.remove(self.bearer_secret, entry.swissnum));
-        self.allocator.free(entry.swissnum);
-    }
+    self.sturdyref_cache_index.clearRetainingCapacity();
+    for (self.sturdyref_cache.items) |entry| self.allocator.free(entry.swissnum);
     self.sturdyref_cache.clearRetainingCapacity();
     self.imports.clearSturdyrefGenerations();
     self.sturdyref_generation = 0;
 }
 
-/// Point the cached `swissnum` at `far` in place. Naming the import can
-/// restart the generations and empty the cache, and then nothing is written:
-/// the next enliven misses and refetches.
-fn overwrite(self: *Session, swissnum: []const u8, far: model.FarRef) void {
+/// A hit consumes the update even if naming the import resets the cache.
+/// The reset frees the key, which the caller may have borrowed from this
+/// row. Keep only its index across nameImport, which never reorders rows.
+fn overwriteCached(self: *Session, swissnum: []const u8, far: model.FarRef) bool {
+    const index = findSturdyrefCacheIndex(self, swissnum) orelse return false;
     const generation = nameImport(self, far);
-    const entry = findSturdyrefCache(self, swissnum) orelse return;
+    if (self.sturdyref_cache.items.len == 0) return true;
+    const entry = &self.sturdyref_cache.items[index];
     entry.far = far;
     entry.generation = generation;
+    return true;
 }
 
 /// Reserve one new row without consuming capacity promised to pending replies.
@@ -218,11 +218,6 @@ fn appendReservedSturdyrefCacheRow(self: *Session, owned: []u8, far: model.FarRe
         .generation = generation,
     });
     self.sturdyref_cache_index.putAssumeCapacity(self.bearer_secret, owned, index);
-}
-
-fn findSturdyrefCache(self: *Session, swissnum: []const u8) ?*SturdyrefCacheEntry {
-    const i = findSturdyrefCacheIndex(self, swissnum) orelse return null;
-    return &self.sturdyref_cache.items[i];
 }
 
 /// O(1) swissnum to row index via the side map kept in sync with the FIFO list.
