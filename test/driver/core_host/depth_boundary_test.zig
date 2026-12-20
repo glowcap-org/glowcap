@@ -136,6 +136,29 @@ test "a send to an unsettled promise refuses at the call for every shape and que
     };
 }
 
+/// Settle through the Host so the promise has the same ownership and
+/// lifetime as data returned by an application actor.
+fn settledData(host: *core.Host, arena: std.mem.Allocator, data: core.Value) !core.Capability {
+    const Echo = struct {
+        value: core.Value,
+
+        pub fn handle(self: *@This(), turn: *core.HostTurn, _: ?[]const u8, args: core.Args) !core.Value {
+            defer turn.releaseArguments(args);
+            return self.value;
+        }
+    };
+    const target = try @import("pending_fixture.zig").spawn(host, Echo, .{ .value = data });
+    defer host.releaseCapabilityTerminal(target, null);
+    const vow = try host.sendApplicationValues(target, "read", &.{}, arena);
+    defer host.vowRelease(vow) catch unreachable;
+    const promise = try host.vowCapability(vow);
+    errdefer host.releaseCapabilityTerminal(promise, null);
+    while (try host.nextAction()) |_| {}
+    const id = host.capabilities.resolve(promise).?.deferred;
+    try std.testing.expectEqual(.fulfilled_data, std.meta.activeTag(host.capability_promises.get(id).?.state));
+    return promise;
+}
+
 test "a settled promise stands for its data at the depth the promise sits" {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
@@ -145,11 +168,8 @@ test "a settled promise stands for its data at the depth the promise sits" {
         var partner = test_host.init(allocator, @as([32]u8, @splat(0x86 + 1)), .{ .thread_policy = .unchecked });
         defer partner.deinit();
         const session = try openHost(&host, &partner);
-        var give: model.Handoff = .{ .give = inlineGive(0x44) };
-        const promise = (try host.liftValue(session, arena.allocator(), .{ .handoff = &give }, .partner)).capability;
+        const promise = try settledData(&host, arena.allocator(), .{ .void = {} });
         defer host.releaseCapability(promise, 1) catch unreachable;
-        const row = host.capability_promises.getPtr(host.capabilities.resolve(promise).?.deferred).?;
-        row.state = .{ .fulfilled_data = .{ .arena = std.heap.ArenaAllocator.init(allocator), .value = .{ .void = {} } } };
         const values = try shapes.valueArgs(arena.allocator(), depth, .leaf);
         // The leaf is the promise: its data lowers where the promise sat.
         const mutable: []core.Value = @constCast(values);
@@ -171,12 +191,6 @@ test "a send that holds a settled promise refuses at the call when the promise's
         var partner = test_host.init(allocator, @as([32]u8, @splat(0x89)), .{ .thread_policy = .unchecked });
         defer partner.deinit();
         const session = try openHost(&host, &partner);
-        var give_open: model.Handoff = .{ .give = inlineGive(0x44) };
-        const open = (try host.liftValue(session, arena.allocator(), .{ .handoff = &give_open }, .partner)).capability;
-        defer host.releaseCapability(open, 1) catch unreachable;
-        var give_settled: model.Handoff = .{ .give = inlineGive(0x45) };
-        const settled = (try host.liftValue(session, arena.allocator(), .{ .handoff = &give_settled }, .partner)).capability;
-        defer host.releaseCapability(settled, 1) catch unreachable;
         const inner = [_]core.Value{.{ .void = {} }};
         const entries = [_]core.Value.StructEntry{.{ .key = "k", .value = .{ .void = {} } }};
         const words = [_]i64{1};
@@ -186,8 +200,11 @@ test "a send that holds a settled promise refuses at the call when the promise's
             .strukt => .{ .@"struct" = &entries },
             .run => .{ .integers = &words },
         };
-        const row = host.capability_promises.getPtr(host.capabilities.resolve(settled).?.deferred).?;
-        row.state = .{ .fulfilled_data = .{ .arena = std.heap.ArenaAllocator.init(allocator), .value = data } };
+        const settled = try settledData(&host, arena.allocator(), data);
+        defer host.releaseCapability(settled, 1) catch unreachable;
+        var give_open: model.Handoff = .{ .give = inlineGive(0x44) };
+        const open = (try host.liftValue(session, arena.allocator(), .{ .handoff = &give_open }, .partner)).capability;
+        defer host.releaseCapability(open, 1) catch unreachable;
         const values = try shapes.valueArgs(arena.allocator(), depth, .leaf);
         const mutable: []core.Value = @constCast(values);
         var cursor: *core.Value = &mutable[0];
