@@ -167,17 +167,10 @@ export function rowRefused(
 export function wayOn(offers: CardOffers): boolean {
 	return offers.inputs || offers.checkAgain || offers.tryNow || offers.reapply || offers.discard || offers.remove;
 }
-/** When the card's listing of the accesses made from `control` asks for its
- * first page by itself: a key, the handle that reached the access, while the
- * card offers the listing and no page has landed, or null while it does not.
- * The listing is offered only while the access is reached, and each reach
- * holds a new handle, so the listing asks once per reach and never while the
- * access is unreached. A page refused for a lost connection holds the access
- * unreached, and the next reach asks again. Any other refusal or a fault
- * leaves the key where it was, and the listing offers to ask again
- * (`listingAgain`). */
-export function listingAsk(control: HeldControl, offers: CardOffers, listed: boolean): RoomsManagedControl | null {
-	return offers.inspect && !listed ? handleOf(control) : null;
+/** A new handle starts a fresh inventory. A cursor belongs to the handle
+ * that returned it, even if the next connection reaches the same grant. */
+export function listingAsk(control: HeldControl, offers: CardOffers): RoomsManagedControl | null {
+	return offers.inspect ? handleOf(control) : null;
 }
 /** How one ask for a page of the listing ended: the page, its refusal, or a
  * fault, which `ManagedAccess.answer` reported. */

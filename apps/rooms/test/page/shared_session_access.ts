@@ -1,6 +1,6 @@
 // The production editor issues use separately from management, and lifecycle
 // changes reach a view already holding the exact issued endpoint.
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { Buffer } from "node:buffer";
 import { managedAccessText as text } from "../../lib/text/managed_access.ts";
 import { openSessionSettings, sessionAccessNext } from "../../lib/text/page.ts";
@@ -9,6 +9,32 @@ import { fail } from "../support/fail.ts";
 import { openLineMenu, say, waitForPostedLine } from "./harness.ts";
 import { png } from "./png.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
+
+// Watch the actual exit, including the interval after dialog.close() while
+// the card is fading. A hidden card can still be connected during that time.
+async function closeCard(content: Locator, close: () => Promise<void>) {
+	const stayed = await content.evaluateHandle((node) => {
+		const dialog = node.closest("dialog")!;
+		const result = new Promise<boolean>((resolve) => {
+			function frame() {
+				if (!dialog.isConnected) return resolve(true);
+				if (!node.isConnected) return resolve(false);
+				requestAnimationFrame(frame);
+			}
+			frame();
+		});
+		return { result };
+	});
+	try {
+		await close();
+		await content.waitFor({ state: "detached" });
+		if (!await stayed.evaluate((watch) => watch.result)) {
+			fail("the access card replaced its contents while closing");
+		}
+	} finally {
+		await stayed.dispose();
+	}
+}
 
 export async function proveManagedAccessEditor(browser: Browser, owner: Page, httpPort: number, control: string) {
 	await owner.click("#settingsBtn");
@@ -46,14 +72,16 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 	);
 	const link = (await linkField.locator(".copy-field-text").textContent())?.trim() ?? "";
 	if (!link.startsWith("ocapn://") || link === control) fail("editor did not publish separate workspace use");
-	await issuing.getByRole("button", { name: text.done, exact: true }).click();
-	await issuing.waitFor({ state: "hidden" });
+	await closeCard(linkField, () => issuing.getByRole("button", { name: text.done, exact: true }).click());
 	await held.getByRole("button", { name: text.issueAsk, exact: true }).waitFor().catch(() =>
 		fail("a finished issuance left its control asking to resume it")
 	);
 	await access.locator("li.entry").filter({ hasText: "Page observer" }).waitFor({ timeout: 10_000 }).catch(
 		async () => fail(`the issued access is not listed under its label: ${await access.innerText()}`),
 	);
+	await held.getByRole("button", { name: text.manage, exact: true }).click();
+	const inventory = owner.getByRole("group", { name: text.descendantsTitle, exact: true });
+	await closeCard(inventory.getByText("Page observer", { exact: true }), () => owner.keyboard.press("Escape"));
 	const context = await browser.newContext();
 	const observer = await context.newPage();
 	try {
