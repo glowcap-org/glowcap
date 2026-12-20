@@ -61,6 +61,40 @@ pub const Row = struct {
         return result;
     }
 
+    /// A session tell with no retained capabilities owns only its arena.
+    /// Compact surviving deliveries once, stopping before any operation
+    /// whose retirement could reenter the Host and change this FIFO.
+    pub fn withdrawTells(self: *Row, host: *Host, id: capability.PromiseId, source: *host_mod.HostSession, start: usize) bool {
+        const live = self.operations.unpoppedMut();
+        var read = start;
+        var write = start;
+        while (read < live.len) : (read += 1) {
+            const op = &live[read];
+            if (op.owner() != source.peer_handle) {
+                // A departing prefix needs only a head advance. Sliding the
+                // tail here could make alternating tells and calls quadratic.
+                if (write == 0) break;
+                live[write] = op.*;
+                write += 1;
+            } else if (op.action == .tell and op.action.tell.retained_capabilities.len == 0) {
+                op.deinit();
+            } else break;
+        }
+        const removed = read - write;
+        if (removed == 0) return false;
+        if (write == 0) {
+            self.operations.head += removed;
+            if (!self.hasOperations()) self.operations.trimDrained(host.allocator, sparse_index.steady_index_bytes);
+        } else {
+            @memmove(live[write .. live.len - removed], live[read..]);
+            const list = &self.operations.list;
+            list.shrinkRetainingCapacity(list.items.len - removed);
+        }
+        host.promise_queues.removeMany(host.allocator, source.peer_handle, id, removed);
+        for (0..removed) |_| host.finishSessionOperation(source);
+        return true;
+    }
+
     /// What the promise stands for, and which session's close ends it.
     pub const Origin = union(enum) {
         /// The session whose signed give created this promise. Its session

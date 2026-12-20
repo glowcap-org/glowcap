@@ -340,13 +340,21 @@ test "core host pending target: closing a caller's session fails its call and le
     const burst = f.host.capability_promises.get(id).?.operations.list;
     try std.testing.expect(burst.capacity * @sizeOf(@TypeOf(burst.items[0])) > glowcap.actors.steady_list_bytes);
 
-    // The promise belongs to the fixture's pair. One call waits under the
-    // bystander's session, one under the promise's own.
+    // A retained capability and a result vow both interrupt compaction.
+    // Their releases must see a consistent queue, and the other caller's
+    // deliveries must still run in order.
+    const arena = f.arena.allocator();
+    try f.host.tellValues(f.pair.a, promise, "first", &.{}, arena);
+    try f.host.tellValues(far.a, promise, "withdraw", &.{}, arena);
+    try f.host.tellValues(far.a, promise, "release argument", &.{.{ .capability = f.target }}, arena);
+    try f.host.tellValues(far.a, promise, "withdraw again", &.{}, arena);
+    try f.host.tellValues(f.pair.a, promise, "second", &.{}, arena);
     const from_far = try f.host.callCapability(a, far.a, promise, "from far", &.{}, 512);
     defer from_far.deinit();
     const from_home = try f.host.callCapability(a, f.pair.a, promise, "from home", &.{}, 512);
     defer from_home.deinit();
 
+    try f.host.tellValues(far.a, promise, "last withdrawn", &.{}, arena);
     try f.host.releaseSession(far.a);
     try f.host.vat.drive();
     try std.testing.expect(from_far.result() == .failed);
@@ -357,7 +365,7 @@ test "core host pending target: closing a caller's session fails its call and le
     try f.expectLog(&.{});
     try f.settle(resolver, f.target);
     try expectTargetReply(from_home);
-    try f.expectLog(&.{"from home"});
+    try f.expectLog(&.{ "first", "second", "from home" });
 }
 
 test "core host pending target: a forward from another session's turn waits and answers that session" {

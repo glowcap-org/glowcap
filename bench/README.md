@@ -41,8 +41,14 @@ separately. Neither may cost more than twice as much in the larger case.
 
 Before disconnect, the second client queues a delivery on every answer.
 The check catches a scan of unrelated queues and verifies that every
-delivery from the second client survives. Closing can still cost more
-when callers share a long queue.
+delivery from the second client survives.
+
+A second case puts 512 fire-and-forget deliveries from each client on
+the same promise. First the departing client queues all its deliveries
+before the other client. Then they take turns. Closing the session must
+stay within twice the grouped instruction count and leave all 512 of
+the other client's deliveries pending. Calls and messages that retain
+capabilities can run callbacks during cleanup and cost more.
 Use `zig build profile-promise-projection` to see where the work went.
 
 ## Profiles

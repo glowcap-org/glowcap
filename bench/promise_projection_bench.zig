@@ -8,7 +8,8 @@
 //! breaks its own promise and withdraws a delivery on the other client's
 //! answer. Every other answer has a delivery of its own.
 //! `zig build profile-promise-projection` attributes each phase
-//! under callgrind. `--smoke` runs small counts.
+//! under callgrind. Two further closes compare grouped and alternating
+//! deliveries on a single promise. `--smoke` runs small counts.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const profile = @import("support/profile.zig");
@@ -181,12 +182,38 @@ fn options() Host.Options {
     return .{ .thread_policy = .unchecked, .verify_partner = false };
 }
 
-const Row = struct { others: usize, pass_back_ns: f64, close_ns: f64 };
+const Order = enum { grouped, alternating };
 
-/// Stand up the measured Host with `others` lifted promises from one client
-/// and one projected promise toward the other, then pass the projection back
-/// `passes` times and close its session.
-fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Row {
+/// Same callers, same number of deliveries. Only the order changes.
+fn sharedClose(io: std.Io, host: *Host, staying: *HostSession, leaving: *HostSession, order: Order, pairs: usize) !void {
+    const target = Reader.held[0];
+    const id = host.capabilities.resolve(target).?.deferred;
+    var arena = std.heap.ArenaAllocator.init(host.allocator);
+    defer arena.deinit();
+    for (0..2 * pairs) |i| {
+        const withdraw = switch (order) {
+            .grouped => i < pairs,
+            .alternating => i % 2 == 0,
+        };
+        try host.tellValues(if (withdraw) leaving else staying, target, "waiting", &.{}, arena.allocator());
+    }
+
+    profile.begin();
+    const start = nowNs(io);
+    try host.releaseSession(leaving);
+    const elapsed = nowNs(io) - start;
+    profile.end(@tagName(order));
+
+    const row = host.capability_promises.getPtr(id) orelse return error.OtherRowsMissing;
+    const deliveries = row.operations.unpopped();
+    if (row.state != .pending or deliveries.len != pairs) return error.UnrelatedDeliveryChanged;
+    for (deliveries) |*op| if (op.owner() != staying.peer_handle) return error.DeliveryStillQueued;
+    std.debug.print("shared_promise order={s} pairs={d} close_ns={d}\n", .{ @tagName(order), pairs, elapsed });
+}
+
+const Scenario = union(enum) { projection: usize, shared: Order };
+
+fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) !void {
     var host = try Host.init(gpa, @splat(0x51), @splat(0x52), options());
     defer host.deinit();
     defer Reader.releaseAll(&host);
@@ -198,6 +225,10 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
     defer holder.host.deinit();
 
     // The other rows: each a pending answer of the crowd's that the reader lifted.
+    const others = switch (scenario) {
+        .projection => |count| count,
+        .shared => 1,
+    };
     const first_other = crowd.next_answer;
     for (0..others) |_| _ = try crowd.ask();
     try crowd.shuttle(&host);
@@ -205,6 +236,10 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
     try crowd.shuttle(&host);
     if (host.capability_promises.count() != others) return error.OtherRowsMissing;
 
+    if (scenario == .shared)
+        return sharedClose(io, &host, crowd.served, holder.served, scenario.shared, if (smoke) 8 else 512);
+
+    const passes: usize = if (smoke) 8 else 256;
     // The owner: a lifted answer of the holder's, projected back to it.
     const owner_answer = try holder.ask();
     try holder.shuttle(&host);
@@ -281,11 +316,9 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
         if (deliveries.len != 1 or deliveries[0].owner() != crowd.served.peer_handle) return error.UnrelatedDeliveryChanged;
     }
 
-    return .{
-        .others = others,
-        .pass_back_ns = @as(f64, @floatFromInt(pass_back_elapsed)) / @as(f64, @floatFromInt(passes)),
-        .close_ns = @floatFromInt(close_elapsed),
-    };
+    const pass_ns = @as(f64, @floatFromInt(pass_back_elapsed)) / @as(f64, @floatFromInt(passes));
+    const close_ns: f64 = @floatFromInt(close_elapsed);
+    std.debug.print("promise_projection others={d} passes={d} pass_back_ns={d:.1} close_ns={d:.1}\n", .{ others, passes, pass_ns, close_ns });
 }
 
 /// The callgrind part name for one phase at one row count.
@@ -305,9 +338,6 @@ pub fn main(init: std.process.Init) !void {
         if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
     }
     const counts: []const usize = if (smoke) &.{ 1, 64 } else &.{ 1, 4_096 };
-    const passes: usize = if (smoke) 8 else 256;
-    for (counts) |others| {
-        const row = try measure(io, gpa, others, passes);
-        std.debug.print("promise_projection others={d} passes={d} pass_back_ns={d:.1} close_ns={d:.1}\n", .{ row.others, passes, row.pass_back_ns, row.close_ns });
-    }
+    for (counts) |others| try measure(io, gpa, .{ .projection = others }, smoke);
+    for (std.enums.values(Order)) |order| try measure(io, gpa, .{ .shared = order }, smoke);
 }
