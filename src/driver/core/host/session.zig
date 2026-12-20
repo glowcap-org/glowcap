@@ -97,10 +97,7 @@ pub const HostSession = struct {
         releases_held: bool = false,
         /// The next wake for this session's parked fetches.
         enliven: enum(u2) { idle, ready, pressured } = .idle,
-        /// A queued or dispatched promise operation may need retirement.
-        /// Conservative until release, so cancellation needs no bookkeeping.
-        may_own_promise_operations: bool = false,
-        reserved: u3 = 0,
+        reserved: u4 = 0,
     } = .{},
 
     /// Application lifecycle above the peer's negotiating/open/closed protocol

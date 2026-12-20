@@ -69,6 +69,7 @@ pub fn queueLocal(
     values: []const value_mod.Value,
 ) !void {
     try prepareOperationSlot(self, id, null);
+    errdefer self.promise_queues.remove(self.allocator, null, id);
     const message = try ownMessage(self, verb, values);
     append(self, id, .{
         .source = .{ .local = source },
@@ -84,10 +85,7 @@ pub fn queueLocal(
 /// reserved its room there and in the running turn.
 fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
-    if (!row.hasOperations()) row.listQueue(self, id);
     var queued = operation;
-    if (queued.owner()) |peer|
-        self.sessions.get(peer).?.flow.may_own_promise_operations = true;
     if (self.vat.turn_depth != 0) {
         const turn = self.turn_queue.?;
         turn.promises.appendAssumeCapacity(id);
@@ -128,6 +126,7 @@ fn queueMessage(
     observer: ?host_delivery.Observation,
 ) !?u64 {
     try prepareOperationSlot(self, id, source);
+    errdefer self.promise_queues.remove(self.allocator, source.peer_handle, id);
     var message = try ownMessage(self, verb, values);
     errdefer {
         promise_values.rollbackRetains(self, message.retained_capabilities);
@@ -151,6 +150,7 @@ fn queueMessage(
 
 pub fn queueListen(self: *Host, id: capability.PromiseId, source: *HostSession) !u64 {
     try prepareOperationSlot(self, id, source);
+    errdefer self.promise_queues.remove(self.allocator, source.peer_handle, id);
     const vow_id = try self.mintDeferredVow(source, queuedCancel(id));
     append(self, id, .{
         .source = .{ .session = .{ .peer = source.peer_handle, .vow = vow_id } },
@@ -171,9 +171,9 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSes
     if (!row.state.isPending()) return error.PromiseNotPending;
     if (row.operations.liveLen() >= queue_cap)
         return error.QueueCapExceeded;
-    if (!row.hasOperations()) try self.queued_promises.ensureUnusedCapacity(self.allocator, 1);
     try row.operations.reserve(self.allocator, 1);
     try staging.reserve(self);
+    try self.promise_queues.add(self.allocator, if (source) |s| s.peer_handle else null, id);
 }
 
 // The explicit set breaks an inferred-error dependency loop through the
@@ -208,7 +208,7 @@ fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseI
     const from = self.capability_promises.getPtr(id) orelse return;
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
     try reserveMove(self, from, to);
-    moveQueuedReserved(self, from, to, onward);
+    moveQueuedReserved(self, id, from, to, onward);
 }
 
 /// An empty destination takes the whole FIFO, including its head.
@@ -216,13 +216,14 @@ pub fn reserveMove(self: *Host, from: *const Row, to: *Row) error{OutOfMemory}!v
     if (to.hasOperations()) try to.operations.reserve(self.allocator, from.operations.liveLen());
 }
 
-pub fn moveQueuedReserved(self: *Host, from: *Row, to: *Row, onward: capability.PromiseId) void {
+pub fn moveQueuedReserved(self: *Host, id: capability.PromiseId, from: *Row, to: *Row, onward: capability.PromiseId) void {
     const pending = from.operations.unpopped();
     if (pending.len == 0) return;
     for (pending) |*operation| {
+        self.promise_queues.move(operation.owner(), id, onward);
         if (operation.resultVow()) |vow_id| reown(self, vow_id, onward);
     }
-    from.transferQueue(self, to, onward);
+    from.transferQueue(self, to);
 }
 
 fn operationForVow(row: *const Row, vow_id: u64) usize {
@@ -242,7 +243,7 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
 
     row = self.capability_promises.getPtr(id) orelse unreachable;
     index = operationForVow(row, vow_id);
-    var owned = row.removeOperation(self, index);
+    var owned = row.removeOperation(self, id, index);
     std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
     owned.deinit();
 }
@@ -251,7 +252,7 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
     const id: capability.PromiseId = @fromBackingInt(@intCast(owner));
     const row = self.capability_promises.getPtr(id) orelse return;
     const index = operationForVow(row, vow_id);
-    var owned = row.removeOperation(self, index);
+    var owned = row.removeOperation(self, id, index);
     std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
     releaseRetainedCapabilitiesTerminal(self, &owned, owned.source.peer());
     owned.deinit();
@@ -325,11 +326,11 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         const pending = &current.operations.unpoppedMut()[0];
         // The pump runs between turns, never inside one (`staging.zig`).
         std.debug.assert(pending.stage != .provisional);
-        if (pending.stage == .queued) switch (dispatchQueued(self, current, pending, resolved) catch |err| {
+        if (pending.stage == .queued) switch (dispatchQueued(self, id, current, pending, resolved) catch |err| {
             if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a
             // send to the capability itself could not. Its vow hears why.
-            var owned = current.removeOperation(self, 0);
+            var owned = current.removeOperation(self, id, 0);
             retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(err)), null);
             continue;
         }) {
@@ -340,7 +341,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         try releaseRetainedForSettle(self, pending);
         finishTell(self, pending);
         pending.deinit();
-        current.advanceOperation(self);
+        current.advanceOperation(self, id);
     }
 }
 
@@ -349,7 +350,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
 /// consumed its own row entry, or still waits on a full local actor queue.
 const Dispatched = enum { dispatched, settled_in_place, local_queue_full };
 
-fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, resolved: capability.Ref) !Dispatched {
+fn dispatchQueued(self: *Host, id: capability.PromiseId, current: *Row, pending: *Row.PendingOperation, resolved: capability.Ref) !Dispatched {
     const source_peer = switch (pending.source) {
         .session => |session| session.peer,
         .local => |*parked| {
@@ -366,26 +367,32 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
     const source = self.sessions.get(source_peer) orelse return error.UnknownCapability;
     const routed = try self.routeCapability(source, resolved, .any_target);
     try self.checkOutboundAdmission(routed.session);
+    if (pending.action == .listen and (routed.target == .local or routed.target.far.kind == .object)) {
+        const vow_id = pending.resultVow().?;
+        // The resolution belongs to its home session, just as a
+        // deferred wire listen does after attachDeferredVow.
+        // Moving first keeps completion projection on that
+        // session and avoids manufacturing a foreign route only
+        // to consume it again inside this Host.
+        self.moveDeferredVow(vow_id, routed.session);
+        var prepared = try self.prepareCapability(routed.session, resolved);
+        defer prepared.deinit();
+        pending.deinit();
+        current.advanceOperation(self, id);
+        const reference = prepared.commit();
+        self.fireVow(vow_id, .{ .fulfilled = .{ .reference = reference } });
+        return .settled_in_place;
+    }
+    // Reserve before emitting anything. The carrier owns the operation
+    // if releasing its retained values stalls after dispatch.
+    const home = routed.session.peer_handle;
+    const transfer = source_peer != home and pending.action != .tell;
+    if (transfer) try self.promise_queues.add(self.allocator, home, id);
+    errdefer if (transfer) self.promise_queues.remove(self.allocator, home, id);
     switch (pending.action) {
         .send => |*message| try dispatchQueuedSend(self, routed, message, pending.resultVow().?),
         .tell => |*message| try host_delivery.tellRouted(self, routed, message.verb, message.values, message.arena.allocator()),
         .listen => {
-            if (routed.target == .local or routed.target.far.kind == .object) {
-                const vow_id = pending.resultVow().?;
-                // The resolution belongs to its home session, just as a
-                // deferred wire listen does after attachDeferredVow.
-                // Moving first keeps completion projection on that
-                // session and avoids manufacturing a foreign route only
-                // to consume it again inside this Host.
-                self.moveDeferredVow(vow_id, routed.session);
-                var prepared = try self.prepareCapability(routed.session, resolved);
-                defer prepared.deinit();
-                pending.deinit();
-                current.advanceOperation(self);
-                const reference = prepared.commit();
-                self.fireVow(vow_id, .{ .fulfilled = .{ .reference = reference } });
-                return .settled_in_place;
-            }
             const wire = switch (routed.target) {
                 .local => return error.InvalidReference,
                 .far => |far| model.Reference{ .far = far },
@@ -402,14 +409,14 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
             );
         },
     }
-    return dispatchedOn(self, pending, routed.session.peer_handle);
+    if (transfer) self.promise_queues.remove(self.allocator, source_peer, id);
+    return dispatchedOn(self, pending, home);
 }
 
 /// The delivery left the queue. The session that carries it, if one does,
 /// has output for the pump that dispatched it.
 fn dispatchedOn(self: *Host, pending: *Row.PendingOperation, home: ?engine.PeerHandle) Dispatched {
     if (home) |peer_handle| {
-        self.sessions.get(peer_handle).?.flow.may_own_promise_operations = true;
         self.node.exporterApplicationOwned(peer_handle);
         host_pump.markDirty(self, peer_handle);
     }
