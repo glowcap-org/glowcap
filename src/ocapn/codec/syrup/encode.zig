@@ -356,7 +356,7 @@ fn writeCanonicalSet(allocator: std.mem.Allocator, sink: anytype, items: anytype
         if (items.ownedSlice()) |owned| return writeCanonicalSet(allocator, sink, owned);
     }
     const sequence = view.sequenceOf(items);
-    try canonical_collection.write(allocator, sink, sequence, true, writeArgument);
+    try canonical_collection.writeSet(allocator, sink, sequence, writeArgument);
 }
 
 fn structKey(entry: anytype) []const u8 {
