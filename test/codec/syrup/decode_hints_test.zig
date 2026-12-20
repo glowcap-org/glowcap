@@ -249,6 +249,12 @@ test "an unknown hint value is walked as Syrup, so a non-Syrup byte or a noncano
     try std.testing.expectError(syrup.Error.UnsupportedArgument, syrup.decodeBody(stray_byte));
     const leading_zero = glowcap.foundation.FrameView{ .bytes = head ++ "[03+]" ++ tail, .shape = .byte };
     try std.testing.expectError(syrup.Error.MalformedFrame, syrup.decodeBody(leading_zero));
+    // A direct hint cannot use a wide integer. Reject the prefix before
+    // inspecting the unsupported marker. Inside a skipped list the same
+    // digits can be a valid arbitrary-precision argument.
+    const wide = repeatedByte(4096, '1');
+    try std.testing.expectError(syrup.Error.MalformedFrame, syrup.decodeBody(.{ .bytes = head ++ wide ++ "x" ++ tail, .shape = .byte }));
+    _ = try syrup.decodeBody(.{ .bytes = head ++ "[" ++ wide ++ "+]" ++ tail, .shape = .byte });
     const nested = glowcap.foundation.FrameView{ .bytes = head ++ "[3+[1\"a]]" ++ tail, .shape = .byte };
     const body = try syrup.decodeBody(nested);
     try std.testing.expect(body.start_session.acceptable_location.hints == .lazy);

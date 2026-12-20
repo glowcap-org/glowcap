@@ -90,7 +90,7 @@
 ;; ── Markdown: value table + Mermaid bar charts ────────────────────────────────
 (define (md-table suites results)
   (string-append
-   "| suite | backend | p50 ms | p99 ms | p999 ms | req/s | setup ms/conn | mem kB/conn |\n"
+   "| suite | backend | p50 ms | p99 ms | p999 ms | req/s | setup ms/conn | mem KiB/conn |\n"
    "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
    (string-join
     (for*/list ([s (in-list suites)] [b (in-list BACKENDS)])

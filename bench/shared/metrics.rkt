@@ -28,13 +28,13 @@
 (define (throughput-rps ops elapsed-ms)
   (if (<= elapsed-ms 0) 0.0 (/ ops (/ elapsed-ms 1000.0))))
 
-;; Parse a /proc/<pid>/status blob for a `kB` field (VmRSS / VmHWM), in kB, or #f.
+;; Parse a /proc/<pid>/status blob for a `kB` field (VmRSS / VmHWM), in KiB, or #f.
 (define (rss-kb-of-status status field)
   (define rx (regexp (format "(?m:^~a:[ \t]*([0-9]+) kB)" field)))
   (define m (regexp-match rx status))
   (if m (string->number (cadr m)) #f))
 
-;; Read VmRSS / VmHWM (kB) for a live pid, or #f if unreadable.
+;; Read VmRSS / VmHWM (KiB) for a live pid, or #f if unreadable.
 (define (rss-kb-of-pid pid field)
   (define path (format "/proc/~a/status" pid))
   (and (file-exists? path)

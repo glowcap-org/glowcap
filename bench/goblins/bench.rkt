@@ -7,7 +7,7 @@
 ;;
 ;; Flags: --suite=<echo|registry|mint|taskboard|all> (default all), --smoke (tiny
 ;; counts), --port=N (base port).
-(require racket/runtime-path)
+(require json racket/match racket/runtime-path)
 (require racket/string racket/list racket/port racket/file racket/format
          "metrics.rkt"
          "report.rkt")
@@ -171,7 +171,7 @@
 (define (sample-min-rss pid n dt)
   (let loop ([best #f] [k 0])
     (if (>= k n)
-        (or best 0)
+        best
         (let ([s (rss-kb-of-pid pid 'VmRSS)])
           (sleep dt)
           (loop (cond [(not s) best] [(not best) s] [else (min best s)]) (add1 k))))))
@@ -180,21 +180,18 @@
 ;; throwaway connections held through both samples, prints a "warmed" marker
 ;; (baseline sampled here, before the measured batch opens), then opens the
 ;; measured batch and prints its line (loaded sampled here, during the hold).
-;; Returns (values connections-line base-rss loaded-rss).
 (define (run-connections backend suite port pid conns)
-  (define base 0)
-  (define loaded 0)
-  (define line
-    (with-client backend suite port "connections" 0 conns
-      (lambda (out)
-        (for/fold ([result #f]) ([line (in-lines out)])
-          (cond
-            [(regexp-match? #px"\"event\":\"warmed\"" line)
-             (set! base (sample-min-rss pid 4 0.1)) result]
-            [(regexp-match? #px"\"metric\":\"connections\"" line)
-             (set! loaded (sample-min-rss pid 12 0.15)) line]
-            [else result])))))
-  (values line base loaded))
+  (with-client backend suite port "connections" 0 conns
+    (lambda (out)
+      (match (read-json out)
+        [(hash-table ('event "warmed") _ ...)
+         (define base (sample-min-rss pid 4 0.1))
+         (match (read-json out)
+           [(hash-table ('metric "connections") ('conns (== conns)) ('per_conn_ms (? real? ms)) _ ...)
+            (define loaded (sample-min-rss pid 12 0.15))
+            (and (eof-object? (read-json out)) (list ms base loaded))]
+           [_ #f])]
+        [_ #f]))))
 
 ;; Pull a "key":num or "key":"str" field out of an NDJSON line.
 (define (jf line key)
@@ -216,22 +213,24 @@
         ;; samples the baseline at the "warmed" marker and the loaded RSS during the
         ;; held-open measured batch. The throwaway warmup connections are held through
         ;; both samples, so they cancel in the delta.
-        (define-values (conn-line base-rss loaded-rss) (run-connections backend suite port pid CONNS))
+        (match-define (list setup-ms base-rss loaded-rss) (run-connections backend suite port pid CONNS))
         ;; Client metrics do not excuse a server that died during the sample.
         ;; Drain its diagnostic under a deadline before accepting any results;
         ;; the intentional interrupt happens only in the cleanup below.
         (unless (eq? (subprocess-status (child-proc process)) 'running)
           (finish-child! process (deadline))
           (child-error process "server exited before sample commit"))
+        (unless (and base-rss loaded-rss)
+          (error 'connections "could not read server RSS in both sample windows"))
         (hash-set! results (list suite backend)
                    (list (cons 'p50 (jf lat "p50_ms"))
                          (cons 'p99 (jf lat "p99_ms"))
                          (cons 'p999 (jf lat "p999_ms"))
                          (cons 'rps (jf tput "rps"))
-                         (cons 'conn_ms (jf conn-line "per_conn_ms"))
+                         (cons 'conn_ms (real->decimal-string setup-ms 4))
                          (cons 'base_rss base-rss)
                          (cons 'loaded_rss loaded-rss)
-                         (cons 'per_conn_kb (real->decimal-string (/ (max 0 (- loaded-rss base-rss)) (max 1 CONNS)) 1)))))
+                         (cons 'per_conn_kb (real->decimal-string (/ (max 0 (- loaded-rss base-rss)) CONNS) 1)))))
       (lambda () (stop-child! process #t)))))
 
 (module+ test-support
@@ -252,7 +251,7 @@
      (string-join
       (for/list ([backend (in-list BACKENDS)])
         (define r (hash-ref results (list suite backend) #f))
-        (format "  ~a  p50=~ams p99=~ams p999=~ams rps=~a setup=~ams/conn per_conn=~akB"
+        (format "  ~a  p50=~ams p99=~ams p999=~ams rps=~a setup=~ams/conn per_conn=~aKiB"
                 backend (f r 'p50) (f r 'p99) (f r 'p999) (f r 'rps) (f r 'conn_ms) (f r 'per_conn_kb)))
       "\n")))
 

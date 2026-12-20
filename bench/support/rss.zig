@@ -1,9 +1,9 @@
 //! The resident set a bench reports for a live process: the `VmRSS` line of
-//! `/proc/<pid>/status`, in kB. Linux only, like the benches that read it.
+//! `/proc/<pid>/status`, in KiB (Linux labels these values kB). Linux only, like the benches that read it.
 
 const std = @import("std");
 
-/// `pid`'s resident set in kB. A process that has exited, or a status file
+/// `pid`'s resident set in KiB. A process that has exited, or a status file
 /// with no `VmRSS` line, is an error the caller decides to skip or to fail on.
 pub fn kb(io: std.Io, pid: std.process.Child.Id) !u64 {
     var path_buf: [64]u8 = undefined;

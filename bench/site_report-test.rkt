@@ -82,7 +82,7 @@
 
 (define langs-md
   (string-append
-   "| client | runtime | p50 ms | p99 ms | p999 ms | mean ms | req/s | setup ms/conn | mem kB/conn | cold ms |\n"
+   "| client | runtime | p50 ms | p99 ms | p999 ms | mean ms | req/s | setup ms/conn | mem KiB/conn | cold ms |\n"
    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
    "| zig | zig | 0.76 | 0.91 | 0.91 | 0.80 | 1262 | 4.91 | 144.0 | 15.47 |\n"
    "| python | cpython/3.13.5 | 0.69 | 1.09 | 1.09 | 0.71 | 1513 | 7.09 | 6.0 | 45.40 |\n"
@@ -277,6 +277,7 @@
       (check-equal? (list-ref (caddr rows) 6) 394.88)
       (define region (langs-region rows))
       (check-true (regexp-match? #px"<svg" region))
+      (check-true (regexp-match? #px"KiB/conn" region))
       (check-true (regexp-match? #px"Cold start" region))
       (check-true (regexp-match? #px"goblins-ref" region))
       (check-true (regexp-match? #px"Cold start includes" region)))))

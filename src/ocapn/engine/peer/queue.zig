@@ -42,7 +42,9 @@ fn QueueStorage(comptime T: type, comptime weightOf: ?*const fn (*const T) usize
             self.addWeight(&value);
         }
 
-        fn ensureOneAvailable(self: *Self, allocator: std.mem.Allocator) !void {
+        // Keep the capacity check at the call site. A warm push should
+        // never set up the stack frame for compaction and growth.
+        inline fn ensureOneAvailable(self: *Self, allocator: std.mem.Allocator) !void {
             const reserved = if (reservable) self.reservations else 0;
             const end = self.items.capacity - reserved;
             std.debug.assert(self.items.items.len <= end);
