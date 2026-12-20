@@ -355,7 +355,7 @@ custody costs.
   rejected, and session close scans only capabilities homed there.
   - Six allocations on a first remote lift
     (`test/driver/capability_registry_test.zig`), zero on a repeat or a lower.
-    <!-- value ../../../../src/driver/core/capability.zig slot_budget_bytes bytes -->80 bytes<!-- /value --> per slot and `identity_budget_bytes` per identity row by comptime budget.
+    <!-- value ../../../../src/driver/core/capability.zig slot_budget_bytes bytes -->72 bytes<!-- /value --> per slot and `identity_budget_bytes` per identity row by comptime budget.
   - Ids never come back: a process-keyed 64-bit permutation over one monotonic
     source.
   - Projection records each lift in a receipt so a later failure can retire

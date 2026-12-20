@@ -101,26 +101,21 @@ pub const FreshLocalReservation = struct {
 
 /// Optional source for ids that leave the Zig scoped `Ref`. Zig callers
 /// need no issuer because the Registry pointer carries scope. Pointer-free
-/// adapters inject their own process-wide authority.
+/// adapters inject their own process-wide authority. Like an allocator,
+/// the issuer must not reenter the Host while a reservation is in progress.
 pub const IdIssuer = struct {
     ctx: ?*anyopaque = null,
     next: *const fn (?*anyopaque) error{CapabilitySpaceExhausted}!u64,
 };
 
 const Entry = struct {
-    id: CapabilityId,
     target: Target,
-    retains: u64,
     peer_prev: ?u32 = null,
     peer_next: ?u32 = null,
 };
 
-const RetiredEntry = struct {
-    id: CapabilityId,
-    retains: u64,
-};
-
 const Slot = struct {
+    retains: u64 = 0,
     state: State,
 
     const State = union(enum) {
@@ -129,13 +124,13 @@ const Slot = struct {
         /// Its remote home has closed. No capability operation may resolve
         /// this row, but already-issued handles must still settle their
         /// release units without manufacturing UnknownCapability failures.
-        retired: RetiredEntry,
+        retired,
     };
 };
 
 /// One live/reusable Host-capability slot. This is Host-wide, not per session.
 /// Keep the retained high-water cost explicit as the target grows fields.
-pub const slot_budget_bytes: usize = 80;
+pub const slot_budget_bytes: usize = 72;
 comptime {
     if (@sizeOf(Slot) > slot_budget_bytes) @compileError(std.fmt.comptimePrint(
         "driver_core capability slot is {d} bytes, over its {d}-byte Host-wide retained-row budget",
@@ -152,11 +147,16 @@ comptime {
 pub const Registry = struct {
     slots: std.ArrayList(Slot) = .empty,
     free_head: ?u32 = null,
-    by_target: std.AutoHashMapUnmanaged(Key, Ref) = .empty,
-    by_id: std.AutoHashMapUnmanaged(CapabilityId, u32) = .empty,
+    by_target: std.AutoHashMapUnmanaged(Key, Canonical) = .empty,
+    by_id: IdMap = .empty,
     peer_heads: std.AutoHashMapUnmanaged(engine.PeerHandle, u32) = .empty,
     id_issuer: ?IdIssuer = null,
     next_local_id: u64 = ref_base,
+
+    // The owning registry supplies scope. An internal slot index fits
+    // beside the id in the same space as a public two-word ref.
+    const Canonical = struct { id: CapabilityId, index: u32 };
+    const IdMap = std.AutoHashMapUnmanaged(CapabilityId, u32);
 
     pub const Error = std.mem.Allocator.Error || error{
         CapabilitySpaceExhausted,
@@ -189,12 +189,7 @@ pub const Registry = struct {
     /// when the later actor operation fails: public ids are never reused,
     /// including across rolled-back transactions.
     pub fn reserveFreshLocal(self: *Registry, allocator: std.mem.Allocator) Error!FreshLocalReservation {
-        try self.by_target.ensureUnusedCapacity(allocator, 1);
-        try self.by_id.ensureUnusedCapacity(allocator, 1);
-        if (self.free_head == null) {
-            if (self.slots.items.len > std.math.maxInt(u32)) return error.CapabilitySpaceExhausted;
-            try self.slots.ensureUnusedCapacity(allocator, 1);
-        }
+        try self.reserveRow(allocator);
         return .{ .registry = self, .id = try self.nextId() };
     }
 
@@ -208,89 +203,74 @@ pub const Registry = struct {
         std.debug.assert(!self.by_target.contains(target.key()));
         std.debug.assert(!self.by_id.contains(reservation.id));
 
-        const acquired = self.acquireSlotAssumeCapacity();
-        acquired.slot.state = .{ .live = .{
-            .id = reservation.id,
-            .target = target,
-            .retains = 1,
-        } };
-        const ref = Ref{ .registry = self, .id = reservation.id };
-        self.by_id.putAssumeCapacity(reservation.id, acquired.index);
-        self.by_target.putAssumeCapacity(target.key(), ref);
-        return ref;
+        return self.install(reservation.id, target, null);
     }
 
-    /// Retain `target`, reusing its live Host identity when already observed.
+    /// Retain a target without taking ownership of a new actor root.
     pub fn retain(self: *Registry, allocator: std.mem.Allocator, target: Target) Error!Ref {
-        const key = target.key();
-        if (self.by_target.get(key)) |existing| {
-            const entry = self.entryPtr(existing) orelse unreachable;
-            entry.retains = std.math.add(u64, entry.retains, 1) catch return error.RetainOverflow;
-            return existing;
-        }
-
-        try self.by_target.ensureUnusedCapacity(allocator, 1);
-        try self.by_id.ensureUnusedCapacity(allocator, 1);
-        if (target.peerHandle()) |peer_handle| if (!self.peer_heads.contains(peer_handle))
-            try self.peer_heads.ensureUnusedCapacity(allocator, 1);
-        const id = try self.nextId();
-        const acquired = try self.acquireSlot(allocator);
-        const prior_head = if (target.peerHandle()) |peer_handle| self.peer_heads.get(peer_handle) else null;
-        acquired.slot.state = .{ .live = .{
-            .id = id,
-            .target = target,
-            .retains = 1,
-            .peer_next = prior_head,
-        } };
-        if (target.peerHandle()) |peer_handle| {
-            if (prior_head) |head| self.liveEntryAt(head).peer_prev = acquired.index;
-            self.peer_heads.putAssumeCapacity(peer_handle, acquired.index);
-        }
-        const ref = Ref{ .registry = self, .id = id };
-        self.by_id.putAssumeCapacity(id, acquired.index);
-        self.by_target.putAssumeCapacity(key, ref);
-        return ref;
+        return (try self.retainWithStatus(allocator, target)).ref;
     }
 
-    /// Whether a canonical row for `target` already exists. `Host` uses it as
-    /// the creation probe to pair an actor root with a fresh local slot
-    /// (ADR-0014).
+    /// A fresh local identity needs one Vat root, regardless of how many
+    /// times the application retains it.
+    pub fn retainWithStatus(self: *Registry, allocator: std.mem.Allocator, target: Target) Error!struct { ref: Ref, fresh: bool } {
+        if (self.by_target.get(target.key())) |existing| {
+            const slot = &self.slots.items[existing.index];
+            std.debug.assert(slot.state == .live);
+            slot.retains = std.math.add(u64, slot.retains, 1) catch return error.RetainOverflow;
+            return .{ .ref = .{ .registry = self, .id = existing.id }, .fresh = false };
+        }
+
+        try self.reserveRow(allocator);
+        const id = try self.nextId();
+        const prior = if (target.peerHandle()) |peer| self.peer_heads.get(peer) else null;
+        if (target.peerHandle() != null and prior == null)
+            try self.peer_heads.ensureUnusedCapacity(allocator, 1);
+        return .{ .ref = self.install(id, target, prior), .fresh = true };
+    }
+
+    fn install(self: *Registry, id: CapabilityId, target: Target, prior: ?u32) Ref {
+        const index = self.acquireSlotAssumeCapacity();
+        self.slots.items[index] = .{
+            .retains = 1,
+            .state = .{ .live = .{ .target = target, .peer_next = prior } },
+        };
+        if (target.peerHandle()) |peer| {
+            if (prior) |head| self.liveEntryAt(head).peer_prev = index;
+            self.peer_heads.putAssumeCapacity(peer, index);
+        }
+        self.by_id.putAssumeCapacity(id, index);
+        self.by_target.putAssumeCapacity(target.key(), .{ .id = id, .index = index });
+        return .{ .registry = self, .id = id };
+    }
+
     pub fn hasTarget(self: *const Registry, target: Target) bool {
         return self.by_target.contains(target.key());
     }
 
-    /// The still-live target behind `ref`, or null for a stale/foreign id.
+    /// Snapshot before wire GC. A retired handle has a count but no target.
+    /// No slot or map pointer escapes across a fallible protocol operation.
+    pub fn retained(self: *const Registry, ref: Ref) ?struct { retains: u64, target: ?Target } {
+        const entry = self.lookup(ref) orelse return null;
+        const slot = &self.slots.items[entry.value_ptr.*];
+        return .{ .retains = slot.retains, .target = switch (slot.state) {
+            .live => |live| live.target,
+            .retired => null,
+            .free => unreachable,
+        } };
+    }
+
     pub fn resolve(self: *const Registry, ref: Ref) ?Target {
-        const slot_index = self.slotFor(ref) orelse return null;
-        const slot = &self.slots.items[slot_index];
-        return switch (slot.state) {
-            .live => |entry| entry.target,
-            else => null,
-        };
+        return (self.retained(ref) orelse return null).target;
     }
 
-    /// The live target behind `ref` for a verb that uses it. A row whose remote
-    /// home closed keeps its unsettled retains, so it is a known reference on a
-    /// lost connection, `CapabilityClosed`. A stale or foreign id is
-    /// `UnknownCapability`.
     pub fn liveTarget(self: *const Registry, ref: Ref) error{ CapabilityClosed, UnknownCapability }!Target {
-        return self.resolve(ref) orelse if (self.retainCount(ref) != null)
-            error.CapabilityClosed
-        else
-            error.UnknownCapability;
+        const held = self.retained(ref) orelse return error.UnknownCapability;
+        return held.target orelse error.CapabilityClosed;
     }
 
-    /// Number of outstanding application retains on a usable or invalidated
-    /// capability. Host release uses this to validate the whole delta before
-    /// committing any corresponding wire GC.
     pub fn retainCount(self: *const Registry, ref: Ref) ?u64 {
-        const slot_index = self.slotFor(ref) orelse return null;
-        const slot = &self.slots.items[slot_index];
-        return switch (slot.state) {
-            .live => |entry| entry.retains,
-            .retired => |entry| entry.retains,
-            .free => null,
-        };
+        return (self.retained(ref) orelse return null).retains;
     }
 
     /// Reconstitute this registry's scoped handle from an internally retained
@@ -306,28 +286,22 @@ pub const Registry = struct {
     /// Release `delta` application retains. The final release reclaims the row.
     /// This registry never reuses its public id, even when the slot is reused.
     pub fn release(self: *Registry, ref: Ref, delta: u64) Error!?Target {
-        const slot_index = self.slotFor(ref) orelse return error.UnknownCapability;
-        const slot = &self.slots.items[slot_index];
-        switch (slot.state) {
-            .free => return error.UnknownCapability,
-            .live => |*entry| {
-                if (delta == 0) return null;
-                if (delta > entry.retains) return error.ReleaseExceedsRetains;
-                entry.retains -= delta;
-                if (entry.retains != 0) return null;
-                return try self.remove(ref);
-            },
-            .retired => |*entry| {
-                if (delta == 0) return null;
-                if (delta > entry.retains) return error.ReleaseExceedsRetains;
-                entry.retains -= delta;
-                if (entry.retains != 0) return null;
-                std.debug.assert(self.by_id.remove(entry.id));
-                slot.state = .{ .free = self.free_head };
-                self.free_head = slot_index;
-                return null;
-            },
-        }
+        const entry = self.lookup(ref) orelse return error.UnknownCapability;
+        const index = entry.value_ptr.*;
+        const slot = &self.slots.items[index];
+        if (delta > slot.retains) return error.ReleaseExceedsRetains;
+        slot.retains -= delta;
+        if (slot.retains != 0) return null;
+
+        const target = switch (slot.state) {
+            .live => |live| self.unlink(live),
+            .retired => null,
+            .free => unreachable,
+        };
+        self.by_id.removeByPtr(entry.key_ptr);
+        slot.state = .{ .free = self.free_head };
+        self.free_head = index;
+        return target;
     }
 
     /// Invalidate every capability homed on `peer_handle` without scanning rows
@@ -335,23 +309,16 @@ pub const Registry = struct {
     /// immediately. A release-only row survives until every already-issued
     /// application retain settles. Returns the number invalidated.
     pub fn invalidatePeer(self: *Registry, peer_handle: engine.PeerHandle) usize {
+        const head = self.peer_heads.fetchRemove(peer_handle) orelse return 0;
+        var next: ?u32 = head.value;
         var count: usize = 0;
-        while (self.peer_heads.get(peer_handle)) |slot_index| {
-            const slot = &self.slots.items[slot_index];
-            const entry = switch (slot.state) {
-                .live => |entry| entry,
-                .free, .retired => unreachable,
-            };
+        while (next) |index| {
+            const slot = &self.slots.items[index];
+            const entry = &slot.state.live;
             std.debug.assert(entry.target.peerHandle().? == peer_handle);
-            std.debug.assert(entry.peer_prev == null);
+            next = entry.peer_next;
             std.debug.assert(self.by_target.remove(entry.target.key()));
-            if (entry.peer_next) |next| {
-                self.liveEntryAt(next).peer_prev = null;
-                self.peer_heads.putAssumeCapacity(peer_handle, next);
-            } else {
-                std.debug.assert(self.peer_heads.remove(peer_handle));
-            }
-            slot.state = .{ .retired = .{ .id = entry.id, .retains = entry.retains } };
+            slot.state = .retired;
             count += 1;
         }
         return count;
@@ -361,47 +328,27 @@ pub const Registry = struct {
         return self.by_target.count();
     }
 
-    const AcquiredSlot = struct { index: u32, slot: *Slot };
-
-    /// The slot at the free-list head, unlinked from the list.
-    fn popFreeSlot(self: *Registry) ?AcquiredSlot {
-        const index = self.free_head orelse return null;
-        const slot = &self.slots.items[index];
-        self.free_head = switch (slot.state) {
-            .free => |next| next,
-            else => unreachable,
-        };
-        return .{ .index = index, .slot = slot };
+    fn reserveRow(self: *Registry, allocator: std.mem.Allocator) Error!void {
+        try self.by_target.ensureUnusedCapacity(allocator, 1);
+        try self.by_id.ensureUnusedCapacity(allocator, 1);
+        if (self.free_head == null) {
+            if (self.slots.items.len > std.math.maxInt(u32)) return error.CapabilitySpaceExhausted;
+            try self.slots.ensureUnusedCapacity(allocator, 1);
+        }
     }
 
-    fn acquireSlot(self: *Registry, allocator: std.mem.Allocator) Error!AcquiredSlot {
-        if (self.popFreeSlot()) |acquired| return acquired;
-        // `len` is the next index. The maximum u32 itself is still one valid
-        // slot; only the following length is outside the encoded slot field.
-        if (self.slots.items.len > std.math.maxInt(u32)) return error.CapabilitySpaceExhausted;
+    fn acquireSlotAssumeCapacity(self: *Registry) u32 {
+        if (self.free_head) |index| {
+            self.free_head = self.slots.items[index].state.free;
+            return index;
+        }
         const index: u32 = @intCast(self.slots.items.len);
-        try self.slots.append(allocator, .{ .state = .{ .free = null } });
-        return .{ .index = index, .slot = &self.slots.items[index] };
+        self.slots.appendAssumeCapacity(undefined);
+        return index;
     }
 
-    fn acquireSlotAssumeCapacity(self: *Registry) AcquiredSlot {
-        if (self.popFreeSlot()) |acquired| return acquired;
-        std.debug.assert(self.slots.items.len <= std.math.maxInt(u32));
-        const index: u32 = @intCast(self.slots.items.len);
-        self.slots.appendAssumeCapacity(.{ .state = .{ .free = null } });
-        return .{ .index = index, .slot = &self.slots.items[index] };
-    }
-
-    fn remove(self: *Registry, ref: Ref) Error!Target {
-        const slot_index = self.slotFor(ref) orelse return error.UnknownCapability;
-        const slot = &self.slots.items[slot_index];
-        const entry = switch (slot.state) {
-            .live => |entry| entry,
-            else => return error.UnknownCapability,
-        };
-
+    fn unlink(self: *Registry, entry: Entry) Target {
         std.debug.assert(self.by_target.remove(entry.target.key()));
-        std.debug.assert(self.by_id.remove(entry.id));
         if (entry.target.peerHandle()) |peer_handle| {
             if (entry.peer_prev) |prev| {
                 self.liveEntryAt(prev).peer_next = entry.peer_next;
@@ -413,18 +360,7 @@ pub const Registry = struct {
             if (entry.peer_next) |next| self.liveEntryAt(next).peer_prev = entry.peer_prev;
         }
 
-        slot.state = .{ .free = self.free_head };
-        self.free_head = slot_index;
         return entry.target;
-    }
-
-    fn entryPtr(self: *Registry, ref: Ref) ?*Entry {
-        const slot_index = self.slotFor(ref) orelse return null;
-        const slot = &self.slots.items[slot_index];
-        return switch (slot.state) {
-            .live => |*entry| entry,
-            else => null,
-        };
     }
 
     fn liveEntryAt(self: *Registry, index: u32) *Entry {
@@ -438,9 +374,9 @@ pub const Registry = struct {
         return .{ .registry = self, .id = @fromBackingInt(@intCast(raw)) };
     }
 
-    fn slotFor(self: *const Registry, ref: Ref) ?u32 {
+    fn lookup(self: *const Registry, ref: Ref) ?IdMap.Entry {
         if (ref.registry != self) return null;
-        return self.by_id.get(ref.id);
+        return self.by_id.getEntry(ref.id);
     }
 
     fn nextId(self: *Registry) error{CapabilitySpaceExhausted}!CapabilityId {

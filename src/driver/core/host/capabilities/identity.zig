@@ -193,29 +193,21 @@ fn namesRoute(earlier: []const CapabilityLift, route_id: model.CapabilityRouteId
     return false;
 }
 
-const LocalRetain = struct {
-    ref: capability.Ref,
-    fresh: bool,
-};
-
-fn retainLiveLocalCapability(self: *Host, actor_id: u64) !LocalRetain {
-    const target: capability.Target = .{ .local = actor_id };
-    const fresh = !self.capabilities.hasTarget(target);
-    const ref = try self.capabilities.retain(self.allocator, target);
-    if (fresh) self.vat.retainActor(actor_id);
-    return .{ .ref = ref, .fresh = fresh };
+// A retired actor must never acquire a new registry identity.
+fn liveLocalActorId(self: *Host, actor: actors.Ref) !u64 {
+    try self.claimOwner();
+    const actor_id = try localActorId(actor);
+    if (!self.vat.hasActor(actor_id)) return error.NoSuchActor;
+    return actor_id;
 }
 
 /// Retain one already-rooted live actor as a Host capability. A fresh slot adds
 /// its own Vat root. Repeated observations reuse that root and identity.
 pub fn retainLocalCapability(self: *Host, actor: actors.Ref) !capability.Ref {
-    try self.claimOwner();
-    const actor_id = try localActorId(actor);
-    // Vat retain is tolerant for relationships that outlive a restore. This
-    // mint is not: no registry identity may be published for an actor that is
-    // already gone.
-    if (!self.vat.hasActor(actor_id)) return error.NoSuchActor;
-    return (try retainLiveLocalCapability(self, actor_id)).ref;
+    const actor_id = try liveLocalActorId(self, actor);
+    const retained = try self.capabilities.retainWithStatus(self.allocator, .{ .local = actor_id });
+    if (retained.fresh) self.vat.retainActor(actor_id);
+    return retained.ref;
 }
 
 /// Lift a freshly Vat-spawned local actor into the opaque identity space,
@@ -225,16 +217,9 @@ pub fn retainLocalCapability(self: *Host, actor: actors.Ref) !capability.Ref {
 /// grant-on-marshal), so an unpassed spawn is rooted by its handle alone and
 /// the final release reclaims it.
 pub fn liftLocalActor(self: *Host, actor: actors.Ref) !capability.Ref {
-    try self.claimOwner();
-    const actor_id = try localActorId(actor);
-    // Preflight before Registry mutation: `Vat.retainActor` and
-    // `Vat.releaseActor` are tolerant no-ops for retired rows, while a Host
-    // capability must never canonically name one.
-    if (!self.vat.hasActor(actor_id)) return error.NoSuchActor;
-    const retained = try retainLiveLocalCapability(self, actor_id);
-    // The transfer: the fresh slot's root replaces the spawn's.
-    if (retained.fresh) self.vat.releaseActor(actor_id);
-    return retained.ref;
+    const actor_id = try liveLocalActorId(self, actor);
+    // The spawn's existing root becomes the fresh slot's root.
+    return self.capabilities.retain(self.allocator, .{ .local = actor_id });
 }
 
 /// Undo one lift that failed before its application handle became visible. A
@@ -512,11 +497,11 @@ const Owed = union(enum) {
 /// retired target's handling.
 fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
     try self.claimOwner();
-    const retains = self.capabilities.retainCount(ref) orelse return error.UnknownCapability;
-    if (delta > retains) return error.ReleaseExceedsRetains;
+    const held = self.capabilities.retained(ref) orelse return error.UnknownCapability;
+    if (delta > held.retains) return error.ReleaseExceedsRetains;
     if (delta == 0) return .none;
 
-    const target = self.capabilities.resolve(ref) orelse {
+    const target = held.target orelse {
         const retired = try self.capabilities.release(ref, delta);
         std.debug.assert(retired == null);
         return .none;
@@ -536,7 +521,7 @@ fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
             if (session.served.port.peer.session_state.hostCapabilityFor(position) == ref.raw()) {
                 const identity = session.served.port.peer.session_state.hostImportIdentity(position) orelse
                     return error.UnknownCapability;
-                const remaining_app_retains = retains - delta;
+                const remaining_app_retains = held.retains - delta;
                 const wire_delta = identity.lifted_retains -| remaining_app_retains;
                 if (wire_delta != 0) {
                     const enrolled_route = session.served.port.peer.session_state.foreignRouteIdFor(position);

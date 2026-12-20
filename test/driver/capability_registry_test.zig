@@ -309,6 +309,35 @@ test "repeated lift is canonical and partial then final release tracks wire reta
     try std.testing.expectError(error.UnknownCapability, host.releaseCapability(first, 1));
 }
 
+test "capability registry detaches only the closing peer after middle slot reuse" {
+    var host = test_host.init(std.testing.allocator, @splat(0x54), .{ .thread_policy = .unchecked });
+    defer host.deinit();
+    var partner_a = test_host.init(std.testing.allocator, @splat(0x55), .{ .thread_policy = .unchecked });
+    defer partner_a.deinit();
+    const a = (try host_pair.openPair(&host, &partner_a, "127.0.0.1:9353")).a;
+    var partner_b = test_host.init(std.testing.allocator, @splat(0x56), .{ .thread_policy = .unchecked });
+    defer partner_b.deinit();
+    const b = (try host_pair.openPair(&host, &partner_b, "127.0.0.1:9354")).a;
+    var refs: [3]core.Capability = undefined;
+    for (&refs, 7..) |*ref, i| {
+        try a.served.port.peer.importObject(i);
+        ref.* = try host.liftCapability(a, .{ .far = model.FarRef.object(i) });
+    }
+    try host.releaseCapability(refs[1], 1);
+    try b.served.port.peer.importObject(8);
+    const other = try host.liftCapability(b, .{ .far = model.FarRef.object(8) });
+    try host.releaseSession(a);
+    try std.testing.expectError(error.UnknownCapability, host.releaseCapability(refs[1], 1));
+    for ([_]core.Capability{ refs[0], refs[2] }) |ref| {
+        try std.testing.expectError(error.CapabilityClosed, host.capabilities.liveTarget(ref));
+        try std.testing.expectError(error.ReleaseExceedsRetains, host.releaseCapability(ref, 2));
+        try host.releaseCapability(ref, 1);
+    }
+    try std.testing.expectEqual(model.Reference{ .far = model.FarRef.object(8) }, try host.lowerCapability(b, other));
+    try host.releaseCapability(other, 1);
+    try std.testing.expectEqual(0, host.capabilities.liveCount());
+}
+
 test "remote capability becomes release-only when its home session closes" {
     var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x57)), .{
         .thread_policy = .unchecked,
