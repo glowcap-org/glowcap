@@ -171,6 +171,20 @@ test "Syrup encodes a Set in canonical encoded-byte order, not model order" {
     try std.testing.expect(std.mem.find(u8, frame_a.bytes(), "#1+2+3+$") != null);
 }
 
+test "Syrup singleton sets need only the final frame allocation" {
+    const leaf = [_]model.Argument{.{ .bytes = "payload" }};
+    const inner = [_]model.Argument{.{ .set = &leaf }};
+    const fields = [_]model.StructEntry{.{ .key = "k", .value = .{ .set = &inner } }};
+    const args = [_]model.Argument{.{ .@"struct" = &fields }};
+    var one = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 1 });
+    var frame = try syrup.encodeMessage(one.allocator(), .{ .deliver = .{
+        .target = .{ .far = .{ .import_position = .from(7) } },
+        .args = &args,
+    } });
+    defer frame.deinit();
+    try std.testing.expect(std.mem.find(u8, frame.bytes(), "{1\"k##7:payload$$}") != null);
+}
+
 test "Syrup encodes an empty Set as the bare #$ markers and the neutral decode accepts it" {
     const allocator = std.testing.allocator;
     const target = model.Reference{ .far = .{ .import_position = .from(7) } };

@@ -15,18 +15,18 @@ const errors = @import("errors.zig");
 
 const WalkError = errors.WalkError;
 
-pub fn write(
+pub fn writeSet(
     allocator: std.mem.Allocator,
     sink: anytype,
     sequence: anytype,
-    comptime refuse_adjacent_dupes: bool,
     comptime writeElem: anytype,
 ) WalkError!void {
-    if (comptime render.sinkCounts(@TypeOf(sink))) {
-        return countElements(allocator, sink, sequence, writeElem);
+    const count = try sequence.len();
+    if ((comptime render.sinkCounts(@TypeOf(sink))) or count < 2) {
+        return writeInOrder(allocator, sink, sequence, count, writeElem);
     }
 
-    const encoded = try allocator.alloc([]u8, try sequence.len());
+    const encoded = try allocator.alloc([]u8, count);
     var built: usize = 0;
     defer {
         for (encoded[0..built]) |element| allocator.free(element);
@@ -48,7 +48,7 @@ pub fn write(
     }
     if (built != encoded.len) return error.MalformedView;
 
-    try codec_order.orderByKey([]u8, WalkError, encoded, codec_order.ownBytes, refuse_adjacent_dupes);
+    try codec_order.orderByKey([]u8, WalkError, encoded, codec_order.ownBytes, true);
     for (encoded) |element| try sink.appendSlice(element);
 }
 
@@ -65,8 +65,9 @@ pub fn writeKeyed(
     comptime keyOf: anytype,
     comptime writeElem: anytype,
 ) WalkError!void {
-    if (comptime render.sinkCounts(@TypeOf(sink))) {
-        return countElements(allocator, sink, sequence, writeElem);
+    const count = try sequence.len();
+    if ((comptime render.sinkCounts(@TypeOf(sink))) or count < 2) {
+        return writeInOrder(allocator, sink, sequence, count, writeElem);
     }
     const Row = struct {
         key: []const u8,
@@ -75,7 +76,6 @@ pub fn writeKeyed(
             return stringKeyBefore(a.key, b.key);
         }
     };
-    const count = try sequence.len();
     var room: [8]Row = undefined;
     const ordered = if (count <= room.len) room[0..count] else try allocator.alloc(Row, count);
     defer if (count > room.len) allocator.free(ordered);
@@ -116,15 +116,16 @@ fn stringKeyBefore(a: []const u8, b: []const u8) bool {
     };
 }
 
-/// The size pass checks the same sequence cardinality as the fill pass,
-/// including a claimed empty collection whose iterator yields an element.
-fn countElements(
+/// Order never affects size. Empty and singleton collections are already
+/// canonical, so fill them directly too. Check cardinality even for a
+/// claimed empty sequence to catch a malformed view before writing.
+fn writeInOrder(
     allocator: std.mem.Allocator,
     sink: anytype,
     sequence: anytype,
+    count: usize,
     comptime writeElem: anytype,
 ) WalkError!void {
-    const count = try sequence.len();
     var visited: usize = 0;
     var it = sequence.iterator();
     while (try it.nextRef()) |item| : (visited += 1) {
