@@ -213,6 +213,38 @@ test "set equality is order-agnostic (multiset), per Pass Invariant Equality" {
     try std.testing.expect(!model.argumentsEqual(.{ .set = &a }, .{ .set = &shorter_set }));
 }
 
+test "aligned struct equality charges one key and one value per field" {
+    const fields = [_]model.StructEntry{
+        .{ .key = "a", .value = .{ .integer = 1 } },
+        .{ .key = "b", .value = .{ .integer = 2 } },
+        .{ .key = "c", .value = .{ .integer = 3 } },
+    };
+    const value: model.Argument = .{ .@"struct" = &fields };
+    var budget = model.equality.CompareBudget.init(1 + fields.len * 2);
+    const ctx = model.equality.CompareCtx{ .scratch = std.testing.failing_allocator, .budget = &budget };
+    try std.testing.expect(try model.equality.argumentsEqualBounded(&value, &value, ctx));
+    try std.testing.expectEqual(0, budget.remaining);
+}
+
+test "set equality visits each aligned value once at the depth limit" {
+    const depth = model.max_value_depth;
+    var a: [depth + 1]model.Argument = undefined;
+    var b: [depth + 1]model.Argument = undefined;
+    a[depth] = .{ .integer = 7 };
+    b[depth] = a[depth];
+    for (0..depth) |i| {
+        a[i] = .{ .set = a[i + 1 ..][0..1] };
+        b[i] = .{ .set = b[i + 1 ..][0..1] };
+    }
+    var budget = model.equality.CompareBudget.init(depth + 1);
+    const ctx = model.equality.CompareCtx{ .scratch = std.testing.failing_allocator, .budget = &budget };
+    try std.testing.expect(try model.equality.argumentsEqualBounded(&a[0], &b[0], ctx));
+    try std.testing.expectEqual(0, budget.remaining);
+    b[depth] = .{ .integer = 8 };
+    budget = .init(depth + 1);
+    try std.testing.expect(!try model.equality.argumentsEqualBounded(&a[0], &b[0], ctx));
+}
+
 test "nested set equality stays order-agnostic at depth" {
     // A set of sets, with both the outer and the inner orderings shuffled. The
     // value is the same, so it compares Equal all the way down.
