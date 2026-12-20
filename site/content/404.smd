@@ -1,23 +1,18 @@
 ---
 .title = "Page not found",
-.description = "The address you followed does not name a page here.",
+.description = "Find a guide or report a broken link.",
 .date = .date("2026-08-24T00:00:00"),
 .layout = "page.shtml",
 .draft = false,
 ---
 
-The address you followed does not name a page on this site. The link may be
-stale, or the page may have moved.
+This page may have moved. Choose **Browse documentation** to see
+all pages, or pick up where you left off.
 
-Use **Browse documentation** for the full page list, or try:
-
-- [Start building]($link.page('start')) makes a first call in each language.
-- [Why OCapN]($link.page('why')) compares the ideas with the protocols you
-  already use.
-- [Concepts]($link.page('concepts')) explains the machinery one level down.
-- [Choosing a transport]($link.page('transports/choosing')) compares the
-  transports side by side.
-- [Rooms]($link.page('rooms')) is a chat app built on glowcap.
+- [Make your first call]($link.page('start'))
+- [Pass a reference to another program]($link.page('concepts'))
+- [Choose a transport]($link.page('transports/choosing'))
+- [Join a conversation in Rooms]($link.page('rooms'))
 
 If a link on this site brought you here,
 [report the broken link](https://github.com/glowcap-org/glowcap/issues).

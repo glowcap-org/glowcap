@@ -1,54 +1,38 @@
 ---
 .title = "Bindings",
-.description = "Use glowcap from Rust, TypeScript, Python, or Racket through one shared C ABI and composable transport archives.",
+.description = "Use glowcap from Rust, TypeScript, Python, or Racket and choose how your program connects to peers.",
 .date = .date("2026-06-12T00:00:00"),
 .layout = "page.shtml",
 .draft = false,
 ---
 
-The Rust, TypeScript, Python, and Racket bindings wrap glowcap's C ABI in
-each language's conventions. They load the compiled core and the transport
-libraries you choose. The browser package uses the same core compiled to
-WebAssembly.
+Choose the language your program already uses. Each guide shows how
+to connect to another program and publish an object it can call. For a
+web page, start with [the browser guide]($link.page('bindings/browser')).
 
-[Rust, TypeScript, Python, and Racket wrap the shared C ABI with their own values and lifetimes.]($image.siteAsset('diagram-bindings.svg'))
-
-# One contract, each language's idioms
-
-A `Runtime` owns a Host, which serves your objects, and the transports you
-choose. `Runtime.open(...)`
-installs those transports, and `runtime.connect(locator)` returns a session
-whose handshake is complete.
-
-| Binding | Entry point | Async idiom | Actor idiom |
+| Binding | Types | Waiting for a reply | Handling a call |
 | --- | --- | --- | --- |
 | [Rust]($link.page('bindings/rust')) | `Runtime`, `Session`, typed enums | tokio (opt-in `async`) | `spawn` over closures |
 | [TypeScript]($link.page('bindings/ts')) | `Runtime`, `Session` class | JavaScript promises | `spawn` over callbacks |
 | [Python]($link.page('bindings/python')) | `Runtime`, `Session`, Python values | `asyncio` | `spawn` over callables |
-| [Racket]($link.page('bindings/racket')) | `Runtime`, `session`, event structs | green threads + ports | Goblins-style `spawn`, `$`, `<-` |
+| [Racket]($link.page('bindings/racket')) | `Runtime`, `session`, event structs | Racket threads and ports | Goblins-style `spawn`, `$`, `<-` |
 
-A `Session` is one connection to a peer, with the operations in the
-[bindings contract](https://github.com/glowcap-org/glowcap/blob/main/bindings/README.md),
-such as `fetch`, `send`, `publish`, and `serve`.
-A `Host` manages many sessions and the introductions between them
-([modules]($link.page('modules'))). A `Ref` is a capability: passing it as an
-argument grants its access to the recipient.
+# From a connection to a call
 
-A near call runs an actor immediately in the same vat (a container of actors).
-An eventual send queues a call and returns a promise
-([modules]($link.page('modules'))).
+A **runtime** starts the transports you choose. Once the handshake
+finishes, you have a **session** with one peer. Use it to fetch a
+reference, call the object or publish one of your own. A **host** can
+serve many sessions and introduce peers to each other.
 
-In the browser, `@glowcap/web` provides the Session API over the WebAssembly core.
-A page cannot listen on a socket, so it accepts peers over WebRTC or through a
-relay instead. See
-[In the browser]($link.page('bindings/browser')).
+Passing a reference as an argument gives the recipient permission to
+use it. [Concepts]($link.page('concepts')) explains how to limit that
+access and when to expect a reply.
 
-Each language page lists its runtime and transport support.
+[Rust, TypeScript, Python, and Racket wrap the shared C ABI with their own values and lifetimes.]($image.siteAsset('diagram-bindings.svg'))
 
 # [Install a binding]($section.id('install-a-binding'))
 
-Use a published package or build from a pinned checkout. The package READMEs
-cover installation for
+Follow the package instructions for
 [Rust](https://github.com/glowcap-org/glowcap/blob/main/bindings/rust/README.md#install),
 [TypeScript](https://github.com/glowcap-org/glowcap/blob/main/bindings/ts/runtime/README.md#install),
 [Python](https://github.com/glowcap-org/glowcap/blob/main/bindings/python/README.md#install), and
@@ -58,20 +42,12 @@ release checksums.
 
 # Use a binding from a checkout
 
-The packages and archives live in a glowcap checkout. Pin a commit, run
-`zig build`, and use the binding in that tree. Set `GLOWCAP_LIB_DIR` to load the
-archives from another directory. The
-[packaging notes](https://github.com/glowcap-org/glowcap/blob/main/bindings/PACKAGING.md)
-give the full search order.
+Pin a commit, run `zig build` and use the
+[binding in that checkout](https://github.com/glowcap-org/glowcap/blob/main/bindings/README.md).
+Set `GLOWCAP_LIB_DIR` if you keep compiled libraries elsewhere.
+The [packaging notes](https://github.com/glowcap-org/glowcap/blob/main/bindings/PACKAGING.md)
+explain where each binding looks for them.
 
-The [binding README](https://github.com/glowcap-org/glowcap/blob/main/bindings/README.md)
-has the path for each language. Add the transports your program needs using
-the setup instructions for
-[iroh]($link.page('transports/iroh')),
-[onion]($link.page('transports/onion')),
-[Noise]($link.page('transports/noise')), or
-[WebRTC]($link.page('transports/webrtc')).
-The TCP archive carries Noise over TCP, keyed TCP, and the testing `tcp`. `inproc` has its own archive.
-
-[Choose an API]($link.page('surfaces')) compares bindings with the Zig package,
-C ABI, and CLI. [Concepts]($link.page('concepts')) explains the capability model.
+The TCP library supports encrypted [Noise]($link.page('transports/noise')),
+keyed TCP and the cleartext `tcp` transport for tests. For other ways
+to connect, see [Choose a transport]($link.page('transports/choosing')).

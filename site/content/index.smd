@@ -8,10 +8,12 @@
 
 # Try it in Rooms
 
-When you post a message in [Rooms]($link.page('rooms')), the room gives
-your app a reference to that message. Your app can use it to edit what
-you wrote. You don’t need permission to edit anyone else’s messages.
-That reference is a **capability**.
+Post a message in [Rooms]($link.page('rooms')) and you can edit it.
+What gives you that permission? The room returns a reference to your
+message. Your app can send an edit through that reference. It gives you no
+power to change a message someone else wrote.
+
+A reference that grants access like this is a **capability**.
 
 Try it with two browser windows on one computer. First, install glowcap
 and start a Rooms server.
@@ -41,9 +43,6 @@ scheduling.
 
 [Their program gives yours a reference to a greeter object. Your program can now call the greeter.]($image.siteAsset('diagram-capability.svg'))
 
-The guides below cover the [source on main](https://github.com/glowcap-org/glowcap/tree/main).
-[Release notes](https://github.com/glowcap-org/glowcap/releases) list what’s in each download.
-
 - **Give a bot a task.** Mention an [AI agent in Rooms]($link.page('rooms/agents')),
   open its reply to see the steps it reports and send a correction while
   it works. The bot’s operator controls its access to files and commands.
@@ -55,14 +54,15 @@ The guides below cover the [source on main](https://github.com/glowcap-org/glowc
   alongside classical algorithms to encrypt the connection and check
   each peer’s identity.
 
-The source version is `0.1.10` alpha. glowcap has had no independent security audit.
+These guides follow [main](https://github.com/glowcap-org/glowcap/tree/main),
+currently `0.1.10` alpha. glowcap has had no independent security audit.
 [Project status]($link.page('project')) covers what may change before 1.0.
 
 # Build with it
 
-A Zig program dials a peer over encrypted TCP, fetches a capability it published,
-and calls it. The caller supplies `io`, `allocator`, the server's public key,
-and its socket address:
+This Zig client connects over encrypted TCP and calls a greeter on
+the server. Supply `io`, `allocator`, the server’s public key and its
+socket address.
 
 ```zig
 var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;

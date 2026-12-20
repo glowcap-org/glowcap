@@ -22,6 +22,24 @@ For work cards and scheduling, use [Rooms built from source](https://github.com/
 With [v0.1.9](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md)
 you can already run a bot and ask it questions.
 
+# [Before sending a direct message]($section.id('direct-messages'))
+
+Send a message right away to use the bot’s current settings. To choose
+a model or reasoning effort first, select **Set up session** beside
+**Send**, then **Load settings**. The setup request appears in the
+conversation. Your draft stays in the message box and the agent gets
+no prompt. Choose from the settings the agent offers, then send your
+message.
+
+Check with the operator before changing a shared session. A change
+there affects every conversation that uses it.
+
+Other room members can’t read your direct messages. The bot can
+forward them to its model provider. By default, each conversation
+has a separate working directory, but a bot can
+[save notes](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#the-bots-home)
+for use in other conversations.
+
 # [While the bot works]($section.id('while-the-bot-works'))
 
 Open the reply to see a card with the steps the agent reports. Select
@@ -50,17 +68,6 @@ only.
 
 > @helper In 20 minutes, read the latest replies and tell us which tests
 > still need a volunteer.
-
-# [Before sending a direct message]($section.id('direct-messages'))
-
-Only the two sessions receive the direct message. The bot still receives it, and
-its agent may send it to a model provider. Ask the operator where the
-agent runs and whether it shares a session across conversations.
-
-By default each conversation has its own working directory. A bot can
-also [save notes](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#the-bots-home)
-that it reads in other conversations. An operator can choose to share
-one agent session across rooms and direct messages.
 
 # [Bring your own bot]($section.id('bring-your-own-bot'))
 
