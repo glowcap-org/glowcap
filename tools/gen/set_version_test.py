@@ -67,8 +67,13 @@ class SetVersion(unittest.TestCase):
     def test_moves_every_mirror_of_the_version(self):
         temporary, root, paths = copy_tree()
         with temporary:
+            guide = root / "docs" / "download.md"
+            guide.parent.mkdir(exist_ok=True)
+            published = f"Download glowcap-web-v{CURRENT}-browser.tar.gz"
+            guide.write_text(published)
             result = run(root, NEXT, "--date", "2026-12-01")
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(guide.read_text(), published)
             self.assertIn(f"{CURRENT} -> {NEXT} across {len(paths)} files", result.stdout)
             changelog = (root / "CHANGELOG.md").read_text()
             self.assertIn(
@@ -80,14 +85,6 @@ class SetVersion(unittest.TestCase):
                 f"[{NEXT}]: https://github.com/glowcap-org/glowcap/compare/v{CURRENT}...v{NEXT}\n[{CURRENT}]:",
                 changelog,
             )
-            for guide in (
-                "bindings/ts/web/README.md",
-                "bindings/ts/webrtc/README.md",
-                "site/content/bindings/browser.smd",
-            ):
-                text = (root / guide).read_text()
-                self.assertIn(f"glowcap-web-v{NEXT}-browser.tar.gz", text)
-                self.assertNotIn(f"glowcap-web-v{CURRENT}-browser.tar.gz", text)
             self.assertIn(f'version = "{NEXT}"', (root / "bindings/rust/README.md").read_text())
             # Every mirror now states NEXT exactly where a later bump looks.
             (root / "CHANGELOG.md").write_text(

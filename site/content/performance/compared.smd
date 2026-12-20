@@ -6,10 +6,14 @@
 .draft = false,
 ---
 
-The first test compares the time for **one remote call** in glowcap
-and Cap'n Proto RPC. The second compares **whole Racket applications**
-on glowcap and Spritely Goblins. The last test measures how long each
-runtime takes to save and restore a group of actors.
+Choose a comparison by what you want to measure.
+
+- [One call over TCP](#a-call-beside-capn-proto-rpc) compares glowcap
+  with Cap'n Proto RPC in C++ and Rust. Compare rows in the same CPU group.
+- [A Racket application](#the-same-app-on-glowcap-and-goblins) keeps
+  the application code the same and changes the library underneath it.
+- [Saving and restoring actors](#time-travel-snapshot-and-restore) shows
+  how the cost changes as the number of actors grows.
 
 See [Performance]($link.page('performance')) for memory use, encrypted
 connections and the cost of starting a client.

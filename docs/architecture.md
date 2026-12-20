@@ -9,9 +9,10 @@ sources:
 
 # Architecture
 
-A Host owns a peer identity, its actors, and its live sessions. The runtime
-connects it to the network. Inside that runtime, the protocol core advances
-only when called and performs no I/O.
+Start with `driver.Session` to connect, publish an object, or call one.
+A session gives your application a view of one connection. Its
+`driver.HostRuntime` manages network I/O for all the sessions on one
+Host. The Host owns the actors and decides how to route each call.
 
 | Name | Meaning |
 | --- | --- |
@@ -22,12 +23,8 @@ only when called and performs no I/O.
 | Peer | The CapTP state machine for one session (`engine.Peer`). In prose, "peer" means the other party. |
 | Session | What the application holds: one conversation with one partner over one connection, registered with the Host (`driver_core.HostSession`, `GlowcapHostSession` in C). |
 
-Most Zig programs start with `driver.Session`: connect or listen, then fetch,
-call, publish, and redeem a live reference passed to a third party (a handoff)
-as ordinary operations. That Session is a view onto one connection owned by a
-`driver.HostRuntime`. Each runtime owns one independent CapTP
-Host with multiple sessions. A process may own several runtimes. Every Host
-has one Node, one Vat, and one Port-plus-Peer per live session:
+A process can run several independent Hosts. Sessions on one Host
+share its actors, but each session has its own view of them.
 
 ```text
 process
@@ -40,22 +37,10 @@ process
                 └── Peer: that session's CapTP state
 ```
 
-Dependencies point downward from the application to the portable core:
-
-```text
-application
-    driver.Session / driver.HostRuntime
-    actors.Vat
-    engine.Peer
-    session
-    codec
-    model
-    sealed
-    crypto
-    foundation
-
-network I/O enters through net and the driver
-```
+To embed glowcap in an existing event loop, use the Host directly.
+Supply incoming bytes, then handle the actions the Host returns.
+For a single protocol conversation without the actor layer, use
+`engine.Peer`.
 
 ## The protocol core
 
@@ -252,6 +237,25 @@ footprints.
 ([`dial_retry.zig`](../src/driver/dial_retry.zig)), which retries only
 transient faults and sets the discovery budget. The protocol core has no
 reconnect policy.
+
+## What a capability names
+
+A Host handle names an object across calls. A wire position names an
+entry in one session. Keeping those names separate lets two peers both
+use position 7 without either gaining access to the other's object.
+
+- **Keep another copy.** Call `Host.retainCapability` for a copy you
+  will release independently. The Host checks ownership and liveness,
+  then increments the count without allocating or sending a message.
+- **Close a session.** The Host invalidates the remote handles that
+  depended on that session. Existing holders can still release them.
+  Handles for local actors and other sessions keep working.
+- **Release the last copy.** The Host can reuse the storage slot. The
+  old handle cannot name the next object placed there.
+
+A handle says nothing about the age of a value already read. The
+[observer](loam/access-observation.md#following-a-snapshot) tracks that
+separately for both local and remote objects.
 
 ## Session tables
 

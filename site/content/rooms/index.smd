@@ -115,16 +115,17 @@ or revoke access while someone still holds it. [Run Rooms]($link.page('rooms/sta
 with a phone. [Operate Rooms]($link.page('rooms/operations')) runs the
 session service.
 
-# What happens when you click
+# Did my message go through?
 
-Rooms records your request and its result. If the request was refused before
-anything changed, you can try again. If the result cannot be confirmed, Rooms
-marks it unconfirmed.
+If Rooms knows a send failed before it reached the room, it returns
+the text to the message box. If you lose the connection after sending,
+the room may have accepted the message before the reply reached you.
+Rooms marks the send **unconfirmed**. Check the conversation before
+sending it again.
 
-That rule covers joining, sending, editing, reconnecting, changing your name,
-keeping history, and sharing a session, in the browser and on the server alike.
-[How Rooms works]($link.page('rooms/architecture')) explains how requests are
-recorded and recovered.
+[How Rooms works]($link.page('rooms/architecture')) explains how the
+session remembers unfinished requests and what stays visible when
+a device reconnects.
 
 # How it is built
 

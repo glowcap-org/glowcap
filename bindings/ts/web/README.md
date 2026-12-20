@@ -6,16 +6,21 @@ The protocol core runs in WebAssembly.
 
 ## Try it
 
-Download the [browser bundle for v0.1.10](https://github.com/glowcap-org/glowcap/releases/download/v0.1.10/glowcap-web-v0.1.10-browser.tar.gz).
-It includes JavaScript, matching Wasm, and a complete two-peer WebRTC example.
-Extract it into a new directory your web server serves, then open `index.html`.
-For a local trial with Python installed:
+You can run the same example from a release or from your checkout.
+
+- **Release** — Download `glowcap-web-vVERSION-browser.tar.gz` from
+  [GitHub Releases](https://github.com/glowcap-org/glowcap/releases).
+- **Checkout** — Run `zig build portable-pack` at the repository root.
+  Look for the browser archive in `zig-out/portable-release/`.
+
+In the directory containing the archive, replace `VERSION` with the version
+in its filename. Extract into a fresh directory so the JavaScript and
+WebAssembly come from the same build.
 
 ```sh
-mkdir glowcap-web
-tar -xzf glowcap-web-v0.1.10-browser.tar.gz -C glowcap-web
-cd glowcap-web
-python3 -m http.server 8000 --bind 127.0.0.1
+mkdir glowcap-web &&
+  tar -xzf glowcap-web-vVERSION-browser.tar.gz -C glowcap-web &&
+  python3 -m http.server 8000 --bind 127.0.0.1 --directory glowcap-web
 ```
 
 Open `http://127.0.0.1:8000`. The page calls a greeter over a real WebRTC
@@ -71,7 +76,7 @@ deno add jsr:@glowcap/web jsr:@glowcap/runtime
 JSR publishes the TypeScript source. The release bundle above is the ready-to-serve
 browser build. Its [entry](https://github.com/glowcap-org/glowcap/blob/main/bindings/ts/web/browser.ts)
 and [bundling configuration](https://github.com/glowcap-org/glowcap/blob/main/bindings/ts/web/browser-bundle.json)
-show how contributors build it with `zig build portable-pack`.
+define what goes into `glowcap.js`.
 
 The [browser guide](https://glowcap.org/bindings/browser/) covers transports,
 callbacks, and runtime lifetime. glowcap is built with AI coding assistants,

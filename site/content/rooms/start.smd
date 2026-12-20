@@ -109,7 +109,12 @@ shows how to follow a task and set up a bot of your own.
 In the member list, press the message button beside the other member. The
 server introduces you, and the new conversation appears under
 **Direct messages**. From here on, your messages go between the two of you, and
-the room sees none of them.
+other room members cannot read them through the room.
+
+If you opened a chat with a bot, you can
+[choose the model and reasoning effort]($link.page('rooms/agents').ref('direct-messages'))
+before sending your first message. The bot may send your message to its
+model provider.
 
 [A direct conversation, opened from the member list. The header says what this connection is, and the card above the first message says who can read it.]($image.siteAsset('rooms-direct-dark.webp'))
 
@@ -140,10 +145,13 @@ The loopback address printed at startup works only on the machine running
 Rooms. Plain HTTP at a LAN address will not work because browsers withhold
 APIs Rooms needs there.
 
-Back in the first session, open Settings and go to the **Session** tab.
-**Share this session** publishes it and shows you its link. Open the page
-in the other browser, choose **Shared session**
-on the first screen, paste the link, and press **Attach**.
+In the original browser, open **Settings** and select **Session**.
+Choose **Share this session**. Treat the link as a key. Anyone with it
+can use the permissions you share. Keep the control link private so
+you can change or revoke that access.
+
+On the other device, open the page and choose **Shared session**.
+Paste the sharing link and press **Attach**.
 
 [The same session opened on a phone. The room, its members, and the direct conversation all came with it, and the divider marks where the shared history ends and live messages begin.]($image.siteAsset('rooms-session-attached-dark.webp'))
 

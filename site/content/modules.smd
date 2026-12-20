@@ -6,27 +6,23 @@
 .draft = false,
 ---
 
-Most applications use `driver.Session` and a transport. The modules below
-matter when you need to host many sessions, supply an event loop, add a codec,
-or drive the protocol without I/O.
-[Architecture](https://github.com/glowcap-org/glowcap/blob/main/docs/architecture.md)
-explains how they fit together.
+Start with `driver.Session` for a client or `driver.Server` for a service.
+Both use the same protocol engine. How much of it you drive yourself
+depends on who owns the network connection.
 
 # Choose the right level
 
-| Name | Job |
+| What you need | Where to start |
 | --- | --- |
-| **Peer** | The caller-owned engine handle. You feed inbound frames, call `step`, drain outbound frames, and read events. It opens no sockets. |
-| **Host** | Manages one identity across many CapTP sessions. It routes introductions between sessions and settles the promises callers wait on. Its socket-free core lives in `driver/core`. The browser package and C embedders that own their I/O drive the Host themselves. |
-| **Session** | The one-partner application object: `connect` / `listen`, `fetch`, blocking `call`. It is a view onto a conversation its Host owns. |
-| **Server** | The listening side. It publishes objects, and each `accept` returns a `Session` for one partner that connected. |
-| **HostRuntime** | The loop behind `Session` and `Server`. One thread serves every session of one Host, with one identity, over the transports you register. |
-| **HostTurn** | The argument passed to an object's `handle` method. It carries the turn's arena for building replies and the Host for calling other objects. |
+| Call an object | Connect with **Session**, fetch a reference and call it. |
+| Serve an object | Publish it on a **Server**. Each `accept` returns a Session for one connection. |
+| Answer a call | Your object's `handle` method gets a **HostTurn**. Use its temporary memory to build the reply. |
+| Run many sessions under one identity | **HostRuntime** serves them on one thread across the transports you register. |
+| Use your own event loop | Feed bytes to a **Host** and handle the actions it returns. The Host routes introductions and settles promises across sessions. |
+| Drive one protocol conversation | Give a **Peer** complete frames, call `step`, then read events and outgoing frames. |
 
-Use `Session` unless you need a lower-level responsibility from the table.
-Every `Session` is backed by a Host, which redeems introductions and returns
-a live capability. [Concepts]($link.page('concepts')) explains three-party
-introductions.
+[Architecture](https://github.com/glowcap-org/glowcap/blob/main/docs/architecture.md)
+shows which state belongs to the Host and what each session owns.
 
 # The protocol core
 

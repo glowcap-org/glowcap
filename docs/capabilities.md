@@ -14,17 +14,15 @@ A capability lets one program give another access to an object.
 
 ## A capability is a reference with authority
 
-If you hold a capability to an object, you may call it. If you do not, you
-cannot forge or guess one. Passing the reference passes that permission.
+Suppose a program needs to read one file. You could run it under your
+account and tell it which path to open. That gives it the ability to
+open other files your account can read. Permission it gets simply from
+where it runs is called *ambient authority*.
 
-Applications can use roles and policies to decide which references to grant.
-Permission then arrives one reference at a time from someone who chose to
-grant it. This avoids *ambient authority*, where a program and every library
-it loads can draw from one shared pool of permissions.
-
-For example, a file object might offer reading and writing. A wrapper that
-exposes only reading lets another program read that file without getting
-write access or access to the rest of the filesystem.
+Instead, give the program a reference to an object that offers only
+`read` on that file. The reference grants exactly that operation. You
+can use an account or a role to decide who receives it. You still need
+to control any other access the program already has.
 
 Programs share and restrict access in three common ways:
 
@@ -51,10 +49,10 @@ never given. A new session begins with one bootstrap capability. Any
 directory or lookup service is reached through that object, not through a
 global object namespace.
 
-Remote calls return promises. A caller may send the next operation to a promise
-before its answer arrives. CapTP forwards that operation when the promise
-settles (is fulfilled or broken). This is *promise pipelining*, and it can
-turn a chain of dependent calls into one network flight.
+With *promise pipelining*, a caller can send a second request to the
+promise for the first answer. Both requests can travel in one round
+trip. The peer delivers the second request when it has a target. If
+the first promise breaks, the dependent call fails too.
 
 CapTP also supports three-party handoff. If Alice holds a capability to Carol's
 object and wants Bob to have it, Alice introduces them. Bob redeems that

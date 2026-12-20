@@ -19,15 +19,19 @@ over a network and call the objects they refer to.
 keep objects and their relationships across restarts. Your application
 controls memory, I/O and scheduling.
 
-**0.1.10 alpha · Apache-2.0.** Public APIs, ABIs, and storage formats can
-change before 1.0, including in patch releases. Pin a release or commit and
-read the [changelog](https://github.com/glowcap-org/glowcap/blob/main/CHANGELOG.md) before upgrading.
-glowcap has not received an independent security audit.
-Read [what ships](https://github.com/glowcap-org/glowcap/blob/main/docs/shipped.md) and the [known limitations](https://github.com/glowcap-org/glowcap/blob/main/docs/boundaries.md)
-before depending on it.
+[Run Rooms](#downloads) · [Make a call in Zig](#quick-start) · [Choose another language](#examples-and-other-languages) · [See the benchmarks](https://glowcap.org/performance/)
 
-This guide follows the source on `main`. Check the [release notes](https://github.com/glowcap-org/glowcap/releases)
-for the features in your download.
+**0.1.10 alpha · Apache-2.0.** This guide follows `main`. Check the
+[release notes](https://github.com/glowcap-org/glowcap/releases) for your
+download. Pin a release or commit and read the
+[changelog](https://github.com/glowcap-org/glowcap/blob/main/CHANGELOG.md)
+before upgrading. Even a patch release can change APIs, ABIs or storage
+formats before 1.0.
+
+glowcap has not received an independent security audit. Review the
+[threat model](https://github.com/glowcap-org/glowcap/blob/main/docs/threat-model.md)
+and [known limitations](https://github.com/glowcap-org/glowcap/blob/main/docs/boundaries.md)
+before deploying.
 
 <br clear="left" />
 
@@ -61,14 +65,16 @@ export PATH="$HOME/.local/bin:$PATH"
 glowcap apps rooms serve
 ```
 
-Open the link it prints under **open the page**: the
-[Rooms page](https://glowcap.org/rooms/app/) with your server filled in. [Run Rooms](https://glowcap.org/rooms/start/) walks through joining
-a room and messaging another member directly.
+Open the link under **open the page** in a regular window and a private
+window. Join the same room under different names. Post a message, edit it
+in the first window and watch the change appear in the second.
+[Run Rooms](https://glowcap.org/rooms/start/) continues with direct
+messages and sharing a session across devices.
 
-[Work with an AI agent in Rooms](https://glowcap.org/rooms/agents/).
-Ask a bot to summarize a discussion, follow the steps it reports and
-send a correction while it works. The [bot guide](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md)
-explains how to run one and choose its permissions.
+If a bot is in the room, [give it a task](https://glowcap.org/rooms/agents/).
+You can follow its progress and send a correction while it works.
+[Run your own bot](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md)
+to choose which files and commands it may use.
 
 ## Quick start
 
@@ -195,9 +201,9 @@ SQLite, LMDB, or memory. Durable actors can sleep outside memory,
 and transactions save their state before a reply is sent. Loam also models
 access, delegation, and revocation.
 
-Build checks hold selected allocation, copy, and state-size budgets.
-[Performance measurements](https://glowcap.org/performance/) report protocol,
-transport, binding, and Loam costs with their workloads and methods.
+To show changing data, use an [observer](https://github.com/glowcap-org/glowcap/blob/main/bindings/README.md#observing-a-view)
+to track when you last confirmed a view. The same rules apply whether
+the object lives in your process or across the network.
 
 ## Conformance
 
@@ -241,16 +247,12 @@ a live preview of the hand-written pages, run `zig build site-serve` and open
 the address it prints. `zig build site` builds the whole site under
 `zig-out/site/`, including the API reference.
 
-Reference pages:
-
-- [What ships](https://github.com/glowcap-org/glowcap/blob/main/docs/shipped.md) lists the usable APIs and transports.
-- [Known limitations](https://github.com/glowcap-org/glowcap/blob/main/docs/boundaries.md) lists deployment and API constraints.
-- [Stability](https://github.com/glowcap-org/glowcap/blob/main/docs/stability.md) lists what is checked for each area and what is still open.
-- [Threat model](https://github.com/glowcap-org/glowcap/blob/main/docs/threat-model.md) says who glowcap defends against and how it handles untrusted input.
-- [Architecture](https://github.com/glowcap-org/glowcap/blob/main/docs/architecture.md) explains the layers.
-- [Dependencies](https://github.com/glowcap-org/glowcap/blob/main/docs/dependencies.md) lists what glowcap builds on.
-- [Capabilities](https://github.com/glowcap-org/glowcap/blob/main/docs/capabilities.md) is the glossary when the ideas are new.
-- [The roadmap](https://github.com/glowcap-org/glowcap/blob/main/docs/roadmap.md) lists the work that remains.
+| If you want to… | Start with |
+| --- | --- |
+| Understand the terms and how a call works | [Capabilities](https://github.com/glowcap-org/glowcap/blob/main/docs/capabilities.md) and [Architecture](https://github.com/glowcap-org/glowcap/blob/main/docs/architecture.md) |
+| Evaluate glowcap for a deployment | [What ships](https://github.com/glowcap-org/glowcap/blob/main/docs/shipped.md), [test coverage](https://github.com/glowcap-org/glowcap/blob/main/docs/stability.md) and [known limitations](https://github.com/glowcap-org/glowcap/blob/main/docs/boundaries.md) |
+| Measure your workload | [Benchmarks](https://github.com/glowcap-org/glowcap/blob/main/bench/README.md) and [published results](https://glowcap.org/performance/) |
+| Work on the project | [Roadmap](https://github.com/glowcap-org/glowcap/blob/main/docs/roadmap.md) and [dependencies](https://github.com/glowcap-org/glowcap/blob/main/docs/dependencies.md) |
 
 The [protocol diagrams](https://github.com/glowcap-org/glowcap/blob/main/docs/protocol-diagrams/README.md) show each message
 flow, and the [decision records](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/README.md) explain why each

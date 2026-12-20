@@ -6,29 +6,22 @@
 .draft = false,
 ---
 
-The TypeScript binding runs on Deno, Bun, and the browser from one source tree.
-`@glowcap/runtime`
-([`mod.ts`](https://github.com/glowcap-org/glowcap/blob/main/bindings/ts/runtime/mod.ts))
-provides the `Session` and `Host` API over the C ABI on Deno. `Runtime.open`
-installs transport providers and connectors, and `runtime.connect` chooses
-one for the peer's locator.
+For the examples below, use Deno and
+[`@glowcap/runtime`](https://github.com/glowcap-org/glowcap/blob/main/bindings/ts/runtime/mod.ts).
+Install the transports you need when you call `Runtime.open`.
+When you call `runtime.connect`, the locator tells the runtime which
+one to use.
 
-- Transport packages such as `@glowcap/iroh` build their own locators and own
-  their transport configuration.
-- `@glowcap/onion`, `@glowcap/relay`, and `@glowcap/tcp` provide the other
-  providers and connectors shown below.
-- `@glowcap/inproc` moves raw frames. It has no provider to install into a
-  Runtime, so the Session API cannot use it.
+Use `@glowcap/inproc` to pass raw frames between parts of the same
+program. It has no transport provider, so you can’t use it with `Session`.
 
-The browser package, `@glowcap/web`, uses the same Session API over the core
-compiled to WebAssembly. A page can dial and accept peers through WebRTC
-or a registered relay route, without opening a listening socket.
-[In the browser]($link.page('bindings/browser')) covers how a page reaches its
-peers.
+For a [browser]($link.page('bindings/browser')), use `@glowcap/web`.
+It runs the protocol in WebAssembly and can reach peers over WebRTC
+or a WebSocket relay.
 
-Bun's synchronous FFI supports Host and locator calls and clients whose
-JavaScript supplies the bytes. It cannot run the C driver loop, so
-driver-based dialing and listening are unavailable.
+On Bun you can use the Host and parse locators if your application
+supplies the bytes. Bun’s synchronous foreign function interface
+can’t run the C driver loop that dials and accepts connections.
 
 See [installation options]($link.page('bindings').ref('install-a-binding'))
 for released packages. From a checkout, build the archives and run from
@@ -37,9 +30,8 @@ Set `GLOWCAP_LIB_DIR` to use archives from another directory. Run the client
 with `deno run --allow-all client.ts`. Loading a downloaded SDK needs
 environment, filesystem, subprocess, and FFI permissions as well as network access.
 
-# The same round-trip
+# Call the greeter
 
-This is the [Start building]($link.page('start')) round-trip on Deno.
 `fetch` and `send` start the inbound loop on demand, so you only need `serve`
 when another task waits for the session to shut down.
 

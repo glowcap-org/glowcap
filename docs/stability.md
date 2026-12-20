@@ -85,6 +85,22 @@ commands and options.
 
 ## Measurement coverage
 
+Use the [dated performance reports](https://glowcap.org/performance/) to
+estimate costs on the machine described there. To check a change on your
+own machine, [alternate runs of the two revisions](../bench/README.md#against-a-base-revision).
+The following checks answer different questions.
+
+| Question | Check |
+| --- | --- |
+| Did a change exceed a memory or copy budget? | `zig build check` includes tests that count allocations, copies and bytes in selected data structures. |
+| Did dispatch or sending a call get much slower? | `zig build perf-check` times those operations in ReleaseFast and checks how cleanup scales. |
+| Can another client's pending work make disconnection expensive? | `zig build callgrind-check` compares instruction counts and checks that the other client's deliveries stay queued. |
+| Did a test access invalid memory or leak it? | `zig build test-memcheck` runs protocol and actor tests under Valgrind. |
+
+See the [session cleanup workloads](../bench/README.md#session-cleanup-under-load)
+for the exact comparisons and limits.
+
+
 Storage benchmarks do not measure open-loop arrival rates, maximum throughput,
 real transport latency, a cold OS page cache, or browser transaction latency.
 The [access measurement contract](loam/access-storage.md#performance-contract-and-measurements)
