@@ -45,6 +45,8 @@ pub const Evaluation = struct {
         const batch = self.batch;
         while (true) switch (self.phase) {
             .metadata => {
+                // Direct Batch callers need the same scratch bound as Store.
+                if (batch.limits.max_edges > records.Limits.max_edges_bound) return error.InvalidLimits;
                 const old = try tx.Metadata.decode((try kv.get(tx.metadata_key)) orelse return error.Corrupt);
                 if (old.store != batch.ticket.store or old.incarnation != batch.ticket.incarnation) return error.StaleWriter;
                 if (old.revision != batch.ticket.revision) return error.RevisionConflict;
@@ -69,7 +71,13 @@ pub const Evaluation = struct {
                 }
                 const change = &batch.changes[self.index];
                 if (change.id.store != self.next.store) return error.ForeignObject;
-                self.view = if (change.staged) |staged| staged.view else null;
+                // A record can have been staged under more generous limits.
+                self.view = null;
+                if (change.staged) |staged| {
+                    if (staged.view.edge_count > batch.limits.max_edges or staged.bytes.len > batch.limits.max_record_bytes)
+                        return error.RecordTooLarge;
+                    self.view = staged.view;
+                }
                 self.phase = .previous;
             },
             .previous => {
