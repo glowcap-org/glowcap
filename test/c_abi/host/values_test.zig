@@ -8,15 +8,48 @@ const cd = @import("c_abi_host");
 const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
 
+const Refused = struct {
+    fn reference(_: void, _: shared.GlowcapReference) !model.Reference {
+        return error.UnexpectedReference;
+    }
+    fn capability(_: void, _: shared.GlowcapReference) !glowcap.driver.core.Capability {
+        return error.UnexpectedReference;
+    }
+};
+
+test "C marshal validates keys before references within the struct output budget" {
+    const count = 17;
+    var keys: [count]u8 = undefined;
+    var items: [count * 2]c.GlowcapArgument = undefined;
+    for (&keys, 0..) |*key, i| {
+        key.* = @intCast(i * 7 % count);
+        items[i * 2] = argStr(keys[i..][0..1]);
+        items[i * 2 + 1] = argInt(@intCast(i));
+    }
+    var record = argBase();
+    record.kind = c.GLOWCAP_ARG_STRUCT;
+    record.items = &items;
+    record.items_len = items.len;
+    inline for (.{ false, true }) |own_bytes| {
+        var storage: [count * (@sizeOf(model.StructEntry) + (if (own_bytes) 1 else 0))]u8 align(@alignOf(model.StructEntry)) = undefined;
+        var fixed = std.heap.FixedBufferAllocator.init(&storage);
+        const result = try shared.argumentFromCWith(anyerror, {}, Refused.reference, fixed.allocator(), record, 0, own_bytes);
+        for (result.@"struct", 0..) |entry, i| {
+            try std.testing.expectEqualSlices(u8, keys[i..][0..1], entry.key);
+            try std.testing.expectEqual(own_bytes, entry.key.ptr != keys[i..].ptr);
+            try std.testing.expectEqual(@as(i64, @intCast(i)), entry.value.integer);
+        }
+    }
+    items[1] = argRef(.{ .id = 1 });
+    keys[count - 1] = keys[0];
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    try std.testing.expectError(error.UnsupportedValue, shared.argumentFromCWith(anyerror, {}, Refused.reference, alloc, record, 0, false));
+    try std.testing.expectError(error.UnsupportedValue, shared.valuesFromCWith(glowcap.driver.core.Value, anyerror, {}, Refused.capability, alloc, @ptrCast(&record), 1, 0, true));
+}
+
 test "C marshal admits a leaf at the ceiling and refuses every container there, an empty one included" {
-    const Refused = struct {
-        fn reference(_: void, _: shared.GlowcapReference) !model.Reference {
-            return error.UnexpectedReference;
-        }
-        fn capability(_: void, _: shared.GlowcapReference) !glowcap.driver.core.Capability {
-            return error.UnexpectedReference;
-        }
-    };
     const words = [_]i64{7};
     const integer = argInt(7);
     const pair = [_]c.GlowcapArgument{ argStr("k"), integer };

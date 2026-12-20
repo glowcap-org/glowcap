@@ -335,15 +335,23 @@ fn structFromCImpl(
     const p = items orelse return error.NullPointer;
     const Entry = std.meta.Child(@FieldType(Output, "struct"));
     const out = try arena.alloc(Entry, len / 2);
-    for (out, 0..) |*entry, i| {
-        const key_arg = p[i * 2];
-        if (key_arg.kind != GLOWCAP_ARG_STRING) return error.UnsupportedValue;
-        const key = try leafFromC(arena, key_arg, own_bytes);
-        for (out[0..i]) |prior| {
-            if (std.mem.eql(u8, prior.key, key)) return error.UnsupportedValue;
+    // Prove uniqueness before converting any values. Each uninitialized
+    // entry has room and alignment for one key view. The scratch borrow
+    // ends before the first entry is written, even for nested structs.
+    {
+        const Key = []const u8;
+        const storage = std.mem.sliceAsBytes(out)[0 .. out.len * @sizeOf(Key)];
+        const keys = std.mem.bytesAsSlice(Key, storage);
+        for (keys, 0..) |*key, i| {
+            const arg = p[i * 2];
+            if (arg.kind != GLOWCAP_ARG_STRING) return error.UnsupportedValue;
+            key.* = try sliceFromC(arg.bytes, arg.bytes_len);
         }
+        if (!model.StructEntry.uniqueKeys(keys)) return error.UnsupportedValue;
+    }
+    for (out, 0..) |*entry, i| {
         entry.* = .{
-            .key = key,
+            .key = try leafFromC(arena, p[i * 2], own_bytes),
             .value = try valueFromCImpl(
                 Output,
                 reference_field,

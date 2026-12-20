@@ -422,14 +422,7 @@ pub fn checkSentStructKeyUniqueness(
     } else {
         for (entries, 0..) |entry, i| keys[i] = entry.key;
     }
-    std.mem.sort([]const u8, keys, {}, struct {
-        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
-            return std.mem.order(u8, a, b) == .lt;
-        }
-    }.lessThan);
-    for (keys[1..], 0..) |key, i| {
-        if (std.mem.eql(u8, keys[i], key)) return error.DuplicateStructKey;
-    }
+    if (!model.StructEntry.uniqueKeys(keys)) return error.DuplicateStructKey;
 }
 
 /// Struct entries carry full argument values, so a reference can arrive inside
