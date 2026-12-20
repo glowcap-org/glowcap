@@ -148,6 +148,29 @@ GitHub signs the squash commit and keeps the contributor as its author, so
 merged. Fix a contribution's last details on its branch before merging, not in
 a follow-up commit.
 
+### Finishing a partially merged stack
+
+When the bottom of a stack lands, GitHub can rewrite the remaining
+branches. Check which pull requests are still open before retrying a
+merge. From a clean checkout of the stack tip, run
+
+```sh
+gh stack view --short
+git fetch origin
+git rev-list --left-right --count origin/dev...@{upstream}
+```
+
+The first count tells you how many commits on `dev` the remote tip lacks.
+If it is nonzero, run `gh stack rebase`, review the result and publish the
+branches together with `gh stack push`. If it is zero, the tip already
+contains `dev`. Check each pull request's base against the branch below
+it. GitHub can still be computing whether the branches merge cleanly.
+
+Before merging the rest, match the [full validation run](../ci/README.md#how-a-run-is-built)
+to the new tip. Rerunning a check from before the squash tests the old
+revision. Use `gh stack merge --squash` in an interactive terminal and
+confirm the last pull request to include.
+
 ## Synchronizing hosted and local work
 
 `main` moves only by fast-forward from a commit on `dev`, and it moves on
