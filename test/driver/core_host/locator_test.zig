@@ -396,6 +396,7 @@ test "core host onion advertisement stays hintless and an onion accept defers it
     // is glowcap and so which preference the answer may state (ADR-0042).
     const accepted = try host.openAcceptedAdvertised(model.transport.onion);
     defer host.releaseSession(accepted) catch unreachable;
+    try std.testing.expect(accepted.sessionPublicKey().eql(accepted.sessionSecret().publicKey()));
     try std.testing.expect((try accepted.takeOutbound()) == null);
 }
 

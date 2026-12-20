@@ -101,11 +101,6 @@ pub fn liveSessionForDial(self: *const Host, transport: []const u8, partner_desi
     return liveIndexedSession(self, self.durable_peers.reaching(want));
 }
 
-/// Refuse a new dial when a live session already reaches this partner.
-pub fn refuseDuplicateDial(self: *const Host, transport: []const u8, partner_designator: []const u8) HostError!void {
-    if (try liveSessionForDial(self, transport, partner_designator) != null) return error.SessionPairExists;
-}
-
 /// Refuse a new dial unless the caller is trying to prove a stricter durable
 /// identity than the live concrete session proves. Identity-routed
 /// pending dials may share a concrete route with an unverified session. The
@@ -242,7 +237,7 @@ fn evidenceEql(left: ?crypto.DurableName, right: ?crypto.DurableName) bool {
 /// allocation failure leaves no partial identity authority.
 pub const IndexPartnerKeyError = std.mem.Allocator.Error;
 
-pub fn indexPartnerKey(self: *Host, session: *HostSession, key: [crypto.peer_key_bytes]u8, proved: ?crypto.DurableName) IndexPartnerKeyError!void {
+fn indexPartnerKey(self: *Host, session: *HostSession, key: [crypto.peer_key_bytes]u8, proved: ?crypto.DurableName) IndexPartnerKeyError!void {
     const side = engine.handoff_names.sideNameForKey(.fromBytes(key));
     try self.partner_by_side.ensureUnusedCapacity(self.allocator, 1);
     if (proved != null) try self.durable_peers.reserve(self.allocator);

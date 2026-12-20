@@ -131,7 +131,7 @@ pub fn openDialedOverPending(
 /// `openDialedOver` adopts an embedder-owned one. Everything else is one
 /// path (crossed-hellos, role, keyed pin, hello), so the two entry
 /// points cannot drift.
-pub fn openDialedKnowing(
+fn openDialedKnowing(
     self: *Host,
     source: PeerSource,
     transport: []const u8,
@@ -156,7 +156,7 @@ fn openDialedCommitted(
     // has nothing to unwind.
     const admission = try dial_plan.admitDial(try self.transportProfile(transport), partner_designator);
     const demanded_partner = if (pending) |view| view.demanded_partner else null;
-    try refuseDuplicateDialForDemand(self, transport, partner_designator, demanded_partner);
+    try directory.refuseDuplicateDialForDemand(self, transport, partner_designator, demanded_partner);
     // The designator is borrowed all the way to `mintShell`, which dupes it
     // into the shell. One owner from birth: `freeSessionShell` is the only
     // free, so a refusal below can unwind the mint without this frame
@@ -281,19 +281,15 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
 // side index), plus the duplicate refusals and index upkeep those lookups
 // power. `sessions/directory.zig` owns the bodies.
 pub const liveSessionForDial = directory.liveSessionForDial;
-pub const refuseDuplicateDial = directory.refuseDuplicateDial;
-pub const refuseDuplicateDialForDemand = directory.refuseDuplicateDialForDemand;
 pub const refuseDuplicatePartnerKey = directory.refuseDuplicatePartnerKey;
 pub const DuplicatePartnerError = directory.DuplicatePartnerError;
-pub const indexPartnerKey = directory.indexPartnerKey;
 pub const unindexSession = directory.unindexSession;
 pub const liveIndexedSession = directory.liveIndexedSession;
 pub const dialedSessionFor = directory.dialedSessionFor;
 const target = directory.target;
-pub const nextSessionSeed = secrets.nextSessionSeed;
 const wireHashSalt = secrets.wireHashSalt;
 
-pub fn resolveSessionSecret(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?crypto.SecretKey {
+fn resolveSessionSecret(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?crypto.SecretKey {
     const self: *Host = @ptrCast(@alignCast(ctx orelse return null));
     const session = self.sessions.get(peer_handle) orelse return null;
     if (session.isTerminating() or !session.sessionOpen()) return null;
@@ -330,9 +326,11 @@ fn requireAcceptableLocator(self: *const Host) HostError!model.PeerLocator {
 /// session. `errdefer failOpen` unwinds a failed hello.
 fn helloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLocator, pending: ?engine.Node.PendingDialView) !*HostSession {
     errdefer failOpen(self, session);
-    var secret = session.sessionSecret();
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
-    try session.served.port.peer.sendKeyedStartSessionAdvertised(advertised, secret);
+    {
+        var secret = session.sessionSecret();
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
+        try session.served.port.peer.sendKeyedStartSessionAdvertised(advertised, secret);
+    }
     // The executor still borrows the issued route. Encode only this session's
     // hello and leave other Host work to the next drain.
     if (pending != null) try session.served.port.peer.stepToIdle();
@@ -419,7 +417,7 @@ pub fn condemnRemainingSessions(self: *Host, message: []const u8) void {
 /// What a mint is told about the half being minted. The transport and
 /// dialed designator are borrowed here: `mintShell` copies them into one
 /// shell-owned identity block, so a caller never transfers ownership.
-pub const RoleSpec = union(enum) {
+const RoleSpec = union(enum) {
     dialed: []const u8,
     accepted,
 };
@@ -432,7 +430,7 @@ pub const RoleSpec = union(enum) {
 /// unregister its slot, and the embedder frees it after `releaseSession`,
 /// which is how a peer-owning loop with fixed inline slots puts its sessions
 /// under one host.
-pub fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) !*HostSession {
+fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) !*HostSession {
     if (self.opts.max_sessions) |cap| if (self.sessions.count() >= cap) return error.SessionLimitReached;
     try self.pending_flush.ensureTotalCapacity(self.allocator, self.sessions.count() + 1);
     try self.held_releases.ensureTotalCapacity(self.allocator, self.sessions.count() + 1);
@@ -458,7 +456,7 @@ pub fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const 
 /// The host posture imposed on every minted or adopted peer. The export
 /// range is not in it: `engine.Node` hands each session one at
 /// registration, so no posture can carry one and none can overwrite one.
-pub fn negotiatingOptions(self: *const Host) engine.Peer.NegotiatingOptions {
+fn negotiatingOptions(self: *const Host) engine.Peer.NegotiatingOptions {
     return .{
         .codec = self.opts.codec,
         .captp_version = self.opts.captp_version,
@@ -475,9 +473,9 @@ pub fn negotiatingOptions(self: *const Host) engine.Peer.NegotiatingOptions {
 /// is not among the knobs: `engine.Node` draws one at registration on both
 /// paths, and `reposture` cannot overwrite it because `NegotiatingOptions`
 /// does not carry one.
-pub fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, spec: RoleSpec, transport: []const u8) !*HostSession {
+fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, spec: RoleSpec, transport: []const u8) !*HostSession {
     const profile = try self.transportProfile(transport);
-    var session_seed = nextSessionSeed(self);
+    var session_seed = secrets.nextSessionSeed(self);
     defer std.crypto.secureZero(u8, &session_seed);
     var options = negotiatingOptions(self);
     if (profile.max_packet_bytes != 0)
@@ -545,7 +543,7 @@ const transport_resolver_vtable: engine.Node.TransportResolver.VTable = .{
     .session_transport = resolveSessionTransport,
 };
 
-pub fn enroll(self: *Host, session: *HostSession) void {
+fn enroll(self: *Host, session: *HostSession) void {
     session.served.serve_options = .{ .hook_ctx = session, .before_serve = interception.hostBeforeServe };
     session.served.port.setResolveInterceptor(.{ .ctx = session, .func = interception.hostResolveInterceptor });
     self.sessions.placeReserved(session.peer_handle, session);
@@ -621,7 +619,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     self.allocator.destroy(session);
 }
 
-pub fn failOpen(self: *Host, session: *HostSession) void {
+fn failOpen(self: *Host, session: *HostSession) void {
     unindexSession(self, session);
     // tolerant: enrolled only when the failure came after `enroll`.
     _ = self.sessions.remove(session.peer_handle);

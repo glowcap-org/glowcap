@@ -391,7 +391,7 @@ test "partner identity: a verified tcp session reports the key its handshake pro
     // The dialer learned the acceptor's per-session key by verifying its
     // signature. It is distinct from the server's durable identity seed.
     const seen = try client.partnerIdentity(pair.a);
-    const expected_key = pair.b.sessionSecret().publicKey();
+    const expected_key = pair.b.sessionPublicKey();
     try std.testing.expectEqualSlices(u8, expected_key.asBytes(), seen.session_key);
     try std.testing.expect(!expected_key.eql(crypto.SecretKey.fromSeed(server_seed).publicKey()));
     try std.testing.expectEqualStrings("127.0.0.1:7001", seen.designator);
@@ -495,6 +495,8 @@ test "session identity: a host signs each session with that session's own key" {
     const durable = crypto.SecretKey.fromSeed(durable_seed).publicKey();
     const first_key = first.sessionSecret().publicKey();
     const second_key = second.sessionSecret().publicKey();
+    try std.testing.expect(first.sessionPublicKey().eql(first_key));
+    try std.testing.expect(second.sessionPublicKey().eql(second_key));
     try std.testing.expect(!first_key.eql(second_key));
     try std.testing.expect(!first_key.eql(durable));
     try std.testing.expect(!second_key.eql(durable));

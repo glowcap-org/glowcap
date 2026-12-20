@@ -370,10 +370,12 @@ pub const HostSession = struct {
         return crypto.SecretKey.fromSeed(self.session_seed);
     }
 
-    /// The session's public identity, through a keypair wiped before this
-    /// returns. The standard library's own temporaries inside the derivation
-    /// are outside that wipe.
+    /// The Host signs its hello with this session's key. Once queued, the
+    /// session owns those exact public bytes. Only a caller before the hello
+    /// (including a deferred onion accept) needs to derive the pair.
     pub fn sessionPublicKey(self: *const HostSession) crypto.PeerKey {
+        if (self.served.port.peer.session_state.localSessionKey()) |key|
+            return crypto.PeerKey.fromSlice(key) catch unreachable;
         var secret = self.sessionSecret();
         defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
         return secret.publicKey();
