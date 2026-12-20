@@ -100,6 +100,35 @@ test "loam commit verifies introduced edges and kept edges to a record the batch
     try std.testing.expectEqual(@as(u64, 2), store.metadata.revision);
 }
 
+test "loam removal alone leaves an existing strong edge resolving gone" {
+    var fixture = try f.Fixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    const store = &fixture.store;
+    try store.begin();
+    const a = try store.allocateId();
+    const b = try store.allocateId();
+    var first = f.record(a, "root");
+    first.rooted = true;
+    first.edges = &.{.{ .target = b }};
+    try store.putCopying(first, null);
+    try store.putCopying(f.record(b, "target"), null);
+    try f.commit(store, &fixture.backend);
+
+    try store.begin();
+    try store.remove(b, 1);
+    try f.commit(store, &fixture.backend);
+    try std.testing.expectError(error.Gone, f.load(store, &fixture.backend, b));
+    try store.begin();
+    first.payload = "updated";
+    try store.putCopying(first, 1);
+    try f.commit(store, &fixture.backend);
+    const root = try f.load(store, &fixture.backend, a);
+    defer store.release(root) catch unreachable;
+    var edges = (try store.currentView(root)).edges();
+    try std.testing.expect(edges.next().?.target.eql(b));
+    try std.testing.expectError(error.Gone, f.load(store, &fixture.backend, b));
+}
+
 test "loam graph commits a rooted cycle without recursively loading targets" {
     var fixture = try f.Fixture.init(std.testing.allocator);
     defer fixture.deinit();

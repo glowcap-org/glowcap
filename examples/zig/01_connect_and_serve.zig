@@ -3,7 +3,8 @@
 //! One thread hosts a greeter. Another dials it, fetches that greeter by the
 //! name the host published, and calls `greet`. Both sides use `driver.Session`
 //! over Noise-sealed TCP. The client dials the listener's key, so the channel
-//! proves which peer answered. The Host owns protocol bookkeeping and I/O.
+//! proves which peer answered. Any client that connects can fetch "greeter"
+//! because the example publishes it under that predictable name.
 //!
 //! This is the application surface. Chapter 02 adds a third peer and a
 //! three-party introduction. Later chapters open the layers underneath.

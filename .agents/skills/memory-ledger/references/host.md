@@ -285,11 +285,13 @@ custody costs.
   - The shared custody and reply tag keeps the 64-bit sizes at 536 bytes per
     session and 256 per vow row. Both stay in their existing SMP allocator
     size classes. Custom allocators receive 16 more bytes per object.
-- **Session close timing** (ADR-0030). `Host.session_close_timing` owns one
-  map row per finite finish. Cancellation and normal termination retire the
-  timer. A timeout keeps its outcome until shell release. The Host counts
-  sessions sharing the earliest deadline so only the last retirement
-  rescans the map. Open sessions and unbounded finishes need no row.
+- **Session close timing** (ADR-0030). `Host.session_close_timing` puts each
+  finite finish in a minimum heap and indexes its slot by peer. The heap
+  holds a deadline and peer (16 bytes), the map a 32-bit position per peer.
+  Open sessions and unbounded finishes need neither entry.
+  - Removing a deadline walks at most one path up or down the heap. After
+    timeout only the map entry remains until shell release. The Host keeps
+    both allocations for reuse until teardown.
 - **Parked Node actions**: `Host.parked_node_actions` (ADR-0017). One gpa
   row per recipient whose outbound pressure refused a Node action, holding
   the actions moved off the shared queue with their payload intact
