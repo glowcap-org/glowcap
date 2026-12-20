@@ -198,7 +198,7 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
     try std.testing.expect((try gifter.capabilitySession(widget)) == null);
     try std.testing.expectEqual(@as(usize, 0), gifter.vows.count());
     try std.testing.expectEqual(@as(usize, 0), port.peer.pending_send_bytes);
-    try std.testing.expectEqual(@as(usize, 0), port.peer.pending_send_reservations);
+    try std.testing.expectEqual(@as(usize, 0), port.peer.pending_send.reservations);
     try std.testing.expectEqual(
         recipient_answers,
         g_to_r.a.served.port.peer.session_state.outbound_answers.len(),

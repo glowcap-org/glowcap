@@ -19,6 +19,37 @@ const harness = @import("harness.zig");
 const FailAfterAllocator = harness.FailAfterAllocator;
 const CountingAllocator = harness.CountingAllocator;
 
+test "pending batch rechecks queue space after another producer reserves it" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var peer = engine.Peer.init(failing.allocator());
+    defer peer.deinit();
+    var batch = try peer.beginPendingBatch(1);
+
+    // Preflight grows backing. Until a carrier is admitted, another
+    // producer can claim all of it for its own infallible publications.
+    const capacity = peer.pending_send.items.capacity;
+    const staged = try std.testing.allocator.alloc(engine.Peer.PendingReservation, capacity);
+    defer std.testing.allocator.free(staged);
+    for (staged) |*seat| seat.* = try peer.reserveStagedRow();
+    defer for (staged) |seat| peer.cancelPendingReservation(seat);
+    failing.fail_index = failing.alloc_index;
+    failing.resize_fail_index = failing.resize_index;
+    const answer: session.OutboundAnswerTarget = .{ .position = .from(1), .row_id = 1 };
+    if (batch.reserve(.{ .answer_release = answer })) |unexpected| {
+        peer.cancelPendingReservation(unexpected);
+        return error.UnbackedReservation;
+    } else |err| try std.testing.expectEqual(error.OutOfMemory, err);
+    try std.testing.expect(!batch.admitted);
+    try std.testing.expectEqual(capacity, peer.pending_send.reservations);
+    try std.testing.expectEqual(0, peer.pending_send_bytes);
+
+    failing.fail_index = std.math.maxInt(usize);
+    failing.resize_fail_index = std.math.maxInt(usize);
+    const held = try batch.reserve(.{ .answer_release = answer });
+    defer peer.cancelPendingReservation(held);
+    try std.testing.expect(peer.pending_send.items.capacity > capacity);
+}
+
 test "failed withdraw construction does not consume its handoff count" {
     const allocator = std.testing.allocator;
     var pair = try engine.pairing.pairedV1_0Syrup(allocator);

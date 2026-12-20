@@ -41,18 +41,11 @@ pub const PendingBatch = struct {
         const batch_charge = std.math.add(usize, self.charge, item_charge) catch
             return error.OutboundBackpressure;
         if (batch_charge > self.peer.outbound_budget) return error.OutboundBackpressure;
-        if (!self.admitted) {
-            try checkOutboundWaterline(self.peer);
-            self.admitted = true;
-        }
-        self.peer.pending_send_bytes = std.math.add(
-            usize,
-            self.peer.pending_send_bytes,
-            item_charge,
-        ) catch return error.OutboundBackpressure;
-        self.peer.pending_send_reservations += 1;
+        if (!self.admitted) try checkOutboundWaterline(self.peer);
+        const reservation = try budget.reserveSeat(self.peer, item_charge);
+        self.admitted = true;
         self.charge = batch_charge;
-        return .{ .charge = item_charge };
+        return reservation;
     }
 };
 
@@ -109,15 +102,8 @@ pub const transferInlinePassableStaging = budget.transferInline;
 /// Preflight storage once for a multi-carrier authority transaction. The first
 /// actual reservation performs admission, so an empty upper bound is inert.
 pub fn beginPendingBatch(self: *Peer, max_items: usize) !PendingBatch {
-    if (max_items != 0) try ensurePendingCapacity(self, max_items);
+    if (max_items != 0) try self.pending_send.ensureUnusedCapacity(self.allocator, max_items);
     return .{ .peer = self };
-}
-
-pub fn ensurePendingCapacity(self: *Peer, count: usize) !void {
-    try self.pending_send.ensureUnusedCapacity(
-        self.allocator,
-        self.pending_send_reservations + count,
-    );
 }
 
 /// Publish a reserved row infallibly after protocol authority commits.
@@ -126,10 +112,8 @@ pub fn pushPendingAssume(
     reservation: PendingReservation,
     item: semantic.Outbound,
 ) void {
-    std.debug.assert(self.pending_send_reservations != 0);
-    self.pending_send_reservations -= 1;
     if (self.provisional.isOpen()) self.provisional.add();
-    self.pending_send.pushAssumeCapacity(.{ .item = item, .charge = reservation.charge });
+    self.pending_send.pushReserved(.{ .item = item, .charge = reservation.charge });
 }
 
 /// Remove the pending row at `index`, keeping every other row in order and
@@ -148,8 +132,7 @@ fn popPendingRow(self: *Peer) ?PendingOutbound {
 }
 
 pub fn cancelPendingReservation(self: *Peer, reservation: PendingReservation) void {
-    std.debug.assert(self.pending_send_reservations != 0);
-    self.pending_send_reservations -= 1;
+    self.pending_send.cancelReservation();
     budget.releaseCharge(self, reservation.charge);
     trimPendingIfIdle(self);
 }
@@ -157,7 +140,7 @@ pub fn cancelPendingReservation(self: *Peer, reservation: PendingReservation) vo
 /// Give the pending queue its steady footprint back once nothing is queued
 /// and no reservation still counts on its capacity.
 pub fn trimPendingIfIdle(self: *Peer) void {
-    if (self.pending_send_reservations == 0 and self.pending_send.isEmpty())
+    if (self.pending_send.isEmpty())
         self.pending_send.trimDrained(self.allocator);
 }
 
@@ -166,8 +149,7 @@ pub const transferPendingChargeToAnswerStore = budget.transferPendingToAnswerSto
 /// Hold the queue position of a carrier the Node starts staging. The row is
 /// free: the carrier's bytes stay charged to its staging reservation.
 pub fn reserveStagedRow(self: *Peer) !PendingReservation {
-    try ensurePendingCapacity(self, 1);
-    self.pending_send_reservations += 1;
+    try self.pending_send.reserve(self.allocator);
     return .{ .charge = 0 };
 }
 
@@ -280,10 +262,7 @@ pub fn blockedOnStaging(self: *const Peer) bool {
 
 /// Dequeue one semantic carrier and retire its pending accounting charge.
 pub fn takePending(self: *Peer) PendingOutbound {
-    const pending = if (self.pending_send_reservations == 0)
-        self.pending_send.consumeFront(self.allocator)
-    else
-        self.pending_send.consumeFrontReserved(self.allocator);
+    const pending = self.pending_send.consumeFront(self.allocator);
     budget.releaseCharge(self, pending.charge);
     return pending;
 }
