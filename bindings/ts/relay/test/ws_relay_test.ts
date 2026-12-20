@@ -179,6 +179,21 @@ Deno.test("relayBytes joins both close barriers before settling", async () => {
 	assertEquals(settled, true);
 });
 
+Deno.test("webSocketRelay closes without claiming a far channel when already cancelled", async () => {
+	const ws = new FakeWebSocket();
+	await webSocketRelay(
+		ws as unknown as WebSocket,
+		() => {
+			throw new Error("cancelled relay tried to dial");
+		},
+		"dial failed",
+		{ idleTimeoutMs: 0, maxBytesPerSession: 0 },
+		{ signal: AbortSignal.abort() },
+	);
+	assertEquals(ws.closeCode, 1001);
+	assertEquals(ws.closeReason, "relay stopped");
+});
+
 Deno.test("webSocketRelay cancellation joins pair-atomic teardown", async () => {
 	const ws = new FakeWebSocket();
 	const controller = new AbortController();
