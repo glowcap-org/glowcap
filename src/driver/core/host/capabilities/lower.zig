@@ -133,7 +133,7 @@ pub const PreparedValues = struct {
             // target, and the application still holds its own, so releasing
             // the unit cannot retire the row.
             const ref = self.host.capabilities.refForRaw(lease.capability) orelse unreachable;
-            const retired = self.host.capabilities.release(ref, 1) catch unreachable;
+            const retired = self.host.capabilities.release(self.host.allocator, ref, 1) catch unreachable;
             std.debug.assert(retired == null);
         }
         self.leases = .empty;
@@ -279,7 +279,7 @@ pub fn retainValueCapabilities(
 /// holds the values that name them.
 pub fn releaseCapabilityRetains(self: *Host, retained: []const capability.Ref) void {
     for (retained) |ref| {
-        const retired = self.capabilities.release(ref, 1) catch unreachable;
+        const retired = self.capabilities.release(self.allocator, ref, 1) catch unreachable;
         std.debug.assert(retired == null);
     }
 }

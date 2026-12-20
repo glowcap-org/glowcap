@@ -24,7 +24,7 @@ pub fn retain(host: *host_mod.Host, source: engine.PeerHandle, route: model.Capa
         .far = far,
         .incarnation = incarnation,
     } });
-    errdefer _ = host.capabilities.release(ref, 1) catch unreachable;
+    errdefer _ = host.capabilities.release(host.allocator, ref, 1) catch unreachable;
     try home.served.port.peer.session_state.noteHostCapabilityHold(far.import_position, ref.raw());
     host.next_import_incarnation += 1;
     return ref;

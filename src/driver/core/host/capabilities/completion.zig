@@ -34,7 +34,7 @@ const Retains = struct {
         self.count -= 1;
         // The action still owns its occurrence, so undoing this application
         // retain cannot retire authority or send wire GC.
-        const retired = self.host.capabilities.release(ref, 1) catch unreachable;
+        const retired = self.host.capabilities.release(self.host.allocator, ref, 1) catch unreachable;
         std.debug.assert(retired == null);
         if (self.count == 0) return error.RollbackComplete;
     }

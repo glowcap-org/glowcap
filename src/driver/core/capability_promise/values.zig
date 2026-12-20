@@ -90,7 +90,7 @@ fn cloneValue(
             if (admit_settled and target == .deferred) if (capability_promise.settledData(self, target.deferred)) |data|
                 try settledDataFits(self, data, depth);
             const owned = try self.capabilities.retain(self.allocator, target);
-            errdefer _ = self.capabilities.release(owned, 1) catch unreachable;
+            errdefer _ = self.capabilities.release(self.allocator, owned, 1) catch unreachable;
             try retained.append(allocator, owned);
             break :blk .{ .capability = owned };
         },
@@ -165,7 +165,7 @@ pub fn rollbackRetains(self: *Host, retained: []const capability.Ref) void {
     var index = retained.len;
     while (index != 0) {
         index -= 1;
-        const retired = self.capabilities.release(retained[index], 1) catch unreachable;
+        const retired = self.capabilities.release(self.allocator, retained[index], 1) catch unreachable;
         std.debug.assert(retired == null);
     }
 }

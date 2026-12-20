@@ -10,6 +10,7 @@
 //! language-finalizer release still has a deterministic recipient.
 
 const std = @import("std");
+const sparse = @import("sparse_index.zig");
 
 const model = @import("model");
 const engine = @import("engine");
@@ -140,7 +141,8 @@ comptime {
 
 /// Host-owned canonical capability rows. Storage grows to the high-water mark
 /// of simultaneously live rows plus invalidated rows whose application retains
-/// have not settled yet. Released slots are reused, but public ids are never
+/// have not settled yet. A full drain sheds burst storage.
+/// Released slots are reused, but public ids are never
 /// reused by this registry, so stale handles fail the Host-owned `by_id`
 /// lookup. Pointer-free projections use opaque ids whose issuer also separates
 /// Hosts. Zig refs carry the Registry pointer as their scope proof.
@@ -285,7 +287,7 @@ pub const Registry = struct {
 
     /// Release `delta` application retains. The final release reclaims the row.
     /// This registry never reuses its public id, even when the slot is reused.
-    pub fn release(self: *Registry, ref: Ref, delta: u64) Error!?Target {
+    pub fn release(self: *Registry, allocator: std.mem.Allocator, ref: Ref, delta: u64) Error!?Target {
         const entry = self.lookup(ref) orelse return error.UnknownCapability;
         const index = entry.value_ptr.*;
         const slot = &self.slots.items[index];
@@ -299,8 +301,19 @@ pub const Registry = struct {
             .free => unreachable,
         };
         self.by_id.removeByPtr(entry.key_ptr);
-        slot.state = .{ .free = self.free_head };
-        self.free_head = index;
+        if (self.by_id.count() == 0) {
+            // Only the id index includes release-only rows. Once it drains
+            // no handle can name a slot. Keep the issuer and its sequence.
+            self.free_head = null;
+            self.slots.clearRetainingCapacity();
+            sparse.trimEmptyList(&self.slots, allocator);
+            sparse.settleEmptied(&self.by_id, allocator);
+            sparse.settleEmptied(&self.by_target, allocator);
+            sparse.settleEmptied(&self.peer_heads, allocator);
+        } else {
+            slot.state = .{ .free = self.free_head };
+            self.free_head = index;
+        }
         return target;
     }
 
