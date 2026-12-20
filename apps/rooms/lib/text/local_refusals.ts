@@ -220,6 +220,11 @@ export const LOCAL_REFUSALS = {
 		retry: "never",
 	},
 	"not-export": { summary: "This file isn't a Rooms session export.", retry: "after-request-change" },
+	"access-management-link": {
+		summary:
+			"This link doesn’t support management. If you copied it from New access, paste it in Session link instead.",
+		retry: "after-request-change",
+	},
 	"access-own-stays-held": { summary: "Your own access to this session can't be removed.", retry: "never" },
 	"access-change-unfinished": {
 		summary: "Save or discard the change to this access first.",

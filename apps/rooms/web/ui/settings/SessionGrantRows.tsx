@@ -215,7 +215,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 						label={text.removeConfirm}
 						say={say}
 						keep={text.keep}
-						commit={text.remove}
+						commit={text.forget}
 						busy={remove.busy}
 						onKeep={() => setAsking(false)}
 						onCommit={remove.run}
@@ -224,7 +224,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 				: (
 					<>
 						<div className="entry-head" data-one-line>
-							<span className="entry-name">{text.removeRow}</span>
+							<span className="entry-name">{ended ? text.removeRow : text.forgetManagement}</span>
 							<div className="actions">
 								<Button
 									key={ended ? "remove" : "ask"}

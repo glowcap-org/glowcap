@@ -3,6 +3,7 @@
 import type { Browser, Locator, Page } from "playwright";
 import { Buffer } from "node:buffer";
 import { managedAccessText as text } from "../../lib/text/managed_access.ts";
+import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
 import { openSessionSettings, sessionAccessNext } from "../../lib/text/page.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { fail } from "../support/fail.ts";
@@ -136,7 +137,20 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await observer.click("#sessionAccessOpen");
 		const otherAccess = observer.locator(".session-access-modal");
 		await otherAccess.getByText(text.noControl, { exact: true }).waitFor();
-		await holdControl(observer, childControl);
+		// A session link dials, but must never install a management row. The
+		// person can correct the paste without leaving the form.
+		await observer.click("#sessionHoldOpen");
+		const hold = observer.locator(".session-hold-modal");
+		await observer.fill("#sessionControlUri", link);
+		const add = hold.getByRole("button", { name: text.holdControl, exact: true });
+		await add.click();
+		const refusal = hold.getByText(LOCAL_REFUSALS["access-management-link"].summary, { exact: false });
+		await refusal.waitFor();
+		await otherAccess.getByText(text.noControl, { exact: true }).waitFor();
+		await observer.fill("#sessionControlUri", childControl);
+		await refusal.waitFor({ state: "detached" });
+		await add.click();
+		await hold.waitFor({ state: "hidden" });
 		await otherAccess.getByRole("button", { name: text.manage, exact: true }).click();
 		const otherEditor = observer.locator(".session-grant-edit-modal");
 		await owner.fill("#sessionGrantLabel", "Preserved first draft");
@@ -157,10 +171,17 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		// Removing a live control from the list asks first, and lets go only of
 		// the management: the access it managed keeps working below.
 		await otherEditor.getByRole("button", { name: text.removeAsk, exact: true }).click();
-		await otherEditor.getByRole("button", { name: text.remove, exact: true }).click();
+		await otherEditor.getByText(text.removeSaid, { exact: true }).waitFor();
+		await otherEditor.getByRole("button", { name: text.forget, exact: true }).click();
 		await otherEditor.waitFor({ state: "hidden" }).catch(async () =>
 			fail(`removing a held control did not settle: ${await otherEditor.innerText()}`)
 		);
+		await otherAccess.getByText(text.noControl, { exact: true }).waitFor();
+		// The retained management link works again in the same session.
+		await holdControl(observer, childControl);
+		await otherAccess.getByRole("button", { name: text.manage, exact: true }).click();
+		await otherEditor.getByRole("button", { name: text.removeAsk, exact: true }).click();
+		await otherEditor.getByRole("button", { name: text.forget, exact: true }).click();
 		await otherAccess.getByText(text.noControl, { exact: true }).waitFor();
 		await otherAccess.getByRole("button", { name: "Close", exact: true }).click();
 		await observer.click("#settingsClose");
