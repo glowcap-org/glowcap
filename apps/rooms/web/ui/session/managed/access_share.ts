@@ -15,7 +15,7 @@ import type { LocalRefusalKey } from "../../../../lib/text/local_refusals.ts";
 import { settleSubmit, type SubmissionOutcome } from "./acquisition.ts";
 import type { AccessOwner } from "./access_owner.ts";
 import { keptPowers } from "./access_powers.ts";
-import { type DescribedControl, type HeldControl, reached, saved } from "./held_control.ts";
+import { type DescribedControl, type HeldControl, issuedRowId, reached, saved } from "./held_control.ts";
 import {
 	type CommittedShare,
 	endedShare,
@@ -118,7 +118,7 @@ export class AccessShare {
 				),
 			(made) => this.#owner.accept(made),
 		);
-		this.#become({ id: crypto.randomUUID(), source, terms, reason: "", phase: "prepared", request });
+		this.#become({ id: issuedRowId(powers.revoke), source, terms, reason: "", phase: "prepared", request });
 	}
 	/** Send the share, or ask the session again for the access it made, as the
 	 * share's step says. Any other step has nothing to send. */

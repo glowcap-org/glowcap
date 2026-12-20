@@ -215,7 +215,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 						label={text.removeConfirm}
 						say={say}
 						keep={text.keep}
-						commit={text.remove}
+						commit={text.forget}
 						busy={remove.busy}
 						onKeep={() => setAsking(false)}
 						onCommit={remove.run}
@@ -224,7 +224,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 				: (
 					<>
 						<div className="entry-head" data-one-line>
-							<span className="entry-name">{text.removeRow}</span>
+							<span className="entry-name">{ended ? text.removeRow : text.forgetManagement}</span>
 							<div className="actions">
 								<Button
 									key={ended ? "remove" : "ask"}
@@ -254,7 +254,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
  * not land offers Try now (`listingAgain`). */
 export function DescendantsSection({ descendants, inspect }: {
 	descendants: { rows: GrantView[]; cursor: Uint8Array | null } | null;
-	inspect: { busy: boolean; refused: string | null; again: boolean; run(cursor?: Uint8Array): void };
+	inspect: { busy: boolean; refused: string | null; again: boolean; run(): void };
 }) {
 	const rows = descendants == null ? [] : usableGrants(descendants.rows);
 	const more = descendants?.cursor ?? null;
@@ -283,7 +283,7 @@ export function DescendantsSection({ descendants, inspect }: {
 						<Button
 							variant="quiet"
 							busy={inspect.busy}
-							onClick={() => inspect.run(more)}
+							onClick={inspect.run}
 						>
 							{text.more}
 						</Button>
@@ -295,7 +295,7 @@ export function DescendantsSection({ descendants, inspect }: {
 						<Button
 							variant="quiet"
 							busy={inspect.busy}
-							onClick={() => inspect.run()}
+							onClick={inspect.run}
 						>
 							{sessionTryNow}
 						</Button>

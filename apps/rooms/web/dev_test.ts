@@ -1,6 +1,6 @@
 import { assertEquals, assertThrows } from "@std/assert";
 import { backendFromOutput, devBotCrowdServing, developmentBackendArguments, parseDevelopmentLaunch } from "./dev.ts";
-import { devBotLaunch, devBotMembers, devBotServe } from "./dev_bot.ts";
+import { devBotLaunch, devBotMembers, devBotServe, startDevBots } from "./dev_bot.ts";
 import { fileURLToPath } from "node:url";
 import {
 	backendProxy,
@@ -85,6 +85,31 @@ Deno.test("the dev bot runs the stand-in unless the build names an agent or none
 		Error,
 		"GLOWCAP_ROOMS_DEV_BOT_BIN, GLOWCAP_ROOMS_DEV_BOT_STATE from the build step, or GLOWCAP_ROOMS_DEV_BOT=none",
 	);
+});
+
+Deno.test("if devbot cannot start, the crowd leaves its saved workspaces alone", async () => {
+	const state = await Deno.makeTempDir();
+	try {
+		const failures: string[] = [];
+		await startDevBots(
+			{ session: `${state}/missing`, bot: "unused", state, harness: "scripted", crowd: 10 },
+			"http://127.0.0.1",
+			new AbortController().signal,
+			{
+				started() {
+					throw new Error("unexpected start");
+				},
+				failed: (nick) => failures.push(nick),
+				retirementFailed(error) {
+					throw error;
+				},
+			},
+		);
+		assertEquals(failures, ["devbot"]);
+		assertEquals((await Array.fromAsync(Deno.readDir(state))).map((entry) => entry.name), ["bot"]);
+	} finally {
+		await Deno.remove(state, { recursive: true });
+	}
 });
 
 Deno.test("a crowd of numbered stand-in bots joins beside devbot, each under its own state", () => {

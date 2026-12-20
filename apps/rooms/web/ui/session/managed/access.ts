@@ -5,6 +5,7 @@
 // `access_storage.ts` keeps their rows in this page's storage, and
 // `access_edit.ts` carries each edit from preparing to its end, and
 // `access_read.ts` reads each again.
+import { structuredFailure } from "../../../../lib/error_codes.ts";
 import { invariant } from "../../../../lib/invariant.ts";
 import type {
 	RoomsManagedApplication,
@@ -29,6 +30,7 @@ import {
 	type DescribedControl,
 	handleOf,
 	type HeldControl,
+	keepsRevocation,
 	OWN_CONTROL,
 	saved,
 	tryNowReaches,
@@ -563,6 +565,12 @@ export class ManagedAccess {
 			return await this.hold(id, handle, { kind: "unsaved", address: uri });
 		} catch (error) {
 			handle.free();
+			// A session link can dial successfully and still have no management
+			// methods. Only the failed probe of a newly pasted control says this.
+			const failure = structuredFailure(error);
+			if (failure?.status === -12 && failure.reason === "NoSuchMethod") {
+				throw new LocalRefusal("access-management-link", { cause: error });
+			}
 			throw error;
 		}
 	}
@@ -603,6 +611,7 @@ export class ManagedAccess {
 		// A share's new access not yet saved is in no saved row, so removing it
 		// would leave nothing on this page to revoke it from.
 		if (this.#sharing.made === control && !saved(control)) return "access-share-made-unsaved";
+		if (keepsRevocation(control)) return "access-issuer-kept";
 		return null;
 	}
 	/** Whether `control` is the one this page holds under its id. */

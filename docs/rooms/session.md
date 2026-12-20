@@ -206,11 +206,18 @@ running the command have separate owners.
 
 ## Management
 
-Using a session and managing it are separate capabilities. A control held on
-its own can carry Inspect, Issue, Edit, DelegateControl and lifecycle powers.
-Shared Loam declarations decide which powers depend on others and which apply
-to each kind. Labels, inventories and IDs only describe access and cannot
-rebuild a control.
+In **Session access**, choose **New access…** on the row you want to
+share from. Give the resulting link to the person joining the session.
+They paste it in **Session link**. You can manage the new access from
+its own row. If you share twice from the same row, both entries appear
+under **Created from this access** on the original row.
+
+To let someone else manage an entry, choose **Manage** beside it. Under
+**Let someone else manage it**, select the permissions to pass on and
+choose **Create management link**. The recipient opens **Session access**
+and chooses **Add…** beside **A management link someone gave you**.
+For example, you can let someone pause an entry without giving them
+access to the conversations. Both links are secrets.
 
 Edits and new grants check the revision they expect. Issuing a grant advances
 the source's revision, so the next issuance rereads the source first.
@@ -224,10 +231,15 @@ Revocation ends access for good. Its grant record stays as a tombstone, so an
 old link or ID can never reach access issued later. The terminal's list shows
 it as revoked, and the editor's **Created from this access** leaves it out.
 
-Revoking from the editor also removes its row. Removing a
-row is a separate act that releases the saved row and leaves the access
-untouched. A live row asks first, because removal gives up the only way to
-manage it from this workspace. The workspace's own control is never removed.
+When you create access you can revoke, Rooms keeps its management entry
+through pauses, disconnects and timeouts. **Revoke** ends the access
+for good and removes the row. If the session reports that it no longer
+holds the control, you can remove the stale entry.
+
+For a management link someone shared with you, **Forget management**
+deletes your saved control. The access keeps working. To add it back,
+paste the management link again. Seeing the entry under **Created from
+this access** tells you it exists. That list can’t restore a lost control.
 
 The editor keeps requests with unknown outcomes and keeps drafts on conflict.
 A finished grant clears its pending form. Separate action keys stop a

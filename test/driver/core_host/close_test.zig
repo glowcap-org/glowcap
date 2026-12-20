@@ -280,6 +280,56 @@ test "core close policy validates representation-neutral inputs" {
     }).resolve());
 }
 
+test "core close wait stays unarmed if either timer allocation fails" {
+    for (0..2) |offset| {
+        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+        var host = test_host.init(failing.allocator(), @splat(0x38), Host.Options.init(.unchecked, frame_cap));
+        defer host.deinit();
+        try host.ensureAdvertisedLocator("tcp");
+        const session = try host.openAcceptedAdvertised("tcp");
+        const finish: driver.core.PendingWork = .{ .finish = .{ .ms = 10 } };
+        failing.fail_index = failing.alloc_index + offset;
+        try std.testing.expectError(error.OutOfMemory, host.beginSessionClose(session, finish, 100));
+        try std.testing.expect(session.lifecyclePhase() == .active);
+        try std.testing.expectEqual(-1, host.closeWaitMs(100));
+        failing.fail_index = std.math.maxInt(usize);
+        try host.beginSessionClose(session, finish, 110);
+        try std.testing.expectEqual(10, host.closeWaitMs(110));
+    }
+}
+
+test "core close wait follows the minimum across arbitrary cancellations" {
+    var host = test_host.init(std.testing.allocator, @splat(0x39), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+    try host.ensureAdvertisedLocator("tcp");
+    var sessions: [37]*HostSession = undefined;
+    var remaining: [sessions.len]?u32 = @splat(null);
+    for (&sessions, 0..) |*session, i| {
+        session.* = try host.openAcceptedAdvertised("tcp");
+        const grace: u32 = @intCast((i * 17) % 23 + 1);
+        try host.beginSessionClose(session.*, .{ .finish = .{ .ms = grace } }, 100);
+        remaining[i] = grace;
+    }
+    for (0..sessions.len) |step| {
+        const index = (step * 13) % sessions.len;
+        try host.beginSessionClose(sessions[index], .cancel, 100);
+        remaining[index] = null;
+        const timers = &host.session_close_timing;
+        try std.testing.expectEqual(sessions.len - step - 1, timers.heap.items.len);
+        for (timers.heap.items, 0..) |timer, slot| {
+            const session = host.sessions.get(timer.peer).?;
+            try std.testing.expect(session.lifecyclePhase() == .finishing);
+            try std.testing.expectEqual(slot, timers.positions.get(timer.peer).?);
+        }
+        var nearest: i64 = -1;
+        for (remaining) |slot| {
+            const grace = slot orelse continue;
+            if (nearest == -1 or grace < nearest) nearest = grace;
+        }
+        try std.testing.expectEqual(nearest, host.closeWaitMs(100));
+    }
+}
+
 test "core close wait selects and safely clamps the nearest deadline" {
     var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x35)), Host.Options.init(.unchecked, frame_cap));
     defer host.deinit();
@@ -306,6 +356,10 @@ fn sharedCloseDeadline(bulk: bool) !void {
     var host = test_host.init(std.testing.allocator, @splat(0x37), Host.Options.init(.unchecked, frame_cap));
     defer host.deinit();
     try host.ensureAdvertisedLocator("tcp");
+    // Give both containers burst capacity without needing hundreds of peers.
+    const timers = &host.session_close_timing;
+    try timers.heap.ensureTotalCapacity(host.allocator, 1024);
+    try timers.positions.ensureTotalCapacity(host.allocator, 1024);
     const early = try host.openDialedLocator(tcpLocator("127.0.0.1:7091"));
     const due = try host.openDialedLocator(tcpLocator("127.0.0.1:7092"));
     const later = try host.openDialedLocator(tcpLocator("127.0.0.1:7093"));
@@ -321,6 +375,12 @@ fn sharedCloseDeadline(bulk: bool) !void {
     }
     try std.testing.expectEqual(40, host.closeWaitMs(110));
     try host.beginSessionClose(later, .cancel, 120);
+    try std.testing.expectEqual(0, timers.heap.capacity);
+    try std.testing.expectEqual(0, timers.positions.capacity());
+    if (!bulk) try std.testing.expectEqual(driver.core.CloseOutcome.pending, host.sessionCloseOutcome(due, true));
+    try host.progressSessionCloses(120);
+    try std.testing.expectEqual(driver.core.CloseOutcome.timed_out, host.sessionCloseOutcome(due, true));
+    try std.testing.expectEqual(driver.core.CloseOutcome.closed, host.sessionCloseOutcome(early, true));
     try std.testing.expectEqual(-1, host.closeWaitMs(120));
 }
 

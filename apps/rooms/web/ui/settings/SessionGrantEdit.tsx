@@ -22,7 +22,7 @@ import {
 	pressRefused,
 } from "../session/managed/access_card.ts";
 import type { PressRefusal } from "../session/managed/press_answer.ts";
-import type { GrantView } from "../session/managed/access_powers.ts";
+import type { ManagedAccess } from "../session/managed/access.ts";
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { Button } from "../Button.tsx";
@@ -45,19 +45,57 @@ import {
 	type Running,
 } from "./SessionGrantRows.tsx";
 
-export function SessionGrantEditModal({ control, open, onClose }: {
+type Page = Extract<ListingAnswer, { kind: "page" }>;
+type Reach = ReturnType<typeof listingAsk>;
+
+// Reading a page belongs to the open card. React can detach and reattach
+// its observer while the same read is pending. A button press, by contrast,
+// is cancelled on detach and must never be replayed.
+function useListing(management: ManagedAccess, control: DescribedControl, reach: Reach, open: boolean) {
+	function request(page: Page | null) {
+		let pending: Promise<ListingAnswer> | undefined;
+		return {
+			reach,
+			page,
+			start: () => pending ??= askListing(management, control, page?.cursor ?? undefined),
+		};
+	}
+	const [current, setCurrent] = useState(() => request(null));
+	const [listing, setListing] = useState<ListingAnswer | null>(null);
+	function read(page: Page | null) {
+		setListing(null);
+		setCurrent(request(page));
+	}
+	if (open && current.reach !== reach) read(null);
+	useEffect(() => {
+		if (!open || current.reach == null) return;
+		let observing = true;
+		void current.start().then((answer) => {
+			if (!observing) return;
+			const prior = current.page;
+			setListing(
+				answer.kind === "page" && prior != null ? { ...answer, rows: [...prior.rows, ...answer.rows] } : answer,
+			);
+		});
+		return () => {
+			observing = false;
+		};
+	}, [current, open]);
+	const page = listing?.kind === "page" ? listing : current.page;
+	return { page, listing, read: () => read(page) };
+}
+
+export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	control: DescribedControl;
 	open: boolean;
 	onClose(): void;
+	onExited?(): void;
 }) {
 	const { management } = useManagedSession();
 	const commitments = useCommitments();
 	const commit = useCommitSettling();
 	// The edit as the card found it, so one that ends later shows how it ended.
-	const [opened, setOpened] = useState<EditState | undefined>(control.edit);
-	useEffect(() => {
-		if (open) setOpened(control.edit);
-	}, [open]);
+	const [opened] = useState<EditState | undefined>(control.edit);
 	const offers = cardOffers(management, control, opened);
 	const gestures = cardGestures(management, control);
 	const draft = offers.edit?.intent;
@@ -73,7 +111,6 @@ export function SessionGrantEditModal({ control, open, onClose }: {
 	const [revoke, setRevoke] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const [removed, setRemoved] = useState(false);
-	const [descendants, setDescendants] = useState<{ rows: GrantView[]; cursor: Uint8Array | null } | null>(null);
 	const own = control.id === OWN_CONTROL;
 	// A control that describes nothing has had its access, or one above it,
 	// revoked, and only removing it from the list is left.
@@ -85,26 +122,7 @@ export function SessionGrantEditModal({ control, open, onClose }: {
 	const known = knownPermissions(control);
 	const permissionsChanged = permissions.length !== known.length ||
 		permissions.some((value) => !known.includes(value));
-	// How the listing's last ask ended. A refused page shows by the rule
-	// `pressRefused` keeps.
-	const [listing, setListing] = useState<ListingAnswer | null>(null);
-	const inspect = useAsyncAction(async (signal, cursor?: Uint8Array) => {
-		setListing(null);
-		const answer = await askListing(management, control, cursor);
-		if (signal.aborted) return;
-		setListing(answer);
-		if (answer.kind !== "page") return;
-		setDescendants((prior) => ({
-			rows: cursor == null ? answer.rows : [...(prior?.rows ?? []), ...answer.rows],
-			cursor: answer.cursor,
-		}));
-	});
-	// The first page is asked for when the card opens, and again at each reach
-	// of the access before a page lands, as `listingAsk` says.
-	const ask = open ? listingAsk(control, offers, descendants != null) : null;
-	useEffect(() => {
-		if (ask != null) void inspect.run();
-	}, [ask]);
+	const { page, listing, read } = useListing(management, control, listingAsk(control, offers), open);
 	// The card's subject leaves with the row, so a draft has nothing left to
 	// save. A refusal is the card's one refused press.
 	const remove = useAsyncAction(async (signal) => {
@@ -123,7 +141,7 @@ export function SessionGrantEditModal({ control, open, onClose }: {
 	useChangeGroup(group, {
 		// A draft counts only while the card takes it. A sent edit waits on the
 		// session, so closing the card leaves it to end on its own.
-		dirty: !removed &&
+		dirty: open && !removed &&
 			(offers.discard || (offers.inputs && (label !== knownLabel(control) || permissionsChanged))),
 		discard: async () => {
 			if (busy) throw new LocalRefusal("access-edit-submitting");
@@ -185,6 +203,7 @@ export function SessionGrantEditModal({ control, open, onClose }: {
 			titleId="sessionGrantEditTitle"
 			className="session-grant-edit-modal"
 			open={open}
+			onExited={onExited}
 			onClose={() => commitments.request(onClose, { only: [group] })}
 		>
 			<p className="lead">{own ? text.ownEditLead : ended ? text.endedLead : text.editLead}</p>
@@ -243,7 +262,7 @@ export function SessionGrantEditModal({ control, open, onClose }: {
 							answer={answer("revoke")}
 						/>
 					)}
-					{!own && (
+					{!own && offers.removal !== "access-issuer-kept" && (
 						<RemoveRow
 							{...rows}
 							ended={ended}
@@ -291,16 +310,16 @@ export function SessionGrantEditModal({ control, open, onClose }: {
 			)}
 			{offers.inspect && (
 				<DescendantsSection
-					descendants={descendants}
+					descendants={page}
 					inspect={{
-						busy: inspect.busy,
+						busy: listing == null,
 						refused: pressRefused(
 							listing?.kind === "refused" ? listing.refusal : null,
 							management,
 							control,
 						),
-						again: listingAgain(offers, descendants != null, listing),
-						run: (cursor) => void inspect.run(cursor),
+						again: listingAgain(offers, page != null, listing),
+						run: read,
 					}}
 				/>
 			)}

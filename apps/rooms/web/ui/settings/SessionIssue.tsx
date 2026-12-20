@@ -4,7 +4,7 @@ import { TextLine } from "../TextLine.tsx";
 import { accessLabelSaid, issueLead, managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import { useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
-import { canTryNow, controlName, type DescribedControl, OWN_CONTROL } from "../session/managed/held_control.ts";
+import { canTryNow, controlName, type DescribedControl } from "../session/managed/held_control.ts";
 import { cardAction, type PendingIssue, type ShareTerms } from "../session/managed/share_state.ts";
 import { editableUnder } from "../session/managed/access_powers.ts";
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
@@ -54,12 +54,20 @@ export function holdsUnsent(busy: boolean, issue: PendingIssue | null, changed: 
 }
 
 export function SessionIssueModal(
-	{ control, open, onClose }: { control: DescribedControl; open: boolean; onClose(): void },
+	{ control, open, onClose, onExited }: {
+		control: DescribedControl;
+		open: boolean;
+		onClose(): void;
+		onExited?(): void;
+	},
 ) {
 	const { management } = useManagedSession();
 	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
 	const commitments = useCommitments();
-	const issue = management.issue;
+	// Finishing releases the share before the dialog leaves. Keep the receipt
+	// visible through the exit instead of drawing a fresh creation form.
+	const [finishing, setFinishing] = useState<PendingIssue | null>(null);
+	const issue = management.issue ?? finishing;
 	const source = issue?.source ?? control;
 	const [label, setLabel] = useState("");
 	const [permissions, setPermissions] = useState<RoomsPermission[]>(["observeWorkspace"]);
@@ -83,7 +91,7 @@ export function SessionIssueModal(
 	const link = issue?.phase === "committed" ? issue.link : null;
 	const group = "settings-session-issue";
 	useChangeGroup(group, {
-		dirty: holdsUnsent(
+		dirty: open && holdsUnsent(
 			busy,
 			issue,
 			label !== "" || paused || depth !== 0 || permissions.length !== 1 ||
@@ -144,7 +152,13 @@ export function SessionIssueModal(
 	const close = () => {
 		if (!closeFinishes(issue, busy)) return onClose();
 		void act(async () => {
-			await gestures.finish();
+			setFinishing(issue);
+			try {
+				await gestures.finish();
+			} catch (error) {
+				setFinishing(null);
+				throw error;
+			}
 			onClose();
 		});
 	};
@@ -154,11 +168,10 @@ export function SessionIssueModal(
 			titleId="sessionIssueTitle"
 			className="session-issue-modal"
 			open={open}
+			onExited={onExited}
 			onClose={() => commitments.request(close, { only: [group] })}
 		>
-			<p className="lead">
-				{issueLead(source.id === OWN_CONTROL ? null : controlName(source, text))}
-			</p>
+			{issue?.phase !== "committed" && <p className="lead">{issueLead(controlName(source, text))}</p>}
 			{issue?.phase === "committed"
 				? (
 					<div className="group well">
@@ -167,6 +180,7 @@ export function SessionIssueModal(
 						<TextLine guidance={link != null}>
 							{link != null ? text.copyAccessOnce : text.issueLinkPending}
 						</TextLine>
+						{done && delegable && issue.made.kind === "held" && <TextLine>{text.manageIssued}</TextLine>}
 						{!done && (
 							<div className="actions">
 								<Button

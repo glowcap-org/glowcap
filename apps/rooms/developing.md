@@ -14,7 +14,8 @@ sources:
 This guide is for changing Rooms: build and check steps, running the pieces by
 hand, the objects on the wire, and the source map. The
 [Rooms overview](README.md) runs the application, [Operating Rooms](operating.md)
-covers the server's grants and services, and the
+covers the server’s grants and services, [Rooms limitations](limitations.md)
+explains where they stop, and the
 [browser page's design contract](web/ui/README.md) covers the interface.
 
 ## Build steps
@@ -43,6 +44,19 @@ before running bots send it.
 | `zig build demo-rooms-dm`, `demo-rooms-dm-iroh` | A room introduces two members who then message directly | Deno. Cargo |
 | `zig build goblins-rooms`, `goblins-rooms-dm`, `goblins-rooms-iroh` | A real Goblins vat in the room, and direct messages with it | Racket with Goblins, Deno |
 | `zig build rooms-web-page`, `rooms-web-dm`, `rooms-web-reconnect`, … | The browser proofs, each driving a real Chromium through the shipped page | Cargo, Deno, Playwright Chromium |
+
+To start fresh, stop the old process and pick an unused private directory.
+
+```sh
+zig build rooms-dev -Drooms-dev-state=.local/.state/experiment
+```
+
+Reuse that path to resume the experiment. It holds the directory, shared
+session and all bot workspaces in separate subdirectories. The old files
+stay where they were. Passing `--state` or `--session-state` after `--`
+overrides just that service. A bot can then try to rejoin a room that no
+longer exists. If devbot cannot start, the page stays up and the numbered
+bots sit out that run.
 
 [`docs/build-steps-apps.md`](../../docs/build-steps-apps.md) documents every Rooms step,
 including which ride `zig build check`, `runtime-check`, or `check-external`.
@@ -603,23 +617,6 @@ The server therefore enforces limits:
 - A file too large for the page to keep at all is refused before the composer
   clears.
 
-## Present boundaries
-
-- The session chooser shows **Sign in**, marked **Not available**, with no
-  action. Server-kept sessions reachable from any device with an account do not
-  exist.
-- `web/ui/emoji.ts` is a curated table, the one authority the tray, `:code:`
-  substitution, and completion derive from. Widening it means a generator over
-  a pinned CLDR-backed dataset.
-- IRC stays at the application edge. Carrying CapTP itself over IRC is
-  refused: a 512-byte line protocol with a server that may inject cannot keep
-  an OCapN session insertable only by its participants.
-  [ADR-0043](../../docs/decisions/adr/ADR-0043-rooms-identity-and-authority.md)
-  records the edges.
-- Peering is one handed authority, not a server link. A room's sturdyref is
-  restored once on the source, and the destination keeps one foreign row
-  until its lease revokes it or the publisher's session ends.
-
 ## Source map
 
 | Path | Owns |
@@ -634,6 +631,7 @@ The server therefore enforces limits:
 | `rust/product/` | Private executable entry points, workspace and roster supervision, and process proofs |
 | `rust/testing/` | Test support the crates share, listed in the [crate map](rust/README.md) |
 | `web/ui/` | The browser page: React components, the store, the session projection |
+| `web/ui/emoji.ts` | The tray, shortcode substitution and completion share this curated table. For full coverage, generate it from a pinned CLDR release. |
 | `web/compiler.json` | The production compiler invocation and additional source-identity inputs |
 | `deno.json` | TypeScript dependencies and checks for the application |
 | `web/vite.config.ts` | Browser bundling and the development server |

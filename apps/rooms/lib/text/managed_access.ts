@@ -65,11 +65,12 @@ export const managedAccessText = {
 	"saveControl": "Save",
 	"controlLink": "Management link",
 	"holdControl": "Add",
-	"controlLinkHint": "The ocapn:// link someone gave you to manage an access.",
+	"controlLinkHint": "Ask the person sharing access to choose Manage, then Create management link.",
 	"holdRow": "A management link someone gave you",
 	"holdAsk": "Add…",
 	"holdTitle": "Add a management link",
-	"holdLead": "Paste a management link to pause, revoke or change that access from here.",
+	"holdLead":
+		"Paste a management link here to see or change someone’s access. Your permissions depend on what they shared.",
 	"issueAsk": "New access…",
 	"issuePendingAsk": "Resume new access…",
 	"issueTitle": "New access",
@@ -82,13 +83,14 @@ export const managedAccessText = {
 	"revokeRow": "Revoke",
 	"revokeRowSaid": "Ends this access for good, along with any access created from it.",
 	"removeRow": "Remove from your list",
-	"removeRowSaid":
-		"Stops you managing it from here. Anyone using its link keeps their access, so revoke it first if it should end.",
-	"removeAsk": "Remove…",
+	"forgetManagement": "Forget management",
+	"forget": "Forget",
+	"removeRowSaid": "The access stays active or paused. To end it, revoke it first.",
+	"removeAsk": "Forget…",
 	"remove": "Remove",
-	"removeConfirm": "Remove it from your list?",
+	"removeConfirm": "Give up management of this access?",
 	"removeSaid":
-		"You won't be able to pause, change or revoke it from here again. Anyone using its link keeps their access.",
+		"Anyone using this access keeps it. To manage it here again, you’ll need a management link for this entry. The access it came from can’t restore it.",
 	"removeUnconfirmedSaid":
 		"Your last change to it was sent, but no answer came back. Removing it stops Rooms checking whether that change was made, and doesn't undo it.",
 	"endedSaid": "It no longer works. Removing it only tidies your list.",
@@ -127,19 +129,21 @@ export const managedAccessText = {
 		"Your access changed while this was being created, so nothing was created. Review it and try again.",
 	"reviewIssuer": "Review and try again",
 	"committedIssue": "Access created.",
-	"copyAccessOnce": "Copy the link now. It is shown only once.",
+	"manageIssued": "To manage this access, choose Manage beside its name in Session access.",
+	"copyAccessOnce": "Copy the link now. It’s shown only once. To use it, paste it in the Session link field.",
 	"copyAccess": "Copy access link",
 	"recoverReturned": "Finish setting it up",
 	"issueLinkPending": "Its link isn't made yet, so nobody can use it. Finish setting it up to get the link.",
 	"issueBusy": "Wait for the access to finish being created.",
 	"removeHere": "Remove it from your list.",
-	"removeInManage": "Remove it from your list in Manage.",
+	"removeInManage": "Choose Manage to forget it.",
 	"issueAnswerPending": "Waiting for the session to answer. You can close this, and the share goes on.",
 	"issueSourceUnreached":
 		`Rooms can't reach the access you're sharing from right now. Choose ${sessionTryNow} on it in the list of access, and this share goes on from there.`,
 	"issueSourceGone":
 		"Rooms can't reach the access you're sharing from, so nothing can be shared from it. Share from another access.",
-	"descriptive": "This list only shows them. To manage one here, add its management link under Session access.",
+	"descriptive":
+		"To change an entry, choose Manage beside it in Session access. If it’s missing there, add its management link.",
 	"unlabelled": "Unnamed access",
 	"notSaved": "Not saved",
 	"permissionsTitle": "Permissions",
@@ -156,10 +160,8 @@ export const managedAccessText = {
  * again with the same choices. */
 export const narrowerPending =
 	`Rooms couldn't confirm the management link you asked for last, so its choices stay. ${managedAccessText.prepareControl} asks the session for that same link. ${managedAccessText.giveUpControl} lets you choose again. If that link was made, it was never shown, so no one has it.`;
-export const issueLead = (label: string | null): string =>
-	label == null
-		? "A new link to this session, allowing only what you choose."
-		: `A new link under ${label}, allowing only what you choose within it.`;
+export const issueLead = (label: string): string =>
+	`You’re sharing from “${label}”. Choose which permissions to pass on.`;
 /** A row's short account of its access: the picker's names, side by side. */
 export const permissionLine = (names: readonly string[]): string =>
 	names.length === 0 ? "Allows nothing." : names.join(" · ");

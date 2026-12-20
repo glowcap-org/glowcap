@@ -5,6 +5,7 @@ import type {
 	RoomsManagedAcquisition,
 	RoomsManagedControl,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
+import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 import { type FailureView, failureView, LocalRefusal, reworded, tryNowCanHelp } from "../../../../lib/text/failure.ts";
 import { unreachedAccess } from "../../../../lib/text/managed_access.ts";
@@ -99,6 +100,25 @@ export function reached(control: HeldControl): RoomsManagedControl {
 }
 /** The local workspace's own control: the root every other access descends from. */
 export const OWN_CONTROL = "current";
+
+// The workspace saves each control under its local row id. Reserve a namespace
+// for the revocation controls we keep when issuing a link. This is a retention
+// rule only. A row name can never grant authority or identify a remote grant.
+const ISSUER = "issuer:";
+export function issuedRowId(canRevoke: boolean): string {
+	return (canRevoke ? ISSUER : "") + crypto.randomUUID();
+}
+// Detaching a session leaves its saved controls alone. A restored row can
+// outlive its publication. Only a definitive loss releases the guard while
+// the control is unreachable. A transport failure says nothing about power.
+export function keepsRevocation(control: HeldControl): boolean {
+	if (!control.id.startsWith(ISSUER)) return false;
+	if (described(control) && (!control.state.powers.revoke || knownStatus(control) === "revoked")) return false;
+	if (roomsErrorIn(standingFailure(control))?.code === "session-capability-gone") return false;
+	const edit = control.edit;
+	return !(edit?.phase === "ended" && edit.intent.kind === "revoke" && edit.outcome === "committed");
+}
+
 /** Whether links this control publishes lead to this browser, which people
  * reach through its Rooms server. Only the browser's own control manages a
  * session this browser runs. Every other control publishes at the session it

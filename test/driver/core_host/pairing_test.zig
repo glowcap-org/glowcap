@@ -198,6 +198,19 @@ test "core host: partial handshake keeps dial authority until terminal closure" 
     try host.releaseSession(dialed);
 }
 
+test "core host: dial directory separates roots and both parts of a target" {
+    const opts = Host.Options.init(.unchecked, frame_cap);
+    var a = test_host.initWithRoot(std.testing.allocator, @splat(1), @splat(2), opts);
+    defer a.deinit();
+    var b = test_host.initWithRoot(std.testing.allocator, @splat(1), @splat(3), opts);
+    defer b.deinit();
+    const left: driver.core.DialTarget = .{ .transport = "a", .designator = "b\x00c" };
+    const right: driver.core.DialTarget = .{ .transport = "a\x00b", .designator = "c" };
+    const ctx = a.dial_targets.context;
+    try std.testing.expect(ctx.hash(left) != b.dial_targets.context.hash(left));
+    try std.testing.expect(ctx.hash(left) != ctx.hash(right));
+}
+
 test "core host: equal designators on different transports remain distinct dials" {
     const allocator = std.testing.allocator;
     var host = test_host.init(allocator, @as([32]u8, @splat(0x5c)), Host.Options.init(.unchecked, frame_cap));

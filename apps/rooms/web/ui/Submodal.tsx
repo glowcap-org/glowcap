@@ -21,7 +21,7 @@ import { ModalHead } from "./ModalHead.tsx";
 import { useHeldModal, useModalDialog, usePageEnd } from "./modal.ts";
 
 export function Submodal(
-	{ title, titleId, rest, mark, actions, className = "", fixedHeight, open, onClose, children }: {
+	{ title, titleId, rest, mark, actions, className = "", fixedHeight, open, onClose, onExited, children }: {
 		title: ReactNode;
 		/** Where the rest of a title cut before it reached the card is, as `ModalHead` takes it. */
 		rest?: ReactNode;
@@ -34,13 +34,18 @@ export function Submodal(
 		fixedHeight?: boolean;
 		open: boolean;
 		onClose(): void;
+		/** Release the form and its draft after the last visible frame. */
+		onExited?(): void;
 		children: ReactNode;
 	},
 ) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const close = useRef<HTMLButtonElement>(null);
-	const { held, onExited } = useHeldModal(open);
-	useModalDialog(dialog, onClose, close, open, onExited);
+	const { held, onExited: release } = useHeldModal(open);
+	useModalDialog(dialog, onClose, close, open, () => {
+		release();
+		onExited?.();
+	});
 	const end = usePageEnd();
 	if (!held) return null;
 	const card = (

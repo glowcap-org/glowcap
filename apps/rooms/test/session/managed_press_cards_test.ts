@@ -172,7 +172,7 @@ Deno.test("a listing refused twice asks twice for two reaches, and never while i
 	let pending: Promise<unknown> | null = null;
 	let unreachedAsks = 0;
 	const effect = () => {
-		const key = listingAsk(control, cardOffers(f.management, control, undefined), false);
+		const key = listingAsk(control, cardOffers(f.management, control, undefined));
 		if (key == null || key === last) return;
 		if (control.state.kind !== "reached") unreachedAsks++;
 		last = key;
