@@ -211,6 +211,15 @@ pub fn openHandle(path: [*:0]const u8, create: bool) Error!*c.Db {
     return opened;
 }
 
+/// SQLite can answer a journal change with the previous mode and no error.
+/// Only admit a writer after the change completes and reports WAL.
+pub fn enableWal(db: *c.Db) Error!void {
+    const stmt = try prepare(db, "PRAGMA journal_mode=WAL");
+    defer _ = c.sqlite3_finalize(stmt); // idempotent: step reports the statement result
+    if (!try step(stmt) or !std.mem.eql(u8, try column(stmt, 0), "wal")) return error.StorageFailure;
+    if (try step(stmt)) return error.StorageFailure;
+}
+
 /// Run SQL that returns no rows the caller needs.
 pub fn exec(db: *c.Db, sql: [*:0]const u8) Error!void {
     try check(c.sqlite3_exec(db, sql, null, null, null));

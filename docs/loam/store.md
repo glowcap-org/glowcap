@@ -67,6 +67,25 @@ that count and hands out no more reads at once, so a pool of any size never
 exceeds it. A read begun past it outside the worker is refused as
 `ReaderCapacity`.
 
+## What must survive a restart?
+
+Use a local filesystem that honors file locks and keeps the store directory
+at a stable path. Keep all the engine’s files together. A network share or a
+directory that another tool replaces while the store is open falls outside
+this contract.
+
+For a committed change to survive a power cut, every layer from the filesystem
+through a virtual disk or controller to the drive must honor write ordering
+and flush requests. A cache that acknowledges a flush while the only copy is
+in volatile memory can lose an acknowledged write. Check the storage provider’s
+flush policy and power protection before relying on recovery after power loss.
+
+[SQLite](sqlite.md#durability) and [LMDB](lmdb.md#durability) use different
+commit sequences. The [failure tests](../stability.md#storage-failure-coverage)
+kill processes and inject I/O errors. A process kill leaves the operating
+system’s cache alive. Those tests cannot tell you whether a new directory
+entry, a pending write or a drive’s cache would survive a power cut.
+
 ## Changing records
 
 A transaction runs these steps in order:

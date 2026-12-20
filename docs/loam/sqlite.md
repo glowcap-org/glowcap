@@ -5,6 +5,7 @@ audience: human
 sources:
   - resource: /src/loam/engines/sqlite/
   - resource: /test/loam/sqlite/
+  - resource: /tools/build/loam/sqlite.zig
 ---
 
 # SQLite operations
@@ -69,9 +70,20 @@ can never commit piecemeal.
 
 ## Durability
 
-A successful commit syncs the write-ahead log before returning. The engine
-sets `fullfsync` so macOS requests a flush of the drive's own cache with
-`F_FULLFSYNC`, as LMDB does. Linux builds sync with `fdatasync`.
+The writer checks that SQLite entered [write-ahead logging](https://sqlite.org/wal.html)
+before accepting work. With `synchronous=FULL`, SQLite syncs the log when a
+write commits. The latest changes may still be in `loam.sqlite-wal` until a
+checkpoint copies them into `loam.sqlite`. Copying the database file alone
+can lose committed changes.
+
+Linux uses `fdatasync`. On macOS the writer requests `F_FULLFSYNC` for commits
+and checkpoints. SQLite can fall back to `fsync` if that request fails.
+A successful commit alone cannot confirm that the drive emptied its cache.
+
+The build assumes [powersafe overwrite](https://sqlite.org/psow.html).
+If power fails during a write, bytes outside the requested range must stay
+intact. Bytes inside that range may be partially written. Check this property
+alongside the [storage requirements](store.md#what-must-survive-a-restart).
 
 ## Commits
 
