@@ -144,7 +144,9 @@ test "a pending enliven settles after a restart into the row it reserved" {
     // Pointing "one" at an import no entry has named spends the last
     // generation: the count restarts, the cache empties, and nothing is written.
     s.sturdyref_generation = std.math.maxInt(u24);
-    try s.cacheSturdyrefEnlivenment("one", .{ .import_position = .from(2), .kind = .object });
+    const borrowed = s.sturdyrefCacheLookup("one").?.swissnum;
+    try s.cacheSturdyrefEnlivenment(borrowed, .{ .import_position = .from(2), .kind = .object });
+    try std.testing.expectEqual(0, s.sturdyref_cache_index.removed);
     try std.testing.expectEqual(@as(usize, 0), s.sturdyref_cache.items.len);
     try std.testing.expect(s.sturdyrefCacheLookup("one") == null);
 
