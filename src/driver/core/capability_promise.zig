@@ -547,7 +547,7 @@ pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []co
 
     promise_projection.forgetSession(self, peer_handle);
 
-    retireOperationsOf(self, peer_handle, reason);
+    retireOperationsOf(self, session, reason);
 }
 
 /// Host teardown: fail every operation still waiting with no session, while
@@ -564,16 +564,21 @@ pub fn hostReleased(self: *Host, reason: []const u8) void {
     retireOperationsOf(self, null, reason);
 }
 
-/// Retire each queued operation `owner` answers for: a session's own, or
-/// with null those no session queued.
-fn retireOperationsOf(self: *Host, owner: ?engine.PeerHandle, reason: []const u8) void {
+/// Retire work owned by the closing session. At Host teardown, null
+/// selects deliveries that have no session.
+fn retireOperationsOf(self: *Host, session: ?*HostSession, reason: []const u8) void {
+    const owner = if (session) |source| source.peer_handle else null;
     // A listener may enqueue more Host work and rehash the promise map. Detach
-    // one operation before each callback and restart from the live queues.
-    while (self.promise_queues.first(owner)) |id| {
+    // each operation that can run a listener and refetch after it returns.
+    while (self.promise_queues.first(owner)) |queue| {
+        const id = queue.id;
         const row = self.capability_promises.getPtr(id) orelse unreachable;
         const index = for (row.operations.unpopped(), 0..) |*op, i| {
             if (op.owner() == owner) break i;
         } else unreachable;
+        if (session) |source| {
+            if (queue.count > 1 and row.withdrawTells(self, id, source, index)) continue;
+        }
         var pending = row.removeOperation(self, id, index);
         retireOperationTerminal(self, &pending, engine.Broken.unnamed(reason), owner);
     }

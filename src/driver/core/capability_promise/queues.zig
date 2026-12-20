@@ -30,9 +30,9 @@ pub fn deinit(self: *Queues, allocator: Allocator) void {
     self.* = .{};
 }
 
-pub fn first(self: *const Queues, owner: Owner) ?Id {
+pub fn first(self: *const Queues, owner: Owner) ?struct { id: Id, count: usize } {
     const counts = self.owners.getPtr(owner) orelse return null;
-    return counts.id;
+    return .{ .id = counts.id, .count = counts.count };
 }
 
 pub fn add(self: *Queues, allocator: Allocator, owner: Owner, id: Id) error{OutOfMemory}!void {
@@ -50,9 +50,14 @@ pub fn add(self: *Queues, allocator: Allocator, owner: Owner, id: Id) error{OutO
 }
 
 pub fn remove(self: *Queues, allocator: Allocator, owner: Owner, id: Id) void {
+    self.removeMany(allocator, owner, id, 1);
+}
+
+pub fn removeMany(self: *Queues, allocator: Allocator, owner: Owner, id: Id, count: usize) void {
     const counts = self.owners.getPtr(owner).?;
     const n = counts.get(id).?;
-    n.* -= 1;
+    std.debug.assert(count > 0 and count <= n.*);
+    n.* -= count;
     if (n.* != 0) return;
     if (counts.id != id) {
         std.debug.assert(counts.others.swapRemove(id));
