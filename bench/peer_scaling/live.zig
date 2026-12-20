@@ -141,6 +141,11 @@ fn runStep(
     const client_rss = try rss.kb(io, client_pid);
     const server_delta = server_rss_after -| server_rss_before;
 
+    try client.signal(io);
+    try server.signal(io);
+    try client.waitOk(io);
+    try server.waitOk(io);
+
     std.debug.print(
         "peer_scaling phase2 n={d} ok=true live={d} shards={d} " ++
             "server_rss_kb_before={d} server_rss_kb_after={d} " ++
@@ -157,11 +162,6 @@ fn runStep(
             @as(f64, @floatFromInt(elapsed_ns)) / @as(f64, @floatFromInt(total)) / 1_000.0,
         },
     );
-
-    try client.signal(io);
-    try server.signal(io);
-    try client.waitOk(io);
-    try server.waitOk(io);
 }
 
 pub fn run(

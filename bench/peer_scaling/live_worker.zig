@@ -65,18 +65,6 @@ fn waitForRelease(io: std.Io) !void {
     _ = try reader.interface.takeDelimiterInclusive('\n');
 }
 
-fn driveUntil(loop: *net.TcpLoop, done: *const std.atomic.Value(bool), out_err: *?anyerror) void {
-    loop.runUntil(done, 0) catch |err| {
-        out_err.* = err;
-    };
-}
-
-fn drain(loop: *net.TcpLoop, out_err: *?anyerror) void {
-    loop.closeAndDrain() catch |err| {
-        out_err.* = err;
-    };
-}
-
 const ServerShared = struct {
     opened: std.atomic.Value(usize) = .init(0),
     stop: std.atomic.Value(bool) = .init(false),
@@ -189,6 +177,7 @@ const ClientShard = struct {
     target: usize,
     submitted: usize = 0,
     completed: usize = 0,
+    ready: std.Io.Event,
     done: std.atomic.Value(bool) = .init(false),
     loop_error: ?anyerror = null,
     connection_error: ?anyerror = null,
@@ -326,6 +315,7 @@ const ClientShard = struct {
         self.target = target;
         self.submitted = 0;
         self.completed = 0;
+        self.ready = .unset;
         self.done = .init(false);
         self.loop_error = null;
         self.connection_error = null;
@@ -345,22 +335,18 @@ const ClientShard = struct {
         );
     }
 
-    fn deinit(self: *ClientShard) void {
+    // Keep the same worker through the memory sample and the drain. Even
+    // on a failed drive, the kernel can still hold the loop's buffers.
+    fn run(self: *ClientShard, io: std.Io, release: *std.Io.Event) void {
+        self.loop.runUntil(&self.done, 0) catch |err| {
+            self.loop_error = err;
+        };
+        self.ready.set(io);
+        release.waitUncancelable(io);
+        self.loop.closeAndDrain() catch |err| std.debug.panic("client shard {d} drain failed: {t}", .{ self.index, err });
         self.loop.deinit();
     }
 };
-
-fn awaitDrains(io: std.Io, loops: anytype) !void {
-    const Future = @TypeOf(io.concurrent(drain, .{ &loops[0].loop, &loops[0].loop_error }) catch unreachable);
-    const futures = try std.heap.smp_allocator.alloc(Future, loops.len);
-    defer std.heap.smp_allocator.free(futures);
-    for (loops, futures) |*shard, *future| {
-        shard.loop_error = null;
-        future.* = try io.concurrent(drain, .{ &shard.loop, &shard.loop_error });
-    }
-    for (futures) |*future| future.await(io);
-    for (loops) |*shard| if (shard.loop_error) |err| return err;
-}
 
 pub fn runServer(io: std.Io, allocator: std.mem.Allocator, total: usize, shard_count: usize) !void {
     if (total == 0 or shard_count == 0 or shard_count > total) return error.InvalidLiveShape;
@@ -423,27 +409,29 @@ pub fn runClient(
 
     const shards = try allocator.alloc(ClientShard, ports.len);
     defer allocator.free(shards);
-    const Future = @TypeOf(worker_io.concurrent(driveUntil, .{ &shards[0].loop, &shards[0].done, &shards[0].loop_error }) catch unreachable);
+    var release: std.Io.Event = .unset;
+    const Future = @TypeOf(worker_io.concurrent(ClientShard.run, .{ &shards[0], worker_io, &release }) catch unreachable);
     const futures = try allocator.alloc(Future, ports.len);
     defer allocator.free(futures);
 
-    var initialized: usize = 0;
+    var started: usize = 0;
+    defer {
+        release.set(worker_io);
+        for (futures[0..started]) |*future| future.await(worker_io);
+    }
     var first_id: usize = 0;
-    errdefer for (shards[0..initialized]) |*shard| shard.deinit();
-    while (initialized < ports.len) : (initialized += 1) {
-        const quota = shardQuota(total, ports.len, initialized);
-        try shards[initialized].init(allocator, first_id, initialized, ports[initialized], quota);
+    for (shards, ports, futures, 0..) |*shard, port, *future, index| {
+        const quota = shardQuota(total, ports.len, index);
+        try shard.init(allocator, first_id, index, port, quota);
+        errdefer shard.loop.deinit();
+        future.* = try worker_io.concurrent(ClientShard.run, .{ shard, worker_io, &release });
+        started += 1;
         first_id += quota;
-        futures[initialized] = try worker_io.concurrent(driveUntil, .{
-            &shards[initialized].loop,
-            &shards[initialized].done,
-            &shards[initialized].loop_error,
-        });
     }
 
-    for (futures) |*future| future.await(worker_io);
     var completed: usize = 0;
     for (shards) |*shard| {
+        shard.ready.waitUncancelable(worker_io);
         if (shard.loop_error) |err| return err;
         if (shard.connection_error) |err| return err;
         completed += shard.completed;
@@ -456,6 +444,4 @@ pub fn runClient(
     try stdout.interface.flush();
 
     try waitForRelease(io);
-    try awaitDrains(worker_io, shards);
-    for (shards) |*shard| shard.deinit();
 }
