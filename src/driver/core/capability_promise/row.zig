@@ -76,16 +76,8 @@ pub const Row = struct {
         _ = self.removeOperation(host, id, 0);
     }
 
-    /// Check the tail before scanning. Scope cleanup releases calls in
-    /// reverse order, while ordinary FIFO cancellation starts at the head.
     pub fn operationForVow(self: *Row, vow_id: u64) usize {
-        const live = self.operations().unpopped();
-        const last = live.len - 1;
-        if (live[last].resultVow() == vow_id) return last;
-        for (live[0..last], 0..) |*pending, index| {
-            if (pending.resultVow() == vow_id) return index;
-        }
-        unreachable;
+        return self.operations().indexOfUnique(vow_id, PendingOperation.resultVow) orelse unreachable;
     }
 
     pub fn removeOperation(self: *Row, host: *Host, id: capability.PromiseId, index: usize) PendingOperation {

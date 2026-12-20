@@ -11,6 +11,7 @@ const std = @import("std");
 const model = @import("model");
 const session = @import("session");
 
+const fifo = @import("../fifo.zig");
 const semantic = @import("../outbound.zig");
 const engine = @import("../mod.zig");
 const budget = @import("outbound/budget.zig");
@@ -178,12 +179,13 @@ pub fn isWireAnswer(self: *Peer, answer: session.OutboundAnswerTarget) bool {
     return self.canObserveAnswer(answer);
 }
 
+fn stagedBatch(row: *const PendingOutbound) ?BatchId {
+    return if (row.item == .staged) row.item.staged.batch else null;
+}
+
+// A batch reserves one row. Recipient teardown visits the newest first.
 fn stagedRowIndex(self: *Peer, batch: BatchId) ?usize {
-    for (self.pending_send.pending(), 0..) |row, index| switch (row.item) {
-        .staged => |staged| if (staged.batch == batch) return index,
-        else => {},
-    };
-    return null;
+    return fifo.findUnique(PendingOutbound, self.pending_send.pending(), batch, stagedBatch);
 }
 
 /// Move the carrier a finished batch just appended into the row its send

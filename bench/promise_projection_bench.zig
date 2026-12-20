@@ -227,17 +227,20 @@ fn sharedClose(io: std.Io, host: *Host, staying: *HostSession, leaving: *HostSes
     std.debug.print("shared_promise order={s} pairs={d} close_ns={d}\n", .{ @tagName(order), pairs, elapsed });
 }
 
-const ReleaseOrder = enum { oldest, newest };
+const ReleaseOrder = enum { oldest, newest, oldest_shared, newest_shared };
 
-fn cancelCalls(io: std.Io, host: *Host, session: *HostSession, order: ReleaseOrder, count: usize) !void {
+fn cancelCalls(io: std.Io, host: *Host, session: *HostSession, other: *HostSession, order: ReleaseOrder, count: usize) !void {
     const target = Reader.held[0];
     const id = host.capabilities.resolve(target).?.deferred;
     const before = session.pendingOperations();
     var arena = std.heap.ArenaAllocator.init(host.allocator);
     defer arena.deinit();
+    const shared = order == .oldest_shared or order == .newest_shared;
     const vows = try arena.allocator().alloc(u64, count);
+    if (shared) try host.tellValues(other, target, "first", &.{}, arena.allocator());
     for (vows) |*vow| vow.* = try host.sendValues(session, target, "cancel", &.{}, arena.allocator());
-    if (order == .newest) std.mem.reverse(u64, vows);
+    if (shared) try host.tellValues(other, target, "last", &.{}, arena.allocator());
+    if (order == .newest or order == .newest_shared) std.mem.reverse(u64, vows);
 
     profile.begin();
     const start = nowNs(io);
@@ -246,7 +249,16 @@ fn cancelCalls(io: std.Io, host: *Host, session: *HostSession, order: ReleaseOrd
     profile.end(@tagName(order));
 
     const row = host.capability_promises.getPtr(id) orelse return error.OtherRowsMissing;
-    if (row.hasOperations() or session.pendingOperations() != before) return error.DeliveryStillQueued;
+    if (session.pendingOperations() != before) return error.DeliveryStillQueued;
+    const live = row.operations().unpopped();
+    if (shared) {
+        if (live.len != 2) return error.UnrelatedDeliveryChanged;
+        for (live, [_][]const u8{ "first", "last" }) |*op, verb| {
+            if (op.owner() != other.peer_handle or op.action != .tell or
+                !std.mem.eql(u8, op.action.tell.verb orelse return error.MissingVerb, verb))
+                return error.UnrelatedDeliveryChanged;
+        }
+    } else if (live.len != 0) return error.DeliveryStillQueued;
     std.debug.print("cancel_calls order={s} calls={d} cancel_ns={d}\n", .{ @tagName(order), count, elapsed });
 }
 
@@ -277,7 +289,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) 
     if (host.capability_promises.count() != others) return error.OtherRowsMissing;
 
     if (scenario == .cancel)
-        return cancelCalls(io, &host, holder.served, scenario.cancel, if (smoke) 8 else 512);
+        return cancelCalls(io, &host, holder.served, crowd.served, scenario.cancel, if (smoke) 8 else 512);
     if (scenario == .shared)
         return sharedClose(io, &host, crowd.served, holder.served, &breaks, scenario.shared, if (smoke) 8 else 512);
 
