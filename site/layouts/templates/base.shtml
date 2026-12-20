@@ -142,7 +142,7 @@
 					<a class="$site.page('post-quantum').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('post-quantum').isCurrent().then('page', 'false')" href="$site.page('post-quantum').link()">Post-quantum cryptography</a>
 					<a class="$site.page('performance').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('performance').isCurrent().then('page', 'false')" href="$site.page('performance').link()">Performance</a>
 					<div class="nav-sub">
-						<a class="$site.page('performance/compared').isCurrent().then('is-current', '')" aria-current="$site.page('performance/compared').isCurrent().then('page', 'false')" href="$site.page('performance/compared').link()">Beside other systems</a>
+						<a class="$site.page('performance/compared').isCurrent().then('is-current', '')" aria-current="$site.page('performance/compared').isCurrent().then('page', 'false')" href="$site.page('performance/compared').link()">Benchmark comparisons</a>
 					</div>
 					<a class="$site.page('protocol').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('protocol').isCurrent().then('page', 'false')" href="$site.page('protocol').link()">Protocol vocabulary</a>
 					<a class="$site.page('reference').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('reference').isCurrent().then('page', 'false')" href="$site.page('reference').link()">API reference</a>
