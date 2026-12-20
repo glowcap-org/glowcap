@@ -248,10 +248,9 @@
             (define fd (onion-connection-readiness-fd cn))
             (define ready (unsafe-file-descriptor->semaphore fd 'read))
             (unless ready (error 'onion-connector "connection fd ~a is not pollable" fd))
-            (define event (sync ready wake-evt))
-            (if (eq? event wake-evt)
-                'woke
-                (onion-connection-read-frame cn)))
+            (if (eq? (sync ready wake-evt) ready)
+                (onion-connection-read-frame cn)
+                'woke))
           close!))
        (establish-dialed-locator-session
         m loc transport

@@ -19,8 +19,10 @@
 ;;   write-frame! : (bytes? -> void)                 write one outbound frame
 ;;   flush!       : (-> void)                        flush buffered output
 ;;   read-some!   : (evt? -> (or/c bytes? eof-object? 'woke))
-;;       block for more inbound bytes, but also wait on the given wake event:
-;;       return 'woke when it fired first, so a pump parked on the wire still
+;;       Wait for inbound bytes or the pump’s wake event.
+;;       A wake can combine progress and a deadline. Identify transport
+;;       readiness or tag the wake result, since sync returns the selected
+;;       branch of a choice. Return 'woke so a pump parked on the wire still
 ;;       notices progress another thread made on the shared host (a settle fired
 ;;       by a sibling session's feed).
 ;;   close!       : (-> void)                        release the transport

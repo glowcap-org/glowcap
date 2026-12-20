@@ -342,14 +342,15 @@
           (cond
             [(conn-waiters-closed? w) eof]
             [else
-             (define ready (sync (conn-waiters-readable w) wake-evt))
+             (define readable (conn-waiters-readable w))
+             (define ready (sync readable wake-evt))
              ;; Same rule as TCP port-transport: bytes beat wake. A posted
              ;; progress evt can win `sync` while a try-read would succeed.
              (define-values (rc2 n2) ((iroh-fn 'conn-try-read) conn read-buf READ-CHUNK))
              (cond
                [(= rc2 OK) (bytes<-c read-buf n2)]
                [(= rc2 WOULD-BLOCK)
-                (if (eq? ready wake-evt) 'woke (loop))]
+                (if (eq? ready readable) (loop) 'woke)]
                [(= rc2 ERR-CLOSED) eof]
                [else (check/iroh rc2)])])]
          [(= rc ERR-CLOSED) eof]
