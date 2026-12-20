@@ -1,8 +1,6 @@
-//! What Syrup decode does with room lent for the argument tree (ADR-0063,
-//! ADR-0063): a sequence that fits is parsed once into the views, nested
-//! sequences included, a longer one drops what it pushed and stays
-//! wire-backed, and a malformed element is refused the same way either way.
-//! The views and the wire backing read the same message.
+//! Syrup can borrow storage for the argument tree (ADR-0063). Sequences
+//! that fit use views. Longer ones fall back to the original frame.
+//! Both paths must preserve canonical bytes and reject malformed input.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -202,6 +200,8 @@ test "an integer run attempt preserves big integers and malformed refusal" {
     var views: [32]view.Argument = undefined;
     var slab = view.ValueSlab.init(std.mem.sliceAsBytes(&views));
     try expectSameMessage(valid, &slab);
+    var wide = view.ValueSlab.init(std.mem.sliceAsBytes(&views));
+    try expectSameMessage(prefix ++ @as([4096]u8, @splat('9')) ++ "-]]ff>", &wide);
     const bad = [_][]const u8{
         prefix ++ "00+]]ff>",
         prefix ++ "0-]]ff>",

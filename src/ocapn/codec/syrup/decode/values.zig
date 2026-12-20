@@ -291,7 +291,7 @@ fn readElements(
 /// the ordinary canonical reader. A mixed, oversized, empty, or malformed
 /// list leaves the cursor and slab unchanged for the general reader, which
 /// owns the final verdict. Speculation reads at most the head's word capacity
-/// plus one failed leaf, whose bytes are bounded by the frame.
+/// plus one failed leaf. The integer reader inspects at most 21 digits.
 fn readIntegerRun(slab: *model.view.ValueSlab, bytes: []const u8, cursor: *usize) ?[]const u8 {
     var writer = slab.beginIntegers();
     var position = cursor.*;

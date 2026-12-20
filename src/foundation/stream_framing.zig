@@ -23,47 +23,44 @@ pub const Prefix = union(enum) {
     too_large,
 };
 
-/// The one scan of a length prefix. `parsePrefix` and `completeFirstFrame` read
-/// it two ways.
-const Scan = union(enum) {
-    prefix,
-    malformed,
-    too_large,
-    colon: struct { body_start: usize, length: usize },
-};
+/// Resume a length prefix across slices. `used` includes the colon or
+/// the first rejected byte, so the spill never takes bytes from the body
+/// or the following frame while looking for the end of the prefix.
+const PrefixReader = struct {
+    used: usize = 0,
+    length: usize = 0,
 
-/// Inline so `parsePrefix`, which every frame passes through, builds its
-/// answer straight from the scan with no `Scan` value between them.
-inline fn scanPrefix(bytes: []const u8, max_body_bytes: usize) Scan {
-    if (bytes.len == 0) return .prefix;
-    if (bytes[0] < '0' or bytes[0] > '9') return .malformed;
+    const Status = enum { prefix, malformed, too_large, colon };
 
-    var length: usize = 0;
-    for (bytes, 0..) |byte, i| {
-        if (byte == ':') return .{ .colon = .{ .body_start = i + 1, .length = length } };
-        if (byte < '0' or byte > '9') return .malformed;
-        if (i > 0 and bytes[0] == '0') return .malformed;
-
-        const digit: usize = byte - '0';
-        if (length > max_body_bytes / 10 or
-            (length == max_body_bytes / 10 and digit > max_body_bytes % 10)) return .too_large;
-        length = length * 10 + digit;
+    inline fn scan(self: *PrefixReader, bytes: []const u8, max_body_bytes: usize) Status {
+        for (bytes) |byte| {
+            const first = self.used == 0;
+            self.used += 1;
+            if (byte == ':') return if (first) .malformed else .colon;
+            if (byte < '0' or byte > '9') return .malformed;
+            if (!first and self.length == 0) return .malformed;
+            const digit: usize = byte - '0';
+            if (self.length > max_body_bytes / 10 or
+                (self.length == max_body_bytes / 10 and digit > max_body_bytes % 10)) return .too_large;
+            self.length = self.length * 10 + digit;
+        }
+        return .prefix;
     }
-    return .prefix;
-}
+};
 
 /// Parse one canonical Syrup byte string from the front of `bytes`.
 /// The declared body length is bounded before its body is buffered.
 pub fn parsePrefix(bytes: []const u8, max_body_bytes: usize) Prefix {
-    return switch (scanPrefix(bytes, max_body_bytes)) {
+    var prefix: PrefixReader = .{};
+    return switch (prefix.scan(bytes, max_body_bytes)) {
         .prefix => .incomplete,
         .malformed => .malformed,
         .too_large => .too_large,
-        .colon => |c| {
-            if (bytes.len - c.body_start < c.length) return .incomplete;
+        .colon => {
+            if (bytes.len - prefix.used < prefix.length) return .incomplete;
             return .{ .decoded = .{
-                .body = bytes[c.body_start..][0..c.length],
-                .consumed = c.body_start + c.length,
+                .body = bytes[prefix.used..][0..prefix.length],
+                .consumed = prefix.used + prefix.length,
             } };
         },
     };
@@ -76,8 +73,7 @@ pub fn parsePrefix(bytes: []const u8, max_body_bytes: usize) Prefix {
 /// short.
 pub fn endsMidFrame(parts: []const []const u8, max_body_bytes: usize) bool {
     var body_left: usize = 0;
-    var length: usize = 0;
-    var digits: usize = 0;
+    var prefix: PrefixReader = .{};
     for (parts) |part| {
         var rest = part;
         while (rest.len != 0) {
@@ -87,25 +83,19 @@ pub fn endsMidFrame(parts: []const []const u8, max_body_bytes: usize) bool {
                 rest = rest[skip..];
                 continue;
             }
-            const byte = rest[0];
-            rest = rest[1..];
-            if (byte == ':') {
-                if (digits == 0) return false;
-                body_left = length;
-                length = 0;
-                digits = 0;
-                continue;
+            const before = prefix.used;
+            switch (prefix.scan(rest, max_body_bytes)) {
+                .prefix => break,
+                .malformed, .too_large => return false,
+                .colon => {
+                    rest = rest[prefix.used - before ..];
+                    body_left = prefix.length;
+                    prefix = .{};
+                },
             }
-            if (byte < '0' or byte > '9') return false;
-            if (digits != 0 and length == 0) return false;
-            const digit: usize = byte - '0';
-            if (length > max_body_bytes / 10 or
-                (length == max_body_bytes / 10 and digit > max_body_bytes % 10)) return false;
-            length = length * 10 + digit;
-            digits += 1;
         }
     }
-    return body_left != 0 or digits != 0;
+    return body_left != 0 or prefix.used != 0;
 }
 
 /// How far a chunk completes the frame a spill holds the front of.
@@ -138,42 +128,38 @@ pub fn completeFirstFrame(
     const mark = spill.len;
     errdefer spill.truncate(mark);
     var used: usize = 0;
-    var scan = scanPrefix(spill.bytes(), max_body_bytes);
-    if (scan == .prefix) {
+    var prefix: PrefixReader = .{};
+    var status = prefix.scan(spill.bytes(), max_body_bytes);
+    if (status == .prefix) {
         if (chunk.len == 0) return .waiting;
-        // The scan answers `.prefix` only for a run of digits, and refuses a
-        // longer run as over the cap, so `spill.len` is below
-        // `prefix_buffer_bytes` here and one reservation holds every prefix
-        // byte this call absorbs.
+        status = prefix.scan(chunk, max_body_bytes);
+        // At maximum width the next byte either ends the prefix or fails.
+        std.debug.assert(prefix.used <= prefix_buffer_bytes);
+        used = prefix.used - mark;
         if (spill.buf.len < prefix_buffer_bytes)
-            try spill.ensureUnusedCapacityPrecise(allocator, prefix_buffer_bytes - spill.len);
-        while (scan == .prefix) {
-            if (used == chunk.len) return .waiting;
-            spill.absorbBytesAssumeCapacity(chunk[used..][0..1]);
-            used += 1;
-            scan = scanPrefix(spill.bytes(), max_body_bytes);
-        }
+            try spill.ensureUnusedCapacityPrecise(allocator, prefix_buffer_bytes - mark);
+        spill.absorbBytesAssumeCapacity(chunk[0..used]);
     }
-    switch (scan) {
-        .prefix => unreachable,
+    switch (status) {
+        .prefix => return .waiting,
         .malformed, .too_large => return .{ .parse = used },
-        .colon => |c| {
-            const lacking = c.length -| (spill.len - c.body_start);
+        .colon => {
+            const lacking = prefix.length -| (spill.len - prefix.used);
             // A whole frame on entry is the caller's to parse. One the chunk
             // just completed has an empty body.
             if (lacking == 0 and used == 0) return .{ .parse = 0 };
             const room = chunk.len - used;
-            if (spill.len == c.body_start and room >= lacking) {
+            if (spill.len == prefix.used and room >= lacking) {
                 return .{ .frame = .{ .body = chunk[used..][0..lacking], .used = used + lacking } };
             }
             const take = @min(lacking, room);
             // Only the declared frame can use this reservation. Grow in
             // proportion to received bytes even for a very large declaration.
-            try spill.ensureUnusedCapacityBounded(allocator, take, c.body_start +| c.length);
+            try spill.ensureUnusedCapacityBounded(allocator, take, prefix.used +| prefix.length);
             spill.absorbBytesAssumeCapacity(chunk[used..][0..take]);
             used += take;
             if (take < lacking) return .waiting;
-            return .{ .frame = .{ .body = spill.bytes()[c.body_start..], .used = used } };
+            return .{ .frame = .{ .body = spill.bytes()[prefix.used..], .used = used } };
         },
     }
 }
