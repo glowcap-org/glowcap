@@ -225,6 +225,10 @@ export const LOCAL_REFUSALS = {
 			"This link doesn’t support management. If you copied it from New access, paste it in Session link instead.",
 		retry: "after-request-change",
 	},
+	"access-issuer-kept": {
+		summary: "Rooms keeps this entry so you can revoke the access you created. Revoking it also removes the entry.",
+		retry: "after-state-change",
+	},
 	"access-own-stays-held": { summary: "Your own access to this session can't be removed.", retry: "never" },
 	"access-change-unfinished": {
 		summary: "Save or discard the change to this access first.",

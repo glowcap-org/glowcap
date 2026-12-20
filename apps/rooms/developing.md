@@ -44,6 +44,19 @@ before running bots send it.
 | `zig build goblins-rooms`, `goblins-rooms-dm`, `goblins-rooms-iroh` | A real Goblins vat in the room, and direct messages with it | Racket with Goblins, Deno |
 | `zig build rooms-web-page`, `rooms-web-dm`, `rooms-web-reconnect`, … | The browser proofs, each driving a real Chromium through the shipped page | Cargo, Deno, Playwright Chromium |
 
+To start fresh, stop the old process and pick an unused private directory.
+
+```sh
+zig build rooms-dev -Drooms-dev-state=.local/.state/experiment
+```
+
+Reuse that path to resume the experiment. It holds the directory, shared
+session and all bot workspaces in separate subdirectories. The old files
+stay where they were. Passing `--state` or `--session-state` after `--`
+overrides just that service. A bot can then try to rejoin a room that no
+longer exists. If devbot cannot start, the page stays up and the numbered
+bots sit out that run.
+
 [`docs/build-steps-apps.md`](../../docs/build-steps-apps.md) documents every Rooms step,
 including which ride `zig build check`, `runtime-check`, or `check-external`.
 The devcontainer image carries the Chromium the browser proofs use.

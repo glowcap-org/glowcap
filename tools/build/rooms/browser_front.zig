@@ -45,14 +45,12 @@ const Transport = enum {
 };
 
 const Launch = struct {
-    /// A state directory for the room server, or the front's temporary one.
-    state_dir: ?[]const u8 = null,
     /// The development front, `apps/rooms/web/dev.ts`: every operator
     /// capability minted, the shared session, and the dev bot running
     /// `dev_bot` beside `crowd` numbered stand-in bots, or none for `none`.
     /// Production only mints capabilities selected by server flags passed
     /// after `--`.
-    development: ?struct { dev_bot: []const u8, crowd: u8 } = null,
+    development: ?struct { root: []const u8, dev_bot: []const u8, crowd: u8 } = null,
     /// Serve source modules through the app's Fast Refresh supervisor.
     hot_reload: bool = false,
 };
@@ -146,8 +144,8 @@ pub fn register(ctx: Context) Registered {
     // Both development fronts share state, grants, transport, and dependencies.
     // Fast Refresh changes who serves the browser, not the Rooms service setup.
     const development: Launch = .{
-        .state_dir = commands.rootPath(b, ".local/.state/rooms"),
         .development = .{
+            .root = b.option([]const u8, "rooms-dev-state", "Parent directory for rooms-dev directory, shared session and bot state (default .local/.state)") orelse ".local/.state",
             .dev_bot = b.option([]const u8, "dev-bot", "The agent the rooms-dev bot runs: scripted, the stand-in its tests run (default), a real agent such as claude with its ACP adapter on PATH, or none for no bot") orelse "scripted",
             .crowd = b.option(u8, "dev-bot-crowd", "How many numbered stand-in bots (devbot1 onward) join #general beside devbot, up to 50 (default 10)") orelse 10,
         },
@@ -184,13 +182,14 @@ fn addEnvironment(run: *std.Build.Step.Run, b: *std.Build, transport: ?Transport
     // Preserve the command's chosen default without making it an operator
     // selection. The web front adds its browser door only to that default.
     run.addArg(b.fmt("GLOWCAP_ROOMS_TRANSPORT={s}", .{if (transport) |selected| @tagName(selected) else ""}));
-    if (launch.state_dir) |dir| run.addArg(b.fmt("GLOWCAP_ROOMS_STATE={s}", .{dir}));
     if (launch.development) |development| {
         run.addArg("GLOWCAP_ROOMS_CAPABILITIES=all");
-        run.addArg(b.fmt("GLOWCAP_ROOMS_SESSION_STATE={s}", .{commands.rootPath(b, ".local/.state/rooms-session")}));
+        const root = if (std.Io.Dir.path.isAbsolute(development.root)) development.root else commands.rootPath(b, development.root);
+        run.addArg(b.fmt("GLOWCAP_ROOMS_STATE={s}", .{b.pathJoin(&.{ root, "rooms" })}));
+        run.addArg(b.fmt("GLOWCAP_ROOMS_SESSION_STATE={s}", .{b.pathJoin(&.{ root, "rooms-session" })}));
         run.addArg(b.fmt("GLOWCAP_ROOMS_DEV_BOT={s}", .{development.dev_bot}));
         run.addArg(b.fmt("GLOWCAP_ROOMS_DEV_BOT_CROWD={d}", .{development.crowd}));
-        run.addArg(b.fmt("GLOWCAP_ROOMS_DEV_BOT_STATE={s}", .{commands.rootPath(b, ".local/.state/rooms-dev-bot")}));
+        run.addArg(b.fmt("GLOWCAP_ROOMS_DEV_BOT_STATE={s}", .{b.pathJoin(&.{ root, "rooms-dev-bot" })}));
         Binary.session.addEnv(run);
         Binary.dev_bot.addEnv(run);
     }

@@ -99,6 +99,20 @@ export function reached(control: HeldControl): RoomsManagedControl {
 }
 /** The local workspace's own control: the root every other access descends from. */
 export const OWN_CONTROL = "current";
+
+// The workspace saves each control under its local row id. Reserve a namespace
+// for the revocation controls we keep when issuing a link. This is a retention
+// rule only. A row name can never grant authority or identify a remote grant.
+const ISSUER = "issuer:";
+export function issuedRowId(canRevoke: boolean): string {
+	return (canRevoke ? ISSUER : "") + crypto.randomUUID();
+}
+export function keepsRevocation(control: HeldControl): boolean {
+	if (!control.id.startsWith(ISSUER) || knownStatus(control) === "revoked") return false;
+	const edit = control.edit;
+	return !(edit?.phase === "ended" && edit.intent.kind === "revoke" && edit.outcome === "committed");
+}
+
 /** Whether links this control publishes lead to this browser, which people
  * reach through its Rooms server. Only the browser's own control manages a
  * session this browser runs. Every other control publishes at the session it
