@@ -28,61 +28,34 @@ pub const Row = struct {
     next: u64 = 0,
     projections: std.ArrayList(Projection) = .empty,
     operations: engine.ActionFifo(PendingOperation) = .{},
-    /// Valid exactly while the queue has live entries. The Host's promise
-    /// map uses u32 counts, so its dense subset fits the same index.
-    queue_index: u32 = undefined,
 
     pub fn hasOperations(self: *const Row) bool {
         return self.operations.liveLen() != 0;
     }
 
-    /// The caller reserved a slot before admitting work.
-    pub fn listQueue(self: *Row, host: *Host, id: capability.PromiseId) void {
-        std.debug.assert(!self.hasOperations());
-        self.queue_index = @intCast(host.queued_promises.items.len);
-        host.queued_promises.appendAssumeCapacity(id);
-    }
-
-    /// Settlement has committed. Reassign the source slot in place when
-    /// the destination has no queue, so the transfer cannot allocate.
-    pub fn transferQueue(self: *Row, host: *Host, to: *Row, id: capability.PromiseId) void {
+    pub fn transferQueue(self: *Row, host: *Host, to: *Row) void {
         if (to.hasOperations()) {
-            self.unlistQueue(host);
             to.operations.list.appendSliceAssumeCapacity(self.operations.unpopped());
             self.operations.deinit(host.allocator);
             self.operations = .{};
             return;
         }
         std.mem.swap(@TypeOf(self.operations), &self.operations, &to.operations);
-        to.queue_index = self.queue_index;
-        host.queued_promises.items[self.queue_index] = id;
-        self.queue_index = undefined;
     }
 
-    pub fn unlistQueue(self: *Row, host: *Host) void {
-        const ids = &host.queued_promises;
-        const index = self.queue_index;
-        const removed = ids.swapRemove(index);
-        std.debug.assert(host.capability_promises.getPtr(removed) == self);
-        if (index < ids.items.len)
-            host.capability_promises.getPtr(ids.items[index]).?.queue_index = index;
-        self.queue_index = undefined;
-        if (ids.items.len == 0) sparse_index.trimEmptyList(ids, host.allocator);
+    pub fn advanceOperation(self: *Row, host: *Host, id: capability.PromiseId) void {
+        _ = self.removeOperation(host, id, 0);
     }
 
-    pub fn advanceOperation(self: *Row, host: *Host) void {
-        _ = self.removeOperation(host, 0);
-    }
-
-    pub fn removeOperation(self: *Row, host: *Host, index: usize) PendingOperation {
+    pub fn removeOperation(self: *Row, host: *Host, id: capability.PromiseId, index: usize) PendingOperation {
         // A disconnect often withdraws a whole queue in order. Popping the
         // head avoids shifting the remaining messages after each withdrawal.
         const result = if (index == 0)
             self.operations.pop(host.allocator).?
         else
             self.operations.removeUnpopped(index);
+        host.promise_queues.remove(host.allocator, result.owner(), id);
         if (!self.hasOperations()) {
-            self.unlistQueue(host);
             self.operations.trimDrained(host.allocator, sparse_index.steady_index_bytes);
         }
         return result;

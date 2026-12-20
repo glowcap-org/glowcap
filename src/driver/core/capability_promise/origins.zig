@@ -60,19 +60,10 @@ pub fn checkLists(host: *Host) void {
         }
     }
     var expected: usize = 0;
-    var queues: usize = 0;
     var rows = host.capability_promises.iterator();
     while (rows.next()) |entry| {
         const row = entry.value_ptr;
-        if (row.hasOperations()) {
-            std.debug.assert(host.queued_promises.items[row.queue_index] == entry.key_ptr.*);
-            queues += 1;
-        }
         if (row.state.awaitsSettlement() and row.origin.peer() != null) expected += 1;
-        for (row.operations.unpopped()) |*op| {
-            if (op.owner()) |peer| std.debug.assert(host.sessions.get(peer).?.flow.may_own_promise_operations);
-        }
     }
-    std.debug.assert(queues == host.queued_promises.items.len);
     std.debug.assert(listed == expected);
 }

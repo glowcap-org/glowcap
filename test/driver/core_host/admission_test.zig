@@ -87,11 +87,10 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // Runtime safety adds pointer-stability locks to list and map headers.
     // Measure one Host here. Session storage has its own budget.
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
-    // The active queue index adds one list header per Host. Its backing
-    // grows with queued promises and stays unallocated until the first one.
-    try std.testing.expectEqual(@as(usize, 32), @sizeOf(@FieldType(Host, "queued_promises")));
+    // Only callers with pending deliveries need an entry in this map.
+    try std.testing.expectEqual(@as(usize, 24), @sizeOf(@FieldType(Host, "promise_queues")));
     // The Host caches one reusable turn queue after the first provisional send.
-    try std.testing.expectEqual(@as(usize, 3016), @sizeOf(Host));
+    try std.testing.expectEqual(@as(usize, 3008), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

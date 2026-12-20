@@ -64,6 +64,7 @@ pub fn checkLinks(self: *Host) void {
     if (comptime !@import("builtin").is_test) return;
     promise_projection.checkLinks(self);
     origins.checkLists(self);
+    self.promise_queues.check(self);
 }
 
 /// Turn one inline signed give into an immediately usable Host identity and
@@ -446,7 +447,7 @@ fn breakPromiseImpl(
     if (owed) finishOrigin(self, id, row);
     row.projections.deinit(self.allocator);
     row.projections = .empty;
-    if (row.hasOperations()) row.unlistQueue(self);
+    for (row.operations.unpopped()) |*op| self.promise_queues.remove(self.allocator, op.owner(), id);
     var operations = row.operations;
     row.operations = .{};
     const abandoned = row.abandoned;
@@ -546,7 +547,7 @@ pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []co
 
     promise_projection.forgetSession(self, peer_handle);
 
-    if (session.flow.may_own_promise_operations) retireOperationsOf(self, peer_handle, reason);
+    retireOperationsOf(self, peer_handle, reason);
 }
 
 /// Host teardown: fail every operation still waiting with no session, while
@@ -568,18 +569,12 @@ pub fn hostReleased(self: *Host, reason: []const u8) void {
 fn retireOperationsOf(self: *Host, owner: ?engine.PeerHandle, reason: []const u8) void {
     // A listener may enqueue more Host work and rehash the promise map. Detach
     // one operation before each callback and restart from the live queues.
-    while (true) {
-        var detached: ?Row.PendingOperation = null;
-        for (self.queued_promises.items) |id| {
-            const row = self.capability_promises.getPtr(id) orelse unreachable;
-            for (row.operations.unpopped(), 0..) |*pending, index| {
-                if (pending.owner() != owner) continue;
-                detached = row.removeOperation(self, index);
-                break;
-            }
-            if (detached != null) break;
-        }
-        var pending = detached orelse break;
+    while (self.promise_queues.first(owner)) |id| {
+        const row = self.capability_promises.getPtr(id) orelse unreachable;
+        const index = for (row.operations.unpopped(), 0..) |*op, i| {
+            if (op.owner() == owner) break i;
+        } else unreachable;
+        var pending = row.removeOperation(self, id, index);
         retireOperationTerminal(self, &pending, engine.Broken.unnamed(reason), owner);
     }
 }
@@ -605,8 +600,7 @@ pub fn deinit(self: *Host) void {
             .pending, .settling, .breaking, .fulfilled, .broken => {},
         }
     }
-    self.queued_promises.deinit(self.allocator);
-    self.queued_promises = .empty;
+    self.promise_queues.deinit(self.allocator);
     self.capability_promises.deinit(self.allocator);
     self.capability_promises = .empty;
     self.pending_inline_gives.deinit(self.allocator);

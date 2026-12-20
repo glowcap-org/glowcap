@@ -39,8 +39,10 @@ be withdrawn and all the other client’s answers must remain pending.
 Callgrind counts the instructions for the calls and for closing the session
 separately. Neither may cost more than twice as much in the larger case.
 
-Only one promise has queued work. This catches a scan of idle promises.
-Closing a session can still cost more as the number of active queues grows.
+Before disconnect, the second client queues a delivery on every answer.
+The check catches a scan of unrelated queues and verifies that every
+delivery from the second client survives. Closing can still cost more
+when callers share a long queue.
 Use `zig build profile-promise-projection` to see where the work went.
 
 ## Profiles

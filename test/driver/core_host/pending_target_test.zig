@@ -109,13 +109,13 @@ fn expectHandoff(destination_busy: bool) !void {
     const source = f.host.capabilities.resolve(first).?.deferred;
     const destination = f.host.capabilities.resolve(second).?.deferred;
     const storage = @intFromPtr(f.host.capability_promises.get(source).?.operations.unpopped().ptr);
-    // Model a prior burst without constructing hundreds of unrelated actors.
-    const ids = &f.host.queued_promises;
-    try ids.ensureTotalCapacity(a, glowcap.actors.steady_list_bytes / @sizeOf(@TypeOf(source)) + 1);
-    const reserved = ids.capacity;
+    const queues = &f.host.promise_queues;
+    const caller = f.pair.a.peer_handle;
     try f.settle(first_resolver, second);
-    try std.testing.expectEqual(reserved, ids.capacity);
-    try std.testing.expectEqualSlices(@TypeOf(source), &.{destination}, ids.items);
+    const counts = queues.owners.getPtr(caller).?;
+    try std.testing.expectEqual(destination, counts.id);
+    try std.testing.expectEqual(0, counts.others.count());
+    try std.testing.expectEqual(@as(usize, if (destination_busy) 4 else 3), counts.count);
     if (!destination_busy) {
         const queue = f.host.capability_promises.get(destination).?.operations.unpopped();
         try std.testing.expectEqual(storage, @intFromPtr(queue.ptr));
@@ -128,7 +128,7 @@ fn expectHandoff(destination_busy: bool) !void {
     _ = try f.host.sendValues(f.pair.a, first, "sent after the move", &.{}, arena);
 
     try f.settle(second_resolver, f.target);
-    try std.testing.expectEqual(0, ids.capacity);
+    try std.testing.expect(queues.first(caller) == null);
     const expected = [_][]const u8{ "held by the second", "moved call", "moved tell", "sent after the move" };
     try f.expectLog(if (destination_busy) &expected else expected[1..]);
     try expectTargetReply(moved);
@@ -292,6 +292,33 @@ test "core host pending target: a promise that breaks or settles to data fails w
     try f.expectLog(&.{});
 }
 
+test "core host pending target: promise handoff merges two callers' queues before one departs" {
+    var f: Fixture = undefined;
+    try f.init(0x64, "127.0.0.1:7941");
+    defer f.deinit();
+    var bystander = test_host.init(a, @splat(0x66), .{ .thread_policy = .unchecked });
+    defer bystander.deinit();
+    const far = try h.host_pair.openPair(&f.host, &bystander, "127.0.0.1:7942");
+    var first_resolver: u64 = 0;
+    const first = try f.pendingPromise(&first_resolver);
+    defer f.host.releaseCapabilityTerminal(first, null);
+    var second_resolver: u64 = 0;
+    const second = try f.pendingPromise(&second_resolver);
+    defer f.host.releaseCapabilityTerminal(second, null);
+
+    // Each caller reached a different queue first. The move must combine
+    // both callers' counts and preserve the destination's earlier work.
+    const arena = f.arena.allocator();
+    try f.host.tellValues(far.a, first, "withdraw moved", &.{}, arena);
+    try f.host.tellValues(f.pair.a, second, "keep first", &.{}, arena);
+    try f.host.tellValues(far.a, second, "withdraw original", &.{}, arena);
+    try f.host.tellValues(f.pair.a, first, "keep second", &.{}, arena);
+    try f.settle(first_resolver, second);
+    try f.host.releaseSession(far.a);
+    try f.settle(second_resolver, f.target);
+    try f.expectLog(&.{ "keep first", "keep second" });
+}
+
 test "core host pending target: closing a caller's session fails its call and leaves the others waiting" {
     var f: Fixture = undefined;
     try f.init(0x64, "127.0.0.1:7941");
@@ -303,8 +330,8 @@ test "core host pending target: closing a caller's session fails its call and le
     const promise = try f.pendingPromise(&resolver);
     defer f.host.releaseCapabilityTerminal(promise, null);
 
-    // Emptying this queue first moves the shared queue below into its
-    // place. Both must still withdraw exactly the departing caller's work.
+    // The departing caller has a private queue and shares another.
+    // Closing must drain the first and preserve the other caller's work.
     var other_resolver: u64 = 0;
     const other = try f.pendingPromise(&other_resolver);
     defer f.host.releaseCapabilityTerminal(other, null);

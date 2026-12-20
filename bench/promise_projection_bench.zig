@@ -6,7 +6,8 @@
 //! projection's own answer, so it does not walk the Host's other promises.
 //! `close` times the release of the session that holds the projection, which
 //! breaks its own promise and withdraws a delivery on the other client's
-//! answer. `zig build profile-promise-projection` attributes each phase
+//! answer. Every other answer has a delivery of its own.
+//! `zig build profile-promise-projection` attributes each phase
 //! under callgrind. `--smoke` runs small counts.
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -252,12 +253,15 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
     if (host.capability_promises.count() != others + 1) return error.PassMadeRow;
     try holder.shuttle(&host);
 
-    // One delivery by the holder is still waiting on the other session.
+    // Keep every unrelated queue live. The holder joins the last queue,
+    // so its close must preserve the other client's earlier delivery.
+    for (Reader.held[0..others]) |cap|
+        try host.tellValues(crowd.served, cap, "other", &.{}, arena.allocator());
     // Closing the holder must withdraw it without settling its target.
-    const target = Reader.held[0];
+    const target = Reader.held[others - 1];
     try host.tellValues(holder.served, target, "waiting", &.{}, arena.allocator());
     const target_id = host.capabilities.resolve(target).?.deferred;
-    if (host.capability_promises.get(target_id).?.operations.liveLen() != 1) return error.MissingDelivery;
+    if (host.capability_promises.get(target_id).?.operations.liveLen() != 2) return error.MissingDelivery;
 
     const close_phase = try phaseName(&phase, "close", others);
     profile.begin();
@@ -268,11 +272,13 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
 
     // A cheap close must still break the right promise and leave the
     // other session's answers pending. Check outside the measured phase.
-    if (host.capability_promises.get(target_id).?.operations.liveLen() != 0) return error.DeliveryStillQueued;
     if (host.capability_promises.get(id).?.state != .broken) return error.OwnerStillPending;
     for (Reader.held[0..others]) |cap| {
         const other = host.capabilities.resolve(cap).?.deferred;
-        if (host.capability_promises.get(other).?.state != .pending) return error.UnrelatedPromiseChanged;
+        const pending = host.capability_promises.getPtr(other) orelse return error.OtherRowsMissing;
+        if (pending.state != .pending) return error.UnrelatedPromiseChanged;
+        const deliveries = pending.operations.unpopped();
+        if (deliveries.len != 1 or deliveries[0].owner() != crowd.served.peer_handle) return error.UnrelatedDeliveryChanged;
     }
 
     return .{

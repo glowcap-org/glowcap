@@ -274,7 +274,7 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
     try target_row.projections.ensureUnusedCapacity(self.allocator, row.projections.items.len);
     const ref = try self.capabilities.retain(self.allocator, .{ .deferred = target });
     target_row.abandoned = false;
-    operations.moveQueuedReserved(self, row, target_row, target);
+    operations.moveQueuedReserved(self, id, row, target_row, target);
     for (row.projections.items) |projection| {
         target_row.projections.appendAssumeCapacity(projection);
         promise_projection.enter(self, target, projection);
@@ -355,7 +355,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
             .send, .tell => {
                 try operations.releaseRetainedForSettle(self, pending);
                 row = self.capability_promises.getPtr(id) orelse return .done;
-                var owned = row.removeOperation(self, 0);
+                var owned = row.removeOperation(self, id, 0);
                 operations.failAnswer(self, &owned, engine.Broken.unnamed(uncallable_reason));
                 operations.finishTell(self, &owned);
                 owned.deinit();
@@ -364,7 +364,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 const vow_id = pending.resultVow().?;
                 // A listener whose session left went with that session's vows.
                 const source = self.sessions.get(pending.source.peer() orelse unreachable) orelse {
-                    row.advanceOperation(self);
+                    row.advanceOperation(self, id);
                     continue;
                 };
                 var scratch = std.heap.ArenaAllocator.init(self.allocator);
@@ -374,12 +374,12 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 // local settlement is.
                 var prepared = self.prepareValues(source, scratch.allocator(), &.{value}) catch |err| {
                     if (host_pump.retriesLater(err)) return err;
-                    row.advanceOperation(self);
+                    row.advanceOperation(self, id);
                     if (self.vows.contains(vow_id)) self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(@errorName(err)) });
                     continue;
                 };
                 defer prepared.deinit();
-                row.advanceOperation(self);
+                row.advanceOperation(self, id);
                 self.fireVow(vow_id, .{ .fulfilled = prepared.values[0] });
                 prepared.finishLocalBorrow();
             },

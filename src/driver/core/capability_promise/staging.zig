@@ -60,7 +60,7 @@ pub const TurnQueue = struct {
             while (i != 0) {
                 i -= 1;
                 if (pending[i].stage != .provisional or pending[i].stage.provisional != queue) continue;
-                var owned = row.removeOperation(host, i);
+                var owned = row.removeOperation(host, id, i);
                 operations.retireOperationTerminal(host, &owned, broken, null);
                 break;
             }
