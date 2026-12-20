@@ -43,13 +43,27 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step) Profiles {
     return .{ .target = target, .mods = mods, .report = report };
 }
 
+pub const GrowthCheck = struct {
+    step: *std.Build.Step,
+    pairs: []const [2][]const u8,
+};
+
 /// Run `exe` under callgrind with the bench's own arguments after `--`, then
 /// write the report beside the parts. The caller names the step.
-pub fn addRun(b: *std.Build, profiles: Profiles, exe: *std.Build.Step.Compile) *std.Build.Step {
+pub fn addRun(b: *std.Build, profiles: Profiles, exe: *std.Build.Step.Compile, check: ?GrowthCheck) *std.Build.Step {
     const reports = execution.addSystemCommand(b, .build_tool, &.{ "mkdir", "-p", execution.report_dir });
     const run = execution.addArtifact(b, .{ .profile = 1800 }, exe);
     run.step.dependOn(&reports.step);
     run.addPassthruArgs();
+    // Share one collection if both steps are requested.
+    if (check) |growth| {
+        const compare = execution.addArtifact(b, .build_tool, profiles.report);
+        compare.addArg(execution.profileOutput(b, exe.name));
+        std.debug.assert(growth.pairs.len != 0);
+        for (growth.pairs) |pair| compare.addArgs(&.{ pair[0], pair[1] });
+        compare.step.dependOn(&run.step);
+        growth.step.dependOn(&compare.step);
+    }
     const report = execution.addArtifact(b, .build_tool, profiles.report);
     report.addArg(execution.profileOutput(b, exe.name));
     report.step.dependOn(&run.step);

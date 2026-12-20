@@ -29,6 +29,18 @@ drift during the run lands on both. Read the ratio beside the pairs: a ratio
 inside the spread of the pairs is noise, and a ratio outside it is the claim.
 The base is extracted once under `zig-out/scratch/ab/<rev>` and reused.
 
+## Session cleanup under load
+
+`zig build callgrind-check` runs in CI alongside Memcheck. One client
+holds a promise while another has one pending answer, then 4,096. Each
+time the first client passes its promise back 256 times and disconnects.
+Callgrind counts the instructions for the calls and for closing the session
+separately. Neither may cost more than twice as much in the larger case.
+
+This catches a walk over the other client’s promises without depending on
+runner speed. If it fails, use `zig build profile-promise-projection` to see
+where the extra work went.
+
 ## Profiles
 
 A `profile-<bench>` step runs the bench under callgrind. Steps exist for
@@ -39,10 +51,9 @@ each writes `zig-out/bench-reports/<bench>-profile.md`: for each phase the
 bench marks, the self cost per source file and per function, ranked, and the
 callers of the leaf functions at the top. Read it this way:
 
-- Instructions retired (Ir) is the unit. It does not move with load, clock,
-  or cache state, so two runs of one build repeat it exactly and a before and
-  after diff of Ir on the same phase is evidence on its own, with no quiet
-  machine needed.
+- Ir counts instructions executed. Compare the same build target and
+  workload. Scheduling, random inputs and hash table layout can still change
+  the work a program does. Use alternating ReleaseFast runs for elapsed time.
 - Self cost is the ranking. The build is ReleaseFast, so inclusive cost and
   call trees follow inlining and mislead. A function high on the list is where
   the instructions execute, and the bench's own source says who asked.

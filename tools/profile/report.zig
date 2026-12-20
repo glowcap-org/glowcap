@@ -7,7 +7,7 @@
 //! they mislead. Self cost by file and by function does not, and that is what
 //! the report ranks. A leaf's cost at each call site is exact, so the callers
 //! of a generic helper such as memcpy say whose copy it was. Ir counts
-//! instructions, so two runs of one build compare exactly on any machine.
+//! instructions, independent of clock speed.
 const std = @import("std");
 const callgrind = @import("callgrind.zig");
 const Part = callgrind.Part;
@@ -24,7 +24,6 @@ pub fn main(init: std.process.Init) !void {
     var args = std.process.Args.Iterator.init(init.minimal.args);
     _ = args.next();
     const prefix = args.next() orelse return error.MissingPrefix;
-    if (args.next() != null) return error.InvalidArguments;
     if (!std.mem.endsWith(u8, prefix, parts_suffix)) return error.InvalidPrefix;
     const dir_path = std.Io.Dir.path.dirname(prefix) orelse ".";
     const base = std.Io.Dir.path.basename(prefix);
@@ -53,6 +52,17 @@ pub fn main(init: std.process.Init) !void {
         }
         try parts.append(gpa, part);
     }
+    if (args.next()) |first| {
+        var small = first;
+        while (true) {
+            const large = args.next() orelse return error.MissingComparison;
+            const baseline = try instructions(parts.items, small);
+            const measured = try instructions(parts.items, large);
+            std.debug.print("callgrind: {s} {d} Ir, {s} {d} Ir (limit {d})\n", .{ small, baseline, large, measured, baseline *| 2 });
+            try checkGrowth(baseline, measured);
+            small = args.next() orelse return;
+        }
+    }
     std.mem.sort(Part, parts.items, {}, Part.earlier);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -62,6 +72,21 @@ pub fn main(init: std.process.Init) !void {
     defer gpa.free(report_path);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = report_path, .data = out.items });
     std.debug.print("{s}\nprofile report written to {s}\n", .{ out.items, report_path });
+}
+
+fn checkGrowth(baseline: u64, measured: u64) !void {
+    if (measured > baseline *| 2) return error.InstructionGrowth;
+}
+
+fn instructions(parts: []const Part, phase: []const u8) !u64 {
+    var count: ?u64 = null;
+    for (parts) |part| {
+        if (!std.mem.eql(u8, part.trigger, phase)) continue;
+        if (count != null) return error.DuplicatePhase;
+        if (part.total == 0) return error.EmptyPhase;
+        count = part.total;
+    }
+    return count orelse error.MissingPhase;
 }
 
 const Entry = struct {
@@ -83,7 +108,7 @@ fn ranked(gpa: std.mem.Allocator, map: *const std.StringHashMapUnmanaged(u64)) !
 }
 
 fn render(gpa: std.mem.Allocator, out: *std.ArrayList(u8), name: []const u8, parts: []const Part) !void {
-    try out.print(gpa, "# {s} profile\n\nEach marked phase is one callgrind part. Ir is the instructions the phase executed, which a run of the same build repeats exactly. Self cost is ranked because inclusive cost follows inlining.\n\n| Part | Phase | Ir |\n| ---: | --- | ---: |\n", .{name});
+    try out.print(gpa, "# {s} profile\n\nEach marked phase is one callgrind part. Ir counts instructions executed inside each phase. Compare the same workload and build target. Self cost is ranked because inclusive cost follows inlining.\n\n| Part | Phase | Ir |\n| ---: | --- | ---: |\n", .{name});
     for (parts) |part| try out.print(gpa, "| {d} | {s} | {f} |\n", .{ part.number, part.trigger, grouped(part.total) });
     for (parts) |*part| {
         try out.print(gpa, "\n## {s} (part {d})\n\nSelf cost by file:\n\n| Ir | Share | File |\n| ---: | ---: | --- |\n", .{ part.trigger, part.number });
@@ -164,4 +189,17 @@ test "grouped separates thousands with commas" {
     try std.testing.expectFmt("999", "{f}", .{grouped(999)});
     try std.testing.expectFmt("1,000", "{f}", .{grouped(1000)});
     try std.testing.expectFmt("3,876,773,333", "{f}", .{grouped(3_876_773_333)});
+}
+
+test "unrelated work may at most double the measured phase" {
+    try checkGrowth(10, 20);
+    try std.testing.expectError(error.InstructionGrowth, checkGrowth(10, 21));
+}
+
+test "a comparison requires a single nonempty part for each phase" {
+    const part: Part = .{ .arena = undefined, .trigger = "close-1", .total = 10 };
+    try std.testing.expectEqual(10, try instructions(&.{part}, "close-1"));
+    try std.testing.expectError(error.MissingPhase, instructions(&.{part}, "close-4096"));
+    try std.testing.expectError(error.DuplicatePhase, instructions(&.{ part, part }, "close-1"));
+    try std.testing.expectError(error.EmptyPhase, instructions(&.{.{ .arena = undefined, .trigger = "zero" }}, "zero"));
 }

@@ -145,6 +145,9 @@ fn runBench(ctx: *Ctx, cwd: ?[]const u8) ![]const Row {
     var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(ctx.gpa);
     try argv.appendSlice(ctx.gpa, &.{ ctx.args.zig, "build", ctx.args.step, "-Doptimize=fast" });
+    // A shared ZIG_LOCAL_CACHE_DIR would make alternating source trees
+    // replace each other's build manifests on every pair.
+    if (cwd != null) try argv.appendSlice(ctx.gpa, &.{ "--cache-dir", ".zig-cache" });
     if (ctx.args.bench_args.len > 0) {
         try argv.append(ctx.gpa, "--");
         try argv.appendSlice(ctx.gpa, ctx.args.bench_args);

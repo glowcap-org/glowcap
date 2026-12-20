@@ -96,7 +96,11 @@ GROUPS = (
         shards=2,
         phases={
             "core": [build("zig build check-build"), gate("zig build check")],
-            "memcheck": [build("zig build test-memcheck-build"), long("zig build test-memcheck")],
+            "memcheck": [
+                build("zig build test-memcheck-build"),
+                long("zig build test-memcheck"),
+                gate("zig build callgrind-check"),
+            ],
         },
     ),
     # The process, application, and language-workspace proofs run against the

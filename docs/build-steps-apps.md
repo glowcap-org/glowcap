@@ -173,6 +173,7 @@ the bench marks. The report lands at `zig-out/bench-reports/<bench>-profile.md`
 beside the callgrind parts, and `bench/README.md` says how to read it.
 
 ```sh
+zig build callgrind-check            # Check that passing back a promise and closing its session stay within twice the instruction count beside 4,096 unrelated promises (needs valgrind)
 zig build profile-loam               # Profile bench-loam under callgrind: self cost per file and function for each marked phase, taking bench-loam's filters after -- (needs valgrind)
 zig build profile-outbound           # Profile bench-outbound under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-dispatch-scaling   # Profile bench-dispatch-scaling under callgrind: self cost per file and function for each marked phase (needs valgrind)
