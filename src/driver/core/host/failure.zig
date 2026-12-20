@@ -90,6 +90,7 @@ pub const HostFailure = struct {
                 error.ForeignPublicationLookup,
                 error.PublicationLookupInstalled,
                 error.NotSnapshottable,
+                error.ForeignSnapshot,
                 error.UnsupportedDelivery,
                 error.OpaqueHandlerRefused,
                 error.ForeignHandlerRefused,
