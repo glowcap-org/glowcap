@@ -227,7 +227,30 @@ fn sharedClose(io: std.Io, host: *Host, staying: *HostSession, leaving: *HostSes
     std.debug.print("shared_promise order={s} pairs={d} close_ns={d}\n", .{ @tagName(order), pairs, elapsed });
 }
 
-const Scenario = union(enum) { projection: usize, shared: Order };
+const ReleaseOrder = enum { oldest, newest };
+
+fn cancelCalls(io: std.Io, host: *Host, session: *HostSession, order: ReleaseOrder, count: usize) !void {
+    const target = Reader.held[0];
+    const id = host.capabilities.resolve(target).?.deferred;
+    const before = session.pendingOperations();
+    var arena = std.heap.ArenaAllocator.init(host.allocator);
+    defer arena.deinit();
+    const vows = try arena.allocator().alloc(u64, count);
+    for (vows) |*vow| vow.* = try host.sendValues(session, target, "cancel", &.{}, arena.allocator());
+    if (order == .newest) std.mem.reverse(u64, vows);
+
+    profile.begin();
+    const start = nowNs(io);
+    for (vows) |vow| try host.vowRelease(vow);
+    const elapsed = nowNs(io) - start;
+    profile.end(@tagName(order));
+
+    const row = host.capability_promises.getPtr(id) orelse return error.OtherRowsMissing;
+    if (row.hasOperations() or session.pendingOperations() != before) return error.DeliveryStillQueued;
+    std.debug.print("cancel_calls order={s} calls={d} cancel_ns={d}\n", .{ @tagName(order), count, elapsed });
+}
+
+const Scenario = union(enum) { projection: usize, shared: Order, cancel: ReleaseOrder };
 
 fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) !void {
     var breaks: Breaks = .{};
@@ -244,7 +267,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) 
     // The other rows: each a pending answer of the crowd's that the reader lifted.
     const others = switch (scenario) {
         .projection => |count| count,
-        .shared => 1,
+        .shared, .cancel => 1,
     };
     const first_other = crowd.next_answer;
     for (0..others) |_| _ = try crowd.ask();
@@ -253,6 +276,8 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) 
     try crowd.shuttle(&host);
     if (host.capability_promises.count() != others) return error.OtherRowsMissing;
 
+    if (scenario == .cancel)
+        return cancelCalls(io, &host, holder.served, scenario.cancel, if (smoke) 8 else 512);
     if (scenario == .shared)
         return sharedClose(io, &host, crowd.served, holder.served, &breaks, scenario.shared, if (smoke) 8 else 512);
 
@@ -356,5 +381,6 @@ pub fn main(init: std.process.Init) !void {
     }
     const counts: []const usize = if (smoke) &.{ 1, 64 } else &.{ 1, 4_096 };
     for (counts) |others| try measure(io, gpa, .{ .projection = others }, smoke);
+    for (std.enums.values(ReleaseOrder)) |order| try measure(io, gpa, .{ .cancel = order }, smoke);
     for (std.enums.values(Order)) |order| try measure(io, gpa, .{ .shared = order }, smoke);
 }

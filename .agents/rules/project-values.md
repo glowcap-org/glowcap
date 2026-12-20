@@ -40,12 +40,13 @@ below conflict.
   with its own header: fixed-width types, `ptr + len` views, opaque handles,
   return codes, explicit release.
 - **Examples compile.** A command or pattern a README shows has a build step.
-- **One authority per fact.** Duplicated bodies, tables, constants, and claims
-  drift. Prefer a shared seam, generated mirror, or check over a parallel copy,
-  and move what a second sibling shares to its seam before writing it. A value
-  computable from held state is a method. Of two equal shapes, pick the easier
-  to change. Do not merge code whose facts, owners, lifetimes, or failure
-  recipients differ.
+- **One authority per fact.** Share a definition, generate its copies, or
+  check that they agree. Move shared logic to its owner before a second caller
+  duplicates it. Derive values from held state with methods. Keep distinct
+  owners, lifetimes, and failure recipients separate. When costs are equal,
+  choose the design that is easier to change.
+- **Spend complexity once.** Put it where one owner can eliminate repeated
+  work and simplify callers. Verify the savings and account for new costs.
 - **Small modules, sharp boundaries.** A reader knows what a file owns before
   reading it. Names and structure are architecture, so a misleading name is a
   boundary bug. Name the owner, mechanism, or execution environment: Zig,

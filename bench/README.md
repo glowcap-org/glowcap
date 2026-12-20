@@ -43,13 +43,19 @@ Before disconnect, the second client queues a delivery on every answer.
 The check catches a scan of unrelated queues and verifies that every
 delivery from the second client survives.
 
+A caller also cancels 512 calls on one promise, first in submission order
+and then in reverse order. Releasing the newest call first is common when
+a scope exits. The reverse run must stay within twice the instruction
+count of the forward run. Both runs must restore the session’s original
+pending count and leave the promise queue empty.
+
 Two clients then queue 512 deliveries each on one promise. The departing
 client goes first in one run and takes turns with the other client in
 the next. We run both orders with fire-and-forget messages, then repeat
 with calls from the departing client. Each call has a listener that must
 receive a failure when its session closes.
 
-For each pair of runs, alternating deliveries must cost at most twice
+For each pair of disconnects, alternating deliveries must cost at most twice
 as many instructions to withdraw as grouped deliveries. All 512 messages
 from the other client must remain pending.
 Use `zig build profile-promise-projection` to see where the work went.

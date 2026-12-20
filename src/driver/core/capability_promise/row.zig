@@ -76,6 +76,18 @@ pub const Row = struct {
         _ = self.removeOperation(host, id, 0);
     }
 
+    /// Check the tail before scanning. Scope cleanup releases calls in
+    /// reverse order, while ordinary FIFO cancellation starts at the head.
+    pub fn operationForVow(self: *Row, vow_id: u64) usize {
+        const live = self.operations().unpopped();
+        const last = live.len - 1;
+        if (live[last].resultVow() == vow_id) return last;
+        for (live[0..last], 0..) |*pending, index| {
+            if (pending.resultVow() == vow_id) return index;
+        }
+        unreachable;
+    }
+
     pub fn removeOperation(self: *Row, host: *Host, id: capability.PromiseId, index: usize) PendingOperation {
         const queue = self.operations();
         const result = queue.removeUnpopped(index);
@@ -235,14 +247,22 @@ pub const Row = struct {
             arena: std.heap.ArenaAllocator,
             verb: ?[]const u8,
             values: []const value_mod.Value,
-            retained_capabilities: []capability.Ref,
-            release_head: usize = 0,
+            /// The arena owns the backing storage. Keep only the suffix
+            /// whose Host retains still need to be released.
+            retained_capabilities: []const capability.Ref,
         };
+
+        pub fn retainedMessage(self: *PendingOperation) ?*OwnedMessage {
+            return switch (self.action) {
+                .send, .tell => |*message| if (message.retained_capabilities.len != 0) message else null,
+                .listen => null,
+            };
+        }
 
         pub fn deinit(self: *PendingOperation) void {
             switch (self.action) {
                 .send, .tell => |*message| {
-                    std.debug.assert(message.release_head == message.retained_capabilities.len);
+                    std.debug.assert(message.retained_capabilities.len == 0);
                     message.arena.deinit();
                 },
                 .listen => {},
