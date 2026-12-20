@@ -168,6 +168,11 @@ const ClientConn = struct {
     resolver_export: ?model.ExportPosition = null,
 };
 
+const ClientGroup = struct {
+    stop: std.atomic.Value(bool) = .init(false),
+    release: std.Io.Event = .unset,
+};
+
 const ClientShard = struct {
     allocator: std.mem.Allocator,
     loop: net.TcpLoop,
@@ -337,13 +342,31 @@ const ClientShard = struct {
 
     // Keep the same worker through the memory sample and the drain. Even
     // on a failed drive, the kernel can still hold the loop's buffers.
-    fn run(self: *ClientShard, io: std.Io, release: *std.Io.Event) void {
-        self.loop.runUntil(&self.done, 0) catch |err| {
-            self.loop_error = err;
-        };
+    fn run(self: *ClientShard, io: std.Io, group: *ClientGroup) void {
+        // A sibling can fail while this loop has no network activity.
+        // Bound the wait between stop checks without imposing a time limit
+        // on a healthy run, whose size is chosen by the caller.
+        while (!group.stop.load(.acquire)) {
+            self.loop.runUntil(&self.done, 250) catch |err| {
+                if (err == error.Timeout) continue;
+                self.loop_error = err;
+            };
+            break;
+        }
+        if (self.loop_error != null or self.connection_error != null)
+            group.stop.store(true, .release);
+        self.done.store(true, .release);
         self.ready.set(io);
-        release.waitUncancelable(io);
-        self.loop.closeAndDrain() catch |err| std.debug.panic("client shard {d} drain failed: {t}", .{ self.index, err });
+        group.release.waitUncancelable(io);
+        self.loop.closeAndDrain() catch |first| {
+            // A failed drain still owns any outstanding kernel buffers.
+            // The loop can resume the drain on this thread.
+            self.loop.closeAndDrain() catch |second| std.debug.panic(
+                "client shard {d} failed with {t}, drain failed twice ({t}, {t})",
+                .{ self.index, self.loop_error orelse (self.connection_error orelse first), first, second },
+            );
+            std.debug.print("client shard {d} drain recovered after {t}\n", .{ self.index, first });
+        };
         self.loop.deinit();
     }
 };
@@ -409,14 +432,15 @@ pub fn runClient(
 
     const shards = try allocator.alloc(ClientShard, ports.len);
     defer allocator.free(shards);
-    var release: std.Io.Event = .unset;
-    const Future = @TypeOf(worker_io.concurrent(ClientShard.run, .{ &shards[0], worker_io, &release }) catch unreachable);
+    var group: ClientGroup = .{};
+    const Future = @TypeOf(worker_io.concurrent(ClientShard.run, .{ &shards[0], worker_io, &group }) catch unreachable);
     const futures = try allocator.alloc(Future, ports.len);
     defer allocator.free(futures);
 
     var started: usize = 0;
     defer {
-        release.set(worker_io);
+        group.stop.store(true, .release);
+        group.release.set(worker_io);
         for (futures[0..started]) |*future| future.await(worker_io);
     }
     var first_id: usize = 0;
@@ -424,7 +448,7 @@ pub fn runClient(
         const quota = shardQuota(total, ports.len, index);
         try shard.init(allocator, first_id, index, port, quota);
         errdefer shard.loop.deinit();
-        future.* = try worker_io.concurrent(ClientShard.run, .{ shard, worker_io, &release });
+        future.* = try worker_io.concurrent(ClientShard.run, .{ shard, worker_io, &group });
         started += 1;
         first_id += quota;
     }
