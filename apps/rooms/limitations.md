@@ -3,6 +3,7 @@ type: static
 description: The limits of the Rooms application itself, one short section each, and what to do inside them.
 audience: human
 sources:
+  - resource: /apps/rooms/web/ui/panes/SessionSetup.tsx
   - resource: /apps/rooms/rust/application/src/
   - resource: /apps/rooms/rust/services/src/
 ---
@@ -46,9 +47,10 @@ use.
 
 ## Sessions instead of accounts
 
-No login or server account owns a shared session. Holding the session link,
-which is a secret, is what lets you attach, and each part you delegate can be
-revoked on its own.
+The session chooser marks **Sign in** as **Not available**. To attach from
+another device, open the session link there. Anyone with that link can use
+the access it carries. Give each person a separate link so you can revoke
+one without disconnecting everyone else.
 
 ## A page the server forwards
 
@@ -186,11 +188,21 @@ returns up to <!-- value rust/application/src/directory.rs MAX_ROWS -->256<!-- /
 shift the rest, and a room open for the whole walk is listed exactly once. A
 room that opens behind the cursor shows up on the next walk or in a watch.
 
+## Peering
+
+Peering lists one room in another directory. The source restores the
+room’s sturdy reference once. The listing lasts until the publisher
+revokes the lease or its directory connection ends. The two directories
+keep separate memberships and grant no general access to each other.
+
 ## IRC
 
-IRC is an application adapter. Rooms does not link IRC servers to each other,
-CapTP does not run over IRC, and IRC carries neither edits nor file and room
-offers.
+The bridge and gateway translate messages. Rooms neither links IRC
+servers nor runs CapTP over IRC. An IRC server can inject lines into
+the exchange, and each line has a 512-byte limit. Edits and offers to
+share a file or room stay in Rooms.
+[ADR-0043](../../docs/decisions/adr/ADR-0043-rooms-identity-and-authority.md)
+explains why Rooms keeps IRC at the application boundary.
 
 - The bridge mirrors one channel into an ordinary Rooms directory and is
   read-only unless the operator chooses two-way mode with TLS and SASL
