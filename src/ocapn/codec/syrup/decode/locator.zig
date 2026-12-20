@@ -91,7 +91,7 @@ const HintWalk = struct {
     bytes: []const u8,
     cursor: usize,
     previous_key: ?[]const u8 = null,
-    names: HintNameSet = .{},
+    count: usize = 0,
 
     /// One entry: its name, and its value when the hint grammar knows it.
     const Entry = struct { name: []const u8, value: ?model.HintValue };
@@ -103,34 +103,21 @@ const HintWalk = struct {
     fn next(self: *HintWalk) Error!?Entry {
         if (self.cursor >= self.bytes.len) return Error.MalformedFrame;
         if (self.bytes[self.cursor] == '}') return null;
+        if (self.count == model.max_locator_hint_count) return Error.MalformedFrame;
         const key_start = self.cursor;
         const name = try syntax.readString(self.bytes, &self.cursor);
         const key_encoded = self.bytes[key_start..self.cursor];
-        if (!self.names.insert(name)) return Error.MalformedFrame;
+        model.validateHintName(name) catch return Error.MalformedFrame;
+        // readString admits one encoding per name. Strict key order
+        // therefore rules out duplicates, including skipped values.
         if (self.previous_key) |previous| {
             if (!codec_order.byteSliceBefore(previous, key_encoded)) return Error.MalformedFrame;
         }
         self.previous_key = key_encoded;
+        self.count += 1;
         const value = try readHintValue(self.bytes, &self.cursor);
         if (value == null and model.transport.isProfileHintName(name)) return Error.MalformedFrame;
         return .{ .name = name, .value = value };
-    }
-};
-
-const HintNameSet = struct {
-    items: [model.max_locator_hint_count][]const u8 = undefined,
-    len: usize = 0,
-
-    fn insert(self: *HintNameSet, name: []const u8) bool {
-        // tolerant: an invalid hint name is this predicate's no.
-        model.validateHintName(name) catch return false;
-        if (self.len == self.items.len) return false;
-        for (self.items[0..self.len]) |seen| {
-            if (std.mem.eql(u8, seen, name)) return false;
-        }
-        self.items[self.len] = name;
-        self.len += 1;
-        return true;
     }
 };
 
