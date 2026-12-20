@@ -39,9 +39,9 @@ be withdrawn and all the other client’s answers must remain pending.
 Callgrind counts the instructions for the calls and for closing the session
 separately. Neither may cost more than twice as much in the larger case.
 
-This catches a walk over the other client’s promises without depending on
-runner speed. If it fails, use `zig build profile-promise-projection` to see
-where the extra work went.
+Only one promise has queued work. This catches a scan of idle promises.
+Closing a session can still cost more as the number of active queues grows.
+Use `zig build profile-promise-projection` to see where the work went.
 
 ## Profiles
 

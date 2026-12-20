@@ -99,17 +99,25 @@ fn expectHandoff(destination_busy: bool) !void {
     const arena = f.arena.allocator();
 
     if (destination_busy) _ = try f.host.sendValues(f.pair.a, second, "held by the second", &.{}, arena);
+    const cancelled = try f.host.sendValues(f.pair.a, first, "withdrawn before transfer", &.{}, arena);
     const moved = try f.host.callCapability(a, f.pair.a, first, "moved call", &.{}, 512);
     defer moved.deinit();
     try f.host.tellValues(f.pair.a, first, "moved tell", &.{}, arena);
     const released = try f.host.sendValues(f.pair.a, first, "released after the move", &.{}, arena);
 
+    try f.host.vowRelease(cancelled);
     const source = f.host.capabilities.resolve(first).?.deferred;
     const destination = f.host.capabilities.resolve(second).?.deferred;
-    const storage = @intFromPtr(f.host.capability_promises.get(source).?.operations.items.ptr);
+    const storage = @intFromPtr(f.host.capability_promises.get(source).?.operations.unpopped().ptr);
+    // Model a prior burst without constructing hundreds of unrelated actors.
+    const ids = &f.host.queued_promises;
+    try ids.ensureTotalCapacity(a, glowcap.actors.steady_list_bytes / @sizeOf(@TypeOf(source)) + 1);
+    const reserved = ids.capacity;
     try f.settle(first_resolver, second);
+    try std.testing.expectEqual(reserved, ids.capacity);
+    try std.testing.expectEqualSlices(@TypeOf(source), &.{destination}, ids.items);
     if (!destination_busy) {
-        const queue = f.host.capability_promises.get(destination).?.operations.items;
+        const queue = f.host.capability_promises.get(destination).?.operations.unpopped();
         try std.testing.expectEqual(storage, @intFromPtr(queue.ptr));
     }
     try f.expectLog(&.{});
@@ -120,6 +128,7 @@ fn expectHandoff(destination_busy: bool) !void {
     _ = try f.host.sendValues(f.pair.a, first, "sent after the move", &.{}, arena);
 
     try f.settle(second_resolver, f.target);
+    try std.testing.expectEqual(0, ids.capacity);
     const expected = [_][]const u8{ "held by the second", "moved call", "moved tell", "sent after the move" };
     try f.expectLog(if (destination_busy) &expected else expected[1..]);
     try expectTargetReply(moved);
@@ -299,7 +308,10 @@ test "core host pending target: closing a caller's session fails its call and le
     var other_resolver: u64 = 0;
     const other = try f.pendingPromise(&other_resolver);
     defer f.host.releaseCapabilityTerminal(other, null);
-    try f.host.tellValues(far.a, other, "withdrawn", &.{}, f.arena.allocator());
+    for (0..64) |_| try f.host.tellValues(far.a, other, "withdrawn", &.{}, f.arena.allocator());
+    const id = f.host.capabilities.resolve(other).?.deferred;
+    const burst = f.host.capability_promises.get(id).?.operations.list;
+    try std.testing.expect(burst.capacity * @sizeOf(@TypeOf(burst.items[0])) > glowcap.actors.steady_list_bytes);
 
     // The promise belongs to the fixture's pair. One call waits under the
     // bystander's session, one under the promise's own.
@@ -311,6 +323,7 @@ test "core host pending target: closing a caller's session fails its call and le
     try f.host.releaseSession(far.a);
     try f.host.vat.drive();
     try std.testing.expect(from_far.result() == .failed);
+    try std.testing.expectEqual(0, f.host.capability_promises.get(id).?.operations.list.capacity);
     try std.testing.expect(from_home.result() == .pending);
 
     try f.settle(other_resolver, f.target);

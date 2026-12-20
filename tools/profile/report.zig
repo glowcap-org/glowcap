@@ -39,6 +39,7 @@ pub fn main(init: std.process.Init) !void {
     const final = try dir.readFileAlloc(io, base, gpa, .limited(1 << 30));
     defer gpa.free(final);
     const pid = callgrind.headerValue(final, "pid:") orelse return error.NotCallgrind;
+    const comparison = args.next();
     var it = dir.iterate();
     while (try it.next(io)) |entry| {
         if (entry.kind == .directory or !callgrind.isPart(entry.name, base)) continue;
@@ -46,13 +47,16 @@ pub fn main(init: std.process.Init) !void {
         defer gpa.free(bytes);
         if (!std.mem.eql(u8, callgrind.headerValue(bytes, "pid:") orelse "", pid)) continue;
         var part = try callgrind.parsePart(gpa, bytes);
-        if (part.total == 0) {
+        errdefer part.deinit(gpa);
+        // A named empty dump is evidence in comparison mode, even when
+        // another dump with the same name contains instructions.
+        if (comparison == null and part.total == 0) {
             part.deinit(gpa);
             continue;
         }
         try parts.append(gpa, part);
     }
-    if (args.next()) |first| {
+    if (comparison) |first| {
         var small = first;
         while (true) {
             const large = args.next() orelse return error.MissingComparison;
@@ -83,10 +87,10 @@ fn instructions(parts: []const Part, phase: []const u8) !u64 {
     for (parts) |part| {
         if (!std.mem.eql(u8, part.trigger, phase)) continue;
         if (count != null) return error.DuplicatePhase;
-        if (part.total == 0) return error.EmptyPhase;
         count = part.total;
     }
-    return count orelse error.MissingPhase;
+    const total = count orelse return error.MissingPhase;
+    return if (total == 0) error.EmptyPhase else total;
 }
 
 const Entry = struct {
@@ -201,5 +205,7 @@ test "a comparison requires a single nonempty part for each phase" {
     try std.testing.expectEqual(10, try instructions(&.{part}, "close-1"));
     try std.testing.expectError(error.MissingPhase, instructions(&.{part}, "close-4096"));
     try std.testing.expectError(error.DuplicatePhase, instructions(&.{ part, part }, "close-1"));
-    try std.testing.expectError(error.EmptyPhase, instructions(&.{.{ .arena = undefined, .trigger = "zero" }}, "zero"));
+    const empty: Part = .{ .arena = undefined, .trigger = "close-1" };
+    try std.testing.expectError(error.EmptyPhase, instructions(&.{empty}, "close-1"));
+    try std.testing.expectError(error.DuplicatePhase, instructions(&.{ empty, part }, "close-1"));
 }

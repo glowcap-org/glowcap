@@ -127,11 +127,11 @@ test "a send to an unsettled promise refuses at the call for every shape and que
         const promise = (try host.liftValue(session, arena.allocator(), .{ .handoff = &give }, .partner)).capability;
         defer host.releaseCapability(promise, 1) catch unreachable;
         const promise_id = host.capabilities.resolve(promise).?.deferred;
-        const queued_before = host.capability_promises.get(promise_id).?.operations.items.len;
+        const queued_before = host.capability_promises.get(promise_id).?.operations.liveLen();
         const values = try shapes.valueArgs(arena.allocator(), depth, shape);
         const result = host.queueSendValues(session, promise, "poke", values, arena.allocator());
         try expectDepth(shape, depth, result, error.ValueTooDeep);
-        const queued_after = host.capability_promises.get(promise_id).?.operations.items.len;
+        const queued_after = host.capability_promises.get(promise_id).?.operations.liveLen();
         try std.testing.expectEqual(queued_before + @intFromBool(shapes.admitted(shape, depth)), queued_after);
     };
 }
@@ -214,9 +214,9 @@ test "a send that holds a settled promise refuses at the call when the promise's
         // for data needs room for its items below the promise.
         const fits = if (kind == .leaf) depth <= model.max_value_depth else depth < model.max_value_depth;
         const open_id = host.capabilities.resolve(open).?.deferred;
-        const queued_before = host.capability_promises.get(open_id).?.operations.items.len;
+        const queued_before = host.capability_promises.get(open_id).?.operations.liveLen();
         const result = host.queueSendValues(session, open, "poke", values, arena.allocator());
-        const queued_after = host.capability_promises.get(open_id).?.operations.items.len;
+        const queued_after = host.capability_promises.get(open_id).?.operations.liveLen();
         if (fits) {
             _ = try result;
             try std.testing.expectEqual(queued_before + 1, queued_after);

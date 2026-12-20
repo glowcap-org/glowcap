@@ -11,6 +11,7 @@ const actors = @import("actors");
 const engine = @import("engine");
 const capability = @import("../capability.zig");
 const host_mod = @import("../host.zig");
+const sparse_index = @import("../sparse_index.zig");
 const operations = @import("operations.zig");
 const Row = @import("row.zig").Row;
 
@@ -67,15 +68,16 @@ pub fn note(host: *Host, id: capability.PromiseId) Standing {
 fn restand(host: *Host, id: capability.PromiseId, from: Standing, to: Standing) bool {
     const row = host.capability_promises.getPtr(id) orelse return false;
     const index = lastStanding(row, from) orelse return false;
-    row.operations.items[index].standing = to;
+    row.operations.unpoppedMut()[index].standing = to;
     return true;
 }
 
 fn lastStanding(row: *const Row, standing: Standing) ?usize {
-    var index = row.operations.items.len;
-    while (index > row.operation_head) {
+    const pending = row.operations.unpopped();
+    var index = pending.len;
+    while (index != 0) {
         index -= 1;
-        if (row.operations.items[index].standing == standing) return index;
+        if (pending[index].standing == standing) return index;
     }
     return null;
 }
@@ -99,6 +101,7 @@ fn commit(ctx: *anyopaque, _: *actors.Vat) void {
         owed += 1;
     }
     queue.entries.shrinkRetainingCapacity(owed);
+    if (owed == 0) sparse_index.trimEmptyList(&queue.entries, host.allocator);
 }
 
 /// Mark the failed turn's operations withdrawn. Nothing is told here:

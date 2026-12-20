@@ -14,6 +14,7 @@ const model = @import("model");
 
 const capability = @import("../capability.zig");
 const host_mod = @import("../host.zig");
+const sparse_index = @import("../sparse_index.zig");
 const value_mod = @import("../value.zig");
 
 const Host = host_mod.Host;
@@ -26,22 +27,36 @@ pub const Row = struct {
     previous: u64 = 0,
     next: u64 = 0,
     projections: std.ArrayList(Projection) = .empty,
-    operations: std.ArrayList(PendingOperation) = .empty,
-    operation_head: usize = 0,
+    operations: engine.ActionFifo(PendingOperation) = .{},
     /// Valid exactly while the queue has live entries. The Host's promise
     /// map uses u32 counts, so its dense subset fits the same index.
     queue_index: u32 = undefined,
 
     pub fn hasOperations(self: *const Row) bool {
-        return self.operation_head < self.operations.items.len;
+        return self.operations.liveLen() != 0;
     }
 
-    /// The caller reserved a slot before admitting work. Moving work
-    /// from another promise reuses the slot its old queue just released.
+    /// The caller reserved a slot before admitting work.
     pub fn listQueue(self: *Row, host: *Host, id: capability.PromiseId) void {
         std.debug.assert(!self.hasOperations());
         self.queue_index = @intCast(host.queued_promises.items.len);
         host.queued_promises.appendAssumeCapacity(id);
+    }
+
+    /// Settlement has committed. Reassign the source slot in place when
+    /// the destination has no queue, so the transfer cannot allocate.
+    pub fn transferQueue(self: *Row, host: *Host, to: *Row, id: capability.PromiseId) void {
+        if (to.hasOperations()) {
+            self.unlistQueue(host);
+            to.operations.list.appendSliceAssumeCapacity(self.operations.unpopped());
+            self.operations.deinit(host.allocator);
+            self.operations = .{};
+            return;
+        }
+        std.mem.swap(@TypeOf(self.operations), &self.operations, &to.operations);
+        to.queue_index = self.queue_index;
+        host.queued_promises.items[self.queue_index] = id;
+        self.queue_index = undefined;
     }
 
     pub fn unlistQueue(self: *Row, host: *Host) void {
@@ -52,16 +67,24 @@ pub const Row = struct {
         if (index < ids.items.len)
             host.capability_promises.getPtr(ids.items[index]).?.queue_index = index;
         self.queue_index = undefined;
+        if (ids.items.len == 0) sparse_index.trimEmptyList(ids, host.allocator);
     }
 
     pub fn advanceOperation(self: *Row, host: *Host) void {
-        self.operation_head += 1;
-        if (!self.hasOperations()) self.unlistQueue(host);
+        _ = self.removeOperation(host, 0);
     }
 
     pub fn removeOperation(self: *Row, host: *Host, index: usize) PendingOperation {
-        const result = self.operations.orderedRemove(index);
-        if (!self.hasOperations()) self.unlistQueue(host);
+        // A disconnect often withdraws a whole queue in order. Popping the
+        // head avoids shifting the remaining messages after each withdrawal.
+        const result = if (index == 0)
+            self.operations.pop(host.allocator).?
+        else
+            self.operations.removeUnpopped(index);
+        if (!self.hasOperations()) {
+            self.unlistQueue(host);
+            self.operations.trimDrained(host.allocator, sparse_index.steady_index_bytes);
+        }
         return result;
     }
 

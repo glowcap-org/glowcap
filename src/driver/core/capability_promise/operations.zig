@@ -85,11 +85,11 @@ pub fn queueLocal(
 fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     if (!row.hasOperations()) row.listQueue(self, id);
-    const queued = row.operations.addOneAssumeCapacity();
-    queued.* = operation;
+    var queued = operation;
     if (queued.owner()) |peer|
         self.sessions.get(peer).?.flow.may_own_promise_operations = true;
     queued.standing = staging.note(self, id);
+    row.operations.pushReserved(queued);
 }
 
 /// How a row whose delivery waits on promise `id` withdraws it.
@@ -165,10 +165,10 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSes
     } else self.opts.limits.queue_cap;
     const row = self.capability_promises.getPtr(id) orelse return error.UnknownCapability;
     if (!row.state.isPending()) return error.PromiseNotPending;
-    if (row.operations.items.len - row.operation_head >= queue_cap)
+    if (row.operations.liveLen() >= queue_cap)
         return error.QueueCapExceeded;
     if (!row.hasOperations()) try self.queued_promises.ensureUnusedCapacity(self.allocator, 1);
-    try row.operations.ensureUnusedCapacity(self.allocator, 1);
+    try row.operations.reserve(self.allocator, 1);
     try staging.reserve(self);
 }
 
@@ -207,38 +207,23 @@ fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseI
     moveQueuedReserved(self, from, to, onward);
 }
 
-fn canTransferStorage(from: *const Row, to: *const Row) bool {
-    return from.operation_head == 0 and to.operations.items.len == 0;
-}
-
-/// Reserve before settlement commits. An empty destination can take the
-/// whole list unless the source has already dispatched a prefix.
+/// An empty destination takes the whole FIFO, including its head.
 pub fn reserveMove(self: *Host, from: *const Row, to: *Row) error{OutOfMemory}!void {
-    if (canTransferStorage(from, to)) return;
-    try to.operations.ensureUnusedCapacity(self.allocator, from.operations.items.len - from.operation_head);
+    if (to.hasOperations()) try to.operations.reserve(self.allocator, from.operations.liveLen());
 }
 
 pub fn moveQueuedReserved(self: *Host, from: *Row, to: *Row, onward: capability.PromiseId) void {
-    const pending = from.operations.items[from.operation_head..];
+    const pending = from.operations.unpopped();
     if (pending.len == 0) return;
-    from.unlistQueue(self);
-    if (!to.hasOperations()) to.listQueue(self, onward);
     for (pending) |*operation| {
         if (operation.resultVow()) |vow_id| reown(self, vow_id, onward);
     }
-    if (canTransferStorage(from, to)) {
-        std.mem.swap(@TypeOf(from.operations), &from.operations, &to.operations);
-        return;
-    }
-    to.operations.appendSliceAssumeCapacity(pending);
-    from.operations.clearRetainingCapacity();
-    from.operation_head = 0;
+    from.transferQueue(self, to, onward);
 }
 
 fn operationForVow(row: *const Row, vow_id: u64) usize {
-    var index = row.operation_head;
-    while (index < row.operations.items.len) : (index += 1) {
-        if (row.operations.items[index].resultVow() == vow_id) return index;
+    for (row.operations.unpopped(), 0..) |*pending, index| {
+        if (pending.resultVow() == vow_id) return index;
     }
     unreachable;
 }
@@ -247,7 +232,7 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
     const id: capability.PromiseId = @fromBackingInt(@intCast(owner));
     var row = self.capability_promises.getPtr(id) orelse unreachable;
     var index = operationForVow(row, vow_id);
-    const pending = &row.operations.items[index];
+    const pending = &row.operations.unpoppedMut()[index];
     std.debug.assert(pending.stage == .queued);
     try releaseRetainedCapabilities(self, pending);
 
@@ -333,15 +318,14 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
     while (true) {
         const current = self.capability_promises.getPtr(id) orelse return null;
         if (!current.hasOperations()) return null;
-        const pending = &current.operations.items[current.operation_head];
+        const pending = &current.operations.unpoppedMut()[0];
         // The pump runs between turns, never inside one (`staging.zig`).
         std.debug.assert(pending.standing == .kept);
         if (pending.stage == .queued) switch (dispatchQueued(self, current, pending, resolved) catch |err| {
             if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a
             // send to the capability itself could not. Its vow hears why.
-            var owned = current.operations.items[current.operation_head];
-            current.advanceOperation(self);
+            var owned = current.removeOperation(self, 0);
             retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(err)), null);
             continue;
         }) {
