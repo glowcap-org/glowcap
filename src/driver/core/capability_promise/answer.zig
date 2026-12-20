@@ -280,7 +280,7 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
         promise_projection.enter(self, target, projection);
     }
     row.projections.clearRetainingCapacity();
-    finished(self, &row.origin.answer);
+    capability_promise.finishOrigin(self, id, row);
     return capability_promise.completeFulfilled(self, id, ref);
 }
 

@@ -58,10 +58,7 @@ fn reportOpen(self: *Host, session: *HostSession, sink: trace.Sink) void {
     session.control.trace_open_noted = true;
     const state = &session.served.port.peer.session_state;
     const claimed = state.partnerDesignator();
-    const designator: []const u8 = switch (session.role) {
-        .dialed => |target| target,
-        .accepted => claimed orelse "peer",
-    };
+    const designator: []const u8 = session.dialed_designator orelse claimed orelse "peer";
     // tolerant: this runs on the owner thread for a live session, so the only
     // refusals are an unverified or unfinished handshake, which a trace reports
     // as unauthenticated.

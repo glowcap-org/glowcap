@@ -42,7 +42,12 @@ pub const HostSession = struct {
     /// the shell. Sturdyref peer equality includes it and never infers it from
     /// a partner's signed claim.
     transport: []const u8,
-    role: Role,
+    /// Owned with transport. Null on accepted sessions. An empty dial
+    /// target still identifies an outbound session.
+    dialed_designator: ?[]const u8,
+    /// Head of the unsettled promises this session must break on release.
+    /// Promise ids start at one and remain stable across table growth.
+    promise_head: u64 = 0,
     /// Compact accounting, lifecycle, and intrusive queue membership for this
     /// shell. See `ControlWord`. This is operational storage, not CapTP state.
     control: ControlWord = .{},
@@ -92,17 +97,11 @@ pub const HostSession = struct {
         releases_held: bool = false,
         /// The next wake for this session's parked fetches.
         enliven: enum(u2) { idle, ready, pressured } = .idle,
-        reserved: u4 = 0,
+        /// A queued or dispatched promise operation may need retirement.
+        /// Conservative until release, so cancellation needs no bookkeeping.
+        may_own_promise_operations: bool = false,
+        reserved: u3 = 0,
     } = .{},
-
-    /// Which half of the handshake this session is, carrying the one datum
-    /// only the dialing half has: the partner designator it dialed, which is the key
-    /// the crossed-hellos tiebreak looks an outbound up by. Host-owned bytes,
-    /// freed with the shell.
-    pub const Role = union(enum) {
-        dialed: []const u8,
-        accepted,
-    };
 
     /// Application lifecycle above the peer's negotiating/open/closed protocol
     /// state. A released shell has no observable `closed` phase.
@@ -520,7 +519,8 @@ pub fn bindVerifiedChannelKey(self: *Host, session: *HostSession, designator: []
 /// more than a hash map header and supports O(1) removal during a cancellable
 /// bulk drain. No completed-answer map is retained. Two vow-row list heads
 /// cost 16 bytes, one per list, so a session's close reads its own vow rows
-/// and no other session's.
+/// and no other session's. The promise head uses the word saved by
+/// representing the dial target as an optional slice.
 pub const host_session_struct_budget_bytes = 536;
 comptime {
     if (@sizeOf(HostSession) > host_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(

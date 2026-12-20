@@ -5,7 +5,7 @@
 //! the lift and the reader's turn. That phase finds the promise from the
 //! projection's own answer, so it does not walk the Host's other promises.
 //! `close` times the release of the session that holds the projection, which
-//! still visits every promise row. `zig build profile-promise-projection`
+//! breaks its own promises independently of the other client. `zig build profile-promise-projection`
 //! attributes each phase under callgrind. `--smoke` runs small counts.
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -21,6 +21,7 @@ const HostSession = driver.core.HostSession;
 /// Holds its first argument while `hold` is set, so a lifted answer's row
 /// stays, and otherwise gives it back at once.
 const Reader = struct {
+    var received: usize = 0;
     var hold: bool = true;
     var held: [4_200]driver.Capability = undefined;
     var held_len: usize = 0;
@@ -28,6 +29,7 @@ const Reader = struct {
     pub fn handle(_: *@This(), ht: *driver.HostTurn, _: ?[]const u8, args: driver.Args) !driver.Value {
         const cap = try args.capability(0);
         if (!hold) {
+            received += 1;
             ht.releaseValues(&.{.{ .capability = cap }});
             return .{ .void = {} };
         }
@@ -39,6 +41,7 @@ const Reader = struct {
 
     fn releaseAll(host: *Host) void {
         for (held[0..held_len]) |cap| host.releaseCapabilityTerminal(cap, null);
+        received = 0;
         held_len = 0;
         hold = true;
     }
@@ -243,6 +246,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
     for (frames.items) |*frame| try host.feed(holder.served, frame.view());
     const pass_back_elapsed = nowNs(io) - pass_back_start;
     profile.end(pass_back_phase);
+    if (Reader.received != passes) return error.MissingPass;
     // Every pass lifted as the owner, so no pass added a row.
     if (host.capability_promises.count() != others + 1) return error.PassMadeRow;
     try holder.shuttle(&host);
@@ -253,6 +257,14 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
     try host.releaseSession(holder.served);
     const close_elapsed = nowNs(io) - close_start;
     profile.end(close_phase);
+
+    // A cheap close must still break the right promise and leave the
+    // other session's answers pending. Check outside the measured phase.
+    if (host.capability_promises.get(id).?.state != .broken) return error.OwnerStillPending;
+    for (Reader.held[0..others]) |cap| {
+        const other = host.capabilities.resolve(cap).?.deferred;
+        if (host.capability_promises.get(other).?.state != .pending) return error.UnrelatedPromiseChanged;
+    }
 
     return .{
         .others = others,

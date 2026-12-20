@@ -188,10 +188,3 @@ fn releaseSeat(self: *Host, vow: *Row.Origin.Vow) void {
     self.node.releasePromiseSettlement();
     vow.seat_spent = true;
 }
-
-/// The vow moved to the session that owns its real send, so the promise
-/// follows: that session's close is the one that ends both.
-pub fn moved(self: *Host, id: capability.PromiseId, peer_handle: engine.PeerHandle) void {
-    const row = self.capability_promises.getPtr(id) orelse unreachable;
-    row.origin.vow.peer_handle = peer_handle;
-}

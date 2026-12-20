@@ -246,7 +246,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
     errdefer self.allocator.destroy(channel);
     channel.* = switch (role) {
         .initiator => blk: {
-            const remote = crypto.HybridPeerKey.fromDesignator(session.role.dialed) orelse
+            const remote = crypto.HybridPeerKey.fromDesignator(session.dialed_designator.?) orelse
                 return error.InvalidAddress;
             break :blk sealed.SealedChannel.initInitiator(
                 self.allocator,
@@ -493,12 +493,12 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
     errdefer self.allocator.free(identity);
     @memcpy(identity[0..transport.len], transport);
     const owned_transport = identity[0..transport.len];
-    const role: HostSession.Role = switch (spec) {
+    const dialed_designator: ?[]const u8 = switch (spec) {
         .dialed => |designator| blk: {
             @memcpy(identity[transport.len..], designator);
-            break :blk .{ .dialed = identity[transport.len..] };
+            break :blk identity[transport.len..];
         },
-        .accepted => .accepted,
+        .accepted => null,
     };
     session.* = .{
         .host = self,
@@ -506,7 +506,7 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
         .session_seed = session_seed,
         .served = Served.over(self.allocator, peer),
         .transport = owned_transport,
-        .role = role,
+        .dialed_designator = dialed_designator,
         .wire_framing = profile.wire_framing,
     };
     // A refused mint frees the shell, so its seed is wiped first, as
@@ -550,8 +550,8 @@ fn enroll(self: *Host, session: *HostSession) void {
     std.debug.assert(!session.control.open_pending);
     session.control.open_pending = true;
     self.beginSessionOperation(session);
-    if (session.role == .dialed) {
-        const dial_target = target(session.transport, session.role.dialed);
+    if (session.dialed_designator) |designator| {
+        const dial_target = target(session.transport, designator);
         directory.indexDialedSession(self, session);
         // The crossed-hellos entry, before any bytes move (ADR-0012): the
         // hello is queued but leaves in the pump that follows enrollment.
@@ -576,7 +576,7 @@ fn enroll(self: *Host, session: *HostSession) void {
 pub fn finishSessionOpen(self: *Host, session: *HostSession) void {
     if (!session.control.open_pending) return;
     session.control.open_pending = false;
-    if (session.role == .dialed) self.hellos.unregister(session.peer_handle);
+    if (session.dialed_designator != null) self.hellos.unregister(session.peer_handle);
     self.finishSessionOperation(session);
 }
 
@@ -610,10 +610,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
         self.allocator.destroy(channel);
         session.sealed = null;
     }
-    const identity_len = session.transport.len + switch (session.role) {
-        .dialed => |designator| designator.len,
-        .accepted => 0,
-    };
+    const identity_len = session.transport.len + (if (session.dialed_designator) |target_bytes| target_bytes.len else 0);
     self.allocator.free(session.transport.ptr[0..identity_len]);
     std.crypto.secureZero(u8, &session.session_seed);
     self.allocator.destroy(session);
