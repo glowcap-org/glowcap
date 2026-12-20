@@ -230,6 +230,18 @@ test "loam batch write suspension is terminal after successful validation" {
 }
 
 test "loam batch fetches only the strong targets a rewrite introduces" {
+    // An ordered edit drops 2, keeps 3 and adds 4. A reorder with
+    // repeated targets forces the index and promotes 4 from weak to strong.
+    try checkRewrite(&.{ .{ .target = object(2) }, .{ .target = object(3) } }, &.{ .{ .target = object(3) }, .{ .target = object(4) } });
+    try checkRewrite(&.{
+        .{ .target = object(3) }, .{ .target = object(2) }, .{ .target = object(4), .strength = .weak },
+    }, &.{
+        .{ .target = object(2) }, .{ .target = object(3) }, .{ .target = object(2) },
+        .{ .target = object(3) }, .{ .target = object(4) }, .{ .target = object(5), .strength = .weak },
+    });
+}
+
+fn checkRewrite(before: []const core.Edge, after: []const core.Edge) !void {
     var kv: Kv = .{};
     defer kv.deinit();
     var record_bytes: usize = 0;
@@ -240,15 +252,15 @@ test "loam batch fetches only the strong targets a rewrite introduces" {
         record_bytes += bytes.len;
         try kv.put(&target.id.key(), bytes);
     }
-    const previous: core.Record = .{ .id = object(1), .revision = 5, .schema = 7, .payload = "old", .rooted = true, .edges = &.{ .{ .target = object(2) }, .{ .target = object(3) } } };
+    const previous: core.Record = .{ .id = object(1), .revision = 5, .schema = 7, .payload = "old", .rooted = true, .edges = before };
     const old_bytes = try previous.encodeAlloc(gpa, f.limits.records, &schemas);
     defer gpa.free(old_bytes);
     record_bytes += old_bytes.len;
     try kv.put(&previous.id.key(), old_bytes);
     const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5, .objects = 4, .roots = 4, .record_bytes = record_bytes };
     try kv.put("m", &old.encode());
-    // Edge 2 is dropped, 3 is kept, and 4 is introduced: only 4 is fetched.
-    const record: core.Record = .{ .id = object(1), .revision = 6, .schema = 7, .payload = "rewritten", .rooted = true, .edges = &.{ .{ .target = object(3) }, .{ .target = object(4) } } };
+    // Only target 4 is fetched, in addition to metadata and the previous row.
+    const record: core.Record = .{ .id = object(1), .revision = 6, .schema = 7, .payload = "rewritten", .rooted = true, .edges = after };
     const bytes = try record.encodeAlloc(gpa, f.limits.records, &schemas);
     defer gpa.free(bytes);
     const changes = [_]core.Mutation{.{ .id = object(1), .expected = 5, .staged = try staged(bytes) }};
@@ -259,6 +271,8 @@ test "loam batch fetches only the strong targets a rewrite introduces" {
     try std.testing.expectEqual(@as(u64, 6), installed.revision);
     try std.testing.expectEqual(@as(u64, 4), installed.objects);
     try std.testing.expectEqual(@as(usize, 3), kv.reads);
+    const target_key = object(4).key();
+    try std.testing.expectEqualSlices(u8, &target_key, kv.key[0..target_key.len]);
 }
 
 test "loam batch retains replacement and deletion accounting across suspended edge reads" {
