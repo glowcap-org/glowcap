@@ -162,6 +162,30 @@ test "ActionFifo preserves order across compaction, and a drain keeps its reserv
     try std.testing.expectEqual(@as(u64, 8), fifo.pop(allocator).?);
 }
 
+test "ActionFifo closes every gap in order and reuses its reservation" {
+    const allocator = std.testing.allocator;
+    var fifo = engine.ActionFifo(usize){};
+    defer fifo.deinit(allocator);
+    try fifo.reserve(allocator, 12);
+    const capacity = fifo.list.capacity;
+
+    // Start each case at a nonzero cursor with no spare tail space.
+    const size = capacity - 1;
+    for (0..size) |offset| {
+        for (1..size - offset + 1) |count| {
+            for (0..capacity) |i| fifo.pushReserved(i);
+            try std.testing.expectEqual(0, fifo.pop(allocator).?);
+            fifo.discardUnpopped(offset, count);
+            for (0..count + 1) |i| fifo.pushReserved(capacity + i);
+            try std.testing.expectEqual(capacity, fifo.liveLen());
+            for (fifo.unpopped(), 0..) |value, i| {
+                try std.testing.expectEqual(i + 1 + (if (i < offset) 0 else count), value);
+            }
+            while (fifo.pop(allocator) != null) {}
+        }
+    }
+}
+
 test "a reservation survives the drain that happens before it is spent" {
     const allocator = std.testing.allocator;
     // The host reserves action-queue capacity when it mints a vow, so the

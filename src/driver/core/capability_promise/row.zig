@@ -48,17 +48,15 @@ pub const Row = struct {
     }
 
     pub fn removeOperation(self: *Row, host: *Host, id: capability.PromiseId, index: usize) PendingOperation {
-        // A disconnect often withdraws a whole queue in order. Popping the
-        // head avoids shifting the remaining messages after each withdrawal.
-        const result = if (index == 0)
-            self.operations.pop(host.allocator).?
-        else
-            self.operations.removeUnpopped(index);
-        host.promise_queues.remove(host.allocator, result.owner(), id);
-        if (!self.hasOperations()) {
-            self.operations.trimDrained(host.allocator, sparse_index.steady_index_bytes);
-        }
+        const result = self.operations.unpopped()[index];
+        self.discardOperations(host, id, result.owner(), index, 1);
         return result;
+    }
+
+    fn discardOperations(self: *Row, host: *Host, id: capability.PromiseId, owner: ?engine.PeerHandle, index: usize, count: usize) void {
+        self.operations.discardUnpopped(index, count);
+        host.promise_queues.removeMany(host.allocator, owner, id, count);
+        if (!self.hasOperations()) self.operations.trimDrained(host.allocator, sparse_index.steady_index_bytes);
     }
 
     /// A session tell with no retained capabilities owns only its arena.
@@ -71,8 +69,7 @@ pub const Row = struct {
         while (read < live.len) : (read += 1) {
             const op = &live[read];
             if (op.owner() != source.peer_handle) {
-                // A departing prefix needs only a head advance. Sliding the
-                // tail here could make alternating tells and calls quadratic.
+                // Preserve a pure prefix for the FIFO to discard in place.
                 if (write == 0) break;
                 live[write] = op.*;
                 write += 1;
@@ -82,15 +79,7 @@ pub const Row = struct {
         }
         const removed = read - write;
         if (removed == 0) return false;
-        if (write == 0) {
-            self.operations.head += removed;
-            if (!self.hasOperations()) self.operations.trimDrained(host.allocator, sparse_index.steady_index_bytes);
-        } else {
-            @memmove(live[write .. live.len - removed], live[read..]);
-            const list = &self.operations.list;
-            list.shrinkRetainingCapacity(list.items.len - removed);
-        }
-        host.promise_queues.removeMany(host.allocator, source.peer_handle, id, removed);
+        self.discardOperations(host, id, source.peer_handle, write, removed);
         for (0..removed) |_| host.finishSessionOperation(source);
         return true;
     }

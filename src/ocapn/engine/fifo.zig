@@ -178,8 +178,25 @@ pub fn ActionFifo(comptime T: type) type {
         /// infallible reserved push whose later work failed. It never allocates
         /// and never touches rows already handed to a consumer.
         pub fn removeUnpopped(self: *Self, offset: usize) T {
-            std.debug.assert(offset < self.list.items.len - self.head);
-            return self.list.orderedRemove(self.head + offset);
+            const row = self.unpopped()[offset];
+            self.discardUnpopped(offset, 1);
+            return row;
+        }
+
+        /// The owner has already taken or destroyed these rows. Close the
+        /// gap from the nearer end so withdrawing a prefix or suffix moves
+        /// no survivors. Reserved pushes can reuse space before the head.
+        pub fn discardUnpopped(self: *Self, offset: usize, count: usize) void {
+            const live = self.unpoppedMut();
+            std.debug.assert(count != 0 and offset <= live.len and count <= live.len - offset);
+            const end = offset + count;
+            if (offset < live.len - end) {
+                @memmove(live[count..end], live[0..offset]);
+                self.head += count;
+            } else {
+                @memmove(live[offset .. live.len - count], live[end..]);
+                self.list.shrinkRetainingCapacity(self.list.items.len - count);
+            }
         }
 
         pub fn deinit(self: *Self, allocator: std.mem.Allocator) void {
