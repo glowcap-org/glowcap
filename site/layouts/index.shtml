@@ -15,8 +15,8 @@
 		<div class="hero-copy">
 			<p class="hero-eyebrow">Capability networking and durable state in Zig</p>
 			<h1>glowcap</h1>
-			<p class="hero-tagline">Give another program access to one object, like a chat room or a shared document. It can call that object across the network. You decide what the object lets it do.</p>
-			<p class="hero-kicker">Alpha · Apache-2.0</p>
+			<p class="hero-tagline">Share one object over the network. You can let someone comment on a document without giving them permission to publish it.</p>
+			<p class="hero-kicker">Alpha software under the Apache 2.0 license</p>
 			<div class="hero-actions">
 				<a class="btn btn-primary" href="$site.page('start').link()">Start building <svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
 				<a class="btn btn-secondary" href="$site.page('why').link()">Why OCapN</a>

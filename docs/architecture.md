@@ -244,14 +244,15 @@ A Host handle names an object across calls. A wire position names an
 entry in one session. Keeping those names separate lets two peers both
 use position 7 without either gaining access to the other's object.
 
-- **Keep another copy.** Call `Host.retainCapability` for a copy you
-  will release independently. The Host checks ownership and liveness,
-  then increments the count without allocating or sending a message.
-- **Close a session.** The Host invalidates the remote handles that
-  depended on that session. Existing holders can still release them.
-  Handles for local actors and other sessions keep working.
-- **Release the last copy.** The Host can reuse the storage slot. The
-  old handle cannot name the next object placed there.
+If two callers need to release a handle independently, the second
+calls `Host.retainCapability`. The Host checks ownership and liveness
+before incrementing the count. It can do that without allocating or
+contacting the peer.
+
+Closing a session invalidates every remote handle that depended on it.
+Local actors and other sessions keep working. Callers still release
+their copies so the Host can reuse the slot when the count reaches
+zero. An old handle can't reach the next object in that slot.
 
 A handle says nothing about the age of a value already read. The
 [observer](loam/access-observation.md#following-a-snapshot) tracks that

@@ -6,14 +6,16 @@
 .draft = false,
 ---
 
-Choose a comparison by what you want to measure.
+We ran glowcap and [Cap'n Proto RPC](#a-call-beside-capn-proto-rpc)
+over loopback TCP with the same two requests. Compare results within
+a CPU group. In the first group the client and server share a
+core. In the second each has its own.
 
-- [One call over TCP](#a-call-beside-capn-proto-rpc) compares glowcap
-  with Cap'n Proto RPC in C++ and Rust. Compare rows in the same CPU group.
-- [A Racket application](#the-same-app-on-glowcap-and-goblins) keeps
-  the application code the same and changes the library underneath it.
-- [Saving and restoring actors](#time-travel-snapshot-and-restore) shows
-  how the cost changes as the number of actors grows.
+To see what that costs in an application, we also ran the
+[same Racket programs](#the-same-app-on-glowcap-and-goblins) with
+glowcap and Spritely Goblins. We measured [saving and restoring
+actors](#time-travel-snapshot-and-restore) separately so you can see
+how much the number of actors matters.
 
 See [Performance]($link.page('performance')) for memory use, encrypted
 connections and the cost of starting a client.
@@ -29,14 +31,13 @@ Each client makes 3,000 calls, one at a time. The charts show the
 median time to build a request, send it over loopback TCP and read the
 reply. The client checks the answer after the timer stops.
 
-- **greet** sends a small greeting and waits for a reply.
-- **report** sends a name, eight tags and 64 readings. The server
-  returns a count and a sum.
+The smaller call, `greet`, sends a greeting. With `report`, the
+server receives a name, eight tags and 64 readings and replies with
+a count and a sum.
 
-The two glowcap rows change only the [codec]($link.page('codecs')) that
-turns messages into bytes. The other rows use [Cap'n Proto RPC](https://capnproto.org/)
-in C++ and Rust. Every test runs the client and server in one process.
-They share a CPU core in the first group and use separate cores in the second.
+The two glowcap rows change only the [codec]($link.page('codecs'))
+that turns messages into bytes. The other rows use [Cap'n Proto RPC](https://capnproto.org/)
+in C++ and Rust. Each test runs the client and server in one process.
 
 The C++ client and generated code use `-O3`. The linked library keeps
 its own build settings. Rust runs `capnp-rpc` on one Tokio thread.

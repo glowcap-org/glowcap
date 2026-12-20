@@ -6,35 +6,39 @@
 .draft = false,
 ---
 
-Someone can record an encrypted conversation today and wait years
-for a chance to read it. By then, upgrading either program won’t
-help with the copy they kept.
+The trouble with waiting for a quantum computer that can break
+today’s encryption is that someone can start recording your traffic
+now. If the contents of a message will still matter ten years
+from now, the encryption you use today has to hold up that long.
+You can upgrade the software at both ends any time you like, but
+you can’t go back and change the keys on someone else’s recording.
 
-On **noise-tcp** and **noise-relay**, glowcap combines two secrets
-to encrypt the connection. Even if a future quantum computer can
-recover the classical secret, the person with the recording would
-still need the second one.
-
-We also require post-quantum signatures when the peers connect.
-An [OCapN introduction](#what-remains) still uses Ed25519 alone.
+On a Noise connection, glowcap now combines two secrets so that
+recovering the classical one alone won’t give someone the keys.
+Each peer also has to sign the exchange with both its classical
+and post-quantum keys. An [introduction to a third peer](#what-remains)
+still carries only a classical signature.
 
 # [Choosing a connection]($section.id('choose-a-connection'))
 
-For two programs that can reach each other directly, use
-[`noise-tcp`]($link.page('transports/noise')). If you need a server
-to forward traffic, use `noise-relay`. The relay sees when you send
-data and how much. The two programs at the ends hold the keys.
+When your Rooms session runs in the browser, a server can forward
+your direct messages without being able to read them. It can still
+see when you send something and how much you send. If you ask that
+same server to run your session so you can close the browser, it
+needs to be able to read the message.
 
-In **Rooms**, open **Settings** and select **Connection**. Under
-**Direct message connection**, choose **Through the server** to
-require `noise-relay`. You need a Rooms server configured in the
-browser. **Fastest** can pick WebRTC, and without a server the browser
-uses WebRTC alone. [Check the route in the conversation]($link.page('rooms/start')).
+To use Noise from your browser, configure a Rooms server and open
+**Settings**. In **Connection**, set **Direct message connection**
+to **Through the server**. You can [check the route in
+the conversation]($link.page('rooms/start')). Leaving it on **Fastest**
+allows WebRTC, which is also what the browser uses if you haven’t
+configured a server.
 
-A server that only forwards encrypted traffic can’t read your messages.
-If you run your Rooms session on that server, it can. A
-[bot]($link.page('rooms/agents')) can also forward the conversation
-to its model provider.
+In your own program, choose [`noise-tcp`]($link.page('transports/noise'))
+when the two ends can reach each other directly and `noise-relay` when
+you need a server to forward the traffic. Either way, consider what
+the recipient does with the message. A [bot]($link.page('rooms/agents'))
+may send it on to a model provider.
 
 [iroh]($link.page('transports/iroh')) can pair X25519 with ML-KEM-768,
 but accepts a classical exchange and uses Ed25519 for identity.
@@ -79,17 +83,23 @@ can stay as it is.
 
 # [The signature that leaves the connection]($section.id('what-remains'))
 
-Alice wants to give Bob access to a file Carol hosts. Alice signs
-an introduction and sends it to Bob. Bob opens his own connection to
-Carol and presents it. Carol needs to check Alice’s signature even
-if Alice has gone offline.
+Suppose Alice gives Bob access to a file Carol hosts. Alice signs
+an introduction and sends it to Bob, who may wait until tomorrow to
+use it. By then Alice could be offline. Bob and Carol can authenticate each
+other over Noise, but Carol still needs proof that Alice meant
+to share the file with Bob.
 
-Requiring Noise on both connections still leaves Carol checking a
-single Ed25519 signature. [OCapN]($link.page('protocol')) uses Ed25519
-for introductions and for the message that opens a session.
+That proof is Alice’s signature on the introduction. Even if
+every connection used Noise, that signature is still Ed25519.
+[OCapN]($link.page('protocol')) also uses Ed25519 on the message
+that opens a session.
 
-For a handoff to work with [Spritely Goblins](https://spritely.institute/goblins/),
-both implementations have to agree on [what to sign and verify](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md#what-stays-ed25519).
+The difference matters when we change the protocol. We can ship
+both ends of a new transport in one release of glowcap, whereas an
+introduction can involve three different implementations.
+For Bob to take one from glowcap to [Spritely Goblins](https://spritely.institute/goblins/),
+for example, the two projects have to agree on [what to sign and
+verify](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md#what-stays-ed25519).
 
 # [Evidence and limits]($section.id('check-the-design'))
 

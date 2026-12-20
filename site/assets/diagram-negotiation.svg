@@ -59,13 +59,13 @@
     y="78"
     text-anchor="middle"
     class="label muted"
-  >versions: glowcap-next &#183; 1.0</text>
+  >versions: glowcap-next, 1.0</text>
   <text
     x="184"
     y="100"
     text-anchor="middle"
     class="label muted"
-  >codecs: Cap'n Proto &#183; Syrup</text>
+  >codecs: Cap'n Proto, Syrup</text>
   <text
     x="184"
     y="150"
@@ -95,13 +95,13 @@
     y="78"
     text-anchor="middle"
     class="label muted"
-  >versions: glowcap-next &#183; 1.0</text>
+  >versions: glowcap-next, 1.0</text>
   <text
     x="576"
     y="100"
     text-anchor="middle"
     class="label muted"
-  >codecs: Cap'n Proto &#183; Syrup</text>
+  >codecs: Cap'n Proto, Syrup</text>
   <text
     x="576"
     y="150"
@@ -175,7 +175,7 @@
     text-anchor="middle"
     class="result"
     fill="var(--teal-deep, #1b5f66)"
-  >glowcap-next &#183; Cap'n Proto</text>
+  >glowcap-next + Cap'n Proto</text>
   <text
     x="380"
     y="352"

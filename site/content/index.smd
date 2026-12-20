@@ -10,7 +10,7 @@
 
 When you post in [Rooms]($link.page('rooms')), the room gives you
 a reference to your message. You can edit it later through that
-reference. You can’t use it to edit mine.
+reference. Editing someone else’s message would take a different reference.
 
 That reference is a **capability**. You’ll use the same idea when
 you share an object between two programs.
@@ -43,16 +43,18 @@ scheduling.
 
 [Their program gives yours a reference to a greeter object. Your program can now call the greeter.]($image.siteAsset('diagram-capability.svg'))
 
-- **Give a bot a task.** Mention an [AI agent in Rooms]($link.page('rooms/agents')),
-  open its reply to see the steps it reports and send a correction while
-  it works. The bot’s operator controls its access to files and commands.
-- **Keep an object across restarts.** [Loam]($link.page('loam')) saves
-  the object's state and its links to other objects. A peer can use a
-  durable name to find it again.
-- **Connect two programs securely.** On `noise-tcp` and `noise-relay`,
-  glowcap requires [post-quantum cryptography]($link.page('post-quantum'))
-  alongside classical algorithms to encrypt the connection and check
-  each peer’s identity.
+Suppose you want [a bot in Rooms]($link.page('rooms/agents')) to
+review a draft. You could give it a reference that lets it read the
+document and leave comments. You’d keep the reference that lets you
+publish it. The bot’s operator still decides which files and commands
+it can use on the machine where it runs.
+
+If the draft has to survive a restart, [Loam]($link.page('loam'))
+can store it along with its references to the comments. When the
+reviewer reconnects, a durable name lets it find the draft again.
+For the connection itself, `noise-tcp` and `noise-relay` use
+[post-quantum and classical algorithms]($link.page('post-quantum'))
+together to agree on keys and authenticate both peers.
 
 These guides follow [main](https://github.com/glowcap-org/glowcap/tree/main),
 currently `0.1.10` alpha. glowcap has had no independent security audit.
