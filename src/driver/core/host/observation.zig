@@ -157,7 +157,7 @@ fn observeCapability(
     }
     const routed = try self.routeCapability(session, current, .any_target);
     if (accept_objects and (routed.target == .local or routed.target.far.kind == .object)) {
-        return .{ .resolved = try self.capabilities.retain(self.allocator, resolved_target) };
+        return .{ .resolved = try self.capabilities.retainRef(current) };
     }
     const wire = switch (routed.target) {
         .local => return error.InvalidReference,

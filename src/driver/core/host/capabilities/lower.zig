@@ -120,9 +120,9 @@ pub const PreparedValues = struct {
         self.host.node.endOutboundStagingLeases();
     }
 
-    fn stageLease(self: *PreparedValues, target: capability.Target, route_id: model.CapabilityRouteId) !void {
+    fn stageLease(self: *PreparedValues, ref: capability.Ref, route_id: model.CapabilityRouteId) !void {
         try self.leases.ensureUnusedCapacity(self.arena, 1);
-        const held = try self.host.capabilities.retain(self.host.allocator, target);
+        const held = try self.host.capabilities.retainResolved(ref);
         self.leases.appendAssumeCapacity(.{ .route_id = route_id, .capability = held.raw() });
     }
 
@@ -242,8 +242,7 @@ fn retainValueCapabilitiesInto(
 ) !void {
     for (values) |*value| switch (value.*) {
         .capability => |ref| {
-            const target = self.capabilities.resolve(ref) orelse return error.UnknownCapability;
-            out[index.*] = try self.capabilities.retain(self.allocator, target);
+            out[index.*] = try self.capabilities.retainResolved(ref);
             index.* += 1;
         },
         .list, .set => |items| try retainValueCapabilitiesInto(self, items, out, index, try itemsDepth(depth)),
@@ -508,7 +507,7 @@ fn lowerValueInner(
             const lowered = try lowerTargetTracked(self, session, ref, target);
             if (lowered.receipt) |receipt| prepared.receipts.appendAssumeCapacity(receipt);
             switch (lowered.reference) {
-                .routed => |routed| try prepared.stageLease(target, routed.id),
+                .routed => |routed| try prepared.stageLease(ref, routed.id),
                 else => {},
             }
             break :blk .{ .reference = lowered.reference };

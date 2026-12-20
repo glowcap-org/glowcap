@@ -107,7 +107,7 @@ pub fn liftCapabilityTracked(self: *Host, session: *HostSession, reference: mode
                     },
                     .local, .deferred => return error.ForeignArgument,
                 }
-                const retained = try self.capabilities.retain(self.allocator, existing_target);
+                const retained = try self.capabilities.retainResolved(existing);
                 // A fresh wire occurrence contributes another import retain;
                 // claim it under the canonical Host row. A Host-internal
                 // re-observation (notably a sturdyref cache hit) contributes
@@ -140,7 +140,7 @@ pub fn liftCapabilityTracked(self: *Host, session: *HostSession, reference: mode
         .ref = try retainLocalCapability(self, .{ .local = target.local }),
         .claimed_wire_retain = false,
     };
-    const ref = try self.capabilities.retain(self.allocator, target);
+    const ref = try self.capabilities.retainTarget(self.allocator, target);
     errdefer _ = self.capabilities.release(self.allocator, ref, 1) catch unreachable;
     const home = self.sessions.get(target.remote.peer_handle) orelse return HostError.CapabilityRouteUnavailable;
     const took_held_back = try home.served.port.peer.session_state.noteHostCapability(target.remote.far.import_position, ref.raw());
@@ -205,7 +205,7 @@ fn liveLocalActorId(self: *Host, actor: actors.Ref) !u64 {
 /// its own Vat root. Repeated observations reuse that root and identity.
 pub fn retainLocalCapability(self: *Host, actor: actors.Ref) !capability.Ref {
     const actor_id = try liveLocalActorId(self, actor);
-    const retained = try self.capabilities.retainWithStatus(self.allocator, .{ .local = actor_id });
+    const retained = try self.capabilities.retainTargetWithStatus(self.allocator, .{ .local = actor_id });
     if (retained.fresh) self.vat.retainActor(actor_id);
     return retained.ref;
 }
@@ -219,7 +219,7 @@ pub fn retainLocalCapability(self: *Host, actor: actors.Ref) !capability.Ref {
 pub fn liftLocalActor(self: *Host, actor: actors.Ref) !capability.Ref {
     const actor_id = try liveLocalActorId(self, actor);
     // The spawn's existing root becomes the fresh slot's root.
-    return self.capabilities.retain(self.allocator, .{ .local = actor_id });
+    return self.capabilities.retainTarget(self.allocator, .{ .local = actor_id });
 }
 
 /// Undo one lift that failed before its application handle became visible. A
@@ -435,8 +435,7 @@ pub fn capabilitySession(self: *Host, ref: capability.Ref) error{WrongThread}!?*
 pub fn retainCapability(self: *Host, ref: capability.Ref) !capability.Ref {
     try self.claimOwner();
     try self.admitApplicationOperation();
-    const target = try self.capabilities.liveTarget(ref);
-    return self.capabilities.retain(self.allocator, target);
+    return self.capabilities.retainRef(ref);
 }
 
 /// Release application retains on one Host capability. A remote Host row may

@@ -179,8 +179,7 @@ const Input = struct {
         const host = self.producer.host;
         const retained = host.retainValueCapabilities(arena, args) catch |err| return retainError(err);
         errdefer lower.releaseCapabilityRetains(host, retained);
-        const target = host.capabilities.resolve(self.target) orelse return error.MalformedView;
-        const target_ref = host.capabilities.retain(host.allocator, target) catch |err| return retainError(err);
+        const target_ref = host.capabilities.retainRef(self.target) catch |err| return retainError(err);
         self.producer.retain();
         result.* = .{ .producer = self.producer, .target = target_ref, .verb = verb, .args = args, .retained = retained, .owned_bytes = self.owned_bytes };
         return result.message();
