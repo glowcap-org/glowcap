@@ -8,15 +8,13 @@
 
 # Try it in Rooms
 
-When you post in [Rooms]($link.page('rooms')), the room gives you
-a reference to your message. You can edit it later through that
-reference. Editing someone else’s message would take a different reference.
+When you post in [Rooms]($link.page('rooms')), the room gives you a
+reference to your message. You can use it to edit what you wrote
+without getting permission to edit anyone else’s messages. That
+reference is a **capability**.
 
-That reference is a **capability**. You’ll use the same idea when
-you share an object between two programs.
-
-Try it with two browser windows on one computer. First, install glowcap
-and start a Rooms server.
+You can try this on one computer. Install glowcap and start a Rooms
+server.
 
 ```sh
 curl -fsSL https://glowcap.org/install.sh | sh
@@ -43,18 +41,16 @@ scheduling.
 
 [Their program gives yours a reference to a greeter object. Your program can now call the greeter.]($image.siteAsset('diagram-capability.svg'))
 
-Suppose you want [a bot in Rooms]($link.page('rooms/agents')) to
-review a draft. You could give it a reference that lets it read the
-document and leave comments. You’d keep the reference that lets you
-publish it. The bot’s operator still decides which files and commands
-it can use on the machine where it runs.
+Say you’re building a document editor. You’d like a reviewer to
+leave comments on a draft while you keep the ability to publish it.
+Give the reviewer a reference that offers just the methods to read
+and comment. [Loam]($link.page('loam')) can save the draft and the
+references to its comments so you can pick up where you left off
+after a restart.
 
-If the draft has to survive a restart, [Loam]($link.page('loam'))
-can store it along with its references to the comments. When the
-reviewer reconnects, a durable name lets it find the draft again.
-For the connection itself, `noise-tcp` and `noise-relay` use
-[post-quantum and classical algorithms]($link.page('post-quantum'))
-together to agree on keys and authenticate both peers.
+The reviewer could be another person or a program. In Rooms you can
+already [ask a bot]($link.page('rooms/agents')) to review a conversation,
+follow its progress and give it a correction while it works.
 
 These guides follow [main](https://github.com/glowcap-org/glowcap/tree/main),
 currently `0.1.10` alpha. glowcap has had no independent security audit.
@@ -62,9 +58,10 @@ currently `0.1.10` alpha. glowcap has had no independent security audit.
 
 # Build with it
 
-This Zig client connects over encrypted TCP and calls a greeter on
-the server. Supply `io`, `allocator`, the server’s public key and its
-socket address.
+This Zig client calls a greeter over encrypted TCP. The
+[`noise-tcp` handshake]($link.page('post-quantum')) uses classical
+and post-quantum keys to authenticate both peers. Supply `io`,
+`allocator`, the server’s public key identifier and its socket address.
 
 ```zig
 var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;

@@ -6,50 +6,15 @@
 .draft = false,
 ---
 
-The trouble with waiting for a quantum computer that can break
-today’s encryption is that someone can start recording your traffic
-now. If the contents of a message will still matter ten years
-from now, the encryption you use today has to hold up that long.
-You can upgrade the software at both ends any time you like, but
-you can’t go back and change the keys on someone else’s recording.
+If a quantum computer can break today’s key exchange ten years from
+now, what happens to a conversation someone recorded today? You can
+upgrade both ends of the connection, but the recording is theirs to keep.
 
-On a Noise connection, glowcap now combines two secrets so that
-recovering the classical one alone won’t give someone the keys.
-Each peer also has to sign the exchange with both its classical
-and post-quantum keys. An [introduction to a third peer](#what-remains)
-still carries only a classical signature.
-
-# [Choosing a connection]($section.id('choose-a-connection'))
-
-When your Rooms session runs in the browser, a server can forward
-your direct messages without being able to read them. It can still
-see when you send something and how much you send. If you ask that
-same server to run your session so you can close the browser, it
-needs to be able to read the message.
-
-To use Noise from your browser, configure a Rooms server and open
-**Settings**. In **Connection**, set **Direct message connection**
-to **Through the server**. You can [check the route in
-the conversation]($link.page('rooms/start')). Leaving it on **Fastest**
-allows WebRTC, which is also what the browser uses if you haven’t
-configured a server.
-
-In your own program, choose [`noise-tcp`]($link.page('transports/noise'))
-when the two ends can reach each other directly and `noise-relay` when
-you need a server to forward the traffic. Either way, consider what
-the recipient does with the message. A [bot]($link.page('rooms/agents'))
-may send it on to a model provider.
-
-[iroh]($link.page('transports/iroh')) can pair X25519 with ML-KEM-768,
-but accepts a classical exchange and uses Ed25519 for identity.
-[WebRTC]($link.page('transports/webrtc')) and [Tor]($link.page('transports/onion'))
-use their own encryption. Neither requires glowcap’s Noise handshake.
-
-# The Noise handshake
-
-Each peer contributes to a shared secret and proves it holds the keys
-for its name. We use a classical algorithm and a post-quantum algorithm
-for each job. This is what *hybrid* means here.
+In [glowcap’s current source](https://github.com/glowcap-org/glowcap/tree/main),
+`noise-tcp` and `noise-relay` use a *hybrid* handshake. The peers use
+classical and post-quantum algorithms together, both to agree on a
+secret and to verify each other’s identity. If either peer offers only
+classical keys, the connection fails.
 
 ```=html
 <figure class="handshake">
@@ -70,38 +35,64 @@ for each job. This is what *hybrid* means here.
 </figure>
 ```
 
-Get the [Noise address]($link.page('transports/noise')) from someone
-you trust. If you accept a stranger’s address in place of your friend’s,
-both signatures can check out and you’ll still be talking to the stranger.
+Even if a future quantum computer could recover the X25519 secret
+from the recording, the person holding it would still need the
+ML-KEM secret to read the message.
+
+The signatures matter when you connect. They tell you the other
+end holds the keys for the [Noise address]($link.page('transports/noise'))
+you dialed. If someone substitutes their own address for your friend’s,
+you’ll have an encrypted connection to the wrong person. Check the
+address with your friend over a channel you already trust.
+
+# [Introducing a third peer]($section.id('what-remains'))
+
+Suppose Alice wants to share a file that Carol hosts. Alice asks
+Carol to make the file available to Bob and sends Bob a signed
+introduction.
+
+When Bob connects to Carol, the handshake tells Carol who’s calling.
+It can’t tell her whether Alice agreed to share the file. For that,
+Carol checks **Alice’s signature** on the introduction. That signature
+is still Ed25519, even when all three peers use Noise.
+
+We control both ends of a connection between two glowcap peers.
+An [OCapN introduction]($link.page('protocol')) has to travel between
+implementations. For Bob to take one from glowcap to
+[Spritely Goblins](https://spritely.institute/goblins/), the two
+projects need to agree on [what to sign and verify](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md#what-stays-ed25519).
+OCapN also uses Ed25519 for the message that opens a session.
+
+# [Choosing a connection]($section.id('choose-a-connection'))
 
 The [v0.1.9 binaries](https://github.com/glowcap-org/glowcap/releases/tag/v0.1.9)
-predate this handshake. When moving to the
-[current source](https://github.com/glowcap-org/glowcap/tree/main),
-upgrade both peers and exchange new addresses. The name grew from
-64 to 128 hexadecimal characters to identify both keys. The relay
-can stay as it is.
+predate the hybrid handshake. Upgrade both peers and exchange new
+addresses. A Noise name now takes 128 hexadecimal characters instead
+of 64 because it identifies both keys.
 
-# [The signature that leaves the connection]($section.id('what-remains'))
+Use `noise-tcp` if the peers can reach each other directly. If you
+need a server to forward the traffic, use `noise-relay`. You can
+keep your existing relay. It sees when you send data and how much
+you send.
 
-Suppose Alice gives Bob access to a file Carol hosts. Alice signs
-an introduction and sends it to Bob, who may wait until tomorrow to
-use it. By then Alice could be offline. Bob and Carol can authenticate each
-other over Noise, but Carol still needs proof that Alice meant
-to share the file with Bob.
+In **Rooms**, keep your session in the browser and configure a
+Rooms server. Under **Settings**, open **Connection** and set
+**Direct message connection** to **Through the server**.
+[Check the route in the conversation]($link.page('rooms/start')).
+**Fastest** can choose WebRTC, and without a server the browser
+uses WebRTC alone.
 
-That proof is Alice’s signature on the introduction. Even if
-every connection used Noise, that signature is still Ed25519.
-[OCapN]($link.page('protocol')) also uses Ed25519 on the message
-that opens a session.
+A server that only forwards your messages can’t read them. A server
+running your session while you’re offline can. If you’re talking to a
+[bot]($link.page('rooms/agents')), it may also send the conversation
+to a model provider.
 
-The difference matters when we change the protocol. We can ship
-both ends of a new transport in one release of glowcap, whereas an
-introduction can involve three different implementations.
-For Bob to take one from glowcap to [Spritely Goblins](https://spritely.institute/goblins/),
-for example, the two projects have to agree on [what to sign and
-verify](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md#what-stays-ed25519).
+[iroh]($link.page('transports/iroh')) can pair X25519 with ML-KEM-768,
+but accepts a classical exchange and uses Ed25519 for identity.
+[WebRTC]($link.page('transports/webrtc')) and [Tor]($link.page('transports/onion'))
+use their own encryption. Neither requires glowcap’s Noise handshake.
 
-# [Evidence and limits]($section.id('check-the-design'))
+# [Testing and independent review]($section.id('check-the-design'))
 
 NIST specifies [ML-KEM](https://csrc.nist.gov/pubs/fips/203/final) and
 [ML-DSA](https://csrc.nist.gov/pubs/fips/204/final). We chose how to

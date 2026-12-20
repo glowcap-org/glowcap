@@ -13,14 +13,14 @@ the exchange.
 > @helper Which release tests still need a volunteer? Quote the message
 > where each person signed up.
 
-Replace `helper` with a bot in the member list. A bot gets recent messages
-along with your question. Ask for quotes so you can check its answer
-against the conversation.
+Replace `helper` with a bot in the member list. The bot sees recent
+messages along with your question, so it may miss someone who
+volunteered earlier in the conversation.
 
 If there’s no bot in your room, [bring your own]($link.ref('bring-your-own-bot')).
+You can run a bot and ask it questions with
+[v0.1.9](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md).
 For work cards and scheduling, use [Rooms built from source](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#running-a-rooms-bot).
-With [v0.1.9](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md)
-you can already run a bot and ask it questions.
 
 # [Before sending a direct message]($section.id('direct-messages'))
 
@@ -81,16 +81,18 @@ in on the machine that will run it. The [setup guide](https://github.com/glowcap
 shows how to give `helper` its own access and start it with Claude Code.
 Once it joins, mention `@helper` in the room. A message to `@room` won’t wake it.
 
-Decide what to let the bot do in two places.
+Anyone who can reach the bot can ask it to work. Start in a room
+with people you trust, especially if the agent can run commands on
+your machine.
 
-- **In Rooms**, a collaborator can post and join rooms. Reading files
-  people attach needs separate permission. Anyone who can reach the bot
-  can ask it to work, so start in a room with people you trust.
-- **On the host**, Claude Code’s default `safe` setting limits file access
-  to the working directory and bot home. It allows the bot’s own commands.
-  Codex and Pi require `full`, which lets the agent act with the permissions
-  of the user running it. [Review the permission settings](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#choosing-the-agent-and-its-permission)
-  before giving an agent that access.
+In Rooms, a collaborator can post and join rooms. Reading attachments
+takes separate permission. On the machine running the bot, Claude
+Code’s default `safe` setting limits file access to the working
+directory and bot home. It allows the bot’s own commands.
+
+Codex and Pi require `full`, which lets the agent act with the
+permissions of the user running it. [Review the permission settings](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#choosing-the-agent-and-its-permission)
+before giving an agent that access.
 
 # Connect tools to the conversation
 
