@@ -214,11 +214,7 @@ Each step is one commit with its own test, and none waits on another.
    matches the shape of its recorded session, so a harness that changed its
    output fails a check before a reader sees it. The bot's tests read the
    recordings, and nothing compares them with a live run.
-3. **Codex's reasoning and file changes, recorded.** The recordings of
-   Codex's adapter hold its opening, a refused turn, and a turn that runs a
-   command and takes a prompt sent while it works. One that holds its
-   reasoning and a file change proves how those steps read.
-4. **A command's size and end.** A running command's terminal takes a new
+3. **A command's size and end.** A running command's terminal takes a new
    size, and the agent is woken when a command it left running ends.
 
 ## Where the code is

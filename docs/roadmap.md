@@ -37,23 +37,20 @@ A review or an external requirement can still block a small change.
    transcript. Require a fresh snapshot, the next update exactly once and
    no extra hold after leaving. The process restart proof already exists.
    See the [agent lines plan](planning/rooms-agent-lines.md).
-2. **Record agent output.** Add the missing Codex file change and reasoning
-   summary to the [recording tests](planning/rooms-agent-lines.md). Use only
-   output the adapter makes available to the reader.
 
 ### Several components
 
-3. **Tie CI evidence to the tree that lands.** Refuse a missing, forged or
+2. **Tie CI evidence to the tree that lands.** Refuse a missing, forged or
    mismatched record for the exact tree entering `dev`. Prove that a valid
    signed record passes. Build provenance on a published asset answers a
    different question. Use the existing `ci/gates.py` records and integrator
    ([plan to plan](planning/plan-to-plan.md)).
-4. **Measure session opening.** Separate key derivation, socket setup,
+3. **Measure session opening.** Separate key derivation, socket setup,
    accept wake and fetch round trip for both transports. In the
    [session report](https://glowcap.org/performance/#live-sessions), explain
    any total above twice the measured component costs or fix its source
    ([plan to plan](planning/plan-to-plan.md)).
-5. **Finish agent command handling.** Prove terminal resize and notification
+4. **Finish agent command handling.** Prove terminal resize and notification
    when a background command ends. Compare the visible structure of a live
    run with each harness recording. Keep model wording out of assertions.
    See the [agent lines](planning/rooms-agent-lines.md) and
@@ -62,23 +59,23 @@ A review or an external requirement can still block a small change.
 
 ### Runtime and storage work
 
-6. **Isolate a panic during commit.** Hold unrelated actors active while a
+5. **Isolate a panic during commit.** Hold unrelated actors active while a
    managed owner commits. Prove recovery or explicit refusal, no premature
    publication and progress for independent owners. The retirement test
    injects a known failed write. A process kill stops every actor. Neither
    exercises this failure ([plan to plan](planning/plan-to-plan.md)).
-7. **Unix-socket Tor endpoints.** Carry Unix addresses through the public
+6. **Unix-socket Tor endpoints.** Carry Unix addresses through the public
    completion backends. Publish an onion service and connect to it using
    Unix sockets for both control and SOCKS. Preserve TCP operation
    ([plan to plan](planning/plan-to-plan.md)).
-8. **Measure access under load.** Follow the
+7. **Measure access under load.** Follow the
     [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
     and [missing load conditions](stability.md#measurement-coverage).
     Measure warm reads by depth, scope selection, descendant growth, reads
     under slow writes, churn and browser responsiveness. Revisit
     [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
     if a workload finds its limit ([plan to plan](planning/plan-to-plan.md)).
-9. **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
+8. **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
     Give every load connection its own fresh identity and seal the stream
     between its socket and raw peer. Keep the product's duplicate-session
     refusal. Record the setup and completed run beside the
@@ -87,14 +84,14 @@ A review or an external requirement can still block a small change.
 
 ### Product and interface changes
 
-10. **Integrate Rooms content and access.** Deliver the shared access editor
+9. **Integrate Rooms content and access.** Deliver the shared access editor
     with recursive rooms, directory access, branching conversations and
     reorganization. Start with the policy catalog and room-owned grants.
     The [Rooms plan](planning/rooms.md) and
     [interaction contract](planning/rooms-design.md) define acceptance.
     Preserve the [session](rooms/session.md) and
     [committed effect](rooms/session-effects.md) guarantees.
-11. **Prove interface generation.** Generate clients and server checks from
+10. **Prove interface generation.** Generate clients and server checks from
     one canonical Syrup description covering capabilities, promises,
     ownership and retained mutations. Compare authoring options and their
     costs before migrating Tasks. Require the Rooms, TypeScript and no-Zig

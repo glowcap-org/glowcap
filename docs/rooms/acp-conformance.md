@@ -321,6 +321,13 @@ command and the answer. Codex names the commands it offers in its answer
 that opens or resumes a session and in `available_commands_update`, and the
 bot reads both. `codex-acp-2.15.0.opened.jsonl` records that answer.
 
+`codex-acp-2.15.0.edit.jsonl` records the adapter and Codex CLI 0.177.4
+editing a temporary file. A local stand-in for the model service supplied a
+short summary, the patch and the reply. The recording uses `/workspace` for
+the temporary directory. The test reads the resulting transcript and checks
+that the reader gets one summary, one completed edit with the changed lines,
+and the reply, in that order.
+
 A command that runs in a terminal reports its output through
 `terminal_update` and `terminal_output_chunk`, not through its tool call.
 The bot reads the text a terminal printed, without its color and cursor
