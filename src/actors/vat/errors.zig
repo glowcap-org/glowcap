@@ -35,6 +35,8 @@ pub const Error = error{
     NotQuiescent,
     /// A mutable actor offers neither snapshot clone nor persistence.
     NotSnapshottable,
+    /// Actor ids belong to the Vat that captured the snapshot.
+    ForeignSnapshot,
     /// A local vow has already reached its one terminal outcome.
     AlreadySettled,
     /// A local vow id was never minted by this Vat.

@@ -150,6 +150,18 @@ pub fn releaseBox(allocator: std.mem.Allocator, box: *StateBox) void {
 /// drops the snapshot's reference to every shared box. Captures local state
 /// only, never `peer`, `exports`, far listeners, or the turn arenas.
 pub const Snapshot = struct {
+    /// Shared with the originating Vat. Its address remains unique even
+    /// when a snapshot outlives the Vat and a new Vat reuses its storage.
+    pub const Origin = struct {
+        refs: usize = 0,
+
+        pub fn release(self: *Origin, allocator: std.mem.Allocator) void {
+            self.refs -= 1;
+            if (self.refs == 0) allocator.destroy(self);
+        }
+    };
+
+    origin: *Origin,
     boxes: std.AutoHashMapUnmanaged(u64, *StateBox) = .empty,
     allocator: std.mem.Allocator,
 
@@ -157,6 +169,7 @@ pub const Snapshot = struct {
         var it = self.boxes.valueIterator();
         while (it.next()) |box| releaseBox(self.allocator, box.*);
         self.boxes.deinit(self.allocator);
+        self.origin.release(self.allocator);
         self.* = undefined;
     }
 };
@@ -366,14 +379,25 @@ fn quiescent(self: *const Vat) bool {
 /// persistent (`NotSnapshottable`). On either failure nothing is left shared. The returned `Snapshot` is the owner's to `deinit`.
 pub fn snapshot(self: *Vat) Error!Snapshot {
     if (!quiescent(self)) return error.NotQuiescent;
-    var snap = Snapshot{ .allocator = self.allocator };
+    const origin = self.snapshot_origin orelse blk: {
+        const fresh = try self.allocator.create(Snapshot.Origin);
+        fresh.* = .{};
+        break :blk fresh;
+    };
+    var snap = Snapshot{ .allocator = self.allocator, .origin = origin };
+    origin.refs += 1;
     errdefer snap.deinit();
+    try snap.boxes.ensureTotalCapacity(self.allocator, self.actors.count());
     var it = self.actors.iterator();
     while (it.next()) |entry| {
         const box = entry.value_ptr.box;
         if (box.clone == null and !box.persistent) return error.NotSnapshottable;
-        try snap.boxes.put(self.allocator, entry.key_ptr.*, box);
+        snap.boxes.putAssumeCapacityNoClobber(entry.key_ptr.*, box);
         box.refs += 1;
+    }
+    if (self.snapshot_origin == null) {
+        origin.refs += 1;
+        self.snapshot_origin = origin;
     }
     return snap;
 }
@@ -386,6 +410,7 @@ pub fn snapshot(self: *Vat) Error!Snapshot {
 /// the peer, exports, far listeners, or arenas.
 pub fn restore(self: *Vat, snap: *const Snapshot) Error!void {
     if (!quiescent(self)) return error.NotQuiescent;
+    if (self.snapshot_origin != snap.origin) return error.ForeignSnapshot;
     var rebuilt: std.AutoHashMapUnmanaged(u64, Cell) = .empty;
     errdefer {
         var rit = rebuilt.valueIterator();

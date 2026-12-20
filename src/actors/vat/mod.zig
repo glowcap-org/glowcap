@@ -93,7 +93,8 @@
 //! arenas. A restore rewinds no remote peer, and far references in restored state
 //! are copied as data, their wire meaning is engine-owned and forward-only. Both
 //! `snapshot` and `restore` require quiescence (no turn or drive in flight, empty
-//! queue), else `NotQuiescent`.
+//! queue), else `NotQuiescent`. Only the Vat that captured a snapshot can
+//! restore it. Another Vat receives `ForeignSnapshot` even if actor ids match.
 
 const std = @import("std");
 const foundation = @import("foundation");
@@ -208,6 +209,7 @@ pub const Vat = struct {
     /// the table under its own deinitialization walk.
     tearing_down: bool = false,
     actors: std.AutoHashMapUnmanaged(u64, Cell) = .empty,
+    snapshot_origin: ?*boxed.Snapshot.Origin = null,
     queue_limits: QueueLimits = .{},
     /// A trusted adapter copy cannot drive or change queue admission while
     /// its preflight owns unpublished capacity.
@@ -368,6 +370,7 @@ pub const Vat = struct {
         frame.drainMovedReplies(self);
         self.moved_replies.deinit(self.allocator);
         self.retired_boxes.deinit(self.allocator);
+        if (self.snapshot_origin) |origin| origin.release(self.allocator);
         self.turn_arena.deinit();
         self.settle_arena.deinit();
     }

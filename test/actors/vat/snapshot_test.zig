@@ -57,6 +57,41 @@ const CloneCounter = struct {
     }
 };
 
+fn captureTwice(allocator: std.mem.Allocator) !void {
+    var vat = actors.Vat.init(allocator);
+    defer vat.deinit();
+    _ = try vat.spawn(CloneCounter, .{ .n = 1 });
+    var first = try vat.snapshot();
+    defer first.deinit();
+    var second = try vat.snapshot();
+    defer second.deinit();
+}
+
+test "snapshot capture releases the origin on allocation failure" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, captureTwice, .{});
+}
+
+test "snapshot restore refuses matching actor ids from a previous Vat at the same address" {
+    const allocator = std.testing.allocator;
+    var vat = actors.Vat.init(allocator);
+    var snap = blk: {
+        defer vat.deinit();
+        _ = try vat.spawn(CloneCounter, .{ .n = 42 });
+        break :blk try vat.snapshot();
+    };
+    defer snap.deinit();
+
+    vat = actors.Vat.init(allocator);
+    defer vat.deinit();
+    const counter = try vat.spawn(CloneCounter, .{ .n = 7 });
+    try std.testing.expect(snap.boxes.contains(counter.local));
+    try std.testing.expectError(error.ForeignSnapshot, vat.restore(&snap));
+    var local = try vat.snapshot();
+    defer local.deinit();
+    try std.testing.expectError(error.ForeignSnapshot, vat.restore(&snap));
+    try std.testing.expectEqual(@as(i64, 7), try getN(&vat, counter));
+}
+
 test "snapshot shares state and copy-on-write isolates a later mutation" {
     const allocator = std.testing.allocator;
     var vat = actors.Vat.init(allocator);
