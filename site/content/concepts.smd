@@ -114,30 +114,20 @@ shows what to display when a connection breaks.
 
 # Three-party handoff
 
-Alice holds a reference to Carol's object and wants Bob to have it. Alice
-could pass Bob's calls along to Carol herself, but then every call between
-them would have to go through her. Instead, CapTP lets her write an
-introduction that Bob presents to Carol himself. After that, Bob and Carol
-talk directly.
+When you select **Message *name* directly** in Rooms, the room
+introduces you to another member. After that you can call the
+member’s object directly. The room doesn’t have to forward your messages.
 
-The handoff runs in four stages:
+Suppose Alice runs the room, Bob wants to send the message and Carol
+owns the object. Alice deposits a reference with Carol as a *gift*
+and sends Bob a signed introduction called a *give*. Bob presents
+the introduction to Carol to redeem the gift. Carol can verify it
+even if Alice has gone offline.
 
-1. Alice **deposits** a gift with Carol and builds a signed **give**.
-2. Alice's answer to Bob carries that give (the introduction).
-3. Bob **redeems** with Carol and gets a live reference.
-4. Bob and Carol talk directly, without Alice.
-
-In glowcap you never handle the gift bytes. When a call's answer is an
-introduction, glowcap redeems it for you, and the call you were already
-waiting on settles as the introduced capability. In the Rooms chat,
-**Message *name* directly** is this kind of introduction: the room hands you a
-live reference to the other member.
-
-Chapter 02,
-[introduce and redeem](https://github.com/glowcap-org/glowcap/blob/main/examples/zig/02_introduce_and_redeem.zig),
-runs the whole exchange, and the
-[handoffs](https://github.com/glowcap-org/glowcap/blob/main/docs/protocol-diagrams/06-handoffs.md)
-diagrams show the exchange.
+In your code you just wait for the call to settle. When the answer
+contains an introduction, glowcap redeems it for you and returns the
+live reference. You can [run the exchange in Zig](https://github.com/glowcap-org/glowcap/blob/main/examples/zig/02_introduce_and_redeem.zig)
+or follow the [messages on each connection](https://github.com/glowcap-org/glowcap/blob/main/docs/protocol-diagrams/06-handoffs.md).
 
 # Agreeing on a version and codec
 

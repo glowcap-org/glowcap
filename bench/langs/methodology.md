@@ -60,14 +60,17 @@ state on one connection, not concurrent-client saturation.
 
 ### Session setup and memory
 
-Each client opens throwaway connections before the baseline sample, then holds
-the measured connections open for the loaded sample. Setup time includes
-connecting and fetching the root capability.
+The client holds a few warmup connections open while the orchestrator
+samples its resident memory. It then opens the requested number of
+additional connections and keeps them open for the second sample.
+Each connection needs its own runtime and Host because one Host
+refuses a second live session to the same peer. Setup time includes
+opening that runtime, connecting and fetching the root capability.
 
-On Linux, the orchestrator reads the client process's `VmRSS` from `/proc`.
-It keeps the minimum of several baseline and loaded samples, subtracts them, and
-divides by the connection count. If RSS cannot be read, the report leaves the
-field blank.
+On Linux the orchestrator reads `VmRSS` from `/proc`. It takes the
+lowest reading in each window and divides the increase by the number
+of additional connections. The run fails if either window has no
+readable sample or the client reports the wrong connection count.
 
 This is process-level resident memory. Runtime heap growth, garbage-collector
 granularity, and pages faulted in during earlier work can dominate a small

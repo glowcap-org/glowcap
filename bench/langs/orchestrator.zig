@@ -225,7 +225,7 @@ fn benchOne(ctx: *Ctx, def: ClientDef) !Row {
         var host = try startHost(ctx);
         defer host.kill(ctx.io);
         const conn = try runConnections(ctx, def, host.port, ctx.conns);
-        row.conn_ms = jf(conn.line, "\"per_conn_ms\"") orelse "-";
+        row.conn_ms = conn.per_conn_ms;
         row.per_conn_kb = conn.per_conn_kb;
     }
     {
@@ -375,7 +375,7 @@ fn runMetric(ctx: *Ctx, def: ClientDef, mode: []const u8, port: u16, n: usize) !
 }
 
 const ConnResult = struct {
-    line: []const u8,
+    per_conn_ms: []const u8,
     per_conn_kb: []const u8,
 };
 
@@ -398,25 +398,24 @@ fn runConnections(ctx: *Ctx, def: ClientDef, port: u16, n: usize) !ConnResult {
     const out_file = child.stdout orelse return error.NoClientStdout;
     var buf: [8192]u8 = undefined;
     var reader = out_file.readerStreaming(ctx.io, &buf);
-    var base: u64 = 0;
-    var loaded: u64 = 0;
-    var line: ?[]const u8 = null;
-    while (true) {
-        // tolerant: the end of the client's output ends the read, and a missing metric line or a failing exit below fails the run.
-        const l = reader.interface.takeDelimiterInclusive('\n') catch break;
-        if (std.mem.find(u8, l, "\"event\"") != null and std.mem.find(u8, l, "warmed") != null) {
-            base = try sampleMinRss(ctx, pid, base_samples, base_dt_ms);
-        } else if (std.mem.find(u8, l, "\"metric\"") != null and std.mem.find(u8, l, "connections") != null) {
-            line = try ctx.arena.dupe(u8, l);
-            loaded = try sampleMinRss(ctx, pid, loaded_samples, loaded_dt_ms);
-        }
-    }
-    const term = try child.wait(ctx.io);
-    try checkExit(def, "connections", term);
-    const delta: u64 = if (loaded > base) loaded - base else 0;
-    const per_conn = @as(f64, @floatFromInt(delta)) / @as(f64, @floatFromInt(@max(1, n)));
+    const Warmup = struct { event: enum { warmed } };
+    const Sample = struct { metric: enum { connections }, conns: usize, per_conn_ms: f64 };
+    const options: std.json.ParseOptions = .{ .ignore_unknown_fields = true };
+
+    const marker = try reader.interface.takeDelimiterInclusive('\n');
+    _ = try std.json.parseFromSliceLeaky(Warmup, ctx.arena, marker, options);
+    const base = try sampleMinRss(ctx, pid, base_samples, base_dt_ms);
+
+    const line = try reader.interface.takeDelimiterInclusive('\n');
+    const sample = try std.json.parseFromSliceLeaky(Sample, ctx.arena, line, options);
+    if (sample.conns == 0 or sample.conns != n) return error.InvalidConnectionCount;
+    const loaded = try sampleMinRss(ctx, pid, loaded_samples, loaded_dt_ms);
+
+    if (try reader.interface.takeDelimiter('\n') != null) return error.UnexpectedClientOutput;
+    try checkExit(def, "connections", try child.wait(ctx.io));
+    const per_conn = @as(f64, @floatFromInt(loaded -| base)) / @as(f64, @floatFromInt(n));
     return .{
-        .line = line orelse return error.MissingClientMetric,
+        .per_conn_ms = try ctx.arena.print("{d:.4}", .{sample.per_conn_ms}),
         .per_conn_kb = try ctx.arena.print("{d:.1}", .{per_conn}),
     };
 }

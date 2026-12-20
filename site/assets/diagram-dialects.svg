@@ -117,7 +117,7 @@
     y="166"
     text-anchor="middle"
     class="label muted"
-  >op:start-session &#183; captp 1.0</text>
+  >op:start-session captp 1.0</text>
 
   <rect
     x="56"
@@ -135,7 +135,7 @@
     text-anchor="middle"
     class="result"
     fill="var(--teal-deep, #1b5f66)"
-  >CapTP 1.0 &#183; Syrup</text>
+  >CapTP 1.0 + Syrup</text>
   <text
     x="192"
     y="242"
@@ -223,7 +223,7 @@
     y="166"
     text-anchor="middle"
     class="label muted"
-  >op:start-session &#183; pre-spec</text>
+  >op:start-session pre-spec</text>
 
   <rect
     x="432"
@@ -241,11 +241,11 @@
     text-anchor="middle"
     class="result"
     fill="var(--accent-deep, #a4560c)"
-  >glowcap-next &#183; Cap'n Proto</text>
+  >glowcap-next + Cap'n Proto</text>
   <text
     x="568"
     y="242"
     text-anchor="middle"
     class="label muted"
-  >1.0 &#183; Syrup still on offer</text>
+  >1.0 + Syrup still on offer</text>
 </svg>

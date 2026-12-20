@@ -171,7 +171,8 @@ resource slot.
 A delegated permission survives exactly when every grant carries it.
 Intersection preserves prerequisites. A child bound fits a chain exactly
 when it fits every parent, including the starting grant.
-[Permission laws](loam/access/policy_laws/LAWS.bend) · [Bound laws](loam/access/policy_laws/bounds/LAWS.bend)
+The [permission laws](loam/access/policy_laws/LAWS.bend) and
+[bound laws](loam/access/policy_laws/bounds/LAWS.bend) cover both cases.
 
 Zig tests exercise the permission masks and prerequisite edges together.
 The gate compares Zig’s policy bounds with Bend for each ordering and each

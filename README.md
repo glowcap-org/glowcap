@@ -19,9 +19,7 @@ over a network and call the objects they refer to.
 keep objects and their relationships across restarts. Your application
 controls memory, I/O and scheduling.
 
-[Run Rooms](#downloads) · [Make a call in Zig](#quick-start) · [Choose another language](#examples-and-other-languages) · [See the benchmarks](https://glowcap.org/performance/)
-
-**0.1.10 alpha · Apache-2.0.** This guide follows `main`. Check the
+This guide follows `main`, currently **0.1.10 alpha**. Check the
 [release notes](https://github.com/glowcap-org/glowcap/releases) for your
 download. Pin a release or commit and read the
 [changelog](https://github.com/glowcap-org/glowcap/blob/main/CHANGELOG.md)
