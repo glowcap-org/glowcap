@@ -55,7 +55,5 @@ pub fn prepare(ctx: ?*anyopaque, peer: engine.PeerHandle, route: model.Capabilit
 }
 
 fn retainCanonical(host: *host_mod.Host, raw: u64) !capability.Ref {
-    const ref = host.capabilities.refForRaw(raw) orelse return error.UnknownCapability;
-    const destination = host.capabilities.resolve(ref) orelse return error.UnknownCapability;
-    return host.capabilities.retain(host.allocator, destination);
+    return host.capabilities.retainRef(host.capabilities.refFromRaw(raw));
 }

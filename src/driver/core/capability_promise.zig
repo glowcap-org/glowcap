@@ -86,7 +86,7 @@ pub fn liftInlineGive(
     // The Node's acceptance is fallible and comes after the row exists, so
     // the id commits by hand once the Node has it.
     const id = (try reserveRow(self)).id;
-    const ref = try self.capabilities.retain(self.allocator, .{ .deferred = id });
+    const ref = try self.capabilities.retainTarget(self.allocator, .{ .deferred = id });
     var ref_live = true;
     errdefer if (ref_live) {
         _ = self.capabilities.release(self.allocator, ref, 1) catch unreachable;
@@ -141,7 +141,7 @@ pub const RowReservation = struct {
     id: capability.PromiseId,
 
     pub fn commit(self: RowReservation, host: *Host, row: Row) !Host.CapabilityLift {
-        const ref = try host.capabilities.retain(host.allocator, .{ .deferred = self.id });
+        const ref = try host.capabilities.retainTarget(host.allocator, .{ .deferred = self.id });
         host.capability_promises.putAssumeCapacity(self.id, row);
         if (row.state.awaitsSettlement()) origins.link(host, self.id, host.capability_promises.getPtr(self.id).?);
         host.capability_promise_ids.commit(@backingInt(self.id));
@@ -160,7 +160,7 @@ pub fn reserveRow(self: *Host) !RowReservation {
 /// origin. A row the application had let go of is wanted again.
 pub fn retainShared(self: *Host, id: capability.PromiseId) !Host.CapabilityLift {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
-    const ref = try self.capabilities.retain(self.allocator, .{ .deferred = id });
+    const ref = try self.capabilities.retainTarget(self.allocator, .{ .deferred = id });
     row.abandoned = false;
     return .{ .ref = ref, .claimed_wire_retain = false };
 }

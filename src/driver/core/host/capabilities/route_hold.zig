@@ -11,15 +11,15 @@ pub fn retain(host: *host_mod.Host, source: engine.PeerHandle, route: model.Capa
     const home = host.sessionForPeer(routed.peer_handle) orelse return error.UnknownCapability;
     const far = if (routed.target == .far) routed.target.far else return error.UnknownCapability;
     if (home.served.port.peer.session_state.hostImportIdentity(far.import_position)) |identity| {
-        const ref = host.capabilities.refForRaw(identity.ref) orelse return error.UnknownCapability;
+        const ref = host.capabilities.refFromRaw(identity.ref);
         const target = host.capabilities.resolve(ref) orelse return error.UnknownCapability;
         if (target != .remote or target.remote.peer_handle != routed.peer_handle or !std.meta.eql(target.remote.far, far))
             return error.UnknownCapability;
-        return host.capabilities.retain(host.allocator, target);
+        return host.capabilities.retainResolved(ref);
     }
     const incarnation = host.next_import_incarnation;
     if (incarnation == std.math.maxInt(u64)) return error.CapabilitySpaceExhausted;
-    const ref = try host.capabilities.retain(host.allocator, .{ .remote = .{
+    const ref = try host.capabilities.retainTarget(host.allocator, .{ .remote = .{
         .peer_handle = routed.peer_handle,
         .far = far,
         .incarnation = incarnation,

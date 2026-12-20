@@ -487,6 +487,8 @@ test "Host capability verbs refuse a session owned by another Host" {
     // process-wide keyed issuer separates opaque ABI-visible scalars across
     // live and retired Hosts; its boundary test lives in c_abi/host_test.zig.
     try std.testing.expectEqual(ref.raw(), b_ref.raw());
+    try std.testing.expectError(error.UnknownCapability, b.retainCapability(ref));
+    try std.testing.expectEqual(@as(?u64, 1), b.capabilities.retainCount(b_ref));
 
     try std.testing.expectError(error.ForeignSession, a.liftCapability(b_session, .{ .far = model.FarRef.object(7) }));
     try std.testing.expectError(error.ForeignSession, a.lowerCapability(b_session, ref));

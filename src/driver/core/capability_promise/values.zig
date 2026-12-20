@@ -19,7 +19,7 @@ const Host = host_mod.Host;
 /// spelled from the non-recursive steps it takes.
 pub const CloneError = error{ ValueTooDeep, UnknownCapability } ||
     std.mem.Allocator.Error ||
-    foundation.error_sets.Of(capability.Registry.retain);
+    foundation.error_sets.Of(capability.Registry.retainResolved);
 
 /// A structural copy: capabilities keep their identity whatever they settled
 /// to. Held replies and answer data are read through this one.
@@ -84,12 +84,14 @@ fn cloneValue(
         .bytes => |bytes| .{ .bytes = try allocator.dupe(u8, bytes) },
         .symbol => |symbol| .{ .symbol = try allocator.dupe(u8, symbol) },
         .capability => |ref| blk: {
-            const target = self.capabilities.resolve(ref) orelse return error.UnknownCapability;
             // A send lowers a promise that settled to data as that data, at the
             // depth the capability sits, so the data must fit there.
-            if (admit_settled and target == .deferred) if (capability_promise.settledData(self, target.deferred)) |data|
-                try settledDataFits(self, data, depth);
-            const owned = try self.capabilities.retain(self.allocator, target);
+            if (admit_settled) {
+                const target = self.capabilities.resolve(ref) orelse return error.UnknownCapability;
+                if (target == .deferred) if (capability_promise.settledData(self, target.deferred)) |data|
+                    try settledDataFits(self, data, depth);
+            }
+            const owned = try self.capabilities.retainResolved(ref);
             errdefer _ = self.capabilities.release(self.allocator, owned, 1) catch unreachable;
             try retained.append(allocator, owned);
             break :blk .{ .capability = owned };

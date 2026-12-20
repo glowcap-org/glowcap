@@ -182,7 +182,7 @@ test "Host completion borrowed retry and discard release exactly their owned occ
     const session = try h.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7915", &.{});
     while (try host.nextAction()) |_| {}
     const cap = try host.spawn(session, h.Widget, .{});
-    _ = try host.capabilities.retain(a, host.capabilities.resolve(cap).?);
+    _ = try host.retainCapability(cap);
     try host.actions.reserve(a, 2);
     for (0..2) |i| host.actions.pushReserved(.{ .settled = .{
         .peer_handle = session.peer_handle,

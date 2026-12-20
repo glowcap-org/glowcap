@@ -64,30 +64,6 @@ pub const Target = union(enum) {
             .remote => |remote| remote.peer_handle,
         };
     }
-
-    fn key(self: Target) Key {
-        return switch (self) {
-            .local => |actor_id| .{ .local = actor_id },
-            .remote => |remote| .{ .remote = .{
-                .peer_handle = remote.peer_handle,
-                .kind = remote.far.kind,
-                .position = remote.far.import_position.int(),
-                .incarnation = remote.incarnation,
-            } },
-            .deferred => |id| .{ .deferred = id },
-        };
-    }
-};
-
-const Key = union(enum) {
-    local: u64,
-    remote: struct {
-        peer_handle: engine.PeerHandle,
-        kind: model.RefKind,
-        position: u64,
-        incarnation: u64,
-    },
-    deferred: PromiseId,
 };
 
 const CapabilityId = enum(u64) { _ };
@@ -119,6 +95,10 @@ const Slot = struct {
     retains: u64 = 0,
     state: State,
 
+    fn addRetain(self: *Slot) error{RetainOverflow}!void {
+        self.retains = std.math.add(u64, self.retains, 1) catch return error.RetainOverflow;
+    }
+
     const State = union(enum) {
         free: ?u32,
         live: Entry,
@@ -149,7 +129,7 @@ comptime {
 pub const Registry = struct {
     slots: std.ArrayList(Slot) = .empty,
     free_head: ?u32 = null,
-    by_target: std.AutoHashMapUnmanaged(Key, Canonical) = .empty,
+    by_target: std.AutoHashMapUnmanaged(Target, Canonical) = .empty,
     by_id: IdMap = .empty,
     peer_heads: std.AutoHashMapUnmanaged(engine.PeerHandle, u32) = .empty,
     id_issuer: ?IdIssuer = null,
@@ -202,24 +182,42 @@ pub const Registry = struct {
     pub fn commitFreshLocal(self: *Registry, reservation: FreshLocalReservation, actor_id: u64) Ref {
         std.debug.assert(reservation.registry == self);
         const target: Target = .{ .local = actor_id };
-        std.debug.assert(!self.by_target.contains(target.key()));
+        std.debug.assert(!self.by_target.contains(target));
         std.debug.assert(!self.by_id.contains(reservation.id));
 
         return self.install(reservation.id, target, null);
     }
 
+    /// Copy existing authority. Only a live row can gain a retain, and
+    /// this path has neither an allocator nor permission to mint an id.
+    pub fn retainRef(self: *Registry, ref: Ref) error{ UnknownCapability, CapabilityClosed, RetainOverflow }!Ref {
+        const entry = self.lookup(ref) orelse return error.UnknownCapability;
+        const slot = &self.slots.items[entry.value_ptr.*];
+        if (slot.state != .live) return error.CapabilityClosed;
+        try slot.addRetain();
+        return ref;
+    }
+
+    /// Like resolve, internal value projection treats every missing target alike.
+    pub fn retainResolved(self: *Registry, ref: Ref) error{ UnknownCapability, RetainOverflow }!Ref {
+        return self.retainRef(ref) catch |err| switch (err) {
+            error.UnknownCapability, error.CapabilityClosed => error.UnknownCapability,
+            error.RetainOverflow => error.RetainOverflow,
+        };
+    }
+
     /// Retain a target without taking ownership of a new actor root.
-    pub fn retain(self: *Registry, allocator: std.mem.Allocator, target: Target) Error!Ref {
-        return (try self.retainWithStatus(allocator, target)).ref;
+    pub fn retainTarget(self: *Registry, allocator: std.mem.Allocator, target: Target) Error!Ref {
+        return (try self.retainTargetWithStatus(allocator, target)).ref;
     }
 
     /// A fresh local identity needs one Vat root, regardless of how many
     /// times the application retains it.
-    pub fn retainWithStatus(self: *Registry, allocator: std.mem.Allocator, target: Target) Error!struct { ref: Ref, fresh: bool } {
-        if (self.by_target.get(target.key())) |existing| {
+    pub fn retainTargetWithStatus(self: *Registry, allocator: std.mem.Allocator, target: Target) Error!struct { ref: Ref, fresh: bool } {
+        if (self.by_target.get(target)) |existing| {
             const slot = &self.slots.items[existing.index];
             std.debug.assert(slot.state == .live);
-            slot.retains = std.math.add(u64, slot.retains, 1) catch return error.RetainOverflow;
+            try slot.addRetain();
             return .{ .ref = .{ .registry = self, .id = existing.id }, .fresh = false };
         }
 
@@ -242,12 +240,12 @@ pub const Registry = struct {
             self.peer_heads.putAssumeCapacity(peer, index);
         }
         self.by_id.putAssumeCapacity(id, index);
-        self.by_target.putAssumeCapacity(target.key(), .{ .id = id, .index = index });
+        self.by_target.putAssumeCapacity(target, .{ .id = id, .index = index });
         return .{ .registry = self, .id = id };
     }
 
     pub fn hasTarget(self: *const Registry, target: Target) bool {
-        return self.by_target.contains(target.key());
+        return self.by_target.contains(target);
     }
 
     /// Snapshot before wire GC. A retired handle has a count but no target.
@@ -330,7 +328,7 @@ pub const Registry = struct {
             const entry = &slot.state.live;
             std.debug.assert(entry.target.peerHandle().? == peer_handle);
             next = entry.peer_next;
-            std.debug.assert(self.by_target.remove(entry.target.key()));
+            std.debug.assert(self.by_target.remove(entry.target));
             slot.state = .retired;
             count += 1;
         }
@@ -361,7 +359,7 @@ pub const Registry = struct {
     }
 
     fn unlink(self: *Registry, entry: Entry) Target {
-        std.debug.assert(self.by_target.remove(entry.target.key()));
+        std.debug.assert(self.by_target.remove(entry.target));
         if (entry.target.peerHandle()) |peer_handle| {
             if (entry.peer_prev) |prev| {
                 self.liveEntryAt(prev).peer_next = entry.peer_next;

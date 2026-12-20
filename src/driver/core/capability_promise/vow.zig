@@ -132,9 +132,7 @@ fn publishStaged(self: *Host, id: capability.PromiseId, state: Row.State) void {
 /// released is gone and breaks the promise. A reference back to the promise
 /// itself breaks at the settle, in `capability_promise.fulfillLifted`.
 fn retainedState(self: *Host, ref: capability.Ref) Row.State {
-    const target = self.capabilities.resolve(ref) orelse
-        return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(error.UnknownCapability))) };
-    const retained = self.capabilities.retain(self.allocator, target) catch |err|
+    const retained = self.capabilities.retainResolved(ref) catch |err|
         return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) };
     return .{ .settling = .{ .ref = retained, .claimed_wire_retain = false } };
 }

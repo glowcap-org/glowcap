@@ -10,7 +10,7 @@ test "loam save preparation waits for the exact inline handoff and preserves its
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});
     defer fixture.deinit();
-    const alias = try fixture.host.capabilities.retain(a, .{ .deferred = @fromBackingInt(1) });
+    const alias = try fixture.host.capabilities.retainTarget(a, .{ .deferred = @fromBackingInt(1) });
     const id = fixture.host.capabilities.resolve(alias).?.deferred;
     try fixture.host.capability_promises.put(a, id, .{ .origin = .{ .inline_give = @fromBackingInt(1) } });
     const lease = try records.load(&fixture.data.store, &fixture.data.backend, fixture.id);
@@ -56,7 +56,7 @@ test "loam settled handoff save validates the canonical foreign object against i
         try fixture.host.vowOn(try fixture.host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
         try pairs.pumpToQuiescence(&.{pair});
         const resolved = try fixture.host.liftCapability(pair.a, try fetched.require());
-        const alias = try fixture.host.capabilities.retain(a, .{ .deferred = @fromBackingInt(1) });
+        const alias = try fixture.host.capabilities.retainTarget(a, .{ .deferred = @fromBackingInt(1) });
         defer fixture.host.releaseCapabilityTerminal(alias, null);
         const id = fixture.host.capabilities.resolve(alias).?.deferred;
         try fixture.host.capability_promises.put(a, id, .{ .origin = .{ .inline_give = pair.a.peer_handle }, .state = .{ .fulfilled = resolved } });

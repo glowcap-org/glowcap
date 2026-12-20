@@ -24,8 +24,7 @@ const Retains = struct {
     count: usize = 0,
 
     fn acquire(self: *Retains, ref: value_mod.Capability) !void {
-        const target = try self.host.capabilities.liveTarget(ref);
-        _ = try self.host.capabilities.retain(self.host.allocator, target);
+        _ = try self.host.capabilities.retainRef(ref);
         self.count += 1;
     }
 
