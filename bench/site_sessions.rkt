@@ -18,17 +18,16 @@
     (error 'site-sessions "capacity report requires every completed barrier through 500000"))
   rows)
 
-(define (sessions-region live opens table stamp)
+(define (sessions-region live opens table)
   (string-append
-   stamp
-   "\n<p class=\"bench-note\">Cleartext loopback TCP with signed CapTP handshakes and a bootstrap fetch on every connection. All sessions remain open at the RSS sample. The server uses 32 HostRuntime shards. A separate raw-peer process supplies load. The run uses an isolated Linux user/network namespace and a descriptor limit of 524288. Linux chooses io_uring or epoll at runtime. RSS excludes kernel socket memory. These are capacity and barrier measurements, not WAN latency or sealed-channel capacity.</p>\n"
-   (table '("live sessions" "server baseline KiB" "server loaded KiB" "server delta KiB/session" "load process KiB" "barrier seconds")
+   "\n<p class=\"bench-note\">The server keeps all sessions open while a second process acts as the clients. The memory columns show resident memory (RSS) before and after the connections open. They exclude kernel socket buffers.</p>\n"
+   (table '("live sessions" "server before (KiB)" "server after (KiB)" "added KiB/session" "clients (KiB)" "elapsed (s)")
           (for/list ([r (in-list live)])
             (list (commas (car r)) (commas (list-ref r 3)) (commas (list-ref r 4))
                   (~r (/ (list-ref r 5) (car r)) #:precision 2)
                   (commas (list-ref r 6)) (~r (/ (list-ref r 7) 1000) #:precision 3))))
-   "\n<p class=\"bench-note\">Session opening includes connect, handshake, bootstrap fetch, and close. Each transport runs separately, with the client and the server each pinned to a core. The table reports measured latency, without treating signing and handshake primitives as a complete cost model.</p>\n"
-   (table '("transport" "open p50 µs" "open p99 µs" "open mean µs")
+   "\n<p class=\"bench-note\">The next test times one complete connection, from opening the socket through the handshake, fetching the first object and closing the socket. The client and server each run on a separate core.</p>\n"
+   (table '("transport" "median (µs)" "p99 (µs)" "mean (µs)")
           (for/list ([transport '("tcp" "noise-tcp")])
             (define r (hash-ref opens (string-append transport ":session-open")))
             (cons transport
