@@ -180,14 +180,10 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSes
 // promise rows. A cancel's caller hears every refusal, and a settle keeps
 // only the retry set (`releaseRetainedForSettle`). The release never pumps,
 // so the caller's row and operation stay in place.
-pub fn releaseRetainedCapabilities(self: *Host, pending: *Row.PendingOperation) PendingCancel.CancelError!void {
-    switch (pending.action) {
-        .send, .tell => |*message| while (message.release_head < message.retained_capabilities.len) {
-            const retained = message.retained_capabilities[message.release_head];
-            try self.releaseCapabilityNested(retained, 1);
-            message.release_head += 1;
-        },
-        .listen => {},
+fn releaseRetainedCapabilities(self: *Host, message: *Row.PendingOperation.OwnedMessage) PendingCancel.CancelError!void {
+    while (message.retained_capabilities.len != 0) {
+        try self.releaseCapabilityNested(message.retained_capabilities[0], 1);
+        message.retained_capabilities = message.retained_capabilities[1..];
     }
 }
 
@@ -226,23 +222,17 @@ pub fn moveQueuedReserved(self: *Host, id: capability.PromiseId, from: *Row, to:
     from.transferQueue(self, to);
 }
 
-fn operationForVow(row: *Row, vow_id: u64) usize {
-    for (row.operations().unpopped(), 0..) |*pending, index| {
-        if (pending.resultVow() == vow_id) return index;
-    }
-    unreachable;
-}
-
 fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelError!void {
     const id: capability.PromiseId = @fromBackingInt(@intCast(owner));
     var row = self.capability_promises.getPtr(id) orelse unreachable;
-    var index = operationForVow(row, vow_id);
+    var index = row.operationForVow(vow_id);
     const pending = &row.operations().unpoppedMut()[index];
     std.debug.assert(pending.stage != .dispatched);
-    try releaseRetainedCapabilities(self, pending);
-
-    row = self.capability_promises.getPtr(id) orelse unreachable;
-    index = operationForVow(row, vow_id);
+    if (pending.retainedMessage()) |message| {
+        try releaseRetainedCapabilities(self, message);
+        row = self.capability_promises.getPtr(id) orelse unreachable;
+        index = row.operationForVow(vow_id);
+    }
     var owned = row.removeOperation(self, id, index);
     std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
     owned.deinit();
@@ -251,7 +241,7 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
 fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
     const id: capability.PromiseId = @fromBackingInt(@intCast(owner));
     const row = self.capability_promises.getPtr(id) orelse return;
-    const index = operationForVow(row, vow_id);
+    const index = row.operationForVow(vow_id);
     var owned = row.removeOperation(self, id, index);
     std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
     releaseRetainedCapabilitiesTerminal(self, &owned, owned.source.peer());
@@ -286,14 +276,11 @@ pub fn retireOperationTerminal(self: *Host, pending: *Row.PendingOperation, reas
     pending.deinit();
 }
 
-pub fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOperation, closing_peer: ?engine.PeerHandle) void {
-    switch (pending.action) {
-        .send, .tell => |*message| while (message.release_head < message.retained_capabilities.len) {
-            const retained = message.retained_capabilities[message.release_head];
-            self.releaseCapabilityTerminalNested(retained, closing_peer);
-            message.release_head += 1;
-        },
-        .listen => {},
+fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOperation, closing_peer: ?engine.PeerHandle) void {
+    const message = pending.retainedMessage() orelse return;
+    while (message.retained_capabilities.len != 0) {
+        self.releaseCapabilityTerminalNested(message.retained_capabilities[0], closing_peer);
+        message.retained_capabilities = message.retained_capabilities[1..];
     }
 }
 
@@ -301,7 +288,8 @@ pub fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOpe
 /// only a refusal that clears with time keeps the operation at the queue head.
 /// Any other refusal retires the rest terminally.
 pub fn releaseRetainedForSettle(self: *Host, pending: *Row.PendingOperation) host_pump.RetryError!void {
-    releaseRetainedCapabilities(self, pending) catch |err| {
+    const message = pending.retainedMessage() orelse return;
+    releaseRetainedCapabilities(self, message) catch |err| {
         if (host_pump.retriesLater(err)) return @errorCast(err);
         // tolerant: the refusal's name is lost. The terminal path tries each
         // release again and, for one that still refuses, closes a live home,

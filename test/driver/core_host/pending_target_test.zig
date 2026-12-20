@@ -103,7 +103,12 @@ fn expectHandoff(destination_busy: bool) !void {
     const moved = try f.host.callCapability(a, f.pair.a, first, "moved call", &.{}, 512);
     defer moved.deinit();
     try f.host.tellValues(f.pair.a, first, "moved tell", &.{}, arena);
-    const released = try f.host.sendValues(f.pair.a, first, "released after the move", &.{}, arena);
+    const retains = f.host.capabilities.retainCount(f.target).?;
+    const released = try f.host.sendValues(f.pair.a, first, "released after the move", &.{
+        .{ .capability = f.target },
+        .{ .capability = f.target },
+    }, arena);
+    try std.testing.expectEqual(retains + 2, f.host.capabilities.retainCount(f.target).?);
 
     try f.host.vowRelease(cancelled);
     const source = f.host.capabilities.resolve(first).?.deferred;
@@ -122,10 +127,11 @@ fn expectHandoff(destination_busy: bool) !void {
     }
     try f.expectLog(&.{});
     try std.testing.expect(moved.result() == .pending);
-    // The moved vow still withdraws its own operation, now from the second.
-    try f.host.vowRelease(released);
-    // A send to the first promise now waits behind what moved.
+    // A new send takes the tail. Cancel the moved vow from the middle,
+    // returning both retains without disturbing either neighbor.
     _ = try f.host.sendValues(f.pair.a, first, "sent after the move", &.{}, arena);
+    try f.host.vowRelease(released);
+    try std.testing.expectEqual(retains, f.host.capabilities.retainCount(f.target).?);
 
     try f.settle(second_resolver, f.target);
     try std.testing.expect(queues.first(caller) == null);
