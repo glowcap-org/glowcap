@@ -19,7 +19,7 @@
 ;; `main` runs benches and writes the file.
 (require racket/string racket/list racket/format racket/system racket/port racket/file "site_chart.rkt" "site_sessions.rkt" "site_machine.rkt")
 
-(provide parse-codec parse-frameview parse-peer parse-goblins-md parse-snapshot parse-goblins-snapshot parse-iroh
+(provide report-path parse-codec parse-frameview parse-peer parse-goblins-md parse-snapshot parse-goblins-snapshot parse-iroh
          parse-langs-md parse-loam parse-live sessions-region
          svg-bars legend html-table thousands splice PERF COMPARED
          codec-region peer-region frameview-region goblins-region snapshot-region iroh-region langs-region loam-region
@@ -184,11 +184,25 @@
 ;; cold) rows, in roster order. The header separator row never matches because
 ;; the client column must begin with a letter, not a dash.
 (define (parse-langs-md md)
-  (for/list ([m (regexp-match* #px"\\| ([a-z][\\w-]*) \\| (\\S+) \\| ([0-9.]+) \\| [0-9.]+ \\| [0-9.]+ \\| [0-9.]+ \\| (\\d+) \\| ([0-9.-]+) \\| ([0-9.-]+) \\| ([0-9.]+) \\|"
-                               md #:match-select values)])
-    (list (list-ref m 1) (list-ref m 2)
-          (n (list-ref m 3)) (n (list-ref m 4))
-          (list-ref m 5) (list-ref m 6) (n (list-ref m 7)))))
+  (define rows
+    (for/list ([line (in-lines (open-input-string md))]
+               #:when (regexp-match? #px"^\\| [a-z][\\w-]* \\|" line)
+               #:unless (string-prefix? line "| client |"))
+      (define cells (map string-trim (string-split line "|" #:trim? #t)))
+      (unless (and (>= (length cells) 10)
+                   (regexp-match? #px"^[a-zA-Z0-9./_+-]+$" (cadr cells))
+                   (regexp-match? #px"^\\d+$" (list-ref cells 6))
+                   (for/and ([index (in-range 2 10)])
+                     (define value (list-ref cells index))
+                     (if (= index 8)
+                         (regexp-match? #px"^(?:-|-?\\d+(?:\\.\\d+)?)$" value)
+                         (regexp-match? #px"^\\d+(?:\\.\\d+)?$" value))))
+        (error 'site-report "invalid language measurement: ~a" line))
+      (list (car cells) (cadr cells) (n (list-ref cells 2)) (n (list-ref cells 6))
+            (list-ref cells 7) (list-ref cells 8) (n (list-ref cells 9)))))
+  (when (or (null? rows) (check-duplicates (map car rows)))
+    (error 'site-report "missing or duplicate language measurements"))
+  rows)
 
 ;; ── Rendering (pure) ─────────────────────────────────────────────────────────
 ;; Numbers and bar charts come from site_chart.rkt.
@@ -249,7 +263,7 @@
      (glance-card "cost-through-each-language-binding" (format "~a ms" (r1 (list-ref zig 6)))
                   "from starting the Zig client to its first finished task")
      (glance-card "persistent-actors-in-loam" (format "~a µs" (r1 (/ (car (list-ref big 2)) 1000.0)))
-                  (format "to call an actor asleep in LMDB, among ~a" (commas (car big)))))
+                  (format "median time to load and call one of ~a actors in LMDB" (commas (car big)))))
     "\n")
    "\n</div>"))
 
@@ -279,7 +293,7 @@
                         (list (list "bytes / connection" TEAL (map cadr rows)))
                         commas))
   (panel
-   (figure "Protocol-core bytes per connection, inline state plus heap, lower is better." svg)
+   (figure "Bytes of protocol state per connection, including heap memory." svg)
    (html-table '("connection state" "bytes / connection" "at 500k connections")
                (for/list ([row (in-list rows)])
                  (list (car row) (commas (cadr row)) (format "~a GiB" (~r (caddr row) #:precision 2)))))))
@@ -306,7 +320,7 @@
   (define loop-fig
     (and loop-rps
          (figure
-          (format "iroh round trips a second, one stream against ~a connections on one thread, higher is better." loop-conns)
+          (format "iroh round trips per second across one or ~a connections." loop-conns)
           (svg-bars (list "one stream" (format "~a connections" loop-conns))
                     (list (list "iroh" AMBER (list (g "iroh" 'rps) loop-rps)))
                     commas))))
@@ -325,7 +339,7 @@
     (figure "Throughput (round trips a second, higher is better)." tput))
    (if loop-fig
        (panel loop-fig
-              (format "<p class=\"bench-note\">Both bars are iroh. One stream keeps one call in flight. Beside it, ~a connections share one thread, the way a server carries many peers at once.</p>" loop-conns))
+              (format "<p class=\"bench-note\">On one stream the client waits for each reply before sending the next call. With ~a connections on one thread, it can make progress on one while another waits.</p>" loop-conns))
        "")
    table))
 
@@ -353,16 +367,16 @@
   (string-append
    (legend* impls)
    (charts
-    (figure "greet: one small call round trip over loopback TCP, p50 µs, lower is better." (bars "greet"))
-    (figure "report: one application batch (a name, eight tags, sixty-four readings) answered with its count and sum, p50 µs, lower is better." (bars "report")))
+    (figure "Median round trip for greet (µs)." (bars "greet"))
+    (figure "Median round trip for report (µs)." (bars "report")))
    (html-table '("" "greet, one core" "greet, one core each" "report, one core" "report, one core each")
                (for/list ([i (in-list impls)])
                  (list (car i) (cell one-core i "greet") (cell two-core i "greet") (cell one-core i "report") (cell two-core i "report"))))))
 
 (define (frameview-region fv)
   (html-table '("metric" "value")
-              (list (list "Allocations per delivered turn" (format "~a (build check requires <code>== 1</code>)" (hash-ref fv 'per_turn)))
-                    (list "Frame-view projections exercised" (commas (hash-ref fv 'iters)))
+              (list (list "Allocations per delivered message" (hash-ref fv 'per_turn))
+                    (list "Frames read through FrameView" (commas (hash-ref fv 'iters)))
                     (list "Argument / Message struct bytes" (format "~a / ~a" (hash-ref fv 'arg) (hash-ref fv 'msg)))
                     (list "Reference / Resolution struct bytes" (format "~a / ~a" (hash-ref fv 'ref) (hash-ref fv 'res))))))
 
@@ -385,8 +399,8 @@
    (legend (list "Goblins" TEAL) (list "glowcap binding" AMBER) (list "glowcap binding + time-travel" GREEN))
    (charts (figure "Latency (p50 ms, lower is better)." lat)
            (figure "Throughput (req/s, higher is better)." tput))
-   (html-table '("suite" "Goblins p50 (ms)" "glowcap p50 (ms)" "glowcap +tt p50 (ms)"
-                 "Goblins req/s" "glowcap req/s" "glowcap +tt req/s")
+   (html-table '("suite" "Goblins p50 (ms)" "glowcap p50 (ms)" "glowcap with snapshots p50 (ms)"
+                 "Goblins req/s" "glowcap req/s" "glowcap with snapshots req/s")
                (for/list ([s suites])
                  (list s (~r (val s 'goblins car) #:precision 2) (~r (val s 'glowcap car) #:precision 2)
                        (~r (val s 'glowcap-tt car) #:precision 2)
@@ -396,12 +410,13 @@
 ;; snapshot / restore comparison. p = glowcap hash, g = goblins hash. Rows align
 ;; by index across both. Snapshot and restore are shown in microseconds by actor
 ;; count. Measured in each runtime (glowcap in Zig, Goblins in Racket), so absolute times are
-;; not directly comparable. Both runtimes snapshot in O(objects) and stay flat
-;; as object size grows.
+;; not directly comparable.
 (define (snapshot-region p g)
   (define (us ns) (/ ns 1000.0))
   (define p-obj (hash-ref p 'by_objects))
   (define g-obj (hash-ref g 'by_objects))
+  (unless (and (pair? p-obj) (equal? (map car p-obj) (map car g-obj)))
+    (error 'site-report "snapshot actor counts differ or are missing"))
   (define p-bytes (hash-ref p 'by_bytes))
   (define snap-svg
     (svg-bars (for/list ([row (in-list p-obj)]) (number->string (car row)))
@@ -422,7 +437,7 @@
    (html-table '("actors" "glowcap snapshot µs" "Goblins snapshot µs" "glowcap restore µs" "Goblins restore µs")
                (for/list ([pr (in-list p-obj)] [gr (in-list g-obj)])
                  (list (car pr) (r1 (us (cadr pr))) (r1 (us (cadr gr))) (r1 (us (caddr pr))) (r1 (us (caddr gr))))))
-   (format "\n<p class=\"bench-note\">Both runtimes share each actor's state instead of copying it, so snapshot cost follows the number of actors, not their size. A glowcap snapshot takes ~a µs with ~a-byte actors and ~a µs with ~a-byte actors. The runtimes differ, so compare their trends, not their absolute times. On restore, glowcap frees rewound copies immediately, and Goblins leaves that cleanup to its garbage collector.</p>"
+   (format "\n<p class=\"bench-note\">With the actor count fixed, glowcap took ~a µs to save a snapshot with ~a bytes per actor and ~a µs with ~a bytes per actor. Both runtimes share the saved state. During restore, glowcap frees discarded copies immediately. Goblins leaves that work to its garbage collector.</p>"
            (r1 (us (cadr small))) (car small)
            (r1 (us (cadr big))) (car big))))
 
@@ -458,7 +473,7 @@
                        (format "~a / ~a" (r1 (us (car cold))) (r1 (us (cadr cold))))
                        (format "~a / ~a" (r1 (/ (car edit) 1e6)) (r1 (/ (cadr edit) 1e6)))
                        (r1 (/ (cadr restart) 1e6)) (car restart))))
-   (format "\n<p class=\"bench-note\">Each conversation is one callable actor and four 4,096-byte messages in LMDB with synchronous commits. An asleep call loads the actor's record first. An edit is one call and one durable commit. A restart opens the database in a new Host and answers one call, reading only the record it calls. At ~a conversations the Zig heap holds ~a KiB per conversation, against ~a KiB of records on disk. The heap excludes LMDB's mapped pages, which the operating system caches separately.</p>"
+   (format "\n<p class=\"bench-note\">At ~a conversations the Zig heap holds ~a KiB per conversation, against ~a KiB of records on disk. The heap figure excludes database pages cached by the operating system.</p>"
            (commas (car big)) (r1 (/ (cadr (list-ref big 5)) 1024.0 (car big))) (r1 (/ (car (list-ref big 5)) 1024.0 (car big))))))
 
 ;; Per-language consumer cost: one bar per client for latency p50, throughput,
@@ -466,53 +481,55 @@
 ;; substrate bench's teal; the language rows take amber so a reader does not read
 ;; the reference as just another language.
 (define (langs-region rows)
-  (if (null? rows)
-      "<p class=\"bench-note\">No client rows in this run.</p>"
-      (langs-region* rows)))
-
-(define (langs-region* rows)
   (define clients (map car rows))
   (define bar-colors (map (lambda (c) (if (string=? c "goblins-ref") TEAL AMBER)) clients))
   (define (series sel) (list (list "value" AMBER (map sel rows))))
-  (define p50-svg (svg-bars clients (series (lambda (r) (or (list-ref r 2) 0))) (lambda (v) (~r v #:precision 2)) #:bar-colors bar-colors))
-  (define rps-svg (svg-bars clients (series (lambda (r) (or (list-ref r 3) 0))) commas #:bar-colors bar-colors))
-  (define cold-svg (svg-bars clients (series (lambda (r) (or (list-ref r 6) 0))) (lambda (v) (~r v #:precision 1)) #:bar-colors bar-colors))
+  (define p50-svg (svg-bars clients (series (lambda (r) (list-ref r 2))) (lambda (v) (~r v #:precision 2)) #:bar-colors bar-colors))
+  (define rps-svg (svg-bars clients (series (lambda (r) (list-ref r 3))) commas #:bar-colors bar-colors))
+  (define cold-svg (svg-bars clients (series (lambda (r) (list-ref r 6))) (lambda (v) (~r v #:precision 1)) #:bar-colors bar-colors))
   (string-append
    (legend (list "language client" AMBER) (list "Goblins reference (CapTP peer)" TEAL))
-   (charts (figure "Latency (p50 ms/unit, lower is better)." p50-svg)
-           (figure "Throughput (task-board units/s, higher is better)." rps-svg))
-   (panel (figure "Cold start (ms from spawn through one completed task-board unit, lower is better)." cold-svg)
-          "<p class=\"bench-note\">Each row is a whole consumer stack (runtime, binding, the app rewritten in that language, and its garbage collector) over one Zig host. Read it as consumer cost. The Goblins row is the reference CapTP implementation dialing in.</p>")
-   (html-table '("client" "runtime" "p50 (ms/unit)" "units/s" "setup (ms/conn)" "mem (kB/conn)" "cold (ms)")
+   (charts (figure "Median time per task (ms)." p50-svg)
+           (figure "Tasks completed per second." rps-svg))
+   (panel (figure "Cold start through the first completed task (ms)." cold-svg)
+          "<p class=\"bench-note\">Cold start includes launching the process, loading the runtime and completing the first task. All clients call the same Zig server. The Goblins client uses its own implementation of CapTP.</p>")
+   (html-table '("client" "runtime" "median ms/task" "tasks/s" "setup (ms/conn)" "mem (kB/conn)" "cold (ms)")
                (for/list ([r (in-list rows)])
                  (list (car r) (list-ref r 1)
-                       (~r (or (list-ref r 2) 0) #:precision 2) (commas (or (list-ref r 3) 0))
-                       (list-ref r 4) (list-ref r 5) (~r (or (list-ref r 6) 0) #:precision 1))))))
+                       (~r (list-ref r 2) #:precision 2) (commas (list-ref r 3))
+                       (list-ref r 4) (list-ref r 5) (~r (list-ref r 6) #:precision 1))))))
 
 ;; ── Run + splice (effectful) ─────────────────────────────────────────────────
-(define (sh1 cmd) (string-trim (with-output-to-string (lambda () (system cmd)))))
+(define (sh1 cmd)
+  (string-trim
+   (with-output-to-string
+     (lambda () (unless (system cmd) (error 'site-report "could not read metadata: ~a" cmd))))))
 
-(define (latest-goblins-md)
-  (define files (filter (lambda (f) (regexp-match? #px"^goblins-compare-\\d+\\.md$" (path->string f)))
-                        (directory-list REPORTS)))
-  (when (null? files) (error 'site-report "no goblins-compare-*.md under ~a" REPORTS))
-  (file->string (build-path REPORTS (last (sort files string<? #:key path->string)))))
-
-(define (latest-langs-md)
-  (define files (filter (lambda (f) (regexp-match? #px"^langs-compare-\\d+\\.md$" (path->string f)))
-                        (directory-list REPORTS)))
-  (when (null? files) (error 'site-report "no langs-compare-*.md under ~a" REPORTS))
-  (file->string (build-path REPORTS (last (sort files string<? #:key path->string)))))
+;; Use only the artifact announced by this invocation. A newer-looking
+;; filename may belong to an earlier run on a clock that has since changed.
+(define (report-path kind output)
+  (define suffix
+    (case kind
+      [(goblins) #px"/goblins-compare-(\\d+)\\.md\\s*$"]
+      [(langs) #px"/langs-compare-(\\d+)\\.\\{txt,md,\\*\\.svg\\}\\s*$"]))
+  (define stamps
+    (for/list ([line (in-lines (open-input-string output))]
+               #:do [(define match (regexp-match suffix line))]
+               #:when match)
+      (cadr match)))
+  (unless (= (length stamps) 1)
+    (error 'site-report "expected one ~a report from this run, got ~a" kind (length stamps)))
+  (build-path REPORTS (format "~a-compare-~a.md" kind (car stamps))))
 
 ;; The commit the benches measured, marked dirty only when a file other than
 ;; the pages this report writes differs from it, so a second run in a clean
 ;; checkout does not count the first run's figures as changed source.
 (define (source-stamp)
-  (define commit (sh1 "git describe --always --abbrev=9"))
+  (define commit (sh1 "git rev-parse HEAD"))
   (define changed (sh1 (format "git status --porcelain --untracked-files=no -- . ':!~a' ':!~a'" PERF COMPARED)))
-  (if (string=? changed "") commit (string-append commit "-dirty")))
+  (cons commit (if (string=? changed "") "" "-dirty")))
 
-(define (stamp-region)
+(define (stamp-region source)
   (define mem-kb (n (cadr (regexp-match #px"MemTotal:\\s+(\\d+)" (file->string "/proc/meminfo")))))
   (define gib (~r (/ mem-kb 1048576.0) #:precision 0))
   (define goblins-v
@@ -521,8 +538,9 @@
   (define racket-v
     (let ([m (regexp-match #px"v([0-9.]+) \\[(\\w+)\\]" (sh1 "racket --version"))])
       (if m (format "Racket v~a ~a" (list-ref m 1) (string-upcase (list-ref m 2))) "Racket")))
-  (format "<p class=\"bench-stamp\">Benchmark snapshot of source <code>~a</code> on ~a: ~a, ~a logical CPUs, ~a GiB RAM, ~a, Spritely Goblins v~a, and the <code>glowcap</code> archives built by Zig ~a in ReleaseFast. <code>zig build bench-site-report</code> repeats it.</p>"
-          (source-stamp) (sh1 "date +%Y-%m-%d") (sh1 "uname -sm") (sh1 "nproc") gib
+  (format "<p class=\"bench-stamp\">Measured <a href=\"https://github.com/glowcap-org/glowcap/commit/~a\"><code>~a</code></a> on ~a. ~a, ~a logical CPUs, ~a GiB RAM, ~a, Spritely Goblins v~a and Zig ~a (ReleaseFast).</p>"
+          (car source) (string-append (substring (car source) 0 9) (cdr source))
+          (sh1 "date +%Y-%m-%d") (sh1 "uname -sm") (sh1 "nproc") gib
           racket-v goblins-v (sh1 "zig version")))
 
 ;; Replace the body of the `=html` block tagged with the bench marker in
@@ -551,13 +569,14 @@
     (error 'site-report "the capnp-rpc library is missing; rebuild the devcontainer (.devcontainer/bin/up.sh --rebuild)"))
   (unless (system "unshare -Urn sh -eu -c 'ulimit -n 524288; ip link set lo up'")
     (error 'site-report "live-session reporting needs an isolated network namespace and descriptor limit 524288"))
+  (define source (source-stamp))
   (printf "running benches in ReleaseFast (this takes a few minutes)...\n") (flush-output)
   ;; Goblins first: fail fast on the CapTP step before burning ReleaseFast
   ;; minutes on the Zig benches.
   ;; Child builds do not inherit the report step's optimize mode. Name it on
   ;; every Zig command, including those that install the binding's archives.
-  (run "zig build bench-goblins -Doptimize=fast 2>&1")
-  (define goblins (parse-goblins-md (latest-goblins-md)))
+  (define goblins-run (run "zig build bench-goblins -Doptimize=fast 2>&1"))
+  (define goblins (parse-goblins-md (file->string (report-path 'goblins goblins-run))))
   (define codec (parse-codec (run "zig build bench-codec -Doptimize=fast 2>&1")))
   (define fv (parse-frameview (run "zig build bench-frame-view -Doptimize=fast 2>&1")))
   (define peer (parse-peer (run "zig build bench-peer-scaling -Doptimize=fast 2>&1")))
@@ -590,15 +609,17 @@
                    (tcp-pinned "report" pin)
                    (tcp-pinned "greet --codec=capnp" pin)
                    (tcp-pinned "report --codec=capnp" pin)))))
-  (run (format "zig build bench-langs -Doptimize=fast -- --pin=~a 2>&1" each-core))
-  (define langs (parse-langs-md (latest-langs-md)))
+  (define langs-run (run (format "zig build bench-langs -Doptimize=fast -- --pin=~a 2>&1" each-core)))
+  (define langs (parse-langs-md (file->string (report-path 'langs langs-run))))
   (printf "rendering + splicing into ~a and ~a...\n" PERF COMPARED) (flush-output)
-  (define stamp (stamp-region))
+  (unless (equal? source (source-stamp))
+    (error 'site-report "source changed while benchmarks ran"))
+  (define stamp (stamp-region source))
   (splice-file PERF (list (cons "stamp" stamp)
                           (cons "glance" (glance-region codec fv peer iroh langs loam))
                           (cons "codec" (codec-region codec))
                           (cons "peer-scaling" (peer-region peer))
-                          (cons "sessions" (sessions-region live opens html-table stamp))
+                          (cons "sessions" (sessions-region live opens html-table))
                           (cons "frame-view" (frameview-region fv))
                           (cons "langs" (langs-region langs))
                           (cons "iroh" (iroh-region iroh))

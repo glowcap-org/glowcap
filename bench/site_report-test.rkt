@@ -133,7 +133,7 @@
       (define region (goblins-region g))
       (check-true (regexp-match? #px"bench-legend" region))
       (check-true (regexp-match? #px"glowcap binding \\+ time-travel" region))
-      (check-true (regexp-match? #px"glowcap \\+tt p50" region)))
+      (check-true (regexp-match? #px"glowcap with snapshots p50" region)))
     (test-case "snapshot"
       (define p (parse-snapshot snap-out))
       (define g (parse-goblins-snapshot gsnap-out))
@@ -211,10 +211,10 @@
       (check-equal? (length (parse-live output)) 5)
       (define opens (hash "tcp:session-open" (hash 'p50 1000 'p99 3000 'mean 2000)
                           "noise-tcp:session-open" (hash 'p50 2000 'p99 4000 'mean 3000)))
-      (define rendered (sessions-region (parse-live output) opens html-table "stamp"))
+      (define rendered (sessions-region (parse-live output) opens html-table))
       (check-true (regexp-match? #px"500,000" rendered))
       (check-true (regexp-match? #px"noise-tcp" rendered))
-      (check-exn exn:fail? (lambda () (sessions-region (parse-live output) (hash) html-table "stamp")))
+      (check-exn exn:fail? (lambda () (sessions-region (parse-live output) (hash) html-table)))
       (check-exn exn:fail? (lambda () (parse-live "")))
       (check-exn exn:fail? (lambda () (parse-live (regexp-replace "live=500000" output "live=499999")))))
     (test-case "a bench waits for a quiet machine, and only so long"
@@ -255,6 +255,19 @@
       ;; Fewer than two fast cores in any cache leaves the benches unconfined.
       (check-equal? (fast-cores-sharing-a-cache '((0 3 "a") (1 3 "b") (2 1 "a"))) '())
       (check-equal? (fast-cores-sharing-a-cache '()) '()))
+    (test-case "report paths come from the current command"
+      (define output "reports written:\n  /work/zig-out/bench-reports/goblins-compare-123.md\n")
+      (check-equal? (report-path 'goblins output) (build-path "zig-out/bench-reports" "goblins-compare-123.md"))
+      (check-equal? (report-path 'langs "artifacts: zig-out/bench-reports/langs-compare-54.{txt,md,*.svg}")
+                    (build-path "zig-out/bench-reports" "langs-compare-54.md"))
+      (check-exn exn:fail? (lambda () (report-path 'langs output)))
+      (check-exn exn:fail? (lambda () (report-path 'goblins (string-append output output)))))
+    (test-case "missing or malformed rows cannot become zero bars"
+      (for ([md (list "" (string-append langs-md langs-md) (regexp-replace "0.76" langs-md "..") (regexp-replace "0.76" langs-md "-1"))])
+        (check-exn exn:fail? (lambda () (parse-langs-md md)))))
+    (test-case "snapshot comparisons require matching populations"
+      (check-exn exn:fail? (lambda () (snapshot-region (parse-snapshot snap-out)
+                                                        (parse-goblins-snapshot (regexp-replace "k=64" gsnap-out "k=32"))))))
     (test-case "langs"
       (define rows (parse-langs-md langs-md))
       ;; Three data rows; the header separator (`| --- | ...`) must not parse.
@@ -266,6 +279,6 @@
       (check-true (regexp-match? #px"<svg" region))
       (check-true (regexp-match? #px"Cold start" region))
       (check-true (regexp-match? #px"goblins-ref" region))
-      (check-true (regexp-match? #px"consumer cost" region)))))
+      (check-true (regexp-match? #px"Cold start includes" region)))))
 
 (exit (if (zero? (run-tests suite)) 0 1))
