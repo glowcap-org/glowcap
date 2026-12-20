@@ -13,6 +13,8 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- A deployment operator can [post as a bot](apps/rooms/web/deploy/members.md#post-as-a-bot) with a separate link and revoke that link while the agent stays online.
+
 - Rooms operators can [review a deployment plan](apps/rooms/web/deploy/configure.md) and restore a room or bot from its saved settings.
 - In a Rooms DM, you can [prepare a bot session](docs/rooms/bot.md) and choose the model and reasoning effort before the first message when the agent offers those settings.
 - Zig, C, Rust, TypeScript, Python and Racket can [track the freshness of a view](docs/loam/access-observation.md#following-a-snapshot). Rebuild the Host archive with the bindings.
