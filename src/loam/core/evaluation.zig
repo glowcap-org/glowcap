@@ -26,7 +26,7 @@ pub const Evaluation = struct {
     /// The change's strong edges its committed revision did not hold, by
     /// edge index. Decided while the previous revision is in hand, so a
     /// suspended target read resumes without fetching it again.
-    introduced: std.bit_set.Static(records.Limits.max_edges_bound) = .empty,
+    introduced: EdgeSet = .empty,
     collection_resume: collection.Resume = .{},
 
     pub fn init(batch: *const tx.Batch) Evaluation {
@@ -202,38 +202,73 @@ fn verifyEdge(self: *Evaluation, kv: anytype, target: records.ObjectId, introduc
     if (!view.id.eql(target) or view.revision > self.next.revision) return error.Corrupt;
 }
 
-/// The strong edges of `new` that `old` does not hold, by index in `new`.
-fn introducedEdges(old: records.View, new: records.View) std.bit_set.Static(records.Limits.max_edges_bound) {
-    var introduced: std.bit_set.Static(records.Limits.max_edges_bound) = .empty;
-    var cursor: usize = 0;
+const EdgeSet = std.bit_set.Static(records.Limits.max_edges_bound);
+
+/// Walk the previous targets in order. One wrap covers an insertion or
+/// rotation. On a second wrap, index the old record while it is borrowed.
+fn introducedEdges(old: records.View, new: records.View) EdgeSet {
+    if (std.mem.eql(u8, old.edge_bytes, new.edge_bytes)) return .empty;
+    var introduced: EdgeSet = .empty;
+    var prior = old.edges();
+    var wrapped = false;
     var edges = new.edges();
     var index: usize = 0;
-    while (edges.next()) |edge| : (index += 1) {
-        if (edge.strength == .strong and !keeps(old, edge.target, &cursor)) introduced.set(index);
+    next: while (edges.next()) |edge| : (index += 1) {
+        if (edge.strength != .strong) continue;
+        const start = prior.cursor;
+        while (prior.next()) |candidate| {
+            if (candidate.strength == .strong and candidate.target.eql(edge.target)) continue :next;
+        }
+        if (wrapped) return indexedIntroductions(old, new);
+        wrapped = true;
+        prior = old.edges();
+        while (prior.cursor < start) {
+            const candidate = prior.next().?;
+            if (candidate.strength == .strong and candidate.target.eql(edge.target)) continue :next;
+        }
+        introduced.set(index);
     }
     return introduced;
 }
 
-/// Whether `old` holds a strong edge to `target`. An edit keeps the edges'
-/// relative order, so the search resumes after the last match and wraps
-/// once.
-fn keeps(old: records.View, target: records.ObjectId, cursor: *usize) bool {
-    const start = cursor.*;
-    var edges = old.edges();
-    edges.cursor = start;
-    while (edges.next()) |edge| if (edge.strength == .strong and edge.target.eql(target)) {
-        cursor.* = edges.cursor;
-        return true;
-    };
-    edges = old.edges();
-    while (edges.cursor < start) {
-        const edge = edges.next() orelse break;
-        if (edge.strength == .strong and edge.target.eql(target)) {
-            cursor.* = edges.cursor;
-            return true;
+/// Positions cost two KiB at the record limit. The index lives only on the
+/// slow path, never in the cursor that survives a suspended backend read.
+noinline fn indexedIntroductions(old: records.View, new: records.View) EdgeSet {
+    const Lookup = struct {
+        view: *const records.View,
+        id: records.ObjectId,
+
+        fn target(view: *const records.View, index: u16) records.ObjectId {
+            return (view.edgeAt(index) catch unreachable).target;
         }
+        fn less(view: *const records.View, a: u16, b: u16) bool {
+            return target(view, a).order(target(view, b)) == .lt;
+        }
+        fn compare(self: @This(), index: u16) std.math.Order {
+            return self.id.order(target(self.view, index));
+        }
+    };
+    var positions: [records.Limits.max_edges_bound]u16 = undefined;
+    var count: usize = 0;
+    var prior = old.edges();
+    var i: usize = 0;
+    while (prior.next()) |edge| : (i += 1) {
+        if (edge.strength != .strong) continue;
+        positions[count] = @intCast(i);
+        count += 1;
     }
-    return false;
+    const strong = positions[0..count];
+    std.mem.sortUnstable(u16, strong, &old, Lookup.less);
+
+    var introduced: EdgeSet = .empty;
+    var edges = new.edges();
+    i = 0;
+    while (edges.next()) |edge| : (i += 1) {
+        if (edge.strength != .strong) continue;
+        const query: Lookup = .{ .view = &old, .id = edge.target };
+        if (std.sort.binarySearch(u16, strong, query, Lookup.compare) == null) introduced.set(i);
+    }
+    return introduced;
 }
 
 /// Helpers for names and collection use this same seam. A partially emitted
