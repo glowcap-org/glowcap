@@ -203,14 +203,15 @@ pub fn absorbFrom(spill: *Spill, allocator: std.mem.Allocator, r: *std.Io.Reader
 
 /// Get more inbound bytes for the one parser, spilling instead of refusing when
 /// the read buffer is the only limit: with the spill inactive and the buffer not
-/// full this is one `fillStep`. A full buffer (or an already-active spill)
-/// moves the buffered bytes into the spill so the in-flight frame's prefix stays
-/// contiguous while the buffer keeps reading. A clean EOF while a frame is
+/// full this is one `fillStep`. Spill a full buffer of an incomplete frame,
+/// then take only the bytes that finish it. Leave the next envelope in
+/// the reader for a direct borrow. A clean EOF while a frame is
 /// accumulating in the spill is a mid-frame truncation, not a graceful close.
 pub fn fillThroughSpill(
     r: *std.Io.Reader,
     spill: *Spill,
     allocator: std.mem.Allocator,
+    max_frame_bytes: usize,
 ) (FillError || std.mem.Allocator.Error)!Fill {
     if (spill.isActive()) {
         if (r.bufferedLen() == 0) {
@@ -219,7 +220,8 @@ pub fn fillThroughSpill(
                 .closed => return error.TruncatedFrame,
             }
         }
-        try absorbFrom(spill, allocator, r);
+        const used = try foundation.stream_framing.absorbFirstFrame(spill, allocator, r.buffered(), max_frame_bytes);
+        r.toss(used);
         return .filled;
     }
     if (bufferFull(r)) {
@@ -277,7 +279,7 @@ pub fn readFrameFrom(
             }
         }
 
-        switch (try fillThroughSpill(r, spill, allocator)) {
+        switch (try fillThroughSpill(r, spill, allocator, max_frame_bytes)) {
             .filled => {},
             .closed => return error.Closed,
         }

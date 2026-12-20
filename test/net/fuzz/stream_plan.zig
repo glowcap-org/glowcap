@@ -239,24 +239,6 @@ fn splitStream(bytes: []const u8, calls: []std.testing.Reader.Call, piece: usize
     return count;
 }
 
-/// The spill's boundedness and retention, checked where a caller can see them:
-/// between frames.
-fn expectSpillBounded(spill: *const net.Spill, plan: StreamPlan) !void {
-    // A spill that is not accumulating has freed its storage, not merely
-    // emptied it. That is the whole reason this is a spill rather than a buffer
-    // per connection.
-    if (!spill.isActive()) try std.testing.expectEqual(@as(usize, 0), spill.buf.len);
-    try std.testing.expect(spill.len <= spill.buf.len);
-    // What waits here is one in-flight frame, and the codec refuses a prefix
-    // that reaches the cap, so the most that can be waiting is the cap plus the
-    // single read that carried the prefix over it.
-    const bound = plan.frame_cap + 32 + plan.read_len;
-    try std.testing.expect(spill.len <= bound);
-    // Capacity doubles when it grows, so it can overshoot what is waiting by up
-    // to one doubling and no more.
-    try std.testing.expect(spill.buf.len <= 2 * bound);
-}
-
 pub fn driveStream(_: void, smith: *std.testing.Smith) anyerror!void {
     const gpa = std.testing.allocator;
     var raw: [max_stream_input]u8 = undefined;
@@ -285,7 +267,8 @@ pub fn driveStream(_: void, smith: *std.testing.Smith) anyerror!void {
         };
         defer frame.deinit();
         try std.testing.expectEqualSlices(u8, expected, frame.bytes());
-        try expectSpillBounded(&spill, plan);
+        try std.testing.expectEqual(0, spill.len);
+        try std.testing.expectEqual(0, spill.buf.len);
     }
 
     // The read past the last frame. A frame here is a byte the reader invented
@@ -302,7 +285,10 @@ pub fn driveStream(_: void, smith: *std.testing.Smith) anyerror!void {
     } else |err| {
         try std.testing.expectEqual(plan.tail.verdict(), err);
     }
-    try expectSpillBounded(&spill, plan);
+    // Only a truncated or refused frame may still occupy the spill.
+    if (!spill.isActive()) try std.testing.expectEqual(0, spill.buf.len);
+    try std.testing.expect(spill.len <= spill.buf.len);
+    try std.testing.expect(spill.buf.len <= plan.frame_cap + glowcap.foundation.stream_framing.prefix_buffer_bytes);
 }
 
 /// The geometry this target claims for itself, checked rather than asserted in

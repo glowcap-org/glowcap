@@ -125,6 +125,31 @@ pub fn completeFirstFrame(
     chunk: []const u8,
     max_body_bytes: usize,
 ) std.mem.Allocator.Error!Completed {
+    return complete(spill, allocator, chunk, max_body_bytes, .borrow);
+}
+
+/// A blocking reader must keep a contiguous envelope across pump calls.
+/// Return exactly the bytes it can discard after storing this frame.
+pub fn absorbFirstFrame(
+    spill: *Spill,
+    allocator: std.mem.Allocator,
+    chunk: []const u8,
+    max_body_bytes: usize,
+) std.mem.Allocator.Error!usize {
+    return switch (try complete(spill, allocator, chunk, max_body_bytes, .store)) {
+        .waiting => chunk.len,
+        .parse => |used| used,
+        .frame => |frame| frame.used,
+    };
+}
+
+fn complete(
+    spill: *Spill,
+    allocator: std.mem.Allocator,
+    chunk: []const u8,
+    max_body_bytes: usize,
+    comptime body: enum { borrow, store },
+) std.mem.Allocator.Error!Completed {
     const mark = spill.len;
     errdefer spill.truncate(mark);
     var used: usize = 0;
@@ -149,7 +174,7 @@ pub fn completeFirstFrame(
             // just completed has an empty body.
             if (lacking == 0 and used == 0) return .{ .parse = 0 };
             const room = chunk.len - used;
-            if (spill.len == prefix.used and room >= lacking) {
+            if (body == .borrow and spill.len == prefix.used and room >= lacking) {
                 return .{ .frame = .{ .body = chunk[used..][0..lacking], .used = used + lacking } };
             }
             const take = @min(lacking, room);

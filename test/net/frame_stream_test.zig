@@ -218,8 +218,7 @@ fn expectAssemblesThroughSpill(codec_id: model.CodecId) !void {
     try appendStreamFrame(&stream_bytes, allocator, f2.bytes());
 
     // A 16-byte read buffer: both frames outgrow it, so each assembles in the
-    // spill, and the second frame's first bytes ride in as the first frame's
-    // spill leftover (the compaction path).
+    // spill. Read-ahead for the second stays in the reader.
     var read_buf: [16]u8 = undefined;
     var small = std.testing.Reader.init(&read_buf, &.{.{ .buffer = stream_bytes.items }});
     var spill: net.Spill = .{};
@@ -228,6 +227,7 @@ fn expectAssemblesThroughSpill(codec_id: model.CodecId) !void {
     var g1 = try net.readFrameFrom(&small.interface, allocator, codec_id, max_frame, &spill);
     defer g1.deinit();
     try std.testing.expectEqualSlices(u8, f1.bytes(), g1.bytes());
+    try std.testing.expectEqual(0, spill.buf.len);
 
     var g2 = try net.readFrameFrom(&small.interface, allocator, codec_id, max_frame, &spill);
     defer g2.deinit();
@@ -244,6 +244,28 @@ fn expectAssemblesThroughSpill(codec_id: model.CodecId) !void {
     try std.testing.expectEqual(@as(usize, 0), spill.buf.len);
 
     try std.testing.expectError(error.Closed, net.readFrameFrom(&small.interface, allocator, codec_id, max_frame, &spill));
+}
+
+test "readFrameFrom preserves read-ahead and retries a split prefix after allocation refusal" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    const allocator = failing.allocator();
+    var spill: net.Spill = .{};
+    defer spill.deinit(allocator);
+    try spill.absorbBytes(allocator, "3");
+    var reader = std.Io.Reader.fixed(":abc2:de");
+    failing.fail_index = failing.alloc_index;
+    failing.resize_fail_index = failing.resize_index;
+    try std.testing.expectError(error.OutOfMemory, net.readFrameFrom(&reader, allocator, .syrup, max_frame, &spill));
+    try std.testing.expectEqualStrings("3", spill.bytes());
+    try std.testing.expectEqualStrings(":abc2:de", reader.buffered());
+
+    failing.fail_index = std.math.maxInt(usize);
+    failing.resize_fail_index = std.math.maxInt(usize);
+    var first = try net.readFrameFrom(&reader, allocator, .syrup, max_frame, &spill);
+    defer first.deinit();
+    try std.testing.expectEqualStrings("abc", first.bytes());
+    try std.testing.expectEqual(0, spill.buf.len);
+    try std.testing.expectEqualStrings("2:de", reader.buffered());
 }
 
 test "readFrameFrom assembles Syrup frames larger than the read buffer through the spill" {

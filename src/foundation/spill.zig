@@ -14,11 +14,8 @@
 //!
 //! What it costs is named in ADR-0012: the steady state is inactive and
 //! allocation-free, and a frame that straddles a boundary pays one bounded copy
-//! into the spill. The reader pump moves its whole read buffer in when a frame
-//! outgrows it. The byte-fed drains (`drainWholeFrames`, `feedStreamChunk`) park
-//! the front of one frame and complete it with
-//! `stream_framing.completeFirstFrame`, which takes from each chunk only the
-//! bytes that finish it.
+//! into the spill. The blocking and byte-fed readers share one prefix
+//! scanner. Each takes only the bytes that complete the current frame.
 
 const std = @import("std");
 
@@ -27,11 +24,8 @@ const std = @import("std");
 ///
 /// The lifecycle is: `absorbBytes` the front of a frame that could not be
 /// consumed, read the waiting prefix back with `bytes`, and `consume` it once
-/// the frame completes. `isActive` says bytes wait. The reader pump absorbs its
-/// whole read buffer when a frame outgrows it. A byte-fed drain absorbs the
-/// front of one frame, and `stream_framing.completeFirstFrame` takes from each
-/// next chunk only the bytes that finish it, so the frame stays contiguous and
-/// every frame behind it is read in place. A host tail also holds whole frames
+/// the frame completes. `isActive` says bytes wait. A reader leaves
+/// subsequent frames in its input buffer. A host tail also holds whole frames
 /// behind a paused dispatch.
 ///
 /// Boundedness is not this type's to enforce. It grows to hold what it is
