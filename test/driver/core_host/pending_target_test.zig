@@ -344,13 +344,17 @@ test "core host pending target: closing a caller's session fails its call and le
         fixture: *Fixture,
         target: core.Capability,
         cancel: ?*core.Host.Call = null,
+        failure: ?anyerror = null,
 
         fn onBreak(ctx: ?*anyopaque, resolution: glowcap.actors.Resolution) void {
             const self: *@This() = @ptrCast(@alignCast(ctx.?));
             if (resolution != .broken) return;
             // Appending must preserve both sides of the interrupted scan.
             const env = self.fixture;
-            env.host.tellValues(env.pair.a, self.target, "appended", &.{}, env.arena.allocator()) catch return;
+            env.host.tellValues(env.pair.a, self.target, "appended", &.{}, env.arena.allocator()) catch |err| {
+                self.failure = err;
+                return;
+            };
             env.host.promise_queues.check(&env.host);
             self.cancel.?.deinit();
             self.cancel = null;
@@ -379,6 +383,7 @@ test "core host pending target: closing a caller's session fails its call and le
     try f.host.tellValues(far.a, promise, "last withdrawn", &.{}, arena);
     try f.host.releaseSession(far.a);
     try f.host.vat.drive();
+    if (listener.failure) |err| return err;
     try std.testing.expect(listener.cancel == null);
     try std.testing.expect(from_far.result() == .failed);
     try std.testing.expectEqual(0, f.host.capability_promises.getPtr(id).?.operations().list.capacity);
