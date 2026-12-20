@@ -240,8 +240,8 @@ pub const CompareError = model.view.Error || error{CompareBudgetExhausted};
 
 /// The work one inbound message's comparisons may spend, in element visits.
 ///
-/// Set equality is multiset equality, so comparing two sets of width N costs
-/// on the order of N² visits, and struct equality resolves each key by scan.
+/// Set equality is multiset equality, so comparing two sets of width N can cost
+/// on the order of N² visits, and reordered struct keys can require a scan.
 /// Both are quadratic in a partner-chosen width. The elements compared are
 /// only ever those a hash grouping already found equal-hashed, and the set
 /// hash combines children commutatively, so a partner can build two distinct
@@ -300,10 +300,10 @@ fn viewArgumentsEqualDepth(
         .boolean => |x| b == .boolean and x == b.boolean,
         .float64 => |x| b == .float64 and float64Equal(x, b.float64),
         .void => b == .void,
-        .list => |x| b == .list and try viewArgsEqualDepth(x, b.list, depth + 1, ctx),
-        .set => |x| b == .set and try viewSetsEqualDepth(x, b.set, depth + 1, ctx),
+        .list => |x| b == .list and try viewArgsEqualDepth(.list, x, b.list, depth + 1, ctx),
+        .set => |x| b == .set and try viewArgsEqualDepth(.set, x, b.set, depth + 1, ctx),
         .tagged => |x| b == .tagged and std.mem.eql(u8, x.tag, b.tagged.tag) and
-            try viewArgsEqualDepth(x.value, b.tagged.value, depth + 1, ctx),
+            try viewArgsEqualDepth(.list, x.value, b.tagged.value, depth + 1, ctx),
         .@"struct" => |x| b == .@"struct" and try viewStructsEqualDepth(x, b.@"struct", depth + 1, ctx),
         .big_integer => |x| b == .big_integer and x.negative == b.big_integer.negative and
             std.mem.eql(u8, x.digits, b.big_integer.digits),
@@ -332,7 +332,10 @@ fn lazySturdyRefsEqual(a: model.view.LazySturdyRef, b: model.view.LazySturdyRef)
         std.mem.eql(u8, x.swissnum, y.swissnum);
 }
 
+/// Equal positions cancel in a multiset. Any surplus on the left must
+/// occur at a mismatched position, so only those values need counts.
 fn viewArgsEqualDepth(
+    comptime kind: enum { list, set },
     a: model.view.Args,
     b: model.view.Args,
     depth: usize,
@@ -344,41 +347,34 @@ fn viewArgsEqualDepth(
     if (a_len != b_len) return false;
     var a_it = a.iterator();
     var b_it = b.iterator();
-    while (try a_it.next()) |x| {
+    var i: usize = 0;
+    while (try a_it.next()) |x| : (i += 1) {
         const y = (try b_it.next()) orelse return false;
-        if (!try viewArgumentsEqualDepth(x, y, depth, ctx)) return false;
+        if (try viewArgumentsEqualDepth(x, y, depth, ctx)) continue;
+        if (kind == .list or a_len == 1) return false;
+        const right = try countOtherMatches(b, x, i, depth, ctx);
+        if (right == 0 or right != 1 + try countOtherMatches(a, x, i, depth, ctx)) return false;
     }
     return (try b_it.next()) == null;
 }
 
-/// Multiset equality: a set is unordered, so each element's multiplicity must
-/// match on both sides. The scan is quadratic in the set's width, which is why
-/// every element visit charges the caller's budget.
-fn viewSetsEqualDepth(
-    a: model.view.Args,
-    b: model.view.Args,
+/// At the skipped position the left value is the needle and the right
+/// value already compared unequal. Recursing on the needle itself would
+/// double the work at every level of a nested singleton set.
+fn countOtherMatches(
+    items: model.view.Args,
+    needle: model.view.Argument,
+    skip: usize,
     depth: usize,
     ctx: CompareCtx,
-) CompareError!bool {
-    if (depth > model.max_value_depth) return false;
-    const a_len = try a.len();
-    const b_len = try b.len();
-    if (a_len != b_len) return false;
-    var a_it = a.iterator();
-    while (try a_it.next()) |elem| {
-        var count_a: usize = 0;
-        var a_scan = a.iterator();
-        while (try a_scan.next()) |x| {
-            if (try viewArgumentsEqualDepth(elem, x, depth, ctx)) count_a += 1;
-        }
-        var count_b: usize = 0;
-        var b_scan = b.iterator();
-        while (try b_scan.next()) |y| {
-            if (try viewArgumentsEqualDepth(elem, y, depth, ctx)) count_b += 1;
-        }
-        if (count_a != count_b) return false;
+) CompareError!usize {
+    var it = items.iterator();
+    var count: usize = 0;
+    var i: usize = 0;
+    while (try it.next()) |item| : (i += 1) {
+        if (i != skip and try viewArgumentsEqualDepth(needle, item, depth, ctx)) count += 1;
     }
-    return true;
+    return count;
 }
 
 fn viewStructsEqualDepth(
@@ -392,15 +388,20 @@ fn viewStructsEqualDepth(
     const b_len = try b.len();
     if (a_len != b_len) return false;
     var a_it = a.iterator();
+    var b_it = b.iterator();
     while (try a_it.next()) |entry| {
-        const other = try findViewEntry(b, entry.key, ctx) orelse return false;
+        const peer = try b_it.next() orelse return false;
+        try ctx.budget.charge();
+        const other = if (std.mem.eql(u8, entry.key, peer.key))
+            peer.value
+        else
+            try findViewEntry(b, entry.key, ctx) orelse return false;
         if (!try viewArgumentsEqualDepth(entry.value, other, depth, ctx)) return false;
     }
-    return true;
+    return (try b_it.next()) == null;
 }
 
-/// Resolves one key by scanning, so a struct comparison is quadratic in entry
-/// count for the same reason a set comparison is. Each scanned entry charges.
+/// Different codecs can order keys differently. Charge each fallback visit.
 fn findViewEntry(
     entries: model.view.StructEntries,
     key: []const u8,

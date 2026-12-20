@@ -98,7 +98,7 @@ pub const Error = error{
     ValueTooDeep,
     /// One inbound message asked for more equality-comparison work than
     /// `SessionLimits.max_compare_visits` allows. Comparing two sets is
-    /// comparing two multisets, so a pair of equal-hashed wide sets costs on
+    /// comparing two multisets, so a pair of equal-hashed wide sets can cost on
     /// the order of the square of their width, and the commutative set hash
     /// lets a partner construct that pair. The bound is what keeps a single
     /// frame from buying unbounded CPU. Projects to `resource_exhausted`.
