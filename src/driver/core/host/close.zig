@@ -53,11 +53,94 @@ pub const Lifecycle = union(LifecyclePhase) {
     closed: struct { timed_out: bool },
 };
 
-/// Finite close timing is sparse Host state: active and unbounded sessions pay
-/// no per-shell deadline. Cross-file visibility is for the aggregate field.
-pub const SessionCloseTiming = union(enum) {
-    deadline_ms: i64,
-    timed_out,
+/// Only finite finishes need a row. A timeout replaces the deadline with
+/// its outcome until release. Count ties so a shared deadline needs one
+/// rescan when its last timer retires, even during a mass cancellation.
+pub const SessionTimers = struct {
+    const Timing = union(enum) { deadline_ms: i64, timed_out };
+    rows: std.AutoHashMapUnmanaged(engine.PeerHandle, Timing) = .empty,
+    earliest: i64 = 0,
+    ties: usize = 0,
+
+    pub fn deinit(self: *SessionTimers, allocator: std.mem.Allocator) void {
+        self.rows.deinit(allocator);
+    }
+
+    fn arm(self: *SessionTimers, allocator: std.mem.Allocator, peer: engine.PeerHandle, deadline: i64) !void {
+        try self.rows.putNoClobber(allocator, peer, .{ .deadline_ms = deadline });
+        self.note(deadline);
+    }
+
+    fn nearest(self: *const SessionTimers) ?i64 {
+        return if (self.ties == 0) null else self.earliest;
+    }
+
+    fn note(self: *SessionTimers, deadline: i64) void {
+        if (self.ties == 0 or deadline < self.earliest) {
+            self.earliest = deadline;
+            self.ties = 1;
+        } else if (deadline == self.earliest) self.ties += 1;
+    }
+
+    fn retire(self: *SessionTimers, deadline: i64) void {
+        if (deadline != self.earliest) return;
+        self.ties -= 1;
+        if (self.ties != 0) return;
+        var it = self.rows.valueIterator();
+        while (it.next()) |row| {
+            if (row.* == .deadline_ms) self.note(row.deadline_ms);
+        }
+    }
+
+    /// Repeating a finish preserves the original deadline. Expiry wins
+    /// over a cancel at the same instant. An unbounded finish has no row.
+    fn endFinish(self: *SessionTimers, peer: engine.PeerHandle, now_ms: i64, cancel: bool) bool {
+        const entry = self.rows.getEntry(peer) orelse return cancel;
+        const deadline = entry.value_ptr.deadline_ms;
+        if (now_ms >= deadline) {
+            entry.value_ptr.* = .timed_out;
+        } else if (cancel) {
+            self.rows.removeByPtr(entry.key_ptr);
+        } else return false;
+        self.retire(deadline);
+        return true;
+    }
+
+    /// Bulk expiry rebuilds the minimum once. Cancellation queues deferred
+    /// work and cannot remove a timing row during the walk.
+    fn expireDue(self: *SessionTimers, host: *Host, now_ms: i64) void {
+        if (self.ties == 0 or now_ms < self.earliest) return;
+        self.ties = 0;
+        var it = self.rows.iterator();
+        while (it.next()) |entry| {
+            const deadline = switch (entry.value_ptr.*) {
+                .deadline_ms => |deadline| deadline,
+                .timed_out => continue,
+            };
+            if (now_ms < deadline) {
+                self.note(deadline);
+                continue;
+            }
+            const session = host.sessions.get(entry.key_ptr.*).?;
+            std.debug.assert(session.lifecyclePhase() == .finishing);
+            entry.value_ptr.* = .timed_out;
+            startSessionCancellation(host, session);
+        }
+    }
+
+    /// A timeout outlives termination so the caller can read its outcome.
+    fn terminate(self: *SessionTimers, peer: engine.PeerHandle) void {
+        const entry = self.rows.getEntry(peer) orelse return;
+        if (entry.value_ptr.* == .timed_out) return;
+        const deadline = entry.value_ptr.deadline_ms;
+        self.rows.removeByPtr(entry.key_ptr);
+        self.retire(deadline);
+    }
+
+    pub fn release(self: *SessionTimers, peer: engine.PeerHandle) void {
+        const removed = self.rows.fetchRemove(peer) orelse return;
+        if (removed.value == .deadline_ms) self.retire(removed.value.deadline_ms);
+    }
 };
 
 /// Seal application admission and begin terminal Host close. Finish waits for
@@ -163,38 +246,21 @@ pub fn beginSessionClose(
 ) !void {
     try self.claimOwner();
     try self.checkOwnedSession(session);
-    // As for Host close, expiry belongs to the first finish request and must
-    // win over a later cancel arriving at or after its deadline.
-    expireSessionCloseAt(self, session, now_ms);
     switch (session.lifecyclePhase()) {
         .active => switch (pending) {
             .cancel => startSessionCancellation(self, session),
             .finish => |budget| {
                 if (close_mod.deadlineFor(budget, now_ms)) |deadline| {
-                    try self.session_close_timing.ensureUnusedCapacity(self.allocator, 1);
-                    self.session_close_timing.putAssumeCapacity(session.peer_handle, .{ .deadline_ms = deadline });
-                    noteSessionCloseDeadline(self, deadline);
+                    try self.session_close_timing.arm(self.allocator, session.peer_handle, deadline);
                 }
                 session.control.phase = .finishing;
                 if (session.pendingOperations() == 0) host_pump.markDirty(self, session.peer_handle);
             },
         },
-        .finishing => if (pending == .cancel)
+        .finishing => if (self.session_close_timing.endFinish(session.peer_handle, now_ms, pending == .cancel))
             startSessionCancellation(self, session),
         .cancel_pending, .terminating => return,
     }
-}
-
-fn expireSessionCloseAt(self: *Host, session: *HostSession, now_ms: i64) void {
-    if (session.lifecyclePhase() != .finishing) return;
-    const timing = self.session_close_timing.getPtr(session.peer_handle) orelse return;
-    const deadline = switch (timing.*) {
-        .deadline_ms => |deadline| deadline,
-        .timed_out => return,
-    };
-    if (now_ms < deadline) return;
-    timing.* = .timed_out;
-    startSessionCancellation(self, session);
 }
 
 /// Commit a terminal owner verdict while a behavior callback may still be
@@ -206,45 +272,11 @@ fn startSessionCancellation(self: *Host, session: *HostSession) void {
     host_pump.scheduleDeferredSessionWork(self, session.peer_handle);
 }
 
-fn noteSessionCloseDeadline(self: *Host, deadline: i64) void {
-    if (self.next_session_close_deadline_ms == null or deadline < self.next_session_close_deadline_ms.?)
-        self.next_session_close_deadline_ms = deadline;
-}
-
-fn nextSessionCloseDeadline(self: *const Host) ?i64 {
-    return self.next_session_close_deadline_ms;
-}
-
-fn refreshSessionCloseDeadline(self: *Host) void {
-    self.next_session_close_deadline_ms = null;
-    var timings = self.session_close_timing.valueIterator();
-    while (timings.next()) |timing| switch (timing.*) {
-        .deadline_ms => |deadline| noteSessionCloseDeadline(self, deadline),
-        .timed_out => {},
-    };
-}
-
-fn removedDeadline(self: *Host, timing: SessionCloseTiming) void {
-    const deadline = switch (timing) {
-        .deadline_ms => |deadline| deadline,
-        .timed_out => return,
-    };
-    if (self.next_session_close_deadline_ms == deadline)
-        refreshSessionCloseDeadline(self);
-}
-
-/// Drop any close timing when its session shell dies, keeping the nearest
-/// timer cache derived from the remaining authoritative rows.
-pub fn removeSessionCloseTiming(self: *Host, peer_handle: engine.PeerHandle) void {
-    const removed = self.session_close_timing.fetchRemove(peer_handle) orelse return;
-    removedDeadline(self, removed.value);
-}
-
 /// The nearest finite Host or session close deadline, or null when no timer
 /// can advance close.
 pub fn nearestCloseDeadline(self: *const Host) ?i64 {
     var nearest = closeDeadline(self);
-    if (nextSessionCloseDeadline(self)) |deadline| {
+    if (self.session_close_timing.nearest()) |deadline| {
         if (nearest == null or deadline < nearest.?) nearest = deadline;
     }
     return nearest;
@@ -264,30 +296,7 @@ pub fn closeWaitMs(self: *const Host, now_ms: i64) i64 {
 /// nearest-deadline cache makes this O(1) on ordinary drive turns.
 pub fn progressSessionCloses(self: *Host, now_ms: i64) !void {
     try self.refuseReentry();
-    try progressSessionClosesAt(self, now_ms);
-}
-
-fn progressSessionClosesAt(self: *Host, now_ms: i64) !void {
-    if (self.next_session_close_deadline_ms) |nearest| {
-        if (now_ms >= nearest) {
-            self.next_session_close_deadline_ms = null;
-            var it = self.session_close_timing.iterator();
-            while (it.next()) |entry| {
-                const deadline = switch (entry.value_ptr.*) {
-                    .deadline_ms => |deadline| deadline,
-                    .timed_out => continue,
-                };
-                const session = self.sessions.get(entry.key_ptr.*) orelse continue;
-                if (session.lifecyclePhase() != .finishing) continue;
-                if (now_ms >= deadline) {
-                    entry.value_ptr.* = .timed_out;
-                    startSessionCancellation(self, session);
-                } else {
-                    noteSessionCloseDeadline(self, deadline);
-                }
-            }
-        }
-    }
+    self.session_close_timing.expireDue(self, now_ms);
     // A failed close drive leaves its work in the core-owned queues. Retry from
     // that authoritative state; adapters must not infer or recreate the missing
     // transition after OutOfMemory or backpressure.
@@ -300,7 +309,7 @@ pub fn sessionCloseOutcome(
     completion_reached: bool,
 ) close_mod.CloseOutcome {
     if (!completion_reached or session.lifecyclePhase() != .terminating) return .pending;
-    const timed_out = if (self.session_close_timing.get(session.peer_handle)) |timing|
+    const timed_out = if (self.session_close_timing.rows.get(session.peer_handle)) |timing|
         timing == .timed_out
     else
         false;
@@ -324,12 +333,7 @@ pub fn sessionCloseActionDelivered(self: *const Host, session: *const HostSessio
 /// row with its sticky result and keeps it through release.
 pub fn markSessionTerminating(self: *Host, session: *HostSession, reason: []const u8) void {
     if (self.publication_lookup) |lookup| lookup.cancel(lookup.context, .{ .origin = .{ .peer = session.peer_handle } });
-    if (self.session_close_timing.get(session.peer_handle)) |timing| {
-        if (timing == .deadline_ms) {
-            const removed = self.session_close_timing.fetchRemove(session.peer_handle) orelse unreachable;
-            removedDeadline(self, removed.value);
-        }
-    }
+    self.session_close_timing.terminate(session.peer_handle);
     session.control.phase = .terminating;
     session.flow.feed_resume_pending = false;
     enliven_mod.parking.closeSession(self, session.peer_handle, reason);

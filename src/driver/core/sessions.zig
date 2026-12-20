@@ -573,7 +573,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.
     if (session.sealed != null) session.served.port.peer.releaseSealedName();
-    host_close.removeSessionCloseTiming(self, session.peer_handle);
+    self.session_close_timing.release(session.peer_handle);
     // The export range is not given back here: `engine.Node.removePeer`
     // reclaims it from the peer that held it, so the draw and the return
     // sit on the same side of the boundary.
