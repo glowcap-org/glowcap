@@ -1,0 +1,367 @@
+//! A room is selected under the home directory. An existing membership is
+//! authoritative only after the seat answers for that exact room.
+use super::*;
+use rooms_glowcap::client::Error;
+fn operation() -> Result<String> {
+	Ok(super::super::operation().map_err(|_| "missing entropy")?)
+}
+pub(super) async fn send(w: &Space, base: u64, name: &str, args: &[String]) -> Result<Command<HostPlatform>> {
+	let op = operation()?;
+	let cmd = w.prepare_command(&op, base, name, args).await?;
+	let mut status = cmd.submit().await?;
+	if matches!(status, EffectStatus::Pending) {
+		status = cmd.receive().await?;
+	}
+	if !matches!(status, EffectStatus::Committed) {
+		return Err(format!("{name} {} (operation {op})", status.wire()).into());
+	}
+	Ok(cmd)
+}
+fn mapping(role: Role, result: &Value, destination: Coordinate) -> Result<ResultImport> {
+	Ok(ResultImport {
+		result: Coordinate {
+			role,
+			key: serde_json::from_value(result.clone())?,
+		},
+		destination,
+	})
+}
+fn invited(id: &str, d: &workspace::Directory, name: &str) -> Result<workspace::Room> {
+	Ok(workspace::Room::invited(
+		serde_json::from_value(json!(id))?,
+		d.id.clone(),
+		serde_json::from_value(json!(name))?,
+		key()?,
+		Some(key()?),
+	))
+}
+pub(super) async fn manage(root: &Path, w: &Space, desired: &Room) -> Result<()> {
+	let snap = w.snapshot().await?;
+	let d = home(&snap.intent)?;
+	let name = &desired.name;
+	let existing = room(&snap.intent, name)?;
+	let dir = d.id.text().as_str().ok_or("invalid home")?;
+	let cmd = if let Some(r) = existing {
+		if r.control.is_some() {
+			return Ok(());
+		}
+		let op = snap
+			.intent
+			.operators
+			.as_slice()
+			.first()
+			.ok_or("manager recovery needs directory operator")?;
+		let mut witness = json!(r);
+		witness.as_object_mut().ok_or("invalid room")?.retain(|k, v| {
+			!v.is_null()
+				&& matches!(
+					k.as_str(),
+					"id" | "directory" | "source" | "seat" | "access" | "accepted" | "publicEntry" | "publication"
+				)
+		});
+		send(
+			w,
+			snap.revision,
+			"recoverRoomManager",
+			&[serde_json::to_string(op)?, witness.to_string()],
+		)
+		.await?
+	} else {
+		creation::open(root, w, snap.revision, dir, desired).await?
+	};
+	let result: Value = serde_json::from_str(&cmd.result_text().await?)?;
+	let control = key()?;
+	let mut fields = vec![mapping(
+		Role::RoomControl,
+		&result["control"],
+		Coordinate::new(Role::RoomControl, control),
+	)?];
+	let mut created = invited(cmd.operation(), d, name)?;
+	let source = if existing.is_none() {
+		created.control = Some(control);
+		fields.push(mapping(
+			Role::RoomAccess,
+			&result["room"],
+			created.entrance().ok_or("missing room access")?,
+		)?);
+		created.source
+	} else {
+		None
+	};
+	for _ in 0..4 {
+		let mut now = w.snapshot().await?;
+		if home(&now.intent)?.id != d.id {
+			return Err("home changed".into());
+		}
+		if let Some(before) = existing {
+			let row = now
+				.intent
+				.conversations
+				.as_mut_slice()
+				.iter_mut()
+				.find_map(|c| match c {
+					Conversation::Room(row) if row.id == before.id => Some(row),
+					_ => None,
+				})
+				.ok_or("room changed")?;
+			if row.control.is_some()
+				|| row.seat != before.seat
+				|| row.source != before.source
+				|| row.access != before.access
+			{
+				return Err("room changed during recovery".into());
+			}
+			row.control = Some(control);
+		} else {
+			if room(&now.intent, name)?.is_some() {
+				return Err("room appeared during creation".into());
+			}
+			now.intent
+				.conversations
+				.try_push(Conversation::Room(Box::new(created.clone())))
+				.map_err(|_| "workspace full")?;
+		}
+		let request = cmd.prepare_result_acquisition_with_source(now.revision, &fields, &[], &now.intent, source)?;
+		let request = if source.is_some() {
+			request.created_room()?
+		} else {
+			request
+		};
+		match request.submit().await {
+			Err(Error::WorkspaceConflict) => continue,
+			result => {
+				result?;
+				cmd.release().await?;
+				return Ok(());
+			}
+		}
+	}
+	Err(format!("workspace changed repeatedly, inspect operation {}", cmd.operation()).into())
+}
+
+async fn seated(w: &Space, name: &str) -> Result<workspace::Room> {
+	for _ in 0..60 {
+		let snapshot = w.snapshot().await?;
+		if let Some(row) = room(&snapshot.intent, name)?
+			&& let (Some(inbox), Some(seat)) = (row.inbox, row.seat)
+			&& w.room_membership_ready(inbox, seat).await?
+		{
+			return Ok(row.clone());
+		}
+		tokio::time::sleep(Duration::from_millis(250)).await;
+	}
+	Err(format!("no confirmed seat in {name}").into())
+}
+async fn entrance(w: &Space, name: &str, apply: bool) -> Result<String> {
+	let mut snap = w.snapshot().await?;
+	let row = room(&snap.intent, name)?.ok_or("missing managed room")?;
+	let access = if let Some(access) = row.access {
+		access
+	} else {
+		if !apply {
+			return Err("room entrance changed".into());
+		}
+		let id = row.id.text().as_str().ok_or("invalid room")?;
+		let cmd = send(w, snap.revision, "ensureRoomLink", &[id.into()]).await?;
+		let result: Value = serde_json::from_str(&cmd.result_text().await?)?;
+		let access = key()?;
+		let field = mapping(
+			Role::RoomAccess,
+			&result["room"],
+			Coordinate::new(Role::RoomAccess, access),
+		)?;
+		let before = row.clone();
+		snap = w.snapshot().await?;
+		let current = snap
+			.intent
+			.conversations
+			.as_mut_slice()
+			.iter_mut()
+			.find_map(|c| match c {
+				Conversation::Room(r) if r.id == before.id => Some(r),
+				_ => None,
+			})
+			.ok_or("room changed")?;
+		if current.control != before.control || current.entrance() != before.entrance() {
+			return Err("room entrance changed".into());
+		}
+		current.access = Some(access);
+		current.accepted = None;
+		current.public_entry = None;
+		current.reconnect = workspace::Reconnect::Requested;
+		cmd.prepare_result_acquisition(snap.revision, &[field], &[], &snap.intent)?
+			.submit()
+			.await?;
+		cmd.release().await?;
+		access
+	};
+	Ok(w.custody_recipe(Coordinate::new(Role::RoomAccess, access))
+		.await?
+		.ok_or("no durable entrance")?)
+}
+pub(super) struct Target {
+	link: String,
+	identity: String,
+}
+pub(super) async fn target(
+	root: &Path,
+	rt: &Runtime,
+	w: &Space,
+	desired: &Room,
+	apply: bool,
+	changes: &mut Vec<String>,
+) -> Result<Option<Target>> {
+	let name = &desired.name;
+	let snap = w.snapshot().await?;
+	let d = home(&snap.intent)?;
+	let current = room(&snap.intent, name)?;
+	if current.is_none_or(|row| row.control.is_none()) {
+		changes.push(format!("manage #{name} as {}", desired.policy));
+		if current.is_none() {
+			let listed = w
+				.directory_reader(d.id.text().as_str().ok_or("directory")?)
+				.await?
+				.named_rooms(name)
+				.await?;
+			let tracked = creation::tracked(root, name)?;
+			if !tracked && let Some(op) = d_operator(&snap.intent) {
+				let inventory = w
+					.operations_reader(op, None)
+					.await?
+					.operator_snapshot(name, None)
+					.await?;
+				let exact = inventory
+					.rooms
+					.as_slice()
+					.iter()
+					.filter(|r| r.name.text().as_str() == Some(name))
+					.count();
+				if exact > 1 || exact == 1 && listed.is_empty() {
+					return Err(
+						"a room already has this name. Restore its original membership or choose another name".into(),
+					);
+				}
+			}
+			if !listed.is_empty() && !tracked {
+				if listed.len() != 1 {
+					return Err(format!("ambiguous listing for {name}").into());
+				}
+				if !apply {
+					return Ok(None);
+				}
+				w.join_listed_room(
+					rooms_glowcap::client::workspace::PublicRoomImport {
+						id: serde_json::from_value(json!(operation()?))?,
+						directory: d.id.clone(),
+						name: listed[0].name.clone(),
+						publication: listed[0].id.clone(),
+						source: key()?,
+					},
+					d.access,
+				)
+				.await?;
+				seated(w, name).await?;
+			}
+		}
+		if !apply {
+			return Ok(None);
+		}
+		manage(root, w, desired).await?;
+	}
+	if !apply && current.is_some_and(|r| r.access.is_none()) {
+		changes.push(format!("retain entrance for #{name}"));
+		return Ok(None);
+	}
+	let row = seated(w, name).await?;
+	let link = entrance(w, name, apply).await?;
+	if apply {
+		creation::complete(root, name)?;
+	}
+	let seat = Coordinate::new(Role::RoomSeat, row.seat.ok_or("missing seat")?);
+	let identity = w.room_management_identity(seat).await?;
+	let reference = rt.host().enliven(&link).await?;
+	let client = Client::new(
+		rt.host()
+			.reference_session(&reference)?
+			.ok_or("no directory connection")?,
+		HostPlatform,
+	);
+	if client.room_manager_identity(&reference).await? != identity {
+		return Err("entrance does not match the managed seat".into());
+	}
+	let policy = RoomPolicy::from_preset(&desired.policy).ok_or("invalid policy")?;
+	if client.room_policy(&reference).await? != policy {
+		changes.push(format!("set #{name} {}", desired.policy));
+		if apply {
+			let snapshot = w.snapshot().await?;
+			let selected = room(&snapshot.intent, name)?.ok_or("room disappeared")?;
+			if selected.control != row.control || selected.seat != row.seat {
+				return Err("managed seat changed".into());
+			}
+			let [a, b, c] = policy.modes();
+			let cmd = send(
+				w,
+				snapshot.revision,
+				"setManagedRoomPolicy",
+				&[
+					row.id.text().as_str().ok_or("invalid room")?.into(),
+					a.into(),
+					b.into(),
+					c.into(),
+				],
+			)
+			.await?;
+			cmd.release().await?;
+			if client.room_policy(&reference).await? != policy {
+				return Err("policy was not confirmed".into());
+			}
+		}
+	}
+	Ok(Some(Target { link, identity }))
+}
+pub(super) async fn join(rt: &Runtime, w: &Space, name: &str, target: &Target, apply: bool) -> Result<bool> {
+	let mut snap = w.snapshot().await?;
+	let d = home(&snap.intent)?;
+	let existing = room(&snap.intent, name)?;
+	let missing = existing.is_none();
+	if missing {
+		if !apply {
+			return Ok(true);
+		}
+		let row = invited(&operation()?, d, name)?;
+		let source = Coordinate::new(Role::SessionAccess, row.source.ok_or("no membership source")?);
+		let mut imports = vec![
+			Import {
+				coordinate: source,
+				reference: w.reference().clone(),
+				uri: None,
+			},
+			capabilities::import(rt, row.entrance().ok_or("no entrance")?, &target.link).await?,
+		];
+		snap.intent
+			.conversations
+			.try_push(Conversation::Room(Box::new(row)))
+			.map_err(|_| "workspace full")?;
+		w.resolve_imported_rooms(&mut imports, &mut snap.intent).await?;
+		room(&snap.intent, name)?.ok_or("membership already exists under another name")?;
+		w.prepare_acquisition(snap.revision, imports, &[], &snap.intent)?
+			.submit()
+			.await?;
+	}
+	let row = seated(w, name).await?;
+	if w.room_management_identity(Coordinate::new(Role::RoomSeat, row.seat.ok_or("missing seat")?))
+		.await?
+		!= target.identity
+	{
+		return Err(format!("different room already named {name}").into());
+	}
+	Ok(missing)
+}
+
+fn d_operator(intent: &Intent) -> Option<Coordinate> {
+	intent
+		.operators
+		.as_slice()
+		.first()
+		.map(|k| Coordinate::new(Role::Operator, *k))
+}

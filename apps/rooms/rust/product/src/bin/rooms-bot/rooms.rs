@@ -453,7 +453,10 @@ pub trait Rooms {
 	/// the session: unresolved ones, and committed ones whose result is not
 	/// kept yet. A read that names no status and changes nothing.
 	fn held(&self) -> impl Future<Output = Result<Vec<String>, RoomsError>>;
-	/// Display name from the attached session's home directory. Never used for routing.
+	/// Connection ready to host a bot card under its assigned nickname.
+	fn operator_connection(&self) -> Option<u64> {
+		None
+	}
 	fn operator_nick(&self) -> Option<String> {
 		None
 	}

@@ -58,6 +58,7 @@ struct Shown {
 /// changes it, so two turns opening together open one object.
 #[derive(Default)]
 pub struct Operator {
+	connected: std::cell::Cell<Option<u64>>,
 	root: Mutex<Root>,
 	news: Notify,
 }
@@ -90,6 +91,14 @@ impl Root {
 }
 
 impl Operator {
+	pub(super) fn connected(&self, connection: Option<u64>) {
+		if let Some(number) = connection
+			&& self.connected.get().is_none_or(|seen| number > seen)
+		{
+			self.connected.set(connection);
+			self.changed();
+		}
+	}
 	pub(super) fn changed(&self) {
 		self.news.notify_one();
 	}
@@ -111,11 +120,30 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 		return;
 	}
 	let mut ended = std::pin::pin!(ended);
+	let mut opened = None;
 	loop {
 		tokio::select! {
 			biased;
 			() = &mut ended => return,
 			() = env.operator.news.notified() => {}
+		}
+		// Publish once on the first confirmed home read, even before a turn.
+		// A failed or withdrawn root still follows the ordinary turn recovery rules.
+		if let Some(connection) = env.operator.connected.get()
+			&& opened != Some(connection)
+		{
+			opened = Some(connection);
+			let mut root = env.operator.root.lock().await;
+			if root.shown.as_ref().is_none_or(|one| one.handle.connection < connection) && root.can_open(connection) {
+				lose_listings(env, &mut root.shown, false);
+				match open(env, connection, &mut root.pending).await {
+					Ok(shown) => {
+						root.shown = Some(shown);
+						root.pending = None;
+					}
+					Err(_) => env.store.log("operator link unavailable on attachment"),
+				}
+			}
 		}
 		// A single notification covers any number of feed changes.
 		// Check shutdown between mutations, without dropping one in flight.

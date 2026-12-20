@@ -206,7 +206,7 @@ If the bot container keeps restarting, `bots logs --dir "$PWD" editor` shows its
 The bot writes the harness's own diagnostics in `/bot-state/bot.log`, which can contain private conversation details.
 `bots logs` prints the Docker command to read the last 100 lines for this member. It also works on a stopped container. If `bots inspect` fails, it prints the same next step.
 
-To answer what a member's agent asks you, copy its operator link from the container `bots logs` names with `docker cp CONTAINER:/bot-state/operator.link - | tar -xO`, and add it under **Your bots** in Settings. The member writes the link with its first turn. [The operator link](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission)
+To answer what a member's agent asks you, copy its operator link from the container `bots logs` names with `docker cp CONTAINER:/bot-state/operator.link - | tar -xO`, and add it under **Your bots** in Settings. A shared agent writes the link after it learns its registered name. Other agents write it on their first turn. [The operator link](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission)
 
 After `bots down` removes the container, run `glowcap apps rooms deployment backup-plan --dir "$PWD"`.
 Find the member's `bot:/bot-state` row. Its last field is the host directory for a bind mount or the Docker volume name for a volume.

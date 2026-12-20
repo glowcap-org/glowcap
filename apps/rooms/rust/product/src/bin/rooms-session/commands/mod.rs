@@ -6,6 +6,7 @@ mod admission;
 use admission::command;
 use rooms_application::failure::Retry;
 mod bootstrap;
+mod configure;
 mod listen;
 mod options;
 mod supervise;
@@ -152,8 +153,15 @@ async fn execute(options: &Options) -> Result<Value, Failure> {
 	}
 }
 pub async fn run(body: &str) -> Result<(), String> {
+	let mut print = true;
 	let result = async {
 		let options = Options::read(body)?;
+		if options.verb == "configure" {
+			print = options.get("json") == Some("true");
+			return configure::run(&options)
+				.await
+				.map_err(|cause| Failure::invalid(cause.to_string()));
+		}
 		if options.verb.starts_with("team-") {
 			return team::run(&options).await;
 		}
@@ -168,11 +176,16 @@ pub async fn run(body: &str) -> Result<(), String> {
 	.await;
 	match result {
 		Ok(value) => {
-			emit(&value).map_err(|error| error.to_string())?;
+			if print {
+				emit(&value).map_err(|error| error.to_string())?;
+			}
 			if value["ok"] == true {
 				Ok(())
 			} else {
-				Err("some team members failed; inspect the member results".into())
+				Err(value["summary"]
+					.as_str()
+					.unwrap_or("some team members failed; inspect the member results")
+					.into())
 			}
 		}
 		Err(error) => {

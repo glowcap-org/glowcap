@@ -447,7 +447,7 @@ The agent may ask before it acts, or ask a question. A `full` bot allows each ac
 
 A question appears in the turn's card, where whoever asked the work answers with one of its choices, a line of text, or **Decline**, and the answer is posted in the session. A question can offer choices and take a written answer as well. When the agent asks several questions at once, the card shows them one after another, and declining one declines them all. The bot declines a question nobody answers within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/runner/thread.rs REQUEST_WAIT seconds -->300 seconds<!-- /value -->, and a question the card cannot show, such as one that asks for a number or for a link to open. Stop declines every question and approval still waiting.
 
-The bot writes `operator.link` in its directory on its first turn. Anyone with that link can inspect work across all its conversations, answer questions and approvals, type into running commands and stop turns. Keep it private.
+A shared agent writes `operator.link` after it learns its registered name. Other agents write it on their first turn. Anyone with that link can inspect work across all its conversations, answer questions and approvals, type into running commands and stop turns. Keep it private.
 
 In Settings, open **Holdings**, paste the contents of `operator.link` under **Your bots** and press **Add bot**. If you have a session link, use **Attach a session** instead. The page needs **Share keys and links** to open a saved bot.
 

@@ -6,6 +6,8 @@ sources: []
 
 # What Rooms ships
 
+A host can [restore a saved deployment](web/deploy/configure.md) and let directory operators request individual repairs.
+
 Rooms is a chat application built on glowcap. The [Rooms page](README.md) is
 the way in, and [operating Rooms](operating.md) covers its grants, services, and limits.
 

@@ -5,6 +5,7 @@
 //! live state into it and performs what it names.
 mod acts;
 mod batch;
+mod deployment;
 mod forget_matching;
 
 use super::super::{
@@ -30,6 +31,7 @@ use rooms_application::{
 use rooms_glowcap::Value;
 
 pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Result<Argument, String> {
+	let console = deployment::Console::configured();
 	move |verb, args| {
 		let verb = verb.ok_or("direct invocation is not supported")?;
 		let session = current_session()
@@ -41,6 +43,8 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 		let connection = shared.borrow_mut().admit(session.borrowed());
 		let values: Vec<Value<'_>> = rooms_glowcap::values(args).collect();
 		match verb {
+			verbs::DEPLOYMENT if args.is_empty() => console.snapshot(),
+			verbs::REQUEST_DEPLOYMENT => console.request(operator::one_text(&values, "expected a deployment request")?),
 			verbs::SNAPSHOT => snapshot(&shared, connection, &values),
 			verbs::RETIRE_MATCHING => batch::retire_matching(&shared, connection, &values),
 			verbs::PREVIEW_FORGET_ROOMS => forget_matching::preview(&shared.borrow(), &values),

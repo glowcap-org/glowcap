@@ -1,0 +1,174 @@
+import { deployment as copy } from "../../../lib/text/deployment.ts";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { useRoomsSession } from "../controller/session.ts";
+import { Button } from "../Button.tsx";
+import { Said } from "../Said.tsx";
+import { SectionTitle } from "./Section.tsx";
+import { describe, groups, parseReport, type Report } from "./deployment.ts";
+
+export function Deployment({ selection }: { selection: string }) {
+	const session = useRoomsSession();
+	const [report, setReport] = useState<Report | null>();
+	const [lost, setLost] = useState(false);
+	const [pending, setPending] = useState("");
+	const [notice, setNotice] = useState("");
+	const [confirm, setConfirm] = useState("");
+	const [clock, setClock] = useState(Date.now);
+	useEffect(() => {
+		let done = false;
+		let timer: number | undefined;
+		async function poll() {
+			try {
+				if (!document.hidden) {
+					const next = parseReport(await session.deploymentSnapshot());
+					if (next === undefined) {
+						if (!done) setLost(true);
+						return;
+					}
+					if (done) return;
+					setReport(next);
+					setLost(false);
+				}
+			} catch {
+				if (!done) setLost(true);
+			} finally {
+				if (!done) {
+					setClock(Date.now());
+					timer = window.setTimeout(poll, 3000);
+				}
+			}
+		}
+		void poll();
+		return () => {
+			done = true;
+			window.clearTimeout(timer);
+		};
+	}, [session, selection]);
+	const stale = lost || !report || Math.abs(clock - report.updated) > 90000;
+	const enabled = !stale && report?.accepting && !pending;
+	async function request(node?: string) {
+		if (!enabled || !report) return;
+		setConfirm("");
+		setPending(report.revision);
+		const input = JSON.stringify({
+			revision: report.revision,
+			work: node ? { action: "repair", node } : { action: "check" },
+		});
+		try {
+			const reason = await session.runOperatorInventoryAction(selection, () => session.requestDeployment(input));
+			setNotice(reason || copy.waiting);
+			if (reason) setPending("");
+		} catch {
+			setPending("");
+			setNotice(copy.unknown);
+		}
+	}
+	useEffect(() => {
+		if (pending && report?.revision !== pending) {
+			setPending("");
+			setNotice("");
+		}
+	}, [pending, report?.revision]);
+	return (
+		<div className="ops-pane deployment">
+			<div className="actions">
+				<Link to={{ hash: "" }}>{copy.directory}</Link>
+				<Button variant="quiet" disabled={!enabled} onClick={() => void request()}>{copy.check}</Button>
+			</div>
+			<section className="ops-section">
+				<SectionTitle>{copy.title}</SectionTitle>
+				{lost
+					? (
+						<Said kind="failure">
+							{copy.lost}
+						</Said>
+					)
+					: report === undefined
+					? <p role="status">{copy.loading}</p>
+					: report === null
+					? (
+						<p>
+							{copy.empty}
+						</p>
+					)
+					: null}
+				{report && (
+					<>
+						<p role="status">
+							{stale ? copy.stale : report.summary}
+						</p>
+						<span className="entry-meta">{copy.updated} {new Date(report.updated).toLocaleString()}</span>
+						{report.steps.filter((s) => s.target === "deployment").map((s, i) => (
+							<p key={i}>{s.message}</p>
+						))}
+					</>
+				)}
+				{notice && <p role="status">{notice}</p>}
+			</section>
+			{report?.target && groups(report.target).map((group) => {
+				const rows = group.rows.map((row) => ({
+					...row,
+					...describe(report.steps.filter((step) => step.target === row.key)),
+				}));
+				return (
+					<section className="ops-section" key={group.title}>
+						<SectionTitle>
+							{group.title} ({rows.filter((r) => r.state === "Reconciled").length}/{rows.length})
+						</SectionTitle>
+						<div className="well">
+							{rows.map((row) => {
+								const id = report.revision + ":" + row.key;
+								return (
+									<details key={row.key}>
+										<summary>
+											<strong>{row.title}</strong>
+											<span className="entry-meta" data-state={row.state}>{row.state}</span>
+										</summary>
+										<p>{row.detail}</p>
+										{row.messages.map((step, i) => <p key={i}>{step.message}</p>)}
+										{row.state === "Modified" && !row.key.startsWith("retire/") && (confirm === id
+											? (
+												<>
+													<p>
+														{copy.confirm(row.title)}
+													</p>
+													<div className="actions">
+														<Button
+															disabled={!enabled}
+															onClick={() => void request(row.key)}
+														>
+															{copy.restore}
+														</Button>
+														<Button variant="quiet" onClick={() => setConfirm("")}>
+															{copy.cancel}
+														</Button>
+													</div>
+												</>
+											)
+											: (
+												<Button
+													variant="quiet"
+													disabled={!enabled}
+													onClick={() => setConfirm(id)}
+												>
+													{copy.review}
+												</Button>
+											))}
+									</details>
+								);
+							})}
+						</div>
+					</section>
+				);
+			})}
+			{report?.target && (
+				<details>
+					<summary>{copy.saved}</summary>
+					<pre>{JSON.stringify(report.target,null,2)}</pre>
+					<p className="hint">{copy.edit}</p>
+				</details>
+			)}
+		</div>
+	);
+}

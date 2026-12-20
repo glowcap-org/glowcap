@@ -1,5 +1,6 @@
+import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -11,6 +12,7 @@ import { OperatorReferences, referencesFilterKey } from "./OperatorReferences.ts
 import { useOperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { OperatorSearch } from "./OperatorSearch.tsx";
+import { Deployment } from "./Deployment.tsx";
 import { OperatorForgetRooms } from "./OperatorForgetRooms.tsx";
 import { OperatorSweep } from "./OperatorSweep.tsx";
 import { OperatorActivityProvider, useOperatorActivity } from "./operator_activity.tsx";
@@ -147,6 +149,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);
 	if (state == null) return null;
+	if (location.hash === "#deployment") return <Deployment selection={state.selection} />;
 	const scopeReady = typedSearch === state.search && !searchBusy && !acts.busy(referencesFilterKey);
 	const more = (category: OperatorCategory) =>
 		state.next[category] != null && (
@@ -171,6 +174,9 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 			>
 				{operatorLead}
 			</OpsHead>
+			<div>
+				<Link className="entry-name" to={{ hash: "#deployment" }}>{copy.title}</Link>
+			</div>
 			<OperatorSearch
 				key={state.selection}
 				selection={state.selection}

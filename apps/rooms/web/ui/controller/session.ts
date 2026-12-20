@@ -198,6 +198,8 @@ export interface RoomsOperationsController {
 	clearOperatorTrouble(): Promise<string>;
 	resumeSessionEffect(id: string): Promise<string>;
 	resetOperatorScope(scope: OperatorResetScope): Promise<string>;
+	deploymentSnapshot(): Promise<unknown>;
+	requestDeployment(input: string): Promise<string>;
 	loadMoreOperator(category: OperatorCategory): Promise<string>;
 	/** Read every inventory again through one search, empty for all of them. */
 	searchOperator(selection: string, query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;

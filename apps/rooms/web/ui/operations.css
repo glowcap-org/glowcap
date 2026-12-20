@@ -546,3 +546,24 @@
 	font-weight: 700;
 	color: var(--ink-soft);
 }
+
+.deployment details {
+	padding-block: var(--gap-row);
+	overflow-wrap: anywhere;
+}
+.deployment summary {
+	cursor: pointer;
+}
+.deployment summary span {
+	margin-inline-start: var(--gap-row);
+}
+.deployment [data-state="Blocked"] {
+	color: var(--danger);
+}
+.deployment [data-state="Modified"] {
+	color: var(--accent);
+}
+.deployment pre {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

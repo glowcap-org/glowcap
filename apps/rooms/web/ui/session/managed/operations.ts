@@ -478,6 +478,8 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			operationSelection(session.current?.intent, "operator") === selection
 				? request()
 				: Promise.resolve(operatorInventorySelectionChanged),
+		deploymentSnapshot: () => read("operator", (reader) => reader.deploymentSnapshot()),
+		requestDeployment: (input) => operator("requestDeployment", [input]),
 		loadMoreOperator: (category) =>
 			outcome(() =>
 				operatorActivity.readInventory(async () => {
