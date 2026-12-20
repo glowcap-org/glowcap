@@ -130,7 +130,7 @@ fn readHintValue(bytes: []const u8, cursor: *usize) Error!?model.HintValue {
     switch (bytes[cursor.*]) {
         't', 'f' => return .{ .boolean = try syntax.readBool(bytes, cursor) },
         '0'...'9' => {
-            const run = syntax.scanDecimal(bytes[cursor.*..]);
+            const run = try syntax.scanFixedDecimal(bytes[cursor.*..]);
             const marker_index = cursor.* + run.len;
             if (marker_index >= bytes.len) return Error.MalformedFrame;
             switch (bytes[marker_index]) {

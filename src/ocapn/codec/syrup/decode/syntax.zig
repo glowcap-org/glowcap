@@ -273,7 +273,7 @@ pub const DigitRun = struct {
 /// A length, position or machine integer can never need more than
 /// max_width digits. One extra digit proves overflow even without a sign.
 /// Keep this probe bounded when a list falls back to arbitrary precision.
-fn scanFixedDecimal(bytes: []const u8) Error!DigitRun {
+pub fn scanFixedDecimal(bytes: []const u8) Error!DigitRun {
     const run = scanDecimalRun(bytes, true);
     if (run.len > decimal.max_width) return Error.MalformedFrame;
     return run;
