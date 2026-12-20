@@ -302,24 +302,11 @@ export class IrohChannel implements Channel {
 
 	async read(): Promise<Uint8Array | null> {
 		while (true) {
-			// Drain every byte available (the readiness signal is
-			// edge-ish, so leaving bytes buffered in the sidecar could stall until
-			// fresh data); the chunks are copied out so the read buffer can be
-			// reused by the next read.
-			const chunks: Uint8Array[] = [];
-			while (true) {
-				const n = this.#conn.tryReadInto(this.#readBuf);
-				if (n === WOULD_BLOCK) break;
-				if (n === CLOSED) {
-					// Drained, then a clean end of stream: hand back what arrived
-					// first; the next read reports the close.
-					return chunks.length > 0 ? join(chunks) : null;
-				}
-				chunks.push(this.#readBuf.slice(0, n));
-			}
-			if (chunks.length > 0) return join(chunks);
-			// Nothing buffered yet: park on this connection's readiness, not a
-			// wire read. A false here means it was released/closed under us.
+			// Probe before parking on every read. Buffered bytes need no new
+			// readiness signal, and a busy peer cannot grow this result.
+			const n = this.#conn.tryReadInto(this.#readBuf);
+			if (n === CLOSED) return null;
+			if (n !== WOULD_BLOCK) return this.#readBuf.slice(0, n);
 			if (!(await this.#loop.waitReadable(this.#conn))) return null;
 		}
 	}
@@ -355,17 +342,4 @@ export class IrohChannel implements Channel {
 		}
 		return this.#closePromise;
 	}
-}
-
-function join(chunks: Uint8Array[]): Uint8Array {
-	if (chunks.length === 1) return chunks[0];
-	let total = 0;
-	for (const c of chunks) total += c.length;
-	const grown = new Uint8Array(total);
-	let off = 0;
-	for (const c of chunks) {
-		grown.set(c, off);
-		off += c.length;
-	}
-	return grown;
 }

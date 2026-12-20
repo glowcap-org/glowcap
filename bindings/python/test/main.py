@@ -125,6 +125,8 @@ def main() -> int:
     print("python test OK: WebSocket close retains its exact async failure")
     asyncio.run(failures._host_owns_async_behavior_settlement_failure())
     print("python test OK: Host shutdown owns async behavior settlement failure")
+    asyncio.run(iroh_failures._iroh_read_returns_one_chunk())
+    print("python test OK: each iroh read returns one owned chunk before parking again")
     asyncio.run(iroh_failures._iroh_readiness_failure_settles_waiters_exactly())
     print("python test OK: iroh readiness faults settle every waiter exactly")
     asyncio.run(iroh_failures._iroh_cancel_failure_never_skips_cleanup())
