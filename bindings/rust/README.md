@@ -32,10 +32,15 @@ glowcap = { path = "/path/to/glowcap/bindings/rust", features = ["async"] }
 
 ## A first session
 
-Start the [greeter server below](#run-the-greeter-server). This client
-connects over encrypted Noise TCP to `127.0.0.1:9099`. Replace `peer_key` with
-the server's public key, create `src/bin/`, and save this as `src/bin/client.rs`.
-Run `cargo run --bin client`.
+Start the [greeter server](#run-the-greeter-server) in another terminal.
+In the address it prints, copy everything between `ocapn://` and
+`.noise-tcp` into `peer_key`. Copy it again if you restart the server.
+It generates a fresh identity each time.
+
+Create `src/bin/` and save the client as `src/bin/client.rs` and run
+`cargo run --bin client`. It connects to `127.0.0.1:9099` over encrypted TCP
+and asks the server to greet `world`.
+
 Rust sessions stay on one thread, so the program runs inside a Tokio `LocalSet`.
 
 ```rust
@@ -79,9 +84,7 @@ transport-unavailable cause, so branch on the cause.
 
 Create `src/bin/server.rs` with the program below, using the same Cargo
 project and dependencies as the client. Run `cargo run --bin server` in
-another terminal. It prints an `ocapn://` URI. Copy its 64-character key into
-`peer_key` in the client above. The server creates a fresh key each time it starts.
-
+another terminal.
 ```rust
 use glowcap::{tcp, Argument, PendingWork};
 

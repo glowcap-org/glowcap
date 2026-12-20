@@ -6,15 +6,15 @@
 .draft = false,
 ---
 
-If a quantum computer can break today’s key exchange ten years from
-now, what happens to a conversation someone recorded today? You can
-upgrade both ends of the connection, but the recording is theirs to keep.
+Someone who records an encrypted conversation can keep it for years.
+If a future quantum computer can recover the key from that recording,
+upgrading the software at both ends will already be too late.
 
 In [glowcap’s current source](https://github.com/glowcap-org/glowcap/tree/main),
 `noise-tcp` and `noise-relay` use a *hybrid* handshake. The peers use
 classical and post-quantum algorithms together, both to agree on a
 secret and to verify each other’s identity. If either peer offers only
-classical keys, the connection fails.
+classical keys, the connection fails. The handshake has had [no independent review](#check-the-design).
 
 ```=html
 <figure class="handshake">
@@ -66,19 +66,29 @@ OCapN also uses Ed25519 for the message that opens a session.
 # [Choosing a connection]($section.id('choose-a-connection'))
 
 The [v0.1.9 binaries](https://github.com/glowcap-org/glowcap/releases/tag/v0.1.9)
-predate the hybrid handshake. Upgrade both peers and exchange new
-addresses. A Noise name now takes 128 hexadecimal characters instead
-of 64 because it identifies both keys.
+predate the hybrid handshake. Build both peers from the
+[current source](https://github.com/glowcap-org/glowcap/tree/main)
+and exchange new addresses. A Noise name now takes 128 hexadecimal
+characters instead of 64 because it identifies both keys.
 
 Use `noise-tcp` if the peers can reach each other directly. If you
 need a server to forward the traffic, use `noise-relay`. You can
 keep your existing relay. It sees when you send data and how much
 you send.
 
-In **Rooms**, keep your session in the browser and configure a
-Rooms server. Under **Settings**, open **Connection** and set
-**Direct message connection** to **Through the server**.
-[Check the route in the conversation]($link.page('rooms/start')).
+# Direct messages in Rooms
+
+To try this on one machine, run `zig build rooms-web` from a
+[Rooms checkout](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/developing.md).
+Open the **web ui** address in a regular window and a private window.
+Keep both sessions in the browser. To try two devices, use a
+[server both can reach]($link.page('rooms/operations')) and the same
+build of the app. Each person has to trust whoever supplies their copy.
+
+With a Rooms server configured, open **Settings**, then **Connection**.
+Set **Direct message connection** to **Through the server** and
+[check the route in the conversation]($link.page('rooms/start').ref('direct-conversation')).
+This setting doesn’t change how messages reach a room.
 **Fastest** can choose WebRTC, and without a server the browser
 uses WebRTC alone.
 
@@ -86,6 +96,8 @@ A server that only forwards your messages can’t read them. A server
 running your session while you’re offline can. If you’re talking to a
 [bot]($link.page('rooms/agents')), it may also send the conversation
 to a model provider.
+
+# Other transports
 
 [iroh]($link.page('transports/iroh')) can pair X25519 with ML-KEM-768,
 but accepts a classical exchange and uses Ed25519 for identity.
@@ -96,8 +108,7 @@ use their own encryption. Neither requires glowcap’s Noise handshake.
 
 NIST specifies [ML-KEM](https://csrc.nist.gov/pubs/fips/203/final) and
 [ML-DSA](https://csrc.nist.gov/pubs/fips/204/final). We chose how to
-combine them in glowcap. **The handshake has had no independent
-cryptographic review.** The [threat model](https://github.com/glowcap-org/glowcap/blob/main/docs/threat-model.md#an-opponent-who-breaks-elliptic-curves)
+combine them in glowcap. The [threat model](https://github.com/glowcap-org/glowcap/blob/main/docs/threat-model.md#an-opponent-who-breaks-elliptic-curves)
 spells out the assumptions behind [key agreement](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)
 and [peer identity](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md).
 

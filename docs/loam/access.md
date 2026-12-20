@@ -9,19 +9,16 @@ sources:
 
 # Managed access records
 
-Managed access keeps track in Loam of who may use which resources, and lets
-the owner change that later. From Zig it offers its records, the use and
-control references people hold, hosted endpoints, and safe retries. Storage
-engines and attaching a Store to a Host are in the
-[store and actor guide](../loam.md).
+Suppose Alice lets Bob read her board. If that’s all she needs,
+she can give him a read-only reference.
 
 ## What managed access is for
 
-Passing a reference is often all the sharing an application needs. Alice can
-hand Bob a read-only wrapper around her board and cut it later. Managed access
-is for applications that also need to see who has access, change it later, and
-let Bob share a narrower part onward. It keeps that bookkeeping in Loam
-records, in the same transactions as the content it protects.
+Now Bob needs to share one column with Carol. Alice wants to see which
+grants are still active and be able to revoke Bob’s grant along with
+anything he shared. Loam can keep those grants in the same transactions
+as the board itself. See the [store and actor guide](../loam.md) to
+attach a Store to a Host.
 
 - A **resource** is something the application owns, arranged in a tree, such
   as a board and its columns.

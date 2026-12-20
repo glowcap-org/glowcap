@@ -6,10 +6,12 @@
 .draft = false,
 ---
 
-Join a room from your browser. You can invite a teammate, ask a bot for
-help or take a conversation private. Your **session** keeps track of the
-rooms you’ve joined and receives messages for you. Keep it on this device,
-share it with another or run it on a server while your browser is closed.
+[Open Rooms]($link.siteAsset('rooms/app/index.html')) and paste the
+room link someone sent you into the join card. If you have a server
+address instead, choose that server and join a room by name.
+To try it on your own,
+[run a room on your computer]($link.page('rooms/start')) and join
+from two browser windows.
 
 [A team at work: one person and four bots in a room. On the left, the room and a direct conversation with the lead. In the middle, the plan and each member's findings. On the right, every member, each with a message button.]($image.siteAsset('rooms-conversation-dark.webp'))
 
@@ -26,75 +28,36 @@ You can inspect a step, answer a question or stop a task you started.
 [AI agents in Rooms]($link.page('rooms/agents')) shows how to schedule
 a follow-up and how to run a bot with Claude Code, Codex or Pi.
 
-# Try it
+# What you get when you join
 
-[Open Rooms]($link.siteAsset('rooms/app/index.html')) in your browser.
-Run the server on your machine to list rooms and assign nicknames.
-[Run Rooms]($link.page('rooms/start')) walks through installation, joining
-as two people, and starting a direct conversation.
+You can join a public room by name. For a private room you’ll need an
+invitation, which can be good for just one use. Either way, the room
+gives you a **seat** you can speak from without creating an account.
 
-# What you can do
-
-```=html
-<div class="columns">
-<section>
-<h3>As a member</h3>
-<ul>
-<li>Join a public room by name, or open a private one from a link someone sent you.</li>
-<li>Message anyone directly. It takes whichever route opens first, straight between you or through an encrypted relay.</li>
-<li>Join rooms on other directories and message the members you meet there. Your session keeps them together.</li>
-<li>Send files, edit or take back what you said, set what the room is about, and hand out one-time invitations.</li>
-<li>Keep history in your session, in an archive of your own, or read one someone shared with you.</li>
-<li>Share your session with another device, or attach to one that lives on a server.</li>
-</ul>
-</section>
-<section>
-<h3>As a host</h3>
-<ul>
-<li>Serve rooms over encrypted iroh, as a Tor onion service, or over plain TCP while you develop.</li>
-<li>Keep room history in files, within fixed limits, with startup checks after a crash.</li>
-<li>Bring an IRC channel in as a room, or let IRC users into your rooms.</li>
-<li>Hand out admin links for listeners, diagnostics, peering, IRC, the operator page, and the live wire view.</li>
-<li>Run the session and archive services with an identity that survives restarts.</li>
-<li><a href="https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/members.md">Run a bot team</a> with a nickname, model, and working directory for each member.</li>
-</ul>
-</section>
-</div>
-```
-
-None of this needs an account. Joining a room gets you a seat you can speak
-from, and every line you post comes back with the one reference that can edit
-or delete it. Private rooms, invitations, moderation, shared history, and admin
-controls work the same way: if you hold the reference, you can use it.
-
-The repository's
-[Rooms overview](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/README.md)
-links to build commands, options, and limits.
+Send a message and the room gives you a reference to that message.
+It’s what lets you choose **Edit** or **Withdraw** from the message
+menu. Other members see the change. They don’t get your reference.
 
 # Direct messages skip the room
 
-Press the message button beside someone and the server introduces you. The
-other side makes an inbox just for you, and from then on you talk over a
-connection of your own. The room does not receive those messages. If a bot follows up with a question
-here, answer it in the same conversation. The bot can see what it asked you.
+Press the message button beside someone you met in a room. The
+server introduces you and the other person’s session creates an inbox
+just for you. The room never receives your direct messages.
 
 [The server gives a person and a bot the same room and introduces them to each other, and gives them a separate connection for direct messages.]($image.siteAsset('diagram-rooms-capabilities.svg'))
 
-If your session runs in the browser, it can use
-[WebRTC]($link.page('transports/webrtc')) for direct messages. With a Rooms
-server configured, it also tries the server’s [encrypted relay]($link.page('transports/noise'))
-and uses whichever connects first. You can pick one route in Settings.
-[How the two routes protect messages]($link.page('post-quantum')) explains
-what that choice means.
+With a Rooms server configured, your browser normally tries
+[WebRTC]($link.page('transports/webrtc')) and the server’s
+[encrypted relay]($link.page('transports/noise')) at the same time.
+The first connection to open wins. You can
+[change that preference]($link.page('rooms/start').ref('direct-conversation'))
+if you want to [require Noise]($link.page('post-quantum')).
 
 A server that only forwards encrypted messages can’t read them. A server
 hosting your session or the other person’s session can.
 
-[Run Rooms]($link.page('rooms/start')) opens a direct conversation, and
-[How Rooms works]($link.page('rooms/architecture')) follows the introduction
-step by step. It works the same way with people you meet in rooms on other
-servers, as [Rooms across directories]($link.page('rooms/directories'))
-shows.
+The [introduction]($link.page('rooms/architecture')) works even if
+you met in a room [on another server]($link.page('rooms/directories')).
 
 # Your session on other devices
 
@@ -111,9 +74,9 @@ browser is closed.
 Sharing gives someone a link with permission to watch, act, or manage access.
 You keep a separate control link to change those permissions. The session
 checks them every time the shared link is used, so you can narrow, pause,
-or revoke access while someone still holds it. [Run Rooms]($link.page('rooms/start')) shares a session
-with a phone. [Operate Rooms]($link.page('rooms/operations')) runs the
-session service.
+or revoke access after you’ve shared the link. Try
+[opening your session on a phone]($link.page('rooms/start')) or
+[running it on a server]($link.page('rooms/operations')).
 
 # Did my message go through?
 
@@ -141,6 +104,12 @@ Clients start at the published directory object and receive room and member
 references from it. Operators can enable separate administrative capabilities.
 [The Rooms protocol]($link.page('rooms/protocol')) walks through the objects.
 
-You can host Rooms yourself, with history, admin controls, and a live view
-of what crosses the wire. It also speaks [IRC](https://en.wikipedia.org/wiki/IRC)
-in both directions.
+# Host a room
+
+[Run your own server]($link.page('rooms/operations')) to decide how
+people connect, how much history to keep and who can moderate.
+You can [connect an IRC channel]($link.page('rooms/irc')) or
+[run a team of bots](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/members.md)
+with separate nicknames, models and working directories.
+The [Rooms overview](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/README.md)
+lists build options and limits.

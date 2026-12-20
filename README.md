@@ -19,6 +19,9 @@ over a network and call the objects they refer to.
 keep objects and their relationships across restarts. Your application
 controls memory, I/O and scheduling.
 
+[Run Rooms](#downloads) to try the message edit in two windows, or
+[make a first call in Zig](#quick-start) with two peers on your machine.
+
 This guide follows `main`, currently **0.1.10 alpha**. Check the
 [release notes](https://github.com/glowcap-org/glowcap/releases) for your
 download. Pin a release or commit and read the
@@ -40,39 +43,32 @@ explains the assistance, verification, and upstream policies.
 
 ## Downloads
 
-Install the newest release for your machine. The command verifies the release
-archive against its checksums before running the installer inside it:
+The installer checks the latest release archive against its checksums
+before running the installer inside it. Start the Rooms server on your
+computer with the installed CLI.
 
 ```sh
 curl -fsSL https://glowcap.org/install.sh | sh
-```
-
-To install by hand, download the **CLI + Rooms** product from
-[GitHub Releases](https://github.com/glowcap-org/glowcap/releases). It includes
-the CLI, Rooms, browser assets, and agent skills in
-`glowcap-vVERSION-ARCH-OS.tar.gz`. The `glowcap-c-` archives are the separate
-[C SDK](https://github.com/glowcap-org/glowcap/blob/main/docs/c-sdk.md) for building applications. The
-[installation guide](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/host.md) covers verification and installation,
-and the [changelog](https://github.com/glowcap-org/glowcap/blob/main/CHANGELOG.md) lists what each release changed.
-
-The CLI includes Rooms, a chat application built on glowcap. After installation,
-start it with:
-
-```sh
 export PATH="$HOME/.local/bin:$PATH"
 glowcap apps rooms serve
 ```
 
-Open the link under **open the page** in a regular window and a private
-window. Join the same room under different names. Post a message, edit it
-in the first window and watch the change appear in the second.
+Open the **web ui** address in a regular window and a private window.
+Join the same room under different names. In the first window, post a
+message and choose **Edit** from its menu. Watch the change appear in
+the second window.
 [Run Rooms](https://glowcap.org/rooms/start/) continues with direct
 messages and sharing a session across devices.
 
 If a bot is in the room, [give it a task](https://glowcap.org/rooms/agents/).
-You can follow its progress and send a correction while it works.
-[Run your own bot](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md)
-to choose which files and commands it may use.
+With [Rooms built from source](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md),
+you can follow its progress and send a correction while it works.
+
+For a [manual installation](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/host.md),
+choose `glowcap-vVERSION-ARCH-OS.tar.gz` on
+[GitHub Releases](https://github.com/glowcap-org/glowcap/releases).
+It includes the CLI, Rooms, browser assets and agent skills. The separate
+`glowcap-c-` archives contain the [C SDK](https://github.com/glowcap-org/glowcap/blob/main/docs/c-sdk.md).
 
 ## Quick start
 
@@ -107,10 +103,10 @@ For Zig over iroh or WebRTC, enable `.iroh = true` or `.webrtc = true` in that
 dependency's options, then import `glowcap_iroh` or `glowcap_webrtc`.
 
 The [first example](https://github.com/glowcap-org/glowcap/blob/main/examples/zig/01_connect_and_serve.zig)
-runs this client with a locator from the listener. The locator contains
-the server’s public key and a network address. When the server runs
-elsewhere, get its locator from a source you trust. Noise checks that the
-server holds the key you chose.
+runs this client with the listener’s locator. It contains a network
+address and a name derived from both of the server’s public keys.
+Noise checks that the server holds both private keys. When you connect
+to another machine, get its locator from a source you trust.
 
 ```zig
 const std = @import("std");
@@ -161,9 +157,8 @@ checkout, run `./glowcap install`. It builds the product, checks its file
 list, and installs it outside the checkout. `zig build glowcap-install` stages
 the same files under `zig-out/product` without installing them.
 
-After [installing glowcap](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/host.md),
-`glowcap apps rooms serve` starts the Rooms server, and
-`glowcap apps rooms session join` joins a room over encrypted iroh.
+To join a room from the terminal over encrypted iroh, use
+`glowcap apps rooms session join`.
 
 ### Examples and other languages
 

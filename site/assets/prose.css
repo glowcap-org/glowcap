@@ -237,27 +237,6 @@ p, li {
   margin-right: auto;
 }
 
-/* Two short lists read against each other, the member's Rooms beside the
-   host's. A table gave the longer cells' column the width and squeezed the
-   other to a third; equal columns let both read at body measure, and they
-   stack on a phone. Authored as an HTML block in SuperMD. */
-.prose .columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 2rem;
-  margin: 1.25rem 0;
-}
-
-.prose .columns h3 {
-  margin-top: 0;
-}
-
-@media (max-width: 40rem) {
-  .prose .columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 /* The protocol page's object catalog: tiers of cards, one card per object,
    each saying how you come to hold it, the calls it answers as a row of
    chips, and what it hands back. A four-column table set the same facts as

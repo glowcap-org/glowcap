@@ -1,14 +1,13 @@
 # apps/
 
-First-party applications live here. They use the same public
-`connect`/`publish`/`fetch`/`send`/`serve` API as the language bindings and
-call no private `libglowcap_*` functions.
+Each application uses glowcap’s public APIs. To see two languages
+exchange references, run one of the demos below. To follow a call in a
+running application, open [ocapnviz](ocapnviz/).
 
-- [`rooms/`](rooms/): chat over CapTP. A server hands clients room and
-  inbox capabilities. The browser UI (`zig build rooms-web`) runs over
-  encrypted iroh. `zig build demo-rooms` puts Zig and Deno clients in one room
-  without a browser, plus Rust, Python, and Racket clients when those runtimes
-  are installed.
+- [Rooms](rooms/) is a chat app. `zig build rooms-web` starts a server
+  and serves a browser client. The server connects to the directory over
+  iroh on the browser’s behalf. For a conversation between command-line
+  clients, run `zig build demo-rooms`.
 - [`tasks/`](tasks/): a shared task board saved in Loam, whose lists and tasks
   are each a capability and survive a restart (`zig build demo-tasks`).
 - [`tools/`](tools/): a coordinator grants AI agents tool capabilities,

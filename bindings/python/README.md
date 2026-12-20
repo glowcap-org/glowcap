@@ -28,9 +28,14 @@ export PYTHONPATH="$PWD/bindings/python${PYTHONPATH:+:$PYTHONPATH}"
 
 ## A first session
 
-Start the [greeter server below](#run-the-greeter-server). This client
-connects over encrypted Noise TCP to `127.0.0.1:9099`. Replace `peer_key` with
-the server's public key, save this as `client.py`, and run `python client.py`.
+Start the [greeter server](#run-the-greeter-server) in another terminal.
+In the address it prints, copy everything between `ocapn://` and
+`.noise-tcp` into `peer_key`. Copy it again if you restart the server.
+It generates a fresh identity each time.
+
+Save the client as `client.py` and run
+`python client.py`. It connects to `127.0.0.1:9099` over encrypted TCP
+and asks the server to greet `world`.
 
 ```python
 import asyncio
@@ -63,8 +68,6 @@ asyncio.run(main())
 ### Run the greeter server
 
 Save this as `server.py` and run `python server.py` in another terminal.
-It prints an `ocapn://` URI. Copy its 64-character key into `peer_key` in the
-client above. The server creates a fresh key each time it starts.
 
 ```python
 import asyncio

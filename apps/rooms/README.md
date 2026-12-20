@@ -22,10 +22,11 @@ Once glowcap is installed and on your PATH:
 glowcap apps rooms serve
 ```
 
-Open the link it prints under **open the page**: the
-[Rooms page](https://glowcap.org/rooms/app/) with your server filled in.
-The installation includes the prepared browser application and its services,
-so startup needs no checkout or build tools.
+Open the **web ui** address to use the copy of Rooms you installed.
+The **open the page** link loads [Rooms from glowcap.org](https://glowcap.org/rooms/app/)
+and asks you to confirm the server address. The browser keeps a separate session
+for each site. Use the same address when you come back.
+
 Use `glowcap apps rooms session` to participate in an existing deployment and
 `glowcap apps rooms team` to coordinate several such peers.
 

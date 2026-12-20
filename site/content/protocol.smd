@@ -6,14 +6,15 @@
 .draft = false,
 ---
 
-Every glowcap session uses a small vocabulary from the
-[OCapN specifications](https://github.com/ocapn/ocapn/tree/main/draft-specifications).
-[Concepts]($link.page('concepts')) explains how the parts work together, and the
+When you call a method, CapTP sends an *operation* such as
+`op:deliver`. If you pass an object as an argument, a *descriptor*
+tells the other end how to refer to it. The
 [protocol diagrams](https://github.com/glowcap-org/glowcap/blob/main/docs/protocol-diagrams/README.md)
-draw the flows.
+follow those messages through a session.
 
-The operation and descriptor names below are checked against the Syrup codec.
-In the tables, *1.0* means CapTP 1.0, the version Goblins speaks, and *Next*
+The names come from the
+[OCapN specifications](https://github.com/ocapn/ocapn/tree/main/draft-specifications).
+We check them against the Syrup codec. In the tables, *1.0* means CapTP 1.0, the version Goblins speaks, and *Next*
 means `glowcap-next`, the profile tracking newer draft operations.
 
 # Operations
@@ -85,13 +86,14 @@ what a slot points at.
 
 # Locators
 
-A locator (`ocapn-...`) gives a peer's address and, for a sturdyref, the object
-to fetch from it. The *designator* inside it is the peer's name on its transport: an iroh node id, a
-public key for Noise and keyed transports, a Tor service id, or a `host:port`
-for testing-only `tcp`. A locator rides inside `op:start-session` as the
-location each side announces, and travels as an argument when one peer hands
-another a long-lived reference to bring back to life later. The
-`ocapn://` URI you paste into a config is one of these records, in text.
+A locator tells you how to reach a peer. Each side sends one in
+`op:start-session`. The `ocapn://` address you paste into a program
+is the same record in text form.
+
+The part before the transport name is the *designator*. An iroh
+address uses a node ID. A [Noise address]($link.page('transports/noise'))
+uses an Ed25519 public key and a fingerprint of an ML-DSA-87 key.
+The cleartext keyed transports use only the Ed25519 key.
 
 | Locator | What it addresses |
 | --- | --- |
@@ -104,12 +106,12 @@ Reserved characters inside a designator are URI-encoded, so a `tcp` peer's
 
 ```
 ocapn://<64 hex chars>.iroh
-ocapn://<64 hex chars>.noise-tcp?direct-addresses=127.0.0.1%3A9099
+ocapn://<128 hex chars>.noise-tcp?direct-addresses=127.0.0.1%3A9099
 ocapn://127.0.0.1%3A46659.tcp
 ```
 
-The `id` locator bundles several such routes under one durable key.
-[Multi-home peers]($link.page('multihome')) covers it.
-
-[Transports]($link.page('transports')) lists what a locator can name, and
-[Codecs]($link.page('codecs')) compares the wire encodings.
+A peer can advertise [several routes]($link.page('multihome')) under
+one durable `id`. The [transport]($link.page('transports')) determines
+how to reach the peer. The [codec]($link.page('codecs')) determines
+how to encode the messages you exchange. See
+[Concepts]($link.page('concepts')) for how to use a reference across sessions.

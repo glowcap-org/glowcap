@@ -23,9 +23,14 @@ and `require` the modules from `bindings/racket/` by relative path instead.
 
 ## A first session
 
-Start the [greeter server below](#run-the-greeter-server). This client
-connects over encrypted Noise TCP to `127.0.0.1:9099`. Replace `peer-key` with
-the server's public key, save this as `client.rkt`, and run `racket client.rkt`.
+Start the [greeter server](#run-the-greeter-server) in another terminal.
+In the address it prints, copy everything between `ocapn://` and
+`.noise-tcp` into `peer-key`. Copy it again if you restart the server.
+It generates a fresh identity each time.
+
+Save the client as `client.rkt` and run
+`racket client.rkt`. It connects to `127.0.0.1:9099` over encrypted TCP
+and asks the server to greet `world`.
 
 ```racket
 #lang racket/base
@@ -45,8 +50,6 @@ the server's public key, save this as `client.rkt`, and run `racket client.rkt`.
 ### Run the greeter server
 
 Save this as `server.rkt` and run `racket server.rkt` in another terminal.
-It prints an `ocapn://` URI. Copy its 64-character key into `peer-key` in the
-client above. The server creates a fresh key each time it starts.
 
 ```racket
 #lang racket/base
