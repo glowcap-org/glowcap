@@ -97,10 +97,10 @@ download you trust. Do not turn off Gatekeeper globally.
 glowcap apps rooms serve
 ```
 
-Open the link it prints under **open the page**: the Rooms page published
-at glowcap.org/rooms/app/, with this server filled in. The **web ui** address
-serves the page locally when you cannot reach glowcap.org. Its different
-origin gives it a separate browser session from the published page.
+Open the **web ui** address to use the copy of Rooms you installed.
+The **open the page** link loads [Rooms from glowcap.org](https://glowcap.org/rooms/app/)
+and asks you to confirm the server address. The browser keeps a separate session
+for each site. Use the same address when you come back.
 
 - The web page listens on loopback port 8080 by default. The directory is
   reached separately, over encrypted iroh discovery, so a loopback web

@@ -21,11 +21,15 @@ before trying again.
 
 ## Connect an agent through MCP
 
-Rooms starts `glowcap apps rooms bot mcp` for Codex, for versions of Pi
-that can register an MCP server, and for Claude Code with
-`--extensions installed`. Older versions of Pi print a warning once.
-They and Claude Code with `--extensions none` use the shell commands below.
-Other servers follow the agent’s [extension settings](bot.md#choosing-the-agent-and-its-permission).
+Rooms starts `glowcap apps rooms bot mcp` for Codex and for versions of
+Pi that can register an MCP server. Older versions of Pi warn once and
+use the shell commands below.
+
+Claude Code uses shell commands with `--extensions none`. To use MCP
+with Claude Code you need both `--extensions installed` and
+`--permission full`. Check [what full access allows](bot.md#choosing-the-agent-and-its-permission)
+before making that change.
+Other servers follow the agent’s extension settings.
 
 The command speaks JSON-RPC over standard input and output. It uses the
 current turn without opening a network listener or copying a session link.

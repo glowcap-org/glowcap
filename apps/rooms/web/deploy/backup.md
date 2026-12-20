@@ -112,7 +112,12 @@ An image must support the recovery host's architecture. `bots up` rebuilds the m
 
 ## Restore a backup
 
-A backup contains the grants that were active when it was taken. During recovery, keep the session off the public network until you have reapplied any later revocations or rotations. Restore current provider credentials before starting the agents.
+Restoring a backup can bring back access you revoked after you took it.
+Load the saved Rooms image, pull the `debian` image used to unpack
+volumes and make any images named in your overrides available locally.
+Then isolate the recovery host from public networks in both directions
+before starting any restored service. Keep local administrative access.
+Closing the HTTPS proxy alone won’t isolate sessions that use iroh.
 
 Stop the named members and the base deployment before restoring either. Keep the current volumes and configuration until the restored services are healthy.
 Restore each distinct Docker volume in the last column of `mounts` into one fresh volume. Record the new Docker name beside the original and use it for every mount that shared that volume. This example prints the new name for a directory backed by a volume.
@@ -156,7 +161,60 @@ then check `deployment status --dir "$restored_config"`. The CLI refuses to rese
 
 For each named member, find its rows in `mounts`. Put each recovered volume in `bots/<nickname>/compose.override.yml` under the Compose key in column four, using the same `name` and `external` fields shown above.
 An `uncreated` row has no archive. Leave it uncreated until you start that member.
-Keep each restored `project-id` and any saved `bot-link` with its member’s volumes. Start the intended members and check their health:
+Keep each restored `project-id` and any saved `bot-link` with its member’s volumes.
+
+### Check access before reconnecting
+
+While the host is isolated, inspect the shared session through its local
+control socket. Compare the grants with your current records. Reapply
+later revocations with `access revoke --id ID` in place of `access list`.
+
+```sh
+docker exec glowcap-rooms-session /runtime/bin/glowcap apps rooms session access list --dir=/session-state
+```
+
+Each member has a separate session. To inspect one without starting
+its agent, start only the `member-session` service. Use the deployment
+templates from the installed CLI and the same overrides you restored.
+For a default installation and a member named `scout`, run this in Bash.
+
+```sh
+(
+  set -eu
+  nick=scout
+  member="$restored_config/bots/$nick"
+  cli=$(realpath "$(command -v glowcap)")
+  templates="${cli%/bin/glowcap}/share/glowcap/deployment"
+  test -f "$templates/member.compose.yml"
+  project="glowcap-member-$nick-$(cat "$member/project-id")"
+  cd "$restored_config"
+  export COMPOSE_DISABLE_ENV_FILE=1
+  GLOWCAP_ROOMS_IMAGE=$(cat image)
+  export GLOWCAP_ROOMS_IMAGE GLOWCAP_ROOMS_AGENT_IMAGE=glowcap-rooms-member-bot
+  export GLOWCAP_ROOMS_SESSION_ENV_FILE=/dev/null
+  if test -f session.env; then
+    export GLOWCAP_ROOMS_SESSION_ENV_FILE="$PWD/session.env"
+  fi
+  files=(-f "$templates/member.compose.yml")
+  for file in "$PWD/bots.override.yml" "$member/compose.override.yml"; do
+    if test -f "$file"; then files+=(-f "$file"); fi
+  done
+  docker compose --project-name "$project" --project-directory "$member" \
+    "${files[@]}" up -d --no-deps --wait --wait-timeout 120 member-session
+  glowcap apps rooms deployment bots session --dir "$PWD" "$nick" -- access list
+)
+```
+
+Repeat for every restored member, using
+[the member’s access commands](members.md) to revoke grants as needed.
+Check the lists again after revoking access or replacing a link. If you
+kept a revoked link, test that the session refuses it over a working
+local connection. A connection failure alone tells you nothing about
+the grant. Keep the host isolated if you can’t verify a session.
+
+Restore current provider credentials before starting the agents.
+Reconnect the host only after you have accounted for the access that
+the backup restored. Start the intended members and check their health.
 
 ```sh
 glowcap apps rooms deployment bots up --dir "$restored_config" scout editor

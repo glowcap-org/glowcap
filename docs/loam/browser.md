@@ -9,10 +9,12 @@ sources:
 
 # Browser resource storage
 
-In the browser, Rust stores the same single-resource model as the
-[C and Rust guide](c-and-rust.md) in IndexedDB, so it survives a page reload.
-Rust's `loam` feature uses IndexedDB when compiled for
-`wasm32-unknown-unknown`, linking `libglowcap_loam` with the Host and OCapN
+A Rust application compiled for `wasm32-unknown-unknown` with the
+`loam` feature saves resources in IndexedDB. Reloading the page can
+restore the resource you saved. The [C and Rust guide](c-and-rust.md)
+describes the same single-resource model on the desktop.
+
+The browser build links `libglowcap_loam` with the Host and OCapN
 Wasm archives. Loam's Zig code still checks records and permissions, commits
 transactions, and runs recovery.
 [ADR-0048](../decisions/adr/ADR-0048-loam-persistence-foundation.md)

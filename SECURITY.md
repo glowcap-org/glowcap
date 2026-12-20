@@ -1,42 +1,41 @@
 # Security Policy
 
-glowcap implements the CapTP rules for moving authority-bearing references
-between peers. A vulnerability in its wire path or session state machine can
-affect every product built on top of it, so security reports take precedence
-over other work here.
-
-glowcap is 0.1.10 alpha software and has had no independent security review.
-Its post-quantum design has been reviewed by AI models and by no
-cryptographer.
-The conformance and interoperability checks test protocol behavior.
-
-The core bounds inbound frames, nesting, and partner-driven session tables.
-The [threat model](docs/threat-model.md) names each untrusted input with the
-parser, bound, search, and proof behind it. A deployment still has to:
-
-- Choose the channel it needs: `tcp`, `keyed-tcp`, and `keyed-relay` carry
-  cleartext CapTP. iroh, WebRTC, `noise-tcp`, `noise-relay`, and `onion` encrypt
-  the session bytes.
-- Provide sound entropy for identity seeds and protect long-lived secrets.
-- Set finite handshake and settlement deadlines (`.unbounded` waits forever).
-- Enforce application authorization, rate limits, and request deadlines.
+If you think you’ve found a vulnerability, [report it privately](#reporting-a-vulnerability).
+A mistake in how glowcap handles a reference could give a caller access
+to an object nobody shared with them. Security reports take priority.
 
 ## Reporting a vulnerability
 
-**Do not open a public issue for a security report.** Contact the maintainer
-privately through a GitHub security advisory or email
-[security@glowcap.org](mailto:security@glowcap.org). Include:
+Contact the maintainer through a private GitHub security advisory or
+email [security@glowcap.org](mailto:security@glowcap.org). **Keep the
+details out of public issues.** Glowcap LLC aims to acknowledge reports
+within seven days.
 
-- The module, codec, netlayer, or wire shape at risk.
-- The invariant you believe is broken.
-- A protocol scenario, trace, or written argument that reproduces the problem.
-
-Glowcap LLC aims to acknowledge reports within seven days.
+Tell us which part of glowcap is affected and what you expected it to
+prevent. Include a scenario, trace or written explanation that shows
+how the problem arises. Remove private keys, live capability links and
+other secrets from any trace you send.
 
 ## Supported versions
 
-Fixes land on `main` and in the next tagged release. Only the latest release
-receives fixes, so a deployment tracks it.
+Fixes land on `main` and in the next tagged release. Only the latest
+release receives fixes.
+
+## Before deploying
+
+glowcap is 0.1.10 alpha software and has had no independent security review.
+AI models have reviewed the post-quantum design. No cryptographer has
+reviewed it. Conformance and interoperability checks test protocol behavior.
+
+The core limits frame sizes, nesting depth and the space a peer can take
+in session tables. The [threat model](docs/threat-model.md) describes the
+limits and how we test them. Applications still need to make these choices.
+
+- Choose a transport. `tcp`, `keyed-tcp` and `keyed-relay` carry cleartext.
+  iroh, WebRTC, `noise-tcp`, `noise-relay` and `onion` encrypt session bytes.
+- Generate identity seeds with a secure random source and protect long-lived secrets.
+- Set finite handshake and settlement deadlines. With `.unbounded`, a peer can leave you waiting forever.
+- Decide which calls to allow and enforce rate limits and request deadlines.
 
 ## Disclosure
 

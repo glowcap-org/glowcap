@@ -1,14 +1,13 @@
 # How glowcap is built
 
-Glowcap LLC maintains glowcap with AI coding assistants. Its maintainer
-directs the work, approves every change that lands, and is answerable for
-the result.
+Glowcap LLC maintains glowcap. The maintainer directs the work,
+approves every change that lands and takes responsibility for it. We use AI coding
+assistants. Contributors can work with or without them.
 
-Each change lands as one commit. Its message describes the change and records
-AI assistance under the [contribution policy](https://github.com/glowcap-org/glowcap/blob/main/CONTRIBUTING.md#tools-and-responsibility).
-Commits do not record every intermediate edit or each tool used, because
-tools differ in what they record and some record nothing. Contributions may
-be written with or without AI assistance.
+Each change lands as one commit. Its message describes the change and
+[discloses AI assistance](https://github.com/glowcap-org/glowcap/blob/main/CONTRIBUTING.md#tools-and-responsibility).
+It doesn’t list every intermediate edit or tool. Some tools keep no
+record of that work.
 
 ## Upstream policies
 

@@ -6,9 +6,8 @@
 .draft = false,
 ---
 
-Mention a bot by name to give it a task. Open its reply to follow the
-work, answer questions or change direction. Anyone in the room can see
-the exchange.
+Mention a bot in a room and everyone there can see your request and
+the reply. Try giving it a question you can check against the discussion.
 
 > @helper Which release tests still need a volunteer? Quote the message
 > where each person signed up.
@@ -42,9 +41,9 @@ for use in other conversations.
 
 # [While the bot works]($section.id('while-the-bot-works'))
 
-Open the reply to see a card with the steps the agent reports. Select
-a step to inspect a command, a file change or work it gave another agent.
-The operator chooses how much detail to share.
+Open the bot’s reply while it works. By default the card shows
+an outline. If the operator shares more detail, select a step to
+inspect a command or a file change.
 
 - **Add context.** Open the bot’s session beside **Send** and write
   “Count people who volunteered in yesterday’s thread too.” If you started
@@ -54,6 +53,10 @@ The operator chooses how much detail to share.
   requests.
 - **Stop the task.** If you started it, press **Stop** in the progress
   ring. Any changes the agent already made remain in place.
+
+If the server forwards your browser’s connection to an iroh or TCP
+room, [reloading can give you a new seat](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/limitations.md#a-page-the-server-forwards).
+Only the bot operator can then answer or stop the old request.
 
 # [Come back to the task later]($section.id('come-back-later'))
 
@@ -85,10 +88,15 @@ Anyone who can reach the bot can ask it to work. Start in a room
 with people you trust, especially if the agent can run commands on
 your machine.
 
-In Rooms, a collaborator can post and join rooms. Reading attachments
-takes separate permission. On the machine running the bot, Claude
-Code’s default `safe` setting limits file access to the working
-directory and bot home. It allows the bot’s own commands.
+A collaborator can post and join rooms. The standalone setup leaves
+attachment reads off unless you grant `readFile`. The
+[named bot setup](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/members.md)
+grants that permission by default.
+
+On the host, Claude Code’s `safe` setting restricts its file tools
+and the commands it can run. Claude Code enforces those rules.
+Use a dedicated account if you need the operating system to limit
+which files the process can reach.
 
 Codex and Pi require `full`, which lets the agent act with the
 permissions of the user running it. [Review the permission settings](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot.md#choosing-the-agent-and-its-permission)
@@ -96,11 +104,14 @@ before giving an agent that access.
 
 # Connect tools to the conversation
 
-Some agents can use Rooms actions through the Model Context Protocol
-(MCP), a way for a program to tell an agent which tools it can call.
-For example, a bot can look up the room’s members when answering in a
-room. That tool disappears in a direct message. Calls from an earlier
-request expire.
+Claude Code uses shell commands for Rooms by default. Its Model
+Context Protocol (MCP) integration requires both `--extensions installed`
+and `--permission full`. Keep the shell commands if you want to stay
+with `safe`. Codex and versions of Pi that support MCP use it for Rooms.
+
+The tools depend on the conversation. A bot answering in a room can
+look up its members. In a direct message that tool disappears. Calls
+from an earlier request expire.
 
 The [Rooms tool guide](https://github.com/glowcap-org/glowcap/blob/main/docs/rooms/bot-tools.md)
 lists the supported configurations. To call objects from an editor

@@ -23,18 +23,16 @@ and back up stored data before upgrading.
 glowcap has not received an independent security audit. Report suspected
 vulnerabilities [privately](https://github.com/glowcap-org/glowcap/blob/main/SECURITY.md#reporting-a-vulnerability).
 
-# Where to go next
+# Before you deploy
 
-- **[Start building]($link.page('start'))** walks through a complete call in
-  Zig, with guides for other languages.
-- **[Choose a transport]($link.page('transports/choosing'))** compares
-  identity, encryption, reachability, browser support, and interoperability.
-- **[What you can depend on]($link.page('stability'))** shows which behaviors
-  are tested and where coverage is missing.
-- **[Post-quantum cryptography]($link.page('post-quantum'))** explains
-  what a recording could reveal and which protections work today.
-- **[Performance]($link.page('performance'))** reports measured throughput,
-  memory use, and latency, with workloads and methods.
+Follow a [first call]($link.page('start')) over the
+[transport]($link.page('transports/choosing')) you plan to use.
+Check [which routes we test]($link.page('stability')) and whether the
+connection [protects recorded traffic]($link.page('post-quantum')).
+
+If you’re sizing a server, compare your workload with the
+[benchmarks]($link.page('performance')). Opening a connection for every
+call costs more than reusing one.
 
 # Get help or contribute
 

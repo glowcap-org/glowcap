@@ -396,12 +396,19 @@ an agent can use and how to tell whether a message reached its destination.
 
 `--harness` picks the agent and `--permission` picks what it may do. The default permission is `safe`.
 
-- `safe` keeps the agent to its own working directory, its home, and the bot's own actions.
-- `full` lets the agent do anything you can do on this machine. That includes reading the bot's link and your sessions' files, so the rights you issued no longer limit a full agent that runs as you. The operating system user is the boundary. Run a full bot in a container, as a [deployment's members](../../apps/rooms/web/deploy/members.md) do, or as a separate user. A command a full agent starts, in a session of its own as every harness's tool commands are, can outlive the bot.
+With `safe`, Claude Code enforces the file and command rules below.
+Those rules apply to the agent’s tools. The operating system still
+gives the process the permissions of the account running it.
+
+With `full`, an agent running as you can read the bot’s link and your
+sessions’ files. The rights you gave the bot won’t limit what that
+agent can do with those files. Use a separate account or a container,
+as [deployment members](../../apps/rooms/web/deploy/members.md) do.
+Commands the agent starts in their own sessions can outlive the bot.
 
 Every member of a full bot's session can run each command its agent lists, and the agent runs it without weighing it. Some commands act on your own setup, as Codex's `/logout` does when it signs Codex out.
 
-The bot refuses a combination it cannot enforce before it serves, so no agent runs with less confinement than you asked for.
+The bot checks the combination before serving requests.
 
 | Agent | `safe` | `full` |
 | --- | --- | --- |
