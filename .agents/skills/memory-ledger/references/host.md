@@ -60,8 +60,9 @@ custody costs.
   between the newer dial and its predecessor. `Host.dial_targets` adds one map
   header per Host and no link to a unique session. When the last overlap ends,
   the links' backing follows the same `sparse_index.steady_index_bytes` bound.
-  `CrossedHellos.registerOutbound` retains the compared session's handle until
-  its handshake leaves the tiebreak.
+  `DialTarget.oldestOpening` walks just that target's links, borrowing the
+  first pending session for the tiebreak. No second registry or cached
+  session identifier is needed.
 
 - **Selected TypeScript reply tracking**: [withGc](../../../../bindings/ts/runtime/promise.ts)
   selects the existing Host vow row before observation: one lookup, no payload

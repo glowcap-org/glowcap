@@ -122,7 +122,6 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     self.publications.deinit(self.allocator);
     self.turn_receipts.deinit(self.allocator);
     if (self.turn_queue) |queue| queue.deinit(self.allocator);
-    self.hellos.deinit(self.allocator);
     self.partner_by_side.deinit(self.allocator);
     self.durable_peers.deinit(self.allocator);
     // Every session is freed above, so no handshake still borrows the keys.

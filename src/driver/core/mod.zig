@@ -16,7 +16,6 @@ const host = @import("host.zig");
 const capability = @import("capability.zig");
 const value = @import("value.zig");
 const host_action = @import("host/action.zig");
-const crossed_hellos = @import("crossed_hellos.zig");
 const action_drain = @import("action_drain.zig");
 const dial_plan = @import("dial_plan.zig");
 const gc = @import("gc.zig");
@@ -81,8 +80,7 @@ pub const HostFailure = @import("host/failure.zig").HostFailure;
 /// The live trace tap: the sink vocabulary a Host reports its own session
 /// opens, message verbs, and closes through (`Host.setTrace`).
 pub const trace = @import("trace.zig");
-pub const CrossedHellos = crossed_hellos.CrossedHellos;
-pub const DialTarget = crossed_hellos.DialTarget;
+pub const DialTarget = host.DialTarget;
 pub const HostError = host.HostError;
 pub const SessionReleaseError = host.SessionReleaseError;
 pub const PendingWork = close.PendingWork;

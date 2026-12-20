@@ -90,7 +90,7 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // Only callers with pending deliveries need an entry in this map.
     try std.testing.expectEqual(@as(usize, 24), @sizeOf(@FieldType(Host, "promise_queues")));
     // The Host caches one reusable turn queue after the first provisional send.
-    try std.testing.expectEqual(@as(usize, 3016), @sizeOf(Host));
+    try std.testing.expectEqual(@as(usize, 2984), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

@@ -25,7 +25,6 @@ const capability_promise = @import("capability_promise.zig");
 const publication = @import("sessions/publication.zig");
 const served_mod = @import("served.zig");
 const vocab = @import("vocab.zig");
-const crossed_hellos = @import("crossed_hellos.zig");
 const directory = @import("sessions/directory.zig");
 const secrets = @import("sessions/secrets.zig");
 const vow_release = @import("vows/release.zig");
@@ -36,7 +35,6 @@ const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 const HostError = host_mod.HostError;
 const SessionReleaseError = host_mod.SessionReleaseError;
-const DialTarget = host_mod.DialTarget;
 const Served = served_mod.Served;
 const crypto = @import("crypto");
 const sealed = @import("sealed");
@@ -46,7 +44,7 @@ const sealed = @import("sealed");
 const PeerSource = union(enum) { mint: void, over: *engine.Peer };
 
 /// Mint the dialing half of a session to the peer `locator` names:
-/// register the outbound with the crossed-hellos table, register the session
+/// index the dial target, register the session
 /// on the node, and sign and encode `op:start-session` with this session's key,
 /// carrying this node's selected acceptable location. The hello
 /// is encoded before this returns. The embedder drains it with `takeOutbound`
@@ -100,7 +98,7 @@ fn openDialedDefaulted(self: *Host, source: PeerSource, locator: model.PeerLocat
 }
 
 /// `openDialedLocator` over a peer the embedder owns and pins at a stable
-/// address. The wiring is identical (crossed-hellos outbound registration, the
+/// address. The wiring is identical (dial target registration, the
 /// initiator hello carrying the Node-owned acceptable location, and the key-scheme
 /// dial's demand on the partner, `engine.Peer.demandPartnerName`) except for
 /// ownership.
@@ -438,7 +436,6 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
     try self.reserveActions(2);
     if (spec == .dialed) {
         try self.dial_targets.reserve(self.allocator, target(transport, spec.dialed));
-        try self.hellos.reserveOutbound(self.allocator);
     }
     const peer_handle = switch (source) {
         .mint => try self.node.registerPeer(negotiatingOptions(self)),
@@ -550,24 +547,9 @@ fn enroll(self: *Host, session: *HostSession) void {
     std.debug.assert(!session.control.open_pending);
     session.control.open_pending = true;
     self.beginSessionOperation(session);
-    if (session.dialed_designator) |designator| {
-        const dial_target = target(session.transport, designator);
-        directory.indexDialedSession(self, session);
-        // The crossed-hellos entry, before any bytes move (ADR-0012): the
-        // hello is queued but leaves in the pump that follows enrollment.
-        // It lives while the open is pending, so `finishSessionOpen` removes
-        // it when the partner's hello lands or the dial dies, and a later
-        // peer naming this address cannot condemn an open session.
-        //
-        // Two identities, two roles (ADR-0028). The target is the durable
-        // peer this dial races for: it decides *which two attempts are
-        // racing*. The identifier beside it is this outbound session
-        // attempt's own key, not the host's: it decides *which of the two
-        // survives*. The two are the same value only when a host signs
-        // every session with its durable key, and ordering by that would
-        // order the tiebreak by a quantity both attempts to a peer share.
-        self.hellos.registerOutbound(dial_target, crypto.derivePublicIdentifier(session.sessionPublicKey()), session.peer_handle);
-    }
+    // Index before the hello leaves. Crossed hellos consult open_pending
+    // on this same shell until finishSessionOpen retires the attempt.
+    if (session.dialed_designator != null) directory.indexDialedSession(self, session);
 }
 
 /// Retire one admitted session-open operation after either handshake success
@@ -576,7 +558,6 @@ fn enroll(self: *Host, session: *HostSession) void {
 pub fn finishSessionOpen(self: *Host, session: *HostSession) void {
     if (!session.control.open_pending) return;
     session.control.open_pending = false;
-    if (session.dialed_designator != null) self.hellos.unregister(session.peer_handle);
     self.finishSessionOperation(session);
 }
 
@@ -585,13 +566,9 @@ pub const publishHosted = publication.publishHosted;
 pub const spawn = publication.spawn;
 pub const spawnHosted = publication.spawnHosted;
 
-/// Free one session's owned shell after it has been unregistered from every
-/// canceled: the served Port, unconsumed feed tail, connection identity bytes,
-/// then the shell itself. Every session teardown funnels through here so no
-/// path drops one of these frees. Call only after `unindexSession`: the
-/// transport and designator bytes back the dial index key, and the
-/// crossed-hellos entry `finishSessionOpen` drops first, until this frees
-/// their shared block.
+/// Release the served port, feed tail and identity bytes before freeing
+/// the shell. Call after unindexSession because the directory borrows
+/// the transport and designator from this shell.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.

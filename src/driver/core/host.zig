@@ -22,8 +22,7 @@
 //! `libglowcap_host` is another (byte-fed from a binding-owned loop).
 //!
 //! One thread drives one host. The node tables, the CapTP session map, the vow
-//! map, and the crossed-hellos table are unsynchronized by contract, which is
-//! why `CrossedHellos` carries no lock.
+//! map and the dial directory share that owner.
 
 const std = @import("std");
 const foundation = @import("foundation");
@@ -32,7 +31,6 @@ const engine = @import("engine");
 const actors = @import("actors");
 
 const capability = @import("capability.zig");
-const crossed_hellos = @import("crossed_hellos.zig");
 const session_directory = @import("sessions/directory.zig");
 const host_action = @import("host/action.zig");
 const host_pump = @import("host/pump.zig");
@@ -65,7 +63,6 @@ const capability_promise_row = @import("capability_promise/row.zig");
 const trace = @import("trace.zig");
 const publish_mod = @import("publish.zig");
 const host_close = @import("host/close.zig");
-const CrossedHellos = crossed_hellos.CrossedHellos;
 const HostAction = host_action.HostAction;
 
 const crypto = @import("crypto");
@@ -90,7 +87,7 @@ pub const EnlivenStart = enliven_mod.EnlivenStart;
 pub const HostSession = host_session.HostSession;
 pub const host_session_struct_budget_bytes = host_session.host_session_struct_budget_bytes;
 
-pub const DialTarget = crossed_hellos.DialTarget;
+pub const DialTarget = session_directory.DialTarget;
 
 /// One identity, one node, many byte-fed CapTP sessions: the sans-io host
 /// core. The node serve step decides, and this host executes each action
@@ -129,11 +126,6 @@ pub const Host = struct {
     /// Incarnation stamp for remote import rows first lifted into Host space.
     /// Monotonic for the Host lifetime. Zero is never issued.
     next_import_incarnation: u64 = 1,
-    /// Crossed-hellos tiebreak state (ADR-0012): `enroll` registers a dialed
-    /// session's outbound before its hello moves, and `finishSessionOpen`
-    /// removes it. Accepted CapTP sessions compare inbound start-sessions
-    /// against it.
-    hellos: CrossedHellos = .{},
     /// Root from which `mintShell` derives each session's signing seed
     /// (ADR-0028). The embedder supplies a fresh root for each process.
     session_seed_root: [crypto.seed_bytes]u8,

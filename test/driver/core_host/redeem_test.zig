@@ -147,6 +147,8 @@ test "core host: retiring either overlapping dial preserves the other target own
             break;
         } else return error.MissingPendingDial;
         const second = (try client.openPendingDial(staged.pending, 0)) orelse return error.MissingPendingDial;
+        const key: driver.core.DialTarget = .{ .transport = locator.transport, .designator = locator.designator };
+        try std.testing.expect(key.oldestOpening(&client) == first);
         try std.testing.expect(client.dialedSessionFor(locator.transport, locator.designator) == second);
 
         try client.ensureAdvertisedLocator(model.transport.tcp);
@@ -156,6 +158,7 @@ test "core host: retiring either overlapping dial preserves the other target own
 
         try client.releaseSession(if (retire_newest) second else first);
         const survivor = if (retire_newest) first else second;
+        try std.testing.expect(key.oldestOpening(&client) == survivor);
         try std.testing.expect(client.dialedSessionFor(locator.transport, locator.designator) == survivor);
         try std.testing.expectEqual(@as(usize, 0), client.dial_targets.predecessors.count());
         try client.releaseSession(survivor);

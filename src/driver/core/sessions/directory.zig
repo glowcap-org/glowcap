@@ -19,8 +19,31 @@ const sparse_index = @import("../sparse_index.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 const HostError = host_mod.HostError;
-const DialTarget = host_mod.DialTarget;
 const crypto = @import("crypto");
+
+pub const DialTarget = struct {
+    transport: []const u8,
+    designator: []const u8,
+
+    pub fn eql(a: DialTarget, b: DialTarget) bool {
+        return std.mem.eql(u8, a.transport, b.transport) and
+            std.mem.eql(u8, a.designator, b.designator);
+    }
+
+    /// The directory links newest to oldest. A stricter identity demand
+    /// can shadow an earlier pending dial. The first enrolled attempt
+    /// decides the race until its open completes or is cancelled.
+    pub fn oldestOpening(self: DialTarget, host: *Host) ?*HostSession {
+        host.assertOwner();
+        var dials = targetDials(host, self);
+        var oldest: ?*HostSession = null;
+        while (dials.next()) |dial| {
+            if (dial.control.open_pending) oldest = dial;
+        }
+        const candidate = oldest orelse return null;
+        return if (candidate.lifecyclePhase().condemned()) null else candidate;
+    }
+};
 
 const DialTargetContext = struct {
     pub fn hash(_: DialTargetContext, dial_target: DialTarget) u64 {
@@ -121,7 +144,7 @@ pub fn refuseDuplicateDialForDemand(
 /// After crossed-hellos tiebreak, keep at most one non-condemned session to
 /// the same CapTP partner (dual-accept settlement, or a dial that
 /// slipped past pre-identity refuse). Survivor choice follows the ADR-0026
-/// / crossed-hellos key order (`CrossedHellos.checkInbound`): both peers
+/// / crossed-hellos key order (`crossed_hellos.preferAccepted`): both peers
 /// independently keep the session with the higher initiator identifier. A
 /// crossed pair that missed the designator tiebreak still collapses to the
 /// same session on both ends rather than condemning by local arrival order. A proved
@@ -212,9 +235,7 @@ pub fn refuseDuplicatePartnerKey(self: *Host, session: *HostSession, ss: model.v
                 partner_key
             else
                 crypto.PeerKey.fromBytes(other.indexed_partner_key.?);
-            const our_pid = crypto.derivePublicIdentifier(dialed.sessionPublicKey());
-            const partner_pid = crypto.derivePublicIdentifier(accepted_partner);
-            const prefer_accepted = std.mem.order(u8, &our_pid.bytes, &partner_pid.bytes) == .lt;
+            const prefer_accepted = crossed_hellos.preferAccepted(dialed.sessionPublicKey(), accepted_partner);
             const session_preferred = session_accepted == prefer_accepted;
             break :blk if (session_preferred) other else session;
         }
@@ -341,9 +362,8 @@ pub fn liveIndexedSession(self: *const Host, peer_handle: ?engine.PeerHandle) ?*
 /// through the complete sturdyref peer check.
 pub fn dialedSessionFor(self: *Host, transport: []const u8, designator: []const u8) ?*HostSession {
     self.assertOwner();
-    var dial = self.dial_targets.heads.get(target(transport, designator));
-    while (dial) |peer| : (dial = self.dial_targets.predecessors.get(peer)) {
-        const session = self.sessions.get(peer).?;
+    var dials = targetDials(self, target(transport, designator));
+    while (dials.next()) |session| {
         if (session.lifecyclePhase() == .active) return session;
     }
     return null;

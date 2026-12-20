@@ -27,6 +27,8 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Zig users who registered dials with `driver.core.CrossedHellos` must remove those calls. The Host resolves simultaneous connections through its dial directory. To inspect the pending attempt, call `target.oldestOpening(&host)` on a `driver.core.DialTarget`.
+
 - Custom TypeScript runtime adapters now supply only FFI and optional ABI layout. Remove the `net` field and any `RuntimeNet` imports. Transport providers own dialing and listening.
 
 - Rebuild the devcontainer to pick up ZLS 0.17.1, Deno 2.9.9, Python 3.14.11 and Playwright 1.66.0. Zig stays on 0.17.1. The updated OCapN draft adds a message size limit to the proposed handshake. Live peers still use the four-field handshake.
