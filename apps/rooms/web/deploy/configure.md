@@ -51,7 +51,7 @@ An interruption can leave some changes in place. Run a new plan. A step marked u
 
 ## Let directory operators request a repair
 
-This is optional. On the host, create private `console/view` and `console/inbox` directories and save the following as `console.yml` beside `compose.yml`.
+This is optional. On the host, create a private `console` directory and a `view` directory inside it and save the following as `console.yml` beside `compose.yml`.
 
 ```yaml
 services:
@@ -60,10 +60,9 @@ services:
       GLOWCAP_ROOMS_DEPLOYMENT: /run/deployment
     volumes:
       - ./console/view:/run/deployment/view:ro
-      - ./console/inbox:/run/deployment/inbox
 ```
 
-Run `deployment up` again to attach the directories. Keep the following command running as the deployment user.
+Run `deployment up` again to attach the directories. The container reads the report and sends requests through a Unix socket in the read-only mount. Keep the following command running as the deployment user.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --watch

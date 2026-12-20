@@ -72,12 +72,12 @@ export function Deployment({ selection }: { selection: string }) {
 	}, [pending, report?.revision]);
 	return (
 		<div className="ops-pane deployment">
-			<div className="actions">
+			<div className="deployment-head">
 				<Link to={{ hash: "" }}>{copy.directory}</Link>
+				<strong>{copy.title}</strong>
 				<Button variant="quiet" disabled={!enabled} onClick={() => void request()}>{copy.check}</Button>
 			</div>
 			<section className="ops-section">
-				<SectionTitle>{copy.title}</SectionTitle>
 				{lost
 					? (
 						<Said kind="failure">
@@ -96,9 +96,24 @@ export function Deployment({ selection }: { selection: string }) {
 				{report && (
 					<>
 						<p role="status">
-							{stale ? copy.stale : report.summary}
+							{stale
+								? copy.stale
+								: !report.accepting
+								? report.summary
+								: report.steps.some((s) => ["blocked", "skipped", "unconfirmed"].includes(s.status))
+								? copy.blocked
+								: report.steps.some((s) => s.status === "planned")
+								? copy.attention
+								: report.summary}
 						</p>
 						<span className="entry-meta">{copy.updated} {new Date(report.updated).toLocaleString()}</span>
+						{report.last && (
+							<details key={report.last.updated} open={!report.last.ok}>
+								<summary>{copy.last} {report.last.node}</summary>
+								<span className="entry-meta">{new Date(report.last.updated).toLocaleString()}</span>
+								<p>{report.last.message}</p>
+							</details>
+						)}
 						{report.steps.filter((s) => s.target === "deployment").map((s, i) => (
 							<p key={i}>{s.message}</p>
 						))}
@@ -114,47 +129,49 @@ export function Deployment({ selection }: { selection: string }) {
 				return (
 					<section className="ops-section" key={group.title}>
 						<SectionTitle>
-							{group.title} ({rows.filter((r) => r.state === "Reconciled").length}/{rows.length})
+							{group.title}{" "}
+							({rows.filter((r) => r.state === copy.states.reconciled).length}/{rows.length})
 						</SectionTitle>
-						<div className="well">
+						<div className="well deployment-branches">
 							{rows.map((row) => {
 								const id = report.revision + ":" + row.key;
 								return (
 									<details key={row.key}>
 										<summary>
-											<strong>{row.title}</strong>
+											<strong>{row.title}</strong>{" "}
 											<span className="entry-meta" data-state={row.state}>{row.state}</span>
 										</summary>
 										<p>{row.detail}</p>
 										{row.messages.map((step, i) => <p key={i}>{step.message}</p>)}
-										{row.state === "Modified" && !row.key.startsWith("retire/") && (confirm === id
-											? (
-												<>
-													<p>
-														{copy.confirm(row.title)}
-													</p>
-													<div className="actions">
-														<Button
-															disabled={!enabled}
-															onClick={() => void request(row.key)}
-														>
-															{copy.restore}
-														</Button>
-														<Button variant="quiet" onClick={() => setConfirm("")}>
-															{copy.cancel}
-														</Button>
-													</div>
-												</>
-											)
-											: (
-												<Button
-													variant="quiet"
-													disabled={!enabled}
-													onClick={() => setConfirm(id)}
-												>
-													{copy.review}
-												</Button>
-											))}
+										{row.state === copy.states.modified && !row.key.startsWith("retire/") &&
+											(confirm === id
+												? (
+													<>
+														<p>
+															{copy.confirm(row.title)}
+														</p>
+														<div className="actions">
+															<Button
+																disabled={!enabled}
+																onClick={() => void request(row.key)}
+															>
+																{copy.restore}
+															</Button>
+															<Button variant="quiet" onClick={() => setConfirm("")}>
+																{copy.cancel}
+															</Button>
+														</div>
+													</>
+												)
+												: (
+													<Button
+														variant="quiet"
+														disabled={!enabled}
+														onClick={() => setConfirm(id)}
+													>
+														{copy.review}
+													</Button>
+												))}
 									</details>
 								);
 							})}

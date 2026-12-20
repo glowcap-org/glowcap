@@ -1,7 +1,10 @@
 // Directory operators review host-authored changes before requesting a repair.
 export const deployment = {
 	title: "Deployment",
-	directory: "Directory",
+	directory: "Operator",
+	last: "Last repair of",
+	attention: "Review the changes below before restoring settings.",
+	blocked: "Some checks could not finish. Open a blocked item to see what it needs.",
 	check: "Check now",
 	cancel: "Cancel",
 	waiting: "Request sent. Waiting for the host to check again.",

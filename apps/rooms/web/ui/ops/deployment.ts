@@ -12,6 +12,7 @@ type Target = {
 	rename: { from: string; to: string }[];
 };
 export type Report = {
+	last?: { node: string; updated: number; ok: boolean; message: string };
 	revision: string;
 	updated: number;
 	accepting: boolean;
@@ -32,6 +33,13 @@ function target(value: unknown): value is Target {
 }
 export function parseReport(value: unknown): Report | null | undefined {
 	if (value === null) return null;
+	if (object(value) && value.last !== undefined) {
+		const { last } = value;
+		if (
+			!object(last) || !text(last.node) || !Number.isSafeInteger(last.updated) || typeof last.ok !== "boolean" ||
+			!text(last.message)
+		) return undefined;
+	}
 	if (
 		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
 		!Number.isSafeInteger(value.updated) || typeof value.accepting !== "boolean" || !text(value.summary) ||
@@ -40,7 +48,7 @@ export function parseReport(value: unknown): Report | null | undefined {
 	) return undefined;
 	return value as Report;
 }
-export type Branch = { key: string; title: string; detail: string };
+
 export function groups(cfg: Target) {
 	return [
 		{
