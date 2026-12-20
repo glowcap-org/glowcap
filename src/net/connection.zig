@@ -536,7 +536,7 @@ pub fn pumpOver(
     // A flush with no inbound frame is still real progress.
     if (sent > 0) return .{ .sent = sent };
 
-    return switch (try frame_stream.fillThroughSpill(r, spill, peer.allocator)) {
+    return switch (try frame_stream.fillThroughSpill(r, spill, peer.allocator, peer.limits().max_frame_bytes)) {
         .filled => .idle,
         .closed => .closed,
     };

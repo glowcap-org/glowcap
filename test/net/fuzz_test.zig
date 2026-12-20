@@ -243,12 +243,9 @@ test "fuzz: arbitrary completion schedules keep the loop's lifecycle accounting 
 //     end is `Closed`, an envelope declaring more than the cap is
 //     `FrameTooLarge` before any of its body arrives, and a frame cut short
 //     mid-way is `TruncatedFrame`.
-//   - The spill stays inside the cap that admitted it plus the one read that
-//     carried it there, and a spill that is not accumulating has freed its
-//     storage rather than merely emptied it (`net.spill_retain_bytes` is zero at
-//     this tier). The sibling target above states the same retention property
-//     over untrusted bytes; this one reaches it on every frame of every stream,
-//     because a stream of known frames actually drains.
+//   - Every returned frame leaves an empty, freed spill. Read-ahead
+//     stays in the reader. A refused or truncated frame can retain at
+//     most the body cap plus the bounded length prefix.
 //
 // The harness's own claims are checked before the search runs, in
 // `ratifyStreamShapes`: every corpus frame is one whole admissible frame, the
