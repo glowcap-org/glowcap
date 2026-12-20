@@ -47,7 +47,8 @@ pub const Row = struct {
     pub fn unlistQueue(self: *Row, host: *Host) void {
         const ids = &host.queued_promises;
         const index = self.queue_index;
-        _ = ids.swapRemove(index);
+        const removed = ids.swapRemove(index);
+        std.debug.assert(host.capability_promises.getPtr(removed) == self);
         if (index < ids.items.len)
             host.capability_promises.getPtr(ids.items[index]).?.queue_index = index;
         self.queue_index = undefined;
