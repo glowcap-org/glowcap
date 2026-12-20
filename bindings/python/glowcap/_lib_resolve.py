@@ -315,81 +315,77 @@ def _safe_extract_lib(tarball_path: pathlib.Path, stage: pathlib.Path, *, prefix
 def _fetch_into_cache(contract: dict, version: str, target: str, cache_lib: pathlib.Path) -> None:
     base = os.environ.get("GLOWCAP_RELEASE_BASE_URL", contract["default_release_base_url"])
     _require_https(base)
-    max_bytes = int(contract["max_tarball_bytes"])
-    max_sums = int(contract["max_sums_bytes"])
-    user_agent = str(contract["user_agent"])
     tag = _apply_contract_template(str(contract["release_tag_template"]), version=version, target=target)
     tarball = _apply_contract_template(str(contract["tarball_template"]), version=version, target=target)
-    extract_prefix = str(contract["extract_prefix"])
     url = f"{base}/{tag}/{tarball}"
     cache_root = cache_lib.parent
     cache_root.mkdir(parents=True, exist_ok=True)
 
-    lock_dir = cache_root / ".lock"
-    waited = 0
-    while True:
-        try:
-            lock_dir.mkdir()
-            break
-        except FileExistsError:
-            waited += 1
-            if waited > 300:
-                _soft_fail(f"timed out waiting for cache lock at {lock_dir}")
-                return
-            time.sleep(0.1)
+    if os.name != "posix":
+        _soft_fail("release cache installation requires a POSIX file lock")
+        return
+    import fcntl
 
-    try:
+    # Keep the inode in place. Closing the descriptor releases the lock even on process death.
+    with (cache_root / ".install.lock").open("ab") as lock:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    _soft_fail(f"timed out waiting for cache lock at {lock.name}")
+                    return
+                time.sleep(0.1)
+
         marker = _lib_file(str(contract["marker_shared_stem"]))
         if (cache_lib / marker).is_file():
             return
 
-        tarball_path = cache_root / tarball
-        print(f"glowcap: downloading {url}", file=sys.stderr)
-        try:
-            _download(url, tarball_path, max_bytes=max_bytes, user_agent=user_agent)
-        except (urllib.error.URLError, OSError) as err:
-            tarball_path.unlink(missing_ok=True)
-            _soft_fail(f"download failed: {url} ({err})")
-            return
-
-        sums_url = f"{base}/{tag}/SHA256SUMS"
-        sums_path = cache_root / "SHA256SUMS"
-        try:
-            _download(sums_url, sums_path, max_bytes=max_sums, user_agent=user_agent)
-        except (urllib.error.URLError, OSError) as err:
-            tarball_path.unlink(missing_ok=True)
-            sums_path.unlink(missing_ok=True)
-            _hard_fail(f"checksum required before extract: SHA256SUMS download failed ({err})")
-
-        try:
-            _verify_sha256(sums_path.read_text(encoding="utf-8"), tarball, tarball_path)
-        except OSError as err:
-            tarball_path.unlink(missing_ok=True)
-            sums_path.unlink(missing_ok=True)
-            _hard_fail(str(err))
-
-        stage = cache_root / f"stage.{os.getpid()}"
+        stage = cache_root / ".incoming"
         if stage.exists():
-            shutil.rmtree(stage, ignore_errors=True)
-        stage.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(stage)
+        stage.mkdir()
         try:
-            _safe_extract_lib(tarball_path, stage, prefix=extract_prefix)
-        except (tarfile.TarError, OSError) as err:
+            _install(contract, cache_lib, stage, tarball, url, f"{base}/{tag}/SHA256SUMS")
+        finally:
             shutil.rmtree(stage, ignore_errors=True)
-            _hard_fail(f"tar extract failed: {err}")
-        extracted = stage / extract_prefix
-        if not extracted.is_dir():
-            shutil.rmtree(stage, ignore_errors=True)
-            _hard_fail(f"tarball missing {extract_prefix}/")
-        if cache_lib.exists():
-            shutil.rmtree(cache_lib, ignore_errors=True)
-        extracted.rename(cache_lib)
-        shutil.rmtree(stage, ignore_errors=True)
-    finally:
-        try:
-            lock_dir.rmdir()
-        except OSError:
-            pass
+
+
+def _install(
+    contract: dict, cache_lib: pathlib.Path, stage: pathlib.Path, tarball: str, url: str, sums_url: str
+) -> None:
+    user_agent = str(contract["user_agent"])
+    tarball_path = stage / tarball
+    print(f"glowcap: downloading {url}", file=sys.stderr)
+    try:
+        _download(url, tarball_path, max_bytes=int(contract["max_tarball_bytes"]), user_agent=user_agent)
+    except (urllib.error.URLError, OSError) as err:
+        _soft_fail(f"download failed: {url} ({err})")
+        return
+
+    sums_path = stage / "SHA256SUMS"
+    try:
+        _download(sums_url, sums_path, max_bytes=int(contract["max_sums_bytes"]), user_agent=user_agent)
+    except (urllib.error.URLError, OSError) as err:
+        _hard_fail(f"checksum required before extract: SHA256SUMS download failed ({err})")
+    try:
+        _verify_sha256(sums_path.read_text(encoding="utf-8"), tarball, tarball_path)
+    except OSError as err:
+        _hard_fail(str(err))
+
+    prefix = str(contract["extract_prefix"])
+    try:
+        _safe_extract_lib(tarball_path, stage, prefix=prefix)
+    except (tarfile.TarError, OSError) as err:
+        _hard_fail(f"tar extract failed: {err}")
+    extracted = stage / prefix
+    if not (extracted / _lib_file(str(contract["marker_shared_stem"]))).is_file():
+        _hard_fail(f"tarball missing shared library in {prefix}/")
+    if cache_lib.exists():
+        shutil.rmtree(cache_lib)
+    extracted.rename(cache_lib)
 
 
 def _lib_dir() -> pathlib.Path | None:

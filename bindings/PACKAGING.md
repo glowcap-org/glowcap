@@ -128,6 +128,21 @@ Target names match `zig build c-sdk-pack`, such as `x86_64-linux` and
 Rust begins with `CARGO_CFG_TARGET_ARCH` and `CARGO_CFG_TARGET_OS`. The other
 bindings normalize common aliases such as `amd64`, `arm64`, and `darwin`.
 
+## Recovering an interrupted download
+
+Use a local cache with working file locks. The bindings and the shell installer
+share one writer per version and target. A second installer waits up to 30
+seconds, then follows the configured failure policy. A warm cache needs no
+lock. The shell installer uses `flock` or Perl to take the same lock.
+
+If the writer dies, retry the install. Once the operating system releases the
+lock, the next writer checks for a finished library before downloading again.
+It verifies the checksum and extracts into a separate directory before moving
+`lib` into place. An interrupted download never serves as a cache hit.
+
+Leave `.install.lock` in place. Its presence says nothing about who holds the
+lock. Deleting it while someone is installing can allow two writers at once.
+
 ## Building release archives
 
 ```sh

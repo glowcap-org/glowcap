@@ -46,6 +46,8 @@ The Zig package includes optional iroh, WebRTC, relay TLS, LMDB, and SQLite modu
 
 ### The C ABI
 
+- **Interrupted downloads.** The [binding cache](../bindings/PACKAGING.md#recovering-an-interrupted-download)
+  admits one installer at a time per version and target. Python and Deno exercise recovery after a writer dies.
 - **Closing.** A close takes a policy for pending work (`GlowcapCloseOptions`).
 - **Frames.** Managed frames carry their ownership inline, with no descriptor allocation and no byte copy.
 - **Version checks.** Every archive exposes a fingerprint of its functions, constants, and layouts. Binding loaders

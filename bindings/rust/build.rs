@@ -327,24 +327,42 @@ fn fetch_into_cache(contract: &Contract, version: &str, target: &str, cache_lib:
 	let cache_root = cache_lib.parent().unwrap();
 	fs::create_dir_all(cache_root).map_err(|e| e.to_string())?;
 
-	let lock_dir = cache_root.join(".lock");
-	let mut waited = 0;
-	while fs::create_dir(&lock_dir).is_err() {
-		waited += 1;
-		if waited > 300 {
-			return soft_fail("timed out waiting for cache lock");
+	let lock = fs::OpenOptions::new()
+		.create(true)
+		.append(true)
+		.open(cache_root.join(".install.lock"))
+		.map_err(|e| format!("open cache lock: {e}"))?;
+	let start = std::time::Instant::now();
+	loop {
+		match lock.try_lock() {
+			Ok(()) => break,
+			Err(fs::TryLockError::Error(e)) => return soft_fail(&format!("lock cache: {e}")),
+			Err(fs::TryLockError::WouldBlock) if start.elapsed().as_secs() >= 30 => {
+				return soft_fail("timed out waiting for cache lock");
+			}
+			Err(fs::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(100)),
 		}
-		std::thread::sleep(std::time::Duration::from_millis(100));
 	}
-	let _guard = std::mem::DropGuard::new(lock_dir, |dir| {
-		let _ = fs::remove_dir(dir);
-	});
 
 	if cache_lib.join(&contract.marker_static).is_file() {
 		return Ok(());
 	}
 
-	let tarball_path = cache_root.join(&tarball);
+	// A curl or tar child may outlive a killed writer. Never reuse its paths.
+	let incoming = cache_root.join(".incoming");
+	if incoming.exists() {
+		fs::remove_dir_all(&incoming).map_err(|e| e.to_string())?;
+	}
+	let nanos = SystemTime::now()
+		.duration_since(UNIX_EPOCH)
+		.map_err(|e| e.to_string())?
+		.as_nanos();
+	let stage = incoming.join(format!("rust-{nanos}"));
+	fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+	let _cleanup = std::mem::DropGuard::new(incoming, |dir| {
+		let _ = fs::remove_dir_all(dir);
+	});
+	let tarball_path = stage.join(&tarball);
 	eprintln!("glowcap build.rs: downloading {url}");
 	let downloaded = release_download::download(
 		&url,
@@ -355,12 +373,11 @@ fn fetch_into_cache(contract: &Contract, version: &str, target: &str, cache_lib:
 	)
 	.map_err(|e| format!("curl: {e}"))?;
 	if !downloaded {
-		let _ = fs::remove_file(&tarball_path);
 		return soft_fail(&format!("download failed: {url}"));
 	}
 
 	let sums_url = format!("{base}/{tag}/SHA256SUMS");
-	let sums_path = cache_root.join("SHA256SUMS");
+	let sums_path = stage.join("SHA256SUMS");
 	let sums_ok = release_download::download(
 		&sums_url,
 		&sums_path,
@@ -370,8 +387,6 @@ fn fetch_into_cache(contract: &Contract, version: &str, target: &str, cache_lib:
 	)
 	.unwrap_or(false);
 	if !sums_ok {
-		let _ = fs::remove_file(&tarball_path);
-		let _ = fs::remove_file(&sums_path);
 		hard_fail("checksum required before extract: SHA256SUMS download failed");
 	}
 	let sums_text = fs::read_to_string(&sums_path).unwrap_or_default();
@@ -386,7 +401,6 @@ fn fetch_into_cache(contract: &Contract, version: &str, target: &str, cache_lib:
 		}
 	}
 	let Some(want) = expect else {
-		let _ = fs::remove_file(&tarball_path);
 		hard_fail(&format!("SHA256SUMS has no entry for {tarball}"));
 	};
 	let got = {
@@ -412,7 +426,6 @@ fn fetch_into_cache(contract: &Contract, version: &str, target: &str, cache_lib:
 			.output()
 			.map_err(|e| format!("shasum: {e}"))?;
 		if !out.status.success() {
-			let _ = fs::remove_file(&tarball_path);
 			return soft_fail("could not hash tarball");
 		}
 		String::from_utf8_lossy(&out.stdout)
@@ -424,30 +437,19 @@ fn fetch_into_cache(contract: &Contract, version: &str, target: &str, cache_lib:
 		got
 	};
 	if got != want {
-		let _ = fs::remove_file(&tarball_path);
 		hard_fail(&format!("SHA256 mismatch for {tarball}"));
 	}
 
-	let nanos = SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.map(|d| d.as_nanos())
-		.unwrap_or(0);
-	let stage = cache_root.join(format!("stage.{nanos}"));
-	let _ = fs::remove_dir_all(&stage);
-	fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
 	if let Err(msg) = safe_extract_prefix(&tarball_path, &stage, &contract.extract_prefix) {
-		let _ = fs::remove_dir_all(&stage);
 		// tar list failure is tooling (soft); refuse/extract already hard_fail inside.
 		return soft_fail(&msg);
 	}
 	let extracted_lib = stage.join(&contract.extract_prefix);
-	if !extracted_lib.is_dir() {
-		let _ = fs::remove_dir_all(&stage);
+	if !extracted_lib.join(&contract.marker_static).is_file() {
 		hard_fail(&format!("tarball missing {}/", contract.extract_prefix));
 	}
 	let _ = fs::remove_dir_all(cache_lib);
 	fs::rename(&extracted_lib, cache_lib).map_err(|e| e.to_string())?;
-	let _ = fs::remove_dir_all(&stage);
 	Ok(())
 }
 
