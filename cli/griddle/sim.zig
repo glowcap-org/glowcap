@@ -56,7 +56,7 @@ const InFlight = struct {
 const Link = struct {
     from: u8,
     to: u8,
-    queue: std.ArrayList(InFlight) = .empty,
+    queue: std.Deque(InFlight) = .empty,
     /// Ticks a frame spends in flight on this link. Zero is the instant
     /// network the base scenarios use.
     latency: u64 = 0,
@@ -64,12 +64,50 @@ const Link = struct {
     /// gone. The peers are not told, because a partition is the
     /// failure nobody is told about until a deadline expires.
     down: bool = false,
-    /// The tick this link's last frame was made due, so latency cannot
-    /// reorder a link against itself.
-    last_due: u64 = 0,
+
+    /// Consumes the frame even if queue growth or recording fails.
+    fn send(self: *Link, gpa: std.mem.Allocator, timeline: *Timeline, owned: foundation.Frame) !void {
+        var frame = owned;
+        if (self.down) {
+            defer frame.deinit();
+            return timeline.record(.{ .message_lost = .{
+                .src = self.from,
+                .dst = self.to,
+                .bytes = frame.bytes().len,
+            } });
+        }
+        errdefer frame.deinit();
+        try self.queue.ensureUnusedCapacity(gpa, 1);
+        // Latency is fixed for the run and the clock only advances.
+        const due = timeline.clock + self.latency;
+        try timeline.record(.{ .message_in_flight = .{
+            .src = self.from,
+            .dst = self.to,
+            .bytes = frame.bytes().len,
+            .arrive_ns = due * timeline_mod.ns_per_tick,
+        } });
+        self.queue.pushBackAssumeCapacity(.{ .frame = frame, .due = due });
+    }
+
+    fn take(self: *Link, timeline: *Timeline) !foundation.Frame {
+        try timeline.record(.{ .message_delivered = .{
+            .src = self.from,
+            .dst = self.to,
+            .bytes = self.queue.frontPtr().?.frame.bytes().len,
+        } });
+        timeline.tick();
+        return self.queue.popFront().?.frame;
+    }
+
+    fn discard(self: *Link) void {
+        while (self.queue.popFront()) |entry| {
+            var frame = entry.frame;
+            frame.deinit();
+        }
+    }
 
     fn deinit(self: *Link, gpa: std.mem.Allocator) void {
-        for (self.queue.items) |*entry| entry.frame.deinit();
+        self.discard();
         self.queue.deinit(gpa);
     }
 };
@@ -180,33 +218,7 @@ const Sim = struct {
                 .id = id,
                 .reason = @errorName(err),
             } });
-            while (peer.takeOutbound()) |frame| {
-                const link = &self.links[i];
-                if (link.down) {
-                    // A cut link swallows it. The sender is not told, which is
-                    // the whole difficulty of a partition.
-                    var lost = frame;
-                    try self.timeline.record(.{ .message_lost = .{
-                        .src = link.from,
-                        .dst = link.to,
-                        .bytes = lost.bytes().len,
-                    } });
-                    lost.deinit();
-                    continue;
-                }
-                // Due no earlier than the link's previous frame: latency
-                // delays a link, it never reorders one against itself.
-                const earliest = self.timeline.clock + link.latency;
-                const due = @max(earliest, link.last_due);
-                link.last_due = due;
-                try self.timeline.record(.{ .message_in_flight = .{
-                    .src = link.from,
-                    .dst = link.to,
-                    .bytes = frame.bytes().len,
-                    .arrive_ns = due * timeline_mod.ns_per_tick,
-                } });
-                try link.queue.append(self.gpa, .{ .frame = frame, .due = due });
-            }
+            while (peer.takeOutbound()) |frame| try self.links[i].send(self.gpa, self.timeline, frame);
         }
     }
 
@@ -221,7 +233,7 @@ const Sim = struct {
         var n: usize = 0;
         var earliest_pending: ?u64 = null;
         for (&self.links, 0..) |*link, i| {
-            const head = if (link.queue.items.len > 0) &link.queue.items[0] else continue;
+            const head = link.queue.frontPtr() orelse continue;
             if (head.due <= self.timeline.clock) {
                 ready[n] = i;
                 n += 1;
@@ -240,16 +252,8 @@ const Sim = struct {
         // its own head, so the wire stays ordered.
         const chosen = ready[self.prng.random().uintLessThan(usize, n)];
         const link = &self.links[chosen];
-        const entry = link.queue.orderedRemove(0);
-        const frame = entry.frame;
-        try self.timeline.record(.{ .message_delivered = .{
-            .src = link.from,
-            .dst = link.to,
-            .bytes = frame.bytes().len,
-        } });
-        self.timeline.tick();
         const target = self.peerById(link.to);
-        try target.feedOwned(frame);
+        try target.feedOwned(try link.take(self.timeline));
         _ = target.step() catch |err| try self.timeline.record(.{ .captp_failed = .{
             .id = link.to,
             .reason = @errorName(err),
@@ -272,9 +276,8 @@ const Sim = struct {
     fn partition(self: *Sim) !void {
         for (&self.links) |*link| {
             if (link.down) continue;
-            const lost = link.queue.items.len;
-            for (link.queue.items) |*entry| entry.frame.deinit();
-            link.queue.clearRetainingCapacity();
+            const lost = link.queue.len;
+            link.discard();
             link.down = true;
             try self.timeline.record(.{ .link_down = .{
                 .src = link.from,
@@ -427,4 +430,26 @@ pub fn run(
     }
     try timeline.record(.{ .sim_ended = .{ .reason = "quiesced" } });
     return timeline;
+}
+
+test "griddle: link owns frames through allocation failures" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, exerciseLink, .{});
+}
+
+fn exerciseLink(gpa: std.mem.Allocator) !void {
+    var timeline = Timeline.init(gpa);
+    defer timeline.deinit();
+    var link: Link = .{ .from = 0, .to = 1 };
+    defer link.deinit(gpa);
+    try link.send(gpa, &timeline, try testFrame(gpa));
+    var received = try link.take(&timeline);
+    defer received.deinit();
+    try link.send(gpa, &timeline, try testFrame(gpa));
+    link.down = true;
+    try link.send(gpa, &timeline, try testFrame(gpa));
+    try std.testing.expectEqual(1, link.queue.len);
+}
+
+fn testFrame(gpa: std.mem.Allocator) !foundation.Frame {
+    return foundation.Frame.initOwned(gpa, try gpa.dupe(u8, "frame"), .byte, .fromByteUnits(1));
 }

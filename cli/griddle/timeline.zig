@@ -111,6 +111,8 @@ pub const Timeline = struct {
     }
 
     pub fn record(self: *Timeline, event: Event) !void {
+        const start = self.lines.items.len;
+        errdefer self.lines.shrinkRetainingCapacity(start);
         try event.writeJson(&self.lines, self.gpa, self.clock);
     }
 
