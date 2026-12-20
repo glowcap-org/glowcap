@@ -4,7 +4,7 @@ import { findDocIndexRefs, findEntityRefs } from "./walk.ts";
 
 Deno.test("findEntityRefs: peer alice referenced by session.a", () => {
 	const doc = smallFixture();
-	const refs = findEntityRefs(doc, "peer", "alice");
+	const refs = [...findEntityRefs(doc, "peer", new Set(["alice"]))];
 	assertEquals(refs.length, 2); // session.a + message.from
 	const sigs = refs
 		.map((r) => `${r.entityKind}/${r.entityId}.${r.field}`)
@@ -14,7 +14,7 @@ Deno.test("findEntityRefs: peer alice referenced by session.a", () => {
 
 Deno.test("findEntityRefs: session s1 referenced by message.sessionId", () => {
 	const doc = smallFixture();
-	const refs = findEntityRefs(doc, "session", "s1");
+	const refs = [...findEntityRefs(doc, "session", new Set(["s1"]))];
 	assertEquals(refs.length, 1);
 	assertEquals(refs[0]?.entityKind, "message");
 	assertEquals(refs[0]?.entityId, "m1");
@@ -25,7 +25,7 @@ Deno.test("findEntityRefs: peer has no incoming entity refs from peers", () => {
 	// Peers don't reference other peers via class-2.
 	const doc = smallFixture();
 	// No entity should reference "carol" since she doesn't exist.
-	assertEquals(findEntityRefs(doc, "peer", "carol"), []);
+	assertEquals([...findEntityRefs(doc, "peer", new Set(["carol"]))], []);
 });
 
 Deno.test("findDocIndexRefs: peer alice appears in rowOrder.peers and rowHidden.peers", () => {

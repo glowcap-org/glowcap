@@ -85,21 +85,30 @@ Deno.test("cascadeDelete: unknown id is a no-op (no entity to start from)", () =
 	assertEquals(result.entities?.peers?.alice, doc.entities?.peers?.alice);
 });
 
-Deno.test(
-	"cascadeDelete: terminates with a synthetic cycle (visited set works)",
-	() => {
-		// No way to build a true cycle through the current schema, but we
-		// can verify visited-set discipline by deleting an entity that
-		// would be visited twice if we forgot to dedupe (alice is reached
-		// both by direct deletion AND via session.a → which when removed
-		// doesn't requeue alice, but the queue handling shouldn't loop).
-		const doc = smallFixture();
-		const result = cascadeDelete(doc, "peer", "alice");
-		// If it didn't terminate, this test would hang. Reaching this
-		// assertion is the test.
-		assert(result);
-	},
-);
+Deno.test("cascadeDelete: remove every dependent session and its loss of observation", () => {
+	const doc = smallFixture();
+	const events = primaryObservations(doc);
+	const open = events.find((ev) => ev.kind === "session-opened");
+	assert(open);
+	const input = TimelineDocument.parse({
+		id: "branching",
+		duration: 1000,
+		events: [
+			...events,
+			{ ...open, id: "e6", t: 25, sessionId: "s2" },
+			{ id: "e7", t: 30, kind: "session-unobserved", sessionId: "s1" },
+			{ id: "e8", t: 31, kind: "session-unobserved", sessionId: "s2" },
+			{ id: "e9", t: 32, kind: "peer-unobserved", peerId: "alice" },
+			{ id: "e10", t: 33, kind: "peer-unobserved", peerId: "bob" },
+		],
+		rowOrder: { sessions: ["s1", "s2"] },
+	});
+	const result = cascadeDelete(input, "peer", "alice");
+	assertEquals(primaryObservations(result).map((ev) => ev.id), ["e2", "e10"]);
+	assertEquals(result.entities?.sessions, undefined);
+	assertEquals(result.rowOrder?.sessions, undefined);
+	assertEquals(primaryObservations(input).length, 10);
+});
 
 // ─── cascadeRewrite ───────────────────────────────────────────────
 

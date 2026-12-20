@@ -26,7 +26,7 @@ Engine is the public door.
 4. **`seekTo(t)` is a pure function of the document.** Cascade walkers may not stash state on the engine that would
    change a later replay. Scratch state, such as paste's remap table, rides in the intent payload.
 5. **Subscribers observe committed state**, never a half-applied transaction.
-6. **Every reference is discoverable from the schema.** The compiler enforces event and entity edges, and a straggler check backs the document-index registry.
+6. **Register every reference.** The compiler checks event and entity edges. Register document indexes by hand.
 
 ## Three classes of reference
 
@@ -61,8 +61,7 @@ does not compile either. Optional fields are excluded. Every reference is requir
 a real value and none can leave a dangling reference behind.
 
 Entity edges follow the same shape. Document-index edges are a plain registry instead, because a new index is added by
-editing the document's top-level shape and TypeScript cannot force a static registry to track that. The backstop is the
-straggler check below.
+editing the document's top-level shape and TypeScript cannot force a static registry to track that. Add an entry in `doc-index.ts` and a test for each new index.
 
 ## Cascade behaviors
 
@@ -78,25 +77,16 @@ straggler check below.
 `cascadePaste` rejects dangling external references before mutation, because that is a validity condition on the whole
 incoming payload. Every reference is required, so a valid operation must rewrite its target or remove its dependent.
 
-## Discovery, then per-operation walks
+## How deletion and renaming use the schema
 
-The operations have different control flow, so no single dispatcher serves them. `cascadeDelete` is a worklist: removing
-a peer queues its sessions, which queue their messages. `cascadeRewrite` is a single pass. Paste walks an incoming
-payload rather than the document.
+Deleting a peer also removes its sessions and messages. `cascadeDelete` groups the affected ids by kind.
+A message can refer to the peer directly and through a session. Either path marks it for deletion once.
+After collecting the ids, the editor copies each affected map once and filters each recording source once.
+It removes each deleted entity’s history, including events that say the recorder lost sight of it.
 
-They share discovery of the references the edge maps declare: given a target, find every entity field and document index
-that names it. Two pure functions over the edge maps, in `walk.ts`:
-
-```ts
-findEntityRefs(doc, targetKind, targetId): EntityRefSite[]
-findDocIndexRefs(doc, targetKind, targetId): DocIndexRefSite[]
-```
-
-They mutate nothing and need no engine. Every cascade operation consumes them and owns its own algorithm on top.
-
-`cascadeDelete` carries a visited set. Cycles cannot form in the current schema, but the guard is cheap.
-`cascadeRewrite` ends with a straggler check: it re-runs the discovery functions against its own result and throws if
-any reference to the old id survives. That check is the net for a missing entry in the edge maps.
+Renaming updates definitions, references, indexes and observations. After a rename, `assertNoRefsTo` in
+`walk.ts` checks registered entity fields and document indexes for the old id. It cannot detect a missing
+registration or a stale observation. Cover those cases in tests when adding a field.
 
 ## Transactions
 

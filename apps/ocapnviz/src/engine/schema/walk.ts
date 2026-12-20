@@ -23,14 +23,12 @@ type EntityRefSite = {
 	readonly field: string;
 };
 
-/** Every entity in `doc.entities` that references `(targetKind,
- *  targetId)` via any of its class-2 edges. */
-export function findEntityRefs(
+/** Every entity in `doc.entities` that references any of the given ids of this kind. */
+export function* findEntityRefs(
 	doc: TimelineDocument,
 	targetKind: EntityKind,
-	targetId: string,
-): EntityRefSite[] {
-	const out: EntityRefSite[] = [];
+	targetIds: ReadonlySet<string>,
+): Generator<EntityRefSite, void> {
 	for (const entityKind of ["peer", "session", "message"] as const) {
 		const edges = ENTITY_EDGES[entityKind];
 		const targetEdges = edges.filter((e) => e.target === targetKind);
@@ -40,17 +38,16 @@ export function findEntityRefs(
 		for (const [id, def] of Object.entries(map)) {
 			for (const edge of targetEdges) {
 				const value = readEdgeRef(def, edge);
-				if (value === targetId) {
-					out.push({
+				if (typeof value === "string" && targetIds.has(value)) {
+					yield {
 						entityKind,
 						entityId: id,
 						field: String(edge.field),
-					});
+					};
 				}
 			}
 		}
 	}
-	return out;
 }
 
 /** A site where a doc-level id-list contains the target id. */
@@ -78,29 +75,16 @@ export function findDocIndexRefs(
 	return out;
 }
 
-/** Throw if `doc` still has any ref to `(kind, id)` via class-2
- * (entity-to-entity) or class-3 (doc-index). Used by cascadeRewrite as
- * a post-pass straggler check, if it fires, an edge declaration is
- * missing in `ENTITY_EDGES` / `DOC_INDEX_EDGES`. `label` identifies the
- * call site.
- *
- * Class-1 (observation events in doc.recording.sources) is
- * excluded: observations are an immutable append-only
- * history that cascade operations never mutate. A rekey leaves the old
- * id in observation payloads and that is correct, the observation
- * faithfully records what the simulator saw at that moment. */
+/** Check the registered entity fields and document indexes after a rewrite. */
 export function assertNoRefsTo(
 	label: string,
 	doc: TimelineDocument,
 	kind: EntityKind,
 	id: string,
 ): void {
-	const ent = findEntityRefs(doc, kind, id);
-	const idx = findDocIndexRefs(doc, kind, id);
-	if (ent.length === 0 && idx.length === 0) return;
-	throw new Error(
-		`${label}: unregistered ref site for ${kind} "${id}": ` +
-			`entities=${ent.length} docIndexes=${idx.length}. ` +
-			`Indicates a missing entry in ENTITY_EDGES / DOC_INDEX_EDGES.`,
-	);
+	const entity = findEntityRefs(doc, kind, new Set([id])).next().value;
+	const site = entity
+		? `${entity.entityKind}/${entity.entityId}.${entity.field}`
+		: findDocIndexRefs(doc, kind, id)[0]?.edge.pathName;
+	if (site !== undefined) throw new Error(`${label}: ${site} still references ${kind} "${id}"`);
 }
