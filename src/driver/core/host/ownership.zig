@@ -61,6 +61,7 @@ pub fn init(
         .node = node,
         .publications = .empty,
         .publication_secret = node.hostBearerSecret(),
+        .dial_targets = .init(session_seed_root),
         .opts = opts,
         .vat = actors.Vat.init(allocator),
         .capabilities = capability.Registry.init(opts.capability_id_issuer),

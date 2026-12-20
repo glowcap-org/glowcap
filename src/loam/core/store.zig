@@ -287,6 +287,12 @@ pub const Store = struct {
         return .{ .view = staged.view, .expected = change.expected };
     }
 
+    /// Stage explicit deletion of a non-root record at the expected revision.
+    /// Strong edges protect against collection. They do not veto deletion
+    /// from outside this batch. Existing edges can then resolve to error.Gone,
+    /// even after a rewrite that keeps them. Use prepareCollection for
+    /// reclamation, or unlink all incoming references the application still
+    /// expects to resolve before deleting their target.
     pub fn remove(self: *Store, id: records.ObjectId, expected: u64) !void {
         const at = try self.admit(id);
         self.changes[self.count] = .{ .id = id, .expected = expected, .staged = null };

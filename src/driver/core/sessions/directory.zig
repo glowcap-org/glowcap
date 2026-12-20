@@ -45,13 +45,19 @@ pub const DialTarget = struct {
     }
 };
 
+// Opening a reference can bring a peer's choice of designator into the
+// live directory. Key the pair once per Host under its own domain (ADR-0037).
 const DialTargetContext = struct {
-    pub fn hash(_: DialTargetContext, dial_target: DialTarget) u64 {
-        var hasher = std.hash.Wyhash.init(0);
+    const Hash = std.hash.SipHash64(1, 3);
+    key: [Hash.key_length]u8,
+
+    pub fn hash(self: DialTargetContext, dial_target: DialTarget) u64 {
+        var hasher = Hash.init(&self.key);
+        const length: u64 = dial_target.transport.len;
+        hasher.update(std.mem.asBytes(&length));
         hasher.update(dial_target.transport);
-        hasher.update(&.{0});
         hasher.update(dial_target.designator);
-        return hasher.final();
+        return hasher.finalInt();
     }
 
     pub fn eql(_: DialTargetContext, a: DialTarget, b: DialTarget) bool {
@@ -70,22 +76,36 @@ const DialTargetMap = std.HashMapUnmanaged(
 /// bytes and are rebound before that shell is freed. Only overlapping dials
 /// allocate a predecessor link.
 pub const DialTargets = struct {
+    context: DialTargetContext,
     heads: DialTargetMap = .empty,
     predecessors: std.AutoHashMapUnmanaged(engine.PeerHandle, engine.PeerHandle) = .empty,
 
+    pub fn init(root: [crypto.seed_bytes]u8) DialTargets {
+        var context: DialTargetContext = undefined;
+        var kdf = std.crypto.hash.Blake3.initKdf("glowcap host dial target hash v1", .{});
+        kdf.update(&root);
+        kdf.final(&context.key);
+        return .{ .context = context };
+    }
+
+    fn head(self: *const DialTargets, dial_target: DialTarget) ?engine.PeerHandle {
+        return self.heads.getContext(dial_target, self.context);
+    }
+
     pub fn reserve(self: *DialTargets, allocator: std.mem.Allocator, dial_target: DialTarget) !void {
-        if (self.heads.contains(dial_target)) {
+        if (self.head(dial_target) != null) {
             try self.predecessors.ensureUnusedCapacity(allocator, 1);
         } else {
-            try self.heads.ensureUnusedCapacity(allocator, 1);
+            try self.heads.ensureUnusedCapacityContext(allocator, 1, self.context);
         }
     }
 
     pub fn deinit(self: *DialTargets, allocator: std.mem.Allocator) void {
         std.debug.assert(self.heads.count() == 0);
         std.debug.assert(self.predecessors.count() == 0);
-        self.heads.deinit(allocator);
         self.predecessors.deinit(allocator);
+        self.heads.deinit(allocator);
+        std.crypto.secureZero(u8, &self.context.key);
     }
 };
 
@@ -106,7 +126,7 @@ pub const DialTargets = struct {
 /// (verified key). An accepted session racing an in-flight dial stays legal
 /// for crossed hellos until start-session (ADR-0026).
 pub fn liveSessionForDial(self: *const Host, transport: []const u8, partner_designator: []const u8) HostError!?*HostSession {
-    if (self.dial_targets.heads.get(target(transport, partner_designator))) |head| {
+    if (self.dial_targets.head(target(transport, partner_designator))) |head| {
         if (liveIndexedSession(self, head)) |session| return session;
         // A deferred cancellation can condemn the newest session before
         // the pump removes it. Its live predecessors still own the target.
@@ -292,7 +312,7 @@ pub fn provedNameFor(self: *const Host, session: *const HostSession, transport: 
 /// allocate no links, and unindexing splices the chain before freeing a shell.
 pub fn indexDialedSession(self: *Host, session: *HostSession) void {
     const dial_target = target(session.transport, session.dialed_designator.?);
-    const entry = self.dial_targets.heads.getOrPutAssumeCapacity(dial_target);
+    const entry = self.dial_targets.heads.getOrPutAssumeCapacityContext(dial_target, self.dial_targets.context);
     if (entry.found_existing) self.dial_targets.predecessors.putAssumeCapacityNoClobber(session.peer_handle, entry.value_ptr.*);
     entry.key_ptr.* = dial_target;
     entry.value_ptr.* = session.peer_handle;
@@ -314,7 +334,7 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
         self.durable_peers.removeOwned(name, session.peer_handle);
     if (session.dialed_designator) |designator| {
         const dial_target = target(session.transport, designator);
-        const entry = self.dial_targets.heads.getEntry(dial_target) orelse return;
+        const entry = self.dial_targets.heads.getEntryContext(dial_target, self.dial_targets.context) orelse return;
         const peer = session.peer_handle;
         const predecessors = &self.dial_targets.predecessors;
         const links_before = predecessors.count();
@@ -325,8 +345,7 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
                 entry.key_ptr.* = target(previous.transport, previous.dialed_designator.?);
                 entry.value_ptr.* = link.value;
             } else {
-                const removed = self.dial_targets.heads.remove(dial_target);
-                std.debug.assert(removed);
+                self.dial_targets.heads.removeByPtr(entry.key_ptr);
             }
         } else {
             var newer = head;
@@ -404,7 +423,7 @@ const DialChain = struct {
 };
 
 fn targetDials(self: *const Host, dial_target: DialTarget) DialChain {
-    return .{ .host = self, .head = self.dial_targets.heads.get(dial_target) };
+    return .{ .host = self, .head = self.dial_targets.head(dial_target) };
 }
 
 pub fn target(transport: []const u8, designator: []const u8) DialTarget {

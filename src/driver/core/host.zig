@@ -143,7 +143,7 @@ pub const Host = struct {
     /// The two signing keys every sealed channel's handshake borrows
     /// (`sessions/secrets.zig`'s `sealedIdentity`), or null before the first.
     sealed_identity: ?*@import("sealed").identity.SealedIdentity = null,
-    dial_targets: session_directory.DialTargets = .{},
+    dial_targets: session_directory.DialTargets,
     /// Runtime provider occupancy and complete session semantics. Built-in keys
     /// borrow `model.transport.Known`'s static symbol. Extension keys are
     /// Host-owned copies. One row per symbol makes routing authority unique.

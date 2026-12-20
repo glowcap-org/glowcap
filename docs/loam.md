@@ -46,11 +46,9 @@ flowchart TB
 
 **Records and edges.** Loam stores each object as a record: its data, in a
 schema the application declares, plus edges to other records. "This column
-holds that card" is an edge. A strong edge keeps its target alive, and a weak
-edge only points at it. A root record, such as the board, stays alive
-even when nothing points to it. A record unreachable from roots can be
-collected once the running program releases its holds.
-[Collection](loam/collection.md) removes those records.
+holds that card" is an edge. [Collection](loam/collection.md) follows strong
+edges from the roots, so keeping the board keeps its columns and cards.
+A weak edge lets you look up a card without keeping it alive.
 
 **Transactions.** Moving a card between columns changes two records, and a
 transaction saves both changes or neither. Each change names the version of
@@ -220,9 +218,14 @@ expose one managed resource with registered content graphs, not arbitrary
 record graphs.
 
 **One process per store.** One process owns a store at a time. Collection
-traces only the store that process has open. Deleting a record that is not a
-root leaves references to it resolving as gone, and Loam never reuses an
-object's identity.
+traces only the store that process has open. Loam never reuses an object’s
+identity.
+
+**Explicit deletion.** Zig callers can delete a non-root record with
+`Store.remove`. If you delete a card while a column
+still names it, following that edge returns `error.Gone`. Editing the
+column title leaves the edge in place. Remove the card from the column
+and let collection reclaim it when nothing else needs it.
 
 **Managed history.** A managed owner keeps a fixed window of its recent
 change batches ([known limitations](boundaries.md#managed-access)), and

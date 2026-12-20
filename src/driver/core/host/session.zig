@@ -97,7 +97,10 @@ pub const HostSession = struct {
         releases_held: bool = false,
         /// The next wake for this session's parked fetches.
         enliven: enum(u2) { idle, ready, pressured } = .idle,
-        reserved: u4 = 0,
+        /// The timeout verdict lives until shell release. ControlWord is
+        /// full, so keep it here beside the other one-bit session facts.
+        close_timed_out: bool = false,
+        reserved: u3 = 0,
     } = .{},
 
     /// Application lifecycle above the peer's negotiating/open/closed protocol
