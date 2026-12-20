@@ -185,6 +185,22 @@ test "borrowed start-session decode refuses noncanonical hint order" {
     try std.testing.expectError(syrup.Error.MalformedFrame, syrup.decodeBody(frame.view()));
 }
 
+test "Syrup locator hint limit counts skipped values" {
+    const prefix = "<16'op:start-session3\"1.0" ++
+        "[10'public-key[3'ecc[5'curve7'Ed25519][5'flags5'eddsa][1'q32:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA]]]" ++
+        "<10'ocapn-peer3'tcp9\"127.0.0.1{";
+    const suffix = "}>[7'sig-val[5'eddsa[1'r32:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB][1's32:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC]]]>";
+    const keys = comptime blk: {
+        var bytes: []const u8 = "";
+        for (0..model.max_locator_hint_count + 1) |i|
+            bytes = bytes ++ std.fmt.comptimePrint("3\"k{d:0>2}[]", .{i});
+        break :blk bytes;
+    };
+    const at_limit = prefix ++ keys[0 .. keys.len - "3\"k00[]".len] ++ suffix;
+    _ = try syrup.decodeBody(.{ .bytes = at_limit, .shape = .byte });
+    try std.testing.expectError(syrup.Error.MalformedFrame, syrup.decodeBody(.{ .bytes = prefix ++ keys ++ suffix, .shape = .byte }));
+}
+
 test "a hint map carries every value shape the hint grammar knows and skips the rest" {
     // A bounded integer, bytes, a string, and a boolean read whole. A list
     // is skipped, so it is absent on the owned form and malformed when asked
