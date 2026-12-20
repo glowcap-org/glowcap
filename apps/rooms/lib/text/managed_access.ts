@@ -139,7 +139,8 @@ export const managedAccessText = {
 		`Rooms can't reach the access you're sharing from right now. Choose ${sessionTryNow} on it in the list of access, and this share goes on from there.`,
 	"issueSourceGone":
 		"Rooms can't reach the access you're sharing from, so nothing can be shared from it. Share from another access.",
-	"descriptive": "This list only shows them. To manage one here, add its management link under Session access.",
+	"descriptive":
+		"To change an entry, choose Manage beside it in Session access. If it’s missing there, add its management link.",
 	"unlabelled": "Unnamed access",
 	"notSaved": "Not saved",
 	"permissionsTitle": "Permissions",
@@ -156,10 +157,8 @@ export const managedAccessText = {
  * again with the same choices. */
 export const narrowerPending =
 	`Rooms couldn't confirm the management link you asked for last, so its choices stay. ${managedAccessText.prepareControl} asks the session for that same link. ${managedAccessText.giveUpControl} lets you choose again. If that link was made, it was never shown, so no one has it.`;
-export const issueLead = (label: string | null): string =>
-	label == null
-		? "A new link to this session, allowing only what you choose."
-		: `A new link under ${label}, allowing only what you choose within it.`;
+export const issueLead = (label: string): string =>
+	`You’re sharing from “${label}”. Choose which permissions to pass on.`;
 /** A row's short account of its access: the picker's names, side by side. */
 export const permissionLine = (names: readonly string[]): string =>
 	names.length === 0 ? "Allows nothing." : names.join(" · ");

@@ -103,6 +103,8 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 		});
 	};
 	const close = () => setDoorOpen(false);
+	// A new card may open before the previous one finishes leaving.
+	const release = () => setDoor((current) => current === door ? null : current);
 	return (
 		<Submodal
 			title={text.title}
@@ -151,13 +153,12 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 					door={door}
 					open={doorOpen}
 					onClose={close}
-					onGone={() => {
-						setDoor(null);
-						setDoorOpen(false);
-					}}
+					onGone={release}
 				/>
 			)}
-			{door?.kind === "hold" && <HoldControlModal key={opening} open={doorOpen} onClose={close} />}
+			{door?.kind === "hold" && (
+				<HoldControlModal key={opening} open={doorOpen} onClose={close} onExited={release} />
+			)}
 		</Submodal>
 	);
 }
@@ -180,8 +181,8 @@ export function HeldCard({ door, open, onClose, onGone }: {
 	}, [gone]);
 	if (control == null) return null;
 	return door.kind === "manage"
-		? <SessionGrantEditModal control={control} open={open} onClose={onClose} />
-		: <SessionIssueModal control={control} open={open} onClose={onClose} />;
+		? <SessionGrantEditModal control={control} open={open} onClose={onClose} onExited={onGone} />
+		: <SessionIssueModal control={control} open={open} onClose={onClose} onExited={onGone} />;
 }
 
 /** One held control and the buttons that can work on it now. */
@@ -264,7 +265,7 @@ function AccessRow({ control, refused, acting, rowBusy, reach, save, remove, go 
 }
 
 /** A pasted management control, held and saved on a card of its own. */
-function HoldControlModal({ open, onClose }: { open: boolean; onClose(): void }) {
+function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(): void; onExited(): void }) {
 	const { management } = useManagedSession();
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
@@ -273,7 +274,7 @@ function HoldControlModal({ open, onClose }: { open: boolean; onClose(): void })
 	const [why, setWhy] = useState("");
 	const group = "settings-session-hold";
 	useChangeGroup(group, {
-		dirty: uri !== "",
+		dirty: open && uri !== "",
 		discard: () => {
 			if (busy) throw new LocalRefusal("settings-access-holding");
 			setUri("");
@@ -293,7 +294,6 @@ function HoldControlModal({ open, onClose }: { open: boolean; onClose(): void })
 				setWhy(failure);
 				return;
 			}
-			setUri("");
 			onClose();
 		} catch {
 			// tolerant: the owner reported the fault, and the card stays usable.
@@ -307,6 +307,7 @@ function HoldControlModal({ open, onClose }: { open: boolean; onClose(): void })
 			titleId="sessionHoldTitle"
 			className="session-hold-modal"
 			open={open}
+			onExited={onExited}
 			onClose={() => commitments.request(onClose, { only: [group] })}
 		>
 			<p className="lead">{text.holdLead}</p>
