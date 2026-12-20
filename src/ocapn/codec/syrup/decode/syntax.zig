@@ -257,7 +257,7 @@ fn rejectNonCanonicalDigits(bytes: []const u8, start: usize, end: usize) Error!v
 /// The leading ASCII digit run of a byte region and its value, read in one
 /// pass. `value` is null when the run does not fit `u64`, the verdict
 /// `std.fmt.parseInt` gave on these paths. Every length prefix and integer
-/// leaf goes through `scanDecimal`, so the digits are read once, counted in
+/// leaf goes through `scanDecimalRun`, so the digits are read once, counted in
 /// a local, and the caller stores its cursor once.
 pub const DigitRun = struct {
     len: usize,
@@ -274,16 +274,17 @@ pub const DigitRun = struct {
 /// max_width digits. One extra digit proves overflow even without a sign.
 /// Keep this probe bounded when a list falls back to arbitrary precision.
 fn scanFixedDecimal(bytes: []const u8) Error!DigitRun {
-    const run = scanDecimal(bytes[0..@min(bytes.len, decimal.max_width + 1)]);
+    const run = scanDecimalRun(bytes, true);
     if (run.len > decimal.max_width) return Error.MalformedFrame;
     return run;
 }
 
 pub fn scanDecimal(bytes: []const u8) DigitRun {
-    // Every run of fewer digits than `maxInt(u64)` has fits, so those digits
-    // accumulate with no check. The twentieth and later take the checked
-    // loop, and a run past the range still counts to its end so the caller
-    // finds the terminator and refuses with the value.
+    return scanDecimalRun(bytes, false);
+}
+
+fn scanDecimalRun(bytes: []const u8, comptime fixed: bool) DigitRun {
+    // The first nineteen digits always fit in u64.
     const unchecked_digits = decimal.max_width - 1;
     var value: u64 = 0;
     // Most positions and short lengths end within three digits.
@@ -318,11 +319,12 @@ pub fn scanDecimal(bytes: []const u8) DigitRun {
         if (digit > 9) return .{ .len = count, .value = value };
         value = value * 10 + digit;
     }
-    // From the twentieth digit on, the value can pass the u64 range, so each
-    // step is checked. Once it overflows the result stays null, but the loop
-    // still counts digits so the caller finds the end of the run.
+    // Only the checked tail needs the width limit. A fixed field stops
+    // at the first excess digit. A wide integer needs its terminator
+    // even after the magnitude no longer fits in u64.
+    const end = if (fixed) @min(bytes.len, decimal.max_width + 1) else bytes.len;
     var checked: ?u64 = value;
-    while (count < bytes.len) : (count += 1) {
+    while (count < end) : (count += 1) {
         const digit = bytes[count] -% '0';
         if (digit > 9) break;
         if (checked) |v| checked = std.math.mul(u64, v, 10) catch null;
