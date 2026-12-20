@@ -2,7 +2,7 @@ import { BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES as queueLimit } from "@glow
 import { takeRuntimeFailures } from "../context.ts";
 import { secondaryFailures } from "../errors.ts";
 import { openWebSocketChannel, webSocketChannel } from "../websocket.ts";
-import { assertEquals } from "../../test/assert.ts";
+import { assertEquals, assertRejects } from "../../test/assert.ts";
 
 function assertIncludes(actual: string, expected: string): void {
 	if (!actual.includes(expected)) {
@@ -173,6 +173,8 @@ Deno.test("webSocketChannel rejects a throttled write when the socket closes", a
 	const channel = webSocketChannel(ws as unknown as WebSocket);
 
 	const write = channel.write(new Uint8Array([1]));
+	await Promise.resolve();
+	assertEquals(ws.sendCount, 1);
 	ws.close();
 	try {
 		await write;
@@ -290,15 +292,14 @@ Deno.test("webSocketChannel returns a close refusal to its lifecycle owner", asy
 		}
 	}
 	const ws = new RefusingWebSocket();
-	ws.readyState = WebSocket.CONNECTING;
 	const channel = webSocketChannel(ws as unknown as WebSocket);
-	let observed: unknown;
-	await channel.close().catch((error) => observed = error);
-	assertEquals(observed, refusal);
+	const read = assertRejects(() => channel.read());
+	assertEquals(await assertRejects(() => channel.close()), refusal);
+	assertEquals(await assertRejects(() => channel.write(new Uint8Array([1]))), refusal);
+	assertEquals(ws.sendCount, 0);
 	ws.error();
-	let readError: unknown;
-	await channel.read().catch((error) => readError = error);
-	assertIncludes(String(readError), "WebSocket error");
+	assertEquals(await read, refusal);
+	assertEquals(await assertRejects(() => channel.read()), refusal);
 	assertEquals(takeRuntimeFailures().length, 1);
 });
 
@@ -318,14 +319,16 @@ Deno.test("webSocketChannel preserves a non-Error close refusal", async () => {
 Deno.test("webSocketChannel bounds a close whose event never arrives", async () => {
 	const ws = new FakeWebSocket();
 	ws.autoClose = false;
+	ws.readyState = WebSocket.CONNECTING;
 	const channel = webSocketChannel(ws as unknown as WebSocket, { closeTimeoutMs: 5 });
-	try {
-		await channel.close();
-	} catch (error) {
-		assertIncludes(String(error), "close timed out after 5ms");
-		return;
-	}
-	throw new Error("expected a missing close event to reject the close barrier");
+	const read = assertRejects(() => channel.read());
+	const write = () => channel.write(new Uint8Array([1]));
+	const writers = Promise.all([assertRejects(write), assertRejects(write)]);
+	await Promise.resolve();
+	const timeout = await assertRejects(() => channel.close(), "close timed out after 5ms");
+	assertEquals(await read, timeout);
+	for (const error of await writers) assertIncludes(String(error), "WebSocket closed");
+	assertEquals(ws.sendCount, 0);
 });
 
 Deno.test("webSocketChannel reports an abnormal close after its barrier timed out", async () => {
@@ -385,6 +388,20 @@ Deno.test("webSocketChannel splits one oversized write into bounded transport ch
 	assertEquals(ws.sent[0].buffer, payload.buffer);
 	assertEquals(ws.sent[1].buffer, payload.buffer);
 	assertEquals(ws.sent[1].byteOffset, 1 << 20);
+});
+
+Deno.test("webSocketChannel stops between chunks as soon as close is requested", async () => {
+	const ws = new FakeWebSocket();
+	ws.autoClose = false;
+	const channel = webSocketChannel(ws as unknown as WebSocket);
+	const write = assertRejects(() => channel.write(new Uint8Array((1 << 20) + 1)), "WebSocket closed");
+	await Promise.resolve();
+	assertEquals(ws.sendCount, 1);
+	const closed = channel.close();
+	await write;
+	assertEquals(ws.sendCount, 1);
+	ws.finishClose(true);
+	await closed;
 });
 
 Deno.test("webSocketChannel observes an open transition during listener installation", async () => {

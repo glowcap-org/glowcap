@@ -73,63 +73,6 @@ function closeTimeoutMs(options?: WebSocketChannelOptions): number {
 	return value;
 }
 
-function waitForSocketEvent(
-	ws: WebSocket,
-	ms: number,
-): Promise<void> {
-	return new Promise<void>((resolve, reject) => {
-		let done = false;
-		const settle = (fn: () => void) => {
-			if (done) return;
-			done = true;
-			clearTimeout(timer);
-			ws.removeEventListener("close", onClose);
-			ws.removeEventListener("error", onError);
-			fn();
-		};
-		const onClose = () => settle(() => reject(new Error("WebSocket closed")));
-		const onError = () => settle(() => reject(new Error("WebSocket error")));
-		const timer: Timer = setTimeout(() => settle(resolve), ms);
-		ws.addEventListener("close", onClose, { once: true });
-		ws.addEventListener("error", onError, { once: true });
-	});
-}
-
-async function waitForBufferedLow(ws: WebSocket): Promise<void> {
-	while (ws.bufferedAmount > wsSendHighWaterBytes) {
-		if (ws.readyState != WebSocket.OPEN) throw new Error("WebSocket closed");
-		await waitForSocketEvent(ws, wsDrainPollMs);
-	}
-	if (ws.readyState != WebSocket.OPEN) throw new Error("WebSocket closed");
-}
-
-function waitForOpen(ws: WebSocket): Promise<void> {
-	return new Promise<void>((resolve, reject) => {
-		let done = false;
-		const settle = (fn: () => void) => {
-			if (done) return;
-			done = true;
-			ws.removeEventListener("open", onOpen);
-			ws.removeEventListener("close", onClose);
-			ws.removeEventListener("error", onError);
-			fn();
-		};
-		const onOpen = () => settle(resolve);
-		const onClose = () => settle(() => reject(new Error("WebSocket closed")));
-		const onError = () => settle(() => reject(new Error("WebSocket error")));
-		ws.addEventListener("open", onOpen, { once: true });
-		ws.addEventListener("close", onClose, { once: true });
-		ws.addEventListener("error", onError, { once: true });
-		// The state may have changed between the caller's CONNECTING check and
-		// listener installation. Reconcile it after subscribing so neither edge can
-		// strand a writer waiting for an event that already happened.
-		if (ws.readyState === WebSocket.OPEN) onOpen();
-		else if (ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) {
-			onClose();
-		}
-	});
-}
-
 /** Close codes a browser makes up itself when no Close frame arrived. */
 const NO_STATUS_RECEIVED = 1005;
 const ABNORMAL_CLOSURE = 1006;
@@ -185,12 +128,58 @@ export function webSocketChannel(
 		}
 		closeFailure = closeFailure == null ? { error } : { error: retainSecondaryFailure(closeFailure.error, error) };
 	};
+	let inbound: ReadableStreamDefaultController<Uint8Array> | null = null;
+	const failRead = (error: unknown): void => {
+		inbound?.error(error);
+		inbound = null;
+	};
+	// Writes run in sequence, so only one can be waiting for open or drain.
+	// Interrupt it directly even when the browser never fires a close event.
+	let wakeWriter: (() => void) | null = null;
+	const waitForWriter = (event: "open" | "drain"): Promise<void> =>
+		new Promise<void>((resolve) => {
+			let timer: Timer | null = null;
+			const wake = () => {
+				if (wakeWriter !== wake) return;
+				wakeWriter = null;
+				if (timer !== null) clearTimeout(timer);
+				else ws.removeEventListener("open", wake);
+				resolve();
+			};
+			wakeWriter = wake;
+			if (event === "drain") {
+				timer = setTimeout(wake, wsDrainPollMs);
+			} else {
+				ws.addEventListener("open", wake, { once: true });
+				// Reconcile an open or close during listener installation.
+				if (ws.readyState !== WebSocket.CONNECTING) wake();
+			}
+		});
+	const requireOpen = (): void => {
+		if (closeFailure != null) throw closeFailure.error;
+		if (closeRequested || closeSettled || ws.readyState !== WebSocket.OPEN) throw new Error("WebSocket closed");
+	};
+	const waitForBufferedLow = async (): Promise<void> => {
+		requireOpen();
+		while (ws.bufferedAmount > wsSendHighWaterBytes) {
+			await waitForWriter("drain");
+			requireOpen();
+		}
+	};
 	const finishClose = (): void => {
 		if (closeSettled) return;
 		closeSettled = true;
 		if (closeTimer !== null) clearTimeout(closeTimer);
-		if (closeFailure == null) resolveClose();
-		else rejectClose(closeFailure.error);
+		wakeWriter?.();
+		ws.onmessage = null;
+		if (closeFailure == null) {
+			inbound?.close();
+			resolveClose();
+		} else {
+			inbound?.error(closeFailure.error);
+			rejectClose(closeFailure.error);
+		}
+		inbound = null;
 	};
 	const abnormalClose = (event: CloseEvent): Error => {
 		const suffix = event.reason.length === 0 ? "" : `: ${event.reason}`;
@@ -204,12 +193,13 @@ export function webSocketChannel(
 			(event.wasClean === false ? abnormalClose(event) : null);
 	};
 	const requestClose = (code?: number, reason?: string): Promise<void> => {
-		if (closeRequested) return closeBarrier;
+		if (closeRequested || closeSettled) return closeBarrier;
 		if (ws.readyState === WebSocket.CLOSED) {
-			if (!closeSettled) finishClose();
+			finishClose();
 			return closeBarrier;
 		}
 		closeRequested = true;
+		wakeWriter?.();
 		// Closing before the handshake cancels the dial. The browser reports
 		// an error and code 1006 because there was no peer Close frame.
 		cancelledOpening = ws.readyState === WebSocket.CONNECTING;
@@ -238,40 +228,33 @@ export function webSocketChannel(
 	let pendingWrites = 0;
 	const reader = new ReadableStream<Uint8Array>({
 		start(controller) {
+			inbound = controller;
 			ws.onmessage = (event: MessageEvent) => {
-				try {
-					if (closeRequested) return;
-					if (!(event.data instanceof ArrayBuffer)) {
-						controller.error(new Error("WebSocket text messages are not CapTP bytes"));
-						void requestClose(4003, "binary messages required");
-						return;
-					}
-					const chunk = new Uint8Array(event.data);
-					if (controller.desiredSize === 0 || queuedBytes + chunk.byteLength > inboundLimit) {
-						controller.error(new Error("WebSocket inbound queue exceeded"));
-						void requestClose(4009, "inbound queue exceeded");
-						return;
-					}
-					controller.enqueue(chunk);
-					queuedBytes += chunk.byteLength;
-				} catch { /* stream already closed */ }
+				if (closeRequested) return;
+				if (!(event.data instanceof ArrayBuffer)) {
+					failRead(new Error("WebSocket text messages are not CapTP bytes"));
+					void requestClose(4003, "binary messages required");
+					return;
+				}
+				const chunk = new Uint8Array(event.data);
+				if (controller.desiredSize === 0 || queuedBytes + chunk.byteLength > inboundLimit) {
+					failRead(new Error("WebSocket inbound queue exceeded"));
+					void requestClose(4009, "inbound queue exceeded");
+					return;
+				}
+				controller.enqueue(chunk);
+				queuedBytes += chunk.byteLength;
 			};
 			ws.onclose = (event: CloseEvent) => {
 				const failure = failureOf(event);
 				if (failure != null) retainCloseFailure(failure);
 				finishClose();
-				try {
-					if (failure == null) controller.close();
-					else controller.error(failure);
-				} catch { /* already closed */ }
 			};
 			ws.onerror = () => {
 				if (cancelledOpening) return;
 				const failure = new Error("WebSocket error");
 				retainCloseFailure(failure);
-				try {
-					controller.error(failure);
-				} catch { /* already closed */ }
+				failRead(failure);
 				void requestClose();
 			};
 			// Adoption normally follows OPEN. Refuse a socket that closed between
@@ -281,22 +264,17 @@ export function webSocketChannel(
 				const failure = new Error("WebSocket closed before channel adoption");
 				retainCloseFailure(failure);
 				finishClose();
-				try {
-					controller.error(failure);
-				} catch { /* already closed */ }
 			}
 		},
 		cancel() {
+			inbound = null;
 			ws.onmessage = null;
 		},
 	}, { highWaterMark: BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES }).getReader();
 	return {
 		async read(): Promise<Uint8Array | null> {
-			// A clean close arrives as `done` via `controller.close()` (onclose); a
-			// transport error arrives as a rejection via `controller.error()`
-			// (onerror). Let the rejection propagate (the FFI adapters do), and
-			// `Session.serve` promises to reject on a transport error. Swallowing it
-			// into an EOF here would make a dropped socket look like a graceful close.
+			// Only a clean close or cancellation is EOF. Session.serve needs the
+			// original rejection to distinguish a transport failure.
 			const { value, done } = await reader.read();
 			if (done || value == null) return null;
 			queuedBytes -= value.byteLength;
@@ -318,17 +296,19 @@ export function webSocketChannel(
 			pendingWrites++;
 			pendingWriteBytes += bytes;
 			const current = writing.then(async () => {
-				if (ws.readyState === WebSocket.CONNECTING) await waitForOpen(ws);
-				if (ws.readyState != WebSocket.OPEN) throw new Error("WebSocket closed");
+				if (!closeRequested && !closeSettled && ws.readyState === WebSocket.CONNECTING) {
+					await waitForWriter("open");
+				}
 				let offset = 0;
 				do {
+					requireOpen();
 					if (data.byteLength !== bytes) throw new TypeError("WebSocket write buffer changed size");
 					const chunk = bytes <= wsSendHighWaterBytes
 						? data
 						: data.subarray(offset, offset + wsSendHighWaterBytes);
 					offset += chunk.byteLength;
 					ws.send(chunk as Uint8Array<ArrayBuffer>);
-					await waitForBufferedLow(ws);
+					await waitForBufferedLow();
 				} while (offset < bytes);
 			}).finally(() => {
 				pendingWrites--;

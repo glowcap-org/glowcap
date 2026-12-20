@@ -191,9 +191,12 @@ export async function webSocketRelay(
 		await retainCleanupFailures(refusal, [cancel, () => close(1011, RELAY_MISCONFIGURED)]);
 		throw refusal;
 	}
-	const stop = () => void close(1001, "relay stopped");
-	if (options?.signal?.aborted) stop();
-	else options?.signal?.addEventListener("abort", stop, { once: true });
+	// getChannel can consume a waiting peer's registration as soon as it runs.
+	const stop = () => close(1001, "relay stopped");
+	const signal = options?.signal;
+	if (signal?.aborted) return stop();
+	const onAbort = () => void stop();
+	signal?.addEventListener("abort", onAbort, { once: true });
 
 	try {
 		let channel: RelayChannel;
@@ -205,7 +208,7 @@ export async function webSocketRelay(
 		}
 		await relayBytes(source, sink, channel, limits, () => close());
 	} finally {
-		options?.signal?.removeEventListener("abort", stop);
+		signal?.removeEventListener("abort", onAbort);
 	}
 }
 
