@@ -22,6 +22,7 @@ const capability = @import("capability.zig");
 const value_mod = @import("value.zig");
 const promise_answer = @import("capability_promise/answer.zig");
 const promise_chain = @import("capability_promise/chain.zig");
+const origins = @import("capability_promise/origins.zig");
 const promise_operations = @import("capability_promise/operations.zig");
 const promise_projection = @import("capability_promise/projection.zig");
 const promise_row = @import("capability_promise/row.zig");
@@ -36,7 +37,6 @@ const Row = promise_row.Row;
 
 pub const prepareProjection = promise_projection.prepare;
 pub const rollbackProjection = promise_projection.rollback;
-pub const checkProjectionLinks = promise_projection.checkLinks;
 pub const liftAnswer = promise_answer.lift;
 pub const liftNearPromise = promise_answer.liftNearPromise;
 pub const vowCapability = promise_vow.vowCapability;
@@ -45,7 +45,7 @@ pub const stageHeldSettlement = promise_vow.stageHeld;
 pub const stageLocalSettlement = promise_vow.stageLocal;
 pub const vowPromiseAwaitsStaging = promise_vow.awaitsStaging;
 pub const listenSettled = promise_answer.listenSettled;
-pub const vowMoved = promise_vow.moved;
+pub const vowMoved = origins.moveVow;
 pub const ChainEnd = promise_chain.ChainEnd;
 pub const chainEnd = promise_chain.chainEnd;
 pub const pendingEnd = promise_chain.pendingEnd;
@@ -59,6 +59,12 @@ pub const queuedCancel = promise_operations.queuedCancel;
 pub const TurnQueue = @import("capability_promise/staging.zig").TurnQueue;
 const dispatchQueuedOperations = promise_operations.dispatchQueuedOperations;
 const retireOperationTerminal = promise_operations.retireOperationTerminal;
+
+pub fn checkLinks(self: *Host) void {
+    if (comptime !@import("builtin").is_test) return;
+    promise_projection.checkLinks(self);
+    origins.checkLists(self);
+}
 
 /// Turn one inline signed give into an immediately usable Host identity and
 /// start the same Node redemption transaction returned handoffs use. The row
@@ -100,6 +106,7 @@ pub fn liftInlineGive(
         locator,
     );
     self.capability_promise_ids.commit(@backingInt(id));
+    origins.link(self, id, self.capability_promises.getPtr(id).?);
     ref_live = false;
     const seat = self.pending_inline_gives.getOrPutAssumeCapacity(session.peer_handle);
     if (!seat.found_existing) seat.value_ptr.* = 0;
@@ -107,10 +114,6 @@ pub fn liftInlineGive(
     return .{ .ref = ref, .claimed_wire_retain = false };
 }
 
-/// A redemption settled, so its introducing session holds one fewer pending
-/// inline give. Every pending row was counted when it was lifted, so the
-/// entry is there, and the last settlement removes it. An answer-origin row
-/// gives its seat back when it finishes, in `promise_answer.finished`.
 /// The `promise_settled` action: what a promise stands for has settled, and
 /// its origin finishes the row from what it stored.
 pub fn finishSettlement(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
@@ -139,6 +142,7 @@ pub const RowReservation = struct {
     pub fn commit(self: RowReservation, host: *Host, row: Row) !Host.CapabilityLift {
         const ref = try host.capabilities.retain(host.allocator, .{ .deferred = self.id });
         host.capability_promises.putAssumeCapacity(self.id, row);
+        if (row.state.awaitsSettlement()) origins.link(host, self.id, host.capability_promises.getPtr(self.id).?);
         host.capability_promise_ids.commit(@backingInt(self.id));
         return .{ .ref = ref, .claimed_wire_retain = false };
     }
@@ -163,24 +167,12 @@ pub fn retainShared(self: *Host, id: capability.PromiseId) !Host.CapabilityLift 
 /// A row reached its settlement or broke: release what its origin held for
 /// the wait. An answer drops its subscription, and a vow drops its watch.
 pub fn finishOrigin(self: *Host, id: capability.PromiseId, row: *Row) void {
+    origins.unlink(self, id, row);
     switch (row.origin) {
         .answer => |*answer| promise_answer.finished(self, answer),
         .vow => |*vow| promise_vow.finished(self, id, vow),
         .inline_give => {},
     }
-}
-
-/// Host teardown: give back what every row of `session` holds in the Peer
-/// and the Node before either is freed, or with no session, what every row
-/// the Host owns holds in the Node. The rows themselves go with the map.
-pub fn forgetOwner(self: *Host, session: ?*HostSession) void {
-    const owner: ?engine.PeerHandle = if (session) |live| live.peer_handle else null;
-    var rows = self.capability_promises.valueIterator();
-    while (rows.next()) |row| switch (row.origin) {
-        .answer => |*answer| if (answer.peer_handle == owner) promise_answer.finished(self, answer),
-        .vow => |*vow| if (vow.peer_handle == owner) promise_vow.forget(self, vow),
-        .inline_give => {},
-    };
 }
 
 fn settledPending(self: *Host, row: *const Row) void {
@@ -447,9 +439,12 @@ fn breakPromiseImpl(
         _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
     }
     const failure = Row.Failure.init(reason);
+    const owed = row.state.awaitsSettlement();
     row.state = .{ .broken = failure };
     if (was_pending) settledPending(self, row);
-    finishOrigin(self, id, row);
+    // A previously broken promise may owe a new projection, but its
+    // original subscription has already ended.
+    if (owed) finishOrigin(self, id, row);
     row.projections.deinit(self.allocator);
     row.projections = .empty;
     var operations = row.operations;
@@ -537,20 +532,11 @@ fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
 /// Retire every promise edge owned by a session before its Port is freed:
 /// redemption authority, projections, queued sends, tells, and listeners.
 pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []const u8) void {
-    // The signed give names the introducing session's key as recipient. Once
-    // that session closes, no future exporter dial may truthfully withdraw it.
-    // An answer the closed session owed has nothing left to settle it. Find
-    // one row at a time because terminal vow callbacks may mutate maps.
-    while (true) {
-        var introduced: ?capability.PromiseId = null;
-        var promise_rows = self.capability_promises.iterator();
-        while (promise_rows.next()) |entry| {
-            if (entry.value_ptr.origin.peer() != peer_handle) continue;
-            if (!entry.value_ptr.state.awaitsSettlement()) continue;
-            introduced = entry.key_ptr.*;
-            break;
-        }
-        const id = introduced orelse break;
+    const session = self.sessions.get(peer_handle) orelse unreachable;
+    // A terminal callback can retire another row or grow the map. Read
+    // the current head after each break, never a saved successor.
+    while (session.promise_head != 0) {
+        const id: capability.PromiseId = @fromBackingInt(session.promise_head);
         if (self.capability_promises.get(id).?.origin == .inline_give)
             self.node.cancelInlineGive(peer_handle, @backingInt(id));
         // Terminal: every projection is broken or its recipient condemned, so
@@ -562,12 +548,20 @@ pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []co
 
     promise_projection.forgetSession(self, peer_handle);
 
-    retireOperationsOf(self, peer_handle, reason);
+    if (session.flow.may_own_promise_operations) retireOperationsOf(self, peer_handle, reason);
 }
 
 /// Host teardown: fail every operation still waiting with no session, while
 /// the Vat, the registry, and the sessions it may name are alive.
 pub fn hostReleased(self: *Host, reason: []const u8) void {
+    // All sessions are still live. Return answer retains and vow seats
+    // in one pass across the Host, including vows with no session.
+    var rows = self.capability_promises.valueIterator();
+    while (rows.next()) |row| switch (row.origin) {
+        .answer => |*answer| promise_answer.finished(self, answer),
+        .vow => |*vow| promise_vow.forget(self, vow),
+        .inline_give => {},
+    };
     retireOperationsOf(self, null, reason);
 }
 

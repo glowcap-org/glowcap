@@ -89,11 +89,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
         session.*.served.port.breakFarVows(session.*.served.closeReason("host released"));
         _ = self.capabilities.invalidatePeer(session.*.peer_handle);
         @import("../vows/release.zig").dropSessionRows(self, session.*, session.*.served.closeReason("host released"));
-        // Lifted answers hold payload retains the Peer below must see
-        // returned, and watched vows hold seats the Node below must see back.
-        capability_promise.forgetOwner(self, session.*);
     }
-    capability_promise.forgetOwner(self, null);
     capability_promise.hostReleased(self, "host released");
     // A listener the break fired may have released an operation, which queued
     // its release under the latch. Run those while the sessions and vows they

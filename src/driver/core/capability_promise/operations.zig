@@ -86,6 +86,8 @@ fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     const queued = row.operations.addOneAssumeCapacity();
     queued.* = operation;
+    if (queued.owner()) |peer|
+        self.sessions.get(peer).?.flow.may_own_promise_operations = true;
     queued.standing = staging.note(self, id);
 }
 
@@ -415,6 +417,7 @@ fn dispatchQueued(self: *Host, current: *Row, pending: *Row.PendingOperation, re
 /// has output for the pump that dispatched it.
 fn dispatchedOn(self: *Host, pending: *Row.PendingOperation, home: ?engine.PeerHandle) Dispatched {
     if (home) |peer_handle| {
+        self.sessions.get(peer_handle).?.flow.may_own_promise_operations = true;
         self.node.exporterApplicationOwned(peer_handle);
         host_pump.markDirty(self, peer_handle);
     }

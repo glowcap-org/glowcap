@@ -22,6 +22,9 @@ pub const Row = struct {
     origin: Origin,
     state: State = .pending,
     abandoned: bool = false,
+    /// Intrusive links by id. Map growth can move the rows.
+    previous: u64 = 0,
+    next: u64 = 0,
     projections: std.ArrayList(Projection) = .empty,
     operations: std.ArrayList(PendingOperation) = .empty,
     operation_head: usize = 0,

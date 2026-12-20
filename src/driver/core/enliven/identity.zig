@@ -48,19 +48,15 @@ pub fn matchSturdyrefPeer(
         return error.PeerIdentityUnverified;
     }
 
-    switch (session.role) {
-        .dialed => |target| {
-            if (!std.mem.eql(u8, locator.designator, target)) return error.PeerIdentityMismatch;
-            return .dial_target;
-        },
-        .accepted => {
-            const claimed = session.served.port.peer.session_state.partnerDesignator() orelse
-                return error.HandshakeIncomplete;
-            if (!std.mem.eql(u8, locator.designator, claimed)) return error.PeerIdentityMismatch;
-            if (policy != .assertion_only) return error.PeerIdentityUnverified;
-            return .assertion_only;
-        },
+    if (session.dialed_designator) |target| {
+        if (!std.mem.eql(u8, locator.designator, target)) return error.PeerIdentityMismatch;
+        return .dial_target;
     }
+    const claimed = session.served.port.peer.session_state.partnerDesignator() orelse
+        return error.HandshakeIncomplete;
+    if (!std.mem.eql(u8, locator.designator, claimed)) return error.PeerIdentityMismatch;
+    if (policy != .assertion_only) return error.PeerIdentityUnverified;
+    return .assertion_only;
 }
 
 /// A selected exporter can carry a concrete key over a different transport.

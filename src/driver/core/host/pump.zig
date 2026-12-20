@@ -50,7 +50,7 @@ pub fn finishVerb(self: *Host) !void {
         try pumpVerb(self);
         if (self.deferred_releases == null) break;
     }
-    capability_promise.checkProjectionLinks(self);
+    capability_promise.checkLinks(self);
     @import("../vows/session_rows.zig").checkLists(self);
 }
 
