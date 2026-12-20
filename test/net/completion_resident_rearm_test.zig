@@ -36,6 +36,31 @@ fn Tests(comptime Backend: type) type {
         const expectCapacityLaw = H.expectCapacityLaw;
         const refuse_first = H.refuse_first;
 
+        test "completion resident drains a wrapped burst without moving later events" {
+            var server = try open();
+            defer retire(&server);
+            const records = &server.records;
+            try records.ensureTotalCapacityPrecise(server.allocator, 5);
+            for (0..5) |id| records.pushBackAssumeCapacity(.{ .subject = id, .events = er.ev_readable });
+            var out: [5]er.ReadyEvent = undefined;
+            const ops = server.resident();
+            try std.testing.expectEqual(0, (try ops.drainReady(out[0..0])).len);
+            const prefix = try ops.drainReady(out[0..3]);
+            try std.testing.expectEqual(3, prefix.len);
+            for (prefix, 0..) |event, id| try std.testing.expectEqual(id, event.subject);
+            try std.testing.expectEqual(3, records.head);
+            try std.testing.expect(ops.readyPending());
+
+            for (5..8) |id| records.pushBackAssumeCapacity(.{ .subject = id, .events = er.ev_writable });
+            const wrapped = try ops.drainReady(&out);
+            try std.testing.expectEqual(5, wrapped.len);
+            for (wrapped, 3..) |event, id| {
+                try std.testing.expectEqual(id, event.subject);
+                try std.testing.expectEqual(if (id < 5) er.ev_readable else er.ev_writable, event.events);
+            }
+            try std.testing.expect(!ops.readyPending());
+        }
+
         /// The reservation a re-arm needs that the listener runs out of first.
         const Reserve = enum { accepted, records };
 
@@ -54,12 +79,12 @@ fn Tests(comptime Backend: type) type {
             var request = 1000 + 100 * row.route;
             while (switch (which) {
                 .accepted => row.accepted.len + 1 < row.accepted.buffer.len,
-                .records => server.records.items.len + 1 < server.records.capacity,
+                .records => server.records.len + 1 < server.records.buffer.len,
             }) : (request += 1) {
                 try arrival(server, client, row, locator, request);
                 switch (which) {
                     // Readiness records are not this helper's subject.
-                    .accepted => server.records.clearRetainingCapacity(),
+                    .accepted => server.records.len = 0,
                     .records => switch (server.resident().vtable.listen.?.finish_accept(server, row)) {
                         .connection => |id| try std.testing.expect(id != null),
                         .arrival_failed, .failed => |failure| return failure.chain.cause,
@@ -81,7 +106,7 @@ fn Tests(comptime Backend: type) type {
             try std.testing.expectEqual(@as(usize, 1), server.rearm_owed_count);
             try std.testing.expectEqual(@as(usize, 0), server.accept_seats);
             try std.testing.expect(row.accepted.len >= 1);
-            try std.testing.expect(server.records.items.len >= 1);
+            try std.testing.expect(server.records.len >= 1);
             try std.testing.expect(server.resident().memoryRetry().?.owes());
         }
 
@@ -156,7 +181,7 @@ fn Tests(comptime Backend: type) type {
             try std.testing.expectEqualSlices(u8, &chunk, lent);
             const lent_ptr = lent.ptr;
             // Records the lent receive queued are not this test's subject.
-            server.records.clearRetainingCapacity();
+            server.records.len = 0;
 
             // A second arrival refused at the re-arm leaves the debt, then the
             // retry runs with the chunk still lent.
@@ -277,14 +302,14 @@ fn Tests(comptime Backend: type) type {
                 .failed => |failure| return failure.chain.cause,
             }
             try std.testing.expectEqual(@as(usize, 0), server.accept_seats);
-            const records = server.records.items.len;
+            const records = server.records.len;
 
             // The queued completion is delivered once, after the stop: it
             // finds no listener, retires its descriptor, and releases no
             // second seat.
             Resident.Completions.dispatch(&server, saved);
             try std.testing.expectEqual(@as(usize, 0), server.accept_seats);
-            try std.testing.expectEqual(records, server.records.items.len);
+            try std.testing.expectEqual(records, server.records.len);
             try std.testing.expectEqual(@as(?anyerror, null), server.failure);
             if (builtin.target.os.tag == .linux) {
                 const rc = std.os.linux.fcntl(fd, std.os.linux.F.GETFD, 0);
@@ -313,19 +338,19 @@ fn Tests(comptime Backend: type) type {
             try std.testing.expectEqual(@as(usize, 1), server.accept_seats);
 
             var requests: usize = 0;
-            while (server.records.items.len + server.accept_seats < server.records.capacity or requests == 0) : (requests += 1) {
-                const before = server.records.items.len;
+            while (server.records.len + server.accept_seats < server.records.buffer.len or requests == 0) : (requests += 1) {
+                const before = server.records.len;
                 try std.testing.expect(dial.start_connect(&server, 3000 + requests, locator, .{}, .application) == .admitted);
                 const deadline = net.clock.nowMonotonicMs() + H.wait_budget_ms;
-                while (server.records.items.len == before) {
+                while (server.records.len == before) {
                     if (net.clock.nowMonotonicMs() >= deadline) return error.ConnectNeverCompleted;
                     target.resident().beforeWait(.park);
                     _ = try park(server.resident(), 10);
                 }
             }
             // The queued records and the seat fill the list exactly.
-            try std.testing.expectEqual(server.records.capacity, server.records.items.len + server.accept_seats);
-            const capacity = server.records.capacity;
+            try std.testing.expectEqual(server.records.buffer.len, server.records.len + server.accept_seats);
+            const capacity = server.records.buffer.len;
             // The dial verb reaps what the kernel already completed, so this
             // one's record is the one that crosses the capacity. When refused,
             // every allocation from here is, whichever the growth meets.
@@ -337,7 +362,7 @@ fn Tests(comptime Backend: type) type {
             defer server.allocator = healthy;
             try std.testing.expect(dial.start_connect(&server, 3000 + requests, locator, .{}, .application) == .admitted);
             const deadline = net.clock.nowMonotonicMs() + H.wait_budget_ms;
-            while (if (refuse) server.failure == null else server.records.items.len + server.accept_seats <= capacity) {
+            while (if (refuse) server.failure == null else server.records.len + server.accept_seats <= capacity) {
                 if (net.clock.nowMonotonicMs() >= deadline) return error.ConnectNeverCompleted;
                 target.resident().beforeWait(.park);
                 _ = try park(server.resident(), 10);
@@ -352,7 +377,7 @@ fn Tests(comptime Backend: type) type {
                 return;
             }
             try std.testing.expectEqual(@as(?anyerror, null), server.failure);
-            try std.testing.expect(server.records.capacity > capacity);
+            try std.testing.expect(server.records.buffer.len > capacity);
             try expectCapacityLaw(&server);
             // Every record is readable, and every dial is claimed once.
             for (0..requests + 1) |request| {
@@ -411,11 +436,11 @@ fn Tests(comptime Backend: type) type {
             const second = try listenRow(&server, 22);
             try refuseRearm(&server, &client, first, .accepted);
             // The first arrival's record is the sibling's cue to wait for its own.
-            server.records.clearRetainingCapacity();
+            server.records.len = 0;
             try refuseRearm(&server, &client, second, .accepted);
             try std.testing.expectEqual(@as(usize, 2), server.rearm_owed_count);
             const retry = server.resident().memoryRetry().?;
-            try std.testing.expect(!server.resident().readyPending() or server.records.items.len != 0);
+            try std.testing.expect(!server.resident().readyPending() or server.records.len != 0);
             net.epoll_white_box.failNextControl(&server.backend, .INVAL);
             retry.retry();
             // The first retried listener latched the failure and cleared its

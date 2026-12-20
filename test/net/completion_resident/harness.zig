@@ -192,7 +192,7 @@ pub fn Harness(comptime Backend: type) type {
         }
 
         pub fn expectCapacityLaw(server: *const Resident) !void {
-            try std.testing.expect(server.records.capacity >= server.records.items.len + server.accept_seats);
+            try std.testing.expect(server.records.buffer.len >= server.records.len + server.accept_seats);
         }
 
         /// Refuse the first allocation, and refuse a resize too, since an

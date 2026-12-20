@@ -229,7 +229,7 @@ pub fn Machine(comptime Self: type) type {
             self.dials.clearRetainingCapacity();
             // `closeOpen` stopped every listener, so no accept holds a seat.
             std.debug.assert(self.accept_seats == 0 and self.rearm_owed_count == 0 and self.close_seats == 0);
-            self.records.clearRetainingCapacity();
+            self.records.len = 0;
             std.debug.assert(self.drained());
         }
 
