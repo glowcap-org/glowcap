@@ -1,6 +1,6 @@
 //! 01: Connect, listen, fetch, call, and serve over encrypted TCP.
 //!
-//! One process hosts a greeter. Another dials it, fetches that greeter by the
+//! One thread hosts a greeter. Another dials it, fetches that greeter by the
 //! name the host published, and calls `greet`. Both sides use `driver.Session`
 //! over Noise-sealed TCP. The client dials the listener's key, so the channel
 //! proves which peer answered. The Host owns protocol bookkeeping and I/O.
@@ -8,7 +8,7 @@
 //! This is the application surface. Chapter 02 adds a third peer and a
 //! three-party introduction. Later chapters open the layers underneath.
 //!
-//! Run: `zig build examples` (it also runs under `zig build check`).
+//! Run: `zig build quick-start` (it also runs under `zig build check`).
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -33,9 +33,39 @@ const Greeter = struct {
 /// accept (the Noise and CapTP handshakes complete inside) and serve until they leave.
 fn host(server: *driver.Server) !void {
     try server.publish("greeter", Greeter, .{});
+    // If the client fails before connecting, the host still has to finish.
+    if (!try server.waitAcceptable(driver.default_handshake_timeout_ms))
+        return error.AcceptTimedOut;
     var session = try server.accept();
     defer session.deinit();
     try session.serve();
+}
+
+fn client(io: std.Io, allocator: std.mem.Allocator, partner: glowcap.ocapn.model.PeerLocator) !void {
+    const session = try glowcap.driver.connect(
+        allocator,
+        io,
+        .{ .symbols = &.{.noise_tcp} },
+        partner,
+        .ephemeral,
+        .{
+            .handshake = glowcap.driver.default_handshake_budget,
+            .settle = glowcap.driver.default_settle_budget,
+        },
+    );
+    defer session.deinit();
+
+    const greeter = try session.fetch("greeter");
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const settled = try session.call(greeter, "greet", &.{.{ .string = "world" }}, arena.allocator());
+    const reply = switch (settled) {
+        .fulfilled => |value| value,
+        .broken => return error.GreeterRefused,
+    };
+    if (reply != .string or !std.mem.eql(u8, reply.string, "Hello, world"))
+        return error.UnexpectedReply;
+    std.debug.print("{s}\n", .{reply.string});
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -59,37 +89,10 @@ pub fn main(init: std.process.Init) !void {
 
     var hosting = try io.concurrent(host, .{server});
 
-    {
-        // `glowcap.Session` is the front-door alias for the owning
-        // `driver.Session` this call hands back.
-        // Finite budgets, named: the compiler requires a choice here,
-        // and writing `.unbounded` would park this program with no way out
-        // against a peer that never answers.
-        var session: *glowcap.Session = try driver.connect(
-            allocator,
-            io,
-            .{ .symbols = &.{.noise_tcp} },
-            partner,
-            .ephemeral,
-            .{
-                .handshake = driver.default_handshake_budget,
-                .settle = driver.default_settle_budget,
-            },
-        );
-        defer session.deinit();
-        const greeter = try session.fetch("greeter");
-
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const settled = try session.call(greeter, "greet", &.{.{ .string = "world" }}, arena_state.allocator());
-
-        const ok = switch (settled) {
-            .fulfilled => |value| value == .string and std.mem.eql(u8, value.string, "Hello, world"),
-            .broken => false,
-        };
-        if (!ok) return error.UnexpectedReply;
-    }
-
-    try hosting.await(io);
+    // Join the host before releasing the listener, even if the call fails.
+    const result = client(io, allocator, partner);
+    const served = hosting.await(io);
+    try result;
+    try served;
     std.debug.print("01: greeter fetched by name and called over an authenticated, encrypted OCapN session\n", .{});
 }

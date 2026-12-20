@@ -17,31 +17,32 @@ pub fn checkQuickStartSnippet(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    const example_path = "examples/zig/readme_quick_start.zig";
+    const example_path = "examples/zig/01_connect_and_serve.zig";
     const example = root.readFileAlloc(io, example_path, gpa, .limited(1 << 20)) catch |err| {
         try appendViolation(gpa, violations, "{s}: failed to read with {s}", .{ example_path, @errorName(err) });
         return;
     };
     defer gpa.free(example);
 
-    var expected: std.ArrayList([]const u8) = .empty;
-    defer expected.deinit(gpa);
-    const import_lines = [_][]const u8{
-        "const std = @import(\"std\");",
-        "const glowcap = @import(\"glowcap\");",
+    const start = std.mem.find(u8, example, "fn client(") orelse {
+        try appendViolation(gpa, violations, "{s}: missing quick-start client", .{example_path});
+        return;
     };
-    for (import_lines) |import_line| {
-        if (std.mem.find(u8, example, import_line) == null) {
-            try appendViolation(gpa, violations, "{s}: missing quick-start import `{s}`", .{ example_path, import_line });
-            return;
-        }
-        try expected.append(gpa, import_line);
+    const end = std.mem.find(u8, example[start..], "\n}") orelse {
+        try appendViolation(gpa, violations, "{s}: missing end of quick-start client", .{example_path});
+        return;
+    };
+    const imports =
+        \\const std = @import("std");
+        \\const glowcap = @import("glowcap");
+    ;
+    const fence = try gpa.print("```zig\n{s}\n\n{s}\n```", .{ imports, example[start..][0 .. end + 2] });
+    defer gpa.free(fence);
+    const readme = try root.readFileAlloc(io, "README.md", gpa, .limited(2 << 20));
+    defer gpa.free(readme);
+    if (std.mem.find(u8, example, imports) == null or std.mem.find(u8, readme, fence) == null) {
+        try appendViolation(gpa, violations, "README.md: quote the imports and client from {s} verbatim", .{example_path});
     }
-    try expected.append(gpa, "");
-
-    if (!try extractIndentedBody(gpa, violations, example_path, example, "fn client(", &expected)) return;
-
-    try compareQuickStartDoc(io, gpa, root, violations, "README.md", expected.items, false);
 
     const noise_path = "site/examples/dial/noise-tcp.zig";
     const noise_src = root.readFileAlloc(io, noise_path, gpa, .limited(1 << 20)) catch |err| {
@@ -195,76 +196,6 @@ fn compareAbridgedQuickStart(
         }
         if (!matched) {
             try appendViolation(gpa, violations, "{s}: abridged first-call line `{s}` is not one site/examples/dial/noise-tcp.zig carries from here on; the front page may drop lines but never reword them", .{ path, got });
-            return;
-        }
-    }
-}
-
-/// Find the doc's quick-start fence (the one ```zig block carrying the
-/// sealed-path marker comment) and hold it identical to the expected lines.
-fn compareQuickStartDoc(
-    io: std.Io,
-    gpa: std.mem.Allocator,
-    root: std.Io.Dir,
-    violations: *std.ArrayList([]const u8),
-    path: []const u8,
-    expected: []const []const u8,
-    blockquoted: bool,
-) !void {
-    const marker = "// Noise_XK seals the CapTP stream and proves the dialed key.";
-    const contents = root.readFileAlloc(io, path, gpa, .limited(2 << 20)) catch |err| {
-        try appendViolation(gpa, violations, "{s}: failed to read for the quick-start check with {s}", .{ path, @errorName(err) });
-        return;
-    };
-    defer gpa.free(contents);
-
-    var fence: std.ArrayList([]const u8) = .empty;
-    defer fence.deinit(gpa);
-
-    var capturing = false;
-    var found = false;
-    var lines = std.mem.splitScalar(u8, contents, '\n');
-    while (lines.next()) |raw| {
-        var line = std.mem.trimEnd(u8, raw, " \t\r");
-        if (blockquoted) {
-            if (std.mem.startsWith(u8, line, "> ")) {
-                line = line[2..];
-            } else if (std.mem.eql(u8, line, ">")) {
-                line = "";
-            }
-        }
-        if (!capturing) {
-            if (std.mem.eql(u8, line, "```zig")) {
-                capturing = true;
-                fence.clearRetainingCapacity();
-            }
-            continue;
-        }
-        if (std.mem.eql(u8, line, "```")) {
-            capturing = false;
-            var has_marker = false;
-            for (fence.items) |l| {
-                if (std.mem.find(u8, l, marker) != null) has_marker = true;
-            }
-            if (has_marker) {
-                found = true;
-                break;
-            }
-            continue;
-        }
-        try fence.append(gpa, line);
-    }
-    if (!found) {
-        try appendViolation(gpa, violations, "{s}: no ```zig fence carries the quick-start marker `{s}`", .{ path, marker });
-        return;
-    }
-    if (fence.items.len != expected.len) {
-        try appendViolation(gpa, violations, "{s}: quick-start snippet is {d} lines but examples/zig/readme_quick_start.zig carries {d}; the two must match line for line", .{ path, fence.items.len, expected.len });
-        return;
-    }
-    for (fence.items, expected, 0..) |got, want, i| {
-        if (!std.mem.eql(u8, got, want)) {
-            try appendViolation(gpa, violations, "{s}: quick-start drifts from examples/zig/readme_quick_start.zig at snippet line {d}: `{s}` vs `{s}`", .{ path, i + 1, got, want });
             return;
         }
     }

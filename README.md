@@ -102,49 +102,51 @@ exe.root_module.addImport("glowcap", glowcap.module("glowcap"));
 For Zig over iroh or WebRTC, enable `.iroh = true` or `.webrtc = true` in that
 dependency's options, then import `glowcap_iroh` or `glowcap_webrtc`.
 
-Dial a peer over `noise-tcp`, fetch a capability by name, and call it. Supply
-`io`, `allocator`, the peer's public key, and its `host:port` address.
-The complete program is
-[`examples/zig/readme_quick_start.zig`](https://github.com/glowcap-org/glowcap/blob/main/examples/zig/readme_quick_start.zig).
+The [first example](https://github.com/glowcap-org/glowcap/blob/main/examples/zig/01_connect_and_serve.zig)
+runs this client with a locator from the listener. The locator contains
+the server’s public key and a network address. When the server runs
+elsewhere, get its locator from a source you trust. Noise checks that the
+server holds the key you chose.
 
 ```zig
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-// Noise_XK seals the CapTP stream and proves the dialed key.
-var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
-const partner = glowcap.net.tcp.noise.locator(peer_key, address, &hint_storage);
+fn client(io: std.Io, allocator: std.mem.Allocator, partner: glowcap.ocapn.model.PeerLocator) !void {
+    const session = try glowcap.driver.connect(
+        allocator,
+        io,
+        .{ .symbols = &.{.noise_tcp} },
+        partner,
+        .ephemeral,
+        .{
+            .handshake = glowcap.driver.default_handshake_budget,
+            .settle = glowcap.driver.default_settle_budget,
+        },
+    );
+    defer session.deinit();
 
-const session = try glowcap.driver.connect(
-    allocator,
-    io,
-    .{ .symbols = &.{.noise_tcp} },
-    partner,
-    .ephemeral,
-    // Time limits for opening the session and for each answer.
-    .{
-        .handshake = glowcap.driver.default_handshake_budget,
-        .settle = glowcap.driver.default_settle_budget,
-    },
-);
-defer session.deinit();
-
-const greeter = try session.fetch("greeter"); // a capability this peer published
-var arena = std.heap.ArenaAllocator.init(allocator);
-defer arena.deinit();
-const settled = try session.call(greeter, "greet", &.{.{ .string = "world" }}, arena.allocator());
-switch (settled) {
-    .fulfilled => |value| std.debug.print("{s}\n", .{value.string}),
-    .broken => |reason| {
-        std.debug.print("the greeter refused: {f}\n", .{reason});
-        return error.GreeterRefused;
-    },
+    const greeter = try session.fetch("greeter");
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const settled = try session.call(greeter, "greet", &.{.{ .string = "world" }}, arena.allocator());
+    const reply = switch (settled) {
+        .fulfilled => |value| value,
+        .broken => return error.GreeterRefused,
+    };
+    if (reply != .string or !std.mem.eql(u8, reply.string, "Hello, world"))
+        return error.UnexpectedReply;
+    std.debug.print("{s}\n", .{reply.string});
 }
 ```
 
-`fetch` asks the peer's bootstrap object for a published capability by name.
-[Start building](https://glowcap.org/start/) shows the
-listening side of this exchange and the same program in other languages.
+The server publishes the greeter under a public name. Anyone who can
+connect and ask for `greeter` can call it. Keep private objects out of
+that directory and [pass a reference](https://glowcap.org/concepts/)
+to the intended recipient.
+
+[Start building](https://glowcap.org/start/) shows how to construct the
+locator, run the listener and make the same call in other languages.
 
 ### The command line and Rooms
 
