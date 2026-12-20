@@ -262,7 +262,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 							answer={answer("revoke")}
 						/>
 					)}
-					{!own && (
+					{!own && offers.removal !== "access-issuer-kept" && (
 						<RemoveRow
 							{...rows}
 							ended={ended}

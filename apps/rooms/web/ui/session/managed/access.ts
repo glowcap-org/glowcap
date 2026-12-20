@@ -30,6 +30,7 @@ import {
 	type DescribedControl,
 	handleOf,
 	type HeldControl,
+	keepsRevocation,
 	OWN_CONTROL,
 	saved,
 	tryNowReaches,
@@ -610,6 +611,7 @@ export class ManagedAccess {
 		// A share's new access not yet saved is in no saved row, so removing it
 		// would leave nothing on this page to revoke it from.
 		if (this.#sharing.made === control && !saved(control)) return "access-share-made-unsaved";
+		if (keepsRevocation(control)) return "access-issuer-kept";
 		return null;
 	}
 	/** Whether `control` is the one this page holds under its id. */

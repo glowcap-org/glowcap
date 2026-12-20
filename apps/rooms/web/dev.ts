@@ -258,7 +258,15 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 						said(`${started.nick} stopped because ${why}. Restart rooms-dev to bring it back.`)
 					);
 				},
-				failed: (nick, error) => said(`${nick} did not start: ${errorMessage(error)}`),
+				failed(nick, error) {
+					said(`${nick} did not start: ${errorMessage(error)}`);
+					if (nick === DEV_BOT_NICK) {
+						if (bot.crowd) said("Skipped the numbered bots because devbot didn’t start.");
+						said(
+							"After a reset, run zig build rooms-dev -Drooms-dev-state=<new-directory> without --state or --session-state to start all three stores together.",
+						);
+					}
+				},
 				retirementFailed: botRetirementFailed,
 			}).then(() => {
 				const crowd = devBots.filter((started) => started.nick !== DEV_BOT_NICK).length;

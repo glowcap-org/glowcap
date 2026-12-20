@@ -14,7 +14,7 @@ import { editSaid, fakeHandle, noCeilings } from "../support/managed_link.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { ManagedAccess } from "../../web/ui/session/managed/access.ts";
-import { knownLabel } from "../../web/ui/session/managed/held_control.ts";
+import { issuedRowId, knownLabel } from "../../web/ui/session/managed/held_control.ts";
 import {
 	type GrantView,
 	keptPowers,
@@ -311,6 +311,20 @@ Deno.test("a committed label is known even to a control that cannot inspect", as
 	await access.prepare(control, { kind: "label", label: "Home" }, "1");
 	assertEquals(editSaid(await access.submit(control)), "committed");
 	assertEquals(knownLabel(control), "Home");
+	await access.close();
+});
+
+Deno.test("the issuer keeps revocation through a pause and can forget it after revoking", async () => {
+	const access = bareAccess();
+	const live = await heldBy(access, {}, { status: "paused", revoke: true }, issuedRowId(true));
+	const refusal = await access.forget(live).catch((error: unknown) => error);
+	assert(refusal instanceof LocalRefusal, String(refusal));
+	assertEquals(refusal.code, "local-access-issuer-kept");
+	assert(access.held.includes(live), "the issuer still holds the control");
+	const revoked = await heldBy(access, {}, { status: "revoked" }, issuedRowId(true));
+	assertEquals(access.removal(revoked), null);
+	const limited = await heldBy(access, {}, { status: "active" }, issuedRowId(false));
+	assertEquals(access.removal(limited), null);
 	await access.close();
 });
 

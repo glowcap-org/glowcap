@@ -293,8 +293,9 @@ export class DevBot {
 /** Start every dev bot of `launch` against the deployment at `backend`:
  * `devbot` first, then the crowd a few at a time. Each bot is handed to
  * `started` once it serves, so a shutdown mid-start retires it, and each
- * failure goes to `failed` and stops no other bot. Retirement failures go to
- * the front separately, including when it cancels a start. Settles once
+ * failure goes to `failed`. Only start the crowd once devbot has established
+ * `#general`, so a failed join cannot fan out across every workspace.
+ * Retirement failures go to the front even during cancellation. Settles once
  * every start has, and starts nothing more after `quit` aborts. */
 export async function startDevBots(
 	launch: DevBotLaunch,
@@ -310,11 +311,13 @@ export async function startDevBots(
 	const one = async (member: DevBotMember) => {
 		try {
 			observe.started(await DevBot.start(launch, member, backend, quit, observe.retirementFailed));
+			return true;
 		} catch (error) {
 			observe.failed(member.nick, error);
+			return false;
 		}
 	};
-	await one(first);
+	if (!await one(first)) return;
 	let next = 0;
 	const lane = async () => {
 		for (let member = crowd[next++]; member != null && !quit.aborted; member = crowd[next++]) await one(member);

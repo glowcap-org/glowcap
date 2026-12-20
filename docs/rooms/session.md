@@ -231,12 +231,14 @@ Revocation ends access for good. Its grant record stays as a tombstone, so an
 old link or ID can never reach access issued later. The terminal's list shows
 it as revoked, and the editor's **Created from this access** leaves it out.
 
-**Forget management** deletes the saved control for that row. The access
-keeps working. Seeing it under **Created from this access** tells you it
-exists, but you need a management link for that entry to add it back.
-If nobody kept one, you may lose the ability to revoke that entry on
-its own. To end access, choose **Revoke** while you still have control.
-The editor removes the revoked row for you.
+When you create access you can revoke, Rooms keeps its management entry
+until revocation. You can pause it and resume it later. **Revoke** ends
+it for good and removes the row.
+
+For a management link someone shared with you, **Forget management**
+deletes your saved control. The access keeps working. To add it back,
+paste the management link again. Seeing the entry under **Created from
+this access** tells you it exists. That list can’t restore a lost control.
 
 The editor keeps requests with unknown outcomes and keeps drafts on conflict.
 A finished grant clears its pending form. Separate action keys stop a
