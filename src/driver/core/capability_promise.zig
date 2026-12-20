@@ -284,8 +284,8 @@ fn freeDrainedQueues(self: *Host, row: *Row) void {
     std.debug.assert(!row.hasOperations());
     row.projections.deinit(self.allocator);
     row.projections = .empty;
-    row.operations.deinit(self.allocator);
-    row.operations = .{};
+    var drained = row.takeOperations();
+    drained.deinit(self.allocator);
 }
 
 fn discardDrained(self: *Host, id: capability.PromiseId, row: *Row) void {
@@ -447,9 +447,8 @@ fn breakPromiseImpl(
     if (owed) finishOrigin(self, id, row);
     row.projections.deinit(self.allocator);
     row.projections = .empty;
-    for (row.operations.unpopped()) |*op| self.promise_queues.remove(self.allocator, op.owner(), id);
-    var operations = row.operations;
-    row.operations = .{};
+    var operations = row.takeOperations();
+    for (operations.unpopped()) |*op| self.promise_queues.remove(self.allocator, op.owner(), id);
     const abandoned = row.abandoned;
     if (abandoned) std.debug.assert(self.capability_promises.remove(id));
 
@@ -572,13 +571,7 @@ fn retireOperationsOf(self: *Host, session: ?*HostSession, reason: []const u8) v
     while (self.promise_queues.first(owner)) |queue| {
         const id = queue.id;
         const row = self.capability_promises.getPtr(id) orelse unreachable;
-        const index = for (row.operations.unpopped(), 0..) |*op, i| {
-            if (op.owner() == owner) break i;
-        } else unreachable;
-        if (session) |source| {
-            if (queue.count > 1 and row.withdrawTells(self, id, source, index)) continue;
-        }
-        var pending = row.removeOperation(self, id, index);
+        var pending = row.withdraw(self, id, session, queue.count) orelse continue;
         retireOperationTerminal(self, &pending, engine.Broken.unnamed(reason), owner);
     }
 }
@@ -586,7 +579,7 @@ fn retireOperationsOf(self: *Host, session: ?*HostSession, reason: []const u8) v
 pub fn deinit(self: *Host) void {
     var rows = self.capability_promises.valueIterator();
     while (rows.next()) |row| {
-        for (row.operations.unpoppedMut()) |*pending| {
+        for (row.operations().unpoppedMut()) |*pending| {
             // Host destruction collapses the capability registry, every
             // session, and the Vat as one ownership barrier. Emitting wire GC
             // or releasing actor roots here would address owners that the
@@ -597,7 +590,7 @@ pub fn deinit(self: *Host) void {
                 .listen => {},
             }
         }
-        row.operations.deinit(self.allocator);
+        row.operations().deinit(self.allocator);
         row.projections.deinit(self.allocator);
         switch (row.state) {
             .settling_data, .fulfilled_data => |*data| data.arena.deinit(),

@@ -13,6 +13,7 @@ const engine = @import("engine");
 const model = @import("model");
 
 const capability = @import("../capability.zig");
+const admission = @import("../host/admission.zig");
 const host_mod = @import("../host.zig");
 const sparse_index = @import("../sparse_index.zig");
 const value_mod = @import("../value.zig");
@@ -27,20 +28,48 @@ pub const Row = struct {
     previous: u64 = 0,
     next: u64 = 0,
     projections: std.ArrayList(Projection) = .empty,
-    operations: engine.ActionFifo(PendingOperation) = .{},
+    fifo: Fifo = .{},
+    // Withdrawal keeps the survivors before write and the unread suffix
+    // from read onward. The gap owns nothing, even during a callback.
+    gap: struct { write: usize = 0, read: usize = 0 } = .{},
+
+    const Fifo = engine.ActionFifo(PendingOperation);
+
+    pub fn operationCount(self: *const Row) usize {
+        return self.fifo.liveLen() - (self.gap.read - self.gap.write);
+    }
 
     pub fn hasOperations(self: *const Row) bool {
-        return self.operations.liveLen() != 0;
+        return self.operationCount() != 0;
+    }
+
+    /// A callback touching this queue ends the current scan. The next
+    /// withdrawal will start over with the order the callback left behind.
+    pub fn operations(self: *Row) *Fifo {
+        if (self.gap.read != 0) {
+            self.fifo.discardUnpopped(self.gap.write, self.gap.read - self.gap.write);
+            self.gap = .{};
+        }
+        return &self.fifo;
+    }
+
+    pub fn takeOperations(self: *Row) Fifo {
+        const queue = self.operations();
+        const owned = queue.*;
+        queue.* = .{};
+        return owned;
     }
 
     pub fn transferQueue(self: *Row, host: *Host, to: *Row) void {
+        const src = self.operations();
+        const dst = to.operations();
         if (to.hasOperations()) {
-            to.operations.list.appendSliceAssumeCapacity(self.operations.unpopped());
-            self.operations.deinit(host.allocator);
-            self.operations = .{};
+            dst.list.appendSliceAssumeCapacity(src.unpopped());
+            src.deinit(host.allocator);
+            src.* = .{};
             return;
         }
-        std.mem.swap(@TypeOf(self.operations), &self.operations, &to.operations);
+        std.mem.swap(Fifo, src, dst);
     }
 
     pub fn advanceOperation(self: *Row, host: *Host, id: capability.PromiseId) void {
@@ -48,40 +77,47 @@ pub const Row = struct {
     }
 
     pub fn removeOperation(self: *Row, host: *Host, id: capability.PromiseId, index: usize) PendingOperation {
-        const result = self.operations.unpopped()[index];
-        self.discardOperations(host, id, result.owner(), index, 1);
+        const queue = self.operations();
+        const result = queue.removeUnpopped(index);
+        host.promise_queues.remove(host.allocator, result.owner(), id);
+        if (!self.hasOperations()) queue.trimDrained(host.allocator, sparse_index.steady_index_bytes);
         return result;
     }
 
-    fn discardOperations(self: *Row, host: *Host, id: capability.PromiseId, owner: ?engine.PeerHandle, index: usize, count: usize) void {
-        self.operations.discardUnpopped(index, count);
-        host.promise_queues.removeMany(host.allocator, owner, id, count);
-        if (!self.hasOperations()) self.operations.trimDrained(host.allocator, sparse_index.steady_index_bytes);
-    }
-
-    /// A session tell with no retained capabilities owns only its arena.
-    /// Compact surviving deliveries once, stopping before any operation
-    /// whose retirement could reenter the Host and change this FIFO.
-    pub fn withdrawTells(self: *Row, host: *Host, id: capability.PromiseId, source: *host_mod.HostSession, start: usize) bool {
-        const live = self.operations.unpoppedMut();
-        var read = start;
-        var write = start;
-        while (read < live.len) : (read += 1) {
+    /// Retire plain tells together. Hand back at most one delivery that
+    /// can invoke user code, after updating both the queue and its index.
+    pub fn withdraw(self: *Row, host: *Host, id: capability.PromiseId, session: ?*host_mod.HostSession, count: usize) ?PendingOperation {
+        const owner = if (session) |source| source.peer_handle else null;
+        const live = self.fifo.unpoppedMut();
+        var read = self.gap.read;
+        var write = self.gap.write;
+        var tells: usize = 0;
+        var pending: ?PendingOperation = null;
+        while (tells < count) {
             const op = &live[read];
-            if (op.owner() != source.peer_handle) {
-                // Preserve a pure prefix for the FIFO to discard in place.
-                if (write == 0) break;
-                live[write] = op.*;
+            if (op.owner() != owner) {
+                if (write != read) live[write] = op.*;
                 write += 1;
-            } else if (op.action == .tell and op.action.tell.retained_capabilities.len == 0) {
-                op.deinit();
-            } else break;
+                read += 1;
+                continue;
+            }
+            read += 1;
+            if (session == null or op.action != .tell or op.action.tell.retained_capabilities.len != 0) {
+                pending = op.*;
+                break;
+            }
+            op.deinit();
+            tells += 1;
         }
-        const removed = read - write;
-        if (removed == 0) return false;
-        self.discardOperations(host, id, source.peer_handle, write, removed);
-        for (0..removed) |_| host.finishSessionOperation(source);
-        return true;
+        self.gap = .{ .read = read, .write = write };
+        const removed = tells + @as(usize, @intFromBool(pending != null));
+        host.promise_queues.removeMany(host.allocator, owner, id, removed);
+        if (removed == count) {
+            const queue = self.operations();
+            if (!self.hasOperations()) queue.trimDrained(host.allocator, sparse_index.steady_index_bytes);
+        }
+        if (tells != 0) admission.finishSessionOperations(host, session.?, tells);
+        return pending;
     }
 
     /// What the promise stands for, and which session's close ends it.

@@ -297,13 +297,17 @@ pub fn beginSessionOperation(self: *Host, session: *HostSession) void {
     beginOperation(self);
 }
 
-/// Retire one committed session operation. A finishing session reuses the
-/// dirty-work queue as its O(1) close-ready notification.
 pub fn finishSessionOperation(self: *Host, session: *HostSession) void {
+    finishSessionOperations(self, session, 1);
+}
+
+/// Retire work with no intervening callbacks. Only the transition to zero
+/// makes a finishing session ready to close.
+pub fn finishSessionOperations(self: *Host, session: *HostSession, count: usize) void {
     assertOwner(self);
-    std.debug.assert(session.pendingOperations() != 0);
-    session.control.pending_operations -= 1;
-    finishOperation(self);
+    std.debug.assert(count != 0 and count <= session.pendingOperations());
+    session.control.pending_operations -= @intCast(count);
+    finishOperations(self, count);
     if (session.pendingOperations() == 0 and session.lifecyclePhase() == .finishing)
         host_pump.markDirty(self, session.peer_handle);
 }
@@ -329,8 +333,12 @@ pub fn beginOperation(self: *Host) void {
 
 pub fn finishOperation(self: *Host) void {
     assertOwner(self);
-    std.debug.assert(self.pending_operations != 0);
-    self.pending_operations -= 1;
+    finishOperations(self, 1);
+}
+
+fn finishOperations(self: *Host, count: usize) void {
+    std.debug.assert(count <= self.pending_operations);
+    self.pending_operations -= count;
 }
 
 /// Refuse new application work after the close barrier while leaving

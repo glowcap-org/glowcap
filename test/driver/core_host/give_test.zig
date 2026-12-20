@@ -360,15 +360,15 @@ test "core host: releasing queued promise operations cancels their exact ownersh
         value_arena.allocator(),
     );
     const listen_vow = try host.queueListenToCapability(pair.a, promise);
-    try std.testing.expectEqual(@as(usize, 2), host.capability_promises.get(promise_id).?.operations.liveLen());
+    try std.testing.expectEqual(@as(usize, 2), host.capability_promises.get(promise_id).?.operationCount());
     try std.testing.expectEqual(argument_retains + 1, host.capabilities.retainCount(argument).?);
     try std.testing.expectEqual(baseline_operations + 2, pair.a.pendingOperations());
 
     try host.vowRelease(send_vow);
-    try std.testing.expectEqual(@as(usize, 1), host.capability_promises.get(promise_id).?.operations.liveLen());
+    try std.testing.expectEqual(@as(usize, 1), host.capability_promises.get(promise_id).?.operationCount());
     try std.testing.expectEqual(argument_retains, host.capabilities.retainCount(argument).?);
     try host.vowRelease(listen_vow);
-    try std.testing.expectEqual(@as(usize, 0), host.capability_promises.get(promise_id).?.operations.liveLen());
+    try std.testing.expectEqual(@as(usize, 0), host.capability_promises.get(promise_id).?.operationCount());
     try std.testing.expectEqual(baseline_operations, pair.a.pendingOperations());
     try std.testing.expectEqual(@as(usize, 0), host.vows.count());
 
@@ -381,7 +381,7 @@ test "core host: releasing queued promise operations cancels their exact ownersh
         else => return error.UnexpectedAction,
     };
     try host.dialFailed(ticket orelse return error.MissingDial, 0, .peer_unreachable, "cancelled owner");
-    try std.testing.expectEqual(@as(usize, 0), host.capability_promises.get(promise_id).?.operations.liveLen());
+    try std.testing.expectEqual(@as(usize, 0), host.capability_promises.get(promise_id).?.operationCount());
     while (try host.nextAction()) |action| switch (action) {
         .flush => {},
         .settled => |settled| try std.testing.expect(settled.vow_id != send_vow and settled.vow_id != listen_vow),

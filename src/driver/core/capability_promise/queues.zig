@@ -93,7 +93,7 @@ pub fn move(self: *Queues, owner: Owner, from: Id, to: Id) void {
 pub fn check(self: *Queues, host: *@import("../host.zig").Host) void {
     var rows = host.capability_promises.iterator();
     while (rows.next()) |row| {
-        for (row.value_ptr.operations.unpopped()) |*op| {
+        for (row.value_ptr.operations().unpopped()) |*op| {
             const n = self.owners.getPtr(op.owner()).?.get(row.key_ptr.*).?;
             std.debug.assert(n.* != 0);
             n.* -= 1;
@@ -107,7 +107,7 @@ pub fn check(self: *Queues, host: *@import("../host.zig").Host) void {
     }
     rows = host.capability_promises.iterator();
     while (rows.next()) |row| {
-        for (row.value_ptr.operations.unpopped()) |*op| {
+        for (row.value_ptr.operations().unpopped()) |*op| {
             self.owners.getPtr(op.owner()).?.get(row.key_ptr.*).?.* += 1;
         }
     }

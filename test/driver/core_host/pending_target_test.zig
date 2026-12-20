@@ -108,7 +108,7 @@ fn expectHandoff(destination_busy: bool) !void {
     try f.host.vowRelease(cancelled);
     const source = f.host.capabilities.resolve(first).?.deferred;
     const destination = f.host.capabilities.resolve(second).?.deferred;
-    const storage = @intFromPtr(f.host.capability_promises.get(source).?.operations.unpopped().ptr);
+    const storage = @intFromPtr(f.host.capability_promises.getPtr(source).?.operations().unpopped().ptr);
     const queues = &f.host.promise_queues;
     const caller = f.pair.a.peer_handle;
     try f.settle(first_resolver, second);
@@ -117,7 +117,7 @@ fn expectHandoff(destination_busy: bool) !void {
     try std.testing.expectEqual(0, counts.others.count());
     try std.testing.expectEqual(@as(usize, if (destination_busy) 4 else 3), counts.count);
     if (!destination_busy) {
-        const queue = f.host.capability_promises.get(destination).?.operations.unpopped();
+        const queue = f.host.capability_promises.getPtr(destination).?.operations().unpopped();
         try std.testing.expectEqual(storage, @intFromPtr(queue.ptr));
     }
     try f.expectLog(&.{});
@@ -337,8 +337,27 @@ test "core host pending target: closing a caller's session fails its call and le
     defer f.host.releaseCapabilityTerminal(other, null);
     for (0..64) |_| try f.host.tellValues(far.a, other, "withdrawn", &.{}, f.arena.allocator());
     const id = f.host.capabilities.resolve(other).?.deferred;
-    const burst = f.host.capability_promises.get(id).?.operations.list;
+    const burst = f.host.capability_promises.getPtr(id).?.operations().list;
     try std.testing.expect(burst.capacity * @sizeOf(@TypeOf(burst.items[0])) > glowcap.actors.steady_list_bytes);
+
+    const Listener = struct {
+        fixture: *Fixture,
+        target: core.Capability,
+        cancel: ?*core.Host.Call = null,
+
+        fn onBreak(ctx: ?*anyopaque, resolution: glowcap.actors.Resolution) void {
+            const self: *@This() = @ptrCast(@alignCast(ctx.?));
+            if (resolution != .broken) return;
+            // Appending must preserve both sides of the interrupted scan.
+            const env = self.fixture;
+            env.host.tellValues(env.pair.a, self.target, "appended", &.{}, env.arena.allocator()) catch return;
+            env.host.promise_queues.check(&env.host);
+            self.cancel.?.deinit();
+            self.cancel = null;
+        }
+    };
+    var listener: Listener = .{ .fixture = &f, .target = promise };
+    defer if (listener.cancel) |call| call.deinit();
 
     // A retained capability and a result vow both interrupt compaction.
     // Their releases must see a consistent queue, and the other caller's
@@ -349,6 +368,9 @@ test "core host pending target: closing a caller's session fails its call and le
     try f.host.tellValues(far.a, promise, "release argument", &.{.{ .capability = f.target }}, arena);
     try f.host.tellValues(far.a, promise, "withdraw again", &.{}, arena);
     try f.host.tellValues(f.pair.a, promise, "second", &.{}, arena);
+    const watched = try f.host.sendValues(far.a, promise, "watched", &.{}, arena);
+    listener.cancel = try f.host.callCapability(a, f.pair.a, promise, "cancelled", &.{}, 512);
+    try f.host.vowOn(watched, .{ .ctx = &listener, .func = Listener.onBreak });
     const from_far = try f.host.callCapability(a, far.a, promise, "from far", &.{}, 512);
     defer from_far.deinit();
     const from_home = try f.host.callCapability(a, f.pair.a, promise, "from home", &.{}, 512);
@@ -357,15 +379,16 @@ test "core host pending target: closing a caller's session fails its call and le
     try f.host.tellValues(far.a, promise, "last withdrawn", &.{}, arena);
     try f.host.releaseSession(far.a);
     try f.host.vat.drive();
+    try std.testing.expect(listener.cancel == null);
     try std.testing.expect(from_far.result() == .failed);
-    try std.testing.expectEqual(0, f.host.capability_promises.get(id).?.operations.list.capacity);
+    try std.testing.expectEqual(0, f.host.capability_promises.getPtr(id).?.operations().list.capacity);
     try std.testing.expect(from_home.result() == .pending);
 
     try f.settle(other_resolver, f.target);
     try f.expectLog(&.{});
     try f.settle(resolver, f.target);
     try expectTargetReply(from_home);
-    try f.expectLog(&.{ "first", "second", "from home" });
+    try f.expectLog(&.{ "first", "second", "from home", "appended" });
 }
 
 test "core host pending target: a forward from another session's turn waits and answers that session" {

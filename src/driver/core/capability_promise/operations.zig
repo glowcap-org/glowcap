@@ -91,7 +91,7 @@ fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation
         turn.promises.appendAssumeCapacity(id);
         queued.stage = .{ .provisional = turn };
     }
-    row.operations.pushReserved(queued);
+    row.operations().pushReserved(queued);
 }
 
 /// How a row whose delivery waits on promise `id` withdraws it.
@@ -169,9 +169,9 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSes
     } else self.opts.limits.queue_cap;
     const row = self.capability_promises.getPtr(id) orelse return error.UnknownCapability;
     if (!row.state.isPending()) return error.PromiseNotPending;
-    if (row.operations.liveLen() >= queue_cap)
+    if (row.operationCount() >= queue_cap)
         return error.QueueCapExceeded;
-    try row.operations.reserve(self.allocator, 1);
+    try row.operations().reserve(self.allocator, 1);
     try staging.reserve(self);
     try self.promise_queues.add(self.allocator, if (source) |s| s.peer_handle else null, id);
 }
@@ -213,11 +213,11 @@ fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseI
 
 /// An empty destination takes the whole FIFO, including its head.
 pub fn reserveMove(self: *Host, from: *const Row, to: *Row) error{OutOfMemory}!void {
-    if (to.hasOperations()) try to.operations.reserve(self.allocator, from.operations.liveLen());
+    if (to.hasOperations()) try to.operations().reserve(self.allocator, from.operationCount());
 }
 
 pub fn moveQueuedReserved(self: *Host, id: capability.PromiseId, from: *Row, to: *Row, onward: capability.PromiseId) void {
-    const pending = from.operations.unpopped();
+    const pending = from.operations().unpopped();
     if (pending.len == 0) return;
     for (pending) |*operation| {
         self.promise_queues.move(operation.owner(), id, onward);
@@ -226,8 +226,8 @@ pub fn moveQueuedReserved(self: *Host, id: capability.PromiseId, from: *Row, to:
     from.transferQueue(self, to);
 }
 
-fn operationForVow(row: *const Row, vow_id: u64) usize {
-    for (row.operations.unpopped(), 0..) |*pending, index| {
+fn operationForVow(row: *Row, vow_id: u64) usize {
+    for (row.operations().unpopped(), 0..) |*pending, index| {
         if (pending.resultVow() == vow_id) return index;
     }
     unreachable;
@@ -237,7 +237,7 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
     const id: capability.PromiseId = @fromBackingInt(@intCast(owner));
     var row = self.capability_promises.getPtr(id) orelse unreachable;
     var index = operationForVow(row, vow_id);
-    const pending = &row.operations.unpoppedMut()[index];
+    const pending = &row.operations().unpoppedMut()[index];
     std.debug.assert(pending.stage != .dispatched);
     try releaseRetainedCapabilities(self, pending);
 
@@ -323,7 +323,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
     while (true) {
         const current = self.capability_promises.getPtr(id) orelse return null;
         if (!current.hasOperations()) return null;
-        const pending = &current.operations.unpoppedMut()[0];
+        const pending = &current.operations().unpoppedMut()[0];
         // The pump runs between turns, never inside one (`staging.zig`).
         std.debug.assert(pending.stage != .provisional);
         if (pending.stage == .queued) switch (dispatchQueued(self, id, current, pending, resolved) catch |err| {
