@@ -88,7 +88,11 @@ fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation
     var queued = operation;
     if (queued.owner()) |peer|
         self.sessions.get(peer).?.flow.may_own_promise_operations = true;
-    queued.standing = staging.note(self, id);
+    if (self.vat.turn_depth != 0) {
+        const turn = self.turn_queue.?;
+        turn.promises.appendAssumeCapacity(id);
+        queued.stage = .{ .provisional = turn };
+    }
     row.operations.pushReserved(queued);
 }
 
@@ -233,13 +237,13 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
     var row = self.capability_promises.getPtr(id) orelse unreachable;
     var index = operationForVow(row, vow_id);
     const pending = &row.operations.unpoppedMut()[index];
-    std.debug.assert(pending.stage == .queued);
+    std.debug.assert(pending.stage != .dispatched);
     try releaseRetainedCapabilities(self, pending);
 
     row = self.capability_promises.getPtr(id) orelse unreachable;
     index = operationForVow(row, vow_id);
     var owned = row.removeOperation(self, index);
-    std.debug.assert(owned.stage == .queued and owned.resultVow() == vow_id);
+    std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
     owned.deinit();
 }
 
@@ -248,7 +252,7 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
     const row = self.capability_promises.getPtr(id) orelse return;
     const index = operationForVow(row, vow_id);
     var owned = row.removeOperation(self, index);
-    std.debug.assert(owned.stage == .queued and owned.resultVow() == vow_id);
+    std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
     releaseRetainedCapabilitiesTerminal(self, &owned, owned.source.peer());
     owned.deinit();
 }
@@ -320,7 +324,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         if (!current.hasOperations()) return null;
         const pending = &current.operations.unpoppedMut()[0];
         // The pump runs between turns, never inside one (`staging.zig`).
-        std.debug.assert(pending.standing == .kept);
+        std.debug.assert(pending.stage != .provisional);
         if (pending.stage == .queued) switch (dispatchQueued(self, current, pending, resolved) catch |err| {
             if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a

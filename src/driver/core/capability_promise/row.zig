@@ -146,12 +146,11 @@ pub const Row = struct {
     pub const PendingOperation = struct {
         source: Source,
         stage: union(enum) {
+            provisional: *@import("staging.zig").TurnQueue,
             queued,
             /// The session the delivery rides, or null for a local actor.
             dispatched: ?engine.PeerHandle,
         } = .queued,
-        /// Where the operation stands with the turn that queued it.
-        standing: @import("staging.zig").Standing = .kept,
         action: Action,
 
         /// Who queued the operation. A session is charged for it and hears
@@ -189,7 +188,7 @@ pub const Row = struct {
             const source = self.source.peer() orelse return null;
             if (self.action == .tell) return source;
             return switch (self.stage) {
-                .queued => source,
+                .provisional, .queued => source,
                 .dispatched => |carrier| carrier,
             };
         }

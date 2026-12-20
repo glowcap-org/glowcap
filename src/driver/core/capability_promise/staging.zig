@@ -1,134 +1,88 @@
-//! Operations queued on a promise from inside a turn wait for that turn's
-//! outcome (ADR-0058). Each sits on the promise's queue marked provisional.
-//! A commit keeps it. A failed turn withdraws it and fails whoever waits on
-//! it with the turn's failure, as the Vat does for the turn's staged local
-//! sends. The pump dispatches a queue and no pump runs inside a turn, so a
-//! provisional operation is never delivered.
+//! A turn owns its provisional operations until commit or abort notification
+//! (ADR-0058). A destructor can queue work before the Vat resets its scratch,
+//! so the participant needs stable storage independent of that arena.
 
 const std = @import("std");
-
 const actors = @import("actors");
 const engine = @import("engine");
 const capability = @import("../capability.zig");
-const host_mod = @import("../host.zig");
-const sparse_index = @import("../sparse_index.zig");
+const Host = @import("../host.zig").Host;
 const operations = @import("operations.zig");
-const Row = @import("row.zig").Row;
-
-const Host = host_mod.Host;
 
 pub const TurnQueue = struct {
-    /// One entry per operation the running turn queued, in order.
-    entries: std.ArrayList(Entry) = .empty,
-
-    const Entry = struct {
-        promise: capability.PromiseId,
-        /// A failed turn marked this entry's operation withdrawn, and its
-        /// notify owes that operation's waiter the failure.
-        withdrawn: bool = false,
-    };
+    promises: std.ArrayList(capability.PromiseId) = .empty,
 
     pub fn deinit(self: *TurnQueue, allocator: std.mem.Allocator) void {
-        std.debug.assert(self.entries.items.len == 0);
-        self.entries.deinit(allocator);
+        self.promises.deinit(allocator);
+        allocator.destroy(self);
+    }
+
+    fn owner(vat: *actors.Vat) *Host {
+        return @alignCast(@fieldParentPtr("vat", vat));
+    }
+
+    fn commit(ctx: *anyopaque, vat: *actors.Vat) void {
+        const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
+        const host = owner(vat);
+        // No pump runs inside a turn. Its surviving operations form a suffix
+        // on each promise. Visit the suffix once even for a burst of sends.
+        for (queue.promises.items) |id| {
+            const row = host.capability_promises.getPtr(id) orelse continue;
+            const pending = row.operations.unpoppedMut();
+            var i = pending.len;
+            while (i != 0) {
+                i -= 1;
+                if (pending[i].stage != .provisional or pending[i].stage.provisional != queue) break;
+                pending[i].stage = .queued;
+            }
+        }
+        queue.promises.clearRetainingCapacity();
+        @import("../sparse_index.zig").trimEmptyList(&queue.promises, host.allocator);
+    }
+
+    fn abort(ctx: *anyopaque, vat: *actors.Vat, _: engine.Broken) void {
+        // The detached queue still owns its operations. Cancellation can
+        // remove one before notify, and a new turn gets a separate queue.
+        const host = owner(vat);
+        const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
+        std.debug.assert(host.turn_queue == queue);
+        host.turn_queue = null;
+    }
+
+    fn notify(ctx: *anyopaque, vat: *actors.Vat, broken: engine.Broken) void {
+        const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
+        const host = owner(vat);
+        defer queue.deinit(host.allocator);
+        for (queue.promises.items) |id| {
+            const row = host.capability_promises.getPtr(id) orelse continue;
+            const pending = row.operations.unpopped();
+            var i = pending.len;
+            while (i != 0) {
+                i -= 1;
+                if (pending[i].stage != .provisional or pending[i].stage.provisional != queue) continue;
+                var owned = row.removeOperation(host, i);
+                operations.retireOperationTerminal(host, &owned, broken, null);
+                break;
+            }
+        }
     }
 };
 
-/// Where an operation stands with the turn that queued it. The pump
-/// dispatches only `.kept`.
-pub const Standing = enum {
-    /// Queued outside a turn, or its turn committed.
-    kept,
-    /// Its turn is still running.
-    provisional,
-    /// Its turn failed. It stays on the queue, where its vow's cancel still
-    /// finds it, until the turn's notify fails its waiter.
-    withdrawn,
-};
-
-/// Reserve what one more operation needs from the running turn. Outside a
-/// turn nothing is provisional and this does nothing.
+/// Reserve before publishing an operation. A turn that queues nothing
+/// needs no participant, and a later send in this turn reuses the first.
 pub fn reserve(host: *Host) !void {
     if (host.vat.turn_depth == 0) return;
-    const queue = &host.turn_queue;
-    try host.vat.enrollTurn(.{ .ctx = queue, .commit = commit, .abort = abort, .abort_notify = notifyAbort });
-    try queue.entries.ensureUnusedCapacity(host.allocator, 1);
-}
-
-/// Record the operation about to queue on `id`, and say where it stands.
-/// `reserve` made the room.
-pub fn note(host: *Host, id: capability.PromiseId) Standing {
-    if (host.vat.turn_depth == 0) return .kept;
-    host.turn_queue.entries.appendAssumeCapacity(.{ .promise = id });
-    return .provisional;
-}
-
-/// Move the last operation on `id`'s queue standing `from` to `to`. False
-/// when there is none: its turn cancelled it, and its entry has nothing left.
-fn restand(host: *Host, id: capability.PromiseId, from: Standing, to: Standing) bool {
-    const row = host.capability_promises.getPtr(id) orelse return false;
-    const index = lastStanding(row, from) orelse return false;
-    row.operations.unpoppedMut()[index].standing = to;
-    return true;
-}
-
-fn lastStanding(row: *const Row, standing: Standing) ?usize {
-    const pending = row.operations.unpopped();
-    var index = pending.len;
-    while (index != 0) {
-        index -= 1;
-        if (pending[index].standing == standing) return index;
-    }
-    return null;
-}
-
-fn owner(queue: *TurnQueue) *Host {
-    return @alignCast(@fieldParentPtr("turn_queue", queue));
-}
-
-/// Keep the running turn's operations. Entries a failed turn's notify still
-/// owes stay: that turn ran this one from inside its notify.
-fn commit(ctx: *anyopaque, _: *actors.Vat) void {
-    const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
-    const host = owner(queue);
-    var owed: usize = 0;
-    for (queue.entries.items) |entry| {
-        if (!entry.withdrawn) {
-            _ = restand(host, entry.promise, .provisional, .kept);
-            continue;
-        }
-        queue.entries.items[owed] = entry;
-        owed += 1;
-    }
-    queue.entries.shrinkRetainingCapacity(owed);
-    if (owed == 0) sparse_index.trimEmptyList(&queue.entries, host.allocator);
-}
-
-/// Mark the failed turn's operations withdrawn. Nothing is told here:
-/// `notifyAbort` fails their waiters once every participant has rolled back.
-fn abort(ctx: *anyopaque, _: *actors.Vat, _: engine.Broken) void {
-    const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
-    const host = owner(queue);
-    var owed: usize = 0;
-    for (queue.entries.items) |entry| {
-        if (!entry.withdrawn and !restand(host, entry.promise, .provisional, .withdrawn)) continue;
-        queue.entries.items[owed] = .{ .promise = entry.promise, .withdrawn = true };
-        owed += 1;
-    }
-    queue.entries.shrinkRetainingCapacity(owed);
-}
-
-fn notifyAbort(ctx: *anyopaque, _: *actors.Vat, broken: engine.Broken) void {
-    const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
-    const host = owner(queue);
-    // A waiter this fails may run a turn that queues again, so detach first.
-    var entries = queue.entries;
-    queue.entries = .empty;
-    defer entries.deinit(host.allocator);
-    for (entries.items) |entry| {
-        const row = host.capability_promises.getPtr(entry.promise) orelse continue;
-        const index = lastStanding(row, .withdrawn) orelse continue;
-        var pending = row.removeOperation(host, index);
-        operations.retireOperationTerminal(host, &pending, broken, null);
-    }
+    const queue = host.turn_queue orelse blk: {
+        const queue = try host.allocator.create(TurnQueue);
+        queue.* = .{};
+        host.turn_queue = queue;
+        break :blk queue;
+    };
+    if (queue.promises.items.len == 0) try host.vat.enrollTurn(.{
+        .ctx = queue,
+        .commit = TurnQueue.commit,
+        .abort = TurnQueue.abort,
+        .abort_notify = TurnQueue.notify,
+    });
+    try queue.promises.ensureUnusedCapacity(host.allocator, 1);
 }
