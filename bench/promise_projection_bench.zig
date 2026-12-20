@@ -8,8 +8,8 @@
 //! breaks its own promise and withdraws a delivery on the other client's
 //! answer. Every other answer has a delivery of its own.
 //! `zig build profile-promise-projection` attributes each phase
-//! under callgrind. Two further closes compare grouped and alternating
-//! deliveries on a single promise. `--smoke` runs small counts.
+//! under callgrind. Further closes compare grouped and alternating
+//! tells and observed calls on a single promise. `--smoke` runs small counts.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const profile = @import("support/profile.zig");
@@ -182,20 +182,35 @@ fn options() Host.Options {
     return .{ .thread_policy = .unchecked, .verify_partner = false };
 }
 
-const Order = enum { grouped, alternating };
+const Order = enum { grouped, alternating, grouped_calls, alternating_calls };
+
+const Breaks = struct {
+    count: usize = 0,
+
+    fn record(ctx: ?*anyopaque, resolution: actors.Resolution) void {
+        const self: *Breaks = @ptrCast(@alignCast(ctx.?));
+        if (resolution == .broken) self.count += 1;
+    }
+};
 
 /// Same callers, same number of deliveries. Only the order changes.
-fn sharedClose(io: std.Io, host: *Host, staying: *HostSession, leaving: *HostSession, order: Order, pairs: usize) !void {
+fn sharedClose(io: std.Io, host: *Host, staying: *HostSession, leaving: *HostSession, breaks: *Breaks, order: Order, pairs: usize) !void {
     const target = Reader.held[0];
     const id = host.capabilities.resolve(target).?.deferred;
     var arena = std.heap.ArenaAllocator.init(host.allocator);
     defer arena.deinit();
+    const calls = order == .grouped_calls or order == .alternating_calls;
     for (0..2 * pairs) |i| {
         const withdraw = switch (order) {
-            .grouped => i < pairs,
-            .alternating => i % 2 == 0,
+            .grouped, .grouped_calls => i < pairs,
+            .alternating, .alternating_calls => i % 2 == 0,
         };
-        try host.tellValues(if (withdraw) leaving else staying, target, "waiting", &.{}, arena.allocator());
+        if (withdraw and calls) {
+            const vow = try host.sendValues(leaving, target, "call", &.{}, arena.allocator());
+            try host.vowOn(vow, .{ .ctx = breaks, .func = Breaks.record });
+        } else {
+            try host.tellValues(if (withdraw) leaving else staying, target, "waiting", &.{}, arena.allocator());
+        }
     }
 
     profile.begin();
@@ -203,9 +218,10 @@ fn sharedClose(io: std.Io, host: *Host, staying: *HostSession, leaving: *HostSes
     try host.releaseSession(leaving);
     const elapsed = nowNs(io) - start;
     profile.end(@tagName(order));
+    if (breaks.count != (if (calls) pairs else 0)) return error.UnexpectedBreakCount;
 
     const row = host.capability_promises.getPtr(id) orelse return error.OtherRowsMissing;
-    const deliveries = row.operations.unpopped();
+    const deliveries = row.operations().unpopped();
     if (row.state != .pending or deliveries.len != pairs) return error.UnrelatedDeliveryChanged;
     for (deliveries) |*op| if (op.owner() != staying.peer_handle) return error.DeliveryStillQueued;
     std.debug.print("shared_promise order={s} pairs={d} close_ns={d}\n", .{ @tagName(order), pairs, elapsed });
@@ -214,6 +230,7 @@ fn sharedClose(io: std.Io, host: *Host, staying: *HostSession, leaving: *HostSes
 const Scenario = union(enum) { projection: usize, shared: Order };
 
 fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) !void {
+    var breaks: Breaks = .{};
     var host = try Host.init(gpa, @splat(0x51), @splat(0x52), options());
     defer host.deinit();
     defer Reader.releaseAll(&host);
@@ -237,7 +254,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) 
     if (host.capability_promises.count() != others) return error.OtherRowsMissing;
 
     if (scenario == .shared)
-        return sharedClose(io, &host, crowd.served, holder.served, scenario.shared, if (smoke) 8 else 512);
+        return sharedClose(io, &host, crowd.served, holder.served, &breaks, scenario.shared, if (smoke) 8 else 512);
 
     const passes: usize = if (smoke) 8 else 256;
     // The owner: a lifted answer of the holder's, projected back to it.
@@ -296,7 +313,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) 
     const target = Reader.held[others - 1];
     try host.tellValues(holder.served, target, "waiting", &.{}, arena.allocator());
     const target_id = host.capabilities.resolve(target).?.deferred;
-    if (host.capability_promises.get(target_id).?.operations.liveLen() != 2) return error.MissingDelivery;
+    if (host.capability_promises.get(target_id).?.operationCount() != 2) return error.MissingDelivery;
 
     const close_phase = try phaseName(&phase, "close", others);
     profile.begin();
@@ -312,7 +329,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, scenario: Scenario, smoke: bool) 
         const other = host.capabilities.resolve(cap).?.deferred;
         const pending = host.capability_promises.getPtr(other) orelse return error.OtherRowsMissing;
         if (pending.state != .pending) return error.UnrelatedPromiseChanged;
-        const deliveries = pending.operations.unpopped();
+        const deliveries = pending.operations().unpopped();
         if (deliveries.len != 1 or deliveries[0].owner() != crowd.served.peer_handle) return error.UnrelatedDeliveryChanged;
     }
 

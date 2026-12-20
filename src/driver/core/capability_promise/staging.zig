@@ -28,7 +28,7 @@ pub const TurnQueue = struct {
         // on each promise. Visit the suffix once even for a burst of sends.
         for (queue.promises.items) |id| {
             const row = host.capability_promises.getPtr(id) orelse continue;
-            const pending = row.operations.unpoppedMut();
+            const pending = row.operations().unpoppedMut();
             var i = pending.len;
             while (i != 0) {
                 i -= 1;
@@ -55,7 +55,7 @@ pub const TurnQueue = struct {
         defer queue.deinit(host.allocator);
         for (queue.promises.items) |id| {
             const row = host.capability_promises.getPtr(id) orelse continue;
-            const pending = row.operations.unpopped();
+            const pending = row.operations().unpopped();
             var i = pending.len;
             while (i != 0) {
                 i -= 1;

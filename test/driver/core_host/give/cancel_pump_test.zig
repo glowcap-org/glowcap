@@ -56,7 +56,7 @@ test "core host: releasing a queued promise send survives its promise breaking i
             try host.dialFailed(dial.ticket, dial.route_index, .peer_unreachable, "unavailable");
             const row = host.capability_promises.get(promise_id).?;
             try std.testing.expect(row.state == .pending);
-            try std.testing.expectEqual(@as(usize, 1), row.operations.liveLen());
+            try std.testing.expectEqual(@as(usize, 1), row.operationCount());
             held.release();
             while (try watch.a.takeOutbound()) |frame_value| {
                 var frame = frame_value;
