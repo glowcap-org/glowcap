@@ -286,6 +286,10 @@ pub fn build(b: *std.Build) void {
     const host_archive = installArchive(b, "glowcap_host", host_archive_mod, abi_version);
     const host_static = host_archive.static;
     const driver_archive = installArchive(b, "glowcap_driver", driver_archive_mod, abi_version);
+    const swift_archives = b.step("swift-archives", "Install the four static libraries for the Swift client");
+    for ([_]*std.Build.Step{ ocapn_archive.static_install, host_archive.static_install, driver_archive.static_install, tcp_archive.static_install }) |archive| {
+        swift_archives.dependOn(archive);
+    }
 
     // Install each archive's public header.
     inline for (archive_table) |arch| {
