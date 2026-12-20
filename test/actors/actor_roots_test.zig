@@ -179,6 +179,46 @@ test "retired-box burst trim refuses transactionally and retries exactly" {
     try std.testing.expect(vat.retired_boxes.capacity * @sizeOf(*anyopaque) <= actors.steady_list_bytes);
 }
 
+test "retired-box trim preserves reservations made by destructors" {
+    const OnRelease = struct {
+        vat: *actors.Vat,
+        keeper: actors.Ref,
+        spawn: bool,
+        child: *?actors.Ref,
+
+        pub fn handle(_: *@This(), _: *actors.Turn, _: actors.Delivery) !model.Argument {
+            return .{ .void = {} };
+        }
+
+        pub fn deinit(self: *@This(), _: std.mem.Allocator) void {
+            if (self.spawn) {
+                self.child.* = self.vat.spawn(@import("vat/harness.zig").Counter, .{ .n = 0 }) catch unreachable;
+            } else {
+                _ = self.vat.near(self.keeper, .{ .verb = "increment" }) catch unreachable;
+            }
+        }
+    };
+
+    for ([_]bool{ true, false }) |spawn| {
+        var vat = actors.Vat.init(std.testing.allocator);
+        defer vat.deinit();
+        var child: ?actors.Ref = null;
+        const keeper = try vat.spawn(@import("vat/harness.zig").PersistentCounter, .{ .n = 0 });
+        const parent = try vat.spawn(OnRelease, .{ .vat = &vat, .keeper = keeper, .spawn = spawn, .child = &child });
+        vat.releaseActor(parent.local);
+        try vat.retired_boxes.ensureTotalCapacity(vat.allocator, actors.steady_list_bytes / @sizeOf(*anyopaque) + 1);
+
+        // Either the new actor or the keeper's outgoing state needs a
+        // second slot before the next turn can allocate.
+        _ = try vat.near(keeper, .{ .verb = "get" });
+        try std.testing.expectEqual(spawn, child != null);
+        try std.testing.expect(vat.retired_boxes.capacity >= 2);
+        if (child) |ref| vat.releaseActor(ref.local);
+        vat.releaseActor(keeper.local);
+        try std.testing.expectEqual(2, vat.retired_boxes.items.len);
+    }
+}
+
 test "retain and release on an absent row are tolerated no-ops" {
     const allocator = std.testing.allocator;
     var vat = actors.Vat.init(allocator);

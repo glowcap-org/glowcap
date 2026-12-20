@@ -144,7 +144,7 @@ fn prepareTurnBoundary(self: *Vat) Error!TurnBoundary {
 /// arena is reset only when an *outermost* turn opens (depth was 0), so a turn
 /// keeps its scratch live across any near-calls and sends it makes, and the
 /// previous outermost turn's reply stays valid until the next one begins.
-fn beginTurn(self: *Vat, boundary: *TurnBoundary) std.mem.Allocator {
+fn beginTurn(self: *Vat, id: u64, boundary: *TurnBoundary) std.mem.Allocator {
     // Destructors are application code too. Establish the execution boundary
     // before reclaiming retired state, so adapters cannot re-drive this Vat.
     self.turn_depth += 1;
@@ -152,10 +152,14 @@ fn beginTurn(self: *Vat, boundary: *TurnBoundary) std.mem.Allocator {
         // Every allocation the boundary needs succeeded in prepareTurnBoundary,
         // so the lifetime transition below is one infallible commit.
         reclaimTurnStorage(self);
-        if (boundary.retired_replacement) |replacement| {
-            self.retired_boxes.deinit(self.allocator);
-            self.retired_boxes = replacement;
-            boundary.retired_replacement = null;
+        if (boundary.retired_replacement) |*replacement| {
+            // A destructor can spawn actors or reenter this one and stage
+            // a become. Only this frame is still running. Keep the current
+            // backing if the prepared trim would lose any of its promises.
+            const pending = self.actors.getPtr(id).?.pending_become != null;
+            const required = self.actors.count() + @as(usize, @intFromBool(pending));
+            if (replacement.capacity >= required)
+                std.mem.swap(std.ArrayList(*StateBox), &self.retired_boxes, replacement);
         }
         // This outermost turn invalidates its predecessor's borrowed scratch.
         // The reset keeps a bounded amount of memory, so steady traffic
@@ -208,13 +212,13 @@ pub fn openTurnFrame(self: *Vat, id: u64) Error!TurnFrame {
     if (self.turn_depth >= max_near_call_depth) return error.NearCallTooDeep;
     const cell = self.actors.getPtr(id) orelse return error.NoSuchActor;
     var boundary = try prepareTurnBoundary(self);
-    errdefer boundary.deinit(self.allocator);
+    defer boundary.deinit(self.allocator);
     try boxed.ensureUnshared(self, cell);
     const box = cell.box;
     cell.running += 1;
     // beginTurn runs destructors, which can spawn or release actors. Commit
     // the running hold before that effect and never reuse the borrowed cell.
-    const arena = beginTurn(self, &boundary);
+    const arena = beginTurn(self, id, &boundary);
     return .{ .box = box, .arena = arena, .id = id };
 }
 
