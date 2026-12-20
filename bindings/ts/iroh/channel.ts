@@ -14,7 +14,7 @@ import {
 	type Symbols,
 	WOULD_BLOCK,
 } from "@glowcap/runtime/ffi";
-import { BINDING_IROH_READ_CHUNK_BYTES, BINDING_READINESS_DRAIN_CAP } from "@glowcap/abi";
+import { BINDING_IROH_READ_CHUNK_BYTES, BINDING_READINESS_DRAIN_CAP, IO } from "@glowcap/abi";
 import { IrohConnection, IrohNetlayer } from "./ffi_archive.ts";
 
 const READ_CHUNK = BINDING_IROH_READ_CHUNK_BYTES;
@@ -43,7 +43,7 @@ function dupFd(fd: number): number {
  * lost. */
 interface ConnWaiters {
 	conn: IrohConnection;
-	readable: (() => void) | null;
+	readable: ((retry: boolean) => void) | null;
 	writable: (() => void) | null;
 	readablePending: boolean;
 	writablePending: boolean;
@@ -124,16 +124,22 @@ export class IrohLoop {
 		this.#conns.delete(conn.key());
 	}
 
-	/** Resolve true when this connection is readable; false if it closed. */
+	get closed(): boolean {
+		return this.#closed;
+	}
+
+	/** Resolve true to probe the sidecar again, false to stop reading. */
 	waitReadable(conn: IrohConnection): Promise<boolean> {
 		const w = this.#conns.get(conn.key());
-		if (w == null || w.closed) return Promise.resolve(false);
+		if (w == null) return Promise.resolve(false);
+		// The sidecar still reported WOULD_BLOCK after a terminal event.
+		if (w.closed) return Promise.reject(new GlowcapError(IO, "iroh connection lost while reading"));
 		if (w.readablePending) {
 			w.readablePending = false;
 			return Promise.resolve(true);
 		}
 		return new Promise<boolean>((res) => {
-			w.readable = () => res(!w.closed);
+			w.readable = res;
 		});
 	}
 
@@ -193,7 +199,7 @@ export class IrohLoop {
 		if (w.readable !== null) {
 			const r = w.readable;
 			w.readable = null;
-			r();
+			r(false);
 		}
 		if (w.writable !== null) {
 			const r = w.writable;
@@ -249,7 +255,8 @@ export class IrohLoop {
 			if (w.readable !== null) {
 				const r = w.readable;
 				w.readable = null;
-				r();
+				// The sidecar returns buffered bytes before EOF or a read fault.
+				r(true);
 			} else {
 				w.readablePending = true;
 			}
@@ -308,6 +315,8 @@ export class IrohChannel implements Channel {
 			if (n === CLOSED) return null;
 			if (n !== WOULD_BLOCK) return this.#readBuf.slice(0, n);
 			if (!(await this.#loop.waitReadable(this.#conn))) return null;
+			// Local teardown can run between a wake and this task resuming.
+			if (this.#closePromise != null || this.#loop.closed) return null;
 		}
 	}
 
