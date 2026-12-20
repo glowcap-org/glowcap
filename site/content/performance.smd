@@ -434,12 +434,16 @@ namespace with a limit of 524,288 file descriptors.
 
 # Repeat the measurements
 
-Run `zig build bench-site-report` in the project’s
-[development environment](https://github.com/glowcap-org/glowcap/blob/main/CONTRIBUTING.md)
-to regenerate both pages. For a single test, try
-`zig build bench-codec -Doptimize=fast`. The full report selects fast
-cores that share a cache for all but the live-session test. A standalone
-run can land on different cores.
+In the [development environment](https://github.com/glowcap-org/glowcap/blob/main/CONTRIBUTING.md),
+use this command to run the codec benchmark on its own.
+
+```sh
+zig build bench-codec -Doptimize=fast
+```
+
+Run `zig build bench-site-report` to regenerate both pages. The full
+report selects fast cores that share a cache for all but the live-session
+test. A standalone run can land on different cores.
 
 `zig build check` enforces limits on allocations, copies and protocol
 state size. `zig build perf-check` catches large timing regressions.
