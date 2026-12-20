@@ -28,8 +28,8 @@ pub fn register(
     // runnable CapTP walkthroughs whose narrative lives in their `//!` headers,
     // so the prose and the API calls can't drift (each is built and run under
     // `check`); they read top-down, from the application surface to the raw
-    // engine. `readme_quick_start` keeps the README's Quick Start snippet
-    // compiling. `frame_view` is the lower-level library-mechanics
+    // engine. Chapter 01 also runs the client quoted in the README.
+    // `frame_view` is the lower-level library-mechanics
     // walkthrough; `many_sessions_one_loop` serves many sessions from one
     // Server thread.
     // `store` examples also import Loam's default disk engine, SQLite, and
@@ -42,7 +42,6 @@ pub fn register(
         .{ .name = "glowcap-ex-05-call-a-remote-method", .path = "examples/zig/05_call_a_remote_method.zig" },
         .{ .name = "glowcap-ex-06-pipeline-and-attenuate", .path = "examples/zig/06_pipeline_and_attenuate.zig" },
         .{ .name = "glowcap-ex-07-durable-card", .path = "examples/zig/07_durable_card.zig", .store = true },
-        .{ .name = "glowcap-readme-quick-start", .path = "examples/zig/readme_quick_start.zig" },
         .{ .name = "glowcap-dev-frame-view", .path = "examples/zig/frame_view.zig" },
         .{ .name = "glowcap-dev-many-sessions-one-loop", .path = "examples/zig/many_sessions_one_loop.zig" },
     };

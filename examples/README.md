@@ -52,9 +52,6 @@ For the command line instead of Zig, use the [CLI guide](../docs/cli.md).
 
 ## Small mechanics
 
-- [`readme_quick_start.zig`](zig/readme_quick_start.zig) compiles the
-  sealed `noise-tcp` client shown in the root README and supplies the greeter
-  it calls.
 - [`many_sessions_one_loop.zig`](zig/many_sessions_one_loop.zig) repeats
   chapter 02's introduction for many clients at once, served by one
   directory `Server` thread.
