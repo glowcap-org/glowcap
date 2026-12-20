@@ -43,11 +43,15 @@ Before disconnect, the second client queues a delivery on every answer.
 The check catches a scan of unrelated queues and verifies that every
 delivery from the second client survives.
 
-A caller also cancels 512 calls on one promise, first in submission order
-and then in reverse order. Releasing the newest call first is common when
-a scope exits. The reverse run must stay within twice the instruction
-count of the forward run. Both runs must restore the session’s original
-pending count and leave the promise queue empty.
+A caller cancels 512 calls on one promise, first in submission order and
+then in reverse order. We repeat both runs with a second caller’s message
+at each end of the queue. This catches a search that gets slower when a
+single unrelated message sits behind the newest call.
+
+Each run must stay within twice the instruction count of cancelling the
+oldest calls first on an unshared queue. Cancellation must restore the
+caller’s pending count and leave only the second caller’s messages, in
+order, when present.
 
 Two clients then queue 512 deliveries each on one promise. The departing
 client goes first in one run and takes turns with the other client in

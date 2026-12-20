@@ -135,8 +135,8 @@ fn QueueStorage(comptime T: type, comptime weightOf: ?*const fn (*const T) usize
         /// Remove the live row at `index` (counted from the drain cursor),
         /// keeping every other row in order.
         pub fn removePending(self: *Self, index: usize) void {
-            const value = self.items.orderedRemove(self.head + index);
-            self.subtractWeight(&value);
+            self.subtractWeight(&self.pending()[index]);
+            fifo.discardRange(T, &self.items, &self.head, index, 1);
         }
 
         /// Borrow the newest live row until the next queue mutation.

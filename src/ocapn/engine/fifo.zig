@@ -6,13 +6,9 @@
 //! backing without bound, and capacity a burst grew above the caller's steady
 //! bound is returned at the drain rather than pinned for the owner's life.
 //!
-//! `popHead`, `compactHead`, and `reclaimDrained` are those rules, once. Both queue types in this
-//! engine ride them: the peer's four per-connection queues and the reserved
-//! FIFO below. They are separate types because their surfaces differ, one needs
-//! `peek` and `backPtr` for the outbound spine, the other needs `unpopped` for
-//! a teardown sweep and infallible reserved appends, but there is one
-//! implementation of the part that is the same, so their compaction and
-//! reclaim rules cannot drift apart again.
+//! The peer queues and the action FIFO share cursor movement, ordered
+//! removal, compaction and storage reclamation. Each queue accounts for
+//! its own reservations and the weight of its entries.
 //!
 //! The steady bound is the caller's, because it is a footprint decision and the
 //! callers sit at different scales: four of these ride on every `engine.Peer`,
@@ -40,6 +36,36 @@ pub fn compactHead(
     @memmove(list.items[0..live], list.items[head.*..]);
     list.shrinkRetainingCapacity(live);
     head.* = 0;
+}
+
+/// Search from both ends so locating a row and removing it both cost
+/// work proportional to the shorter side. Keys must be unique because
+/// the search can reach a later row first.
+pub fn findUnique(comptime T: type, live: []const T, key: anytype, comptime keyOf: fn (*const T) ?@TypeOf(key)) ?usize {
+    var front: usize = 0;
+    var back = live.len;
+    while (front < back) : (front += 1) {
+        if (keyOf(&live[front]) == key) return front;
+        back -= 1;
+        if (keyOf(&live[back]) == key) return back;
+    }
+    return null;
+}
+
+/// Close a gap in live rows by moving the shorter side. Removing a
+/// prefix advances the cursor and removing a suffix shortens the list.
+/// The owner accounts for the removed rows before giving up their storage.
+pub fn discardRange(comptime T: type, list: *std.ArrayList(T), head: *usize, offset: usize, count: usize) void {
+    const live = list.items[head.*..];
+    std.debug.assert(count != 0 and offset <= live.len and count <= live.len - offset);
+    const end = offset + count;
+    if (offset < live.len - end) {
+        @memmove(live[count..end], live[0..offset]);
+        head.* += count;
+    } else {
+        @memmove(live[offset .. live.len - count], live[end..]);
+        list.shrinkRetainingCapacity(list.items.len - count);
+    }
 }
 
 /// Dequeue the front row of a head-indexed queue, or null when it is drained.
@@ -173,6 +199,10 @@ pub fn ActionFifo(comptime T: type) type {
             return self.list.items.len - self.head;
         }
 
+        pub fn indexOfUnique(self: *const Self, key: anytype, comptime keyOf: fn (*const T) ?@TypeOf(key)) ?usize {
+            return findUnique(T, self.unpopped(), key, keyOf);
+        }
+
         /// Remove one live row by its offset within `unpopped`, preserving the
         /// order of every other row. Transaction rollback uses this after an
         /// infallible reserved push whose later work failed. It never allocates
@@ -187,16 +217,7 @@ pub fn ActionFifo(comptime T: type) type {
         /// gap from the nearer end so withdrawing a prefix or suffix moves
         /// no survivors. Reserved pushes can reuse space before the head.
         pub fn discardUnpopped(self: *Self, offset: usize, count: usize) void {
-            const live = self.unpoppedMut();
-            std.debug.assert(count != 0 and offset <= live.len and count <= live.len - offset);
-            const end = offset + count;
-            if (offset < live.len - end) {
-                @memmove(live[count..end], live[0..offset]);
-                self.head += count;
-            } else {
-                @memmove(live[offset .. live.len - count], live[end..]);
-                self.list.shrinkRetainingCapacity(self.list.items.len - count);
-            }
+            discardRange(T, &self.list, &self.head, offset, count);
         }
 
         pub fn deinit(self: *Self, allocator: std.mem.Allocator) void {

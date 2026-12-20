@@ -50,6 +50,48 @@ test "pending batch rechecks queue space after another producer reserves it" {
     try std.testing.expect(peer.pending_send.items.capacity > capacity);
 }
 
+test "staged withdrawal leaves later sends in place and honors reserved capacity" {
+    var peer = engine.Peer.init(std.testing.allocator);
+    defer peer.deinit();
+    _ = try peer.beginPendingBatch(4);
+    const held = try peer.reserveStagedRow();
+    const capacity = peer.pending_send.items.capacity;
+    for (1..capacity) |id| {
+        peer.pushPendingAssume(try peer.reserveStagedRow(), .{ .staged = .{
+            .batch = @fromBackingInt(@intCast(id)),
+            .deliver = true,
+            .answer = null,
+        } });
+    }
+    const second = @intFromPtr(&peer.pending_send.pending()[1]);
+    try std.testing.expect(peer.removeStagedRow(@fromBackingInt(1)) == .removed);
+    const first = @intFromPtr(&peer.pending_send.pending()[0]);
+
+    // With no spare tail slot, another reservation must reclaim the head
+    // while preserving the seat the first producer still holds.
+    const extra = try peer.reserveStagedRow();
+    for ([_]engine.Peer.PendingReservation{ held, extra }, capacity..) |seat, id| {
+        peer.pushPendingAssume(seat, .{ .staged = .{
+            .batch = @fromBackingInt(@intCast(id)),
+            .deliver = true,
+            .answer = null,
+        } });
+    }
+    try std.testing.expectEqual(second, first);
+    try std.testing.expectEqual(capacity, peer.pending_send.items.capacity);
+    try std.testing.expectEqual(capacity, peer.pending_send.pending().len);
+    for (peer.pending_send.pending(), 2..) |row, id|
+        try std.testing.expectEqual(id, @backingInt(row.item.staged.batch));
+
+    // A late cancellation of the first batch cannot consume a newer one.
+    try std.testing.expect(peer.removeStagedRow(@fromBackingInt(1)) == .absent);
+    for (0..capacity) |i| {
+        const newest = capacity + 1 - i;
+        try std.testing.expect(peer.removeStagedRow(@fromBackingInt(@intCast(newest))) == .removed);
+    }
+    try std.testing.expect(peer.pending_send.isEmpty());
+}
+
 test "failed withdraw construction does not consume its handoff count" {
     const allocator = std.testing.allocator;
     var pair = try engine.pairing.pairedV1_0Syrup(allocator);
