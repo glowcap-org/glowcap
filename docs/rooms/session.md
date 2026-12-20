@@ -232,8 +232,9 @@ old link or ID can never reach access issued later. The terminal's list shows
 it as revoked, and the editor's **Created from this access** leaves it out.
 
 When you create access you can revoke, Rooms keeps its management entry
-until revocation. You can pause it and resume it later. **Revoke** ends
-it for good and removes the row.
+through pauses, disconnects and timeouts. **Revoke** ends the access
+for good and removes the row. If the session reports that it no longer
+holds the control, you can remove the stale entry.
 
 For a management link someone shared with you, **Forget management**
 deletes your saved control. The access keeps working. To add it back,
