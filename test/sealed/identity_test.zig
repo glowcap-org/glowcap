@@ -360,10 +360,15 @@ test "every operation fits the scratch and gives all of it back" {
     defer sealed.destroy(gpa);
     const static = crypto.x25519FromSecretKey(&secret).?.public;
     var proof: [identity.hybrid_proof_bytes]u8 = undefined;
+    // Padding between scratch allocations can go untouched. Start it at
+    // zero so the check covers the whole block without reading undefined bytes.
+    @memset(&sealed.scratch.block, 0);
     for (0..64) |round| {
         const transcript: [noise.key_bytes]u8 = @splat(@intCast(round));
         identity.makeHybridProof(sealed, .initiator, static, transcript, @splat(@intCast(round)), &proof);
+        try std.testing.expect(std.mem.allEqual(u8, &sealed.scratch.block, 0));
         _ = try identity.verifyHybridProof(&sealed.scratch, &proof, .initiator, transcript, static, sealed.key);
+        try std.testing.expect(std.mem.allEqual(u8, &sealed.scratch.block, 0));
     }
     // Signing is the largest operation, and it used the scratch.
     try std.testing.expect(sealed.scratch.peak > 100 * 1024);
