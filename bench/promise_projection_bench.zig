@@ -5,8 +5,9 @@
 //! the lift and the reader's turn. That phase finds the promise from the
 //! projection's own answer, so it does not walk the Host's other promises.
 //! `close` times the release of the session that holds the projection, which
-//! breaks its own promises independently of the other client. `zig build profile-promise-projection`
-//! attributes each phase under callgrind. `--smoke` runs small counts.
+//! breaks its own promise and withdraws a delivery on the other client's
+//! answer. `zig build profile-promise-projection` attributes each phase
+//! under callgrind. `--smoke` runs small counts.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const profile = @import("support/profile.zig");
@@ -251,6 +252,13 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
     if (host.capability_promises.count() != others + 1) return error.PassMadeRow;
     try holder.shuttle(&host);
 
+    // One delivery by the holder is still waiting on the other session.
+    // Closing the holder must withdraw it without settling its target.
+    const target = Reader.held[0];
+    try host.tellValues(holder.served, target, "waiting", &.{}, arena.allocator());
+    const target_id = host.capabilities.resolve(target).?.deferred;
+    if (host.capability_promises.get(target_id).?.operations.items.len != 1) return error.MissingDelivery;
+
     const close_phase = try phaseName(&phase, "close", others);
     profile.begin();
     const close_start = nowNs(io);
@@ -260,6 +268,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
 
     // A cheap close must still break the right promise and leave the
     // other session's answers pending. Check outside the measured phase.
+    if (host.capability_promises.get(target_id).?.operations.items.len != 0) return error.DeliveryStillQueued;
     if (host.capability_promises.get(id).?.state != .broken) return error.OwnerStillPending;
     for (Reader.held[0..others]) |cap| {
         const other = host.capabilities.resolve(cap).?.deferred;

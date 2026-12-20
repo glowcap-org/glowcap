@@ -447,6 +447,7 @@ fn breakPromiseImpl(
     if (owed) finishOrigin(self, id, row);
     row.projections.deinit(self.allocator);
     row.projections = .empty;
+    if (row.hasOperations()) row.unlistQueue(self);
     var operations = row.operations;
     const operation_head = row.operation_head;
     row.operations = .empty;
@@ -501,7 +502,7 @@ fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
             // application retain, no owed projection, and no queued
             // operation, leaves at once instead of holding its seat to the
             // settlement. One a settle has begun keeps its state.
-            if (row.origin != .inline_give and row.projections.items.len == 0 and row.operation_head >= row.operations.items.len) {
+            if (row.origin != .inline_give and row.projections.items.len == 0 and !row.hasOperations()) {
                 finishOrigin(self, id, row);
                 discardDrained(self, id, row);
                 return null;
@@ -569,16 +570,15 @@ pub fn hostReleased(self: *Host, reason: []const u8) void {
 /// with null those no session queued.
 fn retireOperationsOf(self: *Host, owner: ?engine.PeerHandle, reason: []const u8) void {
     // A listener may enqueue more Host work and rehash the promise map. Detach
-    // one operation before each callback and restart the scan. Teardown is a
-    // cold path; an extra scan is preferable to a second lifecycle index.
+    // one operation before each callback and restart from the live queues.
     while (true) {
         var detached: ?Row.PendingOperation = null;
-        var send_rows = self.capability_promises.valueIterator();
-        while (send_rows.next()) |row| {
+        for (self.queued_promises.items) |id| {
+            const row = self.capability_promises.getPtr(id) orelse unreachable;
             var index = row.operation_head;
             while (index < row.operations.items.len) : (index += 1) {
                 if (row.operations.items[index].owner() != owner) continue;
-                detached = row.operations.orderedRemove(index);
+                detached = row.removeOperation(self, index);
                 break;
             }
             if (detached != null) break;
@@ -609,6 +609,8 @@ pub fn deinit(self: *Host) void {
             .pending, .settling, .breaking, .fulfilled, .broken => {},
         }
     }
+    self.queued_promises.deinit(self.allocator);
+    self.queued_promises = .empty;
     self.capability_promises.deinit(self.allocator);
     self.capability_promises = .empty;
     self.pending_inline_gives.deinit(self.allocator);

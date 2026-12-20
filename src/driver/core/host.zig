@@ -118,6 +118,9 @@ pub const Host = struct {
     /// the settlement is pending or while their opaque capability identity
     /// remains live.
     capability_promises: std.AutoHashMapUnmanaged(capability.PromiseId, capability_promise_row.Row) = .empty,
+    /// Dense ids of promise rows with queued work. Closing a caller can
+    /// withdraw its deliveries without walking unrelated idle promises.
+    queued_promises: std.ArrayList(capability.PromiseId) = .empty,
     /// Rows above whose redemption has not settled, counted by the session
     /// that delivered the give. Each session is held to its
     /// `max_pending_withdraws`, the bound its parked withdraws answer to,

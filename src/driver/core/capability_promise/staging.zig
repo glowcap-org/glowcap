@@ -125,7 +125,7 @@ fn notifyAbort(ctx: *anyopaque, _: *actors.Vat, broken: engine.Broken) void {
     for (entries.items) |entry| {
         const row = host.capability_promises.getPtr(entry.promise) orelse continue;
         const index = lastStanding(row, .withdrawn) orelse continue;
-        var pending = row.operations.orderedRemove(index);
+        var pending = row.removeOperation(host, index);
         operations.retireOperationTerminal(host, &pending, broken, null);
     }
 }

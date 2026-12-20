@@ -349,14 +349,14 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
     // the row refetched after.
     while (true) {
         row = self.capability_promises.getPtr(id) orelse return .done;
-        if (row.operation_head >= row.operations.items.len) break;
+        if (!row.hasOperations()) break;
         const pending = &row.operations.items[row.operation_head];
         switch (pending.action) {
             .send, .tell => {
                 try operations.releaseRetainedForSettle(self, pending);
                 row = self.capability_promises.getPtr(id) orelse return .done;
                 var owned = row.operations.items[row.operation_head];
-                row.operation_head += 1;
+                row.advanceOperation(self);
                 operations.failAnswer(self, &owned, engine.Broken.unnamed(uncallable_reason));
                 operations.finishTell(self, &owned);
                 owned.deinit();
@@ -365,7 +365,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 const vow_id = pending.resultVow().?;
                 // A listener whose session left went with that session's vows.
                 const source = self.sessions.get(pending.source.peer() orelse unreachable) orelse {
-                    row.operation_head += 1;
+                    row.advanceOperation(self);
                     continue;
                 };
                 var scratch = std.heap.ArenaAllocator.init(self.allocator);
@@ -375,12 +375,12 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 // local settlement is.
                 var prepared = self.prepareValues(source, scratch.allocator(), &.{value}) catch |err| {
                     if (host_pump.retriesLater(err)) return err;
-                    row.operation_head += 1;
+                    row.advanceOperation(self);
                     if (self.vows.contains(vow_id)) self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(@errorName(err)) });
                     continue;
                 };
                 defer prepared.deinit();
-                row.operation_head += 1;
+                row.advanceOperation(self);
                 self.fireVow(vow_id, .{ .fulfilled = prepared.values[0] });
                 prepared.finishLocalBorrow();
             },

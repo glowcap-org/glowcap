@@ -294,6 +294,13 @@ test "core host pending target: closing a caller's session fails its call and le
     const promise = try f.pendingPromise(&resolver);
     defer f.host.releaseCapabilityTerminal(promise, null);
 
+    // Emptying this queue first moves the shared queue below into its
+    // place. Both must still withdraw exactly the departing caller's work.
+    var other_resolver: u64 = 0;
+    const other = try f.pendingPromise(&other_resolver);
+    defer f.host.releaseCapabilityTerminal(other, null);
+    try f.host.tellValues(far.a, other, "withdrawn", &.{}, f.arena.allocator());
+
     // The promise belongs to the fixture's pair. One call waits under the
     // bystander's session, one under the promise's own.
     const from_far = try f.host.callCapability(a, far.a, promise, "from far", &.{}, 512);
@@ -306,6 +313,8 @@ test "core host pending target: closing a caller's session fails its call and le
     try std.testing.expect(from_far.result() == .failed);
     try std.testing.expect(from_home.result() == .pending);
 
+    try f.settle(other_resolver, f.target);
+    try f.expectLog(&.{});
     try f.settle(resolver, f.target);
     try expectTargetReply(from_home);
     try f.expectLog(&.{"from home"});
