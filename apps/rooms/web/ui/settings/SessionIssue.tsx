@@ -171,9 +171,7 @@ export function SessionIssueModal(
 			onExited={onExited}
 			onClose={() => commitments.request(close, { only: [group] })}
 		>
-			<p className="lead">
-				{issueLead(controlName(source, text))}
-			</p>
+			{issue?.phase !== "committed" && <p className="lead">{issueLead(controlName(source, text))}</p>}
 			{issue?.phase === "committed"
 				? (
 					<div className="group well">
@@ -182,6 +180,7 @@ export function SessionIssueModal(
 						<TextLine guidance={link != null}>
 							{link != null ? text.copyAccessOnce : text.issueLinkPending}
 						</TextLine>
+						{done && delegable && issue.made.kind === "held" && <TextLine>{text.manageIssued}</TextLine>}
 						{!done && (
 							<div className="actions">
 								<Button
