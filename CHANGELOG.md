@@ -15,6 +15,7 @@ Releases before 0.1.7 are in the
 
 - A deployment operator can [post as a bot](apps/rooms/web/deploy/members.md#post-as-a-bot) with a separate link and revoke that link while the agent stays online.
 
+- Rooms hosts can [rebuild a deployment](apps/rooms/web/deploy/configure.md#rebuild-from-the-saved-target) after reviewing the exact reset inventory. Bot entries now require `state`. Use `running` with an agent profile or `stopped` alone. Keep each bot’s key when changing its nickname.
 - Rooms operators can [review a deployment plan](apps/rooms/web/deploy/configure.md) and restore a room or bot from its saved settings. The CLI and operator page share a controller that checks what still needs work after an interruption. Operators can withdraw approval between changes. The host can register changes against a saved version and let someone invite specific bots into one room.
 - In a Rooms DM, you can [prepare a bot session](docs/rooms/bot.md) and choose the model and reasoning effort before the first message when the agent offers those settings.
 - Zig, C, Rust, TypeScript, Python and Racket can [track the freshness of a view](docs/loam/access-observation.md#following-a-snapshot). Rebuild the Host archive with the bindings.

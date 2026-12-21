@@ -14,6 +14,7 @@ mod pass;
 mod profile;
 pub(crate) mod registration;
 mod report;
+mod reset;
 mod resources;
 mod rooms;
 mod transport;
@@ -152,9 +153,12 @@ impl Deployment<'_> {
 		}
 		Ok(())
 	}
-	async fn member_session(&self, name: &str, id: &str, owner: &Space) -> Result<Space> {
-		let bot = bounded(attach(self.rt, id)).await?;
-		registered(&bot, name).await?;
+	async fn member_session(&self, name: &str, bot: Space, owner: &Space) -> Result<Space> {
+		registered(
+			&bot,
+			self.cfg.bots[name].running().ok_or("inactive member")?.nickname(name),
+		)
+		.await?;
 		if directory(&bot).await? != directory(owner).await? {
 			return Err("member belongs to a different home directory".into());
 		}
@@ -201,6 +205,10 @@ pub(crate) struct Plan {
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum HostRequest {
+	Reset {
+		maintenance: Option<PathBuf>,
+		confirm: Option<String>,
+	},
 	Plan(Plan),
 	Register {
 		registration: Box<registration::Registration>,
@@ -247,8 +255,12 @@ async fn once(
 	let node = plan.node.as_deref();
 	let apply = plan.apply;
 	let mut report = Run::new(controller, caller)?;
-	let result: Result<()> = async {
+	let mut rebuilt = false;
+	let result: Result<Option<Value>> = async {
 		let _locks = lock(root, maintenance, plan.maintenance.as_deref())?;
+		if !matches!(report.caller, controller::Caller::Reset(_)) && reset::pending(root).try_exists()? {
+			return Err("A reset was interrupted. Review a fresh --reset preview before continuing.".into());
+		}
 		let mut cfg = intent::load(source)?;
 		if let controller::Caller::Admission(grant) = report.caller {
 			grant.register(root, &mut cfg, node.ok_or("missing membership")?)?;
@@ -256,6 +268,15 @@ async fn once(
 
 		let graph = cfg.register(node)?;
 		let inputs = report.target(source, &cfg, &graph)?;
+		if let controller::Caller::Reset(confirm) = report.caller {
+			let inventory = reset::Inventory::read(root, &cfg, &inputs).await?;
+			if let Some(digest) = confirm {
+				inventory.replace(root, digest, &cfg).await?;
+				rebuilt = true;
+			} else {
+				return Ok(Some(inventory.preview(&cfg)?));
+			}
+		}
 		let provider = iroh::provider(rooms_platform::serving::iroh_config(iroh::Reachability::Discovery));
 		let host = glowcap::Host::with_options(rooms_glowcap::host_options())?;
 		let rt = Runtime::open(RuntimeConfig::providers([provider]).adopt_host(&host)).await?;
@@ -268,9 +289,12 @@ async fn once(
 		};
 		deployment.reconcile(&graph, &mut report, node, apply).await;
 		rt.close(PendingWork::Cancel).await?;
-		Ok(())
+		Ok(None)
 	}
 	.await;
+	if let Ok(Some(preview)) = result {
+		return Ok((preview, controller::Offer::default()));
+	}
 	if let Err(e) = result {
 		report.fail(
 			false,
@@ -279,7 +303,16 @@ async fn once(
 			"Check the configuration and deployment directory.",
 		);
 	}
-	report.finish(root)
+	let (mut result, offer) = report.finish(root)?;
+	if rebuilt {
+		result["reset"] = json!(true);
+		result["summary"] = json!(if result["converged"] == true {
+			"Rooms data was reset and the configuration verified."
+		} else {
+			"Rooms data was reset. Resolve the reported issues and run configure --apply. Do not repeat the reset."
+		});
+	}
+	Ok((result, offer))
 }
 
 fn lock(

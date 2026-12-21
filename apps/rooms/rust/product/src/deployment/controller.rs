@@ -9,6 +9,7 @@ use std::{
 };
 
 pub(super) enum Caller<'a> {
+	Reset(Option<&'a str>),
 	Host,
 	Observe,
 	Operator(&'a Offer),
@@ -77,6 +78,20 @@ impl Controller {
 	}
 	async fn host(&self, root: &Path, maintenance: Option<&Path>, request: HostRequest) -> Result<Value> {
 		match request {
+			HostRequest::Reset {
+				maintenance: requested,
+				confirm,
+			} => {
+				let plan = Plan {
+					maintenance: requested,
+					source: None,
+					node: None,
+					apply: true,
+				};
+				Ok(once(maintenance, root, &plan, self, Caller::Reset(confirm.as_deref()))
+					.await?
+					.0)
+			}
 			HostRequest::Plan(plan) => Ok(once(maintenance, root, &plan, self, Caller::Host).await?.0),
 			HostRequest::Register {
 				registration,
@@ -113,6 +128,9 @@ impl Controller {
 					let Ok((stream, request)) = transport::accept(listener) else {
 						continue;
 					};
+					if matches!(&request, HostRequest::Reset { confirm: Some(_), .. }) {
+						grants.clear();
+					}
 					let response = self.host(root, maintenance, request).await?;
 					transport::reply(stream, &response);
 				}
@@ -238,7 +256,7 @@ mod tests {
 			binary: [0; 32],
 		};
 		let cfg: Baseline = serde_json::from_value(
-			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"harness":"claude","permission":"safe"}}}),
+			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}}}),
 		)?;
 		let grant = admission::declarations(&cfg, &cfg.generation()?).pop().unwrap();
 		let mut admission = Run::new(&controller, Caller::Admission(&grant))?;

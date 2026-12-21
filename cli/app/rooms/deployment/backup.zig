@@ -45,7 +45,7 @@ const Inventory = struct {
 };
 
 pub fn plan(state: Config, docker: Docker, parsed: *Parsed) !void {
-    const names = try members.inventory(state, true);
+    const names = try members.inventory(state, .backup);
     var stages: std.StringHashMapUnmanaged(Stage) = .empty;
     for ([_][]const u8{ "unstarted", "files-only" }, [_]Stage{ .agent_unstarted, .files_only }) |flag, stage| {
         const values = parsed.repeated.get(flag) orelse continue;
@@ -58,6 +58,19 @@ pub fn plan(state: Config, docker: Docker, parsed: *Parsed) !void {
             entry.value_ptr.* = stage;
         }
     }
+    const inventory = try collectAll(state, docker, names, stages);
+    const existing = try inventory.existing(docker);
+    try verifyContainers(docker, inventory);
+    var manifest: std.ArrayList(u8) = .empty;
+    for (inventory.projects.items) |project| try describe(docker, project, existing, &manifest);
+    try stdout(state.io, manifest.items);
+    // The rows are a machine contract, so the notes go to the diagnostic stream.
+    for (try members.staged(state)) |nick| {
+        log.writeMsg(state.io, try state.gpa.print("note: bots/" ++ members.staged_prefix ++ "{s} is an unfinished deletion, and this plan does not cover it. " ++ members.finish_on_host ++ "\n", .{ nick, nick }));
+    }
+}
+
+fn collectAll(state: Config, docker: Docker, names: []const []const u8, stages: std.StringHashMapUnmanaged(Stage)) !Inventory {
     var inventory: Inventory = .{};
     try inventory.collect(docker, try docker.composeArgs(&.{}), "@base", .served, null);
     for (names) |nick| {
@@ -70,15 +83,31 @@ pub fn plan(state: Config, docker: Docker, parsed: *Parsed) !void {
         const stage = stages.get(nick) orelse if (try member.exists("admin-inbox")) Stage.agent_unstarted else Stage.served;
         try inventory.collect(docker, compose.base, nick, stage, missing_link);
     }
-    const existing = try inventory.existing(docker);
+
+    return inventory;
+}
+
+/// Read only. The controller holds the deployment lease during preview and
+/// again while comparing the confirmed inventory and removing these resources.
+pub fn resetInventory(state: Config, docker: Docker) !void {
+    if ((try members.staged(state)).len != 0) return error.BotDeletionIncomplete;
+    const names = try members.inventory(state, .reset);
+    const inventory = try collectAll(state, docker, names, .empty);
     try verifyContainers(docker, inventory);
-    var manifest: std.ArrayList(u8) = .empty;
-    for (inventory.projects.items) |project| try describe(docker, project, existing, &manifest);
-    try stdout(state.io, manifest.items);
-    // The rows are a machine contract, so the notes go to the diagnostic stream.
-    for (try members.staged(state)) |nick| {
-        log.writeMsg(state.io, try state.gpa.print("note: bots/" ++ members.staged_prefix ++ "{s} is an unfinished deletion, and this plan does not cover it. " ++ members.finish_on_host ++ "\n", .{ nick, nick }));
+    const Item = struct { key: []const u8, project: []const u8, volumes: []const []const u8 };
+    var items: std.ArrayList(Item) = .empty;
+    for (inventory.projects.items) |project| {
+        const base = std.mem.eql(u8, project.owner, "@base");
+        var targets: std.ArrayList([]const u8) = .empty;
+        if (base) {
+            for ([_]volumes.Kind{ .session, .directory }) |kind| try targets.append(state.gpa, try project.selected.name(kind, true));
+        } else {
+            for (volumes.member) |slot| try targets.append(state.gpa, try project.selected.mountName(slot.service, slot.target, true));
+        }
+        const id = if (base) "glowcap-rooms" else try members.projectName(state, project.owner);
+        try items.append(state.gpa, .{ .key = project.owner, .project = id, .volumes = targets.items });
     }
+    try stdout(state.io, try std.json.Stringify.valueAlloc(state.gpa, .{ .projects = items.items, .containers = inventory.containers.keys() }, .{}));
 }
 
 const member_mounts = blk: {

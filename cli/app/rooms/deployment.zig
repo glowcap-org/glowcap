@@ -34,7 +34,8 @@ pub const command: types.Command = .{ .name = "deployment", .short_help = "Run R
         .{ .name = "status", .short_help = "Inspect the sessions and agents of the named bots", .flags = &.{dir}, .positionals = optional_nicks, .run = run(.{ .bots = .status }) },
         .{ .name = "down", .short_help = "Stop the named bots and their sessions, retaining their identities and state", .flags = &.{dir}, .positionals = nicks, .run = run(.{ .bots = .down }) },
     } },
-    .{ .name = "configure", .short_help = "Compare the running deployment with baseline.json and optionally apply it", .flags = &.{ .{ .long = "dir", .kind = .string_flag, .help = "Deployment directory (required)" }, .{ .long = "baseline", .kind = .string_flag, .help = "Read baseline.json and profiles from this directory" }, .{ .long = "json", .help = "Print the reconciliation report as JSON" }, .{ .long = "admit", .kind = .string_flag, .help = "Request membership for an approved bot using a room grant directory" }, .{ .long = "register", .kind = .string_flag, .help = "Register desired state from a JSON file without applying it" }, .{ .long = "if-current", .kind = .string_flag, .help = "Expected saved generation, or absent for first registration" }, .{ .long = "maintenance-lock", .kind = .string_flag, .help = "Coordinate the controller with host maintenance" }, .{ .long = "status", .help = "Read current conditions and the latest approval receipt as JSON" }, .{ .long = "request", .kind = .string_flag, .help = "Send a revision-bound JSON request to the controller" }, .{ .long = "watch", .help = "Publish status and serve operator requests until stopped" }, .{ .long = "node", .kind = .string_flag, .help = "Select owner, rooms, bots, room/NAME or bot/NAME and its prerequisites" }, .{ .long = "apply", .help = "Apply the requested changes" } }, .run = @import("session.zig").front("rooms-session", "--dir must name the Rooms deployment", "configure") },
+    .{ .name = "configure", .short_help = "Compare the running deployment with baseline.json and optionally apply it", .flags = &.{ .{ .long = "dir", .kind = .string_flag, .help = "Deployment directory (required)" }, .{ .long = "baseline", .kind = .string_flag, .help = "Read baseline.json and profiles from this directory" }, .{ .long = "json", .help = "Print the reconciliation report as JSON" }, .{ .long = "admit", .kind = .string_flag, .help = "Request membership for an approved bot using a room grant directory" }, .{ .long = "reset", .help = "Preview replacement of all Rooms identities and data from the saved target" }, .{ .long = "confirm", .kind = .string_flag, .help = "Confirm --reset with the digest returned by its preview" }, .{ .long = "register", .kind = .string_flag, .help = "Register desired state from a JSON file without applying it" }, .{ .long = "if-current", .kind = .string_flag, .help = "Expected saved generation, or absent for first registration" }, .{ .long = "maintenance-lock", .kind = .string_flag, .help = "Coordinate the controller with host maintenance" }, .{ .long = "status", .help = "Read current conditions and the latest approval receipt as JSON" }, .{ .long = "request", .kind = .string_flag, .help = "Send a revision-bound JSON request to the controller" }, .{ .long = "watch", .help = "Publish status and serve operator requests until stopped" }, .{ .long = "node", .kind = .string_flag, .help = "Select owner, rooms, bots, room/NAME or bot/NAME and its prerequisites" }, .{ .long = "apply", .help = "Apply the requested changes" } }, .run = @import("session.zig").front("rooms-session", "--dir must name the Rooms deployment", "configure") },
+    .{ .name = "inventory", .short_help = "Print the verified Compose resources for a deployment reset as JSON", .flags = &.{dir}, .run = run(.inventory) },
     .{ .name = "backup-plan", .short_help = "List the selected services and mounts to archive before stopping the deployment", .flags = &.{ dir, .{ .long = "unstarted", .kind = .string_flag, .repeatable = true, .help = "Member whose agent has never started. Require its session store" }, .{ .long = "files-only", .kind = .string_flag, .repeatable = true, .help = "Member prepared only on disk. Its session and agent have never started" } }, .run = run(.backup_plan) },
     .{ .name = "doctor", .short_help = "Inspect configuration and Docker availability without changing them", .flags = &.{dir}, .run = run(.doctor) },
     .{ .name = "status", .short_help = "Show service health and persistent volumes", .flags = &.{dir}, .run = run(.status) },
@@ -48,6 +49,7 @@ pub const command: types.Command = .{ .name = "deployment", .short_help = "Run R
 
 const Verb = union(enum) {
     bots: members.Verb,
+    inventory,
     backup_plan,
     up,
     doctor,
@@ -63,7 +65,7 @@ const Verb = union(enum) {
     fn starts(verb: Verb) bool {
         return switch (verb) {
             .up, .reset => true,
-            .backup_plan, .doctor, .status, .links, .logs, .trace, .down, .restart, .bots => false,
+            .inventory, .backup_plan, .doctor, .status, .links, .logs, .trace, .down, .restart, .bots => false,
         };
     }
     /// A member owns its own writer lock. Reading the selected base under a
@@ -217,6 +219,7 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     try environ.put("GLOWCAP_ROOMS_SESSION_ENV_FILE", session_env);
     try environ.put("GLOWCAP_ROOMS_AGENT_IMAGE", members.agent_image);
     if (comptime verb == .bots) return members.perform(state, docker, parsed, verb.bots);
+    if (comptime verb == .inventory) return @import("deployment/backup.zig").resetInventory(state, docker);
     if (comptime verb == .backup_plan) return @import("deployment/backup.zig").plan(state, docker, parsed);
     // Preflight includes the operator override before any stop or deletion.
     _ = try docker.query(try docker.composeArgs(&.{ "config", "--quiet" }));
@@ -246,7 +249,7 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
             return std.process.replace(ctx.io, .{ .argv = try docker.args(try docker.composeArgs(operands)), .environ_map = &environ });
         },
         .reset => try operations.reset(docker, unit, parsed.flagBool("yes")),
-        .backup_plan, .bots, .doctor => unreachable, // answered above, before any configuration exists
+        .inventory, .backup_plan, .bots, .doctor => unreachable, // answered above, before any configuration exists
     }
 }
 

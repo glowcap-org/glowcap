@@ -16,7 +16,8 @@ struct Handles {
 enum Output {
 	Owner(Space),
 	Room(Option<rooms::Target>),
-	Session(Option<Space>, Option<members::Session>),
+	Session(Space),
+	Prepare(Box<members::Session>),
 	None,
 }
 impl Handles {
@@ -29,13 +30,11 @@ impl Handles {
 			(Resource::ManagedRoom(r), Output::Room(Some(target))) => {
 				self.rooms.insert(r.name.clone(), target);
 			}
-			(Resource::Session(name), Output::Session(w, prepared)) => {
-				if let Some(w) = w {
-					self.sessions.insert((*name).into(), w);
-				}
-				if prepared.is_some_and(|p| p.change().is_some()) {
-					self.restarting.insert((*name).into());
-				}
+			(Resource::Session(name), Output::Session(w)) => {
+				self.sessions.insert((*name).into(), w);
+			}
+			(Resource::Session(name), Output::Prepare(p)) if p.restart() => {
+				self.restarting.insert((*name).into());
 			}
 			_ => {}
 		}
@@ -73,7 +72,7 @@ impl Resource<'_> {
 			}
 			Self::Session(name) => {
 				let path = d.root.join("bots").join(name);
-				let prepared = if admission {
+				let mut prepared = if admission {
 					None
 				} else {
 					Some(members::observe(d, name).await?)
@@ -91,11 +90,17 @@ impl Resource<'_> {
 					.and_then(members::Session::change)
 					.into_iter()
 					.collect::<Vec<_>>();
-				let bot = match (&id, &h.shared) {
-					(Some(id), Some(w)) if changes.is_empty() => Some(bounded(d.member_session(name, id, w)).await?),
-					_ => None,
+				let output = match (&id, &h.shared) {
+					(Some(id), Some(w)) if changes.is_empty() => {
+						let bot = match prepared.as_mut() {
+							Some(p) => p.client.take().ok_or("missing session")?,
+							None => bounded(attach(d.rt, id)).await?,
+						};
+						Output::Session(bounded(d.member_session(name, bot, w)).await?)
+					}
+					_ => prepared.map(|p| Output::Prepare(Box::new(p))).unwrap_or(Output::None),
 				};
-				Ok((Observation::new(id, changes), Output::Session(bot, prepared)))
+				Ok((Observation::new(id, changes), output))
 			}
 			Self::Seat(name, r) => {
 				let missing = match (h.sessions.get(*name), h.rooms.get(&r.name)) {
@@ -136,9 +141,7 @@ impl Resource<'_> {
 		match (self, output) {
 			(Self::Shared, Output::Owner(w)) => bounded(d.update_owner(&w, obs)).await?,
 			(Self::ManagedRoom(r), _) => bounded(rooms::perform(d.root, h.owner()?, r, obs)).await?,
-			(Self::Session(name), Output::Session(_, Some(prepared))) => {
-				members::prepare(d.root, name, prepared).await?
-			}
+			(Self::Session(name), Output::Prepare(prepared)) => members::prepare(d, name, *prepared).await?,
 			(Self::Seat(name, r), _) => {
 				let w = h.sessions.get(*name).ok_or("session missing")?;
 				let target = h.rooms.get(&r.name).ok_or("room missing")?;
@@ -211,7 +214,8 @@ impl Deployment<'_> {
 		}
 		let actions = &report.offer.actions;
 		let authorized = match report.caller {
-			Caller::Host => true,
+			Caller::Host | Caller::Reset(Some(_)) => true,
+			Caller::Reset(None) => false,
 			Caller::Observe => false,
 			Caller::Admission(_) => actions
 				.iter()

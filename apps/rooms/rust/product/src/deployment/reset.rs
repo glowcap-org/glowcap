@@ -1,0 +1,353 @@
+//! Host-only rebuild. The preview and confirmation both take the Compose
+//! writer lease. No global prune, prefix matching or recursive host deletion.
+use super::*;
+use rooms_platform::storage;
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs};
+
+#[derive(Deserialize, serde::Serialize)]
+struct Project {
+	key: String,
+	project: String,
+	volumes: Vec<String>,
+}
+#[derive(Deserialize, serde::Serialize)]
+struct Selection {
+	projects: Vec<Project>,
+	containers: BTreeSet<String>,
+}
+pub(super) struct Inventory {
+	lease: fs::File,
+	selection: Selection,
+	volumes: BTreeMap<String, String>,
+	receipts: Vec<PathBuf>,
+	image: String,
+	digest: String,
+}
+pub fn pending(root: &Path) -> PathBuf {
+	root.join("console/reset-pending.json")
+}
+fn directory(path: &Path) -> Result<()> {
+	if path.is_symlink() || path.try_exists()? && !path.is_dir() {
+		return Err("reset requires private, unlinked deployment directories".into());
+	}
+	Ok(())
+}
+fn receipts(root: &Path) -> Result<Vec<PathBuf>> {
+	let dir = root.join("baseline-rooms");
+	directory(&dir)?;
+	let mut paths = vec![];
+	if dir.try_exists()? {
+		for entry in fs::read_dir(dir)? {
+			let entry = entry?;
+			let name = entry.file_name();
+			if !entry.file_type()?.is_file() || !name.as_encoded_bytes().iter().all(u8::is_ascii_hexdigit) {
+				return Err("inspect unexpected entries under baseline-rooms before reset".into());
+			}
+			paths.push(entry.path());
+		}
+	}
+	paths.sort();
+	Ok(paths)
+}
+async fn inspect_volume(name: &str, project: &str) -> Result<String> {
+	let info = docker(&["volume", "inspect", "--format", "{{json .}}", name]).await?;
+	let volume: Value = serde_json::from_str(&info)?;
+	if volume["Name"] != name
+		|| volume["Labels"]["com.docker.compose.project"] != project
+		|| volume["Driver"] != "local"
+		|| !volume["Options"].is_null() && volume["Options"] != json!({})
+	{
+		return Err(format!("refusing storage outside the selected Compose project: {name}").into());
+	}
+	Ok(volume["CreatedAt"]
+		.as_str()
+		.ok_or("volume has no creation time")?
+		.to_owned())
+}
+impl Selection {
+	fn project(&self, id: &str) -> Result<&Project> {
+		self.projects
+			.iter()
+			.find(|p| p.project == id)
+			.ok_or("unrecognized Compose project".into())
+	}
+	async fn check(&self, root: &Path) -> Result<BTreeMap<String, String>> {
+		let mut seen = BTreeSet::new();
+		let mut volumes = BTreeMap::new();
+		let existing = docker(&["volume", "ls", "--quiet"]).await?;
+		let names: BTreeSet<_> = existing.lines().collect();
+		let mut consumers = BTreeSet::new();
+		for project in &self.projects {
+			for name in &project.volumes {
+				if !seen.insert(name) {
+					return Err("two resources share a volume".into());
+				}
+				if names.contains(name.as_str()) {
+					let created = inspect_volume(name, &project.project).await?;
+					volumes.insert(name.clone(), created);
+					let ids = docker(&["ps", "-aq", "--no-trunc", "--filter", &format!("volume={name}")]).await?;
+					consumers.extend(ids.lines().map(str::to_owned));
+				}
+			}
+		}
+		if !consumers.is_subset(&self.containers) {
+			return Err("another container uses a selected volume".into());
+		}
+		let mut has_base = false;
+		for id in &self.containers {
+			if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+				return Err("invalid container identity".into());
+			}
+			let labels: Value =
+				serde_json::from_str(&docker(&["inspect", "--format", "{{json .Config.Labels}}", id]).await?)?;
+			let project = self.project(labels["com.docker.compose.project"].as_str().ok_or("missing project")?)?;
+			let service = labels["com.docker.compose.service"].as_str().ok_or("missing service")?;
+			let expected = if project.key == "@base" {
+				if !matches!(service, "directory" | "session") {
+					return Err("unexpected base service".into());
+				}
+				has_base = true;
+				root.to_owned()
+			} else {
+				if !matches!(service, "bot" | "member-session") {
+					return Err("unexpected member service".into());
+				}
+				root.join("bots").join(&project.key)
+			};
+			let actual = labels["com.docker.compose.project.working_dir"]
+				.as_str()
+				.ok_or("missing deployment path")?;
+			if fs::canonicalize(actual)? != expected.canonicalize()? {
+				return Err("container belongs to another deployment directory".into());
+			}
+		}
+		if !has_base {
+			// A detached base has fixed names across installations. Only a receipt
+			// made here before removing its containers can identify its volumes.
+			let prior: BTreeMap<String, String> = storage::read(&pending(root), 1024 * 1024)?
+				.map(|b| serde_json::from_slice(&b))
+				.transpose()?
+				.unwrap_or_default();
+			for name in &self.project("glowcap-rooms")?.volumes {
+				if let Some(time) = volumes.get(name)
+					&& prior.get(name) != Some(time)
+				{
+					return Err("start this deployment before resetting its detached base volumes".into());
+				}
+			}
+		}
+		Ok(volumes)
+	}
+}
+impl Inventory {
+	pub async fn read(root: &Path, cfg: &Baseline, inputs: &inputs::Inputs) -> Result<Self> {
+		let path = root.join("lock");
+		if path.is_symlink() {
+			return Err("linked deployment lock".into());
+		}
+		let lease = fs::OpenOptions::new()
+			.read(true)
+			.write(true)
+			.create(true)
+			.truncate(false)
+			.open(path)?;
+		lease.try_lock().map_err(|_| "another deployment operation is active")?;
+		directory(&root.join("retained"))?;
+		let selected = fs::read_to_string(root.join("image"))?;
+		let image = docker(&["image", "inspect", "--format", "{{.Id}}", selected.trim()]).await?;
+		if !image
+			.strip_prefix("sha256:")
+			.is_some_and(|id| id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit()))
+		{
+			return Err("cannot verify selected image".into());
+		}
+		let selection: Selection = serde_json::from_slice(&host::cli(root, &["inventory"], &[]).await?)?;
+		for project in &selection.projects {
+			if project.key == "@base" {
+				continue;
+			}
+			let path = root.join("bots").join(&project.key);
+			directory(&path.join("agent-home"))?;
+			if root.join("retained").join(&project.project).try_exists()? {
+				return Err("member already has retained host files for this project".into());
+			}
+		}
+		for member in cfg.bots.values().filter_map(intent::Member::running) {
+			member.check_source(root)?;
+		}
+		let volumes = selection.check(root).await?;
+		let receipts = receipts(root)?;
+		let digest = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&(
+			"rooms-reset-v1",
+			storage::read(&root.join("console/reset-id"), 64)?,
+			root,
+			&inputs.version,
+			&image,
+			&selection,
+			&volumes,
+			&receipts,
+		))?));
+		Ok(Self {
+			lease,
+			selection,
+			volumes,
+			receipts,
+			image,
+			digest,
+		})
+	}
+	pub fn preview(&self, cfg: &Baseline) -> Result<Value> {
+		let remove = self
+			.selection
+			.projects
+			.iter()
+			.filter(|p| p.key != "@base")
+			.map(|p| p.key.as_str())
+			.collect::<Vec<_>>();
+		let start = cfg
+			.bots
+			.iter()
+			.filter_map(|(key, m)| m.running().map(|spec| spec.nickname(key)))
+			.collect::<Vec<_>>();
+		let names = self.volumes.keys().cloned().collect::<Vec<_>>();
+		let rooms = cfg.rooms.iter().map(|r| r.name.as_str()).collect::<Vec<_>>();
+		let summary = format!(
+			"RESET PREVIEW. Replace the directory and shared session. All Rooms identities, grants, messages and history will be lost.\nRemove members: {}\nRemove volumes: {}\nRemove {} room recovery records. Retain host files and sign-ins.\nRebuild as {}. Rooms: {}. Bots: {}.\nConfirm with --reset --confirm {}",
+			remove.join(", "),
+			names.join(", "),
+			self.receipts.len(),
+			cfg.owner,
+			rooms.join(", "),
+			start.join(", "),
+			self.digest
+		);
+		Ok(
+			json!({"ok":true,"summary":summary,"confirm":self.digest,"removeMembers":remove,"volumes":names,"roomReceipts":self.receipts.len(),"target":cfg,"generation":cfg.generation()?}),
+		)
+	}
+	pub async fn replace(self, root: &Path, confirm: &str, cfg: &Baseline) -> Result<()> {
+		if confirm != self.digest {
+			return Err("reset preview changed. Run --reset again and review the new inventory".into());
+		}
+		// The receipt records ownership evidence, never permission to continue.
+		// A new invocation always requires a new preview of what remains.
+		host::write(&pending(root), &serde_json::to_vec(&self.volumes)?)?;
+		host::write(&root.join("console/reset-id"), operation()?.as_bytes())?;
+		let ids = &self.selection.containers;
+		if !ids.is_empty() {
+			let mut args = vec!["stop", "--time", "30"];
+			args.extend(ids.iter().map(String::as_str));
+			docker(&args)
+				.await
+				.map_err(|_| "reset could not stop every container. Inspect the deployment and preview again")?;
+			let mut args = vec!["rm"];
+			args.extend(ids.iter().map(String::as_str));
+			docker(&args)
+				.await
+				.map_err(|_| "reset stopped during container removal. Inspect the deployment before restarting")?;
+		}
+		for p in self.selection.projects.iter().rev() {
+			for name in &p.volumes {
+				let Some(created) = self.volumes.get(name) else {
+					continue;
+				};
+				if &inspect_volume(name, &p.project).await? != created {
+					return Err("volume replaced during reset".into());
+				}
+				docker(&["volume", "rm", name]).await.map_err(|_| {
+					format!("reset stopped at {name}. Containers are down. Earlier removals may have completed")
+				})?;
+			}
+		}
+		for path in self.receipts {
+			fs::remove_file(path)?
+		}
+		for p in &self.selection.projects {
+			if p.key != "@base" {
+				retain(root, p, cfg)?
+			}
+		}
+		fs::remove_file(pending(root))?;
+		fs::File::open(root.join("console"))?.sync_all()?;
+		drop(self.lease);
+		host::cli(root, &["up"], &["--image", &self.image])
+			.await
+			.map_err(|_| "reset removed Rooms data. Restore the base with deployment up, then run configure --apply")?;
+		Ok(())
+	}
+}
+fn retain(root: &Path, project: &Project, cfg: &Baseline) -> Result<()> {
+	let old = root.join("bots").join(&project.key);
+	let dest = root.join("retained").join(&project.project);
+	storage::create_directory(&root.join("retained"))?;
+	for file in [
+		"bot-link",
+		"admin-access",
+		"admin-delete",
+		"admin-assignment",
+		"admin-state",
+		"admin-inbox",
+	] {
+		let path = old.join(file);
+		if path.try_exists()? {
+			fs::remove_file(path)?
+		}
+	}
+	fs::rename(&old, &dest)?;
+	fs::remove_file(dest.join("project-id"))?;
+	if cfg.bots.get(&project.key).and_then(intent::Member::running).is_some() && dest.join("agent-home").is_dir() {
+		storage::create_directory(&old)?;
+		fs::rename(dest.join("agent-home"), old.join("agent-home"))?;
+	}
+	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn reset_detaches_unconfigured_members_and_only_reuses_signins_for_declared_members() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		let cfg: Baseline = serde_json::from_value(
+			json!({"owner":"pat","bots":{"desk":{"state":"running","nickname":"scout","harness":"claude","permission":"safe"},"off":{"state":"stopped"}}}),
+		)?;
+		cfg.validate()?;
+		for key in ["desk", "extra", "off"] {
+			let path = root.join("bots").join(key);
+			fs::create_dir_all(path.join("agent-home"))?;
+			fs::write(path.join("agent-home/sign-in"), key)?;
+			for name in ["bot-link", "project-id", "bot.env", "admin-access"] {
+				fs::write(path.join(name), key)?;
+			}
+			let project = Project {
+				key: key.into(),
+				project: format!("project-{key}"),
+				volumes: vec![],
+			};
+			retain(&root, &project, &cfg)?;
+			assert_eq!(path.join("agent-home/sign-in").exists(), key == "desk");
+			let kept = root.join("retained").join(project.project);
+			assert!(kept.join("bot.env").is_file());
+			for name in ["bot-link", "project-id", "admin-access"] {
+				assert!(!kept.join(name).exists());
+				assert!(!path.join(name).exists());
+			}
+		}
+		fs::remove_dir_all(root)?;
+		Ok(())
+	}
+	#[test]
+	fn recovery_records_must_be_files_owned_by_the_deployment() -> Result<()> {
+		use std::os::unix::fs::symlink;
+		let root = std::env::temp_dir().join(operation()?);
+		let dir = root.join("baseline-rooms");
+		fs::create_dir_all(&dir)?;
+		fs::write(dir.join("6162"), "private")?;
+		assert_eq!(receipts(&root)?, [dir.join("6162")]);
+		symlink("6162", dir.join("6163"))?;
+		assert!(receipts(&root).is_err());
+		fs::remove_dir_all(root)?;
+		Ok(())
+	}
+}

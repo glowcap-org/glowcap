@@ -8,10 +8,17 @@ type Target = {
 	owner: string;
 	operations: boolean;
 	operate_bots: boolean;
-	bots: Record<string, { harness: string; permission: string; project: string | null }>;
+	bots: Record<
+		string,
+		{ state: "stopped" } | {
+			state: "running";
+			nickname?: string;
+			harness: string;
+			permission: string;
+			project: string | null;
+		}
+	>;
 	rooms: Room[];
-	retire: string[];
-	rename: { from: string; to: string }[];
 };
 export type Report = {
 	generation?: string;
@@ -35,10 +42,11 @@ function target(value: unknown): value is Target {
 		typeof value.operate_bots === "boolean" && object(value.bots) && !Array.isArray(value.bots) &&
 		Object.keys(value.bots).length <= 64 &&
 		Object.values(value.bots).every((b) =>
-			object(b) && text(b.harness) && text(b.permission) && (b.project === null || text(b.project))
-		) &&
-		names(value.retire) && Array.isArray(value.rename) &&
-		value.rename.every((r) => object(r) && text(r.from) && text(r.to)) && Array.isArray(value.rooms) &&
+			object(b) &&
+			(b.state === "stopped" ||
+				b.state === "running" && (b.nickname === undefined || text(b.nickname)) && text(b.harness) &&
+					text(b.permission) && (b.project === null || text(b.project)))
+		) && Array.isArray(value.rooms) &&
 		value.rooms.length <= 64 &&
 		value.rooms.every((r) =>
 			object(r) && text(r.name) && text(r.policy) && (r.admit === undefined || names(r.admit)) &&
@@ -72,7 +80,7 @@ export function parseReport(value: unknown): Report | null | undefined {
 		const resources = new Set([
 			"owner",
 			...value.target.rooms.map((r) => "room/" + r.name),
-			...Object.keys(value.target.bots).map((n) => "bot/" + n),
+			...Object.entries(value.target.bots).flatMap(([n, b]) => b.state === "running" ? ["bot/" + n] : []),
 		]);
 		for (const key of resources) {
 			const deps = edges[key];
@@ -85,6 +93,10 @@ export function parseReport(value: unknown): Report | null | undefined {
 }
 
 export function groups(cfg: Target, dependencies: Dependencies) {
+	const label = (key: string) => {
+		const bot = cfg.bots[key];
+		return bot?.state === "running" ? bot.nickname ?? key : key;
+	};
 	return [
 		{
 			key: "shared",
@@ -106,8 +118,8 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 				detail: [
 					r.policy,
 					copy.managed + cfg.owner,
-					...(r.members === "all" ? [copy.all] : r.members),
-					...(r.admit ? [copy.admission(r.admit)] : []),
+					...(r.members === "all" ? [copy.all] : r.members.map(label)),
+					...(r.admit ? [copy.admission(r.admit.map(label))] : []),
 				].join(
 					", ",
 				),
@@ -116,19 +128,19 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 		{
 			key: "bots",
 			title: copy.bots,
-			rows: Object.entries(cfg.bots).map(([name, bot]) => {
-				const previous = cfg.rename.find((r) => r.to === name)?.from;
+			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
+				if (bot.state === "stopped") return [];
 				const requires = dependencies["bot/" + name];
 				const seats = requires.filter((key) => key.startsWith("room/")).map(resource);
 				return {
 					key: "bot/" + name,
 					requires,
-					title: name,
+					title: label(name),
 					detail: [
 						copy.agent(bot.harness, bot.permission),
 						...(bot.project ? [copy.project(bot.project)] : []),
 						...(cfg.operate_bots ? [copy.operated + cfg.owner] : []),
-						...(previous ? [copy.rename + previous] : []),
+						...(bot.nickname ? [copy.key + name] : []),
 						...(seats.length ? seats : [copy.dm]),
 					].join(", "),
 				};
@@ -137,7 +149,7 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 		{
 			key: "retired",
 			title: copy.retired,
-			rows: cfg.retire.map((name) => ({
+			rows: Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "stopped").map((name) => ({
 				key: "retire/" + name,
 				requires: [] as string[],
 				title: name,

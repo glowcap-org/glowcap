@@ -17,8 +17,9 @@ pub(super) struct Grant {
 	generation: String,
 }
 impl Grant {
-	fn directory(&self) -> Result<String> {
-		let digest = Sha256::digest(serde_json::to_vec(&(&self.room, &self.allowed))?);
+	fn directory(&self, console: &Path) -> Result<String> {
+		let epoch = rooms_platform::storage::read(&console.join("reset-id"), 64)?;
+		let digest = Sha256::digest(serde_json::to_vec(&(&epoch, &self.room, &self.allowed))?);
 		Ok(format!("grant-{}", rooms_application::fields::lower_hex(&digest[..12])))
 	}
 	fn key(&self, bot: &str) -> String {
@@ -103,7 +104,7 @@ pub(super) fn refresh(console: &Path, active: &mut Vec<Listener>, grants: Vec<Gr
 	}
 }
 fn bind(console: &Path, grant: &Grant) -> Result<UnixListener> {
-	let dir = console.join(grant.directory()?);
+	let dir = console.join(grant.directory(console)?);
 	if dir.is_symlink() {
 		return Err("linked grant directory".into());
 	}
@@ -123,7 +124,10 @@ fn bind(console: &Path, grant: &Grant) -> Result<UnixListener> {
 pub(super) fn paths(root: &Path, grants: &[Grant]) -> Result<Value> {
 	let mut paths = serde_json::Map::new();
 	for grant in grants {
-		paths.insert(grant.room.clone(), json!(root.join("console").join(grant.directory()?)));
+		paths.insert(
+			grant.room.clone(),
+			json!(root.join("console").join(grant.directory(&root.join("console"))?)),
+		);
 	}
 	Ok(Value::Object(paths))
 }
@@ -143,7 +147,7 @@ mod tests {
 		let root = std::env::temp_dir().join(operation()?);
 		fs::create_dir(&root)?;
 		let mut cfg: Baseline = serde_json::from_value(
-			json!({"owner":"pat","bots":{"desk":{"harness":"claude","permission":"safe"}},"rooms":[{"name":"work","policy":"private","admit":["desk"]},{"name":"other","policy":"private"}]}),
+			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}},"rooms":[{"name":"work","policy":"private","admit":["desk"]},{"name":"other","policy":"private"}]}),
 		)?;
 		let grant = Grant {
 			room: "work".into(),

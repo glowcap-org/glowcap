@@ -54,7 +54,10 @@ impl Inputs {
 		hash.update(binary);
 		hash.update(Sha256::digest(serde_json::to_vec(cfg)?));
 		let mut profiles = BTreeMap::new();
-		for name in cfg.bots.keys() {
+		for (name, member) in &cfg.bots {
+			if member.running().is_none() {
+				continue;
+			}
 			let digest = fingerprint(&read(root, name)?);
 			hash.update(digest);
 			profiles.insert(name.clone(), digest);

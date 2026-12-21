@@ -53,6 +53,10 @@ pub(super) async fn find(path: &Path, kind: &str) -> Result<Option<String>> {
 }
 
 pub(super) async fn bots(root: &Path, action: &str, names: &[&str]) -> Result<()> {
+	cli(root, &["bots", action], names).await?;
+	Ok(())
+}
+pub(super) async fn cli(root: &Path, command: &[&str], args: &[&str]) -> Result<Vec<u8>> {
 	let executable = std::env::current_exe()?;
 	let cli = executable
 		.parent()
@@ -62,23 +66,29 @@ pub(super) async fn bots(root: &Path, action: &str, names: &[&str]) -> Result<()
 	let result = tokio::time::timeout(
 		Duration::from_secs(1800),
 		tokio::process::Command::new(cli)
-			.args(["apps", "rooms", "deployment", "bots", action, "--dir"])
+			.args(["apps", "rooms", "deployment"])
+			.args(command)
+			.arg("--dir")
 			.arg(root)
-			.args(names)
+			.args(args)
 			.kill_on_drop(true)
-			.stdout(std::process::Stdio::null())
+			.stdout(if command == ["inventory"] {
+				std::process::Stdio::piped()
+			} else {
+				std::process::Stdio::null()
+			})
 			.stderr(std::process::Stdio::null())
-			.status(),
+			.output(),
 	)
 	.await??;
-	if !result.success() {
+	if !result.status.success() {
 		return Err(format!(
-			"bots {action} failed for {}. Inspect deployment bots status and logs.",
-			names.join(", ")
+			"Deployment {} failed. Inspect its configuration and Docker status.",
+			command.join(" ")
 		)
 		.into());
 	}
-	Ok(())
+	Ok(result.stdout)
 }
 pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 	let parent = path.parent().ok_or("no parent")?;

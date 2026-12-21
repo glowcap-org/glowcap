@@ -36,7 +36,10 @@ impl Baseline {
 			dependencies.insert(key.clone(), needs);
 			live.push(key);
 		}
-		for name in self.bots.keys() {
+		for (name, member) in &self.bots {
+			if member.running().is_none() {
+				continue;
+			}
 			let session = format!("session/{name}");
 			registry.register(session.clone(), vec!["owner".into()], Resource::Session(name))?;
 			let mut seats = vec![session.clone()];
@@ -57,7 +60,10 @@ impl Baseline {
 			dependencies.insert(key.clone(), needs);
 			live.push(key);
 		}
-		for name in &self.retire {
+		for (name, member) in &self.bots {
+			if member.running().is_some() {
+				continue;
+			}
 			registry.register(format!("retire/{name}"), live.clone(), Resource::Retire(name))?;
 		}
 		let layers = registry

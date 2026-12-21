@@ -130,6 +130,29 @@ impl Options {
 			.into_iter()
 			.filter(|key| present(key));
 		let mode = modes.next();
+		if present("reset") || present("confirm") {
+			if !present("reset")
+				|| mode.is_some()
+				|| ["apply", "node", "baseline", "register", "if-current"]
+					.iter()
+					.any(|key| present(key))
+			{
+				return Err(Failure::invalid(
+					"use --reset alone to preview or --reset --confirm DIGEST to replace the deployment",
+				));
+			}
+			let maintenance = maintenance
+				.map(std::path::absolute)
+				.transpose()
+				.map_err(|_| Failure::invalid("invalid maintenance path"))?;
+			return Ok(CommandLine::Host {
+				json,
+				request: HostRequest::Reset {
+					maintenance,
+					confirm: self.get("confirm").map(str::to_owned),
+				},
+			});
+		}
 		let plan_flags = ["node", "apply", "baseline"].iter().any(|key| present(key));
 		if modes.next().is_some() || mode.is_some() && (plan_flags || present("register") || present("if-current")) {
 			return Err(Failure::invalid(

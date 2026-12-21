@@ -73,10 +73,10 @@ mod tests {
 		submission.target.owner = "lee".into();
 		assert!(submission.commit(&root).is_err());
 		submission.expected = first["generation"].as_str().unwrap().into();
-		submission.target.retire.push("lee".into());
+		submission.target.bots.insert("lee".into(), intent::Member::Stopped {});
 		assert!(submission.commit(&root).is_err());
 		assert_eq!(intent::load(&root)?.owner, "pat");
-		submission.target.retire.clear();
+		submission.target.bots.clear();
 		assert_ne!(submission.commit(&root)?, first);
 		assert_eq!(intent::load(&root)?.owner, "lee");
 		std::fs::remove_dir_all(&root)?;

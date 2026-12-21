@@ -2,7 +2,7 @@
 //! member CLI owns project initialization, issuance, startup and shutdown.
 use super::*;
 use rooms_platform::storage;
-use std::{fs, path::Path};
+use std::path::Path;
 
 async fn idle(id: &str) -> Result<()> {
 	let status: Value = serde_json::from_str(
@@ -34,17 +34,21 @@ fn check_directory(path: &Path) -> Result<()> {
 	Ok(())
 }
 pub(super) struct Session {
-	old: Option<(String, PathBuf)>,
+	old: Option<String>,
 	updates: Vec<(&'static str, Vec<u8>)>,
 	checkout: Option<profile::Checkout>,
 	pub running: Option<String>,
+	pub client: Option<Space>,
 	pub agent: Option<String>,
 }
 impl Session {
+	pub fn restart(&self) -> bool {
+		self.checkout.is_some() || !self.updates.is_empty() || self.running.is_none()
+	}
 	pub fn change(&self) -> Option<Change> {
 		(self.old.is_some() || self.checkout.is_some() || !self.updates.is_empty() || self.running.is_none()).then(
 			|| Change::Prepare {
-				previous: self.old.as_ref().map(|(name, _)| name.clone()),
+				previous: self.old.clone(),
 				files: self.updates.iter().map(|(file, _)| *file).collect(),
 				project: self.checkout.as_ref().map(|c| c.project.clone()),
 				session: self.running.clone(),
@@ -68,24 +72,14 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Re
 	check_directory(&path)?;
 
 	let mut updates = Vec::new();
-	let mut old = None;
-	if let Some(rename) = cfg.rename.iter().find(|r| r.to == name) {
-		let previous = bots.join(&rename.from);
-		check_directory(&previous)?;
-		if previous.exists() {
-			if path.exists() {
-				return Err(format!("both {} and {name} exist", rename.from).into());
-			}
-			if previous.join("admin-delete").exists() || previous.join("managed-id").exists() {
-				return Err("cannot rename a deletion-authorized member".into());
-			}
-			old = Some((rename.from.clone(), previous));
-		}
-	}
-	let current = old.as_ref().map_or(&path, |(_, p)| p);
+	let current = &path;
 	check_directory(&current.join("instructions"))?;
-	let spec = &cfg.bots[name];
+	let spec = cfg.bots[name].running().ok_or("inactive member")?;
+	let nickname = spec.nickname(name);
 	let mut files = spec.files();
+	if nickname != name || path.join("session-nick").try_exists()? {
+		files.push(("session-nick", nickname.as_bytes().to_vec()));
+	}
 	files.extend(inputs.files(source, name)?);
 	for (file, bytes) in files {
 		let dest = current.join(file);
@@ -106,12 +100,29 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Re
 	let new_workspace = checkout.is_some();
 	let agent = find(current, "bot").await?;
 	let running = find(current, "member-session").await?;
+	let (old, client) = if let Some(id) = &running {
+		let w = bounded(attach(deployment_state.rt, id)).await?;
+		let snap = bounded(async { Ok(w.snapshot().await?) }).await?;
+		if snap.intent.directories.is_empty() {
+			return Err("session has no home directory".into());
+		}
+		let nick = home(&snap.intent)?
+			.nick
+			.text()
+			.as_str()
+			.ok_or("missing nickname")?
+			.to_owned();
+		((nick != nickname).then_some(nick), Some(w))
+	} else {
+		(None, None)
+	};
 	if (!updates.is_empty() || old.is_some() || new_workspace)
 		&& let Some(id) = &agent
 	{
 		idle(id).await?
 	}
 	Ok(Session {
+		client,
 		old,
 		updates,
 		checkout,
@@ -119,71 +130,41 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Re
 		agent,
 	})
 }
-pub(super) async fn prepare(root: &Path, name: &str, observed: Session) -> Result<()> {
+pub(super) async fn prepare(d: &Deployment<'_>, name: &str, observed: Session) -> Result<()> {
+	let root = d.root;
 	let Session {
+		client,
 		old,
 		updates,
 		checkout,
-		running,
+		running: _,
 		agent,
 	} = observed;
 	let path = root.join("bots").join(name);
 	let new_workspace = checkout.is_some();
-	let renaming = old.is_some();
-	if let Some((from, prior)) = old {
-		let from = &from;
-		if running.is_none() && prior.join("project-origin").exists() {
-			fs::rename(&prior, &path)?;
-		} else {
-			let id = running
-				.as_ref()
-				.ok_or("start the original member session before renaming")?;
-			let status: Value = serde_json::from_str(
-				&docker(&[
-					"exec",
-					id,
-					"/runtime/bin/glowcap",
-					"apps",
-					"rooms",
-					"session",
-					"status",
-					"--dir=/session-state",
-				])
-				.await?,
-			)?;
-			let home = status["workspace"]["directories"]
-				.as_array()
-				.and_then(|rows| rows.iter().find(|row| row["home"] == true))
-				.ok_or("missing home")?;
-			if home["nick"] == *from {
-				let dir = home["id"].as_str().ok_or("no home directory")?;
-				docker(&[
-					"exec",
-					id,
-					"/runtime/bin/glowcap",
-					"apps",
-					"rooms",
-					"session",
-					"command",
-					"--dir=/session-state",
-					"--",
-					"chooseDirectoryNickname",
-					dir,
-					name,
-					"exact",
-				])
-				.await?;
-			} else if home["nick"] != *name {
-				return Err("unexpected nickname during rename".into());
-			}
-			if !prior.join("project-origin").exists() {
-				host::write(&prior.join("project-origin"), from.as_bytes())?
-			}
-			host::bots(root, "down", &[from]).await?;
-			fs::rename(&prior, &path)?;
+	if let Some(old) = old {
+		let w = client.ok_or("session disappeared")?;
+		let snap = w.snapshot().await?;
+		let current = home(&snap.intent)?;
+		if current.nick.text().as_str() != Some(&old) {
+			return Err("session nickname changed".into());
 		}
+		let nickname = d.cfg.bots[name].running().ok_or("inactive member")?.nickname(name);
+		rooms::send(
+			&w,
+			snap.revision,
+			"chooseDirectoryNickname",
+			&[
+				current.id.text().as_str().ok_or("missing directory")?.into(),
+				nickname.into(),
+				"exact".into(),
+			],
+		)
+		.await?
+		.release()
+		.await?;
 	}
-	if agent.is_some() && (!updates.is_empty() || new_workspace) && !renaming {
+	if agent.is_some() && (!updates.is_empty() || new_workspace) {
 		host::bots(root, "down", &[name]).await?;
 	}
 	if !path.join("project-id").exists() {
