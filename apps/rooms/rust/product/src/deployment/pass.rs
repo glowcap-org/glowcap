@@ -196,7 +196,7 @@ impl Deployment<'_> {
 						outputs.push((&entry.resource, output))
 					}
 					Err(e) => {
-						report.fail(false, &entry.key, e.as_ref(), entry.resource.remedy());
+						report.fail(false, &entry.key, &e, entry.resource.remedy());
 						unavailable.insert(entry.key.clone());
 					}
 				}
@@ -235,7 +235,7 @@ impl Deployment<'_> {
 			let (obs, output) = match resource.observe(self, &live, admission).await {
 				Ok(pair) => pair,
 				Err(e) => {
-					report.fail(false, key, e.as_ref(), resource.remedy());
+					report.fail(false, key, &e, resource.remedy());
 					return;
 				}
 			};
@@ -250,11 +250,11 @@ impl Deployment<'_> {
 				continue;
 			}
 			if let Err(e) = report.before(key) {
-				report.block(key, e.to_string());
+				report.fail(false, key, &e, "Review the latest plan.");
 				return;
 			}
 			if let Err(e) = resource.perform(self, &live, &obs, output).await {
-				report.fail(true, key, e.as_ref(), resource.remedy());
+				report.fail(true, key, &e, resource.remedy());
 				return;
 			}
 			match resource.observe(self, &live, admission).await {
@@ -270,7 +270,7 @@ impl Deployment<'_> {
 					return;
 				}
 				Err(e) => {
-					report.fail(true, key, e.as_ref(), resource.remedy());
+					report.fail(true, key, &e, resource.remedy());
 					return;
 				}
 			}

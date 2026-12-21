@@ -93,6 +93,7 @@ pub(super) async fn cli(root: &Path, command: &[&str], args: &[&str]) -> Result<
 pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 	let parent = path.parent().ok_or("no parent")?;
 	let name = path.file_name().and_then(|s| s.to_str()).ok_or("invalid name")?;
-	rooms_platform::storage::atomic::replace_at(parent, name, [bytes]).map_err(|e| format!("writing {name}: {e:?}"))?;
+	rooms_platform::storage::atomic::replace_at(parent, name, [bytes])
+		.map_err(|e| Fault::Foreign(format!("writing {name}: {e:?}").into()))?;
 	Ok(())
 }

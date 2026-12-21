@@ -3,6 +3,8 @@
 use super::*;
 use controller::{Caller, Controller, Offer};
 use std::collections::BTreeMap;
+/// The longest cause a condition shows.
+const MAX_SHOWN: usize = 320;
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 enum State {
@@ -84,18 +86,15 @@ impl<'a> Run<'a> {
 			},
 		);
 	}
-	pub fn fail(&mut self, uncertain: bool, key: &str, error: &dyn std::error::Error, action: &str) {
+	/// Record why `key` stopped. The page shows a sentence this module wrote.
+	/// Any other cause goes to the controller's output, which the page names.
+	pub fn fail(&mut self, uncertain: bool, key: &str, error: &Fault, action: &str) {
 		self.failed = true;
-		let detail = error.to_string();
-		let safe = if detail.contains("ocapn:")
-			|| detail.contains('~')
-			|| detail.len() > 320
-			|| detail.chars().any(char::is_control)
-		{
-			"Request refused. Inspect private service diagnostics."
-		} else {
-			&detail
-		};
+		let fits = |sentence: &&str| sentence.len() <= MAX_SHOWN && !sentence.chars().any(char::is_control);
+		let safe = error.shown().filter(fits).unwrap_or_else(|| {
+			eprintln!("{key}: {error}");
+			"Request refused. The deployment controller's output has the cause"
+		});
 		self.conditions.insert(
 			key.into(),
 			Condition {

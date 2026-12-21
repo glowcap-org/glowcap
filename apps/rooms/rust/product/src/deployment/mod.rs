@@ -5,6 +5,7 @@ mod admission;
 mod capabilities;
 mod controller;
 mod creation;
+mod fault;
 mod host;
 mod inputs;
 mod intent;
@@ -39,7 +40,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use fault::Fault;
+type Result<T> = std::result::Result<T, Fault>;
 type Space = Workspace<HostPlatform>;
 
 fn operation() -> Result<String> {
@@ -289,7 +291,7 @@ async fn once(
 		report.fail(
 			false,
 			"deployment",
-			e.as_ref(),
+			&e,
 			"Check the configuration and deployment directory.",
 		);
 	}

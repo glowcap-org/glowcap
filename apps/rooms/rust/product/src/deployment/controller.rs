@@ -281,12 +281,20 @@ mod tests {
 		admission.fail(
 			true,
 			"seat/desk/work",
-			&std::io::Error::other("ocapn://secret"),
+			&Fault::from(std::io::Error::other("/host/path refused")),
 			"Check the seat.",
+		);
+		admission.fail(
+			false,
+			"room/work",
+			&Fault::from("no confirmed seat in work"),
+			"Check the room.",
 		);
 		let (failed, _) = admission.finish(&root)?;
 		assert_eq!(failed["conditions"]["seat/desk/work"]["status"], "unknown");
-		assert!(!failed.to_string().contains("secret"));
+		// Only a sentence this module wrote reaches the page, whatever the other error says.
+		assert!(!failed.to_string().contains("/host/path"));
+		assert!(failed.to_string().contains("no confirmed seat in work"));
 		let mut next = Run::new(&controller, Caller::Observe)?;
 		next.target(&root, &cfg, &cfg.register(None)?)?;
 		next.observe(
