@@ -1,0 +1,139 @@
+use super::*;
+use crate::bot::adapter::plug::System;
+use crate::bot::adapter::plug::SystemMode;
+
+fn full() -> Options {
+	Options {
+		permission: Permission::Full,
+		sessions: Some("/w/bot/harness/external/c1".into()),
+		..Options::default()
+	}
+}
+
+fn open(resume: Option<&str>) -> Open {
+	Open {
+		cwd: "/w/bot/work".into(),
+		system: Some(System {
+			text: "be brief".into(),
+			mode: SystemMode::Append,
+		}),
+		resume: resume.map(str::to_owned),
+		servers: json!([]),
+		client: json!({}),
+	}
+}
+
+/// A plug whose relay connected under the key `k`.
+fn connected() -> External {
+	let mut plug = External::new(full());
+	plug.start(&open(None)).unwrap();
+	plug.read(r#"{"connected":"k"}"#);
+	plug
+}
+
+fn shown(out: &Out) -> Value {
+	let line: Value = serde_json::from_str(&out.lines[0]).unwrap();
+	line["show"].clone()
+}
+
+fn result(out: &Out) -> Value {
+	let line: Value = serde_json::from_str(out.lines.last().unwrap()).unwrap();
+	line["result"].clone()
+}
+
+#[test]
+fn the_relay_is_started_at_the_socket_beside_the_sessions() {
+	let start = External::new(full()).start(&open(None)).unwrap();
+	assert_eq!(start.args, ["external", "/w/bot/harness/external/agent.sock"]);
+	assert_eq!(
+		socket_of(Path::new("/w/bot")),
+		Path::new("/w/bot/harness/external/agent.sock")
+	);
+}
+
+#[test]
+fn a_safe_run_and_a_check_in_are_refused_before_anything_starts() {
+	let safe = Options {
+		permission: Permission::Safe,
+		..full()
+	};
+	assert_eq!(External::new(safe).start(&open(None)).unwrap_err().message, UNCONFINED);
+	let check_in = Options {
+		check_in: true,
+		..full()
+	};
+	assert_eq!(
+		External::new(check_in).start(&open(None)).unwrap_err().message,
+		NO_CHECK_IN
+	);
+}
+
+#[test]
+fn the_session_opens_when_the_relay_connects_and_keeps_the_session_asked_for() {
+	let mut new = External::new(full());
+	new.start(&open(None)).unwrap();
+	let opened = |session: &str| {
+		vec![Event::Opened {
+			session: session.into(),
+			options: json!([]),
+			commands: None,
+		}]
+	};
+	assert_eq!(new.read(r#"{"connected":"k"}"#).events, opened("k"));
+	let mut resumed = External::new(full());
+	resumed.start(&open(Some("earlier"))).unwrap();
+	assert_eq!(resumed.read(r#"{"connected":"k2"}"#).events, opened("earlier"));
+}
+
+#[test]
+fn a_prompt_starts_a_turn_and_a_second_one_joins_it() {
+	let mut plug = connected();
+	let first = plug.prompt(7, "hello");
+	assert_eq!(first.events, [Event::Taken(7)]);
+	assert_eq!(
+		shown(&first),
+		json!({"kind": "prompt", "turn": "k.1", "text": "hello", "joins": false, "instructions": "be brief"})
+	);
+	let second = plug.prompt(8, "and this");
+	assert_eq!(
+		shown(&second),
+		json!({"kind": "prompt", "turn": "k.1", "text": "and this", "joins": true})
+	);
+}
+
+#[test]
+fn a_step_shows_on_the_turn_and_an_answer_ends_it() {
+	let mut plug = connected();
+	plug.prompt(1, "go");
+	let step = plug.read(r#"{"verb":"step","request":4,"turn":"k.1","title":"read the plan","text":"three parts"}"#);
+	assert_eq!(result(&step), json!({"request": 4, "error": null}));
+	assert_eq!(step.events.len(), 2);
+	let answer = plug.read(r#"{"verb":"answer","request":5,"turn":"k.1","text":"done"}"#);
+	assert_eq!(result(&answer), json!({"request": 5, "error": null}));
+	assert_eq!(answer.events.last(), Some(&Event::Idle(Stop::EndTurn)));
+	assert_eq!(shown(&plug.prompt(2, "again"))["turn"], "k.2");
+}
+
+#[test]
+fn an_answer_for_a_turn_that_is_over_is_refused_with_no_effect() {
+	let mut plug = connected();
+	plug.prompt(1, "go");
+	let stopped = plug.cancel();
+	assert_eq!(stopped.events, [Event::Idle(Stop::Cancelled)]);
+	assert_eq!(shown(&stopped), json!({"kind": "stop", "turn": "k.1"}));
+	let late = plug.read(r#"{"verb":"answer","request":9,"turn":"k.1","text":"late"}"#);
+	assert!(late.events.is_empty());
+	assert_eq!(result(&late), json!({"request": 9, "error": TURN_OVER}));
+	plug.prompt(2, "next");
+	let stale = plug.read(r#"{"verb":"answer","request":10,"turn":"k.1","text":"late"}"#);
+	assert!(stale.events.is_empty());
+	assert!(plug.cancel().events == [Event::Idle(Stop::Cancelled)]);
+	assert!(plug.close().events.is_empty());
+}
+
+#[test]
+fn the_relays_last_words_are_why_the_session_ended() {
+	let mut plug = connected();
+	let ended = plug.exited(Some(1), "rooms bot: the agent stopped attending this bot\n");
+	assert_eq!(ended.message, "the agent stopped attending this bot");
+}

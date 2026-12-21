@@ -258,13 +258,17 @@ test "Rooms bot and access commands refuse what they do not take before handoff"
 
 test "Rooms bot rows offer exactly the flags rooms-bot reads" {
     // The Rust side reads these per verb: `config::FLAGS` plus the link flags
-    // for serve, and `act::flags` for the harness verbs. Change both together.
+    // for serve, `adapter::external::attend` for an attending agent's verbs,
+    // and `act::flags` for the harness verbs. Change both together.
     const expected = [_]struct { verb: []const u8, flags: []const []const u8, positionals: usize }{
         .{ .verb = "serve", .flags = &.{ "dir", "link", "replace-link", "harness", "model", "permission", "extensions", "watch-detail", "deadline", "glowcap", "workdir", "session-scope", "conversation-limit", "instructions", "login-service", "no-instructions", "no-workdir" }, .positionals = 0 },
         .{ .verb = "status", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "ready", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "install", .flags = &.{ "dir", "path" }, .positionals = 0 },
         .{ .verb = "uninstall", .flags = &.{"dir"}, .positionals = 0 },
+        .{ .verb = "attend", .flags = &.{"dir"}, .positionals = 0 },
+        .{ .verb = "step", .flags = &.{ "dir", "turn", "title", "text", "failed" }, .positionals = 0 },
+        .{ .verb = "answer", .flags = &.{ "dir", "turn", "text" }, .positionals = 0 },
         .{ .verb = "mcp", .flags = &.{}, .positionals = 0 },
         .{ .verb = "say", .flags = &.{ "turn", "text", "conversation", "dm", "operation", "base" }, .positionals = 0 },
         .{ .verb = "send", .flags = &.{ "turn", "text", "file", "conversation", "dm", "operation", "base" }, .positionals = 0 },

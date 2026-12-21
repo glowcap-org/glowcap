@@ -1,0 +1,282 @@
+//! The external plug: an agent the bot does not start. A coding agent that
+//! is already running attends the bot with `bot attend`, and each turn's
+//! prompt goes to it there. It reports its steps with `bot step` and ends
+//! the turn with `bot answer`.
+//!
+//! The plug starts `rooms-bot external <socket>`, the relay to the
+//! attending agent that [`attend`] holds, as another plug starts its
+//! harness. The relay writes `connected` once it reaches the agent, and the
+//! session opens then. The
+//! bot neither confines this agent nor chooses what it loads, so a safe run
+//! is refused, and so is a scheduled check-in, which needs a fresh session
+//! with no tools.
+//!
+//! The plug owns the turn. A prompt taken while the agent is idle starts
+//! the next turn, and one taken while it works joins that turn. Each line
+//! the plug shows the agent names its turn by a handle, and a step or an
+//! answer that names another turn is refused with no effect, so a late
+//! answer never lands in the next turn.
+
+pub mod attend;
+
+use super::{
+	Options,
+	plug::{Event, Open, Out, Plug, Start, Stop},
+};
+use crate::bot::ERROR_LINE_PREFIX;
+use crate::bot::harness::{
+	Permission, Skipped,
+	acp::rpc::{self, Refusal},
+	lines::{self, str_at},
+};
+use serde_json::{Value, json};
+use std::{
+	ffi::OsString,
+	path::{Path, PathBuf},
+};
+
+/// Why the plug cannot hold a safe run.
+pub const UNCONFINED: &str =
+	"the bot does not start an external agent, so it cannot keep it to a working directory. Use --permission full";
+/// Why the plug opens no scheduled check-in.
+pub const NO_CHECK_IN: &str =
+	"An external agent runs no scheduled check-in, because the bot cannot open a fresh session with no tools in it";
+/// Why a step or an answer that names a turn no longer under way is refused.
+pub const TURN_OVER: &str = "that turn is over, so nothing was sent";
+/// The most bytes of text one step or answer carries.
+pub const MAX_TEXT_BYTES: usize = 256 * 1024;
+
+/// The name `--harness` takes.
+pub const NAME: &str = "external";
+/// The socket an agent attends the bot at, in the directory that holds the
+/// plug's sessions.
+pub const SOCKET: &str = "agent.sock";
+
+/// The program the plug starts: this executable, as the relay.
+pub fn program() -> OsString {
+	std::env::current_exe().map_or_else(|_| "rooms-bot".into(), OsString::from)
+}
+
+/// Whether an external agent can run with `permission`.
+pub fn supports(permission: Permission) -> Result<(), &'static str> {
+	match permission {
+		Permission::Full => Ok(()),
+		Permission::Safe => Err(UNCONFINED),
+	}
+}
+
+pub struct External {
+	options: Options,
+	/// The session the client asked to continue, which names no state of
+	/// the agent's: the agent keeps its own memory.
+	resume: Option<String>,
+	/// The session's instructions, shown with the first prompt.
+	system: Option<String>,
+	/// The relay's key, which starts every handle of this run's turns.
+	key: Option<String>,
+	/// How many turns the run has started.
+	turns: u64,
+	working: bool,
+	/// How many steps the plug has named.
+	steps: u64,
+}
+
+impl External {
+	pub fn new(options: Options) -> Self {
+		Self {
+			options,
+			resume: None,
+			system: None,
+			key: None,
+			turns: 0,
+			working: false,
+			steps: 0,
+		}
+	}
+
+	/// The handle of the turn under way.
+	fn handle(&self) -> String {
+		format!("{}.{}", self.key.as_deref().unwrap_or_default(), self.turns)
+	}
+
+	/// A line the attending agent reads.
+	fn show(&self, kind: &str, mut shown: Value) -> String {
+		shown["kind"] = json!(kind);
+		shown["turn"] = json!(self.handle());
+		lines::line(&json!({"show": shown}))
+	}
+
+	/// What a step or an answer did, for the command that sent it.
+	fn result(request: &Value, refused: Option<&str>) -> String {
+		lines::line(&json!({"result": {"request": request["request"], "error": refused}}))
+	}
+
+	/// The agent's step or answer, when it names the turn under way.
+	fn verb(&mut self, request: &Value) -> Out {
+		if !self.working || str_at(request, "/turn") != Some(self.handle().as_str()) {
+			return Out::lines([Self::result(request, Some(TURN_OVER))]);
+		}
+		let text = str_at(request, "/text").unwrap_or_default();
+		let events = match str_at(request, "/verb") {
+			Some("step") => {
+				let Some(title) = str_at(request, "/title").filter(|title| !title.is_empty()) else {
+					return Out::lines([Self::result(request, Some("a step needs a title"))]);
+				};
+				self.steps += 1;
+				let id = format!("s{}", self.steps);
+				let status = if request["failed"] == json!(true) {
+					"failed"
+				} else {
+					"completed"
+				};
+				vec![
+					Event::Update(
+						json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "title": title,
+						"status": "in_progress"}),
+					),
+					Event::Update(
+						json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": status,
+						"content": [{"type": "content", "content": {"type": "text", "text": text}}]}),
+					),
+				]
+			}
+			Some("answer") => {
+				self.working = false;
+				vec![
+					Event::Update(json!({"sessionUpdate": "agent_message_chunk",
+						"messageId": format!("a{}", self.turns), "content": {"type": "text", "text": text}})),
+					Event::Idle(Stop::EndTurn),
+				]
+			}
+			_ => return Out::lines([Self::result(request, Some("the bot takes a step or an answer"))]),
+		};
+		Out {
+			events,
+			lines: vec![Self::result(request, None)],
+		}
+	}
+
+	/// End the turn under way as cancelled, and tell the agent to stop.
+	fn stop(&mut self) -> Out {
+		if !std::mem::take(&mut self.working) {
+			return Out::default();
+		}
+		Out {
+			events: vec![Event::Idle(Stop::Cancelled)],
+			lines: vec![self.show("stop", json!({}))],
+		}
+	}
+}
+
+impl Plug for External {
+	fn start(&mut self, open: &Open) -> Result<Start, Refusal> {
+		let invalid = |detail: &str| Refusal::new(rpc::INVALID_PARAMS, detail);
+		supports(self.options.permission).map_err(invalid)?;
+		if self.options.check_in {
+			return Err(invalid(NO_CHECK_IN));
+		}
+		let sessions = self
+			.options
+			.sessions
+			.as_ref()
+			.ok_or_else(|| invalid("an external agent is found from --sessions"))?;
+		let socket = socket(sessions).ok_or_else(|| invalid("--sessions names no directory beside its own"))?;
+		self.resume.clone_from(&open.resume);
+		self.system = open.system.as_ref().map(|system| system.text.clone());
+		Ok(Start {
+			program: program(),
+			args: vec!["external".into(), socket.into()],
+			cwd: open.cwd.clone(),
+			env: Vec::new(),
+			prepare: Vec::new(),
+			lines: Vec::new(),
+		})
+	}
+
+	fn read(&mut self, line: &str) -> Out {
+		let Ok(line) = serde_json::from_str::<Value>(line) else {
+			return Out::default();
+		};
+		if let Some(key) = str_at(&line, "/connected") {
+			if self.key.is_some() {
+				return Out::default();
+			}
+			self.key = Some(key.to_owned());
+			let session = self.resume.clone().unwrap_or_else(|| key.to_owned());
+			return Out::events([Event::Opened {
+				session,
+				options: json!([]),
+				commands: None,
+			}]);
+		}
+		if line.get("verb").is_some() {
+			return self.verb(&line);
+		}
+		Out::default()
+	}
+
+	/// A step or an answer is bounded by [`MAX_TEXT_BYTES`] where the agent
+	/// sends it, far under the longest line the adapter reads, so the relay
+	/// writes no line this long.
+	fn skipped(&mut self, _: &Skipped) -> Option<Out> {
+		None
+	}
+
+	fn prompt(&mut self, token: u64, text: &str) -> Out {
+		let joins = self.working;
+		if !joins {
+			self.turns += 1;
+			self.working = true;
+		}
+		let mut shown = json!({"text": text, "joins": joins});
+		if let Some(system) = self.system.take() {
+			shown["instructions"] = json!(system);
+		}
+		Out {
+			events: vec![Event::Taken(token)],
+			lines: vec![self.show("prompt", shown)],
+		}
+	}
+
+	fn cancel(&mut self) -> Out {
+		self.stop()
+	}
+
+	fn close(&mut self) -> Out {
+		self.stop()
+	}
+
+	fn set(&mut self, _: u64, config: &str, _: &Value) -> Result<Out, Refusal> {
+		let detail = format!("an external agent offers no setting {config}");
+		Err(Refusal::new(rpc::INVALID_PARAMS, detail))
+	}
+
+	fn answer(&mut self, _: &str, _: Option<&Value>) -> Out {
+		Out::default()
+	}
+
+	/// The relay exits when the agent stops attending, and says so in its
+	/// last line.
+	fn exited(&mut self, code: Option<i32>, stderr: &str) -> Refusal {
+		let said = stderr.lines().map(str::trim).rfind(|line| !line.is_empty());
+		let said = said.map(|line| line.strip_prefix(ERROR_LINE_PREFIX).unwrap_or(line));
+		let detail = said.map_or_else(|| lines::exit_detail(code, stderr), str::to_owned);
+		Refusal::new(rpc::INTERNAL_ERROR, detail)
+	}
+}
+
+/// The socket of the bot whose plug keeps a conversation's sessions in
+/// `sessions`.
+pub fn socket(sessions: &Path) -> Option<PathBuf> {
+	Some(sessions.parent()?.join(SOCKET))
+}
+
+/// The socket of the bot whose directory is `root`, where
+/// [`Store::harness_state`](crate::bot::store::Store::harness_state) puts
+/// the plug's sessions.
+pub fn socket_of(root: &Path) -> PathBuf {
+	root.join("harness").join(NAME).join(SOCKET)
+}
+
+#[cfg(test)]
+mod tests;
