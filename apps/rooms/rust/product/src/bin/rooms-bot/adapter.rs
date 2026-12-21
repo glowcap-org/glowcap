@@ -77,15 +77,15 @@ impl PlugName {
 
 	/// The program the plug starts: a name found on `PATH`, or the scripted
 	/// agent's path beside this executable.
-	pub fn program(self) -> OsString {
-		match self {
+	pub fn program(self) -> Option<OsString> {
+		Some(match self {
 			PlugName::Claude => claude::PROGRAM.into(),
 			PlugName::Codex => codex::PROGRAM.into(),
 			PlugName::Pi => pi::PROGRAM.into(),
-			PlugName::External => external::program(),
+			PlugName::External => return None,
 			#[cfg(any(test, feature = "test-support"))]
 			PlugName::Scripted => scripted::program(),
-		}
+		})
 	}
 
 	/// Why the plug cannot hold a run with `permission` and `extensions`, for

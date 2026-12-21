@@ -478,6 +478,7 @@ impl Published {
 }
 
 impl Plug for Published {
+	type Launch = Start;
 	fn start(&mut self, open: &Open) -> Result<Start, Refusal> {
 		let refused = |detail: String| Refusal::new(rpc::INVALID_PARAMS, detail);
 		let launch = self.launch.as_ref().map_err(|reason| refused(reason.clone()))?;

@@ -23,7 +23,7 @@ fn open(resume: Option<&str>) -> Open {
 	}
 }
 
-/// A plug whose relay connected under the key `k`.
+/// A plug whose session connected under the key `k`.
 fn connected() -> External {
 	let mut plug = External::new(full());
 	plug.start(&open(None)).unwrap();
@@ -42,9 +42,12 @@ fn result(out: &Out) -> Value {
 }
 
 #[test]
-fn the_relay_is_started_at_the_socket_beside_the_sessions() {
+fn the_socket_is_beside_the_sessions() {
 	let start = External::new(full()).start(&open(None)).unwrap();
-	assert_eq!(start.args, ["external", "/w/bot/harness/external/agent.sock"]);
+	let Endpoint::Socket { path, .. } = start else {
+		panic!("expected a socket")
+	};
+	assert_eq!(path, Path::new("/w/bot/harness/external/agent.sock"));
 	assert_eq!(
 		socket_of(Path::new("/w/bot")),
 		Path::new("/w/bot/harness/external/agent.sock")
@@ -69,7 +72,7 @@ fn a_safe_run_and_a_check_in_are_refused_before_anything_starts() {
 }
 
 #[test]
-fn the_session_opens_when_the_relay_connects_and_keeps_the_session_asked_for() {
+fn opening_waits_for_a_key_and_preserves_a_resumed_session_id() {
 	let mut new = External::new(full());
 	new.start(&open(None)).unwrap();
 	let opened = |session: &str| {
@@ -132,9 +135,9 @@ fn an_answer_for_a_turn_that_is_over_is_refused_with_no_effect() {
 }
 
 #[test]
-fn the_relays_last_words_are_why_the_session_ended() {
+fn disconnect_reports_that_the_agent_stopped_attending() {
 	let mut plug = connected();
-	let ended = plug.exited(Some(1), "rooms bot: the agent stopped attending this bot\n");
+	let ended = plug.exited(None, "");
 	assert_eq!(ended.message, "the agent stopped attending this bot");
 }
 

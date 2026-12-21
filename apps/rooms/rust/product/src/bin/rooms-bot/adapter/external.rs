@@ -3,13 +3,10 @@
 //! prompt goes to it there. It reports its steps with `bot step` and ends
 //! the turn with `bot answer`.
 //!
-//! The plug starts `rooms-bot external <socket>`, the relay to the
-//! attending agent that [`attend`] holds, as another plug starts its
-//! harness. The relay writes `connected` once it reaches the agent, and the
-//! session opens then. The
-//! bot neither confines this agent nor chooses what it loads, so a safe run
-//! is refused, and so is a scheduled check-in, which needs a fresh session
-//! with no tools.
+//! The adapter connects to the attending agent over a Unix socket. The
+//! session opens when the agent assigns it a key. The bot cannot confine
+//! this agent or choose what it loads. Safe runs and scheduled check-ins
+//! require controls the bot lacks here.
 //!
 //! The plug owns the turn. A prompt taken while the agent is idle starts
 //! the next turn, and one taken while it works joins that turn. Each line
@@ -22,19 +19,15 @@ pub mod attend;
 
 use super::{
 	Options,
-	plug::{Event, Open, Out, Plug, Start, Stop},
+	plug::{Endpoint, Event, Open, Out, Plug, Stop},
 };
 use crate::bot::harness::{
 	Permission, Skipped,
 	acp::rpc::{self, Refusal},
-	adapter_reason,
 	lines::{self, str_at},
 };
 use serde_json::{Value, json};
-use std::{
-	ffi::OsString,
-	path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 /// Why the plug cannot hold a safe run.
 pub const UNCONFINED: &str =
@@ -63,11 +56,6 @@ pub const NAME: &str = "external";
 /// plug's sessions.
 pub const SOCKET: &str = "agent.sock";
 
-/// The program the plug starts: this executable, as the relay.
-pub fn program() -> OsString {
-	std::env::current_exe().map_or_else(|_| "rooms-bot".into(), OsString::from)
-}
-
 /// Whether an external agent can run with `permission`.
 pub fn supports(permission: Permission) -> Result<(), &'static str> {
 	match permission {
@@ -83,7 +71,7 @@ pub struct External {
 	resume: Option<String>,
 	/// The session's instructions, shown with the first prompt.
 	system: Option<String>,
-	/// The relay's key, which starts the id of each of this run's turns.
+	/// The session key, which starts the id of each of this run's turns.
 	key: Option<String>,
 	/// How many turns the run has started.
 	turns: u64,
@@ -114,7 +102,9 @@ impl External {
 	fn show(&self, kind: &str, mut shown: Value) -> String {
 		shown["kind"] = json!(kind);
 		shown["id"] = json!(self.id());
-		lines::line(&json!({"show": shown}))
+		let mut message = json!({});
+		message["show"] = shown;
+		lines::line(&message)
 	}
 
 	/// What the plug did with a step or an answer, for the command that
@@ -184,7 +174,8 @@ impl External {
 }
 
 impl Plug for External {
-	fn start(&mut self, open: &Open) -> Result<Start, Refusal> {
+	type Launch = Endpoint;
+	fn start(&mut self, open: &Open) -> Result<Endpoint, Refusal> {
 		let invalid = |detail: &str| Refusal::new(rpc::INVALID_PARAMS, detail);
 		supports(self.options.permission).map_err(invalid)?;
 		if self.options.check_in {
@@ -198,13 +189,10 @@ impl Plug for External {
 		let socket = socket(sessions).ok_or_else(|| invalid("--sessions names no directory beside its own"))?;
 		self.resume.clone_from(&open.resume);
 		self.system = open.system.as_ref().map(|system| system.text.clone());
-		Ok(Start {
-			program: program(),
-			args: vec!["external".into(), socket.into()],
-			cwd: open.cwd.clone(),
-			env: Vec::new(),
-			prepare: Vec::new(),
-			lines: Vec::new(),
+		Ok(Endpoint::Socket {
+			path: socket,
+			hello: attend::hello(),
+			unavailable: attend::NOBODY_ATTENDS,
 		})
 	}
 
@@ -229,7 +217,7 @@ impl Plug for External {
 	}
 
 	/// [`attend`] reads no request longer than a full step or answer encodes
-	/// to, which is under the longest line the adapter reads, so the relay
+	/// to, which is under the longest line the adapter reads, so the listener
 	/// writes no line this long.
 	fn skipped(&mut self, _: &Skipped) -> Option<Out> {
 		None
@@ -243,7 +231,7 @@ impl Plug for External {
 		}
 		let mut shown = json!({"text": text, "joins": joins});
 		if let Some(system) = self.system.take() {
-			shown["instructions"] = json!(system);
+			shown["instructions"] = Value::String(system);
 		}
 		Out {
 			events: vec![Event::Taken(token)],
@@ -268,11 +256,8 @@ impl Plug for External {
 		Out::default()
 	}
 
-	/// The relay exits when the agent stops attending, and says so in its
-	/// last line.
-	fn exited(&mut self, code: Option<i32>, stderr: &str) -> Refusal {
-		let detail = adapter_reason(stderr).map_or_else(|| lines::exit_detail(code, stderr), str::to_owned);
-		Refusal::new(rpc::INTERNAL_ERROR, detail)
+	fn exited(&mut self, _: Option<i32>, _: &str) -> Refusal {
+		Refusal::new(rpc::INTERNAL_ERROR, "the agent stopped attending this bot")
 	}
 }
 
