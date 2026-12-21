@@ -145,13 +145,18 @@ export const holdingsOpsTitle = "Operations links";
 export const holdingsBotTitle = "Your bots";
 export const holdingsBotLink = "Operator link";
 export const holdingsBotLinkHint =
-	"Paste the link from operator.link in your bot's directory. This workspace keeps it, and opening the bot shows its open turns, where you answer what its agent asks you. Whoever holds this link acts as you over every turn.";
+	`Paste the contents of operator.link from the bot’s directory. Anyone with this link can read, approve or stop work across all its conversations. To connect to a session, use ${sessionAttachTitle}.`;
+export const holdingsBotStopped = (reason: string) =>
+	reason === "refused" || reason === "gone" || reason === "retired"
+		? "This link didn’t open a bot. Use operator.link from the bot’s directory. For a session link, choose Attach a session."
+		: "Rooms couldn’t reach a live bot at this link. Check that the bot is running and try again.";
 export const holdingsBotAdd = "Add bot";
 export const holdingsBotEmpty = "No bot yet.";
+export const holdingsBotUnavailable = "Rooms couldn’t read the saved operator link.";
 export const holdingsBotForget = "Forget";
 /** Why a saved bot does not open: this page may not read the links it keeps. */
 export const holdingsBotHidden =
-	`This page is not allowed to read the links it keeps, so it cannot open this bot. Open it with the ${managedAccessText.shareCustody} permission.`;
+	`To open a bot, attach to this session with the “${managedAccessText.shareCustody}” permission.`;
 /** The session card's acts, one per line like "Where this browser works":
  * what the line is about, then the act. */
 export const sessionChangesName = "Unfinished changes";

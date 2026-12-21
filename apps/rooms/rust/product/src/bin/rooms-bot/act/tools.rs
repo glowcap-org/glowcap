@@ -71,7 +71,9 @@ impl Verb {
 			}
 			Self::Reminders => "List this conversation’s schedules and outcomes.",
 			Self::CancelReminder => "Cancel a schedule in this conversation by id.",
-			Self::Background => "Start a shell command with a unique id. Its progress is visible in this conversation.",
+			Self::Background => {
+				"Start a long-running command with a visible terminal. It can outlive this turn and has no turn context. Use the foreground shell for turn-specific commands."
+			}
 			Self::Backgrounds => "List this conversation’s background commands or inspect one by id.",
 			Self::StopBackground => "Stop a background command in this conversation by id.",
 		}

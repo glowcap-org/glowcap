@@ -259,6 +259,7 @@ impl Rooms for Attached {
 		} else {
 			None
 		};
+		live.observe_home(snapshot.as_ref());
 		if in_rooms && let Some(snapshot) = &snapshot {
 			self.publications.observe(snapshot);
 		}
@@ -396,6 +397,10 @@ impl Rooms for Attached {
 		let live = self.live().await?;
 		self.answered(&live, Ask::Read, live.view.held().await, |held| held)
 			.await
+	}
+
+	fn operator_nick(&self) -> Option<String> {
+		self.connection.borrow().as_ref()?.nickname.get().cloned()
 	}
 
 	async fn own_nick(&self, conversation: &ConversationId) -> Result<Option<String>, RoomsError> {

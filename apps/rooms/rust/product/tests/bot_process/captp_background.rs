@@ -49,6 +49,11 @@ pub(super) async fn operated(view: &View<HostPlatform>, world: &World) -> (Follo
 		};
 		let Some(copy) = read.copy else { continue };
 		let shown = serde_json::from_slice::<Reference>(&copy.state).unwrap();
+		assert_eq!(
+			shown.name(),
+			super::captp::BOT,
+			"the operator sees the registered nickname"
+		);
 		if let Some(turn) = shown.turns().first() {
 			break (turn.reference, read.children.unwrap());
 		}
@@ -173,6 +178,21 @@ fn a_command_opens_under_its_idle_turns_transcript_where_its_asker_reads_it_and_
 		let link = eventually("the agent line with its link", || transcript_links(&world).pop());
 		let page = host().await;
 		let view = attach(&page, &world.fixture.peers[1].link).await;
+		let operator_link = eventually("the operator link", || {
+			std::fs::read_to_string(world.rig.dir.join("operator.link")).ok()
+		});
+		for (candidate, valid) in [
+			(operator_link.trim(), true),
+			(world.fixture.peers[0].link.as_str(), false),
+		] {
+			let wanted = Wanted::new(reference::KIND, candidate, "brief").unwrap();
+			let hold = view.live_following(&wanted).await.unwrap();
+			assert_eq!(
+				hold.probe().await.unwrap().is_none(),
+				valid,
+				"only the operator link opens a bot"
+			);
+		}
 		let wanted = Wanted::new(transcript::KIND, &link, "whole").unwrap();
 		let hold = view.live_following(&wanted).await.unwrap();
 		let (entry, parent) = loop {

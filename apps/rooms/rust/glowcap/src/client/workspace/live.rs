@@ -4,7 +4,7 @@ use super::*;
 use crate::live::{self, FromProcess, FromView};
 use rooms_application::live::{
 	Held, Live, Share,
-	following::{ChildStamp, ControlStamp, View, Wanted},
+	following::{ChildStamp, ControlStamp, Stopped, View, Wanted},
 	hosted,
 	hosting::{CallId, ObjectId, ShareId},
 };
@@ -222,6 +222,28 @@ impl<D: Deadline> Follow<D> {
 	pub async fn read(&self) -> Result<Option<View>, Error> {
 		let answer = self.ask(&FromView::Read).await?;
 		live::read_view(answer).map_err(|invalid| loam::refusal(invalid.to_string()).into())
+	}
+	/// Check that the link produced a current copy of the requested kind.
+	/// Return the stop reason instead if it ended first, even with a cached
+	/// copy. Always release the hold, including on read failure or timeout.
+	pub async fn probe(self) -> Result<Option<Stopped>, Error> {
+		let read = self
+			.caller
+			.platform()
+			.within(rooms_application::room::authority::REQUEST_TIMEOUT_MS, async {
+				loop {
+					if let Some(view) = self.read().await?
+						&& (view.stopped.is_some() || view.current.is_some())
+					{
+						return Ok::<_, Error>(view.stopped);
+					}
+				}
+			})
+			.await;
+		let released = self.release().await;
+		let stopped = read.ok_or(Error::Timeout("Checking a live link"))??;
+		released?;
+		Ok(stopped)
 	}
 	/// Let the object go now. The session refuses a read in flight and every
 	/// read after, and letting go again changes nothing. A view that only

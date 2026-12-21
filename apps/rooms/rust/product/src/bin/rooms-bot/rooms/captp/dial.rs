@@ -51,6 +51,8 @@ impl fmt::Display for Failure {
 
 /// A dialed session. Closing it releases the Host and every connection.
 pub struct Live {
+	/// The first assigned home nickname observed on this connection.
+	pub(super) nickname: std::cell::OnceCell<String>,
 	pub(super) presence: super::presence::Readers,
 	runtime: Runtime,
 	pub view: View<HostPlatform>,
@@ -65,6 +67,17 @@ pub struct Live {
 }
 
 impl Live {
+	/// Reuse a workspace read for the operator card without exposing a local path.
+	pub(super) fn observe_home(&self, snapshot: Option<&attached::Snapshot>) {
+		if self.nickname.get().is_none()
+			&& let Some(snapshot) = snapshot
+			&& let Some(home) = snapshot.intent.directories.as_slice().iter().find(|row| row.home)
+			&& let Some(nick) = home.assigned_nick.as_ref().and_then(|name| name.text().as_str())
+		{
+			self.nickname.get_or_init(|| nick.to_owned());
+		}
+	}
+
 	/// The hosting of this connection, attached on first use. Each call of a
 	/// control the session sends its inbox joins `calls`, named with this
 	/// connection.
@@ -195,6 +208,7 @@ impl Dial {
 		};
 		match View::attach(&runtime, HostPlatform, self.link.as_str()).await {
 			Ok(view) => Ok(Live {
+				nickname: Default::default(),
 				presence: Default::default(),
 				runtime,
 				view,
