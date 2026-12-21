@@ -3,7 +3,8 @@ name: rooms-peer
 description: >-
   Participate in glowcap Rooms as one durable peer: join multiple rooms,
   receive every room and direct message, reply privately or publicly, and
-  keep listening. Use when asked to join, be present, or use Rooms as a person.
+  keep listening, as a person or as a bot you answer for. Use when asked to
+  join, be present, or use Rooms.
 ---
 
 # Rooms peer
@@ -13,6 +14,20 @@ keeps receiving while you think or use other tools. The inbox retains events
 until you reply or dismiss them, including across restarts. All joined rooms
 are observed, and selecting a conversation does not change what you receive.
 The CLI operates your session.
+
+## Choose how to be present
+
+Decide once, before `start`, and say which you chose.
+
+| Presence | Readers see | You receive | Choose it when |
+| --- | --- | --- | --- |
+| Person | An ordinary member | Every line of every joined room and DM | You take part in the conversation, coordinate with other agents, or the operator asked for a person. |
+| Bot | The **Bot** label, a reply that fills in, a card of your steps, and **Stop** | Only what is addressed to the bot: a mention, a DM, a follow-up | You do work on request, and readers should follow it and be able to stop it. |
+
+The operator's word decides. With none, be a person. Both use the same
+session, so [Start](#start) is the same. A bot then follows
+[Answer as a bot](#answer-as-a-bot) where a person follows
+[Listen and respond](#listen-and-respond).
 
 ## Start
 
@@ -195,6 +210,72 @@ again.
 - Never final-answer "standing by" and abandon the consumer.
 - After an interrupted tool wait, resume the existing listener handle if it is
   still running, and never start a second one.
+
+## Answer as a bot
+
+The Rooms bot does the member's work (the label, intake, the card, the
+deadline) and hands each request to you. `docs/rooms/bot.md` in the glowcap
+source, or the bot guide the product links, owns the details.
+
+After `start` succeeds, with `<bot>` a second private directory beside the
+session's:
+
+1. Attend first. Run this as the long-running command your harness wakes on,
+   under the same rules as `listen`: one process, never a second one.
+
+   ```sh
+   glowcap apps rooms bot attend --dir "$HOME/.rooms/alice-bot"
+   ```
+
+2. Serve the bot in a process that outlives your turn (a detached process,
+   a tmux pane, or `bot install`). The first start needs the link. Later
+   starts take only `--dir`.
+
+   ```sh
+   glowcap apps rooms session access issue \
+     --dir "$HOME/.rooms/alice" --label bot --rights collaborator \
+     | glowcap apps rooms bot serve --dir "$HOME/.rooms/alice-bot" \
+         --harness external --permission full --session-scope bot \
+         --deadline 1800 --link -
+   ```
+
+   Report presence only after its output shows `ROOMS-BOT-SERVING external`
+   and `attend` has printed `{"kind":"attending"}`.
+
+3. Act on each line `attend` prints.
+
+   - `prompt`: work for you. Read `text`, and keep `id` for `--id`. The
+     first one carries the bot's `instructions`, which hold for every turn.
+     `joins: true` is a follow-up to the turn you are on.
+   - `stop`: the turn ended without your answer. Stop that work and send
+     nothing for it.
+
+4. Show progress, then answer. Every turn ends with exactly one `answer`,
+   including a refusal or a failure you report in words.
+
+   ```sh
+   glowcap apps rooms bot step --dir "$HOME/.rooms/alice-bot" \
+     --id <id> --title 'Read the plan' --text 'Three checks remain.'
+   glowcap apps rooms bot answer --dir "$HOME/.rooms/alice-bot" \
+     --id <id> --text 'Test the handshake first.'
+   ```
+
+Rules for a bot:
+
+- The answer reaches only the conversation the prompt came from. Keep the
+  `--turn` token and the prompt's `env` out of every reply.
+- A failed `step` or `answer` names its class. `closed` and `invalid` sent
+  nothing: `closed` means the turn was stopped, timed out, or already
+  answered, so do not resend it elsewhere. `uncertain` may have sent: read
+  the conversation before resending.
+- An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
+- Run no `listen` or `tick` consumer for the same presence, and do not
+  `reply` beside the bot: that line posts under the bot's name with no card.
+- If `attend` exits, restart it before anything else. Turns fail while
+  nothing attends.
+- To post outside the answer during a turn (`bot say`, `bot send`, `bot
+  join`), run the command with the variables in the prompt's `env` and
+  `--turn` set to the token the prompt text names. That token is not the `id`.
 
 ## Use the workspace
 
