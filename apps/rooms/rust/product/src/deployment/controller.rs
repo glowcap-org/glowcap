@@ -10,10 +10,10 @@ use std::{
 
 pub(super) enum Caller<'a> {
 	Reset(Option<&'a str>),
-	Host,
+	Host { apply: bool, node: Option<&'a str> },
 	Observe,
-	Operator(&'a Offer),
-	Admission(&'a admission::Grant),
+	Operator { before: &'a Offer, node: &'a str },
+	Admission { grant: &'a admission::Grant, seat: &'a str },
 }
 #[derive(Default)]
 pub(super) struct Offer {
@@ -77,30 +77,25 @@ impl Controller {
 		Err("operator queue is busy. Review the latest plan".into())
 	}
 	async fn host(&self, root: &Path, maintenance: Option<&Path>, request: HostRequest) -> Result<Value> {
-		match request {
-			HostRequest::Reset {
-				maintenance: requested,
-				confirm,
-			} => {
-				let plan = Plan {
-					maintenance: requested,
-					source: None,
-					node: None,
-					apply: true,
-				};
-				Ok(once(maintenance, root, &plan, self, Caller::Reset(confirm.as_deref()))
-					.await?
-					.0)
-			}
-			HostRequest::Plan(plan) => Ok(once(maintenance, root, &plan, self, Caller::Host).await?.0),
-			HostRequest::Register {
-				registration,
-				maintenance: requested,
-			} => {
-				let result = lock(root, maintenance, requested.as_deref()).and_then(|_locks| registration.commit(root));
-				Ok(result.unwrap_or_else(|error| json!({"ok":false,"summary":error.to_string()})))
-			}
+		let requested = request.maintenance.as_deref();
+		if let (Some(held), Some(path)) = (maintenance, requested)
+			&& held != path
+		{
+			return Ok(json!({"ok":false,"summary":"Maintenance lock differs from the running controller."}));
 		}
+		let maintenance = maintenance.or(requested);
+		let caller = match &request.action {
+			HostAction::Reset { confirm } => Caller::Reset(confirm.as_deref()),
+			HostAction::Plan { apply, node } => Caller::Host {
+				apply: *apply,
+				node: node.as_deref(),
+			},
+			HostAction::Register(registration) => {
+				let result = lock(root, maintenance).and_then(|_locks| registration.commit(root));
+				return Ok(result.unwrap_or_else(|error| json!({"ok":false,"summary":error.to_string()})));
+			}
+		};
+		Ok(once(maintenance, root, self, caller).await?.0)
 	}
 	async fn cycle(
 		&self,
@@ -110,13 +105,7 @@ impl Controller {
 		grants: &mut Vec<admission::Listener>,
 		last: &mut Option<Value>,
 	) -> Result<()> {
-		let plan = Plan {
-			source: None,
-			maintenance: None,
-			apply: false,
-			node: None,
-		};
-		let (mut report, mut offer) = once(maintenance, root, &plan, self, Caller::Observe).await?;
+		let (mut report, mut offer) = once(maintenance, root, self, Caller::Observe).await?;
 		report["receipt"] = json!(last);
 		self.publish(&mut report)?;
 		admission::refresh(&root.join("console"), grants, std::mem::take(&mut offer.grants));
@@ -128,13 +117,13 @@ impl Controller {
 					let Ok((stream, request)) = transport::accept(listener) else {
 						continue;
 					};
-					let resetting = matches!(&request, HostRequest::Reset { confirm: Some(_), .. });
+					let resetting = matches!(&request.action, HostAction::Reset { confirm: Some(_) });
 					if resetting {
 						// The new directory must not inherit listeners or receipts.
 						grants.clear();
 						*last = None;
 					}
-					if resetting || matches!(&request, HostRequest::Plan(Plan { apply: true, .. })) {
+					if resetting || matches!(&request.action, HostAction::Plan { apply: true, .. }) {
 						self.publish(&mut json!({
 							"revision":operation()?, "target":null, "conditions":{}, "offers":{},
 							"accepting":false, "withdraw":false,
@@ -147,14 +136,23 @@ impl Controller {
 				transport::Wake::Admission(index) => {
 					let listener = &grants[index];
 					let Ok((stream, bot)) = listener.accept() else { continue };
-					let Ok(plan) = listener.grant.plan(&bot) else {
+					let Ok(seat) = listener.grant.seat(&bot) else {
 						transport::reply(
 							stream,
 							&json!({"ok":false,"summary":"Admission unavailable. Check the grant."}),
 						);
 						continue;
 					};
-					let (result, _) = once(maintenance, root, &plan, self, Caller::Admission(&listener.grant)).await?;
+					let (result, _) = once(
+						maintenance,
+						root,
+						self,
+						Caller::Admission {
+							grant: &listener.grant,
+							seat: &seat,
+						},
+					)
+					.await?;
 					transport::reply(stream, &admission::receipt(&result));
 				}
 				transport::Wake::Operator => {
@@ -163,12 +161,16 @@ impl Controller {
 						continue;
 					}
 					let Action::Approve { node } = req.work else { continue };
-					let plan = Plan {
-						apply: true,
-						node: Some(node.clone()),
-						..plan
-					};
-					let (result, _) = once(maintenance, root, &plan, self, Caller::Operator(&offer)).await?;
+					let (result, _) = once(
+						maintenance,
+						root,
+						self,
+						Caller::Operator {
+							before: &offer,
+							node: &node,
+						},
+					)
+					.await?;
 					*last = Some(
 						json!({"request":req.revision,"node":node,"verified":result["converged"]==true,"reason":result["failure"]}),
 					);
@@ -269,7 +271,13 @@ mod tests {
 			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}}}),
 		)?;
 		let grant = admission::declarations(&cfg, &cfg.generation()?).pop().unwrap();
-		let mut admission = Run::new(&controller, Caller::Admission(&grant))?;
+		let mut admission = Run::new(
+			&controller,
+			Caller::Admission {
+				grant: &grant,
+				seat: "seat/desk/work",
+			},
+		)?;
 		admission.fail(
 			true,
 			"seat/desk/work",

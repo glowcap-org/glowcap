@@ -35,7 +35,7 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		"owner",
 		"room/desk",
 		"bot/desk",
-		"retire/off",
+		"stop/off",
 	]);
 });
 Deno.test("an unchecked or uncertain resource cannot appear current", () => {

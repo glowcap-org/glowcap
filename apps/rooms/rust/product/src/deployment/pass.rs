@@ -54,7 +54,7 @@ impl Resource<'_> {
 			Self::ManagedRoom(_) => "Check the room identity and manager seat.",
 			Self::Seat(..) => "Check the bot session and room manager.",
 			Self::Session(_) | Self::Agent(_) => "Check the member session and active turns.",
-			Self::Retire(_) => "Inspect active work before stopping this bot.",
+			Self::Stop(_) => "Inspect active work before stopping this bot.",
 		}
 	}
 	async fn observe(&self, d: &Deployment<'_>, h: &Handles, admission: bool) -> Result<(Observation, Output)> {
@@ -128,8 +128,8 @@ impl Resource<'_> {
 				}
 				Ok((Observation::new(agent, changes), Output::None))
 			}
-			Self::Retire(name) => {
-				let identity = members::retirement(d.root, name).await?;
+			Self::Stop(name) => {
+				let identity = members::running_processes(d.root, name).await?;
 				let changes = if identity.is_some() { vec![Change::Stop] } else { vec![] };
 				Ok((Observation::new(identity, changes), Output::None))
 			}
@@ -149,7 +149,7 @@ impl Resource<'_> {
 			}
 			(Self::Agent(name), _) => {
 				if obs.changes.contains(&Change::Start) {
-					members::start(d.root, name).await?;
+					host::bots(d.root, "up", &[name]).await?;
 				}
 				if let Some(change) = obs.changes.iter().find(|c| matches!(c, Change::Control(_))) {
 					let id = find(&d.root.join("bots").join(name), "bot")
@@ -161,15 +161,15 @@ impl Resource<'_> {
 					bounded(capabilities::bot(d.rt, h.owner()?, &id, Some(change))).await?;
 				}
 			}
-			(Self::Retire(name), _) => host::bots(d.root, "down", &[name]).await?,
+			(Self::Stop(name), _) => host::bots(d.root, "down", &[name]).await?,
 			_ => return Err("no authorized resource handler".into()),
 		}
 		Ok(())
 	}
 }
 impl Deployment<'_> {
-	pub async fn reconcile(&self, graph: &Graph<'_>, report: &mut Run<'_>, node: Option<&str>, apply: bool) {
-		let admission = matches!(report.caller, Caller::Admission(_));
+	pub async fn reconcile(&self, graph: &Graph<'_>, report: &mut Run<'_>) {
+		let admission = matches!(report.caller, Caller::Admission { .. });
 		let mut handles = Handles::default();
 		let mut unavailable = BTreeSet::new();
 		for layer in &graph.layers {
@@ -206,18 +206,17 @@ impl Deployment<'_> {
 				handles.install(resource, output)
 			}
 		}
-		if !apply || report.failed {
+		if report.failed {
 			return;
 		}
 		let actions = &report.offer.actions;
 		let authorized = match report.caller {
-			Caller::Host | Caller::Reset(Some(_)) => true,
-			Caller::Reset(None) => false,
-			Caller::Observe => false,
-			Caller::Admission(_) => actions
+			Caller::Host { apply: true, .. } | Caller::Reset(Some(_)) => true,
+			Caller::Host { apply: false, .. } | Caller::Reset(None) | Caller::Observe => return,
+			Caller::Admission { seat, .. } => actions
 				.iter()
-				.all(|(k, v)| v.changes.is_empty() || Some(k.as_str()) == node && v.changes == [Change::Seat]),
-			Caller::Operator(previous) => node.is_some_and(|n| actions::approved(&previous.actions, actions, n)),
+				.all(|(k, v)| v.changes.is_empty() || k == seat && v.changes == [Change::Seat]),
+			Caller::Operator { before, node } => actions::approved(&before.actions, actions, node),
 		};
 		if !authorized {
 			report.block(

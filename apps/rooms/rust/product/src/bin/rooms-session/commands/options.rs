@@ -118,88 +118,57 @@ impl Options {
 		}
 		Ok(options)
 	}
-}
 
-impl Options {
 	pub(super) fn deployment(&self) -> Result<crate::deployment::CommandLine<'_>, Failure> {
-		use crate::deployment::{CommandLine, HostRequest, Plan};
-		let present = |key: &str| self.get(key).is_some();
+		use crate::deployment::{CommandLine, HostAction, HostRequest, registration::Registration};
 		let maintenance = self.get("maintenance-lock").map(std::path::Path::new);
-		let json = present("json");
-		let mut modes = ["watch", "status", "request", "admit"]
+		let json = self.get("json").is_some();
+		let mut modes = ["watch", "status", "request", "admit", "register", "reset"]
 			.into_iter()
-			.filter(|key| present(key));
+			.filter_map(|key| self.get(key).map(|value| (key, value)));
 		let mode = modes.next();
-		if present("reset") || present("confirm") {
-			if !present("reset")
-				|| mode.is_some()
-				|| ["apply", "node", "baseline", "register", "if-current"]
-					.iter()
-					.any(|key| present(key))
-			{
-				return Err(Failure::invalid(
-					"use --reset alone to preview or --reset --confirm DIGEST to replace the deployment",
-				));
-			}
-			let maintenance = maintenance
-				.map(std::path::absolute)
-				.transpose()
-				.map_err(|_| Failure::invalid("invalid maintenance path"))?;
-			return Ok(CommandLine::Host {
-				json,
-				request: HostRequest::Reset {
-					maintenance,
-					confirm: self.get("confirm").map(str::to_owned),
-				},
-			});
-		}
-		let plan_flags = ["node", "apply", "baseline"].iter().any(|key| present(key));
-		if modes.next().is_some() || mode.is_some() && (plan_flags || present("register") || present("if-current")) {
+		if modes.next().is_some() || mode.is_some() && (self.get("node").is_some() || self.get("apply").is_some()) {
 			return Err(Failure::invalid(
-				"choose one of --watch, --status, --request, --admit, --register or a plan",
+				"choose one of --watch, --status, --request, --admit, --register, --reset or a plan",
 			));
 		}
-		match mode {
-			Some("watch") if json => Err(Failure::invalid("--watch publishes its own reports")),
-			Some("watch") => Ok(CommandLine::Watch { maintenance }),
-			Some("admit") => Ok(CommandLine::Admit(
-				self.get("admit").ok_or_else(|| Failure::invalid("missing bot"))?,
-			)),
-			Some("status") => Ok(CommandLine::Status),
-			Some("request") => Ok(CommandLine::Request(
-				self.get("request").ok_or_else(|| Failure::invalid("missing request"))?,
-			)),
-			_ => {
-				let maintenance = maintenance
-					.map(std::path::absolute)
-					.transpose()
-					.map_err(|_| Failure::invalid("invalid maintenance path"))?;
-				let request = match (self.get("register"), self.get("if-current")) {
-					(Some(path), Some(expected)) if !plan_flags => HostRequest::Register {
-						maintenance,
-						registration: Box::new(
-							crate::deployment::registration::Registration::read(std::path::Path::new(path), expected)
-								.map_err(|e| Failure::invalid(e.to_string()))?,
-						),
-					},
-					(None, None) => HostRequest::Plan(Plan {
-						maintenance,
-						apply: self.get("apply") == Some("true"),
-						node: self.get("node").map(str::to_owned),
-						source: self
-							.get("baseline")
-							.map(std::path::absolute)
-							.transpose()
-							.map_err(|_| Failure::invalid("invalid baseline directory"))?,
-					}),
-					_ => {
-						return Err(Failure::invalid(
-							"use --register FILE with --if-current GENERATION as a separate action",
-						));
-					}
-				};
-				Ok(CommandLine::Host { json, request })
-			}
+		if self.get("confirm").is_some() && !matches!(mode, Some(("reset", _))) {
+			return Err(Failure::invalid("--confirm requires --reset"));
 		}
+		if self.get("if-current").is_some() && !matches!(mode, Some(("register", _))) {
+			return Err(Failure::invalid("--if-current requires --register"));
+		}
+		let action = match mode {
+			Some(("watch", _)) if json => return Err(Failure::invalid("--watch publishes its own reports")),
+			Some(("watch", _)) => return Ok(CommandLine::Watch { maintenance }),
+			Some(("admit", bot)) => return Ok(CommandLine::Admit(bot)),
+			Some(("status", _)) => return Ok(CommandLine::Status),
+			Some(("request", request)) => return Ok(CommandLine::Request(request)),
+			Some(("reset", _)) => HostAction::Reset {
+				confirm: self.get("confirm").map(str::to_owned),
+			},
+			Some(("register", path)) => {
+				let expected = self
+					.get("if-current")
+					.ok_or_else(|| Failure::invalid("--register requires --if-current GENERATION"))?;
+				HostAction::Register(Box::new(
+					Registration::read(std::path::Path::new(path), expected)
+						.map_err(|e| Failure::invalid(e.to_string()))?,
+				))
+			}
+			None => HostAction::Plan {
+				apply: self.get("apply") == Some("true"),
+				node: self.get("node").map(str::to_owned),
+			},
+			_ => return Err(Failure::invalid("unknown deployment command")),
+		};
+		let maintenance = maintenance
+			.map(std::path::absolute)
+			.transpose()
+			.map_err(|_| Failure::invalid("invalid maintenance path"))?;
+		Ok(CommandLine::Host {
+			json,
+			request: HostRequest { maintenance, action },
+		})
 	}
 }

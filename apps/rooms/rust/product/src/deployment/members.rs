@@ -72,13 +72,7 @@ pub(super) async fn inspect(
 	.await
 }
 pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, authority: &str) -> Result<Session> {
-	let Deployment {
-		root,
-		source,
-		cfg,
-		inputs,
-		..
-	} = *deployment_state;
+	let Deployment { root, cfg, inputs, .. } = *deployment_state;
 	let bots = root.join("bots");
 	check_directory(&bots)?;
 
@@ -86,17 +80,16 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, autho
 	check_directory(&path)?;
 
 	let mut updates = Vec::new();
-	let current = &path;
-	check_directory(&current.join("instructions"))?;
+	check_directory(&path.join("instructions"))?;
 	let spec = cfg.bots[name].running().ok_or("inactive member")?;
 	let nickname = spec.nickname(name);
 	let mut files = spec.files();
 	if nickname != name || path.join("session-nick").try_exists()? {
 		files.push(("session-nick", nickname.as_bytes().to_vec()));
 	}
-	files.extend(inputs.files(source, name)?);
+	files.extend(inputs.files(root, name)?);
 	for (file, bytes) in files {
-		let dest = current.join(file);
+		let dest = path.join(file);
 		if dest.is_symlink() {
 			return Err("refusing to replace a linked member file".into());
 		}
@@ -110,8 +103,8 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, autho
 			updates.push((file, bytes));
 		}
 	}
-	let checkout = spec.workspace(source, current)?;
-	let running = find(current, "member-session").await?;
+	let checkout = spec.workspace(root, &path)?;
+	let running = find(&path, "member-session").await?;
 	let (old, client) = if let Some(id) = &running {
 		let (w, previous) = inspect(deployment_state.rt, id, authority, nickname).await?;
 		(previous, Some(w))
@@ -128,7 +121,7 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, autho
 	};
 	// A current session leaves agent discovery to the agent resource.
 	if session.needs_prepare() {
-		session.agent = find(current, "bot").await?;
+		session.agent = find(&path, "bot").await?;
 		if let Some(id) = &session.agent {
 			if session.running.is_none() {
 				return Err("stop the running agent before restoring its missing session".into());
@@ -173,10 +166,7 @@ pub(super) async fn prepare(d: &Deployment<'_>, name: &str, authority: &str, obs
 	}
 	Ok(())
 }
-pub(super) async fn start(root: &Path, name: &str) -> Result<()> {
-	host::bots(root, "up", &[name]).await
-}
-pub(super) async fn retirement(root: &Path, name: &str) -> Result<Option<String>> {
+pub(super) async fn running_processes(root: &Path, name: &str) -> Result<Option<String>> {
 	let path = root.join("bots").join(name);
 	check_directory(&path)?;
 	let agent = find(&path, "bot").await?;

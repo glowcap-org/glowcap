@@ -25,21 +25,15 @@ impl Grant {
 	fn key(&self, bot: &str) -> String {
 		format!("seat/{bot}/{}", self.room)
 	}
-	pub fn plan(&self, bot: &str) -> Result<Plan> {
+	pub fn seat(&self, bot: &str) -> Result<String> {
 		if !self.allowed.iter().any(|b| b == bot) {
 			return Err("not a candidate".into());
 		}
-		Ok(Plan {
-			source: None,
-			maintenance: None,
-			apply: true,
-			node: Some(self.key(bot)),
-		})
+		Ok(self.key(bot))
 	}
 	pub fn register(&self, root: &Path, cfg: &mut Baseline, node: &str) -> Result<()> {
 		// The socket can outlive a plan. Check the current declaration again
 		// inside the deployment lock, including the principal and exact room.
-		cfg.validate()?;
 		if cfg.generation()? != self.generation {
 			return Err("admission grant changed".into());
 		}
@@ -57,7 +51,8 @@ impl Grant {
 			&& let profile::Members::Named(names) = &mut room.members
 		{
 			names.push(bot.clone());
-			cfg.register(None)?;
+			// The controller compiles the selected seat once after this update.
+			cfg.validate()?;
 			cfg.save(root)?;
 		}
 		Ok(())
@@ -154,12 +149,12 @@ mod tests {
 			allowed: vec!["desk".into()],
 			generation: cfg.generation()?,
 		};
-		assert!(grant.plan("another").is_err());
+		assert!(grant.seat("another").is_err());
 		assert!(grant.register(&root, &mut cfg, "seat/desk/other").is_err());
 		assert!(grant.register(&root, &mut cfg, "bot/desk").is_err());
 		let key = grant.key("desk");
 		grant.register(&root, &mut cfg, &key)?;
-		let saved = intent::load(&root)?;
+		let saved = Baseline::saved(&root)?.unwrap();
 		assert!(!saved.rooms[1].members.includes("desk"));
 		let graph = saved.register(Some(&key))?;
 		assert_eq!(

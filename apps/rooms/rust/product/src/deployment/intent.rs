@@ -1,6 +1,5 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
 use super::*;
-use rooms_platform::storage;
 use std::collections::BTreeMap;
 
 const MAX_BOTS: usize = 64;
@@ -126,12 +125,6 @@ impl Baseline {
 		Ok(())
 	}
 }
-pub(super) fn load(source: &Path) -> Result<Baseline> {
-	let cfg: Baseline = serde_json::from_slice(
-		&storage::read(&source.join("baseline.json"), 1024 * 1024)?.ok_or("missing baseline.json")?,
-	)?;
-	Ok(cfg)
-}
 pub(super) fn contains(node: &str, target: &str) -> bool {
 	match node {
 		"rooms" => target.starts_with("room/"),
@@ -176,7 +169,7 @@ mod tests {
 				"bot/two"
 			]
 		);
-		for bad in ["bot/../one", "bot/other", "room/missing", "retire/other", ""] {
+		for bad in ["bot/../one", "bot/other", "room/missing", "stop/other", ""] {
 			assert!(cfg.register(Some(bad)).is_err());
 		}
 	}

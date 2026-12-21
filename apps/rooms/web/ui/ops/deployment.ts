@@ -147,10 +147,10 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			}),
 		},
 		{
-			key: "retired",
-			title: copy.retired,
+			key: "stopped",
+			title: copy.stopped,
 			rows: Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "stopped").map((name) => ({
-				key: "retire/" + name,
+				key: "stop/" + name,
 				requires: [] as string[],
 				title: name,
 				detail: copy.stop,

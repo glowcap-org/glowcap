@@ -5,7 +5,6 @@ mod admission;
 mod capabilities;
 mod controller;
 mod creation;
-use actions::{Change, Observation};
 mod host;
 mod inputs;
 mod intent;
@@ -13,11 +12,13 @@ mod members;
 mod pass;
 mod profile;
 pub(crate) mod registration;
+mod registry;
 mod report;
 mod reset;
 mod resources;
 mod rooms;
 mod transport;
+use actions::{Change, Observation};
 use glowcap::{CaptpVersion, ConnectOptions, PendingWork, Runtime, RuntimeConfig, iroh};
 use host::{attach, docker, find};
 use intent::{Baseline, Room};
@@ -69,7 +70,6 @@ fn room<'a>(intent: &'a Intent, name: &str) -> Result<Option<&'a workspace::Room
 }
 struct Deployment<'a> {
 	root: &'a Path,
-	source: &'a Path,
 	cfg: &'a Baseline,
 	inputs: &'a inputs::Inputs,
 	rt: &'a Runtime,
@@ -193,24 +193,16 @@ async fn bounded<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
 }
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Plan {
-	pub apply: bool,
+pub(crate) struct HostRequest {
 	pub maintenance: Option<PathBuf>,
-	pub source: Option<PathBuf>,
-	pub node: Option<String>,
+	pub action: HostAction,
 }
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) enum HostRequest {
-	Reset {
-		maintenance: Option<PathBuf>,
-		confirm: Option<String>,
-	},
-	Plan(Plan),
-	Register {
-		registration: Box<registration::Registration>,
-		maintenance: Option<PathBuf>,
-	},
+pub(crate) enum HostAction {
+	Plan { apply: bool, node: Option<String> },
+	Reset { confirm: Option<String> },
+	Register(Box<registration::Registration>),
 }
 pub(crate) enum CommandLine<'a> {
 	Watch { maintenance: Option<&'a Path> },
@@ -244,27 +236,29 @@ pub(crate) async fn run(root: &Path, command: CommandLine<'_>) -> Result<Value> 
 async fn once(
 	maintenance: Option<&Path>,
 	root: &Path,
-	plan: &Plan,
 	controller: &controller::Controller,
 	caller: controller::Caller<'_>,
 ) -> Result<(Value, controller::Offer)> {
-	let source = plan.source.as_deref().unwrap_or(root);
-	let node = plan.node.as_deref();
-	let apply = plan.apply;
 	let mut report = Run::new(controller, caller)?;
 	let mut rebuilt = false;
 	let result: Result<Option<Value>> = async {
-		let _locks = lock(root, maintenance, plan.maintenance.as_deref())?;
+		let _locks = lock(root, maintenance)?;
 		if !matches!(report.caller, controller::Caller::Reset(_)) && reset::pending(root).try_exists()? {
 			return Err("A reset was interrupted. Review a fresh --reset preview before continuing.".into());
 		}
-		let mut cfg = intent::load(source)?;
-		if let controller::Caller::Admission(grant) = report.caller {
-			grant.register(root, &mut cfg, node.ok_or("missing membership")?)?;
-		}
-
+		let mut cfg = Baseline::saved(root)?.ok_or("missing baseline.json")?;
+		use controller::Caller;
+		let node = match report.caller {
+			Caller::Admission { grant, seat } => {
+				grant.register(root, &mut cfg, seat)?;
+				Some(seat)
+			}
+			Caller::Operator { node, .. } => Some(node),
+			Caller::Host { node, .. } => node,
+			Caller::Observe | Caller::Reset(_) => None,
+		};
 		let graph = cfg.register(node)?;
-		let inputs = report.target(source, &cfg, &graph)?;
+		let inputs = report.target(root, &cfg, &graph)?;
 		if let controller::Caller::Reset(confirm) = report.caller {
 			let inventory = reset::Inventory::read(root, &cfg, &inputs).await?;
 			if let Some(digest) = confirm {
@@ -279,12 +273,11 @@ async fn once(
 		let rt = Runtime::open(RuntimeConfig::providers([provider]).adopt_host(&host)).await?;
 		let deployment = Deployment {
 			root,
-			source,
 			cfg: &cfg,
 			inputs: &inputs,
 			rt: &rt,
 		};
-		deployment.reconcile(&graph, &mut report, node, apply).await;
+		deployment.reconcile(&graph, &mut report).await;
 		rt.close(PendingWork::Cancel).await?;
 		Ok(None)
 	}
@@ -312,18 +305,8 @@ async fn once(
 	Ok((result, offer))
 }
 
-fn lock(
-	root: &Path,
-	maintenance: Option<&Path>,
-	requested: Option<&Path>,
-) -> Result<(Option<std::fs::File>, std::fs::File)> {
-	if let (Some(requested), Some(held)) = (requested, maintenance)
-		&& requested != held
-	{
-		return Err("maintenance lock differs from the running controller".into());
-	}
+fn lock(root: &Path, maintenance: Option<&Path>) -> Result<(Option<std::fs::File>, std::fs::File)> {
 	let guard = maintenance
-		.or(requested)
 		.map(|p| -> Result<_> {
 			let file = std::fs::File::open(p)?;
 			file.try_lock().map_err(|_| "Host maintenance in progress")?;

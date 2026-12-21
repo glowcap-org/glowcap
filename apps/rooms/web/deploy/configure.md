@@ -77,7 +77,7 @@ Read the grants in the first report. With `operations`, the shared session recei
 
 A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the current condition of each resource. The host keeps the credentials.
 
-Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Neither selection retires bots. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
+Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Only a full host apply stops bots marked `stopped`. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 
 Review the whole plan before applying it. For example, if Scout needs a seat in a missing room, the host command for Scout can create the room and register the shared session too.
 
@@ -138,7 +138,7 @@ glowcap apps rooms deployment configure --dir "$PWD" --watch
 
 Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review changes** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
 
-Every holder of the directory operator capability can approve changes from the published plan. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. The host controls the target, retirements and all destructive resets. Stopping the controller leaves the last report visible with its timestamp.
+Every holder of the directory operator capability can approve changes from the published plan. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. Only the host can change the target, stop a bot or reset the deployment. Stopping the controller leaves the last report visible with its timestamp.
 
 ### When a repair stops
 

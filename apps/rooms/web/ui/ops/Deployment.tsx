@@ -169,7 +169,7 @@ export function Deployment({ selection }: { selection: string }) {
 											</summary>
 											<p>{row.detail}</p>
 											{row.messages.map((step, i) => <p key={i}>{step}</p>)}
-											{row.state === copy.states.modified && (row.key.startsWith("retire/")
+											{row.state === copy.states.modified && (row.key.startsWith("stop/")
 												? <p>{copy.host}</p>
 												: row.needs.length
 												? <p>{copy.needs(row.needs)}</p>

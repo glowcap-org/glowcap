@@ -27,7 +27,7 @@ export const deployment = {
 	shared: "Shared session",
 	rooms: "Rooms",
 	bots: "Bots",
-	retired: "Stopped",
+	stopped: "Stopped",
 	operations: "Manages rooms and holds directory operations.",
 	manager: "Manages the rooms below.",
 	managed: "managed by ",

@@ -43,17 +43,17 @@ impl<'a> Run<'a> {
 			failed: false,
 		})
 	}
-	pub fn target(&mut self, source: &Path, cfg: &Baseline, graph: &resources::Graph<'_>) -> Result<inputs::Inputs> {
+	pub fn target(&mut self, root: &Path, cfg: &Baseline, graph: &resources::Graph<'_>) -> Result<inputs::Inputs> {
 		let generation = self.generation.insert(cfg.generation()?);
 		self.target = serde_json::to_value(cfg)?;
 		self.dependencies = serde_json::to_value(&graph.dependencies)?;
-		let inputs = inputs::Inputs::capture(source, cfg, generation, &self.controller.binary)?;
-		if let Caller::Operator(before) = self.caller
+		let inputs = inputs::Inputs::capture(root, cfg, generation, &self.controller.binary)?;
+		if let Caller::Operator { before, .. } = self.caller
 			&& before.version != inputs.version
 		{
 			return Err("deployment inputs changed since review".into());
 		}
-		if matches!(self.caller, Caller::Observe | Caller::Host) {
+		if matches!(self.caller, Caller::Observe | Caller::Host { .. }) {
 			self.offer.grants = admission::declarations(cfg, generation);
 		}
 		self.offer.version = inputs.version;
@@ -105,7 +105,7 @@ impl<'a> Run<'a> {
 		);
 	}
 	pub fn before(&mut self, key: &str) -> Result<()> {
-		if let Caller::Operator(_) = self.caller {
+		if let Caller::Operator { .. } = self.caller {
 			self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 			let mut view = self.view(false);
 			self.controller.publish(&mut view)?;
@@ -142,7 +142,7 @@ impl<'a> Run<'a> {
 	}
 	pub fn finish(self, root: &Path) -> Result<(Value, Offer)> {
 		let mut report = self.view(true);
-		if matches!(self.caller, Caller::Host) {
+		if matches!(self.caller, Caller::Host { .. }) {
 			report["admissionDirectories"] = admission::paths(root, &self.offer.grants)?
 		}
 		Ok((report, self.offer))
