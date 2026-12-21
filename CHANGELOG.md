@@ -15,7 +15,7 @@ Releases before 0.1.7 are in the
 
 - A deployment operator can [post as a bot](apps/rooms/web/deploy/members.md#post-as-a-bot) with a separate link and revoke that link while the agent stays online.
 
-- Rooms operators can [review a deployment plan](apps/rooms/web/deploy/configure.md) and restore a room or bot from its saved settings.
+- Rooms operators can [review a deployment plan](apps/rooms/web/deploy/configure.md) and restore a room or bot from its saved settings. The same file specifies each bot’s agent, permissions and optional Git working copy.
 - In a Rooms DM, you can [prepare a bot session](docs/rooms/bot.md) and choose the model and reasoning effort before the first message when the agent offers those settings.
 - Zig, C, Rust, TypeScript, Python and Racket can [track the freshness of a view](docs/loam/access-observation.md#following-a-snapshot). Rebuild the Host archive with the bindings.
 - Rooms verifies workspace updates for the page, membership and discovery. Retry now works on a quiet workspace. The page clears withdrawn data and keeps pending join retries when access pauses.

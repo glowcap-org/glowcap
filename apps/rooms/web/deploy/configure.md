@@ -11,22 +11,41 @@ sources:
 
 Suppose a bot loses its seat in a private room. You want it back in the room without opening the door to everyone else, replacing its session or interrupting another bot. You can keep the intended membership in a file and ask Rooms to restore just that bot.
 
-Start the [deployment](README.md) first. In its private directory, save a file named `baseline.json`. Here the shared session uses the name `pat`, manages two rooms and operates the bot `scout`.
+Start the [Compose deployment](README.md) first. Use a separate Docker daemon for a trial alongside an existing deployment. The containers and volumes have fixed names even with a different `--dir`. The development server from `zig build rooms-dev` runs its own processes and doesn’t read this file.
+
+In the deployment’s private directory, save a file named `baseline.json`. Here the shared session uses the name `pat`, manages two rooms and operates the bot `scout`.
 
 ```json
 {
   "owner": "pat",
   "operations": true,
   "operate_bots": true,
-  "bots": ["scout"],
+  "bots": {
+    "scout": {"harness": "claude", "permission": "safe", "project": "notes"}
+  },
   "rooms": [
     {"name": "general", "policy": "open"},
-    {"name": "workshop", "policy": "private", "members": ["scout"]}
+    {"name": "workshop", "policy": "private", "members": "all"}
   ]
 }
 ```
 
-Before applying this example, [configure the agent](members.md) for `scout`. A shared agent needs `GLOWCAP_ROOMS_BOT_SESSION_SCOPE=bot`. The deployment can install a member's `bot.env`, `compose.override.yml` and `instructions/role.md` from `baseline/scout/`. Files left out stay as they are. Treat anyone who can change a Compose file as an administrator of the Docker host.
+Here `"all"` gives every bot in this file a seat in the private room, including bots you add later. Use `"members": ["scout"]` to invite only Scout. Leaving a name out of a later plan won’t revoke a seat.
+
+[Set up the agent image and sign-in](members.md) on the host. Claude supports `safe` and `full`. Codex and Pi require `full`. The deployment manages each listed bot’s `bot.env` and uses one shared session per bot. If the existing file has extra settings, the plan stops so you can move them to a private Compose override.
+
+## Give a bot a working copy
+
+The optional `project` field names a local Git repository under `projects/` beside `baseline.json`. To use an existing repository, link it on the host. For example, from the deployment directory, run the following commands.
+
+```sh
+mkdir -p projects
+ln -s "$HOME/src/notes" projects/notes
+```
+
+On first apply, Rooms clones the current commit into `bots/scout/projects/notes`, removes the Git remote and mounts just the copy at `/workspace/notes`. Another bot assigned to the same project gets its own copy. Repairs leave both copies and any edits alone. Omit `project` for a bot that needs no checkout.
+
+Keep machine-specific mounts and instructions in `baseline/scout/compose.override.yml` and `baseline/scout/instructions/role.md`. The host installs these files when supplied. Treat anyone who can change a Compose file as an administrator of the Docker host.
 
 ## Check the effect first
 

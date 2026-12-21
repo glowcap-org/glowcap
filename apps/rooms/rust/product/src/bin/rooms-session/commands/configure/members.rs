@@ -98,7 +98,9 @@ pub(super) async fn prepare(
 	}
 	let current = old.as_ref().map_or(&path, |(_, p)| p);
 	check_directory(&current.join("instructions"))?;
-	for file in ["bot.env", "compose.override.yml", "instructions/role.md"] {
+	let spec = &cfg.bots[name];
+	let mut files = spec.files();
+	for file in ["compose.override.yml", "instructions/role.md"] {
 		let source = profile.join(file);
 		if source.is_symlink() {
 			return Err("member profile must be a regular file".into());
@@ -106,20 +108,37 @@ pub(super) async fn prepare(
 		let Some(bytes) = storage::read(&source, 1024 * 1024)? else {
 			continue;
 		};
+		files.push((file, bytes));
+	}
+	for (file, bytes) in files {
 		let dest = current.join(file);
 		if dest.is_symlink() {
 			return Err("refusing to replace a linked member file".into());
 		}
-		if storage::read(&dest, 1024 * 1024)?.as_ref() != Some(&bytes) {
+		let previous = storage::read(&dest, 1024 * 1024)?;
+		if file == "bot.env"
+			&& let Some(bytes) = &previous
+		{
+			profile::check_environment(bytes)?;
+		}
+		if previous.as_ref() != Some(&bytes) {
 			updates.push((file, bytes));
 		}
 	}
+	let checkout = spec.workspace(source, current, changes)?;
+	let new_workspace = checkout.is_some();
 	let agent = find(current, "bot").await?;
 	let running = find(current, "member-session").await?;
-	if (!updates.is_empty() || old.is_some())
+	if (!updates.is_empty() || old.is_some() || new_workspace)
 		&& let Some(id) = &agent
 	{
 		idle(id).await?
+	}
+	if !updates.is_empty() {
+		changes.push(format!(
+			"install {} and restart {name}",
+			updates.iter().map(|(file, _)| *file).collect::<Vec<_>>().join(", ")
+		))
 	}
 	let renaming = old.is_some();
 	if let Some((from, prior)) = old {
@@ -180,22 +199,19 @@ pub(super) async fn prepare(
 	} else if running.is_none() || agent.is_none() {
 		changes.push(format!("start {name}"));
 	}
-	if !updates.is_empty() {
-		changes.push(format!(
-			"install {} and restart {name}",
-			updates.iter().map(|(file, _)| *file).collect::<Vec<_>>().join(", ")
-		))
-	}
 	if !apply {
 		return Ok(false);
 	}
-	if agent.is_some() && !updates.is_empty() && !renaming {
+	if agent.is_some() && (!updates.is_empty() || new_workspace) && !renaming {
 		deployment(root, "down", &[name]).await?;
 	}
 	if !path.join("project-id").exists() {
 		deployment(root, "init", &[name]).await?;
 	}
-	let restart = renaming || !updates.is_empty() || agent.is_none() || running.is_none();
+	if let Some(checkout) = checkout {
+		checkout.install(&path).await?;
+	}
+	let restart = new_workspace || renaming || !updates.is_empty() || agent.is_none() || running.is_none();
 	for (file, bytes) in updates {
 		write(&path.join(file), &bytes)?
 	}

@@ -15,16 +15,16 @@ pub(super) fn select(mut cfg: Baseline, node: Option<&str>) -> Result<Baseline> 
 	let Some(node) = node else { return Ok(cfg) };
 	cfg.retire.clear();
 	if node == "bots" {
-		cfg.rooms.retain(|r| !r.members.is_empty());
+		cfg.rooms.retain(|r| !r.members.empty());
 	} else if let Some(bot) = node.strip_prefix("bot/") {
-		if !cfg.bots.iter().any(|n| n == bot) {
+		if !cfg.bots.contains_key(bot) {
 			return Err("unknown bot".into());
 		}
-		cfg.bots.retain(|n| n == bot);
+		cfg.bots.retain(|n, _| n == bot);
 		cfg.rename.retain(|r| r.to == bot);
-		cfg.rooms.retain(|r| r.members.contains(&cfg.bots[0]));
+		cfg.rooms.retain(|r| r.members.includes(bot));
 		for r in &mut cfg.rooms {
-			r.members.retain(|n| n == bot);
+			r.members = profile::Members::Named(vec![bot.to_owned()]);
 		}
 	} else {
 		cfg.bots.clear();
@@ -41,7 +41,7 @@ pub(super) fn select(mut cfg: Baseline, node: Option<&str>) -> Result<Baseline> 
 			}
 		}
 		for r in &mut cfg.rooms {
-			r.members.clear();
+			r.members = Default::default();
 		}
 	}
 	Ok(cfg)
