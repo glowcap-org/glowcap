@@ -6,15 +6,28 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs};
 
 #[derive(Deserialize, serde::Serialize)]
+struct Mount {
+	service: String,
+	key: String,
+	name: String,
+}
+#[derive(Deserialize, serde::Serialize)]
+struct Container {
+	owner: String,
+	project: String,
+	service: String,
+	directory: PathBuf,
+}
+#[derive(Deserialize, serde::Serialize)]
 struct Project {
 	key: String,
 	project: String,
-	volumes: Vec<String>,
+	volumes: Vec<Mount>,
 }
 #[derive(Deserialize, serde::Serialize)]
 struct Selection {
 	projects: Vec<Project>,
-	containers: BTreeSet<String>,
+	containers: BTreeMap<String, Container>,
 }
 pub(super) struct Inventory {
 	lease: fs::File,
@@ -50,11 +63,13 @@ fn receipts(root: &Path) -> Result<Vec<PathBuf>> {
 	paths.sort();
 	Ok(paths)
 }
-async fn inspect_volume(name: &str, project: &str) -> Result<String> {
+async fn inspect_volume(mount: &Mount, project: &str) -> Result<String> {
+	let name = mount.name.as_str();
 	let info = docker(&["volume", "inspect", "--format", "{{json .}}", name]).await?;
 	let volume: Value = serde_json::from_str(&info)?;
 	if volume["Name"] != name
 		|| volume["Labels"]["com.docker.compose.project"] != project
+		|| volume["Labels"]["com.docker.compose.volume"] != mount.key
 		|| volume["Driver"] != "local"
 		|| !volume["Options"].is_null() && volume["Options"] != json!({})
 	{
@@ -66,74 +81,65 @@ async fn inspect_volume(name: &str, project: &str) -> Result<String> {
 		.to_owned())
 }
 impl Selection {
-	fn project(&self, id: &str) -> Result<&Project> {
-		self.projects
-			.iter()
-			.find(|p| p.project == id)
-			.ok_or("unrecognized Compose project".into())
+	// A live directory proves ownership of its own mount only. A detached
+	// base volume needs a matching receipt from this deployment.
+	fn attached(&self, root: &Path) -> Result<BTreeSet<&str>> {
+		let mut attached = BTreeSet::new();
+		let projects: BTreeMap<_, _> = self.projects.iter().map(|p| (&p.key, p)).collect();
+		for (id, container) in &self.containers {
+			if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+				return Err("invalid container identity".into());
+			}
+			let project = projects.get(&container.owner).ok_or("unknown deployment member")?;
+			if container.project != project.project || !project.volumes.iter().any(|v| v.service == container.service) {
+				return Err("unexpected Compose project or service".into());
+			}
+			let expected = if project.key == "@base" {
+				attached.insert(container.service.as_str());
+				root.to_owned()
+			} else {
+				root.join("bots").join(&project.key)
+			};
+			if container.directory.canonicalize()? != expected.canonicalize()? {
+				return Err("container belongs to another deployment directory".into());
+			}
+		}
+		Ok(attached)
 	}
 	async fn check(&self, root: &Path) -> Result<BTreeMap<String, String>> {
+		let attached = self.attached(root)?;
+		let prior: BTreeMap<String, String> = storage::read(&pending(root), 1024 * 1024)?
+			.map(|b| serde_json::from_slice(&b))
+			.transpose()?
+			.unwrap_or_default();
 		let mut seen = BTreeSet::new();
 		let mut volumes = BTreeMap::new();
 		let existing = docker(&["volume", "ls", "--quiet"]).await?;
 		let names: BTreeSet<_> = existing.lines().collect();
-		let mut consumers = BTreeSet::new();
+
 		for project in &self.projects {
-			for name in &project.volumes {
+			for mount in &project.volumes {
+				let name = &mount.name;
 				if !seen.insert(name) {
 					return Err("two resources share a volume".into());
 				}
 				if names.contains(name.as_str()) {
-					let created = inspect_volume(name, &project.project).await?;
+					let created = inspect_volume(mount, &project.project).await?;
+					if project.key == "@base"
+						&& !attached.contains(mount.service.as_str())
+						&& prior.get(name) != Some(&created)
+					{
+						return Err(format!(
+							"start the {} service before resetting detached volume {name}",
+							mount.service
+						)
+						.into());
+					}
 					volumes.insert(name.clone(), created);
 					let ids = docker(&["ps", "-aq", "--no-trunc", "--filter", &format!("volume={name}")]).await?;
-					consumers.extend(ids.lines().map(str::to_owned));
-				}
-			}
-		}
-		if !consumers.is_subset(&self.containers) {
-			return Err("another container uses a selected volume".into());
-		}
-		let mut has_base = false;
-		for id in &self.containers {
-			if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-				return Err("invalid container identity".into());
-			}
-			let labels: Value =
-				serde_json::from_str(&docker(&["inspect", "--format", "{{json .Config.Labels}}", id]).await?)?;
-			let project = self.project(labels["com.docker.compose.project"].as_str().ok_or("missing project")?)?;
-			let service = labels["com.docker.compose.service"].as_str().ok_or("missing service")?;
-			let expected = if project.key == "@base" {
-				if !matches!(service, "directory" | "session") {
-					return Err("unexpected base service".into());
-				}
-				has_base = true;
-				root.to_owned()
-			} else {
-				if !matches!(service, "bot" | "member-session") {
-					return Err("unexpected member service".into());
-				}
-				root.join("bots").join(&project.key)
-			};
-			let actual = labels["com.docker.compose.project.working_dir"]
-				.as_str()
-				.ok_or("missing deployment path")?;
-			if fs::canonicalize(actual)? != expected.canonicalize()? {
-				return Err("container belongs to another deployment directory".into());
-			}
-		}
-		if !has_base {
-			// A detached base has fixed names across installations. Only a receipt
-			// made here before removing its containers can identify its volumes.
-			let prior: BTreeMap<String, String> = storage::read(&pending(root), 1024 * 1024)?
-				.map(|b| serde_json::from_slice(&b))
-				.transpose()?
-				.unwrap_or_default();
-			for name in &self.project("glowcap-rooms")?.volumes {
-				if let Some(time) = volumes.get(name)
-					&& prior.get(name) != Some(time)
-				{
-					return Err("start this deployment before resetting its detached base volumes".into());
+					if ids.lines().any(|id| !self.containers.contains_key(id)) {
+						return Err("another container uses a selected volume".into());
+					}
 				}
 			}
 		}
@@ -167,11 +173,7 @@ impl Inventory {
 			if project.key == "@base" {
 				continue;
 			}
-			let path = root.join("bots").join(&project.key);
-			directory(&path.join("agent-home"))?;
-			if root.join("retained").join(&project.project).try_exists()? {
-				return Err("member already has retained host files for this project".into());
-			}
+			check_retention(root, project)?;
 		}
 		for member in cfg.bots.values().filter_map(intent::Member::running) {
 			member.check_source(root)?;
@@ -237,22 +239,23 @@ impl Inventory {
 		let ids = &self.selection.containers;
 		if !ids.is_empty() {
 			let mut args = vec!["stop", "--time", "30"];
-			args.extend(ids.iter().map(String::as_str));
+			args.extend(ids.keys().map(String::as_str));
 			docker(&args)
 				.await
 				.map_err(|_| "reset could not stop every container. Inspect the deployment and preview again")?;
 			let mut args = vec!["rm"];
-			args.extend(ids.iter().map(String::as_str));
+			args.extend(ids.keys().map(String::as_str));
 			docker(&args)
 				.await
 				.map_err(|_| "reset stopped during container removal. Inspect the deployment before restarting")?;
 		}
 		for p in self.selection.projects.iter().rev() {
-			for name in &p.volumes {
+			for mount in &p.volumes {
+				let name = &mount.name;
 				let Some(created) = self.volumes.get(name) else {
 					continue;
 				};
-				if &inspect_volume(name, &p.project).await? != created {
+				if &inspect_volume(mount, &p.project).await? != created {
 					return Err("volume replaced during reset".into());
 				}
 				docker(&["volume", "rm", name]).await.map_err(|_| {
@@ -277,18 +280,49 @@ impl Inventory {
 		Ok(())
 	}
 }
+const PRIVATE_FILES: &[&str] = &[
+	"bot-link",
+	"admin-access",
+	"admin-delete",
+	"admin-assignment",
+	"admin-state",
+	"admin-inbox",
+];
+
+fn check_retention(root: &Path, project: &Project) -> Result<()> {
+	use std::os::unix::fs::MetadataExt;
+	let member = root.join("bots").join(&project.key);
+	let retained = root.join("retained");
+	let parent = if retained.try_exists()? {
+		retained.as_path()
+	} else {
+		root
+	};
+	let device = fs::metadata(parent)?.dev();
+	let home = member.join("agent-home");
+	directory(&home)?;
+	if fs::metadata(&member)?.dev() != device || home.try_exists()? && fs::metadata(home)?.dev() != device {
+		return Err("member and sign-in directories must be on the same filesystem as retained".into());
+	}
+	let dest = retained.join(&project.project);
+	if dest.is_symlink() || dest.try_exists()? {
+		return Err("member already has retained host files for this project".into());
+	}
+	for file in PRIVATE_FILES {
+		let path = member.join(file);
+		if path.is_symlink() || path.try_exists()? && !path.is_file() {
+			return Err(format!("inspect unexpected {file} for {} before reset", project.key).into());
+		}
+	}
+	Ok(())
+}
+
 fn retain(root: &Path, project: &Project, cfg: &Baseline) -> Result<()> {
 	let old = root.join("bots").join(&project.key);
 	let dest = root.join("retained").join(&project.project);
 	storage::create_directory(&root.join("retained"))?;
-	for file in [
-		"bot-link",
-		"admin-access",
-		"admin-delete",
-		"admin-assignment",
-		"admin-state",
-		"admin-inbox",
-	] {
+	check_retention(root, project)?;
+	for file in PRIVATE_FILES {
 		let path = old.join(file);
 		if path.try_exists()? {
 			fs::remove_file(path)?
@@ -306,6 +340,21 @@ fn retain(root: &Path, project: &Project, cfg: &Baseline) -> Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn a_directory_container_cannot_vouch_for_the_session_volume() -> Result<()> {
+		let root = std::env::temp_dir();
+		let mut selection: Selection = serde_json::from_value(json!({
+			"projects":[{"key":"@base","project":"rooms","volumes":[
+				{"service":"directory","key":"directory-state","name":"a"},
+				{"service":"session","key":"session-state","name":"b"}
+			]}],
+			"containers":{("a".repeat(64)):{"owner":"@base","service":"directory","project":"rooms","directory":root}}
+		}))?;
+		assert_eq!(selection.attached(&root)?, BTreeSet::from(["directory"]));
+		selection.containers.values_mut().next().unwrap().project = "other".into();
+		assert!(selection.attached(&root).is_err());
+		Ok(())
+	}
 	#[test]
 	fn reset_detaches_unconfigured_members_and_only_reuses_signins_for_declared_members() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);

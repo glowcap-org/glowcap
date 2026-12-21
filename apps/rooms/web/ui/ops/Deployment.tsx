@@ -78,8 +78,8 @@ export function Deployment({ selection }: { selection: string }) {
 		}
 	}
 	useEffect(() => {
-		if (!pending || !report) return;
-		const message = receipt(pending, report);
+		if (!pending || report === undefined) return;
+		const message = report === null ? copy.unconfirmed : receipt(pending, report);
 		if (message === undefined) return;
 		setPending(undefined);
 		setNotice(message);

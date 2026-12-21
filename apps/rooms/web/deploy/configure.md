@@ -91,7 +91,7 @@ Omitting a bot leaves it alone. To stop it, replace its settings with `"scout": 
 
 Use a full reset when you want a new deployment on this host. Everyone loses their existing Rooms sessions and grants. Messages and room history on this deployment are lost. Copies held by peers or in backups are outside its control. [Back up the deployment](backup.md) first if you might need that data.
 
-Only the host can request a reset. Preview it while the deployment is still running.
+Only the host can request a reset. Preview it while both the directory and the shared session are running. Rooms checks each data volume against the service that uses it. After an interrupted reset, the controller can also verify a detached volume against the record it saved before stopping the services.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --reset
@@ -107,7 +107,7 @@ Rooms removes the selected containers, their Rooms data volumes, saved bot links
 
 The host keeps its configuration, source repositories and credentials. Each previous member’s local files, including edited working copies, move to `retained/<compose-project>/`. A returning bot reuses its agent home and gets a new checkout. Keep the retained directory private.
 
-If removal stops partway through, inspect the error and request a fresh preview. The controller blocks ordinary repairs while teardown is incomplete. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish.
+If removal stops partway through, inspect the error and request a fresh preview. If the host stopped while moving a bot’s files, check for its sign-in directory under `retained/<compose-project>/agent-home`. If it is there and the returning bot has no `bots/<key>/agent-home`, move it back to that location before continuing. Keep credentials with the same bot key. The controller blocks ordinary repairs while teardown is incomplete. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish.
 
 ## When the run stops
 

@@ -21,7 +21,7 @@ const Project = struct {
 
 const Inventory = struct {
     projects: std.ArrayList(Project) = .empty,
-    containers: std.array_hash_map.String(Selected) = .empty,
+    containers: std.array_hash_map.String(usize) = .empty,
     volumes: std.array_hash_map.String(void) = .empty,
 
     fn collect(self: *Inventory, docker: Docker, base: []const []const u8, owner: []const u8, stage: Stage, missing_link: ?[]const u8) !void {
@@ -33,7 +33,10 @@ const Inventory = struct {
         const current = try docker.query(ps);
         if (stage == .files_only and (current.len != 0 or missing_link == null)) return error.MemberAlreadyStarted;
         var ids = std.mem.tokenizeScalar(u8, current, '\n');
-        while (ids.next()) |id| try self.containers.put(docker.gpa, id, selected);
+        while (ids.next()) |id| {
+            if (self.containers.contains(id)) return error.InvalidDockerResponse;
+            try self.containers.put(docker.gpa, id, self.projects.items.len - 1);
+        }
     }
 
     fn existing(self: Inventory, docker: Docker) !std.StringHashMapUnmanaged(void) {
@@ -60,7 +63,7 @@ pub fn plan(state: Config, docker: Docker, parsed: *Parsed) !void {
     }
     const inventory = try collectAll(state, docker, names, stages);
     const existing = try inventory.existing(docker);
-    try verifyContainers(docker, inventory);
+    _ = try verifyContainers(docker, inventory);
     var manifest: std.ArrayList(u8) = .empty;
     for (inventory.projects.items) |project| try describe(docker, project, existing, &manifest);
     try stdout(state.io, manifest.items);
@@ -93,21 +96,21 @@ pub fn resetInventory(state: Config, docker: Docker) !void {
     if ((try members.staged(state)).len != 0) return error.BotDeletionIncomplete;
     const names = try members.inventory(state, .reset);
     const inventory = try collectAll(state, docker, names, .empty);
-    try verifyContainers(docker, inventory);
-    const Item = struct { key: []const u8, project: []const u8, volumes: []const []const u8 };
+    const containers = try verifyContainers(docker, inventory);
+    const Item = struct { key: []const u8, project: []const u8, volumes: []const Selected.Resolved };
     var items: std.ArrayList(Item) = .empty;
     for (inventory.projects.items) |project| {
         const base = std.mem.eql(u8, project.owner, "@base");
-        var targets: std.ArrayList([]const u8) = .empty;
+        var targets: std.ArrayList(Selected.Resolved) = .empty;
         if (base) {
-            for ([_]volumes.Kind{ .session, .directory }) |kind| try targets.append(state.gpa, try project.selected.name(kind, true));
+            for ([_]volumes.Kind{ .session, .directory }) |kind| try targets.append(state.gpa, try project.selected.resolve(kind.service(), kind.target(), true));
         } else {
-            for (volumes.member) |slot| try targets.append(state.gpa, try project.selected.mountName(slot.service, slot.target, true));
+            for (volumes.member) |slot| try targets.append(state.gpa, try project.selected.resolve(slot.service, slot.target, true));
         }
         const id = if (base) "glowcap-rooms" else try members.projectName(state, project.owner);
         try items.append(state.gpa, .{ .key = project.owner, .project = id, .volumes = targets.items });
     }
-    try stdout(state.io, try std.json.Stringify.valueAlloc(state.gpa, .{ .projects = items.items, .containers = inventory.containers.keys() }, .{}));
+    try stdout(state.io, try std.json.Stringify.valueAlloc(state.gpa, .{ .projects = items.items, .containers = containers }, .{}));
 }
 
 const member_mounts = blk: {
@@ -202,21 +205,32 @@ fn resources(docker: Docker, project: Project, manifest: *std.ArrayList(u8), ser
     }
 }
 
-fn verifyContainers(docker: Docker, inventory: Inventory) !void {
-    if (inventory.containers.count() == 0) return;
-    const inspect = try std.mem.concat(docker.gpa, []const u8, &.{ &.{ "inspect", "--format", "{{.Id}}\t{{index .Config.Labels \"com.docker.compose.service\"}}\t{{json .Mounts}}" }, inventory.containers.keys() });
+const Container = struct { owner: []const u8, service: []const u8, project: []const u8, directory: []const u8 };
+
+fn verifyContainers(docker: Docker, inventory: Inventory) !std.json.ArrayHashMap(Container) {
+    var checked: std.json.ArrayHashMap(Container) = .{};
+    if (inventory.containers.count() == 0) return checked;
+    // Capture just the ownership labels alongside the mounts in the same inspection.
+    const format = "{{.Id}}\t[{{json (index .Config.Labels \"com.docker.compose.service\")}},{{json (index .Config.Labels \"com.docker.compose.project\")}},{{json (index .Config.Labels \"com.docker.compose.project.working_dir\")}}]\t{{json .Mounts}}";
+    const inspect = try std.mem.concat(docker.gpa, []const u8, &.{ &.{ "inspect", "--type", "container", "--format", format }, inventory.containers.keys() });
     var containers = std.mem.tokenizeScalar(u8, try docker.query(inspect), '\n');
     while (containers.next()) |row| {
         var fields = std.mem.splitScalar(u8, row, '\t');
-        const selected = inventory.containers.get(fields.first()) orelse return error.InvalidDockerResponse;
-        const service_name = fields.next() orelse return error.InvalidDockerResponse;
+        const id = fields.first();
+        const project = inventory.projects.items[inventory.containers.get(id) orelse return error.InvalidDockerResponse];
+        const labels = try std.json.parseFromSliceLeaky([3][]const u8, docker.gpa, fields.next() orelse return error.InvalidDockerResponse, .{});
+        const service_name = labels[0];
+        if (checked.map.contains(id)) return error.InvalidDockerResponse;
+        try checked.map.put(docker.gpa, id, .{ .owner = project.owner, .service = service_name, .project = labels[1], .directory = labels[2] });
         const actual = try std.json.parseFromSlice([]const DockerMount, docker.gpa, fields.rest(), .{ .ignore_unknown_fields = true });
         defer actual.deinit();
-        verifyMounts(selected, service_name, actual.value) catch |err| {
-            log.err(docker.io, "the mounts attached to {s} differ from its selected Compose configuration. Keep the services and recover the matching override before backup", .{service_name});
+        verifyMounts(project.selected, service_name, actual.value) catch |err| {
+            log.err(docker.io, "the mounts attached to {s} differ from its selected Compose configuration. Keep the services and recover the matching override before continuing", .{service_name});
             return err;
         };
     }
+    if (checked.map.count() != inventory.containers.count()) return error.InvalidDockerResponse;
+    return checked;
 }
 
 const DockerMount = struct { Type: []const u8, Destination: []const u8, Name: ?[]const u8 = null, Source: []const u8 };

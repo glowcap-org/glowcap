@@ -128,8 +128,18 @@ impl Controller {
 					let Ok((stream, request)) = transport::accept(listener) else {
 						continue;
 					};
-					if matches!(&request, HostRequest::Reset { confirm: Some(_), .. }) {
+					let resetting = matches!(&request, HostRequest::Reset { confirm: Some(_), .. });
+					if resetting {
+						// The new directory must not inherit listeners or receipts.
 						grants.clear();
+						*last = None;
+					}
+					if resetting || matches!(&request, HostRequest::Plan(Plan { apply: true, .. })) {
+						self.publish(&mut json!({
+							"revision":operation()?, "target":null, "conditions":{}, "offers":{},
+							"accepting":false, "withdraw":false,
+							"summary":"The host is updating this deployment. Repairs are paused until the next check."
+						}))?;
 					}
 					let response = self.host(root, maintenance, request).await?;
 					transport::reply(stream, &response);

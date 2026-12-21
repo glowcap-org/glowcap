@@ -45,19 +45,33 @@ impl Session {
 	pub fn restart(&self) -> bool {
 		self.checkout.is_some() || !self.updates.is_empty() || self.running.is_none()
 	}
+	fn needs_prepare(&self) -> bool {
+		self.old.is_some() || self.restart()
+	}
 	pub fn change(&self) -> Option<Change> {
-		(self.old.is_some() || self.checkout.is_some() || !self.updates.is_empty() || self.running.is_none()).then(
-			|| Change::Prepare {
-				previous: self.old.clone(),
-				files: self.updates.iter().map(|(file, _)| *file).collect(),
-				project: self.checkout.as_ref().map(|c| c.project.clone()),
-				session: self.running.clone(),
-				agent: self.agent.clone(),
-			},
-		)
+		self.needs_prepare().then(|| Change::Prepare {
+			previous: self.old.clone(),
+			files: self.updates.iter().map(|(file, _)| *file).collect(),
+			project: self.checkout.as_ref().map(|c| c.project.clone()),
+			session: self.running.clone(),
+			agent: self.agent.clone(),
+		})
 	}
 }
-pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Result<Session> {
+pub(super) async fn inspect(
+	rt: &Runtime,
+	id: &str,
+	authority: &str,
+	nickname: &str,
+) -> Result<(Space, Option<String>)> {
+	bounded(async {
+		let w = attach(rt, id).await?;
+		let previous = nickname_change(&w.snapshot().await?.intent, authority, nickname)?;
+		Ok((w, previous))
+	})
+	.await
+}
+pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, authority: &str) -> Result<Session> {
 	let Deployment {
 		root,
 		source,
@@ -97,40 +111,34 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Re
 		}
 	}
 	let checkout = spec.workspace(source, current)?;
-	let new_workspace = checkout.is_some();
-	let agent = find(current, "bot").await?;
 	let running = find(current, "member-session").await?;
 	let (old, client) = if let Some(id) = &running {
-		let w = bounded(attach(deployment_state.rt, id)).await?;
-		let snap = bounded(async { Ok(w.snapshot().await?) }).await?;
-		if snap.intent.directories.is_empty() {
-			return Err("session has no home directory".into());
-		}
-		let nick = home(&snap.intent)?
-			.nick
-			.text()
-			.as_str()
-			.ok_or("missing nickname")?
-			.to_owned();
-		((nick != nickname).then_some(nick), Some(w))
+		let (w, previous) = inspect(deployment_state.rt, id, authority, nickname).await?;
+		(previous, Some(w))
 	} else {
 		(None, None)
 	};
-	if (!updates.is_empty() || old.is_some() || new_workspace)
-		&& let Some(id) = &agent
-	{
-		idle(id).await?
-	}
-	Ok(Session {
+	let mut session = Session {
 		client,
 		old,
 		updates,
 		checkout,
 		running,
-		agent,
-	})
+		agent: None,
+	};
+	// A current session leaves agent discovery to the agent resource.
+	if session.needs_prepare() {
+		session.agent = find(current, "bot").await?;
+		if let Some(id) = &session.agent {
+			if session.running.is_none() {
+				return Err("stop the running agent before restoring its missing session".into());
+			}
+			idle(id).await?
+		}
+	}
+	Ok(session)
 }
-pub(super) async fn prepare(d: &Deployment<'_>, name: &str, observed: Session) -> Result<()> {
+pub(super) async fn prepare(d: &Deployment<'_>, name: &str, authority: &str, observed: Session) -> Result<()> {
 	let root = d.root;
 	let Session {
 		client,
@@ -144,25 +152,8 @@ pub(super) async fn prepare(d: &Deployment<'_>, name: &str, observed: Session) -
 	let new_workspace = checkout.is_some();
 	if let Some(old) = old {
 		let w = client.ok_or("session disappeared")?;
-		let snap = w.snapshot().await?;
-		let current = home(&snap.intent)?;
-		if current.nick.text().as_str() != Some(&old) {
-			return Err("session nickname changed".into());
-		}
 		let nickname = d.cfg.bots[name].running().ok_or("inactive member")?.nickname(name);
-		rooms::send(
-			&w,
-			snap.revision,
-			"chooseDirectoryNickname",
-			&[
-				current.id.text().as_str().ok_or("missing directory")?.into(),
-				nickname.into(),
-				"exact".into(),
-			],
-		)
-		.await?
-		.release()
-		.await?;
+		rename(&w, authority, &old, nickname).await?;
 	}
 	if agent.is_some() && (!updates.is_empty() || new_workspace) {
 		host::bots(root, "down", &[name]).await?;

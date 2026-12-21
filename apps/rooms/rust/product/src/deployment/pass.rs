@@ -8,21 +8,28 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Handles {
-	shared: Option<Space>,
+	shared: Option<Shared>,
 	rooms: BTreeMap<String, rooms::Target>,
 	sessions: BTreeMap<String, Space>,
 	restarting: BTreeSet<String>,
 }
 enum Output {
-	Owner(Space),
+	Owner(Shared),
 	Room(Option<rooms::Target>),
 	Session(Space),
 	Prepare(Box<members::Session>),
 	None,
 }
 impl Handles {
-	fn owner(&self) -> Result<&Space> {
+	fn shared(&self) -> Result<&Shared> {
 		self.shared.as_ref().ok_or("shared session unavailable".into())
+	}
+	fn joined(&self) -> Option<&Space> {
+		self.shared.as_ref().filter(|s| s.joined).map(|s| &s.space)
+	}
+	fn owner(&self) -> Result<&Space> {
+		self.joined()
+			.ok_or("shared session has not joined its directory".into())
 	}
 	fn install(&mut self, resource: &Resource<'_>, output: Output) {
 		match (resource, output) {
@@ -58,7 +65,7 @@ impl Resource<'_> {
 				Ok((obs, Output::Owner(w)))
 			}
 			Self::ManagedRoom(r) => {
-				let Some(w) = &h.shared else {
+				let Some(w) = h.joined() else {
 					return Ok((
 						pending(Change::Manage {
 							policy: r.policy.clone(),
@@ -71,34 +78,25 @@ impl Resource<'_> {
 				Ok((obs, Output::Room(target)))
 			}
 			Self::Session(name) => {
-				let path = d.root.join("bots").join(name);
-				let mut prepared = if admission {
-					None
-				} else {
-					Some(members::observe(d, name).await?)
-				};
-				let id = match &prepared {
-					Some(p) => p.running.clone(),
-					None => Some(
-						find(&path, "member-session")
-							.await?
-							.ok_or("start the bot session first")?,
-					),
-				};
-				let changes = prepared
-					.as_ref()
-					.and_then(members::Session::change)
-					.into_iter()
-					.collect::<Vec<_>>();
-				let output = match (&id, &h.shared) {
-					(Some(id), Some(w)) if changes.is_empty() => {
-						let bot = match prepared.as_mut() {
-							Some(p) => p.client.take().ok_or("missing session")?,
-							None => bounded(attach(d.rt, id)).await?,
-						};
-						Output::Session(bounded(d.member_session(name, bot, w)).await?)
+				let authority = &h.shared()?.authority;
+				if admission {
+					let id = find(&d.root.join("bots").join(name), "member-session")
+						.await?
+						.ok_or("start the bot session first")?;
+					let target = d.cfg.bots[*name].running().ok_or("inactive member")?.nickname(name);
+					let (bot, previous) = members::inspect(d.rt, &id, authority, target).await?;
+					if previous.is_some() {
+						return Err(registration_failure(target).into());
 					}
-					_ => prepared.map(|p| Output::Prepare(Box::new(p))).unwrap_or(Output::None),
+					return Ok((Observation::new(Some(id), vec![]), Output::Session(bot)));
+				}
+				let mut prepared = members::observe(d, name, authority).await?;
+				let changes = prepared.change().into_iter().collect::<Vec<_>>();
+				let id = prepared.running.clone();
+				let output = if changes.is_empty() {
+					Output::Session(prepared.client.take().ok_or("missing session")?)
+				} else {
+					Output::Prepare(Box::new(prepared))
 				};
 				Ok((Observation::new(id, changes), output))
 			}
@@ -123,7 +121,7 @@ impl Resource<'_> {
 					changes.push(Change::Start)
 				}
 				if d.cfg.operate_bots {
-					match (&h.shared, &agent) {
+					match (h.joined(), &agent) {
 						(Some(w), Some(id)) => changes.extend(bounded(capabilities::bot(d.rt, w, id, None)).await?),
 						_ => changes.push(Change::Control(None)),
 					}
@@ -141,7 +139,9 @@ impl Resource<'_> {
 		match (self, output) {
 			(Self::Shared, Output::Owner(w)) => bounded(d.update_owner(&w, obs)).await?,
 			(Self::ManagedRoom(r), _) => bounded(rooms::perform(d.root, h.owner()?, r, obs)).await?,
-			(Self::Session(name), Output::Prepare(prepared)) => members::prepare(d, name, *prepared).await?,
+			(Self::Session(name), Output::Prepare(prepared)) => {
+				members::prepare(d, name, &h.shared()?.authority, *prepared).await?
+			}
 			(Self::Seat(name, r), _) => {
 				let w = h.sessions.get(*name).ok_or("session missing")?;
 				let target = h.rooms.get(&r.name).ok_or("room missing")?;
@@ -192,11 +192,8 @@ impl Deployment<'_> {
 			while let Some((entry, result)) = reads.next().await {
 				match result {
 					Ok((obs, output)) => {
-						let registering = obs.changes.iter().any(|c| matches!(c, Change::Register(_)));
 						report.observe(&entry.key, obs);
-						if !registering {
-							outputs.push((&entry.resource, output))
-						}
+						outputs.push((&entry.resource, output))
 					}
 					Err(e) => {
 						report.fail(false, &entry.key, e.as_ref(), entry.resource.remedy());

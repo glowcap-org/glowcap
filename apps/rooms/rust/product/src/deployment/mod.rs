@@ -74,8 +74,13 @@ struct Deployment<'a> {
 	inputs: &'a inputs::Inputs,
 	rt: &'a Runtime,
 }
+struct Shared {
+	space: Space,
+	authority: String,
+	joined: bool,
+}
 impl Deployment<'_> {
-	async fn owner(&self) -> Result<(Space, Observation)> {
+	async fn owner(&self) -> Result<(Shared, Observation)> {
 		let name = &self.cfg.owner;
 		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
 		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
@@ -84,35 +89,31 @@ impl Deployment<'_> {
 		let expected = docker(&["exec", &dir, "/runtime/bin/glowcap", "apps", "rooms", "locator"]).await?;
 		let current = rooms_glowcap::routes::Address::directory(&expected)?.ok_or("invalid directory locator")?;
 		let mut changes = vec![];
-		if snap.intent.directories.is_empty() {
+		let joined = !snap.intent.directories.is_empty();
+		if !joined {
 			changes.push(Change::Register(name.clone()));
-		} else {
-			if directory(&w).await? != current.authority {
-				return Err("shared session belongs to a different directory".into());
-			}
-			if home(&snap.intent)?.nick.text().as_str() != Some(name) {
-				changes.push(Change::RenameOwner(name.clone()));
-			} else {
-				registered(&w, name).await?
-			}
+		} else if let Some(from) = nickname_change(&snap.intent, &current.authority, name)? {
+			changes.push(Change::RenameOwner { from, to: name.clone() });
 		}
 		if self.cfg.operations {
 			changes.extend(capabilities::operations(self.rt, &w, &dir, None).await?)
 		}
+		let obs = Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), changes);
 		Ok((
-			w,
-			Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), changes),
+			Shared {
+				space: w,
+				authority: current.authority,
+				joined,
+			},
+			obs,
 		))
 	}
-	async fn update_owner(&self, w: &Space, approved: &Observation) -> Result<()> {
+	async fn update_owner(&self, shared: &Shared, approved: &Observation) -> Result<()> {
 		let name = &self.cfg.owner;
+		let w = &shared.space;
 		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
 		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
-		if !approved
-			.identity
-			.as_ref()
-			.is_some_and(|id| id.starts_with(&format!("{session}:{dir}:")))
-		{
+		if approved.identity.as_ref() != Some(&format!("{session}:{dir}:{}", shared.authority)) {
 			return Err("deployment changed".into());
 		}
 		if approved.changes.contains(&Change::Register(name.clone())) {
@@ -131,64 +132,60 @@ impl Deployment<'_> {
 			])
 			.await
 			.map_err(|_| registration_failure(name))?;
-		} else if approved.changes.contains(&Change::RenameOwner(name.clone())) {
-			let snap = w.snapshot().await?;
-			rooms::send(
-				w,
-				snap.revision,
-				"chooseDirectoryNickname",
-				&[
-					home(&snap.intent)?.id.text().as_str().ok_or("home")?.into(),
-					name.clone(),
-					"exact".into(),
-				],
-			)
-			.await?
-			.release()
-			.await?;
+		} else if let Some(Change::RenameOwner { from, to }) = approved
+			.changes
+			.iter()
+			.find(|c| matches!(c, Change::RenameOwner { .. }))
+		{
+			rename(w, &shared.authority, from, to).await?;
 		}
-		registered(w, name).await?;
+		if nickname_change(&w.snapshot().await?.intent, &shared.authority, name)?.is_some() {
+			return Err(registration_failure(name).into());
+		}
 		if self.cfg.operations {
 			capabilities::operations(self.rt, w, &dir, Some(&approved.changes)).await?;
 		}
 		Ok(())
 	}
-	async fn member_session(&self, name: &str, bot: Space, owner: &Space) -> Result<Space> {
-		registered(
-			&bot,
-			self.cfg.bots[name].running().ok_or("inactive member")?.nickname(name),
-		)
-		.await?;
-		if directory(&bot).await? != directory(owner).await? {
-			return Err("member belongs to a different home directory".into());
-		}
-		Ok(bot)
-	}
 }
-async fn directory(w: &Space) -> Result<String> {
-	Ok(home(&w.snapshot().await?.intent)?
-		.id
-		.text()
-		.as_str()
-		.ok_or("missing directory identity")?
-		.into())
+fn checked_home<'a>(intent: &'a Intent, authority: &str) -> Result<&'a workspace::Directory> {
+	let current = home(intent)?;
+	if current.id.text().as_str() != Some(authority) {
+		return Err("session belongs to a different home directory".into());
+	}
+	Ok(current)
+}
+fn nickname_change(intent: &Intent, authority: &str, target: &str) -> Result<Option<String>> {
+	let current = checked_home(intent, authority)?;
+	let nick = current.nick.text().as_str().ok_or("missing nickname")?;
+	if nick != target {
+		return Ok(Some(nick.to_owned()));
+	}
+	if current.assigned_nick.as_ref().and_then(|n| n.text().as_str()) != Some(target) {
+		return Err(registration_failure(target).into());
+	}
+	Ok(None)
+}
+async fn rename(w: &Space, authority: &str, from: &str, to: &str) -> Result<()> {
+	let snap = w.snapshot().await?;
+	if checked_home(&snap.intent, authority)?.nick.text().as_str() != Some(from) {
+		return Err("session nickname changed".into());
+	}
+	rooms::send(
+		w,
+		snap.revision,
+		"chooseDirectoryNickname",
+		&[authority.into(), to.into(), "exact".into()],
+	)
+	.await?
+	.release()
+	.await?;
+	Ok(())
 }
 fn registration_failure(name: &str) -> String {
 	format!("Registration of {name} is unconfirmed. Check the connection and Operator → Nicknames for a prior holder")
 }
 
-async fn registered(w: &Space, name: &str) -> Result<()> {
-	let snap = w.snapshot().await?;
-	if home(&snap.intent)?
-		.assigned_nick
-		.as_ref()
-		.and_then(|n| n.text().as_str())
-		!= Some(name)
-	{
-		return Err(registration_failure(name).into());
-	}
-	Ok(())
-}
 async fn bounded<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
 	tokio::time::timeout(Duration::from_secs(90), work)
 		.await
@@ -336,4 +333,17 @@ fn lock(
 	let lock = std::fs::File::open(root)?;
 	lock.try_lock().map_err(|_| "another configuration is in progress")?;
 	Ok((guard, lock))
+}
+
+#[test]
+fn a_rename_requires_the_expected_directory_even_when_the_nickname_differs() -> Result<()> {
+	let mut intent = Intent::empty();
+	let row = serde_json::from_value(json!({
+		"id":"here","access":operation()?,"home":true,"nick":"old","nickAllocation":"exact"
+	}))?;
+	intent.directories.try_push(row).map_err(|_| "directory full")?;
+	assert!(nickname_change(&intent, "elsewhere", "new").is_err());
+	assert_eq!(nickname_change(&intent, "here", "new")?.as_deref(), Some("old"));
+	assert!(nickname_change(&intent, "here", "old").is_err());
+	Ok(())
 }
