@@ -3,6 +3,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 const MAX_BOTS: usize = 64;
+const MAX_ROOMS: usize = 64;
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Baseline {
@@ -69,8 +70,8 @@ impl Member {
 impl Baseline {
 	pub(super) fn validate(&self) -> Result<()> {
 		use rooms_application::room::inbox::{nick_key, valid_nick};
-		if self.rooms.len() > 64 || self.bots.len() > MAX_BOTS {
-			return Err("at most 64 rooms and 64 members per baseline".into());
+		if self.rooms.len() > MAX_ROOMS || self.bots.len() > MAX_BOTS {
+			return Err(format!("at most {MAX_ROOMS} rooms and {MAX_BOTS} members per baseline").into());
 		}
 		let mut names = BTreeSet::new();
 		if !valid_nick(&self.owner) {

@@ -4,7 +4,10 @@ use rooms_application::server::operations::operator::deployment::{Action, MAX_VI
 use rooms_platform::storage;
 use std::{
 	fs,
-	os::unix::net::{UnixDatagram, UnixListener},
+	os::unix::{
+		fs::PermissionsExt,
+		net::{UnixDatagram, UnixListener},
+	},
 	time::SystemTime,
 };
 
@@ -44,11 +47,7 @@ impl Controller {
 		let mut save = || -> std::io::Result<()> {
 			use std::io::Write;
 			file.write_all(&bytes)?;
-			#[cfg(unix)]
-			{
-				use std::os::unix::fs::PermissionsExt;
-				file.set_permissions(fs::Permissions::from_mode(0o644))?;
-			}
+			file.set_permissions(fs::Permissions::from_mode(0o644))?;
 			fs::rename(&tmp, &self.path)
 		};
 
@@ -181,7 +180,6 @@ impl Controller {
 	}
 }
 pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<HostRequest>) -> Result<Value> {
-	use std::os::unix::fs::PermissionsExt;
 	let console = root.join("console");
 	let view = console.join("view");
 	for dir in [&console, &view] {
