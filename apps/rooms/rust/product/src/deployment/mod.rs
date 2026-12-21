@@ -1,5 +1,6 @@
 //! Reconcile explicitly selected deployment state through the same workspace
 //! capabilities as an attached page. Never edit a session's files.
+mod admission;
 mod capabilities;
 mod controller;
 mod creation;
@@ -10,7 +11,9 @@ mod intent;
 mod members;
 mod pass;
 mod profile;
+pub(crate) mod registration;
 mod report;
+mod resources;
 mod rooms;
 mod transport;
 use glowcap::{CaptpVersion, ConnectOptions, PendingWork, Runtime, RuntimeConfig, iroh};
@@ -70,7 +73,7 @@ struct Deployment<'a> {
 	rt: &'a Runtime,
 }
 impl Deployment<'_> {
-	async fn owner(&self, phase: Phase, report: &mut Run<'_>) -> Result<Option<Space>> {
+	async fn owner(&self, apply: bool, changes: &mut Vec<String>) -> Result<(Option<Space>, bool)> {
 		let name = &self.cfg.owner;
 		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
 		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
@@ -86,14 +89,14 @@ impl Deployment<'_> {
 				);
 			}
 		}
-		let apply = phase == Phase::Apply;
+		let mut trace = false;
 		if snap.intent.directories.is_empty() {
-			report.change(phase, "owner", "register shared session with this exact name");
+			changes.push("register shared session with this exact name".into());
 			if !apply {
 				if self.cfg.operations {
-					report.change(phase, "owner", "grant directory operations after registration");
+					changes.push("grant directory operations after registration".into());
 				}
-				return Ok(None);
+				return Ok((None, false));
 			}
 			let join = [
 				"exec",
@@ -112,7 +115,7 @@ impl Deployment<'_> {
 		} else {
 			let d = home(&snap.intent)?;
 			if d.nick.text().as_str() != Some(name) {
-				report.change(phase, "owner", "rename the shared session");
+				changes.push("rename the shared session".into());
 				if apply {
 					rooms::send(
 						&w,
@@ -131,33 +134,15 @@ impl Deployment<'_> {
 		}
 		if self.cfg.operations {
 			let (missing, local) = capabilities::operations(self.rt, &w, &dir, apply).await?;
-			if local {
-				report.event(
-					phase,
-					"owner",
-					"local",
-					"Trace is available on the host with deployment trace",
-				);
-			}
-			for id in missing {
-				report.change(phase, "owner", &format!("grant {id}"));
-			}
+			trace = local;
+			changes.extend(missing.into_iter().map(|id| format!("grant {id}")));
 		}
-		report.event(phase, "owner", "ready", "registered");
-		Ok(Some(w))
+		Ok((Some(w), trace))
 	}
-	async fn member(
-		&self,
-		name: &str,
-		shared: Option<&Space>,
-		targets: &[(&Room, Option<rooms::Target>)],
-		apply: bool,
-		changes: &mut Vec<String>,
-	) -> Result<()> {
-		let restart = members::prepare(self, name, apply, changes).await?;
+	async fn member_session(&self, name: &str, shared: Option<&Space>, apply: bool) -> Result<Option<Space>> {
 		let path = self.root.join("bots").join(name);
 		let id = find(&path, "member-session").await?;
-		let bot = if let Some(id) = id {
+		Ok(if let Some(id) = id {
 			let bot = bounded(attach(self.rt, &id)).await?;
 			registered(&bot, name).await?;
 			if let Some(owner) = shared
@@ -170,11 +155,22 @@ impl Deployment<'_> {
 			return Err("member session did not start".into());
 		} else {
 			None
-		};
-		for (room, target) in targets {
-			if !room.members.includes(name) {
-				continue;
-			}
+		})
+	}
+	async fn member(
+		&self,
+		bot_spec: &resources::Bot<'_>,
+		shared: Option<&Space>,
+		targets: &std::collections::BTreeMap<String, rooms::Target>,
+		apply: bool,
+		changes: &mut Vec<String>,
+	) -> Result<()> {
+		let name = bot_spec.name;
+		let restart = members::prepare(self, name, apply, changes).await?;
+		let path = self.root.join("bots").join(name);
+		let bot = self.member_session(name, shared, apply).await?;
+		for room in &bot_spec.seats {
+			let target = targets.get(&room.name);
 			if let (Some(bot), Some(target)) = (&bot, target) {
 				if !bounded(rooms::join(self.rt, bot, &room.name, target, apply)).await? {
 					continue;
@@ -187,14 +183,14 @@ impl Deployment<'_> {
 		if restart {
 			members::start(self.root, name).await?;
 		}
-		if self.cfg.operate_bots {
+		if let Some(operator) = bot_spec.operator {
 			let changed = match (shared, find(&path, "bot").await?) {
 				(Some(w), Some(container)) => bounded(capabilities::bot(self.rt, w, &container, apply)).await?,
 				_ if apply => return Err("bot is unavailable".into()),
 				_ => true,
 			};
 			if changed {
-				changes.push(format!("give {} control of every {} turn", self.cfg.owner, name));
+				changes.push(format!("give {operator} control of every {name} turn"));
 			}
 		}
 		Ok(())
@@ -237,25 +233,36 @@ pub(crate) struct Plan {
 	pub source: Option<PathBuf>,
 	pub node: Option<String>,
 }
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) enum HostRequest {
+	Plan(Plan),
+	Register {
+		registration: Box<registration::Registration>,
+		maintenance: Option<PathBuf>,
+	},
+}
 pub(crate) enum CommandLine<'a> {
 	Watch { maintenance: Option<&'a Path> },
 	Status,
+	Admit(&'a str),
 	Request(&'a str),
-	Plan { plan: Plan, json: bool },
+	Host { request: HostRequest, json: bool },
 }
 impl CommandLine<'_> {
 	pub fn json(&self) -> bool {
-		!matches!(self, Self::Plan { json: false, .. })
+		!matches!(self, Self::Host { json: false, .. })
 	}
 }
 
 pub(crate) async fn run(root: &Path, command: CommandLine<'_>) -> Result<Value> {
 	match command {
+		CommandLine::Admit(bot) => admission::request(root, bot),
 		CommandLine::Status => transport::control(root, None),
 		CommandLine::Request(input) => transport::control(root, Some(input)),
 		CommandLine::Watch { maintenance } => controller::run(root, maintenance, None).await,
-		CommandLine::Plan { plan, json } => {
-			let result = controller::run(root, None, Some(plan)).await?;
+		CommandLine::Host { request, json } => {
+			let result = controller::run(root, None, Some(request)).await?;
 			if !json {
 				report::print(&result);
 			}
@@ -269,30 +276,21 @@ async fn once(
 	root: &Path,
 	plan: &Plan,
 	publish: &mut controller::Controller,
+	grant: Option<&admission::Grant>,
 ) -> Result<Value> {
 	let source = plan.source.as_deref().unwrap_or(root);
 	let node = plan.node.as_deref();
 	let apply = plan.apply;
 	let mut report = Run::new(publish);
 	let result: Result<()> = async {
-		if let (Some(requested), Some(held)) = (&plan.maintenance, maintenance)
-			&& requested != held
-		{
-			return Err("maintenance lock differs from the running controller".into());
+		let _locks = lock(root, maintenance, plan.maintenance.as_deref())?;
+		let mut cfg = intent::load(source)?;
+		if let Some(grant) = grant {
+			grant.register(root, &mut cfg, node.ok_or("missing membership")?)?;
 		}
-		let _maintenance = maintenance
-			.or(plan.maintenance.as_deref())
-			.map(|p| -> Result<_> {
-				let file = std::fs::File::open(p)?;
-				file.try_lock().map_err(|_| "Host maintenance in progress")?;
-				Ok(file)
-			})
-			.transpose()?;
-		let lock = std::fs::File::open(root)?;
-		lock.try_lock().map_err(|_| "another configuration is in progress")?;
-		let cfg = intent::load(source)?;
-		let inputs = report.target(source, &cfg)?;
-		let cfg = intent::select(cfg, node)?;
+
+		let graph = cfg.register(node)?;
+		let inputs = report.target(source, &cfg, &graph)?;
 		let provider = iroh::provider(rooms_platform::serving::iroh_config(iroh::Reachability::Discovery));
 		let host = glowcap::Host::with_options(rooms_glowcap::host_options())?;
 		let rt = Runtime::open(RuntimeConfig::providers([provider]).adopt_host(&host)).await?;
@@ -303,7 +301,7 @@ async fn once(
 			inputs: &inputs,
 			rt: &rt,
 		};
-		deployment.pass(Phase::Plan, &mut report).await;
+		deployment.pass(&graph, Phase::Plan, &mut report).await;
 		if let Some(node) = node
 			&& !report.reviewed(node)
 		{
@@ -333,10 +331,10 @@ async fn once(
 				"skipped",
 				"preflight failed. Nothing changed.",
 			);
-		} else if apply && report.dirty {
-			deployment.pass(Phase::Apply, &mut report).await;
+		} else if apply && report.dirty() {
+			deployment.pass(&graph, Phase::Apply, &mut report).await;
 			report.boundary(None);
-			deployment.pass(Phase::Verify, &mut report).await;
+			deployment.pass(&graph, Phase::Verify, &mut report).await;
 		}
 		rt.close(PendingWork::Cancel).await?;
 		Ok(())
@@ -351,4 +349,27 @@ async fn once(
 		);
 	}
 	report.finish(apply)
+}
+
+fn lock(
+	root: &Path,
+	maintenance: Option<&Path>,
+	requested: Option<&Path>,
+) -> Result<(Option<std::fs::File>, std::fs::File)> {
+	if let (Some(requested), Some(held)) = (requested, maintenance)
+		&& requested != held
+	{
+		return Err("maintenance lock differs from the running controller".into());
+	}
+	let guard = maintenance
+		.or(requested)
+		.map(|p| -> Result<_> {
+			let file = std::fs::File::open(p)?;
+			file.try_lock().map_err(|_| "Host maintenance in progress")?;
+			Ok(file)
+		})
+		.transpose()?;
+	let lock = std::fs::File::open(root)?;
+	lock.try_lock().map_err(|_| "another configuration is in progress")?;
+	Ok((guard, lock))
 }

@@ -12,29 +12,43 @@ pub(super) enum Phase {
 
 pub(super) struct Run<'a> {
 	events: Vec<Value>,
+	planned: BTreeSet<String>,
 	target: Value,
+	dependencies: Value,
+	generation: Option<String>,
 	pub(super) controller: &'a mut controller::Controller,
 	pub(super) failed: bool,
-	pub(super) dirty: bool,
 }
 impl<'a> Run<'a> {
 	pub(super) fn new(controller: &'a mut controller::Controller) -> Self {
 		Self {
 			controller,
 			target: Value::Null,
+			dependencies: Value::Null,
+			generation: None,
 			events: vec![],
+			planned: BTreeSet::new(),
 			failed: false,
-			dirty: false,
 		}
 	}
-	pub(super) fn target(&mut self, source: &Path, cfg: &Baseline) -> Result<inputs::Inputs> {
+	pub(super) fn target(
+		&mut self,
+		source: &Path,
+		cfg: &Baseline,
+		graph: &resources::Graph<'_>,
+	) -> Result<inputs::Inputs> {
+		let generation = cfg.generation()?;
+		self.controller.grants = admission::declarations(cfg, &generation);
+		self.generation = Some(generation);
 		self.target = serde_json::to_value(cfg)?;
+		self.dependencies = serde_json::to_value(&graph.dependencies)?;
 		self.controller.inputs(source, cfg)
 	}
+	pub(super) fn dirty(&self) -> bool {
+		!self.planned.is_empty()
+	}
 	pub(super) fn planned(&self, name: &str) -> bool {
-		self.events
-			.iter()
-			.any(|e| e["target"] == name && e["status"] == "planned")
+		self.planned.contains(name)
 	}
 	pub(super) fn boundary(&mut self, target: Option<&str>) -> bool {
 		if self.failed {
@@ -52,6 +66,9 @@ impl<'a> Run<'a> {
 		true
 	}
 	pub(super) fn reviewed(&self, node: &str) -> bool {
+		if node.starts_with("membership/") {
+			return self.planned.iter().all(|key| key == node);
+		}
 		self.controller.reviewed(node, &self.events)
 	}
 	pub(super) fn record(&mut self, phase: Phase, name: &str, changes: Vec<String>) {
@@ -67,8 +84,7 @@ impl<'a> Run<'a> {
 		self.events
 			.push(json!({"phase":phase,"target":target,"status":status,"message":message}));
 		if self.controller.tracks_progress(phase, status) {
-			let mut view =
-				json!({"target":self.target,"steps":self.events,"summary":"Checking deployment","converged":false});
+			let mut view = json!({"target":self.target,"generation":self.generation,"dependencies":self.dependencies,"steps":self.events,"summary":"Checking deployment","converged":false});
 			if self.controller.publish(&mut view, false).is_err() {
 				self.failed = true;
 			}
@@ -77,7 +93,7 @@ impl<'a> Run<'a> {
 	pub(super) fn change(&mut self, phase: Phase, target: &str, what: &str) {
 		let status = match phase {
 			Phase::Plan => {
-				self.dirty = true;
+				self.planned.insert(target.to_owned());
 				"planned"
 			}
 			Phase::Apply => "applied",
@@ -117,13 +133,13 @@ impl<'a> Run<'a> {
 	pub(super) fn finish(&self, apply: bool) -> Result<Value> {
 		let summary = if self.failed {
 			"Incomplete. Check the reported targets and run a new plan before applying again."
-		} else if self.dirty && !apply {
+		} else if self.dirty() && !apply {
 			"Changes pending. Review grants and restarts before using --apply."
 		} else {
 			"Verified. No remaining changes."
 		};
 
-		let mut view = json!({"target":self.target,"ok":!self.failed,"converged":!self.failed&&(!self.dirty||apply),"summary":summary,"steps":self.events});
+		let mut view = json!({"target":self.target,"generation":self.generation,"dependencies":self.dependencies,"ok":!self.failed,"converged":!self.failed&&(!self.dirty()||apply),"summary":summary,"steps":self.events});
 		self.controller.publish(
 			&mut view,
 			!apply

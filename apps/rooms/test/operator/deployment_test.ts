@@ -20,7 +20,10 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		rename: [],
 		retire: [],
 	};
+	const dependencies = { owner: [], "room/desk": ["owner"], "bot/desk": ["owner", "room/desk"] };
 	const report = parseReport({
+		dependencies,
+		generation: "b".repeat(64),
 		revision: "a".repeat(32),
 		updated: 1,
 		summary: "",
@@ -29,10 +32,15 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		target,
 	});
 	if (!report?.target) throw new Error("missing report");
-	const bot = groups(report.target).flatMap((g) => g.rows).find((row) => row.key === "bot/desk");
+	assertEquals(parseReport({ ...report, dependencies: { owner: [] } }), undefined);
+	const bot = groups(report.target, dependencies).flatMap((g) => g.rows).find((row) => row.key === "bot/desk");
 	assertEquals(bot?.requires, ["owner", "room/desk"]);
 	assertEquals(bot?.detail.includes("Private working copy of desk"), true);
-	assertEquals(groups(report.target).flatMap((g) => g.rows.map((r) => r.key)), ["owner", "room/desk", "bot/desk"]);
+	assertEquals(groups(report.target, dependencies).flatMap((g) => g.rows.map((r) => r.key)), [
+		"owner",
+		"room/desk",
+		"bot/desk",
+	]);
 });
 Deno.test("an unchecked dependency is never shown as reconciled", () => {
 	const steps: Step[] = [];
@@ -119,7 +127,8 @@ Deno.test("branch review lists only its own changes and requires complete checks
 		message: "change",
 	}));
 	steps.push({ target: "owner", phase: "plan", status: "current", message: "" });
-	const rooms = () => branches(cfg, steps)[1];
+	const rooms = () =>
+		branches(cfg, steps, { owner: [], "room/one": ["owner"], "room/two": ["owner"], "bot/one": ["owner"] })[1];
 	assertEquals(rooms().repair, true);
 	assertEquals(rooms().changes.flatMap((r) => r.messages), steps.slice(1, 3));
 	steps[3].status = "planned";

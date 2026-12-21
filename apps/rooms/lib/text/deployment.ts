@@ -55,6 +55,7 @@ export const deployment = {
 	operated: "Operated by ",
 	rename: "Rename from ",
 	all: "All configured bots",
+	admission: (names: string[]) => `Admission grant for ${names.join(", ")}`,
 	agent: (name: string, permission: string) => `${name} with ${permission} permissions`,
 	project: (name: string) => `Private working copy of ${name}`,
 	dm: "Direct messages only",
