@@ -43,10 +43,13 @@ pub const OVER: &str = "over";
 /// The outcome of one the plug cannot act on, with the reason, which had no
 /// effect.
 pub const INVALID: &str = "invalid";
-/// The most bytes of text one step or answer carries.
+/// The most bytes of title and text one step or answer carries.
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
 /// Why a step or an answer with more text is refused.
 const TOO_LONG: &str = "the text is longer than a step or an answer carries. Send less, or send a file with bot send";
+/// Why an answer that names an earlier prompt of the turn is refused, and
+/// the turn stays open: the agent has not read the follow-up it would close.
+const JOINED: &str = "a follow-up joined this turn. Read it, then answer with its id";
 /// Why an answer with no text is refused, and the turn stays open.
 const NO_ANSWER: &str = "an answer needs text. To end the turn and post nothing, answer with [[no reply]]";
 
@@ -73,8 +76,10 @@ pub struct External {
 	system: Option<String>,
 	/// The session key, which starts the id of each of this run's turns.
 	key: Option<String>,
-	/// How many turns the run has started.
-	turns: u64,
+	/// How many prompts the run has taken. The latest names the turn.
+	prompts: u64,
+	/// The prompt that started the turn under way.
+	first: u64,
 	working: bool,
 	/// How many steps the plug has named.
 	steps: u64,
@@ -87,15 +92,24 @@ impl External {
 			resume: None,
 			system: None,
 			key: None,
-			turns: 0,
+			prompts: 0,
+			first: 0,
 			working: false,
 			steps: 0,
 		}
 	}
 
-	/// The id of the turn under way.
+	/// The id of the latest prompt, which is the id of the turn under way.
 	fn id(&self) -> String {
-		format!("{}.{}", self.key.as_deref().unwrap_or_default(), self.turns)
+		format!("{}.{}", self.key.as_deref().unwrap_or_default(), self.prompts)
+	}
+
+	/// Which prompt of the turn under way `id` names, if it names one.
+	fn named(&self, id: &str) -> Option<u64> {
+		let (key, prompt) = id.split_once('.')?;
+		let prompt = prompt.parse().ok()?;
+		(self.working && Some(key) == self.key.as_deref() && (self.first..=self.prompts).contains(&prompt))
+			.then_some(prompt)
 	}
 
 	/// A line the attending agent reads.
@@ -119,18 +133,19 @@ impl External {
 
 	/// The agent's step or answer, when it names the turn under way.
 	fn verb(&mut self, request: &Value) -> Out {
-		if !self.working || str_at(request, "/id") != Some(self.id().as_str()) {
+		let Some(prompt) = str_at(request, "/id").and_then(|id| self.named(id)) else {
 			return Out::lines([Self::result(request, OVER, json!(true))]);
-		}
+		};
 		let text = str_at(request, "/text").unwrap_or_default();
-		if text.len() > MAX_TEXT_BYTES {
+		let title = str_at(request, "/title").unwrap_or_default();
+		if text.len() + title.len() > MAX_TEXT_BYTES {
 			return Self::invalid(request, TOO_LONG);
 		}
 		let events = match str_at(request, "/verb") {
 			Some("step") => {
-				let Some(title) = str_at(request, "/title").filter(|title| !title.is_empty()) else {
+				if title.is_empty() {
 					return Self::invalid(request, "a step needs a title");
-				};
+				}
 				self.steps += 1;
 				let status = if request["failed"] == json!(true) {
 					"failed"
@@ -143,13 +158,16 @@ impl External {
 					"content": [{"type": "content", "content": {"type": "text", "text": text}}]}))]
 			}
 			Some("answer") => {
+				if prompt != self.prompts {
+					return Self::invalid(request, JOINED);
+				}
 				if text.trim().is_empty() {
 					return Self::invalid(request, NO_ANSWER);
 				}
 				self.working = false;
 				vec![
 					Event::Update(json!({"sessionUpdate": "agent_message_chunk",
-						"messageId": format!("a{}", self.turns), "content": {"type": "text", "text": text}})),
+						"messageId": format!("a{}", self.prompts), "content": {"type": "text", "text": text}})),
 					Event::Idle(Stop::EndTurn),
 				]
 			}
@@ -200,10 +218,10 @@ impl Plug for External {
 		let Ok(line) = serde_json::from_str::<Value>(line) else {
 			return Out::default();
 		};
-		if let Some(key) = str_at(&line, "/connected") {
-			if self.key.is_some() {
+		if self.key.is_none() {
+			let Some(key) = str_at(&line, "/connected") else {
 				return Out::default();
-			}
+			};
 			self.key = Some(key.to_owned());
 			let session = self.resume.clone().unwrap_or_else(|| key.to_owned());
 			return Out::events([Event::Opened {
@@ -225,8 +243,9 @@ impl Plug for External {
 
 	fn prompt(&mut self, token: u64, text: &str) -> Out {
 		let joins = self.working;
+		self.prompts += 1;
 		if !joins {
-			self.turns += 1;
+			self.first = self.prompts;
 			self.working = true;
 		}
 		let mut shown = json!({"text": text, "joins": joins});

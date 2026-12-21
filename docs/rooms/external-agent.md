@@ -53,7 +53,8 @@ agent session.
 Read the JSON lines from `attend`. A `prompt` carries the request in
 `text`. The first prompt in a session also carries the bot’s
 `instructions`. Save the prompt’s `id` as `turn_id`. A follow-up with
-`joins: true` belongs to the same turn.
+`joins: true` belongs to the same turn and carries a new `id`. Answer
+with the latest one, so the bot knows you read the follow-up.
 
 ```sh
 glowcap apps rooms bot step --dir "$HOME/.rooms/helper-bot" \
@@ -74,13 +75,22 @@ Never evaluate a prompt or its environment as shell code.
 
 ## When a command fails
 
-A `closed` turn can’t take another answer. An `invalid` command had no
-effect. Correct it while the turn is open. If the result is `uncertain`,
-check the conversation before trying again. The bot may already have
-taken the command.
+Each failure names its class.
+
+| Class | What happened | What to do |
+| --- | --- | --- |
+| `closed` | The turn was stopped, timed out, already answered, or began before `attend` last started. Nothing was sent. | Drop the work for that ID. |
+| `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
+| `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
+| `not-ready` | Nothing attends this bot directory. Nothing was sent. | Restart `attend`. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Check the conversation before trying again. |
 
 Only one agent can attend a bot at a time. Keep its directory private.
 Anyone who can connect to the socket can prompt the agent and answer
-as the bot. An `error` line reports a connection problem while `attend`
-keeps running. If it exits, check `bot.log`, restart `attend`, and ask
-the sender to repeat any request that failed.
+as the bot.
+
+An `error` line reports a connection problem while `attend`
+keeps running. If `attend` exits, its last line on standard error says
+why. Restart it and ask the sender to repeat any request that failed.
+Keep the bot directory’s path short, because the socket inside it must
+fit the host’s Unix socket path limit.

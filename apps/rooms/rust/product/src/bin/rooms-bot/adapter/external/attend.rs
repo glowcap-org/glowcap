@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use std::{
 	collections::BTreeMap,
 	fs::TryLockError,
-	io::{BufRead, BufReader, Read, Write},
+	io::{BufRead, BufReader, ErrorKind, Read, Write},
 	os::unix::{
 		fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
 		net::{UnixListener, UnixStream},
@@ -34,6 +34,9 @@ pub(super) const NOBODY_ATTENDS: &str = "no agent attends this bot. Run glowcap 
 /// The longest request the socket's holder reads: a full step or answer
 /// with every byte of its text escaped, and its other members.
 const MAX_REQUEST_BYTES: usize = 6 * MAX_TEXT_BYTES + 4096;
+/// The answer to a connection the listener has no room for, which had no
+/// effect.
+const BUSY: &str = "busy";
 /// Why a request that names no turn is refused.
 const NO_ID: &str = "--id names no turn. Use the id the prompt named";
 
@@ -109,8 +112,17 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 		crate::bot::conversations::MAX_CONVERSATIONS + crate::bot::ledger::MAX_OPEN,
 	));
 	for stream in listener.incoming() {
-		let stream = stream.map_err(Error::io("accepting at the bot's agent socket"))?;
+		let stream = match stream {
+			Ok(stream) => stream,
+			// A peer that left before it was accepted ends nothing here.
+			Err(error) if matches!(error.kind(), ErrorKind::ConnectionAborted | ErrorKind::Interrupted) => continue,
+			Err(error) => return Err(Error::io("accepting at the bot's agent socket")(error)),
+		};
 		let Ok(slot) = slots.clone().try_acquire_owned() else {
+			// best-effort: a peer that cannot read the refusal sees the close.
+			let _ = stream
+				.set_write_timeout(Some(RESULT_WAIT))
+				.and_then(|()| write_line(&stream, &json!({BUSY: true})));
 			continue;
 		};
 		let shared = shared.clone();
@@ -254,22 +266,24 @@ pub fn send(request: &Request) -> Result<(), Error> {
 		Some(text) => text.to_owned(),
 		None => String::new(),
 	};
-	if text.len() > MAX_TEXT_BYTES {
+	let title = request.single("title")?;
+	if text.len() + title.map_or(0, str::len) > MAX_TEXT_BYTES {
 		return Err(Error::Usage(super::TOO_LONG.into()));
 	}
 	let mut line = json!({"verb": request.verb, "id": id});
 	line["text"] = Value::String(text);
-	if let Some(title) = request.single("title")? {
+	if let Some(title) = title {
 		line["title"] = json!(title);
 	}
 	if request.named.contains_key("failed") {
 		line["failed"] = json!(true);
 	}
 	let socket = socket_of(&store::directory(&request.state)?);
-	let stream = UnixStream::connect(&socket).map_err(|_| {
-		Error::NotReady(
+	let stream = UnixStream::connect(&socket).map_err(|error| match error.kind() {
+		ErrorKind::NotFound | ErrorKind::ConnectionRefused => Error::NotReady(
 			"no bot attend holds this bot directory, so no turn is under way. Start bot attend first".into(),
-		)
+		),
+		_ => Error::io("connecting to the bot's agent socket")(error),
 	})?;
 	let unknown = |_| Error::Declined(Declined::Changed);
 	stream
@@ -286,6 +300,8 @@ pub fn send(request: &Request) -> Result<(), Error> {
 		Err(Error::Declined(Declined::NoTurn))
 	} else if let Some(why) = answer[INVALID].as_str() {
 		Err(Error::Usage(why.to_owned()))
+	} else if answer[BUSY] == json!(true) {
+		Err(Error::Declined(Declined::Busy))
 	} else {
 		// The plug's result never came, so it may have taken this.
 		Err(Error::Declined(Declined::Changed))

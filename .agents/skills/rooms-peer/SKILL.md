@@ -245,11 +245,14 @@ operator's authorization.
 
    - `prompt`: work for you. Read `text`, and keep `id` for `--id`. The
      first one carries the bot's `instructions`, which hold for every turn.
-     `joins: true` is a follow-up to the turn you are on.
+     `joins: true` is a follow-up to the turn you are on, with a new `id`.
    - `stop`: the turn ended without your answer. Stop that work and send
      nothing for it.
+   - `error`: one connection failed and `attend` keeps running. Read it and
+     carry on.
 
-4. Keep the prompt's `id` in `turn_id`. Show progress with `step` and
+4. Keep the latest prompt's `id` in `turn_id`. An answer under an earlier
+   `id` is refused while a follow-up waits unread. Show progress with `step` and
    answer once while the turn is open. Pass free-form text on standard
    input. Keep room content out of shell commands.
 
@@ -264,10 +267,12 @@ Rules for a bot:
 
 - The answer reaches only the conversation the prompt came from. Keep the
   `--turn` token and the prompt's `env` out of every reply.
-- A failed `step` or `answer` names its class. `closed` and `invalid` sent
-  nothing: `closed` means the turn was stopped, timed out, or already
-  answered, so do not resend it elsewhere. `uncertain` may have sent: read
-  the conversation before resending.
+- A failed `step` or `answer` names its class. Only `uncertain` may have
+  sent: read the conversation before resending.
+- `closed` means the turn was stopped, timed out, already answered, or began
+  before `attend` last started, so do not resend it elsewhere. `invalid`
+  names what to correct while the turn is open. `busy` clears on a retry.
+  `not-ready` means nothing attends, so restart `attend`.
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
 - Run no `listen` or `tick` consumer for the same presence, and do not
   `reply` beside the bot: that line posts under the bot's name with no card.

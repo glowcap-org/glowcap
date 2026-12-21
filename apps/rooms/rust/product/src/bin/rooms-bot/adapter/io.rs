@@ -256,7 +256,13 @@ fn apply<P: Plug>(
 					tail: String::new(),
 				});
 			}
-			Err(_) => client.extend(agent.failed(Refusal::new(rpc::INTERNAL_ERROR, unavailable)).client),
+			Err(error) => {
+				let detail = match error.kind() {
+					io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => unavailable.to_owned(),
+					_ => format!("the agent's socket could not be reached: {error}"),
+				};
+				client.extend(agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail)).client);
+			}
 		},
 		Some(Endpoint::Process(start)) => {
 			let spawned = Prepare::all(&start.prepare)
