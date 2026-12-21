@@ -265,7 +265,9 @@ Rules for a bot:
 - The answer reaches only the conversation the prompt came from. Keep the
   `--turn` token and the prompt's `env` out of every reply.
 - A refused `step` or `answer` sent nothing. "That turn is over" means it was
-  stopped or timed out, so do not resend it elsewhere.
+  stopped or timed out, so do not resend it elsewhere. When the error's class
+  is `agent`, the outcome is unknown: read the conversation before resending.
+- An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
 - Run no `listen` or `tick` consumer for the same presence, and do not
   `reply` beside the bot: that line posts under the bot's name with no card.
 - If `attend` exits, restart it before anything else. Turns fail while
