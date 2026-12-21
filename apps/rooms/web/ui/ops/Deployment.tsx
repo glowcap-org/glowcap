@@ -17,7 +17,7 @@ export function Deployment({ selection }: { selection: string }) {
 	const [clock, setClock] = useState(Date.now);
 	useEffect(() => {
 		let done = false;
-		let timer: number | undefined;
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		async function poll() {
 			try {
 				if (!document.hidden) {
@@ -35,14 +35,14 @@ export function Deployment({ selection }: { selection: string }) {
 			} finally {
 				if (!done) {
 					setClock(Date.now());
-					timer = window.setTimeout(poll, 3000);
+					timer = setTimeout(poll, 3000);
 				}
 			}
 		}
 		void poll();
 		return () => {
 			done = true;
-			window.clearTimeout(timer);
+			clearTimeout(timer);
 		};
 	}, [session, selection]);
 	const stale = lost || !report || Math.abs(clock - report.updated) > 90000;
