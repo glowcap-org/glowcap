@@ -189,6 +189,21 @@ export function branches(cfg: Target, steps: Step[]) {
 		return { ...group, rows, state, changes, repair };
 	});
 }
+export function resource(key: string) {
+	if (key === "owner") return copy.shared;
+	if (key === "rooms") return copy.rooms;
+	if (key === "bots") return copy.bots;
+	if (key.startsWith("room/")) return "#" + key.slice(5);
+	return key.replace(/^bot\//, "");
+}
+export function remaining(report: Report) {
+	const node = report.execution?.node;
+	return report.steps.filter((step) =>
+		step.status === "planned" &&
+		(step.target === node || (node === "rooms" && step.target.startsWith("room/")) ||
+			(node === "bots" && step.target.startsWith("bot/")))
+	);
+}
 export type Pending = { revision: string; node?: string; action?: "pause" | "resume" | "cancel" };
 export function receipt(pending: Pending, report: Report) {
 	if (report.revision === pending.revision) return;

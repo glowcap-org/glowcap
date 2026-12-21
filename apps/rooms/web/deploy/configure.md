@@ -97,7 +97,7 @@ Every holder of the directory operator capability can request a check or a repai
 
 Suppose you’re restoring three bots and the host restarts while it’s working on Scout. Open **Deployment** again. The controller remembers which bot it had reached. Check Scout’s row to see what actually changed. If the session started but Scout still needs a seat, the next plan will show the missing membership.
 
-**Pause after this item** lets the current room or bot finish. **Resume repair** approves the remaining work on the latest plan. A restart always needs that fresh approval. If the controller binary, baseline settings or a managed profile changed, cancel the old repair and review a new one. Cancelling leaves completed changes in place.
+**Pause after this item** lets the current room or bot finish. Choose **Review remaining changes** to see what’s left, then **Resume repair** to approve it. If everything looks current, choose **Check this repair again** to verify it. A restart always needs that fresh approval. If the controller binary, baseline settings or a managed profile changed, cancel the old repair and review a new one. Cancelling leaves completed changes in place.
 
 The controller keeps one repair and eight earlier summaries in `console/repairs.json` on the host. Keep that file outside the directory container’s mount. Only repairs requested through the controller appear here. A direct `--apply` runs independently under the same deployment lock.
 

@@ -9,9 +9,12 @@ export const deployment = {
 	cancelRepair: "Cancel repair",
 	stopping: "The current item can finish. Cancelling leaves earlier changes in place.",
 	changed: "Check the saved settings. If they changed, cancel this repair and review a new one.",
-	reviewResume: "Review the remaining changes below before resuming.",
-	progress: (name: string) => `Last item started was ${name}. Check its current state below.`,
-	done: (names: string[]) => `Finished work on ${names.join(", ")}.`,
+	reviewResume: "Review remaining changes",
+	verify: "Check this repair again",
+	completed: (count: number) => `${count} ${count === 1 ? "item" : "items"} processed`,
+	repairFor: (name: string) => `Repair for ${name}`,
+	progress: (name: string) => `The last item started was ${name}.`,
+
 	runs: {
 		running: "Repairing",
 		paused: "Paused",

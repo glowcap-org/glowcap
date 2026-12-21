@@ -1,5 +1,14 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { branches, describe, groups, parseReport, receipt, type Step } from "../../web/ui/ops/deployment.ts";
+import {
+	branches,
+	describe,
+	groups,
+	parseReport,
+	receipt,
+	remaining,
+	resource,
+	type Step,
+} from "../../web/ui/ops/deployment.ts";
 import { assertEquals } from "../assert.ts";
 Deno.test("a room and a member with the same name stay distinct", () => {
 	const target = {
@@ -64,6 +73,16 @@ Deno.test("only a completed report with a matching receipt confirms a repair", (
 		undefined,
 	);
 	assertEquals(receipt(pending, report), "");
+	const steps = ["room/desk", "bot/desk", "room/other", "owner"].map((target) => ({
+		target,
+		status: "planned",
+		phase: "plan",
+		message: "restore",
+	}));
+	assertEquals(remaining({ ...report, steps }).map((s) => resource(s.target)), ["#desk", "#other"]);
+	assertEquals(remaining({ ...report, steps, execution: { ...execution, node: "bot/desk" } }).map((s) => s.target), [
+		"bot/desk",
+	]);
 	assertEquals(parseReport({ ...report, execution: { ...execution, state: "bad" } }), undefined);
 	assertEquals(
 		receipt({ ...pending, action: "pause" }, { ...report, execution: { ...execution, state: "paused" } }),

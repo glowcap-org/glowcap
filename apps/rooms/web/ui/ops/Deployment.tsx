@@ -5,7 +5,16 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { branches, parseReport, type Pending, receipt, type Report, waiting } from "./deployment.ts";
+import {
+	branches,
+	parseReport,
+	type Pending,
+	receipt,
+	remaining,
+	type Report,
+	resource,
+	waiting,
+} from "./deployment.ts";
 
 export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
@@ -58,6 +67,11 @@ export function Deployment({ selection }: { selection: string }) {
 	const stale = lost || !report || Math.abs(clock - report.updated) >= 90000;
 	const enabled = !stale && report?.accepting && !pending;
 	const run = report?.execution;
+	const showScope = run && waiting(report) && report?.accepting &&
+		!report.steps.some((s) => ["blocked", "skipped", "unconfirmed"].includes(s.status));
+	const stopping = pending?.action === "pause" || pending?.action === "cancel";
+	const resumeReview = report?.revision + ":resume";
+	const changes = report?.resumable ? remaining(report) : [];
 	async function request(node?: string, action?: Pending["action"]) {
 		if (!report || stale || (pending && action !== "pause" && action !== "cancel") || (!action && !enabled)) return;
 		setConfirm("");
@@ -139,6 +153,8 @@ export function Deployment({ selection }: { selection: string }) {
 								? report.summary
 								: report.steps.some((s) => ["blocked", "skipped", "unconfirmed"].includes(s.status))
 								? copy.blocked
+								: showScope
+								? copy.repairFor(resource(run.node))
 								: report.steps.some((s) => s.status === "planned")
 								? copy.attention
 								: report.summary}
@@ -146,38 +162,51 @@ export function Deployment({ selection }: { selection: string }) {
 						<span className="entry-meta">{copy.updated} {new Date(report.updated).toLocaleString()}</span>
 						{run && (
 							<div className="deployment-review">
-								<strong>{copy.runs[run.state]} {run.node}</strong>
-								{run.pending && <p>{copy.progress(run.pending)}</p>}
+								<strong>
+									{copy.runs[run.state]}
+									{showScope ? "" : " " + resource(run.node)}
+								</strong>
+								{run.pending && <p>{copy.progress(resource(run.pending))}</p>}
 								{run.state !== "verified" && run.completed.length > 0 && (
-									<p>{copy.done(run.completed)}</p>
+									<details>
+										<summary>{copy.completed(run.completed.length)}</summary>
+										<p>{run.completed.map(resource).join(", ")}</p>
+									</details>
 								)}
 								{run.state === "running" && <p>{copy.stopping}</p>}
-								{waiting(report) && report.accepting && (
-									<p>{report.resumable ? copy.reviewResume : copy.changed}</p>
-								)}
+								{waiting(report) && report.accepting && !report.resumable && <p>{copy.changed}</p>}
+								{confirm === resumeReview && changes.map((step, i) => (
+									<p key={i}>
+										<strong>{resource(step.target)}</strong> {step.message}
+									</p>
+								))}
 								<div className="actions">
 									{run.state === "running" && (
 										<Button
-											disabled={stale ||
-												(!!pending && !!pending.action && pending.action !== "resume")}
+											disabled={stale || stopping}
 											onClick={() => void request(undefined, "pause")}
 										>
 											{copy.pause}
 										</Button>
 									)}
-									{report.resumable && (
-										<Button
-											disabled={!enabled}
-											onClick={() => void request(run.node, "resume")}
-										>
-											{copy.resume}
-										</Button>
-									)}
+									{report.resumable && (changes.length && confirm !== resumeReview
+										? (
+											<Button disabled={!enabled} onClick={() => setConfirm(resumeReview)}>
+												{copy.reviewResume}
+											</Button>
+										)
+										: (
+											<Button
+												disabled={!enabled}
+												onClick={() => void request(run.node, "resume")}
+											>
+												{changes.length ? copy.resume : copy.verify}
+											</Button>
+										))}
 									{(run.state === "running" || waiting(report)) && (
 										<Button
 											variant="quiet"
-											disabled={stale ||
-												(!!pending && !!pending.action && pending.action !== "resume")}
+											disabled={stale || stopping}
 											onClick={() => void request(undefined, "cancel")}
 										>
 											{copy.cancelRepair}
@@ -191,7 +220,7 @@ export function Deployment({ selection }: { selection: string }) {
 								<summary>{copy.history}</summary>
 								{report.history.map((item) => (
 									<p key={item.id}>
-										{copy.runs[item.state]} {item.node}{" "}
+										{copy.runs[item.state]} {resource(item.node)}{" "}
 										<span className="entry-meta">{new Date(item.updated).toLocaleString()}</span>
 									</p>
 								))}
