@@ -53,8 +53,12 @@ function target(value: unknown): value is Target {
 			(r.members === "all" || names(r.members))
 		);
 }
+/** A report read from the directory: `null` when no controller publishes one, `undefined` when it is malformed. */
 export function parseReport(value: unknown): Report | null | undefined {
 	if (value === null) return null;
+	return complete(value) ? value : undefined;
+}
+function complete(value: unknown): value is Report {
 	if (
 		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
 		!Number.isSafeInteger(value.updated) || typeof value.accepting !== "boolean" || !text(value.summary) ||
@@ -65,16 +69,16 @@ export function parseReport(value: unknown): Report | null | undefined {
 			object(c) && text(c.status) && ["current", "working", "pending", "unknown", "failed"].includes(c.status) &&
 			names(c.messages)
 		)
-	) return undefined;
+	) return false;
 	const ack = value.receipt;
 	if (
 		ack != null &&
 		(!object(ack) || !text(ack.request) || !text(ack.node) || typeof ack.verified !== "boolean" ||
 			(ack.reason != null && !text(ack.reason)))
-	) return undefined;
+	) return false;
 	if (value.target !== null) {
 		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation) || !object(value.dependencies)) {
-			return undefined;
+			return false;
 		}
 		const edges = value.dependencies;
 		const resources = new Set([
@@ -85,11 +89,11 @@ export function parseReport(value: unknown): Report | null | undefined {
 		for (const key of resources) {
 			const deps = edges[key];
 			if (!Array.isArray(deps) || deps.length > 65 || !deps.every((d) => text(d) && resources.has(d))) {
-				return undefined;
+				return false;
 			}
 		}
 	}
-	return value as Report;
+	return true;
 }
 
 export function groups(cfg: Target, dependencies: Dependencies) {
@@ -185,20 +189,19 @@ export function branches(cfg: Target, conditions: Conditions, dependencies: Depe
 		);
 		byTarget.set(parent, list);
 	}
-	const tree = groups(cfg, dependencies);
-	const nodes = new Map(
-		tree.flatMap((g) =>
-			g.rows.map((row) => [row.key, { ...row, ...describe(byTarget.get(row.key) ?? []) }] as const)
-		),
-	);
+	const tree = groups(cfg, dependencies).map((group) => ({
+		...group,
+		rows: group.rows.map((row) => ({ ...row, ...describe(byTarget.get(row.key) ?? []) })),
+	}));
+	const nodes = new Map(tree.flatMap((g) => g.rows.map((row) => [row.key, row] as const)));
 	return tree.map((group) => {
-		const rows = group.rows.map((row) => {
-			const node = nodes.get(row.key)!;
-			const needs = row.requires.map((key) => nodes.get(key)!).filter((dep) =>
-				dep.state !== copy.states.reconciled
-			);
-			return { ...node, needs: needs.map((dep) => dep.title) };
-		});
+		// A requirement the plan has no row for still blocks the repair.
+		const rows = group.rows.map((row) => ({
+			...row,
+			needs: row.requires
+				.filter((key) => nodes.get(key)?.state !== copy.states.reconciled)
+				.map((key) => nodes.get(key)?.title ?? resource(key)),
+		}));
 		const states = new Set(rows.map((row) => row.state));
 		const state = [
 			copy.states.blocked,
