@@ -110,7 +110,7 @@ pub fn adapter_exit(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind
 
 /// The reason the adapter gave for failing, from the last line of `tail`
 /// when that line is the adapter's own.
-fn adapter_reason(tail: &str) -> Option<&str> {
+pub fn adapter_reason(tail: &str) -> Option<&str> {
 	let last = tail.lines().map(str::trim).rfind(|line| !line.is_empty())?;
 	last.strip_prefix(ERROR_LINE_PREFIX.trim_end())
 		.map(str::trim)

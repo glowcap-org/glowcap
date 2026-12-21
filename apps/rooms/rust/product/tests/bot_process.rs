@@ -35,6 +35,8 @@ mod captp_dead_verbs;
 mod captp_dial_errors;
 #[path = "bot_process/captp_direct.rs"]
 mod captp_direct;
+#[path = "bot_process/captp_external.rs"]
+mod captp_external;
 #[path = "bot_process/captp_full.rs"]
 mod captp_full;
 #[path = "bot_process/captp_late_actions.rs"]

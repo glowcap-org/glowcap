@@ -26,6 +26,7 @@ mod install;
 mod ledger;
 mod link;
 mod mcp;
+mod nonce;
 mod opens;
 mod prompt;
 mod record;
@@ -96,13 +97,17 @@ impl From<Error> for Exit {
 	}
 }
 
-/// Run `rooms-bot control <json>`, or the bot's ACP adapter as
-/// `rooms-bot adapter <plug> [options]`.
+/// Run `rooms-bot control <json>`, the bot's ACP adapter as
+/// `rooms-bot adapter <plug> [options]`, or the external plug's relay as
+/// `rooms-bot external <socket>`.
 pub async fn run(args: Vec<String>) -> Result<(), Exit> {
 	let body = match args.as_slice() {
 		[verb] if verb == "mcp" => return mcp::serve().await.map_err(Exit::from),
 		[verb, body] if verb == "control" => body,
 		[verb, rest @ ..] if verb == "adapter" => return adapter::run(rest).await.map_err(Exit::from),
+		[verb, socket] if verb == adapter::external::NAME => {
+			return adapter::external::attend::relay(std::path::Path::new(socket)).map_err(Exit::from);
+		}
 		// A process test fills the stand-in's receipt window as another access
 		// would, through the window's own reservation.
 		#[cfg(feature = "test-support")]
@@ -136,6 +141,8 @@ async fn control(request: &Request) -> Result<(), Error> {
 			request.only(&[])?;
 			status::ready(&status::report(&request.state, false)?)
 		}
+		"attend" => adapter::external::attend::attend(request),
+		"step" | "answer" => adapter::external::attend::send(request),
 		"install" | "uninstall" => {
 			println!("{}", install::run(request)?);
 			Ok(())

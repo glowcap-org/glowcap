@@ -3,7 +3,8 @@
 //! runs one harness through the plug named. `pi` runs Pi through the Pi
 //! plug. `claude` runs Claude Code's published adapter and `codex` runs
 //! Codex's, each through the relay of a published adapter with the value
-//! its own module builds. A test build adds `scripted`, which runs the
+//! its own module builds. `external` starts no agent: it reaches one that
+//! is already running and attends the bot. A test build adds `scripted`, which runs the
 //! bot's scripted agent through the same relay. The bot starts one for each
 //! conversation's thread and for each scheduled check-in, and any client of
 //! the profile can start one too.
@@ -14,6 +15,7 @@
 mod agent;
 mod claude;
 pub(crate) mod codex;
+pub mod external;
 mod io;
 pub mod pi;
 mod plug;
@@ -40,6 +42,8 @@ pub enum PlugName {
 	Claude,
 	Codex,
 	Pi,
+	/// An agent the bot does not start.
+	External,
 	/// The bot's scripted agent, in a test build.
 	#[cfg(any(test, feature = "test-support"))]
 	Scripted,
@@ -50,11 +54,11 @@ impl PlugName {
 	pub const ALL: &[PlugName] = &Self::PRODUCTION;
 	#[cfg(any(test, feature = "test-support"))]
 	pub const ALL: &[PlugName] = &{
-		let [claude, codex, pi] = Self::PRODUCTION;
-		[claude, codex, pi, PlugName::Scripted]
+		let [claude, codex, pi, external] = Self::PRODUCTION;
+		[claude, codex, pi, external, PlugName::Scripted]
 	};
 	/// The plugs every build runs.
-	const PRODUCTION: [PlugName; 3] = [PlugName::Claude, PlugName::Codex, PlugName::Pi];
+	const PRODUCTION: [PlugName; 4] = [PlugName::Claude, PlugName::Codex, PlugName::Pi, PlugName::External];
 
 	pub fn parse(name: &str) -> Option<Self> {
 		Self::ALL.iter().copied().find(|plug| plug.name() == name)
@@ -65,6 +69,7 @@ impl PlugName {
 			PlugName::Claude => "claude",
 			PlugName::Codex => "codex",
 			PlugName::Pi => "pi",
+			PlugName::External => external::NAME,
 			#[cfg(any(test, feature = "test-support"))]
 			PlugName::Scripted => "scripted",
 		}
@@ -77,6 +82,7 @@ impl PlugName {
 			PlugName::Claude => claude::PROGRAM.into(),
 			PlugName::Codex => codex::PROGRAM.into(),
 			PlugName::Pi => pi::PROGRAM.into(),
+			PlugName::External => external::program(),
 			#[cfg(any(test, feature = "test-support"))]
 			PlugName::Scripted => scripted::program(),
 		}
@@ -97,6 +103,7 @@ impl PlugName {
 			PlugName::Claude => claude::supports(permission, extensions, home, glowcap, claude::skips_withheld_here()),
 			PlugName::Codex => codex::supports(permission, extensions).map(drop),
 			PlugName::Pi => pi::Pi::supports(permission).map_err(str::to_owned),
+			PlugName::External => external::supports(permission).map_err(str::to_owned),
 			#[cfg(any(test, feature = "test-support"))]
 			PlugName::Scripted => Ok(()),
 		}
@@ -113,6 +120,7 @@ impl PlugName {
 		match self {
 			PlugName::Claude | PlugName::Pi => None,
 			PlugName::Codex => Some(codex::NO_CHECK_IN),
+			PlugName::External => Some(external::NO_CHECK_IN),
 			#[cfg(any(test, feature = "test-support"))]
 			PlugName::Scripted => None,
 		}
@@ -245,6 +253,7 @@ pub async fn run(args: &[String]) -> Result<(), Error> {
 			let user_home = std::env::var_os("HOME").map(PathBuf::from);
 			io::serve(agent::Agent::new(plug.name(), pi::Pi::new(options, user_home))).await
 		}
+		PlugName::External => io::serve(agent::Agent::new(plug.name(), external::External::new(options))).await,
 		PlugName::Claude => {
 			let relay = published::Published::new(claude::launch(&options));
 			io::serve(agent::Agent::new(plug.name(), relay)).await

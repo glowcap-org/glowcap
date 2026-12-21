@@ -415,8 +415,9 @@ The bot checks the combination before serving requests.
 | `claude` | Allowed with `--extensions none`. The agent may read, write, and edit files under its working directory and its home, and run only the bot's own commands. It gets no other tool. | Allowed for a user other than root. Every permission check is skipped. |
 | `codex` | Refused. Codex's sandbox limits where it writes but not what it reads, so it could read the bot's session link. | Allowed. With `--extensions none` it needs a Codex sign-in the bot can find through `HOME` or `CODEX_HOME`. |
 | `pi` | Refused. Pi has no sandbox or approval mode. | Allowed. |
+| `external` | Refused. The bot does not start this agent, so it can't limit it. | Allowed. The agent keeps the permissions it already runs with. |
 
-The bot gives the agent its instructions as the session's system prompt, after the agent's own. The bot's adapter opens Claude Code's and Codex's sessions in the [permission mode](acp-conformance.md#what-the-bot-asks-of-a-published-adapter) your `--permission` asks for. A turn whose adapter reports another mode fails before the agent works, and `bot.log` names both modes and what you can do.
+The bot gives the agent its instructions as the session's system prompt, after the agent's own. An [external agent](external-agent.md) receives them with its first prompt. The bot's adapter opens Claude Code's and Codex's sessions in the [permission mode](acp-conformance.md#what-the-bot-asks-of-a-published-adapter) your `--permission` asks for. A turn whose adapter reports another mode fails before the agent works, and `bot.log` names both modes and what you can do.
 
 So a first run with `--harness codex` or `--harness pi` also needs `--permission full`. With `--extensions none`, Claude Code runs with its safe mode on, which drops your hooks, MCP servers, plugins, and instruction files and keeps your sign-in. It reads settings only from your user settings, and a safe run may not write a `.claude` directory in its working directory, so the agent cannot change what a later run allows. A safe Claude bot also refuses a `glowcap` path or a bot directory that holds any of `()*?[]{}\!#`, because a permission rule reads those as pattern syntax and would reach past the path.
 
@@ -460,6 +461,12 @@ A question an extension asks waits in the turn's card, as the agent's own questi
 `--model` selects one of the models the agent offers, by the value its adapter gives it (`provider/id` for Pi), and the agent's own default is used when it is left out. `--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
 
 `--instructions <file>` adds your own instructions to the bot's, such as a language to answer in or a topic to stay on. The bot reads the file for every reply, so an edit applies to the next one. The file holds UTF-8 text of at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_INSTRUCTIONS_BYTES -->16,384<!-- /value --> bytes. If it cannot be read when a reply starts, the bot answers with a line that says so. `--no-instructions` drops the stored file.
+
+### Answer with an agent that is already running
+
+With `--harness external`, the bot starts no agent. A coding agent you
+already have open answers for it. [Answering for a bot](external-agent.md)
+has the steps.
 
 ## Settings as variables
 

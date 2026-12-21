@@ -71,7 +71,8 @@ fn a_turn_runs_the_bots_own_adapter_with_the_plug_its_name_gives() {
 fn a_check_in_runs_through_the_plugs_that_can_hold_one() {
 	for &plug in PlugName::ALL {
 		let harness = lookup(plug.name(), Path::new("/opt/glowcap")).unwrap();
-		assert_eq!(harness.checks_in(), plug != PlugName::Codex, "{}", plug.name());
+		let holds_one = !matches!(plug, PlugName::Codex | PlugName::External);
+		assert_eq!(harness.checks_in(), holds_one, "{}", plug.name());
 		let invocation = harness.invocation(&turn(None, true));
 		assert!(words(&invocation).iter().any(|arg| arg == "--check-in"));
 		assert!(invocation.resume.is_none());
