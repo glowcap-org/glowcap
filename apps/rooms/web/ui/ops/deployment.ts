@@ -151,12 +151,12 @@ export function branches(cfg: Target, steps: Step[]) {
 			copy.states.modified,
 			copy.states.reconciled,
 		].find((label) => states.has(label));
-		const changes = rows.flatMap((row) => row.messages.filter((s) => s.status === "planned"));
+		const changes = rows.filter((row) => row.state === copy.states.modified);
 		const repair = (group.key === "rooms" || group.key === "bots") &&
 			rows.every((r) =>
 				!r.needs.length && (r.state === copy.states.reconciled || r.state === copy.states.modified)
 			) &&
-			rows.filter((r) => r.state === copy.states.modified).length > 1;
+			changes.length > 1;
 		return { ...group, rows, state, changes, repair };
 	});
 }

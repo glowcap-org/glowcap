@@ -5,7 +5,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { branches, parseReport, type Pending, receipt, type Report, type Step } from "./deployment.ts";
+import { branches, parseReport, type Pending, receipt, type Report } from "./deployment.ts";
 
 export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
@@ -84,18 +84,19 @@ export function Deployment({ selection }: { selection: string }) {
 		setPending(undefined);
 		setNotice(message);
 	}, [pending, report]);
-	function repair(node: string, title: string, changes?: Step[]) {
+	function repair(node: string, title: string, changes?: ReturnType<typeof branches>[number]["changes"]) {
 		if (!report?.accepting) return null;
 		const id = report.revision + ":" + node;
 		if (confirm !== id) {
 			return <Button variant="quiet" disabled={!enabled} onClick={() => setConfirm(id)}>{copy.review}</Button>;
 		}
 		return (
-			<div>
-				{changes?.map((step, i) => (
-					<p key={i}>
-						<strong>{step.target}</strong> {step.message}
-					</p>
+			<div className="deployment-review">
+				{changes?.map((row) => (
+					<div key={row.key}>
+						<strong>{row.title}</strong>
+						{row.messages.map((step, i) => <p key={i}>{step.message}</p>)}
+					</div>
 				))}
 				<p>{copy.confirm(title)} {node.startsWith("bot") && copy.restart}</p>
 				<div className="actions">

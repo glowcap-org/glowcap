@@ -74,7 +74,7 @@ Deno.test("branch review lists only its own changes and requires complete checks
 	steps.push({ target: "owner", phase: "plan", status: "current", message: "" });
 	const rooms = () => branches(cfg, steps)[1];
 	assertEquals(rooms().repair, true);
-	assertEquals(rooms().changes, steps.slice(1, 3));
+	assertEquals(rooms().changes.flatMap((r) => r.messages), steps.slice(1, 3));
 	steps[3].status = "planned";
 	assertEquals(rooms().repair, false);
 	assertEquals(rooms().rows[0].needs, ["pat"]);

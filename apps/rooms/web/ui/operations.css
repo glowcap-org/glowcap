@@ -614,3 +614,18 @@
 .deployment-branches details[open] p {
 	margin-block-end: var(--gap-row);
 }
+.deployment .well-title {
+	margin-block-end: 0;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: var(--gap-row);
+}
+.deployment-review {
+	display: grid;
+	gap: var(--gap-row);
+	overflow-wrap: anywhere;
+}
+.deployment-review > div p {
+	color: var(--ink-soft);
+}
