@@ -328,6 +328,50 @@ mod tests {
 	}
 
 	#[test]
+	fn a_command_reaches_the_session_its_turn_names_and_reads_the_plugs_result() {
+		let shared = Shared::default();
+		let served = |shared: &Shared| {
+			let (ours, theirs) = UnixStream::pair().unwrap();
+			let shared = shared.clone();
+			(ours, std::thread::spawn(move || serve(&theirs, &shared).unwrap()))
+		};
+		let (session, session_served) = served(&shared);
+		let mut lines = BufReader::new(session.try_clone().unwrap());
+		let mut line = || frame(&mut lines, MAX_REQUEST_BYTES).unwrap().unwrap();
+		write_line(&session, &json!({"hello": {}})).unwrap();
+		let key = line()["connected"].as_str().unwrap().to_owned();
+		let (command, command_served) = served(&shared);
+		write_line(
+			&command,
+			&json!({"verb": "answer", "id": format!("{key}.1"), "text": "done"}),
+		)
+		.unwrap();
+		let request = line();
+		assert_eq!(request["text"], "done");
+		write_line(
+			&session,
+			&json!({"result": {"request": request["request"], TAKEN: true}}),
+		)
+		.unwrap();
+		let answer = frame(&mut BufReader::new(&command), MAX_REQUEST_BYTES)
+			.unwrap()
+			.unwrap();
+		assert_eq!(answer[TAKEN], true);
+		command_served.join().unwrap();
+		session.shutdown(std::net::Shutdown::Both).unwrap();
+		session_served.join().unwrap();
+		assert!(locked(&shared).is_empty());
+	}
+
+	#[test]
+	fn a_command_for_no_turn_or_an_unknown_session_has_no_effect() {
+		let shared = Shared::default();
+		assert_eq!(requested(&shared, json!({"verb": "answer"})), json!({INVALID: NO_ID}));
+		assert_eq!(requested(&shared, json!({"id": "gone.1"})), json!({OVER: true}));
+		assert!(locked(&shared).is_empty());
+	}
+
+	#[test]
 	fn a_partial_or_oversized_frame_is_never_a_command() {
 		let command = b"{}\n";
 		assert!(frame(&mut &command[..2], 3).is_err());
