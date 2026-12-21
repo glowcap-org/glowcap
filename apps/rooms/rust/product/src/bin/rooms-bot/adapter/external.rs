@@ -13,9 +13,10 @@
 //!
 //! The plug owns the turn. A prompt taken while the agent is idle starts
 //! the next turn, and one taken while it works joins that turn. Each line
-//! the plug shows the agent names its turn by a handle, and a step or an
+//! the plug shows the agent names its turn by an id, and a step or an
 //! answer that names another turn is refused with no effect, so a late
-//! answer never lands in the next turn.
+//! answer never lands in the next turn. The plug answers each one with
+//! what it did, under one of the outcome names below.
 
 pub mod attend;
 
@@ -43,8 +44,14 @@ pub const UNCONFINED: &str =
 /// Why the plug opens no scheduled check-in.
 pub const NO_CHECK_IN: &str =
 	"An external agent runs no scheduled check-in, because the bot cannot open a fresh session with no tools in it";
-/// Why a step or an answer that names a turn no longer under way is refused.
-pub const TURN_OVER: &str = "that turn is over, so nothing was sent";
+/// The outcome of a step or an answer the plug took.
+pub const TAKEN: &str = "taken";
+/// The outcome of one that names a turn no longer under way, which had no
+/// effect.
+pub const OVER: &str = "over";
+/// The outcome of one the plug cannot act on, with the reason, which had no
+/// effect.
+pub const INVALID: &str = "invalid";
 /// The most bytes of text one step or answer carries.
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
 /// Why a step or an answer with more text is refused.
@@ -78,7 +85,7 @@ pub struct External {
 	resume: Option<String>,
 	/// The session's instructions, shown with the first prompt.
 	system: Option<String>,
-	/// The relay's key, which starts every handle of this run's turns.
+	/// The relay's key, which starts the id of each of this run's turns.
 	key: Option<String>,
 	/// How many turns the run has started.
 	turns: u64,
@@ -100,58 +107,56 @@ impl External {
 		}
 	}
 
-	/// The handle of the turn under way.
-	fn handle(&self) -> String {
+	/// The id of the turn under way.
+	fn id(&self) -> String {
 		format!("{}.{}", self.key.as_deref().unwrap_or_default(), self.turns)
 	}
 
 	/// A line the attending agent reads.
 	fn show(&self, kind: &str, mut shown: Value) -> String {
 		shown["kind"] = json!(kind);
-		shown["turn"] = json!(self.handle());
+		shown["id"] = json!(self.id());
 		lines::line(&json!({"show": shown}))
 	}
 
-	/// What a step or an answer did, for the command that sent it.
-	fn result(request: &Value, refused: Option<&str>) -> String {
-		lines::line(&json!({"result": {"request": request["request"], "error": refused}}))
+	/// What the plug did with a step or an answer, for the command that
+	/// sent it.
+	fn result(request: &Value, outcome: &str, why: Value) -> String {
+		lines::line(&json!({"result": {"request": request["request"], outcome: why}}))
+	}
+
+	fn invalid(request: &Value, why: &str) -> Out {
+		Out::lines([Self::result(request, INVALID, json!(why))])
 	}
 
 	/// The agent's step or answer, when it names the turn under way.
 	fn verb(&mut self, request: &Value) -> Out {
-		if !self.working || str_at(request, "/turn") != Some(self.handle().as_str()) {
-			return Out::lines([Self::result(request, Some(TURN_OVER))]);
+		if !self.working || str_at(request, "/id") != Some(self.id().as_str()) {
+			return Out::lines([Self::result(request, OVER, json!(true))]);
 		}
 		let text = str_at(request, "/text").unwrap_or_default();
 		if text.len() > MAX_TEXT_BYTES {
-			return Out::lines([Self::result(request, Some(TOO_LONG))]);
+			return Self::invalid(request, TOO_LONG);
 		}
 		let events = match str_at(request, "/verb") {
 			Some("step") => {
 				let Some(title) = str_at(request, "/title").filter(|title| !title.is_empty()) else {
-					return Out::lines([Self::result(request, Some("a step needs a title"))]);
+					return Self::invalid(request, "a step needs a title");
 				};
 				self.steps += 1;
-				let id = format!("s{}", self.steps);
 				let status = if request["failed"] == json!(true) {
 					"failed"
 				} else {
 					"completed"
 				};
-				vec![
-					Event::Update(
-						json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "title": title,
-						"status": "in_progress"}),
-					),
-					Event::Update(
-						json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": status,
-						"content": [{"type": "content", "content": {"type": "text", "text": text}}]}),
-					),
-				]
+				// A call first seen at its end begins and ends there.
+				vec![Event::Update(json!({"sessionUpdate": "tool_call_update",
+					"toolCallId": format!("s{}", self.steps), "title": title, "status": status,
+					"content": [{"type": "content", "content": {"type": "text", "text": text}}]}))]
 			}
 			Some("answer") => {
 				if text.trim().is_empty() {
-					return Out::lines([Self::result(request, Some(NO_ANSWER))]);
+					return Self::invalid(request, NO_ANSWER);
 				}
 				self.working = false;
 				vec![
@@ -160,11 +165,11 @@ impl External {
 					Event::Idle(Stop::EndTurn),
 				]
 			}
-			_ => return Out::lines([Self::result(request, Some("the bot takes a step or an answer"))]),
+			_ => return Self::invalid(request, "the bot takes a step or an answer"),
 		};
 		Out {
 			events,
-			lines: vec![Self::result(request, None)],
+			lines: vec![Self::result(request, TAKEN, json!(true))],
 		}
 	}
 
@@ -283,11 +288,10 @@ pub fn socket(sessions: &Path) -> Option<PathBuf> {
 	Some(sessions.parent()?.join(SOCKET))
 }
 
-/// The socket of the bot whose directory is `root`, where
-/// [`Store::harness_state`](crate::bot::store::Store::harness_state) puts
-/// the plug's sessions.
+/// The socket of the bot whose directory is `root`, beside the plug's
+/// sessions.
 pub fn socket_of(root: &Path) -> PathBuf {
-	root.join("harness").join(NAME).join(SOCKET)
+	crate::bot::store::harness_adapter(root, NAME).join(SOCKET)
 }
 
 #[cfg(test)]

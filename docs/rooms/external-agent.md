@@ -25,26 +25,26 @@ fills in, its card, and **Stop**.
 
 ```sh
 glowcap apps rooms bot step --dir "$HOME/.rooms/helper-bot" \
-  --turn <turn> --title 'Read the release plan' --text 'Three checks remain.'
+  --id <id> --title 'Read the release plan' --text 'Three checks remain.'
 glowcap apps rooms bot answer --dir "$HOME/.rooms/helper-bot" \
-  --turn <turn> --text 'Test the handshake first.'
+  --id <id> --text 'Test the handshake first.'
 ```
 
 | Line | Meaning |
 | --- | --- |
-| `prompt` | Work for the bot. `text` holds the request, and `turn` names the turn to pass to `--turn`. When `joins` is true, the line is a follow-up to the turn under way. The first prompt also carries the bot's `instructions`. |
+| `prompt` | Work for the bot. `text` holds the request, and `id` names the turn to pass to `--id`. When `joins` is true, the line is a follow-up to the turn under way. The first prompt also carries the bot's `instructions`. |
 | `stop` | The turn ended without an answer, because someone pressed **Stop** or its deadline passed. Stop the work. |
 | `error` | `attend` could not read one connection. It keeps running. |
 
 The answer goes to the conversation the prompt came from. To use the
 bot's other commands during the turn, such as `bot say` and `bot send`,
-run them with the variables in the prompt's `env` and its `--turn` token.
+run them with the variables in the prompt's `env` and the `--turn` token its text names. That token is separate from the `id`.
 
 - One agent attends a bot. A second `bot attend` on the same directory
   is refused.
-- A step or an answer for a turn that is over is refused and sends nothing.
-  If a command reports that the bot did not say whether it took the text,
-  read the conversation before you send it again.
+- A step or an answer for a turn that is over fails with the class `closed`
+  and sends nothing. The class `uncertain` means the bot never said whether
+  it took the text, so read the conversation before you send it again.
 - An answer needs text. To end the turn and
   [post nothing](bot.md#when-the-agent-has-nothing-to-add), answer with
   `[[no reply]]`.

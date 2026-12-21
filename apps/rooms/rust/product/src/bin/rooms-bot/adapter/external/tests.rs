@@ -92,12 +92,12 @@ fn a_prompt_starts_a_turn_and_a_second_one_joins_it() {
 	assert_eq!(first.events, [Event::Taken(7)]);
 	assert_eq!(
 		shown(&first),
-		json!({"kind": "prompt", "turn": "k.1", "text": "hello", "joins": false, "instructions": "be brief"})
+		json!({"kind": "prompt", "id": "k.1", "text": "hello", "joins": false, "instructions": "be brief"})
 	);
 	let second = plug.prompt(8, "and this");
 	assert_eq!(
 		shown(&second),
-		json!({"kind": "prompt", "turn": "k.1", "text": "and this", "joins": true})
+		json!({"kind": "prompt", "id": "k.1", "text": "and this", "joins": true})
 	);
 }
 
@@ -105,13 +105,13 @@ fn a_prompt_starts_a_turn_and_a_second_one_joins_it() {
 fn a_step_shows_on_the_turn_and_an_answer_ends_it() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
-	let step = plug.read(r#"{"verb":"step","request":4,"turn":"k.1","title":"read the plan","text":"three parts"}"#);
-	assert_eq!(result(&step), json!({"request": 4, "error": null}));
-	assert_eq!(step.events.len(), 2);
-	let answer = plug.read(r#"{"verb":"answer","request":5,"turn":"k.1","text":"done"}"#);
-	assert_eq!(result(&answer), json!({"request": 5, "error": null}));
+	let step = plug.read(r#"{"verb":"step","request":4,"id":"k.1","title":"read the plan","text":"three parts"}"#);
+	assert_eq!(result(&step), json!({"request": 4, "taken": true}));
+	assert_eq!(step.events.len(), 1);
+	let answer = plug.read(r#"{"verb":"answer","request":5,"id":"k.1","text":"done"}"#);
+	assert_eq!(result(&answer), json!({"request": 5, "taken": true}));
 	assert_eq!(answer.events.last(), Some(&Event::Idle(Stop::EndTurn)));
-	assert_eq!(shown(&plug.prompt(2, "again"))["turn"], "k.2");
+	assert_eq!(shown(&plug.prompt(2, "again"))["id"], "k.2");
 }
 
 #[test]
@@ -120,12 +120,12 @@ fn an_answer_for_a_turn_that_is_over_is_refused_with_no_effect() {
 	plug.prompt(1, "go");
 	let stopped = plug.cancel();
 	assert_eq!(stopped.events, [Event::Idle(Stop::Cancelled)]);
-	assert_eq!(shown(&stopped), json!({"kind": "stop", "turn": "k.1"}));
-	let late = plug.read(r#"{"verb":"answer","request":9,"turn":"k.1","text":"late"}"#);
+	assert_eq!(shown(&stopped), json!({"kind": "stop", "id": "k.1"}));
+	let late = plug.read(r#"{"verb":"answer","request":9,"id":"k.1","text":"late"}"#);
 	assert!(late.events.is_empty());
-	assert_eq!(result(&late), json!({"request": 9, "error": TURN_OVER}));
+	assert_eq!(result(&late), json!({"request": 9, "over": true}));
 	plug.prompt(2, "next");
-	let stale = plug.read(r#"{"verb":"answer","request":10,"turn":"k.1","text":"late"}"#);
+	let stale = plug.read(r#"{"verb":"answer","request":10,"id":"k.1","text":"late"}"#);
 	assert!(stale.events.is_empty());
 	assert!(plug.cancel().events == [Event::Idle(Stop::Cancelled)]);
 	assert!(plug.close().events.is_empty());
@@ -142,15 +142,14 @@ fn the_relays_last_words_are_why_the_session_ended() {
 fn an_answer_with_no_text_or_too_much_is_refused_and_the_turn_stays_open() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
-	let empty = plug.read(r#"{"verb":"answer","request":1,"turn":"k.1","text":" \n"}"#);
+	let empty = plug.read(r#"{"verb":"answer","request":1,"id":"k.1","text":" \n"}"#);
 	assert!(empty.events.is_empty());
-	assert_eq!(result(&empty), json!({"request": 1, "error": NO_ANSWER}));
+	assert_eq!(result(&empty), json!({"request": 1, "invalid": NO_ANSWER}));
 	assert!(NO_ANSWER.contains(NO_REPLY));
-	let long =
-		json!({"verb": "step", "request": 2, "turn": "k.1", "title": "t", "text": "x".repeat(MAX_TEXT_BYTES + 1)});
+	let long = json!({"verb": "step", "request": 2, "id": "k.1", "title": "t", "text": "x".repeat(MAX_TEXT_BYTES + 1)});
 	let long = plug.read(&long.to_string());
 	assert!(long.events.is_empty());
-	assert_eq!(result(&long), json!({"request": 2, "error": TOO_LONG}));
-	let answer = plug.read(r#"{"verb":"answer","request":3,"turn":"k.1","text":"done"}"#);
+	assert_eq!(result(&long), json!({"request": 2, "invalid": TOO_LONG}));
+	let answer = plug.read(r#"{"verb":"answer","request":3,"id":"k.1","text":"done"}"#);
 	assert_eq!(answer.events.last(), Some(&Event::Idle(Stop::EndTurn)));
 }

@@ -73,14 +73,14 @@ fn an_attending_agent_takes_a_turn_shows_a_step_and_answers_once() {
 	assert!(text.contains("what should we test first?"), "{text}");
 	assert!(prompt["instructions"].as_str().is_some_and(|text| !text.is_empty()));
 	assert!(prompt["env"]["GLOWCAP_ROOMS_TURN_FILE"].is_string(), "{prompt}");
-	let turn = prompt["turn"].as_str().unwrap();
+	let id = prompt["id"].as_str().unwrap();
 
-	let step = json!({"turn": [turn], "title": ["read the plan"], "text": ["three parts"]});
+	let step = json!({"id": [id], "title": ["read the plan"], "text": ["three parts"]});
 	assert!(world.rig.run("step", step).1);
-	for refused in [json!({"turn": ["no-turn"], "text": ["lost"]}), json!({"turn": [turn]})] {
+	for refused in [json!({"id": ["no-turn"], "text": ["lost"]}), json!({"id": [id]})] {
 		assert!(!world.rig.run("answer", refused.clone()).1, "{refused} was taken");
 	}
-	let answer = json!({"turn": [turn], "text": ["the handshake"]});
+	let answer = json!({"id": [id], "text": ["the handshake"]});
 	assert!(world.rig.run("answer", answer.clone()).1);
 	world.await_line("direct", "the handshake");
 

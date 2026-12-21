@@ -85,6 +85,12 @@ pub fn directory(dir: &Path) -> Result<PathBuf, Error> {
 	std::path::absolute(dir).map_err(Error::io("resolving the bot directory path"))
 }
 
+/// The directory under the bot directory `root` that holds every
+/// conversation's state for `adapter`.
+pub fn harness_adapter(root: &Path, adapter: &str) -> PathBuf {
+	root.join("harness").join(adapter)
+}
+
 /// Whether a `serve` ever took the lease of `directory`, which it does before
 /// it reads any setting, so a first start still reaching its session counts.
 pub fn was_served(directory: &Path) -> bool {
@@ -253,7 +259,7 @@ impl Store {
 	/// The directory an adapter keeps one conversation's state in. The
 	/// adapter's own preparation creates it.
 	pub fn harness_state(&self, adapter: &str, stem: &str) -> PathBuf {
-		self.root().join("harness").join(adapter).join(stem)
+		harness_adapter(self.root(), adapter).join(stem)
 	}
 
 	/// Remove one conversation's context ring, working directory, and every

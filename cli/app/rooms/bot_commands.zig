@@ -73,14 +73,14 @@ pub const commands = [_]types.Command{
     .{ .name = "attend", .short_help = "Answer for a bot served with --harness external: print one JSON line for each prompt and each stop until stopped", .flags = &.{dir}, .run = run("attend") },
     .{ .name = "step", .short_help = "While attending, show one step of the work on the turn's card", .flags = &.{
         dir,
-        value("turn", "The turn the prompt named"),
+        value("id", "The id the prompt line named"),
         value("title", "What the step did, in a few words"),
         value("text", "The step's detail or output, or - to read it from standard input"),
         .{ .long = "failed", .help = "Show the step as failed" },
     }, .run = run("step") },
     .{ .name = "answer", .short_help = "While attending, end the turn with the bot's reply", .flags = &.{
         dir,
-        value("turn", "The turn the prompt named"),
+        value("id", "The id the prompt line named"),
         value("text", "The reply, or - to read it from standard input"),
     }, .run = run("answer") },
     .{ .name = "mcp", .short_help = "Serve the current bot turn’s Rooms tools over MCP on standard input and output", .run = mcp },

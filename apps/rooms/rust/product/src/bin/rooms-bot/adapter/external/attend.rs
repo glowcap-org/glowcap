@@ -7,15 +7,20 @@
 //! plug did with it.
 //!
 //! The plug decides everything. The socket's holder routes a request to the
-//! relay whose key starts the turn's handle, and gives the command the
-//! plug's own result. A relay that cannot reach the socket, or loses it,
+//! relay whose key starts the turn's id, and gives the command the plug's
+//! own result unread. A relay that cannot reach the socket, or loses it,
 //! exits with the reason, which fails the session as a harness's exit does.
 //!
 //! Whoever can reach the socket can prompt the agent and answer as the bot.
 //! Its directory is the owner's alone, and that is the whole of who may.
 
-use super::{MAX_TEXT_BYTES, TURN_OVER, socket_of};
-use crate::bot::{act::TURN_ENVIRONMENT, error::Error, request::Request, store};
+use super::{INVALID, MAX_TEXT_BYTES, OVER, TAKEN, socket_of};
+use crate::bot::{
+	act::TURN_ENVIRONMENT,
+	error::{Declined, Error},
+	request::Request,
+	store,
+};
 use serde_json::{Map, Value, json};
 use std::{
 	collections::BTreeMap,
@@ -43,14 +48,11 @@ const LOCK: &str = "attend.lock";
 /// with every byte of its text escaped, and its other members.
 const MAX_REQUEST_BYTES: usize = 6 * MAX_TEXT_BYTES + 4096;
 /// Why a request that names no turn is refused.
-const NO_TURN: &str = "--turn names no turn. Use the turn the prompt named";
-/// What a command hears when the plug's result never came, so the step or
-/// answer may or may not have been taken.
-const UNSURE: &str = "the bot did not say whether it took this. Check the conversation before sending it again";
+const NO_ID: &str = "--id names no turn. Use the id the prompt named";
 
 /// A request waiting for the plug's result: the relay it went to, and where
 /// the result goes.
-type Waiting = (String, mpsc::Sender<Option<String>>);
+type Waiting = (String, mpsc::Sender<Value>);
 
 /// What the socket's holder keeps: each relay by its key, and each request
 /// the plug has not answered. A relay's connection has its own lock, so a
@@ -78,16 +80,10 @@ fn write_line(mut to: &UnixStream, value: &Value) -> std::io::Result<()> {
 fn say(value: &Value) {
 	let mut out = std::io::stdout().lock();
 	if writeln!(out, "{value}").and_then(|()| out.flush()).is_err() {
+		// best-effort: with no reader left, the exit status is what remains.
+		let _ = writeln!(std::io::stderr(), "bot attend: nothing reads its output, so it stopped");
 		std::process::exit(1);
 	}
-}
-
-/// Why a step or an answer was not taken.
-enum Refused {
-	/// The plug, or the socket's holder, refused it with no effect.
-	Sure(String),
-	/// The result never came.
-	Unsure,
 }
 
 /// Attend the bot in `request.state` until stopped: hold its socket, and
@@ -153,22 +149,13 @@ fn serve(stream: &UnixStream, shared: &Shared) -> Result<(), Error> {
 	if read == 0 {
 		return Ok(());
 	}
-	let answer = |refused: Result<(), Refused>| {
-		let line = match refused {
-			Ok(()) => json!({"error": null}),
-			Err(Refused::Sure(why)) => json!({"error": why}),
-			Err(Refused::Unsure) => json!({"error": UNSURE, "unsure": true}),
-		};
-		write_line(stream, &line).map_err(Error::io("answering a bot command"))
-	};
+	let answer = |result: &Value| write_line(stream, result).map_err(Error::io("answering a bot command"));
 	if read > MAX_REQUEST_BYTES {
-		return answer(Err(Refused::Sure(
-			"the request is longer than a step or an answer".into(),
-		)));
+		return answer(&json!({INVALID: "the request is longer than a step or an answer"}));
 	}
 	let first: Value = serde_json::from_str(&first).unwrap_or_default();
 	let Some(key) = first.pointer("/hello/key").and_then(Value::as_str) else {
-		return answer(requested(shared, first));
+		return answer(&requested(shared, first));
 	};
 	let environment = first.pointer("/hello/env").cloned().unwrap_or_default();
 	let writer = stream.try_clone().map_err(Error::io("keeping a relay's connection"))?;
@@ -200,11 +187,13 @@ fn relay_lines(
 				shown["env"] = environment.clone();
 			}
 			say(shown);
-		} else if let Some(request) = line.pointer("/result/request").and_then(Value::as_u64) {
-			let refused = line.pointer("/result/error").and_then(Value::as_str).map(str::to_owned);
-			if let Some((_, waiting)) = locked(shared).waiting.remove(&request) {
+		} else if let Some(result) = line.get_mut("result") {
+			let waiting = result["request"]
+				.as_u64()
+				.and_then(|request| locked(shared).waiting.remove(&request));
+			if let Some((_, waiting)) = waiting {
 				// best-effort: a command that stopped waiting reads no result.
-				let _ = waiting.send(refused);
+				let _ = waiting.send(result.take());
 			}
 		}
 	}
@@ -212,44 +201,44 @@ fn relay_lines(
 }
 
 /// Hand one request to the relay its turn names and wait for the plug's
-/// result.
-fn requested(shared: &Shared, mut request: Value) -> Result<(), Refused> {
-	let over = || Refused::Sure(TURN_OVER.into());
-	let turn = request["turn"].as_str().and_then(|turn| turn.split_once('.'));
-	let key = turn.ok_or_else(|| Refused::Sure(NO_TURN.into()))?.0.to_owned();
-	let (result, sent) = mpsc::channel();
-	let (id, relay) = {
-		let mut routes = locked(shared);
-		let relay = routes.relays.get(&key).cloned().ok_or_else(over)?;
-		routes.requests += 1;
-		let id = routes.requests;
-		routes.waiting.insert(id, (key, result));
-		(id, relay)
+/// result. With no result, the answer names no outcome, and the command
+/// reads that as unknown.
+fn requested(shared: &Shared, mut request: Value) -> Value {
+	let id = request["id"].as_str().and_then(|id| id.split_once('.'));
+	let Some((key, _)) = id else {
+		return json!({INVALID: NO_ID});
 	};
-	request["request"] = json!(id);
+	let key = key.to_owned();
+	let (result, sent) = mpsc::channel();
+	let (number, relay) = {
+		let mut routes = locked(shared);
+		let Some(relay) = routes.relays.get(&key).cloned() else {
+			return json!({OVER: true});
+		};
+		routes.requests += 1;
+		let number = routes.requests;
+		routes.waiting.insert(number, (key, result));
+		(number, relay)
+	};
+	request["request"] = json!(number);
 	// The plug acts on whole lines only, so a write that failed sent nothing.
 	if write_line(&locked(&relay), &request).is_err() {
-		locked(shared).waiting.remove(&id);
-		return Err(over());
+		locked(shared).waiting.remove(&number);
+		return json!({OVER: true});
 	}
-	match sent.recv_timeout(RESULT_WAIT) {
-		Ok(None) => Ok(()),
-		Ok(Some(refused)) => Err(Refused::Sure(refused)),
-		Err(mpsc::RecvTimeoutError::Disconnected) => Err(Refused::Unsure),
-		Err(mpsc::RecvTimeoutError::Timeout) => {
-			locked(shared).waiting.remove(&id);
-			Err(Refused::Unsure)
-		}
-	}
+	sent.recv_timeout(RESULT_WAIT).unwrap_or_else(|_| {
+		locked(shared).waiting.remove(&number);
+		json!({})
+	})
 }
 
-/// `bot step` or `bot answer`: send it for the turn `--turn` names and
+/// `bot step` or `bot answer`: send it for the turn `--id` names and
 /// report what the plug did.
 pub fn send(request: &Request) -> Result<(), Error> {
-	request.only(&["turn", "title", "text", "failed"])?;
-	let turn = request
-		.single("turn")?
-		.ok_or_else(|| Error::Usage(format!("{} needs --turn, the turn the prompt named", request.verb)))?;
+	request.only(&["id", "title", "text", "failed"])?;
+	let id = request
+		.single("id")?
+		.ok_or_else(|| Error::Usage(format!("{} needs --id, the id the prompt named", request.verb)))?;
 	let text = match request.single("text")? {
 		Some("-") => {
 			// One byte past what the plug takes, so it refuses a longer text.
@@ -264,7 +253,7 @@ pub fn send(request: &Request) -> Result<(), Error> {
 		Some(text) => text.to_owned(),
 		None => String::new(),
 	};
-	let mut line = json!({"verb": request.verb, "turn": turn, "text": text});
+	let mut line = json!({"verb": request.verb, "id": id, "text": text});
 	if let Some(title) = request.single("title")? {
 		line["title"] = json!(title);
 	}
@@ -282,11 +271,15 @@ pub fn send(request: &Request) -> Result<(), Error> {
 	let mut answer = String::new();
 	BufReader::new(&stream).read_line(&mut answer).map_err(reach())?;
 	let answer: Value = serde_json::from_str(&answer).unwrap_or_default();
-	match (answer.get("error"), answer["unsure"] == json!(true)) {
-		(Some(Value::Null), _) => Ok(()),
-		(Some(Value::String(refused)), false) => Err(Error::Usage(refused.clone())),
-		// No whole answer came, or the plug's result never did.
-		_ => Err(Error::AgentEnded(UNSURE.into())),
+	if answer[TAKEN] == json!(true) {
+		Ok(())
+	} else if answer[OVER] == json!(true) {
+		Err(Error::Declined(Declined::NoTurn))
+	} else if let Some(why) = answer[INVALID].as_str() {
+		Err(Error::Usage(why.to_owned()))
+	} else {
+		// The plug's result never came, so it may have taken this.
+		Err(Error::Declined(Declined::Changed))
 	}
 }
 
