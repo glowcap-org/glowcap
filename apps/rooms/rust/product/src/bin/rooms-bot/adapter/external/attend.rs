@@ -37,8 +37,12 @@ use std::{
 	time::Duration,
 };
 
-/// How long a step or an answer waits for the plug's result.
+/// How long a step or an answer waits for the plug's result, and how long
+/// the socket's holder waits on one read or write of a connection.
 const RESULT_WAIT: Duration = Duration::from_secs(10);
+/// How long `bot step` or `bot answer` waits for the socket's holder, which
+/// answers within one write to the relay and one wait for the plug.
+const ANSWER_WAIT: Duration = Duration::from_secs(3 * RESULT_WAIT.as_secs());
 /// What the relay says when nothing holds the socket.
 const NOBODY_ATTENDS: &str = "no agent attends this bot. Run glowcap apps rooms bot attend --dir <bot directory> in the agent that answers for it, then send the message again";
 /// What the relay says when the socket's holder goes away.
@@ -140,17 +144,27 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 	Ok(())
 }
 
-/// Serve one connection: a relay, from its hello on, or one request.
+/// Whether a read or a write ended at its deadline.
+fn timed_out(error: &std::io::Error) -> bool {
+	matches!(
+		error.kind(),
+		std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+	)
+}
+
+/// Serve one connection: a relay, from its hello on, or one request. A
+/// connection that says nothing within the wait is dropped.
 fn serve(stream: &UnixStream, shared: &Shared) -> Result<(), Error> {
+	let bound = || Error::io("bounding a connection at the bot's agent socket");
+	stream.set_read_timeout(Some(RESULT_WAIT)).map_err(bound())?;
+	stream.set_write_timeout(Some(RESULT_WAIT)).map_err(bound())?;
 	let mut reader = BufReader::new(stream);
 	let mut first = String::new();
-	let read = (&mut reader)
-		.take(MAX_REQUEST_BYTES as u64 + 1)
-		.read_line(&mut first)
-		.map_err(Error::io("reading the bot's agent socket"))?;
-	if read == 0 {
-		return Ok(());
-	}
+	let read = match (&mut reader).take(MAX_REQUEST_BYTES as u64 + 1).read_line(&mut first) {
+		Ok(0) => return Ok(()),
+		Err(error) if timed_out(&error) => return Ok(()),
+		read => read.map_err(Error::io("reading the bot's agent socket"))?,
+	};
 	let answer = |result: &Value| write_line(stream, result).map_err(Error::io("answering a bot command"));
 	if read > MAX_REQUEST_BYTES {
 		return answer(&json!({INVALID: "the request is longer than a step or an answer"}));
@@ -160,6 +174,8 @@ fn serve(stream: &UnixStream, shared: &Shared) -> Result<(), Error> {
 		return answer(&requested(shared, first));
 	};
 	let environment = first.pointer("/hello/env").cloned().unwrap_or_default();
+	// A relay is quiet between turns. Writes to it keep their deadline.
+	stream.set_read_timeout(None).map_err(bound())?;
 	let writer = stream.try_clone().map_err(Error::io("keeping a relay's connection"))?;
 	locked(shared)
 		.relays
@@ -223,11 +239,20 @@ fn requested(shared: &Shared, mut request: Value) -> Value {
 		(number, relay)
 	};
 	request["request"] = json!(number);
-	// The plug acts on whole lines only, so a write that failed sent nothing.
-	if write_line(&locked(&relay), &request).is_err() {
+	let relay = locked(&relay);
+	if let Err(error) = write_line(&relay, &request) {
 		locked(shared).waiting.remove(&number);
+		if timed_out(&error) {
+			// A relay that stopped reading may hold part of this line, so its
+			// connection ends here and the session with it.
+			// best-effort: a connection already closed has ended the same way.
+			let _ = relay.shutdown(std::net::Shutdown::Both);
+			return json!({});
+		}
+		// The plug acts on whole lines only, and a relay that is gone passes none on.
 		return json!({OVER: true});
 	}
+	drop(relay);
 	sent.recv_timeout(RESULT_WAIT).unwrap_or_else(|_| {
 		locked(shared).waiting.remove(&number);
 		json!({})
@@ -269,9 +294,15 @@ pub fn send(request: &Request) -> Result<(), Error> {
 		)
 	})?;
 	let reach = || Error::io("reaching the bot's agent socket");
+	stream.set_read_timeout(Some(ANSWER_WAIT)).map_err(reach())?;
+	stream.set_write_timeout(Some(ANSWER_WAIT)).map_err(reach())?;
 	write_line(&stream, &line).map_err(reach())?;
 	let mut answer = String::new();
-	BufReader::new(&stream).read_line(&mut answer).map_err(reach())?;
+	// With no answer in time, the outcome is unknown, as it is with an empty one.
+	match BufReader::new(&stream).read_line(&mut answer) {
+		Err(error) if !timed_out(&error) => return Err(reach()(error)),
+		_ => {}
+	}
 	let answer: Value = serde_json::from_str(&answer).unwrap_or_default();
 	if answer[TAKEN] == json!(true) {
 		Ok(())
@@ -318,4 +349,49 @@ pub fn relay(socket: &Path) -> Result<(), Error> {
 		(&stream).write_all(format!("{line}\n").as_bytes()).map_err(lost)?;
 	}
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn served(shared: &Shared) -> (UnixStream, std::thread::JoinHandle<()>) {
+		let (ours, theirs) = UnixStream::pair().unwrap();
+		let shared = shared.clone();
+		(ours, std::thread::spawn(move || serve(&theirs, &shared).unwrap()))
+	}
+
+	fn line(from: &UnixStream) -> Value {
+		let mut line = String::new();
+		BufReader::new(from).read_line(&mut line).unwrap();
+		serde_json::from_str(&line).unwrap()
+	}
+
+	#[test]
+	fn a_request_reaches_the_relay_its_turn_names_and_reads_the_plugs_result() {
+		let shared = Shared::default();
+		let (relay, relay_served) = served(&shared);
+		write_line(&relay, &json!({"hello": {"key": "k", "env": {}}})).unwrap();
+		while !locked(&shared).relays.contains_key("k") {
+			std::thread::yield_now();
+		}
+		let (command, command_served) = served(&shared);
+		write_line(&command, &json!({"verb": "answer", "id": "k.1", "text": "done"})).unwrap();
+		let request = line(&relay);
+		assert_eq!(request["text"], "done");
+		write_line(&relay, &json!({"result": {"request": request["request"], TAKEN: true}})).unwrap();
+		assert_eq!(line(&command)[TAKEN], true);
+		command_served.join().unwrap();
+		drop(relay);
+		relay_served.join().unwrap();
+		assert!(locked(&shared).relays.is_empty());
+	}
+
+	#[test]
+	fn a_request_for_no_turn_or_an_unknown_relay_has_no_effect() {
+		let shared = Shared::default();
+		assert_eq!(requested(&shared, json!({"verb": "answer"})), json!({INVALID: NO_ID}));
+		assert_eq!(requested(&shared, json!({"id": "gone.1"})), json!({OVER: true}));
+		assert!(locked(&shared).waiting.is_empty());
+	}
 }

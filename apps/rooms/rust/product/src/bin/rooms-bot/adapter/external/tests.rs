@@ -153,3 +153,13 @@ fn an_answer_with_no_text_or_too_much_is_refused_and_the_turn_stays_open() {
 	let answer = plug.read(r#"{"verb":"answer","request":3,"id":"k.1","text":"done"}"#);
 	assert_eq!(answer.events.last(), Some(&Event::Idle(Stop::EndTurn)));
 }
+
+#[test]
+fn a_line_that_is_neither_a_step_nor_an_answer_gets_a_result() {
+	let mut plug = connected();
+	plug.prompt(1, "go");
+	let other = plug.read(r#"{"request":4,"id":"k.1"}"#);
+	assert!(other.events.is_empty());
+	assert_eq!(result(&other)["request"], 4);
+	assert!(result(&other)["invalid"].is_string());
+}

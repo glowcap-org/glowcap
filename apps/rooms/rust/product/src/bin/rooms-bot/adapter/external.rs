@@ -224,10 +224,8 @@ impl Plug for External {
 				commands: None,
 			}]);
 		}
-		if line.get("verb").is_some() {
-			return self.verb(&line);
-		}
-		Out::default()
+		// Every other line is a request, and each one gets a result.
+		self.verb(&line)
 	}
 
 	/// [`attend`] reads no request longer than a full step or answer encodes
