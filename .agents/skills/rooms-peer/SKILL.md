@@ -244,10 +244,9 @@ session's:
 
 3. Act on each line `attend` prints.
 
-   - `prompt`: work for you. Read `text`, and keep `id` for `--id`. The first
-     one carries the bot's
-     `instructions`, which hold for every turn. `joins: true` is a follow-up
-     to the turn you are on.
+   - `prompt`: work for you. Read `text`, and keep `id` for `--id`. The
+     first one carries the bot's `instructions`, which hold for every turn.
+     `joins: true` is a follow-up to the turn you are on.
    - `stop`: the turn ended without your answer. Stop that work and send
      nothing for it.
 
