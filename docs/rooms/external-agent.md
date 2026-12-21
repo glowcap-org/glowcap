@@ -43,6 +43,14 @@ run them with the variables in the prompt's `env` and its `--turn` token.
 - One agent attends a bot. A second `bot attend` on the same directory
   is refused.
 - A step or an answer for a turn that is over is refused and sends nothing.
+  If a command reports that the bot did not say whether it took the text,
+  read the conversation before you send it again.
+- An answer needs text. To end the turn and
+  [post nothing](bot.md#when-the-agent-has-nothing-to-add), answer with
+  `[[no reply]]`.
+- Anyone who can reach the socket under the bot directory can prompt the
+  agent and answer as the bot. `attend` keeps that directory readable by
+  your account only, so run the bot and the agent as the same user.
 - If nothing attends, the turn fails and `bot.log` says so. If `attend`
   stops during a turn, the card shows that the turn failed. Start `attend`
   again and send the message again.

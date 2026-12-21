@@ -77,6 +77,9 @@ fn an_attending_agent_takes_a_turn_shows_a_step_and_answers_once() {
 
 	let step = json!({"turn": [turn], "title": ["read the plan"], "text": ["three parts"]});
 	assert!(world.rig.run("step", step).1);
+	for refused in [json!({"turn": ["no-turn"], "text": ["lost"]}), json!({"turn": [turn]})] {
+		assert!(!world.rig.run("answer", refused.clone()).1, "{refused} was taken");
+	}
 	let answer = json!({"turn": [turn], "text": ["the handshake"]});
 	assert!(world.rig.run("answer", answer.clone()).1);
 	world.await_line("direct", "the handshake");
@@ -84,6 +87,30 @@ fn an_attending_agent_takes_a_turn_shows_a_step_and_answers_once() {
 	assert!(!world.rig.run("answer", answer).1, "a second answer was taken");
 	assert_eq!(world.count("direct", "the handshake"), 1);
 	drop(attending);
+	world.stopped(bot);
+}
+
+#[test]
+fn a_turn_fails_with_the_reason_when_the_agent_stops_attending() {
+	let world = World::new("bot-external-left");
+	let attending = Attending::start(&world.rig.dir);
+	attending.next("attending");
+	let bot = world.rig.serve_linked(
+		&world.fixture.peers[0].link,
+		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+	);
+	world.dm("still there?");
+	attending.next("prompt");
+	drop(attending);
+	super::rig::eventually("the bot to log why the turn failed", || {
+		world
+			.rig
+			.log()
+			.contains("the agent stopped attending this bot")
+			.then_some(())
+	});
+	let second = Attending::start(&world.rig.dir);
+	second.next("attending");
 	world.stopped(bot);
 }
 

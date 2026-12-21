@@ -29,6 +29,8 @@ use crate::bot::harness::{
 	acp::rpc::{self, Refusal},
 	lines::{self, str_at},
 };
+#[cfg(test)]
+use crate::bot::reply::NO_REPLY;
 use serde_json::{Value, json};
 use std::{
 	ffi::OsString,
@@ -45,6 +47,10 @@ pub const NO_CHECK_IN: &str =
 pub const TURN_OVER: &str = "that turn is over, so nothing was sent";
 /// The most bytes of text one step or answer carries.
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
+/// Why a step or an answer with more text is refused.
+const TOO_LONG: &str = "the text is longer than a step or an answer carries. Send less, or send a file with bot send";
+/// Why an answer with no text is refused, and the turn stays open.
+const NO_ANSWER: &str = "an answer needs text. To end the turn and post nothing, answer with [[no reply]]";
 
 /// The name `--harness` takes.
 pub const NAME: &str = "external";
@@ -117,6 +123,9 @@ impl External {
 			return Out::lines([Self::result(request, Some(TURN_OVER))]);
 		}
 		let text = str_at(request, "/text").unwrap_or_default();
+		if text.len() > MAX_TEXT_BYTES {
+			return Out::lines([Self::result(request, Some(TOO_LONG))]);
+		}
 		let events = match str_at(request, "/verb") {
 			Some("step") => {
 				let Some(title) = str_at(request, "/title").filter(|title| !title.is_empty()) else {
@@ -141,6 +150,9 @@ impl External {
 				]
 			}
 			Some("answer") => {
+				if text.trim().is_empty() {
+					return Out::lines([Self::result(request, Some(NO_ANSWER))]);
+				}
 				self.working = false;
 				vec![
 					Event::Update(json!({"sessionUpdate": "agent_message_chunk",
@@ -215,8 +227,8 @@ impl Plug for External {
 		Out::default()
 	}
 
-	/// A step or an answer is bounded by [`MAX_TEXT_BYTES`] where the agent
-	/// sends it, far under the longest line the adapter reads, so the relay
+	/// [`attend`] reads no request longer than a full step or answer encodes
+	/// to, which is under the longest line the adapter reads, so the relay
 	/// writes no line this long.
 	fn skipped(&mut self, _: &Skipped) -> Option<Out> {
 		None

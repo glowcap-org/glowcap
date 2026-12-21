@@ -137,3 +137,20 @@ fn the_relays_last_words_are_why_the_session_ended() {
 	let ended = plug.exited(Some(1), "rooms bot: the agent stopped attending this bot\n");
 	assert_eq!(ended.message, "the agent stopped attending this bot");
 }
+
+#[test]
+fn an_answer_with_no_text_or_too_much_is_refused_and_the_turn_stays_open() {
+	let mut plug = connected();
+	plug.prompt(1, "go");
+	let empty = plug.read(r#"{"verb":"answer","request":1,"turn":"k.1","text":" \n"}"#);
+	assert!(empty.events.is_empty());
+	assert_eq!(result(&empty), json!({"request": 1, "error": NO_ANSWER}));
+	assert!(NO_ANSWER.contains(NO_REPLY));
+	let long =
+		json!({"verb": "step", "request": 2, "turn": "k.1", "title": "t", "text": "x".repeat(MAX_TEXT_BYTES + 1)});
+	let long = plug.read(&long.to_string());
+	assert!(long.events.is_empty());
+	assert_eq!(result(&long), json!({"request": 2, "error": TOO_LONG}));
+	let answer = plug.read(r#"{"verb":"answer","request":3,"turn":"k.1","text":"done"}"#);
+	assert_eq!(answer.events.last(), Some(&Event::Idle(Stop::EndTurn)));
+}
