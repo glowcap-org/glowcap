@@ -14,7 +14,9 @@ pub(super) fn load(source: &Path) -> Result<Baseline> {
 pub(super) fn select(mut cfg: Baseline, node: Option<&str>) -> Result<Baseline> {
 	let Some(node) = node else { return Ok(cfg) };
 	cfg.retire.clear();
-	if let Some(bot) = node.strip_prefix("bot/") {
+	if node == "bots" {
+		cfg.rooms.retain(|r| !r.members.is_empty());
+	} else if let Some(bot) = node.strip_prefix("bot/") {
 		if !cfg.bots.iter().any(|n| n == bot) {
 			return Err("unknown bot".into());
 		}
@@ -29,20 +31,31 @@ pub(super) fn select(mut cfg: Baseline, node: Option<&str>) -> Result<Baseline> 
 		cfg.rename.clear();
 		if node == "owner" {
 			cfg.rooms.clear()
-		} else {
+		} else if node != "rooms" {
 			let name = node
 				.strip_prefix("room/")
-				.ok_or("select owner, room/NAME or bot/NAME")?;
+				.ok_or("select owner, rooms, bots, room/NAME or bot/NAME")?;
 			cfg.rooms.retain(|r| r.name == name);
 			if cfg.rooms.is_empty() {
 				return Err("unknown room".into());
 			}
-			for r in &mut cfg.rooms {
-				r.members.clear();
-			}
+		}
+		for r in &mut cfg.rooms {
+			r.members.clear();
 		}
 	}
 	Ok(cfg)
+}
+fn includes(node: &str, step: &Value) -> bool {
+	let Some(target) = step["target"].as_str() else {
+		return false;
+	};
+	match node {
+		"rooms" => target.starts_with("room/"),
+		"bots" => target.starts_with("bot/"),
+		"owner" => target == node,
+		_ => (node.starts_with("room/") || node.starts_with("bot/")) && target == node,
+	}
 }
 pub(super) struct Publication {
 	path: PathBuf,
@@ -64,11 +77,11 @@ impl Publication {
 		let Some(before) = previous["steps"].as_array() else {
 			return false;
 		};
-		// Never silently pull a changed prerequisite into a one-node repair.
+		// Never silently pull a changed prerequisite into a scoped repair.
 		events
 			.iter()
 			.filter(|e| e["status"] == "planned")
-			.all(|e| e["target"] == node && before.contains(e))
+			.all(|e| includes(node, e) && before.contains(e))
 	}
 	pub(super) fn publish(&self, report: &mut Value, accepting: bool) -> Result<()> {
 		if let Some(last) = &self.last {
@@ -152,6 +165,7 @@ pub(super) async fn watch(options: &Options) -> Result<Value> {
 			last: last.clone(),
 		};
 		let node: Option<String> = work.take();
+		let request = publication.reviewed.as_ref().map(|r| r["revision"].clone());
 		let result = once(options, root, root, node.is_some(), node.as_deref(), Some(publication)).await?;
 		if let Some(node) = node {
 			let outcome = result["steps"].as_array().and_then(|steps| {
@@ -160,7 +174,7 @@ pub(super) async fn watch(options: &Options) -> Result<Value> {
 					.find(|s| matches!(s["status"].as_str(), Some("unconfirmed" | "blocked" | "drift")))
 			});
 			last = Some(
-				json!({"node":node,"updated":result["updated"],"ok":result["ok"],"message":outcome.map_or(&result["summary"],|s|&s["message"])}),
+				json!({"request":request,"node":node,"updated":result["updated"],"ok":result["ok"],"message":outcome.map_or(&result["summary"],|s|&s["message"])}),
 			);
 			continue;
 		}
@@ -173,10 +187,9 @@ pub(super) async fn watch(options: &Options) -> Result<Value> {
 				&& result["accepting"] == true
 			{
 				let Action::Repair { node } = action.work else { break };
-				if !node.starts_with("retire/")
-					&& result["steps"]
-						.as_array()
-						.is_some_and(|steps| steps.iter().any(|s| s["status"] == "planned" && s["target"] == node))
+				if result["steps"]
+					.as_array()
+					.is_some_and(|steps| steps.iter().any(|s| s["status"] == "planned" && includes(&node, s)))
 				{
 					work = Some(node);
 					reviewed = Some(result.clone());
@@ -201,6 +214,10 @@ mod tests {
 		};
 		assert!(previous.reviewed("room/desk", std::slice::from_ref(&step)));
 		assert!(!previous.reviewed("bot/desk", std::slice::from_ref(&step)));
+		assert!(previous.reviewed("rooms", std::slice::from_ref(&step)));
+		assert!(!previous.reviewed("bots", std::slice::from_ref(&step)));
+		let unseen = json!({"target":"room/office","status":"planned"});
+		assert!(!previous.reviewed("rooms", &[unseen]));
 		let extra = json!({"target":"owner","status":"planned","message":"grant operator"});
 		assert!(!previous.reviewed("room/desk", &[step, extra]));
 	}

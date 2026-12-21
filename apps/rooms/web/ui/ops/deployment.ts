@@ -12,7 +12,7 @@ type Target = {
 	rename: { from: string; to: string }[];
 };
 export type Report = {
-	last?: { node: string; updated: number; ok: boolean; message: string };
+	last?: { request: string; node: string; updated: number; ok: boolean; message: string };
 	revision: string;
 	updated: number;
 	accepting: boolean;
@@ -36,7 +36,8 @@ export function parseReport(value: unknown): Report | null | undefined {
 	if (object(value) && value.last !== undefined) {
 		const { last } = value;
 		if (
-			!object(last) || !text(last.node) || !Number.isSafeInteger(last.updated) || typeof last.ok !== "boolean" ||
+			!object(last) || !text(last.request) || !text(last.node) || !Number.isSafeInteger(last.updated) ||
+			typeof last.ok !== "boolean" ||
 			!text(last.message)
 		) return undefined;
 	}
@@ -52,42 +53,50 @@ export function parseReport(value: unknown): Report | null | undefined {
 export function groups(cfg: Target) {
 	return [
 		{
+			key: "shared",
 			title: copy.shared,
 			rows: [{
 				key: "owner",
+				requires: [] as string[],
 				title: cfg.owner,
 				detail: cfg.operations ? copy.operations : copy.manager,
 			}],
 		},
 		{
+			key: "rooms",
 			title: copy.rooms,
 			rows: cfg.rooms.map((r) => ({
 				key: "room/" + r.name,
+				requires: ["owner"],
 				title: "#" + r.name,
 				detail: [r.policy, copy.managed + cfg.owner, ...r.members].join(", "),
 			})),
 		},
 		{
+			key: "bots",
 			title: copy.bots,
 			rows: cfg.bots.map((name) => {
 				const previous = cfg.rename.find((r) => r.to === name)?.from;
-				const seats = cfg.rooms.filter((r) => r.members.includes(name)).map((r) => "#" + r.name);
+				const seats = cfg.rooms.filter((r) => r.members.includes(name));
 				return {
 					key: "bot/" + name,
+					requires: ["owner", ...seats.map((r) => "room/" + r.name)],
 					title: name,
 					detail: [
 						...(cfg.operate_bots ? [copy.operated + cfg.owner] : []),
 						...(previous ? [copy.rename + previous] : []),
-						...seats,
+						...seats.map((r) => "#" + r.name),
 					].join(", ") ||
 						copy.dm,
 				};
 			}),
 		},
 		{
+			key: "retired",
 			title: copy.retired,
 			rows: cfg.retire.map((name) => ({
 				key: "retire/" + name,
+				requires: [] as string[],
 				title: name,
 				detail: copy.stop,
 			})),
@@ -102,12 +111,58 @@ export function describe(steps: Step[]) {
 		? copy.states.blocked
 		: current.some((s) => ["planned", "drift"].includes(s.status))
 		? copy.states.modified
-		: current.some((s) => ["current", "ready"].includes(s.status))
-		? copy.states.reconciled
-		: !phase
-		? copy.states.unchecked
 		: phase === "apply"
 		? copy.states.reconciling
-		: copy.states.checking;
+		: current.some((s) => ["current", "ready"].includes(s.status))
+		? copy.states.reconciled
+		: phase
+		? copy.states.checking
+		: copy.states.unchecked;
 	return { state, messages };
+}
+
+export function branches(cfg: Target, steps: Step[]) {
+	const byTarget = new Map<string, Step[]>();
+	for (const step of steps) {
+		const list = byTarget.get(step.target);
+		if (list) list.push(step);
+		else byTarget.set(step.target, [step]);
+	}
+	const tree = groups(cfg);
+	const nodes = new Map(
+		tree.flatMap((g) =>
+			g.rows.map((row) => [row.key, { ...row, ...describe(byTarget.get(row.key) ?? []) }] as const)
+		),
+	);
+	return tree.map((group) => {
+		const rows = group.rows.map((row) => {
+			const node = nodes.get(row.key)!;
+			const needs = row.requires.map((key) => nodes.get(key)!).filter((dep) =>
+				dep.state !== copy.states.reconciled
+			);
+			return { ...node, needs: needs.map((dep) => dep.title) };
+		});
+		const states = new Set(rows.map((row) => row.state));
+		const state = [
+			copy.states.blocked,
+			copy.states.reconciling,
+			copy.states.checking,
+			copy.states.unchecked,
+			copy.states.modified,
+			copy.states.reconciled,
+		].find((label) => states.has(label));
+		const changes = rows.flatMap((row) => row.messages.filter((s) => s.status === "planned"));
+		const repair = (group.key === "rooms" || group.key === "bots") &&
+			rows.every((r) =>
+				!r.needs.length && (r.state === copy.states.reconciled || r.state === copy.states.modified)
+			) &&
+			rows.filter((r) => r.state === copy.states.modified).length > 1;
+		return { ...group, rows, state, changes, repair };
+	});
+}
+export type Pending = { revision: string; node?: string };
+export function receipt(pending: Pending, report: Report) {
+	if (report.revision === pending.revision || !report.accepting) return;
+	if (!pending.node) return "";
+	return report.last?.request === pending.revision && report.last.node === pending.node ? "" : copy.unconfirmed;
 }

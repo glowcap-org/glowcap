@@ -52,11 +52,6 @@ impl Report {
 		if !self.json {
 			eprintln!("{status:>11}  {target}  {message}");
 		}
-		let target = if self.target["owner"] == target {
-			"owner"
-		} else {
-			target
-		};
 		self.events
 			.push(json!({"phase":phase,"target":target,"status":status,"message":message}));
 		if let Some(p) = &self.publication {
