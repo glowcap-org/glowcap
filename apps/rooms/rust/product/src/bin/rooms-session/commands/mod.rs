@@ -157,7 +157,9 @@ pub async fn run(body: &str) -> Result<(), String> {
 	let result = async {
 		let options = Options::read(body)?;
 		if options.verb == "configure" {
-			print = options.get("json") == Some("true");
+			print = options.get("json") == Some("true")
+				|| options.get("status").is_some()
+				|| options.get("request").is_some();
 			return configure::run(&options)
 				.await
 				.map_err(|cause| Failure::invalid(cause.to_string()));

@@ -7,6 +7,8 @@
 //! command requests the link explicitly when an operator reads it.
 #[path = "../announce.rs"]
 mod announce;
+#[path = "../reconcile.rs"]
+mod reconcile;
 use rooms_application::failure::FailureCode;
 use rooms_services::session::{self, Config, Notice};
 use std::rc::Rc;

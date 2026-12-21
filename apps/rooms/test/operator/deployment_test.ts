@@ -41,9 +41,17 @@ Deno.test("an unchecked dependency is never shown as reconciled", () => {
 });
 Deno.test("only a completed report with a matching receipt confirms a repair", () => {
 	const pending = { revision: "a".repeat(32), node: "rooms" };
-	const last = { request: pending.revision, node: "rooms", message: "Verified", ok: true, updated: 1 };
+	const execution = {
+		id: pending.revision,
+		request: pending.revision,
+		node: "rooms",
+		state: "verified" as const,
+		updated: 1,
+		pending: null,
+		completed: ["room/one"],
+	};
 	const report = {
-		last,
+		execution,
 		revision: "b".repeat(32),
 		target: null,
 		updated: 2,
@@ -51,10 +59,21 @@ Deno.test("only a completed report with a matching receipt confirms a repair", (
 		steps: [],
 		accepting: true,
 	};
-	assertEquals(receipt(pending, { ...report, accepting: false }), undefined);
-	assertEquals(receipt(pending, report), "");
 	assertEquals(
-		receipt(pending, { ...report, last: { ...last, request: "c".repeat(32) } })?.includes("did not confirm"),
+		receipt(pending, { ...report, accepting: false, execution: { ...execution, state: "running" } }),
+		undefined,
+	);
+	assertEquals(receipt(pending, report), "");
+	assertEquals(parseReport({ ...report, execution: { ...execution, state: "bad" } }), undefined);
+	assertEquals(
+		receipt({ ...pending, action: "pause" }, { ...report, execution: { ...execution, state: "paused" } }),
+		"",
+	);
+	assertEquals(receipt({ ...pending, action: "cancel" }, report)?.includes("did not confirm"), true);
+	assertEquals(
+		receipt(pending, { ...report, execution: { ...execution, request: "c".repeat(32) } })?.includes(
+			"did not confirm",
+		),
 		true,
 	);
 });

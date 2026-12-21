@@ -1,7 +1,7 @@
 //! A read-only mount carries the status file and a request socket.
 //! No Docker socket, deployment files or bot credentials enter the directory.
 use glowcap::Argument;
-use rooms_application::server::operations::operator::deployment::{MAX_VIEW, Request};
+use rooms_application::server::operations::operator::deployment::{Action, MAX_VIEW, Request};
 use rooms_platform::storage;
 use std::{
 	cell::RefCell,
@@ -46,7 +46,20 @@ impl Console {
 		let current = self.snapshot()?;
 		let view: serde_json::Value =
 			serde_json::from_str(current.as_str().ok_or("missing report")?).map_err(|_| "invalid deployment report")?;
-		if view["revision"] != request.revision || view["accepting"] != true {
+		let running = view["execution"]["state"] == "running";
+		let allowed = match request.work {
+			Action::Pause => running,
+			Action::Cancel => {
+				running
+					|| matches!(
+						view["execution"]["state"].as_str(),
+						Some("paused" | "interrupted" | "blocked")
+					)
+			}
+			Action::Resume => view["resumable"] == true,
+			_ => view["accepting"] == true,
+		};
+		if view["revision"] != request.revision || !allowed {
 			return Err("refresh the deployment plan first".into());
 		}
 		#[cfg(unix)]

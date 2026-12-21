@@ -68,19 +68,24 @@ fn check_directory(path: &Path) -> Result<()> {
 	Ok(())
 }
 pub(super) async fn prepare(
-	root: &Path,
-	source: &Path,
-	cfg: &Baseline,
+	deployment_state: &Deployment<'_>,
 	name: &str,
 	apply: bool,
 	changes: &mut Vec<String>,
 ) -> Result<bool> {
+	let Deployment {
+		root,
+		source,
+		cfg,
+		inputs,
+		..
+	} = *deployment_state;
 	let bots = root.join("bots");
 	check_directory(&bots)?;
 
 	let path = bots.join(name);
 	check_directory(&path)?;
-	let profile = source.join("baseline").join(name);
+
 	let mut updates = Vec::new();
 	let mut old = None;
 	if let Some(rename) = cfg.rename.iter().find(|r| r.to == name) {
@@ -100,16 +105,7 @@ pub(super) async fn prepare(
 	check_directory(&current.join("instructions"))?;
 	let spec = &cfg.bots[name];
 	let mut files = spec.files();
-	for file in ["compose.override.yml", "instructions/role.md"] {
-		let source = profile.join(file);
-		if source.is_symlink() {
-			return Err("member profile must be a regular file".into());
-		}
-		let Some(bytes) = storage::read(&source, 1024 * 1024)? else {
-			continue;
-		};
-		files.push((file, bytes));
-	}
+	files.extend(inputs.files(source, name)?);
 	for (file, bytes) in files {
 		let dest = current.join(file);
 		if dest.is_symlink() {

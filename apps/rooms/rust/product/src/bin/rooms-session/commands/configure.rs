@@ -1,6 +1,8 @@
 //! Reconcile explicitly selected deployment state through the same workspace
 //! capabilities as an attached page. Never edit a session's files.
 mod controller;
+mod execution;
+mod inputs;
 mod profile;
 mod report;
 mod rooms;
@@ -8,6 +10,7 @@ use report::{Phase, Report};
 mod capabilities;
 mod creation;
 mod members;
+mod pass;
 use super::Options;
 use glowcap::{CaptpVersion, ConnectOptions, PendingWork, Runtime, RuntimeConfig, iroh};
 use rooms_glowcap::client::{Client, workspace::Workspace};
@@ -199,10 +202,11 @@ struct Deployment<'a> {
 	root: &'a Path,
 	source: &'a Path,
 	cfg: &'a Baseline,
+	inputs: &'a inputs::Inputs,
 	rt: &'a Runtime,
 }
 impl Deployment<'_> {
-	async fn owner(&self, phase: Phase, report: &mut Report) -> Result<Option<Space>> {
+	async fn owner(&self, phase: Phase, report: &mut Report<'_>) -> Result<Option<Space>> {
 		let name = &self.cfg.owner;
 		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
 		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
@@ -286,7 +290,7 @@ impl Deployment<'_> {
 		apply: bool,
 		changes: &mut Vec<String>,
 	) -> Result<()> {
-		let restart = members::prepare(self.root, self.source, self.cfg, name, apply, changes).await?;
+		let restart = members::prepare(self, name, apply, changes).await?;
 		let path = self.root.join("bots").join(name);
 		let id = find(&path, "member-session").await?;
 		let bot = if let Some(id) = id {
@@ -331,108 +335,6 @@ impl Deployment<'_> {
 		}
 		Ok(())
 	}
-	async fn pass(&self, phase: Phase, report: &mut Report) {
-		let apply = phase == Phase::Apply;
-		let cfg = self.cfg;
-		let owner = "owner";
-		report.event(phase, owner, "checking", "shared session and directory access");
-		let shared = match bounded(self.owner(phase, report)).await {
-			Ok(w) => w,
-			Err(e) => {
-				report.fail(
-					phase,
-					owner,
-					e.as_ref(),
-					"Check deployment status, home directory and existing grants.",
-				);
-				for r in &cfg.rooms {
-					report.event(
-						phase,
-						&format!("room/{}", r.name),
-						"skipped",
-						"shared session unavailable",
-					);
-				}
-				for m in cfg.bots.keys() {
-					report.event(phase, &format!("bot/{m}"), "skipped", "shared session unavailable");
-				}
-				return;
-			}
-		};
-		let mut targets = Vec::new();
-		let mut unavailable = BTreeSet::new();
-		for desired in &cfg.rooms {
-			let name = &format!("room/{}", desired.name);
-			let mut changes = vec![];
-			let target = if let Some(w) = &shared {
-				report.event(phase, name, "checking", "management, membership and policy");
-				let result = bounded(rooms::target(self.root, self.rt, w, desired, apply, &mut changes)).await;
-				match result {
-					Ok(target) => target,
-					Err(e) => {
-						report.fail(
-							phase,
-							name,
-							e.as_ref(),
-							"Check the room identity and manager seat before retrying.",
-						);
-						unavailable.insert(&desired.name);
-						continue;
-					}
-				}
-			} else {
-				changes.push(format!(
-					"manage #{} as {} after registration",
-					desired.name, desired.policy
-				));
-				None
-			};
-			report.record(phase, name, changes);
-			targets.push((desired, target));
-		}
-		for member in cfg.bots.keys() {
-			let name = &format!("bot/{member}");
-			if cfg
-				.rooms
-				.iter()
-				.any(|r| unavailable.contains(&r.name) && r.members.includes(member))
-			{
-				report.event(phase, name, "skipped", "required room unavailable");
-				continue;
-			}
-			report.event(
-				phase,
-				name,
-				if apply { "reconciling" } else { "checking" },
-				"member profile, service and seats",
-			);
-			let mut changes = vec![];
-			match self
-				.member(member, shared.as_ref(), &targets, apply, &mut changes)
-				.await
-			{
-				Ok(()) => report.record(phase, name, changes),
-				Err(e) => report.fail(
-					phase,
-					name,
-					e.as_ref(),
-					"Check bots status and the member session. Let active turns finish before restarting.",
-				),
-			}
-		}
-		for retired in &cfg.retire {
-			let name = &format!("retire/{retired}");
-			if report.failed && apply {
-				report.event(phase, name, "skipped", "retain until replacements succeed");
-				continue;
-			}
-			let mut changes = vec![];
-			match members::retire(self.root, retired, apply, &mut changes).await {
-				Ok(()) => report.record(phase, name, changes),
-				Err(e) => report.fail(phase, name, e.as_ref(), "Inspect active work before stopping this bot."),
-			}
-		}
-	}
 }
 async fn directory(w: &Space) -> Result<String> {
 	Ok(home(&w.snapshot().await?.intent)?
@@ -470,6 +372,9 @@ pub(super) async fn run(options: &Options) -> Result<Value> {
 	if options.get("watch") == Some("true") {
 		return controller::watch(options).await;
 	}
+	if options.get("status").is_some() || options.get("request").is_some() {
+		return execution::control(options);
+	}
 	once(options, root, source, apply, options.get("node"), None).await
 }
 async fn once(
@@ -478,7 +383,7 @@ async fn once(
 	source: &Path,
 	apply: bool,
 	node: Option<&str>,
-	publish: Option<controller::Publication>,
+	publish: Option<&mut controller::Publication>,
 ) -> Result<Value> {
 	let mut report = Report::new(options.get("json") == Some("true") || publish.is_some(), publish);
 	let result: Result<()> = async {
@@ -497,7 +402,7 @@ async fn once(
 		let lock = std::fs::File::open(root)?;
 		lock.try_lock().map_err(|_| "another configuration is in progress")?;
 		let cfg = controller::load(source)?;
-		report.target(&cfg)?;
+		let inputs = report.target(source, &cfg)?;
 		let cfg = controller::select(cfg, node)?;
 		let provider = iroh::provider(rooms_platform::serving::iroh_config(iroh::Reachability::Discovery));
 		let host = glowcap::Host::with_options(rooms_glowcap::host_options())?;
@@ -506,6 +411,7 @@ async fn once(
 			root,
 			source,
 			cfg: &cfg,
+			inputs: &inputs,
 			rt: &rt,
 		};
 		deployment.pass(Phase::Plan, &mut report).await;
@@ -529,6 +435,7 @@ async fn once(
 			);
 		} else if apply && report.dirty {
 			deployment.pass(Phase::Apply, &mut report).await;
+			report.boundary(None);
 			deployment.pass(Phase::Verify, &mut report).await;
 		}
 		rt.close(PendingWork::Cancel).await?;

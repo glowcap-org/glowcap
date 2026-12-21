@@ -92,3 +92,30 @@ glowcap apps rooms deployment configure --dir "$PWD" --watch
 Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review reset** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
 
 Every holder of the directory operator capability can request a check or a repair of a planned change. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. The host controls the target, retirements and all destructive resets. Stopping the controller leaves the last report visible with its timestamp.
+
+### Pick up an interrupted repair
+
+Suppose you’re restoring three bots and the host restarts while it’s working on Scout. Open **Deployment** again. The controller remembers which bot it had reached. Check Scout’s row to see what actually changed. If the session started but Scout still needs a seat, the next plan will show the missing membership.
+
+**Pause after this item** lets the current room or bot finish. **Resume repair** approves the remaining work on the latest plan. A restart always needs that fresh approval. If the controller binary, baseline settings or a managed profile changed, cancel the old repair and review a new one. Cancelling leaves completed changes in place.
+
+The controller keeps one repair and eight earlier summaries in `console/repairs.json` on the host. Keep that file outside the directory container’s mount. Only repairs requested through the controller appear here. A direct `--apply` runs independently under the same deployment lock.
+
+### Use the controller from a script
+
+Read the same report as the operator page with the following command.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --status
+```
+
+Check `updated` (Unix milliseconds) and review `steps` before you act. While `accepting` is true, you can request a repair of a planned item. Copy the report’s `revision` into the request.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" \
+  --request '{"revision":"0123456789abcdef0123456789abcdef","work":{"action":"repair","node":"bot/scout"}}'
+```
+
+A successful send means the request reached the socket. Read the report again and match `execution.request` to your revision. Only `verified` means the controller checked the result. A newer revision can supersede a request before the controller starts it.
+
+To pause a running repair, use `{"action":"pause"}` for `work` with the current revision. Use `{"action":"resume"}` when `resumable` is true, or `{"action":"cancel"}` to end the repair. The execution keeps its original `id` across resumes. Use `{"action":"check"}` to refresh observations after you fix a problem on the host.

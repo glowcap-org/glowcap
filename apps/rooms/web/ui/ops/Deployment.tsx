@@ -5,7 +5,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { branches, parseReport, type Pending, receipt, type Report } from "./deployment.ts";
+import { branches, parseReport, type Pending, receipt, type Report, waiting } from "./deployment.ts";
 
 export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
@@ -57,14 +57,15 @@ export function Deployment({ selection }: { selection: string }) {
 	}, [report?.updated]);
 	const stale = lost || !report || Math.abs(clock - report.updated) >= 90000;
 	const enabled = !stale && report?.accepting && !pending;
-	async function request(node?: string) {
-		if (!enabled || !report) return;
+	const run = report?.execution;
+	async function request(node?: string, action?: Pending["action"]) {
+		if (!report || stale || (pending && action !== "pause" && action !== "cancel") || (!action && !enabled)) return;
 		setConfirm("");
-		setPending({ revision: report.revision, node });
+		setPending({ revision: report.revision, node, action });
 		setNotice("");
 		const input = JSON.stringify({
 			revision: report.revision,
-			work: node ? { action: "repair", node } : { action: "check" },
+			work: action ? { action } : node ? { action: "repair", node } : { action: "check" },
 		});
 		try {
 			const reason = await session.runOperatorInventoryAction(selection, () => session.requestDeployment(input));
@@ -85,7 +86,7 @@ export function Deployment({ selection }: { selection: string }) {
 		setNotice(message);
 	}, [pending, report]);
 	function repair(node: string, title: string, changes?: ReturnType<typeof branches>[number]["changes"]) {
-		if (!report?.accepting) return null;
+		if (!report?.accepting || waiting(report)) return null;
 		const id = report.revision + ":" + node;
 		if (confirm !== id) {
 			return <Button variant="quiet" disabled={!enabled} onClick={() => setConfirm(id)}>{copy.review}</Button>;
@@ -143,13 +144,60 @@ export function Deployment({ selection }: { selection: string }) {
 								: report.summary}
 						</p>
 						<span className="entry-meta">{copy.updated} {new Date(report.updated).toLocaleString()}</span>
-						{report.last && (
-							<details key={report.last.updated} open={!report.last.ok}>
-								<summary>{copy.last} {report.last.node}</summary>
-								<span className="entry-meta">{new Date(report.last.updated).toLocaleString()}</span>
-								<p>{report.last.message}</p>
+						{run && (
+							<div className="deployment-review">
+								<strong>{copy.runs[run.state]} {run.node}</strong>
+								{run.pending && <p>{copy.progress(run.pending)}</p>}
+								{run.state !== "verified" && run.completed.length > 0 && (
+									<p>{copy.done(run.completed)}</p>
+								)}
+								{run.state === "running" && <p>{copy.stopping}</p>}
+								{waiting(report) && report.accepting && (
+									<p>{report.resumable ? copy.reviewResume : copy.changed}</p>
+								)}
+								<div className="actions">
+									{run.state === "running" && (
+										<Button
+											disabled={stale ||
+												(!!pending && !!pending.action && pending.action !== "resume")}
+											onClick={() => void request(undefined, "pause")}
+										>
+											{copy.pause}
+										</Button>
+									)}
+									{report.resumable && (
+										<Button
+											disabled={!enabled}
+											onClick={() => void request(run.node, "resume")}
+										>
+											{copy.resume}
+										</Button>
+									)}
+									{(run.state === "running" || waiting(report)) && (
+										<Button
+											variant="quiet"
+											disabled={stale ||
+												(!!pending && !!pending.action && pending.action !== "resume")}
+											onClick={() => void request(undefined, "cancel")}
+										>
+											{copy.cancelRepair}
+										</Button>
+									)}
+								</div>
+							</div>
+						)}
+						{!!report.history?.length && (
+							<details>
+								<summary>{copy.history}</summary>
+								{report.history.map((item) => (
+									<p key={item.id}>
+										{copy.runs[item.state]} {item.node}{" "}
+										<span className="entry-meta">{new Date(item.updated).toLocaleString()}</span>
+									</p>
+								))}
 							</details>
 						)}
+						{report.failure && run?.state === "blocked" && <Said kind="failure">{report.failure}</Said>}
 						{report.steps.filter((s) => s.target === "deployment").map((s, i) => (
 							<p key={i}>{s.message}</p>
 						))}

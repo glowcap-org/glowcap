@@ -1,9 +1,11 @@
 //! A plan revision is a short-lived, single-use offer. After interruption
 //! always observe again. A queued repair never survives its controller.
 use super::*;
+use crate::reconcile::State;
+use execution::Execution;
 use rooms_application::server::operations::operator::deployment::{Action, MAX_VIEW, Request};
 use rooms_platform::storage;
-use std::{fs, path::PathBuf, time::SystemTime};
+use std::{fs, path::PathBuf};
 pub(super) fn load(source: &Path) -> Result<Baseline> {
 	let cfg: Baseline = serde_json::from_slice(
 		&storage::read(&source.join("baseline.json"), 1024 * 1024)?.ok_or("missing baseline.json")?,
@@ -59,37 +61,39 @@ fn includes(node: &str, step: &Value) -> bool {
 }
 pub(super) struct Publication {
 	path: PathBuf,
-	revision: String,
+	pub revision: String,
 	reviewed: Option<Value>,
-	last: Option<Value>,
+	failure: Option<String>,
+	pub execution: Execution,
+	binary: [u8; 32],
+	version: String,
 }
 impl Publication {
-	pub(super) fn check(&self, target: &Value) -> Result<()> {
-		if self.reviewed.as_ref().is_some_and(|old| old["target"] != *target) {
-			return Err("target changed since review".into());
+	pub(super) fn inputs(&mut self, root: &Path, cfg: &Baseline) -> Result<inputs::Inputs> {
+		let inputs = inputs::Inputs::capture(root, cfg, &self.binary)?;
+		if self.reviewed.is_some() && self.version != inputs.version {
+			return Err("deployment inputs changed since review".into());
 		}
-		Ok(())
+		self.version = inputs.version.clone();
+		Ok(inputs)
 	}
 	pub(super) fn reviewed(&self, node: &str, events: &[Value]) -> bool {
 		let Some(previous) = self.reviewed.as_ref() else {
 			return true;
 		};
-		let Some(before) = previous["steps"].as_array() else {
-			return false;
-		};
-		// Never silently pull a changed prerequisite into a scoped repair.
-		events
-			.iter()
-			.filter(|e| e["status"] == "planned")
-			.all(|e| includes(node, e) && before.contains(e))
+		reviewed(previous, node, events)
 	}
 	pub(super) fn publish(&self, report: &mut Value, accepting: bool) -> Result<()> {
-		if let Some(last) = &self.last {
-			report["last"] = last.clone();
+		if let Some(reason) = &self.failure {
+			report["failure"] = json!(reason);
 		}
+		let journal = &self.execution.journal;
+		report["execution"] = json!(journal.current);
+		report["history"] = json!(journal.history);
+		report["resumable"] = json!(accepting && journal.resumable(&self.version));
 		report["revision"] = json!(self.revision);
 		report["accepting"] = json!(accepting);
-		report["updated"] = json!(SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_millis());
+		report["updated"] = json!(execution::now()?);
 		let bytes = serde_json::to_vec(report)?;
 		if bytes.len() > MAX_VIEW {
 			return Err("deployment view exceeds limit".into());
@@ -122,7 +126,7 @@ pub(super) async fn watch(_: &Options) -> Result<Value> {
 }
 #[cfg(unix)]
 pub(super) async fn watch(options: &Options) -> Result<Value> {
-	if ["apply", "baseline", "node", "json"]
+	if ["apply", "baseline", "node", "json", "request", "status"]
 		.iter()
 		.any(|k| options.get(k).is_some())
 	{
@@ -151,53 +155,157 @@ pub(super) async fn watch(options: &Options) -> Result<Value> {
 		}
 		fs::remove_file(&endpoint)?;
 	}
-	let socket = tokio::net::UnixDatagram::bind(&endpoint)?;
+	let socket = std::os::unix::net::UnixDatagram::bind(&endpoint)?;
+	socket.set_nonblocking(true)?;
 	fs::set_permissions(&endpoint, fs::Permissions::from_mode(0o622))?;
-	let mut work = None;
-	let mut reviewed = None;
-	let mut last = None;
+	let mut publication = Publication {
+		path: view.join("status.json"),
+		revision: String::new(),
+		reviewed: None,
+		failure: None,
+		execution: Execution::open(console.join("repairs.json"), socket)?,
+		binary: inputs::implementation()?,
+		version: String::new(),
+	};
 	eprintln!("Watching baseline.json. Operators may request checks and repairs of saved targets.");
 	loop {
-		let publication = Publication {
-			path: view.join("status.json"),
-			revision: super::super::operation().map_err(|_| "cannot allocate revision")?,
-			reviewed: reviewed.take(),
-			last: last.clone(),
-		};
-		let node: Option<String> = work.take();
-		let request = publication.reviewed.as_ref().map(|r| r["revision"].clone());
-		let result = once(options, root, root, node.is_some(), node.as_deref(), Some(publication)).await?;
-		if let Some(node) = node {
+		publication.revision = super::super::operation().map_err(|_| "cannot allocate revision")?;
+		let node = publication
+			.execution
+			.journal
+			.current
+			.as_ref()
+			.filter(|_| publication.execution.running())
+			.map(|run| run.node.clone());
+		let result = once(
+			options,
+			root,
+			root,
+			node.is_some(),
+			node.as_deref(),
+			Some(&mut publication),
+		)
+		.await?;
+		if node.is_some() {
+			publication.reviewed = None;
 			let outcome = result["steps"].as_array().and_then(|steps| {
 				steps
 					.iter()
 					.find(|s| matches!(s["status"].as_str(), Some("unconfirmed" | "blocked" | "drift")))
 			});
-			last = Some(
-				json!({"request":request,"node":node,"updated":result["updated"],"ok":result["ok"],"message":outcome.map_or(&result["summary"],|s|&s["message"])}),
-			);
+			publication.failure = outcome.and_then(|step| step["message"].as_str()).map(str::to_owned);
+			if publication.execution.running() {
+				publication.execution.update(|j, t| {
+					j.stop(
+						if result["converged"] == true {
+							State::Verified
+						} else {
+							State::Blocked
+						},
+						t,
+					)
+				})?;
+			}
 			continue;
 		}
-		let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+		let exec = &mut publication.execution;
+		let deadline = std::time::Instant::now() + Duration::from_secs(60);
 		let mut buffer = [0; 1025];
-		while let Ok(received) = tokio::time::timeout_at(deadline, socket.recv(&mut buffer)).await {
-			let input = std::str::from_utf8(&buffer[..received?]).ok();
-			if let Some(action) = input.and_then(Request::parse)
-				&& result["revision"] == action.revision
-				&& result["accepting"] == true
-			{
-				let Action::Repair { node } = action.work else { break };
-				if result["steps"]
-					.as_array()
-					.is_some_and(|steps| steps.iter().any(|s| s["status"] == "planned" && includes(&node, s)))
-				{
-					work = Some(node);
-					reviewed = Some(result.clone());
+		while wait(root, &exec.socket, deadline)? {
+			let size = exec.socket.recv(&mut buffer)?;
+			let Some(req) = std::str::from_utf8(&buffer[..size]).ok().and_then(Request::parse) else {
+				continue;
+			};
+			if req.revision != publication.revision {
+				continue;
+			}
+			let waiting = exec.journal.current.as_ref().is_some_and(|run| run.state.waiting());
+			match req.work {
+				Action::Check => break,
+				Action::Cancel if waiting => {
+					exec.update(|j, t| j.stop(State::Cancelled, t))?;
+					publication.failure = None;
 					break;
 				}
+				Action::Resume if result["resumable"] == true => {
+					exec.update(|j, t| j.resume(req.revision, &publication.version, t))?;
+				}
+				Action::Repair { node }
+					if !waiting
+						&& result["accepting"] == true
+						&& result["steps"].as_array().is_some_and(|steps| {
+							steps.iter().any(|s| s["status"] == "planned" && includes(&node, s))
+						}) =>
+				{
+					exec.update(|j, t| j.start(req.revision, node, publication.version.clone(), t))?;
+				}
+				_ => continue,
 			}
+			publication.failure = None;
+			publication.reviewed = Some(result);
+			break;
 		}
 	}
+}
+
+#[cfg(unix)]
+fn wait(root: &Path, socket: &std::os::unix::net::UnixDatagram, deadline: std::time::Instant) -> Result<bool> {
+	use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+	use std::os::fd::AsFd;
+	// The controller is idle here. All session runtimes have been closed.
+	#[cfg(target_os = "linux")]
+	let events = {
+		use nix::sys::inotify::{AddWatchFlags as Flags, InitFlags, Inotify};
+		Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)
+			.ok()
+			.filter(|events| {
+				events
+					.add_watch(root, Flags::IN_CLOSE_WRITE | Flags::IN_MOVED_TO | Flags::IN_DELETE)
+					.is_ok()
+			})
+	};
+	let socket_fd = PollFd::new(socket.as_fd(), PollFlags::POLLIN);
+	#[cfg(not(target_os = "linux"))]
+	let mut fds = {
+		let _ = root;
+		[socket_fd]
+	};
+	#[cfg(target_os = "linux")]
+	let mut fds = vec![socket_fd];
+	#[cfg(target_os = "linux")]
+	if let Some(watch) = &events {
+		fds.push(PollFd::new(watch.as_fd(), PollFlags::POLLIN));
+	}
+	loop {
+		let left = deadline.saturating_duration_since(std::time::Instant::now());
+		if left.is_zero() || poll(&mut fds, PollTimeout::try_from(left)?)? == 0 {
+			return Ok(false);
+		}
+		#[cfg(target_os = "linux")]
+		if let Some(watch) = &events
+			&& fds[1].any() == Some(true)
+			&& watch
+				.read_events()?
+				.iter()
+				.any(|event| event.name.as_deref() == Some(std::ffi::OsStr::new("baseline.json")))
+		{
+			return Ok(false);
+		}
+		if fds[0].any() == Some(true) {
+			return Ok(true);
+		}
+	}
+}
+
+fn reviewed(previous: &Value, node: &str, events: &[Value]) -> bool {
+	let Some(before) = previous["steps"].as_array() else {
+		return false;
+	};
+	// Never silently pull a changed prerequisite into a scoped repair.
+	events
+		.iter()
+		.filter(|e| e["status"] == "planned")
+		.all(|e| includes(node, e) && before.contains(e))
 }
 
 #[cfg(test)]
@@ -206,19 +314,15 @@ mod tests {
 	#[test]
 	fn a_repair_cannot_expand_into_new_work_after_review() {
 		let step = json!({"target":"room/desk","status":"planned","message":"restore private policy"});
-		let previous = Publication {
-			path: PathBuf::new(),
-			revision: String::new(),
-			reviewed: Some(json!({"steps":[step]})),
-			last: None,
-		};
-		assert!(previous.reviewed("room/desk", std::slice::from_ref(&step)));
-		assert!(!previous.reviewed("bot/desk", std::slice::from_ref(&step)));
-		assert!(previous.reviewed("rooms", std::slice::from_ref(&step)));
-		assert!(!previous.reviewed("bots", std::slice::from_ref(&step)));
+		let previous = json!({"steps":[step]});
+		let allows = |node: &str, events: &[Value]| reviewed(&previous, node, events);
+		assert!(allows("room/desk", std::slice::from_ref(&step)));
+		assert!(!allows("bot/desk", std::slice::from_ref(&step)));
+		assert!(allows("rooms", std::slice::from_ref(&step)));
+		assert!(!allows("bots", std::slice::from_ref(&step)));
 		let unseen = json!({"target":"room/office","status":"planned"});
-		assert!(!previous.reviewed("rooms", &[unseen]));
+		assert!(!allows("rooms", &[unseen]));
 		let extra = json!({"target":"owner","status":"planned","message":"grant operator"});
-		assert!(!previous.reviewed("room/desk", &[step, extra]));
+		assert!(!allows("room/desk", &[step, extra]));
 	}
 }

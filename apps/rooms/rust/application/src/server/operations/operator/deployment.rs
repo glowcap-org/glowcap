@@ -8,6 +8,9 @@ pub const MAX_VIEW: usize = 256 * 1024;
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
 	Check,
+	Pause,
+	Resume,
+	Cancel,
 	Repair { node: String },
 }
 #[derive(Serialize, Deserialize, Debug)]
