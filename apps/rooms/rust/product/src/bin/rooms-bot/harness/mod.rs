@@ -15,7 +15,7 @@ mod skipped;
 mod step;
 
 pub use chosen::{Choices, Chosen, Resume};
-pub use own::{Own, adapter_exit};
+pub use own::{Own, adapter_exit, adapter_reason};
 pub use prepare::Prepare;
 use rooms_application::live::transcript::Answer;
 use serde::{Deserialize, Serialize};

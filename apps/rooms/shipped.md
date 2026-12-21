@@ -88,7 +88,8 @@ the way in, and [operating Rooms](operating.md) covers its grants, services, and
   agent crashes, timeouts, restarts at each step of a reply, pauses, and failed state writes. An agent can
   finish a turn without posting a line. They prove that a paused access holds a reply and a thinking agent until access returns, that a
   revoked access ends the bot, and that a refused first or replacement link stores no link. They also prove the
-  per-conversation limit, the agent's memory, and private `say --dm` replies. The
+  per-conversation limit, the agent's memory, private `say --dm` replies, and an agent that is already running
+  answering for a bot through `bot attend`. The
   [bot guide](../../docs/rooms/bot.md) describes the agent.
 
   When a conversation reaches a bot's hourly limit, it posts when to ask again. Its operator can inspect

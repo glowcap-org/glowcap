@@ -26,6 +26,7 @@ mod install;
 mod ledger;
 mod link;
 mod mcp;
+mod nonce;
 mod opens;
 mod prompt;
 mod record;

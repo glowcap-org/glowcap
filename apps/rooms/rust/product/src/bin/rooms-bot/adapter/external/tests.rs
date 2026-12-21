@@ -145,7 +145,7 @@ fn an_answer_with_no_text_or_too_much_is_refused_and_the_turn_stays_open() {
 	let empty = plug.read(r#"{"verb":"answer","request":1,"id":"k.1","text":" \n"}"#);
 	assert!(empty.events.is_empty());
 	assert_eq!(result(&empty), json!({"request": 1, "invalid": NO_ANSWER}));
-	assert!(NO_ANSWER.contains(NO_REPLY));
+	assert!(NO_ANSWER.contains(crate::bot::reply::NO_REPLY));
 	let long = json!({"verb": "step", "request": 2, "id": "k.1", "title": "t", "text": "x".repeat(MAX_TEXT_BYTES + 1)});
 	let long = plug.read(&long.to_string());
 	assert!(long.events.is_empty());

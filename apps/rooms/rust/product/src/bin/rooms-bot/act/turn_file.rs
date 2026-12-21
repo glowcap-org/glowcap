@@ -3,7 +3,7 @@
 //! as the verb starts, not from the process's environment. The bot writes it
 //! before each run of the harness and removes it when the run ends, so a verb
 //! that runs between turns finds no turn.
-use crate::bot::{error::Error, ledger::TurnId, rooms::Spot, store};
+use crate::bot::{error::Error, ledger::TurnId, nonce, rooms::Spot, store};
 use serde::{Deserialize, Serialize};
 use std::{
 	path::{Path, PathBuf},
@@ -23,17 +23,11 @@ pub struct Route {
 	pub token: String,
 }
 
-fn nonce() -> Result<String, Error> {
-	let mut bytes = [0; 16];
-	rooms_platform::entropy::fill(&mut bytes).map_err(|error| Error::Entropy(error.to_string()))?;
-	Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
-}
-
 impl Route {
 	pub fn new(conversation: &str) -> Result<Self, Error> {
 		Ok(Self {
 			conversation: conversation.into(),
-			token: nonce()?,
+			token: nonce::hex()?,
 		})
 	}
 
@@ -94,7 +88,7 @@ impl Current {
 			.and_then(|at| at.duration_since(UNIX_EPOCH).ok())
 			.and_then(|ends| u64::try_from(ends.as_millis()).ok());
 		Ok(Self {
-			generation: nonce()?,
+			generation: nonce::hex()?,
 			serving_pid: std::process::id(),
 			tools: Tools::new(),
 			id: id.0,

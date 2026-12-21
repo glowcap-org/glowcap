@@ -76,9 +76,7 @@ fn check_text(text: &str) -> Result<(), Error> {
 }
 
 fn new_handle() -> Result<String, Error> {
-	let mut bytes = [0; 16];
-	rooms_platform::entropy::fill(&mut bytes).map_err(|error| Error::Entropy(error.to_string()))?;
-	Ok(format!("{HANDLE_PREFIX}{}", lower_hex(&bytes)))
+	Ok(format!("{HANDLE_PREFIX}{}", super::nonce::hex()?))
 }
 
 fn unavailable() -> Error {

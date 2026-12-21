@@ -24,14 +24,12 @@ use super::{
 	Options,
 	plug::{Event, Open, Out, Plug, Start, Stop},
 };
-use crate::bot::ERROR_LINE_PREFIX;
 use crate::bot::harness::{
 	Permission, Skipped,
 	acp::rpc::{self, Refusal},
+	adapter_reason,
 	lines::{self, str_at},
 };
-#[cfg(test)]
-use crate::bot::reply::NO_REPLY;
 use serde_json::{Value, json};
 use std::{
 	ffi::OsString,
@@ -275,9 +273,7 @@ impl Plug for External {
 	/// The relay exits when the agent stops attending, and says so in its
 	/// last line.
 	fn exited(&mut self, code: Option<i32>, stderr: &str) -> Refusal {
-		let said = stderr.lines().map(str::trim).rfind(|line| !line.is_empty());
-		let said = said.map(|line| line.strip_prefix(ERROR_LINE_PREFIX).unwrap_or(line));
-		let detail = said.map_or_else(|| lines::exit_detail(code, stderr), str::to_owned);
+		let detail = adapter_reason(stderr).map_or_else(|| lines::exit_detail(code, stderr), str::to_owned);
 		Refusal::new(rpc::INTERNAL_ERROR, detail)
 	}
 }

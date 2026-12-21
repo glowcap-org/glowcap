@@ -16,8 +16,10 @@
 
 use super::{INVALID, MAX_TEXT_BYTES, OVER, TAKEN, socket_of};
 use crate::bot::{
+	ERROR_LINE_PREFIX,
 	act::TURN_ENVIRONMENT,
 	error::{Declined, Error},
+	nonce,
 	request::Request,
 	store,
 };
@@ -287,9 +289,7 @@ pub fn send(request: &Request) -> Result<(), Error> {
 /// with the reason when the socket cannot be reached or goes away.
 pub fn relay(socket: &Path) -> Result<(), Error> {
 	let stream = UnixStream::connect(socket).map_err(|_| Error::AgentEnded(NOBODY_ATTENDS.into()))?;
-	let mut key = [0; 16];
-	rooms_platform::entropy::fill(&mut key).map_err(|error| Error::Entropy(error.to_string()))?;
-	let key = format!("{:032x}", u128::from_be_bytes(key));
+	let key = nonce::hex()?;
 	let environment: Map<String, Value> = TURN_ENVIRONMENT
 		.iter()
 		.filter_map(|name| Some(((*name).to_owned(), json!(std::env::var(name).ok()?))))
@@ -308,8 +308,8 @@ pub fn relay(socket: &Path) -> Result<(), Error> {
 					return;
 				}
 			}
-			// The plug reads the last line of standard error as why the relay ended.
-			eprintln!("{STOPPED_ATTENDING}");
+			// The last line of standard error says why the relay ended, as the bot's adapter's does.
+			eprintln!("{ERROR_LINE_PREFIX}{STOPPED_ATTENDING}");
 			std::process::exit(1);
 		})
 		.map_err(Error::io("starting the relay's reader"))?;

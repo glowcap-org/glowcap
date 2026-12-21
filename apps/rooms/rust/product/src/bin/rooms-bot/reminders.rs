@@ -6,7 +6,6 @@ mod schedule;
 
 use super::rooms::Scope;
 use super::{error::Error, stamp, table::Table};
-use rooms_application::fields::lower_hex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -347,9 +346,7 @@ pub fn create(
 }
 
 fn operation() -> Result<String, Error> {
-	let mut entropy = [0; 16];
-	rooms_platform::entropy::fill(&mut entropy).map_err(|e| Error::Entropy(e.to_string()))?;
-	Ok(format!("reminder-{}", lower_hex(&entropy)))
+	Ok(format!("reminder-{}", super::nonce::hex()?))
 }
 
 pub fn list(root: &Path, scope: &Scope) -> Result<Value, Error> {
