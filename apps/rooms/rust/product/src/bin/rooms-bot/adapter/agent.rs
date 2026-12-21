@@ -12,7 +12,7 @@
 mod events;
 mod origins;
 
-use super::plug::{Event, Open, Out, Plug, Start, Stop, System, SystemMode};
+use super::plug::{Endpoint, Event, Open, Out, Plug, Stop, System, SystemMode};
 use crate::bot::harness::{
 	Skipped,
 	acp::{
@@ -123,7 +123,7 @@ pub struct Turned {
 	pub harness: Vec<String>,
 	/// Receipt of this exchange's provider-bound response batch.
 	pub answer_receipt: Option<u64>,
-	pub start: Option<Start>,
+	pub start: Option<Endpoint>,
 	pub closed: bool,
 }
 
@@ -483,7 +483,7 @@ impl<P: Plug> Agent<P> {
 		match self.plug.start(&open) {
 			Err(refusal) => turned.client.push(rpc::refused(&id, &refusal)),
 			Ok(start) => {
-				turned.start = Some(start);
+				turned.start = Some(start.into());
 				self.stage = Stage::Opening {
 					id,
 					resume,

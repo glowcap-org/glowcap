@@ -1,6 +1,7 @@
 //! The agent against a scripted plug: what it answers its client for each
 //! request and for each event the plug reports.
 use super::*;
+use crate::bot::adapter::plug::Start;
 use crate::bot::harness::acp::bounds::{MAX_HELD_BYTES, MAX_HELD_LINES};
 use serde_json::json;
 use std::collections::VecDeque;
@@ -30,6 +31,7 @@ impl Script {
 }
 
 impl Plug for Script {
+	type Launch = Start;
 	fn start(&mut self, open: &Open) -> Result<Start, Refusal> {
 		self.start.clone().unwrap_or(Ok(()))?;
 		self.opened.push(Open {
@@ -191,7 +193,10 @@ fn a_session_opens_when_the_harness_names_it() {
 	let params =
 		json!({"cwd": "/w", "systemPrompt": {"mode": "append", "content": [{"type": "text", "text": "be brief"}]}});
 	let turned = agent.client(&request(1, "session/new", params));
-	assert_eq!(turned.start.unwrap().lines, ["hello\n"]);
+	let Some(Endpoint::Process(start)) = turned.start else {
+		panic!("expected a process")
+	};
+	assert_eq!(start.lines, ["hello\n"]);
 	assert!(turned.client.is_empty());
 	assert_eq!(
 		agent.plug.opened[0].system,

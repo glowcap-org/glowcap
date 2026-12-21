@@ -60,15 +60,29 @@ pub(super) fn write_provider(
 	}
 }
 
+pub(super) trait Pipe: Write + Send + 'static {
+	fn finish(self);
+}
+impl Pipe for ChildStdin {
+	fn finish(self) {}
+}
+impl Pipe for std::os::unix::net::UnixStream {
+	fn finish(self) {
+		// The reader still holds the other handle. Send EOF after the final batch.
+		// best-effort: a disconnected agent has already closed its end.
+		let _ = self.shutdown(std::net::Shutdown::Write);
+	}
+}
+
 /// Start the thread that writes each batch queued for the harness's
 /// `input`, and give back the queue's sender. A batch's answer is reported
 /// delivered once its last line is written, or not once a write fails.
-pub(super) fn writer(input: ChildStdin, events: lanes::Sender<Input>) -> Result<SyncSender<Batch>, Error> {
+pub(super) fn writer(input: impl Pipe, events: lanes::Sender<Input>) -> Result<SyncSender<Batch>, Error> {
 	writer_with_receipts(input, events, answer_delivery::report)
 }
 
 fn writer_with_receipts(
-	mut input: ChildStdin,
+	mut input: impl Pipe,
 	events: lanes::Sender<Input>,
 	report_receipt: impl Fn(u64, bool) + Send + 'static,
 ) -> Result<SyncSender<Batch>, Error> {
@@ -90,6 +104,7 @@ fn writer_with_receipts(
 				return;
 			}
 		}
+		input.finish();
 	})?;
 	Ok(send)
 }

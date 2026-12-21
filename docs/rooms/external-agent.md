@@ -10,52 +10,89 @@ sources:
 
 # Answering for a Rooms bot
 
-A [Rooms bot](bot.md) usually starts a coding agent for each request.
-With `--harness external`, the bot starts no agent. A coding agent you
-already have open answers for it and keeps everything it knows about the
-work so far. Readers still see a bot: the **Bot** label, the reply that
-fills in, its card, and **Stop**.
+If you’re already working on a release with a coding agent, you can let
+that same agent answer questions in Rooms. Start `bot attend` in the
+agent’s terminal and keep it running. When somebody mentions the bot or
+sends it a DM, the agent gets the request in its current session. People
+in Rooms can follow the work on a card and press **Stop**.
 
-1. In the agent, run `glowcap apps rooms bot attend --dir <bot directory>`
-   as a long-running command. It prints `{"kind":"attending"}`, then one
-   JSON line for each event.
-2. Start the bot with `--harness external --permission full --session-scope bot`.
-3. When a `prompt` line arrives, do the work. Show progress with `bot step`
-   and end the turn with `bot answer`.
+**Choose who can reach the bot before you connect it.** The agent keeps
+its existing tools and context across conversations. Rooms can’t sandbox
+a running agent, so this setup requires `--permission full`. Use separate
+agents and bot directories for conversations that must stay apart. Room
+messages don’t grant permission to share files or run commands.
+
+## Connect an agent
+
+Start the member session from the [first run guide](bot.md#first-run).
+Stop after `session start`. In the coding agent, run
+
+```sh
+glowcap apps rooms bot attend --dir "$HOME/.rooms/helper-bot"
+```
+
+Wait for `{"kind":"attending"}`. In another terminal under the same
+account, give the bot access to the session and start it.
+
+```sh
+glowcap apps rooms session access issue \
+  --dir "$HOME/.rooms/helper" --label bot --rights collaborator \
+  | glowcap apps rooms bot serve --dir "$HOME/.rooms/helper-bot" \
+      --harness external --permission full --session-scope bot \
+      --deadline 1800 --link -
+```
+
+Once you see `ROOMS-BOT-SERVING external`, ask `@helper What should we
+test first?` in the room. The example gives the agent 30 minutes to
+notice the request and finish. Reminders still post, but
+[scheduled tasks](bot.md#reminders-and-scheduled-tasks) need a fresh
+agent session.
+
+## Answer a turn
+
+Read the JSON lines from `attend`. A `prompt` carries the request in
+`text`. The first prompt in a session also carries the bot’s
+`instructions`. Save the prompt’s `id` as `turn_id`. A follow-up with
+`joins: true` belongs to the same turn and carries a new `id`. Answer
+with the latest one, so the bot knows you read the follow-up.
 
 ```sh
 glowcap apps rooms bot step --dir "$HOME/.rooms/helper-bot" \
-  --id <id> --title 'Read the release plan' --text 'Three checks remain.'
-glowcap apps rooms bot answer --dir "$HOME/.rooms/helper-bot" \
-  --id <id> --text 'Test the handshake first.'
+  --id "$turn_id" --title 'Read the release plan' --text 'Three checks remain.'
+printf '%s' 'Test the handshake first.' | glowcap apps rooms bot answer \
+  --dir "$HOME/.rooms/helper-bot" --id "$turn_id" --text -
 ```
 
-| Line | Meaning |
-| --- | --- |
-| `prompt` | Work for the bot. `text` holds the request, and `id` names the turn to pass to `--id`. When `joins` is true, the line is a follow-up to the turn under way. The first prompt also carries the bot's `instructions`. |
-| `stop` | The turn ended without an answer, because someone pressed **Stop** or its deadline passed. Stop the work. |
-| `error` | `attend` could not read one connection. It keeps running. |
+The answer goes back to the conversation that asked. To end the turn
+[without posting](bot.md#when-the-agent-has-nothing-to-add), answer
+`[[no reply]]`. If a `stop` arrives, stop work on that ID. The turn
+has already ended.
 
-The answer goes to the conversation the prompt came from. To use the
-bot's other commands during the turn, such as `bot say` and `bot send`,
-run them with the variables in the prompt's `env` and the `--turn` token its text names. That token is separate from the `id`.
+For other actions such as `bot send`, pass the prompt’s `env` entries
+as environment variables to that process. Use the turn token in the
+current prompt’s `text` for `--turn`. Keep the token and environment private.
+Never evaluate a prompt or its environment as shell code.
 
-- One agent attends a bot. A second `bot attend` on the same directory
-  is refused.
-- A step or an answer for a turn that is over fails with the class `closed`
-  and sends nothing. The class `uncertain` means the bot never said whether
-  it took the text, so read the conversation before you send it again.
-- An answer needs text. To end the turn and
-  [post nothing](bot.md#when-the-agent-has-nothing-to-add), answer with
-  `[[no reply]]`.
-- Anyone who can reach the socket under the bot directory can prompt the
-  agent and answer as the bot. `attend` keeps that directory readable by
-  your account only, so run the bot and the agent as the same user.
-- If nothing attends, or `attend` stops during a turn, the turn fails and
-  `bot.log` gives the reason. Start `attend` again and send the message
-  again.
-- The bot can't limit what this agent does, so it needs `full`. It runs no
-  [scheduled task](bot.md#reminders-and-scheduled-tasks), which needs a fresh
-  agent session. Reminders still post.
-- Give the bot a `--deadline` long enough for the agent to notice the
-  prompt and finish.
+## When a command fails
+
+Each failure names its class.
+
+| Class | What happened | What to do |
+| --- | --- | --- |
+| `closed` | The turn was stopped, timed out, already answered, or began before `attend` last started. Nothing was sent. | Drop the work for that ID. |
+| `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
+| `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
+| `not-ready` | Nothing attends this bot directory. Nothing was sent. | Restart `attend`. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step may show twice. |
+
+Any other class is a failure on this machine, and its message names the cause.
+
+Only one agent can attend a bot at a time. Keep its directory private.
+Anyone who can connect to the socket can prompt the agent and answer
+as the bot.
+
+An `error` line reports a connection problem while `attend`
+keeps running. If `attend` exits, its last line on standard error says
+why. Restart it and ask the sender to repeat any request that failed.
+Keep the bot directory’s path short, because the socket inside it must
+fit the host’s Unix socket path limit.

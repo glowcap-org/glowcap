@@ -146,10 +146,28 @@ impl Out {
 	}
 }
 
+/// A session either owns a child process or connects to an existing agent.
+#[derive(Debug)]
+pub enum Endpoint {
+	Process(Start),
+	Socket {
+		path: PathBuf,
+		hello: String,
+		unavailable: &'static str,
+	},
+}
+
+impl From<Start> for Endpoint {
+	fn from(start: Start) -> Self {
+		Self::Process(start)
+	}
+}
+
 /// One harness's side of the adapter.
 pub trait Plug {
+	type Launch: Into<Endpoint>;
 	/// How to start the harness for `open`, or why it cannot be.
-	fn start(&mut self, open: &Open) -> Result<Start, Refusal>;
+	fn start(&mut self, open: &Open) -> Result<Self::Launch, Refusal>;
 	/// One line the harness wrote.
 	fn read(&mut self, line: &str) -> Out;
 	/// A line the harness wrote too long to read, of which only its

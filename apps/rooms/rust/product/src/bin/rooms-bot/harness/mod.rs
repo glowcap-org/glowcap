@@ -15,7 +15,7 @@ mod skipped;
 mod step;
 
 pub use chosen::{Choices, Chosen, Resume};
-pub use own::{Own, adapter_exit, adapter_reason};
+pub use own::{Own, adapter_exit};
 pub use prepare::Prepare;
 use rooms_application::live::transcript::Answer;
 use serde::{Deserialize, Serialize};
@@ -363,11 +363,14 @@ pub fn runnable(at: &Path) -> bool {
 /// Where `harness`'s program is, found the way the runner's spawn finds it: a
 /// path as itself, and a bare name in each `PATH` directory in turn. The
 /// refusal names the program and where it was looked for.
-pub fn present(harness: &Own, path: Option<&std::ffi::OsStr>) -> Result<PathBuf, String> {
-	let program = PathBuf::from(harness.program());
+pub fn present(harness: &Own, path: Option<&std::ffi::OsStr>) -> Result<Option<PathBuf>, String> {
+	let Some(program) = harness.program() else {
+		return Ok(None);
+	};
+	let program = PathBuf::from(program);
 	if program.components().count() > 1 {
 		return if runnable(&program) {
-			Ok(program)
+			Ok(Some(program))
 		} else {
 			Err(format!(
 				"the agent program {} is not an executable file",
@@ -378,7 +381,7 @@ pub fn present(harness: &Own, path: Option<&std::ffi::OsStr>) -> Result<PathBuf,
 	let path = path.unwrap_or_default();
 	std::env::split_paths(path)
 		.map(|directory| directory.join(&program))
-		.find(|candidate| runnable(candidate))
+		.find(|candidate| runnable(candidate)).map(Some)
 		.ok_or_else(|| {
 			format!(
 				"--harness {} runs {program}, and no executable of that name is on this process's PATH ({}). Install {program} where the bot runs, in the container image for a container, and sign the agent in",
@@ -488,7 +491,10 @@ mod tests {
 			"a file that is not executable is no agent"
 		);
 		std::fs::set_permissions(holder.join("claude-agent-acp"), std::fs::Permissions::from_mode(0o755)).unwrap();
-		assert_eq!(present(&claude, Some(&path)).unwrap(), holder.join("claude-agent-acp"));
+		assert_eq!(
+			present(&claude, Some(&path)).unwrap(),
+			Some(holder.join("claude-agent-acp"))
+		);
 		assert!(present(&claude, None).is_err());
 	}
 }

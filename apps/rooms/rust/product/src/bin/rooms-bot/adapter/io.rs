@@ -12,7 +12,7 @@
 //! reason the plug gives, so the bot reads that reason as the adapter's exit.
 use super::{
 	agent::{Agent, Turned},
-	plug::{Plug, Start},
+	plug::{Endpoint, Plug, Start},
 };
 use crate::bot::{
 	Error,
@@ -60,12 +60,12 @@ enum Input {
 	Failed(Error),
 }
 
-/// The harness's process while it runs.
+/// A socket has one output stream and no child to reap.
 struct Harness {
-	child: Child,
+	child: Option<Child>,
 	/// Its input, until the session closes it.
 	input: Option<SyncSender<Batch>>,
-	/// Which of its two output streams are still open.
+	/// Number of output streams still open.
 	open: u8,
 	/// The end of what it wrote to standard error.
 	tail: String,
@@ -179,9 +179,10 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 				};
 				drop(ended.input.take());
 				let deadline = ending.unwrap_or_else(|| Instant::now() + SHUTDOWN);
-				match wait_for_exit(&mut ended.child, deadline) {
-					Ok(status) => agent.exited(status.code(), &ended.tail),
-					Err(error) => {
+				match ended.child.as_mut().map(|child| wait_for_exit(child, deadline)) {
+					None => agent.exited(None, ""),
+					Some(Ok(status)) => agent.exited(status.code(), &ended.tail),
+					Some(Err(error)) => {
 						kill(ended);
 						agent.failed(Refusal::new(rpc::INTERNAL_ERROR, error.to_string()))
 					}
@@ -234,55 +235,71 @@ fn apply<P: Plug>(
 		start,
 		closed,
 	} = turned;
-	if let Some(start) = start {
-		let spawned = Prepare::all(&start.prepare)
-			.map_err(|reason| format!("could not be prepared: {reason}"))
-			.and_then(|()| spawn(&start).map_err(|error| format!("did not start: {error}")));
-		match spawned {
-			Ok(child) => {
-				// Give the loop ownership before starting any worker so a
-				// partial startup failure also kills and reaps the child.
-				let running = harness.insert(Harness {
-					child,
-					input: None,
-					open: 2,
+	match start {
+		None => {}
+		Some(Endpoint::Socket {
+			path,
+			hello,
+			unavailable,
+		}) => match std::os::unix::net::UnixStream::connect(path) {
+			Ok(stream) => {
+				stream
+					.set_write_timeout(Some(SHUTDOWN))
+					.map_err(Error::io("setting the agent write timeout"))?;
+				let reader = stream.try_clone().map_err(Error::io("opening the agent reader"))?;
+				read_output(reader, send, "reading the agent socket", Overlong::EndsAdapter)?;
+				lines.insert(0, hello);
+				harness.replace(Harness {
+					child: None,
+					input: Some(writer(stream, send.clone())?),
+					open: 1,
 					tail: String::new(),
 				});
-				let child = &mut running.child;
-				if let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) {
-					let (outs, errs) = (send.clone(), send.clone());
-					start_thread("starting the harness stdout reader", move || {
-						forward(
-							BufReader::new(out),
-							&outs,
-							Input::Out,
-							Input::OutClosed,
-							"reading harness stdout",
-							Overlong::Scanned,
-						)
-					})?;
-					start_thread("starting the harness stderr reader", move || {
-						forward(
-							BufReader::new(err),
-							&errs,
-							Input::Err,
-							Input::ErrClosed,
-							"reading harness stderr",
-							Overlong::Skipped,
-						)
-					})?;
-				}
-				lines.splice(0..0, start.lines);
-				running.input = child
-					.stdin
-					.take()
-					.map(|input| writer(input, send.clone()))
-					.transpose()?;
 			}
-			Err(reason) => {
-				let program = start.program.to_string_lossy();
-				let detail = format!("{program} {reason}");
+			Err(error) => {
+				let detail = match error.kind() {
+					io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => unavailable.to_owned(),
+					_ => format!("the agent's socket could not be reached: {error}"),
+				};
 				client.extend(agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail)).client);
+			}
+		},
+		Some(Endpoint::Process(start)) => {
+			let spawned = Prepare::all(&start.prepare)
+				.map_err(|reason| format!("could not be prepared: {reason}"))
+				.and_then(|()| spawn(&start).map_err(|error| format!("did not start: {error}")));
+			match spawned {
+				Ok(mut child) => {
+					let (input, out, err) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+					// The loop owns the child before a worker can fail to start.
+					let running = harness.insert(Harness {
+						child: Some(child),
+						input: None,
+						open: 2,
+						tail: String::new(),
+					});
+					if let (Some(out), Some(err)) = (out, err) {
+						read_output(out, send, "reading harness stdout", Overlong::Scanned)?;
+						let errs = send.clone();
+						start_thread("starting the harness stderr reader", move || {
+							forward(
+								BufReader::new(err),
+								&errs,
+								Input::Err,
+								Input::ErrClosed,
+								"reading harness stderr",
+								Overlong::Skipped,
+							)
+						})?;
+					}
+					lines.splice(0..0, start.lines);
+					running.input = input.map(|input| writer(input, send.clone())).transpose()?;
+				}
+				Err(reason) => {
+					let program = start.program.to_string_lossy();
+					let detail = format!("{program} {reason}");
+					client.extend(agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail)).client);
+				}
 			}
 		}
 	}
@@ -296,6 +313,25 @@ fn apply<P: Plug>(
 		drop(harness.input.take());
 	}
 	Ok(())
+}
+
+fn read_output(
+	stream: impl Read + Send + 'static,
+	send: &lanes::Sender<Input>,
+	context: &'static str,
+	overlong: Overlong,
+) -> Result<(), Error> {
+	let events = send.clone();
+	start_thread("starting the harness reader", move || {
+		forward(
+			BufReader::new(stream),
+			&events,
+			Input::Out,
+			Input::OutClosed,
+			context,
+			overlong,
+		)
+	})
 }
 
 /// Start the harness `start` names, with its input, output, and error
@@ -335,11 +371,12 @@ fn scan_rest(from: &mut impl BufRead, scanner: &mut Scanner) -> io::Result<()> {
 
 /// End a harness that outlived its deadline, or whose client stopped
 /// reading.
-fn kill(mut harness: Harness) {
+fn kill(harness: Harness) {
+	let Some(mut child) = harness.child else { return };
 	// best-effort: the harness may have exited since its last line.
-	let _ = harness.child.kill();
+	let _ = child.kill();
 	// best-effort: reaping a killed child only keeps the process table tidy.
-	let _ = harness.child.wait();
+	let _ = child.wait();
 }
 
 /// Both pipes can close while the child is still alive. Give it the rest of

@@ -341,6 +341,7 @@ impl Pi {
 }
 
 impl Plug for Pi {
+	type Launch = Start;
 	/// Pi starts in the session's directory with the session's instructions
 	/// appended to its own, and continues the session the client named. Pi
 	/// names its sessions by UUID, so another name is refused before it

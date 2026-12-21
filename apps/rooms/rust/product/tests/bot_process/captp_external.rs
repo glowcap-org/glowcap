@@ -2,7 +2,7 @@
 //! turn's prompt, shows a step, and answers, and an answer for a turn that
 //! is over changes nothing.
 use super::captp::World;
-use super::rig::WAIT;
+use super::rig::{Rig, WAIT};
 use serde_json::{Value, json};
 use std::{
 	io::{BufRead, BufReader},
@@ -56,6 +56,23 @@ impl Drop for Attending {
 }
 
 #[test]
+fn only_a_stale_socket_can_be_replaced() {
+	let rig = Rig::new("bot-attend-lock");
+	let directory = rig.dir.join("harness/external");
+	let socket = directory.join("agent.sock");
+	std::fs::create_dir_all(&directory).unwrap();
+	std::fs::write(&socket, b"keep").unwrap();
+	assert!(!rig.run("attend", json!({})).1);
+	assert_eq!(std::fs::read(&socket).unwrap(), b"keep");
+	std::fs::remove_file(&socket).unwrap();
+	let first = Attending::start(&rig.dir);
+	first.next("attending");
+	assert!(!rig.run("attend", json!({})).1);
+	drop(first);
+	Attending::start(&rig.dir).next("attending");
+}
+
+#[test]
 fn an_attending_agent_takes_a_turn_shows_a_step_and_answers_once() {
 	let world = World::new("bot-external");
 	let attending = Attending::start(&world.rig.dir);
@@ -84,7 +101,17 @@ fn an_attending_agent_takes_a_turn_shows_a_step_and_answers_once() {
 	assert!(world.rig.run("answer", answer.clone()).1);
 	world.await_line("direct", "the handshake");
 
-	assert!(!world.rig.run("answer", answer).1, "a second answer was taken");
+	world.dm("and next?");
+	let next = attending.next("prompt");
+	assert_ne!(next["id"], id);
+	assert!(!world.rig.run("answer", answer).1, "a late answer was taken");
+	assert!(
+		world
+			.rig
+			.run("answer", json!({"id":[next["id"]],"text":["the second turn"]}))
+			.1
+	);
+	world.await_line("direct", "the second turn");
 	assert_eq!(world.count("direct", "the handshake"), 1);
 	drop(attending);
 	world.stopped(bot);

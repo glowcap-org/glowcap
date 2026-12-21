@@ -55,7 +55,7 @@ impl Own {
 
 	/// The program the plug starts, which the bot finds before it serves: a
 	/// bare name found on `PATH`, or a path.
-	pub fn program(&self) -> OsString {
+	pub fn program(&self) -> Option<OsString> {
 		self.plug.program()
 	}
 
@@ -110,7 +110,7 @@ pub fn adapter_exit(code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind
 
 /// The reason the adapter gave for failing, from the last line of `tail`
 /// when that line is the adapter's own.
-pub fn adapter_reason(tail: &str) -> Option<&str> {
+fn adapter_reason(tail: &str) -> Option<&str> {
 	let last = tail.lines().map(str::trim).rfind(|line| !line.is_empty())?;
 	last.strip_prefix(ERROR_LINE_PREFIX.trim_end())
 		.map(str::trim)
