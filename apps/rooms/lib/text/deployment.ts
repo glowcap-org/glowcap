@@ -1,6 +1,7 @@
 // Directory operators review host-authored changes before requesting a repair.
+export const deploymentTitle = "Deployment";
 export const deployment = {
-	title: "Deployment",
+	title: deploymentTitle,
 	directory: "Operator",
 	last: "Last repair of",
 	attention: "Review the changes below before restoring settings.",

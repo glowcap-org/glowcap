@@ -31,6 +31,7 @@ const NAMED_CHUNKS = [
 	"Peering-",
 	"Trace-",
 	"Operator-",
+	"Deployment-",
 	"Diagnostics-",
 	"LiveOpened-",
 	"DirectReconnect-",
@@ -166,6 +167,14 @@ for (const compiler of ["configured", "deno"] as const) {
 				throw new Error("the directory pane shell must stay in the operations chunk");
 			}
 			const graph = bundleGraph(sources);
+			for (const file of files.keys()) {
+				if (
+					file.startsWith("Operator-") &&
+					[...closure(file, graph)].some((name) => name.startsWith("Deployment-"))
+				) {
+					throw new Error("Opening Operator must not load Deployment");
+				}
+			}
 			const boot = closure("page.js", graph);
 			if ([...boot].some((name) => NAMED_CHUNKS.some((prefix) => name.startsWith(prefix)))) {
 				throw new Error(`boot statically includes a deferred chunk: ${[...boot].sort().join(", ")}`);
@@ -193,7 +202,9 @@ for (const compiler of ["configured", "deno"] as const) {
 			}
 			const returningSize = await graphBytes(returning, files);
 			console.log(
-				`Rooms payload bytes: boot ${JSON.stringify(bootSize)}, returning ${JSON.stringify(returningSize)}`,
+				`Rooms payload bytes: operator ${operatorBytes}, deployment ${namedSize(files, "Deployment-")}, boot ${
+					JSON.stringify(bootSize)
+				}, returning ${JSON.stringify(returningSize)}`,
 			);
 			if (returningSize.minified > MAX_RETURNING_MINIFIED_BYTES) {
 				throw new Error(

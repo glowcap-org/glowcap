@@ -1,5 +1,5 @@
-import { deployment as copy } from "../../../lib/text/deployment.ts";
-import { useEffect, useState } from "react";
+import { deploymentTitle } from "../../../lib/text/deployment.ts";
+import { lazy, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
@@ -12,7 +12,7 @@ import { OperatorReferences, referencesFilterKey } from "./OperatorReferences.ts
 import { useOperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { OperatorSearch } from "./OperatorSearch.tsx";
-import { Deployment } from "./Deployment.tsx";
+import { loadDeployment } from "../chunks.ts";
 import { OperatorForgetRooms } from "./OperatorForgetRooms.tsx";
 import { OperatorSweep } from "./OperatorSweep.tsx";
 import { OperatorActivityProvider, useOperatorActivity } from "./operator_activity.tsx";
@@ -118,6 +118,8 @@ const ROOM_PROOF_FACE: Readonly<Record<string, { label: string; tone?: "quiet" |
 	bridge: { label: operatorProofBridge, tone: "quiet" },
 };
 
+const Deployment = lazy(loadDeployment);
+
 export function OperatorBody({ state }: { state: RoomsOperatorState | null }) {
 	return (
 		<OperatorActivityProvider>
@@ -175,7 +177,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 				{operatorLead}
 			</OpsHead>
 			<div>
-				<Link className="entry-name" to={{ hash: "#deployment" }}>{copy.title}</Link>
+				<Link className="entry-name" to={{ hash: "#deployment" }}>{deploymentTitle}</Link>
 			</div>
 			<OperatorSearch
 				key={state.selection}
