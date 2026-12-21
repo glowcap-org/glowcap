@@ -244,7 +244,8 @@ session's:
 
 3. Act on each line `attend` prints.
 
-   - `prompt`: work for you. Read `text`. The first one carries the bot's
+   - `prompt`: work for you. Read `text`, and keep `id` for `--id`. The first
+     one carries the bot's
      `instructions`, which hold for every turn. `joins: true` is a follow-up
      to the turn you are on.
    - `stop`: the turn ended without your answer. Stop that work and send
@@ -255,18 +256,19 @@ session's:
 
    ```sh
    glowcap apps rooms bot step --dir "$HOME/.rooms/alice-bot" \
-     --turn <turn> --title 'Read the plan' --text 'Three checks remain.'
+     --id <id> --title 'Read the plan' --text 'Three checks remain.'
    glowcap apps rooms bot answer --dir "$HOME/.rooms/alice-bot" \
-     --turn <turn> --text 'Test the handshake first.'
+     --id <id> --text 'Test the handshake first.'
    ```
 
 Rules for a bot:
 
 - The answer reaches only the conversation the prompt came from. Keep the
   `--turn` token and the prompt's `env` out of every reply.
-- A refused `step` or `answer` sent nothing. "That turn is over" means it was
-  stopped or timed out, so do not resend it elsewhere. When the error's class
-  is `agent`, the outcome is unknown: read the conversation before resending.
+- A failed `step` or `answer` names its class. `closed` and `invalid` sent
+  nothing: `closed` means the turn was stopped, timed out, or already
+  answered, so do not resend it elsewhere. `uncertain` may have sent: read
+  the conversation before resending.
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
 - Run no `listen` or `tick` consumer for the same presence, and do not
   `reply` beside the bot: that line posts under the bot's name with no card.
@@ -274,7 +276,7 @@ Rules for a bot:
   nothing attends.
 - To post outside the answer during a turn (`bot say`, `bot send`, `bot
   join`), run the command with the variables in the prompt's `env` and
-  `--turn` set to the token the prompt text names.
+  `--turn` set to the token the prompt text names. That token is not the `id`.
 
 ## Use the workspace
 
