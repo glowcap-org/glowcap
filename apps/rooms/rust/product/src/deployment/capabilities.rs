@@ -3,6 +3,7 @@
 use super::*;
 use rooms_application::{server::operations::bundle::Draft, session::operations::mutation::Kind};
 use rooms_glowcap::client::workspace::OperationsSelection;
+use sha2::{Digest, Sha256};
 
 pub(super) async fn import(rt: &Runtime, coordinate: Coordinate, link: &str) -> Result<Import> {
 	let reference = tokio::time::timeout(Duration::from_secs(15), rt.host().enliven(link)).await??;
@@ -12,12 +13,12 @@ pub(super) async fn import(rt: &Runtime, coordinate: Coordinate, link: &str) -> 
 		uri: Some(link.to_owned()),
 	})
 }
-pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, apply: bool) -> Result<(Vec<&'static str>, bool)> {
+pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, approved: Option<&[Change]>) -> Result<Vec<Change>> {
 	let text = docker(&["exec", dir, "/runtime/bin/glowcap", "apps", "rooms", "capabilities"]).await?;
 	let bundle = Draft::parse(&text, true).map_err(|_| "invalid directory capabilities")?;
 	let original = OperationsSelection::from_intent(&w.snapshot().await?.intent)?;
 	let mut replacement = original.clone();
-	let mut local = false;
+
 	let mut missing = vec![];
 	let mut imports = vec![];
 	for (id, link) in bundle.entries() {
@@ -28,7 +29,6 @@ pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, apply: bool) 
 			"listeners" => Some(Kind::Listeners),
 			"diagnostics" => Some(Kind::Diagnostics),
 			"trace" if link.starts_with("ocapn://127.0.0.1%3A") => {
-				local = true;
 				continue;
 			}
 			"trace" => Some(Kind::Trace),
@@ -57,8 +57,12 @@ pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, apply: bool) 
 			}
 			continue;
 		}
-		missing.push(id);
-		if !apply {
+		let change = Change::Grant(id, Sha256::digest(link.as_bytes()).into());
+		if approved.is_some_and(|items| !items.contains(&change)) {
+			return Err("operations changed during review".into());
+		}
+		missing.push(change);
+		if approved.is_none() {
 			continue;
 		}
 		let coordinate = if let Some(kind) = kind {
@@ -92,11 +96,11 @@ pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, apply: bool) 
 			.submit()
 			.await?;
 	}
-	Ok((missing, local))
+	Ok(missing)
 }
 
 /// Use the same live probe and idempotent custody acquisition as Your bots.
-pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, apply: bool) -> Result<bool> {
+pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, approved: Option<&Change>) -> Result<Option<Change>> {
 	use rooms_application::{agents::bot, live::following::Wanted};
 	let link = docker(&["exec", container, "cat", "/bot-state/operator.link"])
 		.await
@@ -107,10 +111,14 @@ pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, apply: bool) -
 		if w.custody_recipe(row.coordinate()).await?.as_deref() != Some(&link) {
 			return Err("saved operator link differs".into());
 		}
-		return Ok(false);
+		return Ok(None);
 	}
-	if !apply {
-		return Ok(true);
+	let change = Change::Control(Some(Sha256::digest(link.as_bytes()).into()));
+	let Some(allowed) = approved else {
+		return Ok(Some(change));
+	};
+	if allowed != &change && *allowed != Change::Control(None) {
+		return Err("bot authority changed".into());
 	}
 	let wanted = Wanted::new(bot::KIND, &link, "brief").map_err(|_| "invalid operator link")?;
 	let hold = w.live_following(&wanted).await?;
@@ -123,7 +131,7 @@ pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, apply: bool) -
 	w.prepare_acquisition(snap.revision, vec![authority], &[], &snap.intent)?
 		.submit()
 		.await?;
-	Ok(true)
+	Ok(Some(change))
 }
 
 // A durable directory key and its swiss number survive a change of route.

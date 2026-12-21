@@ -1,116 +1,93 @@
-//! One event stream for the terminal and the machine-readable final report.
-//! Only verification can label the deployment converged.
+//! One condition per resource, replaced on observation. A pending action
+//! has a private identity. Only its human description enters a report.
 use super::*;
-
+use controller::{Caller, Controller, Offer};
+use std::collections::BTreeMap;
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum Phase {
-	Plan,
-	Apply,
-	Verify,
+enum State {
+	Current,
+	Pending,
+	Failed,
+	Unknown,
+	Working,
 }
-
+#[derive(serde::Serialize)]
+struct Condition {
+	status: State,
+	messages: Vec<String>,
+}
 pub(super) struct Run<'a> {
-	events: Vec<Value>,
-	planned: BTreeSet<String>,
+	pub caller: Caller<'a>,
+	controller: &'a Controller,
+	pub offer: Offer,
 	target: Value,
 	dependencies: Value,
 	generation: Option<String>,
-	pub(super) controller: &'a mut controller::Controller,
-	pub(super) failed: bool,
+	conditions: BTreeMap<String, Condition>,
+	pub failed: bool,
 }
 impl<'a> Run<'a> {
-	pub(super) fn new(controller: &'a mut controller::Controller) -> Self {
-		Self {
+	pub fn new(controller: &'a Controller, caller: Caller<'a>) -> Result<Self> {
+		Ok(Self {
+			caller,
 			controller,
+			offer: Offer {
+				revision: operation()?,
+				..Offer::default()
+			},
 			target: Value::Null,
 			dependencies: Value::Null,
 			generation: None,
-			events: vec![],
-			planned: BTreeSet::new(),
+			conditions: BTreeMap::new(),
 			failed: false,
-		}
+		})
 	}
-	pub(super) fn target(
-		&mut self,
-		source: &Path,
-		cfg: &Baseline,
-		graph: &resources::Graph<'_>,
-	) -> Result<inputs::Inputs> {
+	pub fn target(&mut self, source: &Path, cfg: &Baseline, graph: &resources::Graph<'_>) -> Result<inputs::Inputs> {
 		let generation = cfg.generation()?;
-		self.controller.grants = admission::declarations(cfg, &generation);
+		self.offer.grants = admission::declarations(cfg, &generation);
 		self.generation = Some(generation);
 		self.target = serde_json::to_value(cfg)?;
 		self.dependencies = serde_json::to_value(&graph.dependencies)?;
-		self.controller.inputs(source, cfg)
-	}
-	pub(super) fn dirty(&self) -> bool {
-		!self.planned.is_empty()
-	}
-	pub(super) fn planned(&self, name: &str) -> bool {
-		self.planned.contains(name)
-	}
-	pub(super) fn boundary(&mut self, target: Option<&str>) -> bool {
-		if self.failed {
-			return false;
+		let inputs = inputs::Inputs::capture(source, cfg, &self.controller.binary)?;
+		if let Caller::Operator(before) = self.caller
+			&& before.version != inputs.version
+		{
+			return Err("deployment inputs changed since review".into());
 		}
-		if let Err(e) = self.controller.execution.boundary(&self.controller.revision, target) {
-			self.fail(
-				Phase::Apply,
-				"deployment",
-				e.as_ref(),
-				"Check the repair status before continuing.",
-			);
-			return false;
-		}
-		true
+		self.offer.version = inputs.version.clone();
+		Ok(inputs)
 	}
-	pub(super) fn reviewed(&self, node: &str) -> bool {
-		if node.starts_with("membership/") {
-			return self.planned.iter().all(|key| key == node);
-		}
-		self.controller.reviewed(node, &self.events)
-	}
-	pub(super) fn record(&mut self, phase: Phase, name: &str, changes: Vec<String>) {
-		if changes.is_empty() {
-			self.event(phase, name, "current", "");
+	pub fn observe(&mut self, key: &str, obs: Observation) {
+		let status = if obs.changes.is_empty() {
+			State::Current
 		} else {
-			for change in changes {
-				self.change(phase, name, &change);
-			}
-		}
-	}
-	pub(super) fn event(&mut self, phase: Phase, target: &str, status: &str, message: &str) {
-		self.events
-			.push(json!({"phase":phase,"target":target,"status":status,"message":message}));
-		if self.controller.tracks_progress(phase, status) {
-			let mut view = json!({"target":self.target,"generation":self.generation,"dependencies":self.dependencies,"steps":self.events,"summary":"Checking deployment","converged":false});
-			if self.controller.publish(&mut view, false).is_err() {
-				self.failed = true;
-			}
-		}
-	}
-	pub(super) fn change(&mut self, phase: Phase, target: &str, what: &str) {
-		let status = match phase {
-			Phase::Plan => {
-				self.planned.insert(target.to_owned());
-				"planned"
-			}
-			Phase::Apply => "applied",
-			Phase::Verify => {
-				self.failed = true;
-				"drift"
-			}
+			State::Pending
 		};
-		self.event(phase, target, status, what)
+		self.conditions.insert(
+			key.into(),
+			Condition {
+				status,
+				messages: obs.changes.iter().map(Change::message).collect(),
+			},
+		);
+		self.offer.actions.insert(key.into(), obs);
 	}
-	pub(super) fn fail(&mut self, phase: Phase, target: &str, error: &dyn std::error::Error, action: &str) {
+	pub fn block(&mut self, key: &str, reason: String) {
+		self.failed = true;
+		self.conditions.insert(
+			key.into(),
+			Condition {
+				status: State::Failed,
+				messages: vec![reason],
+			},
+		);
+	}
+	pub fn fail(&mut self, uncertain: bool, key: &str, error: &dyn std::error::Error, action: &str) {
 		self.failed = true;
 		let detail = error.to_string();
-		// Refusals can include remote strings or command input. Do not publish
-		// bearer material, terminal escapes, or arbitrary process output.
 		let safe = if detail.contains("ocapn:")
-			|| detail.contains("~")
+			|| detail.contains('~')
 			|| detail.len() > 320
 			|| detail.chars().any(char::is_control)
 		{
@@ -118,49 +95,73 @@ impl<'a> Run<'a> {
 		} else {
 			&detail
 		};
-		let status = if phase == Phase::Apply {
-			"unconfirmed"
-		} else {
-			"blocked"
-		};
-		self.event(
-			phase,
-			target,
-			status,
-			&format!("{}. {action}", safe.trim_end_matches('.')),
+		self.conditions.insert(
+			key.into(),
+			Condition {
+				status: if uncertain { State::Unknown } else { State::Failed },
+				messages: vec![format!("{}. {action}", safe.trim_end_matches('.'))],
+			},
 		);
 	}
-	pub(super) fn finish(&self, apply: bool) -> Result<Value> {
-		let summary = if self.failed {
-			"Incomplete. Check the reported targets and run a new plan before applying again."
-		} else if self.dirty() && !apply {
-			"Changes pending. Review grants and restarts before using --apply."
-		} else {
+	pub fn before(&mut self, key: &str) -> Result<()> {
+		if let Caller::Operator(_) = self.caller {
+			self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
+			let mut view = self.view(false);
+			self.controller.publish(&mut view)?;
+			self.controller.boundary(&self.offer.revision)?;
+		}
+		Ok(())
+	}
+	fn view(&self, done: bool) -> Value {
+		let current = done && !self.failed && self.conditions.values().all(|c| c.status == State::Current);
+		let accepting = done
+			&& matches!(self.caller, Caller::Observe)
+			&& !self.target.is_null()
+			&& !self.conditions.contains_key("deployment");
+		let summary = if !done {
+			"Applying approved changes."
+		} else if self.failed {
+			"Incomplete. Check the affected resources."
+		} else if current {
 			"Verified. No remaining changes."
+		} else {
+			"Review pending changes before applying."
 		};
-
-		let mut view = json!({"target":self.target,"generation":self.generation,"dependencies":self.dependencies,"ok":!self.failed,"converged":!self.failed&&(!self.dirty()||apply),"summary":summary,"steps":self.events});
-		self.controller.publish(
-			&mut view,
-			!apply
-				&& !self.target.is_null()
-				&& !self
-					.events
-					.iter()
-					.any(|e| e["target"] == "deployment" && e["status"] == "blocked"),
-		)?;
-		Ok(view)
+		let offers = if accepting {
+			actions::offers(&self.offer.actions)
+		} else {
+			json!({})
+		};
+		let failure = self
+			.conditions
+			.values()
+			.find(|c| matches!(c.status, State::Failed | State::Unknown))
+			.and_then(|c| c.messages.first());
+		json!({"revision":self.offer.revision,"target":self.target,"generation":self.generation,"dependencies":self.dependencies,"conditions":self.conditions,"ok":!self.failed,"converged":current,"summary":summary,"failure":failure,"offers":offers,"accepting":accepting,"withdraw":!done})
+	}
+	pub fn finish(self, root: &Path) -> Result<(Value, Offer)> {
+		let mut report = self.view(true);
+		if matches!(self.caller, Caller::Host) {
+			report["admissionDirectories"] = admission::paths(root, &self.offer.grants)?
+		}
+		Ok((report, self.offer))
 	}
 }
-
 pub(super) fn print(report: &Value) {
-	if let Some(steps) = report["steps"].as_array() {
-		for step in steps {
-			let field = |key: &str| step[key].as_str().unwrap_or_default();
-			eprintln!("{:>11}  {}  {}", field("status"), field("target"), field("message"));
+	if let Some(conditions) = report["conditions"].as_object() {
+		for (key, c) in conditions {
+			let state = c["status"].as_str().unwrap_or_default();
+			let messages = c["messages"]
+				.as_array()
+				.into_iter()
+				.flatten()
+				.filter_map(Value::as_str)
+				.collect::<Vec<_>>()
+				.join(". ");
+			eprintln!("{state:>10}  {key}  {messages}");
 		}
 	}
 	if let Some(summary) = report["summary"].as_str() {
-		eprintln!("{summary}");
+		eprintln!("{summary}")
 	}
 }

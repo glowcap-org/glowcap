@@ -90,7 +90,7 @@ impl Bot {
 		]
 	}
 
-	pub(super) fn workspace(&self, root: &Path, member: &Path, changes: &mut Vec<String>) -> Result<Option<Checkout>> {
+	pub(super) fn workspace(&self, root: &Path, member: &Path) -> Result<Option<Checkout>> {
 		let Some(project) = &self.project else { return Ok(None) };
 		let projects = std::path::absolute(member.join("projects"))?;
 		let path = projects.join(project);
@@ -108,7 +108,7 @@ impl Bot {
 		if !source.join(".git").is_dir() {
 			return Err(format!("bind projects/{project} to a local Git repository on the deployment host").into());
 		}
-		changes.push(format!("create a private working copy of {project}"));
+
 		Ok(Some(Checkout {
 			source,
 			project: project.clone(),
@@ -117,7 +117,7 @@ impl Bot {
 }
 pub(super) struct Checkout {
 	source: PathBuf,
-	project: String,
+	pub(super) project: String,
 }
 impl Checkout {
 	pub(super) async fn install(self, member: &Path) -> Result<()> {
@@ -212,8 +212,8 @@ mod tests {
 		let source = root.join("projects/repo");
 		let member = root.join("bots/scout");
 		let spec = bot("repo");
-		let mut plan = vec![];
-		assert!(spec.workspace(root, &member, &mut plan).is_err());
+
+		assert!(spec.workspace(root, &member).is_err());
 		fs::create_dir_all(&source)?;
 		git(&source, &["init", "-q"], None).await?;
 		fs::write(source.join("note"), "original")?;
@@ -234,7 +234,7 @@ mod tests {
 			None,
 		)
 		.await?;
-		let checkout = spec.workspace(root, &member, &mut plan)?.unwrap();
+		let checkout = spec.workspace(root, &member)?.unwrap();
 		assert!(!member.exists());
 		checkout.install(&member).await?;
 		let copy = member.join("projects/repo");
@@ -242,7 +242,7 @@ mod tests {
 		assert!(!fs::read_to_string(copy.join(".git/config"))?.contains("origin"));
 		fs::write(copy.join("note"), "edited")?;
 		assert_eq!(fs::read_to_string(source.join("note"))?, "original");
-		assert!(spec.workspace(root, &member, &mut vec![])?.is_none());
+		assert!(spec.workspace(root, &member)?.is_none());
 		assert_eq!(fs::read_to_string(copy.join("note"))?, "edited");
 		Ok(())
 	}

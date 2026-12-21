@@ -153,10 +153,13 @@ rooms-rust-browser-test` runs them in Wasm. The
 
 The [resource registry](product/src/reconcile/registry.rs) checks dependencies
 and orders work. [Rooms](product/src/deployment/resources.rs) defines the
-resources that the controller can operate on. Keep session preparation,
-membership and startup together for a bot so it cannot start between those
-steps. A room grant can request membership for an existing session alone.
-The CLI and the operator page use the controller’s plan and repair history.
+resources that the controller can operate on. A bot depends on its session
+and each required seat. A room grant can
+request one seat for an existing session.
+
+The CLI and the operator page
+read the same conditions. Approvals expire after a pass. Keep any receipt
+needed to resolve an uncertain effect with the resource that owns it.
 
 ## Building and checking
 
