@@ -83,7 +83,9 @@ Each failure names its class.
 | `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
 | `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
 | `not-ready` | Nothing attends this bot directory. Nothing was sent. | Restart `attend`. |
-| `uncertain` | No result came back, so the bot may have taken the command. | Check the conversation before trying again. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step may show twice. |
+
+Any other class is a failure on this machine, and its message names the cause.
 
 Only one agent can attend a bot at a time. Keep its directory private.
 Anyone who can connect to the socket can prompt the agent and answer

@@ -59,6 +59,13 @@ pub const NAME: &str = "external";
 /// plug's sessions.
 pub const SOCKET: &str = "agent.sock";
 
+/// The session key and the prompt number a turn id names. The listener
+/// routes by the key, and the plug finds the turn by the number.
+fn turn_of(id: &str) -> Option<(&str, u64)> {
+	let (key, prompt) = id.split_once('.')?;
+	Some((key, prompt.parse().ok()?))
+}
+
 /// Whether an external agent can run with `permission`.
 pub fn supports(permission: Permission) -> Result<(), &'static str> {
 	match permission {
@@ -79,8 +86,7 @@ pub struct External {
 	/// How many prompts the run has taken. The latest names the turn.
 	prompts: u64,
 	/// The prompt that started the turn under way.
-	first: u64,
-	working: bool,
+	turn: Option<u64>,
 	/// How many steps the plug has named.
 	steps: u64,
 }
@@ -93,8 +99,7 @@ impl External {
 			system: None,
 			key: None,
 			prompts: 0,
-			first: 0,
-			working: false,
+			turn: None,
 			steps: 0,
 		}
 	}
@@ -106,10 +111,8 @@ impl External {
 
 	/// Which prompt of the turn under way `id` names, if it names one.
 	fn named(&self, id: &str) -> Option<u64> {
-		let (key, prompt) = id.split_once('.')?;
-		let prompt = prompt.parse().ok()?;
-		(self.working && Some(key) == self.key.as_deref() && (self.first..=self.prompts).contains(&prompt))
-			.then_some(prompt)
+		let (key, prompt) = turn_of(id)?;
+		(Some(key) == self.key.as_deref() && (self.turn?..=self.prompts).contains(&prompt)).then_some(prompt)
 	}
 
 	/// A line the attending agent reads.
@@ -164,7 +167,7 @@ impl External {
 				if text.trim().is_empty() {
 					return Self::invalid(request, NO_ANSWER);
 				}
-				self.working = false;
+				self.turn = None;
 				vec![
 					Event::Update(json!({"sessionUpdate": "agent_message_chunk",
 						"messageId": format!("a{}", self.prompts), "content": {"type": "text", "text": text}})),
@@ -181,7 +184,7 @@ impl External {
 
 	/// End the turn under way as cancelled, and tell the agent to stop.
 	fn stop(&mut self) -> Out {
-		if !std::mem::take(&mut self.working) {
+		if self.turn.take().is_none() {
 			return Out::default();
 		}
 		Out {
@@ -242,12 +245,9 @@ impl Plug for External {
 	}
 
 	fn prompt(&mut self, token: u64, text: &str) -> Out {
-		let joins = self.working;
+		let joins = self.turn.is_some();
 		self.prompts += 1;
-		if !joins {
-			self.first = self.prompts;
-			self.working = true;
-		}
+		self.turn.get_or_insert(self.prompts);
 		let mut shown = json!({"text": text, "joins": joins});
 		if let Some(system) = self.system.take() {
 			shown["instructions"] = Value::String(system);

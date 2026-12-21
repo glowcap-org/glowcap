@@ -56,6 +56,9 @@ pub enum Declined {
 	/// withheld because it may have acted there, and the new turn must not
 	/// repeat it.
 	Changed,
+	/// An external agent's step or answer got no result, so the bot may
+	/// have taken it. A repeated answer cannot post twice.
+	Unheard,
 	/// The turn is live, and this client has not listed its tools, so the
 	/// call did not act.
 	NotListed,
@@ -71,6 +74,9 @@ impl Declined {
 			Self::Changed => {
 				"The turn this call belonged to ended while it ran, so its result is withheld and it may have acted there. Do not repeat it for the new turn."
 			}
+			Self::Unheard => {
+				"No result came back, so the bot may have taken this. Send an answer again: if the turn is then closed, it is finished. A repeated step may show twice."
+			}
 			Self::NotListed => {
 				"This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn."
 			}
@@ -83,7 +89,7 @@ impl Declined {
 		match self {
 			Self::NoTurn => "closed",
 			Self::CalledOff => "cancelled",
-			Self::Changed => "uncertain",
+			Self::Changed | Self::Unheard => "uncertain",
 			Self::NotListed => "stale",
 			Self::Busy => "busy",
 		}
@@ -91,7 +97,7 @@ impl Declined {
 
 	pub fn retry(self) -> Retry {
 		match self {
-			Self::Busy => Retry::Soon,
+			Self::Busy | Self::Unheard => Retry::Soon,
 			Self::Changed => Retry::Never,
 			Self::NoTurn | Self::CalledOff | Self::NotListed => Retry::AfterStateChange,
 		}
@@ -373,6 +379,7 @@ mod tests {
 			(Declined::Changed, "uncertain", Retry::Never),
 			(Declined::NotListed, "stale", Retry::AfterStateChange),
 			(Declined::Busy, "busy", Retry::Soon),
+			(Declined::Unheard, "uncertain", Retry::Soon),
 		] {
 			let line = crate::bot::failure_line(&Error::Declined(declined));
 			assert_eq!(line["ok"], false);

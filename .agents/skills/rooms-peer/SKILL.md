@@ -268,7 +268,8 @@ Rules for a bot:
 - The answer reaches only the conversation the prompt came from. Keep the
   `--turn` token and the prompt's `env` out of every reply.
 - A failed `step` or `answer` names its class. Only `uncertain` may have
-  sent: read the conversation before resending.
+  sent. Send an uncertain answer again: it cannot post twice, and `closed`
+  then means the turn is finished. A repeated step may show twice.
 - `closed` means the turn was stopped, timed out, already answered, or began
   before `attend` last started, so do not resend it elsewhere. `invalid`
   names what to correct while the turn is open. `busy` clears on a retry.

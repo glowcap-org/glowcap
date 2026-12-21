@@ -5,7 +5,7 @@
 //! Whoever can reach the socket can prompt the agent and answer as the bot.
 //! Its directory is the owner's alone, and that is the whole of who may.
 
-use super::{INVALID, MAX_TEXT_BYTES, OVER, TAKEN, socket_of};
+use super::{INVALID, MAX_TEXT_BYTES, OVER, TAKEN, socket_of, turn_of};
 use crate::bot::{
 	act::TURN_ENVIRONMENT,
 	error::{Declined, Error},
@@ -209,8 +209,7 @@ fn session_lines(reader: &mut impl BufRead, shared: &Shared, key: &str, environm
 /// result. With no result, the answer names no outcome, and the command
 /// reads that as unknown.
 fn requested(shared: &Shared, mut request: Value) -> Value {
-	let id = request["id"].as_str().and_then(|id| id.split_once('.'));
-	let Some((key, _)) = id else {
+	let Some((key, _)) = request["id"].as_str().and_then(turn_of) else {
 		return json!({INVALID: NO_ID});
 	};
 	let (result, sent) = mpsc::channel();
@@ -254,14 +253,17 @@ pub fn send(request: &Request) -> Result<(), Error> {
 		.ok_or_else(|| Error::Usage(format!("{} needs --id, the id the prompt named", request.verb)))?;
 	let text = match request.single("text")? {
 		Some("-") => {
-			// One byte past what the plug takes, so it refuses a longer text.
-			let mut text = String::new();
+			// One byte past the limit shows a longer text without reading it all.
+			let mut text = Vec::new();
 			std::io::stdin()
 				.lock()
 				.take(MAX_TEXT_BYTES as u64 + 1)
-				.read_to_string(&mut text)
+				.read_to_end(&mut text)
 				.map_err(Error::io("reading the text from standard input"))?;
-			text
+			if text.len() > MAX_TEXT_BYTES {
+				return Err(Error::Usage(super::TOO_LONG.into()));
+			}
+			String::from_utf8(text).map_err(|_| Error::Usage("the text on standard input is not UTF-8".into()))?
 		}
 		Some(text) => text.to_owned(),
 		None => String::new(),
@@ -285,7 +287,7 @@ pub fn send(request: &Request) -> Result<(), Error> {
 		),
 		_ => Error::io("connecting to the bot's agent socket")(error),
 	})?;
-	let unknown = |_| Error::Declined(Declined::Changed);
+	let unknown = |_| Error::Declined(Declined::Unheard);
 	stream
 		.set_write_timeout(Some(RESULT_WAIT))
 		.and_then(|()| stream.set_read_timeout(Some(RESULT_WAIT * 2)))
@@ -304,7 +306,7 @@ pub fn send(request: &Request) -> Result<(), Error> {
 		Err(Error::Declined(Declined::Busy))
 	} else {
 		// The plug's result never came, so it may have taken this.
-		Err(Error::Declined(Declined::Changed))
+		Err(Error::Declined(Declined::Unheard))
 	}
 }
 
@@ -383,6 +385,7 @@ mod tests {
 	fn a_command_for_no_turn_or_an_unknown_session_has_no_effect() {
 		let shared = Shared::default();
 		assert_eq!(requested(&shared, json!({"verb": "answer"})), json!({INVALID: NO_ID}));
+		assert_eq!(requested(&shared, json!({"id": "gone.one"})), json!({INVALID: NO_ID}));
 		assert_eq!(requested(&shared, json!({"id": "gone.1"})), json!({OVER: true}));
 		assert!(locked(&shared).is_empty());
 	}
