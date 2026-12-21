@@ -51,9 +51,9 @@ run them with the variables in the prompt's `env` and the `--turn` token its tex
 - Anyone who can reach the socket under the bot directory can prompt the
   agent and answer as the bot. `attend` keeps that directory readable by
   your account only, so run the bot and the agent as the same user.
-- If nothing attends, the turn fails and `bot.log` says so. If `attend`
-  stops during a turn, the card shows that the turn failed. Start `attend`
-  again and send the message again.
+- If nothing attends, or `attend` stops during a turn, the turn fails and
+  `bot.log` gives the reason. Start `attend` again and send the message
+  again.
 - The bot can't limit what this agent does, so it needs `full`. It runs no
   [scheduled task](bot.md#reminders-and-scheduled-tasks), which needs a fresh
   agent session. Reminders still post.
