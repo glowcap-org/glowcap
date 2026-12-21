@@ -44,18 +44,19 @@ impl<'a> Run<'a> {
 		})
 	}
 	pub fn target(&mut self, source: &Path, cfg: &Baseline, graph: &resources::Graph<'_>) -> Result<inputs::Inputs> {
-		let generation = cfg.generation()?;
-		self.offer.grants = admission::declarations(cfg, &generation);
-		self.generation = Some(generation);
+		let generation = self.generation.insert(cfg.generation()?);
 		self.target = serde_json::to_value(cfg)?;
 		self.dependencies = serde_json::to_value(&graph.dependencies)?;
-		let inputs = inputs::Inputs::capture(source, cfg, &self.controller.binary)?;
+		let inputs = inputs::Inputs::capture(source, cfg, generation, &self.controller.binary)?;
 		if let Caller::Operator(before) = self.caller
 			&& before.version != inputs.version
 		{
 			return Err("deployment inputs changed since review".into());
 		}
-		self.offer.version = inputs.version.clone();
+		if matches!(self.caller, Caller::Observe | Caller::Host) {
+			self.offer.grants = admission::declarations(cfg, generation);
+		}
+		self.offer.version = inputs.version;
 		Ok(inputs)
 	}
 	pub fn observe(&mut self, key: &str, obs: Observation) {

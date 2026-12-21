@@ -1,6 +1,9 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
 use super::*;
 use rooms_platform::storage;
+use std::collections::BTreeMap;
+
+const MAX_BOTS: usize = 64;
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Baseline {
@@ -11,8 +14,8 @@ pub(super) struct Baseline {
 	pub(super) operate_bots: bool,
 	#[serde(default)]
 	pub(super) rooms: Vec<Room>,
-	#[serde(default)]
-	pub(super) bots: std::collections::BTreeMap<String, Member>,
+	#[serde(default, deserialize_with = "decode_bots")]
+	pub(super) bots: BTreeMap<String, Member>,
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +33,32 @@ pub(super) enum Member {
 	Running(profile::Bot),
 	Stopped {},
 }
+// A map normally keeps the last value for a duplicate JSON key. Here that
+// could turn a reviewed running bot into a stop, or change its permissions.
+fn decode_bots<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<BTreeMap<String, Member>, D::Error> {
+	use serde::de::{Error, MapAccess, Visitor};
+	struct Bots;
+	impl<'de> Visitor<'de> for Bots {
+		type Value = BTreeMap<String, Member>;
+		fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+			f.write_str("unique bot keys")
+		}
+		fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<Self::Value, A::Error> {
+			let mut bots = BTreeMap::new();
+			while let Some(key) = map.next_key::<String>()? {
+				if bots.len() == MAX_BOTS {
+					return Err(A::Error::custom("too many bots"));
+				}
+				let std::collections::btree_map::Entry::Vacant(slot) = bots.entry(key) else {
+					return Err(A::Error::custom("repeated bot key"));
+				};
+				slot.insert(map.next_value()?);
+			}
+			Ok(bots)
+		}
+	}
+	input.deserialize_map(Bots)
+}
 impl Member {
 	pub fn running(&self) -> Option<&profile::Bot> {
 		match self {
@@ -41,7 +70,7 @@ impl Member {
 impl Baseline {
 	pub(super) fn validate(&self) -> Result<()> {
 		use rooms_application::room::inbox::{nick_key, valid_nick};
-		if self.rooms.len() > 64 || self.bots.len() > 64 {
+		if self.rooms.len() > 64 || self.bots.len() > MAX_BOTS {
 			return Err("at most 64 rooms and 64 members per baseline".into());
 		}
 		let mut names = BTreeSet::new();
@@ -153,6 +182,8 @@ mod tests {
 	}
 	#[test]
 	fn reject_overlapping_or_ambiguous_targets_before_writes() {
+		let repeated = r#"{"owner":"pat","bots":{"desk":{"state":"running","harness":"pi","permission":"full"},"desk":{"state":"stopped"}}}"#;
+		assert!(serde_json::from_str::<Baseline>(repeated).is_err());
 		let cfg = baseline();
 		cfg.validate().unwrap();
 		for name in ["../one", "prior", "pat"] {

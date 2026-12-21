@@ -268,7 +268,7 @@ async fn once(
 		if let controller::Caller::Reset(confirm) = report.caller {
 			let inventory = reset::Inventory::read(root, &cfg, &inputs).await?;
 			if let Some(digest) = confirm {
-				inventory.replace(root, digest, &cfg).await?;
+				inventory.replace(root, digest).await?;
 				rebuilt = true;
 			} else {
 				return Ok(Some(inventory.preview(&cfg)?));

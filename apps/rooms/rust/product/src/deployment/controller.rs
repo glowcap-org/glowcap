@@ -18,7 +18,7 @@ pub(super) enum Caller<'a> {
 #[derive(Default)]
 pub(super) struct Offer {
 	pub revision: String,
-	pub version: String,
+	pub version: [u8; 32],
 	pub actions: actions::Plan,
 	pub grants: Vec<admission::Grant>,
 }

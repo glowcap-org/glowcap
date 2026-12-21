@@ -1,5 +1,6 @@
 //! Host-only rebuild. The preview and confirmation both take the Compose
 //! writer lease. No global prune, prefix matching or recursive host deletion.
+mod archive;
 use super::*;
 use rooms_platform::storage;
 use sha2::{Digest, Sha256};
@@ -29,10 +30,16 @@ struct Selection {
 	projects: Vec<Project>,
 	containers: BTreeMap<String, Container>,
 }
+#[derive(Default, Deserialize, serde::Serialize)]
+struct Receipt {
+	volumes: BTreeMap<String, String>,
+	members: BTreeMap<String, archive::Member>,
+	homes: BTreeMap<String, archive::Identity>,
+}
 pub(super) struct Inventory {
 	lease: fs::File,
 	selection: Selection,
-	volumes: BTreeMap<String, String>,
+	recovery: Receipt,
 	receipts: Vec<PathBuf>,
 	image: String,
 	digest: String,
@@ -106,12 +113,8 @@ impl Selection {
 		}
 		Ok(attached)
 	}
-	async fn check(&self, root: &Path) -> Result<BTreeMap<String, String>> {
+	async fn check(&self, root: &Path, prior: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
 		let attached = self.attached(root)?;
-		let prior: BTreeMap<String, String> = storage::read(&pending(root), 1024 * 1024)?
-			.map(|b| serde_json::from_slice(&b))
-			.transpose()?
-			.unwrap_or_default();
 		let mut seen = BTreeSet::new();
 		let mut volumes = BTreeMap::new();
 		let existing = docker(&["volume", "ls", "--quiet"]).await?;
@@ -159,7 +162,6 @@ impl Inventory {
 			.truncate(false)
 			.open(path)?;
 		lease.try_lock().map_err(|_| "another deployment operation is active")?;
-		directory(&root.join("retained"))?;
 		let selected = fs::read_to_string(root.join("image"))?;
 		let image = docker(&["image", "inspect", "--format", "{{.Id}}", selected.trim()]).await?;
 		if !image
@@ -169,16 +171,15 @@ impl Inventory {
 			return Err("cannot verify selected image".into());
 		}
 		let selection: Selection = serde_json::from_slice(&host::cli(root, &["inventory"], &[]).await?)?;
-		for project in &selection.projects {
-			if project.key == "@base" {
-				continue;
-			}
-			check_retention(root, project)?;
-		}
+		let mut recovery: Receipt = storage::read(&pending(root), 1024 * 1024)?
+			.map(|b| serde_json::from_slice(&b))
+			.transpose()?
+			.unwrap_or_default();
+		recovery.plan(root, cfg, &selection.projects)?;
 		for member in cfg.bots.values().filter_map(intent::Member::running) {
 			member.check_source(root)?;
 		}
-		let volumes = selection.check(root).await?;
+		recovery.volumes = selection.check(root, &recovery.volumes).await?;
 		let receipts = receipts(root)?;
 		let digest = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&(
 			"rooms-reset-v1",
@@ -187,13 +188,13 @@ impl Inventory {
 			&inputs.version,
 			&image,
 			&selection,
-			&volumes,
+			&recovery,
 			&receipts,
 		))?));
 		Ok(Self {
 			lease,
 			selection,
-			volumes,
+			recovery,
 			receipts,
 			image,
 			digest,
@@ -212,29 +213,46 @@ impl Inventory {
 			.iter()
 			.filter_map(|(key, m)| m.running().map(|spec| spec.nickname(key)))
 			.collect::<Vec<_>>();
-		let names = self.volumes.keys().cloned().collect::<Vec<_>>();
+		let homes = self.recovery.homes.keys().map(String::as_str).collect::<Vec<_>>();
+		let names = self.recovery.volumes.keys().map(String::as_str).collect::<Vec<_>>();
 		let rooms = cfg.rooms.iter().map(|r| r.name.as_str()).collect::<Vec<_>>();
+		let list = |names: &[&str]| {
+			if names.is_empty() {
+				"none".to_owned()
+			} else {
+				names.join(", ")
+			}
+		};
 		let summary = format!(
-			"RESET PREVIEW. Replace the directory and shared session. All Rooms identities, grants, messages and history will be lost.\nRemove members: {}\nRemove volumes: {}\nRemove {} room recovery records. Retain host files and sign-ins.\nRebuild as {}. Rooms: {}. Bots: {}.\nConfirm with --reset --confirm {}",
-			remove.join(", "),
-			names.join(", "),
+			concat!(
+				"Reset preview\n",
+				"Replacing the directory and shared session erases Rooms identities, grants, messages and history.\n",
+				"Remove members: {}\nRemove volumes: {}\nRemove room recovery records: {}\n",
+				"Rebuild as {}. Rooms: {}. Bots: {}.\nReuse agent homes for these bot keys: {}\n",
+				"Confirm with --reset --confirm {}"
+			),
+			list(&remove),
+			list(&names),
 			self.receipts.len(),
 			cfg.owner,
-			rooms.join(", "),
-			start.join(", "),
+			list(&rooms),
+			list(&start),
+			list(&homes),
 			self.digest
 		);
-		Ok(
-			json!({"ok":true,"summary":summary,"confirm":self.digest,"removeMembers":remove,"volumes":names,"roomReceipts":self.receipts.len(),"target":cfg,"generation":cfg.generation()?}),
-		)
+		Ok(json!({
+			"ok": true, "summary": summary, "confirm": self.digest,
+			"removeMembers": remove, "volumes": names, "roomReceipts": self.receipts.len(),
+			"reuseAgentHomes": homes, "target": cfg, "generation": cfg.generation()?
+		}))
 	}
-	pub async fn replace(self, root: &Path, confirm: &str, cfg: &Baseline) -> Result<()> {
+	pub async fn replace(self, root: &Path, confirm: &str) -> Result<()> {
 		if confirm != self.digest {
 			return Err("reset preview changed. Run --reset again and review the new inventory".into());
 		}
 		// The receipt records ownership evidence, never permission to continue.
 		// A new invocation always requires a new preview of what remains.
-		host::write(&pending(root), &serde_json::to_vec(&self.volumes)?)?;
+		host::write(&pending(root), &serde_json::to_vec(&self.recovery)?)?;
 		host::write(&root.join("console/reset-id"), operation()?.as_bytes())?;
 		let ids = &self.selection.containers;
 		if !ids.is_empty() {
@@ -252,7 +270,7 @@ impl Inventory {
 		for p in self.selection.projects.iter().rev() {
 			for mount in &p.volumes {
 				let name = &mount.name;
-				let Some(created) = self.volumes.get(name) else {
+				let Some(created) = self.recovery.volumes.get(name) else {
 					continue;
 				};
 				if &inspect_volume(mount, &p.project).await? != created {
@@ -266,11 +284,7 @@ impl Inventory {
 		for path in self.receipts {
 			fs::remove_file(path)?
 		}
-		for p in &self.selection.projects {
-			if p.key != "@base" {
-				retain(root, p, cfg)?
-			}
-		}
+		self.recovery.archive(root)?;
 		fs::remove_file(pending(root))?;
 		fs::File::open(root.join("console"))?.sync_all()?;
 		drop(self.lease);
@@ -280,63 +294,6 @@ impl Inventory {
 		Ok(())
 	}
 }
-const PRIVATE_FILES: &[&str] = &[
-	"bot-link",
-	"admin-access",
-	"admin-delete",
-	"admin-assignment",
-	"admin-state",
-	"admin-inbox",
-];
-
-fn check_retention(root: &Path, project: &Project) -> Result<()> {
-	use std::os::unix::fs::MetadataExt;
-	let member = root.join("bots").join(&project.key);
-	let retained = root.join("retained");
-	let parent = if retained.try_exists()? {
-		retained.as_path()
-	} else {
-		root
-	};
-	let device = fs::metadata(parent)?.dev();
-	let home = member.join("agent-home");
-	directory(&home)?;
-	if fs::metadata(&member)?.dev() != device || home.try_exists()? && fs::metadata(home)?.dev() != device {
-		return Err("member and sign-in directories must be on the same filesystem as retained".into());
-	}
-	let dest = retained.join(&project.project);
-	if dest.is_symlink() || dest.try_exists()? {
-		return Err("member already has retained host files for this project".into());
-	}
-	for file in PRIVATE_FILES {
-		let path = member.join(file);
-		if path.is_symlink() || path.try_exists()? && !path.is_file() {
-			return Err(format!("inspect unexpected {file} for {} before reset", project.key).into());
-		}
-	}
-	Ok(())
-}
-
-fn retain(root: &Path, project: &Project, cfg: &Baseline) -> Result<()> {
-	let old = root.join("bots").join(&project.key);
-	let dest = root.join("retained").join(&project.project);
-	storage::create_directory(&root.join("retained"))?;
-	check_retention(root, project)?;
-	for file in PRIVATE_FILES {
-		let path = old.join(file);
-		if path.try_exists()? {
-			fs::remove_file(path)?
-		}
-	}
-	fs::rename(&old, &dest)?;
-	fs::remove_file(dest.join("project-id"))?;
-	if cfg.bots.get(&project.key).and_then(intent::Member::running).is_some() && dest.join("agent-home").is_dir() {
-		storage::create_directory(&old)?;
-		fs::rename(dest.join("agent-home"), old.join("agent-home"))?;
-	}
-	Ok(())
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -374,15 +331,53 @@ mod tests {
 				project: format!("project-{key}"),
 				volumes: vec![],
 			};
-			retain(&root, &project, &cfg)?;
-			assert_eq!(path.join("agent-home/sign-in").exists(), key == "desk");
+			let mut record = Receipt::default();
+			record.plan(&root, &cfg, std::slice::from_ref(&project))?;
+			let receipt = serde_json::to_vec(&record)?;
 			let kept = root.join("retained").join(project.project);
+			fs::create_dir_all(root.join("retained"))?;
+			fs::rename(&path, &kept)?;
+			let mut resumed: Receipt = serde_json::from_slice(&receipt)?;
+			if key == "desk" {
+				fs::rename(kept.join("agent-home"), kept.join("original"))?;
+				fs::create_dir(kept.join("agent-home"))?;
+				assert!(resumed.plan(&root, &cfg, &[]).is_err());
+				assert!(resumed.archive(&root).is_err());
+				assert!(!path.exists());
+				fs::remove_dir(kept.join("agent-home"))?;
+				fs::rename(kept.join("original"), kept.join("agent-home"))?;
+			}
+			resumed.plan(&root, &cfg, &[])?;
+			resumed.archive(&root)?;
+			resumed.archive(&root)?;
+			assert_eq!(path.join("agent-home/sign-in").exists(), key == "desk");
+			let signed_in = if key == "desk" { &path } else { &kept };
+			assert_eq!(fs::read_to_string(signed_in.join("agent-home/sign-in"))?, key);
 			assert!(kept.join("bot.env").is_file());
 			for name in ["bot-link", "project-id", "admin-access"] {
 				assert!(!kept.join(name).exists());
 				assert!(!path.join(name).exists());
 			}
 		}
+		fs::remove_dir_all(root)?;
+		Ok(())
+	}
+	#[test]
+	fn a_home_provisioned_before_first_start_belongs_in_the_preview() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		let home = root.join("bots/desk/agent-home");
+		fs::create_dir_all(&home)?;
+		let cfg: Baseline = serde_json::from_value(
+			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}}),
+		)?;
+		let mut record = Receipt::default();
+		record.plan(&root, &cfg, &[])?;
+		assert!(record.homes.contains_key("desk"));
+		record.archive(&root)?;
+		fs::rename(&home, root.join("original"))?;
+		fs::create_dir(&home)?;
+		assert!(record.plan(&root, &cfg, &[]).is_err());
+		assert!(record.archive(&root).is_err());
 		fs::remove_dir_all(root)?;
 		Ok(())
 	}

@@ -107,7 +107,9 @@ Rooms removes the selected containers, their Rooms data volumes, saved bot links
 
 The host keeps its configuration, source repositories and credentials. Each previous member’s local files, including edited working copies, move to `retained/<compose-project>/`. A returning bot reuses its agent home and gets a new checkout. Keep the retained directory private.
 
-If removal stops partway through, inspect the error and request a fresh preview. If the host stopped while moving a bot’s files, check for its sign-in directory under `retained/<compose-project>/agent-home`. If it is there and the returning bot has no `bots/<key>/agent-home`, move it back to that location before continuing. Keep credentials with the same bot key. The controller blocks ordinary repairs while teardown is incomplete. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish.
+If the reset stops partway through, run `configure --reset` again. Review what remains and check the bot keys listed for agent home reuse before confirming. Rooms can finish moving a bot’s files even if the host stopped between moving its project and returning its sign-in directory. If it finds two copies of a home or a different directory at the same path, it stops. Keep both copies private and inspect them before retrying.
+
+Ordinary repairs stay blocked until teardown finishes. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish. Repeating a completed reset would erase the new deployment.
 
 ## When the run stops
 
