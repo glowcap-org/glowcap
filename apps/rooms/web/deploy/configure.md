@@ -4,7 +4,7 @@ description: Set the rooms, memberships and grants a deployment should keep.
 audience: human
 sources:
   - resource: /cli/app/rooms/deployment.zig
-  - resource: /apps/rooms/rust/product/src/bin/rooms-session/commands/configure/
+  - resource: /apps/rooms/rust/product/src/deployment/
 ---
 
 # Restore a Rooms deployment
@@ -99,7 +99,9 @@ Suppose you’re restoring three bots and the host restarts while it’s working
 
 **Pause after this item** lets the current room or bot finish. Choose **Review remaining changes** to see what’s left, then **Resume repair** to approve it. If everything looks current, choose **Check this repair again** to verify it. A restart always needs that fresh approval. If the controller binary, baseline settings or a managed profile changed, cancel the old repair and review a new one. Cancelling leaves completed changes in place.
 
-The controller keeps one repair and eight earlier summaries in `console/repairs.json` on the host. Keep that file outside the directory container’s mount. Only repairs requested through the controller appear here. A direct `--apply` runs independently under the same deployment lock.
+The controller keeps one repair and eight earlier summaries in `console/repairs.json` on the host. Keep that file outside the directory container’s mount. The CLI sends plans and applies to the running controller over `console/host.sock`. Without a running service, the command runs the same controller for one pass. Both use the same lock and repair history.
+
+A host apply can retire a bot or use a different baseline. Only the host can resume it. Review the plan there and repeat the command with `--apply`. With the same scope and settings the controller continues the interrupted repair. A different host apply replaces it. If an operator repair is still open, resume or cancel that repair first.
 
 ### Use the controller from a script
 
@@ -109,7 +111,7 @@ Read the same report as the operator page with the following command.
 glowcap apps rooms deployment configure --dir "$PWD" --status
 ```
 
-Check `updated` (Unix milliseconds) and review `steps` before you act. While `accepting` is true, you can request a repair of a planned item. Copy the report’s `revision` into the request.
+Check `updated` (Unix milliseconds) and review `steps` before you act. When `repair` is true, you can request a repair of a planned item. Copy the report’s `revision` into the request.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" \
@@ -118,4 +120,6 @@ glowcap apps rooms deployment configure --dir "$PWD" \
 
 A successful send means the request reached the socket. Read the report again and match `execution.request` to your revision. Only `verified` means the controller checked the result. A newer revision can supersede a request before the controller starts it.
 
-To pause a running repair, use `{"action":"pause"}` for `work` with the current revision. Use `{"action":"resume"}` when `resumable` is true, or `{"action":"cancel"}` to end the repair. The execution keeps its original `id` across resumes. Use `{"action":"check"}` to refresh observations after you fix a problem on the host.
+When the report offers `pause` or `cancel`, use `{"action":"pause"}` or `{"action":"cancel"}` for `work` with the current revision. A `resume` array lists the indexes in `steps` that need approval. Review those changes before sending `{"action":"resume"}`. An empty array offers verification alone.
+
+The execution keeps its original `id` across resumes. Use `{"action":"check"}` to refresh observations after you fix a problem on the host.

@@ -1,7 +1,21 @@
 //! Only the host controller writes this record, under the console lock.
 //! The read-only view never contains an approval fingerprint or a capability.
 use super::*;
-use crate::reconcile::{Journal, State};
+use crate::reconcile::State;
+type Journal = crate::reconcile::Journal<Scope>;
+
+/// The host can include prerequisites, select another source and retire
+/// members. A public review can only authorize a node of the saved plan.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum Scope {
+	Operator(String),
+	Host {
+		node: Option<String>,
+		source: Option<PathBuf>,
+	},
+}
+
 use rooms_application::server::operations::operator::deployment::{Action, Request};
 use std::{path::PathBuf, time::SystemTime};
 
@@ -27,7 +41,7 @@ impl Execution {
 			.transpose()?
 			.unwrap_or_default();
 		if journal.recover(now()?) {
-			members::write(&path, &serde_json::to_vec(&journal)?)?;
+			host::write(&path, &serde_json::to_vec(&journal)?)?;
 		}
 		Ok(Self {
 			path,
@@ -42,12 +56,18 @@ impl Execution {
 	) -> Result<()> {
 		let mut next = self.journal.clone();
 		change(&mut next, now()?)?;
-		members::write(&self.path, &serde_json::to_vec(&next)?)?;
+		host::write(&self.path, &serde_json::to_vec(&next)?)?;
 		self.journal = next;
 		if !self.running() {
 			self.dispatched = false;
 		}
 		Ok(())
+	}
+	pub fn host_owned(&self) -> bool {
+		self.journal
+			.current
+			.as_ref()
+			.is_some_and(|run| matches!(run.node, Scope::Host { .. }))
 	}
 	pub fn running(&self) -> bool {
 		self.journal
@@ -65,6 +85,7 @@ impl Execution {
 				Err(e) => return Err(e.into()),
 			};
 			if let Some(req) = std::str::from_utf8(&bytes[..n]).ok().and_then(Request::parse)
+				&& !self.host_owned()
 				&& req.revision == revision
 			{
 				let state = match req.work {
@@ -96,35 +117,6 @@ impl Execution {
 	}
 }
 
-pub(super) fn control(options: &Options) -> Result<Value> {
-	if ["apply", "baseline", "node", "maintenance-lock"]
-		.iter()
-		.any(|k| options.get(k).is_some())
-		|| options.get("status").is_some() && options.get("request").is_some()
-	{
-		return Err("choose either --status or --request with --dir".into());
-	}
-	let view = options.state.join("console/view");
-	if let Some(body) = options.get("request") {
-		Request::parse(body).ok_or("invalid deployment request")?;
-		#[cfg(unix)]
-		{
-			let socket = std::os::unix::net::UnixDatagram::unbound()?;
-			socket.set_nonblocking(true)?;
-			socket.send_to(body.as_bytes(), view.join("request.sock"))?;
-			return Ok(json!({"ok":true,"summary":"Request sent. Check --status for the outcome."}));
-		}
-		#[cfg(not(unix))]
-		return Err("deployment requests require a Unix host".into());
-	}
-	let bytes = rooms_platform::storage::read(
-		&view.join("status.json"),
-		rooms_application::server::operations::operator::deployment::MAX_VIEW,
-	)?
-	.ok_or("no controller report")?;
-	Ok(serde_json::from_slice(&bytes)?)
-}
-
 #[cfg(all(unix, test))]
 mod tests {
 	use super::*;
@@ -132,14 +124,14 @@ mod tests {
 
 	#[test]
 	fn recovery_and_controls_use_the_durable_boundary() -> Result<()> {
-		let root = std::env::temp_dir().join(format!("rooms-{}", super::super::super::operation().unwrap()));
+		let root = std::env::temp_dir().join(format!("rooms-{}", operation().unwrap()));
 		fs::create_dir(&root)?;
 		let path = root.join("repairs.json");
 		let (reader, writer) = UnixDatagram::pair()?;
 		reader.set_nonblocking(true)?;
 		let mut exec = Execution::open(path.clone(), reader.try_clone()?)?;
 		let revision = "a".repeat(32);
-		exec.update(|j, t| j.start(revision.clone(), "rooms".into(), "version".into(), t))?;
+		exec.update(|j, t| j.start(revision.clone(), Scope::Operator("rooms".into()), "version".into(), t))?;
 		exec.boundary(&revision, Some("room/a"))?;
 		drop(exec);
 		let mut exec = Execution::open(path.clone(), reader)?;

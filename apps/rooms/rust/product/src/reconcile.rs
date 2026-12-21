@@ -20,25 +20,34 @@ impl State {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Execution {
+pub struct Execution<S> {
 	pub id: String,
 	pub request: String,
-	pub node: String,
+	pub node: S,
 	pub state: State,
 	pub updated: u64,
 	pub pending: Option<String>,
 	pub completed: Vec<String>,
 }
 
-#[derive(Clone, Default, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Journal {
-	pub current: Option<Execution>,
+pub struct Journal<S = String> {
+	pub current: Option<Execution<S>>,
 	version: String,
-	pub history: Vec<Execution>,
+	pub history: Vec<Execution<S>>,
 }
 
-impl Journal {
+impl<S> Default for Journal<S> {
+	fn default() -> Self {
+		Self {
+			current: None,
+			version: String::new(),
+			history: vec![],
+		}
+	}
+}
+impl<S> Journal<S> {
 	pub fn recover(&mut self, now: u64) -> bool {
 		if let Some(run) = &mut self.current
 			&& run.state == State::Running
@@ -50,7 +59,7 @@ impl Journal {
 		false
 	}
 
-	pub fn start(&mut self, request: String, node: String, version: String, now: u64) -> Result<(), &'static str> {
+	pub fn start(&mut self, request: String, node: S, version: String, now: u64) -> Result<(), &'static str> {
 		if let Some(run) = &self.current
 			&& (run.state == State::Running || run.state.waiting())
 		{
@@ -138,7 +147,7 @@ mod tests {
 
 	#[test]
 	fn crash_before_ack_requires_new_approval_and_same_inputs() {
-		let mut log = Journal::default();
+		let mut log: Journal = Journal::default();
 		log.start("a".into(), "group".into(), "v1".into(), 1).unwrap();
 		log.checkpoint("one", 2).unwrap();
 		log.acknowledge(3).unwrap();

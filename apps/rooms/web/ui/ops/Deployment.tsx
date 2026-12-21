@@ -71,7 +71,7 @@ export function Deployment({ selection }: { selection: string }) {
 		!report.steps.some((s) => ["blocked", "skipped", "unconfirmed"].includes(s.status));
 	const stopping = pending?.action === "pause" || pending?.action === "cancel";
 	const resumeReview = report?.revision + ":resume";
-	const changes = report?.resumable ? remaining(report) : [];
+	const changes = report ? remaining(report) : [];
 	async function request(node?: string, action?: Pending["action"]) {
 		if (!report || stale || (pending && action !== "pause" && action !== "cancel") || (!action && !enabled)) return;
 		setConfirm("");
@@ -100,7 +100,7 @@ export function Deployment({ selection }: { selection: string }) {
 		setNotice(message);
 	}, [pending, report]);
 	function repair(node: string, title: string, changes?: ReturnType<typeof branches>[number]["changes"]) {
-		if (!report?.accepting || waiting(report)) return null;
+		if (!report?.repair) return null;
 		const id = report.revision + ":" + node;
 		if (confirm !== id) {
 			return <Button variant="quiet" disabled={!enabled} onClick={() => setConfirm(id)}>{copy.review}</Button>;
@@ -174,14 +174,16 @@ export function Deployment({ selection }: { selection: string }) {
 									</details>
 								)}
 								{run.state === "running" && <p>{copy.stopping}</p>}
-								{waiting(report) && report.accepting && !report.resumable && <p>{copy.changed}</p>}
+								{waiting(report) && report.accepting && !report.resume && (
+									<p>{report.cancel ? copy.changed : copy.hostRepair}</p>
+								)}
 								{confirm === resumeReview && changes.map((step, i) => (
 									<p key={i}>
 										<strong>{resource(step.target)}</strong> {step.message}
 									</p>
 								))}
 								<div className="actions">
-									{run.state === "running" && (
+									{report.pause && (
 										<Button
 											disabled={stale || stopping}
 											onClick={() => void request(undefined, "pause")}
@@ -189,7 +191,7 @@ export function Deployment({ selection }: { selection: string }) {
 											{copy.pause}
 										</Button>
 									)}
-									{report.resumable && (changes.length && confirm !== resumeReview
+									{report.resume && (changes.length && confirm !== resumeReview
 										? (
 											<Button disabled={!enabled} onClick={() => setConfirm(resumeReview)}>
 												{copy.reviewResume}
@@ -203,7 +205,7 @@ export function Deployment({ selection }: { selection: string }) {
 												{changes.length ? copy.resume : copy.verify}
 											</Button>
 										))}
-									{(run.state === "running" || waiting(report)) && (
+									{report.cancel && (
 										<Button
 											variant="quiet"
 											disabled={stale || stopping}

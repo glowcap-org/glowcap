@@ -59,11 +59,7 @@ impl Inputs {
 			hash.update(digest);
 			profiles.insert(name.clone(), digest);
 		}
-		use std::fmt::Write;
-		let mut version = String::with_capacity(64);
-		for byte in hash.finalize() {
-			write!(version, "{byte:02x}")?;
-		}
+		let version = rooms_application::fields::lower_hex(&hash.finalize());
 		Ok(Self { version, profiles })
 	}
 	pub fn files(&self, root: &Path, name: &str) -> Result<Files> {

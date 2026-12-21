@@ -7,6 +7,8 @@
 //! command requests the link explicitly when an operator reads it.
 #[path = "../announce.rs"]
 mod announce;
+#[path = "../deployment/mod.rs"]
+mod deployment;
 #[path = "../reconcile.rs"]
 mod reconcile;
 use rooms_application::failure::FailureCode;

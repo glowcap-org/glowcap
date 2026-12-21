@@ -119,3 +119,41 @@ impl Options {
 		Ok(options)
 	}
 }
+
+impl Options {
+	pub(super) fn deployment(&self) -> Result<crate::deployment::CommandLine<'_>, Failure> {
+		use crate::deployment::{CommandLine, Plan};
+		let present = |key: &str| self.get(key).is_some();
+		let maintenance = self.get("maintenance-lock").map(std::path::Path::new);
+		let json = present("json");
+		let mut modes = ["watch", "status", "request"].into_iter().filter(|key| present(key));
+		let mode = modes.next();
+		if modes.next().is_some() || mode.is_some() && ["apply", "node", "baseline"].iter().any(|key| present(key)) {
+			return Err(Failure::invalid("choose one of --watch, --status, --request or a plan"));
+		}
+		match mode {
+			Some("watch") if json => Err(Failure::invalid("--watch publishes its own reports")),
+			Some("watch") => Ok(CommandLine::Watch { maintenance }),
+			Some("status") => Ok(CommandLine::Status),
+			Some("request") => Ok(CommandLine::Request(
+				self.get("request").ok_or_else(|| Failure::invalid("missing request"))?,
+			)),
+			_ => Ok(CommandLine::Plan {
+				json,
+				plan: Plan {
+					apply: self.get("apply") == Some("true"),
+					maintenance: maintenance
+						.map(std::path::absolute)
+						.transpose()
+						.map_err(|_| Failure::invalid("invalid maintenance path"))?,
+					node: self.get("node").map(str::to_owned),
+					source: self
+						.get("baseline")
+						.map(std::path::absolute)
+						.transpose()
+						.map_err(|_| Failure::invalid("invalid baseline directory"))?,
+				},
+			}),
+		}
+	}
+}

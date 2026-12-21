@@ -73,16 +73,22 @@ Deno.test("only a completed report with a matching receipt confirms a repair", (
 		undefined,
 	);
 	assertEquals(receipt(pending, report), "");
+	assertEquals(parseReport({ ...report, resume: [5] }), undefined);
 	const steps = ["room/desk", "bot/desk", "room/other", "owner"].map((target) => ({
 		target,
 		status: "planned",
 		phase: "plan",
 		message: "restore",
 	}));
-	assertEquals(remaining({ ...report, steps }).map((s) => resource(s.target)), ["#desk", "#other"]);
-	assertEquals(remaining({ ...report, steps, execution: { ...execution, node: "bot/desk" } }).map((s) => s.target), [
-		"bot/desk",
-	]);
+	assertEquals(remaining({ ...report, steps, resume: [0, 2] }).map((s) => resource(s.target)), ["#desk", "#other"]);
+	assertEquals(
+		remaining({ ...report, steps, resume: [1], execution: { ...execution, node: "bot/desk" } }).map((s) =>
+			s.target
+		),
+		[
+			"bot/desk",
+		],
+	);
 	assertEquals(parseReport({ ...report, execution: { ...execution, state: "bad" } }), undefined);
 	assertEquals(
 		receipt({ ...pending, action: "pause" }, { ...report, execution: { ...execution, state: "paused" } }),

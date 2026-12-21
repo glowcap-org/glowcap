@@ -2,7 +2,7 @@
 use super::*;
 use futures_util::{StreamExt, stream};
 
-fn record(report: &mut Report<'_>, phase: Phase, name: &str, result: Result<Vec<String>>) {
+fn record(report: &mut Run<'_>, phase: Phase, name: &str, result: Result<Vec<String>>) {
 	match result {
 		Ok(changes) => report.record(phase, name, changes),
 		Err(e) => report.fail(
@@ -14,7 +14,7 @@ fn record(report: &mut Report<'_>, phase: Phase, name: &str, result: Result<Vec<
 	}
 }
 impl Deployment<'_> {
-	pub(super) async fn pass(&self, phase: Phase, report: &mut Report<'_>) {
+	pub(super) async fn pass(&self, phase: Phase, report: &mut Run<'_>) {
 		let apply = phase == Phase::Apply;
 		let cfg = self.cfg;
 		let owner = "owner";
@@ -127,6 +127,9 @@ impl Deployment<'_> {
 			}
 			if apply && !report.planned(name) {
 				continue;
+			}
+			if apply && !report.boundary(Some(name)) {
+				return;
 			}
 			let mut changes = vec![];
 			match members::retire(self.root, retired, apply, &mut changes).await {

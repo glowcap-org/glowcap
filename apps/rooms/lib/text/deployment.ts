@@ -4,6 +4,7 @@ export const deployment = {
 	title: deploymentTitle,
 	directory: "Operator",
 	history: "Earlier repairs",
+	hostRepair: "The host administrator started this repair. Ask them to review the plan and run it again.",
 	pause: "Pause after this item",
 	resume: "Resume repair",
 	cancelRepair: "Cancel repair",

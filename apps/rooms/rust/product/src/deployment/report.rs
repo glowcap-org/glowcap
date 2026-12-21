@@ -10,19 +10,17 @@ pub(super) enum Phase {
 	Verify,
 }
 
-pub(super) struct Report<'a> {
+pub(super) struct Run<'a> {
 	events: Vec<Value>,
 	target: Value,
-	publication: Option<&'a mut controller::Publication>,
+	pub(super) controller: &'a mut controller::Controller,
 	pub(super) failed: bool,
 	pub(super) dirty: bool,
-	pub(super) json: bool,
 }
-impl<'a> Report<'a> {
-	pub(super) fn new(json: bool, publication: Option<&'a mut controller::Publication>) -> Self {
+impl<'a> Run<'a> {
+	pub(super) fn new(controller: &'a mut controller::Controller) -> Self {
 		Self {
-			json,
-			publication,
+			controller,
 			target: Value::Null,
 			events: vec![],
 			failed: false,
@@ -31,10 +29,7 @@ impl<'a> Report<'a> {
 	}
 	pub(super) fn target(&mut self, source: &Path, cfg: &Baseline) -> Result<inputs::Inputs> {
 		self.target = serde_json::to_value(cfg)?;
-		if let Some(p) = &mut self.publication {
-			return p.inputs(source, cfg);
-		}
-		inputs::Inputs::capture(source, cfg, &[0; 32])
+		self.controller.inputs(source, cfg)
 	}
 	pub(super) fn planned(&self, name: &str) -> bool {
 		self.events
@@ -45,9 +40,7 @@ impl<'a> Report<'a> {
 		if self.failed {
 			return false;
 		}
-		if let Some(p) = &mut self.publication
-			&& let Err(e) = p.execution.boundary(&p.revision, target)
-		{
+		if let Err(e) = self.controller.execution.boundary(&self.controller.revision, target) {
 			self.fail(
 				Phase::Apply,
 				"deployment",
@@ -59,7 +52,7 @@ impl<'a> Report<'a> {
 		true
 	}
 	pub(super) fn reviewed(&self, node: &str) -> bool {
-		self.publication.as_ref().is_none_or(|p| p.reviewed(node, &self.events))
+		self.controller.reviewed(node, &self.events)
 	}
 	pub(super) fn record(&mut self, phase: Phase, name: &str, changes: Vec<String>) {
 		if changes.is_empty() {
@@ -71,15 +64,12 @@ impl<'a> Report<'a> {
 		}
 	}
 	pub(super) fn event(&mut self, phase: Phase, target: &str, status: &str, message: &str) {
-		if !self.json {
-			eprintln!("{status:>11}  {target}  {message}");
-		}
 		self.events
 			.push(json!({"phase":phase,"target":target,"status":status,"message":message}));
-		if let Some(p) = &self.publication {
+		if self.controller.tracks_progress(phase, status) {
 			let mut view =
 				json!({"target":self.target,"steps":self.events,"summary":"Checking deployment","converged":false});
-			if p.publish(&mut view, false).is_err() {
+			if self.controller.publish(&mut view, false).is_err() {
 				self.failed = true;
 			}
 		}
@@ -132,21 +122,29 @@ impl<'a> Report<'a> {
 		} else {
 			"Verified. No remaining changes."
 		};
-		if !self.json {
-			eprintln!("{summary}");
-		}
+
 		let mut view = json!({"target":self.target,"ok":!self.failed,"converged":!self.failed&&(!self.dirty||apply),"summary":summary,"steps":self.events});
-		if let Some(p) = &self.publication {
-			p.publish(
-				&mut view,
-				!apply
-					&& !self.target.is_null()
-					&& !self
-						.events
-						.iter()
-						.any(|e| e["target"] == "deployment" && e["status"] == "blocked"),
-			)?;
-		}
+		self.controller.publish(
+			&mut view,
+			!apply
+				&& !self.target.is_null()
+				&& !self
+					.events
+					.iter()
+					.any(|e| e["target"] == "deployment" && e["status"] == "blocked"),
+		)?;
 		Ok(view)
+	}
+}
+
+pub(super) fn print(report: &Value) {
+	if let Some(steps) = report["steps"].as_array() {
+		for step in steps {
+			let field = |key: &str| step[key].as_str().unwrap_or_default();
+			eprintln!("{:>11}  {}  {}", field("status"), field("target"), field("message"));
+		}
+	}
+	if let Some(summary) = report["summary"].as_str() {
+		eprintln!("{summary}");
 	}
 }

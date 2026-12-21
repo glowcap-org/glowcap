@@ -130,10 +130,7 @@ impl Checkout {
 			return Err("workspace changed during preparation".into());
 		}
 		fs::create_dir_all(&projects)?;
-		let stage = projects.join(format!(
-			".clone-{}",
-			super::super::operation().map_err(|_| "cannot stage checkout")?
-		));
+		let stage = projects.join(format!(".clone-{}", operation().map_err(|_| "cannot stage checkout")?));
 		fs::create_dir(&stage)?;
 		let result = async {
 			git(
@@ -207,7 +204,7 @@ mod tests {
 
 	#[tokio::test]
 	async fn project_is_private_and_repairs_preserve_local_edits() -> Result<()> {
-		let root = std::env::temp_dir().join(format!("rooms-{}", super::super::super::operation().unwrap()));
+		let root = std::env::temp_dir().join(format!("rooms-{}", operation().unwrap()));
 		fs::create_dir(&root)?;
 		let result = exercise(&root).await;
 		fs::remove_dir_all(root)?;

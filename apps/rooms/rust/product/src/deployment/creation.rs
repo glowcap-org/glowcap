@@ -26,11 +26,8 @@ fn path(root: &Path, name: &str) -> PathBuf {
 pub(super) fn tracked(root: &Path, name: &str) -> Result<bool> {
 	Ok(path(root, name).try_exists()?)
 }
-fn fresh() -> Result<String> {
-	super::super::operation().map_err(|_| "entropy unavailable".into())
-}
 fn save(path: &Path, item: &Creation) -> Result<()> {
-	members::write(path, &serde_json::to_vec(item)?)
+	host::write(path, &serde_json::to_vec(item)?)
 }
 pub(super) async fn open(root: &Path, w: &Space, base: u64, dir: &str, room: &Room) -> Result<Command<HostPlatform>> {
 	let path = path(root, &room.name);
@@ -38,7 +35,7 @@ pub(super) async fn open(root: &Path, w: &Space, base: u64, dir: &str, room: &Ro
 	let mut item: Creation = match storage::read(&path, 8192)? {
 		Some(bytes) => serde_json::from_slice(&bytes)?,
 		None => Creation {
-			recovery: format!("~{}", fresh()?),
+			recovery: format!("~{}", operation()?),
 			pending: None,
 		},
 	};
@@ -47,7 +44,7 @@ pub(super) async fn open(root: &Path, w: &Space, base: u64, dir: &str, room: &Ro
 		let [a, b, c] = RoomPolicy::from_preset(&room.policy).ok_or("unknown policy")?.modes();
 		item.pending = Some(Pending {
 			session,
-			id: fresh()?,
+			id: operation()?,
 			base,
 			args: [
 				dir.into(),

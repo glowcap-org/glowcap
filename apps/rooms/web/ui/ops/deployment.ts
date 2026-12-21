@@ -23,7 +23,10 @@ type Execution = {
 export type Report = {
 	execution?: Execution | null;
 	history?: Execution[];
-	resumable?: boolean;
+	resume?: number[];
+	pause?: boolean;
+	cancel?: boolean;
+	repair?: boolean;
 	failure?: string;
 	revision: string;
 	updated: number;
@@ -64,7 +67,7 @@ export function parseReport(value: unknown): Report | null | undefined {
 		((value.execution != null && !execution(value.execution)) ||
 			(value.history !== undefined &&
 				(!Array.isArray(value.history) || value.history.length > 8 || !value.history.every(execution))) ||
-			(value.resumable !== undefined && typeof value.resumable !== "boolean"))
+			[value.pause, value.cancel, value.repair].some((v) => v !== undefined && typeof v !== "boolean"))
 	) return undefined;
 	if (object(value) && value.failure !== undefined && !text(value.failure)) return undefined;
 	if (
@@ -73,6 +76,13 @@ export function parseReport(value: unknown): Report | null | undefined {
 		!(value.target === null || target(value.target)) || !Array.isArray(value.steps) ||
 		!value.steps.every((s) => object(s) && [s.target, s.phase, s.status, s.message].every(text))
 	) return undefined;
+	if (value.resume !== undefined) {
+		const steps = value.steps;
+		if (
+			!Array.isArray(value.resume) || value.resume.length > steps.length ||
+			!value.resume.every((i) => Number.isSafeInteger(i) && steps[i]?.status === "planned")
+		) return undefined;
+	}
 	return value as Report;
 }
 
@@ -190,6 +200,7 @@ export function branches(cfg: Target, steps: Step[]) {
 	});
 }
 export function resource(key: string) {
+	if (key === "deployment") return copy.title;
 	if (key === "owner") return copy.shared;
 	if (key === "rooms") return copy.rooms;
 	if (key === "bots") return copy.bots;
@@ -197,12 +208,7 @@ export function resource(key: string) {
 	return key.replace(/^bot\//, "");
 }
 export function remaining(report: Report) {
-	const node = report.execution?.node;
-	return report.steps.filter((step) =>
-		step.status === "planned" &&
-		(step.target === node || (node === "rooms" && step.target.startsWith("room/")) ||
-			(node === "bots" && step.target.startsWith("bot/")))
-	);
+	return report.resume?.map((i) => report.steps[i]) ?? [];
 }
 export type Pending = { revision: string; node?: string; action?: "pause" | "resume" | "cancel" };
 export function receipt(pending: Pending, report: Report) {
