@@ -33,12 +33,27 @@ fn check_directory(path: &Path) -> Result<()> {
 	}
 	Ok(())
 }
-pub(super) async fn prepare(
-	deployment_state: &Deployment<'_>,
-	name: &str,
-	apply: bool,
-	changes: &mut Vec<String>,
-) -> Result<bool> {
+pub(super) struct Session {
+	old: Option<(String, PathBuf)>,
+	updates: Vec<(&'static str, Vec<u8>)>,
+	checkout: Option<profile::Checkout>,
+	pub running: Option<String>,
+	pub agent: Option<String>,
+}
+impl Session {
+	pub fn change(&self) -> Option<Change> {
+		(self.old.is_some() || self.checkout.is_some() || !self.updates.is_empty() || self.running.is_none()).then(
+			|| Change::Prepare {
+				previous: self.old.as_ref().map(|(name, _)| name.clone()),
+				files: self.updates.iter().map(|(file, _)| *file).collect(),
+				project: self.checkout.as_ref().map(|c| c.project.clone()),
+				session: self.running.clone(),
+				agent: self.agent.clone(),
+			},
+		)
+	}
+}
+pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Result<Session> {
 	let Deployment {
 		root,
 		source,
@@ -64,7 +79,7 @@ pub(super) async fn prepare(
 			if previous.join("admin-delete").exists() || previous.join("managed-id").exists() {
 				return Err("cannot rename a deletion-authorized member".into());
 			}
-			old = Some((&rename.from, previous));
+			old = Some((rename.from.clone(), previous));
 		}
 	}
 	let current = old.as_ref().map_or(&path, |(_, p)| p);
@@ -87,7 +102,7 @@ pub(super) async fn prepare(
 			updates.push((file, bytes));
 		}
 	}
-	let checkout = spec.workspace(source, current, changes)?;
+	let checkout = spec.workspace(source, current)?;
 	let new_workspace = checkout.is_some();
 	let agent = find(current, "bot").await?;
 	let running = find(current, "member-session").await?;
@@ -96,18 +111,27 @@ pub(super) async fn prepare(
 	{
 		idle(id).await?
 	}
-	if !updates.is_empty() {
-		changes.push(format!(
-			"install {} and restart {name}",
-			updates.iter().map(|(file, _)| *file).collect::<Vec<_>>().join(", ")
-		))
-	}
+	Ok(Session {
+		old,
+		updates,
+		checkout,
+		running,
+		agent,
+	})
+}
+pub(super) async fn prepare(root: &Path, name: &str, observed: Session) -> Result<()> {
+	let Session {
+		old,
+		updates,
+		checkout,
+		running,
+		agent,
+	} = observed;
+	let path = root.join("bots").join(name);
+	let new_workspace = checkout.is_some();
 	let renaming = old.is_some();
 	if let Some((from, prior)) = old {
-		changes.push(format!("rename {from} to {name}"));
-		if !apply {
-			return Ok(false);
-		}
+		let from = &from;
 		if running.is_none() && prior.join("project-origin").exists() {
 			fs::rename(&prior, &path)?;
 		} else {
@@ -158,11 +182,6 @@ pub(super) async fn prepare(
 			host::bots(root, "down", &[from]).await?;
 			fs::rename(&prior, &path)?;
 		}
-	} else if running.is_none() || agent.is_none() {
-		changes.push(format!("start {name}"));
-	}
-	if !apply {
-		return Ok(false);
 	}
 	if agent.is_some() && (!updates.is_empty() || new_workspace) && !renaming {
 		host::bots(root, "down", &[name]).await?;
@@ -173,30 +192,26 @@ pub(super) async fn prepare(
 	if let Some(checkout) = checkout {
 		checkout.install(&path).await?;
 	}
-	let restart = new_workspace || renaming || !updates.is_empty() || agent.is_none() || running.is_none();
+
 	for (file, bytes) in updates {
 		host::write(&path.join(file), &bytes)?
 	}
-	if restart && find(&path, "member-session").await?.is_none() {
+	if find(&path, "member-session").await?.is_none() {
 		host::bots(root, "init", &["--locator", "http://directory:8080/locator", name]).await?;
 	}
-	Ok(restart)
+	Ok(())
 }
 pub(super) async fn start(root: &Path, name: &str) -> Result<()> {
 	host::bots(root, "up", &[name]).await
 }
-pub(super) async fn retire(root: &Path, name: &str, apply: bool, changes: &mut Vec<String>) -> Result<()> {
+pub(super) async fn retirement(root: &Path, name: &str) -> Result<Option<String>> {
 	let path = root.join("bots").join(name);
 	check_directory(&path)?;
 	let agent = find(&path, "bot").await?;
-	if agent.is_some() || find(&path, "member-session").await?.is_some() {
-		changes.push(format!("stop {name} and retain its identity and volumes"));
-		if let Some(id) = agent {
-			idle(&id).await?;
-		}
-		if apply {
-			host::bots(root, "down", &[name]).await?;
-		}
+	let session = find(&path, "member-session").await?;
+	if let Some(id) = &agent {
+		idle(id).await?;
 	}
-	Ok(())
+	Ok((agent.is_some() || session.is_some())
+		.then(|| format!("{}:{}", agent.unwrap_or_default(), session.unwrap_or_default())))
 }

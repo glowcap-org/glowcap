@@ -22,7 +22,7 @@ impl Grant {
 		Ok(format!("grant-{}", rooms_application::fields::lower_hex(&digest[..12])))
 	}
 	fn key(&self, bot: &str) -> String {
-		format!("membership/{bot}/{}", self.room)
+		format!("seat/{bot}/{}", self.room)
 	}
 	pub fn plan(&self, bot: &str) -> Result<Plan> {
 		if !self.allowed.iter().any(|b| b == bot) {
@@ -151,7 +151,7 @@ mod tests {
 			generation: cfg.generation()?,
 		};
 		assert!(grant.plan("another").is_err());
-		assert!(grant.register(&root, &mut cfg, "membership/desk/other").is_err());
+		assert!(grant.register(&root, &mut cfg, "seat/desk/other").is_err());
 		assert!(grant.register(&root, &mut cfg, "bot/desk").is_err());
 		let key = grant.key("desk");
 		grant.register(&root, &mut cfg, &key)?;
@@ -165,7 +165,7 @@ mod tests {
 				.flatten()
 				.map(|e| e.key.as_str())
 				.collect::<Vec<_>>(),
-			["owner", "room/work", "membership/desk/work"]
+			["owner", "room/work", "session/desk", "seat/desk/work"]
 		);
 		cfg.rooms[0].admit.clear();
 		assert!(grant.register(&root, &mut cfg, &key).is_err());

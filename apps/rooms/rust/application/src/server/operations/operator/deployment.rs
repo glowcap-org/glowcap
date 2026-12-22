@@ -7,11 +7,8 @@ pub const MAX_VIEW: usize = 256 * 1024;
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
-	Check,
-	Pause,
-	Resume,
-	Cancel,
-	Repair { node: String },
+	Withdraw,
+	Approve { node: String },
 }
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
@@ -23,12 +20,9 @@ impl Request {
 	/// The directory and the host both check the same published offer.
 	pub fn allowed(&self, view: &serde_json::Value) -> bool {
 		view["revision"] == self.revision
-			&& match self.work {
-				Action::Pause => view["pause"] == true,
-				Action::Cancel => view["cancel"] == true,
-				Action::Resume => view["resume"].is_array(),
-				Action::Repair { .. } => view["repair"] == true,
-				Action::Check => view["accepting"] == true,
+			&& match &self.work {
+				Action::Withdraw => view["withdraw"] == true,
+				Action::Approve { node } => view["accepting"] == true && view["offers"][node] == true,
 			}
 	}
 	pub fn parse(input: &str) -> Option<Self> {
@@ -39,7 +33,7 @@ impl Request {
 		if request.revision.len() != 32 || !request.revision.bytes().all(|b| b.is_ascii_hexdigit()) {
 			return None;
 		}
-		if let Action::Repair { node } = &request.work
+		if let Action::Approve { node } = &request.work
 			&& (node.is_empty() || node.len() > 160 || node.chars().any(char::is_control))
 		{
 			return None;
@@ -57,14 +51,14 @@ mod tests {
 		let revision = "a".repeat(32);
 		for work in [
 			serde_json::json!({"action":"delete"}),
-			serde_json::json!({"action":"repair","node":"owner","profile":"x"}),
-			serde_json::json!({"action":"repair","node":"\n"}),
+			serde_json::json!({"action":"approve","node":"owner","profile":"x"}),
+			serde_json::json!({"action":"approve","node":"\n"}),
 		] {
 			assert!(Request::parse(&serde_json::json!({"revision":revision,"work":work}).to_string()).is_none());
 		}
 		let req = Request {
 			revision,
-			work: Action::Repair { node: "bot/one".into() },
+			work: Action::Approve { node: "bot/one".into() },
 		};
 		assert_eq!(
 			Request::parse(&serde_json::to_string(&req).unwrap()).unwrap().work,

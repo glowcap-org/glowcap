@@ -1,10 +1,11 @@
 //! Reconcile explicitly selected deployment state through the same workspace
 //! capabilities as an attached page. Never edit a session's files.
+mod actions;
 mod admission;
 mod capabilities;
 mod controller;
 mod creation;
-mod execution;
+use actions::{Change, Observation};
 mod host;
 mod inputs;
 mod intent;
@@ -19,7 +20,7 @@ mod transport;
 use glowcap::{CaptpVersion, ConnectOptions, PendingWork, Runtime, RuntimeConfig, iroh};
 use host::{attach, docker, find};
 use intent::{Baseline, Room};
-use report::{Phase, Run};
+use report::Run;
 use rooms_application::{
 	content::session::{
 		custody::{Coordinate, FieldKey, Role},
@@ -73,32 +74,48 @@ struct Deployment<'a> {
 	rt: &'a Runtime,
 }
 impl Deployment<'_> {
-	async fn owner(&self, apply: bool, changes: &mut Vec<String>) -> Result<(Option<Space>, bool)> {
+	async fn owner(&self) -> Result<(Space, Observation)> {
 		let name = &self.cfg.owner;
 		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
 		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
 		let w = attach(self.rt, &session).await?;
 		let snap = w.snapshot().await?;
-		if !snap.intent.directories.is_empty() {
-			let expected = docker(&["exec", &dir, "/runtime/bin/glowcap", "apps", "rooms", "locator"]).await?;
-			let current = rooms_glowcap::routes::Address::directory(&expected)?.ok_or("invalid directory locator")?;
+		let expected = docker(&["exec", &dir, "/runtime/bin/glowcap", "apps", "rooms", "locator"]).await?;
+		let current = rooms_glowcap::routes::Address::directory(&expected)?.ok_or("invalid directory locator")?;
+		let mut changes = vec![];
+		if snap.intent.directories.is_empty() {
+			changes.push(Change::Register(name.clone()));
+		} else {
 			if directory(&w).await? != current.authority {
-				return Err(
-					"shared session belongs to a different directory. Restore its original directory before applying"
-						.into(),
-				);
+				return Err("shared session belongs to a different directory".into());
+			}
+			if home(&snap.intent)?.nick.text().as_str() != Some(name) {
+				changes.push(Change::RenameOwner(name.clone()));
+			} else {
+				registered(&w, name).await?
 			}
 		}
-		let mut trace = false;
-		if snap.intent.directories.is_empty() {
-			changes.push("register shared session with this exact name".into());
-			if !apply {
-				if self.cfg.operations {
-					changes.push("grant directory operations after registration".into());
-				}
-				return Ok((None, false));
-			}
-			let join = [
+		if self.cfg.operations {
+			changes.extend(capabilities::operations(self.rt, &w, &dir, None).await?)
+		}
+		Ok((
+			w,
+			Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), changes),
+		))
+	}
+	async fn update_owner(&self, w: &Space, approved: &Observation) -> Result<()> {
+		let name = &self.cfg.owner;
+		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
+		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
+		if !approved
+			.identity
+			.as_ref()
+			.is_some_and(|id| id.starts_with(&format!("{session}:{dir}:")))
+		{
+			return Err("deployment changed".into());
+		}
+		if approved.changes.contains(&Change::Register(name.clone())) {
+			docker(&[
 				"exec",
 				&session,
 				"/runtime/bin/glowcap",
@@ -110,90 +127,38 @@ impl Deployment<'_> {
 				"--home-locator=http://directory:8080/locator",
 				&format!("--nick={name}"),
 				"--exact-nick",
-			];
-			docker(&join).await.map_err(|_| registration_failure(name))?;
-		} else {
-			let d = home(&snap.intent)?;
-			if d.nick.text().as_str() != Some(name) {
-				changes.push("rename the shared session".into());
-				if apply {
-					rooms::send(
-						&w,
-						snap.revision,
-						"chooseDirectoryNickname",
-						&[d.id.text().as_str().ok_or("home")?.into(), name.clone(), "exact".into()],
-					)
-					.await?
-					.release()
-					.await?;
-				}
-			}
+			])
+			.await
+			.map_err(|_| registration_failure(name))?;
+		} else if approved.changes.contains(&Change::RenameOwner(name.clone())) {
+			let snap = w.snapshot().await?;
+			rooms::send(
+				w,
+				snap.revision,
+				"chooseDirectoryNickname",
+				&[
+					home(&snap.intent)?.id.text().as_str().ok_or("home")?.into(),
+					name.clone(),
+					"exact".into(),
+				],
+			)
+			.await?
+			.release()
+			.await?;
 		}
-		if apply || home(&snap.intent)?.nick.text().as_str() == Some(name) {
-			registered(&w, name).await?;
-		}
+		registered(w, name).await?;
 		if self.cfg.operations {
-			let (missing, local) = capabilities::operations(self.rt, &w, &dir, apply).await?;
-			trace = local;
-			changes.extend(missing.into_iter().map(|id| format!("grant {id}")));
-		}
-		Ok((Some(w), trace))
-	}
-	async fn member_session(&self, name: &str, shared: Option<&Space>, apply: bool) -> Result<Option<Space>> {
-		let path = self.root.join("bots").join(name);
-		let id = find(&path, "member-session").await?;
-		Ok(if let Some(id) = id {
-			let bot = bounded(attach(self.rt, &id)).await?;
-			registered(&bot, name).await?;
-			if let Some(owner) = shared
-				&& directory(&bot).await? != directory(owner).await?
-			{
-				return Err("member belongs to a different home directory".into());
-			}
-			Some(bot)
-		} else if apply {
-			return Err("member session did not start".into());
-		} else {
-			None
-		})
-	}
-	async fn member(
-		&self,
-		bot_spec: &resources::Bot<'_>,
-		shared: Option<&Space>,
-		targets: &std::collections::BTreeMap<String, rooms::Target>,
-		apply: bool,
-		changes: &mut Vec<String>,
-	) -> Result<()> {
-		let name = bot_spec.name;
-		let restart = members::prepare(self, name, apply, changes).await?;
-		let path = self.root.join("bots").join(name);
-		let bot = self.member_session(name, shared, apply).await?;
-		for room in &bot_spec.seats {
-			let target = targets.get(&room.name);
-			if let (Some(bot), Some(target)) = (&bot, target) {
-				if !bounded(rooms::join(self.rt, bot, &room.name, target, apply)).await? {
-					continue;
-				}
-			} else if apply {
-				return Err("room unavailable".into());
-			}
-			changes.push(format!("grant membership in #{}", room.name));
-		}
-		if restart {
-			members::start(self.root, name).await?;
-		}
-		if let Some(operator) = bot_spec.operator {
-			let changed = match (shared, find(&path, "bot").await?) {
-				(Some(w), Some(container)) => bounded(capabilities::bot(self.rt, w, &container, apply)).await?,
-				_ if apply => return Err("bot is unavailable".into()),
-				_ => true,
-			};
-			if changed {
-				changes.push(format!("give {operator} control of every {name} turn"));
-			}
+			capabilities::operations(self.rt, w, &dir, Some(&approved.changes)).await?;
 		}
 		Ok(())
+	}
+	async fn member_session(&self, name: &str, id: &str, owner: &Space) -> Result<Space> {
+		let bot = bounded(attach(self.rt, id)).await?;
+		registered(&bot, name).await?;
+		if directory(&bot).await? != directory(owner).await? {
+			return Err("member belongs to a different home directory".into());
+		}
+		Ok(bot)
 	}
 }
 async fn directory(w: &Space) -> Result<String> {
@@ -275,17 +240,17 @@ async fn once(
 	maintenance: Option<&Path>,
 	root: &Path,
 	plan: &Plan,
-	publish: &mut controller::Controller,
-	grant: Option<&admission::Grant>,
-) -> Result<Value> {
+	controller: &controller::Controller,
+	caller: controller::Caller<'_>,
+) -> Result<(Value, controller::Offer)> {
 	let source = plan.source.as_deref().unwrap_or(root);
 	let node = plan.node.as_deref();
 	let apply = plan.apply;
-	let mut report = Run::new(publish);
+	let mut report = Run::new(controller, caller)?;
 	let result: Result<()> = async {
 		let _locks = lock(root, maintenance, plan.maintenance.as_deref())?;
 		let mut cfg = intent::load(source)?;
-		if let Some(grant) = grant {
+		if let controller::Caller::Admission(grant) = report.caller {
 			grant.register(root, &mut cfg, node.ok_or("missing membership")?)?;
 		}
 
@@ -301,54 +266,20 @@ async fn once(
 			inputs: &inputs,
 			rt: &rt,
 		};
-		deployment.pass(&graph, Phase::Plan, &mut report).await;
-		if let Some(node) = node
-			&& !report.reviewed(node)
-		{
-			report.failed = true;
-			report.event(
-				Phase::Apply,
-				node,
-				"blocked",
-				"Plan changed or prerequisites need repair. Check the shared session and rooms first.",
-			);
-		}
-		if apply
-			&& !report.failed
-			&& let Err(error) = report.controller.begin(plan)
-		{
-			report.fail(
-				Phase::Plan,
-				"deployment",
-				error.as_ref(),
-				"Check the active repair before retrying.",
-			);
-		}
-		if apply && report.failed {
-			report.event(
-				Phase::Apply,
-				"deployment",
-				"skipped",
-				"preflight failed. Nothing changed.",
-			);
-		} else if apply && report.dirty() {
-			deployment.pass(&graph, Phase::Apply, &mut report).await;
-			report.boundary(None);
-			deployment.pass(&graph, Phase::Verify, &mut report).await;
-		}
+		deployment.reconcile(&graph, &mut report, node, apply).await;
 		rt.close(PendingWork::Cancel).await?;
 		Ok(())
 	}
 	.await;
 	if let Err(e) = result {
 		report.fail(
-			Phase::Plan,
+			false,
 			"deployment",
 			e.as_ref(),
 			"Check the configuration and deployment directory.",
 		);
 	}
-	report.finish(apply)
+	report.finish(root)
 }
 
 fn lock(

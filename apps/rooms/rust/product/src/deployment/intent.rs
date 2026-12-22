@@ -106,9 +106,6 @@ pub(super) fn load(source: &Path) -> Result<Baseline> {
 	)?;
 	Ok(cfg)
 }
-pub(super) fn includes(node: &str, step: &Value) -> bool {
-	step["target"].as_str().is_some_and(|key| contains(node, key))
-}
 pub(super) fn contains(node: &str, target: &str) -> bool {
 	match node {
 		"rooms" => target.starts_with("room/"),
@@ -117,34 +114,9 @@ pub(super) fn contains(node: &str, target: &str) -> bool {
 		_ => (node.starts_with("room/") || node.starts_with("bot/")) && target == node,
 	}
 }
-pub(super) fn reviewed(previous: &Value, node: &str, events: &[Value]) -> bool {
-	let Some(before) = previous["steps"].as_array() else {
-		return false;
-	};
-	// Never silently pull a changed prerequisite into a scoped repair.
-	events
-		.iter()
-		.filter(|e| e["status"] == "planned")
-		.all(|e| includes(node, e) && before.contains(e))
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
-	#[test]
-	fn a_repair_cannot_expand_into_new_work_after_review() {
-		let step = json!({"target":"room/desk","status":"planned","message":"restore private policy"});
-		let previous = json!({"steps":[step]});
-		let allows = |node: &str, events: &[Value]| reviewed(&previous, node, events);
-		assert!(allows("room/desk", std::slice::from_ref(&step)));
-		assert!(!allows("bot/desk", std::slice::from_ref(&step)));
-		assert!(allows("rooms", std::slice::from_ref(&step)));
-		assert!(!allows("bots", std::slice::from_ref(&step)));
-		let unseen = json!({"target":"room/office","status":"planned"});
-		assert!(!allows("rooms", &[unseen]));
-		let extra = json!({"target":"owner","status":"planned","message":"grant operator"});
-		assert!(!allows("room/desk", &[step, extra]));
-	}
 	fn baseline() -> Baseline {
 		serde_json::from_value(json!({"owner":"pat","bots":{"one":{"harness":"claude","permission":"safe"},"two":{"harness":"pi","permission":"full"}},"rooms":[
  {"name":"a","policy":"private","members":"all"},{"name":"b","policy":"open","members":["two"]}],
@@ -160,8 +132,25 @@ mod tests {
 			graph.layers.into_iter().flatten().map(|r| r.key).collect::<Vec<_>>()
 		};
 		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);
-		assert_eq!(keys("bot/one"), ["owner", "room/a", "bot/one"]);
-		assert_eq!(keys("bots"), ["owner", "room/a", "room/b", "bot/one", "bot/two"]);
+		assert_eq!(
+			keys("bot/one"),
+			["owner", "room/a", "session/one", "seat/one/a", "bot/one"]
+		);
+		assert_eq!(
+			keys("bots"),
+			[
+				"owner",
+				"room/a",
+				"room/b",
+				"session/one",
+				"session/two",
+				"seat/one/a",
+				"seat/two/a",
+				"seat/two/b",
+				"bot/one",
+				"bot/two"
+			]
+		);
 		for bad in ["bot/../one", "bot/other", "room/missing", "retire/other", ""] {
 			assert!(cfg.register(Some(bad)).is_err());
 		}

@@ -1,108 +1,40 @@
-//! A plan revision is a short-lived, single-use offer. After interruption
-//! always observe again. A queued repair never survives its controller.
+//! One writer. Each call borrows authority for that observation only.
 use super::*;
-use crate::reconcile::State;
-use execution::{Execution, Scope};
 use rooms_application::server::operations::operator::deployment::{Action, MAX_VIEW, Request};
 use rooms_platform::storage;
-use std::{fs, path::PathBuf};
-enum Caller<'a> {
+use std::{
+	fs,
+	os::unix::net::{UnixDatagram, UnixListener},
+	time::SystemTime,
+};
+
+pub(super) enum Caller<'a> {
 	Host,
-	Operator,
+	Observe,
+	Operator(&'a Offer),
 	Admission(&'a admission::Grant),
+}
+#[derive(Default)]
+pub(super) struct Offer {
+	pub revision: String,
+	pub version: String,
+	pub actions: actions::Plan,
+	pub grants: Vec<admission::Grant>,
 }
 pub(super) struct Controller {
 	path: PathBuf,
-	pub revision: String,
-	reviewed: Option<Value>,
-	failure: Option<String>,
-	pub execution: Execution,
-	binary: [u8; 32],
-	version: String,
-	private: bool,
-	pub(super) grants: Vec<admission::Grant>,
+	socket: UnixDatagram,
+	pub binary: [u8; 32],
 }
 impl Controller {
-	pub(super) fn inputs(&mut self, root: &Path, cfg: &Baseline) -> Result<inputs::Inputs> {
-		let inputs = inputs::Inputs::capture(root, cfg, &self.binary)?;
-		if self.reviewed.is_some() && self.version != inputs.version {
-			return Err("deployment inputs changed since review".into());
-		}
-		self.version = inputs.version.clone();
-		Ok(inputs)
-	}
-	pub(super) fn reviewed(&self, node: &str, events: &[Value]) -> bool {
-		let Some(previous) = self.reviewed.as_ref() else {
-			return true;
-		};
-		intent::reviewed(previous, node, events)
-	}
-	pub(super) fn tracks_progress(&self, phase: Phase, status: &str) -> bool {
-		// The UI needs a fresh boundary before an effect and a final snapshot.
-		// Avoid serializing the growing plan once per proposed change.
-		!self.private
-			&& (matches!(status, "checking" | "reconciling" | "blocked" | "unconfirmed")
-				|| phase == Phase::Verify && status == "current")
-	}
-	pub(super) fn publish(&self, report: &mut Value, accepting: bool) -> Result<()> {
-		if self.private {
-			return Ok(());
-		}
-		self.publish_view(report, accepting)
-	}
-	fn publish_view(&self, report: &mut Value, accepting: bool) -> Result<()> {
-		if !self.private
-			&& let Some(reason) = &self.failure
-			&& !self.execution.host_owned()
-		{
-			report["failure"] = json!(reason);
-		}
-		let journal = &self.execution.journal;
-		report["execution"] = json!(journal.current);
-		report["history"] = json!(journal.history);
-		let running = self.execution.running();
-		let waiting = journal.current.as_ref().is_some_and(|r| r.state.waiting());
-		report["pause"] = json!(!self.private && running && !self.execution.host_owned());
-		report["cancel"] = json!(!self.private && (running || waiting) && !self.execution.host_owned());
-		report["repair"] = json!(accepting && !waiting && !running);
-		if accepting
-			&& !self.execution.host_owned()
-			&& journal.resumable(&self.version)
-			&& let Some(run) = &journal.current
-			&& let Scope::Operator(node) = &run.node
-		{
-			let steps = report["steps"].as_array().ok_or("missing plan")?;
-			let selected: Vec<_> = steps
-				.iter()
-				.enumerate()
-				.filter_map(|(i, step)| (step["status"] == "planned" && intent::includes(node, step)).then_some(i))
-				.collect();
-			report["resume"] = json!(selected);
-		}
-		for item in report["history"].as_array_mut().into_iter().flatten() {
-			redact(item);
-		}
-		redact(&mut report["execution"]);
-		report["revision"] = json!(self.revision);
-		report["accepting"] = json!(accepting);
-		report["updated"] = json!(execution::now()?);
+	pub fn publish(&self, report: &mut Value) -> Result<()> {
+		report["updated"] = json!(u64::try_from(
+			SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_millis()
+		)?);
 		let mut bytes = serde_json::to_vec(report)?;
 		if bytes.len() > MAX_VIEW {
-			// A large plan must not take down the host controller. Never offer
-			// approval of work that the operator cannot see in full.
-			report["target"] = Value::Null;
-			report["dependencies"] = Value::Null;
-			report["steps"] = json!([]);
-			report["history"] = json!([]);
-			if let Some(view) = report.as_object_mut() {
-				view.remove("resume");
-			}
-			report["repair"] = json!(false);
-			report["summary"] = json!("This plan is too large for the operator page. Review and apply it on the host.");
+			*report = json!({"revision":report["revision"],"updated":report["updated"],"target":null,"conditions":{},"offers":{},"accepting":false,"withdraw":report["withdraw"],"summary":"This plan is too large for the operator page. Review and apply it on the host."});
 			bytes = serde_json::to_vec(report)?;
-			if bytes.len() > MAX_VIEW {
-				return Err("deployment status exceeds limit".into());
-			}
 		}
 		// The view is a disposable projection. Publish an entire snapshot
 		// under the private console parent before a reader can open it.
@@ -125,49 +57,27 @@ impl Controller {
 		}
 		Ok(())
 	}
-}
-fn redact(run: &mut Value) {
-	if run["node"].is_object() {
-		run["node"] = json!("deployment");
-		run["pending"] = Value::Null;
-		run["completed"] = json!([]);
+	fn receive(&self) -> std::io::Result<Option<Request>> {
+		let mut buffer = [0; 1025];
+		let n = self.socket.recv(&mut buffer)?;
+		Ok(std::str::from_utf8(&buffer[..n]).ok().and_then(Request::parse))
 	}
-}
-impl Controller {
-	// A privileged host apply can include prerequisites and retirements.
-	// Its scope is never selectable through the operator socket.
-	pub(super) fn begin(&mut self, plan: &Plan) -> Result<()> {
-		if !self.private {
-			if !self.execution.running() || self.execution.host_owned() {
-				return Err("no approved repair".into());
+	pub fn boundary(&self, revision: &str) -> Result<()> {
+		for _ in 0..32 {
+			match self.receive() {
+				Ok(Some(req)) if req.revision == revision && req.work == Action::Withdraw => {
+					return Err("approval withdrawn".into());
+				}
+				Ok(_) => {}
+				Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+				Err(e) => return Err(e.into()),
 			}
-			return Ok(());
 		}
-		let scope = Scope::Host {
-			node: plan.node.clone(),
-			source: plan.source.clone(),
-		};
-		let version = self.version.clone();
-		let request = self.revision.clone();
-		self.execution.update(|j, t| {
-			if let Some(run) = &j.current
-				&& run.state.waiting()
-			{
-				if !matches!(run.node, Scope::Host { .. }) {
-					return Err("resume or cancel the pending operator repair first");
-				}
-				if run.node == scope && j.resumable(&version) {
-					return j.resume(request, &version, t);
-				}
-				j.stop(State::Cancelled, t)?;
-			}
-			j.start(request, scope, version, t)
-		})?;
-		self.host_status("The host is applying a repair.", false)
+		Err("operator queue is busy. Review the latest plan".into())
 	}
-	async fn host(&mut self, root: &Path, maintenance: Option<&Path>, request: HostRequest) -> Result<Value> {
+	async fn host(&self, root: &Path, maintenance: Option<&Path>, request: HostRequest) -> Result<Value> {
 		match request {
-			HostRequest::Plan(plan) => self.execute(root, maintenance, plan, Caller::Host).await,
+			HostRequest::Plan(plan) => Ok(once(maintenance, root, &plan, self, Caller::Host).await?.0),
 			HostRequest::Register {
 				registration,
 				maintenance: requested,
@@ -177,105 +87,67 @@ impl Controller {
 			}
 		}
 	}
-	async fn execute(
-		&mut self,
+	async fn cycle(
+		&self,
 		root: &Path,
 		maintenance: Option<&Path>,
-		plan: Plan,
-		caller: Caller<'_>,
-	) -> Result<Value> {
-		let private = !matches!(caller, Caller::Operator);
-		let grant = if let Caller::Admission(grant) = caller {
-			Some(grant)
-		} else {
-			None
+		listener: &UnixListener,
+		grants: &mut Vec<admission::Listener>,
+		last: &mut Option<Value>,
+	) -> Result<()> {
+		let plan = Plan {
+			source: None,
+			maintenance: None,
+			apply: false,
+			node: None,
 		};
-		self.grants.clear();
-		self.private = private;
-		self.revision = operation()?;
-		if private && plan.apply {
-			self.host_status("The host is checking the deployment.", false)?;
+		let (mut report, mut offer) = once(maintenance, root, &plan, self, Caller::Observe).await?;
+		report["receipt"] = json!(last);
+		self.publish(&mut report)?;
+		admission::refresh(&root.join("console"), grants, std::mem::take(&mut offer.grants));
+		let deadline = std::time::Instant::now() + Duration::from_secs(60);
+		loop {
+			match transport::wait(root, &self.socket, listener, grants, deadline)? {
+				transport::Wake::Refresh => return Ok(()),
+				transport::Wake::Host => {
+					let Ok((stream, request)) = transport::accept(listener) else {
+						continue;
+					};
+					let response = self.host(root, maintenance, request).await?;
+					transport::reply(stream, &response);
+				}
+				transport::Wake::Admission(index) => {
+					let listener = &grants[index];
+					let Ok((stream, bot)) = listener.accept() else { continue };
+					let Ok(plan) = listener.grant.plan(&bot) else {
+						transport::reply(
+							stream,
+							&json!({"ok":false,"summary":"Admission unavailable. Check the grant."}),
+						);
+						continue;
+					};
+					let (result, _) = once(maintenance, root, &plan, self, Caller::Admission(&listener.grant)).await?;
+					transport::reply(stream, &admission::receipt(&result));
+				}
+				transport::Wake::Operator => {
+					let Some(req) = self.receive()? else { continue };
+					if !req.allowed(&report) {
+						continue;
+					}
+					let Action::Approve { node } = req.work else { continue };
+					let plan = Plan {
+						apply: true,
+						node: Some(node.clone()),
+						..plan
+					};
+					let (result, _) = once(maintenance, root, &plan, self, Caller::Operator(&offer)).await?;
+					*last = Some(
+						json!({"request":req.revision,"node":node,"verified":result["converged"]==true,"reason":result["failure"]}),
+					);
+				}
+			}
+			return Ok(());
 		}
-		let mut result = once(maintenance, root, &plan, self, grant).await?;
-		self.reviewed = None;
-		if plan.apply {
-			if self.execution.running() {
-				let state = if result["converged"] == true {
-					State::Verified
-				} else {
-					State::Blocked
-				};
-				self.execution.update(|j, t| j.stop(state, t))?;
-			}
-			if !private {
-				self.failure = result["steps"]
-					.as_array()
-					.and_then(|steps| {
-						steps
-							.iter()
-							.find(|s| matches!(s["status"].as_str(), Some("unconfirmed" | "blocked" | "drift")))
-					})
-					.and_then(|step| step["message"].as_str())
-					.map(str::to_owned);
-			}
-		}
-		if private {
-			if plan.apply {
-				let ok = result["converged"] == true;
-				self.host_status(
-					if ok {
-						"Host repair verified."
-					} else {
-						"Host repair incomplete. Check the result on the host."
-					},
-					ok,
-				)?;
-			}
-			result["execution"] = json!(self.execution.journal.current);
-			result["history"] = json!(self.execution.journal.history);
-			if plan.source.is_none() {
-				result["admissionDirectories"] = admission::paths(root, &self.grants)?;
-			}
-		}
-		Ok(result)
-	}
-	// Never publish a host command's paths, alternate baseline or diagnostics.
-	fn host_status(&self, summary: &str, ok: bool) -> Result<()> {
-		self.publish_view(
-			&mut json!({"target":null,"summary":summary,"steps":[],"ok":ok,"converged":ok}),
-			false,
-		)
-	}
-	fn accept(&mut self, req: Request, result: &Value) -> Result<bool> {
-		if !req.allowed(result) {
-			return Ok(false);
-		}
-		let exec = &mut self.execution;
-
-		match req.work {
-			Action::Check => return Ok(true),
-			Action::Cancel => {
-				exec.update(|j, t| j.stop(State::Cancelled, t))?;
-				self.failure = None;
-				return Ok(true);
-			}
-			Action::Resume => {
-				exec.update(|j, t| j.resume(req.revision, &self.version, t))?;
-			}
-			Action::Repair { node }
-				if result["steps"].as_array().is_some_and(|steps| {
-					steps
-						.iter()
-						.any(|s| s["status"] == "planned" && intent::includes(&node, s))
-				}) =>
-			{
-				exec.update(|j, t| j.start(req.revision, Scope::Operator(node), self.version.clone(), t))?;
-			}
-			_ => return Ok(false),
-		}
-		self.failure = None;
-		self.reviewed = Some(result.clone());
-		Ok(true)
 	}
 }
 pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<HostRequest>) -> Result<Value> {
@@ -299,103 +171,30 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<H
 	fs::set_permissions(&console, fs::Permissions::from_mode(0o700))?;
 	fs::set_permissions(&view, fs::Permissions::from_mode(0o711))?;
 	let (listener, socket) = transport::bind(&console)?;
-	let mut controller = Controller {
+
+	let controller = Controller {
 		path: view.join("status.json"),
-		revision: String::new(),
-		reviewed: None,
-		failure: None,
-		execution: Execution::open(console.join("repairs.json"), socket)?,
+		socket,
 		binary: inputs::implementation()?,
-		version: String::new(),
-		private: false,
-		grants: vec![],
 	};
 	if let Some(request) = local {
 		return controller.host(root, maintenance, request).await;
 	}
-	let mut grants = Vec::new();
-	eprintln!("Watching baseline.json. Operators may request checks and repairs of saved targets.");
+	let mut grants = vec![];
+	let mut last = None;
+	eprintln!("Watching baseline.json. Operators may approve changes to saved targets.");
+	let mut delay = 1;
 	loop {
-		let node = controller
-			.execution
-			.journal
-			.current
-			.as_ref()
-			.filter(|r| r.state == State::Running)
-			.and_then(|r| match &r.node {
-				Scope::Operator(node) => Some(node.clone()),
-				Scope::Host { .. } => None,
-			});
-		let applying = node.is_some();
-		let result = controller
-			.execute(
-				root,
-				maintenance,
-				Plan {
-					source: None,
-					maintenance: None,
-					apply: applying,
-					node,
-				},
-				Caller::Operator,
-			)
-			.await?;
-		if applying {
-			continue;
-		}
-		let declared = if result["accepting"] == true {
-			std::mem::take(&mut controller.grants)
-		} else {
-			vec![]
-		};
-		admission::refresh(&console, &mut grants, declared);
-		let deadline = std::time::Instant::now() + Duration::from_secs(60);
-		loop {
-			match transport::wait(root, &controller.execution.socket, &listener, &grants, deadline)? {
-				transport::Wake::Refresh => break,
-				transport::Wake::Admission(index) => {
-					let listener = &grants[index];
-					let Ok((stream, bot)) = listener.accept() else { continue };
-					let plan = listener.grant.plan(&bot);
-					if let Ok(plan) = plan
-						&& !controller
-							.execution
-							.journal
-							.current
-							.as_ref()
-							.is_some_and(|run| run.state.waiting())
-					{
-						let response = controller
-							.execute(root, maintenance, plan, Caller::Admission(&listener.grant))
-							.await?;
-						transport::reply(stream, &admission::receipt(&response));
-					} else {
-						transport::reply(
-							stream,
-							&json!({"ok":false,"summary":"Admission unavailable. Check the grant and active repair."}),
-						);
-						continue;
-					}
-					break;
-				}
-				transport::Wake::Host => {
-					let Ok((stream, request)) = transport::accept(&listener) else {
-						continue;
-					};
-					let response = controller.host(root, maintenance, request).await?;
-					transport::reply(stream, &response);
-					break;
-				}
-				transport::Wake::Operator => {
-					let mut buffer = [0; 1025];
-					let size = controller.execution.socket.recv(&mut buffer)?;
-					let Some(req) = std::str::from_utf8(&buffer[..size]).ok().and_then(Request::parse) else {
-						continue;
-					};
-					if controller.accept(req, &result)? {
-						break;
-					}
-				}
+		match controller
+			.cycle(root, maintenance, &listener, &mut grants, &mut last)
+			.await
+		{
+			Ok(()) => delay = 1,
+			Err(error) => {
+				grants.clear();
+				eprintln!("Controller unavailable. Retrying in {delay}s. {error}");
+				tokio::time::sleep(Duration::from_secs(delay)).await;
+				delay = (delay * 2).min(30);
 			}
 		}
 	}
@@ -404,114 +203,78 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<H
 #[cfg(test)]
 mod tests {
 	use super::*;
-	fn fixture(root: &Path) -> Controller {
-		let socket = std::os::unix::net::UnixDatagram::unbound().unwrap();
-		socket.set_nonblocking(true).unwrap();
-		Controller {
-			path: root.join("status.json"),
-			revision: "a".repeat(32),
-			reviewed: None,
-			failure: None,
-			execution: Execution::open(root.join("repairs.json"), socket).unwrap(),
-			binary: [0; 32],
-			version: "test".into(),
-			private: true,
-			grants: vec![],
-		}
-	}
+
 	#[test]
-	fn oversized_plan_is_never_offered_for_approval() -> Result<()> {
-		let root = std::env::temp_dir().join(operation()?);
-		fs::create_dir(&root)?;
-		let mut controller = fixture(&root);
-		controller.private = false;
-		let mut view = json!({"steps":[{"message":"a".repeat(MAX_VIEW)}],"resume":[0]});
-		controller.publish(&mut view, true)?;
-		assert!(view.get("resume").is_none());
-		assert_eq!(view["repair"], false);
-		assert!(view["target"].is_null());
-		assert_eq!(view["accepting"], true);
-		assert!(fs::metadata(&controller.path)?.len() < MAX_VIEW as u64);
-		fs::remove_dir_all(root)?;
+	fn withdrawal_is_scoped_to_the_current_approval() -> Result<()> {
+		let (socket, sender) = UnixDatagram::pair()?;
+		socket.set_nonblocking(true)?;
+		let controller = Controller {
+			path: PathBuf::new(),
+			socket,
+			binary: [0; 32],
+		};
+		let revision = operation()?;
+		let withdraw = |id: &str| {
+			sender.send(
+				json!({"revision":id,"work":{"action":"withdraw"}})
+					.to_string()
+					.as_bytes(),
+			)
+		};
+		withdraw(&operation()?)?;
+		controller.boundary(&revision)?;
+		withdraw(&revision)?;
+		assert!(controller.boundary(&revision).is_err());
+		controller.boundary(&operation()?)?;
 		Ok(())
 	}
 	#[test]
-	fn uncertainty_survives_a_later_success_and_never_prints_a_link() {
-		let mut controller = fixture(&std::env::temp_dir().join(operation().unwrap()));
-		let mut report = Run::new(&mut controller);
-		let cause = std::io::Error::other("bad ocapn://secret");
-		report.fail(Phase::Apply, "room/a", &cause, "Check the session.");
-		report.record(Phase::Verify, "room/a", vec![]);
-		let value = report.finish(true).unwrap();
-		assert_eq!(value["steps"][0]["status"], "unconfirmed");
-		assert_eq!(value["converged"], false);
-		assert!(!value.to_string().contains("secret"));
-	}
-
-	#[test]
-	fn host_and_operator_share_one_history_but_cannot_resume_each_others_work() -> Result<()> {
+	fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);
 		fs::create_dir(&root)?;
-		let mut controller = fixture(&root);
-		let plan = Plan {
-			source: Some(root.join("private-profile")),
-			node: None,
-			maintenance: None,
-			apply: true,
+		let controller = Controller {
+			path: root.join("status.json"),
+			socket: UnixDatagram::unbound()?,
+			binary: [0; 32],
 		};
-		controller.begin(&plan)?;
-		controller
-			.execution
-			.boundary(&controller.revision, Some("retire/private-bot"))?;
-		drop(controller);
-		let mut controller = fixture(&root);
-		controller.private = false;
-		let mut view = json!({"steps":[]});
-		controller.publish(&mut view, true)?;
-		assert_eq!(view["execution"]["state"], "interrupted");
-		assert_eq!(view["execution"]["node"], "deployment");
-		assert!(!view.to_string().contains("private"));
-		for work in [
-			Action::Resume,
-			Action::Cancel,
-			Action::Pause,
-			Action::Repair { node: "rooms".into() },
-		] {
-			assert!(!controller.accept(
-				Request {
-					revision: controller.revision.clone(),
-					work
-				},
-				&view
-			)?);
-		}
-		controller.private = true;
-		controller.revision = operation()?;
-		controller.begin(&plan)?;
-		assert_eq!(
-			controller.execution.journal.current.as_ref().unwrap().id,
-			"a".repeat(32)
+		let cfg: Baseline = serde_json::from_value(
+			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"harness":"claude","permission":"safe"}}}),
+		)?;
+		let grant = admission::declarations(&cfg, &cfg.generation()?).pop().unwrap();
+		let mut admission = Run::new(&controller, Caller::Admission(&grant))?;
+		admission.fail(
+			true,
+			"seat/desk/work",
+			&std::io::Error::other("ocapn://secret"),
+			"Check the seat.",
 		);
-		controller.execution.update(|j, t| j.stop(State::Verified, t))?;
-		controller.private = false;
-		let mut view =
-			json!({"steps":[{"target":"bot/desk","status":"planned"},{"target":"room/desk","status":"planned"}]});
-		controller.publish(&mut view, true)?;
-		assert!(controller.accept(
-			Request {
-				revision: controller.revision.clone(),
-				work: Action::Repair { node: "rooms".into() }
+		let (failed, _) = admission.finish(&root)?;
+		assert_eq!(failed["conditions"]["seat/desk/work"]["status"], "unknown");
+		assert!(!failed.to_string().contains("secret"));
+		let mut next = Run::new(&controller, Caller::Observe)?;
+		next.target(&root, &cfg, &cfg.register(None)?)?;
+		next.observe(
+			"room/work",
+			Observation::new(
+				Some("room".into()),
+				vec![Change::Policy {
+					from: "open".into(),
+					to: "private".into(),
+				}],
+			),
+		);
+		let (mut report, _) = next.finish(&root)?;
+		let req = Request {
+			revision: report["revision"].as_str().unwrap().into(),
+			work: Action::Approve {
+				node: "room/work".into(),
 			},
-			&view
-		)?);
-		controller.execution.update(|j, t| j.stop(State::Paused, t))?;
-		controller.private = true;
-		assert!(controller.begin(&plan).is_err());
-		controller.private = false;
-		let mut next = json!({"steps":view["steps"]});
-		controller.publish(&mut next, true)?;
-		assert_eq!(next["resume"], json!([1]));
-		assert!(!next.to_string().contains("private"));
+		};
+		assert!(req.allowed(&report));
+		report["summary"] = json!("x".repeat(MAX_VIEW));
+		controller.publish(&mut report)?;
+		assert!(!req.allowed(&report));
+		assert!(fs::metadata(&controller.path)?.len() < MAX_VIEW as u64);
 		fs::remove_dir_all(root)?;
 		Ok(())
 	}

@@ -1,14 +1,5 @@
 // Operator reports keep names scoped and incomplete work visible.
-import {
-	branches,
-	describe,
-	groups,
-	parseReport,
-	receipt,
-	remaining,
-	resource,
-	type Step,
-} from "../../web/ui/ops/deployment.ts";
+import { branches, type Condition, describe, groups, parseReport, receipt } from "../../web/ui/ops/deployment.ts";
 import { assertEquals } from "../assert.ts";
 Deno.test("a room and a member with the same name stay distinct", () => {
 	const target = {
@@ -27,7 +18,9 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		revision: "a".repeat(32),
 		updated: 1,
 		summary: "",
-		steps: [],
+		conditions: {},
+		offers: {},
+		withdraw: false,
 		accepting: true,
 		target,
 	});
@@ -42,73 +35,37 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		"bot/desk",
 	]);
 });
-Deno.test("an unchecked dependency is never shown as reconciled", () => {
-	const steps: Step[] = [];
-	assertEquals(describe(steps).state, "Unchecked");
-	for (
-		const [phase, status, state] of [["plan", "planned", "Modified"], ["apply", "reconciling", "Reconciling"], [
-			"apply",
-			"unconfirmed",
-			"Blocked",
-		], ["verify", "skipped", "Blocked"]] as const
-	) {
-		steps.push({ target: "owner", phase, status, message: "" });
-		assertEquals(describe(steps).state, state);
-	}
+Deno.test("an unchecked or uncertain resource cannot appear current", () => {
+	assertEquals(describe([]).state, "Unchecked");
+	assertEquals(
+		describe([{ status: "current", messages: [] }, { status: "unknown", messages: ["No reply"] }]).state,
+		"Blocked",
+	);
 });
-Deno.test("only a completed report with a matching receipt confirms a repair", () => {
-	const pending = { revision: "a".repeat(32), node: "rooms" };
-	const execution = {
-		id: pending.revision,
-		request: pending.revision,
-		node: "rooms",
-		state: "verified" as const,
-		updated: 1,
-		pending: null,
-		completed: ["room/one"],
-	};
+Deno.test("only an exact verified receipt confirms a request", () => {
+	const pending = { revision: "a".repeat(32), node: "room/desk" };
 	const report = {
-		execution,
 		revision: "b".repeat(32),
-		target: null,
-		updated: 2,
 		summary: "",
-		steps: [],
+		updated: 1,
 		accepting: true,
+		target: null,
+		withdraw: false,
+		conditions: {},
+		offers: {},
 	};
+	const ack = { request: pending.revision, node: pending.node, verified: true };
+	assertEquals(receipt(pending, { ...report, withdraw: true }), undefined);
+	assertEquals(receipt(pending, { ...report, receipt: ack }), "The host verified the requested changes.");
 	assertEquals(
-		receipt(pending, { ...report, accepting: false, execution: { ...execution, state: "running" } }),
-		undefined,
+		receipt(pending, { ...report, receipt: { ...ack, verified: false, reason: "Room changed" } }),
+		"Room changed",
 	);
-	assertEquals(receipt(pending, report), "");
-	assertEquals(parseReport({ ...report, resume: [5] }), undefined);
-	const steps = ["room/desk", "bot/desk", "room/other", "owner"].map((target) => ({
-		target,
-		status: "planned",
-		phase: "plan",
-		message: "restore",
-	}));
-	assertEquals(remaining({ ...report, steps, resume: [0, 2] }).map((s) => resource(s.target)), ["#desk", "#other"]);
 	assertEquals(
-		remaining({ ...report, steps, resume: [1], execution: { ...execution, node: "bot/desk" } }).map((s) =>
-			s.target
-		),
-		[
-			"bot/desk",
-		],
-	);
-	assertEquals(parseReport({ ...report, execution: { ...execution, state: "bad" } }), undefined);
-	assertEquals(
-		receipt({ ...pending, action: "pause" }, { ...report, execution: { ...execution, state: "paused" } }),
-		"",
-	);
-	assertEquals(receipt({ ...pending, action: "cancel" }, report)?.includes("did not confirm"), true);
-	assertEquals(
-		receipt(pending, { ...report, execution: { ...execution, request: "c".repeat(32) } })?.includes(
-			"did not confirm",
-		),
+		receipt(pending, { ...report, receipt: { ...ack, node: "bot/desk" } })?.includes("did not confirm"),
 		true,
 	);
+	assertEquals(parseReport({ ...report, conditions: { owner: { status: "invalid", messages: [] } } }), undefined);
 });
 Deno.test("branch review lists only its own changes and requires complete checks", () => {
 	const cfg = {
@@ -120,24 +77,29 @@ Deno.test("branch review lists only its own changes and requires complete checks
 		rename: [],
 		retire: [],
 	};
-	const steps = ["bot/one", "room/one", "room/two"].map((target) => ({
-		target,
-		phase: "plan",
-		status: "planned",
-		message: "change",
-	}));
-	steps.push({ target: "owner", phase: "plan", status: "current", message: "" });
-	const rooms = () =>
-		branches(cfg, steps, { owner: [], "room/one": ["owner"], "room/two": ["owner"], "bot/one": ["owner"] })[1];
+	const conditions: Record<string, Condition> = {
+		owner: { status: "current", messages: [] },
+		"room/one": { status: "pending", messages: ["one"] },
+		"room/two": { status: "pending", messages: ["two"] },
+		"bot/one": { status: "current", messages: [] },
+		"seat/one/one": { status: "pending", messages: ["Grant membership"] },
+	};
+	const tree = () =>
+		branches(cfg, conditions, {
+			owner: [],
+			"room/one": ["owner"],
+			"room/two": ["owner"],
+			"bot/one": ["owner", "room/one"],
+		});
+	const rooms = () => tree()[1];
 	assertEquals(rooms().repair, true);
-	assertEquals(rooms().changes.flatMap((r) => r.messages), steps.slice(1, 3));
-	steps[3].status = "planned";
+	assertEquals(rooms().changes.flatMap((r) => r.messages), ["one", "two"]);
+	assertEquals(tree()[2].rows[0].messages, ["#one: Grant membership"]);
+	conditions.owner.status = "pending";
 	assertEquals(rooms().repair, false);
 	assertEquals(rooms().rows[0].needs, ["pat"]);
-	steps[2].status = "blocked";
+	conditions["room/two"].status = "failed";
 	assertEquals(rooms().state, "Blocked");
-	steps[1].status = "current";
-	steps.splice(2, 1);
+	delete conditions["room/two"];
 	assertEquals(rooms().state, "Unchecked");
-	assertEquals(rooms().repair, false);
 });
