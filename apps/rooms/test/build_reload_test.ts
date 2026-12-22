@@ -383,9 +383,12 @@ Deno.test("a page's reload loss hears the session it shows now, including one op
 	assertEquals([loss.loses(), heard], [false, 2], "the last one saved lets the wait go");
 	toast(projection, "failure", "the room refused it");
 	assertEquals([loss.loses(), heard], [true, 3], "a failure only a notice says holds it");
+	projection.set({ errorDetail: { title: "Failed", text: "the room refused it" } });
 	projection.set({ toasts: [] });
+	assertEquals(loss.loses(), true, "and so does the card that shows the rest of it");
+	projection.set({ errorDetail: null });
 	toast(projection, "success", "saved");
-	assertEquals([loss.loses(), heard], [false, 5], "and lets go with the notice");
+	assertEquals([loss.loses(), heard], [false, 7], "and lets go with both");
 	const listeners = new Set<() => void>();
 	page.managedSession = {
 		reloadLoses: true,

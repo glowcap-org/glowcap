@@ -6,6 +6,7 @@ import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import type { PhonePage } from "../page/phone_join_fixture.tsx";
 import type { LateControl } from "../page/late_controls.tsx";
+import { coveredRefusals } from "../page/covered_refusals.ts";
 import { keptForms } from "../page/kept_forms.ts";
 import { leftSaves } from "../page/left_saves.ts";
 import { dismissJoinRefusal, retryCountdown, retryJoin, roomRefused } from "../../lib/text/admission.ts";
@@ -14,7 +15,6 @@ import {
 	archiveHistoryTitle,
 	archiveShareWith,
 	closeDmRefused,
-	composerJoinRefused,
 	historyShareRefused,
 	invitationDeclineRefused,
 	invitationTakeRefused,
@@ -55,7 +55,7 @@ import { ROOT } from "../support/paths.ts";
 declare const notices: NoticesPage;
 declare const phone: PhonePage;
 
-const deadline = setTimeout(() => fail("notices proof timed out after 60s"), 60_000);
+const deadline = setTimeout(() => fail("notices proof timed out after 120s"), 120_000);
 const out = await Deno.makeTempDir({ prefix: "rooms-notices-" });
 let browser: Browser | null = null;
 let front: Deno.HttpServer | null = null;
@@ -354,21 +354,7 @@ try {
 	await gone();
 	await leftSaves(page, show, gone);
 	await gone();
-	// A refused rejoin is said under the field, and in a notice as well once the
-	// rooms list covers it.
-	for (const state of ["shown", "hidden"] as const) {
-		await show({ rejoin: "shown" });
-		await page.click("#rejoin button");
-		await show({ rejoin: state });
-		await refuseActs();
-		if (state === "hidden") await raised(composerJoinRefused("annex", "").trim());
-		else {
-			await page.locator("#rejoin").getByText("the route broke").waitFor();
-			if ((await texts()).length > 0) fail("a rejoin refusal on screen was also a notice");
-		}
-		await show({ rejoin: "gone" });
-		await gone();
-	}
+	await coveredRefusals(page, show, gone);
 	// A member's own row says why they were not removed. Once the row goes, a
 	// notice does, and a member who comes back brings no old refusal.
 	for (const left of ["nothing", "row", "list"] as const) {

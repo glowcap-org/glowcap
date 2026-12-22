@@ -134,16 +134,38 @@ export async function leftSaves(
 		await page.mouse.move(1200, 700);
 		await gone();
 	}
-	// A press with nothing typed holds no card, and its refusal is said as well.
-	await show({ card: true });
-	await page.click("#convcardRoomPolicy");
-	await page.click("#cardClose");
-	await page.locator("#cardClosed").waitFor().catch((error) =>
-		fail(`changing a room's access held its card: ${error}`)
-	);
-	await page.evaluate((why) => notices.refuseActs(why), WHY);
-	await page.locator(".toast-text", { hasText: roomAccessRefused("atrium", WHY) }).waitFor()
-		.catch((error) => fail(`a refused change of access was not said: ${error}`));
-	await show({ card: false });
-	await gone();
+	// A save that lands closes the card it came from and not one opened since.
+	const { open, field, close } = LEFT.hold;
+	await show({ left: "hold" });
+	await page.click(open);
+	await page.fill(field, LEFT_LINK);
+	await page.press(field, "Enter");
+	await page.click(close);
+	await page.waitForTimeout(1100);
+	await page.click(close);
+	await question.click();
+	await question.waitFor({ state: "detached" });
+	await page.locator(field).waitFor({ state: "detached" });
+	await page.click(open);
+	await page.fill(field, "typed since");
+	await page.evaluate(() => notices.landActs());
+	await page.waitForTimeout(500);
+	const since = await page.locator(field).inputValue({ timeout: 1000 })
+		.catch(() => fail("a save left behind closed the next card when it landed"));
+	if (since !== "typed since") fail(`a save left behind changed the next card to ${JSON.stringify(since)}`);
+	await show({ left: null });
+	// A press with nothing typed lets its card go, and its refusal is said as
+	// well. One that holds the card does so for a second at most.
+	for (const press of ["#convcardRoomPolicy", "#convcardCreateRoomLink"]) {
+		await show({ card: true });
+		await page.click(press);
+		await page.click("#cardClose");
+		await page.locator("#cardClosed").waitFor({ timeout: 3000 })
+			.catch((error) => fail(`${press} held its card: ${error}`));
+		await page.evaluate((why) => notices.refuseActs(why), WHY);
+		await page.locator(".toast-text", { hasText: roomAccessRefused("atrium", WHY) }).waitFor()
+			.catch((error) => fail(`the refusal of ${press} was not said: ${error}`));
+		await show({ card: false });
+		await gone();
+	}
 }

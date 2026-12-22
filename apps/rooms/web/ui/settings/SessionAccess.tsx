@@ -92,8 +92,9 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 	// Which card is up, kept apart from whether it is open so a closing card
 	// keeps its subject while it leaves. Each opening is a fresh card.
 	const [door, setDoor] = useState<Door | null>(null);
-	const [doorOpen, setDoorOpen] = useState(false);
 	const [opening, setOpening] = useState(0);
+	/** The last opening that closed. */
+	const [closed, setClosed] = useState(0);
 	const go = (event: { currentTarget: HTMLElement }, next: Opening) => {
 		// A new access that leads here works through this browser's Rooms
 		// server, so the server comes first. A pasted management link is
@@ -102,10 +103,10 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 		openModalFrom(event.currentTarget, () => {
 			setDoor(next.kind === "hold" ? next : { kind: next.kind, id: next.control.id });
 			setOpening((value) => value + 1);
-			setDoorOpen(true);
 		});
 	};
-	const close = () => setDoorOpen(false);
+	// A press can end after its card has closed, and must not take the next one.
+	const close = () => setClosed((last) => Math.max(last, opening));
 	// A new card may open before the previous one finishes leaving.
 	const release = () => setDoor((current) => current === door ? null : current);
 	return (
@@ -154,13 +155,13 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 				<HeldCard
 					key={opening}
 					door={door}
-					open={doorOpen}
+					open={closed < opening}
 					onClose={close}
 					onGone={release}
 				/>
 			)}
 			{door?.kind === "hold" && (
-				<HoldControlModal key={opening} open={doorOpen} onClose={close} onExited={release} />
+				<HoldControlModal key={opening} open={closed < opening} onClose={close} onExited={release} />
 			)}
 		</Submodal>
 	);

@@ -155,6 +155,7 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	runOperatorInventoryAction: (_selection, request) => request(),
 	publishPeeredRoom: () => answered(ask()),
 	recoverRoom: () => answered(ask()),
+	recoverDm: () => answered(ask()),
 	dirAddress: () => "directory",
 	createRoomLink: () => answered(ask()),
 	setManagedRoomPolicy: () => answered(ask()),
@@ -311,7 +312,12 @@ function Page() {
 				</CommitmentProvider>
 			)}
 			{view.rejoin !== "gone" && (
-				<Rejoin projection={projection} directory={directory} hidden={view.rejoin === "hidden"} />
+				<Rejoin
+					projection={projection}
+					directory={directory}
+					direct={direct}
+					hidden={view.rejoin === "hidden"}
+				/>
 			)}
 			{view.links && <LinksCard />}
 			{view.directs && <DirectCard projection={projection} directory={directory} peers={[direct, other]} />}

@@ -76,7 +76,8 @@ interface PendingCommitment {
 
 /** How long a request to leave waits quietly on a save. Asked again after
  * that, it puts the question, since a save sent over a lost connection can wait
- * as long as the connection does. */
+ * as long as the connection does. With nothing typed there is nothing to ask,
+ * and the wait ends by itself. */
 const QUIET_WAIT_MS = 1000;
 
 interface CommitmentBoundary {
@@ -120,7 +121,8 @@ function selectedGroups(
 export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: UnsavedForms; children?: ReactNode }) {
 	const groups = useRef(new Map<string, { token: symbol; group: ChangeGroup }>());
 	const pendingRef = useRef<PendingCommitment | null>(null);
-	/** Saves the reader has chosen to leave behind. None holds a later request. */
+	/** Saves and acts left to run on without their form. None holds a later
+	 * request. */
 	const leftBehind = useRef(new WeakSet<Promise<unknown>>());
 	const allowUnload = useRef(false);
 	const [pending, setPending] = useState<PendingCommitment | null>(null);
@@ -173,8 +175,9 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 				.filter((save) => !leftBehind.current.has(save));
 			if (settling.length > 0) {
 				const since = held?.waiting?.since ?? performance.now();
-				const asked = selection.act == null && performance.now() - since >= QUIET_WAIT_MS &&
-					selected.some(([, group]) => group.dirty());
+				const waited = performance.now() - since;
+				const typed = selected.some(([, group]) => group.dirty());
+				const asked = selection.act == null && waited >= QUIET_WAIT_MS && typed;
 				const waiting = { proceed, selection, waiting: { since, asked } };
 				pendingRef.current = waiting;
 				setWaitingAct(selection.act ?? null);
@@ -183,13 +186,24 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 					setLead(unsavedSavingLead);
 					setPending(waiting);
 				}
-				void Promise.allSettled(settling).then((settled) => {
+				const over = (refused: boolean) => {
 					if (pendingRef.current !== waiting) return;
 					pendingRef.current = null;
 					setWaitingAct(null);
 					if (asked) setPending(null);
-					if (settled.some((save) => save.status === "fulfilled" && save.value === true)) return;
-					boundary.request(proceed, selection);
+					if (!refused) boundary.request(proceed, selection);
+				};
+				// An act the reader confirmed, and a reload, wait for as long as it takes.
+				const patience = typed || selection.act != null || selection.losesOnReload != null
+					? undefined
+					: setTimeout(() => {
+						if (pendingRef.current !== waiting) return;
+						for (const save of settling) leftBehind.current.add(save);
+						over(false);
+					}, QUIET_WAIT_MS - waited);
+				void Promise.allSettled(settling).then((settled) => {
+					clearTimeout(patience);
+					over(settled.some((save) => save.status === "fulfilled" && save.value === true));
 				});
 				return;
 			}

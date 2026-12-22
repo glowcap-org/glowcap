@@ -11,7 +11,7 @@
 // has saved, or what the session it shows says a reload drops (`ReloadLoss`).
 
 import { standingRefusedJoins } from "./admission_feedback.ts";
-import type { PageProjection } from "./store/projection.ts";
+import type { PageProjection, State } from "./store/projection.ts";
 import { heldHereAlone, sessionKeeps } from "./store/drafts.ts";
 import { holdsUnsentLine } from "./conversation.ts";
 import { draftConv, draftThread, getConv } from "./store/convs.ts";
@@ -59,17 +59,17 @@ export function reloadLosesWork(page: ReloadingPage): boolean {
 }
 
 /** What a reload the page starts by itself would destroy: picked files, its
- * unsaved forms, a failure said only in a notice, and what its session says it
- * would drop. The session is heard
- * as it is now, including one opened after the wait began. A reload the reader
- * asks for reads `reloadLosesWork`, and its request asks about the forms. */
+ * unsaved forms, a failure said only in a notice or on the card its **Show**
+ * opened, and what its session says it would drop. The session is heard as it
+ * is now, including one opened after the wait began. A reload the reader asks
+ * for reads `reloadLosesWork`, and its request asks about the forms. */
 export function pageReloadLoss(
 	page: ReloadingPage & { readonly unsavedForms: Pick<UnsavedForms, "any" | "subscribe"> },
 ): ReloadLoss {
+	const failureShown = ({ toasts, errorDetail }: State) =>
+		errorDetail !== null || toasts.some((notice) => notice.kind === "failure");
 	return {
-		loses: () =>
-			page.unsavedForms.any || reloadLosesWork(page) ||
-			page.projection.get().toasts.some((notice) => notice.kind === "failure"),
+		loses: () => page.unsavedForms.any || reloadLosesWork(page) || failureShown(page.projection.get()),
 		subscribe: (listener) => {
 			let session = page.managedSession;
 			let stopSession = session?.subscribe(listener) ?? null;

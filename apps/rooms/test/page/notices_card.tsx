@@ -11,6 +11,7 @@ import type { DirId } from "../../web/ui/directory.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { SurfaceScope } from "../../web/ui/Menu.tsx";
+import { useDirectAttempt } from "../../web/ui/panes/DirectReconnectPlaces.tsx";
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import * as store from "../../web/ui/store.ts";
@@ -157,11 +158,12 @@ export function DirectCard({ projection, directory, peers }: {
 	);
 }
 
-/** The composer's way back into a room, behind the phone's list of rooms or
- * in front of it. */
-export function Rejoin({ projection, directory, hidden }: {
+/** The composer's ways back into a room and a direct conversation, behind the
+ * phone's list of rooms or in front of it. */
+export function Rejoin({ projection, directory, direct, hidden }: {
 	projection: PageProjection;
 	directory: DirId;
+	direct: DmConv;
 	hidden: boolean;
 }) {
 	const field = useRef<HTMLTextAreaElement>(null);
@@ -175,6 +177,7 @@ export function Rejoin({ projection, directory, hidden }: {
 	return (
 		<SurfaceScope hidden={hidden} returnTo="act">
 			<RejoinPress conv={conv} field={field} />
+			<ReconnectPress projection={projection} direct={direct} />
 			<textarea ref={field} />
 		</SurfaceScope>
 	);
@@ -185,6 +188,18 @@ function RejoinPress({ conv, field }: { conv: Conv; field: RefObject<HTMLTextAre
 	return (
 		<div id="rejoin">
 			{press}
+			<p>{why}</p>
+		</div>
+	);
+}
+
+function ReconnectPress({ projection, direct }: { projection: PageProjection; direct: DmConv }) {
+	useEffect(() => store.put(projection, { ...direct, line: "closed" }), []);
+	const conv = useRoomsState((state) => state.convs.get(direct.key));
+	const { reconnect, why } = useDirectAttempt(conv ?? null);
+	return (
+		<div id="reconnect">
+			<button type="button" onClick={reconnect}>Reconnect</button>
 			<p>{why}</p>
 		</div>
 	);

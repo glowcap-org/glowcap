@@ -72,8 +72,9 @@ export function ToastCard(
 						aria-haspopup="dialog"
 						onClick={(event) =>
 							openModalFrom(cameFrom?.() ?? event.currentTarget, () => {
-								onExpand?.();
+								// The card first, so a new build never finds neither.
 								browser.showError({ title: errorDetailTitle(kind), text });
+								onExpand?.();
 							})}
 					>
 						<span key={raised} className="clamp said-clamp">{text}</span>

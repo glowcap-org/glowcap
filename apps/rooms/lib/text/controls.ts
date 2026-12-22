@@ -75,6 +75,7 @@ export const composerRetryJoining = "Retry joining";
 /** What did not happen, and why. */
 const couldnt = (act: string, why: string) => `Rooms couldn’t ${act}. ${why}`;
 export const composerJoinRefused = (room: string, why: string): string => couldnt(`rejoin ${room}`, why);
+export const directReconnectRefused = (name: string, why: string): string => couldnt(`reconnect with ${name}`, why);
 export const standingRefused = (about: string, why: string): string =>
 	couldnt(`change your standing${about === "you" ? "" : ` in ${about}`}`, why);
 export const sessionMoveRefused = (why: string): string => couldnt("move this browser’s session", why);

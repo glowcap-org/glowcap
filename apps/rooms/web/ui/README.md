@@ -202,13 +202,14 @@ it closes over a typed server address, a member's introduction, a bridge identit
 way it is left. An untouched form is never asked about.
 
 A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
-as a lost connection does. A save left behind holds nothing after that, and the card opens again without what was typed.
+as a lost connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.
+A save left behind holds nothing after that, and the card opens again without what was typed.
 A change of room access, an answer already sent and a link already being added hold no card. All of these go on, and a
 refusal then arrives as a notice.
 
 A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
 first. The page then waits before it reloads itself onto a new build. It waits as well while a failure stands in a
-notice, because the notice may be all that says it.
+notice or on the card its **Show** opened, because that may be all that says it.
 
 A file picker is a `FilePick`: the platform's file input, made transparent and laid over a face the page draws, because
 the platform's control cannot be styled.
@@ -396,7 +397,8 @@ room it was said of.
 
 A refused message or edit says why once (`session/managed/send_refusals.ts`): the composer counts a wait down, and
 the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for. A wait
-holds its composer, and the line queued behind the one that met it, until it runs out.
+holds its composer, and the line queued behind the one that met it, until it runs out. A reply refused in a thread is
+always a notice too, because the thread may have closed over its line.
 
 Refused work goes back to the composer unless the reader has typed since. Then a command is offered as the last thing
 sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`), to send again or

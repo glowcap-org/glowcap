@@ -12,6 +12,7 @@ import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts"
 import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
+import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 const store = await import("../../web/ui/store.ts");
 const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
 	"../../web/ui/admission_feedback.ts"
@@ -382,6 +383,34 @@ Deno.test("a kept join says why it was refused last, whoever asked again", async
 	const [last, ...others] = why();
 	assertEquals(others, []);
 	assert(last !== "" && last !== first, `the reason moved on from ${JSON.stringify(first)}`);
+});
+Deno.test("a retry asks for the room as it was asked for last", async () => {
+	for (const [first, second] of [["the card", "room"], ["the sidebar", "room"], ["the card", "directory"]]) {
+		using f = fixture();
+		const { projection } = f.page;
+		const created: string[] = [];
+		let refusal: Error = limited(1);
+		f.session.actions.createRoom = (_directory, _room, policy) => {
+			created.push(policy.visibility);
+			return Promise.reject(refusal);
+		};
+		const open = { room: "plans", address: "", policy: OPEN_ROOM_POLICY };
+		if (first === "the card") await f.controller.join(open, ADA);
+		else await f.controller.openManagedRoom(f.id, "plans", OPEN_ROOM_POLICY);
+		await settled();
+		refusal = new Error("the route broke");
+		const { run } = f.session.actions;
+		// A nickname changed on the way is asked of the directory first.
+		if (second === "directory") f.session.actions.run = () => Promise.reject(refusal);
+		const nick = { kind: "exact", name: second === "directory" ? "bee" : "ada" } as const;
+		await f.controller.join({ ...open, policy: privateRoomPolicy() }, nick);
+		f.session.actions.run = run;
+		const [kept, ...others] = standingRefusedJoins(projection.get());
+		assertEquals(others, []);
+		await f.controller.retryJoin(kept);
+		const asked = second === "room" ? ["secret", "secret"] : ["secret"];
+		assertEquals(created, [OPEN_ROOM_POLICY.visibility, ...asked], `${first}, then refused by the ${second}`);
+	}
 });
 Deno.test("a refused link is answered by the same link, whatever name or door it is given", async () => {
 	for (const way of ["card", "command"]) {

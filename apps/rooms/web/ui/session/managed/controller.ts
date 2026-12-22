@@ -251,7 +251,7 @@ export function createManagedController(
 				dropRefusedJoin(projection, directory, room);
 			} else if (admissionRefusal(error) == null) {
 				if (asked != null) keepRefusedJoin(projection, { directory, room, asked, text });
-				else refusedAgain(projection, directory, room, text);
+				else refusedAgain(projection, { directory, room, asked, text });
 			}
 			saysRefused(directory, room, room, text);
 			return false;
@@ -457,7 +457,7 @@ export function createManagedController(
 				const room = askedRoom(destination);
 				if (retryCannotHelp(secret, error)) dropRefusedJoin(projection, id, room);
 				else if (said != null && !rememberJoinRefusal(projection, id, room, error, asked)) {
-					refusedAgain(projection, id, room, said);
+					refusedAgain(projection, { directory: id, room, asked, text: said });
 				}
 				return {
 					ok: false,

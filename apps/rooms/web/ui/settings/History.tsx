@@ -42,7 +42,7 @@ import type { ArchiveTargetView } from "../archive_model.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { actionRefusal, useAsyncAction } from "../async_action.ts";
 import { useLateRefusal, useSayLate } from "../late_refusal.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
@@ -121,13 +121,10 @@ export function HistorySettings(
 		setBusy(true);
 		const under = archiveTarget.status;
 		setReply({ text: "", under });
-		try {
-			setReply({ text: await session.retryHistory(), under });
-		} catch (error) {
-			setReply({ text: refusalText(error), under });
-		} finally {
-			setBusy(false);
-		}
+		const text = await actionRefusal(() => session.retryHistory());
+		setReply({ text, under });
+		sayLate(text, (why) => pressRefused(historyReadAgain, why));
+		setBusy(false);
 	};
 
 	return (

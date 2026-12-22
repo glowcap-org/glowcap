@@ -101,7 +101,7 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		} catch (error) {
 			const left = opening.signal.aborted;
 			if (!rememberJoinRefusal(projection, id, name, error, left ? undefined : asked) && !left) {
-				refusedAgain(projection, id, name, refusalText(error));
+				refusedAgain(projection, { directory: id, room: name, asked, text: refusalText(error) });
 			}
 			throw error;
 		}

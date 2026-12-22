@@ -86,8 +86,9 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 						const deleted = refusal === "";
 						settled(id, deleted);
 						if (deleted) setChosen((prior) => prior === id ? null : prior);
-						else if (waited.current) {
-							setRefused(refusal);
+						else {
+							// The row says one that was not held up, while it is drawn.
+							if (waited.current) setRefused(refusal);
 							sayLate(refusal, workspaceDeleteRefused);
 						}
 						setDeleting(false);
