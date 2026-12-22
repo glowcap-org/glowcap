@@ -6,6 +6,7 @@ pub(super) mod reset;
 use super::{Fault, Result, baseline, operation};
 use baseline::{Baseline, profile};
 pub(crate) use registration::{MAX_TARGET, Registration, validate_target};
+use rooms_platform::storage::LocalLock;
 use std::{fs::File, path::Path};
 
 /// A missing directory can be initialized. An existing entry must be
@@ -18,17 +19,18 @@ fn directory(path: &Path) -> Result<()> {
 		Err(e) => Err(e.into()),
 	}
 }
-pub(super) fn lock(root: &Path, maintenance: Option<&Path>) -> Result<(Option<std::fs::File>, std::fs::File)> {
+pub(super) fn lock(root: &Path, maintenance: Option<&Path>) -> Result<(Option<LocalLock>, LocalLock)> {
+	fn acquire(path: &Path, busy: &'static str) -> Result<LocalLock> {
+		match LocalLock::try_acquire(File::open(path)?) {
+			Ok(guard) => Ok(guard),
+			Err(std::fs::TryLockError::WouldBlock) => Err(busy.into()),
+			Err(e) => Err(e.into()),
+		}
+	}
 	let guard = maintenance
-		.map(|p| -> Result<_> {
-			let file = std::fs::File::open(p)?;
-			file.try_lock().map_err(|_| "Host maintenance in progress")?;
-			Ok(file)
-		})
+		.map(|p| acquire(p, "Host maintenance in progress"))
 		.transpose()?;
-	let lock = std::fs::File::open(root)?;
-	lock.try_lock().map_err(|_| "another configuration is in progress")?;
-	Ok((guard, lock))
+	Ok((guard, acquire(root, "another configuration is in progress")?))
 }
 pub(super) fn retire_view(root: &Path) -> Result<()> {
 	use std::fs;
@@ -69,4 +71,34 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 	rooms_platform::storage::atomic::replace_at(parent, name, [bytes])
 		.map_err(|e| Fault::Foreign(format!("writing {name}: {e:?}").into()))?;
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use rooms_testing::scratch::Scratch;
+
+	#[test]
+	fn a_child_holds_the_writer_lease_until_its_own_work_ends() -> Result<()> {
+		let root = Scratch::create("writer-lease");
+		let writer = Writer::acquire(&root)?;
+		let inherited = writer.lease.try_clone()?;
+		drop(writer);
+		assert!(Writer::acquire(&root).is_err());
+		drop(inherited);
+		Ok(())
+	}
+
+	#[test]
+	fn configuration_lease_ends_even_when_a_child_inherits_the_descriptor() -> Result<()> {
+		let root = Scratch::create("configuration-lease");
+		let lease = lock(&root, None)?;
+		let inherited = lease.1.as_ref().try_clone()?;
+		assert!(lock(&root, None).is_err());
+		drop(lease);
+		let _next = lock(&root, None)?;
+		drop(inherited);
+		assert!(lock(&root, None).is_err());
+		Ok(())
+	}
 }

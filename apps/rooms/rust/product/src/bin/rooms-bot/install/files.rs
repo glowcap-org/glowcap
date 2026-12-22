@@ -2,6 +2,7 @@
 //! lock serializes our commands without adding another persistent file.
 use super::Error;
 use nix::libc::{O_NOFOLLOW, O_NONBLOCK};
+use rooms_platform::storage::LocalLock;
 use std::{
 	fs::{self, File, OpenOptions, TryLockError},
 	io::{ErrorKind, Write},
@@ -11,18 +12,9 @@ use std::{
 
 const MAX_UNIT_BYTES: usize = 64 * 1024;
 
+/// The installer also checked for an interrupted removal under this lock.
 #[derive(Debug)]
-pub(super) struct LockedDirectory(File);
-
-impl Drop for LockedDirectory {
-	fn drop(&mut self) {
-		// A concurrent child launch can briefly inherit the open description.
-		// Release our lock even if closing this descriptor is not the last close.
-		if let Err(error) = self.0.unlock() {
-			eprintln!("rooms-bot: releasing service directory lock: {error}");
-		}
-	}
-}
+pub(super) struct LockedDirectory(LocalLock);
 
 fn parent(file: &Path) -> Result<&Path, Error> {
 	file.parent()
@@ -50,23 +42,22 @@ pub(super) fn lock_existing(file: &Path) -> Result<Option<LockedDirectory>, Erro
 }
 
 fn lock(directory: File, file: &Path) -> Result<LockedDirectory, Error> {
-	match directory.try_lock() {
-		Ok(()) => (),
+	let directory = match LocalLock::try_acquire(directory) {
+		Ok(guard) => guard,
 		Err(TryLockError::WouldBlock) => {
 			return Err(Error::io("locking the service directory")(
 				std::io::Error::from_raw_os_error(nix::libc::EAGAIN),
 			));
 		}
 		Err(TryLockError::Error(error)) => return Err(Error::io("locking the service directory")(error)),
-	}
-	let directory = LockedDirectory(directory);
+	};
 	let recovery = recovery_directory(file);
 	match fs::symlink_metadata(&recovery) {
 		Ok(_) => return Err(recovery_error(&recovery, "a recovery directory already exists")),
 		Err(e) if e.kind() == ErrorKind::NotFound => (),
 		Err(e) => return Err(recovery_error(&recovery, e)),
 	}
-	Ok(directory)
+	Ok(LockedDirectory(directory))
 }
 
 fn recovery_directory(file: &Path) -> PathBuf {
@@ -171,6 +162,7 @@ pub(super) fn remove(directory: &LockedDirectory, file: &Path, owns: impl Fn(&[u
 pub(super) fn settle(directory: &LockedDirectory) -> Result<(), Error> {
 	directory
 		.0
+		.as_ref()
 		.sync_all()
 		.map_err(|error| Error::Unsettled(rooms_platform::storage::StorageError::Io(error)))
 }

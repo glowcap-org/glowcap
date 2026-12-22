@@ -8,7 +8,7 @@ fn directory_release_does_not_wait_for_inherited_descriptors() {
 	let worker = owner.clone();
 	// A duplicate models the open-file description inherited between fork and
 	// exec: closing the parent's descriptor alone cannot release its lock.
-	let inherited = owner._lock.try_clone().unwrap();
+	let inherited = owner._lock.as_ref().try_clone().unwrap();
 	drop(owner);
 	assert!(matches!(
 		Directory::open(path.clone(), ".lock"),
