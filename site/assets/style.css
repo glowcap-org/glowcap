@@ -188,6 +188,41 @@ a:hover {
   background: linear-gradient(90deg in oklch, var(--accent) 0%, var(--teal) 100%);
 }
 
+/* How far through the page you are, drawn along the bottom edge of the header
+   that is already stuck to the top of the screen. Some of these pages are long,
+   and a reader deciding whether to keep going deserves to know how much is
+   left. It reuses the brand gradient rather than introducing a new colour, and
+   it rides the scroll itself: no script, no scroll listener.
+
+   Browsers without scroll-driven animation, and readers who ask for less
+   motion, simply keep the header's plain bottom border. */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .site-header::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: linear-gradient(90deg in oklch, var(--accent) 0%, var(--teal) 100%);
+      /* Revealed with a clip rather than scaled: scaling squeezes the whole
+         gradient into whatever is shown, so the leading edge would read teal at
+         every scroll position. Clipping leaves the gradient anchored to the
+         page, so the colour at a given point on the bar means something. */
+      clip-path: inset(0 100% 0 0);
+      animation: read-progress linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+@keyframes read-progress {
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
