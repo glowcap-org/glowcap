@@ -116,7 +116,7 @@ Each failure names its class.
 
 | Class | What happened | What to do |
 | --- | --- | --- |
-| `closed` | The turn was stopped, timed out, already answered, or began before `attend` last started. Nothing was sent. | Drop the work for that ID. |
+| `closed` | The turn was stopped, timed out, already answered, or began before `attend` or the bot last started. Nothing was sent. | Drop the work for that ID. |
 | `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
 | `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
 | `not-ready` | Nothing attends this bot directory. Nothing was sent. `bot fail` reports this only where nothing ever attended. | Restart `attend`, or correct `--dir`. |
