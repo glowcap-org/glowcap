@@ -87,7 +87,7 @@ impl Ledger {
 		id: TurnId,
 		conversation: &str,
 	) -> Result<(Option<Scope>, Option<Scope>), Error> {
-		let inactive = || Error::Usage(crate::bot::words::ONLY_WHILE_TURN.into());
+		let inactive = || Error::Declined(crate::bot::Declined::NoTurn);
 		let doc = store::read_unleased_bounded::<Document>(root, FILE, MAX_LEDGER_BYTES)?.ok_or_else(inactive)?;
 		let phase = doc.turns.into_iter().find(|r| r.id == id).map(|r| r.phase);
 		let asked = Standing::of(phase).accepting()?.ok_or_else(inactive)?;

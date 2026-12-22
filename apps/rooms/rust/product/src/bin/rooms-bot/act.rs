@@ -27,7 +27,7 @@ mod verbs;
 
 use super::{
 	actions,
-	error::Error,
+	error::{Declined, Error},
 	fault,
 	ledger::{Ledger, TurnId},
 	link::Link,
@@ -260,6 +260,8 @@ impl Turn {
 	/// and [`Turn::require_running`] checks the turn against the ledger before an open's
 	/// note is written. A shared agent supplies the token of the turn that
 	/// launched its command, since its next turn may have a different audience.
+	/// The bot that wrote the turn file must still serve, on either route: a
+	/// crash leaves the file and an agent that outlives its bot.
 	fn current(request: &Request, verb: Verb, entry: Entry<'_>) -> Result<Self, Error> {
 		let read = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
 		let routed = || {
@@ -276,13 +278,10 @@ impl Turn {
 		};
 		let conversation = match &current.route {
 			Some(route) => {
-				if matches!(entry, Entry::Command) {
-					if request.single("turn")? != Some(route.token.as_str()) {
-						return Err(Error::Usage(
-							"use the --turn token supplied for this turn of the shared agent session".into(),
-						));
-					}
-					Self::require_serving(&store::directory(Path::new(&bot))?, &current)?;
+				if matches!(entry, Entry::Command) && request.single("turn")? != Some(route.token.as_str()) {
+					return Err(Error::Usage(
+						"use the --turn token supplied for this turn of the shared agent session".into(),
+					));
 				}
 				route.conversation.clone()
 			}
@@ -290,6 +289,9 @@ impl Turn {
 				.and_then(|value| value.into_string().ok())
 				.ok_or_else(routed)?,
 		};
+		if matches!(entry, Entry::Command) {
+			Self::require_serving(&store::directory(Path::new(&bot))?, &current)?;
+		}
 		let mut budget = Budget::starting(current.deadline());
 		let by_tool = match entry {
 			Entry::Command => false,
@@ -313,27 +315,24 @@ impl Turn {
 
 	fn require_serving(root: &Path, current: &turn_file::Current) -> Result<(), Error> {
 		if !current.serving(root)? {
-			return Err(Error::Usage(
-				"this shared agent turn's serving process has ended".into(),
-			));
+			return Err(Error::Declined(Declined::NoTurn));
 		}
 		Ok(())
 	}
 
 	/// Before admitting an effect, prove that a shared turn still holds the
-	/// route and serving incarnation the verb authenticated when it started.
+	/// route and serving bot the verb read when it started. A conversation
+	/// agent's turn is held by its id alone, which the ledger checks.
 	fn require_current_route(&self, root: &Path) -> Result<(), Error> {
 		let Some(route) = &self.shared_route else {
 			return Ok(());
 		};
-		let current = turn_file::Current::read()?;
-		if let Some(current) = &current {
-			Self::require_serving(root, current)?;
-		}
-		if current.is_some_and(|current| current.id == self.id.0 && current.route.as_ref() == Some(route)) {
+		let current = turn_file::Current::read()?.ok_or(Error::Declined(Declined::NoTurn))?;
+		Self::require_serving(root, &current)?;
+		if current.id == self.id.0 && current.route.as_ref() == Some(route) {
 			return Ok(());
 		}
-		Err(Error::Usage("this shared agent turn is no longer current".into()))
+		Err(Error::Declined(Declined::NoTurn))
 	}
 
 	/// Refuse, before a place is taken or anything is sent, a verb that reaches
@@ -355,10 +354,7 @@ impl Turn {
 		if self.accepts_actions(&root)? {
 			return Ok(());
 		}
-		Err(Error::Usage(format!(
-			"turn {} is not a running turn of conversation {}",
-			self.id.0, self.conversation
-		)))
+		Err(Error::Declined(Declined::NoTurn))
 	}
 
 	fn accepts_actions(&self, root: &Path) -> Result<bool, Error> {
@@ -371,12 +367,12 @@ impl Turn {
 	fn checkpoint_grant(&self, root: &Path, handle: Option<&str>) -> Result<String, Error> {
 		self.require_current_route(root)?;
 		if self.shared_route.is_none() && super::status::published(root)?.is_none() {
-			return Err(Error::Usage(words::ONLY_WHILE_TURN.into()));
+			return Err(Error::Declined(Declined::NoTurn));
 		}
 		let asked = Ledger::standing_in(root, self.id)?
 			.accepting()?
 			.filter(|asked| asked.conversation.as_str() == self.conversation)
-			.ok_or_else(|| Error::Usage(words::ONLY_WHILE_TURN.into()))?;
+			.ok_or(Error::Declined(Declined::NoTurn))?;
 		if let Some(handle) = handle
 			&& !asked.triggers.iter().any(|trigger| {
 				trigger
@@ -398,7 +394,7 @@ impl Turn {
 	fn spend(&self) -> Result<(), Error> {
 		let root = store::directory(&self.bot)?;
 		if !self.accepts_actions(&root)? {
-			return Err(Error::Usage(words::ONLY_WHILE_TURN.into()));
+			return Err(Error::Declined(Declined::NoTurn));
 		}
 		actions::spend(&root, &ConversationId::new(self.conversation.as_str()), self.id)
 	}
