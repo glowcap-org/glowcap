@@ -23,6 +23,10 @@ import { failureSaid, refusalText } from "../../../../lib/text/failure.ts";
 type Failure = { target: { kind: string; id: string }; reason: string; failure?: unknown };
 type MembershipStatus = { failures?: readonly Failure[]; sourceFailure?: string };
 
+/** Whether two refusals are one wait, which another room can be shown under. */
+const same = (one: ActionRefusal | undefined, other: ActionRefusal | undefined) =>
+	one != null && one.failure === other?.failure;
+
 function destination(projection: PageProjection, target: Failure["target"]): ActionRefusal["target"] | null {
 	if (target.kind === "directory") return { directory: target.id, room: "" };
 	if (target.kind !== "room") return null;
@@ -80,7 +84,7 @@ export function membershipStatus(
 							rememberJoinRefusal(projection, target.directory, target.room, refusal);
 						}
 						const after = projection.get().actionRefusals.get(action)!;
-						const shared = feedback.get(action) === after || nextFeedback.get(action) === after;
+						const shared = same(feedback.get(action), after) || same(nextFeedback.get(action), after);
 						if (before !== after || shared) nextFeedback.set(action, after);
 					}
 				}
@@ -135,7 +139,7 @@ export function membershipStatus(
 		}
 		unopened = nextUnopened;
 		for (const [action, owned] of feedback) {
-			if (!nextFeedback.has(action) && projection.get().actionRefusals.get(action) === owned) {
+			if (!nextFeedback.has(action) && same(projection.get().actionRefusals.get(action), owned)) {
 				clearRefusal(projection, action);
 			}
 		}

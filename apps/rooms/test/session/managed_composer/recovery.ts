@@ -35,7 +35,7 @@ Deno.test("using the session draft starts fresh preview choices for an immediate
 		f.completion.resolve();
 		f.actions.send();
 		await tick();
-		assertEquals(f.commands, [["say", ["first", accepted, JSON.stringify([url])]]]);
+		assertEquals(f.commands, [["say", ["first", accepted, JSON.stringify([url]), "", "", ""]]]);
 	} finally {
 		f.close();
 	}

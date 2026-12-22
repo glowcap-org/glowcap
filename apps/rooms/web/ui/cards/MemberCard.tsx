@@ -24,6 +24,7 @@ import { useConversationMembers, useRoomsState, useSessionPermission } from "../
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { directoryName } from "../text.ts";
+import { SurfaceShown } from "../async_action.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { type MemberIdentity, memberIdentity } from "../member_identity.ts";
 import { ModalHead } from "../ModalHead.tsx";
@@ -152,7 +153,11 @@ export const MemberCard = memo(function MemberCard(
 		return () => onLayer(false);
 	}, [held, onLayer]);
 	if (!held || shown === null) return null;
-	return <MemberDialog open={about !== null} onExited={onExited} view={shown} canInteract={canInteract} />;
+	return (
+		<SurfaceShown.Provider value={about !== null}>
+			<MemberDialog open={about !== null} onExited={onExited} view={shown} canInteract={canInteract} />
+		</SurfaceShown.Provider>
+	);
 });
 
 /** One reading of how this person is: the shape the pip on their chip wears, and

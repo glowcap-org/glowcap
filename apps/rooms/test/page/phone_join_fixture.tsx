@@ -25,6 +25,8 @@ export interface PhonePage {
 	asked: string[];
 	/** How many times the page asked for the room. */
 	joins: number;
+	/** How many times the card closed its fields to join. */
+	sent: number;
 	/** Refuse another room's reconnect with a wait, then open the one asked for. */
 	land(): void;
 	/** Put the list over the card, then refuse the link it asked for. */
@@ -39,6 +41,8 @@ const kind = new URLSearchParams(location.search).get("kind");
 const lands = kind === "lands";
 /** Where the server named is too busy to answer. */
 const busy = kind === "busy";
+/** On a desktop, where the card itself meets a wait. */
+const carded = kind === "card";
 /** Where the card itself joins by a pasted link. */
 const linked = kind === "link";
 const link = Promise.withResolvers<never>();
@@ -46,7 +50,9 @@ const limited = () => new RoomsError("rate-limited", "retry-after-ms=60000; scop
 const opening = Promise.withResolvers<string>();
 const answer = () => {
 	phone.joins++;
-	return lands ? opening.promise : Promise.reject(kind === "wait" ? limited() : new Error("the route broke"));
+	return lands
+		? opening.promise
+		: Promise.reject(kind === "wait" || carded ? limited() : new Error("the route broke"));
 };
 session.actions.publicRoom = answer;
 session.actions.createRoom = answer;
@@ -73,13 +79,14 @@ store.deliver(projection, held.key, {
 		submitted: { kind: "send", original: "not sent", text: "not sent", files: [], previewUrls: [] },
 	},
 });
-const mobile = !lands && !busy;
+const mobile = !lands && !busy && !carded;
 projection.set({ mobile, listScreen: mobile && !linked, homeDirectory: f.id, activeKey: null });
 // A room joined before, which a link pasted since does not name.
 if (linked) projection.set({ remembered: { ...projection.get().remembered, room: "lobby-before" } });
 const phone: PhonePage = {
 	asked: [],
 	joins: 0,
+	sent: 0,
 	land: () => {
 		rememberJoinRefusal(projection, f.id, "annex", limited());
 		opening.resolve("room");
@@ -89,6 +96,12 @@ const phone: PhonePage = {
 		link.reject(new Error("the route broke"));
 	},
 };
+new MutationObserver((changes) => {
+	// A join that is over by now still left the mark it took off.
+	for (const { target, oldValue } of changes) {
+		if (oldValue === null && target instanceof HTMLElement && target.matches(".join-fields")) phone.sent++;
+	}
+}).observe(document, { subtree: true, attributeFilter: ["inert"], attributeOldValue: true });
 const browser = fakeHandle<RoomsBrowserController>({
 	editJoin: (edit) => store.editJoin(projection, edit),
 	showRail: (shown) => store.showRail(projection, shown),

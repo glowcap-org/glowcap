@@ -8,7 +8,9 @@
 /// <reference lib="dom" />
 
 import "../support/match_media.ts";
-import { assert } from "../assert.ts";
+import { assert, assertEquals } from "../assert.ts";
+import { fakeHandle } from "../support/managed_link.ts";
+import type { RoomsPageContext } from "../../web/ui/page.ts";
 
 const store = await import("../../web/ui/store.ts");
 const { authorityToken } = await import("../../web/ui/store/rooms.ts");
@@ -16,7 +18,8 @@ const projection = new store.PageProjection();
 const types = await import("../../web/ui/conversation.ts");
 const { isUnsent } = types;
 const { dirId } = await import("../../web/ui/directory.ts");
-const { MAX_SCROLLBACK } = await import("../../lib/limits.ts");
+const { MAX_MESSAGE_FILES, MAX_SCROLLBACK } = await import("../../lib/limits.ts");
+const { addFiles } = await import("../../web/ui/composer/files.ts");
 const { registrationId } = await import("../support/registration.ts");
 const { roomAuthorityToken } = await import("../../lib/room/authority.ts");
 
@@ -475,4 +478,16 @@ Deno.test("room listings preserve exact local, foreign and bridge publication id
 		"a name-only room inherited IRC presentation",
 	);
 	store.forgetDir(projection, dir);
+});
+
+Deno.test("files kept on a line being changed count toward the files it may hold", () => {
+	const room = store.ensureRoom(projection, dirId("test-dir"), "kept-files");
+	projection.set({ convs: new Map(projection.get().convs).set(room.key, { ...room, grants: new Set(["files"]) }) });
+	store.switchTo(projection, room.key);
+	const named = (name: string) => ({ name, mime: "text/plain", size: 1 });
+	const kept = ["one", "two"].map((name) => store.attachmentView(projection, named(name)));
+	store.startRefile(projection, 1, "", kept);
+	const picked = Array.from({ length: MAX_MESSAGE_FILES }, (_, at) => new File(["x"], `${at}.txt`));
+	addFiles(fakeHandle<RoomsPageContext>({ projection }), picked);
+	assertEquals(store.draftFor(projection, room.key).files.length, MAX_MESSAGE_FILES - kept.length);
 });

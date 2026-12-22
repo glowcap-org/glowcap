@@ -1,12 +1,13 @@
 // Controls for the notices proof that change something kept elsewhere, each
 // drawn by itself so its card or row can go before the answer.
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
 import { DirectoryCard } from "../../web/ui/cards/DirectoryCard.tsx";
 import { MemberProfileEditor } from "../../web/ui/cards/MemberProfileEditor.tsx";
 import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import type { DmConv } from "../../web/ui/conversation.ts";
 import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRemoveAsk } from "../../lib/text/operator.ts";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
@@ -43,6 +44,8 @@ export type LateControl =
 	| "archive"
 	| "sessionData"
 	| "operator";
+
+type Browser = ComponentProps<typeof RoomsBrowserProvider>["value"];
 
 const form: BridgeForm = {
 	scope: "libera",
@@ -93,6 +96,25 @@ function SessionData() {
 	);
 }
 
+/** A directory's card, which its own Close puts away. */
+function Directory({ dir, homeDirectory }: Pick<ComponentProps<typeof DirectoryCard>, "dir" | "homeDirectory">) {
+	const [open, setOpen] = useState(true);
+	const [browser] = useState(() => fakeHandle<Browser>({ aboutDirectory: () => setOpen(false) }));
+	return (
+		<RoomsBrowserProvider value={browser}>
+			<DirectoryCard
+				canInteract
+				dir={open ? dir : null}
+				mark={undefined}
+				standing=""
+				homeDirectory={homeDirectory}
+				askingLeave={false}
+				onLayer={() => {}}
+			/>
+		</RoomsBrowserProvider>
+	);
+}
+
 /** One operator row, which asks before it acts. */
 function OperatorRow({ request }: { request: () => Promise<string> }) {
 	const acts = useOperatorActs("first");
@@ -136,17 +158,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 	const { dirs, homeDirectory } = projection.get();
 	const nothing = () => {};
 	const controls: Record<LateControl, () => React.ReactNode> = {
-		directory: () => (
-			<DirectoryCard
-				canInteract
-				dir={dirs.get(direct.dir) ?? null}
-				mark={undefined}
-				standing=""
-				homeDirectory={homeDirectory}
-				askingLeave={false}
-				onLayer={nothing}
-			/>
-		),
+		directory: () => <Directory dir={dirs.get(direct.dir) ?? null} homeDirectory={homeDirectory} />,
 		direct: () => (
 			<DirectMessages
 				canInteract

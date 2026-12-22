@@ -12,6 +12,7 @@ import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts"
 import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
+import { retryCountdown } from "../../lib/text/admission.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 const store = await import("../../web/ui/store.ts");
 const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
@@ -22,6 +23,8 @@ const { PageProjection } = await import("../../web/ui/store/projection.ts");
 const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/route_address.ts");
 const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
+const { RoomRow } = await import("../../web/ui/sidebar/rows.tsx");
+const { membershipStatus } = await import("../../web/ui/session/managed/membership_status.ts");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 const { JoinRefusal } = await import("../../web/ui/sidebar/JoinRefusal.tsx");
@@ -578,4 +581,46 @@ Deno.test("a directory's wait is said on each room it holds", async () => {
 	await f.controller.pickRoom(f.id, second.id, second.key);
 	assertEquals(said(), "two", "opening it says why it is not joined");
 	assertEquals(projection.get().refusedJoins.size, 0, "a held room is no join to retry");
+});
+
+Deno.test("a room that joined says nothing of its directory's wait, which goes once the join it met is over", async () => {
+	await using f = fixture();
+	const { projection } = f.page;
+	const [, second] = ["one", "two"].map((name) => {
+		f.session.current?.intent.conversations.push(heldRoom({ id: name, name, directory: f.id }));
+		return store.ensureRoom(projection, f.id, name, { persistId: name });
+	});
+	const update = membershipStatus(projection, () => {});
+	const failure = limited(60_000);
+	const { message: reason, code, detail } = failure;
+	const told = { status: -12, reason, code, detail, retryAfterMs: 60_000, scope: "join", owner: "directory" };
+	update({ failures: [{ target: { kind: "room", id: "one" }, reason, failure: told }] });
+	await f.controller.pickRoom(f.id, second.id, second.key);
+	projection.api.getInitialState = projection.api.getState;
+	const row = () => {
+		const conv = store.getConv(projection, second.key);
+		assert(conv?.type === "room", "the room is held");
+		return renderToStaticMarkup(h(
+			RoomsProjectionProvider,
+			{ value: projection },
+			h(RoomRow, {
+				conv,
+				unread: 0,
+				here: true,
+				where: { name: null, mark: undefined },
+				home: null,
+				phase: "connected",
+				bridgedFrom: null,
+				canInteract: false,
+				onPick: () => {},
+				onLeave: () => Promise.resolve(),
+				onAbout: () => {},
+			}),
+		));
+	};
+	assert(row().includes(retryCountdown(60)), "the wait is said on the room opened");
+	store.setRoomMembership(projection, second.key, "joined", "");
+	assert(!row().includes(retryCountdown(60)), "and not once it has joined");
+	update({ failures: [] });
+	assertEquals(projection.get().actionRefusals.size, 0, "the wait went with the join that met it");
 });

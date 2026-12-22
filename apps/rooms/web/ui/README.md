@@ -209,7 +209,8 @@ refusal then arrives as a notice.
 
 A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
 first. The page then waits before it reloads itself onto a new build. It waits as well while a failure stands in a
-notice or on the card its **Show** opened, because that may be all that says it.
+notice or on the card its **Show** opened, because that may be all that says it. A notice raised behind another tab
+keeps its time for the reader's return, so that page waits for them too.
 
 A file picker is a `FilePick`: the platform's file input, made transparent and laid over a face the page draws, because
 the platform's control cannot be styled.
@@ -373,9 +374,9 @@ settled control disabled, or postpones a failure.
 `useAsyncAction` owns a control's refusal and cancellation signal. Closing a card drops its presentation, while the
 session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such
 as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone, or while the
-surface around it is hidden (`SurfaceScope`), becomes a notice saying what it was about. A surface that shows its own
-refusals gives each to `useSayLate` for the same notice. A partial file send retains its posted line, and its
-recovery never makes a replacement message from the bubble's text.
+surface around it is hidden (`SurfaceScope`) or its card is closing, becomes a notice saying what it was about. A
+surface that shows its own refusals gives each to `useSayLate` for the same notice. A partial file send retains its
+posted line, and its recovery never makes a replacement message from the bubble's text.
 
 A form that is typed into and saved from a card uses `useFormSave`, which joins those with the wait on closing: a
 refusal keeps the card open to say why, becomes a notice once the card has gone, and is not there when the card opens

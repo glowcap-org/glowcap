@@ -19,6 +19,7 @@ import { awayOf, awayWords, type SessionConv } from "../conversation.ts";
 import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { SurfaceShown } from "../async_action.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
@@ -125,16 +126,18 @@ export const ConvCard = memo(function ConvCard(
 	}, [held, onLayer]);
 	if (!held || shown === null) return null;
 	return (
-		<ConvDialog
-			open={open}
-			retain={retain}
-			onExited={onExited}
-			{...shown}
-			away={away}
-			askingLeave={askingLeave}
-			load={load}
-			again={again}
-		/>
+		<SurfaceShown.Provider value={open}>
+			<ConvDialog
+				open={open}
+				retain={retain}
+				onExited={onExited}
+				{...shown}
+				away={away}
+				askingLeave={askingLeave}
+				load={load}
+				again={again}
+			/>
+		</SurfaceShown.Provider>
 	);
 });
 

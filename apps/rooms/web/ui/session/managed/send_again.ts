@@ -9,18 +9,11 @@ import type { PageProjection } from "../../store/projection.ts";
 import { ResultAcquisitionError, ResultExpired } from "./operation.ts";
 import { type CompletedLine, confirmLine, degradedCompletion } from "./completed_line.ts";
 
-/** The words a room message was sent with and the name its first send gave
- * the room. A line keeps them for as long as it can be sent again. */
+/** The whole `say` a room message was sent with and the name its first send
+ * gave the room. A line keeps them for as long as it can be sent again. */
 export interface SendAgain {
 	readonly name: string;
 	readonly args: readonly string[];
-}
-
-/** The `say` that sends `again` once more: each part the command carries in
- * its own place, empty where the line carried none, and the name last. */
-export function sayAgain(again: SendAgain): string[] {
-	const [conversation, text, previews = "[]", links = "", act = "", place = ""] = again.args;
-	return [conversation, text, previews, links, act, place, again.name];
 }
 
 /** Whether `item` offers to be sent again: a room message shown as not
@@ -78,7 +71,7 @@ export async function sendAgain(
 	try {
 		await session.execute(
 			operation,
-			() => session.command("say", sayAgain(again), operation),
+			() => session.command("say", [...again.args, again.name], operation),
 			(command, after) => confirmLine(session, row.persistId, command, after, confirm),
 		);
 	} catch (error) {

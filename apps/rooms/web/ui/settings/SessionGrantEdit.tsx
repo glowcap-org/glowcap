@@ -137,9 +137,9 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	// An edit the access now has is an edit no longer.
 	if (chosen != null && !permissionsChanged) setPermissions(null);
 	if (typed != null && !labelChanged) setLabel(null);
-	const forgetEdits = () => {
-		setPermissions(null);
-		setLabel(null);
+	const forget = (kind: EditIntent["kind"] | undefined) => {
+		if (kind === "policy") setPermissions(null);
+		if (kind === "label") setLabel(null);
 	};
 	const { page, listing, read } = useListing(management, control, listingAsk(control, offers), open);
 	// The card's subject leaves with the row, so a draft has nothing left to
@@ -165,7 +165,8 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 			(offers.discard || (offers.inputs && (labelChanged || permissionsChanged))),
 		discard: async () => {
 			if (!busy) await gestures.close(offers);
-			forgetEdits();
+			forget("policy");
+			forget("label");
 		},
 		settling: commit.current,
 	});
@@ -210,7 +211,8 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		discard: () =>
 			void run("discard", async () => {
 				await gestures.discard();
-				forgetEdits();
+				// The other choice on the card is still being made.
+				forget(draft?.kind);
 			}),
 		reapply: () => void run("reapply", () => gestures.reapply().then(endedLate)),
 		checkAgain: () => void run("recover", () => gestures.checkAgain().then(endedLate)),

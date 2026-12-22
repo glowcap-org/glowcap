@@ -481,6 +481,15 @@ try {
 		await raised(refused.trim());
 		await gone();
 	}
+	// A card fading out says nothing, so a refusal then is a notice at once. The
+	// page's clock stands still, which holds the card where it is.
+	await show({ late: "directory" });
+	for (const press of [...late.directory[0], "#dircardClose"]) await page.click(press);
+	await refuseActs();
+	await raised(late.directory[1].trim());
+	if (await page.locator("#dircardClose").count() === 0) fail("the card had gone before it was refused");
+	await show({ late: null });
+	await gone();
 	// A notice opened in full goes, and closing it leaves the keyboard where it was.
 	await show({ surface: "shown" });
 	await page.focus("#act");

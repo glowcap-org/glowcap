@@ -217,7 +217,6 @@ export const JoinCard = memo(function JoinCard(
 	const asking = useRef(false);
 	useEffect(() => () => halt.current?.abort(), []);
 	const submit = async (was: JoinError, form: FormData): Promise<JoinError | Waits> => {
-		if (cooldown > 0) return { keeps: was };
 		const run = new AbortController();
 		halt.current = run;
 		let failureField: "address" | "form" = "form";
@@ -434,7 +433,7 @@ export const JoinCard = memo(function JoinCard(
 				action={join}
 				// Enter here or in the sidebar while a join runs is the same
 				// press. Queued behind it, it could make a second room.
-				onSubmit={(event) => asking.current ? event.preventDefault() : (asking.current = true)}
+				onSubmit={(event) => asking.current || cooldown > 0 ? event.preventDefault() : (asking.current = true)}
 			>
 				<div className="join-body">
 					<h2 ref={titleRef}>{title}</h2>
@@ -598,7 +597,8 @@ export const JoinCard = memo(function JoinCard(
 						block
 						busy={joining}
 						busyLabel={reaching ? joinConnecting : making ? joinCreating : joinJoining}
-						disabled={!canInteract || nickAvailability.kind === "taken" || cooldown > 0}
+						disabled={!canInteract || nickAvailability.kind === "taken"}
+						aria-disabled={cooldown > 0 || undefined}
 						stopId="joinStop"
 						stopLabel={reaching ? joinStopConnecting : making ? joinStopCreating : joinStopJoining}
 						onStop={() => halt.current?.abort()}

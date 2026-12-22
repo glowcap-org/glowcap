@@ -25,7 +25,8 @@ export async function actionRefusal(action: () => Promise<string>): Promise<stri
 }
 
 /** Whether the surface around a control is on screen. One that stays mounted
- * while hidden, such as the sidebar on a phone, provides `false`. */
+ * while hidden, such as the sidebar on a phone or a card fading out, provides
+ * `false`. */
 export const SurfaceShown = createContext(true);
 
 /** A press's work. A non-empty string it returns is its refusal, so a work

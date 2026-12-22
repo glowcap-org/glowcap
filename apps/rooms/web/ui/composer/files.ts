@@ -22,7 +22,8 @@ export function addFiles(page: RoomsPageContext, files: readonly File[], thread?
 		return;
 	}
 	const key = conv == null ? null : store.draftKey(conv.key, thread);
-	const room = MAX_MESSAGE_FILES - store.draftFor(projection, key).files.length;
+	const { files: added, keeping = [] } = store.draftFor(projection, key);
+	const room = MAX_MESSAGE_FILES - keeping.length - added.length;
 	if (room <= 0) {
 		store.deliverActive(
 			projection,

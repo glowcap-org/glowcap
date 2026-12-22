@@ -53,6 +53,24 @@ export async function phoneJoins(browser: Browser, url: string, errors: string[]
 		.catch(() => fail("a refused link said nothing over the list"));
 	if (!unnamed.includes(roomRefused(refusedRoomLink, "").trim())) fail(`a refused link was called: ${unnamed}`);
 	await pasted.close();
+	// A wait met from the card bars its button, which keeps the keyboard.
+	const card = await browser.newPage();
+	card.setDefaultTimeout(10_000);
+	card.on("pageerror", (error) => errors.push(String(error)));
+	await card.goto(`${url}?kind=card`);
+	await card.fill("#joinForm input[name=room]", "plans");
+	for (const press of ["#joinBtn", "#joinBtn", "#joinForm input[name=room]"]) {
+		await card.focus(press);
+		await card.keyboard.press("Enter");
+		await card.locator(`#joinForm:has(.join-fields:not([inert])) #joinBtn[aria-disabled="true"]`).waitFor()
+			.catch(() => fail("a join the card made did not show its wait"));
+		if (await card.evaluate((at) => !document.activeElement?.matches(at), press)) {
+			fail(`a wait took the keyboard off ${press}`);
+		}
+	}
+	const sent = await card.evaluate(() => phone.sent);
+	if (sent !== 1) fail(`the card asked ${sent} times over one wait`);
+	await card.close();
 	// A server too busy to say when says so on the address, since there is no
 	// wait to count down.
 	const busy = await browser.newPage();

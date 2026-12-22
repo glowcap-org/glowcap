@@ -161,6 +161,7 @@ export function RoomRow(
 	// open, and pressing it brings the wait there.
 	const target = { directory: conv.dir, room: conv.id };
 	const cooldown = useActionCooldown(feedback, target);
+	const waiting = cooldown > 0 && conv.membership !== "joined";
 	const people = membersHere(useConversationMembers(conv.key));
 	// How the directory serving this room is doing, and empty while it is
 	// connected. A room you cannot reach is a fact about this row, so it is said
@@ -216,8 +217,8 @@ export function RoomRow(
 				className="room-open"
 				aria-label={said}
 				aria-current={here ? "page" : undefined}
-				disabled={conv.membership !== "joined" && cooldown > 0}
-				onClick={() => onPick(conv)}
+				aria-disabled={waiting || undefined}
+				onClick={() => waiting || onPick(conv)}
 			>
 				<span className={joining ? "hash room-progress" : "hash"} aria-hidden="true">
 					{joining ? null : roomMarkGlyph(roomPreset(conv.policy), 13)}
@@ -264,7 +265,7 @@ export function RoomRow(
 					{standing !== "" && <span className="rwhere-how">{standing}</span>}
 				</Button>
 			)}
-			<ActionFeedback action={feedback} target={target} />
+			{conv.membership !== "joined" && <ActionFeedback action={feedback} target={target} />}
 			{canInteract && (
 				<RowClose
 					title={railLeave}

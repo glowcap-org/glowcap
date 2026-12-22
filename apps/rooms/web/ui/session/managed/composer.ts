@@ -420,6 +420,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		 * may have arrived, whatever becomes of this one. */
 		const inDoubt = shown?.kind === "chat" ? shown.correlation : undefined;
 		const encodedPlace = place == null ? "" : encodePlace(place);
+		// Sent now, and kept on the line to be sent again.
+		const said = [row.persistId, submitted.text, JSON.stringify(submitted.previewUrls), "", "", encodedPlace];
 		let confirmed = false;
 		/** The send's own change, once the gesture has named it. */
 		let sent: string | undefined;
@@ -488,27 +490,14 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 							submitted.files,
 							encodedPlace,
 						)
-						: session.command("say", [
-							row.persistId,
-							submitted.text,
-							JSON.stringify(submitted.previewUrls),
-							...(encodedPlace === "" ? [] : ["", "", encodedPlace]),
-						], operation),
+						: session.command("say", said, operation),
 				(command, after) => confirmLine(session, row.persistId, command, after, confirm),
 				(operation) => {
 					sent = operation;
-					const args = [
-						row.persistId,
-						submitted.text,
-						JSON.stringify(submitted.previewUrls),
-						"",
-						"",
-						encodedPlace,
-					];
 					store.updateItem(projection, row.key, id, {
 						operation,
 						...(row.type === "room" && submitted.files.length === 0
-							? { again: { name: operation, args } }
+							? { again: { name: operation, args: said } }
 							: {}),
 					});
 				},

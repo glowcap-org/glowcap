@@ -28,7 +28,7 @@ import { CopyField } from "../Copy.tsx";
 import { Icon } from "../icons.tsx";
 import { DirectoryFacts, GrantedNameNote } from "./DirectoryFacts.tsx";
 import { Said } from "../Said.tsx";
-import { useAsyncAction } from "../async_action.ts";
+import { SurfaceShown, useAsyncAction } from "../async_action.ts";
 import {
 	directoryAnd,
 	directoryDirectCount,
@@ -119,12 +119,14 @@ export const DirectoryCard = memo(function DirectoryCard(
 	}, [held, onLayer]);
 	if (!held || shown === null) return null;
 	return (
-		<DirectoryDialog
-			open={dir !== null}
-			onExited={onExited}
-			{...shown}
-			askingLeave={askingLeave}
-		/>
+		<SurfaceShown.Provider value={dir !== null}>
+			<DirectoryDialog
+				open={dir !== null}
+				onExited={onExited}
+				{...shown}
+				askingLeave={askingLeave}
+			/>
+		</SurfaceShown.Provider>
 	);
 });
 
