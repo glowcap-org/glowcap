@@ -104,6 +104,12 @@ class WakeTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(args.args, ("bot", "fail", "--id", "joined", "--kind", "usage-limit"))
         codex.assert_awaited_with("owner", events[2].decode())
 
+    async def test_missing_or_interrupted_turn_never_restarts_the_request(self):
+        for history in ([], [dict(id="run", status="interrupted")]):
+            with patch.object(self.wake, "codex", AsyncMock(return_value=history)):
+                reason = await self.wake.failure_reason("owner", "run")
+                self.assertEqual(reason[:2], ["--kind", "declined"])
+
     async def test_wrong_thread_or_checkout_cannot_receive_work(self):
         for thread, cwd, state in [
             ("other", Path.cwd(), "idle"),

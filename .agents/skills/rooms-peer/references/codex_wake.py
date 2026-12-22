@@ -61,18 +61,19 @@ async def codex(thread, event=None, *, status=False):
 async def failure_reason(thread, turn):
     recent = await codex(thread, status=True)
     current = next((row for row in recent if row["id"] == turn), None)
-    if current and current["status"] == "inProgress":
+    if current is None:
+        # The missing turn may have been interrupted. Never replay it.
+        return ["--kind", "declined", "--text", "Codex no longer reports this turn in recent history."]
+    if current["status"] == "inProgress":
         return None
     reason = []
-    code = ((current or {}).get("error") or {}).get("codexErrorInfo")
+    code = (current.get("error") or {}).get("codexErrorInfo")
     if code == "unauthorized":
         reason = ["--kind", "sign-in"]
     elif isinstance(code, str) and code.endswith(("LimitExceeded", "BudgetExceeded")):
         reason = ["--kind", "usage-limit"]
-    elif current and current["status"] == "interrupted":
+    elif current["status"] == "interrupted":
         reason = ["--kind", "declined", "--text", "Codex was interrupted. Do not restart the request."]
-    elif not current:
-        reason = ["--text", "Codex no longer reports this turn in recent history."]
     return reason
 
 
