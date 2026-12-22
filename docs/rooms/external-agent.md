@@ -55,6 +55,10 @@ installed` means the agent keeps the tools it already has.
 bot tells it to keep them apart. `serve` refuses `--model`, because the
 agent already has one.
 
+The link sets what the bot may open. Add `--allow readFile` to
+`session access issue` if people will attach files or screenshots for the
+agent. To change it later, [replace the link](bot.md#replacing-the-link).
+
 Once you see `ROOMS-BOT-SERVING external`, ask `@helper What should we
 test first?` in the room. The example gives the agent 30 minutes to
 notice the request and finish. Reminders still post.
