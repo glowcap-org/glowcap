@@ -1,5 +1,5 @@
 //! Prose and reasoning. A harness sends text in pieces, and consecutive
-//! pieces of one kind grow one entry. Text one body cannot hold continues in
+//! pieces of one kind and one message grow one entry. Text one body cannot hold continues in
 //! a new entry of the same label.
 use super::{Label, Record, subagents::Role, text};
 use crate::bot::reply::NO_REPLY;
@@ -10,20 +10,29 @@ pub struct Run {
 	id: EntryId,
 	label: Label,
 	within: Option<String>,
+	/// The message the entry's text belongs to, when its harness named one.
+	message: Option<String>,
 	/// Whether the entry's title still follows its text.
 	following: bool,
 }
 
 impl Record {
 	/// Take a piece of prose or reasoning.
-	pub(super) fn prose(&mut self, label: Label, within: Option<String>, text: String, at: u64) {
+	pub(super) fn prose(
+		&mut self,
+		label: Label,
+		within: Option<String>,
+		message: Option<String>,
+		text: String,
+		at: u64,
+	) {
 		if text.is_empty() {
 			return;
 		}
 		if label == Label::Said && within.is_none() && !matches!(self.role, Role::Subagent) {
 			self.said(text, at);
 		} else {
-			self.grow(label, within, text, at);
+			self.grow(label, within, message, text, at);
 		}
 	}
 
@@ -39,7 +48,7 @@ impl Record {
 		};
 		let (before, end) = whole.split_at(mark_start(&whole));
 		if !before.is_empty() {
-			self.grow(Label::Said, None, before.to_owned(), at);
+			self.grow(Label::Said, None, None, before.to_owned(), at);
 		}
 		if !end.is_empty() {
 			self.held = Some(end.to_owned());
@@ -54,27 +63,27 @@ impl Record {
 		if held.trim() == NO_REPLY {
 			self.declined(at);
 		} else if !held.trim().is_empty() {
-			self.grow(Label::Said, None, held, at);
+			self.grow(Label::Said, None, None, held, at);
 		}
 	}
 
 	/// Grow the running entry with `text`, or open the next.
-	fn grow(&mut self, label: Label, within: Option<String>, text: String, at: u64) {
+	fn grow(&mut self, label: Label, within: Option<String>, message: Option<String>, text: String, at: u64) {
 		let growing = self
 			.run
 			.as_ref()
-			.filter(|run| run.label == label && run.within == within)
+			.filter(|run| run.label == label && run.within == within && run.message == message)
 			.map(|run| run.id);
 		let Some(id) = growing else {
 			self.end_run(at);
-			self.run = opening(&text).and_then(|text| self.start(label, within, text, at));
+			self.run = opening(&text).and_then(|text| self.start(label, within, message, text, at));
 			return;
 		};
 		match self.send(Change::Append { id, text: text.clone() }) {
 			Ok(()) => self.retitle(id, true),
 			Err(Refusal::Size) => {
 				self.end_run(at);
-				self.run = self.start(label, within, &text, at);
+				self.run = self.start(label, within, message, &text, at);
 			}
 			Err(refusal) => self.unplaced.refuse(refusal),
 		}
@@ -93,7 +102,14 @@ impl Record {
 
 	/// Open entries for `text` in pieces one body holds, every byte of it.
 	/// Each opens done, but the last opens active, and it is the run.
-	fn start(&mut self, label: Label, within: Option<String>, text: &str, at: u64) -> Option<Run> {
+	fn start(
+		&mut self,
+		label: Label,
+		within: Option<String>,
+		message: Option<String>,
+		text: &str,
+		at: u64,
+	) -> Option<Run> {
 		let outlined = label.outlined() && within.is_none();
 		let mut rest = text;
 		if rest.is_empty() {
@@ -114,6 +130,7 @@ impl Record {
 					id,
 					label,
 					within,
+					message,
 					following: !title.settled,
 				});
 			}

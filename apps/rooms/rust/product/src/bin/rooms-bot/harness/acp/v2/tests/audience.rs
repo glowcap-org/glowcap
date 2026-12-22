@@ -95,7 +95,14 @@ fn shared_reasoning_and_prose_spend_one_text_budget_across_frames() {
 	let frames = MAX_CURRENT_TEXT_BYTES / text.len();
 	for n in 0..frames - 1 {
 		let (kind, id, act) = if n % 2 == 0 {
-			("agent_thought_chunk", "t", Act::Reasoning(text.clone()))
+			(
+				"agent_thought_chunk",
+				"t",
+				Act::Reasoning {
+					message: Some("t".into()),
+					text: text.clone(),
+				},
+			)
 		} else {
 			("agent_message_chunk", "m", Act::Prose(text.clone()))
 		};

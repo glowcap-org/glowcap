@@ -207,9 +207,6 @@ impl External {
 				if text.trim().is_empty() {
 					return Err(invalid("a thought needs text"));
 				}
-				// The record joins thoughts that follow one another into one
-				// entry, so each ends its paragraph.
-				let text = format!("{}\n\n", text.trim_end());
 				vec![Event::Update(json!({"sessionUpdate": "agent_thought_chunk",
 					"messageId": format!("t{}", self.update()), "content": {"type": "text", "text": text}}))]
 			}

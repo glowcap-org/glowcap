@@ -215,8 +215,7 @@ fn a_thought_shows_as_the_agents_thinking_and_leaves_the_turn_open() {
 		panic!("expected one update, got {:?}", out.events)
 	};
 	assert_eq!(update["sessionUpdate"], "agent_thought_chunk");
-	// A paragraph break keeps the next thought's text apart from this one's.
-	assert_eq!(update["content"]["text"], "The log names one test.\n\n");
+	assert_eq!(update["content"]["text"], "The log names one test.");
 	let empty = plug.read(r#"{"request":2,"verb":"thought","id":"k.1","text":" "}"#);
 	assert_eq!(result(&empty)["invalid"], "a thought needs text");
 	let answered = plug.read(r#"{"request":3,"verb":"answer","id":"k.1","text":"one test"}"#);

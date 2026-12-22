@@ -29,10 +29,13 @@ pub(super) enum Words {
 }
 
 impl Words {
-	fn act(self, text: String) -> Act {
+	fn act(self, message: &str, text: String) -> Act {
 		match self {
 			Self::Message => Act::Prose(text),
-			Self::Thought => Act::Reasoning(text),
+			Self::Thought => Act::Reasoning {
+				message: Some(message.to_owned()),
+				text,
+			},
 		}
 	}
 }
@@ -97,7 +100,7 @@ impl Work {
 		*held = text;
 		Ok(match added {
 			Some(added) if added.is_empty() => Vec::new(),
-			Some(added) => vec![Signal::Step(Step::of(words.act(added)))],
+			Some(added) => vec![Signal::Step(Step::of(words.act(id, added)))],
 			None => vec![Signal::Step(Step::of(Act::Raw {
 				name: str_at(update, "/sessionUpdate").unwrap_or_default().to_owned(),
 				line: update.to_string(),

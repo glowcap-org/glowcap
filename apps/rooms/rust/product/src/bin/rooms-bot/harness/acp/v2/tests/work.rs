@@ -120,7 +120,12 @@ fn a_background_call_from_before_the_run_leaves_the_answer_and_a_new_call_starts
 #[test]
 fn a_thought_is_reasoning_and_never_the_answer() {
 	let mut run = working(false);
-	let thought = |text: &str| Signal::Step(Step::of(Act::Reasoning(text.into())));
+	let thought = |text: &str| {
+		Signal::Step(Step::of(Act::Reasoning {
+			message: Some("r1".into()),
+			text: text.into(),
+		}))
+	};
 	let (signals, _) = run.update(json!({"sessionUpdate": "agent_thought_chunk", "messageId": "r1",
 		"content": {"type": "text", "text": "Hmm"}}));
 	assert_eq!(signals, [thought("Hmm")]);
@@ -226,7 +231,10 @@ fn shared_work_shows_only_steps_it_can_attribute_to_this_audience() {
 		"messageId": "r1", "content": {"type": "text", "text": "Current thought."}}});
 	assert_eq!(
 		shared.read(&thought).unwrap(),
-		[Signal::Step(Step::of(Act::Reasoning("Current thought.".into())))]
+		[Signal::Step(Step::of(Act::Reasoning {
+			message: Some("r1".into()),
+			text: "Current thought.".into()
+		}))]
 	);
 	let message = json!({"update": {"sessionUpdate": "agent_message_chunk",
 		"messageId": "a1", "content": {"type": "text", "text": "Current answer."}}});

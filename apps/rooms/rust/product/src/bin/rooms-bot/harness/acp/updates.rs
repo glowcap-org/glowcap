@@ -28,7 +28,10 @@ pub fn signals(params: &Value) -> Vec<Signal> {
 	};
 	match str_at(update, "/sessionUpdate") {
 		Some("agent_message_chunk") => text(update).map_or_else(raw, |text| step(Act::Prose(text))),
-		Some("agent_thought_chunk") => text(update).map_or_else(raw, |text| step(Act::Reasoning(text))),
+		Some("agent_thought_chunk") => text(update).map_or_else(raw, |text| {
+			let message = str_at(update, "/messageId").map(str::to_owned);
+			step(Act::Reasoning { message, text })
+		}),
 		Some("plan_update") if str_at(update, "/plan/type") == Some("items") => update
 			.pointer("/plan/entries")
 			.and_then(checklist)

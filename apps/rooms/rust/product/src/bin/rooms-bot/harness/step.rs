@@ -32,8 +32,10 @@ impl Step {
 pub enum Act {
 	/// A piece of prose the agent wrote, more of what came before.
 	Prose(String),
-	/// The agent's reasoning, which grows the same way prose does.
-	Reasoning(String),
+	/// The agent's reasoning, which grows the same way prose does. A piece
+	/// of another `message` is another thought. A harness that names no
+	/// message writes one thought until something else interrupts it.
+	Reasoning { message: Option<String>, text: String },
 	/// A tool use began. Its end carries the same `key`.
 	Begin { key: String, tool: Tool },
 	/// A tool use ended, with the text it returned. `cut` says the harness
