@@ -9,7 +9,7 @@ import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { RoomConv, SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
-import { holdsUnsentIn } from "../store.ts";
+import { leavingDrops } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { closeDmRefused, leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
@@ -254,7 +254,7 @@ function LeaveControls(
 	const session = useRoomsSession();
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
-	const drops = useRoomsState((state) => holdsUnsentIn(state, conv.key));
+	const drops = useRoomsState((state) => leavingDrops(state, conv.key));
 	const leaving = useAsyncAction(
 		() => session.endConv(),
 		useLateRefusal((why) =>

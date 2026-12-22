@@ -316,3 +316,103 @@ Deno.test("a change keeps the files the reader kept, or is refused", () => {
 	assertEquals(kept([a, b], [a2, b2, c2]), null, "one the reader never saw");
 	assertEquals(kept([a, b], [a2]), null, "one that is gone");
 });
+
+/** Send "first" with a file, then have the room refuse it with `error`. */
+async function refused(error: Error, elsewhere: boolean, retried = false) {
+	const { f, answers } = posting();
+	const { projection } = f.page;
+	f.actions.setDraft("first");
+	store.addDraftFiles(projection, [plan()]);
+	f.actions.send();
+	await settled();
+	if (retried) {
+		f.actions.setDraft("typed since");
+		answers[0].reject(new Error("the first refusal"));
+		await settled();
+		f.actions.retry(f.first.key, lines(f)[0].id);
+		await settled();
+	}
+	if (elsewhere) store.switchTo(projection, f.second.key);
+	answers.at(-1)!.reject(error);
+	await settled();
+	const said = projection.get().toasts.map((notice) => notice.text);
+	const { sendFailure } = lines(f)[0];
+	const waits = projection.get().actionRefusals.size;
+	f.close();
+	return { said, sendFailure, waits };
+}
+/** A fresh refusal each time, because what a line says of one is kept by it. */
+const refusals = {
+	plain: () => new Error("the room refused it"),
+	timed: () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session"),
+	large: () => new RoomsError("request-too-large", ""),
+};
+for (const retried of [false, true]) {
+	const press = retried ? "a retry" : "a send";
+	for (const [kind, onLine, waits] of [["plain", true, 0], ["timed", false, 1], ["large", true, 1]] as const) {
+		Deno.test(`${press} refused (${kind}) is explained where the reader is`, async () => {
+			const why = refusalText(refusals[kind]());
+			const here = await refused(refusals[kind](), false, retried);
+			assertEquals([here.said, here.sendFailure, here.waits], [[], onLine ? why : undefined, waits]);
+			const elsewhere = await refused(refusals[kind](), true, retried);
+			assertEquals(elsewhere.said, [messageRefusedIn("#first", why)]);
+		});
+	}
+}
+
+for (const elsewhere of [false, true]) {
+	Deno.test(`an edit refused with the reader ${elsewhere ? "elsewhere names its conversation" : "there is explained on its line"}`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const answer = Promise.withResolvers<void>();
+		const refusal = new Error("the room refused it");
+		try {
+			const line = store.chatItem(projection, "ada", "caption", true);
+			store.deliver(projection, f.first.key, { ...line, lineId: 7, held: true });
+			store.startChange(projection, line.id, "new caption");
+			f.executing(() => answer.promise);
+			f.actions.send();
+			await settled();
+			if (elsewhere) store.switchTo(projection, f.second.key);
+			answer.reject(refusal);
+			await settled();
+			const why = refusalText(refusal);
+			const shown = lines(f)[0];
+			assertEquals(shown.editFailure, why);
+			assertEquals(
+				projection.get().toasts.map((notice) => notice.text),
+				elsewhere ? [messageRefusedIn("#first", why)] : [],
+			);
+		} finally {
+			f.close();
+		}
+	});
+}
+
+Deno.test("leaving counts every draft, line and waiting message there, and a closing only what this page holds", () => {
+	const f = fixture();
+	const { projection } = f.page;
+	const key = f.first.key;
+	const drops = () => [store.leavingDrops(projection.get(), key), store.holdsUnsentIn(projection.get(), key)];
+	const line = store.chatItem(projection, "ada", "caption", true);
+	try {
+		assertEquals(drops(), [false, false]);
+		store.setDraft(projection, "typed", key);
+		assertEquals(drops()[0], true, "a draft the session keeps goes with the conversation");
+		store.startCommand(projection, "/topic ", key);
+		assertEquals(drops()[0], true, "so does one set aside");
+		store.resumeDraft(projection, key);
+		store.setDraft(projection, "", key);
+		store.setDraft(projection, "in a thread", store.draftKey(key, "word"));
+		assertEquals(drops()[0], true, "so does a thread's");
+		store.setDraft(projection, "", store.draftKey(key, "word"));
+		store.deliver(projection, key, { ...line, lineId: 7, held: true });
+		store.startChange(projection, line.id, "caption");
+		assertEquals(drops(), [false, false], "words the page wrote are not the reader's");
+		store.resumeDraft(projection, key);
+		store.setSendWaiting(projection, key, true);
+		assertEquals(drops(), [true, false], "a message waiting its turn is never sent");
+	} finally {
+		f.close();
+	}
+});

@@ -12,7 +12,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
-import { holdsUnsentOn } from "../store.ts";
+import { leavingDropsOn } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
@@ -175,7 +175,7 @@ function DirectoryDialog(
 		else if (open) setAsking(false);
 	}, [askingLeave, open]);
 	const name = directoryName(dir.id, homeDirectory);
-	const drops = useRoomsState((state) => holdsUnsentOn(state, dir.id));
+	const drops = useRoomsState((state) => leavingDropsOn(state, dir.id));
 	const leaving = useAsyncAction(
 		() => session.leaveDirectory(dir.id),
 		useLateRefusal((why) => leaveRefused(name, why)),

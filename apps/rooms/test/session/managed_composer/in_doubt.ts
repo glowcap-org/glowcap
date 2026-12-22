@@ -278,3 +278,19 @@ for (const typed of [false, true]) {
 		}
 	});
 }
+
+Deno.test("a message with a file whose answer was lost stays on its line, not in the composer", async () => {
+	const { f } = posting();
+	try {
+		f.executing(() => Promise.reject(new LocalRefusal("receipt-lost")));
+		f.actions.setDraft("first");
+		store.addDraftFiles(f.page.projection, [plan()]);
+		f.actions.send();
+		await settled();
+		assertEquals([lines(f)[0].state, lines(f)[0].unsent?.submitted.files.length], ["unconfirmed", 1]);
+		const draft = store.activeDraft(f.page.projection);
+		assertEquals([draft.text, draft.files.length], ["", 0]);
+	} finally {
+		f.close();
+	}
+});

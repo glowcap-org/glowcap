@@ -5,16 +5,17 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { ResultExpired } from "./operation.ts";
+import { saidOnLine } from "./send_refusals.ts";
 
-/** Edit line `id` of `key` to `text`. Says whether the edit went through,
- * which it did when only its result expired. */
+/** Edit line `id` of `key` to `text`. Returns once the edit went through, which
+ * it did when only its result expired. The line shows any refusal. */
 export async function editLine(
 	page: RoomsPageContext,
 	session: ManagedRoomsSession,
 	key: string,
 	id: number,
 	text: string,
-): Promise<boolean> {
+): Promise<void> {
 	const projection = page.projection;
 	const row = store.getConv(projection, key);
 	const item = store.historyOf(projection, key).find((line) => line.id === id);
@@ -25,7 +26,8 @@ export async function editLine(
 		if (item.pendingEdit.text !== text) {
 			throw new LocalRefusal("message-edit-unfinished");
 		}
-		return await session.completeOperation(item.pendingEdit.operation);
+		await session.completeOperation(item.pendingEdit.operation);
+		return;
 	}
 	const operation = crypto.randomUUID();
 	const args = [row.persistId, String(item.lineId), text];
@@ -54,10 +56,11 @@ export async function editLine(
 				session.finish(command);
 			},
 		);
-		return true;
 	} catch (error) {
 		patch(false, refusalText(error));
+		if (error instanceof ResultExpired) return;
 		// The line owns this refusal, including an unknown retained outcome.
-		return error instanceof ResultExpired;
+		saidOnLine(error);
+		throw error;
 	}
 }

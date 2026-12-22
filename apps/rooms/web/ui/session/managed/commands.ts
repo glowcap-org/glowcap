@@ -3,7 +3,6 @@
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { editLine } from "./edit.ts";
-import { CommandShown } from "../../commands/types.ts";
 import type { Conv } from "../../conversation.ts";
 import { withdrawLine } from "./withdraw.ts";
 import * as store from "../../store.ts";
@@ -94,9 +93,7 @@ export function managedCommandPowers(
 		if (verb === "withdrawLine" && conversation != null && item != null) {
 			await withdrawLine(page, session, conversation.key, item.id);
 		} else if (verb === "editLine" && conversation != null && item != null) {
-			// The message shows why its edit did not go through, and the words
-			// typed for it are not dropped.
-			if (!(await editLine(page, session, conversation.key, item.id, text ?? ""))) throw new CommandShown();
+			await editLine(page, session, conversation.key, item.id, text ?? "");
 		} else await session.actions.run(verb, [row.id, String(line.id), ...(text == null ? [] : [text])]);
 		return null;
 	};
@@ -151,7 +148,7 @@ export function managedCommandPowers(
 		leaveHere: async () => {
 			const row = active();
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
-			else if (row != null && onScreen() && store.holdsUnsentIn(projection.get(), row.key)) {
+			else if (row != null && onScreen() && store.leavingDrops(projection.get(), row.key)) {
 				browser.aboutConversation("about", true);
 			} else if (row != null) await session.actions.run("leaveConversation", [row.persistId]);
 		},

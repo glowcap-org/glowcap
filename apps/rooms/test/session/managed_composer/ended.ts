@@ -7,7 +7,7 @@ import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/man
 import { refusalText } from "../../../lib/text/failure.ts";
 import { fixture, store, tick } from "./fixture.ts";
 import { ResultExpired } from "../../../web/ui/session/managed/operation.ts";
-import { CommandShown } from "../../../web/ui/commands/types.ts";
+import { saidOnLine } from "../../../web/ui/session/managed/send_refusals.ts";
 
 /** End `id` on the page as the projection does when the session hears the
  * verdict, before the gesture hears it. */
@@ -109,7 +109,9 @@ Deno.test("a command whose result expired went through, so its text is not offer
 });
 
 Deno.test("a command that shows its own failure gets its text back and says nothing more", async () => {
-	const f = fixture({ editLast: () => Promise.reject(new CommandShown()), say: () => {} });
+	const shown = new Error("refused");
+	saidOnLine(shown);
+	const f = fixture({ editLast: () => Promise.reject(shown), say: () => {} });
 	try {
 		f.actions.setDraft("/edit the corrected words");
 		f.actions.send();

@@ -394,15 +394,20 @@ without a sure answer, the line is **Not sent**. Its retry sends it afresh, and 
 it. A queued line, and one waiting this way, count as work a reload would lose
 (`test/session/managed_composer/unsent.ts`).
 
-Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft this page
-alone holds (`store/unsent.ts`). The sidebar's own button and `/leave` open the card's question for it, and leave at
-once otherwise. A conversation closed from another tab raises a notice that the work went with it.
+Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft, set
+aside or in a thread (`store/unsent.ts`). The sidebar's own button and `/leave` open the card's question for it, and
+leave at once otherwise. A conversation closed from another tab, or replaced when its peer registers again, raises a
+notice for what this page alone held.
+
+A refused message or edit says why once (`session/managed/send_refusals.ts`): the composer counts a wait down, and
+the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for.
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. While the session holds its receipt, the unfinished changes settle it, and the answer that
 nothing was sent makes it **Not sent**. The room matches a plain message by the name of its first send, so
 **Send again** adds no second copy. One with files, and any direct message, has no such name, and its line says that
-sending it again may post it twice. `/clear` and a full log leave a line this page alone holds
+sending it again may post it twice. Either stays on its line with its words and files, never back in the composer.
+`/clear` and a full log leave a line this page alone holds
 (`test/session/managed_composer/in_doubt.ts`).
 
 The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that

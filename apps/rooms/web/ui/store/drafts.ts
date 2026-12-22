@@ -87,6 +87,14 @@ export function heldHereAlone(draft: Draft): boolean {
 		(aside != null && heldHereAlone(aside));
 }
 
+/** Whether the reader wrote or picked something `draft` holds, wherever else it
+ * is kept. */
+export function holdsWork(draft: Draft): boolean {
+	const aside = asideOf(draft);
+	return draft.files.length > 0 || (draft.text.trim() !== "" && !untouched.has(draft)) ||
+		(aside != null && holdsWork(aside));
+}
+
 /** Say whether a gesture sent from the composer at `key` waits behind another.
  * It has left the composer, and no session holds it yet. */
 export function setSendWaiting(projection: PageProjection, key: string, waiting: boolean): void {

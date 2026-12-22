@@ -531,7 +531,8 @@ for (const outcome of ["commit", "refuse", "newerAccepted"] as const) {
 		const f = fixture();
 		const original = store.chatItem(f.page.projection, "ada", "before", true);
 		store.deliver(f.page.projection, f.first.key, { ...original, lineId: 7, held: true });
-		const task = editLine(f.page, f.session, f.first.key, original.id, "submitted");
+		const task = editLine(f.page, f.session, f.first.key, original.id, "submitted")
+			.then(() => "went through", (error: Error) => error.message);
 		const line = () => {
 			const shown = store.historyOf(f.page.projection, f.first.key).find((row) => row.id === original.id);
 			assert(shown != null, "the line is shown");
@@ -546,7 +547,7 @@ for (const outcome of ["commit", "refuse", "newerAccepted"] as const) {
 			}
 			if (outcome === "refuse") f.completion.reject(new Error("refused"));
 			else f.completion.resolve();
-			await task;
+			assertEquals(await task, outcome === "refuse" ? "refused" : "went through");
 			const settled = line();
 			assertEquals(settled.kind === "chat" && [settled.text, settled.pendingEdit, !!settled.editFailure], [
 				outcome === "refuse" ? "before" : outcome === "commit" ? "submitted" : "newer accepted",

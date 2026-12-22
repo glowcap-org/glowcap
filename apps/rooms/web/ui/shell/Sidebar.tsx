@@ -65,7 +65,7 @@ import { Foot } from "../sidebar/Foot.tsx";
 import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { emptyDirs, holdsUnsentIn, holdsUnsentOn } from "../store.ts";
+import { emptyDirs, leavingDrops, leavingDropsOn } from "../store.ts";
 
 /** Whether following this link stays in this tab. */
 function landsHere(press: MouseEvent<HTMLElement>): boolean {
@@ -184,10 +184,10 @@ function SidebarPane(
 		// than of a field: naming the answer twice is how the panel and the card
 		// came to disagree, and this branch is the copy that was left behind.
 		: destination(here, here, dirs, directoryContext, homeDirectoryName);
-	/** Leave a conversation from its row. One holding what only this page has
+	/** Leave a conversation from its row. One holding something not sent
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
-		if (!holdsUnsentIn(projection.get(), key)) return await go();
+		if (!leavingDrops(projection.get(), key)) return await go();
 		await browser.showActiveConversation(rooms.openConv(key));
 		if (projection.get().activeKey === key) browser.aboutConversation("about", true);
 	};
@@ -432,7 +432,7 @@ function SidebarPane(
 							onJoinOn={(dir) =>
 								browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })}
 							onLeaveDir={(dir) =>
-								holdsUnsentOn(projection.get(), dir)
+								leavingDropsOn(projection.get(), dir)
 									? browser.aboutDirectory(dir, true)
 									: rooms.leaveDirectory(dir)}
 						/>

@@ -86,6 +86,13 @@ export class ManagedProjection {
 		this.#lines.endPresenceMoment(key);
 		store.forgetConv(this.#page.projection, key);
 	}
+	/** Say that what this page alone held for `row` goes with it. */
+	#sayUnsentGone(row: SessionConv): void {
+		const projection = this.#page.projection;
+		if (!store.holdsUnsentIn(projection.get(), row.key)) return;
+		const where = row.type === "room" ? roomCalled(row.id, row.held) : row.id;
+		store.toast(projection, "failure", unsentGone(where));
+	}
 	#endMembership(conversation: SessionConv, reason: string): void {
 		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);
 		this.#rosters.forget(conversation.key);
@@ -208,12 +215,8 @@ export class ManagedProjection {
 		for (const row of projection.get().convs.values()) {
 			if (!directories.has(row.dir) || (isSessionConv(row) && !conversations.has(row.persistId))) {
 				// A leave from this page asked first. One from another tab did not.
-				if (
-					isSessionConv(row) && store.holdsUnsentIn(projection.get(), row.key) &&
-					!this.#session.effects.leaving(row.persistId, row.dir)
-				) {
-					const where = row.type === "room" ? roomCalled(row.id, row.held) : row.id;
-					store.toast(projection, "failure", unsentGone(where));
+				if (isSessionConv(row) && !this.#session.effects.leaving(row.persistId, row.dir)) {
+					this.#sayUnsentGone(row);
 				}
 				this.#forgetConversation(row.key);
 				if (isSessionConv(row)) {
@@ -268,6 +271,7 @@ export class ManagedProjection {
 			const endedSeat = replaced ? previous.seat : previous?.endedSeat;
 			if (existing != null && previous?.conversation !== identity) {
 				selectionReplaced ||= existing.key === selected?.key;
+				this.#sayUnsentGone(existing);
 				this.#forgetConversation(existing.key);
 				this.#session.drafts.retire(row.id);
 				existing = null;

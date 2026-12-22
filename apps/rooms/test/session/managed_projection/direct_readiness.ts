@@ -1,6 +1,7 @@
 // A direct line is live only while the snapshot holds its route and its callback.
 import { assert, assertEquals } from "../../assert.ts";
 import * as store from "../../../web/ui/store.ts";
+import { unsentGone } from "../../../lib/text/conversation.ts";
 import { direct, fixture } from "./fixture.ts";
 
 Deno.test("managed direct readiness waits for committed route and callback custody", () => {
@@ -64,6 +65,7 @@ for (const change of ["route", "registration", "opening", "local"] as const) {
 		try {
 			const before = f.selected();
 			store.deliver(f.page.projection, before.key, store.chatItem(f.page.projection, "bo", "same peer", false));
+			store.addDraftFiles(f.page.projection, [new File(["x"], "plan.txt")]);
 			row.access = "reciprocal-route";
 			if (change === "registration") row.introduction.registration = "another-registration";
 			if (change === "opening") row.introduction.opening = "new-opening";
@@ -74,6 +76,8 @@ for (const change of ["route", "registration", "opening", "local"] as const) {
 			assertEquals(after.key === before.key, change !== "registration");
 			assertEquals(after.line, change !== "registration" ? "live" : "introducing");
 			assertEquals(store.historyOf(f.page.projection, after.key).length, change !== "registration" ? 1 : 0);
+			const said = f.page.projection.get().toasts.map((notice) => notice.text);
+			assertEquals(said, change === "registration" ? [unsentGone(before.id)] : [], "picked files went with it");
 		} finally {
 			f.close();
 		}
