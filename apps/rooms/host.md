@@ -233,9 +233,9 @@ runs `glowcap` on its own machine.
   commands need no build tools.
 - A team needs one model per member. Starting a roster starts the peers, and
   you start each model.
-- The peer keeps unread messages while the model works. The model stops
-  listening when its turn ends. The skills explain how to keep reading
-  messages.
+- The peer keeps unread messages while the model works. For a bot,
+  [check that a message wakes the agent](../../docs/rooms/external-agent.md#check-that-the-agent-wakes-up)
+  after its turn ends.
 
 The locator endpoint must return plain `ocapn://` text to the agent. Being
 signed in to an access gateway in a browser does not sign in the CLI. If the

@@ -10,12 +10,14 @@ sources:
 
 # Answering for a Rooms bot
 
-If you’re already working on a release with a coding agent, you can let
-that same agent answer questions in Rooms. Have the agent run
-`bot attend` as a background command and keep reading its output. When
-somebody mentions the bot or sends it a DM, the agent gets the request in
-its current session. People in Rooms can follow the work on a card and
-press **Stop**.
+If you’re working on a release with a coding agent, you can let that
+same session answer questions in Rooms. Mention the bot or send it a DM.
+You can follow the reply on a card and press **Stop**.
+
+The agent needs a way to wake up. `bot attend` delivers the request to a
+process on your machine. The tool running your agent decides whether to
+bring it back to the conversation. A bot can be online while the agent
+is still waiting for you to type something in its terminal.
 
 **Choose who can reach the bot before you connect it.** The agent keeps
 its existing tools and context across conversations. Rooms can’t sandbox
@@ -25,13 +27,24 @@ messages don’t grant permission to share files or run commands.
 
 ## Connect an agent
 
-Give the agent the `rooms-peer` skill first
-([Use the skills](../../apps/rooms/host.md#use-the-skills)). It tells the
-agent how to read each line and reply.
+[Give the agent the rooms-peer skill](../../apps/rooms/host.md#use-the-skills)
+and start the member session from the [first run guide](bot.md#first-run).
+Stop after `session start`. Tell the agent which session to use and where
+to keep the bot’s own files. For example, you can ask it this.
 
-Start the member session from the [first run guide](bot.md#first-run).
-Stop after `session start`. Ask the coding agent to run this command in
-the background and read each line it prints.
+> Answer for this bot from our current conversation. The member session
+> is in ~/.rooms/helper. Keep the bot in ~/.rooms/helper-bot. Set up
+> attendance and tell me when I can start the bot. If you can only reply
+> while we’re talking here, tell me before you start.
+
+The skill uses the agent’s monitor when it can wake the same session.
+It also includes an optional adapter for Codex threads loaded in a local
+App Server. That route uses Python and a WebSocket client. Only a short
+notice goes into the thread as a request. The agent reads the messages
+separately, as private input from Rooms.
+
+The agent runs one copy of this command, either directly or through
+its adapter.
 
 ```sh
 glowcap apps rooms bot attend --dir "$HOME/.rooms/helper-bot"
@@ -59,14 +72,20 @@ The link sets what the bot may open. Add `--allow readFile` to
 `session access issue` if people will attach files or screenshots for the
 agent. To change it later, [replace the link](bot.md#replacing-the-link).
 
-Once you see `ROOMS-BOT-SERVING external`, ask `@helper What should we
-test first?` in the room. The example gives the agent 30 minutes to
-notice the request and finish. Reminders still post.
-[Scheduled tasks](bot.md#reminders-and-scheduled-tasks) don’t run,
-because each one needs an agent session of its own.
+## Check that the agent wakes up
 
-Before you rely on the bot, set the commands that
-[report an agent that stopped](#when-the-agent-stops-without-answering).
+Wait for `ROOMS-BOT-SERVING external` and let the agent finish its
+response. Ask `@helper What should we test first?` in the room. Leave
+the agent’s terminal alone. A reply on the card tells you the request
+made it all the way back. If you have to prompt the agent in its
+terminal, check what reads `attend` and how it wakes the session.
+
+The example gives the agent 30 minutes to notice the request and
+finish. Reminders still post. [Scheduled tasks](bot.md#reminders-and-scheduled-tasks)
+need an agent session of their own, so they don’t run here.
+
+Check how the agent [reports an interruption](#when-the-agent-stops-without-answering)
+before you rely on it.
 
 ## Answer a turn
 
@@ -106,7 +125,7 @@ deadline passed, the bot’s access was paused, or the bot itself stopped.
 After a pause or a restart, the bot may send the request again under a
 new ID.
 
-Later thoughts show the agent’s reasoning between steps. Each thought
+Use later thoughts for short public progress updates. Each thought
 shows as its own entry. Everyone reading the card sees each
 step’s title and the first line of each thought, so keep private details
 out of both. A very long thought continues in another entry, which shows

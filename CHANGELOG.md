@@ -13,6 +13,8 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- The Rooms peer skill can wake an existing Codex thread when someone mentions the bot or sends a DM. [Test automatic replies](docs/rooms/external-agent.md#check-that-the-agent-wakes-up) before leaving the terminal.
+
 - A Rooms bot can [start with a model and reasoning effort](apps/rooms/web/deploy/configure.md#choose-a-starting-model-and-effort) from its deployment. For a standalone bot, use `bot serve --model` and `--effort`.
 
 - Rooms hosts can [assign access to individual sessions](apps/rooms/web/deploy/configure.md#upgrade-a-saved-target). Replace the two deployment switches with directory assignments and each bot’s list of operators before upgrading. If you delegate invitations, [remount the new admission directories](apps/rooms/web/deploy/configure.md#let-someone-invite-scout-to-one-room) after the upgrade. A coordinator’s access now follows the configured manager as well as the room and candidate list.
