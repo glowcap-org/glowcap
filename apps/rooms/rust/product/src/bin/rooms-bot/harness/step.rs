@@ -46,10 +46,8 @@ pub enum Act {
 		result: String,
 		cut: bool,
 	},
-	/// The agent's checklist as it now stands. When a tool use wrote it,
-	/// `key` names that use, whose end holds nothing a reader needs, so the
-	/// record pairs it and shows only the checklist.
-	Plan { key: Option<String>, items: Vec<Item> },
+	/// The agent's checklist as it now stands.
+	Plan(Vec<Item>),
 	/// A line of the harness that nothing else fits, exactly as it wrote it,
 	/// with the name the harness gives lines of its kind when it gives one.
 	Raw { name: String, line: String },

@@ -98,10 +98,7 @@ impl Rng {
 						state: states[self.below(3)],
 					})
 					.collect();
-				Act::Plan {
-					key: Some(self.key()),
-					items,
-				}
+				Act::Plan(items)
 			}
 			_ => Act::Raw {
 				name: self.text(),

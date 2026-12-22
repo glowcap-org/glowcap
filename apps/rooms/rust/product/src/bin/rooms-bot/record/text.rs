@@ -93,11 +93,6 @@ pub fn checked(done: usize, of: usize) -> String {
 	format!("{done} of {of} done")
 }
 
-/// The notice for a checklist the harness could not write.
-pub fn checklist_failed(result: &str) -> String {
-	format!("The checklist could not be written: {result}")
-}
-
 /// The notice that stands where steps went unrecorded.
 pub fn skipped(steps: u32) -> String {
 	match steps {

@@ -192,38 +192,23 @@ fn a_cut_edit_keeps_its_diff_and_a_failed_one_its_note() {
 }
 
 #[test]
-fn a_checklist_is_one_entry_rewritten_and_its_end_shows_nothing() {
+fn a_checklist_is_one_entry_rewritten() {
 	let mut record = record();
-	let plan = |items: Vec<Item>| Act::Plan {
-		key: Some("p".into()),
-		items,
-	};
 	act(
 		&mut record,
-		plan(vec![item("a", ItemState::Active), item("b", ItemState::Pending)]),
+		Act::Plan(vec![item("a", ItemState::Active), item("b", ItemState::Pending)]),
 		1,
 	);
-	act(&mut record, end("p", false, "Todos modified"), 2);
 	act(&mut record, begin("c", run("ls")), 3);
 	act(&mut record, end("c", false, ""), 4);
 	let items = vec![item("a", ItemState::Done), item("b", ItemState::Active)];
-	act(
-		&mut record,
-		Act::Plan {
-			key: Some("q".into()),
-			items: items.clone(),
-		},
-		5,
-	);
+	act(&mut record, Act::Plan(items.clone()), 5);
 	assert_eq!(words(&record), ["asked", "plan", "run"]);
 	let plan = &entries(&record)[1];
 	assert_eq!(
 		(plan.title.as_str(), plan.status, body(plan)),
 		("1 of 2 done", Status::Active, &Body::List(items))
 	);
-	act(&mut record, end("q", true, "bad"), 6);
-	assert_eq!(last(&record).label.as_str(), "notice");
-	assert_eq!(record.unplaced().unknown_end, 0);
 }
 
 #[test]
@@ -232,14 +217,7 @@ fn checklist_items_are_plain_lines_and_the_kinds_count_is_kept() {
 	let many: Vec<Item> = (0..70)
 		.map(|i| item(&format!("step {i}\nmore"), ItemState::Pending))
 		.collect();
-	act(
-		&mut record,
-		Act::Plan {
-			key: Some("p".into()),
-			items: many,
-		},
-		1,
-	);
+	act(&mut record, Act::Plan(many), 1);
 	let Body::List(items) = body(last(&record)) else {
 		panic!()
 	};
@@ -250,19 +228,8 @@ fn checklist_items_are_plain_lines_and_the_kinds_count_is_kept() {
 #[test]
 fn a_subagents_checklist_does_not_replace_the_agents_own() {
 	let mut record = record();
-	act(
-		&mut record,
-		Act::Plan {
-			key: Some("p".into()),
-			items: vec![item("mine", ItemState::Active)],
-		},
-		1,
-	);
-	let theirs = Step::of(Act::Plan {
-		key: Some("q".into()),
-		items: vec![item("theirs", ItemState::Active)],
-	})
-	.within(Some("t"));
+	act(&mut record, Act::Plan(vec![item("mine", ItemState::Active)]), 1);
+	let theirs = Step::of(Act::Plan(vec![item("theirs", ItemState::Active)])).within(Some("t"));
 	record.step(theirs, 2);
 	assert_eq!(words(&record), ["asked", "plan", "plan"]);
 	assert_eq!(entries(&record)[2].status, Status::Done);
@@ -362,16 +329,13 @@ fn the_key_table_is_bounded_by_the_entries_a_transcript_holds() {
 #[test]
 fn a_checklist_the_transcript_no_longer_holds_opens_again() {
 	let mut record = record();
-	let plan = |key: &str| Act::Plan {
-		key: Some(key.into()),
-		items: vec![item("x", ItemState::Active)],
-	};
-	act(&mut record, plan("first"), 1);
+	let plan = || Act::Plan(vec![item("x", ItemState::Active)]);
+	act(&mut record, plan(), 1);
 	for at in 0..rooms_application::live::transcript::MAX_ENTRIES as u64 + 2 {
 		act(&mut record, begin(&format!("k{at}"), run("sleep")), at + 2);
 	}
 	assert!(!words(&record).contains(&"plan"));
-	act(&mut record, plan("second"), 999);
+	act(&mut record, plan(), 999);
 	assert_eq!(
 		(last(&record).label.as_str(), last(&record).status),
 		("plan", Status::Active)

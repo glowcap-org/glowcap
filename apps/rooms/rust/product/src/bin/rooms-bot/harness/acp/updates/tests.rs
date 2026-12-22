@@ -145,7 +145,7 @@ fn a_plan_is_the_checklist_and_one_with_an_unknown_status_is_kept_whole() {
 	];
 	assert_eq!(
 		read(json!({"sessionUpdate": "plan_update", "plan": {"type": "items", "planId": "p", "entries": entries}})),
-		steps(vec![Act::Plan { key: None, items }])
+		steps(vec![Act::Plan(items)])
 	);
 	let odd = json!({"sessionUpdate": "plan_update",
 		"plan": {"type": "items", "planId": "p", "entries": [{"content": "x", "priority": "low", "status": "blocked"}]}});
