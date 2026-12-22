@@ -1,15 +1,20 @@
-//! What crosses the bot's agent socket, one line of JSON each way: the
-//! command an agent sends, and the outcome the plug answers it with.
+//! Every line that crosses the bot's agent socket, written and read here:
+//! the command an agent sends and the outcome it is answered with, the
+//! greeting that opens an adapter's session, and what the plug shows the
+//! agent and replies to its commands.
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use std::{
 	io::{BufRead, Read, Write},
 	os::unix::net::UnixStream,
+	time::Duration,
 };
 
+/// How long a command waits for the plug's result.
+pub(super) const RESULT_WAIT: Duration = Duration::from_secs(10);
 /// The most bytes of title and text one command carries.
-pub const MAX_TEXT_BYTES: usize = 256 * 1024;
+pub(super) const MAX_TEXT_BYTES: usize = 256 * 1024;
 /// Why a command with more text is refused.
 pub(super) const TOO_LONG: &str =
 	"the text is longer than one command carries. Send less, or send a file with bot send";
@@ -19,7 +24,7 @@ pub(super) const NO_ID: &str = "--id names no turn. Use the id the prompt named"
 /// byte of its text escaped, and its other members.
 pub(super) const MAX_REQUEST_BYTES: usize = 6 * MAX_TEXT_BYTES + 4096;
 
-/// What an attending agent sends the plug.
+/// The commands `bot <name>` sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
 	Step,
@@ -31,7 +36,6 @@ pub enum Verb {
 impl Verb {
 	const ALL: [Self; 4] = [Self::Step, Self::Thought, Self::Answer, Self::Fail];
 
-	/// The verb `bot <name>` runs.
 	pub fn named(name: &str) -> Option<Self> {
 		Self::ALL.into_iter().find(|verb| verb.name() == name)
 	}
@@ -45,8 +49,7 @@ impl Verb {
 		}
 	}
 
-	/// The flags the verb's command takes. Every verb but a failure names
-	/// its turn with `id`.
+	/// The flags the verb's command takes.
 	pub const fn flags(self) -> &'static [&'static str] {
 		match self {
 			Self::Step => &["id", "title", "text", "failed"],
@@ -56,36 +59,55 @@ impl Verb {
 	}
 }
 
-impl Serialize for Verb {
-	fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-		to.serialize_str(self.name())
-	}
-}
-
-impl<'de> Deserialize<'de> for Verb {
-	fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-		let name = String::deserialize(from)?;
-		Self::named(&name).ok_or_else(|| D::Error::custom("no such verb"))
-	}
-}
-
-/// One command, as `bot <verb>` sends it and the plug reads it.
+/// One command, as `bot <verb>` sends it and the plug reads it. Every
+/// command but a failure names its turn by the id the prompt gave.
 #[derive(Debug, Serialize, Deserialize)]
-pub struct Command {
-	pub verb: Verb,
-	/// The turn it names, as the prompt line gave it.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub id: Option<String>,
-	#[serde(default)]
-	pub text: String,
-	#[serde(default, skip_serializing_if = "String::is_empty")]
-	pub title: String,
-	/// Whether a step shows as failed.
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
-	pub failed: bool,
-	/// Whether a failure also ends a turn the agent has not begun.
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
-	pub unbegun: bool,
+#[serde(tag = "verb", rename_all = "lowercase")]
+pub(super) enum Command {
+	Step {
+		id: String,
+		title: String,
+		#[serde(default)]
+		text: String,
+		/// Whether the step shows as failed.
+		#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+		failed: bool,
+	},
+	Thought {
+		id: String,
+		text: String,
+	},
+	Answer {
+		id: String,
+		text: String,
+	},
+	Fail {
+		/// Why the agent stopped.
+		#[serde(default)]
+		text: String,
+		/// Whether it also ends a turn the agent has not begun.
+		#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+		unbegun: bool,
+	},
+}
+
+impl Command {
+	/// Whether it carries more title and text than one command may. The
+	/// plug holds the limit, and the sender refuses first, because the
+	/// listener reads no line that long.
+	pub(super) fn too_long(&self) -> bool {
+		let bytes = match self {
+			Self::Step { title, text, .. } => title.len() + text.len(),
+			Self::Thought { text, .. } | Self::Answer { text, .. } | Self::Fail { text, .. } => text.len(),
+		};
+		bytes > MAX_TEXT_BYTES
+	}
+
+	/// The line that carries it to the session that numbers it `request`.
+	pub(super) fn numbered(mut line: Value, request: u64) -> Value {
+		line["request"] = json!(request);
+		line
+	}
 }
 
 /// The session key and the prompt number a turn id names. The listener
@@ -128,18 +150,76 @@ impl Outcome {
 			None => None,
 		}
 	}
+}
 
-	/// How much one session's result for a command sent to several needs
-	/// the sender's attention. A result that never came outranks every
-	/// other, because that session may have taken the command.
-	pub(super) fn weight(heard: Option<&Self>) -> u8 {
-		match heard {
-			Some(Self::Over) => 0,
-			Some(Self::Taken) => 1,
-			Some(Self::Invalid(_) | Self::Busy) => 2,
-			None => 3,
+/// The plug's reply to one command.
+pub(super) struct Reply {
+	/// The number the session gave the command.
+	pub(super) request: u64,
+	pub(super) outcome: Outcome,
+	/// Whether the command ended its turn.
+	pub(super) ended: bool,
+}
+
+impl Reply {
+	/// The line that answers the command `line` carried.
+	pub(super) fn to(line: &Value, outcome: &Outcome, ended: bool) -> Value {
+		let mut result = outcome.json();
+		result["request"] = line["request"].clone();
+		if ended {
+			result["ended"] = json!(true);
 		}
+		json!({"result": result})
 	}
+
+	pub(super) fn of(line: &Value) -> Option<Self> {
+		let result = line.get("result")?;
+		Some(Self {
+			request: result["request"].as_u64()?,
+			outcome: Outcome::of(result)?,
+			ended: result["ended"] == json!(true),
+		})
+	}
+}
+
+/// The kind of a line that hands the agent a turn's prompt.
+pub(super) const PROMPT: &str = "prompt";
+/// The kind of a line that tells the agent a turn ended without its answer.
+pub(super) const STOP: &str = "stop";
+
+/// What the agent reads about the turn `id` names.
+pub(super) fn shown(kind: &str, id: &str, mut body: Value) -> Value {
+	body["kind"] = json!(kind);
+	body["id"] = json!(id);
+	body
+}
+
+/// The line that carries `shown` from the plug to the listener.
+pub(super) fn show(shown: Value) -> Value {
+	json!({"show": shown})
+}
+
+/// What a line from the plug shows the agent, if it shows anything.
+pub(super) fn show_of(line: &mut Value) -> Option<&mut Value> {
+	line.get_mut("show").filter(|shown| shown.is_object())
+}
+
+/// The first line of an adapter's session, with the bot's turn variables.
+pub(super) fn hello(environment: Map<String, Value>) -> Value {
+	json!({"hello": environment})
+}
+
+pub(super) fn hello_of(line: &mut Value) -> Option<&mut Map<String, Value>> {
+	line.get_mut("hello")?.as_object_mut()
+}
+
+/// The listener's answer to a greeting, which names the session.
+pub(super) fn connected(key: &str) -> Value {
+	json!({"connected": key})
+}
+
+pub(super) fn connected_of(line: &Value) -> Option<&str> {
+	line["connected"].as_str()
 }
 
 pub(super) fn write_line(mut to: &UnixStream, value: &Value) -> std::io::Result<()> {
@@ -174,27 +254,59 @@ mod tests {
 	}
 
 	#[test]
-	fn a_command_and_an_outcome_read_back_as_they_were_written() {
-		let command = Command {
-			verb: Verb::Fail,
-			id: None,
-			text: String::new(),
-			title: String::new(),
-			failed: false,
-			unbegun: true,
-		};
-		let line = serde_json::to_value(&command).unwrap();
-		assert_eq!(line, json!({"verb": "fail", "text": "", "unbegun": true}));
-		assert!(Command::deserialize(&line).unwrap().unbegun);
+	fn each_command_reads_back_under_its_verbs_name() {
+		let (id, text) = (|| "k.1".to_owned(), || "words".to_owned());
+		let commands = [
+			(
+				Verb::Step,
+				Command::Step {
+					id: id(),
+					title: "t".into(),
+					text: text(),
+					failed: true,
+				},
+			),
+			(Verb::Thought, Command::Thought { id: id(), text: text() }),
+			(Verb::Answer, Command::Answer { id: id(), text: text() }),
+			(
+				Verb::Fail,
+				Command::Fail {
+					text: text(),
+					unbegun: true,
+				},
+			),
+		];
+		for (verb, command) in commands {
+			let line = serde_json::to_value(&command).unwrap();
+			assert_eq!(line["verb"], verb.name());
+			let read = Command::deserialize(&Command::numbered(line.clone(), 7)).unwrap();
+			assert_eq!(serde_json::to_value(&read).unwrap(), line);
+		}
+		assert_eq!(
+			serde_json::to_value(Command::Fail {
+				text: String::new(),
+				unbegun: false
+			})
+			.unwrap(),
+			json!({"verb": "fail", "text": ""})
+		);
 		assert!(Command::deserialize(&json!({"verb": "attend"})).is_err());
+		assert!(Command::deserialize(&json!({"verb": "answer", "text": "no turn"})).is_err());
+	}
+
+	#[test]
+	fn an_outcome_and_a_reply_read_back_as_they_were_written() {
 		for outcome in [
 			Outcome::Over,
 			Outcome::Taken,
 			Outcome::Invalid("why".into()),
 			Outcome::Busy,
 		] {
-			assert_eq!(Outcome::of(&outcome.json()), Some(outcome));
+			assert_eq!(Outcome::of(&outcome.json()), Some(outcome.clone()));
+			let reply = Reply::of(&Reply::to(&json!({"request": 3}), &outcome, true)).unwrap();
+			assert!(reply.request == 3 && reply.outcome == outcome && reply.ended);
 		}
 		assert_eq!(Outcome::of(&json!({})), None);
+		assert!(Reply::of(&json!({"result": {"request": 3}})).is_none());
 	}
 }

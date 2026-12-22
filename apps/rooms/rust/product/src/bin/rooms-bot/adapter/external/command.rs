@@ -4,7 +4,7 @@
 
 use super::{
 	socket_of,
-	wire::{Command, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, Outcome, TOO_LONG, Verb, frame, write_line},
+	wire::{Command, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, Outcome, RESULT_WAIT, TOO_LONG, Verb, frame, write_line},
 };
 use crate::bot::{
 	error::{Declined, Error},
@@ -19,7 +19,7 @@ use std::{
 
 /// How long a command waits for its answer, which is longer than the
 /// listener waits for the plug's result.
-const ANSWER_WAIT: Duration = super::attend::RESULT_WAIT.saturating_mul(2);
+const ANSWER_WAIT: Duration = RESULT_WAIT.saturating_mul(2);
 
 /// The text `--text` names, read from standard input when it is `-`.
 fn text(request: &Request) -> Result<String, Error> {
@@ -47,22 +47,32 @@ fn text(request: &Request) -> Result<String, Error> {
 /// whenever it stops.
 pub fn send(verb: Verb, request: &Request) -> Result<(), Error> {
 	request.only(verb.flags())?;
-	let command = Command {
-		verb,
-		id: request.single("id")?.map(str::to_owned),
-		text: text(request)?,
-		title: request.single("title")?.unwrap_or_default().to_owned(),
-		failed: request.named.contains_key("failed"),
-		unbegun: request.named.contains_key("unbegun"),
+	let id = || {
+		let id = request.single("id")?;
+		id.map(str::to_owned)
+			.ok_or_else(|| Error::Usage(format!("{} needs --id, the id the prompt named", verb.name())))
 	};
-	if command.id.is_none() && verb.flags().contains(&"id") {
-		return Err(Error::Usage(format!(
-			"{} needs --id, the id the prompt named",
-			verb.name()
-		)));
-	}
-	// The plug holds the limit. This refuses before anything is sent.
-	if command.text.len() + command.title.len() > MAX_TEXT_BYTES {
+	let command = match verb {
+		Verb::Step => Command::Step {
+			id: id()?,
+			title: request.single("title")?.unwrap_or_default().to_owned(),
+			text: text(request)?,
+			failed: request.named.contains_key("failed"),
+		},
+		Verb::Thought => Command::Thought {
+			id: id()?,
+			text: text(request)?,
+		},
+		Verb::Answer => Command::Answer {
+			id: id()?,
+			text: text(request)?,
+		},
+		Verb::Fail => Command::Fail {
+			text: text(request)?,
+			unbegun: request.named.contains_key("unbegun"),
+		},
+	};
+	if command.too_long() {
 		return Err(Error::Usage(TOO_LONG.into()));
 	}
 	let line = serde_json::to_value(&command).map_err(|error| Error::io("encoding the command")(error.into()))?;
@@ -85,7 +95,7 @@ pub fn send(verb: Verb, request: &Request) -> Result<(), Error> {
 	// effect.
 	let unheard = |_| Error::Declined(Declined::Unheard);
 	stream
-		.set_write_timeout(Some(super::attend::RESULT_WAIT))
+		.set_write_timeout(Some(RESULT_WAIT))
 		.and_then(|()| stream.set_read_timeout(Some(ANSWER_WAIT)))
 		.map_err(Error::io("setting the command timeout"))?;
 	write_line(&stream, &line).map_err(unheard)?;

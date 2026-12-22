@@ -97,7 +97,8 @@ fn writer_with_receipts(
 				report_receipt(receipt, written.is_ok());
 			}
 			if let Err(error) = written {
-				if error.kind() != io::ErrorKind::BrokenPipe {
+				// The reader reports an input whose other end is gone.
+				if !matches!(error.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset) {
 					// best-effort: an adapter that already exited needs no error.
 					let _ = events.blocking_send(Input::Failed(Error::io("writing harness input")(error)));
 				}

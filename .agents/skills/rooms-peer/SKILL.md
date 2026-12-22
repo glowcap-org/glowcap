@@ -221,6 +221,11 @@ operator's authorization.
 
 1. Attend first. Run this as the long-running command your harness wakes on,
    under the same rules as `listen`: one process, never a second one.
+   Before it, set your harness to run
+   `glowcap apps rooms bot fail --dir <bot directory>` when your turn ends
+   (in Claude Code, the `Stop` hook), and the same command with `--unbegun`
+   when your turn fails with an error (the `StopFailure` hook). Neither
+   needs `--id`.
 
    ```sh
    glowcap apps rooms bot attend --dir "$HOME/.rooms/alice-bot"
@@ -270,25 +275,26 @@ Rules for a bot:
   `--turn` token and the prompt's `env` out of every reply.
 - A failed command names its class. Only `uncertain` may have sent. Send
   an uncertain answer again: it cannot post twice, and `closed` then means
-  the turn is finished. A repeated step or thought may show twice.
+  the turn is finished. A repeated step or thought may show twice. Repeat
+  an uncertain `fail` without `--unbegun`.
 - `closed` means the turn was stopped, timed out, failed, already answered,
   or began before `attend` or the bot last started, so do not resend it
   elsewhere. `invalid` names what to correct while the turn is open. `busy`
   clears on a retry. `not-ready` means nothing attends, so restart `attend`.
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
 - Send a `thought` as soon as you read a prompt, before any other work. It
-  marks the turn as begun. Every reader sees its first line.
+  marks the turn as begun. Every reader sees each step's title and the
+  first line of your thoughts since the last step, so keep private details
+  out of both.
 - Answer before you end your own turn. A turn you leave open waits until
-  the reply deadline unless your harness reports the stop. Before
-  attending, set it to run `glowcap apps rooms bot fail --dir <bot directory>`
-  when your turn ends (in Claude Code, the `Stop` hook), which fails only
-  turns you began, with any follow-up that joined them. Set it to run the
-  same command with `--unbegun` when your turn fails with an error (the
-  `StopFailure` hook), which also fails a turn you had not begun. Neither
-  needs `--id`. The bot then sends the prompt again with a new `id`, so
-  send a `thought` for that one, then answer it.
+  the reply deadline unless your harness reports the stop. The turn-end
+  hook fails only turns you began, with any follow-up that joined them.
+  The error hook also fails a turn you had not begun. After a failure the
+  bot sends the prompt again with a new `id`, so send a `thought` for that
+  one, then answer it.
 - A `step` shows as already finished. Before an action that takes minutes,
-  send a `thought` that names it.
+  send a `step` whose title names it, because a thought that follows
+  another thought stays behind the first one's line.
 - Run no `listen` or `tick` consumer for the same presence, and do not
   `reply` beside the bot: that line posts under the bot's name with no card.
 - If `attend` exits, restart it before anything else. Turns fail while

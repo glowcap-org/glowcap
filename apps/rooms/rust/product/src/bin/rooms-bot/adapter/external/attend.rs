@@ -8,7 +8,9 @@
 
 use super::{
 	socket_of,
-	wire::{MAX_REQUEST_BYTES, NO_ID, Outcome, frame, turn_of, write_line},
+	wire::{
+		self, Command, MAX_REQUEST_BYTES, NO_ID, Outcome, PROMPT, RESULT_WAIT, Reply, STOP, frame, turn_of, write_line,
+	},
 };
 use crate::bot::{act::TURN_ENVIRONMENT, error::Error, nonce, request::Request, runner::MAX_LINE_BYTES, store};
 use nix::{
@@ -28,11 +30,9 @@ use std::{
 	},
 	path::Path,
 	sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
-	time::{Duration, Instant},
+	time::Instant,
 };
 
-/// How long a command waits for the plug's result.
-pub(super) const RESULT_WAIT: Duration = Duration::from_secs(10);
 pub(super) const NOBODY_ATTENDS: &str = "no agent attends this bot. Run glowcap apps rooms bot attend --dir <bot directory> in the agent that answers for it, then send the message again";
 
 /// Dropping a session wakes exactly the commands waiting on it. Socket
@@ -169,11 +169,12 @@ fn serve(stream: &UnixStream, shared: &Shared) -> Result<(), Error> {
 	let Some(mut first) = frame(&mut reader, MAX_REQUEST_BYTES).map_err(socket_error)? else {
 		return Ok(());
 	};
-	let Some(Value::Object(environment)) = first.get_mut("hello") else {
+	let Some(environment) = wire::hello_of(&mut first) else {
 		let answer = requested(shared, &first).map_or_else(|| json!({}), |outcome| outcome.json());
 		return write_line(stream, &answer).map_err(socket_error);
 	};
 	environment.retain(|name, value| TURN_ENVIRONMENT.contains(&name.as_str()) && value.is_string());
+	let environment = Value::Object(std::mem::take(environment));
 	stream.set_read_timeout(None).map_err(socket_error)?;
 	let key = nonce::hex()?;
 	let writer = Arc::new(Mutex::new(stream.try_clone().map_err(socket_error)?));
@@ -191,60 +192,83 @@ fn serve(stream: &UnixStream, shared: &Shared) -> Result<(), Error> {
 				requests: 0,
 			},
 		);
-		write_line(&first, &json!({"connected": key}))
+		write_line(&first, &wire::connected(&key))
 	};
-	let served = connected.and_then(|()| session_lines(&mut reader, shared, &key, &first["hello"]));
+	let served = connected.and_then(|()| session_lines(&mut reader, shared, &key, &environment));
 	locked(shared).remove(&key);
 	served.map_err(socket_error)
 }
 
-/// Pass on what the plug shows the agent, and hand each result to the
+/// Pass on what the plug shows the agent, and hand each reply to the
 /// command that waits for it. A session that ends with its turn open
 /// abandoned that turn, at the bot's deadline or with the bot itself, so
 /// the agent is told to stop.
 fn session_lines(reader: &mut impl BufRead, shared: &Shared, key: &str, environment: &Value) -> std::io::Result<()> {
-	// The turn the plug last showed a prompt for, until the plug ends it.
+	let (open, read) = session_read(reader, shared, key, environment);
+	if let Some(id) = open {
+		say(&wire::shown(STOP, &id, json!({})));
+	}
+	read
+}
+
+/// Read a session to its end. The first result is the turn it left open:
+/// the one the plug last showed a prompt for and has not ended since.
+fn session_read(
+	reader: &mut impl BufRead,
+	shared: &Shared,
+	key: &str,
+	environment: &Value,
+) -> (Option<String>, std::io::Result<()>) {
 	let mut open = None;
 	let read = loop {
 		let mut line = match frame(reader, MAX_LINE_BYTES) {
 			Ok(Some(line)) => line,
 			Ok(None) => break Ok(()),
+			// An adapter that was killed with lines unread ends as one that left.
+			Err(error) if error.kind() == ErrorKind::ConnectionReset => break Ok(()),
 			Err(error) => break Err(error),
 		};
-		if let Some(shown) = line.get_mut("show").filter(|value| value.is_object()) {
-			if shown["kind"] == "prompt" {
+		if let Some(shown) = wire::show_of(&mut line) {
+			open = None;
+			if shown["kind"] == PROMPT {
 				shown["env"] = environment.clone();
-				open = Some(shown["id"].clone());
-			} else {
-				open = None;
+				open = shown["id"].as_str().map(str::to_owned);
 			}
 			say(shown);
-		} else if let Some(result) = line.get("result") {
-			if result["ended"] == json!(true) {
+		} else if let Some(reply) = Reply::of(&line) {
+			if reply.ended {
 				open = None;
 			}
-			if let Some(outcome) = Outcome::of(result)
-				&& let Some(number) = result["request"].as_u64()
-				&& let Some(waiting) = locked(shared)
-					.get_mut(key)
-					.and_then(|session| session.waiting.remove(&number))
-			{
+			let waiting = locked(shared)
+				.get_mut(key)
+				.and_then(|session| session.waiting.remove(&reply.request));
+			if let Some(waiting) = waiting {
 				// best-effort: a command that stopped waiting reads no result.
-				let _ = waiting.send(outcome);
+				let _ = waiting.send(reply.outcome);
 			}
 		}
 	};
-	if let Some(id) = open {
-		say(&json!({"kind": "stop", "id": id}));
+	(open, read)
+}
+
+/// How much one session's result for a command needs the sender's
+/// attention. A result that never came outranks every other, because that
+/// session may have taken the command.
+fn weight(heard: Option<&Outcome>) -> u8 {
+	match heard {
+		Some(Outcome::Over) => 0,
+		Some(Outcome::Taken) => 1,
+		Some(Outcome::Invalid(_) | Outcome::Busy) => 2,
+		None => 3,
 	}
-	read
 }
 
 /// Hand one command to the session its turn names, or to every session
-/// when it names no turn, and wait for each plug's result. Every session
-/// is written to at once and all share one wait, so a session that takes
-/// nothing in costs the others no time. The answer is the result that most
-/// needs attention, and none when a session it was written to gave none.
+/// when it names no turn, and wait for each plug's result. Several
+/// sessions are written to at once and share one wait, so sessions that
+/// take nothing in delay the command by one write timeout, however many
+/// they are. The answer is the result that most needs attention, and none
+/// when a session it was written to gave none.
 fn requested(shared: &Shared, request: &Value) -> Option<Outcome> {
 	let keys = match request["id"].as_str() {
 		None => locked(shared).keys().cloned().collect(),
@@ -254,17 +278,20 @@ fn requested(shared: &Shared, request: &Value) -> Option<Outcome> {
 		},
 	};
 	let until = Instant::now() + RESULT_WAIT;
-	let sent: Vec<_> = std::thread::scope(|scope| {
-		let writes: Vec<_> = keys
-			.iter()
-			.map(|key| std::thread::Builder::new().spawn_scoped(scope, || sent(shared, key, request.clone())))
-			.collect();
-		writes
-			.into_iter()
-			// A write that could not start or finish leaves its result unknown.
-			.map(|write| write.ok().and_then(|write| write.join().ok()).unwrap_or(Sent::Unheard))
-			.collect()
-	});
+	let sent: Vec<_> = match &keys[..] {
+		[key] => vec![sent(shared, key, request.clone())],
+		keys => std::thread::scope(|scope| {
+			let writes: Vec<_> = keys
+				.iter()
+				.map(|key| std::thread::Builder::new().spawn_scoped(scope, || sent(shared, key, request.clone())))
+				.collect();
+			writes
+				.into_iter()
+				// A write that could not start or finish leaves its result unknown.
+				.map(|write| write.ok().and_then(|write| write.join().ok()).unwrap_or(Sent::Unheard))
+				.collect()
+		}),
+	};
 	let mut answer = Some(Outcome::Over);
 	for (sent, key) in sent.into_iter().zip(&keys) {
 		let heard = match sent {
@@ -282,7 +309,7 @@ fn requested(shared: &Shared, request: &Value) -> Option<Outcome> {
 				heard
 			}
 		};
-		if Outcome::weight(heard.as_ref()) > Outcome::weight(answer.as_ref()) {
+		if weight(heard.as_ref()) > weight(answer.as_ref()) {
 			answer = heard;
 		}
 	}
@@ -300,7 +327,7 @@ enum Sent {
 }
 
 /// Write one request to the session `key` names, numbered for that session.
-fn sent(shared: &Shared, key: &str, mut request: Value) -> Sent {
+fn sent(shared: &Shared, key: &str, request: Value) -> Sent {
 	let (result, arrives) = mpsc::channel();
 	let (number, writer) = {
 		let mut routes = locked(shared);
@@ -311,9 +338,8 @@ fn sent(shared: &Shared, key: &str, mut request: Value) -> Sent {
 		session.waiting.insert(session.requests, result);
 		(session.requests, session.writer.clone())
 	};
-	request["request"] = json!(number);
 	let writer = locked(&writer);
-	if write_line(&writer, &request).is_err() {
+	if write_line(&writer, &Command::numbered(request, number)).is_err() {
 		// best-effort: prevent a partial frame from joining a later command.
 		let _ = writer.shutdown(std::net::Shutdown::Both);
 		if let Some(session) = locked(shared).get_mut(key) {
@@ -330,7 +356,7 @@ pub(super) fn hello() -> String {
 		.iter()
 		.filter_map(|name| Some(((*name).to_owned(), json!(std::env::var(name).ok()?))))
 		.collect();
-	crate::bot::harness::lines::line(&json!({"hello": environment}))
+	crate::bot::harness::lines::line(&wire::hello(environment))
 }
 
 #[cfg(test)]
@@ -370,8 +396,8 @@ mod tests {
 		let (session, session_served) = served(&shared);
 		let mut lines = BufReader::new(session.try_clone().unwrap());
 		let mut line = || frame(&mut lines, MAX_REQUEST_BYTES).unwrap().unwrap();
-		write_line(&session, &json!({"hello": {}})).unwrap();
-		let key = line()["connected"].as_str().unwrap().to_owned();
+		write_line(&session, &wire::hello(Map::new())).unwrap();
+		let key = wire::connected_of(&line()).unwrap().to_owned();
 		let (command, command_served) = served(&shared);
 		write_line(
 			&command,
@@ -425,12 +451,28 @@ mod tests {
 				locked(&shared).remove(&key);
 				return request;
 			};
-			let mut result = outcome.json();
-			result["request"] = request["request"].clone();
-			let bytes = format!("{}\n", json!({"result": result}));
+			let bytes = format!("{}\n", Reply::to(&request, &outcome, false));
 			session_lines(&mut bytes.as_bytes(), &shared, &key, &Value::Null).unwrap();
 			request
 		})
+	}
+
+	#[test]
+	fn a_session_that_ends_leaves_open_only_a_turn_the_plug_has_not_ended() {
+		let shared = Shared::default();
+		let left = |lines: &[Value]| {
+			let bytes: String = lines.iter().map(|line| format!("{line}\n")).collect();
+			session_read(&mut bytes.as_bytes(), &shared, "k", &json!({})).0
+		};
+		let prompt = wire::show(wire::shown(PROMPT, "k.1", json!({"text": "go"})));
+		let answered = Reply::to(&json!({"request": 1}), &Outcome::Taken, true);
+		let stepped = Reply::to(&json!({"request": 1}), &Outcome::Taken, false);
+		let stopped = wire::show(wire::shown(STOP, "k.1", json!({})));
+		assert_eq!(left(&[]), None);
+		assert_eq!(left(std::slice::from_ref(&prompt)), Some("k.1".to_owned()));
+		assert_eq!(left(&[prompt.clone(), stepped]), Some("k.1".to_owned()));
+		assert_eq!(left(&[prompt.clone(), answered]), None);
+		assert_eq!(left(&[prompt, stopped]), None);
 	}
 
 	#[test]

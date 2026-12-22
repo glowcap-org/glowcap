@@ -48,7 +48,7 @@ pub enum LinkStage {
 /// every route that meets the cause tells the model the same thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Declined {
-	/// The turn file names no live turn.
+	/// The turn the call or command names is not live.
 	NoTurn,
 	/// The reader stopped the turn, on every route.
 	CalledOff,
@@ -75,7 +75,7 @@ impl Declined {
 				"The turn this call belonged to ended while it ran, so its result is withheld and it may have acted there. Do not repeat it for the new turn."
 			}
 			Self::Unheard => {
-				"No result came back, so the bot may have taken this. Send an answer again: it cannot post twice, and closed then means the turn is finished. A repeated step or thought may show twice."
+				"No result came back, so the bot may have taken this. Send an answer again: it cannot post twice, and closed then means the turn is finished. A repeated step or thought may show twice. Repeat a failure without --unbegun."
 			}
 			Self::NotListed => {
 				"This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn."

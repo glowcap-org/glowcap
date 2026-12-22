@@ -1,4 +1,4 @@
-use super::*;
+use super::{wire::MAX_TEXT_BYTES, *};
 use crate::bot::adapter::plug::System;
 use crate::bot::adapter::plug::SystemMode;
 
@@ -193,7 +193,11 @@ fn a_line_with_no_verb_or_no_turn_id_is_refused() {
 	assert!(result(&other)["invalid"].is_string());
 	for verb in [Verb::Step, Verb::Thought, Verb::Answer] {
 		let unnamed = plug.read(&json!({"request": 5, "verb": verb.name(), "title": "t", "text": "x"}).to_string());
-		assert_eq!(result(&unnamed), json!({"request": 5, "invalid": NO_ID}), "{verb:?}");
+		assert_eq!(
+			result(&unnamed),
+			json!({"request": 5, "invalid": NO_COMMAND}),
+			"{verb:?}"
+		);
 	}
 	assert_eq!(Verb::named("fail"), Some(Verb::Fail));
 	assert_eq!(Verb::named("attend"), None);
@@ -209,7 +213,8 @@ fn a_thought_shows_as_the_agents_thinking_and_leaves_the_turn_open() {
 		panic!("expected one update, got {:?}", out.events)
 	};
 	assert_eq!(update["sessionUpdate"], "agent_thought_chunk");
-	assert_eq!(update["content"]["text"], "The log names one test.");
+	// A paragraph break keeps the next thought's text apart from this one's.
+	assert_eq!(update["content"]["text"], "The log names one test.\n\n");
 	let empty = plug.read(r#"{"request":2,"verb":"thought","id":"k.1","text":" "}"#);
 	assert_eq!(result(&empty)["invalid"], "a thought needs text");
 	let answered = plug.read(r#"{"request":3,"verb":"answer","id":"k.1","text":"one test"}"#);

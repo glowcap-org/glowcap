@@ -76,8 +76,10 @@ printf '%s' 'The log names one test, so I will start there.' \
       --id "$turn_id" --text -
 ```
 
-Everyone reading the card sees each step’s title and the first line of
-each thought, so keep private details out of both. Start the bot with
+Thoughts sent one after another show as one entry, and a step between
+them starts the next. Everyone reading the card sees each step’s title
+and the first line of each entry of thoughts, so keep private details
+out of both. Start the bot with
 [`--watch-detail full`](bot.md#choosing-the-agent-and-its-permission) to show them the rest
 of the text.
 
@@ -125,7 +127,7 @@ wait.
 
 When the bot gives up on a turn at the deadline, or the bot itself
 stops, `attend` writes a `stop` line for that turn, as it does when a
-person stops it. Drop the work for that ID.
+person stops it.
 
 ## When a command fails
 
@@ -137,7 +139,7 @@ Each failure names its class.
 | `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
 | `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
 | `not-ready` | Nothing attends this bot directory. Nothing was sent. `bot fail` succeeds instead if an agent attended here before. | Restart `attend`, or correct `--dir`. |
-| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Leave a failure to the next time the agent stops. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Run `bot fail` again without `--unbegun`, which can’t end the bot’s next try. A turn the agent had not begun then waits for the deadline. |
 
 Any other class is a failure on this machine, and its message names the cause.
 
@@ -147,7 +149,7 @@ as the bot.
 
 An `error` line reports a connection problem while `attend`
 keeps running. `attend` exits when nothing reads its output anymore,
-and each open turn fails then. If `attend` exits, its last line on
+and each open turn fails then. Unless it was killed, its last line on
 standard error says why. Restart it and ask the sender to repeat any request that failed.
 Keep the bot directory’s path short, because the socket inside it must
 fit the host’s Unix socket path limit.
