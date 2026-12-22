@@ -72,13 +72,19 @@ export function managedCommandPowers(
 	const projection = page.projection;
 	const active = () => store.getConv(projection, conv.key);
 	const onScreen = () => projection.get().activeKey === conv.key;
+	/** The reader is here with no card open. One opened while a command waited
+	 * may hold something typed, and the command would take its place. */
+	const attending = () => {
+		const { aboutConv, aboutDir, aboutMember } = projection.get();
+		return onScreen() && !aboutConv && aboutDir == null && aboutMember == null;
+	};
 	const directory = () => active()?.dir;
 	/** Leave, unless that `drops` something not sent. The card asks about it
-	 * while the reader is here. Once they are elsewhere nothing is left, and the
-	 * answer says so where the command was typed. */
+	 * while the reader is attending. Otherwise nothing is left, and the answer
+	 * says so where the command was typed. */
 	const leaving = async (drops: boolean, what: string, ask: () => void, leave: () => Promise<unknown>) => {
 		if (!drops) await leave();
-		else if (onScreen()) ask();
+		else if (attending()) ask();
 		else return leaveKeepsUnsent(what);
 		return null;
 	};
@@ -181,7 +187,7 @@ export function managedCommandPowers(
 			if (onScreen()) browser.showRoster(shown);
 		},
 		aboutConversation: () => {
-			if (onScreen()) browser.aboutConversation();
+			if (attending()) browser.aboutConversation();
 		},
 		clearHere: () => store.clearHistory(projection, conv.key),
 		ignore: async (name) => {

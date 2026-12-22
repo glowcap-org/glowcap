@@ -15,8 +15,13 @@ export function saidFor(refusal: ActionRefusal | undefined, target: JoinTarget |
 export function useActionCooldown(action: string | readonly string[], target?: JoinTarget): number {
 	const refusal = activeRefusal(useRoomsState((state) => state.actionRefusals), action);
 	const [now, setNow] = useState(() => performance.now());
-	useEffect(() => {
+	// A new wait is counted from its own arrival, before anything is drawn.
+	const [counted, setCounted] = useState(refusal);
+	if (counted !== refusal) {
+		setCounted(refusal);
 		setNow(performance.now());
+	}
+	useEffect(() => {
 		if (refusal?.until == null) return;
 		const timer = setInterval(() => {
 			const now = performance.now();

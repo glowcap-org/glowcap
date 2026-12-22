@@ -139,14 +139,15 @@ export function finishChange(projection: PageProjection, key: string, draft: Dra
 }
 
 /** `draft` once the lines `retired` names can no longer be changed. Words and
- * files of the reader's stay, to be sent as a new line. Null when nothing is
- * left of it. */
+ * files of the reader's stay, to be sent as a new line. A change they had not
+ * touched holds only the line's own words, and goes with it. Null when nothing
+ * is left of it. */
 export function detachedDraft(draft: Draft, retired: (id: number) => boolean): Draft | null {
 	const held = asideOf(draft);
 	const aside = held == null ? undefined : detachedDraft(held, retired) ?? undefined;
 	const lost = draft.changing != null && retired(draft.changing);
 	if (!lost && aside === held) return draft;
-	if (lost && ((draft.text === "" && draft.files.length === 0) || (aside != null && untouched.has(draft)))) {
+	if (lost && ((draft.text === "" && draft.files.length === 0) || untouched.has(draft))) {
 		return aside ?? null;
 	}
 	const left = { ...draft, aside, ...(lost ? { changing: undefined, keeping: undefined } : {}) };

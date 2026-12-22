@@ -133,7 +133,8 @@ Deno.test("an authoritative withdrawal settles only the matching edit intent", (
 	const another = store.chatItem(projection, "me", "older line", true);
 	store.deliver(projection, room.key, another);
 	store.updateItem(projection, room.key, another.id, { lineId: 92 });
-	store.startChange(projection, another.id, "new message after the race");
+	store.startChange(projection, another.id, "older line");
+	store.setDraft(projection, "new message after the race");
 	store.applyLineChange(projection, room.key, 92, { withdrawn: true });
 	assert(store.activeDraft(projection).changing === undefined, "a withdrawn target stayed attached to newer input");
 	assert(

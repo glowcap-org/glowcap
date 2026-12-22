@@ -106,6 +106,12 @@ type JoinError = {
 	asked?: Asked;
 } | null;
 
+/** The directory's wait refused it, and the button says so. The card keeps
+ * `keeps` as its own answer. */
+interface Waits {
+	readonly keeps: JoinError;
+}
+
 interface Asked {
 	readonly address: string;
 	readonly room: string;
@@ -239,8 +245,8 @@ export const JoinCard = memo(function JoinCard(
 	};
 	const halt = useRef<AbortController | null>(null);
 	useEffect(() => () => halt.current?.abort(), []);
-	const submit = async (was: JoinError, form: FormData): Promise<JoinError> => {
-		if (cooldown > 0) return was;
+	const submit = async (was: JoinError, form: FormData): Promise<JoinError | Waits> => {
+		if (cooldown > 0) return { keeps: was };
 		halt.current?.abort();
 		const run = new AbortController();
 		halt.current = run;
@@ -303,7 +309,7 @@ export const JoinCard = memo(function JoinCard(
 				if (run.signal.aborted) return null;
 				// A wait is said over the button with its countdown, once.
 				const waiting = activeRefusal(projection.get().actionRefusals, waits);
-				if (waiting != null && waiting !== waited) return null;
+				if (waiting != null && waiting !== waited) return { keeps: null };
 				if (why !== "") return { field: "address", text: why };
 				// Acquisition saves the choice before registration settles. Keep
 				// explicit intent through the room question and clear it after join.
@@ -369,9 +375,8 @@ export const JoinCard = memo(function JoinCard(
 				}
 				// A refusal the directory filed is said over the button, and a page
 				// with no server asks for one.
-				if (outcome.text === "" || outcome.code === NO_SERVER || admissionRefusal(outcome.failure) != null) {
-					return null;
-				}
+				if (admissionRefusal(outcome.failure) != null) return { keeps: null };
+				if (outcome.text === "" || outcome.code === NO_SERVER) return null;
 				return { field: "form", text: outcome.text };
 			}
 			return null;
@@ -386,9 +391,12 @@ export const JoinCard = memo(function JoinCard(
 	const sayLate = useSayJoinLate();
 	const [error, join, joining] = useActionState(async (was: JoinError, form: FormData): Promise<JoinError> => {
 		const answer = await submit(was, form);
-		// The same answer back means a wait still stands, and that is what to say.
-		sayLate(answer === was ? null : answer?.text ?? null, joinTarget, wantedRoom);
-		if (answer === null || answer === was) return answer;
+		if (answer === null) return null;
+		if ("keeps" in answer) {
+			sayLate(null, joinTarget, wantedRoom);
+			return answer.keeps;
+		}
+		sayLate(answer.text, joinTarget, wantedRoom);
 		return { ...answer, asked: { address, room, nick } };
 	}, null);
 	const standingError = error !== null && stillAsked(error, { address, room, nick }) ? error : null;

@@ -11,7 +11,7 @@
 // no other directory has nothing to offer, and the form says so rather than
 // drawing an empty picker.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
 	opsPeeringAsLabel,
 	opsPeeringRoomLabel,
@@ -30,8 +30,8 @@ import {
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
-import { useAskedAction, useSayLate } from "../late_refusal.ts";
-import { actionRefusal } from "../async_action.ts";
+import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { useUnsavedForm } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -61,14 +61,25 @@ export function PeeringPane(
 	},
 ) {
 	const session = useRoomsSession();
-	const sayLate = useSayLate();
 	const [picked, setPicked] = useState("");
 	/** The published name, once the reader has touched it. An untouched field
 	 * follows the picked room's own name. */
 	const [named, setNamed] = useState<string | null>(null);
-	const [publishing, setPublishing] = useState(false);
 	const [published, setPublished] = useState("");
-	const [refused, setRefused] = useState<string | null>(null);
+	/** The name last asked for, which a refusal said later is about. */
+	const asked = useRef("");
+	const publish = useAsyncAction(
+		async (_signal, chosen: PeeringSource, as: string) => {
+			asked.current = as;
+			setPublished("");
+			const why = await session.publishPeeredRoom(chosen.key, as);
+			if (why !== "") return why;
+			setPublished(peeringListedAs(as));
+			setNamed(null);
+		},
+		useLateRefusal((why) => publishRefused(asked.current, why)),
+		state !== null,
+	);
 
 	// A room the reader picked or named stays the one published. If its directory
 	// goes, they pick again rather than publish another room under that name.
@@ -79,24 +90,6 @@ export function PeeringPane(
 	if (state === null) return null;
 
 	const name = named ?? source?.room ?? "";
-
-	const publish = (chosen: PeeringSource | null, entered: string) => {
-		const publishedName = entered;
-		if (chosen === null || publishedName === "") return;
-		setRefused(null);
-		setPublished("");
-		setPublishing(true);
-		void actionRefusal(() => session.publishPeeredRoom(chosen.key, publishedName)).then((why) => {
-			setPublishing(false);
-			sayLate(why, (said) => publishRefused(publishedName, said));
-			if (why !== "") {
-				setRefused(why);
-				return;
-			}
-			setPublished(peeringListedAs(publishedName));
-			setNamed(null);
-		});
-	};
 
 	return (
 		<div className="ops-pane">
@@ -115,7 +108,8 @@ export function PeeringPane(
 								const submitted = new FormData(event.currentTarget);
 								const sourceKey = String(submitted.get("source") ?? "");
 								const chosen = sources.find((row) => row.key === sourceKey) ?? null;
-								publish(chosen, String(submitted.get("name") ?? ""));
+								const as = String(submitted.get("name") ?? "");
+								if (chosen !== null && as !== "") void publish.run(chosen, as);
 							}}
 						>
 							<Field id="peeringSource" label={opsPeeringRoomLabel}>
@@ -125,11 +119,11 @@ export function PeeringPane(
 											id={wiring.id}
 											name="source"
 											value={source?.key ?? ""}
-											disabled={publishing}
+											disabled={publish.busy}
 											onChange={(event) => {
 												setPicked(event.target.value);
 												setNamed(null);
-												setRefused(null);
+												publish.clear();
 											}}
 										>
 											{source === null && <option value="" disabled>{peeringPickRoom}</option>}
@@ -146,7 +140,7 @@ export function PeeringPane(
 								id="peeringName"
 								label={opsPeeringAsLabel}
 								hint={peeringAsHint}
-								said={refused ?? ""}
+								said={publish.why}
 							>
 								{(wiring) => (
 									<Input
@@ -155,11 +149,11 @@ export function PeeringPane(
 										type="text"
 										enterKeyHint="go"
 										value={name}
-										busy={publishing}
+										busy={publish.busy}
 										onChange={(event) => {
 											setNamed(event.target.value);
 											if (source !== null) setPicked(source.key);
-											setRefused(null);
+											publish.clear();
 										}}
 										{...identifierField}
 										placeholder={peeringAsPlaceholder}
@@ -172,10 +166,10 @@ export function PeeringPane(
 								<Button
 									id="peeringPublish"
 									type="submit"
-									busy={publishing}
+									busy={publish.busy}
 									disabled={name === "" || source === null}
 								>
-									{publishing ? peeringPublishingAction : peeringPublish}
+									{publish.busy ? peeringPublishingAction : peeringPublish}
 								</Button>
 							</div>
 							{published !== "" && <Said kind="success">{published}</Said>}

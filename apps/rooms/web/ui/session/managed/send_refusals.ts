@@ -42,13 +42,15 @@ export function sendRefusals(projection: PageProjection) {
 		/** Say why a message sent or changed from `key` was refused. */
 		say(row: Conv, key: string, error: unknown): void {
 			const open = store.getConv(projection, row.key) != null;
-			// A thread can close over its line, so its reason is a notice too.
-			const onItsLine = store.draftThread(key) == null && lineSays(error);
+			// A thread can close over its line and its composer, so a notice says
+			// its reason too.
+			const inThread = store.draftThread(key) != null;
+			const onItsLine = !inThread && lineSays(error);
 			// Its line gives a reason with no time to count down, so the composer
 			// does not repeat it.
 			const waits = open && !(onItsLine && admissionRefusal(error)?.retryAfterMs == null) &&
 				rememberRefusal(projection, act(key), error);
-			const said = waits || onItsLine;
+			const said = !inThread && (waits || onItsLine);
 			if (!seen(row) || !said) notice(row, error);
 		},
 		/** Seconds the composer still waits before it may send. */

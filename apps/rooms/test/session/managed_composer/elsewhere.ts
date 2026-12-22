@@ -114,6 +114,25 @@ for (
 	});
 }
 
+for (const [text, card] of [["/details", "conversation"], ["/leave", "conversation"], ["/leave", "member"]] as const) {
+	Deno.test(`${text} that waited does not take the place of an open ${card} card`, async () => {
+		using f = twoRooms();
+		const { projection } = f.page;
+		f.submit("not sent");
+		await tick();
+		f.submit(text);
+		await tick();
+		if (card === "conversation") store.showAboutConv(projection);
+		else projection.set({ aboutMember: { key: f.first.key, name: "bob" } as never });
+		f.completion.reject(new Error("refused"));
+		await settled();
+		assertEquals(f.ran, []);
+		const said = store.historyOf(projection, f.first.key).flatMap((item) => item.kind === "sys" ? [item.text] : []);
+		assertEquals(said.length, text === "/leave" ? 1 : 0);
+		if (text === "/leave") assert(said[0].includes(leaveKeepsUnsent("#first")), said[0]);
+	});
+}
+
 Deno.test("a command refused at once says so where it was typed", async () => {
 	using f = twoRooms();
 	const written = Promise.withResolvers<void>();

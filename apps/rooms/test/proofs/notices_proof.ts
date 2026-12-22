@@ -4,10 +4,14 @@
 import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import type { PhonePage } from "../page/phone_join_fixture.tsx";
-import { dismissJoinRefusal, retryJoin, roomRefused } from "../../lib/text/admission.ts";
+import type { LateControl } from "../page/late_controls.tsx";
+import { dismissJoinRefusal, retryCountdown, retryJoin, roomRefused } from "../../lib/text/admission.ts";
 import {
+	accessChangeRefused,
 	archiveHistoryTitle,
 	archiveShareWith,
+	bridgeActRefused,
+	closeDmRefused,
 	composerJoinRefused,
 	historyShareRefused,
 	invitationDeclineRefused,
@@ -17,12 +21,17 @@ import {
 	messageRetry,
 	messageSendAgain,
 	operationsLinksRefused,
+	profileRefused,
+	publishRefused,
 	roomAccessRefused,
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
+import { managedAccessText } from "../../lib/text/managed_access.ts";
+import { peeringPublish } from "../../lib/text/ops.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
+	memberProfileText,
 	messageDiscard,
 	messageMayRepeat,
 	messageNotSent,
@@ -324,6 +333,47 @@ try {
 		await show({ links: false });
 		await gone();
 	}
+	// Each of these is pressed, taken away, and refused.
+	const access = accessChangeRefused(managedAccessText.revokedName, "");
+	const late: Record<LateControl, readonly [presses: readonly string[], said: string]> = {
+		directory: [["#dircardLeaveAsk", "#dircardLeave"], leaveRefused("directory", "")],
+		direct: [[".dms .room-leave"], closeDmRefused("cy", "")],
+		profile: [
+			[`text="${memberProfileText.add}"`, `text="${memberProfileText.save}"`],
+			profileRefused("lobby", ""),
+		],
+		bridge: [[`text="Link to IRC"`], bridgeActRefused("Link to IRC", "")],
+		peering: [[`#late button:text-is("${peeringPublish}")`], publishRefused("plans", "")],
+		accessRow: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
+		accessCard: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
+		share: [
+			[`text="${managedAccessText.giveUpControl}"`],
+			accessChangeRefused(managedAccessText.held, ""),
+		],
+	};
+	for (const [control, [presses, refused]] of Object.entries(late)) {
+		await show({ late: control as LateControl });
+		for (const press of presses) {
+			await page.click(press).catch((error) => fail(`${control}: ${errors.join("; ") || error}`));
+		}
+		await show({ late: null });
+		await page.mouse.move(1200, 700);
+		await refuseActs();
+		await raised(refused.trim());
+		await gone();
+	}
+	// A wait is counted from its own start, however long its place has been up.
+	const first = await page.evaluate(() =>
+		new Promise<string>((drawn) => {
+			const place = document.querySelector("#wait")!;
+			new MutationObserver((_, seen) => {
+				seen.disconnect();
+				drawn(place.querySelector(".retry-countdown")?.textContent ?? "");
+			}).observe(place, { childList: true, subtree: true });
+			notices.wait(5);
+		})
+	);
+	if (first !== retryCountdown(5)) fail(`a new wait of five seconds first said ${JSON.stringify(first)}`);
 	// A line that holds what it was to send offers it again, or lets it go.
 	for (const [state, label] of [["failed", messageRetry], ["unconfirmed", messageSendAgain]] as const) {
 		await show({ unsent: state });
@@ -375,6 +425,21 @@ try {
 		if (asked !== "about true") fail(`leaving a room with a line not sent asked for ${asked}`);
 		await small.close();
 	}
+	// A room that opens says nothing of the wait another room met meanwhile.
+	const desk = await browser.newPage();
+	desk.setDefaultTimeout(10_000);
+	desk.on("pageerror", (error) => errors.push(String(error)));
+	await desk.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/phone?kind=lands`);
+	const name = desk.locator("#joinForm input[name=room]");
+	await name.fill("plans").catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
+	await name.press("Enter");
+	await desk.locator("#joinForm .join-fields[inert]").waitFor();
+	await desk.evaluate(() => phone.land());
+	await desk.locator("#joinForm").waitFor({ state: "detached" });
+	await desk.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn))));
+	const blamed = await desk.locator(".toast-text").allInnerTexts();
+	if (blamed.length > 0) fail(`a room that opened was called refused: ${JSON.stringify(blamed)}`);
+	await desk.close();
 	if (errors.length !== 0) fail(`the page threw: ${errors.join("; ")}`);
 	console.log("PASS: late refusals become notices, hidden notices wait, and a refused join retries and dismisses");
 } finally {

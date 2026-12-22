@@ -318,6 +318,20 @@ for (const typed of [false, true]) {
 	});
 }
 
+for (const refusal of ["refused", "told to wait"] as const) {
+	Deno.test(`a thread's reply ${refusal} is said in a notice, since the thread may have closed`, async () => {
+		using f = fixture();
+		const { projection } = f.page;
+		f.actions.setDraft("a reply", "word");
+		f.actions.send("word");
+		await settled();
+		f.completion.reject(refusal === "refused" ? new Error("the room refused it") : limited());
+		await settled();
+		assertEquals(projection.get().toasts.length, 1);
+		assertEquals(store.draftFor(projection, store.draftKey(f.first.key, "word")).text, "a reply");
+	});
+}
+
 Deno.test("leaving counts every draft, line and waiting message there, and a closing only what this page holds", () => {
 	using f = fixture();
 	const { projection } = f.page;

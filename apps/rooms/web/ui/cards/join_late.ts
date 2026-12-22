@@ -8,8 +8,8 @@ import { activeRefusal, failureNow, joinRefusalKeys, remaining, standingRefusedJ
 import { useRoomsProjection } from "../hooks.ts";
 import { useSayLate } from "../late_refusal.ts";
 
-/** Call it with each answer: the card's own refusal, or null when it has none
- * and the wait it met, if any, is filed under `target`. */
+/** Call it with each refusal: the card's own, or null for a wait, which is
+ * filed under `target`. */
 export function useSayJoinLate() {
 	const projection = useRoomsProjection();
 	const sayLate = useSayLate();

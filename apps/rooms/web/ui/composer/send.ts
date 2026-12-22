@@ -48,14 +48,6 @@ const PreparedSchema: z.ZodMiniType<Prepared> = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("command"), plan: EffectSchema }),
 ]);
 
-export function prepareComposerSend(
-	conv: Conv | null,
-	draft: ComposerDraft,
-	powers: CommandPowers,
-): PreparedComposerSend {
-	return applyComposerPlan(planComposerSend(conv, draft, powers), conv, powers);
-}
-
 /** Interpret without executing. A queued gesture owns this bounded plan.
  * `toAgent` says the draft is a line to an agent in its session, which goes
  * as written, since the agent reads a leading slash as its own command. */

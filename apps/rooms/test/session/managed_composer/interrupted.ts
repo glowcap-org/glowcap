@@ -171,6 +171,16 @@ for (const ending of ["backed out", "sent"] as const) {
 	});
 }
 
+Deno.test("a change nobody touched goes with its line when that is withdrawn", () => {
+	using f = fixture();
+	const { projection } = f.page;
+	const line = posted(f, "said earlier", 7);
+	store.startChange(projection, line, "said earlier");
+	assertEquals(held(f), ["said earlier", 0, line]);
+	store.applyLineChange(projection, f.first.key, 7, { withdrawn: true });
+	assertEquals(held(f), ["", 0, undefined], "Enter has nothing to post again");
+});
+
 Deno.test("a change whose line is withdrawn keeps its words and the draft under them", () => {
 	using f = fixture();
 	const { projection } = f.page;

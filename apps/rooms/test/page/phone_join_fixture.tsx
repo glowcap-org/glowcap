@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { fixture } from "../support/managed_controller.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
+import { rememberJoinRefusal } from "../../web/ui/admission_feedback.ts";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { Sidebar } from "../../web/ui/shell/Sidebar.tsx";
@@ -22,19 +23,30 @@ import * as store from "../../web/ui/store.ts";
 export interface PhonePage {
 	/** What the page was asked to do to the room it holds, in order. */
 	asked: string[];
+	/** Refuse another room's reconnect with a wait, then open the one asked for. */
+	land(): void;
 }
 
 const f = fixture();
 const { projection } = f.page;
 const session = f.session;
-const refuse = () =>
-	Promise.reject(
-		new URLSearchParams(location.search).get("kind") === "wait"
-			? new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory")
-			: new Error("the route broke"),
-	);
-session.actions.publicRoom = refuse;
-session.actions.createRoom = refuse;
+const kind = new URLSearchParams(location.search).get("kind");
+/** On a desktop, where the room asked for opens and takes the card away. */
+const lands = kind === "lands";
+const limited = () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
+const opening = Promise.withResolvers<string>();
+const answer = () =>
+	lands ? opening.promise : Promise.reject(kind === "wait" ? limited() : new Error("the route broke"));
+session.actions.publicRoom = answer;
+session.actions.createRoom = answer;
+if (lands) {
+	session.navigation.selectAfterCommit = () => {
+		const conv = store.ensureRoom(projection, f.id, "plans", { persistId: "plans" });
+		store.setRoomMembership(projection, conv.key, "joined", "");
+		store.switchTo(projection, conv.key);
+		return Promise.resolve();
+	};
+}
 store.openDir(projection, f.id, f.route);
 const held = store.ensureRoom(projection, f.id, "lobby", { persistId: "lobby" });
 store.setRoomMembership(projection, held.key, "joined", "");
@@ -45,8 +57,14 @@ store.deliver(projection, held.key, {
 		submitted: { kind: "send", original: "not sent", text: "not sent", files: [], previewUrls: [] },
 	},
 });
-projection.set({ mobile: true, listScreen: true, homeDirectory: f.id, activeKey: null });
-const phone: PhonePage = { asked: [] };
+projection.set({ mobile: !lands, listScreen: !lands, homeDirectory: f.id, activeKey: null });
+const phone: PhonePage = {
+	asked: [],
+	land: () => {
+		rememberJoinRefusal(projection, f.id, "annex", limited());
+		opening.resolve("room");
+	},
+};
 const browser = fakeHandle<RoomsBrowserController>({
 	editJoin: (edit) => store.editJoin(projection, edit),
 	showRail: (shown) => store.showRail(projection, shown),
@@ -93,21 +111,23 @@ function Page() {
 					join={answers}
 					joinResolution={resolved}
 					railShown={listed}
-					mobile
+					mobile={state.mobile}
 					standing=""
 					invites={state.invites}
 					settingsOpen={false}
 				/>
 			</div>
-			<SurfaceScope hidden={listed} returnTo="roomsRailToggle">
-				<div id="work" style={listed ? { visibility: "hidden" } : undefined}>
-					<JoinCard
-						canInteract
-						answers={answers}
-						resolved={resolved}
-						dirs={state.dirs}
-						directoryContext={context}
-					/>
+			<SurfaceScope hidden={state.mobile && listed} returnTo="roomsRailToggle">
+				<div id="work" style={state.mobile && listed ? { visibility: "hidden" } : undefined}>
+					{!(lands && state.activeKey !== null) && (
+						<JoinCard
+							canInteract
+							answers={answers}
+							resolved={resolved}
+							dirs={state.dirs}
+							directoryContext={context}
+						/>
+					)}
 				</div>
 			</SurfaceScope>
 			<Toasts toasts={state.toasts} />
