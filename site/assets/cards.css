@@ -491,7 +491,7 @@
 }
 
 .layer strong {
-  font-weight: 600;
+  color: var(--teal-ink);
 }
 
 .layer.is-core {
@@ -519,19 +519,28 @@
 
 .tag {
   grid-column: 3;
-  font-size: 0.82rem;
+  justify-self: end;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-pill);
 }
 
 .tag-core {
   color: var(--teal-ink);
+  background: color-mix(in srgb, var(--teal) 18%, transparent);
 }
 
 .tag-adapter {
   color: var(--accent-ink-tinted);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .tag-local {
-  color: var(--ink-soft);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink-soft) 18%, transparent);
 }
 
 @media (max-width: 38rem) {
