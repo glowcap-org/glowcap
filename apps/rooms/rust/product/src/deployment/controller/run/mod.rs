@@ -18,10 +18,10 @@ use std::{
 };
 
 pub(super) type Plan = BTreeMap<Step, Observation>;
-fn approved(review: &Plan, current: &Plan, node: &str) -> bool {
+fn approved(review: &Plan, current: &Plan, scope: &Scope) -> bool {
 	current.iter().all(|(key, now)| {
 		let Some(before) = review.get(key) else { return false };
-		before.covers(now) && (now.changes.is_empty() || key.selected(node))
+		before.covers(now) && (now.changes.is_empty() || scope.includes(key))
 	})
 }
 
@@ -119,32 +119,21 @@ impl<'a> Run<'a> {
 	fn admission(&self) -> bool {
 		matches!(self.caller, Caller::Admission { .. })
 	}
-	fn approve(&mut self) -> Option<Approved> {
+	fn approve(&mut self, scope: &Scope) -> Option<Approved> {
 		if self.report.failed {
 			return None;
 		}
 		let actions = &self.offer.actions;
 		let authorized = match self.caller {
-			Caller::Host {
-				apply: true,
-				node: Some(node),
-				..
-			} => {
-				// Only bot and room repairs can also prepare their upstream
-				// rooms and shared session. A grant never starts its subject.
-				let prepare = matches!(node, "rooms" | "bots") || node.starts_with("bot/") || node.starts_with("room/");
-				actions.iter().all(|(step, obs)| {
-					obs.changes.is_empty()
-						|| step.selected(node)
-						|| prepare && matches!(step, Step::Owner | Step::Room(_))
-				})
-			}
-			Caller::Host { apply: true, .. } | Caller::Reset(Some(_)) => true,
+			Caller::Host { apply: true, .. } => actions
+				.iter()
+				.all(|(step, obs)| obs.changes.is_empty() || scope.host_allows(step)),
+			Caller::Reset(Some(_)) => true,
 			Caller::Host { apply: false, .. } | Caller::Reset(None) | Caller::Observe => return None,
 			Caller::Admission { seat, .. } => actions
 				.iter()
 				.all(|(k, v)| v.changes.is_empty() || k == seat && v.changes == [Change::Seat]),
-			Caller::Operator { before, node } => approved(&before.actions, actions, node),
+			Caller::Operator { before, .. } => approved(&before.actions, actions, scope),
 		};
 		if !authorized {
 			self.report.block(
@@ -241,11 +230,10 @@ impl<'a> Run<'a> {
 		let mut cfg = Baseline::saved(root)?.ok_or("missing baseline.json")?;
 		let scope = match self.caller {
 			Caller::Admission { grant, seat } => grant.register(root, &mut cfg, seat)?,
-			Caller::Operator { node, .. } => Scope::Row(node),
-			Caller::Host { node, .. } => Scope::host(node),
-			Caller::Observe | Caller::Reset(_) => Scope::All,
+			Caller::Operator { node, .. } | Caller::Host { node: Some(node), .. } => Scope::parse(node)?,
+			Caller::Host { node: None, .. } | Caller::Observe | Caller::Reset(_) => Scope::All,
 		};
-		let schedule::Schedule { layers, dependencies } = cfg.schedule(scope)?;
+		let schedule::Schedule { layers, dependencies } = cfg.schedule(&scope)?;
 		self.target(&cfg, dependencies)?;
 		let inputs = if let Caller::Reset(confirm) = self.caller {
 			let lease = writer.as_ref().ok_or("reset requires the host lock")?;
@@ -269,7 +257,7 @@ impl<'a> Run<'a> {
 		let result = self.survey(&deployment, &layers).await;
 		if result.is_ok()
 			&& let Some(lease) = &writer
-			&& let Some(approved) = self.approve()
+			&& let Some(approved) = self.approve(&scope)
 		{
 			self.apply(&deployment, lease, &layers, approved).await;
 		}
@@ -335,7 +323,13 @@ mod tests {
 	#[test]
 	fn a_scoped_grant_cannot_start_an_agent() -> Result<()> {
 		let controller = Controller::new(Default::default(), UnixDatagram::unbound()?);
-		for node in ["access", "control/desk/@shared"] {
+		for node in [
+			"access",
+			"control/desk/@shared",
+			"memberships",
+			"seat/desk/work",
+			"session/desk",
+		] {
 			let mut run = Run::new(
 				&controller,
 				Caller::Host {
@@ -349,7 +343,7 @@ mod tests {
 				&Step::Control("desk".into(), "@shared".into()),
 				Observation::new(None, vec![Change::Control(None)]),
 			);
-			assert!(run.approve().is_none());
+			assert!(run.approve(&Scope::parse(node)?).is_none());
 		}
 		Ok(())
 	}
@@ -359,7 +353,7 @@ mod tests {
 		let mut survey = Run::new(&controller, Caller::Observe)?;
 		let start = || Observation::new(None, vec![Change::Start]);
 		survey.observe(&Step::Agent("desk".into()), start());
-		assert!(survey.approve().is_none());
+		assert!(survey.approve(&Scope::All).is_none());
 		let caller = || Caller::Operator {
 			before: &survey.offer,
 			node: "bot/desk",
@@ -370,11 +364,11 @@ mod tests {
 			&Step::Owner,
 			Observation::new(None, vec![Change::Register("pat".into())]),
 		);
-		assert!(repair.approve().is_none());
+		assert!(repair.approve(&Scope::parse("bot/desk")?).is_none());
 
 		let mut repair = Run::new(&controller, caller())?;
 		repair.observe(&Step::Agent("desk".into()), start());
-		let approved = repair.approve().unwrap();
+		let approved = repair.approve(&Scope::parse("bot/desk")?).unwrap();
 		repair
 			.report
 			.observe(&Step::Agent("desk".into()), &Observation::new(None, vec![]));
@@ -409,7 +403,7 @@ mod tests {
 				},
 			)?;
 			run.observe(&key, Observation::new(None, vec![change]));
-			assert_eq!(run.approve().is_some(), allowed);
+			assert_eq!(run.approve(&Scope::One(seat.clone())).is_some(), allowed);
 		}
 		Ok(())
 	}
@@ -422,15 +416,15 @@ mod tests {
 			)])
 		};
 		let original = observe("first", 1);
-		assert!(approved(&original, &original, "bots"));
-		assert!(!approved(&original, &original, "rooms"));
-		assert!(!approved(&original, &observe("second", 1), "bots"));
-		assert!(!approved(&original, &observe("first", 2), "bots"));
+		assert!(approved(&original, &original, &Scope::Bots));
+		assert!(!approved(&original, &original, &Scope::Rooms));
+		assert!(!approved(&original, &observe("second", 1), &Scope::Bots));
+		assert!(!approved(&original, &observe("first", 2), &Scope::Bots));
 		let mut expanded = original.clone();
 		expanded.insert(
 			Step::Owner,
 			Observation::new(None, vec![Change::Register("pat".into())]),
 		);
-		assert!(!approved(&expanded, &expanded, "bot/a"));
+		assert!(!approved(&expanded, &expanded, &Scope::parse("bot/a").unwrap()));
 	}
 }

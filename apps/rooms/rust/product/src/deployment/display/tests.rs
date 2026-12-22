@@ -59,7 +59,8 @@ fn status_shows_age_and_failure_even_when_a_plan_is_pending() {
 	assert!(text.contains("pat operates scout"));
 	assert!(text.contains("Room managers"));
 	assert!(text.contains("#desk (private, unknown)"));
-	assert!(text.contains("Waiting to join #desk"));
+	assert!(text.contains("scout joins #desk"));
+	assert!(!text.contains("Waiting to join #desk"));
 	assert!(text.contains("Room creation unconfirmed."));
 	assert!(!text.contains("Grant membership"));
 	assert!(text.contains("Requires #desk"));
@@ -106,6 +107,10 @@ fn summarize_a_whole_bot_but_keep_standalone_membership_repairs() {
 	assert_eq!(plan.matches("#work").count(), 1);
 	assert!(plan.contains("Requires scout"));
 	assert!(plan.contains("2 pending, 0 current"));
+	report["updated"] = json!(0);
+	let status = render(&report);
+	assert!(status.contains("Waiting to join #work"));
+	assert!(!status.contains("scout joins #work"));
 	report["conditions"]["bot/desk"]["status"] = json!("unchecked");
 	let partial = render(&report);
 	assert!(partial.contains("scout joins #work"));

@@ -3,7 +3,6 @@
 mod rows;
 use super::{Baseline, Observation, Result, Step, schedule};
 use crate::deployment::Fault;
-use crate::deployment::baseline::SHARED;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 /// The longest cause a condition shows.

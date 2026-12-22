@@ -1,9 +1,11 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
 pub(super) mod profile;
 pub(super) mod schedule;
+mod scope;
 use super::Result;
 use rooms_application::room::policy::RoomPolicy;
-pub(super) use schedule::{Scope, Step};
+pub(super) use schedule::Step;
+pub(super) use scope::Scope;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,6 +50,17 @@ pub(super) struct Operation {
 	pub(super) capability: String,
 }
 pub(super) const SHARED: &str = "@shared";
+
+/// Resolve a session key against the target included in this report.
+pub(super) fn session_name<'a>(target: &'a serde_json::Value, key: &'a str) -> &'a str {
+	let name = if key == SHARED {
+		&target["owner"]
+	} else {
+		&target["bots"][key]["nickname"]
+	};
+	name.as_str().unwrap_or(key)
+}
+
 fn shared() -> String {
 	SHARED.to_owned()
 }
@@ -203,8 +216,13 @@ mod tests {
 	#[test]
 	fn every_prerequisite_is_in_an_earlier_stage() {
 		let cfg = baseline();
-		for scope in [None, Some("rooms"), Some("bots"), Some("seat/two/b")] {
-			let schedule = cfg.schedule(Scope::host(scope)).unwrap();
+		for scope in [
+			Scope::All,
+			Scope::Rooms,
+			Scope::Bots,
+			Scope::parse("seat/two/b").unwrap(),
+		] {
+			let schedule = cfg.schedule(&scope).unwrap();
 			let mut ready = BTreeSet::new();
 			for layer in &schedule.layers {
 				for step in layer {
@@ -214,7 +232,7 @@ mod tests {
 						"{step}"
 					);
 					if matches!(step, Step::Stop(_)) {
-						assert!(scope.is_none());
+						assert!(matches!(scope, Scope::All));
 						for key in schedule.dependencies.keys() {
 							assert_eq!(
 								step.blocked_by(&schedule.dependencies, |k| k != key).as_ref(),
@@ -227,14 +245,14 @@ mod tests {
 					assert!(ready.insert(step.clone()));
 				}
 			}
-			assert_eq!(ready.contains(&Step::Stop("other".into())), scope.is_none());
+			assert_eq!(ready.contains(&Step::Stop("other".into())), matches!(scope, Scope::All));
 		}
 	}
 	#[test]
 	fn scoped_registration_keeps_only_required_resources() {
 		let cfg = baseline();
 		let keys = |node| {
-			let schedule = cfg.schedule(Scope::host(Some(node))).unwrap();
+			let schedule = cfg.schedule(&Scope::parse(node).unwrap()).unwrap();
 			assert_eq!(
 				schedule.dependencies[&Step::Agent("two".into())],
 				[
@@ -271,9 +289,9 @@ mod tests {
 				"bot/two"
 			]
 		);
-		assert!(cfg.schedule(Scope::Row("seat/two/missing")).is_err());
+		assert!(cfg.schedule(&Scope::parse("seat/two/missing").unwrap()).is_err());
 		for bad in ["bot/../one", "bot/other", "room/missing", "stop/other", ""] {
-			assert!(cfg.schedule(Scope::Row(bad)).is_err());
+			assert!(Scope::parse(bad).and_then(|scope| cfg.schedule(&scope)).is_err());
 		}
 	}
 	#[test]

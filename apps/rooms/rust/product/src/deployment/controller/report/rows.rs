@@ -1,5 +1,6 @@
 //! Project private observations into public rows and revision-bound offers.
 use super::*;
+use crate::deployment::baseline::{Scope, session_name};
 
 /// A bot summarizes its session and membership checks. Each also has a row of
 /// its own so an operator can prepare a room manager before starting the bot.
@@ -34,21 +35,18 @@ impl<'a> Row<'a> {
 }
 
 impl Report {
-	fn session_name<'a>(&'a self, session: &'a str) -> &'a str {
-		if session == SHARED {
-			self.target["owner"].as_str().unwrap_or(session)
-		} else {
-			self.target["bots"][session]["nickname"].as_str().unwrap_or(session)
-		}
-	}
 	fn access(&self, key: &Step) -> Option<String> {
 		Some(match key {
-			Step::Operation(session, id) => format!("{} receives directory {id}", self.session_name(session)),
+			Step::Operation(session, id) => format!("{} receives directory {id}", session_name(&self.target, session)),
 			Step::Control(bot, session) => {
-				format!("{} operates {}", self.session_name(session), self.session_name(bot))
+				format!(
+					"{} operates {}",
+					session_name(&self.target, session),
+					session_name(&self.target, bot)
+				)
 			}
 			Step::Seat(session, room) => {
-				format!("{} joins #{room}", self.session_name(session))
+				format!("{} joins #{room}", session_name(&self.target, session))
 			}
 			_ => return None,
 		})
@@ -129,8 +127,8 @@ fn offers(rows: &BTreeMap<&Step, Row<'_>>) -> Value {
 		}
 	}
 	let mut published = json!(offers);
-	for section in ["rooms", "bots", "access", "memberships"] {
-		if !blocked.iter().any(|key| key.selected(section)) && offers.keys().any(|key| key.selected(section)) {
+	for (section, scope) in Scope::SECTIONS {
+		if !blocked.iter().any(|key| scope.includes(key)) && offers.keys().any(|key| scope.includes(key)) {
 			published[section] = Value::Bool(true);
 		}
 	}

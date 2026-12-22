@@ -1,6 +1,7 @@
 //! Terminal view of the same resource rows the operator sees. Keep private
 //! admission paths, revisions and request payloads out of the terminal.
 mod plan;
+use super::baseline::{SHARED, session_name};
 use plan::{Item, Plan, Section};
 use serde_json::{Map, Value};
 use std::{
@@ -13,7 +14,7 @@ fn label(key: &str, target: &Value) -> String {
 		return format!("#{room}");
 	}
 	if let Some(name) = key.strip_prefix("session/") {
-		let nick = target["bots"][name]["nickname"].as_str().unwrap_or(name);
+		let nick = session_name(target, name);
 		return format!("Session for {nick} ({key})");
 	}
 	if let Some(name) = key.strip_prefix("bot/") {
@@ -102,12 +103,8 @@ fn configuration(out: &mut impl Write, width: usize, target: &Value, rows: &Map<
 	for room in rooms {
 		if let (Some(name), Some(policy)) = (room["name"].as_str(), room["policy"].as_str()) {
 			let state = status(&format!("room/{name}"));
-			let manager = room["manager"].as_str().unwrap_or(super::baseline::SHARED);
-			let nick = if manager == super::baseline::SHARED {
-				owner
-			} else {
-				target["bots"][manager]["nickname"].as_str().unwrap_or(manager)
-			};
+			let manager = room["manager"].as_str().unwrap_or(SHARED);
+			let nick = session_name(target, manager);
 			line(out, width, 4, &format!("#{name} ({policy}, {state}) managed by {nick}"))?;
 		}
 	}
@@ -125,6 +122,9 @@ fn memberships(
 	let Some(name) = key.strip_prefix("bot/") else {
 		return Ok(());
 	};
+	if !plan::summarizes(bot) {
+		return Ok(());
+	}
 	let mut joined = Vec::new();
 	let mut pending = Vec::new();
 	for room in bot["rooms"].as_array().into_iter().flatten().filter_map(Value::as_str) {
@@ -223,7 +223,7 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 			}
 			for need in row["needs"].as_array().into_iter().flatten().filter_map(Value::as_str) {
 				let name = match need.strip_prefix("bot/") {
-					Some(key) => target["bots"][key]["nickname"].as_str().unwrap_or(key).to_owned(),
+					Some(key) => session_name(target, key).to_owned(),
 					None => label(need, target),
 				};
 				line(&mut out, width, 4, &format!("Requires {name}"))?;

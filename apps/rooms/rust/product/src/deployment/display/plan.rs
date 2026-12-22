@@ -83,6 +83,10 @@ impl<'a> Plan<'a> {
 
 // A complete bot row already includes its session changes and every seat.
 // Keep independent actions when the bot is blocked or only partly observed.
+pub(super) fn summarizes(bot: &Value) -> bool {
+	matches!(bot["status"].as_str(), Some("current" | "pending")) && bot["needs"].as_array().is_some_and(Vec::is_empty)
+}
+
 fn covered(rows: &Map<String, Value>, key: &str, row: &Value) -> bool {
 	let member = key
 		.strip_prefix("session/")
@@ -90,7 +94,5 @@ fn covered(rows: &Map<String, Value>, key: &str, row: &Value) -> bool {
 	let Some(bot) = member.and_then(|name| rows.get(&format!("bot/{name}"))) else {
 		return false;
 	};
-	matches!(row["status"].as_str(), Some("current" | "pending"))
-		&& matches!(bot["status"].as_str(), Some("current" | "pending"))
-		&& bot["needs"].as_array().is_some_and(Vec::is_empty)
+	matches!(row["status"].as_str(), Some("current" | "pending")) && summarizes(bot)
 }

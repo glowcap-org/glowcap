@@ -38,7 +38,7 @@ fn withdrawal_during_checks_leaves_the_first_change_pending() -> Result<()> {
 			node: "owner",
 		},
 	)?;
-	run.report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
+	run.report.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;
 	run.checking()?;
 	let checking: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
 	sender.send(&serde_json::to_vec(
@@ -117,7 +117,7 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 	assert!(!failed.to_string().contains("/host/path"));
 	assert!(failed.to_string().contains("no confirmed seat in work"));
 	let mut next = Run::new(&controller, Caller::Observe)?;
-	next.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
+	next.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;
 	next.observe(&Step::Owner, Observation::new(Some("session".into()), vec![]));
 	let policy = Observation::new(
 		Some("room".into()),
@@ -146,7 +146,7 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 			node: "room/work",
 		},
 	)?;
-	applying.target(&cfg, cfg.schedule(Scope::Row("room/work"))?.dependencies)?;
+	applying.target(&cfg, cfg.schedule(&Scope::parse("room/work").unwrap())?.dependencies)?;
 	applying.checking()?;
 	let checking: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
 	assert!(!req.allowed(&checking));
@@ -215,7 +215,7 @@ fn host_verification_names_the_scope_it_checked() -> Result<()> {
 				node: Some("owner"),
 			},
 		)?;
-		run.target(&cfg, cfg.schedule(Scope::Row("owner"))?.dependencies)?;
+		run.target(&cfg, cfg.schedule(&Scope::parse("owner").unwrap())?.dependencies)?;
 		run.observe(&Step::Owner, Observation::new(None, vec![]));
 		let (report, _) = run.finish(&root)?;
 		assert_eq!(report["node"], "owner");

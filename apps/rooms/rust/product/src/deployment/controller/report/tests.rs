@@ -1,11 +1,12 @@
 use super::super::{Change, Scope, live::Management, run::Plan};
 use super::*;
+use crate::deployment::baseline::SHARED;
 #[test]
 fn the_page_reads_the_controller_projection() -> Result<()> {
 	let expected: Value = serde_json::from_str(include_str!("../../../../../../test/operator/deployment.json"))?;
 	let cfg: Baseline = serde_json::from_value(expected["target"].clone())?;
 	let mut report = Report::default();
-	report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
+	report.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;
 	for key in [
 		&Step::Owner,
 		&Step::Session("desk".into()),
@@ -42,7 +43,7 @@ fn a_new_manager_can_prepare_its_session_before_the_room_or_agent() -> Result<()
 		"bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}
 	}))?;
 	let mut report = Report::default();
-	report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
+	report.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;
 	report.observe(&Step::Owner, &Observation::new(None, vec![]));
 	let session = Step::Session("desk".into());
 	let room = Step::Room("work".into());
@@ -98,7 +99,7 @@ fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
 		}
 	}))
 	.unwrap();
-	let schedule = cfg.schedule(Scope::All).unwrap();
+	let schedule = cfg.schedule(&Scope::All).unwrap();
 	let mut plan: Plan = schedule
 		.layers
 		.iter()

@@ -33,63 +33,6 @@ pub enum Step {
 	Stop(Name),
 }
 type Name = std::sync::Arc<str>;
-/// A room grant selects a seat directly. It never expands to the bot
-/// or the other seats that a bot repair would include.
-pub enum Scope<'a> {
-	All,
-	Row(&'a str),
-	Seat(&'a str, &'a str),
-}
-impl<'a> Scope<'a> {
-	pub fn host(node: Option<&'a str>) -> Self {
-		node.map_or(Self::All, Self::Row)
-	}
-}
-impl Step {
-	pub fn selected(&self, scope: &str) -> bool {
-		let bot = |name: &str| scope == "bots" || scope.strip_prefix("bot/") == Some(name);
-		match self {
-			Self::Owner => scope == "owner",
-			Self::Operation(session, cap) => {
-				scope == "access"
-					|| scope.strip_prefix("operation/").and_then(|s| s.split_once('/')) == Some((session, cap))
-			}
-			Self::Control(bot, session) => {
-				scope == "access"
-					|| scope.strip_prefix("control/").and_then(|s| s.split_once('/')) == Some((bot, session))
-			}
-			Self::Room(name) => scope == "rooms" || scope.strip_prefix("room/") == Some(name),
-			Self::Seat(name, room) => {
-				scope == "memberships"
-					|| scope.strip_prefix("seat/").and_then(|path| path.split_once('/')) == Some((name, room))
-					|| name.as_ref() != SHARED && bot(name)
-			}
-			Self::Session(name) => scope.strip_prefix("session/") == Some(name) || bot(name),
-			Self::Agent(name) => bot(name),
-			Self::Deployment | Self::Stop(_) => false,
-		}
-	}
-}
-impl std::fmt::Display for Step {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		match self {
-			Self::Deployment => f.write_str("deployment"),
-			Self::Owner => f.write_str("owner"),
-			Self::Operation(session, id) => write!(f, "operation/{session}/{id}"),
-			Self::Control(bot, session) => write!(f, "control/{bot}/{session}"),
-			Self::Room(room) => write!(f, "room/{room}"),
-			Self::Session(bot) => write!(f, "session/{bot}"),
-			Self::Seat(bot, room) => write!(f, "seat/{bot}/{room}"),
-			Self::Agent(bot) => write!(f, "bot/{bot}"),
-			Self::Stop(bot) => write!(f, "stop/{bot}"),
-		}
-	}
-}
-impl serde::Serialize for Step {
-	fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-		serializer.collect_str(self)
-	}
-}
 pub type Dependencies = BTreeMap<Step, Vec<Step>>;
 pub type Layer = Vec<Step>;
 pub struct Schedule {
@@ -127,7 +70,7 @@ impl Step {
 }
 
 impl Baseline {
-	pub fn schedule(&self, scope: Scope<'_>) -> Result<Schedule> {
+	pub fn schedule(&self, scope: &Scope) -> Result<Schedule> {
 		self.validate()?;
 		let mut dependencies = Dependencies::from([(Step::Owner, vec![])]);
 		let mut stops = vec![];
@@ -137,13 +80,14 @@ impl Baseline {
 				vec![Step::session(&op.session)],
 			);
 		}
-		for room in &self.rooms {
-			let name: Name = room.name.as_str().into();
+		// All seats in a room share one allocation for its name.
+		let rooms: Vec<(Name, &Room)> = self.rooms.iter().map(|r| (r.name.as_str().into(), r)).collect();
+		for (name, room) in &rooms {
 			dependencies.insert(Step::Room(name.clone()), vec![Step::session(&room.manager)]);
 			if matches!(&room.members, Members::Named(names) if names.iter().any(|n| n == SHARED)) {
 				dependencies.insert(
 					Step::Seat(SHARED.into(), name.clone()),
-					vec![Step::Owner, Step::Room(name)],
+					vec![Step::Owner, Step::Room(name.clone())],
 				);
 			}
 		}
@@ -158,13 +102,12 @@ impl Baseline {
 			let session = Step::Session(id.clone());
 			dependencies.insert(session.clone(), vec![Step::Owner]);
 			let mut edges = vec![session.clone()];
-			for room in &self.rooms {
-				let key = Step::Room(room.name.as_str().into());
+			for (room_id, room) in &rooms {
 				if room.manager == *name {
-					edges.push(key);
+					edges.push(Step::Room(room_id.clone()));
 				} else if room.members.includes(name) {
-					let seat = Step::Seat(id.clone(), room.name.as_str().into());
-					dependencies.insert(seat.clone(), vec![session.clone(), key]);
+					let seat = Step::Seat(id.clone(), room_id.clone());
+					dependencies.insert(seat.clone(), vec![session.clone(), Step::Room(room_id.clone())]);
 					edges.push(seat);
 				}
 			}
@@ -178,31 +121,29 @@ impl Baseline {
 			dependencies.insert(agent, edges);
 		}
 
-		// Walk only prerequisites. A room request cannot pull in an agent,
-		// a control link or a directory operation as a side effect.
-		let mut pending: Vec<_> = dependencies
-			.keys()
-			.filter(|key| match scope {
-				Scope::All => true,
-				Scope::Seat(bot, room) => matches!(key, Step::Seat(b,r) if b.as_ref()==bot && r.as_ref()==room),
-				Scope::Row(node) => key.selected(node),
-			})
-			.cloned()
-			.collect();
-		if pending.is_empty() && !matches!(scope, Scope::Row("rooms" | "bots" | "access" | "memberships")) {
-			return Err("unknown deployment resource".into());
-		}
-		let mut selected = BTreeSet::new();
-		while let Some(key) = pending.pop() {
-			if selected.insert(key.clone()) {
-				pending.extend(dependencies[&key].iter().cloned());
+		let mut layers: [Layer; 8] = Default::default();
+		if matches!(scope, Scope::All) {
+			// The periodic survey already has every step in order.
+			for key in dependencies.keys() {
+				layers[key.layer()].push(key.clone());
+			}
+			layers[7] = stops;
+		} else {
+			// Inspect prerequisites without expanding the authority to change them.
+			let mut pending = match scope {
+				Scope::One(step) => vec![dependencies.get_key_value(step).ok_or("unknown deployment resource")?.0],
+				_ => dependencies.keys().filter(|step| scope.includes(step)).collect(),
+			};
+			let mut selected = BTreeSet::new();
+			while let Some(key) = pending.pop() {
+				if selected.insert(key) {
+					pending.extend(&dependencies[key]);
+				}
+			}
+			for key in selected {
+				layers[key.layer()].push(key.clone());
 			}
 		}
-		let mut layers: [Layer; 8] = Default::default();
-		for key in selected {
-			layers[key.layer()].push(key);
-		}
-		layers[7] = stops;
 		Ok(Schedule { layers, dependencies })
 	}
 }
@@ -229,7 +170,7 @@ mod tests {
 	fn a_session_can_manage_without_starting_an_agent_or_acquiring_other_links() {
 		let cfg = target();
 		let keys = |node| {
-			cfg.schedule(Scope::host(Some(node)))
+			cfg.schedule(&Scope::parse(node).unwrap())
 				.unwrap()
 				.layers
 				.into_iter()
@@ -258,10 +199,11 @@ mod tests {
 				"control/desk/reader"
 			]
 		);
-		assert!(cfg.schedule(Scope::Row("control/desk/scout")).is_err());
-		let plan = cfg.schedule(Scope::All).unwrap();
+		assert!(cfg.schedule(&Scope::parse("control/desk/scout").unwrap()).is_err());
+		let plan = cfg.schedule(&Scope::All).unwrap();
 		for (step, deps) in &plan.dependencies {
 			assert!(deps.iter().all(|dep| step.layer() > dep.layer()));
+			assert!(matches!(Scope::parse(&step.to_string()), Ok(Scope::One(ref key)) if key == step));
 		}
 	}
 	#[test]
