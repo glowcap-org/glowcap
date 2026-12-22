@@ -268,7 +268,7 @@ impl Plug for External {
 		Ok(Endpoint::Socket {
 			path: socket,
 			hello: attend::hello(),
-			unavailable: attend::NOBODY_ATTENDS,
+			unavailable: Refusal::new(rpc::INTERNAL_ERROR, attend::NOBODY_ATTENDS).of_kind(rpc::UNATTENDED),
 		})
 	}
 
@@ -334,7 +334,7 @@ impl Plug for External {
 	}
 
 	fn exited(&mut self, _: Option<i32>, _: &str) -> Refusal {
-		Refusal::new(rpc::INTERNAL_ERROR, "the agent stopped attending this bot")
+		Refusal::new(rpc::INTERNAL_ERROR, "the agent stopped attending this bot").of_kind(rpc::UNATTENDED)
 	}
 }
 

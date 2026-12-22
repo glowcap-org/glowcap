@@ -228,6 +228,9 @@ pub enum FailureKind {
 	/// The agent's service failed or could not be reached.
 	#[serde(rename = "outage")]
 	Outage,
+	/// The agent runs elsewhere and is not listening for the bot.
+	#[serde(rename = "unattended")]
+	Unattended,
 	#[serde(rename = "crash")]
 	Crash,
 }
@@ -241,6 +244,7 @@ impl FailureKind {
 			Self::Declined => "the agent declined the request",
 			Self::UnsupportedSessionScope => "the bot's agent does not support a shared Rooms session",
 			Self::Outage => "the agent's service failed",
+			Self::Unattended => "no agent is answering for this bot",
 			Self::Crash => "the agent stopped unexpectedly",
 		}
 	}
@@ -253,6 +257,7 @@ impl FailureKind {
 			Self::Declined,
 			Self::UnsupportedSessionScope,
 			Self::Outage,
+			Self::Unattended,
 			Self::Crash,
 		]
 		.into_iter()
@@ -279,6 +284,9 @@ impl FailureKind {
 			}
 			Self::Outage => {
 				"Read the error in bot.log and check the agent's service status. The bot tries again on the next message"
+			}
+			Self::Unattended => {
+				"Run glowcap apps rooms bot attend in the agent that answers for this bot. The bot tries again on the next message"
 			}
 			Self::Crash => "Read the agent's error in bot.log",
 		}
@@ -400,7 +408,8 @@ mod tests {
 				FailureKind::UsageLimit => Some(FailureKind::Declined),
 				FailureKind::Declined => Some(FailureKind::UnsupportedSessionScope),
 				FailureKind::UnsupportedSessionScope => Some(FailureKind::Outage),
-				FailureKind::Outage => Some(FailureKind::Crash),
+				FailureKind::Outage => Some(FailureKind::Unattended),
+				FailureKind::Unattended => Some(FailureKind::Crash),
 				FailureKind::Crash => None,
 			};
 		}

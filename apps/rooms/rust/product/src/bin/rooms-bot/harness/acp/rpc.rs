@@ -27,6 +27,10 @@ pub const UNSUPPORTED_VERSION: i64 = -32022;
 /// reserves, which ACP's error codes name.
 pub const REQUEST_CANCELLED: i64 = -32800;
 
+/// The class of a refusal from an agent that runs elsewhere and is not
+/// listening. The bot's own adapter sends it, and no outside agent does.
+pub const UNATTENDED: &str = "unattended";
+
 /// Why a request too long to read is refused by its id, with
 /// [`INVALID_REQUEST`]: the bot's client and its own adapter refuse one alike.
 pub const TOO_LONG_REQUEST: &str = "the request is longer than the bot reads";

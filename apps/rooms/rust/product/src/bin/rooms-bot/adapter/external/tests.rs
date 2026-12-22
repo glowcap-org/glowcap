@@ -1,6 +1,7 @@
 use super::{wire::MAX_TEXT_BYTES, *};
 use crate::bot::adapter::plug::System;
 use crate::bot::adapter::plug::SystemMode;
+use crate::bot::harness::{FailureKind, acp::refusal_kind};
 
 fn full() -> Options {
 	Options {
@@ -165,6 +166,7 @@ fn disconnect_reports_that_the_agent_stopped_attending() {
 	let mut plug = connected();
 	let ended = plug.exited(None, "");
 	assert_eq!(ended.message, "the agent stopped attending this bot");
+	assert_eq!(refusal_kind(&ended), FailureKind::Unattended);
 }
 
 #[test]
