@@ -1,7 +1,7 @@
 //! What the signals of one run add up to, and how the run ended. The fold
 //! holds every bound on what a harness says: the size of an answer, the size
 //! and form of a session id, and the size of a failure's detail.
-use super::{MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES, SessionObserver};
+use super::{Heard, MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES, SessionObserver};
 use crate::bot::{
 	error::Error,
 	harness::{Act, FailureKind, Signal, Step, adapter_exit},
@@ -87,6 +87,13 @@ impl Fold {
 			self.note("the harness's answer was cut to the size a reply can post");
 		}
 		text
+	}
+
+	/// What a run reports beside how it finished: whether the agent was
+	/// heard, its session, and the notes.
+	pub(super) fn heard(&self) -> (Heard, Option<String>, Vec<String>) {
+		let heard = if self.engaged { Heard::Engaged } else { Heard::Silent };
+		(heard, self.session.clone(), self.notes.clone())
 	}
 
 	/// The run ended with something said to the harness unanswered, so what

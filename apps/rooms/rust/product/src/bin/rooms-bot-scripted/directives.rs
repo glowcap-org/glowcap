@@ -11,8 +11,6 @@
 //! - `wait-file:<text>` writes `waiting.marker` and answers once a `release`
 //!   file exists in the working directory. Words steered in while it waits
 //!   are taken and appended to `steered.txt`, one prompt text per line.
-//! - `answer-at-cancel:<text>` waits, and answers with the text when it is
-//!   cancelled, as an agent whose answer crossed the cancel.
 //! - `slow-once:<text>` waits until cancelled the first time and answers the
 //!   next. `hang` starts a `sleep`, records it in `child.pid`, and waits
 //!   until cancelled.
@@ -69,7 +67,6 @@ const KEYS: &[&str] = &[
 	"crash",
 	"hang",
 	"slow-once:",
-	"answer-at-cancel:",
 	"wait-file:",
 	"steps-then-wait:",
 	"steps:",

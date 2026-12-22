@@ -307,7 +307,8 @@ pub(super) async fn turn(
 	// A line still queued, or said and not taken, was never answered.
 	let unsent = said.try_recv().is_ok();
 	drop(said);
-	if (unsent || taken < sent) && matches!(stop, Stop::Settled { .. } | Stop::Deadline) {
+	let cut_short = (unsent || taken < sent) && matches!(stop, Stop::Settled { .. } | Stop::Deadline);
+	if cut_short {
 		fold.cut_short();
 	}
 	if let Stop::Ended(ended) = &stop {
@@ -318,9 +319,7 @@ pub(super) async fn turn(
 			fold.note(note);
 		}
 	}
-	let mut heard = if fold.engaged { Heard::Engaged } else { Heard::Silent };
-	let mut session = fold.session.clone();
-	let mut notes = fold.notes.clone();
+	let (mut heard, mut session, mut notes) = fold.heard();
 	let asked = asked.as_deref();
 	let (finish, kept) = match stop {
 		Stop::SessionNotSaved(detail) => {
@@ -334,10 +333,15 @@ pub(super) async fn turn(
 		Stop::RequestsUnavailable => (Finish::RequestsUnavailable, cancelled(live, false, |_| {}).await),
 		Stop::Deadline => {
 			// A prompt still queued behind unrelated foreground can expire
-			// without ending that provider's work. What the agent wrote
-			// before it heard the cancel still counts: an answer that
-			// crossed it is the turn's answer, as one a moment earlier is.
+			// without ending that provider's work. What the thread's holder
+			// read of the agent before it took the cancel still counts: an
+			// answer that crossed it is the turn's answer, as one a moment
+			// earlier is. A turn cut short has no answer, so nothing late
+			// gives it one.
 			let kept = cancelled(live, true, |signals| {
+				if cut_short {
+					return;
+				}
 				for signal in signals {
 					if let Err(error) = fold.observe(&signal, &mut session_opened) {
 						fold.note(&error.to_string());
@@ -349,9 +353,7 @@ pub(super) async fn turn(
 				}
 			})
 			.await;
-			heard = if fold.engaged { Heard::Engaged } else { Heard::Silent };
-			session = fold.session.clone();
-			notes = fold.notes.clone();
+			(heard, session, notes) = fold.heard();
 			let finish = match fold.answer {
 				Some(_) => decide(fold, None, "", asked),
 				None => Finish::TimedOut,
