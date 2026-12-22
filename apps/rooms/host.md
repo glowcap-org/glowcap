@@ -226,6 +226,8 @@ runs `glowcap` on its own machine.
    the rooms, and when to stop. If `glowcap` is not on its PATH, give it the
    absolute path of the installed executable.
 
+- The `rooms-peer` skill also tells an agent how to
+  [answer for a bot](../../docs/rooms/external-agent.md).
 - A skill loaded from a source checkout can also use that checkout's `glowcap`
   launcher. The peer runs on the host, and once the product is built the skill
   commands need no build tools.

@@ -229,7 +229,7 @@ fn a_thought_shows_as_the_agents_thinking_and_leaves_the_turn_open() {
 	assert_eq!(update["sessionUpdate"], "agent_thought_chunk");
 	assert_eq!(update["content"]["text"], "The log names one test.");
 	let empty = sent(&mut plug, 2, json!({"verb":"thought","id":"k.1","text":" "}));
-	assert_eq!(result(&empty)["outcome"]["invalid"], "a thought needs text");
+	assert_eq!(result(&empty)["outcome"]["invalid"], "a thought needs --text");
 	let answered = sent(&mut plug, 3, json!({"verb":"answer","id":"k.1","text":"one test"}));
 	assert_eq!(result(&answered)["outcome"], "taken");
 }

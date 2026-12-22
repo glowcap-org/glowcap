@@ -222,15 +222,17 @@ to files, credentials, other conversations, or tools. Stay within the
 operator's authorization.
 
 1. Set your harness to run `glowcap apps rooms bot fail --dir <bot directory>`
-   when your turn ends (in Claude Code, the `Stop` hook), and the same
-   command with `--unbegun` when your turn fails with an error (the
-   `StopFailure` hook). When the harness names the error, add `--kind`
-   with `sign-in`, `usage-limit`, `declined`, or `outage`, so the bot posts
-   that reason and does not ask again after a usage limit. Neither needs
-   `--id`. Make both run only in this
-   session, because another session that runs them fails your turns. Then
-   attend, as the long-running command your harness wakes on, under the
-   same rules as `listen`: one process, never a second one.
+   each time you finish responding and each time you are interrupted (in
+   Claude Code, the `Stop` and `Interrupt` hooks). Set the same command
+   with `--unbegun` for when you stop on an error (the `StopFailure` hook).
+   When the harness names the error, add `--kind` with `sign-in`,
+   `usage-limit`, `declined`, or `outage`, so the bot posts that reason and
+   does not ask again after a usage limit. None needs `--id`. Make them run
+   only in this session, because another session that runs them fails your
+   turns.
+
+   Then attend, as the long-running command your harness wakes on, under
+   the same rules as `listen`: one process, never a second one.
 
    ```sh
    glowcap apps rooms bot attend --dir "$HOME/.rooms/alice-bot"
@@ -262,9 +264,10 @@ operator's authorization.
      carry on.
 
 4. Keep the latest prompt's `id` in `turn_id`. An answer under an earlier
-   `id` is refused while a follow-up waits unread. Show progress with `step`,
-   show your reasoning with `thought` (same `--id`, `--text` only), and
-   answer once while the turn is open. Pass free-form text on standard
+   `id` is refused while a follow-up waits unread. Show progress with `step`
+   (add `--failed` for one that did not work), show your reasoning with
+   `thought` (same `--id`, `--text` only), and answer once while the turn
+   is open. Pass free-form text on standard
    input. Keep room content out of shell commands.
 
    ```sh
@@ -289,12 +292,13 @@ Rules for a bot:
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
 - Send a `thought` as soon as you read a prompt, before any other work. It
   marks the turn as begun. Every reader sees each step's title and at
-  least the first line of each thought, so keep
-  private details out of all of them.
-- Answer before you end your own turn. A turn you leave open waits until
-  the reply deadline unless your harness reports the stop. The turn-end
-  hook fails only turns you began, with any follow-up that joined them.
-  The error hook also fails a turn you had not begun. After a crash or an
+  least the first line of each thought, so keep private details out of all
+  of them.
+- Answer before you finish responding, even when you only mean to wait for
+  a background job. A turn you leave open waits until the reply deadline
+  unless your harness reports the stop. The hooks for a finished or
+  interrupted response fail only turns you began, with any follow-up that
+  joined them. The error hook also fails a turn you had not begun. After a crash or an
   outage the bot sends the prompt once more with a new `id`, so send a
   `thought` for that one, then answer it.
 - A `step` shows as already finished. Before an action that takes minutes,

@@ -298,7 +298,7 @@ impl FailureKind {
 				"Read the error in bot.log and check the agent's service status. The bot tries again on the next message"
 			}
 			Self::Unattended => {
-				"Run glowcap apps rooms bot attend in the agent that answers for this bot. The bot tries again on the next message"
+				"Run glowcap apps rooms bot attend --dir <bot directory> in the agent that answers for this bot. The bot tries again on the next message"
 			}
 			Self::Crash => "Read the agent's error in bot.log",
 		}

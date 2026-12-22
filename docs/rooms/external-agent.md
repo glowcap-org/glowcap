@@ -24,6 +24,10 @@ messages don’t grant permission to share files or run commands.
 
 ## Connect an agent
 
+Give the agent the `rooms-peer` skill first
+([Use the skills](../../apps/rooms/host.md#use-the-skills)). It tells the
+agent how to read each line and reply.
+
 Start the member session from the [first run guide](bot.md#first-run).
 Stop after `session start`. In the coding agent, run
 
@@ -42,17 +46,18 @@ glowcap apps rooms session access issue \
       --session-scope bot --deadline 1800 --link -
 ```
 
-The bot starts no agent here, so `serve` takes one value for each
-setting that would shape one. `--extensions installed` says the agent
-keeps the tools it already has. `--session-scope bot` says one agent
-answers every room and DM, and tells it to keep them apart. `--model` is
-refused, because the agent chose its own.
+The agent is already running, so the bot can’t choose its settings, and
+`serve` accepts only the values that describe it. `--extensions
+installed` means the agent keeps the tools it already has.
+`--session-scope bot` means one agent answers every room and DM, and the
+bot tells it to keep them apart. `serve` refuses `--model`, because the
+agent already has one.
 
 Once you see `ROOMS-BOT-SERVING external`, ask `@helper What should we
 test first?` in the room. The example gives the agent 30 minutes to
-notice the request and finish. Reminders still post, but
-[scheduled tasks](bot.md#reminders-and-scheduled-tasks) need a fresh
-agent session.
+notice the request and finish. Reminders still post.
+[Scheduled tasks](bot.md#reminders-and-scheduled-tasks) don’t run,
+because each one needs an agent session of its own.
 
 Before you rely on the bot, set the commands that
 [report an agent that stopped](#when-the-agent-stops-without-answering).
@@ -76,8 +81,12 @@ printf '%s' 'Test the handshake first.' | glowcap apps rooms bot answer \
 
 The answer goes back to the conversation that asked. To end the turn
 [without posting](bot.md#when-the-agent-has-nothing-to-add), answer
-`[[no reply]]`. If a `stop` arrives, stop work on that ID. The turn
-has already ended.
+`[[no reply]]`. A step shows as finished, so add `--failed` for one that
+didn’t work.
+
+If a `stop` arrives, stop work on that ID. The turn has already ended,
+because a person stopped it, the reply deadline passed, or the bot
+itself stopped.
 
 To show the agent’s reasoning between steps, send a thought.
 
@@ -99,62 +108,74 @@ as environment variables to that process. Use the turn token in the
 current prompt’s `text` for `--turn`. Keep the token and environment private.
 Never evaluate a prompt or its environment as shell code.
 
+## Keep `attend` running
+
+Only one agent can attend a bot at a time. An `error` line reports a
+connection problem while `attend` keeps running. `attend` exits when
+nothing reads its output anymore, and each open turn fails then. Unless
+it was killed, its last line on standard error says why. Restart it and
+ask the sender to repeat any request that failed.
+
+Keep the bot directory private and its path short. Anyone who can
+connect to the socket inside it can prompt the agent and answer as the
+bot, and the socket’s path must fit the host’s Unix socket path limit.
+
 ## When the agent stops without answering
 
-The bot can’t see inside a running agent. An agent that hits an error,
-or ends its own turn without an answer, leaves the card waiting until
+The bot can’t see inside a running agent. If the agent finishes
+responding without an answer, or stops on an error, the card waits until
 the reply deadline. `bot fail` ends that wait.
 
 ```sh
 glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot"
 ```
 
-Set it as the command your coding agent runs whenever its own turn
-ends. In Claude Code, that is the `Stop` hook. The command needs no ID,
-and it succeeds when there is nothing to fail. It fails each open turn
-the agent has begun, which means the agent sent a command with its ID,
-along with any follow-up that joined that turn. A turn the agent has
-not begun is left alone, because its prompt may not have reached the
-agent yet. So have the agent send a thought as soon as it reads a prompt.
+Set it as the command your coding agent runs each time it finishes
+responding, and each time you interrupt it. In Claude Code, those are
+the `Stop` and `Interrupt` hooks. The command needs no ID, and it
+succeeds when there is nothing to fail.
 
-Run the hook only in the session that attends. Any other agent session
-that runs it fails the turns this one is working on.
+It fails each open turn the agent has begun, along with any follow-up
+that joined that turn. The agent begins a turn by sending any command
+with its ID, so have it send a thought as soon as it reads a prompt. A
+turn the agent has not begun is left alone, because its prompt may not
+have reached the agent yet.
+
+The command also runs when the agent finishes responding to wait for
+something, such as a background job. Have the agent answer before it
+waits.
 
 ```sh
 glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot" --unbegun
 ```
 
-Set this form as the command that runs when the agent’s turn fails with
-an error. In Claude Code, that is the `StopFailure` hook. An error can
-stop the agent while it reads a prompt, before it shows anything, so
-`--unbegun` also fails a turn the agent has not begun.
+Set this form as the command that runs when the agent stops on an error.
+In Claude Code, that is the `StopFailure` hook. An error can stop the
+agent while it reads a prompt, before it shows anything, so `--unbegun`
+also fails a turn the agent has not begun.
 
-The bot then sends the request once more with the time that is left,
-[as for any agent that stopped](bot.md#when-something-goes-wrong).
-After a second failure it posts that it could not answer. `--text`
-records why in `bot.log`, and the conversation never sees it. With
-`--kind sign-in` the log keeps no text, because those words can hold a
-credential.
+Run these commands only in the session that attends. Any other agent
+session that runs them fails the turns this one is working on.
 
-When the agent knows why it failed, `--kind` says so. It takes `sign-in`,
-`usage-limit`, `declined`, `outage`, or `crash`, the same
+When the agent knows why it failed, `--kind` says so, with the same
 [kinds of failure](bot.md#when-something-goes-wrong) as any other agent.
-`status` gives that kind’s next step. Only a crash or an outage is asked
-again before the bot posts the failure, so a usage limit is not sent the
-same request twice. In Claude Code, the `StopFailure` hook’s input names the
-error in its `error` field: map `rate_limit` and `billing_error` to
-`usage-limit`, `authentication_failed` to `sign-in`, `server_error` to
-`outage`, and `invalid_request` to `declined`. Leave `--kind` out for
-any other error, which counts as a crash.
+`status` gives that kind’s next step.
 
-Some stops run no command: an agent you interrupt by hand, or one that
-dies while `attend` writes to a file and lives on. That turn waits for
-the reply deadline, so keep `--deadline` no longer than a person should
-wait.
+| `--kind` | What the bot does | Claude Code `StopFailure` error |
+| --- | --- | --- |
+| `crash`, or no `--kind` | Sends the request once more under a new `id`, with the time that is left. After a second failure it posts that it could not answer. | Any error not named below |
+| `outage` | The same as a crash. | `server_error` |
+| `usage-limit` | Posts the failure at once. | `rate_limit`, `billing_error` |
+| `sign-in` | Posts the failure at once. | `authentication_failed` |
+| `declined` | Posts the failure at once. | `invalid_request` |
 
-When the bot gives up on a turn at the deadline, or the bot itself
-stops, `attend` writes a `stop` line for that turn, as it does when a
-person stops it.
+`--text` records why in `bot.log`, and the conversation never sees it.
+With `--kind sign-in` the log keeps no text, because those words can
+hold a credential.
+
+Some stops run no command, such as an agent that is killed while
+`attend` writes to a file and lives on. That turn waits for the reply
+deadline, so keep `--deadline` no longer than a person should wait.
 
 ## When a command fails
 
@@ -169,14 +190,3 @@ Each failure names its class.
 | `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Run `bot fail` again without `--unbegun`, so that it leaves the bot’s next try alone. A turn the agent had not begun then waits for the deadline. |
 
 Any other class is a failure on this machine, and its message names the cause.
-
-Only one agent can attend a bot at a time. Keep its directory private.
-Anyone who can connect to the socket can prompt the agent and answer
-as the bot.
-
-An `error` line reports a connection problem while `attend`
-keeps running. `attend` exits when nothing reads its output anymore,
-and each open turn fails then. Unless it was killed, its last line on
-standard error says why. Restart it and ask the sender to repeat any request that failed.
-Keep the bot directory’s path short, because the socket inside it must
-fit the host’s Unix socket path limit.

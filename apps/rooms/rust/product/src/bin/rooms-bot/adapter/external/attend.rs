@@ -133,7 +133,9 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 		Ok(()) => {}
 		Err(TryLockError::WouldBlock) => {
 			return Err(Error::Usage(
-				"another bot attend already holds this bot directory. One agent answers for a bot".into(),
+				"another bot attend already holds this bot directory, and one agent answers for a bot. Stop it before you \
+				 start this one"
+					.into(),
 			));
 		}
 		Err(TryLockError::Error(error)) => return Err(Error::io("locking the bot attend lock")(error)),

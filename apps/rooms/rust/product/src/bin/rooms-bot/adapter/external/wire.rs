@@ -18,7 +18,7 @@ pub(super) const RESULT_WAIT: Duration = Duration::from_secs(10);
 pub(super) const MAX_TEXT_BYTES: usize = 256 * 1024;
 /// Why a command with more text is refused.
 pub(super) const TOO_LONG: &str =
-	"the text is longer than one command carries. Send less, or send a file with bot send";
+	"the text is longer than the 256 KiB one command carries. Send less, or send a file with bot send";
 /// The refusal of a line that is no command.
 pub(super) const NO_COMMAND: &str = "the bot takes a step, a thought, an answer, or a failure";
 /// Why a command that must name a turn and names none is refused.

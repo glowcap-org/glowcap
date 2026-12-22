@@ -73,15 +73,15 @@ pub const commands = [_]types.Command{
     .{ .name = "attend", .short_help = "Answer for a bot served with --harness external: print one JSON line for each prompt and each stop until stopped", .flags = &.{dir}, .run = run("attend") },
     .{ .name = "step", .short_help = "While attending, show one step of the work on the turn's card", .flags = &.{
         dir,
-        value("id", "The id the prompt line named"),
-        value("title", "What the step did, in a few words"),
+        value("id", "The id of the latest prompt line (required)"),
+        value("title", "What the step did, in a few words (required)"),
         value("text", "The step's detail or output, or - to read it from standard input"),
         .{ .long = "failed", .help = "Show the step as failed" },
     }, .run = run("step") },
     .{ .name = "thought", .short_help = "While attending, show the agent's reasoning on the turn's card", .flags = &.{
         dir,
-        value("id", "The id the prompt line named"),
-        value("text", "The thought, or - to read it from standard input"),
+        value("id", "The id of the latest prompt line (required)"),
+        value("text", "The thought, or - to read it from standard input (required)"),
     }, .run = run("thought") },
     .{ .name = "fail", .short_help = "While attending, fail each open turn the agent has begun by sending a command with its id", .flags = &.{
         dir,
@@ -91,8 +91,8 @@ pub const commands = [_]types.Command{
     }, .run = run("fail") },
     .{ .name = "answer", .short_help = "While attending, end the turn with the bot's reply", .flags = &.{
         dir,
-        value("id", "The id the prompt line named"),
-        value("text", "The reply, or - to read it from standard input"),
+        value("id", "The id of the latest prompt line (required)"),
+        value("text", "The reply, or - to read it from standard input (required)"),
     }, .run = run("answer") },
     .{ .name = "mcp", .short_help = "Serve the current bot turn’s Rooms tools over MCP on standard input and output", .run = mcp },
     .{ .name = "say", .short_help = "During a turn, post a message as the bot in its conversation, another, or directly to a member", .flags = &.{

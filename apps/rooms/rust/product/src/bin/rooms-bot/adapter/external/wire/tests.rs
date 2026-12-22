@@ -12,6 +12,14 @@ fn a_partial_or_oversized_frame_is_never_a_command() {
 }
 
 #[test]
+fn the_refusal_of_long_text_names_the_limit_it_holds() {
+	assert!(
+		TOO_LONG.contains(&format!("{} KiB", MAX_TEXT_BYTES / 1024)),
+		"{TOO_LONG}"
+	);
+}
+
+#[test]
 fn each_command_reads_back_under_its_verbs_name() {
 	let (id, text) = (|| "k.1".to_owned(), || "words".to_owned());
 	let commands = [
