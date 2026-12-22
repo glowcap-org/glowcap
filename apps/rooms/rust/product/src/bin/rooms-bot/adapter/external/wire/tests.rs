@@ -28,6 +28,7 @@ fn each_command_reads_back_under_its_verbs_name() {
 			Command::Fail {
 				text: text(),
 				unbegun: true,
+				kind: Some(crate::bot::harness::FailureKind::UsageLimit),
 			},
 		),
 	];
@@ -45,7 +46,8 @@ fn each_command_reads_back_under_its_verbs_name() {
 	assert_eq!(
 		serde_json::to_value(Command::Fail {
 			text: String::new(),
-			unbegun: false
+			unbegun: false,
+			kind: None,
 		})
 		.unwrap(),
 		json!({"verb": "fail", "text": ""})
