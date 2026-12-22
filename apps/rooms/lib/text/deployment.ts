@@ -34,6 +34,9 @@ export const deployment = {
 	managed: "managed by ",
 	operated: "Operated by ",
 	rename: "Rename from ",
+	all: "All configured bots",
+	agent: (name: string, permission: string) => `${name} with ${permission} permissions`,
+	project: (name: string) => `Private working copy of ${name}`,
 	dm: "Direct messages only",
 	stop: "Stop this bot and keep its identity and data.",
 	states: {

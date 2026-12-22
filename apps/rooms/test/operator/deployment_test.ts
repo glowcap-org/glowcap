@@ -6,8 +6,8 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		owner: "owner",
 		operations: true,
 		operate_bots: true,
-		bots: ["desk"],
-		rooms: [{ name: "desk", policy: "private", members: ["desk"] }],
+		bots: { desk: { harness: "pi", permission: "full", project: "desk" } },
+		rooms: [{ name: "desk", policy: "private", members: "all" }],
 		rename: [],
 		retire: [],
 	};
@@ -20,6 +20,9 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		target,
 	});
 	if (!report?.target) throw new Error("missing report");
+	const bot = groups(report.target).flatMap((g) => g.rows).find((row) => row.key === "bot/desk");
+	assertEquals(bot?.requires, ["owner", "room/desk"]);
+	assertEquals(bot?.detail.includes("Private working copy of desk"), true);
 	assertEquals(groups(report.target).flatMap((g) => g.rows.map((r) => r.key)), ["owner", "room/desk", "bot/desk"]);
 });
 Deno.test("an unchecked dependency is never shown as reconciled", () => {
@@ -60,7 +63,7 @@ Deno.test("branch review lists only its own changes and requires complete checks
 		owner: "pat",
 		operations: true,
 		operate_bots: false,
-		bots: ["one"],
+		bots: { one: { harness: "claude", permission: "safe", project: null } },
 		rooms: ["one", "two"].map((name) => ({ name, policy: "private", members: [] })),
 		rename: [],
 		retire: [],
