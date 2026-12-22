@@ -164,6 +164,7 @@ async fn scenario() -> Result<()> {
 				apply: true,
 				node: None,
 				detail: false,
+				expected: None,
 			},
 		)?;
 		run.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;

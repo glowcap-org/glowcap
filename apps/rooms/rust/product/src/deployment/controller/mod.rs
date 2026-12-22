@@ -120,7 +120,13 @@ impl Controller {
 				return Ok(result.unwrap_or_else(|error| json!({"ok":false,"summary":error.to_string()})));
 			}
 			HostAction::Reset { confirm } => Caller::Reset(confirm.as_deref()),
-			HostAction::Plan { apply, node, detail } => Caller::Host {
+			HostAction::Plan {
+				expected,
+				apply,
+				node,
+				detail,
+			} => Caller::Host {
+				expected: expected.as_deref(),
 				detail: *detail,
 				apply: *apply,
 				node: node.as_deref(),
