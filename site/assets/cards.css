@@ -1,30 +1,28 @@
 /* The landing furniture a content page can build: the hero, the index of
    next pages, and the module stack. */
 
-/* The landing hero: the name, what it does, and the glowcap mark beside them.
-   The copy starts on the article's own edge, so the page reads down one line,
-   and the mark takes the open side. It is the drawing the header carries, at
-   the size where its light is worth looking at. */
+/* The landing hero: the glowcap mark beside the wordmark and a one-line
+   promise. It is the same drawing the header lockup carries, at hero size, so
+   the front door and the chrome show one mushroom. */
 .hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: clamp(1.5rem, 5vw, 4rem);
-  max-width: var(--content-max);
-  margin: 0;
-  padding: clamp(1rem, 4vw, 3rem) 0 clamp(2.5rem, 6vw, 4.5rem);
+  gap: clamp(1rem, 3vw, 2.2rem);
+  margin: 0.5rem 0 2.25rem;
+  padding-bottom: 1.75rem;
+  border-bottom: 1px solid var(--rule);
 }
 
 /* A square box for the mark to stand in, because the mark's pieces are placed
-   as percentages of it. The mark reaches past this box on every side, so the
-   box is smaller than the drawing looks, and the margin keeps the drawing
-   inside the column. */
+   as percentages of it. The mark brings its own bloom from mark.css, so this
+   adds no shadow of its own. */
 .hero-mark {
-  order: 1;
   flex: none;
-  width: clamp(120px, 17vw, 216px);
-  height: clamp(120px, 17vw, 216px);
-  margin-right: 1.75rem;
+  /* The mark reaches past this box on every side, so the box is smaller than
+     the drawing looks. Sized against the wordmark beside it rather than to
+     fill the space it has. */
+  width: clamp(76px, 13vw, 118px);
+  height: clamp(76px, 13vw, 118px);
 }
 
 /* Both marks fill the box: the shader's canvas where a device drew one, the
@@ -146,11 +144,19 @@
   font-size: 0.9rem;
 }
 
+.hero-eyebrow {
+  margin: 0 0 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+
 .hero h1 {
-  margin: 0 0 1.1rem;
-  font-size: clamp(3.25rem, 7vw, 5.25rem);
-  letter-spacing: -0.035em;
-  line-height: 1;
+  margin: 0 0 0.5rem;
+  font-size: 3.4rem;
+  letter-spacing: 0;
 }
 
 /* The Rooms front door carries the app's own lockup at hero scale. The two
@@ -165,10 +171,12 @@
   line-height: 1;
 }
 
-/* The lockup is one line about seven ems wide, so a phone sizes it by the
-   screen. */
-.hero .hero-lockup {
-  font-size: min(12.4vw, clamp(3.25rem, 7vw, 5.25rem));
+/* Beside the sidebar on a small window the column is narrower than the lockup,
+   so the lockup takes its size from the window until there is room. */
+@media (min-width: 52.01rem) and (max-width: 58.75rem) {
+  .hero .hero-lockup {
+    font-size: 5.75vw;
+  }
 }
 
 .hero-lockup small {
@@ -181,17 +189,17 @@
 
 .hero-tagline {
   margin: 0;
-  max-width: 34rem;
-  font-size: clamp(1.2rem, 2vw, 1.45rem);
-  line-height: 1.4;
-  color: var(--ink);
-  text-wrap: pretty;
+  font-size: 1.15rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  /* Even the two lines out so a short word like "boundary." can't strand
+     itself on a line of its own. */
+  text-wrap: balance;
 }
 
-/* What kind of thing this is, its release state and its license. */
+/* Release and license belong to the supporting information on the hero. */
 .hero-kicker {
-  margin: 0.9rem 0 0;
-  max-width: 34rem;
+  margin: 0.5rem 0 0;
   font-size: 0.95rem;
   color: var(--ink-soft);
 }
@@ -205,7 +213,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
-  margin-top: 1.75rem;
+  margin-top: 1.15rem;
 }
 
 .btn {
@@ -267,17 +275,20 @@
   }
 }
 
-/* On a phone the mark stands over the copy, on the same edge. */
 @media (max-width: 38rem) {
   .hero {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.75rem;
-    padding-top: 1.25rem;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
   }
 
-  .hero-mark {
-    order: 0;
-    margin: 0 0 0 1.2rem;
+  /* The lockup is a flex row, so centered text does not center it. */
+  .hero-lockup {
+    justify-content: center;
+  }
+
+  .hero-actions {
+    justify-content: center;
   }
 }
 
