@@ -6,7 +6,8 @@ import type { NoticesPage } from "./notices_fixture.tsx";
 import { memberProfileText } from "../../lib/text/conversation.ts";
 import { liveAnswerRefused } from "../../lib/text/controls.ts";
 import { refusalText } from "../../lib/text/failure.ts";
-import { liveAnswerField, liveAnswerSend } from "../../lib/text/live_opened.ts";
+import { liveAnswerField, liveAnswerSend, liveDecline } from "../../lib/text/live_opened.ts";
+import { unsavedSavingLead } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 
 declare const notices: NoticesPage;
@@ -39,14 +40,36 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	}
 	// One being saved is waited for. Refused, it stays to say why.
 	await page.getByRole("button", { name: memberProfileText.save, exact: true }).click();
-	await page.keyboard.press("Escape");
+	const place = await page.evaluateHandle(() => document.activeElement);
+	for (let press = 0; press < 3; press++) await page.keyboard.press("Escape");
+	await page.waitForTimeout(50);
+	if (!await place.evaluate((was) => was === document.activeElement && was !== document.body)) {
+		fail("a card the browser closed over a save came back somewhere else");
+	}
 	await page.evaluate(() => notices.refuseActs("the route broke"));
 	await page.locator(".member-profile-form").getByText("the route broke").waitFor()
 		.catch(waiting("a refused introduction did not say why"));
 	await unasked("an introduction being saved");
-	await page.keyboard.press("Escape");
+	// The browser closes a card itself on a repeated Escape. It comes back, asks
+	// what it would have asked, and keeps the reader in their field.
+	await about.focus();
+	for (let press = 0; press < 8; press++) {
+		await page.keyboard.press("Escape");
+		await (press % 2 === 0 ? keep.waitFor() : keep.waitFor({ state: "detached" }))
+			.catch(waiting(`Escape pressed ${press + 1} times lost the card's question`));
+		if (!await about.isVisible()) fail(`Escape pressed ${press + 1} times closed a card with unsaved words`);
+	}
+	if (!await about.evaluate((field) => field === document.activeElement)) fail("staying lost the reader's place");
+	// A save that goes unanswered does not hold the reader for good.
+	await page.getByRole("button", { name: memberProfileText.save, exact: true }).click();
+	await page.click("#membercardClose");
+	await page.waitForTimeout(1100);
+	await unasked("a save that has only begun to wait");
+	await page.click("#membercardClose");
+	await page.getByText(unsavedSavingLead).waitFor().catch(waiting("closing over a long save asked nothing"));
 	await discard.click();
 	await card.waitFor({ state: "detached" }).catch(waiting("discarding an introduction left its card"));
+	await page.evaluate(() => notices.landActs());
 	await show({ ownCard: false });
 
 	const nick = page.getByLabel("Nick", { exact: true });
@@ -128,6 +151,20 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await page.keyboard.press("Escape");
 	await view.waitFor({ state: "detached" }).catch(waiting("an answer the agent took held its view"));
 	await unasked("an answer the agent took");
+	await show({ question: null });
+	// The request says why its last press was refused, not an earlier one.
+	await show({ question: "in its view" });
+	await answer.fill("the usual");
+	await sendInView.click();
+	await page.evaluate(() => notices.refuseActs("The answer was refused."));
+	await view.getByText("The answer was refused.").waitFor().catch(waiting("a refused answer did not say why"));
+	await view.getByRole("button", { name: liveDecline, exact: true }).click();
+	await page.evaluate(() => notices.refuseActs("The decline was refused."));
+	await view.getByText("The decline was refused.").waitFor().catch(waiting("a refused decline did not say why"));
+	if (await view.getByText("The answer was refused.").count() > 0) {
+		fail("a refused decline still said why the answer was");
+	}
+	if (!await sendInView.isEnabled()) fail("a refused decline held the answer");
 	await show({ question: null });
 	// One still being sent lets the view close, and a refusal after that is said.
 	await show({ question: "in its view" });

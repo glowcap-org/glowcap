@@ -96,6 +96,41 @@ Deno.test("only words of the reader's are set aside, and pressing Edit again kee
 	assertEquals(held(f), ["half written", 0, undefined], "the untouched change to the first line is not kept");
 });
 
+Deno.test("a change set aside comes forward when its line is edited again, and does not return after it", async () => {
+	using f = fixture();
+	const { projection } = f.page;
+	const [one, two] = [posted(f, "one", 7), posted(f, "two", 8)];
+	f.actions.setDraft("half written");
+	store.startChange(projection, one, "one");
+	f.actions.setDraft("one, begun");
+	store.startChange(projection, two, "two");
+	f.actions.setDraft("two, begun");
+	store.startChange(projection, one, "one");
+	assertEquals(held(f), ["one, begun", 0, one]);
+	f.actions.setDraft("one, changed");
+	f.actions.send();
+	f.completion.resolve();
+	await tick();
+	assertEquals(held(f), ["two, begun", 0, two]);
+	f.actions.resumeDraft();
+	assertEquals(held(f), ["half written", 0, undefined]);
+});
+
+Deno.test("a change being sent that comes forward leaves once it lands", async () => {
+	using f = fixture();
+	const [one, two] = [posted(f, "one", 7), posted(f, "two", 8)];
+	store.startChange(f.page.projection, one, "one");
+	f.submit("one, changed");
+	await tick();
+	store.startChange(f.page.projection, two, "two");
+	f.actions.setDraft("two, begun");
+	store.startChange(f.page.projection, one, "one");
+	assertEquals(held(f)[0], "one, changed");
+	f.completion.resolve();
+	await tick();
+	assertEquals(held(f), ["two, begun", 0, two]);
+});
+
 Deno.test("a change that lands under a later one never comes back", async () => {
 	using f = fixture();
 	const [one, two] = [posted(f, "one", 7), posted(f, "two", 8)];

@@ -27,6 +27,8 @@ export const secretPromise = "Sent once, cleared here immediately, and never rem
 
 /** Leaving a form with unsaved changes. */
 export const unsavedLead = "Your unsaved changes will be lost.";
+/** What the same question says while the changes are still being saved. */
+export const unsavedSavingLead = "Your changes are still being saved. If you leave now, they may not be kept.";
 /** What a reload drops when no form is being edited. */
 export const unsavedPageLead =
 	"The page will reload. Files you picked, text it hasn’t saved, and joins waiting to be retried will be lost.";

@@ -47,6 +47,20 @@ Deno.test("a looping failure cannot bury the page in notices", () => {
 	clearToasts();
 });
 
+Deno.test("a full stack gives up a success before a failure nobody has read", () => {
+	clearToasts();
+	store.toast(projection, "failure", "Would not copy");
+	for (let n = 0; n < 6; n++) store.toast(projection, "success", "done " + n);
+	assertEquals(projection.get().toasts.map((notice) => notice.text), [
+		"done 5",
+		"done 4",
+		"done 3",
+		"done 2",
+		"Would not copy",
+	]);
+	clearToasts();
+});
+
 Deno.test("a repeated notice is raised again where it stands", () => {
 	clearToasts();
 	store.toast(projection, "failure", "Would not copy");

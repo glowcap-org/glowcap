@@ -61,6 +61,47 @@ Deno.test("a confirmed act waiting on a save outlasts a close, and does not run 
 	}
 });
 
+Deno.test("asked again over a long save, the reader can leave without it", async () => {
+	const { now } = performance;
+	let time = 0;
+	performance.now = () => time;
+	try {
+		for (const ending of ["left", "kept", "refused", "taken"] as const) {
+			const held = boundary();
+			const save = Promise.withResolvers<boolean>();
+			const discarded = Promise.withResolvers<void>();
+			let saving: Promise<boolean> | null = save.promise;
+			let dirty = true;
+			held.register("form", Symbol("form"), {
+				dirty: () => dirty,
+				discard: () => {
+					dirty = false;
+					return discarded.promise;
+				},
+				settling: () => saving,
+			});
+			const left: string[] = [];
+			held.request(() => void left.push("first"));
+			held.request(() => void left.push("second"));
+			time += 5000;
+			held.request(() => void left.push("third"));
+			// The question is up, so nothing takes its place.
+			held.request(() => void left.push("fourth"));
+			const answered = ending === "left" ? held.discard() : null;
+			if (ending === "kept") held.keep();
+			saving = null;
+			if (ending === "taken") dirty = false;
+			save.resolve(ending === "refused");
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			discarded.resolve();
+			await answered;
+			assertEquals(left, ending === "left" || ending === "taken" ? ["third"] : [], ending);
+		}
+	} finally {
+		performance.now = now;
+	}
+});
+
 Deno.test("a save that is refused drops the request to leave, so the form stays to say why", async () => {
 	const held = boundary();
 	let saving: PromiseWithResolvers<boolean> | null = null;

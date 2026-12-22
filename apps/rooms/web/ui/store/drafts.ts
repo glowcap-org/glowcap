@@ -35,12 +35,34 @@ function setDraftOn(projection: PageProjection, key: string, next: Draft): void 
 const untouched = new WeakSet<Draft>();
 /** Drafts whose change landed while another draft stood over them. */
 const finished = new WeakSet<Draft>();
+/** The draft each one was before the page put it over something else. */
+const moved = new WeakMap<Draft, Draft>();
+const original = (draft: Draft): Draft => moved.get(draft) ?? draft;
 
 /** What `draft` interrupted and gives way to. */
 export function asideOf(draft: Draft): Draft | undefined {
 	let aside = draft.aside;
-	while (aside != null && finished.has(aside)) aside = aside.aside;
+	while (aside != null && finished.has(original(aside))) aside = aside.aside;
 	return aside;
+}
+
+/** `draft` with nothing of the reader's changed, standing over `aside`. */
+function over(draft: Draft, aside: Draft | undefined): Draft {
+	const next = { ...draft, aside };
+	moved.set(next, original(draft));
+	if (untouched.has(draft)) untouched.add(next);
+	return next;
+}
+
+/** The change to line `id` among `draft` and what it interrupted. */
+function changeTo(draft: Draft | undefined, id: number): Draft | undefined {
+	return draft == null || draft.changing === id ? draft : changeTo(asideOf(draft), id);
+}
+
+/** `draft` and what it interrupted, without `lifted`. */
+function without(draft: Draft | undefined, lifted: Draft): Draft | undefined {
+	if (draft == null) return undefined;
+	return draft === lifted ? asideOf(draft) : over(draft, without(asideOf(draft), lifted));
 }
 
 /** The draft that takes the composer once `draft` leaves it: what it
@@ -110,7 +132,15 @@ function interrupt(projection: PageProjection, key: string, next: Draft): void {
 	const current = draftFor(projection, key);
 	const theirs = !untouched.has(current) &&
 		(current.changing != null || current.files.length > 0 || current.text.trim() !== "");
-	const draft = { ...next, aside: theirs ? current : asideOf(current) };
+	const aside = theirs ? current : asideOf(current);
+	// A line has one unfinished change, so a change set aside comes forward with
+	// the reader's words rather than leaving them to return after this one.
+	const begun = next.changing == null ? undefined : changeTo(aside, next.changing);
+	if (begun != null) {
+		setDraftOn(projection, key, over(begun, without(aside, begun)));
+		return;
+	}
+	const draft = { ...next, aside };
 	untouched.add(draft);
 	setDraftOn(projection, key, draft);
 }
@@ -129,9 +159,9 @@ export function resumeDraft(projection: PageProjection, key: string | null = pro
 /** The change `draft` made has landed, so it is never taken up again. Says
  * whether it still held the composer, which then takes up what it interrupted. */
 export function finishChange(projection: PageProjection, key: string, draft: Draft): boolean {
-	finished.add(draft);
-	if (replaceDraft(projection, key, draft, draftAfter(draft))) return true;
+	finished.add(original(draft));
 	const later = draftFor(projection, key);
+	if (original(later) === original(draft)) return replaceDraft(projection, key, later, draftAfter(later));
 	if (later.aside != null && !standsOver(later)) {
 		setDraftOn(projection, key, { ...later, aside: undefined, unkept: true });
 	}
@@ -268,8 +298,8 @@ export function retryDraftPreview(projection: PageProjection, key: DraftKey, id:
 }
 
 /** Begin changing a line already posted: its words go into the composer, and
- * the composer remembers which line they belong to. Pressed again on the line
- * already being changed, it leaves the words as they stand. */
+ * the composer remembers which line they belong to. Pressed again on a line
+ * with a change begun, it leaves the words as they stand. */
 export function startChange(
 	projection: PageProjection,
 	id: number,

@@ -199,9 +199,11 @@ ellipsis opens a card rather than committing, and the commit button is at the fo
 Closing Settings with an unsaved form asks first, in a dialog over it (`CommitmentPrompt`). Changing tabs asks the same
 about a pasted bot link and a typed server address, because each field leaves with its tab. A card asks before
 it closes over a typed server address, a member's introduction, a bridge identity or an answer to an agent, whichever
-way it is left. An untouched form is never asked about, and a card waits for a form being saved. An answer already sent
-does not hold its view open, and a link already being added is not asked about. Either goes on, and a refusal then
-arrives as a notice.
+way it is left. An untouched form is never asked about.
+
+A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
+as a lost connection does. An answer already sent does not hold its view open, and a link already being added is not
+asked about. Either goes on, and a refusal then arrives as a notice.
 
 A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
 first. The page then waits before it reloads itself onto a new build. It waits as well while a failure stands in a

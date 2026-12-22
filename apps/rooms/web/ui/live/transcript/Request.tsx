@@ -118,11 +118,21 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 			className="live-act"
 			busy={decline.busy}
 			disabled={busy}
-			onClick={() => void decline.run("")}
+			onClick={() => {
+				// The request says one refusal at a time, the last press's.
+				setHeld(null);
+				answer?.clear();
+				void decline.run("");
+			}}
 		>
 			{liveDecline}
 		</Button>
 	);
+	const give = (at: Given, body: string) => {
+		decline?.clear();
+		setHeld({ entry: entry.id, control: reference, at });
+		void answer?.run(body);
+	};
 	// Declining is the quiet way out, so it follows the choices on their row
 	// instead of standing apart as if it were the answer.
 	return (
@@ -134,10 +144,7 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 					labelledBy={prompted(request, entry) ? promptId : null}
 					pressed={pressed}
 					busy={busy || answer == null}
-					onPress={(at) => {
-						setHeld({ entry: entry.id, control: reference, at });
-						void answer?.run(answered(at, ""));
-					}}
+					onPress={(at) => give(at, answered(at, ""))}
 				>
 					{!request.free_text && declining}
 				</Choices>
@@ -146,10 +153,7 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 				<Written
 					text={text}
 					onText={setText}
-					onSend={answer == null ? null : () => {
-						setHeld({ entry: entry.id, control: reference, at: "written" });
-						void answer.run(answered(null, text));
-					}}
+					onSend={answer == null ? null : () => give("written", answered(null, text))}
 					sending={sending}
 					busy={busy}
 				/>

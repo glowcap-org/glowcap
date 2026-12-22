@@ -111,6 +111,10 @@ export function coverForReload(): void {
 		handoffDialog.className = "boot-handoff";
 		handoffDialog.setAttribute("aria-labelledby", "bootNote");
 		handoffDialog.addEventListener("cancel", (event) => event.preventDefault());
+		// The browser closes it on a repeated Escape all the same.
+		handoffDialog.addEventListener("close", ({ target }) => {
+			if (target === handoffDialog && !handoffDialog?.open) handoffDialog?.showModal();
+		});
 		handoffDialog.append(openingScreen);
 		document.body.append(handoffDialog);
 		handoffDialog.showModal();

@@ -28,14 +28,15 @@ import { type HelpTab, type PageProjection, type RoomsServerView, type State } f
 import { forgetConv, getConv, nextStandingKey } from "./convs.ts";
 import { markRead } from "./items.ts";
 
-/** How many notices the stack will hold. Past this the oldest is dropped so a
- * looping failure cannot bury the page. */
+/** How many notices the stack will hold. Past this one is dropped so a looping
+ * failure cannot bury the page. */
 const MAX_TOASTS = 5;
 
 /** Put a notice on the stack. Several may be up. A new one takes the top and
  * the others move down. One that repeats stays where it stands, so a reader on
  * it keeps their place, and is raised again: it is read out and its time
- * starts over. A full stack drops the one raised longest ago. */
+ * starts over. A full stack drops the success raised longest ago, and a failure
+ * or a warning only when it holds no success. */
 export function toast(projection: PageProjection, kind: ToastKind, text: string): void {
 	const standing = projection.get().toasts;
 	const raised = projection.allocToastId();
@@ -44,7 +45,8 @@ export function toast(projection: PageProjection, kind: ToastKind, text: string)
 		projection.set({ toasts: standing.map((one) => repeats(one) ? { ...one, raised } : one) });
 		return;
 	}
-	const oldest = Math.min(...standing.map((one) => one.raised));
+	const successes = standing.filter((one) => one.kind === "success");
+	const oldest = Math.min(...(successes.length > 0 ? successes : standing).map((one) => one.raised));
 	const kept = standing.length < MAX_TOASTS ? standing : standing.filter((one) => one.raised !== oldest);
 	projection.set({ toasts: [{ id: raised, kind, text, raised }, ...kept] });
 }

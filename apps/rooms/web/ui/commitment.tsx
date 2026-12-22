@@ -9,7 +9,7 @@
 
 import { invariant } from "../../lib/invariant.ts";
 import { discardChangesTitle } from "../../lib/text/controls.ts";
-import { unsavedDiscard, unsavedKeep, unsavedLead, unsavedPageLead } from "../../lib/text/page.ts";
+import { unsavedDiscard, unsavedKeep, unsavedLead, unsavedPageLead, unsavedSavingLead } from "../../lib/text/page.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import {
 	createContext,
@@ -67,9 +67,15 @@ export interface CommitmentSelection {
 interface PendingCommitment {
 	readonly proceed: () => void | Promise<void>;
 	readonly selection: CommitmentSelection;
-	/** Waiting on a save in flight, with no question shown yet. */
-	readonly waiting?: boolean;
+	/** Set while it waits on a save in flight: when the reader first asked, and
+	 * whether the question is up over that wait. */
+	readonly waiting?: { readonly since: number; readonly asked: boolean };
 }
+
+/** How long a request to leave waits quietly on a save. Asked again after
+ * that, it puts the question, since a save sent over a lost connection can wait
+ * as long as the connection does. */
+const QUIET_WAIT_MS = 1000;
 
 interface CommitmentBoundary {
 	readonly pending: boolean;
@@ -154,20 +160,29 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		mark: unsavedForms.mark,
 		request: (proceed, selection = {}) => {
 			// A request still waiting on a save gives way to the one asked for
-			// last, unless the reader has confirmed it.
+			// last, unless the reader has confirmed it or is being asked.
 			const held = pendingRef.current;
-			if (held !== null && (!held.waiting || held.selection.act != null)) return;
+			if (held !== null && (held.waiting == null || held.waiting.asked || held.selection.act != null)) return;
 			pendingRef.current = null;
 			const selected = selectedGroups(groups.current, selection);
 			const settling = selected.flatMap(([, group]) => group.settling?.() ?? []);
 			if (settling.length > 0) {
-				const waiting = { proceed, selection, waiting: true };
+				const since = held?.waiting?.since ?? performance.now();
+				const asked = selection.act == null && performance.now() - since >= QUIET_WAIT_MS &&
+					selected.some(([, group]) => group.dirty());
+				const waiting = { proceed, selection, waiting: { since, asked } };
 				pendingRef.current = waiting;
 				setWaitingAct(selection.act ?? null);
+				if (asked) {
+					setError("");
+					setLead(unsavedSavingLead);
+					setPending(waiting);
+				}
 				void Promise.allSettled(settling).then((settled) => {
 					if (pendingRef.current !== waiting) return;
 					pendingRef.current = null;
 					setWaitingAct(null);
+					if (asked) setPending(null);
 					if (settled.some((save) => save.status === "fulfilled" && save.value === true)) return;
 					boundary.request(proceed, selection);
 				});
@@ -199,8 +214,11 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			setPending(null);
 		},
 		discard: async () => {
-			const request = pendingRef.current;
-			if (request == null || busy) return;
+			const asked = pendingRef.current;
+			if (asked == null || busy) return;
+			// Answered, it no longer goes by how a save it waited on ends.
+			const request = { proceed: asked.proceed, selection: asked.selection };
+			pendingRef.current = request;
 			setBusy(true);
 			setError("");
 			try {
