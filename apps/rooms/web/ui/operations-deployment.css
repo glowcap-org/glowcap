@@ -1,148 +1,147 @@
-.deployment {
-	overflow-wrap: anywhere;
+/* A page under an Operations pane, and the deployment page, the first of
+   them. The rows, tags, confirms, and folds are the shared ones. What is here
+   is the door in, the head with its way back, and the fold rows that list the
+   saved configuration. */
+
+/* ── The door ───────────────────────────────────────────────────────────── */
+/* A launch row that opens as a whole, so it ends in the chevron that says so
+   where a launch would carry its button. */
+.card-plane a.ops-door {
+	color: inherit;
+	text-decoration: none;
+	transition: border-color var(--motion-state) ease, background-color var(--motion-state) ease;
 }
-.deployment :is(h2, p) {
+.ops-door .hint {
 	margin: 0;
 }
-.deployment-head,
-.deployment-line {
-	display: flex;
-	align-items: baseline;
-	gap: var(--gap-row);
-}
-.deployment-head {
-	flex-wrap: wrap;
-}
-.deployment-head h2 {
-	font-size: var(--type-title);
-}
-.deployment-head a::after {
-	content: " /";
-	color: var(--ink-soft);
-}
-.deployment-head time,
-.deployment-line .entry-meta {
-	margin-inline-start: auto;
-	flex-shrink: 0;
-}
-.deployment-status {
-	margin-block-start: calc(-1 * var(--gap-group));
-	align-items: flex-start;
-}
-.deployment-plan,
-.deployment-work {
-	display: grid;
-	gap: var(--gap-section);
-	align-items: start;
-	grid-template-columns: minmax(0, 1fr);
-}
-@container (min-width: 800px) {
-	.deployment-plan:has(.deployment-work) {
-		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-	}
-}
-.deployment .well-title {
-	margin: 0;
-}
-.deployment .deployment-task,
-.deployment-change,
-.deployment-review,
-.deployment-setting {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: var(--gap-row);
-}
-.deployment .deployment-task:is([data-state="blocked"], [data-state="unknown"]) {
-	border-inline-start: 3px solid var(--danger);
-}
-.deployment-line [data-state="blocked"],
-.deployment-line [data-state="unknown"] {
-	color: var(--danger);
-}
-.deployment-line [data-state="modified"] {
-	color: var(--accent);
-}
-.deployment-task > .deployment-line strong {
-	font-size: var(--type-title);
-}
-.deployment-change,
-.deployment-setting {
-	border-block-start: 1px solid var(--rule);
-	padding-block: var(--gap-group);
-}
-.deployment-change:last-child {
-	padding-block-end: 0;
-}
-.deployment-change > button,
-.deployment-task > button {
-	justify-self: start;
-}
-.deployment-review {
-	padding-block-start: var(--gap-row);
-	border-block-start: 1px solid var(--rule);
-}
-.deployment-review > div:not(.actions),
-.deployment-setting p {
-	color: var(--ink-soft);
-}
-.deployment .deployment-index {
-	padding-block: 0;
-}
-.deployment-index > details + details {
-	border-block-start: 1px solid var(--rule);
-}
-.deployment .fold {
-	--fold-gap: 0px;
-}
-.deployment summary {
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr) auto;
-	align-items: center;
-	gap: var(--gap-row);
-	min-block-size: var(--field-h);
-	list-style: none;
-	cursor: pointer;
-}
-.deployment summary::-webkit-details-marker {
-	display: none;
-}
-.deployment summary::before {
-	content: "";
-	inline-size: 7px;
-	block-size: 7px;
+.ops-turn {
+	flex: none;
+	width: 7px;
+	height: 7px;
 	border-inline-end: 2px solid currentColor;
 	border-block-end: 2px solid currentColor;
 	border-radius: 1px;
-	transform: rotate(-45deg);
 	color: var(--ink-soft);
-	transition:
-		transform var(--motion-travel) var(--ease-travel),
-		translate var(--motion-travel) var(--ease-travel);
+	transform: rotate(-45deg);
+	transition: translate var(--motion-travel) var(--ease-travel), color var(--motion-state) ease;
 }
-.deployment details[open] > summary::before {
-	translate: 0 -2px;
-	transform: rotate(45deg);
+.ops-door > .ops-turn {
+	margin-inline-end: 6px;
 }
-.deployment-impact summary,
-.deployment-source summary {
-	color: var(--teal);
-	font-weight: 600;
+@media (hover: hover) {
+	.card-plane a.ops-door:hover {
+		border-color: color-mix(in srgb, var(--teal) 42%, var(--rule));
+		background: var(--hover);
+	}
+	.ops-door:hover > .ops-turn {
+		color: var(--teal);
+		translate: 2px 0;
+	}
+	.ops-back:hover > .ops-turn {
+		color: inherit;
+		translate: -2px 0;
+	}
+}
+@media (max-width: 520px) {
+	.launch.ops-door {
+		grid-template-columns: 38px minmax(0, 1fr) auto;
+	}
+}
+
+/* ── The head ───────────────────────────────────────────────────────────── */
+.ops-subpage-head {
+	display: grid;
+	gap: var(--gap-tight);
+	justify-items: start;
+}
+.ops-back {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gap-tight);
+	min-height: var(--hit);
+	font-size: var(--type-caption);
+	font-weight: 700;
+	text-decoration: none;
+}
+.ops-back > .ops-turn {
+	width: 6px;
+	height: 6px;
+	margin-inline: 2px;
+	color: inherit;
+	transform: rotate(135deg);
+}
+.ops-subpage-title {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--gap-tight) var(--gap-group);
+	justify-self: stretch;
+}
+.ops-subpage-title h2 {
+	margin: 0;
+	font-size: var(--type-display);
+	line-height: 1.2;
+}
+/* Focus is placed here for a reader who cannot see the page change. Neither
+   takes a press, so neither draws the ring that says one would. */
+.ops-subpage-title h2:focus-visible,
+.deployment-answers:focus-visible {
+	outline: none;
+}
+.ops-subpage-title > time {
+	margin-inline-start: auto;
+}
+
+/* ── The deployment page ────────────────────────────────────────────────── */
+/* Replies to a review or a withdrawal land here, and take the focus the
+   question gave up. Empty, it takes no room. */
+.deployment-answers {
+	display: grid;
+	gap: var(--gap-tight);
+}
+.deployment-answers:empty {
+	position: absolute;
+}
+.deployment-values {
+	display: grid;
+	gap: var(--gap-tight);
 }
 .deployment-impact ul {
 	margin: 0;
 	padding-inline-start: 1.25em;
+	font-size: var(--type-caption);
+	line-height: 1.6;
 }
-.deployment-source pre {
-	margin: 0;
+/* The saved configuration is a list of folds, each a line of the well: the
+   name, how its rows stand, and the fold's own chevron at the end. */
+.deployment-group + .deployment-group {
+	border-block-start: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+}
+.deployment-group > summary {
+	align-items: center;
+	width: auto;
+	min-height: var(--field-h);
+	margin-inline-end: -10px;
+	padding: 0 12px 0 10px;
+}
+.deployment-group > summary > .entry-meta {
+	white-space: nowrap;
+}
+.deployment-group > summary::after {
+	margin-inline-start: 4px;
+}
+.deployment-group > .entries {
+	padding: 2px 0 var(--gap-group) var(--gap-group);
+}
+.deployment-group:last-child > summary {
+	margin-block-end: -8px;
+}
+.deployment-source {
+	margin: 0 0 var(--gap-row);
+	padding-inline-start: var(--gap-group);
 	font-family: var(--font-mono);
 	font-size: var(--type-caption);
 	line-height: 1.5;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-}
-@container (max-width: 440px) {
-	.deployment-head time {
-		margin-inline-start: 0;
-		flex-basis: 100%;
-	}
 }

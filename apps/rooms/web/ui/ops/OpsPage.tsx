@@ -35,7 +35,7 @@ import { peeringSourcesOf } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 import { loadIrcPane, loadListenersPane, loadOpsPane, loadPeeringPane, loadTracePane, prefetch } from "../chunks.ts";
 import { OPS_CATALOG } from "./catalog.ts";
-import { OPS_PANES, opsAddress, type OpsPaneFace, paneCapsHeld, paneOf } from "./panes.ts";
+import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld } from "./panes.ts";
 import { useSessionPermission } from "../hooks.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
@@ -82,10 +82,15 @@ function HeldPane(
  * and the one route to the capability set, standing where the pane will. A
  * pane filled by two capabilities names both, because taking either opens the
  * address and the second is what makes it act, and it names them in the same
- * shape one capability gets rather than shrinking both into a caption. */
-function GateCard({ pane, canEdit }: { pane: OpsPaneFace; canEdit: boolean }) {
+ * shape one capability gets rather than shrinking both into a caption. A page
+ * under a pane names only the one it needs. */
+function GateCard({ pane, caps = pane.caps, canEdit }: {
+	pane: OpsPaneFace;
+	caps?: readonly OperationsCapability[];
+	canEdit: boolean;
+}) {
 	const browser = useRoomsBrowser();
-	const single = pane.caps.length === 1 ? OPS_CATALOG[pane.caps[0]] : null;
+	const single = caps.length === 1 ? OPS_CATALOG[caps[0]] : null;
 	return (
 		<section className="ops-gate ops-card card-plane" data-arrival="fade" id={`opsGate-${pane.path}`}>
 			<h2>{single?.label ?? pane.label}</h2>
@@ -96,7 +101,7 @@ function GateCard({ pane, canEdit }: { pane: OpsPaneFace; canEdit: boolean }) {
 						<p className="hint">{opsMintedWithFlag(single.flag)}</p>
 					</>
 				)
-				: pane.caps.map((cap) => (
+				: caps.map((cap) => (
 					<div className="ops-gate-cap" key={cap}>
 						<h3>{OPS_CATALOG[cap].label}</h3>
 						<p>{OPS_CATALOG[cap].lead}</p>
@@ -127,9 +132,11 @@ function GateCard({ pane, canEdit }: { pane: OpsPaneFace; canEdit: boolean }) {
  * and reflows as a whole. No label is squeezed, clipped, or hidden behind an
  * overflow menu when the server mints the complete set. */
 function OpsNav(
-	{ panes, selected, held }: {
+	{ panes, selected, below, held }: {
 		panes: readonly OpsPaneFace[];
 		selected: OpsPaneFace | null;
+		/** The address stands on a page under the selected pane. */
+		below: boolean;
 		held: OpsHeld;
 	},
 ) {
@@ -151,7 +158,7 @@ function OpsNav(
 					id={`${pane.id}OpsLink`}
 					className={pane === selected ? "ops-nav-item here" : "ops-nav-item"}
 					to={opsAddress(pane)}
-					aria-current={pane === selected ? "page" : undefined}
+					aria-current={pane !== selected ? undefined : below ? "true" : "page"}
 					onPointerEnter={() => prefetchPane(pane)}
 					onFocus={() => prefetchPane(pane)}
 				>
@@ -164,8 +171,9 @@ function OpsNav(
 
 /** The content cell's operations surface: pane navigation when
  * more than one capability is held, then one raised card per ask or pane.
- * `segment` is the address's word for which pane, null on the index. */
-export function OpsMain({ segment }: { segment: string | null }) {
+ * `segment` is the address's word for which pane, null on the index, and
+ * `page` its word for a page under that pane. */
+export function OpsMain({ segment, page }: { segment: string | null; page: string | null }) {
 	const s = useRoomsState(useShallow((state) => ({
 		opsHeld: state.opsHeld,
 		listeners: state.listeners,
@@ -182,19 +190,24 @@ export function OpsMain({ segment }: { segment: string | null }) {
 	})));
 	const navigate = useNavigate();
 	const held = s.opsHeld;
-	const pane = segment === null ? null : paneOf(segment);
-	const open = pane !== null && paneCapsHeld(pane, held).length > 0;
+	const place = segment === null ? null : opsPlaceOf(segment, page);
+	const pane = place?.pane ?? null;
+	const under = place?.page;
+	const paneHeld = pane !== null && paneCapsHeld(pane, held).length > 0;
+	const open = under === undefined ? paneHeld : held[under.cap];
 	const heldPanes = OPS_PANES.filter((face) => paneCapsHeld(face, held).length > 0);
 	const canEdit = useSessionPermission("useOperations");
 
 	return (
 		<section className="ops-main" id="opsPage" aria-label={operationsTitle}>
-			{heldPanes.length > 1 && <OpsNav panes={heldPanes} selected={open ? pane : null} held={held} />}
+			{heldPanes.length > 1 && (
+				<OpsNav panes={heldPanes} selected={paneHeld ? pane : null} below={under !== undefined} held={held} />
+			)}
 			<div className="ops-page-body">
 				{segment !== null && pane === null && (
 					<section className="ops-card card-plane ops-gate" data-arrival="fade" id="opsNotFound">
 						<h2>{opsNotFoundTitle}</h2>
-						<p>{opsNotFoundSaid(segment)}</p>
+						<p>{opsNotFoundSaid(page === null ? segment : `${segment}/${page}`)}</p>
 						{
 							/* Named the way the chooser names them, and each name is the way
 							   there. Listing the address segments themselves would ask a reader
@@ -223,7 +236,7 @@ export function OpsMain({ segment }: { segment: string | null }) {
 						{OPS_PANES.map((face) => <GateCard key={face.id} pane={face} canEdit={canEdit} />)}
 					</>
 				)}
-				{pane !== null && !open && <GateCard pane={pane} canEdit={canEdit} />}
+				{pane !== null && !open && <GateCard pane={pane} caps={under && [under.cap]} canEdit={canEdit} />}
 				{open && pane?.id === "listeners" && (
 					<HeldPane
 						id="listeners"
@@ -237,6 +250,7 @@ export function OpsMain({ segment }: { segment: string | null }) {
 				{open && pane?.id === "operator" && (
 					<div id="operatorOpsPanel" className="ops-panel card-plane" data-arrival="fade">
 						<OperatorPane
+							page={under}
 							operatorHeld={held.operator}
 							operator={s.operator}
 							inspectHeld={held.diagnostics}

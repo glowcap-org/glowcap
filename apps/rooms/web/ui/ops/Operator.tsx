@@ -1,13 +1,16 @@
-import { deploymentTitle } from "../../../lib/text/deployment.ts";
-import { lazy, useEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { deploymentLead } from "../../../lib/text/deployment.ts";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
 import type { OperatorResetScope } from "../../../lib/operator.ts";
+import { DeploymentStanding } from "./deployment/Standing.tsx";
 import { OpsHead } from "./Head.tsx";
+import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
+import { OpsDoor } from "./Subpage.tsx";
 import { OperatorReferences, referencesFilterKey } from "./OperatorReferences.tsx";
 import { useOperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
@@ -118,8 +121,6 @@ const ROOM_PROOF_FACE: Readonly<Record<string, { label: string; tone?: "quiet" |
 	bridge: { label: operatorProofBridge, tone: "quiet" },
 };
 
-const Deployment = lazy(loadDeployment);
-
 export function OperatorBody({ state }: { state: RoomsOperatorState | null }) {
 	return (
 		<OperatorActivityProvider>
@@ -151,7 +152,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);
 	if (state == null) return null;
-	if (location.hash === "#deployment") return <Deployment key={state.selection} selection={state.selection} />;
 	const scopeReady = typedSearch === state.search && !searchBusy && !acts.busy(referencesFilterKey);
 	const more = (category: OperatorCategory) =>
 		state.next[category] != null && (
@@ -174,9 +174,14 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 			<OpsHead cap="operator" held={activity.sweeping}>
 				{operatorLead}
 			</OpsHead>
-			<div>
-				<Link className="entry-name" to={{ hash: "#deployment" }}>{deploymentTitle}</Link>
-			</div>
+			<OpsDoor
+				pane={paneForCap("operator")}
+				page={DEPLOYMENT_PAGE}
+				icon="wrench"
+				lead={deploymentLead}
+				standing={<DeploymentStanding selection={state.selection} />}
+				load={loadDeployment}
+			/>
 			<OperatorSearch
 				key={state.selection}
 				selection={state.selection}

@@ -503,7 +503,7 @@ export function App() {
 							? (
 								<ErrorBoundary part="operations">
 									<Suspense fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}>
-										<OpsMain segment={ops.segment} />
+										<OpsMain segment={ops.segment} page={ops.page} />
 									</Suspense>
 								</ErrorBoundary>
 							)

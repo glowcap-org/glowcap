@@ -30,6 +30,7 @@ export function Confirm(
 		id,
 		label,
 		say,
+		children,
 		keep,
 		commit,
 		tone = "danger",
@@ -48,6 +49,8 @@ export function Confirm(
 		label: string;
 		/** What happens if the reader goes ahead. */
 		say: ReactNode;
+		/** What the reader checks before answering, when a sentence cannot hold it. */
+		children?: ReactNode;
 		/** The way out, worded as what staying keeps. */
 		keep: string;
 		/** The commitment, worded as what it does. */
@@ -103,6 +106,7 @@ export function Confirm(
 			}}
 		>
 			<p>{say}</p>
+			{children}
 			<div className="actions">
 				<Button ref={keepButton} id={keepId} variant="quiet" disabled={busy} onClick={back}>{keep}</Button>
 				<Button

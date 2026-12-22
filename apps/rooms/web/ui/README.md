@@ -189,6 +189,12 @@ Settings tabs divide by subject:
 - **Holdings** holds what the session is holding: room links, archive peers and their shares, operations capabilities,
   the attached-session link, and access grants.
 
+### Pages under an Operations page
+
+A second job on an Operations page gets a page of its own, such as **Deployment** under **Operator**. `ops/panes.ts`
+lists it beside its parent with its address word and the one capability that opens it. `ops/Subpage.tsx` draws the row
+that leads there, with a tag for how it stands, and the head that leads back. The parent stays marked in the navigation.
+
 ### Sub-cards and files
 
 A form that takes a pasted capability opens its own `Submodal` instead of sitting on the tab that owns the subject:

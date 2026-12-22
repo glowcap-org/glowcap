@@ -474,12 +474,13 @@ const router = createBrowserRouter([
 					{ path: "room/:name", element: <RoomRoute /> },
 					{ path: "dm/:nick", element: <DmRoute /> },
 					// The operations namespace: /ops lands on the held panes,
-					// /ops/<pane> stands on one, and a pane this tab does not
-					// hold is a gate asking for its capability. The shell stays
+					// /ops/<pane> stands on one, /ops/<pane>/<page> on a page
+					// under it, and a pane this tab does not hold is a gate asking for its capability. The shell stays
 					// up and App swaps the content cell, so these too are
 					// navigation logic with nothing to draw.
 					{ path: "ops", element: <OpsRoute /> },
 					{ path: "ops/:pane", element: <OpsRoute /> },
+					{ path: "ops/:pane/:page", element: <OpsRoute /> },
 					{ path: "*", element: <ElsewhereRoute /> },
 				],
 			},

@@ -448,6 +448,18 @@
 	background: color-mix(in srgb, var(--warn) 8%, transparent);
 	color: var(--warn);
 }
+/* Accent is for what asks something of the reader, danger for what has gone
+   wrong. */
+.tag[data-tone="accent"] {
+	border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
+	background: color-mix(in srgb, var(--accent) 12%, transparent);
+	color: var(--accent-ink);
+}
+.tag[data-tone="danger"] {
+	border-color: color-mix(in srgb, var(--danger) 32%, var(--rule));
+	background: color-mix(in srgb, var(--danger) 8%, transparent);
+	color: var(--danger);
+}
 /* A labeled checkbox row whose label has a sentence under it: the name stays
    on the mark's line and the sentence wraps under the name, not under the
    box. The mark's own row rule lives with the checkbox in toggles.css. */

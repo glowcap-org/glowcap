@@ -2,6 +2,10 @@
 import { advance, fresh, receipt, reviewClosed, unanswered } from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
 import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
+import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
+import { opsAddressOf } from "../../web/ui/ops/address.ts";
+import { DEPLOYMENT_PAGE, opsAddress, opsPlaceOf, paneForCap } from "../../web/ui/ops/panes.ts";
+import { deployment as copy } from "../../lib/text/deployment.ts";
 import { assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
 
@@ -24,6 +28,43 @@ Deno.test("the operator accepts only the public review contract", () => {
 	assertEquals(parseReport({ ...report, admissionDirectories: {} }), undefined);
 	assertEquals(parseReport({ ...report, target: null, offers: { owner: true } }), undefined);
 	assertEquals(parseReport({ ...report, offers: { "stop/off": true } }), undefined);
+});
+
+Deno.test("an Operations address names a pane, a page under it, or neither", () => {
+	const operator = paneForCap("operator");
+	assertEquals(opsAddress(operator, DEPLOYMENT_PAGE), "/ops/operator/deployment");
+	assertEquals(opsAddressOf("/ops/operator/deployment"), { on: true, segment: "operator", page: "deployment" });
+	assertEquals(opsAddressOf("/ops/operator/deployment/"), { on: true, segment: "operator", page: "deployment" });
+	assertEquals(opsAddressOf("/ops/operator"), { on: true, segment: "operator", page: null });
+	assertEquals(opsAddressOf("/ops/"), { on: true, segment: null, page: null });
+	assertEquals(opsAddressOf("/opsroom"), { on: false });
+	assertEquals(opsPlaceOf("operator", "deployment"), { pane: operator, page: DEPLOYMENT_PAGE });
+	assertEquals(opsPlaceOf("diagnostics", "deployment"), { pane: operator, page: DEPLOYMENT_PAGE });
+	assertEquals(opsPlaceOf("operator", "nope"), null);
+	assertEquals(opsPlaceOf("irc", "deployment"), null);
+	assertEquals(opsPlaceOf("nope", null), null);
+});
+
+Deno.test("one tag says how the deployment stands, the most pressing thing first", () => {
+	const report = fixture();
+	const said = (next: Partial<Report>, lost = false, stale = false) =>
+		standing({ report: { ...report, ...next }, lost, stale })?.said;
+	const all = (status: string) =>
+		Object.fromEntries(
+			Object.entries(report.conditions).map(([key, row]) => [key, { ...row, status, messages: [], needs: [] }]),
+		) as unknown as Report["conditions"];
+	assertEquals(standing({ report: undefined, lost: false, stale: true }), null);
+	assertEquals(standing({ report: undefined, lost: true, stale: true }), null);
+	assertEquals(standing({ report: null, lost: false, stale: true })?.said, copy.notSetUp);
+	assertEquals(said({}), copy.problems(1));
+	assertEquals(said({}, true, true), copy.notUpdating);
+	assertEquals(said({ active: { request: "a", node: "bot/desk" } }), copy.repairing);
+	assertEquals(said({ conditions: all("current") }), copy.states.reconciled);
+	const changed = all("current");
+	changed["bot/desk"] = { ...changed["bot/desk"], status: "pending", messages: ["Restore"], needs: [] };
+	assertEquals(said({ conditions: changed }), copy.toReview(1));
+	changed["room/desk"] = { ...changed["room/desk"], status: "failed", messages: ["Refused"], needs: [] };
+	assertEquals(said({ conditions: changed }), copy.problems(1));
 });
 
 Deno.test("the controller's review keeps rooms and bots with the same name distinct", () => {

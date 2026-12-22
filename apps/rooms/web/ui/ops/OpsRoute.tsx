@@ -13,7 +13,7 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
-import { opsAddress, paneCapsHeld, paneForCap, paneOf } from "./panes.ts";
+import { opsAddress, opsPlaceOf, paneCapsHeld, paneForCap } from "./panes.ts";
 
 export function OpsRoute() {
 	const browser = useRoomsBrowser();
@@ -25,7 +25,7 @@ export function OpsRoute() {
 		opsSelections: state.opsSelections,
 	})));
 	const navigate = useNavigate();
-	const { pane: segment } = useParams();
+	const { pane: segment, page: word } = useParams();
 	// Standing on operations means looking at the server, not a room: the
 	// selection clears, the rail marks nothing, and any later pick is a
 	// transition the router's mirror answers by leaving the namespace.
@@ -33,7 +33,9 @@ export function OpsRoute() {
 		if (projection.get().activeKey !== null) store.clearConv(projection);
 	}, [projection]);
 	const held = s.opsHeld;
-	const pane = segment === undefined ? null : paneOf(segment);
+	const place = segment === undefined ? null : opsPlaceOf(segment, word ?? null);
+	const pane = place?.pane ?? null;
+	const page = place?.page;
 	const heldCaps = OPERATIONS_CAPABILITIES.filter((c) => held[c]);
 	const heldKey = heldCaps.join(",");
 	const paneCaps = pane === null ? [] : paneCapsHeld(pane, held);
@@ -52,8 +54,8 @@ export function OpsRoute() {
 	// directory pane lands on the pane that draws it rather than nowhere.
 	useEffect(() => {
 		if (segment === undefined || pane === null || pane.path === segment) return;
-		navigate(opsAddress(pane), { replace: true });
-	}, [segment, pane, navigate]);
+		navigate(opsAddress(pane, page), { replace: true });
+	}, [segment, pane, page, navigate]);
 
 	useEffect(() => {
 		if (paneCaps.length === 0) return;

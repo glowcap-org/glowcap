@@ -33,6 +33,7 @@ export const opsTraceLead =
 /** Destinations in the operations navigation. */
 export const opsPaneListeners = "Listeners";
 export const opsPaneOperator = "Operator";
+export const opsPageDeployment = "Deployment";
 export const opsPaneIrc = "IRC";
 export const opsPanePeering = "Peering";
 export const opsPaneVisualizer = "Visualizer";
