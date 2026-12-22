@@ -202,6 +202,54 @@ try {
 		await tab.evaluate(() => history.forward());
 		await inRoom(SECOND).catch(async () => fail(`with nothing typed, forward stayed at ${await addressOf(tab)}`));
 	}
+	// Two Backs at once leave the address and the page together, whichever way
+	// they are answered. The router alone takes the second for its own undoing.
+	const steward = DROPPED[0];
+	const stands = () => tab.evaluate(() => history.state.idx as number);
+	const stood = await stands();
+	for (const answer of ["#settingsUnsavedKeep", "#settingsUnsavedDiscard"]) {
+		await closeCards();
+		for (const press of steward.reach) await tab.click(press);
+		await tab.fill(steward.field, words);
+		await tab.evaluate(() => {
+			history.back();
+			history.back();
+		});
+		await tab.click(answer);
+		if (answer === "#settingsUnsavedKeep") {
+			await tab.waitForFunction((at) => history.state.idx === at, stood)
+				.catch(async () => fail(`two quick backs left the address at ${await addressOf(tab)}`));
+			await inRoom(SECOND);
+			if (await tab.inputValue(steward.field) !== words) fail("two quick backs lost the words");
+			await tab.fill(steward.field, "");
+		}
+	}
+	await inRoom(FIRST).catch(async () => fail(`discarding after two quick backs stood at ${await addressOf(tab)}`));
+	await closeCards();
+	await tab.evaluate(() => history.forward());
+	await inRoom(SECOND);
+	// Words in a menu or a form that has closed are still there to lose.
+	await closeCards();
+	const [, archive, , header] = DROPPED;
+	await tab.click(header.reach[0]);
+	await tab.fill(REASON, words);
+	await tab.locator("#roomList").getByText(FIRST, { exact: true }).click();
+	await tab.click("#settingsUnsavedKeep").catch(() => fail("a room in the sidebar dropped an away reason unasked"));
+	await inRoom(SECOND);
+	await tab.click(header.reach[0]);
+	if (await tab.inputValue(REASON) !== words) fail("staying lost the away reason");
+	await tab.fill(REASON, "");
+	await tab.keyboard.press("Escape");
+	for (const press of archive.reach) await tab.click(press);
+	await tab.fill(archive.field, words);
+	await tab.keyboard.press("Escape");
+	await tab.locator(archive.field).waitFor({ state: "detached" });
+	await tab.evaluate(() => history.back());
+	await tab.click("#settingsUnsavedDiscard").catch(() => fail("back dropped an archive peer whose form had closed"));
+	await inRoom(FIRST);
+	await closeCards();
+	await tab.evaluate(() => history.forward());
+	await inRoom(SECOND);
 	// A member's card stays open over the move with its words, so nothing asks.
 	const introduction = tab.locator("#roomProfileAbout");
 	await tab.locator("#members button", { hasText: "ada" }).first().click();

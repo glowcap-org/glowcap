@@ -32,7 +32,15 @@ import type { PageProjection, State } from "./projection.ts";
  * somebody asking for anything, so the last real act keeps standing and
  * whatever the reader had typed stays where they left it. */
 export function reach(projection: PageProjection, act: Reach): void {
-	projection.set({ reaching: { ...act, seq: projection.get().reaching.seq + 1 } });
+	const { reaching, edits } = projection.get();
+	const seq = reaching.seq + 1;
+	const next = { ...act, seq };
+	const typed = current(edits, reaching);
+	// Following the same link back asks the same question, so what was typed
+	// under it still answers. A join that worked has spent its answers.
+	const again = act.source === "link" && (typed.room || typed.address || typed.nick) &&
+		JSON.stringify(next) === JSON.stringify({ ...reaching, seq });
+	projection.set({ reaching: next, edits: again ? { ...typed, seq } : edits });
 }
 
 /** File an act and put the card up as its answer.

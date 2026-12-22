@@ -346,7 +346,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	);
 	useChangeGroup(null, {
 		// A name the history already went to is nothing unsaved.
-		dirty: open && peer !== "" && peer.trim() !== shared,
+		dirty: peer !== "" && peer.trim() !== shared,
 		discard: () => {
 			setPeer("");
 			hand.clear();

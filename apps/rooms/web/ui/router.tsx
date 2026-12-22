@@ -39,16 +39,8 @@
 import { invariant } from "../../lib/invariant.ts";
 import { errorMessage } from "../../lib/error_message.ts";
 import * as store from "./store.ts";
-import { useCallback, useEffect, useRef } from "react";
-import {
-	createBrowserRouter,
-	Outlet,
-	RouterProvider,
-	useBlocker,
-	useLocation,
-	useParams,
-	useRouteError,
-} from "react-router";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { createBrowserRouter, Outlet, RouterProvider, useLocation, useParams, useRouteError } from "react-router";
 import { App } from "./shell/App.tsx";
 import { OpsRoute } from "./ops/OpsRoute.tsx";
 import { useCommitments } from "./commitment.tsx";
@@ -59,6 +51,7 @@ import { Said } from "./Said.tsx";
 import * as net from "./page_navigation.ts";
 import { useRoomsSession } from "./controller/session.ts";
 import { implied, named } from "./intent.ts";
+import { holdHistory } from "./history_hold.ts";
 import { useRoomsState } from "./hooks.ts";
 import type { DmConv } from "./conversation.ts";
 import {
@@ -437,36 +430,16 @@ function ElsewhereRoute() {
 	return null;
 }
 
-/** Asks before the browser's Back or Forward leaves the page over a form that
- * goes with it. The address stays until the reader answers, or until a save in
- * flight lands. Every other way out is a control that asks for itself
- * (`useLeavePage`). */
-function useAskBeforeHistory(): void {
-	const commitments = useCommitments();
-	const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) =>
-		historyAction === "POP" && addressAt(currentLocation) !== addressAt(nextLocation) &&
-		commitments.holds({ leaving: "page" })
-	);
-	const latest = useRef(blocker);
-	latest.current = blocker;
-	// Pressed again under the question, the later step is the one held.
-	const step = useCallback(() => {
-		if (latest.current.state === "blocked") latest.current.proceed();
-	}, []);
-	useEffect(() => {
-		// The page can move by itself while the question is up, which leaves no
-		// step to take and nothing to ask.
-		if (blocker.state !== "blocked") commitments.recall(step);
-		else commitments.request(step, { leaving: "page" });
-		// Each held step asks once. The boundary changes as it is answered.
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the held step alone
-	}, [blocker]);
-}
+/** The page's forms, once the shell stands. */
+let asks: ReturnType<typeof useCommitments> | null = null;
 
 /** The one screen, mounted once for every address. The matched child is
  * navigation logic with nothing to draw. */
 function Shell() {
-	useAskBeforeHistory();
+	const commitments = useCommitments();
+	useLayoutEffect(() => {
+		asks = commitments;
+	});
 	return (
 		<>
 			<App />
@@ -497,6 +470,16 @@ function RouteCrash() {
 	);
 }
 
+/** Asks before the browser's Back or Forward leaves the page over a form that
+ * goes with it. The address comes back until the reader answers, or until a
+ * save in flight lands. Every other way out is a control that asks for itself
+ * (`useLeavePage`). */
+const arrived = holdHistory({
+	holds: () => addressAt(location) !== addressAt(router.state.location) && asks?.holds({ leaving: "page" }) === true,
+	ask: (step) => asks?.request(step, { leaving: "page" }),
+	recall: (step) => asks?.recall(step),
+});
+
 const router = createBrowserRouter([
 	{
 		errorElement: <RouteCrash />,
@@ -523,6 +506,13 @@ const router = createBrowserRouter([
 		],
 	},
 ], { basename: routerBasename() });
+arrived();
+let stood = router.state.location;
+router.subscribe(({ location: now }) => {
+	if (now === stood) return;
+	stood = now;
+	arrived();
+});
 
 /** Navigate imperatively from outside the tree: the peer table's verbs run
  * in module scope, where no hook is available. */

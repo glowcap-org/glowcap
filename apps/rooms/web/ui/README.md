@@ -212,9 +212,13 @@ content area, where the conversation and the Operations panes are drawn, the sta
 conversation's card. Every `useChangeGroup` under it is covered. Settings, a directory's card and a member's card stay
 open over the move, so nothing asks about them.
 
-The router holds Back and Forward. Any other control that moves the page asks through `useLeavePage` before it changes
-what is open. A link on a card or in Settings closes that as well, so it asks with `"everything"`. A command typed in
-the message field, such as `/join`, moves without asking.
+`holdHistory` holds Back and Forward, and puts the address back until the question is answered. Any other control that
+moves the page asks through `useLeavePage` before it changes what is open. A link on a card or in Settings closes that
+as well, so it asks with `"everything"`. A command typed in the message field, such as `/join`, moves without asking. So
+does a tab whose session is open in another one, which follows the room picked there.
+
+The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
+back, and a link to a different room replaces it.
 
 A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
 as a lost connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.

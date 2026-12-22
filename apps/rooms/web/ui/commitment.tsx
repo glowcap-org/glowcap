@@ -150,6 +150,12 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	const register = useCallback((token: symbol, group: ChangeGroup) => void groups.current.set(token, group), []);
 	const unregister = useCallback((token: symbol) => void groups.current.delete(token), []);
 
+	/** End the request that stands, with its question. */
+	const drop = () => {
+		pendingRef.current = null;
+		setWaitingAct(null);
+		setPending(null);
+	};
 	const savesOf = (selected: ReturnType<typeof selectedGroups>) =>
 		selected.flatMap((group) => group.settling?.() ?? []).filter((save) => !leftBehind.current.has(save));
 	const run = async ({ proceed, selection }: Pick<PendingCommitment, "proceed" | "selection">): Promise<void> => {
@@ -184,10 +190,10 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			pendingRef.current = null;
 			const selected = selectedGroups(groups.current, selection);
 			const settling = savesOf(selected);
+			const typed = selected.some((group) => group.dirty());
 			if (settling.length > 0) {
 				const since = held?.waiting?.since ?? performance.now();
 				const waited = performance.now() - since;
-				const typed = selected.some((group) => group.dirty());
 				const asked = selection.act == null && waited >= QUIET_WAIT_MS && typed;
 				const waiting = { proceed, selection, waiting: { since, asked } };
 				pendingRef.current = waiting;
@@ -199,9 +205,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 				}
 				const over = (refused: boolean) => {
 					if (pendingRef.current !== waiting) return;
-					pendingRef.current = null;
-					setWaitingAct(null);
-					if (asked) setPending(null);
+					drop();
 					if (!refused) boundary.request(proceed, selection);
 				};
 				// An act the reader confirmed, and a reload, wait for as long as it takes.
@@ -218,9 +222,8 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 				});
 				return;
 			}
-			const dirty = selected.filter((group) => group.dirty());
 			const request = { proceed, selection };
-			const edited = dirty.length > 0 ||
+			const edited = typed ||
 				(selection.losesOnReload != null && unsavedForms.anyBut(selection.except ?? []));
 			if (!edited && selection.losesOnReload?.() !== true) {
 				void run(request);
@@ -238,20 +241,16 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		waitingAct,
 		withdraw: (act) => {
 			if (!pendingRef.current?.waiting || pendingRef.current.selection.act !== act) return;
-			pendingRef.current = null;
-			setWaitingAct(null);
+			drop();
 		},
 		recall: (proceed) => {
 			if (busy || pendingRef.current?.proceed !== proceed) return;
-			pendingRef.current = null;
-			setWaitingAct(null);
-			setPending(null);
+			drop();
 		},
 		keep: () => {
 			if (busy) return;
-			pendingRef.current = null;
 			setError("");
-			setPending(null);
+			drop();
 		},
 		discard: async () => {
 			const asked = pendingRef.current;
@@ -276,8 +275,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			}
 			// The question is answered once the changes are gone. What it held
 			// back can take as long as it likes, and another may be asked meanwhile.
-			pendingRef.current = null;
-			setPending(null);
+			drop();
 			await run(request);
 		},
 	}), [busy, error, lead, pending, waitingAct, register, unregister, unsavedForms]);

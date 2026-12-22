@@ -92,10 +92,9 @@ export function StandingMenu(
 	const { save: action, settling } = useFormSave(async (next: string | null) => {
 		await onSay(next);
 	}, (why) => standingRefused(about, why));
-	// A reason left in a closed menu is one the reader walked away from, unless
-	// it was refused and is there to send again.
+	// A closed menu keeps what was typed in it, and moving the page drops that.
 	useChangeGroup(null, {
-		dirty: reason.trim() !== "" && (open || action.busy || action.why !== ""),
+		dirty: reason.trim() !== "",
 		discard: () => {
 			setOpen(false);
 			setReason("");
