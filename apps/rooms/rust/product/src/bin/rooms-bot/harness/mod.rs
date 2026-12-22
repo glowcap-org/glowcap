@@ -52,6 +52,7 @@ pub struct Requested<'a> {
 	/// Whether one agent session serves every conversation.
 	pub shared_session: bool,
 	pub model: Option<&'a str>,
+	pub effort: Option<&'a str>,
 }
 
 impl Extensions {
@@ -87,6 +88,7 @@ pub struct Turn<'a> {
 	/// working directory and outside what a safe run may read.
 	pub state: &'a Path,
 	pub model: Option<&'a str>,
+	pub effort: Option<&'a str>,
 	pub permission: Permission,
 	pub extensions: Extensions,
 	/// Whether the turn is a scheduled check-in: a fresh, unsaved session
@@ -290,7 +292,7 @@ impl FailureKind {
 		match self {
 			Self::SignIn => "Sign the agent in again, as the user that runs it",
 			Self::UsageLimit => "Wait for the usage limit to reset, or give the agent another plan or model",
-			Self::Declined => "Read the refusal in bot.log, then check the agent's model and its own settings",
+			Self::Declined => "Read the refusal in bot.log, then check --model, --effort and the agent's own settings",
 			Self::UnsupportedSessionScope => {
 				"Restart with --session-scope conversation or choose a shared-compatible agent"
 			}

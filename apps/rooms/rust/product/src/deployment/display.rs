@@ -17,6 +17,12 @@ fn label(key: &str, target: &Value) -> String {
 		if let (Some(harness), Some(permission)) = (spec["harness"].as_str(), spec["permission"].as_str()) {
 			title.push_str(&format!(" ({harness}, {permission} mode)"));
 		}
+		if let Some(model) = spec["model"].as_str() {
+			title.push_str(&format!("  model {model}"));
+		}
+		if let Some(effort) = spec["effort"].as_str() {
+			title.push_str(&format!("  effort {effort}"));
+		}
 		if let Some(project) = spec["project"].as_str() {
 			title.push_str(&format!(" in {}", super::baseline::profile::project_dir(project)));
 		}
@@ -288,6 +294,7 @@ mod tests {
 		let text = render(&report);
 		assert!(text.contains("#desk (private, current)"));
 		assert!(text.contains("Current bots (1)"));
+		assert!(text.contains("local/example") && text.contains("high"));
 		assert!(text.contains("scout [key desk]") && text.contains("/workspace/desk"));
 		assert!(text.contains("Membership in #desk"));
 		assert!(text.contains("Current access (3)"));

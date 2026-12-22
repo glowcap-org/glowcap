@@ -74,6 +74,12 @@ glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if
 
 If the saved file changes before registration, review it again. Registration leaves running sessions alone.
 
+## Choose a starting model and effort
+
+Add `"model": "provider/id"` or `"effort": "high"` to a running bot’s entry, using values your agent offers. Omit either setting to leave that choice to the agent. Applying a target that removes a default clears the stored override when the bot restarts.
+
+The controller checks what the bot started with. The agent checks which values it supports when a session opens. If the agent refuses a default, correct it and apply the bot’s settings again. A member’s saved choice still takes precedence in that session.
+
 ## Give a bot a working copy
 
 The optional `project` field names a local Git repository under `projects/` beside `baseline.json`. To use an existing repository, link it on the host. For example, from the deployment directory, run the following commands.

@@ -100,6 +100,7 @@ fn read(session: &Session, adapter: &harness::Own) -> Vec<Vec<Signal>> {
 		inbox: None,
 		state: Path::new("/w/state"),
 		model: None,
+		effort: None,
 		permission: Permission::Full,
 		extensions: Extensions::None,
 		check_in: false,

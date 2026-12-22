@@ -20,6 +20,8 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	delete missing["control/desk/@shared"];
 	assertEquals(parseReport({ ...report, conditions: missing }), undefined);
 	assertEquals(bot.title, "scout");
+	assertEquals(bot.detail.includes("Default model local/example"), true);
+	assertEquals(bot.detail.includes("Default effort high"), true);
 	assertEquals(bot.needs, ["#desk"]);
 	assertEquals(bot.detail.includes("Private working copy of desk"), true);
 	assertEquals(bot.messages, ["#desk: Grant membership"]);

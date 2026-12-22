@@ -23,6 +23,7 @@ pub struct Setup {
 	pub system: String,
 	/// The model the agent runs, by the adapter's name for it.
 	pub model: Option<String>,
+	pub effort: Option<String>,
 	/// The operator's ceiling over what the agent does without asking.
 	pub permission: Permission,
 	/// The built-in adapter can negotiate a receipt beyond its own input pipe.
@@ -189,24 +190,42 @@ pub(super) fn stopped(reason: &str) -> Option<(FailureKind, String)> {
 	Some((kind, detail.to_owned()))
 }
 
-/// The setting to change so the session runs `model`: none when it already
-/// does, or why the session cannot. A model is a value of the session's one
-/// setting in the `model` category, whose values may stand in groups.
-pub(super) fn model_option(opened: &Value, model: &str) -> Result<Option<String>, String> {
-	let options = opened.get("configOptions").and_then(Value::as_array);
-	let setting = options
-		.into_iter()
-		.flatten()
-		.find(|option| {
-			lines::str_at(option, "/category") == Some("model") && lines::str_at(option, "/type") == Some("select")
-		})
-		.ok_or("the adapter offers no model setting")?;
-	match needs_change(setting, &Value::from(model)) {
-		None => Err(format!("the adapter offers no model named {model}")),
+/// Use the standardized category. Each adapter picks its own config id.
+pub(super) fn selection<'a>(
+	options: &'a Value,
+	category: &str,
+	name: &str,
+	value: &Value,
+) -> Result<Option<&'a str>, String> {
+	let options = options.as_array().map(Vec::as_slice).unwrap_or_default();
+	let mut offered = options.iter().filter(|option| {
+		lines::str_at(option, "/category") == Some(category) && lines::str_at(option, "/type") == Some("select")
+	});
+	let setting = offered
+		.next()
+		.ok_or_else(|| format!("the adapter offers no {name} setting"))?;
+	if offered.next().is_some() {
+		return Err(format!("the adapter offers multiple {name} settings"));
+	}
+	match needs_change(setting, value) {
+		None => Err(format!(
+			"the adapter offers no {name} named {}",
+			value.as_str().unwrap_or_default()
+		)),
 		Some(false) => Ok(None),
 		Some(true) => {
-			let config = lines::str_at(setting, "/configId").ok_or("the adapter's model setting has no id")?;
-			Ok(Some(config.to_owned()))
+			let id = lines::str_at(setting, "/configId")
+				.filter(|id| !id.is_empty())
+				.ok_or_else(|| format!("the adapter's {name} setting has no id"))?;
+			if options
+				.iter()
+				.filter(|other| lines::str_at(other, "/configId") == Some(id))
+				.nth(1)
+				.is_some()
+			{
+				return Err(format!("the adapter reused the {name} setting id"));
+			}
+			Ok(Some(id))
 		}
 	}
 }

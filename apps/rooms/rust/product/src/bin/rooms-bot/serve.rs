@@ -92,7 +92,13 @@ fn a_supervisor_restarts_transport_failures_but_not_revoked_access() {
 /// Flags `serve` reads, and the stand-in's when the build has one.
 fn flags() -> Vec<&'static str> {
 	let mut flags = config::variable_flags();
-	flags.extend([link::REPLACE_FLAG, config::NO_INSTRUCTIONS, config::NO_WORKDIR]);
+	flags.extend([
+		link::REPLACE_FLAG,
+		config::NO_INSTRUCTIONS,
+		config::NO_WORKDIR,
+		"no-model",
+		"no-effort",
+	]);
 	flags.extend(stand_in::FLAGS);
 	flags
 }
@@ -221,6 +227,7 @@ fn prepare(request: &Request, session: Session) -> Result<Prepared, Error> {
 		pid: std::process::id(),
 		harness: harness.name().to_owned(),
 		model: config.model.clone(),
+		effort: config.effort.clone(),
 		permission: config.permission,
 		..Facts::default()
 	};

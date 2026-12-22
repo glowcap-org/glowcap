@@ -234,6 +234,7 @@ fn every_link_the_bot_posts_watches_at_the_watch_detail_and_holds_no_control() {
 	let config = Config {
 		harness: "claude".into(),
 		model: None,
+		effort: None,
 		permission: crate::bot::harness::Permission::Safe,
 		extensions: crate::bot::harness::Extensions::None,
 		watch_detail: Detail::Full,

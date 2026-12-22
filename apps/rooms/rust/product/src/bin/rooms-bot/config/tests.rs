@@ -55,6 +55,7 @@ fn stored(glowcap: &str) -> Config {
 	Config {
 		harness: "scripted".into(),
 		model: Some("m1".into()),
+		effort: None,
 		permission: Permission::Full,
 		extensions: Extensions::None,
 		watch_detail: Detail::Outline,
@@ -281,6 +282,7 @@ fn an_external_agent_is_refused_the_settings_the_bot_cannot_hold() {
 		(r#","session-scope":["bot"]"#, "--extensions installed"),
 		(r#","extensions":["installed"]"#, "--session-scope bot"),
 		(&format!(r#"{held},"model":["m"]"#) as &str, "--model"),
+		(&format!(r#"{held},"effort":["high"]"#) as &str, "--effort"),
 	] {
 		let Err(Error::Config(reason)) = Config::resolve(None, &asked(extra)) else {
 			panic!("an external agent was let run with {extra}");
@@ -446,4 +448,19 @@ fn an_instructions_file_must_be_readable_text_within_the_bound() {
 		file.display()
 	);
 	assert!(Config::resolve(Some(set), &request(&both)).is_err());
+}
+
+#[test]
+fn opening_defaults_survive_restart_and_can_be_cleared_explicitly() {
+	let (_dir, path) = glowcap();
+	let options = request(r#"{"effort":["high"]}"#);
+	let configured = Config::resolve(Some(stored(&path)), &options).unwrap();
+	let resumed = Config::resolve(Some(configured), &request("{}")).unwrap();
+	assert_eq!(resumed.model.as_deref(), Some("m1"));
+	assert_eq!(resumed.effort.as_deref(), Some("high"));
+	let conflict = request(r#"{"effort":["low"],"no-effort":["true"]}"#);
+	assert!(Config::resolve(Some(resumed.clone()), &conflict).is_err());
+	let clear = request(r#"{"no-model":["true"],"no-effort":["true"]}"#);
+	let cleared = Config::resolve(Some(resumed), &clear).unwrap();
+	assert!(cleared.model.is_none() && cleared.effort.is_none());
 }

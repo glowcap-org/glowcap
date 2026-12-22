@@ -19,6 +19,8 @@ type Target = {
 		{ state: "stopped" } | {
 			state: "running";
 			nickname?: string;
+			model?: string;
+			effort?: string;
 			harness: string;
 			permission: string;
 			project: string | null;
@@ -54,6 +56,7 @@ function target(value: unknown): value is Target {
 			object(b) &&
 			(b.state === "stopped" ||
 				b.state === "running" && (b.nickname === undefined || text(b.nickname)) && text(b.harness) &&
+					(b.model === undefined || text(b.model)) && (b.effort === undefined || text(b.effort)) &&
 					names(b.operators, 65) && text(b.permission) && (b.project === null || text(b.project)))
 		) && Array.isArray(value.rooms) &&
 		value.rooms.length <= 64 &&
@@ -159,6 +162,8 @@ function groups(cfg: Target, conditions: Conditions) {
 					title: label(name),
 					detail: [
 						copy.agent(bot.harness, bot.permission),
+						...(bot.model ? [copy.model(bot.model)] : []),
+						...(bot.effort ? [copy.effort(bot.effort)] : []),
 						...(bot.project ? [copy.project(bot.project)] : []),
 						...bot.operators.map((key) => copy.operated + label(key)),
 						...(bot.nickname ? [copy.key + name] : []),

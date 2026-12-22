@@ -423,3 +423,22 @@ fn a_change_in_flight_when_the_process_ends_is_forgotten() {
 	assert_eq!(run.client.ended(), Ending::default());
 	assert_eq!(run.client.session(), Some(OLD), "the open session was let go");
 }
+
+#[test]
+fn the_members_effort_wins_after_a_restart() {
+	let (mut run, _) = Run::open(Setup {
+		effort: Some("low".into()),
+		resume: Some(Resume {
+			id: OLD.into(),
+			chosen: chosen(&[choice("effort", "high")]),
+		}),
+		..setup()
+	});
+	run.respond(0, initialized(false));
+	let mut offered = options("sonnet", "low", false);
+	offered[1]["category"] = json!("thought_level");
+	let (_, lines) = run.respond(1, json!({"configOptions":offered}));
+	assert_eq!(lines[0]["params"], set_line("effort", json!("high")));
+	let (_, lines) = run.respond(2, json!({"configOptions":options("sonnet","high",false)}));
+	assert_eq!(lines[0]["method"], "session/prompt");
+}

@@ -223,6 +223,7 @@ async fn invoke_with<R: Rooms>(
 		inbox: inputs.inbox,
 		state: inputs.state,
 		model: env.config.model.as_deref(),
+		effort: env.config.effort.as_deref(),
 		permission: env.config.permission,
 		extensions: env.config.extensions,
 		check_in: inputs.scheduled,

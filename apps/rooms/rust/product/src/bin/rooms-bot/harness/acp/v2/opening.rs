@@ -1,5 +1,5 @@
 //! How a run opens its session: `initialize`, then `session/new` or
-//! `session/resume`, then the operator's model, after which the restore
+//! `session/resume`, then the operator’s defaults, after which the restore
 //! takes back what members chose.
 use super::{
 	super::{
@@ -14,7 +14,7 @@ use super::{
 	work_origins,
 };
 use crate::bot::harness::{Exchanged, FailureKind, Signal};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 impl Client {
 	/// The adapter answered `initialize`. The run opens its session as the
@@ -97,25 +97,6 @@ impl Client {
 			out.signals.push(Signal::Thread(reported::opened_commands(&opened)));
 		}
 		let session = Session { id, offers };
-		let restoring = Restoring::new(&opened);
-		let Some(model) = self.setup.model.clone() else {
-			return self.restore(session, busy, restoring, out);
-		};
-		match run::model_option(&opened, &model) {
-			Err(detail) => self.fail(FailureKind::Declined, detail, out),
-			Ok(None) => self.restore(session, busy, restoring, out),
-			Ok(Some(config)) => {
-				let params = json!({"sessionId": session.id, "configId": config, "type": "id", "value": model});
-				let (id, line) = self.requests.line("session/set_config_option", params);
-				out.lines.push(line);
-				let restoring = Box::new(restoring);
-				self.stage = Stage::Choosing {
-					id,
-					session,
-					busy,
-					restoring,
-				};
-			}
-		}
+		self.restore(session, busy, Restoring::new(&opened), out);
 	}
 }

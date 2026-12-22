@@ -16,6 +16,7 @@ fn turn(session: Option<&'static str>, check_in: bool) -> Turn<'static> {
 		inbox: None,
 		state: Path::new("/w/bot/harness/pi/c1"),
 		model: Some("example/example-model"),
+		effort: None,
 		permission: Permission::Full,
 		extensions: Extensions::None,
 		check_in,
@@ -90,6 +91,7 @@ fn a_run_a_plug_cannot_hold_is_refused_before_any_turn() {
 		extensions,
 		shared_session: false,
 		model: None,
+		effort: None,
 	};
 	let supports = |name, permission, extensions| {
 		lookup(name, glowcap)

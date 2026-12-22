@@ -40,6 +40,8 @@ export const deployment = {
 	all: "All bots configured to run",
 	admission: (names: string[]) => `Admission grant for ${names.join(", ")}`,
 	agent: (name: string, permission: string) => `${name} with ${permission} permissions`,
+	model: (name: string) => `Default model ${name}`,
+	effort: (level: string) => `Default effort ${level}`,
 	project: (name: string) => `Private working copy of ${name}`,
 	dm: "No room memberships requested",
 	stop: "Keep this bot offline. Applying this setting preserves its data.",

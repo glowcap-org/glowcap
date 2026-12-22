@@ -75,6 +75,8 @@ pub struct Facts {
 	pub harness: String,
 	/// The model override, or none when the harness selects its model.
 	pub model: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub effort: Option<String>,
 	pub permission: Permission,
 	pub cursor: Cursor,
 	pub access: Access,
@@ -227,6 +229,9 @@ pub fn report(dir: &Path, availability: bool) -> Result<Value, Error> {
 			"watch_detail": config.watch_detail,
 			"conversation_work_root": work_root,
 		});
+		if let Some(effort) = config.effort.as_deref() {
+			agent["effort"] = json!(effort);
+		}
 		if config.shared_session() {
 			agent["session_scope"] = json!(config.session_scope);
 		}

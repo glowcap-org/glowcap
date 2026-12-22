@@ -182,6 +182,7 @@ impl Wire {
 			inbox: None,
 			state: Path::new("/w/state"),
 			model: Some("example/fast"),
+			effort: None,
 			permission: Permission::Full,
 			extensions: Extensions::None,
 			check_in: false,

@@ -13,6 +13,7 @@ fn prepared(dir: &Path) -> PathBuf {
 	Config {
 		harness: "claude".into(),
 		model: None,
+		effort: None,
 		permission: Permission::Safe,
 		extensions: Default::default(),
 		watch_detail: Default::default(),

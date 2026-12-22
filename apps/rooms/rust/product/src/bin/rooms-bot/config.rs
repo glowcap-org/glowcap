@@ -57,6 +57,8 @@ impl SessionScope {
 pub struct Config {
 	pub harness: String,
 	pub model: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub effort: Option<String>,
 	pub permission: Permission,
 	/// What the agent loads of what its operator installed in it.
 	pub extensions: Extensions,
@@ -91,9 +93,10 @@ struct Stored {
 const ADDED: [(&str, &str); 2] = [("watch_detail", "\"outline\""), ("extensions", "\"none\"")];
 
 /// The flags `serve` reads that belong to the configuration.
-pub const FLAGS: [&str; 11] = [
+pub const FLAGS: [&str; 12] = [
 	"harness",
 	"model",
+	"effort",
 	"permission",
 	"extensions",
 	"watch-detail",
@@ -252,18 +255,15 @@ impl Config {
 			Some(name) => SessionScope::parse(name)
 				.ok_or_else(|| Error::Usage("--session-scope must be conversation or bot".into()))?,
 		};
-		// A model is one of its agent's own, so a stored one does not follow
-		// the bot to another agent.
-		let kept_model = stored.as_ref().filter(|stored| stored.harness == harness);
-		let model = request
-			.single("model")?
-			.map(str::to_owned)
-			.or_else(|| kept_model.and_then(|stored| stored.model.clone()));
+		let kept = stored.as_ref().filter(|stored| stored.harness == harness);
+		let model = Self::selection(request, "model", "no-model", kept.and_then(|c| c.model.as_deref()))?;
+		let effort = Self::selection(request, "effort", "no-effort", kept.and_then(|c| c.effort.as_deref()))?;
 		let asked = Requested {
 			permission,
 			extensions,
 			shared_session: session_scope == SessionScope::Bot,
 			model: model.as_deref(),
+			effort: effort.as_deref(),
 		};
 		adapter
 			.supports(asked, &home::path(&store::directory(&request.state)?))
@@ -281,6 +281,7 @@ impl Config {
 		Ok(Self {
 			harness,
 			model,
+			effort,
 			permission,
 			extensions,
 			watch_detail,
@@ -323,6 +324,17 @@ impl Config {
 			std::fs::create_dir_all(path).map_err(Error::io("creating the bot's agent workspace"))?;
 		}
 		Ok(directory)
+	}
+
+	fn selection(request: &Request, key: &str, clear: &str, stored: Option<&str>) -> Result<Option<String>, Error> {
+		let requested = request.single(key)?;
+		if request.named.contains_key(clear) {
+			if requested.is_some() && !request.came_from_environment(key) {
+				return Err(Error::Usage(format!("--{key} and --{clear} cannot be given together")));
+			}
+			return Ok(None);
+		}
+		Ok(requested.or(stored).map(str::to_owned))
 	}
 
 	fn working_directory(stored: Option<&Self>, request: &Request) -> Result<Option<PathBuf>, Error> {

@@ -4,7 +4,7 @@
 		"operations": [{ "session": "@shared", "capability": "diagnostics" }],
 		"bots": {
 			"off": { "state": "stopped" },
-			"desk": { "state": "running", "nickname": "scout", "harness": "pi", "permission": "full", "project": "desk", "operators": ["@shared"] }
+			"desk": { "state": "running", "nickname": "scout", "harness": "pi", "permission": "full", "project": "desk", "model": "local/example", "effort": "high", "operators": ["@shared"] }
 		},
 		"rooms": [{ "name": "desk", "manager": "@shared", "policy": "private", "members": "all" }]
 	},
