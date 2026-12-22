@@ -303,12 +303,14 @@ impl<'a> Inventory<'a> {
 		if !ids.is_empty() {
 			let mut args = vec!["stop", "--time", "30"];
 			args.extend(ids.keys().map(String::as_str));
-			docker(&args)
+			self.writer
+				.docker(&args)
 				.await
 				.map_err(|_| "reset could not stop every container. Inspect the deployment and preview again")?;
 			let mut args = vec!["rm"];
 			args.extend(ids.keys().map(String::as_str));
-			docker(&args)
+			self.writer
+				.docker(&args)
 				.await
 				.map_err(|_| "reset stopped during container removal. Inspect the deployment before restarting")?;
 		}
@@ -321,7 +323,7 @@ impl<'a> Inventory<'a> {
 				if &inspect_volume(mount, &p.project).await? != created {
 					return Err("volume replaced during reset".into());
 				}
-				docker(&["volume", "rm", name]).await.map_err(|_| {
+				self.writer.docker(&["volume", "rm", name]).await.map_err(|_| {
 					format!("reset stopped at {name}. Containers are down. Earlier removals may have completed")
 				})?;
 			}

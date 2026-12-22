@@ -149,7 +149,7 @@ async fn execute(options: &Options) -> Result<Value, Failure> {
 		_ => Err(Failure::invalid("unknown Rooms command")),
 	}
 }
-fn check_input(external: bool) -> Result<(), super::Stop> {
+fn check_input(options: &Options) -> Result<(), super::Stop> {
 	use crate::deployment::{MAX_TARGET, validate_target};
 	use std::io::Read;
 
@@ -159,6 +159,11 @@ fn check_input(external: bool) -> Result<(), super::Stop> {
 		target: String,
 	}
 
+	let external = options.get("external").is_some();
+	let explain = options.get("explain").is_some();
+	if external && explain {
+		return Err("Choose either --explain or --external.".to_owned().into());
+	}
 	// A query nests one JSON string. Even escaping every byte as a
 	// unicode escape must leave room for the envelope.
 	let limit = if external { MAX_TARGET * 6 + 64 } else { MAX_TARGET };
@@ -176,7 +181,7 @@ fn check_input(external: bool) -> Result<(), super::Stop> {
 			serde_json::from_slice(&bytes).map_err(|_| "Expected an external query with a target string".to_owned())?;
 		bytes = query.target.into_bytes();
 	}
-	let generation = validate_target(&bytes).map_err(|e| {
+	let target = validate_target(&bytes).map_err(|e| {
 		// A parser error can quote input. Keep it out of infrastructure logs.
 		if external {
 			e.shown()
@@ -186,7 +191,10 @@ fn check_input(external: bool) -> Result<(), super::Stop> {
 			e.to_string()
 		}
 	})?;
-	emit(&json!({"generation":generation})).map_err(|e| e.to_string().into())
+	if explain {
+		return target.explain().map_err(|e| e.to_string().into());
+	}
+	emit(&json!({"generation":target.generation})).map_err(|e| e.to_string().into())
 }
 
 pub async fn run(body: &str) -> Result<(), super::Stop> {
@@ -194,7 +202,7 @@ pub async fn run(body: &str) -> Result<(), super::Stop> {
 	if let Ok(opts) = &options
 		&& opts.verb == "deployment-validate"
 	{
-		return check_input(opts.get("external").is_some());
+		return check_input(opts);
 	}
 	let mut json_output = true;
 	let result = async {

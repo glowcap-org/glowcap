@@ -32,6 +32,9 @@ impl Workloads for Memory {
 		assert_eq!(self.running.borrow().agent.as_ref(), Some(id));
 		Ok(json!({"running":true,"status":{"sending":0,"open_turns":0,"queued":u32::from(self.busy.get())}}))
 	}
+	async fn stop_agent(&self, _: &Writer<'_>, _: &AgentId) -> Result<()> {
+		unreachable!()
+	}
 	async fn stop(&self, _: &Writer<'_>, key: &str, reviewed: &Running) -> Result<()> {
 		assert!(!self.cached && !reviewed.empty() && *self.running.borrow() == *reviewed);
 		self.stops.borrow_mut().push(key.into());

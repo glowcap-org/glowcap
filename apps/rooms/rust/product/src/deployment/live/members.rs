@@ -11,7 +11,7 @@ async fn status(provider: &impl Workloads, id: &AgentId) -> Result<Value> {
 pub(super) async fn verify_agent(provider: &impl Workloads, id: &AgentId, spec: &profile::Bot) -> Result<()> {
 	spec.verify(&status(provider, id).await?, &provider.workdir(spec))
 }
-async fn idle(provider: &impl Workloads, id: &AgentId) -> Result<Value> {
+pub(in crate::deployment) async fn idle(provider: &impl Workloads, id: &AgentId) -> Result<Value> {
 	let status = status(provider, id).await?;
 	if status["status"]["sending"] != 0 || status["status"]["open_turns"] != 0 || status["status"]["queued"] != 0 {
 		return Err("member has work in progress".into());
@@ -136,7 +136,6 @@ pub(super) async fn prepare<P: Provider>(
 		agent,
 	} = observed;
 
-	let old_nickname_changed = old.is_some();
 	let initialize = matches!(origin, Origin::New);
 	if let Some(old) = old {
 		let w = client.ok_or("session disappeared")?;
@@ -146,11 +145,6 @@ pub(super) async fn prepare<P: Provider>(
 	if let Some(id) = agent
 		&& changes.any()
 	{
-		// A nickname change can wait for the directory. Do not rely on
-		// an idle sample taken before that round trip.
-		if old_nickname_changed {
-			idle(provider, &id).await?;
-		}
 		let Origin::Live(session) = origin else {
 			return Err("The session to stop is missing.".into());
 		};
@@ -158,7 +152,7 @@ pub(super) async fn prepare<P: Provider>(
 			agent: Some(id),
 			session: Some(session),
 		};
-		provider.stop(writer, name, &reviewed).await?;
+		stop(provider, writer, name, &reviewed).await?;
 	}
 	if initialize {
 		provider.initialize(writer, name).await?;
@@ -168,6 +162,19 @@ pub(super) async fn prepare<P: Provider>(
 		provider.start_session(writer, name).await?;
 	}
 	Ok(())
+}
+// A progress update or nickname change can outlive the earlier idle
+// observation. Take the last sample immediately before shutdown.
+pub(super) async fn stop(
+	provider: &impl Workloads,
+	writer: &host::Writer<'_>,
+	name: &str,
+	reviewed: &Running,
+) -> Result<()> {
+	if let Some(id) = &reviewed.agent {
+		idle(provider, id).await?;
+	}
+	provider.stop(writer, name, reviewed).await
 }
 pub(super) async fn running(root: &Path, name: &str, provider: &impl Workloads) -> Result<Running> {
 	let running = provider.running(root, name).await?;

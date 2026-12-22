@@ -52,18 +52,37 @@ impl Workloads for Docker {
 	async fn start_agent(&self, w: &Writer<'_>, key: &str) -> Result<()> {
 		w.bots("up", &[key]).await
 	}
+	async fn stop_agent(&self, w: &Writer<'_>, agent: &AgentId) -> Result<()> {
+		w.docker(&["stop", "--time", "30", &agent.0]).await?;
+		Ok(())
+	}
 	async fn stop(&self, w: &Writer<'_>, key: &str, reviewed: &Running) -> Result<()> {
 		if reviewed.empty() || self.cached() || &self.running(w.root, key).await? != reviewed {
 			return Err("Workloads changed before stop. Review a new plan.".into());
 		}
-		w.bots("down", &[key]).await
+		// Compose down resolves its targets again by name and can sweep
+		// up a replacement. Stop only the reviewed IDs, agent first.
+		for id in [
+			reviewed.agent.as_ref().map(|a| &a.0),
+			reviewed.session.as_ref().map(|s| &s.0),
+		]
+		.into_iter()
+		.flatten()
+		{
+			w.docker(&["stop", "--time", "30", id]).await?;
+			w.docker(&["rm", id]).await?;
+		}
+		Ok(())
 	}
 }
 
-async fn rooms(id: &str, args: &[&str]) -> Result<String> {
+fn rooms_args<'a>(id: &'a str, args: &[&'a str]) -> Vec<&'a str> {
 	let mut command = vec!["exec", id, "/runtime/bin/glowcap", "apps", "rooms"];
 	command.extend_from_slice(args);
-	docker(&command).await
+	command
+}
+async fn rooms(id: &str, args: &[&str]) -> Result<String> {
+	docker(&rooms_args(id, args)).await
 }
 impl Connections for Docker {
 	fn transport(&self) -> glowcap::RuntimeConfig {
@@ -84,8 +103,8 @@ impl Connections for Docker {
 	async fn operator_link(&self, id: &AgentId) -> Result<String> {
 		docker(&["exec", &id.0, "cat", "/bot-state/operator.link"]).await
 	}
-	async fn register(&self, _: &Writer<'_>, id: &SessionId, name: &str) -> Result<()> {
-		rooms(
+	async fn register(&self, w: &Writer<'_>, id: &SessionId, name: &str) -> Result<()> {
+		w.docker(&rooms_args(
 			&id.0,
 			&[
 				"session",
@@ -95,7 +114,7 @@ impl Connections for Docker {
 				&format!("--nick={name}"),
 				"--exact-nick",
 			],
-		)
+		))
 		.await?;
 		Ok(())
 	}
@@ -105,20 +124,21 @@ impl Connections for Docker {
 			.map_err(|_| "Cannot read the member’s access list. Check its session and installed version.")?;
 		Ok(serde_json::from_str(&text)?)
 	}
-	async fn revoke(&self, _: &Writer<'_>, id: &SessionId, grant: &Grant) -> Result<()> {
-		let text = rooms(
-			&id.0,
-			&[
-				"session",
-				"access",
-				"revoke",
-				"--dir=/session-state",
-				&format!("--id={}", grant.id),
-				&format!("--if-entry={}:{}", grant.slot, grant.generation),
-			],
-		)
-		.await
-		.map_err(|_| "Could not verify revocation. Preview --release again to see which grants remain.")?;
+	async fn revoke(&self, w: &Writer<'_>, id: &SessionId, grant: &Grant) -> Result<()> {
+		let text = w
+			.docker(&rooms_args(
+				&id.0,
+				&[
+					"session",
+					"access",
+					"revoke",
+					"--dir=/session-state",
+					&format!("--id={}", grant.id),
+					&format!("--if-entry={}:{}", grant.slot, grant.generation),
+				],
+			))
+			.await
+			.map_err(|_| "Could not verify revocation. Preview --release again to see which grants remain.")?;
 		let reply: Value = serde_json::from_str(&text)?;
 		if reply["ok"] != true || reply["state"] != "revoked" || reply["id"] != grant.id {
 			return Err("Revocation unconfirmed. Preview --release again.".into());
@@ -142,29 +162,32 @@ impl Storage for Docker {
 			.collect())
 	}
 	async fn release_target(&self, w: &Writer<'_>, key: &str, generation: &str) -> Result<Release> {
-		let reply = self.remove(w, key, generation, None).await?;
-		if reply["ok"] != true {
-			return Err(reply["summary"]
-				.as_str()
-				.unwrap_or("Cannot verify member storage.")
-				.to_owned()
-				.into());
+		let directory = w.root.join("bots").join(key);
+		let inbox = directory.join("admin-inbox");
+		if inbox.is_symlink() || inbox.try_exists()? {
+			return Err("The management inbox cannot be retired.".into());
 		}
-		let session = self
-			.session(w.root, key)
+		// Relinquishing live authority does not require permission to
+		// erase the member’s files, checkouts or Docker volumes.
+		let (project, session, agent) = self
+			.member(w.root, key, |project| {
+				Ok(Some((
+					project.name.to_owned(),
+					project.selected("member-session")?,
+					project.retiring_agent()?,
+				)))
+			})
 			.await?
-			.ok_or("Release needs the original member session running. Check deployment bots status.")?;
-		if reply["removal"]["services"]["session"] != session.0 {
-			return Err("The member session changed. Preview again.".into());
-		}
+			.ok_or("No member services found. Start the original session before releasing access.")?;
+		let session = SessionId(
+			session.ok_or("Release needs the original member session running. Check deployment bots status.")?,
+		);
 		Ok(Release {
+			generation: generation.to_owned(),
+			agent,
 			session,
-			project: reply["removal"]["project"].as_str().ok_or("Missing project.")?.into(),
-			digest: reply["confirm"]
-				.as_str()
-				.ok_or("Missing local inventory digest.")?
-				.into(),
-			journal: w.root.join("bots").join(key).join("release.json"),
+			project,
+			journal: directory.join("release.json"),
 		})
 	}
 	async fn remove(&self, w: &Writer<'_>, key: &str, generation: &str, confirm: Option<&str>) -> Result<Value> {

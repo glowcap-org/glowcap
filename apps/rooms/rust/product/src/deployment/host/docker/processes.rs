@@ -17,12 +17,13 @@ struct Process {
 	id: String,
 	project: String,
 	healthy: bool,
+	restarting: bool,
 }
 type Services = BTreeMap<String, Option<Process>>;
 type Inventory = BTreeMap<PathBuf, Services>;
 
 pub(super) struct Project<'a> {
-	name: &'a str,
+	pub(super) name: &'a str,
 	services: &'a Services,
 }
 
@@ -101,6 +102,7 @@ fn parse(rows: &str, root: &Path) -> Result<Inventory> {
 			id,
 			project,
 			healthy: state == "running" && health == "healthy",
+			restarting: state == "restarting",
 		};
 		inventory
 			.entry(path)
@@ -131,6 +133,25 @@ pub(in super::super) fn member_project(path: &Path) -> Result<Option<String>> {
 }
 impl Project<'_> {
 	pub(super) fn selected(&self, kind: &'static str) -> Result<Option<String>> {
+		let Some(p) = self.process(kind)? else { return Ok(None) };
+		if !p.healthy {
+			return Err(Fault::Said(format!("The {kind} service is unhealthy. Check its logs")));
+		}
+		Ok(Some(p.id.clone()))
+	}
+	// Revoking the agent’s own access can turn readiness off halfway
+	// through release. The controller still requires a live idle report.
+	pub(super) fn retiring_agent(&self) -> Result<Option<RetiringAgent>> {
+		Ok(self.process("bot")?.map(|p| {
+			let id = AgentId(p.id.clone());
+			if p.restarting {
+				RetiringAgent::Restarting(id)
+			} else {
+				RetiringAgent::Running(id)
+			}
+		}))
+	}
+	fn process(&self, kind: &'static str) -> Result<Option<&Process>> {
 		let Some(row) = self.services.get(kind) else {
 			return Ok(None);
 		};
@@ -141,10 +162,7 @@ impl Project<'_> {
 		if self.name != p.project {
 			return Err("service belongs to a different Compose project".into());
 		}
-		if !p.healthy {
-			return Err(Fault::Said(format!("The {kind} service is unhealthy. Check its logs")));
-		}
-		Ok(Some(p.id.clone()))
+		Ok(Some(p))
 	}
 }
 

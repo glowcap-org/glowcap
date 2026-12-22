@@ -46,7 +46,10 @@ impl Change {
 			Self::RenameOwner { from, to } => format!("Rename the shared session from {from} to {to}"),
 			Self::Grant(id, _) => format!("Grant {id}"),
 			Self::Manage { policy, source } => match source {
-				Management::Create => format!("Create and manage a {} room", policy.preset()),
+				Management::Create => format!(
+					"Create and manage a {} room if absent. Review any existing room separately.",
+					policy.preset()
+				),
 				Management::Recover(_) => "Recover management of the joined room".into(),
 				Management::Join(_) => "Join the listed room and recover management".into(),
 			},

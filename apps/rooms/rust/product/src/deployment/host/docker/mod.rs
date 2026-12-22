@@ -37,7 +37,10 @@ async fn run(cmd: &mut Command, capture: bool, seconds: u64) -> Result<(bool, Ve
 	.await?
 }
 async fn docker(args: &[&str]) -> Result<String> {
-	let (success, bytes) = run(Command::new("docker").stdin(Stdio::null()).args(args), true, 60).await?;
+	docker_command(Stdio::null(), args).await
+}
+async fn docker_command(stdin: Stdio, args: &[&str]) -> Result<String> {
+	let (success, bytes) = run(Command::new("docker").stdin(stdin).args(args), true, 60).await?;
 	if !success {
 		return Err("Docker request failed. Check deployment status.".into());
 	}
@@ -50,6 +53,9 @@ pub(in crate::deployment) use processes::Docker;
 use processes::member_project;
 
 impl Writer<'_> {
+	async fn docker(&self, args: &[&str]) -> Result<String> {
+		docker_command(self.lease.try_clone()?.into(), args).await
+	}
 	async fn bots(&self, action: &str, names: &[&str]) -> Result<()> {
 		self.cli(&["bots", action], names).await?;
 		Ok(())

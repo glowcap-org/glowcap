@@ -7,6 +7,7 @@ from contextlib import contextmanager
 
 
 def configured_removal(deploy, *, release=False):
+    deploy.env["COMPOSE_PROJECT_NAME"] = "unrelated"
     deploy.call("up", "--image", "fixture:rooms")
     deploy.call("bots", "init", "iris", "wren")
     bots = deploy.workspace / "bots"
@@ -87,11 +88,17 @@ def configured_removal(deploy, *, release=False):
     scenario.write_text(json.dumps(case))
     configure("--remove", "iris", "--confirm", token, ok=False)
     assert not any(
-        "down" in cmd or cmd[:2] == ["volume", "rm"] for cmd in map(json.loads, deploy.log.read_text().splitlines())
+        "down" in cmd or cmd[0] in ("stop", "rm") or cmd[:2] == ["volume", "rm"]
+        for cmd in map(json.loads, deploy.log.read_text().splitlines())
     )
     token = configure("--remove", "iris")["confirm"]
     configure("--remove", "iris", "--confirm", token, ok=False)
     case = json.loads(scenario.read_text())
+    calls = list(map(json.loads, deploy.log.read_text().splitlines()))
+    assert not any("down" in cmd for cmd in calls)
+    assert [(cmd[0], cmd[-1]) for cmd in calls if cmd[0] in ("stop", "rm")] == [
+        (action, row[0]) for row in containers for action in ("stop", "rm")
+    ]
     assert len(case["removed"]) == 1 and staged.is_dir() and not iris.exists(), case
 
     # The retired name cannot be reused. The next approval covers only what remains.
@@ -282,16 +289,26 @@ def live_release(deploy, configure):
         session("join", f"--locator=127.0.0.1:{port}", "--nick=iris", "--room=orchard")
         session("access", "issue", "--id=agent", "--label=bot", "--rights=collaborator")
         deploy.env.update(RELEASE_SESSION=str(state), RELEASE_READY=str(ready), RELEASE_CLI=binary)
+        override = deploy.workspace / "bots/iris/compose.override.yml"
+        override.write_text("{}")
+        configure("--remove", "iris", ok=False)
         preview = configure("--release", "iris")
         assert preview["release"]["rooms"] == ["orchard"], preview
         assert [grant["id"] for grant in preview["release"]["grants"]] == ["agent"]
         assert "ocapn://" not in json.dumps(preview)
         session("access", "issue", "--id=guest", "--label=guest", "--rights=observer")
         configure("--release", "iris", "--confirm", preview["confirm"], ok=False)
+        scenario = deploy.scratch / "removal.json"
+        case = json.loads(scenario.read_text())
+        assert not case.get("agent_stopped")
+        scenario.write_text(json.dumps(case | {"restarting": True}))
         current = configure("--release", "iris")
+        assert current["release"]["stopAgent"]
         assert current["release"]["rooms"] == ["orchard"]
         assert configure("--release", "iris", "--confirm", current["confirm"])["released"] == "iris"
         assert configure("--release", "iris")["released"] == "iris"
+        assert json.loads(scenario.read_text())["agent_stopped"]
+        override.unlink()
         assert all(row["state"] == "revoked" for row in session("access", "list")["accesses"])
         for key in ("RELEASE_SESSION", "RELEASE_READY", "RELEASE_CLI"):
             del deploy.env[key]

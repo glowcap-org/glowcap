@@ -2,6 +2,7 @@
 mod capabilities;
 mod creation;
 mod members;
+pub(super) use members::idle;
 mod observation;
 mod release;
 mod resource;
@@ -19,7 +20,7 @@ use rooms_application::content::session::{
 	custody::{Coordinate, FieldKey, Role},
 	workspace::{self, Conversation, Intent},
 };
-use rooms_glowcap::client::workspace::{Command, EffectStatus, Import, ResultImport};
+use rooms_glowcap::client::workspace::{Command, EffectStatus, Import, RecoveredEffect, ResultImport};
 use rooms_glowcap::client::{Client, workspace::Workspace};
 use rooms_platform::HostPlatform;
 use serde::Deserialize;
@@ -40,6 +41,30 @@ async fn attach(rt: &Runtime, provider: &impl Connections, id: &SessionId) -> Re
 	let connection = rt.connect(&parsed.locator, ConnectOptions::default()).await?;
 	let reference = connection.fetch(std::str::from_utf8(&parsed.swissnum)?).await?;
 	Ok(Workspace::new(Client::new(connection, HostPlatform), reference))
+}
+
+// A retry follows the original observation. Only a command with no
+// receipt may dispatch. A cold unknown has no executor to resume.
+async fn settle(
+	command: &Command<HostPlatform>,
+	receipt: Option<RecoveredEffect<HostPlatform>>,
+) -> Result<EffectStatus> {
+	let status = if let Some(receipt) = receipt {
+		if receipt.canonical() != command.canonical() {
+			return Err("Session receipt differs from the saved request.".into());
+		}
+		match receipt.status().await? {
+			EffectStatus::Unknown => receipt.resume().await?,
+			status => status,
+		}
+	} else {
+		command.submit().await?
+	};
+	Ok(if status == EffectStatus::Pending {
+		command.receive().await?
+	} else {
+		status
+	})
 }
 
 fn home(intent: &Intent) -> Result<&workspace::Directory> {

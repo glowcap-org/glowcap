@@ -220,13 +220,14 @@ impl Baseline {
 		if !self.rooms.is_sorted_by(|a, b| a.name < b.name) {
 			return Err("repeated room".into());
 		}
+		use rooms_application::server::rooms::{RoomKey, room_name_refusal};
+		let mut listed = BTreeSet::new();
 		for room in &self.rooms {
-			if room.name.trim() != room.name
-				|| room.name.is_empty()
-				|| room.name.encode_utf16().count() > 32
-				|| room.name.chars().any(char::is_control)
-			{
+			if room.name.trim() != room.name || room_name_refusal(&room.name).is_some() {
 				return Err("invalid room name".into());
+			}
+			if room.policy.is_listed() && !listed.insert(RoomKey::public(&room.name)) {
+				return Err("listed room names must be distinct ignoring case".into());
 			}
 			if !session(&room.manager) {
 				return Err("a room manager must be a configured session".into());

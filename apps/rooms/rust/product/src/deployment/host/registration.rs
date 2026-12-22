@@ -2,6 +2,7 @@
 //! lock. It retires obsolete invitation sockets before saving the target.
 //! Repeating an accepted submission after losing the reply is safe.
 use super::{Baseline, Result, baseline::Member, reset};
+use crate::deployment::Validated;
 #[cfg(test)]
 use crate::deployment::operation;
 use rooms_platform::storage;
@@ -20,13 +21,16 @@ pub(crate) struct Registration {
 }
 
 /// Check exactly what registration can persist, before acquiring host authority.
-pub(crate) fn validate_target(bytes: &[u8]) -> Result<String> {
+pub(crate) fn validate_target(bytes: &[u8]) -> Result<Validated> {
 	if bytes.len() > MAX_TARGET {
 		return Err("Rooms target exceeds 1 MiB".into());
 	}
 	let target: Baseline = serde_json::from_slice(bytes)?;
 	target.checked_contents()?;
-	target.generation()
+	Ok(Validated {
+		generation: target.generation()?,
+		target,
+	})
 }
 
 impl Registration {
@@ -37,6 +41,9 @@ impl Registration {
 		})
 	}
 	pub fn commit(&self, root: &Path) -> Result<Value> {
+		// A mutation child may still own the previous controller's lease.
+		// Registration never hands its lease to a subprocess.
+		let _writer = storage::LocalLock::try_acquire(super::Writer::file(root)?).map_err(|_| super::Writer::BUSY)?;
 		let contents = self.target.checked_contents()?;
 		let generation = self.target.generation()?;
 		// An older or damaged file must never be treated as absent. An
@@ -44,12 +51,12 @@ impl Registration {
 		let mut previous = None;
 		let current = match storage::read(&root.join(TARGET), MAX_TARGET)? {
 			Some(bytes) => match serde_json::from_slice::<Baseline>(&bytes) {
-				Ok(target) => {
+				Ok(target) if target.validate().is_ok() => {
 					let generation = target.generation()?;
 					previous = Some(target);
 					generation
 				}
-				Err(_) => format!("file:{}", rooms_application::fields::lower_hex(&Sha256::digest(&bytes))),
+				_ => format!("file:{}", rooms_application::fields::lower_hex(&Sha256::digest(&bytes))),
 			},
 			None => "absent".to_owned(),
 		};
@@ -73,6 +80,9 @@ impl Registration {
 			}
 			super::admissions::prepare(root, &self.target)?;
 			super::write(&root.join(TARGET), &contents)?;
+		} else {
+			// A rename can be visible after its directory sync failed.
+			std::fs::File::open(root)?.sync_all()?;
 		}
 		Ok(
 			json!({"ok":true,"generation":generation,"summary":format!("Registered {generation}. Review the plan before applying it.")}),
@@ -123,7 +133,7 @@ mod tests {
 			"rooms":[{"name":"work","policy":"private","members":["writer","desk"],"admit":["writer","desk"]},
 					 {"name":"general","policy":"open"}]
 		});
-		let check = |value: &Value| validate_target(&serde_json::to_vec(value)?);
+		let check = |value: &Value| -> Result<String> { Ok(validate_target(&serde_json::to_vec(value)?)?.generation) };
 		let original = check(&input)?;
 		for path in [
 			"/operations",
@@ -144,28 +154,60 @@ mod tests {
 		Ok(())
 	}
 	#[test]
-	fn unreadable_schema_requires_the_reviewed_file_digest() -> Result<()> {
-		let root = std::env::temp_dir().join(operation()?);
-		std::fs::create_dir(&root)?;
-		let previous = br#"{"owner":"pat","operations":true}"#;
-		let path = root.join(TARGET);
-		std::fs::write(&path, previous)?;
-		let mut request = Registration {
+	fn validation_uses_the_same_room_names_as_the_directory() {
+		let check = |name, policy| {
+			validate_target(
+				&serde_json::to_vec(&json!({
+					"owner":"pat","rooms":[{"name":"Garden","policy":"open"},{"name":name,"policy":policy}]
+				}))
+				.unwrap(),
+			)
+		};
+		assert!(check("garden", "open").is_err());
+		assert!(check("garden", "private").is_ok());
+		assert!(check("a\u{202e}b", "private").is_err());
+	}
+
+	#[test]
+	fn registration_cannot_overtake_a_surviving_writer() -> Result<()> {
+		let root = rooms_testing::scratch::Scratch::create("registration-lease");
+		let request = Registration {
 			expected: "absent".into(),
 			target: serde_json::from_value(json!({"owner":"pat"}))?,
 		};
+		let writer = super::super::Writer::acquire(&root)?;
+		let child = writer.lease.try_clone()?;
+		drop(writer);
 		assert!(request.commit(&root).is_err());
-		request.expected = format!(
-			"file:{}",
-			rooms_application::fields::lower_hex(&Sha256::digest(previous))
-		);
-		std::fs::write(&path, b"changed")?;
-		assert!(request.commit(&root).is_err());
-		assert_eq!(std::fs::read(&path)?, b"changed");
-		std::fs::write(&path, previous)?;
-		let reply = request.commit(&root)?;
-		assert_eq!(request.commit(&root)?, reply);
-		std::fs::remove_dir_all(root)?;
+		assert!(!root.join(TARGET).exists());
+		drop(child);
+		Ok(())
+	}
+	#[test]
+	fn unreadable_schema_requires_the_reviewed_file_digest() -> Result<()> {
+		for previous in [br#"{"owner":"pat","operations":true}"#.as_slice(), br#"{"owner":""}"#] {
+			let root = std::env::temp_dir().join(operation()?);
+			std::fs::create_dir(&root)?;
+
+			let path = root.join(TARGET);
+			std::fs::write(&path, previous)?;
+			let mut request = Registration {
+				expected: "absent".into(),
+				target: serde_json::from_value(json!({"owner":"pat"}))?,
+			};
+			assert!(request.commit(&root).is_err());
+			request.expected = format!(
+				"file:{}",
+				rooms_application::fields::lower_hex(&Sha256::digest(previous))
+			);
+			std::fs::write(&path, b"changed")?;
+			assert!(request.commit(&root).is_err());
+			assert_eq!(std::fs::read(&path)?, b"changed");
+			std::fs::write(&path, previous)?;
+			let reply = request.commit(&root)?;
+			assert_eq!(request.commit(&root)?, reply);
+			std::fs::remove_dir_all(root)?;
+		}
 		Ok(())
 	}
 	#[test]

@@ -78,12 +78,16 @@ fn refused(state: Config, reason: []const u8) !void {
     return reply(state, .{ .ok = false, .summary = reason });
 }
 
-fn idle(state: Config, docker: Docker, member: Config, name: []const u8) !bool {
-    switch (try members.health(state, docker, member, name)) {
+fn idle(state: Config, docker: Docker, bot: ?[]const u8) !bool {
+    const id = bot orelse return false;
+    const status = try docker.query(&.{ "container", "inspect", "--format", "{{.State.Status}}", id });
+    if (eql(u8, status, "exited") or eql(u8, status, "created")) return false;
+    if (!eql(u8, status, "running")) return error.BotUnavailable;
+    const data = try docker.privateQuery(&.{ "exec", id, "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" });
+    switch (try members.reportedHealth(state, data)) {
         .busy => return error.BotBusy,
-        .unavailable => return error.BotUnavailable,
+        .unavailable, .stopped => return error.BotUnavailable,
         .idle => return true,
-        .stopped => return false,
     }
 }
 
@@ -112,9 +116,9 @@ fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const 
         .unrecorded => return error.OrphanVolumes,
     } else blk: {
         if (try deletion.check(state, member, .host) != .granted) return error.CustomMember;
-        if (!detached) running = try idle(state, docker, member, name);
+        if (!detached) running = try idle(state, docker, found.services.bot);
         const checked = try Storage.verify(state, docker, member, project, detached);
-        if (!detached and running != try idle(state, docker, member, name)) return error.MemberChanged;
+        if (!detached and running != try idle(state, docker, found.services.bot)) return error.MemberChanged;
         break :blk checked;
     };
     var stamps: usize = 0;
@@ -182,11 +186,12 @@ fn execute(state: Config, docker: Docker, name: []const u8, generation: []const 
         return reply(state, .{ .ok = true, .summary = summary, .confirm = &digest, .removal = plan });
     };
     if (!eql(u8, token, &digest)) return refused(state, "The removal preview changed. Preview this bot again before confirming.");
-    if (!plan.retired) {
-        const member = try members.child(state, name);
-        defer member.dir.close(state.io);
-        const compose = try members.composeFor(state, member, docker, plan.project);
-        try docker.quiet(try compose.args(&.{"down"}), 120);
+    // A project name can resolve to new services after confirmation.
+    // Only the full IDs covered by the digest may be stopped or removed.
+    for ([_]?[]const u8{ plan.services.bot, plan.services.session }) |service| {
+        const id = service orelse continue;
+        try docker.quiet(&.{ "stop", "--time", "30", id }, 120);
+        try docker.quiet(&.{ "rm", id }, 120);
     }
     const verified = try inspect(state, docker, name, generation, true) orelse return error.MemberChanged;
     plan.services = .{};

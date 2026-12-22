@@ -13,7 +13,7 @@ sources:
 
 Suppose someone removes a private room from a bot’s session. You want it back in the room without opening the door to everyone else, replacing its session or interrupting another bot. You can keep the intended membership in a file and ask Rooms to restore just that bot. If the session still lists a room under that name but Rooms can’t verify its identity, inspect that entry first. Rooms won’t replace it on the strength of a name.
 
-Start the [Compose deployment](README.md) first. Use a separate Docker daemon for a trial alongside an existing deployment. The containers and volumes have fixed names even with a different `--dir`. The development server from `zig build rooms-dev` runs its own processes and doesn’t read this file.
+You can try the configuration below with the [host CLI](../../host.md) alone. You need a running [Compose deployment](README.md) to compare it with live services or apply changes.
 
 Save the following as `target.json` in the deployment’s private directory. Here the shared session uses the name `pat`, manages two rooms and operates the bot `scout`.
 
@@ -30,6 +30,14 @@ Save the following as `target.json` in the deployment’s private directory. Her
   ]
 }
 ```
+
+Check who will manage the rooms and who can operate Scout before you save anything on the host.
+
+```sh
+glowcap apps rooms deployment validate --explain < target.json
+```
+
+This reads only the proposed settings. It works without Docker, even on a machine running another deployment. For a live trial alongside an existing deployment, use a separate Docker daemon. The containers and volumes have fixed names even with a different `--dir`. The development server from `zig build rooms-dev` runs its own processes and doesn’t read this file.
 
 The file names sessions by the keys that survive a rename. `@shared` is the shared session, currently called Pat. `scout` is the bot’s own session. Anyone who can use the shared session’s saved links may be able to inspect diagnostics and control Scout’s turns. Review who has that access before applying the file.
 
@@ -78,7 +86,7 @@ diff -u baseline.json target.json
 glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if-current "file:$digest"
 ```
 
-If the saved file changes before registration, review it again. Registration leaves running sessions alone.
+If the saved file changes before registration, review it again. The digest works for invalid settings as well as malformed JSON. Rooms refuses to read files over 1 MiB. For an oversized file, stop the controller, set the original aside privately, and register a corrected file with `--if-current absent` before restarting the controller. Registration leaves running sessions alone.
 
 ## Choose a starting model and effort
 
@@ -157,17 +165,18 @@ glowcap apps rooms deployment validate < rooms-target.json
 [Compare the file with the saved target](#register-the-target). Set `generation` to the version you compared, or `absent` on first use. This example uses `jq` to capture the new generation.
 
 ```sh
-unset registered
+unset reviewed
 reply=$(glowcap apps rooms deployment configure --dir "$PWD" --json \
   --register rooms-target.json --if-current "$generation") &&
 registered=$(printf '%s' "$reply" | jq -er '.generation') &&
-glowcap apps rooms deployment configure --dir "$PWD" --if-current "$registered" --json
+glowcap apps rooms deployment configure --dir "$PWD" --if-current "$registered" --json &&
+reviewed=$registered
 ```
 
-Check the recipients and the changes in that plan. Only the host can verify live services, working files and access. If the plan succeeded and shows the changes you want, apply that version.
+Check the recipients and the changes in that plan. The generation identifies the saved settings. Apply checks live services, working files and access again, so the repairs needed to reach those settings can change between commands. If the plan succeeded and shows the changes you want, apply that version.
 
 ```sh
-glowcap apps rooms deployment configure --dir "$PWD" --if-current "${registered:?Review the plan first}" --apply --json
+glowcap apps rooms deployment configure --dir "$PWD" --if-current "${reviewed:?Review the plan first}" --apply --json
 ```
 
 If someone admits another bot between those commands, the saved target changes and Rooms refuses the apply. Compare the new membership with your file before proceeding.
@@ -187,7 +196,7 @@ A plan can succeed with changes pending. An apply checks the plan again, makes t
 
 If Scout manages the workshop, you can prepare its session before the room exists. Preview `--node session/scout` and add `--apply` to proceed. Updating files can stop Scout. Session preparation never starts the agent.
 
-On the operator page, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` handles all three steps together.
+On the operator page, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` can handle all three steps together when the room is new. If Scout’s session reveals an existing room, Rooms stops before joining it or recovering management. Preview the same node again and review the room it found.
 
 Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Only a full host apply stops bots marked `stopped`. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 
@@ -197,23 +206,29 @@ Review the whole plan before applying it. For example, if Scout needs a seat in 
 
 The key `scout` identifies the bot’s files, Compose project and memberships. To change the name people see, keep that key and add `"nickname": "spotter"` to its settings. Use `scout` in room lists, admission requests and CLI selectors. An ordinary apply keeps the same session and volumes.
 
-Omitting a bot leaves it alone. To stop it, replace its settings with `"scout": {"state": "stopped"}` and remove the key from explicit membership and invitation lists. A full host apply stops the agent and its session while preserving their data. Switch back to the running profile to bring them back.
+Before you omit, stop or remove Scout, reassign any rooms it manages. Take the new manager out of the room’s explicit `members` and `admit` lists. Remove Scout from those lists, from `operations` and from other bots’ `operators` lists. You can leave `"members": "all"` as it is.
+
+If you omit Scout, Rooms leaves its current state alone. To stop it, replace its settings with `"scout": {"state": "stopped"}`. A full host apply stops the agent and its session while preserving their data. Restore the running profile and its assignments to bring them back.
 
 ### Permanently remove a bot
 
-If you want to keep Scout’s session or working copy, use `stopped`. Removal erases the bot’s identity, private volumes and entire `bots/scout/` directory, including its sign-in and any edits in `projects/`. [Back up what you need](backup.md) first. Transfer management of any rooms Scout manages and verify that the new manager can open them before you proceed.
+Removal erases the bot’s identity, private volumes and entire `bots/scout/` directory, including its sign-in and any edits in `projects/`. [Back up what you need](backup.md) first. If you want to keep the session or working copy, use `stopped`.
 
-Replace Scout’s entry with `"scout": {"state": "removed"}`. Update each room’s manager and remove Scout from `members`, `admit`, directory grants and other bots’ `operators` lists. [Register the revised target](#register-the-target). A normal apply leaves the deletion for the host to confirm. Preview one bot at a time using its key, even if you renamed it. The management inbox `bot-admin` is exempt from configuration removal.
+[Update Scout’s assignments](#change-a-nickname-or-stop-a-bot), replace its entry with `"scout": {"state": "removed"}` and [register the revised target](#register-the-target). A normal apply leaves the deletion for the host to confirm. Preview one bot at a time using its key, even if you renamed it. You can’t remove the management inbox `bot-admin` this way.
 
 #### Leave rooms and end access
 
-Keep Scout’s session running and let its work finish. Preview the rooms it will leave and the access it issued. Revoking an access ends it for everyone who has a copy of that link, including the bot itself.
+Keep Scout’s session running and let its work finish. If Scout managed a room, verify that its successor can manage it before giving up Scout’s link. Changing the target leaves that link in place. [Open Scout’s session in a private window](members.md#work-privately) and choose **Discard room manager link** on each transferred room. A manager link blocks the release preview.
+
+Preview the rooms Scout will leave and the access it issued.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --release scout
 ```
 
-Check every room and access ID. If Scout still holds room management, arrange a handoff first. If a grant has no local control, inspect it with `deployment bots session --dir "$PWD" scout -- access list`. Only someone holding its management link can revoke it.
+If the preview stops because a grant has no verified local control, inspect it with `glowcap apps rooms deployment bots session --dir "$PWD" scout -- access list`. Only someone holding its management link can revoke it. Resolve the grant and repeat the preview.
+
+Check every room and access ID. Revoking an access ends it for everyone who has a copy of that link, including the bot itself.
 
 To proceed, set `release_digest` to the value from that preview.
 
@@ -221,9 +236,17 @@ To proceed, set `release_digest` to the value from that preview.
 glowcap apps rooms deployment configure --dir "$PWD" --release scout --confirm "$release_digest"
 ```
 
-Rooms asks each room to acknowledge Scout’s departure before revoking access. If work stops midway, preview again. Scout’s session keeps the original request so a retry can check the outcome. If the room can’t confirm it, ask its manager to check the roster before erasing Scout’s session.
+Confirmation stops Scout’s agent so it can’t take new work. The session stays online to collect each room’s acknowledgment and revoke access.
 
 A grant from another issuer still belongs to that issuer. For instance, if someone gave Scout a link to their own session, they’ll need to revoke it there. People who saved Scout under **Your bots** can remove the saved link themselves.
+
+#### Resume an interrupted release
+
+Run `--release scout` again without `--confirm`. If the preview shows an interrupted departure, confirmation covers only that request. Once the room acknowledges the departure, run `--release scout` again to see the remaining rooms and grants.
+
+If the session has neither the receipt nor the membership, Rooms can’t tell whether Scout left. Keep `bots/scout/release.json` in place and ask the room manager to check the roster.
+
+Wait for the manager to confirm Scout is off the roster. Then stop the controller and move `bots/scout/release.json` to a private location outside the deployment. Restart the controller and preview the release again.
 
 #### Erase local data
 
@@ -372,4 +395,4 @@ If the command reports that the controller is busy, it hasn’t sent the invitat
 
 The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
 
-Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. Changing the set of candidates retires that room’s socket. Mount the new directory for anyone who should still be able to invite them. Restoring the same candidates later won’t reopen an old mount.
+Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. Changing the manager or the set of candidates retires that room’s socket. Mount the new directory for anyone who should still be able to invite them. Restoring the same candidates later won’t reopen an old mount.

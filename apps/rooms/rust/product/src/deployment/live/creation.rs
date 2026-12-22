@@ -29,8 +29,15 @@ pub(super) fn tracked(root: &Path, name: &str) -> Result<bool> {
 fn save(path: &Path, item: &Creation) -> Result<()> {
 	host::write(path, &serde_json::to_vec(item)?)
 }
-fn needs_request(pending: Option<&Pending>, session: &str, modes: [&str; 3], retained: bool) -> bool {
-	pending.is_none_or(|old| old.session != session || !retained && old.args[2..5] != modes)
+fn needs_request(pending: Option<&Pending>, session: &str, modes: [&str; 3], retained: bool) -> Result<bool> {
+	let Some(old) = pending.filter(|old| old.session == session) else {
+		return Ok(true);
+	};
+	let changed = old.args[2..5] != modes;
+	if changed && retained {
+		return Err("Finish the original room creation with its reviewed policy before changing it.".into());
+	}
+	Ok(changed)
 }
 pub(super) async fn open(root: &Path, w: &Space, base: u64, dir: &str, room: &Room) -> Result<Command<HostPlatform>> {
 	let path = path(root, &room.name);
@@ -53,7 +60,7 @@ pub(super) async fn open(root: &Path, w: &Space, base: u64, dir: &str, room: &Ro
 	}
 	// A retained receipt must be settled with the exact original command.
 	// Without one, never submit stale visibility or admission settings.
-	if needs_request(item.pending.as_ref(), &session, modes, receipt.is_some()) {
+	if needs_request(item.pending.as_ref(), &session, modes, receipt.is_some())? {
 		let [a, b, c] = modes;
 		item.pending = Some(Pending {
 			session,
@@ -74,25 +81,14 @@ pub(super) async fn open(root: &Path, w: &Space, base: u64, dir: &str, room: &Ro
 	let command = w
 		.prepare_command(&entry.id, entry.base, "openManagedRoom", &entry.args)
 		.await?;
-	let mut status = if let Some(receipt) = receipt {
-		if receipt.canonical() != command.canonical() {
-			return Err("creation receipt differs from the saved request".into());
-		}
-		receipt.status().await?
-	} else {
-		command.submit().await?
-	};
-	if matches!(status, EffectStatus::Pending) {
-		status = command.receive().await?;
-	}
-	match status {
+	match settle(&command, receipt).await? {
 		EffectStatus::Committed => Ok(command),
 		EffectStatus::Conflict => {
 			item.pending = None;
 			save(&path, &item)?;
 			Err("workspace changed before creation. Run configure again.".into())
 		}
-		_ => Err(format!(
+		status => Err(format!(
 			"creation {} is {}. Inspect the session receipt before retrying",
 			entry.id,
 			status.wire()
@@ -112,7 +108,7 @@ pub(super) fn complete(root: &Path, name: &str) -> Result<()> {
 }
 
 #[test]
-fn an_unsent_open_request_cannot_run_under_private_approval() {
+fn an_unsent_open_request_cannot_run_under_private_approval() -> Result<()> {
 	let old = Pending {
 		session: "session".into(),
 		id: "first".into(),
@@ -121,8 +117,9 @@ fn an_unsent_open_request_cannot_run_under_private_approval() {
 	};
 	use rooms_application::room::policy::RoomPolicy;
 	let private = RoomPolicy::Private.modes();
-	assert!(needs_request(Some(&old), "session", private, false));
-	assert!(!needs_request(Some(&old), "session", private, true));
-	assert!(!needs_request(Some(&old), "session", RoomPolicy::Open.modes(), false));
-	assert!(needs_request(Some(&old), "new", private, false));
+	assert!(needs_request(Some(&old), "session", private, false)?);
+	assert!(needs_request(Some(&old), "session", private, true).is_err());
+	assert!(!needs_request(Some(&old), "session", RoomPolicy::Open.modes(), false)?);
+	assert!(needs_request(Some(&old), "new", private, false)?);
+	Ok(())
 }

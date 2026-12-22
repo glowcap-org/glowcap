@@ -286,7 +286,7 @@ impl<C: Preparation> Read<'_, C> {
 				))
 				.await?;
 			}
-			Observed::Stop(name, running) => d.provider.stop(writer, name, &running).await?,
+			Observed::Stop(name, running) => members::stop(d.provider, writer, name, &running).await?,
 			Observed::Session(..) => return Err("session already prepared".into()),
 		}
 		Ok(self.observation)
