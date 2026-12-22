@@ -368,10 +368,11 @@ fn a_hung_harness_is_killed_with_everything_it_started() {
 	assert_eq!(rig.sent().len(), 1, "a trigger was answered more than once");
 }
 
-/// A killed bot closes its adapter's input, and the adapter waits for its
-/// agent before it ends. An agent that runs on past its input keeps the
-/// adapter's group alive, so the restart ends that group and answers the
-/// turn.
+/// A killed bot is gone to its adapter, which closes its agent's input and
+/// waits for the agent before it ends, whether it was reading the bot or
+/// writing to it at the time. An agent that runs on past its input keeps
+/// the adapter's group alive, so the restart ends that group and answers
+/// the turn.
 #[test]
 fn a_bot_killed_while_the_harness_runs_finishes_the_turn_after_restart() {
 	let rig = Rig::new("bot-killed-running");

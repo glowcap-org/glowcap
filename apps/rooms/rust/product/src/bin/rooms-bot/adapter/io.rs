@@ -40,8 +40,8 @@ use writer::{Batch, write_provider, writer};
 mod output;
 mod writer;
 
-/// How long the harness has to exit once the client closes its input,
-/// before it is killed.
+/// How long the harness has to exit once the client closes its input or
+/// stops reading, before it is killed.
 const SHUTDOWN: Duration = Duration::from_secs(5);
 
 /// How much of the end of the harness's standard error the plug reads.
@@ -95,22 +95,32 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 	let (writes, written) = output::writer()?;
 	let mut pending = output::Pending::default();
 	let mut client_open = true;
-	// Once the client closes its input, the harness has until this deadline
-	// to finish what it writes and exit.
+	// A client that stopped reading has gone as surely as one that closed
+	// its input, so both end the session the same way.
+	let mut client_reads = true;
+	// Once the client is gone, the harness has until this deadline to
+	// finish and exit.
 	let mut ending: Option<Instant> = None;
 	let result = loop {
 		if ending.is_some_and(|deadline| Instant::now() >= deadline) {
 			break Ok(());
 		}
+		if !client_reads {
+			// Nothing reads what the harness still writes.
+			pending.take();
+		}
 		let input = tokio::select! {
 			() = shutdown_at(ending) => None,
-			() = writes.closed() => None,
+			() = writes.closed(), if client_reads => {
+				client_reads = false;
+				Some(Input::ClientClosed)
+			}
 			request = requests.recv(), if client_open => Some(request.unwrap_or(Input::ClientClosed)),
 			event = provider.recv(), if pending.is_empty() => event,
-			permit = writes.reserve(), if !pending.is_empty() => {
-				match permit {
-					Ok(permit) => permit.send(pending.take()),
-					Err(_) => break Ok(()),
+			permit = writes.reserve(), if client_reads && !pending.is_empty() => {
+				// A refused permit is the closed writer the arm above reports.
+				if let Ok(permit) = permit {
+					permit.send(pending.take());
 				}
 				continue;
 			}
@@ -127,7 +137,7 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 					break Ok(());
 				};
 				drop(running.input.take());
-				ending = Some(Instant::now() + SHUTDOWN);
+				ending.get_or_insert_with(|| Instant::now() + SHUTDOWN);
 				continue;
 			}
 			Input::Out(line) => agent.harness(&line),
@@ -369,8 +379,7 @@ fn scan_rest(from: &mut impl BufRead, scanner: &mut Scanner) -> io::Result<()> {
 	}
 }
 
-/// End a harness that outlived its deadline, or whose client stopped
-/// reading.
+/// End a harness that outlived its deadline.
 fn kill(harness: Harness) {
 	let Some(mut child) = harness.child else { return };
 	// best-effort: the harness may have exited since its last line.
