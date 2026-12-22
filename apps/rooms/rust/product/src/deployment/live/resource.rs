@@ -103,6 +103,7 @@ impl Step {
 			Self::Operation(..) => "Check the directory capability and recipient session.",
 			Self::Control(..) => "Check the bot operator link and recipient session.",
 			Self::Stop(_) => "Inspect active work before stopping this bot.",
+			Self::Remove(_) => "Review removal on the host.",
 		}
 	}
 	pub async fn read<'a>(
@@ -122,7 +123,7 @@ impl Step {
 	) -> Result<(Observation, Observed<'a>)> {
 		let pending = |change| Observation::new(None, Some(change));
 		match self {
-			Self::Deployment => Err("deployment is not an executable step".into()),
+			Self::Deployment | Self::Remove(_) => Err("not an executable step".into()),
 			Self::Owner => {
 				let (w, obs) = bounded(d.owner(&h.processes)).await?;
 				Ok((obs, Observed::Owner(w)))

@@ -23,7 +23,7 @@ export function Settings({ row }: { row: Row }) {
 }
 
 function State({ row }: { row: Row }) {
-	return <span className="entry-meta" data-state={row.state}>{copy.states[row.state]}</span>;
+	return <span className="entry-meta" data-state={row.state}>{row.label}</span>;
 }
 
 function Reason({ row }: { row: Row }) {
@@ -131,13 +131,7 @@ export function Plan({ target, conditions, repair, reviewing }: Props) {
 							summary={
 								<>
 									<strong>{group.title}{group.key === "shared" && ` (${target.owner})`}</strong>
-									<span className="entry-meta">
-										{group.key === "stopped"
-											? copy.stoppedCount(group.rows.length)
-											: group.rows.length === 1
-											? copy.states[group.rows[0].state]
-											: copy.ready(group.current, group.rows.length)}
-									</span>
+									<span className="entry-meta">{group.summary}</span>
 								</>
 							}
 						>

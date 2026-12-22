@@ -117,3 +117,16 @@ fn summarize_a_whole_bot_but_keep_standalone_membership_repairs() {
 	assert!(partial.contains("scout joins #work"));
 	assert!(partial.contains("Requires Session for scout"));
 }
+
+#[test]
+fn removal_distinguishes_an_absent_bot_from_one_awaiting_the_host() {
+	let report = json!({
+		"conditions":{
+			"remove/old":{"status":"failed","messages":["Run configure --remove old"]},
+			"remove/gone":{"status":"current"}
+		}
+	});
+	let text = render(&report);
+	assert!(text.contains("Needs attention (1)\n  Bot old\n    Run configure --remove old"));
+	assert!(text.contains("Confirmed absent (1)\n  Bot gone"));
+}

@@ -25,6 +25,11 @@ struct Condition {
 	status: State,
 	messages: Vec<String>,
 }
+impl Condition {
+	fn failed(&self) -> bool {
+		matches!(self.status, State::Skipped | State::Failed | State::Unknown)
+	}
+}
 pub enum Publication<'a> {
 	Review,
 	Detail,
@@ -38,7 +43,6 @@ pub struct Report {
 	pub(super) dependencies: schedule::Dependencies,
 	generation: Option<String>,
 	conditions: BTreeMap<Step, Condition>,
-	pub failed: bool,
 }
 impl Report {
 	pub fn target(&mut self, cfg: &Baseline, dependencies: schedule::Dependencies) -> Result<&str> {
@@ -57,7 +61,6 @@ impl Report {
 		self.conditions.insert(key.clone(), Condition { status, messages });
 	}
 	fn stop(&mut self, key: &Step, status: State, message: String) {
-		self.failed = true;
 		self.conditions.insert(
 			key.clone(),
 			Condition {
@@ -87,8 +90,23 @@ impl Report {
 		self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 		Ok(())
 	}
+	pub fn removal(&mut self, name: std::sync::Arc<str>, status: Result<()>) {
+		match status {
+			Ok(()) => self.observe(&Step::Remove(name), &Observation::new(None, None)),
+			Err(reason) => {
+				let action = format!("On the host, preview with configure --remove {name}.");
+				self.fail(false, &Step::Remove(name), &reason, &action);
+			}
+		}
+	}
+	// A required host confirmation cannot veto a repair to another resource.
+	pub fn blocks_execution(&self) -> bool {
+		self.conditions
+			.iter()
+			.any(|(key, c)| !matches!(key, Step::Remove(_)) && c.failed())
+	}
 	pub fn converged(&self) -> bool {
-		!self.failed && self.conditions.values().all(|c| c.status == State::Current)
+		self.conditions.values().all(|c| c.status == State::Current)
 	}
 	pub fn view(&self, revision: &str, publication: Publication<'_>) -> Value {
 		let active = match publication {
@@ -103,11 +121,12 @@ impl Report {
 		};
 		let done = active.is_null();
 		let current = done && self.converged();
+		let failed = self.conditions.values().any(Condition::failed);
 		let summary = if !done && !self.conditions.values().any(|c| c.status == State::Working) {
 			"Checking the approved repair against the live deployment."
 		} else if !done {
 			"Applying approved changes."
-		} else if self.failed {
+		} else if failed {
 			"Incomplete. Check the affected resources."
 		} else if current {
 			"Verified. No remaining changes."
@@ -121,7 +140,7 @@ impl Report {
 			.and_then(|c| c.messages.first());
 		let mut view = json!({
 			"revision":revision, "generation":self.generation, "target":self.target,
-			"ok":!self.failed, "converged":current, "summary":summary, "failure":failure,
+			"ok":!failed, "converged":current, "summary":summary, "failure":failure,
 		});
 		view["conditions"] = conditions;
 		view["offers"] = offers;

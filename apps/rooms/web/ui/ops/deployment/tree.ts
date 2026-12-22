@@ -37,7 +37,7 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 			key: "sessions",
 			title: copy.sessions,
 			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
-				if (bot.state === "stopped") return [];
+				if (bot.state !== "running") return [];
 				const key = "session/" + name;
 				const check = conditions[key];
 				if (!check || (check.status === "current" && !check.needs.length)) return [];
@@ -63,7 +63,7 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 			key: "bots",
 			title: copy.bots,
 			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
-				if (bot.state === "stopped") return [];
+				if (bot.state !== "running") return [];
 				const key = "bot/" + name;
 				const facts = profile(name, bot);
 				if (bot.operators.length) facts[copy.operators] = bot.operators.map(label).join(", ");
@@ -100,22 +100,50 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 				detail: copy.stop,
 			})),
 		},
+		{
+			key: "removed",
+			title: copy.removed,
+			rows: Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "removed").map((name) => {
+				const key = "remove/" + name;
+				return {
+					key,
+					title: name,
+					detail: conditions[key]?.status === "current" ? copy.removalDone : copy.removal,
+				};
+			}),
+		},
 	].filter((group) => group.rows.length);
 }
+function stateLabel(group: string, state: typeof states[keyof typeof states]) {
+	if (state === "reconciled") {
+		if (group === "removed") return copy.absent;
+		if (group === "stopped") return copy.offline;
+	}
+	return copy.states[state];
+}
+
+function summary(group: string, rows: { label: string }[], current: number) {
+	if (group === "stopped") return copy.stoppedCount(rows.length);
+	if (group === "removed") return copy.absentCount(current, rows.length);
+	return rows.length === 1 ? rows[0].label : copy.ready(current, rows.length);
+}
+
 export function branches(cfg: Target, conditions: Conditions) {
 	return groups(cfg, conditions).map((group) => {
 		const rows = group.rows.map((row) => {
 			const check = conditions[row.key];
+			const state = states[check?.status ?? "unchecked"];
 			return {
 				...row,
-				state: states[check?.status ?? "unchecked"],
+				state,
+				label: stateLabel(group.key, state),
 				messages: check?.messages ?? [],
 				needs: check?.needs.map((key) => resource(key, cfg, conditions)) ?? [],
 			};
 		});
-		const changes = rows.filter((row) => row.state === "modified");
+		const changes = group.key === "removed" ? [] : rows.filter((row) => row.state === "modified");
 		const current = rows.filter((row) => row.state === "reconciled").length;
-		return { ...group, rows, changes, current };
+		return { ...group, rows, changes, current, summary: summary(group.key, rows, current) };
 	});
 }
 export function resource(key: string, cfg: Target | null, conditions: Conditions) {

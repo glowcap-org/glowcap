@@ -18,6 +18,7 @@ pub(super) enum Section {
 	Unchecked,
 	CurrentBots,
 	CurrentAccess,
+	Absent,
 }
 
 impl Section {
@@ -36,12 +37,14 @@ impl Section {
 			Self::Unchecked => "Not checked",
 			Self::CurrentBots => "Current bots",
 			Self::CurrentAccess => "Current access",
+			Self::Absent => "Confirmed absent",
 		}
 	}
 	fn for_row(key: &str, row: &Value, cached: bool) -> Option<Self> {
 		Some(match row["status"].as_str() {
 			Some("current") if row["access"].is_string() => Self::CurrentAccess,
 			Some("current") if key.starts_with("bot/") => Self::CurrentBots,
+			Some("current") if key.starts_with("remove/") => Self::Absent,
 			Some("current") => return None,
 			Some("unchecked") if !cached => return None,
 			Some("unknown") => Self::Unknown,

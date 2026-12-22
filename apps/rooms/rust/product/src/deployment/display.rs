@@ -35,6 +35,9 @@ fn label(key: &str, target: &Value) -> String {
 		}
 		return title;
 	}
+	if let Some(name) = key.strip_prefix("remove/") {
+		return format!("Bot {name}");
+	}
 	if let Some(name) = key.strip_prefix("stop/") {
 		return name.to_owned();
 	}

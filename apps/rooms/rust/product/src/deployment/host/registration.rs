@@ -1,7 +1,7 @@
 //! A registration replaces desired state under the controller's deployment
 //! lock. It never changes a live resource. Repeating an accepted submission
 //! after losing the reply is safe.
-use super::{Baseline, Result};
+use super::{Baseline, Result, baseline::Member, reset};
 #[cfg(test)]
 use crate::deployment::operation;
 use rooms_platform::storage;
@@ -30,9 +30,14 @@ impl Registration {
 		let generation = self.target.generation()?;
 		// An older or damaged file must never be treated as absent. An
 		// operator can still replace the exact bytes they inspected.
+		let mut previous = None;
 		let current = match storage::read(&root.join(TARGET), MAX_TARGET)? {
 			Some(bytes) => match serde_json::from_slice::<Baseline>(&bytes) {
-				Ok(target) => target.generation()?,
+				Ok(target) => {
+					let generation = target.generation()?;
+					previous = Some(target);
+					generation
+				}
 				Err(_) => format!("file:{}", rooms_application::fields::lower_hex(&Sha256::digest(&bytes))),
 			},
 			None => "absent".to_owned(),
@@ -42,6 +47,18 @@ impl Registration {
 				return Err(
 					format!("Saved target changed. Review generation {current} before registering again.").into(),
 				);
+			}
+			// A repair to the target can unblock a rebuild. A new removal
+			// cannot be confirmed until that same rebuild finishes.
+			if reset::Progress::read(root)? != reset::Progress::Idle
+				&& self.target.bots.iter().any(|(name, member)| {
+					matches!(member, Member::Removed {})
+						&& !matches!(
+							previous.as_ref().and_then(|cfg| cfg.bots.get(name)),
+							Some(Member::Removed {})
+						)
+				}) {
+				return Err("Finish the reset before marking another bot for removal.".into());
 			}
 			self.target.save(root)?;
 		}
@@ -78,7 +95,6 @@ impl Baseline {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::deployment::baseline::Member;
 	#[test]
 	fn unreadable_schema_requires_the_reviewed_file_digest() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);
@@ -101,6 +117,24 @@ mod tests {
 		std::fs::write(&path, previous)?;
 		let reply = request.commit(&root)?;
 		assert_eq!(request.commit(&root)?, reply);
+		std::fs::remove_dir_all(root)?;
+		Ok(())
+	}
+	#[test]
+	fn a_rebuild_accepts_corrections_but_cannot_introduce_new_removals() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		std::fs::create_dir_all(root.join("console"))?;
+		let mut request = Registration {
+			expected: "absent".into(),
+			target: serde_json::from_value(json!({"owner":"pat","bots":{"old":{"state":"removed"}}}))?,
+		};
+		request.expected = request.commit(&root)?["generation"].as_str().unwrap().into();
+		std::fs::write(reset::rebuilding(&root), b"")?;
+		request.target.bots.insert("new".into(), Member::Removed {});
+		assert!(request.commit(&root).is_err());
+		request.target.bots.remove("new");
+		request.target.owner = "lee".into();
+		request.commit(&root)?;
 		std::fs::remove_dir_all(root)?;
 		Ok(())
 	}

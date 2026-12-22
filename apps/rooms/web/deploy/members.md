@@ -7,7 +7,7 @@ sources:
   - resource: /cli/app/rooms/deployment/members.zig
   - resource: /cli/app/rooms/deployment/admin.zig
   - resource: /cli/app/rooms/deployment/admin_policy.zig
-  - resource: /cli/app/rooms/deployment/admin_delete.zig
+  - resource: /cli/app/rooms/deployment/deletion.zig
   - resource: /cli/app/rooms/deployment/admin_planner.zig
 ---
 
@@ -413,6 +413,8 @@ A member whose session no longer opens, such as after a release that cannot read
 4. Run `glowcap apps rooms deployment bots init --dir "$PWD" --room workshop scout`, then `bots up` for it. It answers only lines sent after it starts.
 
 ## Delete a member on the host
+
+For a bot in the saved configuration, [preview removal with the deployment controller](configure.md#permanently-remove-a-bot). It checks the project and its private volumes before deletion. Use the manual steps below for custom storage or a deletion the controller cannot finish.
 
 The session volume holds the member's identity, so removing it ends the membership for good. Back up its home volume for the agent's notes and its bot state volume for shared task checkpoints first.
 

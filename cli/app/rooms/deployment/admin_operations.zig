@@ -4,8 +4,8 @@ const std = @import("std");
 const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
 const admin = @import("admin.zig");
-const child = admin.child;
-const deletion = @import("admin_delete.zig");
+const child = members.child;
+const deletion = @import("deletion.zig");
 const erase = @import("admin_erase.zig");
 const assignments = @import("admin_assignment.zig");
 const members = @import("members.zig");
@@ -98,32 +98,6 @@ pub fn enroll(state: Config, name: []const u8, settings: ?[]const u8, role: []co
     try state.syncDirectory(".");
 }
 
-pub const Health = enum { stopped, busy, idle, unavailable };
-
-pub fn health(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
-    // tolerant: a failed probe blocks changes to this bot without hiding its peers.
-    return probe(state, docker, member, name) catch |err| switch (err) {
-        error.Canceled, error.OutOfMemory => return err,
-        else => {
-            log.err(state.io, "could not verify {s}'s status ({s})", .{ name, @errorName(err) });
-            return .unavailable;
-        },
-    };
-}
-
-fn probe(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
-    const project = try members.projectName(state, name);
-    const compose = try members.composeFor(state, member, docker, project);
-    const id = try docker.query(try compose.args(&.{ "ps", "-q", "bot" }));
-    if (id.len == 0) return .stopped;
-    const data = try docker.privateQuery(try compose.args(&.{ "exec", "-T", "bot", "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" }));
-    const Report = struct { running: bool, status: struct { open_turns: u64, sending: u64, queued: u64 } };
-    const report = try std.json.parseFromSliceLeaky(Report, state.gpa, data, .{ .ignore_unknown_fields = true });
-    if (!report.running) return .unavailable;
-    const s = report.status;
-    return if (s.open_turns != 0 or s.sending != 0 or s.queued != 0) .busy else .idle;
-}
-
 /// Appends the closing line and returns true once the reply holds as much as
 /// one Rooms message carries.
 fn full(out: *std.Io.Writer.Allocating) !bool {
@@ -147,7 +121,7 @@ pub fn list(state: Config, docker: Docker) ![]const u8 {
         defer member.dir.close(state.io);
         const access = try mode(member) orelse continue;
         if (try full(&out)) return out.written();
-        const status = if (access == .archived) "archived" else @tagName(try health(state, docker, member, name));
+        const status = if (access == .archived) "archived" else @tagName(try members.health(state, docker, member, name));
         try out.writer.print("{s} · {s}\n", .{ name, status });
     }
     if (out.written().len == 0) return "No managed bots. Send create NAME [as ROLE] to add one.";
@@ -185,7 +159,7 @@ fn location(state: Config, docker: Docker, member: Config, name: []const u8) ![]
 }
 
 fn describe(state: Config, docker: Docker, member: Config, name: []const u8, access: Mode) ![]const u8 {
-    const current = if (access == .archived) Health.stopped else try health(state, docker, member, name);
+    const current = if (access == .archived) members.Health.stopped else try members.health(state, docker, member, name);
     const running = current == .busy or current == .idle;
     const label = if (access == .archived) "archived" else @tagName(current);
     const availability: []const u8 = if (!running) "" else if (try ready(state, docker, member, name)) " · ready" else " · not ready";
@@ -224,7 +198,7 @@ fn receipt(state: Config, docker: Docker, member: Config, name: []const u8, pref
     return state.gpa.print("{s}I couldn't confirm that {s} is ready. Send status {s} to check again.", .{ prefix, name, name });
 }
 
-fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config, current: Health, access: Mode) ![]const u8 {
+fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config, current: members.Health, access: Mode) ![]const u8 {
     const state = inbox.state;
     const docker = inbox.docker;
     const name = cmd.name;
@@ -235,7 +209,7 @@ fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config,
     const restart = current == .idle;
     if (restart) try inbox.reply(dm, try state.gpa.print("I’ll restart {s} to apply the instructions.", .{name}));
     const compose = try members.composeFor(state, member, docker, try members.projectName(state, name));
-    if (try health(state, docker, member, name) != current) return "The bot's status changed. Check its status and try again.";
+    if (try members.health(state, docker, member, name) != current) return "The bot's status changed. Check its status and try again.";
     const changed = "The host changed this bot's settings. Check its status and try again.";
     if (try mode(member) != access) return changed;
     const latest = try assignments.load(member) orelse return changed;
@@ -376,7 +350,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     const access = try mode(member) orelse return "This member is outside my management permissions.";
     if (access == .archived and cmd.action != .restore) return state.gpa.print("{s} is archived. Send restore {s} to bring it back.", .{ name, name });
     if (access != .archived and cmd.action == .restore) return "Use start for a stopped bot.";
-    const current = try health(state, docker, member, name);
+    const current = try members.health(state, docker, member, name);
     if (current == .unavailable) return unavailable;
     if (cmd.action == .start and current != .stopped) return receipt(state, docker, member, name, "");
     if (cmd.action == .restore and current != .stopped) return "This archived bot is running. Ask the host operator to check its state.";
@@ -399,7 +373,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     // Recheck after the potentially long image build. The host can
     // withdraw access, or the bot can take a turn, while we wait.
     if (try mode(member) != access) return withdrawn;
-    switch (try health(state, docker, member, name)) {
+    switch (try members.health(state, docker, member, name)) {
         .busy => return busy,
         .unavailable => return unavailable,
         .idle => if (current == .stopped) return "This bot just started. Send list to check its status.",

@@ -3,8 +3,8 @@
 const std = @import("std");
 const Config = @import("config.zig").Config;
 const admin = @import("admin.zig");
-const child = admin.child;
-const deletion = @import("admin_delete.zig");
+const child = members.child;
+const deletion = @import("deletion.zig");
 const members = @import("members.zig");
 const operations = @import("admin_operations.zig");
 const log = @import("../../../operability/log.zig");
@@ -95,7 +95,7 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
     const stood: Stood = if (item.access == .archived) .archived else .managed;
     const member = try child(state, name);
     defer member.dir.close(state.io);
-    const initial = try operations.health(state, docker, member, name);
+    const initial = try members.health(state, docker, member, name);
     switch (initial) {
         .busy => return busyDeleting(state.gpa, name),
         .unavailable => return unverifiedIdle(state.gpa, name),
@@ -110,7 +110,7 @@ pub fn erase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []co
             return state.gpa.print("{s} Nothing changed. {s}", .{ words.cause, try words.remedyFor(state.gpa, name) });
         },
     };
-    switch (try operations.health(state, docker, member, name)) {
+    switch (try members.health(state, docker, member, name)) {
         .busy => return busyDeleting(state.gpa, name),
         .unavailable => return unverifiedIdle(state.gpa, name),
         .idle => if (initial == .stopped) return startedDuringCheck(state.gpa, name),

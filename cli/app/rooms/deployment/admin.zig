@@ -12,7 +12,7 @@ pub const admin = "bot-admin";
 const recovery = "Run glowcap apps rooms deployment bots admin on the host with the same --dir and --room flags.";
 const operations = @import("admin_operations.zig");
 const erase = @import("admin_erase.zig");
-const deletion = @import("admin_delete.zig");
+const deletion = @import("deletion.zig");
 const planner = @import("admin_planner.zig");
 const help = "I manage this deployment’s bots. Send list to see them, status NAME to check one or history for recent results. I can create NAME as ROLE, give NAME NOTE, replace a role with role NAME as ROLE, start, stop, restart, remove or restore a bot. Removal archives the bot. For permanent deletion use delete NAME and confirm with the code I send. Start each command with a lowercase word.";
 // Confirmation belongs to one opening and expires with the process.
@@ -39,17 +39,6 @@ const Challenge = struct {
         return saved;
     }
 };
-
-pub fn child(state: Config, name: []const u8) !Config {
-    const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", name });
-    return .{
-        .dir = try state.dir.openDir(state.io, path, .{ .follow_symlinks = false }),
-        .io = state.io,
-        .gpa = state.gpa,
-        .path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, path }),
-        .templates = state.templates,
-    };
-}
 
 fn setup(state: Config, docker: Docker, rooms: []const []const u8) !void {
     var guard = try locks.tryAcquire(state.io, state.path);
@@ -115,7 +104,7 @@ pub const Inbox = struct {
 };
 
 fn poll(state: Config, docker: Docker, rooms: []const []const u8, challenge: *Challenge) !bool {
-    const member = try child(state, admin);
+    const member = try members.child(state, admin);
     defer member.dir.close(state.io);
     const inbox: Inbox = .{ .state = state, .docker = docker, .member = member, .history = &challenge.history };
     const json = try inbox.session(&.{ "tick", "--dir=/session-state", "--wait=10" });

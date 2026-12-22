@@ -21,6 +21,10 @@ if 'ADMIN_SCENARIO' in os.environ:
     case = json.loads(scenario.read_text())
     storage = case.get('storage', {}).get(str(case.get('current')))
     removed = case.setdefault('removed', [])
+    if a[:4] == ['ps', '--all', '--no-trunc', '--format'] and 'containers' in case:
+        if case['running']['iris']:
+            for row in case['containers']: print(json.dumps(row))
+        sys.exit(0)
     def withdraw(default):
         # The host removes the file at `grant_path`, or at `default` without one.
         # `grant_text` makes it write that text there instead, and `grant_mode`
@@ -64,7 +68,8 @@ if 'ADMIN_SCENARIO' in os.environ:
         for name in a[2:]:
             project, key = name.split('_')
             labels = {'com.docker.compose.project': project, 'com.docker.compose.volume': key}
-            volumes.append(dict(Name=name, Driver='local', Options=None, Labels=labels))
+            created = case.get('created', {}).get(name, '2026-01-01T00:00:00Z')
+            volumes.append(dict(Name=name, Driver='local', Options=None, Labels=labels, CreatedAt=created))
         # `vanished` takes the last volume away between listing and inspecting. Docker
         # then prints the volumes it found, fails, and lists one fewer for this request.
         if storage == 'vanished':

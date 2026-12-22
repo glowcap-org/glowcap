@@ -235,6 +235,43 @@ fn agentLogHint(state: Config, docker: Docker, project: []const u8, nick: []cons
     }
 }
 
+pub fn child(state: Config, name: []const u8) !Config {
+    const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", name });
+    return .{
+        .dir = try state.dir.openDir(state.io, path, .{ .follow_symlinks = false }),
+        .io = state.io,
+        .gpa = state.gpa,
+        .path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, path }),
+        .templates = state.templates,
+    };
+}
+
+pub const Health = enum { stopped, busy, idle, unavailable };
+
+pub fn health(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
+    // tolerant: a failed probe blocks changes to this bot without hiding its peers.
+    return probe(state, docker, member, name) catch |err| switch (err) {
+        error.Canceled, error.OutOfMemory => return err,
+        else => {
+            log.err(state.io, "could not verify {s}'s status ({s})", .{ name, @errorName(err) });
+            return .unavailable;
+        },
+    };
+}
+
+fn probe(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
+    const project = try projectName(state, name);
+    const compose = try composeFor(state, member, docker, project);
+    const id = try docker.query(try compose.args(&.{ "ps", "-q", "bot" }));
+    if (id.len == 0) return .stopped;
+    const data = try docker.privateQuery(try compose.args(&.{ "exec", "-T", "bot", "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" }));
+    const Report = struct { running: bool, status: struct { open_turns: u64, sending: u64, queued: u64 } };
+    const report = try std.json.parseFromSliceLeaky(Report, state.gpa, data, .{ .ignore_unknown_fields = true });
+    if (!report.running) return .unavailable;
+    const s = report.status;
+    return if (s.open_turns != 0 or s.sending != 0 or s.queued != 0) .busy else .idle;
+}
+
 pub fn composeFor(state: Config, member: Config, docker: Docker, project: []const u8) !Compose {
     var args: std.ArrayList([]const u8) = .empty;
     try args.appendSlice(state.gpa, &.{ "compose", "--project-name", project, "--project-directory", member.path, "-f", try std.Io.Dir.path.join(state.gpa, &.{ state.templates, "member.compose.yml" }) });

@@ -164,6 +164,23 @@ async fn inspect_volume(mount: &Mount, project: &str) -> Result<String> {
 		.to_owned())
 }
 impl Selection {
+	// A reset archives a selected active project. Anything else left behind
+	// would prevent verification while explicit removal is locked out.
+	fn check_removals(&self, rows: host::Removals) -> Result<()> {
+		for (name, row) in rows {
+			if let Some(remaining) = row
+				&& !(remaining.active && self.projects.iter().any(|p| p.key == name))
+			{
+				return Err(format!(
+					"Cannot reset while {name} has unselected resources. {}. Inspect the member on the host first.",
+					remaining.reason
+				)
+				.into());
+			}
+		}
+		Ok(())
+	}
+
 	fn validate_containers(&self, root: &Path) -> Result<()> {
 		let projects: BTreeMap<_, _> = self.projects.iter().map(|p| (&p.key, p)).collect();
 		for (id, container) in &self.containers {
@@ -231,7 +248,7 @@ impl Selection {
 	}
 }
 impl<'a> Inventory<'a> {
-	pub async fn read(writer: &'a host::Writer<'a>, cfg: &Baseline) -> Result<Self> {
+	pub async fn read(writer: &'a host::Writer<'a>, cfg: &Baseline, removals: &[std::sync::Arc<str>]) -> Result<Self> {
 		let root = writer.root;
 		let selected = fs::read_to_string(root.join("image"))?;
 		let image = docker(&["image", "inspect", "--format", "{{.Id}}", selected.trim()]).await?;
@@ -242,6 +259,7 @@ impl<'a> Inventory<'a> {
 			return Err("cannot verify selected image".into());
 		}
 		let selection: Selection = serde_json::from_slice(&writer.cli(&["inventory"], &[]).await?)?;
+		selection.check_removals(host::removals(root, removals).await?)?;
 		let mut recovery: Receipt = storage::read(&pending(root), 1024 * 1024)?
 			.map(|b| serde_json::from_slice(&b))
 			.transpose()?
@@ -393,6 +411,33 @@ mod tests {
 		);
 		selection.containers.values_mut().next().unwrap().project = "other".into();
 		assert!(selection.validate_containers(&root).is_err());
+		Ok(())
+	}
+	#[test]
+	fn reset_only_covers_an_active_removal_in_the_selected_projects() -> Result<()> {
+		let mut selection = Selection {
+			configuration: [0; 32],
+			projects: vec![],
+			containers: BTreeMap::new(),
+		};
+		let names = [std::sync::Arc::from("old")];
+		let read = |data: &[u8]| host::decode_removals(&names, data);
+		assert!(read(br#"{}"#).is_err());
+		assert!(read(br#"{"other":null}"#).is_err());
+		selection.check_removals(read(br#"{"old":null}"#)?)?;
+		let active = br#"{"old":{"active":true,"reason":"present"}}"#;
+		assert!(selection.check_removals(read(active)?).is_err());
+		selection.projects.push(Project {
+			key: "old".into(),
+			project: "project-old".into(),
+			volumes: vec![],
+		});
+		selection.check_removals(read(active)?)?;
+		assert!(
+			selection
+				.check_removals(read(br#"{"old":{"active":false,"reason":"staged"}}"#)?)
+				.is_err()
+		);
 		Ok(())
 	}
 	#[test]

@@ -37,6 +37,10 @@ pub(crate) enum HostAction {
 		node: Option<String>,
 		detail: bool,
 	},
+	Remove {
+		name: String,
+		confirm: Option<String>,
+	},
 	Reset {
 		confirm: Option<String>,
 	},
@@ -47,7 +51,7 @@ impl HostAction {
 		match self {
 			Self::Register(_) => true,
 			Self::Plan { apply, .. } => *apply,
-			Self::Reset { confirm } => confirm.is_some(),
+			Self::Remove { confirm, .. } | Self::Reset { confirm } => confirm.is_some(),
 		}
 	}
 }
