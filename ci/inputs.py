@@ -13,7 +13,7 @@ SOURCE = "source"
 ROOMS_PROCESS = "rooms-process"
 SITE_CONTENT = "site-content"
 UNCLASSIFIED = "unclassified"
-ROOMS_BOT_GUIDE = "docs/rooms/bot.md"
+ROOMS_BOT_GUIDES = ("docs/rooms/bot.md", "docs/rooms/external-agent.md")
 ROOMS_PROCESS_TESTS = ("apps/rooms/rust/product/tests/bot_process", "apps/rooms/rust/product/tests/session_process")
 
 
@@ -31,12 +31,13 @@ class InputDomain:
 
 
 # Specific consumers precede directory-wide rules. The Rooms tests read the
-# bot guide to verify public rights and persisted failure names.
+# bot guides to verify public rights, persisted failure names, and which
+# failures the bot tries again.
 DOMAINS = (
     InputDomain(
         ROOMS_PROCESS,
         phases=(ROOMS_PROCESS,),
-        paths=(ROOMS_BOT_GUIDE, *(stem + ".rs" for stem in ROOMS_PROCESS_TESTS)),
+        paths=(*ROOMS_BOT_GUIDES, *(stem + ".rs" for stem in ROOMS_PROCESS_TESTS)),
         directories=tuple(stem + "/" for stem in ROOMS_PROCESS_TESTS),
     ),
     # Infrastructure tests read the README and CLI page install commands and
