@@ -48,7 +48,11 @@ pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, apply: bool) 
 				.map(|row| row.handle),
 		};
 		if let Some(c) = existing {
-			if w.custody_recipe(c).await?.as_deref() != Some(link) {
+			if !w
+				.custody_recipe(c)
+				.await?
+				.is_some_and(|saved| same_authority(&saved, link))
+			{
 				return Err(format!("different {id} authority already held").into());
 			}
 			continue;
@@ -120,4 +124,35 @@ pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, apply: bool) -
 		.submit()
 		.await?;
 	Ok(true)
+}
+
+// A durable directory key and its swiss number survive a change of route.
+// Never discard routing data on a transport without that identity.
+fn same_authority(saved: &str, current: &str) -> bool {
+	if saved == current {
+		return true;
+	}
+	let parse = |s: &str| glowcap::parse_sturdyref(s, CaptpVersion::V1_0);
+	let (Ok(a), Ok(b)) = (parse(saved), parse(current)) else {
+		return false;
+	};
+	a.locator.transport == "id"
+		&& b.locator.transport == "id"
+		&& a.locator.designator == b.locator.designator
+		&& a.swissnum == b.swissnum
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn only_route_hints_may_change_when_the_directory_restarts() {
+		let id = "a".repeat(64);
+		let link = format!("ocapn://{id}.id/s/YQ?via=ocapn%3A%2F%2Fone.tcp");
+		let moved = link.replace("one.tcp", "two.tcp");
+		assert!(same_authority(&link, &moved));
+		assert!(!same_authority(&link, &moved.replace("YQ", "Yg")));
+		assert!(!same_authority(&link, &moved.replace(&id, &"b".repeat(64))));
+		assert!(!same_authority(&link, &moved.replace(".id/", ".tcp/")));
+	}
 }

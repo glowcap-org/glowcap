@@ -1,5 +1,5 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { describe, groups, parseReport, type Step } from "../../web/ui/ops/deployment.ts";
+import { branches, describe, groups, parseReport, receipt, type Step } from "../../web/ui/ops/deployment.ts";
 import { assertEquals } from "../assert.ts";
 Deno.test("a room and a member with the same name stay distinct", () => {
 	const target = {
@@ -35,4 +35,53 @@ Deno.test("an unchecked dependency is never shown as reconciled", () => {
 		steps.push({ target: "owner", phase, status, message: "" });
 		assertEquals(describe(steps).state, state);
 	}
+});
+Deno.test("only a completed report with a matching receipt confirms a repair", () => {
+	const pending = { revision: "a".repeat(32), node: "rooms" };
+	const last = { request: pending.revision, node: "rooms", message: "Verified", ok: true, updated: 1 };
+	const report = {
+		last,
+		revision: "b".repeat(32),
+		target: null,
+		updated: 2,
+		summary: "",
+		steps: [],
+		accepting: true,
+	};
+	assertEquals(receipt(pending, { ...report, accepting: false }), undefined);
+	assertEquals(receipt(pending, report), "");
+	assertEquals(
+		receipt(pending, { ...report, last: { ...last, request: "c".repeat(32) } })?.includes("did not confirm"),
+		true,
+	);
+});
+Deno.test("branch review lists only its own changes and requires complete checks", () => {
+	const cfg = {
+		owner: "pat",
+		operations: true,
+		operate_bots: false,
+		bots: ["one"],
+		rooms: ["one", "two"].map((name) => ({ name, policy: "private", members: [] })),
+		rename: [],
+		retire: [],
+	};
+	const steps = ["bot/one", "room/one", "room/two"].map((target) => ({
+		target,
+		phase: "plan",
+		status: "planned",
+		message: "change",
+	}));
+	steps.push({ target: "owner", phase: "plan", status: "current", message: "" });
+	const rooms = () => branches(cfg, steps)[1];
+	assertEquals(rooms().repair, true);
+	assertEquals(rooms().changes.flatMap((r) => r.messages), steps.slice(1, 3));
+	steps[3].status = "planned";
+	assertEquals(rooms().repair, false);
+	assertEquals(rooms().rows[0].needs, ["pat"]);
+	steps[2].status = "blocked";
+	assertEquals(rooms().state, "Blocked");
+	steps[1].status = "current";
+	steps.splice(2, 1);
+	assertEquals(rooms().state, "Unchecked");
+	assertEquals(rooms().repair, false);
 });

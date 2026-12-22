@@ -39,7 +39,9 @@ Read the grants in the first report. With `operations`, the shared session recei
 
 A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the steps for each resource. The host keeps the credentials.
 
-To narrow a repair, add `--node bot/scout`, `--node room/workshop` or `--node owner`. A bot check includes its required rooms and the shared session. Review those dependencies before applying. A room check covers the manager and policy. Each bot owns its own seat.
+Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Neither selection retires bots. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
+
+Review the whole plan before applying it. For example, if Scout needs a seat in a missing room, the host command for Scout can create the room and register the shared session too.
 
 Removing a name from the file leaves its data and current grants alone. To stop a member explicitly, remove it from the target and add `"retire": ["scout"]`. To rename one, list its new name everywhere and add `"rename": [{"from":"scout","to":"spotter"}]`. Its Compose project and volumes keep their identity. A rename stops if both names have local data.
 
@@ -51,7 +53,7 @@ An interruption can leave some changes in place. Run a new plan. A step marked u
 
 ## Let directory operators request a repair
 
-This is optional. On the host, create private `console/view` and `console/inbox` directories and save the following as `console.yml` beside `compose.yml`.
+This is optional. On the host, create a private `console` directory and a `view` directory inside it and save the following as `console.yml` beside `compose.yml`.
 
 ```yaml
 services:
@@ -60,15 +62,14 @@ services:
       GLOWCAP_ROOMS_DEPLOYMENT: /run/deployment
     volumes:
       - ./console/view:/run/deployment/view:ro
-      - ./console/inbox:/run/deployment/inbox
 ```
 
-Run `deployment up` again to attach the directories. Keep the following command running as the deployment user.
+Run `deployment up` again to attach the directories. The container reads the report and sends requests through a Unix socket in the read-only mount. Keep the following command running as the deployment user.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --watch
 ```
 
-Under **Operations**, open **Directory** and choose **Deployment**. Expand a row to see the saved settings and what changed. **Review reset** restores the selected settings. It preserves history and unrelated memberships. A change to a bot's profile can restart it.
+Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review reset** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
 
-Every holder of the directory operator capability can request a check or a repair of a planned change. The controller checks the selected target again before acting. Repair changed prerequisites first. The host controls the target, retirements and all destructive resets. Stopping the controller leaves the last report visible with its timestamp.
+Every holder of the directory operator capability can request a check or a repair of a planned change. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. The host controls the target, retirements and all destructive resets. Stopping the controller leaves the last report visible with its timestamp.
