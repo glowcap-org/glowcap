@@ -1,5 +1,6 @@
-// The page `notices_proof.ts` drives: the shipped notices, a refused join and
-// two surfaces that can leave before their answer arrives.
+// The page `notices_proof.ts` drives: the shipped notices, a refused join, the
+// sidebar's rows, an operator page's head, and a surface that can close or
+// leave before its answer arrives.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -11,9 +12,14 @@ import { RoomsProjectionProvider, useRoomsState } from "../../web/ui/hooks.ts";
 import { useLateRefusal, useSayLate } from "../../web/ui/late_refusal.ts";
 import { ModalProvider } from "../../web/ui/modal.ts";
 import { JoinRefusal } from "../../web/ui/sidebar/JoinRefusal.tsx";
+import { InviteRow, RoomRow } from "../../web/ui/sidebar/rows.tsx";
+import { OpsHead } from "../../web/ui/ops/Head.tsx";
+import { dirId } from "../../web/ui/directory.ts";
+import * as store from "../../web/ui/store.ts";
 import { toast } from "../../web/ui/store/chrome.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { Toasts } from "../../web/ui/Toast.tsx";
+import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 
 export interface NoticesPage {
@@ -23,6 +29,12 @@ export interface NoticesPage {
 	answer(why: string): void;
 	/** Settle the act the surface's button started. */
 	settle(why: string): void;
+	/** Put the sidebar's rows on the page, or take them off. */
+	rows(shown: boolean): void;
+	/** Settle the leave and the invitation the rows asked for. */
+	refuseRows(why: string): void;
+	/** Say why the operator page's last read was refused. */
+	refuseOps(why: string): void;
 	/** Raise a notice as any part of the page does. */
 	raise(text: string): void;
 	keepJoin(): void;
@@ -35,9 +47,13 @@ export interface NoticesPage {
 const projection = new PageProjection();
 let surface: NoticesPage["surface"] = () => {};
 let answer: NoticesPage["answer"] = () => {};
+let rows: NoticesPage["rows"] = () => {};
+let leave = Promise.withResolvers<void>();
+let invitation = Promise.withResolvers<string>();
 let act = Promise.withResolvers<void>();
 let retry = Promise.withResolvers<boolean>();
 const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
+	refreshOpsCap: () => Promise.resolve(),
 	retryJoin: () => (retry = Promise.withResolvers<boolean>()).promise,
 });
 const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
@@ -57,12 +73,44 @@ function Surface({ shown }: { shown: boolean }) {
 	return <button type="button" id="act" onClick={() => void run.run()}>Act</button>;
 }
 
+const directory = dirId("directory");
+store.openDir(projection, directory, "directory");
+const room = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
+const where = { name: null, mark: undefined };
+const invite = { id: "den", dir: directory, way: "handed", label: "den", from: "bo", link: "" } as const;
+
+function Rows() {
+	const answer = () => (invitation = Promise.withResolvers<string>()).promise;
+	return (
+		<ul>
+			<RoomRow
+				conv={room}
+				bridgedFrom={null}
+				unread={0}
+				here={false}
+				where={where}
+				home={null}
+				phase="connected"
+				canInteract
+				onPick={() => {}}
+				onLeave={() => (leave = Promise.withResolvers<void>()).promise}
+				onAbout={() => {}}
+			/>
+			<InviteRow invite={invite} where={where} canInteract onTake={answer} onDrop={answer} />
+		</ul>
+	);
+}
+
 function Page() {
+	const [listed, setListed] = useState(false);
+	rows = (shown) => flushSync(() => setListed(shown));
 	const [state, setState] = useState<Parameters<NoticesPage["surface"]>[0]>("shown");
 	surface = (next) => flushSync(() => setState(next));
 	return (
 		<>
 			{state !== "gone" && <Surface shown={state === "shown"} />}
+			{listed && <Rows />}
+			<OpsHead cap="listeners">Listeners</OpsHead>
 			<ul>
 				<JoinRefusal onCard={null} />
 			</ul>
@@ -75,6 +123,12 @@ const page: NoticesPage = {
 	surface: (state) => surface(state),
 	answer: (why) => answer(why),
 	settle: (why) => act.reject(new Error(why)),
+	rows: (shown) => rows(shown),
+	refuseRows: (why) => {
+		leave.reject(new Error(why));
+		invitation.resolve(why);
+	},
+	refuseOps: (why) => store.setOpsRefused(projection, "listeners", why),
 	raise: (text) => toast(projection, "failure", text),
 	keepJoin: () =>
 		keepRefusedJoin(projection, { directory: "directory", room: "plans", asked: null, text: "The route broke." }),

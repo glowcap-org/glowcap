@@ -1,9 +1,10 @@
 // Live registration and entrance lifetimes do not replace a conversation.
+import { RoomsError } from "../../../lib/error_codes.ts";
 import { assert, assertEquals } from "../../assert.ts";
 import * as store from "../../../web/ui/store.ts";
 import { dirId } from "../../../web/ui/directory.ts";
 import { direct, fixture, room } from "./fixture.ts";
-import { keepRefusedJoin } from "../../../web/ui/admission_feedback.ts";
+import { keepRefusedJoin, rememberJoinRefusal } from "../../../web/ui/admission_feedback.ts";
 
 for (const target of [room, direct]) {
 	for (const saved of [false, true]) {
@@ -377,6 +378,30 @@ Deno.test("a command stays when the change under it lands with no draft below", 
 		store.finishChange(projection, key, change);
 		f.apply();
 		assertEquals(store.draftFor(projection, key).text, "/subject -");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a room another tab got into says nothing of the refusal it met here", async () => {
+	const row = room();
+	assert(row.kind === "room", "room fixture");
+	const f = fixture(row);
+	const { projection } = f.page;
+	f.current.intent.conversations = [];
+	f.apply();
+	try {
+		for (const scope of ["join", "room-join"]) {
+			const refusal = new RoomsError("rate-limited", `retry-after-ms=1; scope=${scope}; owner=directory`);
+			rememberJoinRefusal(projection, row.directory, row.name, refusal, null);
+		}
+		const standing = () => [projection.get().actionRefusals.size, projection.get().refusedJoins.size];
+		assertEquals(standing(), [2, 1]);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		row.seat = "seat-from-another-tab";
+		f.current.intent.conversations = [row];
+		f.apply();
+		assertEquals(standing(), [0, 0]);
 	} finally {
 		f.close();
 	}

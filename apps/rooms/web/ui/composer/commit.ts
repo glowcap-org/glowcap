@@ -18,7 +18,7 @@ type CommittedComposerSend = Extract<PreparedComposerSend, { kind: "handled" | "
 /** Interpret a submission and display immediate refusals. `null` means no effect. */
 export function interpretComposerSend(
 	projection: PageProjection,
-	conv: Conv | null,
+	conv: Conv,
 	draft: ComposerDraft,
 	powers: CommandPowers,
 	plan?: ComposerPlan,
@@ -26,7 +26,7 @@ export function interpretComposerSend(
 	const prepared = plan == null ? prepareComposerSend(conv, draft, powers) : applyComposerPlan(plan, conv, powers);
 	if (prepared.kind === "nothing") return null;
 	if (prepared.kind === "refused") {
-		store.deliverActive(projection, store.sysItem(projection, prepared.why));
+		store.deliver(projection, conv.key, store.sysItem(projection, prepared.why));
 		return null;
 	}
 	return prepared;

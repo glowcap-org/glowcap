@@ -13,6 +13,7 @@ import {
 	dismissRefusedJoin,
 	joinLanded,
 	joinRefusalKeys,
+	keepRefusedJoin,
 	remaining,
 	rememberJoinRefusal,
 	rememberRefusal,
@@ -210,6 +211,33 @@ Deno.test("a dismissed refusal says nothing once its wait is over", () => {
 		drawn({ until: performance.now() + 60_000, dismissed: true }).includes(refusal.text),
 		"the card says why its button waits",
 	);
+});
+Deno.test("a wait that is over speaks on the join card only for the room it was said of", () => {
+	const directory = dirId("directory");
+	const text = "The directory is busy.";
+	const drawn = (room: string, entry: Partial<ActionRefusal>) => {
+		const projection = new PageProjection();
+		keepRefusedJoin(projection, { directory, room: "a", asked: null, text: "a was refused" });
+		const wait = { text, failure: new RoomsError("rate-limited", ""), target: { directory, room: "b" } };
+		projection.set({
+			actionRefusals: new Map([[joinRefusalKeys(directory, "b")[0], { ...wait, until: null, ...entry }]]),
+		});
+		projection.api.getInitialState = projection.api.getState;
+		return renderToStaticMarkup(
+			createElement(
+				RoomsProjectionProvider,
+				{ value: projection },
+				createElement(JoinFeedback, { target: { directory, room }, answered: false }),
+			),
+		);
+	};
+	const until = performance.now() + 60_000;
+	assert(drawn("never", { until }).includes(text), "a running wait holds every room");
+	assert(drawn("b", {}).includes(text), "one over still speaks for its own room");
+	assertEquals(drawn("never", {}), "", "a room never refused is not blamed");
+	assert(drawn("a", {}).includes("a was refused"), "another room says its own reason");
+	assert(drawn("a", { dismissed: true }).includes("a was refused"), "dismissing b leaves a its reason");
+	assertEquals(drawn("b", { dismissed: true }), "");
 });
 Deno.test("a directory's wait holds only the row it is said on", () => {
 	const projection = new PageProjection();

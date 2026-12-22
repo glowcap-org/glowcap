@@ -4,6 +4,8 @@
 import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import { dismissJoinRefusal, retryJoin } from "../../lib/text/admission.ts";
+import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../lib/text/controls.ts";
+import { rowDeclineInvitation, rowLeave, rowTakeInvitation } from "../../lib/text/conversation.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 
@@ -43,7 +45,7 @@ try {
 	page.on("pageerror", (error) => errors.push(String(error)));
 	await page.clock.install();
 	await page.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/`);
-	await page.waitForSelector("#act");
+	await page.waitForSelector("#act").catch((error) => fail(`the page did not draw: ${errors.join("; ") || error}`));
 	const texts = () => page.locator(".toast-text").allInnerTexts();
 	const raised = (text: string) => page.locator(".toast-text", { hasText: text }).waitFor();
 
@@ -101,6 +103,25 @@ try {
 	if ((await texts()).length !== 1) fail("a notice ran out while its tab was hidden");
 	await hide(false);
 	await gone();
+
+	// The sidebar's own rows: each answer lands after its row has gone.
+	const answers = [
+		[rowTakeInvitation("bo", "den", ""), invitationTakeRefused],
+		[rowDeclineInvitation("bo", "den", ""), invitationDeclineRefused],
+	] as const;
+	for (const [control, refused] of answers) {
+		await page.evaluate(() => notices.rows(true));
+		await page.getByRole("button", { name: rowLeave("#lobby", "", false) }).click();
+		await page.getByRole("button", { name: control }).click();
+		await page.evaluate(() => notices.rows(false));
+		await page.mouse.move(1200, 700);
+		await page.evaluate(() => notices.refuseRows("the route broke"));
+		await raised(refused("den", "the route broke"));
+		await raised(leaveRefused("#lobby", "").trim());
+		await gone();
+	}
+	await page.evaluate(() => notices.refuseOps("the old link was refused"));
+	await page.locator(".ops-head", { hasText: "the old link was refused" }).waitFor();
 
 	// Operations is left only for a room that opened, and dismissing is final.
 	await page.evaluate(() => notices.keepJoin());

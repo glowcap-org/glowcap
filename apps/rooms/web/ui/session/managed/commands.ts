@@ -56,20 +56,24 @@ async function unlessUnregistered(who: string, work: () => Promise<void>): Promi
 	}
 	return null;
 }
+/** What commands typed in `conv` act with. A command can wait behind a send
+ * while the reader opens another conversation, so each acts on the one it was
+ * typed in and never on the one on screen. */
 export function managedCommandPowers(
+	conv: Conv,
 	page: RoomsPageContext,
 	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation">,
 	session: ManagedRoomsSession,
 	rooms: RoomsRoomController,
 	pick: (id: DirId, name: string) => Promise<void>,
 	select: (id: string) => Promise<void>,
-	openDm: (peer: string) => Promise<string>,
+	openDm: (peer: string, directory: DirId) => Promise<string>,
 	enterByLink: (asked: AskedJoin, home: boolean, opening: ConversationOpening) => Promise<DirId>,
 ): CommandPowers {
 	const projection = page.projection;
-	const active = () => store.activeConv(projection);
-	const directory = () =>
-		active()?.dir ?? (session.current?.intent.directories.find((row) => row.home)?.id as DirId | undefined);
+	const active = () => store.getConv(projection, conv.key);
+	const onScreen = () => projection.get().activeKey === conv.key;
+	const directory = () => active()?.dir;
 	const selected = () => {
 		const row = active();
 		return row == null || row.type === "directory" ? null : conversationById(session.current, row.persistId);
@@ -106,9 +110,7 @@ export function managedCommandPowers(
 	};
 	const powers: CommandPowers = {
 		setRoomAudience: rooms.setRoomAudience,
-		say: (text, key = projection.get().activeKey ?? undefined) => {
-			if (key != null) store.deliver(projection, key, store.sysItem(projection, text));
-		},
+		say: (text, key = conv.key) => store.deliver(projection, key, store.sysItem(projection, text)),
 		joinRoom: async (name) => {
 			const id = directory();
 			if (id == null) return NOT_ON_A_DIRECTORY;
@@ -152,17 +154,21 @@ export function managedCommandPowers(
 			else if (row != null) await session.actions.run("leaveConversation", [row.persistId]);
 		},
 		directMessage: async (who) => {
-			if (directory() == null) return NOT_ON_A_DIRECTORY;
-			const said = await openDm(who);
+			const id = directory();
+			if (id == null) return NOT_ON_A_DIRECTORY;
+			const said = await openDm(who, id);
 			return said === "" ? null : said;
 		},
 		setTheme: browser.setTheme,
-		showRoster: browser.showRoster,
-		aboutConversation: browser.aboutConversation,
-		clearHere: () => {
-			const key = projection.get().activeKey;
-			if (key != null) store.clearHistory(projection, key);
+		// Both open beside the conversation on screen, so neither follows a
+		// reader who has left the one that asked.
+		showRoster: (shown) => {
+			if (onScreen()) browser.showRoster(shown);
 		},
+		aboutConversation: () => {
+			if (onScreen()) browser.aboutConversation();
+		},
+		clearHere: () => store.clearHistory(projection, conv.key),
 		ignore: async (name) => {
 			await session.actions.run("setIgnoredName", [name, "true"]);
 		},
@@ -258,7 +264,7 @@ export function managedCommandPowers(
 			const row = active();
 			return row?.type === "room" ? row.grants : new Set();
 		},
-		liveRooms: () => liveRoomCounts(store.actingDir(projection)?.liveRooms ?? new Map()),
+		liveRooms: () => liveRoomCounts(projection.get().dirs.get(conv.dir)?.liveRooms ?? new Map()),
 		roster: (key) => {
 			const row = key == null ? active() : store.getConv(projection, key);
 			// A direct line has one person on the other end. Whether the line is

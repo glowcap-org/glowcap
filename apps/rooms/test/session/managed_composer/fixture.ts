@@ -9,6 +9,7 @@ import type { Committed } from "../../../web/ui/session/managed/committed.ts";
 import type { ManagedRoomsSession, Sending } from "../../../web/ui/session/managed/session.ts";
 import type { ManagedOperation } from "../../../web/ui/session/managed/operation.ts";
 import type { CommandPowers } from "../../../web/ui/commands.ts";
+import type { PowersIn } from "../../../web/ui/commands/types.ts";
 import { CompletedLine, type LineResult } from "../../../web/ui/session/managed/completed_line.ts";
 export const store = await import("../../../web/ui/store.ts");
 const { RoomsPage } = await import("../../../web/ui/page.ts");
@@ -92,11 +93,12 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 			},
 		}),
 	});
-	const actions = managedComposer(
-		page,
-		session,
-		{ you: () => "ada", standingHere: () => "", ...powers } as CommandPowers,
-	);
+	let powersIn: PowersIn = () => ({ you: () => "ada", standingHere: () => "", ...powers }) as CommandPowers;
+	const actions = managedComposer(page, session, (conv) => powersIn(conv));
+	/** Replace what commands act with. */
+	const commanding = (next: PowersIn) => {
+		powersIn = next;
+	};
 	/** Replace what runs a press's change and its completion. */
 	const executing = (
 		run: (
@@ -115,6 +117,7 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 		second,
 		session,
 		executing,
+		commanding,
 		after,
 		actions,
 		completion,

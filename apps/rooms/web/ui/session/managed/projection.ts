@@ -24,13 +24,14 @@ import {
 } from "./model.ts";
 import { releaseActivity } from "./activity.ts";
 import { keptDraft } from "./drafts.ts";
+import { showOwnDraft } from "./own_draft.ts";
 import { AttachedLineProjection } from "../line_projection.ts";
 import { type PresentedFile, presentFile } from "./files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import { ActivityRosters } from "./rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
 import { applyTyping } from "../../typing.ts";
-import { dropRefusedJoin, dropRefusedJoins } from "../../admission_feedback.ts";
+import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../../admission_feedback.ts";
 import { occupancyPolicy } from "../../room_policy.ts";
 import { operationSelection, operationsHeld } from "./operations_selection.ts";
 import { changedRoomPresentation } from "./room_presentation.ts";
@@ -89,25 +90,14 @@ export class ManagedProjection {
 		store.setRoomMembership(projection, conversation.key, "unavailable", reason);
 		this.#rosters.forget(conversation.key);
 	}
-	/** What the composer at `key` shows of the draft the session keeps as `id`:
-	 * its words, unless others stand over them. Words the session has not heard
-	 * of become its draft, or stand over the one it keeps. */
-	#draftText(id: string, key: string, accepted: string): string {
-		const projection = this.#page.projection;
-		const draft = store.draftFor(projection, key);
-		const kept = this.#session.drafts.value(id, accepted);
-		if (store.standsOver(draft)) return draft.text;
-		if (!draft.unkept) return kept;
-		if (kept === "") this.#session.drafts.stage(id, draft.text);
-		store.draftKept(projection, key, kept);
-		return draft.text;
-	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
 		const current = store.getConv(projection, conversation.key);
 		if (current?.type !== "room" || current.membership === "joined") return;
 		const seat = this.#identities.get(conversation.persistId)?.seat;
 		store.setRoomMembership(projection, conversation.key, "joined", "", seat);
+		// It may have landed from another tab, where nothing here was asked.
+		joinLanded(projection, conversation.dir, current.id);
 		const own = store.dirNick(projection, conversation.dir);
 		if (own !== "" && this.#session.current?.intent.ignored.includes(own.toLowerCase())) {
 			store.deliver(projection, conversation.key, store.sysItem(projection, ignoredButYou(own)));
@@ -324,10 +314,8 @@ export class ManagedProjection {
 				const line = row.closed ? "closed" : row.access != null && row.inbox != null ? "live" : "introducing";
 				if (conversation.line !== line) store.put(projection, { ...conversation, line });
 			}
-			const text = this.#draftText(row.id, conversation.key, row.draft);
-			if (store.draftFor(projection, conversation.key).text !== text) {
-				store.setDraft(projection, text, conversation.key);
-			}
+			const { drafts } = this.#session;
+			showOwnDraft(projection, drafts, row.id, conversation.key, drafts.value(row.id, row.draft));
 			if (row.kind !== "room") continue;
 			// Each thread draft the session keeps reaches its composer, and one
 			// it let go, because another tab sent it, empties there.
@@ -339,8 +327,7 @@ export class ManagedProjection {
 			for (const word of new Set(words)) {
 				const kept = store.draftKey(row.id, word);
 				const key = store.draftKey(conversation.key, word);
-				const text = this.#draftText(kept, key, keptDraft(row, kept));
-				if (store.draftFor(projection, key).text !== text) store.setDraft(projection, text, key);
+				showOwnDraft(projection, drafts, kept, key, drafts.value(kept, keptDraft(row, kept)));
 			}
 		}
 		const state = projection.get();

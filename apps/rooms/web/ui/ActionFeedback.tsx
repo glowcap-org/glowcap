@@ -8,7 +8,7 @@ type JoinTarget = NonNullable<ActionRefusal["target"]>;
 
 /** Whether a refusal is said for `target`. One wait can cover a directory and
  * is said on one room's row. */
-function saidFor(refusal: ActionRefusal | undefined, target: JoinTarget | undefined): boolean {
+export function saidFor(refusal: ActionRefusal | undefined, target: JoinTarget | undefined): boolean {
 	return target == null || (refusal?.target?.directory === target.directory &&
 		refusal.target.room.toLowerCase() === target.room.toLowerCase());
 }

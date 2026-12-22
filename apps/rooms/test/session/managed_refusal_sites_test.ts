@@ -176,7 +176,10 @@ Deno.test("the join-link command returns the catalog refusal without a second se
 	const { managedRoomActions } = await import("../../web/ui/session/managed/rooms.ts");
 	const page = new RoomsPage();
 	const session = viewer({});
+	store.openDir(page.projection, dirId("directory"), "directory");
+	const room = store.ensureRoom(page.projection, dirId("directory"), "room", { persistId: "held" });
 	const powers = managedCommandPowers(
+		room,
 		page,
 		{ setTheme() {}, showRoster() {}, aboutConversation() {} },
 		session,

@@ -146,6 +146,9 @@ export interface CommandPowers {
 	aboutConversation(): void;
 }
 
+/** What commands typed in one conversation act with. */
+export type PowersIn = (conv: Conv) => CommandPowers;
+
 /** What running a command comes to.
  *
  * `say` and `action` hand text back to the send path rather than sending it

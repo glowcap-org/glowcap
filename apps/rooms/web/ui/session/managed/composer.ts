@@ -10,8 +10,7 @@ import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { Committed } from "./committed.ts";
-import type { CommandPowers } from "../../commands.ts";
-import { CommandRefused, CommandShown } from "../../commands/types.ts";
+import { CommandRefused, CommandShown, type PowersIn } from "../../commands/types.ts";
 import type { RoomsConversationController } from "../../controller/session.ts";
 import { interpretComposerSend } from "../../composer/commit.ts";
 import { composerLineRefusal, type ComposerPlan, planComposerSend } from "../../composer/send.ts";
@@ -26,6 +25,7 @@ import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalO
 import { type CompletedLine, degradedCompletion, type LineSettlement } from "./completed_line.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import { sendAgain } from "./send_again.ts";
+import { showOwnDraft } from "./own_draft.ts";
 
 type Draft = ReturnType<typeof store.draftFor>;
 interface Send {
@@ -47,7 +47,7 @@ type Composer = Pick<
 	| "withdraw"
 	| "act"
 >;
-export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSession, powers: CommandPowers): Composer {
+export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSession, powersIn: PowersIn): Composer {
 	const projection = page.projection;
 	const failures = (error: unknown) => {
 		store.toast(projection, "failure", refusalText(error));
@@ -101,10 +101,9 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	 * the ones the session keeps. Returns what the composer then holds. */
 	function takeUp(row: Conv, thread: string | undefined): Draft {
 		const key = store.draftKey(row.key, thread);
-		const draft = store.draftFor(projection, key);
-		if (isSessionConv(row) && kept(row, thread) && !store.standsOver(draft)) {
-			const text = session.drafts.shown(slot(row, thread));
-			if (text !== draft.text) store.setDraft(projection, text, key);
+		if (isSessionConv(row) && kept(row, thread)) {
+			const id = slot(row, thread);
+			showOwnDraft(projection, session.drafts, id, key, session.drafts.shown(id));
 		}
 		return store.draftFor(projection, key);
 	}
@@ -141,7 +140,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		}
 		const previous = sending.get(key);
 		if (previous?.draft === draft) return previous.task;
-		const plan = draft.changing == null ? planComposerSend(row, draft, powers, toAgent) : undefined;
+		const plan = draft.changing == null ? planComposerSend(row, draft, powersIn(row), toAgent) : undefined;
 		const place: LinePlace | undefined = thread != null
 			? { kind: "in", word: thread }
 			: toAgent && row.type === "dm"
@@ -310,7 +309,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				}
 			}
 		}
-		const prepared = interpretComposerSend(projection, row, draft, powers, plan);
+		const prepared = interpretComposerSend(projection, row, draft, powersIn(row), plan);
 		if (prepared == null) {
 			if (cleared != null) restoreSubmission(row, thread, cleared, draft);
 			return;

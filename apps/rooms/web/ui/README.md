@@ -374,15 +374,18 @@ made from the sidebar. A private room that was made, or may have been, is not of
 where to look for it.
 
 It is kept through any other failure, a retry given up for another conversation, and whatever else the directory
-refuses. A private room given up on that may have been made is said in a notice instead. It goes once the join lands, the reader dismisses it, or they leave that room or its directory, from this tab
-or another. A link names no room until it opens, so one refused stays even once the reader is in its room another way.
+refuses. A private room given up on that may have been made is said in a notice instead. It goes once the join lands,
+the reader dismisses it, or they leave that room or its directory, from this tab or another. A directory's wait holds
+every room it covers while it runs, and afterwards speaks only for the room it was said of. A link names no room until
+it opens, so one refused stays even once the reader is in its room another way.
 
 The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that
-room, the card gives the reason instead (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that name stands in its place, a notice names the room as well.
+room, the card gives the reason instead (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that
+name stands in its place, a notice names the room as well.
 
-A command's refusal is a line in the conversation it was typed in. It never holds that conversation's messages. Closing
-or reloading the page by hand asks first while a form holds unsaved text, or while the page alone holds picked files,
-an unsaved draft or a refused join.
+A command acts on the conversation it was typed in, even when it waited behind a send while the reader opened another.
+Its refusal is a line there. It never holds that conversation's messages. Closing or reloading the page by hand asks
+first while a form holds unsaved text, or while the page alone holds picked files, an unsaved draft or a refused join.
 
 Editing a message, or pressing a control that writes a command for the reader, sets their draft aside with its files.
 The band over the field says so. Sending the edit or command brings the draft back, and so does **Escape** or the

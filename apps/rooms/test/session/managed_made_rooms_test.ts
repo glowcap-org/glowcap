@@ -2,8 +2,11 @@
 /// <reference lib="dom" />
 import { assert, assertEquals } from "../assert.ts";
 import { fixture } from "../support/managed_controller.ts";
+import { timedOutOutcome } from "../support/managed_link.ts";
+import { viewer } from "../support/managed_viewer.ts";
+import { browserFailure } from "../support/browser_failure.ts";
 import { ResultExpired, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
-import { RoomsError, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
+import { RoomsError, SESSION_REQUEST_TIMED_OUT, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { roomMade, roomMayExist } from "../../lib/text/admission.ts";
 const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
@@ -89,6 +92,44 @@ for (const [why, refusal] of Object.entries(unconfirmed)) {
 			}
 		});
 	}
+}
+// The real creation over a workspace that misses its deadline while the link stands.
+const missed = () => browserFailure(null, "no answer in time", SESSION_REQUEST_TIMED_OUT);
+for (const at of ["before it was sent", "as it was sent", "once it was admitted"] as const) {
+	const sent = at !== "before it was sent";
+	Deno.test(`a private room whose request timed out ${at} is ${sent ? "not " : ""}offered again`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const session = f.page.managedSession!;
+		projection.set({ mobile: false, railOpen: true });
+		let submits = 0;
+		const real = viewer({
+			snapshot: () => Promise.resolve(f.current),
+			prepareCommand: () =>
+				sent
+					? Promise.resolve({
+						submit: () => {
+							submits++;
+							return Promise.resolve(at === "as it was sent" ? timedOutOutcome() : { status: "pending" });
+						},
+						status: () => Promise.reject(missed()),
+						free() {},
+					})
+					: Promise.reject(missed()),
+		});
+		try {
+			await real.readNow();
+			session.actions.createRoom = (...asked) => real.actions.createRoom(...asked);
+			await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+			assertEquals([submits, projection.get().refusedJoins.size], sent ? [1, 0] : [0, 1]);
+			const said = projection.get().toasts.map((toast) => toast.text).join();
+			assertEquals(said.includes(roomMayExist), sent, said);
+		} finally {
+			await session.openings.close();
+			await real.close();
+			f.close();
+		}
+	});
 }
 Deno.test("a private room given up on whose making is never confirmed is not offered again", async () => {
 	const f = fixture();

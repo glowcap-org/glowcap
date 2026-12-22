@@ -186,6 +186,28 @@ Deno.test("a command runs over a draft another tab has rewritten", async () => {
 	}
 });
 
+for (const ending of ["backed out", "sent"] as const) {
+	Deno.test(`words left by a withdrawn line come back once a command over them is ${ending}`, async () => {
+		const f = fixture({ unignore: () => Promise.resolve(true), say: () => {} });
+		try {
+			const { projection } = f.page;
+			const line = posted(f, "said earlier", 7);
+			store.startChange(projection, line, "said earlier");
+			f.actions.setDraft("said better");
+			f.actions.startCommand("/unignore ada");
+			store.applyLineChange(projection, f.first.key, 7, { withdrawn: true });
+			if (ending === "backed out") f.actions.resumeDraft();
+			else f.actions.send();
+			await tick();
+			assertEquals(held(f), ["said better", 0, undefined]);
+			assertEquals(f.drafts.at(-1), [f.first.persistId, "said better"], "and the session keeps them");
+			assertEquals(reloadLosesWork({ projection, managedSession: null }), false);
+		} finally {
+			f.close();
+		}
+	});
+}
+
 Deno.test("a change whose line is withdrawn keeps its words and the draft under them", () => {
 	const f = fixture();
 	try {

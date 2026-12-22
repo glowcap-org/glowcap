@@ -33,7 +33,10 @@ import type { LinkPort, Stamp } from "./link_port.ts";
 
 /** What actions use of the session: what the held acquisitions and the
  * presses it opens use, and the navigation the actions change. */
-export type ActionSession = AcquisitionSession & Door & Pick<ManagedRoomsSession, "navigation" | "whenReady">;
+export type ActionSession =
+	& AcquisitionSession
+	& Door
+	& Pick<ManagedRoomsSession, "navigation" | "whenReady" | "pending">;
 
 /** Each kind can share only a task with its own result type. */
 interface GestureResults {

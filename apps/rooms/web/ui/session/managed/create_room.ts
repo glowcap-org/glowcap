@@ -1,12 +1,13 @@
 // Creation acquires a room without choosing the displayed conversation.
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
-import type { Door } from "./session.ts";
+import { mayHaveCommitted } from "./operation.ts";
+import type { Door, ManagedRoomsSession } from "./session.ts";
 import type { RoomPolicy } from "../../room_policy.ts";
 import type { ConversationOpening } from "./openings.ts";
 import { fieldKey } from "./model.ts";
 
 export async function createManagedRoom(
-	session: Door,
+	session: Door & Pick<ManagedRoomsSession, "pending">,
 	directory: string,
 	name: string,
 	policy: RoomPolicy,
@@ -46,6 +47,13 @@ export async function createManagedRoom(
 			await opening?.acquired(operation);
 		},
 		opening == null ? undefined : signal,
-	);
+	).catch((error: unknown) => {
+		const aborted = error instanceof DOMException && error.name === "AbortError";
+		// The session still holds what was sent, so nobody knows how it ended.
+		if (!aborted && session.pending.includes(operation) && !mayHaveCommitted(error)) {
+			throw new LocalRefusal("change-unconfirmed", { cause: error });
+		}
+		throw error;
+	});
 	return operation;
 }

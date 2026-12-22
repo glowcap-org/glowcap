@@ -527,6 +527,7 @@ export function actionSession(
 	const current = fields.current ?? null;
 	return {
 		current,
+		pending: [],
 		acquisitionChanged: unread("acquisitionChanged"),
 		effects: { end: unread("effects.end") },
 		whenReady: unread("whenReady"),

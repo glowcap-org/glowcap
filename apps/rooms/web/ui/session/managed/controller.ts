@@ -273,11 +273,11 @@ export function createManagedController(
 	// Opening a direct line by name, for a press and for `/msg` alike. Settles
 	// to what a failure says, or "" once the line is open or the page has
 	// asked for a Rooms server.
-	const openDm = (peer: string): Promise<string> => {
+	const openDm = (peer: string, at = directory()): Promise<string> => {
 		const resume = () => dmAddress(peer);
 		if (!reachableForDm(resume)) return Promise.resolve("");
 		return session.openings.run(async (opening) => {
-			const id = await session.actions.direct(directory(), peer, false, undefined, opening);
+			const id = await session.actions.direct(at, peer, false, undefined, opening);
 			if (id != null) await opening.select(id);
 		}, { kind: "direct", peer }).then(() => "", (error: unknown) => {
 			if (error instanceof DOMException && error.name === "AbortError") return "";
@@ -290,17 +290,11 @@ export function createManagedController(
 	const directory = () => current()?.dir ?? dirId(homeRow()?.id ?? "");
 	const roomActions = managedRoomActions(page, session);
 	const { pick, make, namedRoom, enterByLink } = roomEntries(projection, session);
-	const powers = managedCommandPowers(
+	const composer = managedComposer(
 		page,
-		browser,
 		session,
-		roomActions,
-		pick,
-		select,
-		(peer) => openDm(peer),
-		enterByLink,
+		(conv) => managedCommandPowers(conv, page, browser, session, roomActions, pick, select, openDm, enterByLink),
 	);
-	const composer = managedComposer(page, session, powers);
 	async function select(id: string): Promise<void> {
 		session.openings.dismiss();
 		const row = store.convByPersistId(projection, id);
