@@ -1,9 +1,12 @@
 // Refusals preserve intent and isolate room cooldowns. Expiry schedules nothing.
 /// <reference lib="dom" />
 import "./support/match_media.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "./assert.ts";
 import { RoomsError } from "../lib/error_codes.ts";
 import {
+	type ActionRefusal,
 	activeRefusal,
 	clearRefusal,
 	dismissRefusal,
@@ -19,6 +22,8 @@ const { membershipStatus } = await import("../web/ui/session/managed/membership_
 const store = await import("../web/ui/store.ts");
 const { RoomsPage } = await import("../web/ui/page.ts");
 const { dirId } = await import("../web/ui/directory.ts");
+const { ActionFeedback } = await import("../web/ui/ActionFeedback.tsx");
+const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
 
 Deno.test("membership snapshots cannot renew expired advice or clear a newer gesture", () => {
 	const descriptor = Object.getOwnPropertyDescriptor(performance, "now");
@@ -73,13 +78,70 @@ Deno.test("a dismissed refusal keeps its cooldown, and another try says it again
 	const until = projection.get().actionRefusals.get(key)!.until;
 	dismissRefusal(projection, key);
 	const dismissed = projection.get().actionRefusals.get(key)!;
-	assertEquals([dismissed.target, dismissed.until], [undefined, until], "the row goes and the wait stays");
+	assertEquals([dismissed.dismissed, dismissed.until], [true, until], "the row goes and the wait stays");
 	rememberJoinRefusal(projection, "directory", "room", limited);
 	const again = projection.get().actionRefusals.get(key)!;
-	assertEquals([again.target?.room, again.until], ["room", until], "the next try is answered, not extended");
+	assertEquals([again.dismissed, again.until], [undefined, until], "the next try is answered, not extended");
 	rememberRefusal(projection, "join:other", new RoomsError("admission-busy", ""), { directory: "other", room: "a" });
 	dismissRefusal(projection, "join:other");
 	assertEquals(projection.get().actionRefusals.has("join:other"), false, "one with no wait is gone");
+});
+Deno.test("a wait over a whole directory is said for the room asked for last", () => {
+	const projection = new PageProjection();
+	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
+	const standing = () => projection.get().actionRefusals.get("join:directory")!;
+	rememberJoinRefusal(projection, "directory", "a", limited);
+	const first = standing();
+	rememberJoinRefusal(projection, "directory", "a", limited);
+	assert(standing() === first, "the same room asked for again changes nothing");
+	rememberJoinRefusal(projection, "directory", "b", limited);
+	assertEquals([standing().target?.room, standing().until], ["b", first.until], "b is answered, for the time left");
+	const asked = standing();
+	// A report about another room comes from no gesture, so it moves nothing.
+	const { detail, message: reason } = limited;
+	membershipStatus(projection, () => {})({
+		failures: [{
+			target: { kind: "directory", id: "directory" },
+			reason,
+			failure: {
+				status: -12,
+				reason,
+				code: limited.code,
+				detail,
+				retryAfterMs: limited.retryAfterMs,
+				scope: limited.retryScope,
+				owner: "directory",
+			},
+		}],
+	});
+	assert(standing() === asked, "a background report took the wait from the room asked for");
+});
+Deno.test("a dismissed refusal says nothing once its wait is over", () => {
+	const refusal = {
+		text: "The directory is busy.",
+		failure: new RoomsError("rate-limited", ""),
+		target: { directory: "directory", room: "room" },
+	};
+	const drawn = (entry: Partial<ActionRefusal>) => {
+		const projection = new PageProjection();
+		projection.set({ actionRefusals: new Map([["join", { ...refusal, until: null, ...entry }]]) });
+		// Server rendering reads the fixture state as its initial snapshot.
+		projection.api.getInitialState = projection.api.getState;
+		return renderToStaticMarkup(
+			createElement(
+				RoomsProjectionProvider,
+				{ value: projection },
+				createElement(ActionFeedback, { action: "join" }),
+			),
+		);
+	};
+	const over = performance.now() - 1;
+	assert(drawn({ until: over }).includes(refusal.text), "one nobody put away still stands");
+	assertEquals(drawn({ until: over, dismissed: true }), "");
+	assert(
+		drawn({ until: performance.now() + 60_000, dismissed: true }).includes(refusal.text),
+		"the card says why its button waits",
+	);
 });
 // The membership worker reports a refused re-entry against the room's own
 // row, and the row's feedback reads that row's keys and target (`RoomRow`).

@@ -5,7 +5,7 @@
 // Nothing here knows IRC. It knows a gateway. IRC is the one bridge that fills
 // it, so the words below read as IRC's.
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -93,31 +93,47 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	};
 	const watching = state?.connections.some((row) => row.status.tone === "pending") ?? false;
 
+	// Every answer the gateway gives, this watch's or the reader's own Refresh,
+	// is a new `state`, and starts the wait over.
+	const watched = useRef(false);
 	useEffect(() => {
+		const first = !watched.current;
+		watched.current = watching;
 		if (!watching) return;
 		let stopped = false;
+		let asking = false;
 		let wait = WATCH_MS;
 		let timer: ReturnType<typeof setTimeout>;
 		const refresh = async () => {
 			// A hidden page asks nothing, so it learns nothing about how often to ask.
 			if (!document.hidden) {
+				asking = true;
 				try {
 					await session.refreshOpsCap("irc");
-					wait = WATCH_MS;
 				} catch {
 					// The pane's head says the refusal. A gateway that keeps refusing is
 					// asked less often.
 					wait = Math.min(wait * 2, WATCH_MOST_MS);
 				}
+				asking = false;
 			}
 			if (!stopped) timer = setTimeout(refresh, wait);
 		};
-		timer = setTimeout(refresh, 750);
+		// A reader back on the page is not held to the wait it left with.
+		const shown = () => {
+			if (document.hidden || asking) return;
+			clearTimeout(timer);
+			wait = WATCH_MS;
+			void refresh();
+		};
+		document.addEventListener("visibilitychange", shown);
+		timer = setTimeout(refresh, first ? 750 : WATCH_MS);
 		return () => {
 			stopped = true;
 			clearTimeout(timer);
+			document.removeEventListener("visibilitychange", shown);
 		};
-	}, [session, watching]);
+	}, [session, watching, state]);
 
 	if (state === null) return null;
 

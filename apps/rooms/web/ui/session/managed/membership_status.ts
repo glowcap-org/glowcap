@@ -8,6 +8,7 @@ import {
 	admissionRefusal,
 	clearRefusal,
 	joinRefusalKeys,
+	remaining,
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { projectedError, roomsErrorIn } from "../../../../lib/error_codes.ts";
@@ -73,7 +74,11 @@ export function membershipStatus(
 						if (owned != null) nextFeedback.set(action, owned);
 					} else {
 						const before = projection.get().actionRefusals.get(action);
-						rememberJoinRefusal(projection, target.directory, target.room, refusal);
+						// A report never takes a wait that still stands from the room it
+						// was last said for.
+						if (remaining(before) === 0) {
+							rememberJoinRefusal(projection, target.directory, target.room, refusal);
+						}
 						const after = projection.get().actionRefusals.get(action)!;
 						const shared = feedback.get(action) === after || nextFeedback.get(action) === after;
 						if (before !== after || shared) nextFeedback.set(action, after);

@@ -233,6 +233,22 @@ export function useCommitSettling(): {
 	return useMemo(() => ({ begin, finish, current }), [begin, finish, current]);
 }
 
+/** Say whether a form holds typed text nobody has saved, so a reload the page
+ * starts by itself waits for it. For a form a person may leave without being
+ * asked. One that asks before it is left registers with `useChangeGroup`,
+ * which says this too. A form drawn outside a session, such as the setup
+ * screen's, has nobody to tell. */
+export function useUnsavedForm(unsaved: boolean): void {
+	const mark = useContext(CommitmentContext)?.mark;
+	const token = useRef(Symbol("form"));
+	useLayoutEffect(() => {
+		if (!unsaved || mark == null) return;
+		const owned = token.current;
+		mark(owned, true);
+		return () => mark(owned, false);
+	}, [mark, unsaved]);
+}
+
 /** Register one form-owned draft. The getter stays current without replacing
  * the provider registry or coupling sibling forms to one combined state. */
 export function useChangeGroup(key: string, group: ChangeGroupInput): void {
@@ -240,7 +256,8 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 	// being able to call them and on nothing else about the boundary, and taking
 	// them out here says so in the dependency lists below instead of leaving
 	// `boundary.register` there as a path a reader has to trust is stable.
-	const { register, unregister, mark } = useCommitments();
+	const { register, unregister } = useCommitments();
+	useUnsavedForm(group.dirty);
 	const token = useRef(Symbol(key));
 	const dirty = useRef(group.dirty);
 	const discard = useRef(group.discard);
@@ -254,11 +271,7 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 		const owned = token.current;
 		return () => unregister(key, owned);
 	}, [unregister, key]);
-	useLayoutEffect(() => {
-		const owned = token.current;
-		mark(owned, group.dirty);
-		return () => mark(owned, false);
-	}, [mark, group.dirty]);
+
 	useLayoutEffect(
 		() => {
 			register(key, token.current, {

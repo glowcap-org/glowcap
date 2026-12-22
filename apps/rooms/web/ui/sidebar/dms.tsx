@@ -33,6 +33,7 @@ import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, dirWhere, no
 import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, type Unread } from "../conversation.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { Empty, heldBack, nothingMatches, RowClose } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
@@ -95,6 +96,7 @@ function DmRow(
 			</span>
 		)
 		: null;
+	const closing = useAsyncAction(async () => await onClose(conv));
 	return (
 		<li
 			className={(here ? "here" : "") + (online ? "" : " off") +
@@ -161,7 +163,7 @@ function DmRow(
 				<RowClose
 					title={dmRemove}
 					said={dmRemoveSaid(conv.id)}
-					onClose={() => onClose(conv)}
+					closing={closing}
 				/>
 			)}
 		</li>

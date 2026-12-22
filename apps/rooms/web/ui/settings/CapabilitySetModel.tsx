@@ -401,12 +401,16 @@ function CapabilityValueModal(
 	const dialog = useRef<HTMLDialogElement>(null);
 	const field = useRef<HTMLInputElement>(null);
 	const { held, onExited } = useHeldModal(open);
+	// The field starts from the draft when the card opens. A draft read again
+	// under the open card leaves what is being typed.
+	const opening = useRef(draft);
+	opening.current = draft;
 	useLayoutEffect(() => {
 		if (capability == null) return;
 		setShowing(capability);
-		setUri(draft.get(capability) ?? "");
+		setUri(opening.current.get(capability) ?? "");
 		setWhy("");
-	}, [capability, draft]);
+	}, [capability]);
 	useChangeGroup("settings-capability-value", {
 		dirty: open && uri !== (draft.get(showing) ?? ""),
 		discard: () => {

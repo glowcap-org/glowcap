@@ -33,7 +33,8 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 //      it.
 //   7. A server that comes back on another build takes the page with it. The
 //      page reloads once into the build `/ui-version` names and remembers it,
-//      so a server whose page and `/ui-version` disagree cannot loop it.
+//      so a server whose page and `/ui-version` disagree cannot loop it. Text
+//      typed into a form and not saved holds that reload until it is gone.
 //
 // `serve.ts` supervises the room server and respawns it. This remains a
 // *reconnect* rather than a restart because the test kills only the room, and
@@ -73,6 +74,7 @@ import { reapOwned } from "../support/children.ts";
 import { makeRoom, openRailRoom, roomLink } from "../support/private_room_page.ts";
 import { roomLocator } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
+import { delay } from "../support/wait.ts";
 import { UI_BUILD } from "../../lib/application_data.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
@@ -371,8 +373,23 @@ try {
 		"**/ui-version",
 		(route) => route.fulfill({ status: 200, contentType: "text/plain", body: `${laterBuild}\n` }),
 	);
-	const reloaded = tab.waitForEvent("load", { timeout: 60_000 });
+	// Text nobody saved holds the page on its build until it is saved or gone.
+	await tab.click("#settingsBtn");
+	await tab.click("#connectionTab");
+	await tab.fill("#serverAddress", "https://half.typed");
+	const loads = reloads;
+	const named = tab.waitForResponse("**/ui-version", { timeout: 60_000 });
 	await killRoomServer();
+	await named.catch(() => fail("the page never asked which build its server came back on"));
+	// The answer is acted on at once, so a page that ignored the form would be
+	// leaving well inside this.
+	await delay(1_000);
+	const typed = await tab.inputValue("#serverAddress");
+	if (reloads !== loads || typed !== "https://half.typed") {
+		fail(`the page reloaded over a half-typed form (loads: ${reloads - loads}, field: ${JSON.stringify(typed)})`);
+	}
+	const reloaded = tab.waitForEvent("load", { timeout: 60_000 });
+	await tab.fill("#serverAddress", "");
 	await reloaded.catch(() => fail("the page stayed on its build after its server came back on another"));
 	await tab.waitForSelector("#line:not([disabled])", { timeout: 90_000 })
 		.catch(() => fail(`the page reloaded for the new build but never re-entered its room at ${tab.url()}`));

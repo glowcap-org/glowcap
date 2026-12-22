@@ -16,7 +16,7 @@ import { roomMarkGlyph } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { IconButton } from "../IconButton.tsx";
 import { RollingCount } from "../RollingCount.tsx";
-import { useAsyncAction } from "../async_action.ts";
+import { type ActionRun, useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import {
 	directoryLeaveLabel,
@@ -82,18 +82,18 @@ export { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
  * exception is `oneWay`, a leave that cannot be walked back: it keeps the
  * danger tone, on the same condition the spoken label already warns about. */
 export function RowClose(
-	{ title, said, oneWay, disabled, onClose }: {
+	{ title, said, oneWay, disabled, closing }: {
 		title: string;
 		said: string;
 		oneWay?: boolean;
 		disabled?: boolean;
-		/** Settles to the refusal when it has one to give. */
-		onClose: () => void | Promise<void | string>;
+		/** The row's own run of its leave, which it draws busy or refused. */
+		closing: ActionRun<[]>;
 	},
 ) {
 	// The row stays until its leave lands, so the × says it is working and
 	// does not ask a second time.
-	const closing = useAsyncAction(async () => await onClose());
+
 	return (
 		<>
 			<IconButton
@@ -152,6 +152,7 @@ export function RoomRow(
 	},
 ) {
 	const directory = where.name;
+	const leaving = useAsyncAction(async () => await onLeave(conv.key));
 	const feedback = joinRefusalKeys(conv.dir, conv.id);
 	const cooldown = useActionCooldown(feedback);
 	const people = membersHere(useConversationMembers(conv.key));
@@ -263,7 +264,7 @@ export function RoomRow(
 					title={railLeave}
 					said={rowLeave(named, inDir, conv.held)}
 					oneWay={conv.held}
-					onClose={() => onLeave(conv.key)}
+					closing={leaving}
 				/>
 			)}
 		</li>
@@ -290,7 +291,15 @@ export function InviteRow(
 		onDrop: (id: string) => Promise<string>;
 	},
 ) {
-	const take = useAsyncAction(() => onTake(invite.id));
+	// The row says one refusal at a time: the last act's.
+	const take = useAsyncAction(() => {
+		drop.clear();
+		return onTake(invite.id);
+	});
+	const drop = useAsyncAction(() => {
+		take.clear();
+		return onDrop(invite.id);
+	});
 	const taking = take.busy;
 	const progress = useProgress(taking);
 	const onDir = where.name === null ? "" : " on " + where.name;
@@ -316,10 +325,7 @@ export function InviteRow(
 					title={rowDeclineTitle(invite.label)}
 					said={rowDeclineInvitation(invite.from, invite.label, onDir)}
 					disabled={taking}
-					onClose={() => {
-						take.clear();
-						return onDrop(invite.id);
-					}}
+					closing={drop}
 				/>
 			)}
 			{take.why !== "" && <Said kind="failure" className="row-failure">{take.why}</Said>}
@@ -359,6 +365,7 @@ export function EmptyDirRow(
 	);
 	const standing = dir.session === "disconnected" || progress ? dirStanding(dir.session) : "";
 	const said = dirCaptionSaid(name, dir.session);
+	const leaving = useAsyncAction(async () => await onLeave(dir.id));
 	return (
 		<li className={classNames("dirrow", here && "here")} data-dir={mark}>
 			<button
@@ -394,7 +401,7 @@ export function EmptyDirRow(
 				<RowClose
 					title={railLeave}
 					said={directoryLeaveLabel(name)}
-					onClose={() => onLeave(dir.id)}
+					closing={leaving}
 				/>
 			)}
 		</li>

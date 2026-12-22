@@ -184,6 +184,9 @@ function ToastSlot(
 	const projection = useRoomsProjection();
 	const slot = useRef<HTMLDivElement>(null);
 	const focusOrigin = useRef<HTMLElement | null>(null);
+	// Whether it began to leave. One raised again on its way out grows back from
+	// the height it had reached.
+	const [returned, setReturned] = useState(false);
 	const [entered, setEntered] = useState(false);
 
 	useLayoutEffect(() => {
@@ -252,6 +255,7 @@ function ToastSlot(
 
 	useEffect(() => {
 		if (!leaving) return;
+		setReturned(true);
 		const fallback = setTimeout(() => onGone(notice.id, notice.raised), TOAST_EXIT_FALLBACK_MS);
 		return () => clearTimeout(fallback);
 	}, [leaving, notice.id, notice.raised, onGone]);
@@ -260,7 +264,13 @@ function ToastSlot(
 		<div
 			ref={slot}
 			inert={leaving}
-			className={leaving ? "toast-slot is-leaving" : entered ? "toast-slot" : "toast-slot is-entering"}
+			className={leaving
+				? "toast-slot is-leaving"
+				: returned
+				? "toast-slot is-returned"
+				: entered
+				? "toast-slot"
+				: "toast-slot is-entering"}
 			onTransitionEnd={(event) => {
 				if (event.target !== slot.current) return;
 				if (event.propertyName !== "grid-template-rows") return;

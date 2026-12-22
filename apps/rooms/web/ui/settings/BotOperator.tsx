@@ -38,6 +38,7 @@ import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
 import { Said } from "../Said.tsx";
 import { BotLinkFailure, forgetBot, saveBot } from "../session/managed/bots.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
+import { BOT_LINK_GROUP } from "./change_groups.ts";
 
 // A kept bot is drawn by the chunk that draws a line's live objects, which
 // most visits to Settings never load. Until its link and that chunk are here,
@@ -131,7 +132,7 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 			settling.finish();
 		}
 	});
-	useChangeGroup("settings-bot-link", {
+	useChangeGroup(BOT_LINK_GROUP, {
 		dirty: typed !== "",
 		discard: () => {
 			setTyped("");

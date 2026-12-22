@@ -25,9 +25,10 @@ export function JoinRefusal() {
 		}
 		let latest;
 		for (const candidate of refusals.entries()) {
-			const target = candidate[1].target;
+			const { target, dismissed } = candidate[1];
 			if (
-				target != null && target.room !== "" && !joined.has(joinRefusalKeys(target.directory, target.room)[1])
+				target != null && !dismissed && target.room !== "" &&
+				!joined.has(joinRefusalKeys(target.directory, target.room)[1])
 			) {
 				latest = candidate;
 			}

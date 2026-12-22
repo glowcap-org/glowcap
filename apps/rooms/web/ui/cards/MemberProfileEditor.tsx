@@ -13,6 +13,7 @@ import { Input } from "../Input.tsx";
 import { Select } from "../Select.tsx";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
+import { useUnsavedForm } from "../commitment.tsx";
 
 export function MemberProfileEditor({ room, profile, onSave }: {
 	room: string;
@@ -28,6 +29,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const [refusedAbout, setRefusedAbout] = useState("");
+	useUnsavedForm(editing && (kind !== (profile?.kind ?? "") || about !== (profile?.about ?? "")));
 	useEffect(() => {
 		if (editing) kindSelect.current?.focus();
 		else if (restoreFocus.current) editButton.current?.focus();

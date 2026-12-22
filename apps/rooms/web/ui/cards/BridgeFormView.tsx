@@ -27,6 +27,7 @@ import { bridgeFormFields, bridgeFormSubmission, refreshBridgeAnswers, refreshBr
 import { refusalText } from "../../../lib/text/failure.ts";
 import { secretPromise } from "../../../lib/text/page.ts";
 import { Input } from "../Input.tsx";
+import { useUnsavedForm } from "../commitment.tsx";
 
 const SECRET_PROMISE = secretPromise;
 
@@ -120,6 +121,22 @@ export function BridgeFormView(
 		for (const field of form.fields) if (field.kind === "toggle" && field.on) on.add(field.id);
 		return on;
 	});
+	/** Whether the reader changed a field since the form last landed. */
+	const [edited, setEdited] = useState(false);
+	useUnsavedForm(edited);
+	const setAnswer = (id: string, value: string) => {
+		setEdited(true);
+		setValues((current) => ({ ...current, [id]: value }));
+	};
+	const setToggle = (id: string, on: boolean) => {
+		setEdited(true);
+		setToggles((current) => {
+			const next = new Set(current);
+			if (on) next.add(id);
+			else next.delete(id);
+			return next;
+		});
+	};
 	const [working, setWorking] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const [why, setWhy] = useState("");
@@ -179,6 +196,7 @@ export function BridgeFormView(
 			.then((refused) => {
 				if (request.current !== own) return;
 				setWhy(refused);
+				if (refused === "") setEdited(false);
 				if (refused === "" && resetOnDone) {
 					setValues({});
 					setToggles(() => {
@@ -212,15 +230,7 @@ export function BridgeFormView(
 					checked={toggles.has(field.id)}
 					busy={submitting}
 					disabled={off}
-					onChange={(event) => {
-						const on = event.target.checked;
-						setToggles((current) => {
-							const next = new Set(current);
-							if (on) next.add(field.id);
-							else next.delete(field.id);
-							return next;
-						});
-					}}
+					onChange={(event) => setToggle(field.id, event.target.checked)}
 				/>
 				<span>{field.label}</span>
 			</label>
@@ -232,7 +242,7 @@ export function BridgeFormView(
 					value={values[leaf.id] ?? ""}
 					off={off}
 					held={submitting}
-					onChange={(value) => setValues((current) => ({ ...current, [leaf.id]: value }))}
+					onChange={(value) => setAnswer(leaf.id, value)}
 				/>
 			))}
 		</div>
@@ -246,7 +256,7 @@ export function BridgeFormView(
 			off={off}
 			held={submitting}
 			bare={layout === "row"}
-			onChange={(value) => setValues((current) => ({ ...current, [field.id]: value }))}
+			onChange={(value) => setAnswer(field.id, value)}
 		/>
 	);
 	const pending = form.actions.find((action) => action.id === confirming && action.confirm != null);
@@ -315,13 +325,7 @@ export function BridgeFormView(
 									label={field.label}
 									aria-labelledby={`${idPrefix}-${field.id}-label`}
 									disabled={off}
-									onClick={() =>
-										setToggles((current) => {
-											const next = new Set(current);
-											if (next.has(field.id)) next.delete(field.id);
-											else next.add(field.id);
-											return next;
-										})}
+									onClick={() => setToggle(field.id, !toggles.has(field.id))}
 								/>
 							</div>
 						))}

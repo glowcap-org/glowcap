@@ -41,6 +41,7 @@ import { RichText } from "../../panes/RichText.tsx";
 import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveCall } from "../kind.ts";
+import { useUnsavedForm } from "../../commitment.tsx";
 
 /** The calls the record's view makes, for the requests among its steps. */
 export const RequestCall = createContext<LiveCall | null>(null);
@@ -224,6 +225,7 @@ export function Written(
 	{ answer, sending, busy }: { answer: Pick<ControlPress, "run">; sending: boolean; busy: boolean },
 ) {
 	const [text, setText] = useState("");
+	useUnsavedForm(text !== "");
 	const send = (event: FormEvent) => {
 		event.preventDefault();
 		if (text.trim() !== "") void answer.run(answered(null, text));

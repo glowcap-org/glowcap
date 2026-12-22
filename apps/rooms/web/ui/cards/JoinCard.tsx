@@ -87,6 +87,7 @@ import { Said } from "../Said.tsx";
 import type { DirId, DirView } from "../directory.ts";
 import { WorkingAction } from "../WorkingAction.tsx";
 import { suggestedNickname } from "../application.ts";
+import { useUnsavedForm } from "../commitment.tsx";
 
 type JoinError = {
 	field: "address" | "room" | "nick" | "form";
@@ -150,6 +151,9 @@ export const JoinCard = memo(function JoinCard(
 	const address = answers.address.value;
 	const nick = answers.nick.value;
 	const roomPreset = answers.roomPreset.value;
+	useUnsavedForm(
+		[answers.room, answers.address, answers.nick].some(({ value, from }) => from === "edited" && value !== ""),
+	);
 	const conversations = useRoomsState((state) => state.convs);
 	const members = useRoomsState((state) => state.members);
 	const defaultDirectoryAddress = directoryContext.defaultDirectory?.address ?? null;

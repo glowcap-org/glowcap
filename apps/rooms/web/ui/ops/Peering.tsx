@@ -30,6 +30,7 @@ import {
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useAsyncAction } from "../async_action.ts";
+import { useUnsavedForm } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Field } from "../Field.tsx";
@@ -66,10 +67,12 @@ export function PeeringPane(
 	const [published, setPublished] = useState("");
 	const [refused, setRefused] = useState<string | null>(null);
 
+	const source = sources.find((row) => row.key === picked) ?? sources[0] ?? null;
+	useUnsavedForm(state !== null && named !== null && named !== source?.room);
+
 	// The modal draws one pane per held capability; see the listeners pane.
 	if (state === null) return null;
 
-	const source = sources.find((row) => row.key === picked) ?? sources[0] ?? null;
 	const name = named ?? source?.room ?? "";
 
 	const publish = (chosen: PeeringSource | null, entered: string) => {
@@ -227,7 +230,7 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 					say={peeringRevokeSay}
 					keep={peeringRevokeKeep}
 					commit={peeringRevoke}
-					commitId="peeringRevokeGo"
+					commitId={`peeringRevoke-${row.id}`}
 					busy={revoking}
 					onKeep={() => {
 						revoke.clear();

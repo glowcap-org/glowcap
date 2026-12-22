@@ -265,8 +265,15 @@ export function setKeepHistory(projection: PageProjection, keep: boolean): void 
 }
 
 /** Reflect archive connection state without retaining its bearer authority in
- * the presentation store. */
+ * the presentation store. A state said again keeps its object, so a list read
+ * from that archive stands. */
 export function setArchiveTarget(projection: PageProjection, archiveTarget: ArchiveTargetView): void {
+	const standing = projection.get().archiveTarget;
+	const label = (target: ArchiveTargetView) => target.kind === "peer" ? target.label : null;
+	if (
+		standing.kind === archiveTarget.kind && standing.status === archiveTarget.status &&
+		standing.error === archiveTarget.error && label(standing) === label(archiveTarget)
+	) return;
 	projection.set({ archiveTarget });
 }
 

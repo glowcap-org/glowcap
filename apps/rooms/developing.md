@@ -74,8 +74,8 @@ It asks `/ui-version` which build the
 server serves: when its last connection goes, on a beat while it has none, and
 when one comes back. It reloads when the answer differs from the build it was
 served as, once the reload would lose nothing a person made, such as text the
-session holds no saved write of, picked files, an unsaved settings form, or a
-change still being prepared. A change the session holds a receipt of is picked up again by the
+session holds no saved write of, picked files, a form with unsaved text
+(`useUnsavedForm`), or a change still being prepared. A change the session holds a receipt of is picked up again by the
 reloaded page (`web/ui/build_reload.ts` and `web/ui/served_build.ts`, proved
 by `test/build_reload_test.ts` and `test/session/managed_reload_loss_test.ts`).
 In development the build is named by the Wasm application file, so component

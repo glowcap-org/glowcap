@@ -58,6 +58,7 @@ import { Input } from "../Input.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { MenuLayer } from "../Menu.tsx";
 import { useSuggest } from "../Suggest.tsx";
+import { useUnsavedForm } from "../commitment.tsx";
 
 /** The way in to handing an archive account over. The form behind it is a
  * name, two questions and an act, which is a card's worth of work rather than
@@ -304,6 +305,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	const [records, setRecords] = useState<"line" | "standing">("line");
 	const [lasting, setLasting] = useState<"once" | "kept">("once");
 	const [working, setWorking] = useState(false);
+	useUnsavedForm(open && peer !== "");
 	const [shared, setShared] = useState("");
 	const [why, setWhy] = useState("");
 	// The account travels over a direct message, so the names worth suggesting

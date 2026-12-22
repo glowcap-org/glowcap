@@ -26,7 +26,7 @@ export function ActionFeedback({ action, target }: {
 }) {
 	const refusal = activeRefusal(useRoomsState((state) => state.actionRefusals), action);
 	const seconds = useActionCooldown(action);
-	if (refusal == null) return null;
+	if (refusal == null || (refusal.dismissed && seconds === 0)) return null;
 	if (
 		target != null && (refusal.target?.directory !== target.directory ||
 			refusal.target?.room.toLowerCase() !== target.room.toLowerCase())

@@ -34,6 +34,7 @@ import type { ListenerRow } from "../../../lib/room/client.ts";
 import { OpsHead } from "./Head.tsx";
 import { actionRefusal } from "../error_text.ts";
 import { Input } from "../Input.tsx";
+import { useUnsavedForm } from "../commitment.tsx";
 
 /** This page's own relay endpoint, which registers rendezvous peers at
  * `/register` beside it: the natural relay for this server to ride, so a
@@ -62,6 +63,16 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 	/** Edits to the knob fields, keyed `transport/name`. An untouched field
 	 * shows its start value. */
 	const [fields, setFields] = useState<Partial<Record<string, string>>>({});
+
+	// A knob counts while its listener is down, where its field is drawn.
+	useUnsavedForm(
+		rows?.some((row) =>
+			row.id === null && row.takes.some((knob) => {
+				const typed = fields[`${row.transport}/${knob.name}`];
+				return typed !== undefined && typed !== knobStartValue(knob.kind, knob.hint);
+			})
+		) === true,
+	);
 
 	// The modal draws one pane per held capability, so an unheld pane is never
 	// asked for; a race with a reconnect's drop draws nothing for the
@@ -210,7 +221,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 												: "text"}
 											enterKeyHint="go"
 											value={fieldValue(row, knob.name, knob.kind, knob.hint)}
-											disabled={busyOn.has(row.transport)}
+											busy={busyOn.has(row.transport)}
 											placeholder={knob.hint}
 											onChange={(event) => {
 												const key = `${row.transport}/${knob.name}`;

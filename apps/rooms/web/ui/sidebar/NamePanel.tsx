@@ -20,6 +20,7 @@ import { JoinPrefix } from "../cards/JoinField.tsx";
 import { nextRoomPreset, type RoomPreset } from "../room_policy.ts";
 import { joinAccessLabel, roomAccessFixedLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
 import { railChange, railChangeDirectory, railIn } from "../../../lib/text/rail.ts";
+import { useUnsavedForm } from "../commitment.tsx";
 
 /** One "+" and the field under it, wherever it is being held.
  *
@@ -186,6 +187,8 @@ export function NamePanel(
 		(link?.onRoomPreset ?? setLocalRoomPreset)(next);
 	};
 	const showing = open && canAdd;
+	// Linked, the join card answers for the text the two share.
+	useUnsavedForm(showing && link == null && localValue !== "");
 	// The panel's list of names has its own layer: it and the directory menu are
 	// two things this one panel can put on screen.
 	const offered = useRef<HTMLDivElement>(null);

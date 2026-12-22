@@ -189,11 +189,15 @@ Settings tabs divide by subject:
 ### Sub-cards and files
 
 A form that takes a pasted capability opens its own `Submodal` instead of sitting on the tab that owns the subject:
-attaching a session, choosing an archive peer, issuing access, and replacing stored state. A label ending in an
+attaching a session, choosing an archive peer, issuing access, and replacing stored state. Adding a bot is one field
+under the list it adds to, so it stays on Holdings. A label ending in an
 ellipsis opens a card rather than committing, and the commit button is at the foot of that card.
 
-Closing Settings with an unsaved form asks first. Settings switches to the tab with the change and shows a `Confirm`
-above that form.
+Closing Settings with an unsaved form asks first, in a dialog over it (`CommitmentPrompt`). Changing tabs asks the same
+about a pasted bot link, because its field leaves with the Holdings tab.
+
+A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
+first. The page then waits before it reloads itself onto a new build.
 
 A file picker is a `FilePick`: the platform's file input, made transparent and laid over a face the page draws, because
 the platform's control cannot be styled.

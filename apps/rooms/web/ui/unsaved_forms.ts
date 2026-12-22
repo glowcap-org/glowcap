@@ -1,8 +1,8 @@
 // Which forms on the page hold changes nobody has saved.
 //
-// A form says so where it registers its draft (`useChangeGroup`). A reload the
-// page starts by itself reads it here, outside React, so it waits instead of
-// taking a half-typed form with it.
+// A form says so with `useUnsavedForm`, or with `useChangeGroup` when it also
+// asks before it is left. A reload the page starts by itself reads it here,
+// outside React, so it waits instead of taking a half-typed form with it.
 
 export class UnsavedForms {
 	readonly #forms = new Set<symbol>();

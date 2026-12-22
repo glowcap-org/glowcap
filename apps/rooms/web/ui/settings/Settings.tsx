@@ -66,6 +66,7 @@ import { settingsSessionTab } from "../../../lib/text/session_settings.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { useAsyncAction } from "../async_action.ts";
+import { BOT_LINK_GROUP } from "./change_groups.ts";
 
 const Holdings = lazy(loadSettingsHoldings);
 const SessionSettings = lazy(loadSettingsSession);
@@ -208,9 +209,14 @@ function SettingsDialog(
 			setDmError("");
 		},
 	});
+	// A tab's panel leaves with its tab, so a form that lives on the panel is
+	// asked about first. The others open cards of their own or outlive the tab.
 	const selectPane = (next: RoomsSettingsTab) => {
-		setPane(next);
-		browser.setSettingsTab(next);
+		if (next === pane) return;
+		commitments.request(() => {
+			setPane(next);
+			browser.setSettingsTab(next);
+		}, { only: [BOT_LINK_GROUP] });
 	};
 	const requestCloseRef = useRef(() => {});
 	const requestClose = () => {

@@ -10,8 +10,12 @@ const MAX_ACTION_REFUSALS = 512;
 export interface ActionRefusal {
 	readonly text: string;
 	readonly failure: RoomsError;
+	/** The join it answered, or none for a send. */
 	readonly target?: { directory: string; room: string };
 	readonly until: number | null;
+	/** Put away by the reader. It still holds the act to its wait, and says
+	 * nothing once that has ended. */
+	readonly dismissed?: true;
 }
 
 export function remaining(refusal: ActionRefusal | undefined, now = performance.now()): number {
@@ -35,9 +39,14 @@ export function rememberRefusal(
 	// Repeated clicks cannot extend a cooldown that already belongs to this act.
 	const standing = before.get(action);
 	if (standing != null && remaining(standing) !== 0) {
-		// A dismissed refusal met again is said again, for the time it has left.
-		if (standing.target == null && target != null) {
-			projection.set({ actionRefusals: new Map(before).set(action, { ...standing, target }) });
+		// One wait can cover every room of a directory. It is said for the room
+		// asked for last, and again after it was dismissed, for the time it has left.
+		const moved = target != null &&
+			(standing.target?.directory !== target.directory || standing.target.room !== target.room);
+		if (standing.dismissed || moved) {
+			const next = new Map(before);
+			next.delete(action);
+			projection.set({ actionRefusals: next.set(action, { ...standing, target, dismissed: undefined }) });
 		}
 		return true;
 	}
@@ -62,13 +71,13 @@ export function clearRefusal(projection: PageProjection, action: string): void {
 }
 
 /** Put a refusal away. One still cooling down keeps its time, so another try
- * is held to it, and only its place on the page goes. */
+ * is held to it. */
 export function dismissRefusal(projection: PageProjection, action: string): void {
 	const standing = projection.get().actionRefusals.get(action);
 	if (standing == null) return;
 	if (remaining(standing) === 0) return clearRefusal(projection, action);
 	projection.set({
-		actionRefusals: new Map(projection.get().actionRefusals).set(action, { ...standing, target: undefined }),
+		actionRefusals: new Map(projection.get().actionRefusals).set(action, { ...standing, dismissed: true }),
 	});
 }
 
