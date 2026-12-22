@@ -124,10 +124,15 @@ export function typedRoomLink(address: string, room: string): { link: string; la
 	return null;
 }
 
-/** What a refused join is called: the name its link was given, if any. */
+/** What a refused join is called. */
 export function refusedJoinName({ room, asked }: RefusedJoin): string {
-	if (asked === null || !("destination" in asked)) return room;
-	const linked = typedRoomLink(asked.destination.address, asked.destination.room);
+	return asked === null || !("destination" in asked) ? room : joinName(asked.destination);
+}
+
+/** What a join is called when it is refused: the room it names, or the name its
+ * link was given, if any. The link itself is never said. */
+export function joinName({ address, room }: Pick<RoomDestination, "address" | "room">): string {
+	const linked = typedRoomLink(address, room);
 	return linked === null ? room : linked.label.trim() || refusedRoomLink;
 }
 

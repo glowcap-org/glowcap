@@ -27,6 +27,8 @@ export interface PhonePage {
 	joins: number;
 	/** Refuse another room's reconnect with a wait, then open the one asked for. */
 	land(): void;
+	/** Put the list over the card, then refuse the link it asked for. */
+	refuseLink(): void;
 }
 
 const f = fixture();
@@ -37,6 +39,9 @@ const kind = new URLSearchParams(location.search).get("kind");
 const lands = kind === "lands";
 /** Where the server named is too busy to answer. */
 const busy = kind === "busy";
+/** Where the card itself joins by a pasted link. */
+const linked = kind === "link";
+const link = Promise.withResolvers<never>();
 const limited = () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
 const opening = Promise.withResolvers<string>();
 const answer = () => {
@@ -45,6 +50,10 @@ const answer = () => {
 };
 session.actions.publicRoom = answer;
 session.actions.createRoom = answer;
+session.actions.roomLink = () => {
+	phone.joins++;
+	return link.promise;
+};
 if (busy) session.actions.directory = () => Promise.reject(new RoomsError("admission-busy", ""));
 if (lands) {
 	session.navigation.selectAfterCommit = () => {
@@ -64,13 +73,20 @@ store.deliver(projection, held.key, {
 		submitted: { kind: "send", original: "not sent", text: "not sent", files: [], previewUrls: [] },
 	},
 });
-projection.set({ mobile: !lands && !busy, listScreen: !lands && !busy, homeDirectory: f.id, activeKey: null });
+const mobile = !lands && !busy;
+projection.set({ mobile, listScreen: mobile && !linked, homeDirectory: f.id, activeKey: null });
+// A room joined before, which a link pasted since does not name.
+if (linked) projection.set({ remembered: { ...projection.get().remembered, room: "lobby-before" } });
 const phone: PhonePage = {
 	asked: [],
 	joins: 0,
 	land: () => {
 		rememberJoinRefusal(projection, f.id, "annex", limited());
 		opening.resolve("room");
+	},
+	refuseLink: () => {
+		projection.set({ listScreen: true });
+		link.reject(new Error("the route broke"));
 	},
 };
 const browser = fakeHandle<RoomsBrowserController>({

@@ -7,16 +7,15 @@ import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { nicknameChoice } from "../../join_nick.ts";
 import { askedRoom, roomLinkDestination } from "../../joining.ts";
 import {
-	activeRefusal,
 	type AskedJoin,
 	clearRefusal,
 	dropRefusedJoin,
 	failureNow,
+	joinHeld,
 	joinLanded,
 	joinRefusalKeys,
 	refusedAgain,
 	type RefusedJoin,
-	remaining,
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
@@ -88,13 +87,9 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		asked: RefusedJoin["asked"],
 		enter: () => Promise<void>,
 	): Promise<void> {
-		const keys = joinRefusalKeys(id, name);
-		const refusal = activeRefusal(projection.get().actionRefusals, keys);
-		if (refusal != null && remaining(refusal) > 0) {
-			rememberJoinRefusal(projection, id, name, refusal.failure, asked);
-			throw failureNow(refusal);
-		}
-		for (const key of keys) clearRefusal(projection, key);
+		const wait = joinHeld(projection, id, name, asked);
+		if (wait != null) throw failureNow(wait);
+		for (const key of joinRefusalKeys(id, name)) clearRefusal(projection, key);
 		try {
 			await enter();
 			joinLanded(projection, id, name);

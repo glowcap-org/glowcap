@@ -393,7 +393,7 @@ The sidebar shows the join refused last. While the join card names that room, th
 (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that name stands in its place, a notice does.
 On a phone the rooms list covers the join card, so the list offers the refused join and any other refusal is a notice
 (`cards/join_late.ts`). A directory's wait holds every room it covers while it runs, and afterwards speaks only for the
-room it was said of.
+room it was said of. Opening a room still to be joined, or pressing its retry, says the wait there (`joinHeld`).
 
 A refused message or edit says why once (`session/managed/send_refusals.ts`): the composer counts a wait down, and
 the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for. A wait
@@ -403,8 +403,11 @@ always a notice too, because the thread may have closed over its line.
 Refused work goes back to the composer unless the reader has typed since. Then a command is offered as the last thing
 sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`), to send again or
 discard. A line whose words went back can be discarded too. A change put away while it is sent comes back the same way,
-or its line says why. One put away while it waits behind another send is not sent. A line is **Not sent** as well when the draft write ahead of it ends without a sure answer
-(`test/session/managed_composer/unsent.ts`).
+or its line says why.
+
+A change waiting behind another send goes as it was submitted, and what is typed into it since stays in the field. One
+put away while it waits is not sent. A line is **Not sent** as well when the draft write ahead of it ends without a sure
+answer (`test/session/managed_composer/unsent.ts`).
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. The session's receipt settles it. One that turns out to have arrived is not

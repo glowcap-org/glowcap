@@ -146,7 +146,8 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 }
 
 /** A wait the session asks of messages. */
-export const limited = () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session");
+export const limited = (ms = 60_000) =>
+	new RoomsError("rate-limited", `retry-after-ms=${ms}; scope=message; owner=session`);
 export const settled = async () => {
 	for (let i = 0; i < 5; i++) await tick();
 };

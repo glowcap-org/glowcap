@@ -42,6 +42,7 @@ import {
 	admissionRefusal,
 	type AskedRoom,
 	dropRefusedJoin,
+	joinHeld,
 	keepRefusedJoin,
 	nickHeld,
 	refusedAgain,
@@ -369,6 +370,8 @@ export function createManagedController(
 		pickRoom: (id, name, key) => {
 			const row = key == null ? null : store.getConv(projection, key);
 			const resume = () => roomAddress(name, { directory: dirAddressOf(id) });
+			// A room still to be joined shows the wait its directory asked for.
+			if (row?.type === "room" && row.membership !== "joined") joinHeld(projection, row.dir, row.id);
 			return row != null && row.type !== "directory"
 				? act(select(row.persistId), resume)
 				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume);

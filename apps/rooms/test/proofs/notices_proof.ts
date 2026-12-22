@@ -4,12 +4,12 @@
 import { Buffer } from "node:buffer";
 import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
-import type { PhonePage } from "../page/phone_join_fixture.tsx";
 import type { LateControl } from "../page/late_controls.tsx";
 import { coveredRefusals, putAwayRefusals } from "../page/covered_refusals.ts";
 import { keptForms } from "../page/kept_forms.ts";
 import { leftSaves } from "../page/left_saves.ts";
-import { dismissJoinRefusal, retryCountdown, retryJoin, roomRefused } from "../../lib/text/admission.ts";
+import { phoneJoins } from "../page/phone_joins.ts";
+import { dismissJoinRefusal, retryCountdown, retryJoin } from "../../lib/text/admission.ts";
 import {
 	accessChangeRefused,
 	archiveHistoryTitle,
@@ -30,11 +30,9 @@ import {
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
-import { refusalText } from "../../lib/text/failure.ts";
 import { archiveNeedsPeerLink, historyKeepLabel } from "../../lib/text/settings.ts";
 import { historyUseSessionArchive, sessionDataClearLocalCommit } from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
-import { RoomsError } from "../../lib/error_codes.ts";
 import { operatorLinkRemove, operatorRemoveAsk } from "../../lib/text/operator.ts";
 import { peeringPublish } from "../../lib/text/ops.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
@@ -54,7 +52,6 @@ import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 
 declare const notices: NoticesPage;
-declare const phone: PhonePage;
 
 const deadline = scenarioDeadline("notices");
 const out = await Deno.makeTempDir({ prefix: "rooms-notices-" });
@@ -574,61 +571,7 @@ try {
 	await show({ joinCard: false });
 	await row.getByRole("button", { name: dismissJoinRefusal("plans") }).click();
 	await row.waitFor({ state: "detached" });
-	// On a phone the list covers the card that asks, so the list or a notice
-	// answers. A room holding a line not sent asks on its card before it is left.
-	for (const kind of ["wait", "broken"]) {
-		const small = await browser.newPage({ viewport: { width: 390, height: 800 } });
-		small.setDefaultTimeout(10_000);
-		small.on("pageerror", (error) => errors.push(String(error)));
-		await small.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/phone?kind=${kind}`);
-		await small.click("#newRoomBtn").catch((error) => fail(`the phone page: ${errors.join("; ") || error}`));
-		await small.keyboard.type("plans");
-		await small.keyboard.press("Enter");
-		const answer = kind === "wait" ? small.locator("#rail .join-refusal-row") : small.locator(".toast-text", {
-			hasText: roomRefused("plans", "").trim(),
-		});
-		await answer.waitFor().catch(async () =>
-			fail(`a refused join (${kind}) said nothing over the list: ${await small.locator("body").innerText()}`)
-		);
-		if (kind === "wait" && await small.locator(".toast-text").count() > 0) {
-			fail("the list and a notice both said it");
-		}
-		await small.getByRole("button", { name: rowLeave("#lobby", "", false) }).first().click({ force: true });
-		await small.waitForFunction(() => phone.asked.length > 0);
-		const asked = await small.evaluate(() => phone.asked.join());
-		if (asked !== "about true") fail(`leaving a room with a line not sent asked for ${asked}`);
-		await small.close();
-	}
-	// A server too busy to say when says so on the address, since there is no
-	// wait to count down.
-	const busy = await browser.newPage();
-	busy.setDefaultTimeout(10_000);
-	busy.on("pageerror", (error) => errors.push(String(error)));
-	await busy.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/phone?kind=busy`);
-	await busy.locator("#joinAddressField").fill("127.0.0.1:9999")
-		.catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
-	await busy.click("#joinBtn");
-	await busy.locator("#joinForm [role=alert]", { hasText: refusalText(new RoomsError("admission-busy", "")) })
-		.waitFor().catch(async () => fail(`a busy server said nothing: ${await busy.locator("body").innerText()}`));
-	await busy.close();
-	// A room that opens says nothing of the wait another room met meanwhile.
-	const desk = await browser.newPage();
-	desk.setDefaultTimeout(10_000);
-	desk.on("pageerror", (error) => errors.push(String(error)));
-	await desk.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/phone?kind=lands`);
-	const name = desk.locator("#joinForm input[name=room]");
-	await name.fill("plans").catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
-	await name.press("Enter");
-	await desk.evaluate(() => document.querySelector<HTMLFormElement>("#joinForm")?.requestSubmit());
-	await desk.locator("#joinForm .join-fields[inert]").waitFor();
-	await desk.evaluate(() => phone.land());
-	await desk.locator("#joinForm").waitFor({ state: "detached" });
-	await desk.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn))));
-	const joins = await desk.evaluate(() => phone.joins);
-	if (joins !== 1) fail(`pressing Enter twice asked for ${joins} rooms`);
-	const blamed = await desk.locator(".toast-text").allInnerTexts();
-	if (blamed.length > 0) fail(`a room that opened was called refused: ${JSON.stringify(blamed)}`);
-	await desk.close();
+	await phoneJoins(browser, `http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/phone`, errors);
 	if (errors.length !== 0) fail(`the page threw: ${errors.join("; ")}`);
 	console.log("PASS: late refusals become notices, hidden notices wait, and a refused join retries and dismisses");
 } finally {

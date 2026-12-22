@@ -58,7 +58,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	const { retained, completeRetained, gesture } = retainedChanges(session);
 	/** Cleared drafts whose lines typing waits for. */
 	const linesOut = new WeakSet<Draft>();
-	/** Changes to a line put away while they were being sent, and what the
+	/** Changes to a line put away after they were submitted, and what the
 	 * composer held then. */
 	const putAway = new WeakMap<Draft, Draft>();
 	/** The change `draft` made to a line went through. Unless another draft took
@@ -111,6 +111,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		}
 		const previous = sending.get(key);
 		if (previous?.draft === draft) return previous.task;
+		// One that came back refused is the reader's again.
+		putAway.delete(draft);
 		const plan = draft.changing == null ? planComposerSend(row, draft, powersIn(row), toAgent) : undefined;
 		const place: LinePlace | undefined = thread != null
 			? { kind: "in", word: thread }
@@ -137,13 +139,15 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			: undefined;
 		store.setSendWaiting(projection, key, true);
 		const runQueued = () => {
+			if (putAway.has(draft)) return;
 			store.setSendWaiting(projection, key, false);
 			if (store.getConv(projection, row.key) == null) {
 				// It left the composer, so losing it with its conversation is said.
 				if (cleared != null) throw new LocalRefusal("conversation-gone");
 				return;
 			}
-			if (cleared == null && store.draftFor(projection, key) !== draft) return;
+			// A change goes as it was submitted, whatever was typed into it since.
+			if (cleared == null && draft.changing == null && store.draftFor(projection, key) !== draft) return;
 			return start(row, thread, place, draft, plan, cleared);
 		};
 		// An uncertain earlier receipt retains its own recovery. It cannot
@@ -562,8 +566,14 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			store.resumeDraft(projection, key);
 			const under = takeUp(row, thread);
 			// The same change, even when more was typed into it since it was sent.
-			const sent = sending.get(key)?.draft;
-			if (sent != null && left.changing != null && sent.changing === left.changing) putAway.set(sent, under);
+			const out = sending.get(key);
+			if (out == null || left.changing == null) return;
+			if (out.draft.changing === left.changing) putAway.set(out.draft, under);
+			if (out.queued?.draft.changing !== left.changing) return;
+			// One still waiting its turn is not sent, and leaves its place.
+			putAway.set(out.queued.draft, under);
+			out.queued = undefined;
+			store.setSendWaiting(projection, key, false);
 		},
 		useSessionDraft: (key) => {
 			const row = store.getConv(projection, store.draftConv(key));

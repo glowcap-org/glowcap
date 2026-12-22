@@ -32,6 +32,7 @@ import {
 	JOIN_DEFAULT_ROOM,
 	type JoinAnswers,
 	joinLead,
+	joinName,
 	joinNickTarget,
 	joinRefusalTarget,
 	type JoinResolution,
@@ -170,7 +171,8 @@ export const JoinCard = memo(function JoinCard(
 	// is found again.
 	const refusalTarget = (address: string, room: string, { fixed }: JoinResolution) => {
 		const asked = submittedRoomDestination(address, room, answers.room.from, fixed, roomPreset);
-		return joinRefusalTarget(asked, directoryContext, (at) => session.directoryId(at));
+		const target = joinRefusalTarget(asked, directoryContext, (at) => session.directoryId(at));
+		return { ...target, name: joinName(asked) };
 	};
 	const joinTarget = refusalTarget(address, room, resolved);
 	const cooldown = useActionCooldown(joinRefusalKeys(joinTarget.directory, joinTarget.room));
@@ -362,10 +364,10 @@ export const JoinCard = memo(function JoinCard(
 		const answer = await submit(was, form).finally(() => asking.current = false);
 		if (answer === null) return null;
 		if ("keeps" in answer) {
-			sayLate(null, joinTarget, wantedRoom);
+			sayLate(null, joinTarget);
 			return answer.keeps;
 		}
-		sayLate(answer.text, joinTarget, wantedRoom);
+		sayLate(answer.text, joinTarget);
 		return { ...answer, asked: { address, room, nick } };
 	}, null);
 	const standingError = error !== null && stillAsked(error, { address, room, nick }) ? error : null;

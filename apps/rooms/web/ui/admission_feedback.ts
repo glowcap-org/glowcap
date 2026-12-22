@@ -241,6 +241,21 @@ export function rememberJoinRefusal(
 	}
 	return true;
 }
+
+/** The wait that still holds a join to `room`, now said there and kept with
+ * `asked` to try again. Undefined when nothing holds it. */
+export function joinHeld(
+	projection: PageProjection,
+	directory: string,
+	room: string,
+	asked?: RefusedJoin["asked"],
+): ActionRefusal | undefined {
+	const wait = activeRefusal(projection.get().actionRefusals, joinRefusalKeys(directory, room));
+	if (wait == null || remaining(wait) === 0) return undefined;
+	rememberJoinRefusal(projection, directory, room, wait.failure, asked);
+	return wait;
+}
+
 export function activeRefusal(
 	refusals: ReadonlyMap<string, ActionRefusal>,
 	actions: string | readonly string[],

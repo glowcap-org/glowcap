@@ -4,17 +4,24 @@
 // The rest is raised as a notice.
 import { roomRefused } from "../../../lib/text/admission.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { activeRefusal, failureNow, joinRefusalKeys, remaining, standingRefusedJoin } from "../admission_feedback.ts";
+import {
+	activeRefusal,
+	failureNow,
+	joinRefusalKeys,
+	type JoinTarget,
+	remaining,
+	standingRefusedJoin,
+} from "../admission_feedback.ts";
 import { useRoomsProjection } from "../hooks.ts";
 import { useSayLate } from "../late_refusal.ts";
 
 /** Call it with each refusal: the card's own, or null for a wait, which is
- * filed under `target`. */
+ * filed under `target`. `target.name` is what the join is called. */
 export function useSayJoinLate() {
 	const projection = useRoomsProjection();
 	const sayLate = useSayLate();
-	return (refused: string | null, target: { directory: string; room: string }, room: string): void => {
-		const say = (why: string) => room === "" ? why : roomRefused(room, why);
+	return (refused: string | null, target: JoinTarget & { name: string }): void => {
+		const say = (why: string) => roomRefused(target.name, why);
 		if (refused !== null) return sayLate(refused, say);
 		const state = projection.get();
 		const wait = activeRefusal(state.actionRefusals, joinRefusalKeys(target.directory, target.room));

@@ -319,3 +319,57 @@ Deno.test("a message written over a draft another tab has rewritten is sent", as
 	assertEquals(f.commands.map(([verb, args]) => [verb, args[1]]), [["say", "an ordinary line"]]);
 	assertEquals(held(f), ["half written", 0, undefined]);
 });
+
+for (
+	const [ending, sent] of [["typed into", ["editLine"]], ["put away", []], ["put away and begun again", [
+		"editLine",
+	]]] as const
+) {
+	Deno.test(`a change waiting behind a send, then ${ending}, is sent ${sent.length} times`, async () => {
+		using f = fixture();
+		const line = posted(f, "said earlier", 7);
+		f.submit("a message");
+		await settled();
+		store.startChange(f.page.projection, line, "said earlier");
+		f.submit("said better");
+		await settled();
+		if (ending === "typed into") f.actions.setDraft("said better!");
+		else f.actions.resumeDraft();
+		if (ending === "put away and begun again") {
+			assertEquals(f.page.projection.get().waitingSends.size, 0, "nothing waits any more");
+			store.startChange(f.page.projection, line, "said earlier");
+			f.submit("said best");
+			await settled();
+		}
+		f.completion.resolve();
+		await settled();
+		const changes = f.commands.filter(([verb]) => verb === "editLine");
+		assertEquals(changes.map(([verb]) => verb), [...sent]);
+		if (ending === "typed into") {
+			assert(JSON.stringify(changes[0]).includes('"said better"'), "it goes as it was submitted");
+			assertEquals(held(f), ["said better!", 0, line], "and the newer words stay");
+		}
+		if (ending === "put away and begun again") {
+			assert(JSON.stringify(changes[0]).includes('"said best"'), "the one begun again goes");
+		}
+		assertEquals(f.page.projection.get().toasts.length, 0);
+	});
+}
+
+Deno.test("a change put away and refused, then sent and refused again, stays only in the composer", async () => {
+	using f = fixture();
+	const line = posted(f, "said earlier", 7);
+	store.startChange(f.page.projection, line, "said earlier");
+	f.submit("said better");
+	await settled();
+	f.actions.resumeDraft();
+	f.completion.reject(limited(1));
+	await settled();
+	assertEquals(held(f), ["said better", 0, line], "it comes back");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	f.actions.send();
+	await settled();
+	assertEquals(f.commands.filter(([verb]) => verb === "editLine").length, 2, "it was sent again");
+	assertEquals(held(f), ["said better", 0, line]);
+	assertEquals(lines(f)[0].editFailure, undefined, "and the line does not say it too");
+});

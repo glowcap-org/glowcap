@@ -1,0 +1,86 @@
+// A join refused where the list covers the card that asked, and one that opens
+// while another is refused.
+import type { Browser } from "playwright";
+import type { PhonePage } from "./phone_join_fixture.tsx";
+import { refusedRoomLink, roomRefused } from "../../lib/text/admission.ts";
+import { rowLeave } from "../../lib/text/conversation.ts";
+import { refusalText } from "../../lib/text/failure.ts";
+import { RoomsError } from "../../lib/error_codes.ts";
+import { fail } from "../support/fail.ts";
+
+declare const phone: PhonePage;
+
+/** `url` serves the phone fixture. What a page throws is added to `errors`. */
+export async function phoneJoins(browser: Browser, url: string, errors: string[]): Promise<void> {
+	// On a phone the list covers the card that asks, so the list or a notice
+	// answers. A room holding a line not sent asks on its card before it is left.
+	for (const kind of ["wait", "broken"]) {
+		const small = await browser.newPage({ viewport: { width: 390, height: 800 } });
+		small.setDefaultTimeout(10_000);
+		small.on("pageerror", (error) => errors.push(String(error)));
+		await small.goto(`${url}?kind=${kind}`);
+		await small.click("#newRoomBtn").catch((error) => fail(`the phone page: ${errors.join("; ") || error}`));
+		await small.keyboard.type("plans");
+		await small.keyboard.press("Enter");
+		const answer = kind === "wait" ? small.locator("#rail .join-refusal-row") : small.locator(".toast-text", {
+			hasText: roomRefused("plans", "").trim(),
+		});
+		await answer.waitFor().catch(async () =>
+			fail(`a refused join (${kind}) said nothing over the list: ${await small.locator("body").innerText()}`)
+		);
+		if (kind === "wait" && await small.locator(".toast-text").count() > 0) {
+			fail("the list and a notice both said it");
+		}
+		await small.getByRole("button", { name: rowLeave("#lobby", "", false) }).first().click({ force: true });
+		await small.waitForFunction(() => phone.asked.length > 0);
+		const asked = await small.evaluate(() => phone.asked.join());
+		if (asked !== "about true") fail(`leaving a room with a line not sent asked for ${asked}`);
+		await small.close();
+	}
+	// A pasted link is not called by the room the field remembers.
+	const pasted = await browser.newPage({ viewport: { width: 390, height: 800 } });
+	pasted.setDefaultTimeout(10_000);
+	pasted.on("pageerror", (error) => errors.push(String(error)));
+	await pasted.goto(`${url}?kind=link`);
+	await pasted.fill("#joinAddressField", "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ");
+	if (await pasted.inputValue("#joinForm input[name=room]") !== "lobby-before") {
+		fail("the card does not offer the room joined before");
+	}
+	await pasted.click("#joinBtn");
+	await pasted.waitForFunction(() => phone.joins === 1);
+	await pasted.evaluate(() => phone.refuseLink());
+	const unnamed = await pasted.locator(".toast-text").innerText()
+		.catch(() => fail("a refused link said nothing over the list"));
+	if (!unnamed.includes(roomRefused(refusedRoomLink, "").trim())) fail(`a refused link was called: ${unnamed}`);
+	await pasted.close();
+	// A server too busy to say when says so on the address, since there is no
+	// wait to count down.
+	const busy = await browser.newPage();
+	busy.setDefaultTimeout(10_000);
+	busy.on("pageerror", (error) => errors.push(String(error)));
+	await busy.goto(`${url}?kind=busy`);
+	await busy.locator("#joinAddressField").fill("127.0.0.1:9999")
+		.catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
+	await busy.click("#joinBtn");
+	await busy.locator("#joinForm [role=alert]", { hasText: refusalText(new RoomsError("admission-busy", "")) })
+		.waitFor().catch(async () => fail(`a busy server said nothing: ${await busy.locator("body").innerText()}`));
+	await busy.close();
+	// A room that opens says nothing of the wait another room met meanwhile.
+	const desk = await browser.newPage();
+	desk.setDefaultTimeout(10_000);
+	desk.on("pageerror", (error) => errors.push(String(error)));
+	await desk.goto(`${url}?kind=lands`);
+	const name = desk.locator("#joinForm input[name=room]");
+	await name.fill("plans").catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
+	await name.press("Enter");
+	await desk.evaluate(() => document.querySelector<HTMLFormElement>("#joinForm")?.requestSubmit());
+	await desk.locator("#joinForm .join-fields[inert]").waitFor();
+	await desk.evaluate(() => phone.land());
+	await desk.locator("#joinForm").waitFor({ state: "detached" });
+	await desk.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn))));
+	const joins = await desk.evaluate(() => phone.joins);
+	if (joins !== 1) fail(`pressing Enter twice asked for ${joins} rooms`);
+	const blamed = await desk.locator(".toast-text").allInnerTexts();
+	if (blamed.length > 0) fail(`a room that opened was called refused: ${JSON.stringify(blamed)}`);
+	await desk.close();
+}
