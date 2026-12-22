@@ -3,8 +3,8 @@
 //! what the plug did with it.
 
 use super::{
-	no_kind, reportable, socket_of,
-	wire::{Command, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, Outcome, RESULT_WAIT, TOO_LONG, Verb, frame, write_line},
+	SOCKET, directory_of, no_kind, reportable,
+	wire::{Command, Line, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, Outcome, RESULT_WAIT, TOO_LONG, Verb, frame, write_line},
 };
 use crate::bot::{
 	error::{Declined, Error},
@@ -89,8 +89,7 @@ pub fn send(verb: Verb, request: &Request) -> Result<(), Error> {
 	if command.too_long() {
 		return Err(Error::Usage(TOO_LONG.into()));
 	}
-	let line = serde_json::to_value(&command).map_err(|error| Error::io("encoding the command")(error.into()))?;
-	let socket = socket_of(&store::directory(&request.state)?);
+	let socket = directory_of(&store::directory(&request.state)?).join(SOCKET);
 	let stream = match UnixStream::connect(&socket) {
 		Ok(stream) => stream,
 		Err(error) => {
@@ -112,11 +111,11 @@ pub fn send(verb: Verb, request: &Request) -> Result<(), Error> {
 		.set_write_timeout(Some(RESULT_WAIT))
 		.and_then(|()| stream.set_read_timeout(Some(ANSWER_WAIT)))
 		.map_err(Error::io("setting the command timeout"))?;
-	write_line(&stream, &line).map_err(unheard)?;
-	let answer = frame(&mut BufReader::new(stream), MAX_REQUEST_BYTES)
+	write_line(&stream, &Line::Command(command)).map_err(unheard)?;
+	let answer: Option<Outcome> = frame(&mut BufReader::new(stream), MAX_REQUEST_BYTES)
 		.map_err(unheard)?
-		.unwrap_or_default();
-	match Outcome::of(&answer) {
+		.flatten();
+	match answer {
 		Some(Outcome::Taken) => Ok(()),
 		Some(Outcome::Over) if verb == Verb::Fail => Ok(()),
 		Some(Outcome::Over) => Err(Error::Declined(Declined::NoTurn)),

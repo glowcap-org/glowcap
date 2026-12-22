@@ -1,11 +1,14 @@
 use super::*;
+use serde_json::{Value, json};
 
 #[test]
 fn a_partial_or_oversized_frame_is_never_a_command() {
 	let command = b"{}\n";
-	assert!(frame(&mut &command[..2], 3).is_err());
-	assert!(frame(&mut &command[..], 2).is_err());
+	assert!(frame::<Value>(&mut &command[..2], 3).is_err());
+	assert!(frame::<Value>(&mut &command[..], 2).is_err());
 	assert_eq!(frame(&mut &command[..], 3).unwrap(), Some(json!({})));
+	let other = frame::<Line>(&mut &b"{\"verb\":\n"[..], 64).unwrap_err();
+	assert_eq!(other.kind(), std::io::ErrorKind::InvalidData);
 }
 
 #[test]
@@ -36,12 +39,12 @@ fn each_command_reads_back_under_its_verbs_name() {
 		let line = serde_json::to_value(&command).unwrap();
 		assert_eq!(line["verb"], verb.name());
 		let read = Command::deserialize(&line).unwrap();
-		let numbered = serde_json::to_value(read.numbered(7)).unwrap();
-		assert_eq!(numbered["request"], 7);
-		assert_eq!(
-			serde_json::to_value(Command::deserialize(&numbered).unwrap()).unwrap(),
-			line
-		);
+		let numbered = json!(Numbered {
+			request: 7,
+			command: &read
+		});
+		let Numbered { request, command } = Numbered::<Command>::deserialize(&numbered).unwrap();
+		assert_eq!((request, json!(command)), (7, line));
 	}
 	assert_eq!(
 		serde_json::to_value(Command::Fail {
@@ -54,20 +57,51 @@ fn each_command_reads_back_under_its_verbs_name() {
 	);
 	assert!(Command::deserialize(&json!({"verb": "attend"})).is_err());
 	assert!(Command::deserialize(&json!({"verb": "answer", "text": "no turn"})).is_err());
+	assert_eq!(Verb::named("fail"), Some(Verb::Fail));
+	assert_eq!(Verb::named("attend"), None);
 }
 
 #[test]
-fn an_outcome_and_a_reply_read_back_as_they_were_written() {
+fn a_reply_reads_back_as_it_was_written_and_a_command_answer_may_name_no_outcome() {
 	for outcome in [
 		Outcome::Over,
 		Outcome::Taken,
 		Outcome::Invalid("why".into()),
 		Outcome::Busy,
 	] {
-		assert_eq!(Outcome::of(&outcome.json()), Some(outcome.clone()));
-		let reply = Reply::of(&Reply::to(&json!({"request": 3}), &outcome, true)).unwrap();
+		let written = json!(Line::Reply(Reply {
+			request: 3,
+			outcome: outcome.clone(),
+			ended: true,
+		}));
+		let Line::Reply(reply) = Line::deserialize(&written).unwrap() else {
+			panic!("expected a reply, got {written}")
+		};
 		assert!(reply.request == 3 && reply.outcome == outcome && reply.ended);
+		assert_eq!(
+			Option::<Outcome>::deserialize(&json!(Some(&outcome))).unwrap(),
+			Some(outcome)
+		);
 	}
-	assert_eq!(Outcome::of(&json!({})), None);
-	assert!(Reply::of(&json!({"result": {"request": 3}})).is_none());
+	assert_eq!(Option::<Outcome>::deserialize(&json!(None::<Outcome>)).unwrap(), None);
+	assert!(Line::deserialize(&json!({"reply": {"request": 3}})).is_err());
+}
+
+#[test]
+fn the_agent_reads_a_prompt_and_a_stop_by_their_kind() {
+	let prompt = Shown::Prompt {
+		id: "k.1".into(),
+		text: "go".into(),
+		joins: false,
+		instructions: None,
+		env: Environment::from([("NAME".into(), "value".into())]),
+	};
+	assert_eq!(
+		json!(prompt),
+		json!({"kind": "prompt", "id": "k.1", "text": "go", "joins": false, "env": {"NAME": "value"}})
+	);
+	assert_eq!(
+		json!(Shown::Stop { id: "k.1".into() }),
+		json!({"kind": "stop", "id": "k.1"})
+	);
 }

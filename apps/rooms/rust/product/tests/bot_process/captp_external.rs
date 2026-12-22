@@ -3,7 +3,7 @@
 //! is over changes nothing. An agent that stops short fails its turn, in
 //! the way it names, and an agent whose bot dies is told to stop.
 use super::captp::World;
-use super::rig::{Rig, WAIT};
+use super::rig::{Bot, Rig, WAIT};
 use serde_json::{Value, json};
 use std::{
 	io::{BufRead, BufReader},
@@ -17,14 +17,26 @@ struct Attending {
 	lines: mpsc::Receiver<Value>,
 }
 
+/// `bot attend` for the bot in `dir`, with its output piped.
+fn attend(dir: &std::path::Path) -> Command {
+	let body = json!({"verb": "attend", "state": dir, "named": {}, "arguments": []}).to_string();
+	let mut attend = Command::new(env!("CARGO_BIN_EXE_rooms-bot"));
+	attend.args(["control", &body]).stdout(Stdio::piped());
+	attend
+}
+
+/// A bot served by an external agent, with every setting that kind needs.
+fn serve(world: &World) -> Bot {
+	world.rig.serve_linked(
+		&world.fixture.peers[0].link,
+		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
+	)
+}
+
 impl Attending {
+	/// Start attending, and wait until the socket is held.
 	fn start(dir: &std::path::Path) -> Self {
-		let body = json!({"verb": "attend", "state": dir, "named": {}, "arguments": []}).to_string();
-		let mut child = Command::new(env!("CARGO_BIN_EXE_rooms-bot"))
-			.args(["control", &body])
-			.stdout(Stdio::piped())
-			.spawn()
-			.expect("starting bot attend");
+		let mut child = attend(dir).spawn().expect("starting bot attend");
 		let stdout = child.stdout.take().unwrap();
 		let (send, lines) = mpsc::channel();
 		std::thread::spawn(move || {
@@ -35,7 +47,9 @@ impl Attending {
 				}
 			}
 		});
-		Self { child, lines }
+		let attending = Self { child, lines };
+		attending.next("attending");
+		attending
 	}
 
 	fn next(&self, kind: &str) -> Value {
@@ -59,10 +73,7 @@ impl Drop for Attending {
 #[test]
 fn attendance_ends_when_its_reader_goes_away() {
 	let rig = Rig::new("bot-attend-unread");
-	let body = json!({"verb": "attend", "state": rig.dir, "named": {}, "arguments": []}).to_string();
-	let mut attend = Command::new(env!("CARGO_BIN_EXE_rooms-bot"))
-		.args(["control", &body])
-		.stdout(Stdio::piped())
+	let mut attend = attend(&rig.dir)
 		.stderr(Stdio::null())
 		.spawn()
 		.expect("starting bot attend");
@@ -86,21 +97,16 @@ fn only_a_stale_socket_can_be_replaced() {
 	assert_eq!(std::fs::read(&socket).unwrap(), b"keep");
 	std::fs::remove_file(&socket).unwrap();
 	let first = Attending::start(&rig.dir);
-	first.next("attending");
 	assert!(!rig.run("attend", json!({})).1);
 	drop(first);
-	Attending::start(&rig.dir).next("attending");
+	Attending::start(&rig.dir);
 }
 
 #[test]
 fn an_attending_agent_takes_a_turn_shows_a_step_and_answers_once() {
 	let world = World::new("bot-external");
 	let attending = Attending::start(&world.rig.dir);
-	attending.next("attending");
-	let bot = world.rig.serve_linked(
-		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
-	);
+	let bot = serve(&world);
 	assert_eq!(world.rig.status()["agent"]["harness"], "external");
 
 	world.dm("what should we test first?");
@@ -141,11 +147,7 @@ fn an_attending_agent_takes_a_turn_shows_a_step_and_answers_once() {
 fn a_turn_fails_with_the_reason_when_the_agent_stops_attending() {
 	let world = World::new("bot-external-left");
 	let attending = Attending::start(&world.rig.dir);
-	attending.next("attending");
-	let bot = world.rig.serve_linked(
-		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
-	);
+	let bot = serve(&world);
 	world.dm("still there?");
 	attending.next("prompt");
 	drop(attending);
@@ -156,8 +158,8 @@ fn a_turn_fails_with_the_reason_when_the_agent_stops_attending() {
 			.contains("the agent stopped attending this bot")
 			.then_some(())
 	});
-	let second = Attending::start(&world.rig.dir);
-	second.next("attending");
+	// The socket is free again for the next agent.
+	let _next = Attending::start(&world.rig.dir);
 	world.stopped(bot);
 }
 
@@ -169,11 +171,7 @@ fn an_agent_that_stops_short_is_asked_once_more_and_takes_the_next_turn() {
 		"a failure where nothing ever attended"
 	);
 	let attending = Attending::start(&world.rig.dir);
-	attending.next("attending");
-	let bot = world.rig.serve_linked(
-		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
-	);
+	let bot = serve(&world);
 	assert!(world.rig.run("fail", json!({})).1, "a failure with no turn open");
 
 	world.dm("what broke?");
@@ -246,11 +244,7 @@ fn an_agent_that_stops_short_is_asked_once_more_and_takes_the_next_turn() {
 fn an_agent_that_names_its_failure_is_not_asked_again() {
 	let world = World::new("bot-external-kind");
 	let attending = Attending::start(&world.rig.dir);
-	attending.next("attending");
-	let bot = world.rig.serve_linked(
-		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
-	);
+	let bot = serve(&world);
 	assert!(
 		!world.rig.run("fail", json!({"kind": ["unsupported-session-scope"]})).1,
 		"a kind only the bot finds was taken"
@@ -278,11 +272,7 @@ fn an_agent_that_names_its_failure_is_not_asked_again() {
 fn an_agent_is_told_to_stop_when_its_bot_dies_with_the_turn_open() {
 	let world = World::new("bot-external-bot-died");
 	let attending = Attending::start(&world.rig.dir);
-	attending.next("attending");
-	let mut bot = world.rig.serve_linked(
-		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
-	);
+	let mut bot = serve(&world);
 	world.dm("are you there?");
 	let prompt = attending.next("prompt");
 	bot.kill();
@@ -293,10 +283,7 @@ fn an_agent_is_told_to_stop_when_its_bot_dies_with_the_turn_open() {
 #[test]
 fn a_turn_fails_with_the_reason_when_no_agent_attends() {
 	let world = World::new("bot-external-alone");
-	let bot = world.rig.serve_linked(
-		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
-	);
+	let bot = serve(&world);
 	world.dm("anyone there?");
 	super::rig::eventually("the bot to log why the turn failed", || {
 		world.rig.log().contains("no agent attends this bot").then_some(())
