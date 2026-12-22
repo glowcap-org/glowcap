@@ -217,6 +217,6 @@ Each failure names its class.
 | `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
 | `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
 | `not-ready` | Nothing attends this bot directory. Nothing was sent. `bot fail` succeeds instead if an agent attended here before. | Restart `attend`, or correct `--dir`. |
-| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Run `bot fail` again without `--unbegun`, so that it leaves the bot’s next try alone. A turn the agent had not begun then waits for the deadline. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Retry `bot fail` with its original `--id` if supplied. Omit `--unbegun` on retry. A turn the agent had not begun then waits for the deadline. |
 
 Any other class is a failure on this machine, and its message names the cause.

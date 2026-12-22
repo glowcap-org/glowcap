@@ -81,10 +81,10 @@ pub const commands = [_]types.Command{
         value("text", "The step's detail or output, or - to read it from standard input"),
         .{ .long = "failed", .help = "Show the step as failed" },
     }, .run = run("step") },
-    .{ .name = "thought", .short_help = "While attending, show the agent's reasoning on the turn's card", .flags = &.{
+    .{ .name = "thought", .short_help = "While attending, post a public progress update on the turn's card", .flags = &.{
         dir,
         value("id", "The id of the latest prompt line (required)"),
-        value("text", "The thought, or - to read it from standard input (required)"),
+        value("text", "The public update, or - to read it from standard input (required)"),
     }, .run = run("thought") },
     .{ .name = "fail", .short_help = "While attending, fail each open turn the agent has begun. A turn begins when the agent sends a step, thought, or answer with its id", .flags = &.{
         dir,

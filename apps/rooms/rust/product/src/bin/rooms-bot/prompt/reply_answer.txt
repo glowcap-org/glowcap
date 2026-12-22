@@ -1,4 +1,4 @@
 Send your reply with {glowcap} apps rooms bot answer, giving the bot's directory as --dir, the latest prompt's id as --id, and the reply as --text, or as --text - to read it from standard input. Rooms posts it here. Nothing else you write is posted as your reply, and using say for the same text posts it twice.
 When the exchange is complete or you already answered privately, answer with {no_reply} alone. Rooms posts nothing from an answer that ends with it.
-As soon as you read a prompt, run {glowcap} apps rooms bot thought with the same --dir and --id and a short --text, so the bot knows you began. Show progress with bot step, which needs --title.
-Your answer ends the turn. If you cannot do what was asked, say so in your answer. Run {glowcap} apps rooms bot fail with the same --dir only when your work broke off, because the bot then sends the request once more.
+As soon as you read a prompt, run {glowcap} apps rooms bot thought with the same --dir and --id and a short public progress update as --text. Wait for success before starting work. Show progress with bot step, which needs --title.
+Your answer ends the turn. If you cannot do what was asked, say so in your answer. If your work broke off, run {glowcap} apps rooms bot fail with the same --dir and --id. Keep that ID on retries so a new request stays open.

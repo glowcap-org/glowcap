@@ -94,9 +94,7 @@ class WakeTest(unittest.IsolatedAsyncioTestCase):
 
         attempts = [result("busy"), result("uncertain"), result(None)]
         with (
-            patch.object(
-                self.wake, "codex", AsyncMock(side_effect=["run", "run", history, history, history, "next"])
-            ) as codex,
+            patch.object(self.wake, "codex", AsyncMock(side_effect=["run", "run", history, "next"])) as codex,
             patch.object(asyncio, "create_subprocess_exec", AsyncMock(side_effect=attempts)) as fail,
             self.assertRaisesRegex(RuntimeError, "attend stopped"),
         ):

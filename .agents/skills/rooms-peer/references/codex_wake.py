@@ -58,12 +58,11 @@ async def codex(thread, event=None, *, status=False):
         return await deliver(ws, thread, event)
 
 
-async def settle(thread, pending, fail):
-    turn, prompt = pending
+async def failure_reason(thread, turn):
     recent = await codex(thread, status=True)
     current = next((row for row in recent if row["id"] == turn), None)
     if current and current["status"] == "inProgress":
-        return pending
+        return None
     reason = []
     code = ((current or {}).get("error") or {}).get("codexErrorInfo")
     if code == "unauthorized":
@@ -74,12 +73,21 @@ async def settle(thread, pending, fail):
         reason = ["--kind", "declined", "--text", "Codex was interrupted. Do not restart the request."]
     elif not current:
         reason = ["--text", "Codex no longer reports this turn in recent history."]
+    return reason
+
+
+async def settle(thread, pending, fail):
+    turn, prompt, reason = pending
+    if reason is None:
+        reason = await failure_reason(thread, turn)
+        if reason is None:
+            return pending
     # Retrying this exact ID cannot fail its successor, even on lost replies.
     process = await asyncio.create_subprocess_exec(*fail, "--id", prompt, *reason, stdout=asyncio.subprocess.PIPE)
     output, _ = await process.communicate()
     if process.returncode:
         if output and json.loads(output)["error"]["class"] in ("busy", "uncertain"):
-            return pending
+            return turn, prompt, reason
         raise RuntimeError("Unable to settle the Rooms prompt. Check bot fail diagnostics.")
     return None
 
@@ -102,7 +110,7 @@ async def forward(thread, fail, reader):
             continue
         turn = await codex(thread, line.decode())
         if event["kind"] == "prompt":
-            pending = (turn, event["id"])
+            pending = (turn, event["id"], None)
         elif pending and event["id"] == pending[1]:
             pending = None
 

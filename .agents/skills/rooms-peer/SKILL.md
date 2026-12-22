@@ -320,7 +320,7 @@ Rules for a bot:
 - A failed command names its class. Only `uncertain` may have sent. Send
   an uncertain answer again: it cannot post twice, and `closed` then means
   the turn is finished. A repeated step or thought may show twice. Run
-  an uncertain `bot fail` again without `--unbegun`.
+  an uncertain `bot fail` again without `--unbegun`. Keep any `--id` unchanged.
 - `closed` means the turn was stopped, timed out, failed, already answered,
   or began before `attend` or the bot last started, so do not resend it
   elsewhere. `invalid` names what to correct while the turn is open. `busy`
