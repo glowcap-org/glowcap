@@ -40,13 +40,15 @@
 	align-items: center;
 }
 
-/* The caption voice: the small semibold line a list or section is labeled
-   with. The rails' section heads, the roster's title, and a card
+/* The caption voice: the small tracked capitals a list or section is
+   labeled with. The rails' section heads, the roster's title, and a card
    section's title outside its well all speak it: a label, not a title
    competing with the names under it. */
 .overline {
-	font-size: var(--type-caption);
+	font-size: var(--type-fine);
 	font-weight: 600;
+	letter-spacing: .1em;
+	text-transform: uppercase;
 	color: var(--ink-soft);
 }
 

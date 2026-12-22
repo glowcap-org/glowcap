@@ -26,9 +26,6 @@ Visual rules:
 
 - The topbar stripe and the welcome card take their color from the sidebar row that opened the conversation. The
   sidebar header's teal-to-orange fade never changes, and orange controls stay orange.
-- The page glows amber at the top and cools to gray at its foot, and the sidebars and dialogs cool with it. Buttons and
-  message bubbles are one flat color.
-- Labels are sentence case. The wordmark is the one word set in capitals.
 - Wrapped prose never ends with a single word on its last line, and a card heading breaks into even halves.
 - A change moves what it displaces. The rows above a line that lands slide to their new places and the line rises with
   them, the welcome card grows from the size it had, a member who arrives fades into the list, and a count rolls to its

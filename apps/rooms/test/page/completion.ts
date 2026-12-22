@@ -403,14 +403,15 @@ export async function run(tab: Page, second: Page): Promise<void> {
 		}
 
 		// And it can be read. Small and quiet is the point of it; unreadable is not,
-		// and on this tab's own bubble it sits on the accent's tint, where a grey
-		// chosen against paper turns to mud. Both bubbles are measured, because
-		// each is painted its own color.
-		const overTint = await bubbleInkContrast(tab, ".row.mine .edited-said");
-		if (!("ratio" in overTint)) {
-			fail(`the note on this tab's own changed line could not be measured: ${overTint.why}`);
-		} else if (overTint.ratio < 4.5) {
-			fail(`the note on this tab's own changed line reads at ${overTint.ratio.toFixed(2)}:1`);
+		// and on this tab's own bubble it sits on the accent fill, where a grey
+		// chosen against paper turns to mud. Two measures, because the two bubbles
+		// are painted differently, an accent gradient one side and a flat surface
+		// the other, and the tool for one cannot answer about the other.
+		const overGradient = await bubbleInkContrast(tab, ".row.mine .edited-said");
+		if (!("ratio" in overGradient)) {
+			fail(`the note on this tab's own changed line could not be measured: ${overGradient.why}`);
+		} else if (overGradient.ratio < 4.5) {
+			fail(`the note on this tab's own changed line reads at ${overGradient.ratio.toFixed(2)}:1`);
 		}
 		const overPaper = await inkContrast(second, ".row.them .edited-said");
 		if (overPaper === null) fail("the note on the other peer's copy of a changed line could not be measured");

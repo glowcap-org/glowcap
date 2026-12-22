@@ -262,9 +262,9 @@
 	--teal-ink: var(--teal-deep);
 	/* Filled amber and the ink that sits on it. Rooms' own messages and Send,
 	   and the site's primary door, share this pairing so a commitment control
-	   is the same drawing on both surfaces. --accent-fill is the stronger accent
-	   for this theme, laid flat; --accent-fill-deep is its darker
-	   neighbor, which --accent-ink-tinted leans on; --on-accent is cream on paper and roast on syrup,
+	   is the same drawing on both surfaces. --accent-fill is the start of the
+	   gradient (the stronger accent for this theme); --accent-fill-deep is the
+	   shade it falls into; --on-accent is cream on paper and roast on syrup,
 	   because bright amber wants dark ink. */
 	--accent-fill: var(--accent-deep);
 	--accent-fill-deep: #8a4708;

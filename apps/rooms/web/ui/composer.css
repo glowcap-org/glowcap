@@ -27,9 +27,10 @@
 /* Where the conversation stops being visible: a fade that hangs from the
    band, solid from the field's top edge down and ramping out above it, so the
    lines look like they pass behind the field rather than stopping at a drawn
-   line. It ends on the page's own paper, and stands behind everything the
-   band holds. It stops short of the scrollbar's column (`--scroll-gutter`),
-   so the thumb stays clear down to the region's end. */
+   line. It ends on the ground's cooled foot, the color behind the band at the
+   composer's height, and stands behind everything the band holds. It stops
+   short of the scrollbar's column (`--scroll-gutter`), so the thumb stays
+   clear down to the region's end. */
 .scroll-foot .composer::before {
 	content: "";
 	position: absolute;
@@ -279,9 +280,12 @@
 .composer-actions-left {
 	gap: var(--gap-hair);
 }
+/* The field with the caret is the lantern: the ring, and in syrup the bloom
+   from page.css around it, so the one place on the page you can act is also
+   the one place giving off light. */
 .composer form:focus-within {
 	border-color: var(--accent);
-	box-shadow: var(--lift), var(--ring);
+	box-shadow: var(--lift), var(--ring), var(--glow);
 }
 .composer textarea {
 	flex: 1;

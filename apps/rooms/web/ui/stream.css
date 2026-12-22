@@ -37,10 +37,13 @@
 }
 /* The selected name sits over the rail's gradient and a stronger wash on
    hover. Mostly page ink keeps it readable on both grounds in both themes.
-   Teal still marks the name and the row's fill. */
+   Teal still marks the name, the selection bar and the row's fill. */
 #dmList li.here {
 	background: color-mix(in srgb, var(--teal) 18%, transparent);
 	color: color-mix(in srgb, var(--teal-ink) 30%, var(--ink));
+}
+#dmList li.here::before {
+	background: var(--teal);
 }
 /* A direct line wears a 22px person chip where a room wears a sigil, centred in
    the rail's one mark column. A directory rim sits 3px outside the chip (1px
@@ -55,7 +58,7 @@
 }
 #dmList .rcount {
 	font-size: var(--type-fine);
-	background: var(--accent-fill);
+	background: var(--mine-from);
 	color: var(--on-accent);
 	padding: 1px 7px;
 	border-radius: var(--radius-control);
@@ -90,6 +93,8 @@
 	flex: none;
 	padding-inline: var(--gap-line);
 	font-size: var(--type-fine);
+	letter-spacing: .04em;
+	text-transform: uppercase;
 	color: var(--ink-soft);
 }
 

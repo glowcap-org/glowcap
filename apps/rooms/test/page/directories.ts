@@ -471,17 +471,24 @@ export async function run(
 		}
 	}
 
-	// The row being read is told from the rest by its fill alone, so that fill
-	// has to be painted, and painted differently from a row nobody is reading.
+	// The bar marking the row being read is the row's height less a little at
+	// each end, not a number of its own. A row grows a second line when it has
+	// one to carry, and a fixed bar that reads as half of a short row gets a
+	// third of a tall one; nothing about that looks broken enough to notice
+	// without measuring it.
 	const marking = await tab.evaluate(() => {
 		const row = document.querySelector("#roomList li.here");
-		const other = document.querySelector("#roomList li:not(.here, :hover)");
-		if (row === null || other === null) return null;
-		return { row: getComputedStyle(row).backgroundColor, other: getComputedStyle(other).backgroundColor };
+		if (row === null) return null;
+		const mark = parseFloat(getComputedStyle(row, "::before").height);
+		return { row: row.getBoundingClientRect().height, mark };
 	});
-	if (marking === null) fail("the rail held no room being read beside one that is not, so no fill to compare");
-	else if (marking.row === marking.other) {
-		fail(`the row being read is filled ${marking.row}, the same as a row nobody is reading`);
+	if (marking === null) fail("no room in the rail was being read, so the mark had no row to be measured against");
+	else if (!(marking.mark > 0) || Math.abs(marking.row - marking.mark - 14) > 1) {
+		fail(
+			`the mark on the row being read is ${marking.mark.toFixed(1)}px on a ${
+				marking.row.toFixed(1)
+			}px row, which is not that row's height less its inset`,
+		);
 	}
 
 	// One takes the other's place, so they have to occupy the same place, and the

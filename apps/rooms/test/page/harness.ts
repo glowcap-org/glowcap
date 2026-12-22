@@ -41,7 +41,7 @@ export async function recordNotices(tab: Page): Promise<void> {
 }
 
 /** Measure hovered ink against every painted ancestor, including opaque file
- * chips inside a tinted bubble. The shared contrast owner handles browser
+ * chips inside a gradient bubble. The shared contrast owner handles browser
  * colour syntax and alpha. No descendant skips its actual ground. */
 export async function bubbleInkContrast(
 	page: Page,

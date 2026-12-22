@@ -152,7 +152,8 @@
 	padding: 16px 18px;
 	border: 1px solid var(--rule);
 	border-radius: var(--radius-card);
-	background: color-mix(in srgb, var(--intro-tone) 5%, var(--paper-raised));
+	background: linear-gradient(150deg, color-mix(in srgb, var(--intro-tone) 9%,
+		var(--paper-raised)), var(--paper-raised) 65%);
 }
 /* Rooms and direct lines alike, because the rail colours them alike: the colour
    answers which directory a thing is on, and a direct line is on one. */
@@ -362,14 +363,18 @@
 	margin-top: 3px;
 }
 /* Your own lines: the warmed paper from page.css in the page's own ink, so
-   they sit a shade apart from everybody else's and never louder. */
+   they sit a shade apart from everybody else's and never louder. In syrup the
+   bloom sits around them, and in light it is transparent. The gradient stays
+   a gradient because the browser proof reads your lines' ink against its two
+   stops. It is a gentle one. */
 .row.mine .bubble {
-	background: var(--said-fill);
+	background: linear-gradient(135deg, var(--said-from) 0%, var(--said-to) 100%);
 	color: var(--said-ink);
 	border-color: var(--said-edge);
 	border-radius: var(--radius-well);
 	border-top-right-radius: var(--radius-inline);
 	border-top-left-radius: var(--radius-well);
+	box-shadow: var(--glow-soft);
 }
 /* Our own optimistic sends. A line dims while "sending", waiting on the wire to
    confirm it, and both ways of not confirming tint the bubble.
@@ -387,7 +392,8 @@
 }
 .row.mine .bubble.failed,
 .row.mine .bubble.unconfirmed {
-	background: var(--danger);
+	background: linear-gradient(135deg, var(--danger) 0%,
+		color-mix(in srgb, var(--danger) 78%, #000) 100%);
 	/* Filled, unlike an ordinary line of yours: a line that reached nobody is
 	   a state to act on, and it wears the refusal colour whole with the ink
 	   filled controls carry. */

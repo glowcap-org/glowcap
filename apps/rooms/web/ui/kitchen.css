@@ -16,6 +16,8 @@
 	font-size: var(--type-caption);
 	font-weight: 700;
 	color: var(--ink-soft);
+	letter-spacing: .02em;
+	text-transform: uppercase;
 }
 .kitchen-row {
 	display: flex;
@@ -40,7 +42,7 @@
 .kitchen-plate-accent {
 	padding: 10px;
 	border-radius: var(--radius-card);
-	background: var(--accent-fill);
+	background: var(--mine-from);
 	color: var(--on-accent);
 }
 .modal-card.kitchen-card {

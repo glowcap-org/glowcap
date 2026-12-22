@@ -179,20 +179,21 @@
 	}
 }
 /* Each answer is a row of the one box, a hairline between rows and the chosen
-   row tinted. A row is the choice's label itself, or a
+   row tinted with an accent edge. A row is the choice's label itself, or a
    `choice-row` holding the label and what that answer opens, such as Custom's
    own checkboxes, laid in the label's text column. */
 .card-plane .choices > .choice,
 .card-plane .choices > .choice-row {
 	--choice-pad-block: 10px;
 	padding: var(--choice-pad-block) 12px;
-	transition: background-color var(--motion-state) ease;
+	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
 }
 .card-plane .choices > * + * {
 	border-top: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
 }
 .card-plane .choices > :has(input[type="radio"]:checked) {
-	background: color-mix(in srgb, var(--accent) 12%, transparent);
+	background: color-mix(in srgb, var(--accent) 8%, transparent);
+	box-shadow: inset 3px 0 0 var(--accent);
 }
 .card-plane .choice,
 .card-plane .choice-row {
