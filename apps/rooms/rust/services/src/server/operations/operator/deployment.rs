@@ -1,7 +1,7 @@
 //! A read-only mount carries the status file and a request socket.
 //! No Docker socket, deployment files or bot credentials enter the directory.
 use glowcap::Argument;
-use rooms_application::server::operations::operator::deployment::{MAX_VIEW, Request};
+use rooms_application::server::operations::operator::deployment::{MAX_VIEW, Request, is_review};
 use rooms_platform::storage;
 use std::{
 	cell::RefCell,
@@ -14,6 +14,19 @@ pub(super) struct Console {
 	root: Option<PathBuf>,
 	cached: RefCell<Option<(Instant, String)>>,
 }
+fn review(root: &std::path::Path) -> Result<Option<serde_json::Value>, String> {
+	let Some(bytes) =
+		storage::read(&root.join("view/status.json"), MAX_VIEW).map_err(|_| "deployment report unavailable")?
+	else {
+		return Ok(None);
+	};
+	let view = serde_json::from_slice(&bytes).map_err(|_| "invalid deployment report")?;
+	if !is_review(&view) {
+		return Err("Unrecognized deployment review. Check the host controller version.".into());
+	}
+	Ok(Some(view))
+}
+
 impl Console {
 	pub(super) fn configured() -> Self {
 		Self {
@@ -31,21 +44,15 @@ impl Console {
 		{
 			return Ok(value.clone().into());
 		}
-		let value = storage::read(&root.join("view/status.json"), MAX_VIEW)
-			.map_err(|_| "deployment report unavailable")?
-			.map(String::from_utf8)
-			.transpose()
-			.map_err(|_| "invalid deployment report")?
-			.unwrap_or_else(|| "null".into());
+		let value = serde_json::to_string(&review(root)?).map_err(|_| "invalid deployment report")?;
 		*cached = Some((Instant::now(), value.clone()));
 		Ok(value.into())
 	}
 	pub(super) fn request(&self, input: String) -> Result<Argument, String> {
 		let root = self.root.as_ref().ok_or("deployment controller not configured")?;
 		let request = Request::parse(&input).ok_or("invalid deployment request")?;
-		let current = self.snapshot()?;
-		let view: serde_json::Value =
-			serde_json::from_str(current.as_str().ok_or("missing report")?).map_err(|_| "invalid deployment report")?;
+		// Polling may share a recent snapshot. An approval must consult the current file.
+		let view = review(root)?.ok_or("missing report")?;
 		if !request.allowed(&view) {
 			return Err("refresh the deployment plan first".into());
 		}
@@ -61,5 +68,35 @@ impl Console {
 		}
 		#[cfg(not(unix))]
 		Err("deployment requests require a Unix host".into())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use rooms_application::server::operations::operator::deployment::REVIEW_FORMAT;
+	use serde_json::json;
+
+	#[test]
+	fn a_private_or_replaced_review_cannot_authorize_a_request() {
+		let root = rooms_testing::scratch::Scratch::create("deployment-review");
+		std::fs::create_dir(root.join("view")).unwrap();
+		let path = root.join("view/status.json");
+		let console = Console {
+			root: Some(root.to_path_buf()),
+			..Console::default()
+		};
+		let revision = "a".repeat(32);
+		let mut view =
+			json!({"format":REVIEW_FORMAT, "revision":revision, "target":{}, "offers":{"owner":true}, "active":null});
+		std::fs::write(&path, view.to_string()).unwrap();
+		assert!(console.snapshot().is_ok());
+		view["revision"] = json!("b".repeat(32));
+		std::fs::write(&path, view.to_string()).unwrap();
+		let request = json!({"revision":revision,"work":{"action":"approve","node":"owner"}});
+		assert!(matches!(console.request(request.to_string()), Err(reason) if reason.contains("refresh")));
+		view["admissionDirectories"] = json!({});
+		std::fs::write(&path, view.to_string()).unwrap();
+		assert!(review(&root).is_err());
 	}
 }

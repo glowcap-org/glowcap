@@ -13,7 +13,9 @@ use super::{
 use baseline::{Baseline, Scope, Step, schedule};
 use host::reset;
 use live::{Change, Observation};
-use rooms_application::server::operations::operator::deployment::{Action, MAX_VIEW, Request};
+use rooms_application::server::operations::operator::deployment::{
+	Action, MAX_REQUEST, MAX_VIEW, REVIEW_FORMAT, Request, is_review,
+};
 use rooms_platform::storage;
 #[cfg(test)]
 use run::Run;
@@ -41,6 +43,9 @@ impl Controller {
 	/// the rest of the deployment, which may take time to observe again.
 	fn publish_repair(&mut self, revision: &str, node: &str, mut result: Value) -> Result<()> {
 		const CAPACITY: usize = 8;
+		if !is_review(&result) {
+			return Err("Only an operator review can produce a receipt.".into());
+		}
 		let verified = result["converged"] == true;
 		self.receipts.truncate(CAPACITY - 1);
 		self.receipts
@@ -56,13 +61,16 @@ impl Controller {
 		self.write_view(report)
 	}
 	fn write_view(&self, report: &mut Value) -> Result<()> {
+		if !is_review(report) {
+			return Err("Only an operator review can be published.".into());
+		}
 		report["updated"] = json!(u64::try_from(
 			SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_millis()
 		)?);
 		let mut bytes = serde_json::to_vec(report)?;
 		if bytes.len() > MAX_VIEW {
 			*report = json!({
-				"revision":report["revision"], "updated":report["updated"],
+				"format": REVIEW_FORMAT, "revision":report["revision"], "updated":report["updated"],
 				"ok":report["ok"], "converged":report["converged"],
 				"active":report["active"], "receipts":report["receipts"],
 				"target":null, "conditions":{}, "offers":{},
@@ -88,14 +96,14 @@ impl Controller {
 		Ok(())
 	}
 	fn receive(&self) -> std::io::Result<Option<Request>> {
-		let mut buffer = [0; 1025];
+		let mut buffer = [0; MAX_REQUEST + 1];
 		let n = self.socket.recv(&mut buffer)?;
 		Ok(std::str::from_utf8(&buffer[..n]).ok().and_then(Request::parse))
 	}
 	pub fn boundary(&self, revision: &str) -> Result<()> {
 		for _ in 0..32 {
 			match self.receive() {
-				Ok(Some(req)) if req.revision == revision && req.work == Action::Withdraw => {
+				Ok(Some(req)) if req.revision == revision && matches!(req.work, Action::Withdraw {}) => {
 					return Err("Approval withdrawn. No further changes will start".into());
 				}
 				Ok(_) => {}
@@ -140,7 +148,7 @@ impl Controller {
 	}
 	fn pause(&self, resetting: bool) -> Result<()> {
 		let mut notice = json!({
-			"revision":operation()?, "ok":true, "converged":false,
+			"format": REVIEW_FORMAT, "revision":operation()?, "ok":true, "converged":false,
 			"target":null, "conditions":{}, "offers":{},
 			"active":null,
 			"summary":"The host is updating this deployment. Repairs are paused until the next check."

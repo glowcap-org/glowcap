@@ -177,6 +177,26 @@ An ordinary apply leaves unrelated state alone. Only the host can confirm
 [releasing a bot’s seats and grants](product/src/deployment/controller/retirement.rs),
 deleting its local project or performing a [reset](product/src/deployment/host/docker/reset/mod.rs).
 
+### Changing a deployment format
+
+A target describes what the host should restore. The host also keeps private
+recovery records that identify the rooms, sessions and grants it actually
+owns. An exported target cannot replace those records. Keep credentials,
+live handles and provider inventory out of the target.
+
+[Registration](product/src/deployment/host/registration.rs) and offline
+validation compute the generation from the same decoded settings. Changing
+a default, a field name or the serialization order can change that generation.
+The [shared example](../test/operator/deployment.json) pins the result for
+a target that includes a nickname, grants and a stopped bot. Check the effect
+on saved targets and pending approvals before changing the example.
+
+The directory reads only the [operator review](application/src/server/operations/operator/deployment.rs).
+When adding a field, decide who can read it before making it public. Keep
+the [browser reader](../web/ui/ops/deployment/report.ts) and controller
+on the same contract. If an older reader would misunderstand what it can
+approve, give the review a new format identifier and document the upgrade.
+
 ### Where the infrastructure fits
 
 The controller decides when Scout can start. A [provider](product/src/deployment/provider.rs)

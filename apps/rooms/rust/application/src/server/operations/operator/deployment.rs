@@ -3,11 +3,14 @@
 use alloc::string::String;
 use serde::{Deserialize, Serialize};
 
+/// A directory may relay only the public controller projection.
+pub const REVIEW_FORMAT: &str = "rooms.review.v1";
 pub const MAX_VIEW: usize = 256 * 1024;
+pub const MAX_REQUEST: usize = 1024;
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
-	Withdraw,
+	Withdraw {},
 	Approve { node: String },
 }
 #[derive(Serialize, Deserialize, Debug)]
@@ -16,27 +19,62 @@ pub struct Request {
 	pub revision: String,
 	pub work: Action,
 }
+/// New host fields stay private until the operator contract includes them.
+pub fn is_review(view: &serde_json::Value) -> bool {
+	view["format"] == REVIEW_FORMAT
+		&& view.as_object().is_some_and(|fields| {
+			fields.keys().all(|key| {
+				matches!(
+					key.as_str(),
+					"format"
+						| "revision"
+						| "generation"
+						| "target"
+						| "ok"
+						| "converged"
+						| "summary"
+						| "failure"
+						| "conditions"
+						| "offers"
+						| "active"
+						| "updated"
+						| "receipts"
+						| "reset"
+						| "rebuilding"
+				)
+			})
+		})
+}
+
 impl Request {
 	/// The directory and the host both check the same published offer.
 	pub fn allowed(&self, view: &serde_json::Value) -> bool {
-		view["revision"] == self.revision
+		is_review(view)
+			&& view["revision"] == self.revision
 			&& match &self.work {
-				Action::Withdraw => {
+				Action::Withdraw {} => {
 					view["active"]["request"].is_string()
 						&& view["active"]["node"].is_string()
 						&& view["offers"].as_object().is_some_and(|offers| offers.is_empty())
 				}
 				Action::Approve { node } => {
-					view.get("active").is_some_and(serde_json::Value::is_null) && view["offers"][node] == true
+					view["target"].is_object()
+						&& view.get("active").is_some_and(serde_json::Value::is_null)
+						&& view["offers"][node] == true
 				}
 			}
 	}
 	pub fn parse(input: &str) -> Option<Self> {
-		if input.len() > 1024 {
+		if input.len() > MAX_REQUEST {
 			return None;
 		}
 		let request: Self = serde_json::from_str(input).ok()?;
-		if request.revision.len() != 32 || !request.revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+		if request.revision.len() != 32
+			|| !request
+				.revision
+				.bytes()
+				.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+		{
 			return None;
 		}
 		if let Action::Approve { node } = &request.work
@@ -57,6 +95,7 @@ mod tests {
 		let revision = "a".repeat(32);
 		for work in [
 			serde_json::json!({"action":"delete"}),
+			serde_json::json!({"action":"withdraw","node":"owner"}),
 			serde_json::json!({"action":"approve","node":"owner","profile":"x"}),
 			serde_json::json!({"action":"approve","node":"\n"}),
 		] {

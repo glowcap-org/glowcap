@@ -48,6 +48,8 @@ glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if
 glowcap apps rooms deployment configure --dir "$PWD" --json
 ```
 
+The target is a UTF-8 JSON object. Both the input and the file Rooms saves must fit in 1 MiB. Omit optional settings to use their defaults. Rooms rejects unknown fields and duplicate bot keys. Run `glowcap apps rooms deployment validate < target.json` to check the file without contacting the host.
+
 Registration checks the whole file and saves it without changing any running service. In the second command’s report, `target` shows the saved settings and `generation` identifies that version of them. You can read both even if Scout can’t start yet.
 
 Rooms identifies each room by name and each bot by key. Reordering rooms, members, admission candidates, operators or directory assignments leaves the generation unchanged. Repeated entries are errors. Naming every current member explicitly is different from choosing `"all"`, which also includes future bots.
@@ -325,6 +327,17 @@ Use `--status` for a short report with the time since the last check. Add `--jso
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --status --json
 ```
+
+Check the `format` before using a report. A fresh host plan and the review on the operator page answer different questions.
+
+| Command | Format | What the result covers |
+| --- | --- | --- |
+| `configure --json` | `rooms.plan.v1` | The host’s observations for the selected work. Keep this report private. It can contain paths to admission sockets. |
+| `configure --status --json` | `rooms.review.v1` | The last review published by the controller, including any changes an operator can approve. |
+
+During recovery you may get only a reset notice. If the format is missing or unfamiliar, display the summary and stop. A review with `target: null` has no work to approve. You can still withdraw an active repair.
+
+A `generation` identifies the saved settings. Use it with `--if-current`. A `revision` identifies a single review. A fresh check may produce a different revision even when the settings are unchanged. Treat both values as opaque.
 
 Check `updated` (Unix milliseconds) before relying on `conditions`. Scout’s `bot/scout` row covers its session, room memberships and process. The `needs` list names prerequisites that still need attention. Run `configure --json` on the host to see each session and seat separately.
 

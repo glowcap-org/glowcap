@@ -193,7 +193,7 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 	let mut active: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
 	let withdraw = Request {
 		revision: active["revision"].as_str().unwrap().into(),
-		work: Action::Withdraw,
+		work: Action::Withdraw {},
 	};
 	assert!(withdraw.allowed(&checking));
 	assert!(withdraw.allowed(&active));
@@ -215,7 +215,11 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 	assert_eq!(repaired["converged"], false);
 	assert!(repaired["summary"].as_str().unwrap().contains("Checking the rest"));
 	for i in 0..10 {
-		controller.publish_repair(&i.to_string(), "room/work", json!({"ok":true,"converged":true}))?;
+		controller.publish_repair(
+			&i.to_string(),
+			"room/work",
+			json!({"format":REVIEW_FORMAT,"ok":true,"converged":true}),
+		)?;
 	}
 	controller.pause(false)?;
 	let pause: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
@@ -237,7 +241,7 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 #[test]
 fn host_verification_names_the_scope_it_checked() -> Result<()> {
 	let root = std::env::temp_dir().join(operation()?);
-	let controller = Controller::new(root.join("status.json"), UnixDatagram::unbound()?);
+	let mut controller = Controller::new(root.join("status.json"), UnixDatagram::unbound()?);
 	let cfg: Baseline = serde_json::from_value(json!({
 		"owner":"pat", "rooms":[{"name":"work","policy":"private"}]
 	}))?;
@@ -254,7 +258,14 @@ fn host_verification_names_the_scope_it_checked() -> Result<()> {
 		)?;
 		run.target(&cfg, cfg.schedule(&Scope::parse("owner").unwrap())?.dependencies)?;
 		run.observe(&Step::Owner, Observation::new(None, None));
-		let (report, _) = run.finish(&root)?;
+		let (mut report, _) = run.finish(&root)?;
+		assert_eq!(report["format"], "rooms.plan.v1");
+		assert!(controller.publish_repair("review", "owner", report.clone()).is_err());
+		assert!(controller.receipts.is_empty());
+		assert!(!is_review(&report));
+		report["format"] = json!(REVIEW_FORMAT);
+		assert!(!is_review(&report));
+		assert!(controller.publish(&mut report).is_err());
 		assert_eq!(report["node"], "owner");
 		assert_eq!(report["converged"], true);
 		assert_eq!(report["summary"], "Verified owner and its prerequisites.");

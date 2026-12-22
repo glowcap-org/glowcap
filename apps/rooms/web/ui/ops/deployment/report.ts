@@ -30,7 +30,9 @@ export type Target = {
 	rooms: Room[];
 };
 export type Approval = { request: string; node: string };
+export const REVIEW_FORMAT = "rooms.review.v1";
 export type Report = {
+	format: typeof REVIEW_FORMAT;
 	generation?: string;
 	conditions: Conditions;
 	offers: Record<string, true>;
@@ -84,13 +86,15 @@ function isConditions(rows: unknown): rows is Conditions {
 }
 function complete(value: unknown): value is Report {
 	if (
-		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
+		!object(value) || value.format !== REVIEW_FORMAT || Object.hasOwn(value, "admissionDirectories") ||
+		!text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
 		typeof value.updated !== "number" || !Number.isSafeInteger(value.updated) || value.updated < 0 ||
 		Number.isNaN(new Date(value.updated).valueOf()) || !text(value.summary) ||
 		!(value.target === null || target(value.target)) ||
 		!object(value.offers) || Array.isArray(value.offers) ||
 		!Object.entries(value.offers).every(([key, offered]) =>
-			offered === true && !key.startsWith("remove/") && key !== "removed"
+			value.target !== null && offered === true && !key.startsWith("remove/") && !key.startsWith("stop/") &&
+			key !== "removed" && key !== "stopped"
 		) ||
 		(value.active !== null && (!approval(value.active) || Object.keys(value.offers).length !== 0)) ||
 		!isConditions(value.conditions)
