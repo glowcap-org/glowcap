@@ -129,7 +129,12 @@ export async function proveSharedSessionOffline(
 		const state = await page.evaluate(() => ({
 			draftLength: document.querySelector<HTMLTextAreaElement>("#line")?.value.length,
 			sendDisabled: document.querySelector<HTMLButtonElement>("#sendBtn")?.disabled,
+			lineDisabled: document.querySelector<HTMLTextAreaElement>("#line")?.disabled,
 			disconnected: document.querySelector(".session-link-notice") != null,
+			// Whatever the composer says of itself: a cooldown, a draft the
+			// session holds differently, or why the field is unavailable.
+			composer: document.querySelector<HTMLTextAreaElement>("#line")?.closest("form")?.innerText,
+			sending: document.querySelectorAll(".bubble.sending, .bubble.unconfirmed, .bubble.failed").length,
 		}));
 		fail(`a line sent after the network returned never landed: ${JSON.stringify(state)}`);
 	});
