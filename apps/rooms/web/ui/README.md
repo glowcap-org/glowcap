@@ -301,7 +301,8 @@ preference:
 2. **A system line in the conversation**, when the action has no widget of its own. The line includes the way forward.
 3. **The surface that owns the claim**, for a condition that stays true. For example, the directory card says so while
    nobody can reach you for direct messages.
-4. **A toast**, for a failure whose home is already gone.
+4. **A toast**, for a failure whose home is already gone. It stands for as long as its kind and length need, holds its
+   time under a pointer, with the focus or behind another tab, and a repeat replaces its standing copy.
 5. **A modal**, only when nothing can continue until the reader answers. That means the join card and taking a capability.
 
 Logging to the console a failure the reader should see hides it.

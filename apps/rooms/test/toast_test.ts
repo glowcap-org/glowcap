@@ -10,6 +10,7 @@ import "./support/match_media.ts";
 const store = await import("../web/ui/store.ts");
 const projection = new store.PageProjection();
 const { assertEquals } = await import("./assert.ts");
+const { toastTime } = await import("../web/ui/toast.ts");
 const { serverAskFor, serverNeedAddress } = await import("../lib/text/session.ts");
 
 function clearToasts(): void {
@@ -43,6 +44,25 @@ Deno.test("a looping failure cannot bury the page in notices", () => {
 	assertEquals(left[0].text, "again 7", "the newest remain on top");
 	assertEquals(left[4].text, "again 3", "the oldest above the cap were dropped");
 	clearToasts();
+});
+
+Deno.test("a repeated notice takes the place of its standing copy", () => {
+	clearToasts();
+	store.toast(projection, "failure", "Would not copy");
+	const first = projection.get().toasts[0].id;
+	store.toast(projection, "success", "Room created");
+	store.toast(projection, "failure", "Would not copy");
+	const standing = projection.get().toasts;
+	assertEquals(standing.map((notice) => notice.text), ["Would not copy", "Room created"]);
+	assertEquals(standing[0].id === first, false, "the repeat is a new notice with its own time");
+	clearToasts();
+});
+
+Deno.test("a notice stands long enough for its kind and its length", () => {
+	assertEquals(toastTime("success", "Room created"), 4000);
+	assertEquals(toastTime("failure", "Would not copy"), 7000, "news outlasts a confirmation");
+	assertEquals(toastTime("success", "x".repeat(100)), 7500, "a longer text gets its reading time");
+	assertEquals(toastTime("failure", "x".repeat(5000)), 12_000, "a folded text does not stand forever");
 });
 
 Deno.test("dismissing a notice that is already gone is nothing", () => {

@@ -199,7 +199,8 @@ export function Composer(
 	// button's job.
 	const coarse = useCoarsePointer();
 	const join = useComposerReconnect(conv, nick, canInteract, field);
-	const refused = useDirectAttempt(conv).why;
+	const directWhy = useDirectAttempt(conv).why;
+	const refused = directWhy || join.why;
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going
@@ -553,7 +554,7 @@ export function Composer(
 							)}
 						</ComposerTools>
 						<div className="composer-sessions" ref={setSessions} />
-						{join ?? (
+						{join.press ?? (
 							<DirectReconnect
 								conv={conv}
 								send={

@@ -270,6 +270,9 @@ export interface State {
 	 * mints its capabilities on its directory's own address, so this is read off
 	 * the address each was taken from. Absent until a capability is read. */
 	opsDirs: Readonly<Partial<Record<OperationsCapability, DirId>>>;
+	/** Why each capability's pane could not be read, while its newest read
+	 * stands refused. The pane says it beside its Refresh. */
+	opsRefused: Readonly<Partial<Record<OperationsCapability, string>>>;
 	/** Durable session operations awaiting explicit recovery. Bearer results stay in the session owner. */
 	sessionEffects: readonly string[];
 	managedAccess: UseView;
@@ -400,6 +403,7 @@ export function initialState(): State {
 		operator: null,
 		operatorForgetReceipt: null,
 		opsDirs: {},
+		opsRefused: {},
 		sessionEffects: [],
 		managedAccess: { status: "outOfScope" },
 		trouble: [],

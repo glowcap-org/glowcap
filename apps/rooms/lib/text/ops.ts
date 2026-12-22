@@ -63,6 +63,9 @@ export const peeringPublish = "Publish";
 export const peeringPublishingAction = "Publishing…";
 export const opsRefresh = "Refresh";
 export const opsRefreshing = "Refreshing";
+export function opsUnread(what: string): string {
+	return `Rooms couldn't load ${what}.`;
+}
 export const tracePublishing = "Publishing";
 export const traceOn = "on";
 export const traceRefused = "refused";

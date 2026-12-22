@@ -27,6 +27,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 	const [about, setAbout] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
+	const [refusedAbout, setRefusedAbout] = useState("");
 	useEffect(() => {
 		if (editing) kindSelect.current?.focus();
 		else if (restoreFocus.current) editButton.current?.focus();
@@ -40,6 +41,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 					setKind(profile?.kind ?? "");
 					setAbout(profile?.about ?? "");
 					setError("");
+					setRefusedAbout("");
 					restoreFocus.current = true;
 					setEditing(true);
 				}}
@@ -50,7 +52,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 	}
 	async function save() {
 		if (!MemberProfileSchema.safeParse({ kind, about }).success) {
-			setError(memberProfileText.singleLine);
+			setRefusedAbout(memberProfileText.singleLine);
 			return;
 		}
 		setSaving(true);
@@ -91,14 +93,20 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 						</Select>
 					)}
 				</Field>
-				<Field id="roomProfileAbout" label={memberProfileText.introduction}>
-					{({ id }) => (
+				<Field id="roomProfileAbout" label={memberProfileText.introduction} said={refusedAbout}>
+					{({ id, describedBy, invalid }) => (
 						<Input
 							id={id}
 							value={about}
 							maxLength={MAX_PROFILE_ABOUT}
 							busy={saving}
-							onChange={(event) => setAbout(event.currentTarget.value)}
+							aria-describedby={describedBy}
+							aria-invalid={invalid}
+							onChange={(event) => {
+								setAbout(event.currentTarget.value);
+								setRefusedAbout("");
+								setError("");
+							}}
 						/>
 					)}
 				</Field>

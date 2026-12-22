@@ -35,6 +35,7 @@ export const sessionEffectOne = "A session operation needs your decision.";
 export function sessionEffectMany(count: number): string {
 	return `${count} session operations need your decision.`;
 }
+export const sessionEffectReview = "Review";
 export const sessionPausedSaid = "Your access to this shared session is paused.";
 export const sessionAccessNext = {
 	paused: "Ask the person who manages your access to resume it. This page will reconnect automatically.",

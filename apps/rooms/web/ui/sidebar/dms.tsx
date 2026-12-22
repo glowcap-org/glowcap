@@ -326,7 +326,6 @@ export function DirectMessages(
 		open,
 		onOpen,
 		onSubmit,
-		onError,
 		onSelect,
 		onClose,
 		onAbout,
@@ -343,7 +342,6 @@ export function DirectMessages(
 		open: boolean;
 		onOpen: (shown: boolean) => void;
 		onSubmit: (name: string) => void;
-		onError: (text: string) => void;
 		onSelect: (key: string) => void;
 		onClose: (conv: DmConv) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
@@ -367,7 +365,6 @@ export function DirectMessages(
 				sigil: "@",
 				onOpen,
 				onSubmit,
-				onError,
 			}}
 		>
 			<DmRows

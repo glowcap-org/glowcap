@@ -171,9 +171,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 		);
 	return (
 		<div className="ops-pane">
-			<OpsHead
-				refresh={activity.sweeping ? undefined : () => session.refreshOpsCap("operator")}
-			>
+			<OpsHead cap="operator" held={activity.sweeping}>
 				{operatorLead}
 			</OpsHead>
 			<div>

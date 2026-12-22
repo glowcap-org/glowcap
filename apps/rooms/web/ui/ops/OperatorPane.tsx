@@ -21,7 +21,8 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { OpsLoading } from "./Loading.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { InspectSection } from "./InspectSection.tsx";
-import { OpsHead } from "./Head.tsx";
+import { OpsHead, OpsUnread } from "./Head.tsx";
+import { useRoomsState } from "../hooks.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { opsBrowserTroubleTitle } from "../../../lib/text/ops.ts";
 import {
@@ -43,7 +44,7 @@ function OperatorInventoryPending() {
 	const status = useSyncExternalStore(activity.subscribe, activity.snapshot, activity.snapshot);
 	const waiting = status.reading || status.sweeping;
 	return (
-		<OpsHead refresh={waiting ? undefined : () => session.refreshOpsCap("operator")}>
+		<OpsHead cap="operator" held={waiting}>
 			<span role="status">{waiting ? opsOperatorInventoryWaiting : opsOperatorInventoryUnavailable}</span>
 		</OpsHead>
 	);
@@ -62,6 +63,7 @@ export function OperatorPane(
 		if (operatorHeld) prefetch(loadOperatorBody);
 		else if (inspectHeld) prefetch(loadDiagnosticsPane);
 	}, [operatorHeld, inspectHeld]);
+	const unread = useRoomsState((state) => state.opsRefused.diagnostics != null);
 	const location = useLocation();
 	const deployment = operatorHeld && location.hash === "#deployment";
 	const wait = operatorHeld ? opsOperatorStateLoading : opsDirectoryHoldingsLoading;
@@ -74,6 +76,9 @@ export function OperatorPane(
 						? (operator === null ? <OperatorInventoryPending /> : (
 							<>
 								<OperatorBody state={operator} />
+								{!deployment && inspectHeld && unread && (
+									<OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+								)}
 								{!deployment && inspectHeld && rows != null && (
 									<InspectSection
 										id="operatorWorkBudgets"
@@ -85,7 +90,9 @@ export function OperatorPane(
 						))
 						: inspectHeld
 						? (rows === null
-							? <OpsLoading what={opsDirectoryHoldingsLoading} />
+							? unread
+								? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+								: <OpsLoading what={opsDirectoryHoldingsLoading} />
 							: <DiagnosticsPane rows={rows} />)
 						: null}
 				</Suspense>

@@ -103,7 +103,7 @@ export function PeeringPane(
 
 	return (
 		<div className="ops-pane">
-			<OpsHead refresh={() => session.refreshOpsCap("peering")}>{peeringLead}</OpsHead>
+			<OpsHead cap="peering">{peeringLead}</OpsHead>
 			<section className="ops-section">
 				<SectionTitle id="peeringPublishLabel">{peeringPublishTitle}</SectionTitle>
 				<div className="group well" role="group" aria-labelledby="peeringPublishLabel">

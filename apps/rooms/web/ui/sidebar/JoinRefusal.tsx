@@ -1,17 +1,23 @@
-import { retryJoin } from "../../../lib/text/admission.ts";
+import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
 import { useMemo } from "react";
 // A failed new selection still owns its target after the temporary row retires.
 import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
+import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
-import { useRoomsState } from "../hooks.ts";
+import { IconButton } from "../IconButton.tsx";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { dirId } from "../directory.ts";
-import { joinRefusalKeys } from "../admission_feedback.ts";
+import { clearRefusal, joinRefusalKeys } from "../admission_feedback.ts";
 export function JoinRefusal() {
 	const refusals = useRoomsState((state) => state.actionRefusals);
 	const visible = useRoomsState((state) => state.activeKey != null);
 	const conversations = useRoomsState((state) => state.convs);
 	const session = useRoomsSession();
+	const projection = useRoomsProjection();
+	const retry = useAsyncAction((_signal, directory: string, room: string) =>
+		session.pickRoom(dirId(directory), room)
+	);
 	const entry = useMemo(() => {
 		// Index each joined target once. Message projection must not search every
 		// conversation again for every retained refusal.
@@ -36,9 +42,23 @@ export function JoinRefusal() {
 	const target = refusal.target!;
 	return (
 		<li className="join-refusal-row">
-			<span>{target.room}</span>
+			<div className="join-refusal-head">
+				<span>{target.room}</span>
+				<IconButton
+					icon="close"
+					label={dismissJoinRefusal(target.room)}
+					size="small"
+					variant="ghost"
+					disabled={retry.busy}
+					onClick={() => clearRefusal(projection, action)}
+				/>
+			</div>
 			<ActionFeedback action={action} />
-			<Button disabled={cooldown > 0} onClick={() => void session.pickRoom(dirId(target.directory), target.room)}>
+			<Button
+				disabled={cooldown > 0}
+				busy={retry.busy}
+				onClick={() => void retry.run(target.directory, target.room)}
+			>
 				{retryJoin}
 			</Button>
 		</li>

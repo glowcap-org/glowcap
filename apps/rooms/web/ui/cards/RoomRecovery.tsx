@@ -72,7 +72,14 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	return (
 		<>
 			<h3 className="well-title overline" id="convcardRecoveryTitle">{roomRecoveryTitle}</h3>
-			<div className="group well" role="group" aria-labelledby="convcardRecoveryTitle">
+			<form
+				className="group well"
+				aria-labelledby="convcardRecoveryTitle"
+				onSubmit={(event) => {
+					event.preventDefault();
+					recover();
+				}}
+			>
 				<p className="hint">
 					{byName
 						? recoverySpentListed
@@ -98,7 +105,8 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 								placeholder={sturdyrefPlaceholder}
 								aria-describedby={wiring.describedBy}
 								aria-invalid={wiring.invalid}
-								disabled={blocked || pending}
+								busy={pending}
+								disabled={blocked}
 							/>
 						)}
 					</Field>
@@ -106,10 +114,10 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 				<div className="actions">
 					<Button
 						id="convcardRecoverRoom"
+						type="submit"
 						busy={pending}
 						disabled={blocked ||
 							(!uncertain && linked && (spent || conv.linkToken == null) && link.trim() === "")}
-						onClick={recover}
 					>
 						{pending
 							? recoveryRestoring
@@ -123,7 +131,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 					</Button>
 				</div>
 				{!linked && said !== "" && <Said kind="failure">{said}</Said>}
-			</div>
+			</form>
 		</>
 	);
 }

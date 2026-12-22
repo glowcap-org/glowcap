@@ -14,7 +14,6 @@
 // inventing one by reading the note's prose would make a join out of a
 // sentence.
 
-import { useRoomsSession } from "../controller/session.ts";
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
 import { OpsHead } from "./Head.tsx";
 import { InspectSection } from "./InspectSection.tsx";
@@ -52,7 +51,6 @@ const INVENTORIES: readonly ({ kind: string } & OpsInspectSection)[] = [
 ];
 
 export function DiagnosticsPane({ rows }: { rows: readonly DiagnosticRow[] }) {
-	const session = useRoomsSession();
 	const byKind = new Map<string, DiagnosticRow[]>();
 	for (const row of rows) {
 		const held = byKind.get(row.kind);
@@ -66,7 +64,7 @@ export function DiagnosticsPane({ rows }: { rows: readonly DiagnosticRow[] }) {
 
 	return (
 		<div className="ops-pane">
-			<OpsHead refresh={() => session.refreshOpsCap("diagnostics")}>
+			<OpsHead cap="diagnostics">
 				{inspectLead}
 			</OpsHead>
 			{[

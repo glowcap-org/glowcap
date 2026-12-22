@@ -185,6 +185,42 @@ for (const change of ["replace", "drop", "newer"] as const) {
 	});
 }
 
+Deno.test("a pane keeps why its newest read was refused until one lands", async () => {
+	const current = snapshot();
+	current.intent.operations = [{ kind: "listeners", handle: { role: "operations", key: "held" } }];
+	const lost = new Error("link lost");
+	const answers: (() => Promise<unknown>)[] = [
+		() => Promise.reject(new Error("unknown swissnum")),
+		() => Promise.reject(lost),
+		() => Promise.resolve([{ id: 1 }]),
+	];
+	const session: OperationsSession = {
+		...oneLinkDoor({
+			operationsReader: () => Promise.resolve({ snapshot: () => answers.shift()!(), free() {} }),
+		}),
+		reads: new ManagedReads(),
+		current,
+		candidateBeforeSending: unread("candidateBeforeSending"),
+		...ownerEntry({ current }),
+		linkTells: (error: unknown) => error === lost,
+		completeOperation: unread("completeOperation"),
+		readBeforeSending: unread("readBeforeSending"),
+		subscribe: unread("subscribe"),
+		actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
+	};
+	const page = new RoomsPage();
+	const operations = managedOperations(page, session);
+	const said = () => page.projection.get().opsRefused.listeners ?? "";
+	await Promise.allSettled([operations.refreshOpsCap("listeners")]);
+	const why = said();
+	assert(why !== "", "a refused first read says why instead of loading forever");
+	await Promise.allSettled([operations.refreshOpsCap("listeners")]);
+	assertEquals(said(), why, "a lost link has its own notice and adds nothing here");
+	await operations.refreshOpsCap("listeners");
+	assertEquals(said(), "", "an answer takes the refusal down");
+	assertEquals(page.projection.get().listeners, [{ id: 1 }]);
+});
+
 Deno.test("peering publication and revoke update the pane from its held leases", async () => {
 	const current = snapshot();
 	current.intent.directories.push({

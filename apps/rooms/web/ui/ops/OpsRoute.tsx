@@ -14,7 +14,6 @@ import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
 import { opsAddress, paneCapsHeld, paneForCap, paneOf } from "./panes.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
 
 export function OpsRoute() {
 	const browser = useRoomsBrowser();
@@ -59,7 +58,8 @@ export function OpsRoute() {
 		if (paneCaps.length === 0) return;
 		browser.setOpsPane(paneCaps[0]);
 		for (const cap of paneCaps) {
-			void session.refreshOpsCap(cap).catch((error) => browser.toast("failure", refusalText(error)));
+			// The pane says a refused read beside its Refresh.
+			void session.refreshOpsCap(cap).catch(() => {});
 		}
 		// paneKey stands in for the array it derives from.
 		// eslint-disable-next-line react-hooks/exhaustive-deps

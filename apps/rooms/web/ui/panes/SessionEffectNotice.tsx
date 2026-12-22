@@ -6,7 +6,7 @@ import { useRoomsState } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { SessionRecoveryModal } from "./SessionRecovery.tsx";
-import { sessionEffectMany, sessionEffectOne } from "../../../lib/text/page.ts";
+import { sessionEffectMany, sessionEffectOne, sessionEffectReview } from "../../../lib/text/page.ts";
 
 export function SessionEffectNotice() {
 	const effects = useRoomsState((state) => state.sessionEffects);
@@ -27,7 +27,7 @@ export function SessionEffectNotice() {
 						variant="quiet"
 						onClick={(event) => openModalFrom(event.currentTarget, () => setReviewing(true))}
 					>
-						Review
+						{sessionEffectReview}
 					</Button>
 				</div>
 			)}

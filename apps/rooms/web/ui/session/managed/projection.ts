@@ -156,6 +156,7 @@ export class ManagedProjection {
 			if (this.#operationSelections.get(cap) !== selection) {
 				this.#operationSelections.set(cap, selection);
 				projection.set({ [cap]: null });
+				store.setOpsRefused(projection, cap, "");
 			}
 		}
 		projection.set({ managedAccess: this.#session.access });

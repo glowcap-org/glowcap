@@ -43,9 +43,19 @@
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
+.join-refusal-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gap-row);
+	min-width: 0;
+}
 #roomList li > .action-feedback {
 	grid-column: 1;
 	padding: 0.4rem 0.65rem;
+}
+#roomList .join-refusal-row > .action-feedback {
+	padding: 0;
 }
 /* The bar marking the row being read. Its height is the row's, less a little at
    each end, rather than a number of its own: a row is one line tall until it
@@ -377,6 +387,10 @@
 }
 .newroom.show {
 	display: grid;
+}
+.newroom > .said {
+	grid-column: 1 / -1;
+	padding: var(--gap-line) var(--mark-gap) 0;
 }
 .name-panel-slot:has(.newroom.show) {
 	position: relative;

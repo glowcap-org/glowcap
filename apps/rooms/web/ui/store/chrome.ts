@@ -33,10 +33,11 @@ import { markRead } from "./items.ts";
 const MAX_TOASTS = 5;
 
 /** Put a notice on the stack. Several may be up. A new one takes the top and
- * the others move down. */
+ * the others move down. One that repeats takes the place of its standing copy. */
 export function toast(projection: PageProjection, kind: ToastKind, text: string): void {
 	const notice = { id: projection.allocToastId(), kind, text };
-	const toasts = [notice, ...projection.get().toasts];
+	const others = projection.get().toasts.filter((one) => one.kind !== kind || one.text !== text);
+	const toasts = [notice, ...others];
 	projection.set({ toasts: toasts.length > MAX_TOASTS ? toasts.slice(0, MAX_TOASTS) : toasts });
 }
 
@@ -307,6 +308,16 @@ export function setOpsDirectory(projection: PageProjection, cap: OperationsCapab
 	if (dir == null) delete next[cap];
 	else next[cap] = dir;
 	projection.set({ opsDirs: next });
+}
+
+/** Record why a capability's newest read was refused, or "" once one lands. */
+export function setOpsRefused(projection: PageProjection, cap: OperationsCapability, why: string): void {
+	const was = projection.get().opsRefused;
+	if ((was[cap] ?? "") === why) return;
+	const next = { ...was };
+	if (why === "") delete next[cap];
+	else next[cap] = why;
+	projection.set({ opsRefused: next });
 }
 
 /** Loaded publication state. */

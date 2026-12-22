@@ -22,17 +22,13 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons.tsx";
 import { IconButton } from "./IconButton.tsx";
-import type { ToastKind, ToastNotice } from "./toast.ts";
+import { type ToastKind, type ToastNotice, toastTime } from "./toast.ts";
 import { useRoomsBrowser } from "./controller/browser.ts";
 import { useRoomsProjection } from "./hooks.ts";
 import { useOpenModal, useTopModalLayer } from "./modal.ts";
 import { errorDetailTitle, needsErrorDetail } from "./error_text.ts";
 import { noticesLabel, toastDismiss, toastShow } from "../../lib/text/controls.ts";
 
-/** How long a notice stands before it leaves on its own. Long enough to read
- * after the eye has left the control, short enough that a run of them does not
- * become furniture. Hover or focus holds the remaining time. */
-const TOAST_MS = 4000;
 // Covers the exit fade and stack collapse when their transition event is lost.
 const TOAST_EXIT_FALLBACK_MS = 450;
 
@@ -199,7 +195,7 @@ function ToastSlot(
 ) {
 	const projection = useRoomsProjection();
 	const slot = useRef<HTMLDivElement>(null);
-	const remaining = useRef(TOAST_MS);
+	const remaining = useRef(toastTime(notice.kind, notice.text));
 	const deadline = useRef(0);
 	const armed = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const holds = useRef(new Set<string>());
@@ -236,6 +232,10 @@ function ToastSlot(
 			if (!holds.current.delete(reason)) return;
 			if (holds.current.size === 0) arm();
 		};
+		// A notice raised behind another tab keeps its time for the return.
+		const visibility = () => document.hidden ? hold("hidden") : resume("hidden");
+		visibility();
+		document.addEventListener("visibilitychange", visibility);
 		const node = slot.current;
 		const pointerIn = () => hold("pointer");
 		const pointerOut = () => resume("pointer");
@@ -256,6 +256,7 @@ function ToastSlot(
 		node?.addEventListener("focusout", focusOut);
 		return () => {
 			clearTimeout(armed.current);
+			document.removeEventListener("visibilitychange", visibility);
 			node?.removeEventListener("pointerenter", pointerIn);
 			node?.removeEventListener("pointerleave", pointerOut);
 			node?.removeEventListener("focusin", focusIn);

@@ -7,6 +7,9 @@ export function retryLimit(advice: RetryAdvice): string {
 	return `${scope}${owner}.`;
 }
 export const retryJoin = "Retry join";
+export function dismissJoinRefusal(room: string): string {
+	return `Dismiss the refused join to ${room}`;
+}
 export const retryCountdown = (seconds: number) => `Try again in ${seconds}s.`;
 
 /** What the room saw under each nickname in a moment. A name that is

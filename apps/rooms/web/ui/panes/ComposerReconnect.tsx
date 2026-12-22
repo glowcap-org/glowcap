@@ -57,17 +57,19 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
 
 /** The press that stands in the send's place, or null for the send. `field`
  * is the composer's field, which the keyboard moves to once a join pressed
- * here has joined the room. */
+ * here has joined the room. `why` is the refusal a press here met, which the
+ * composer's status line says until another try, another room, or the join. */
 export function useComposerReconnect(
 	conv: Conv | null,
 	nick: string,
 	canInteract: boolean,
 	field: RefObject<HTMLElement | null>,
-): ReactNode {
+): { press: ReactNode; why: string } {
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const [recovering, setRecovering] = useState(false);
 	const [started, setStarted] = useState<StartedJoin | null>(null);
+	const [refusal, setRefusal] = useState<{ room: string; why: string } | null>(null);
 	const room = conv?.type === "room" ? conv : null;
 	const dirs = useRoomsState((state) => state.dirs);
 	const joiningNow = room != null && roomJoiningNow(room, dirs);
@@ -77,12 +79,13 @@ export function useComposerReconnect(
 	useLayoutEffect(() => {
 		const next = followStartedJoin(started, room?.key ?? null, joiningNow, joined);
 		if (next !== started) setStarted(next);
-	}, [started, room?.key, joiningNow, joined]);
+		if (joined || (refusal != null && refusal.room !== room?.key)) setRefusal(null);
+	}, [started, refusal, room?.key, joiningNow, joined]);
 	if (
 		room == null || room.membership === "joined" || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
 	) {
-		return null;
+		return { press: null, why: "" };
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
 	const directoryAway = room.membership === "joining" && !joiningNow;
@@ -97,16 +100,17 @@ export function useComposerReconnect(
 			return;
 		}
 		setRecovering(true);
+		setRefusal(null);
 		setStarted({ room: room.key, seen: false });
 		void actionRefusal(() => session.recoverRoom(room.key)).then((refused) => {
 			if (refused !== "") {
-				browser.toast("failure", refused);
+				setRefusal({ room: room.key, why: refused });
 				setStarted(null);
 			}
 			setRecovering(false);
 		});
 	};
-	return (
+	const press = (
 		<JoinPress
 			// The request is taken before the room's membership changes, so a
 			// join pressed here stays busy until the room joins. Waiting on a
@@ -127,6 +131,7 @@ export function useComposerReconnect(
 				: composerRetryJoining}
 		</JoinPress>
 	);
+	return { press, why: refusal?.room === room.key ? refusal.why : "" };
 }
 
 /** The press itself. A busy press keeps the keyboard, so when it goes with

@@ -234,21 +234,14 @@ function SidebarPane(
 		offers: roomOffers,
 		sigil: "#",
 		onOpen: opener("newRoom"),
+		refusal: (name, preset) => preset === "private" ? privateRoomNameRefusal(name, roomOffers) : null,
 		onSubmit: (name, preset) => {
-			if (preset === "private") {
-				const refusal = privateRoomNameRefusal(name, roomOffers);
-				if (refusal != null) {
-					browser.toast("failure", refusal);
-					return;
-				}
-			}
 			void browser.showActiveConversation(
 				preset === "open"
 					? rooms.pickRoom(here, name)
 					: rooms.openManagedRoom(here, name, policyForRoomPreset(preset)),
 			);
 		},
-		onError: (text: string) => browser.toast("failure", text),
 		// With the join card on screen, this field and that form name one room:
 		// one draft, one lock, and Enter submits the form itself, so the address
 		// and name the reader filled in over there are honored rather than
@@ -434,7 +427,6 @@ function SidebarPane(
 						onSubmit={(name) => {
 							void browser.showActiveConversation(rooms.startDm(name));
 						}}
-						onError={(text) => browser.toast("failure", text)}
 						onSelect={(key) => {
 							void browser.showActiveConversation(rooms.openConv(key));
 						}}

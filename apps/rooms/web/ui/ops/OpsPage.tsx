@@ -29,6 +29,8 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState } from "../hooks.ts";
 import { Button } from "../Button.tsx";
 import type { OpsHeld } from "./capabilities.ts";
+import type { OperationsCapability } from "../application_data.ts";
+import { OpsUnread } from "./Head.tsx";
 import { peeringSourcesOf } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 import { loadIrcPane, loadListenersPane, loadOpsPane, loadPeeringPane, loadTracePane, prefetch } from "../chunks.ts";
@@ -46,25 +48,31 @@ const PeeringPane = lazy(() => loadPeeringPane());
 const TracePane = lazy(() => loadTracePane());
 
 /** A held pane's body: start its chunk as soon as the address stands here,
- * and keep the same sheen whether the wait is the chunk or the first answer. */
+ * keep the same sheen whether the wait is the chunk or the first answer, and
+ * say why when that answer was refused. */
 function HeldPane(
 	{ id, what, panelId, ready, children }: {
-		id: string;
+		id: OperationsCapability;
 		what: string;
 		panelId: string;
 		ready: boolean;
 		children: ReactNode;
 	},
 ) {
+	const unread = useRoomsState((state) => state.opsRefused[id] != null);
 	useEffect(() => {
 		prefetch(() => loadOpsPane(id));
 	}, [id]);
 	return (
 		<div id={panelId} className="ops-panel card-plane">
 			<ErrorBoundary part={`${what} pane`}>
-				<DeferredSurface what={what} layout="pane" waiting={!ready}>
-					{children}
-				</DeferredSurface>
+				{!ready && unread
+					? <OpsUnread cap={id} what={what} />
+					: (
+						<DeferredSurface what={what} layout="pane" waiting={!ready}>
+							{children}
+						</DeferredSurface>
+					)}
 			</ErrorBoundary>
 		</div>
 	);

@@ -116,7 +116,7 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	const press = () => {
 		const slot: { press: ReactNode } = { press: null };
 		function Slot() {
-			slot.press = useComposerReconnect(current(), "ada", true, { current: null });
+			slot.press = useComposerReconnect(current(), "ada", true, { current: null }).press;
 			return slot.press;
 		}
 		const markup = render(h(Slot));

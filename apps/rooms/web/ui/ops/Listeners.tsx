@@ -123,7 +123,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 
 	return (
 		<div className="ops-pane">
-			<OpsHead refresh={() => session.refreshOpsCap("listeners")}>{listenersLead}</OpsHead>
+			<OpsHead cap="listeners">{listenersLead}</OpsHead>
 			<ul id="listenersList" className="entries ops-tiles">
 				{rows.map((row) => {
 					const up = row.id !== null;

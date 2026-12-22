@@ -187,6 +187,24 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		const request = (refreshes.get(cap) ?? 0) + 1;
 		refreshes.set(cap, request);
 		const current = () => refreshApplies(cap, request, selection);
+		try {
+			await readInventory(cap, row, selection, current, query, kind, reach);
+			if (current()) store.setOpsRefused(projection, cap, "");
+		} catch (error) {
+			// A lost link has its own notice, and the next link reads the pane again.
+			if (current() && !session.linkTells(error)) store.setOpsRefused(projection, cap, refusalText(error));
+			throw error;
+		}
+	}
+	async function readInventory(
+		cap: OperationsCapability,
+		row: { coordinate: Coordinate; kind?: string },
+		selection: string | null,
+		current: () => boolean,
+		query: string,
+		kind: OperatorReferenceKind | null,
+		reach: Reach,
+	): Promise<void> {
 		if (GOVERNS_A_DIRECTORY.has(cap)) {
 			const governs = await governed(cap, row, selection, reach);
 			if (current()) store.setOpsDirectory(projection, cap, governs);

@@ -19,7 +19,6 @@ import type { BridgeGateway, GatewayConnection, GatewayLease, GatewayStatus } fr
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { actionRefusal } from "../error_text.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
 import {
 	gatewayClose,
 	gatewayCloseAsk,
@@ -34,6 +33,11 @@ import {
 	gatewayPrimaryOnly,
 	gatewayRemoveLeaseSay,
 } from "../../../lib/text/ops.ts";
+
+/** How often a pending connection is asked about, and the most a refusing
+ * gateway slows that to. */
+const WATCH_MS = 3_000;
+const WATCH_MOST_MS = 30_000;
 
 /** Map a bridge's link tone onto the status styles the pane already ships. */
 function toneClass(status: GatewayStatus): string {
@@ -77,27 +81,28 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	const [closing, setClosing] = useState<ReadonlySet<string>>(() => new Set());
 	const [removeWhy, setRemoveWhy] = useState<Readonly<Record<string, string | undefined>>>({});
 	const [closeWhy, setCloseWhy] = useState<Readonly<Record<string, string | undefined>>>({});
-	const [refreshWhy, setRefreshWhy] = useState("");
 	const watching = state?.connections.some((row) => row.status.tone === "pending") ?? false;
 
 	useEffect(() => {
 		if (!watching) return;
 		let stopped = false;
-		let timer: ReturnType<typeof setTimeout> | null = null;
+		let wait = WATCH_MS;
+		let timer: ReturnType<typeof setTimeout>;
 		const refresh = async () => {
 			try {
-				await session.refreshOpsCap("irc");
-				if (!stopped) setRefreshWhy("");
-			} catch (error) {
-				if (!stopped) setRefreshWhy(refusalText(error));
-			} finally {
-				if (!stopped) timer = setTimeout(refresh, 3_000);
+				if (!document.hidden) await session.refreshOpsCap("irc");
+				wait = WATCH_MS;
+			} catch {
+				// The pane's head says the refusal. A gateway that keeps refusing is
+				// asked less often.
+				wait = Math.min(wait * 2, WATCH_MOST_MS);
 			}
+			if (!stopped) timer = setTimeout(refresh, wait);
 		};
 		timer = setTimeout(refresh, 750);
 		return () => {
 			stopped = true;
-			if (timer !== null) clearTimeout(timer);
+			clearTimeout(timer);
 		};
 	}, [session, watching]);
 
@@ -145,8 +150,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 
 	return (
 		<div className="ops-pane irc-operations">
-			<OpsHead refresh={() => session.refreshOpsCap("irc")}>{state.description}</OpsHead>
-			{refreshWhy !== "" && <Said kind="failure">{refreshWhy}</Said>}
+			<OpsHead cap="irc">{state.description}</OpsHead>
 
 			<section className="ops-section" aria-labelledby="gatewayConnectionsTitle">
 				<SectionTitle id="gatewayConnectionsTitle" count={state.connections.length}>

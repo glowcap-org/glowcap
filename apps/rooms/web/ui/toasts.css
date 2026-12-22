@@ -45,8 +45,12 @@
 	transition: grid-template-rows var(--motion-travel) var(--ease-travel) var(--motion-state);
 }
 @keyframes toast-open {
-	from { grid-template-rows: 0fr; }
-	to { grid-template-rows: 1fr; }
+	from {
+		grid-template-rows: 0fr;
+	}
+	to {
+		grid-template-rows: 1fr;
+	}
 }
 .toast-clip {
 	min-height: 0;

@@ -45,6 +45,7 @@ Releases before 0.1.7 are in the
 
 - The documentation site has larger section headings with more space above them, keeps its header on one row on a phone, and lines up the module diagram in columns.
 - In Rooms, dialogs close faster than they open, the arrows on folded steps turn smoothly, and loading rows shimmer without a jump.
+- In Rooms, a refused action answers where it was pressed. A room name that can't be used stays in the sidebar field with the reason above it, a refused rejoin shows its reason under the message field, an operator page that couldn't load says why beside **Refresh**, and a refused join in the sidebar can be dismissed. Notices stay up longer when they report a failure or say more, wait while the page is in another tab, and no longer stack copies of one message.
 - In Rooms, a live record that loses its session sets the message clear of the title, short step output no longer fades at the top, and status words show their whole letters.
 - Zig callers using `session.SettlingMovePlan` should pass the plan directly to `commitPromiseSettlingMove`. The session now owns follower storage throughout the move. The plan no longer exposes `primary` or `followers`.
 - Zig users who registered dials with `driver.core.CrossedHellos` must remove those calls. The Host resolves simultaneous connections through its dial directory. To inspect the pending attempt, call `target.oldestOpening(&host)` on a `driver.core.DialTarget`.
