@@ -162,12 +162,7 @@ mod tests {
 		assert!(!saved.rooms[1].members.includes("desk"));
 		let schedule = saved.schedule(&selected)?;
 		assert_eq!(
-			schedule
-				.layers
-				.iter()
-				.flatten()
-				.map(|e| e.to_string())
-				.collect::<Vec<_>>(),
+			schedule.steps.iter().map(|e| e.to_string()).collect::<Vec<_>>(),
 			["owner", "session/desk", "room/work", "seat/desk/work"]
 		);
 		cfg.rooms[0].admit.clear();

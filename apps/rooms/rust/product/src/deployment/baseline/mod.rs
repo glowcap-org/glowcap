@@ -246,7 +246,7 @@ mod tests {
 		] {
 			let schedule = cfg.schedule(&scope).unwrap();
 			let mut ready = BTreeSet::new();
-			for layer in &schedule.layers {
+			for layer in schedule.steps.chunk_by(Step::same_layer) {
 				for step in layer {
 					assert_eq!(
 						step.blocked_by(&schedule.dependencies, |key| ready.contains(key)),
@@ -283,12 +283,7 @@ mod tests {
 					Step::Seat("two".into(), "b".into())
 				]
 			);
-			schedule
-				.layers
-				.into_iter()
-				.flatten()
-				.map(|r| r.to_string())
-				.collect::<Vec<_>>()
+			schedule.steps.into_iter().map(|r| r.to_string()).collect::<Vec<_>>()
 		};
 		assert_eq!(keys("seat/two/b"), ["owner", "session/two", "room/b", "seat/two/b"]);
 		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);

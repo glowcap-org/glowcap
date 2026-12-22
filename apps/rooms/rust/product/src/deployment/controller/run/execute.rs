@@ -3,14 +3,13 @@
 use super::*;
 use futures_util::{StreamExt, stream};
 use live::{Batch, Handles};
-use schedule::Layer;
 
 impl Run<'_> {
-	pub(super) async fn survey(&mut self, deployment: &Deployment<'_>, layers: &[Layer]) -> Result<()> {
+	pub(super) async fn survey(&mut self, deployment: &Deployment<'_>, steps: &[Step]) -> Result<()> {
 		let admission = self.admission();
 		self.checking()?;
 		let mut handles = Handles::snapshot(deployment.root).await?;
-		for layer in layers {
+		for layer in steps.chunk_by(Step::same_layer) {
 			let mut batch = Batch::default();
 			let ready: Vec<_> = layer.iter().filter(|key| self.ready(key)).collect();
 			let mut reads = stream::iter(ready)
@@ -37,12 +36,12 @@ impl Run<'_> {
 		&mut self,
 		deployment: &Deployment<'_>,
 		writer: &host::Writer<'_>,
-		layers: &[Layer],
+		steps: &[Step],
 		approved: Approved,
 	) {
 		let admission = self.admission();
 		let mut live = Handles::default();
-		for key in layers.iter().flatten() {
+		for key in steps {
 			let read = match key.read(deployment, &live, admission).await {
 				Ok(read) => read,
 				Err(e) => {

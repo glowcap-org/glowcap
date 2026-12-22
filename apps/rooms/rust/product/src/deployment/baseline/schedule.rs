@@ -18,25 +18,25 @@ impl Baseline {
 		Ok(Bot { name, spec })
 	}
 }
-/// Internal identity survives planning, approval and verification. Only the
-/// host and page protocols use slash-separated names.
+/// Declaration order is execution order. Every prerequisite must have an
+/// earlier variant. A survey can inspect all steps of one variant together,
+/// and the report can read each prerequisite's final status in one pass.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Step {
 	Deployment,
 	Owner,
-	Operation(Name, Name),
-	Control(Name, Name),
-	Room(Name),
 	Session(Name),
+	Operation(Name, Name),
+	Room(Name),
 	Seat(Name, Name),
 	Agent(Name),
+	Control(Name, Name),
 	Stop(Name),
 }
 type Name = std::sync::Arc<str>;
 pub type Dependencies = BTreeMap<Step, Vec<Step>>;
-pub type Layer = Vec<Step>;
 pub struct Schedule {
-	pub layers: [Layer; 8],
+	pub steps: Vec<Step>,
 	pub dependencies: Dependencies,
 }
 impl Step {
@@ -53,19 +53,8 @@ impl Step {
 		}
 		rows.get(self)?.iter().find(|key| !ready(key)).cloned()
 	}
-	// Authority is installed after its recipient exists. Bot controls
-	// also need the live agent, which starts only after all its seats.
-	fn layer(&self) -> usize {
-		match self {
-			Self::Owner => 0,
-			Self::Session(_) => 1,
-			Self::Operation(..) => 2,
-			Self::Room(_) => 3,
-			Self::Seat(..) => 4,
-			Self::Agent(_) => 5,
-			Self::Control(..) => 6,
-			Self::Deployment | Self::Stop(_) => unreachable!(),
-		}
+	pub fn same_layer(&self, other: &Self) -> bool {
+		std::mem::discriminant(self) == std::mem::discriminant(other)
 	}
 }
 
@@ -121,13 +110,8 @@ impl Baseline {
 			dependencies.insert(agent, edges);
 		}
 
-		let mut layers: [Layer; 8] = Default::default();
-		if matches!(scope, Scope::All) {
-			// The periodic survey already has every step in order.
-			for key in dependencies.keys() {
-				layers[key.layer()].push(key.clone());
-			}
-			layers[7] = stops;
+		let steps = if matches!(scope, Scope::All) {
+			dependencies.keys().cloned().chain(stops).collect()
 		} else {
 			// Inspect prerequisites without expanding the authority to change them.
 			let mut pending = match scope {
@@ -140,11 +124,9 @@ impl Baseline {
 					pending.extend(&dependencies[key]);
 				}
 			}
-			for key in selected {
-				layers[key.layer()].push(key.clone());
-			}
-		}
-		Ok(Schedule { layers, dependencies })
+			selected.into_iter().cloned().collect()
+		};
+		Ok(Schedule { steps, dependencies })
 	}
 }
 
@@ -172,9 +154,8 @@ mod tests {
 		let keys = |node| {
 			cfg.schedule(&Scope::parse(node).unwrap())
 				.unwrap()
-				.layers
+				.steps
 				.into_iter()
-				.flatten()
 				.map(|key| key.to_string())
 				.collect::<Vec<_>>()
 		};
@@ -202,7 +183,7 @@ mod tests {
 		assert!(cfg.schedule(&Scope::parse("control/desk/scout").unwrap()).is_err());
 		let plan = cfg.schedule(&Scope::All).unwrap();
 		for (step, deps) in &plan.dependencies {
-			assert!(deps.iter().all(|dep| step.layer() > dep.layer()));
+			assert!(deps.iter().all(|dep| dep < step && !dep.same_layer(step)));
 			assert!(matches!(Scope::parse(&step.to_string()), Ok(Scope::One(ref key)) if key == step));
 		}
 	}

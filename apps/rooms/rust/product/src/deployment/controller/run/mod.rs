@@ -233,7 +233,7 @@ impl<'a> Run<'a> {
 			Caller::Operator { node, .. } | Caller::Host { node: Some(node), .. } => Scope::parse(node)?,
 			Caller::Host { node: None, .. } | Caller::Observe | Caller::Reset(_) => Scope::All,
 		};
-		let schedule::Schedule { layers, dependencies } = cfg.schedule(&scope)?;
+		let schedule::Schedule { steps, dependencies } = cfg.schedule(&scope)?;
 		self.target(&cfg, dependencies)?;
 		let inputs = if let Caller::Reset(confirm) = self.caller {
 			let lease = writer.as_ref().ok_or("reset requires the host lock")?;
@@ -254,12 +254,12 @@ impl<'a> Run<'a> {
 			inputs: &inputs,
 			rt: &rt,
 		};
-		let result = self.survey(&deployment, &layers).await;
+		let result = self.survey(&deployment, &steps).await;
 		if result.is_ok()
 			&& let Some(lease) = &writer
 			&& let Some(approved) = self.approve(&scope)
 		{
-			self.apply(&deployment, lease, &layers, approved).await;
+			self.apply(&deployment, lease, &steps, approved).await;
 		}
 		rt.close(PendingWork::Cancel).await?;
 		result?;

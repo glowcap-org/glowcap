@@ -51,17 +51,7 @@ impl Report {
 			_ => return None,
 		})
 	}
-	// A verified agent can still have pending profile or membership
-	// work. An operator approving only its link cannot approve those
-	// changes by implication. Dependencies always point to earlier layers.
-	fn ready(&self, key: &Step) -> bool {
-		self.conditions.get(key).is_some_and(|row| row.status == State::Current)
-			&& self
-				.dependencies
-				.get(key)
-				.is_some_and(|deps| deps.iter().all(|dep| self.ready(dep)))
-	}
-	fn row<'a>(&'a self, key: &Step, deps: &'a [Step]) -> Row<'a> {
+	fn row<'a>(&'a self, key: &Step, deps: &'a [Step], prior: &BTreeMap<&Step, Row<'_>>) -> Row<'a> {
 		let mut row = Row {
 			access: self.access(key),
 			..Row::default()
@@ -83,9 +73,9 @@ impl Report {
 				}
 				_ => dep.clone(),
 			};
-			match self.conditions.get(&required).map(|c| c.status) {
-				None => row.status = row.status.max(State::Unchecked),
-				Some(State::Current) if self.ready(&required) => {}
+			match prior.get(&required).map(|r| r.status) {
+				None | Some(State::Unchecked) => row.status = row.status.max(State::Unchecked),
+				Some(State::Current) => {}
 				Some(_) => row.needs.push(required),
 			}
 		}
@@ -98,11 +88,11 @@ impl Report {
 	}
 
 	pub(super) fn rows(&self, review: bool) -> (Value, Value) {
-		let mut rows: BTreeMap<_, _> = self
-			.dependencies
-			.iter()
-			.map(|(key, deps)| (key, self.row(key, deps)))
-			.collect();
+		let mut rows = BTreeMap::new();
+		for (key, deps) in &self.dependencies {
+			let row = self.row(key, deps, &rows);
+			rows.insert(key, row);
+		}
 		// Stops and deployment failures are visible but never approvable.
 		let published = if review { offers(&rows) } else { json!({}) };
 		for (key, condition) in &self.conditions {

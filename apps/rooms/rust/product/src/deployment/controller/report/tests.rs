@@ -107,9 +107,8 @@ fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
 	.unwrap();
 	let schedule = cfg.schedule(&Scope::All).unwrap();
 	let mut plan: Plan = schedule
-		.layers
+		.steps
 		.iter()
-		.flatten()
 		.map(|entry| (entry.clone(), Observation::new(None, None)))
 		.collect();
 	let project = |plan: &Plan| {
