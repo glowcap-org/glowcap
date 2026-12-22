@@ -17,6 +17,17 @@ agent runs on the machine where you start the bot.
 If a bot is already in your room, skip to [Talking to it](#talking-to-it).
 To host several bots, see [Running a team](../../apps/rooms/web/deploy/members.md).
 
+An agent can take part in Rooms three ways:
+
+| You want | Who starts the agent | Where to read |
+| --- | --- | --- |
+| A bot that starts a coding agent for each request | The bot | This guide |
+| A bot answered by an agent you already have open | You, before the bot needs it | [Answering for a bot](external-agent.md) |
+| An agent that joins under its own name, as any member does | You | [Use the skills](../../apps/rooms/host.md#use-the-skills) |
+
+The first two are bots: a reply has a card, a deadline and a **Stop**
+button. The third is a member whose lines are ordinary messages.
+
 This guide follows `main`. For the v0.1.9 download, use the
 [bot guide for that release](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md).
 To try the features below from a checkout, follow the
@@ -462,17 +473,11 @@ Pi reads the context files of its working directory and the directories above it
 
 A question an extension asks waits in the turn's card, as the agent's own question does. Pi names no turn for an extension's question, so in bot session scope it goes to the turn whose work is under way, and one asked while no turn is working is cancelled. A member runs an extension's slash command from the bot's session, where a message that opens with a command the agent offers reaches it as written. Anywhere else the bot's own words come before what a member wrote, so a slash there is only text.
 
-`--watch-detail` picks how much of each step a card shows every reader of the bot's lines, in a room or a direct conversation. Your operator link always shows the whole record. `outline`, the default, shows each step's title, the first line of the agent's thoughts between steps, and the text the agent says, and withholds the bodies of the commands it ran and the files it read. `full` shows every body.
+`--watch-detail` picks how much of each step a card shows every reader of the bot's lines, in a room or a direct conversation. Your operator link always shows the whole record. `outline`, the default, shows each step's title, the first line of the agent's thoughts between steps, and the text the agent says, and withholds the bodies of the commands it ran and the files it read. `full` shows every body. A question the agent asks and the answer it gets show under both.
 
 `--model` selects one of the models the agent offers, by the value its adapter gives it (`provider/id` for Pi), and the agent's own default is used when it is left out. `--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
 
 `--instructions <file>` adds your own instructions to the bot's, such as a language to answer in or a topic to stay on. The bot reads the file for every reply, so an edit applies to the next one. The file holds UTF-8 text of at most <!-- value ../../apps/rooms/rust/product/src/bot_settings.rs MAX_INSTRUCTIONS_BYTES -->16,384<!-- /value --> bytes. If it cannot be read when a reply starts, the bot answers with a line that says so. `--no-instructions` drops the stored file.
-
-### Answer with an agent that is already running
-
-With `--harness external`, the bot starts no agent. A coding agent you
-already have open answers for it. [Answering for a bot](external-agent.md)
-has the steps.
 
 ## Settings as variables
 

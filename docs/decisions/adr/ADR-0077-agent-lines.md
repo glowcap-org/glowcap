@@ -148,7 +148,7 @@ The implementation is held to these, and each one has a proof under
 | The terminal kind | Rooms | Bytes, a size, an exit status, and the emulator that reads them. |
 | The page's log and modal stack | Rooms | Where a line view and an opened view sit, and which kind draws them. |
 | The thread kind | Agents | A harness's name, model, mode, context use, and commands. |
-| The bot | Agents | The harness, the labels it uses, its three shares, and the agent line. |
+| The bot | Agents | The harness, the labels it uses, its shares, and the agent line. |
 
 Dependencies point one way. The agent side depends on live objects, and
 nothing on the Rooms side names an agent, a harness, or a thread. A kind is
