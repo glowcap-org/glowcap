@@ -1,6 +1,7 @@
 //! A bot whose agent is already running. The agent attends the bot, takes a
 //! turn's prompt, shows a step, and answers, and an answer for a turn that
-//! is over changes nothing.
+//! is over changes nothing. An agent that stops short fails its turn, and
+//! an agent whose bot dies is told to stop.
 use super::captp::World;
 use super::rig::{Rig, WAIT};
 use serde_json::{Value, json};
@@ -53,6 +54,25 @@ impl Drop for Attending {
 		let _ = self.child.kill();
 		let _ = self.child.wait();
 	}
+}
+
+#[test]
+fn attendance_ends_when_its_reader_goes_away() {
+	let rig = Rig::new("bot-attend-unread");
+	let body = json!({"verb": "attend", "state": rig.dir, "named": {}, "arguments": []}).to_string();
+	let mut attend = Command::new(env!("CARGO_BIN_EXE_rooms-bot"))
+		.args(["control", &body])
+		.stdout(Stdio::piped())
+		.stderr(Stdio::null())
+		.spawn()
+		.expect("starting bot attend");
+	let mut first = String::new();
+	let mut reader = BufReader::new(attend.stdout.take().unwrap());
+	reader.read_line(&mut first).unwrap();
+	assert!(first.contains("attending"), "{first}");
+	drop(reader);
+	let status = super::rig::eventually("bot attend to stop", || attend.try_wait().unwrap());
+	assert!(!status.success());
 }
 
 #[test]
@@ -139,6 +159,103 @@ fn a_turn_fails_with_the_reason_when_the_agent_stops_attending() {
 	let second = Attending::start(&world.rig.dir);
 	second.next("attending");
 	world.stopped(bot);
+}
+
+#[test]
+fn an_agent_that_stops_short_is_asked_once_more_and_takes_the_next_turn() {
+	let world = World::new("bot-external-short");
+	assert!(
+		!world.rig.run("fail", json!({})).1,
+		"a failure where nothing ever attended"
+	);
+	let attending = Attending::start(&world.rig.dir);
+	attending.next("attending");
+	let bot = world.rig.serve_linked(
+		&world.fixture.peers[0].link,
+		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+	);
+	assert!(world.rig.run("fail", json!({})).1, "a failure with no turn open");
+
+	world.dm("what broke?");
+	let prompt = attending.next("prompt");
+	let id = prompt["id"].as_str().unwrap();
+	// The agent has not begun this turn, so a failure leaves it open.
+	assert!(world.rig.run("fail", json!({})).1);
+	let thought = json!({"id": [id], "text": ["the log names one test"]});
+	assert!(
+		world.rig.run("thought", thought).1,
+		"a failure ended a turn the agent had not begun"
+	);
+	assert!(world.rig.run("fail", json!({})).1);
+	super::rig::eventually("the bot to log why the turn failed", || {
+		world
+			.rig
+			.log()
+			.contains("the agent stopped before it answered")
+			.then_some(())
+	});
+	// The bot asks once more, as it does of any agent that stopped.
+	let again = attending.next("prompt");
+	assert!(again["text"].as_str().unwrap().contains("what broke?"), "{again}");
+	assert_ne!(again["id"], id);
+	let late = json!({"id": [id], "text": ["too late"]});
+	assert!(
+		!world.rig.run("answer", late).1,
+		"an answer for the failed run was taken"
+	);
+	// An error can stop the agent as it reads the prompt, before it shows
+	// anything, and its failure says so.
+	let errored = json!({"unbegun": [], "text": ["the model refused"]});
+	assert!(world.rig.run("fail", errored).1);
+	super::rig::eventually("the bot to post that it could not answer", || {
+		world
+			.seen()
+			.iter()
+			.any(|line| line.kind == "direct" && line.text.starts_with(super::words::COULD_NOT_ANSWER))
+			.then_some(())
+	});
+	// The reason is the operator's. The conversation is told only that
+	// the bot could not answer.
+	assert!(world.rig.log().contains("the model refused"), "{}", world.rig.log());
+	let seen = world.seen();
+	assert!(
+		!seen.iter().any(|line| line.text.contains("the model refused")),
+		"{seen:?}"
+	);
+
+	world.dm("and now?");
+	let next = attending.next("prompt");
+	assert!(next["text"].as_str().unwrap().contains("and now?"), "{next}");
+	assert!(
+		world
+			.rig
+			.run("answer", json!({"id":[next["id"]],"text":["back again"]}))
+			.1
+	);
+	world.await_line("direct", "back again");
+	assert_eq!(world.count("direct", "too late"), 0);
+	drop(attending);
+	assert!(
+		world.rig.run("fail", json!({})).1,
+		"an agent that attended and left has no turn to fail"
+	);
+	world.stopped(bot);
+}
+
+#[test]
+fn an_agent_is_told_to_stop_when_its_bot_dies_with_the_turn_open() {
+	let world = World::new("bot-external-bot-died");
+	let attending = Attending::start(&world.rig.dir);
+	attending.next("attending");
+	let mut bot = world.rig.serve_linked(
+		&world.fixture.peers[0].link,
+		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+	);
+	world.dm("are you there?");
+	let prompt = attending.next("prompt");
+	bot.kill();
+	bot.process.wait();
+	assert_eq!(attending.next("stop")["id"], prompt["id"]);
 }
 
 #[test]

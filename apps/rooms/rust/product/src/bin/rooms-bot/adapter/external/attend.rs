@@ -1,51 +1,61 @@
 //! One socket per bot. Adapters keep a connection for the life of a session.
-//! Each step or answer uses a short connection and waits for its own session
-//! to acknowledge the request. Only the adapter decides whether a turn is live.
+//! Each command uses a short connection and waits for the plug's result. A
+//! command that names a turn goes to that turn's session, and one that names
+//! none goes to every session. Only the plug decides whether a turn is open.
 //!
 //! Whoever can reach the socket can prompt the agent and answer as the bot.
 //! Its directory is the owner's alone, and that is the whole of who may.
 
-use super::{INVALID, MAX_TEXT_BYTES, OVER, TAKEN, socket_of, turn_of};
-use crate::bot::{
-	act::TURN_ENVIRONMENT,
-	error::{Declined, Error},
-	nonce,
-	request::Request,
-	runner::MAX_LINE_BYTES,
-	store,
+use super::{
+	socket_of,
+	wire::{
+		self, Command, MAX_REQUEST_BYTES, NO_COMMAND, NO_ID, Outcome, PROMPT, RESULT_WAIT, Reply, STOP, frame, turn_of,
+		write_line,
+	},
+};
+use crate::bot::{act::TURN_ENVIRONMENT, error::Error, nonce, request::Request, runner::MAX_LINE_BYTES, store};
+use nix::{
+	errno::Errno,
+	poll::{PollFd, PollFlags, PollTimeout, poll},
 };
 use serde_json::{Map, Value, json};
 use std::{
 	collections::BTreeMap,
+	fmt::Display,
 	fs::TryLockError,
-	io::{BufRead, BufReader, ErrorKind, Read, Write},
-	os::unix::{
-		fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
-		net::{UnixListener, UnixStream},
+	io::{BufRead, BufReader, ErrorKind, Write},
+	os::{
+		fd::AsFd,
+		unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
+		unix::net::{UnixListener, UnixStream},
 	},
 	path::Path,
 	sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
-	time::Duration,
+	time::Instant,
 };
 
-/// How long a step or an answer waits for the plug's result.
-const RESULT_WAIT: Duration = Duration::from_secs(10);
 pub(super) const NOBODY_ATTENDS: &str = "no agent attends this bot. Run glowcap apps rooms bot attend --dir <bot directory> in the agent that answers for it, then send the message again";
-/// The longest request the socket's holder reads: a full step or answer
-/// with every byte of its text escaped, and its other members.
-const MAX_REQUEST_BYTES: usize = 6 * MAX_TEXT_BYTES + 4096;
-/// The answer to a connection the listener has no room for, which had no
-/// effect.
-const BUSY: &str = "busy";
-/// Why a request that names no turn is refused.
-const NO_ID: &str = "--id names no turn. Use the id the prompt named";
 
 /// Dropping a session wakes exactly the commands waiting on it. Socket
 /// writes never hold the shared map locked.
 struct Session {
 	writer: Arc<Mutex<UnixStream>>,
-	waiting: BTreeMap<u64, mpsc::Sender<Value>>,
+	waiting: BTreeMap<u64, mpsc::Sender<Outcome>>,
 	requests: u64,
+	/// The id of its open turn: the one the plug last showed a prompt for
+	/// and has not ended since.
+	open: Option<String>,
+}
+
+impl Session {
+	fn new(writer: UnixStream) -> Self {
+		Self {
+			writer: Arc::new(Mutex::new(writer)),
+			waiting: BTreeMap::new(),
+			requests: 0,
+			open: None,
+		}
+	}
 }
 type Shared = Arc<Mutex<BTreeMap<String, Session>>>;
 
@@ -53,20 +63,44 @@ fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 	lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn write_line(mut to: &UnixStream, value: &Value) -> std::io::Result<()> {
-	let mut bytes = serde_json::to_vec(value)?;
-	bytes.push(b'\n');
-	to.write_all(&bytes)
+/// Attendance ends when its output can no longer reach the agent. Each
+/// adapter observes EOF and fails its open turn.
+fn ended(why: impl Display) -> ! {
+	// best-effort: with no reader left, the exit status is what remains.
+	let _ = writeln!(std::io::stderr(), "bot attend: {why}, so it stopped");
+	std::process::exit(1)
 }
 
-/// Losing the output reader ends attendance. Each adapter observes EOF.
 fn say(value: &Value) {
 	let mut out = std::io::stdout().lock();
-	if writeln!(out, "{value}").and_then(|()| out.flush()).is_err() {
-		// best-effort: with no reader left, the exit status is what remains.
-		let _ = writeln!(std::io::stderr(), "bot attend: nothing reads its output, so it stopped");
-		std::process::exit(1);
+	if let Err(error) = writeln!(out, "{value}").and_then(|()| out.flush()) {
+		ended(format_args!("writing its output failed ({error})"));
 	}
+}
+
+/// End attendance when the reader of a pipe or a terminal goes away, which
+/// a write would only find at the next prompt. A file has no reader to
+/// lose, and where the system reports no loss the watch ends and the next
+/// write finds it.
+fn watch_reader() -> std::io::Result<()> {
+	std::thread::Builder::new().spawn(|| {
+		let out = std::io::stdout();
+		let mut reader = [PollFd::new(out.as_fd(), PollFlags::empty())];
+		loop {
+			let seen = match poll(&mut reader, PollTimeout::NONE) {
+				Ok(_) => reader[0].revents().unwrap_or(PollFlags::empty()),
+				Err(Errno::EINTR) => continue,
+				Err(_) => return,
+			};
+			if seen.intersects(PollFlags::POLLERR | PollFlags::POLLHUP) {
+				ended("nothing reads its output");
+			}
+			if !seen.is_empty() {
+				return;
+			}
+		}
+	})?;
+	Ok(())
 }
 
 /// The bot directory is supplied by its owner. Refuse links in either
@@ -105,6 +139,7 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 		std::fs::remove_file(&socket).map_err(Error::io("removing the socket an earlier bot attend left"))?;
 	}
 	let listener = UnixListener::bind(&socket).map_err(Error::io("holding the bot's agent socket"))?;
+	watch_reader().map_err(Error::io("starting a watch on the reader of bot attend"))?;
 	say(&json!({"kind": "attending"}));
 	let shared = Shared::default();
 	// Room for every retained session and a command for each open turn.
@@ -122,7 +157,7 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 			// best-effort: a peer that cannot read the refusal sees the close.
 			let _ = stream
 				.set_write_timeout(Some(RESULT_WAIT))
-				.and_then(|()| write_line(&stream, &json!({BUSY: true})));
+				.and_then(|()| write_line(&stream, &Outcome::Busy.json()));
 			continue;
 		};
 		let shared = shared.clone();
@@ -139,19 +174,6 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 	Ok(())
 }
 
-/// A partial last line is never a command, even if it parses as JSON.
-fn frame(reader: &mut impl BufRead, limit: usize) -> std::io::Result<Option<Value>> {
-	let mut bytes = Vec::new();
-	let n = reader.take(limit as u64 + 1).read_until(b'\n', &mut bytes)?;
-	if n == 0 {
-		return Ok(None);
-	}
-	if n > limit || bytes.last() != Some(&b'\n') {
-		return Err(std::io::ErrorKind::InvalidData.into());
-	}
-	Ok(Some(serde_json::from_slice(&bytes)?))
-}
-
 fn serve(stream: &UnixStream, shared: &Shared) -> Result<(), Error> {
 	let socket_error = |error| Error::io("serving the bot's agent socket")(error);
 	stream
@@ -162,152 +184,163 @@ fn serve(stream: &UnixStream, shared: &Shared) -> Result<(), Error> {
 	let Some(mut first) = frame(&mut reader, MAX_REQUEST_BYTES).map_err(socket_error)? else {
 		return Ok(());
 	};
-	let Some(Value::Object(environment)) = first.get_mut("hello") else {
-		return write_line(stream, &requested(shared, first)).map_err(socket_error);
+	let Some(environment) = wire::hello_of(&mut first) else {
+		let heard = match serde_json::from_value::<Command>(first) {
+			Ok(command) => requested(shared, &command),
+			Err(_) => Some(Outcome::Invalid(NO_COMMAND.into())),
+		};
+		let answer = heard.map_or_else(|| json!({}), |outcome| outcome.json());
+		return write_line(stream, &answer).map_err(socket_error);
 	};
 	environment.retain(|name, value| TURN_ENVIRONMENT.contains(&name.as_str()) && value.is_string());
+	let environment = Value::Object(std::mem::take(environment));
 	stream.set_read_timeout(None).map_err(socket_error)?;
 	let key = nonce::hex()?;
-	let writer = stream.try_clone().map_err(socket_error)?;
-	locked(shared).insert(
-		key.clone(),
-		Session {
-			writer: Arc::new(Mutex::new(writer)),
-			waiting: BTreeMap::new(),
-			requests: 0,
-		},
-	);
-	// Publish the key only after commands can reach it. Clean up even if the
-	// adapter disconnects before reading its acknowledgement.
-	let served = write_line(stream, &json!({"connected": key}))
-		.and_then(|()| session_lines(&mut reader, shared, &key, &first["hello"]));
-	locked(shared).remove(&key);
+	let session = Session::new(stream.try_clone().map_err(socket_error)?);
+	// The session is in the map before its key is published, so a command
+	// can reach it, and the writer stays locked until then, so no command
+	// reaches the plug before its key does. Clean up even if the adapter
+	// disconnects before reading its acknowledgement.
+	let connected = {
+		let writer = session.writer.clone();
+		let first = locked(&writer);
+		locked(shared).insert(key.clone(), session);
+		write_line(&first, &wire::connected(&key))
+	};
+	let served = connected.and_then(|()| session_lines(&mut reader, shared, &key, &environment));
+	// A session that ends with its turn open abandoned that turn, at the
+	// bot's deadline or with the bot itself, so the agent is told to stop.
+	let left = locked(shared).remove(&key);
+	if let Some(id) = left.and_then(|session| session.open) {
+		say(&wire::shown(STOP, &id, json!({})));
+	}
 	served.map_err(socket_error)
 }
 
+/// Pass on what the plug shows the agent, hand each reply to the command
+/// that waits for it, and keep the session's open turn.
 fn session_lines(reader: &mut impl BufRead, shared: &Shared, key: &str, environment: &Value) -> std::io::Result<()> {
-	while let Some(mut line) = frame(reader, MAX_LINE_BYTES)? {
-		if let Some(shown) = line.get_mut("show").filter(|value| value.is_object()) {
-			if shown["kind"] == "prompt" {
+	let opened = |open: Option<String>| {
+		if let Some(session) = locked(shared).get_mut(key) {
+			session.open = open;
+		}
+	};
+	loop {
+		let mut line = match frame(reader, MAX_LINE_BYTES) {
+			Ok(Some(line)) => line,
+			Ok(None) => return Ok(()),
+			// An adapter that was killed with lines unread ends as one that left.
+			Err(error) if error.kind() == ErrorKind::ConnectionReset => return Ok(()),
+			Err(error) => return Err(error),
+		};
+		if let Some(shown) = wire::show_of(&mut line) {
+			let prompt = shown["kind"] == PROMPT;
+			if prompt {
 				shown["env"] = environment.clone();
 			}
+			opened(shown["id"].as_str().filter(|_| prompt).map(str::to_owned));
 			say(shown);
-		} else if let Some(result) = line.get_mut("result")
-			&& let Some(number) = result["request"].as_u64()
-			&& let Some(waiting) = locked(shared)
-				.get_mut(key)
-				.and_then(|session| session.waiting.remove(&number))
-		{
-			// best-effort: a command that stopped waiting reads no result.
-			let _ = waiting.send(result.take());
+		} else if let Some(reply) = Reply::of(&line) {
+			let waiting = locked(shared).get_mut(key).and_then(|session| {
+				if reply.ended {
+					session.open = None;
+				}
+				session.waiting.remove(&reply.request)
+			});
+			if let Some(waiting) = waiting {
+				// best-effort: a command that stopped waiting reads no result.
+				let _ = waiting.send(reply.outcome);
+			}
 		}
 	}
-	Ok(())
 }
 
-/// Hand one request to the session its turn names and wait for the plug's
-/// result. With no result, the answer names no outcome, and the command
-/// reads that as unknown.
-fn requested(shared: &Shared, mut request: Value) -> Value {
-	let Some((key, _)) = request["id"].as_str().and_then(turn_of) else {
-		return json!({INVALID: NO_ID});
+/// How much one session's result for a command needs the sender's
+/// attention. A result that never came outranks every other, because that
+/// session may have taken the command.
+fn weight(heard: Option<&Outcome>) -> u8 {
+	match heard {
+		Some(Outcome::Over) => 0,
+		Some(Outcome::Taken) => 1,
+		Some(Outcome::Invalid(_) | Outcome::Busy) => 2,
+		None => 3,
+	}
+}
+
+/// Hand one command to the session its turn names, or to every session
+/// with an open turn when it names none, and wait for each plug's result
+/// under one deadline. The answer is the result that most needs
+/// attention, and none when a session it was written to gave none.
+fn requested(shared: &Shared, command: &Command) -> Option<Outcome> {
+	let keys = match command.turn() {
+		None => {
+			let sessions = locked(shared);
+			let open = sessions.iter().filter(|(_, session)| session.open.is_some());
+			open.map(|(key, _)| key.clone()).collect()
+		}
+		Some(id) => match turn_of(id) {
+			Some((key, _)) => vec![key.to_owned()],
+			None => return Some(Outcome::Invalid(NO_ID.into())),
+		},
 	};
-	let (result, sent) = mpsc::channel();
+	let until = Instant::now() + RESULT_WAIT;
+	let sent: Vec<_> = keys.iter().map(|key| sent(shared, key, command)).collect();
+	let mut answer = Some(Outcome::Over);
+	for (sent, key) in sent.into_iter().zip(&keys) {
+		let heard = match sent {
+			Sent::NoSession => continue,
+			Sent::Unheard => None,
+			Sent::Awaited(number, result) => {
+				let heard = result
+					.recv_timeout(until.saturating_duration_since(Instant::now()))
+					.ok();
+				if heard.is_none()
+					&& let Some(session) = locked(shared).get_mut(key)
+				{
+					session.waiting.remove(&number);
+				}
+				heard
+			}
+		};
+		if weight(heard.as_ref()) > weight(answer.as_ref()) {
+			answer = heard;
+		}
+	}
+	answer
+}
+
+/// What became of the write of one request to one session.
+enum Sent {
+	/// The session is gone, so the request had no effect there.
+	NoSession,
+	/// Its number in the session, and where its result arrives.
+	Awaited(u64, mpsc::Receiver<Outcome>),
+	/// It may have been written, and no result will come.
+	Unheard,
+}
+
+/// Write one command to the session `key` names, numbered for that session.
+fn sent(shared: &Shared, key: &str, command: &Command) -> Sent {
+	let (result, arrives) = mpsc::channel();
 	let (number, writer) = {
 		let mut routes = locked(shared);
 		let Some(session) = routes.get_mut(key) else {
-			return json!({OVER: true});
+			return Sent::NoSession;
 		};
 		session.requests += 1;
-		let number = session.requests;
-		session.waiting.insert(number, result);
-		(number, session.writer.clone())
+		session.waiting.insert(session.requests, result);
+		(session.requests, session.writer.clone())
 	};
-	let key = key.to_owned();
-	request["request"] = json!(number);
-	let written = {
-		let writer = locked(&writer);
-		if write_line(&writer, &request).is_ok() {
-			true
-		} else {
-			// best-effort: prevent a partial frame from joining a later command.
-			let _ = writer.shutdown(std::net::Shutdown::Both);
-			false
+	let writer = locked(&writer);
+	if write_line(&writer, &command.numbered(number)).is_err() {
+		// best-effort: prevent a partial frame from joining a later command.
+		let _ = writer.shutdown(std::net::Shutdown::Both);
+		if let Some(session) = locked(shared).get_mut(key) {
+			session.waiting.remove(&number);
 		}
-	};
-	if written && let Ok(answer) = sent.recv_timeout(RESULT_WAIT) {
-		return answer;
+		return Sent::Unheard;
 	}
-	if let Some(session) = locked(shared).get_mut(&key) {
-		session.waiting.remove(&number);
-	}
-	json!({})
-}
-
-/// `bot step` or `bot answer`: send it for the turn `--id` names and
-/// report what the plug did.
-pub fn send(request: &Request) -> Result<(), Error> {
-	request.only(&["id", "title", "text", "failed"])?;
-	let id = request
-		.single("id")?
-		.ok_or_else(|| Error::Usage(format!("{} needs --id, the id the prompt named", request.verb)))?;
-	let text = match request.single("text")? {
-		Some("-") => {
-			// One byte past the limit shows a longer text without reading it all.
-			let mut text = Vec::new();
-			std::io::stdin()
-				.lock()
-				.take(MAX_TEXT_BYTES as u64 + 1)
-				.read_to_end(&mut text)
-				.map_err(Error::io("reading the text from standard input"))?;
-			if text.len() > MAX_TEXT_BYTES {
-				return Err(Error::Usage(super::TOO_LONG.into()));
-			}
-			String::from_utf8(text).map_err(|_| Error::Usage("the text on standard input is not UTF-8".into()))?
-		}
-		Some(text) => text.to_owned(),
-		None => String::new(),
-	};
-	let title = request.single("title")?;
-	if text.len() + title.map_or(0, str::len) > MAX_TEXT_BYTES {
-		return Err(Error::Usage(super::TOO_LONG.into()));
-	}
-	let mut line = json!({"verb": request.verb, "id": id});
-	line["text"] = Value::String(text);
-	if let Some(title) = title {
-		line["title"] = json!(title);
-	}
-	if request.named.contains_key("failed") {
-		line["failed"] = json!(true);
-	}
-	let socket = socket_of(&store::directory(&request.state)?);
-	let stream = UnixStream::connect(&socket).map_err(|error| match error.kind() {
-		ErrorKind::NotFound | ErrorKind::ConnectionRefused => Error::NotReady(
-			"no bot attend holds this bot directory, so no turn is under way. Start bot attend first".into(),
-		),
-		_ => Error::io("connecting to the bot's agent socket")(error),
-	})?;
-	let unknown = |_| Error::Declined(Declined::Unheard);
-	stream
-		.set_write_timeout(Some(RESULT_WAIT))
-		.and_then(|()| stream.set_read_timeout(Some(RESULT_WAIT * 2)))
-		.map_err(Error::io("setting the command timeout"))?;
-	write_line(&stream, &line).map_err(unknown)?;
-	let answer = frame(&mut BufReader::new(stream), MAX_REQUEST_BYTES)
-		.map_err(unknown)?
-		.unwrap_or_default();
-	if answer[TAKEN] == json!(true) {
-		Ok(())
-	} else if answer[OVER] == json!(true) {
-		Err(Error::Declined(Declined::NoTurn))
-	} else if let Some(why) = answer[INVALID].as_str() {
-		Err(Error::Usage(why.to_owned()))
-	} else if answer[BUSY] == json!(true) {
-		Err(Error::Declined(Declined::Busy))
-	} else {
-		// The plug's result never came, so it may have taken this.
-		Err(Error::Declined(Declined::Unheard))
-	}
+	Sent::Awaited(number, arrives)
 }
 
 /// Only the bot's turn variables cross the socket.
@@ -316,85 +349,8 @@ pub(super) fn hello() -> String {
 		.iter()
 		.filter_map(|name| Some(((*name).to_owned(), json!(std::env::var(name).ok()?))))
 		.collect();
-	crate::bot::harness::lines::line(&json!({"hello": environment}))
+	crate::bot::harness::lines::line(&wire::hello(environment))
 }
 
 #[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn a_result_belongs_to_its_connection_even_when_request_numbers_repeat() {
-		let routes = Shared::default();
-		let (reply, received) = mpsc::channel();
-		let (writer, _reader) = UnixStream::pair().unwrap();
-		locked(&routes).insert(
-			"first".into(),
-			Session {
-				writer: Arc::new(Mutex::new(writer)),
-				waiting: BTreeMap::from([(1, reply)]),
-				requests: 1,
-			},
-		);
-		let deliver = |key: &str, taken: bool| {
-			let bytes = format!("{}\n", json!({"result":{"request":1,"taken":taken}}));
-			session_lines(&mut bytes.as_bytes(), &routes, key, &Value::Null).unwrap();
-		};
-		deliver("second", false);
-		deliver("first", true);
-		assert_eq!(received.try_recv().unwrap()["taken"], true);
-	}
-
-	#[test]
-	fn a_command_reaches_the_session_its_turn_names_and_reads_the_plugs_result() {
-		let shared = Shared::default();
-		let served = |shared: &Shared| {
-			let (ours, theirs) = UnixStream::pair().unwrap();
-			let shared = shared.clone();
-			(ours, std::thread::spawn(move || serve(&theirs, &shared).unwrap()))
-		};
-		let (session, session_served) = served(&shared);
-		let mut lines = BufReader::new(session.try_clone().unwrap());
-		let mut line = || frame(&mut lines, MAX_REQUEST_BYTES).unwrap().unwrap();
-		write_line(&session, &json!({"hello": {}})).unwrap();
-		let key = line()["connected"].as_str().unwrap().to_owned();
-		let (command, command_served) = served(&shared);
-		write_line(
-			&command,
-			&json!({"verb": "answer", "id": format!("{key}.1"), "text": "done"}),
-		)
-		.unwrap();
-		let request = line();
-		assert_eq!(request["text"], "done");
-		write_line(
-			&session,
-			&json!({"result": {"request": request["request"], TAKEN: true}}),
-		)
-		.unwrap();
-		let answer = frame(&mut BufReader::new(&command), MAX_REQUEST_BYTES)
-			.unwrap()
-			.unwrap();
-		assert_eq!(answer[TAKEN], true);
-		command_served.join().unwrap();
-		session.shutdown(std::net::Shutdown::Both).unwrap();
-		session_served.join().unwrap();
-		assert!(locked(&shared).is_empty());
-	}
-
-	#[test]
-	fn a_command_for_no_turn_or_an_unknown_session_has_no_effect() {
-		let shared = Shared::default();
-		assert_eq!(requested(&shared, json!({"verb": "answer"})), json!({INVALID: NO_ID}));
-		assert_eq!(requested(&shared, json!({"id": "gone.one"})), json!({INVALID: NO_ID}));
-		assert_eq!(requested(&shared, json!({"id": "gone.1"})), json!({OVER: true}));
-		assert!(locked(&shared).is_empty());
-	}
-
-	#[test]
-	fn a_partial_or_oversized_frame_is_never_a_command() {
-		let command = b"{}\n";
-		assert!(frame(&mut &command[..2], 3).is_err());
-		assert!(frame(&mut &command[..], 2).is_err());
-		assert_eq!(frame(&mut &command[..], 3).unwrap(), Some(json!({})));
-	}
-}
+mod tests;

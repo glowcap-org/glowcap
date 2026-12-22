@@ -52,7 +52,7 @@ pub const commands = [_]types.Command{
         setting("model", "MODEL", "The model the agent uses (the agent's own default when left out)"),
         setting("permission", "PERMISSION", "What the agent may do: safe keeps it to its own working directory and the bot's actions, full lets it do anything you can (safe unless set, and codex, pi, and external need full)"),
         setting("extensions", "EXTENSIONS", "What the agent loads of what you installed in it yourself, such as extensions, skills, and MCP servers: none runs the agent as it ships, installed loads them (none unless set, claude takes installed only with --permission full, and codex and pi take either)"),
-        setting("watch-detail", "WATCH_DETAIL", "What each turn's card shows every reader: outline shows what the agent did one title to a step, full adds each step's commands, diffs, and results (outline unless set)"),
+        setting("watch-detail", "WATCH_DETAIL", "What each turn's card shows every reader: outline shows each step's title and the first line of the agent's thoughts between steps, full adds each step's commands, diffs, and results (outline unless set)"),
         setting("deadline", "DEADLINE", "Seconds one reply may take before it is stopped, from 1 up to a day (600 unless set)"),
         setting("glowcap", "GLOWCAP", "Path of the glowcap program the agent runs, when this one was not installed as a package"),
         setting("workdir", "WORKDIR", "Use an existing project directory for all turns with either session scope"),
@@ -78,6 +78,16 @@ pub const commands = [_]types.Command{
         value("text", "The step's detail or output, or - to read it from standard input"),
         .{ .long = "failed", .help = "Show the step as failed" },
     }, .run = run("step") },
+    .{ .name = "thought", .short_help = "While attending, show the agent's reasoning on the turn's card", .flags = &.{
+        dir,
+        value("id", "The id the prompt line named"),
+        value("text", "The thought, or - to read it from standard input"),
+    }, .run = run("thought") },
+    .{ .name = "fail", .short_help = "While attending, fail each open turn the agent has begun by sending a command with its id, so the bot asks once more", .flags = &.{
+        dir,
+        value("text", "Why the agent stopped, for bot.log, or - to read it from standard input"),
+        .{ .long = "unbegun", .help = "Also fail a turn the agent has sent no command for, as when it stopped on an error" },
+    }, .run = run("fail") },
     .{ .name = "answer", .short_help = "While attending, end the turn with the bot's reply", .flags = &.{
         dir,
         value("id", "The id the prompt line named"),

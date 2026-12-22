@@ -68,10 +68,70 @@ The answer goes back to the conversation that asked. To end the turn
 `[[no reply]]`. If a `stop` arrives, stop work on that ID. The turn
 has already ended.
 
+To show the agent’s reasoning between steps, send a thought.
+
+```sh
+printf '%s' 'The log names one test, so I will start there.' \
+  | glowcap apps rooms bot thought --dir "$HOME/.rooms/helper-bot" \
+      --id "$turn_id" --text -
+```
+
+Thoughts sent one after another show as one entry, and a step between
+them starts the next. Everyone reading the card sees each step’s title
+and the first line of each entry of thoughts, so keep private details
+out of both. A long run of thoughts continues in another entry, which
+shows a line of its own. Start the bot with
+[`--watch-detail full`](bot.md#choosing-the-agent-and-its-permission) to show them the rest
+of the text.
+
 For other actions such as `bot send`, pass the prompt’s `env` entries
 as environment variables to that process. Use the turn token in the
 current prompt’s `text` for `--turn`. Keep the token and environment private.
 Never evaluate a prompt or its environment as shell code.
+
+## When the agent stops without answering
+
+The bot can’t see inside a running agent. An agent that hits an error,
+or ends its own turn without an answer, leaves the card waiting until
+the reply deadline. `bot fail` ends that wait.
+
+```sh
+glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot"
+```
+
+Set it as the command your coding agent runs whenever its own turn
+ends. In Claude Code, that is the `Stop` hook. The command needs no ID,
+and it succeeds when there is nothing to fail. It fails each open turn
+the agent has begun, which means the agent sent a command with its ID,
+along with any follow-up that joined that turn. A turn the agent has
+not begun is left alone, because its prompt may not have reached the
+agent yet. So have the agent send a thought as soon as it reads a prompt.
+
+Run the hook only in the session that attends. Any other agent session
+that runs it fails the turns this one is working on.
+
+```sh
+glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot" --unbegun
+```
+
+Set this form as the command that runs when the agent’s turn fails with
+an error. In Claude Code, that is the `StopFailure` hook. An error can
+stop the agent while it reads a prompt, before it shows anything, so
+`--unbegun` also fails a turn the agent has not begun.
+
+The bot then sends the request once more with the time that is left,
+[as for any agent that stopped](bot.md#when-something-goes-wrong).
+After a second failure it posts that it could not answer. `--text`
+records why in `bot.log`, and the conversation never sees it.
+
+Some stops run no command: an agent you interrupt by hand, or one that
+dies while `attend` writes to a file and lives on. That turn waits for
+the reply deadline, so keep `--deadline` no longer than a person should
+wait.
+
+When the bot gives up on a turn at the deadline, or the bot itself
+stops, `attend` writes a `stop` line for that turn, as it does when a
+person stops it.
 
 ## When a command fails
 
@@ -79,11 +139,11 @@ Each failure names its class.
 
 | Class | What happened | What to do |
 | --- | --- | --- |
-| `closed` | The turn was stopped, timed out, already answered, or began before `attend` last started. Nothing was sent. | Drop the work for that ID. |
+| `closed` | The turn was stopped, timed out, failed, or already answered, or it began before `attend` or the bot last started. Nothing was sent. | Drop the work for that ID. |
 | `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
 | `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
-| `not-ready` | Nothing attends this bot directory. Nothing was sent. | Restart `attend`. |
-| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step may show twice. |
+| `not-ready` | Nothing attends this bot directory. Nothing was sent. `bot fail` succeeds instead if an agent attended here before. | Restart `attend`, or correct `--dir`. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Run `bot fail` again without `--unbegun`, so that it leaves the bot’s next try alone. A turn the agent had not begun then waits for the deadline. |
 
 Any other class is a failure on this machine, and its message names the cause.
 
@@ -92,7 +152,8 @@ Anyone who can connect to the socket can prompt the agent and answer
 as the bot.
 
 An `error` line reports a connection problem while `attend`
-keeps running. If `attend` exits, its last line on standard error says
-why. Restart it and ask the sender to repeat any request that failed.
+keeps running. `attend` exits when nothing reads its output anymore,
+and each open turn fails then. Unless it was killed, its last line on
+standard error says why. Restart it and ask the sender to repeat any request that failed.
 Keep the bot directory’s path short, because the socket inside it must
 fit the host’s Unix socket path limit.
