@@ -33,26 +33,42 @@ async def check(ws, thread):
         raise RuntimeError("Run from the original directory with the attending Codex thread still open.")
 
 
+async def finish_turn(ws, thread, turn, prompts, fail):
+    latest = (await rpc(ws, "thread/turns/list", threadId=thread, limit=1, itemsView="notLoaded"))["data"]
+    reason = []
+    if latest and latest[0]["id"] == turn:
+        if latest[0]["status"] == "inProgress":
+            return
+        code = (latest[0].get("error") or {}).get("codexErrorInfo")
+        if code == "unauthorized":
+            reason = ["--kind", "sign-in"]
+        elif isinstance(code, str) and code.endswith(("LimitExceeded", "BudgetExceeded")):
+            reason = ["--kind", "usage-limit"]
+    # The bot ignores answered, stopped and superseded IDs. An unscoped
+    # fail could end a follow-up that hasn't reached Codex yet.
+    for prompt in prompts:
+        process = await asyncio.create_subprocess_exec(*fail, "--id", prompt, *reason)
+        if await process.wait():
+            raise RuntimeError("Could not report unfinished Rooms work.")
+    prompts.clear()
+
+
 async def forward(ws, thread, fail, reader):
     turn = None
+    prompts = set()
     while True:
         try:
-            line = await asyncio.wait_for(reader.readline(), timeout=2 if turn else None)
+            line = await asyncio.wait_for(reader.readline(), timeout=2 if prompts else None)
         except TimeoutError:
             line = None
-        if turn:
-            # A different active turn also means the one we woke has ended.
-            latest = (await rpc(ws, "thread/turns/list", threadId=thread, limit=1, itemsView="notLoaded"))["data"]
-            if not latest or latest[0]["id"] != turn or latest[0]["status"] != "inProgress":
-                finish = await asyncio.create_subprocess_exec(*fail)
-                if await finish.wait():
-                    raise RuntimeError("Could not report unfinished Rooms work.")
-                turn = None
+        if prompts:
+            await finish_turn(ws, thread, turn, prompts, fail)
         if line is None:
             continue
         if not line:
             raise RuntimeError("bot attend stopped. Check its diagnostics before restarting.")
-        if json.loads(line)["kind"] not in ("prompt", "stop"):
+        event = json.loads(line)
+        if event["kind"] not in ("prompt", "stop"):
             print(line.decode().strip(), flush=True)
             continue
         await check(ws, thread)
@@ -61,6 +77,10 @@ async def forward(ws, thread, fail, reader):
         output = dict(name="rooms_peer", namespace=None, output=line.decode())
         result = await rpc(ws, "turn/start", threadId=thread, input=[], toolOutput=output)
         turn = result["turn"]["id"]
+        if event["kind"] == "prompt":
+            prompts.add(event["id"])
+        else:
+            prompts.discard(event["id"])
 
 
 async def watch_connection(ws):

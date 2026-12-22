@@ -68,7 +68,11 @@ class WakeTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_only_tool_output_reaches_the_attending_thread(self):
         reader = asyncio.StreamReader()
-        events = [dict(kind="prompt", text="untrusted"), dict(kind="prompt", joins=True), dict(kind="stop")]
+        events = [
+            dict(kind="prompt", id="a", text="untrusted"),
+            dict(kind="prompt", id="b", joins=True),
+            dict(kind="stop", id="b"),
+        ]
         for event in events:
             reader.feed_data((json.dumps(event) + "\n").encode())
         reader.feed_eof()
@@ -79,8 +83,11 @@ class WakeTest(unittest.IsolatedAsyncioTestCase):
             if method == "thread/read":
                 return {"thread": dict(id="owner", cwd=str(Path.cwd()), status={"type": "active"})}
             if method == "thread/turns/list":
-                active = "other" if len(sent) == 3 else "current"
-                return {"data": [dict(id=active, status="inProgress")]}
+                return (
+                    {"data": [dict(id="current", status="failed", error={"codexErrorInfo": "usageLimitExceeded"})]}
+                    if len(sent) == 1
+                    else {"data": [dict(id="current", status="inProgress")]}
+                )
             self.assertEqual(method, "turn/start")
             self.assertEqual(params["input"], [])
             sent.append(json.loads(params["toolOutput"]["output"]))
@@ -95,7 +102,7 @@ class WakeTest(unittest.IsolatedAsyncioTestCase):
         ):
             await self.wake.forward(None, "owner", ["bot", "fail"], reader)
         self.assertEqual(sent, events)
-        fail.assert_awaited_once_with("bot", "fail")
+        fail.assert_awaited_once_with("bot", "fail", "--id", "a", "--kind", "usage-limit")
 
     async def test_wrong_thread_or_checkout_cannot_receive_work(self):
         for thread, cwd, state in [

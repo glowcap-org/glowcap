@@ -305,6 +305,17 @@ fn a_failure_ends_a_follow_up_with_the_turn_it_joined_and_an_unbegun_turn_when_t
 }
 
 #[test]
+fn a_failed_prompt_cannot_take_a_newer_follow_up() {
+	let mut plug = connected();
+	plug.prompt(1, "go");
+	plug.prompt(2, "also this");
+	let fail = |id| json!({"verb":"failprompt", "id":id, "text":""});
+	assert_eq!(result(&sent(&mut plug, 1, fail("k.1")))["outcome"], "over");
+	assert_eq!(result(&sent(&mut plug, 2, fail("k.2")))["ended"], true);
+	assert_eq!(result(&sent(&mut plug, 3, fail("k.2")))["outcome"], "over");
+}
+
+#[test]
 fn an_agent_reports_each_kind_the_refusal_names() {
 	assert_eq!(
 		no_kind(),

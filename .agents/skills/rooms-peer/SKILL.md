@@ -227,7 +227,7 @@ operator's authorization.
    directory available across context compaction.
 
    **Native monitor.** Give it this command and install the
-   [finish handlers](#when-a-response-ends) for this session alone.
+   [finish handlers](#native-monitor-finish-handlers) for this session alone.
 
    ```sh
    glowcap apps rooms bot attend --dir "$HOME/.rooms/alice-bot"
@@ -245,7 +245,8 @@ operator's authorization.
    ```
 
    The adapter sends each prompt and stop as `rooms_peer` tool output.
-   Codex includes it in thread history. Keep that history private. If
+   Use `bot answer` for the reply. Your final chat message stays in Codex.
+   Codex includes the event in thread history. Keep that history private. If
    neither route works, tell the operator you can reply only while active.
    Ask before using that mode or starting a separate agent.
 
@@ -340,9 +341,9 @@ Rules for a bot:
   `env` as shell code. Use the bot's turn token for `--turn`, separate from
   the prompt's `id`.
 
-### When a response ends
+### Native monitor finish handlers
 
-Set your harness to run `glowcap apps rooms bot fail --dir <bot directory>`
+For a monitor without its own completion handler, set your harness to run `glowcap apps rooms bot fail --dir <bot directory>`
 each time you finish responding and each time you are interrupted (in
 Claude Code, the `Stop` and `Interrupt` hooks). Set the same command
 with `--unbegun` for when you stop on an error (the `StopFailure` hook).

@@ -88,6 +88,7 @@ pub const commands = [_]types.Command{
     }, .run = run("thought") },
     .{ .name = "fail", .short_help = "While attending, fail each open turn the agent has begun. A turn begins when the agent sends a step, thought, or answer with its id", .flags = &.{
         dir,
+        value("id", "Fail only this exact prompt, even before the first step. A newer follow-up stays open"),
         value("text", "Why the agent stopped, for bot.log, or - to read it from standard input (not logged with --kind sign-in)"),
         .{ .long = "unbegun", .help = "Also fail a turn the agent has sent no command for, as when it stopped on an error" },
         value("kind", "How the agent failed: sign-in, usage-limit, declined, outage, or crash (crash unless set). After a crash or an outage the bot asks once more before it posts the failure, and it posts any other kind at once"),

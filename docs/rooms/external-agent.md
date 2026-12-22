@@ -148,8 +148,10 @@ bot, and the socket’s path must fit the host’s Unix socket path limit.
 
 ## When the agent stops without answering
 
-The supplied Codex adapter runs `bot fail` when its turn ends. Skip
-the hooks below if you use it. Other monitors need their own handlers.
+The Codex adapter handles this itself. It runs `bot fail --id` for
+the prompts delivered to that turn. This also covers an error before
+the first step. Rooms ignores an ID after an answer, a stop or a newer
+follow-up. Install the hooks below only for monitors without a handler.
 
 The bot can’t see inside a running agent. If the agent finishes
 responding without an answer, or stops on an error, the card waits until
