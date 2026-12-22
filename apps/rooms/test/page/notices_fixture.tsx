@@ -5,6 +5,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { keepRefusedJoin } from "../../web/ui/admission_feedback.ts";
+import { loadApplication } from "../../web/ui/application.ts";
 import { useAsyncAction } from "../../web/ui/async_action.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
@@ -27,6 +28,7 @@ import { PageProjection } from "../../web/ui/store/projection.ts";
 import { Toasts } from "../../web/ui/Toast.tsx";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
+import { LinksCard, RoomCard } from "./notices_card.tsx";
 
 export interface NoticesPage {
 	/** Put a surface on the page, keep it mounted but closed, or take it off. */
@@ -54,6 +56,12 @@ export interface NoticesPage {
 	retried(opened: boolean): void;
 	/** Put a message that was not sent on the page, holding what it was to send. */
 	unsent(state: "failed" | "unconfirmed"): void;
+	/** Put a fresh room card on the page, open on its capabilities, or take it off. */
+	card(shown: boolean): void;
+	/** Put a fresh operations links tab on the page, or take it off. */
+	links(shown: boolean): void;
+	/** How many times the card left its room. */
+	left: number;
 	/** What the message's own controls asked for. */
 	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
@@ -66,6 +74,8 @@ let answer: NoticesPage["answer"] = () => {};
 let rows: NoticesPage["rows"] = () => {};
 let hideRows: NoticesPage["hideRows"] = () => {};
 let unsent: NoticesPage["unsent"] = () => {};
+let card: NoticesPage["card"] = () => {};
+let links: NoticesPage["links"] = () => {};
 let acts: NoticesPage["acts"] = () => {};
 let asked: PromiseWithResolvers<void>[] = [];
 const ask = () => {
@@ -81,8 +91,16 @@ let act = Promise.withResolvers<void>();
 let retry = Promise.withResolvers<boolean>();
 const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
+	dirAddress: () => "directory",
 	createRoomLink: () => answered(ask()),
 	shareArchiveHistory: () => answered(ask()),
+	readOpsBundle: () => Promise.resolve(""),
+	watchOpsBundle: () => () => {},
+	replaceOpsBundle: () => ask().then(() => ({ bundle: "", failures: [] })),
+	endConv: () => {
+		page.left++;
+		return Promise.resolve("");
+	},
 	retryJoin: () => (retry = Promise.withResolvers<boolean>()).promise,
 });
 const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
@@ -169,6 +187,10 @@ function Unsent({ state }: { state: "failed" | "unconfirmed" }) {
 }
 
 function Page() {
+	const [carded, setCarded] = useState(false);
+	card = (shown) => flushSync(() => setCarded(shown));
+	const [linked, setLinked] = useState(false);
+	links = (shown) => flushSync(() => setLinked(shown));
 	const [acting, setActing] = useState(false);
 	acts = (shown) => flushSync(() => setActing(shown));
 	const [sent, setSent] = useState<Parameters<NoticesPage["unsent"]>[0] | null>(null);
@@ -188,6 +210,8 @@ function Page() {
 				</SurfaceScope>
 			)}
 			{acting && <Acts />}
+			{linked && <LinksCard />}
+			{carded && <RoomCard projection={projection} directory={directory} />}
 			{sent != null && <Unsent state={sent} />}
 			<OpsHead cap="listeners">Listeners</OpsHead>
 			<ul>
@@ -219,9 +243,14 @@ const page: NoticesPage = {
 		keepRefusedJoin(projection, { directory: "directory", room: "plans", asked: null, text: "The route broke." }),
 	retried: (opened) => retry.resolve(opened),
 	unsent: (state) => unsent(state),
+	card: (shown) => card(shown),
+	links: (shown) => links(shown),
+	left: 0,
 	pressed: [],
 	shows: 0,
 };
+// The operations links read what they are given through the Rust application.
+await loadApplication(fetch("/rooms.wasm"));
 Object.assign(globalThis, { notices: page });
 
 createRoot(document.getElementById("app")!).render(

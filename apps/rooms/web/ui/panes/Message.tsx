@@ -23,7 +23,7 @@ import {
 	messageSendingLong,
 	messageWithdrawn,
 } from "../../../lib/text/conversation.ts";
-import { type BridgeFacts, canRetry, type ChatItem, isUnsent } from "../conversation.ts";
+import { type BridgeFacts, canRetry, type ChatItem, holdsUnsent, isUnsent } from "../conversation.ts";
 import type { SendControlPolicy } from "../send_controls.ts";
 import type { Group } from "../log_blocks.ts";
 import { RoomLineActions } from "../message/RoomLineActions.tsx";
@@ -71,7 +71,7 @@ function LineMenu(
 	// Changing and taking back are the reference this tab holds, not authorship.
 	const held = item.held === true && !item.withdrawn && item.withdrawal == null && item.pendingEdit == null;
 
-	const unsent = item.unsent != null && isUnsent(item.state);
+	const unsent = holdsUnsent(item);
 
 	if (!words && !held && !unsent && item.mine) return null;
 	// The exact minute this line landed rides the same reveal as the mark: the
@@ -339,7 +339,7 @@ function Bubble(
 						/* This page holds an unsent line itself, so it can send it
 						    whichever controller owns the session. */
 					}
-					{(item.unsent != null ||
+					{((holdsUnsent(item) && !sendsAgain(item)) ||
 						(sendControls.retry && item.retryable !== false && canRetry(item.state))) && (
 						<IconButton
 							icon="retry"

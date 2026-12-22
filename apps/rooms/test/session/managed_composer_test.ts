@@ -13,6 +13,7 @@ import "./managed_composer/interrupted.ts";
 import "./managed_composer/elsewhere.ts";
 import "./managed_composer/waits.ts";
 import "./managed_composer/unsent.ts";
+import "./managed_composer/in_doubt.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";
 

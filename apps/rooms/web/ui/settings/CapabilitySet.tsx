@@ -1,5 +1,6 @@
 // One saved operations-capability bundle, projected as switches or text.
 
+import { useLayoutEffect } from "react";
 import { Button } from "../Button.tsx";
 import {
 	capabilitySetDiscard,
@@ -28,7 +29,13 @@ import { serverNeedAddress } from "../../../lib/text/session.ts";
 export function CapabilitySetForm() {
 	const model = useCapabilitySetModel();
 	const serverGate = useServerGate();
-	const { mode, text, setMode, setText } = model;
+	const { drawn, mode, text, setMode, setText } = model;
+	useLayoutEffect(() => {
+		drawn.current = true;
+		return () => {
+			drawn.current = false;
+		};
+	}, [drawn]);
 
 	const showText = () => {
 		setText(formatOpsBundle(model.draft));

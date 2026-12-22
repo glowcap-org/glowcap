@@ -11,14 +11,14 @@ import type { RoomsManagedWorkspace } from "../../../../../zig-out/wasm/rooms/ro
 import { keptFiles } from "../../../web/ui/session/managed/upload.ts";
 import { fixture, store, tick } from "./fixture.ts";
 
-const settled = async () => {
+export const settled = async () => {
 	for (let i = 0; i < 5; i++) await tick();
 };
-const plan = () => new File(["x"], "plan.txt", { type: "text/plain" });
-type Fixture = ReturnType<typeof fixture>;
+export const plan = () => new File(["x"], "plan.txt", { type: "text/plain" });
+export type Fixture = ReturnType<typeof fixture>;
 
 /** A composer whose room takes files, and the uploads it asked for. */
-function posting() {
+export function posting() {
 	const f = fixture();
 	const room = store.getConv(f.page.projection, f.first.key);
 	assert(room?.type === "room", "the fixture's room");
@@ -55,9 +55,9 @@ function posting() {
 	};
 	return { f, uploads, answers };
 }
-const lines = (f: Fixture) =>
+export const lines = (f: Fixture) =>
 	store.historyOf(f.page.projection, f.first.key).flatMap((item) => item.kind === "chat" ? [item] : []);
-const losesWork = (f: Fixture) => reloadLosesWork({ projection: f.page.projection, managedSession: null });
+export const losesWork = (f: Fixture) => reloadLosesWork({ projection: f.page.projection, managedSession: null });
 
 for (const failed of ["the draft could not be kept", "the room refused it"] as const) {
 	Deno.test(`a message with a file waits on its own line when ${failed} and the reader typed on`, async () => {

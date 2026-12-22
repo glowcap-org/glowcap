@@ -13,6 +13,7 @@ import {
 	leaveRefused,
 	messageRetry,
 	messageSendAgain,
+	operationsLinksRefused,
 	roomAccessRefused,
 	standingAway,
 	standingRefused,
@@ -50,12 +51,19 @@ try {
 	const script = await Deno.readFile(`${out}/page.js`);
 	front = Deno.serve(
 		{ port: 0, hostname: "127.0.0.1", onListen() {} },
-		(request) =>
-			new URL(request.url).pathname === "/page.js"
-				? new Response(script, { headers: { "content-type": "text/javascript" } })
-				: new Response('<!doctype html><div id="app"></div><script type="module" src="/page.js"></script>', {
-					headers: { "content-type": "text/html" },
-				}),
+		async (request) => {
+			const { pathname } = new URL(request.url);
+			if (pathname === "/page.js") {
+				return new Response(script, { headers: { "content-type": "text/javascript" } });
+			}
+			if (pathname === "/rooms.wasm") {
+				const artifact = await Deno.open(`${ROOT}zig-out/wasm/rooms/rooms_browser_bg.wasm`);
+				return new Response(artifact.readable, { headers: { "content-type": "application/wasm" } });
+			}
+			return new Response('<!doctype html><div id="app"></div><script type="module" src="/page.js"></script>', {
+				headers: { "content-type": "text/html" },
+			});
+		},
 	);
 	browser = await chromium.launch({ args: ["--no-sandbox"] });
 	const page = await browser.newPage();
@@ -204,6 +212,47 @@ try {
 		]
 	) await raised(refused);
 	await gone();
+	// The room card's tabs stay drawn while hidden. An act refused on the open
+	// one keeps the card to say why, and one refused on a hidden tab is a notice
+	// that stops neither closing nor leaving.
+	await gone();
+	for (const next of ["stay", "close", "leave"] as const) {
+		await page.evaluate(() => notices.card(true));
+		await page.waitForSelector("#card").catch(() => fail(`the room card did not draw: ${errors.join("; ")}`));
+		await page.click("#convcardCreateRoomLink");
+		if (next !== "stay") await page.click("#convcardAboutTab");
+		if (next === "leave") {
+			await page.click("#convcardLeaveAsk");
+			await page.click("#convcardLeave");
+		} else await page.click("#cardClose");
+		await page.evaluate(() => notices.refuseActs("the route broke"));
+		if (next === "stay") {
+			await page.locator("#card").getByText("the route broke").waitFor();
+			if ((await texts()).length > 0) fail("a refusal shown on the open tab was also a notice");
+		} else await raised(roomAccessRefused("atrium", "the route broke"));
+		if (next === "close") await page.waitForSelector("#cardClosed");
+		if (next === "leave") await page.waitForFunction(() => notices.left === 1);
+		await page.evaluate(() => notices.card(false));
+		await gone();
+	}
+	// The operations links do the same for their Settings tab.
+	for (const left of [false, true]) {
+		await page.evaluate(() => notices.links(true));
+		await page.waitForSelector("#links").catch(() => fail(`the links did not draw: ${errors.join("; ")}`));
+		await page.click("#linksSave");
+		if (left) await page.click("#linksLeave");
+		await page.click("#linksClose");
+		await page.evaluate(() => notices.refuseActs("the route broke"));
+		if (left) {
+			await raised(operationsLinksRefused("").trim());
+			await page.waitForSelector("#linksClosed");
+		} else {
+			await page.locator("#links").getByText("the route broke").waitFor();
+			if ((await texts()).length > 0) fail("a refusal the links show was also a notice");
+		}
+		await page.evaluate(() => notices.links(false));
+		await gone();
+	}
 	// A line that holds what it was to send offers it again, or lets it go.
 	for (const [state, label] of [["failed", messageRetry], ["unconfirmed", messageSendAgain]] as const) {
 		await page.evaluate((state) => notices.unsent(state), state);

@@ -138,6 +138,9 @@ export function listenerUpRefused(transport: string, why: string): string {
 export function listenerDownRefused(transport: string, why: string): string {
 	return `Rooms couldn’t take down the ${transport} listener. ${why}`;
 }
+export function operationsLinksRefused(why: string): string {
+	return `Rooms couldn’t save your operations links. ${why}`;
+}
 export function botAddRefused(why: string): string {
 	return `Rooms couldn’t add the bot. ${why}`;
 }

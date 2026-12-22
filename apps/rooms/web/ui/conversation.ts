@@ -26,6 +26,12 @@ export function canRetry(state: SendState | undefined): boolean {
 	return state === "failed";
 }
 
+/** Whether this page holds a line that was not sent, to send afresh or drop.
+ * One whose receipt is still held is settled by that receipt first. */
+export function holdsUnsent(item: { unsent?: unknown; operation?: string; state?: SendState }): boolean {
+	return item.unsent != null && item.operation == null && isUnsent(item.state);
+}
+
 export interface AttachmentView {
 	id: number;
 	name: string;

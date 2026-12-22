@@ -58,12 +58,15 @@ interface Environment extends LinkPort, ReleaseWait {
 	report(source: string, error: unknown): void;
 }
 
+/** Hears a change that ended without its outcome, and what its gesture is told. */
+export type EndingListener = (id: string, verdict: ReceiptVerdict, refusal: unknown) => void;
+
 export class ManagedEffects {
 	readonly #records = new Map<string, EffectRecord>();
 	#commandTail: Promise<void> = Promise.resolve();
 	readonly #inFlight = new TrackedJobs();
 	/** Who hears each change whose receipt the session no longer holds. */
-	readonly #endings = new Set<(id: string, verdict: ReceiptVerdict) => void>();
+	readonly #endings = new Set<EndingListener>();
 	/** Startup's adoption of receipts has begun and has not yet finished. */
 	#adopting = false;
 	#record(id: string): EffectRecord {
@@ -506,31 +509,35 @@ export class ManagedEffects {
 		else record.finished = operation;
 		this.environment.changed();
 	}
-	/** Finish `operation`, whose receipt the session no longer holds, forget its
-	 * record with any completion it keeps, and end whatever shows it. Nothing
-	 * under its id is left to complete or decide, so a later change may take
-	 * the id. Returns the verdict. */
+	/** `finishEnded` for a receipt the session no longer holds. Returns the verdict. */
 	finishAbsent(operation: ManagedOperation): ReceiptVerdict {
 		const verdict = operation.committed ? "result-expired" : "receipt-lost";
+		this.finishEnded(operation, verdict);
+		return verdict;
+	}
+	/** Finish `operation`, whose receipt has nothing more to say, forget its
+	 * record with any completion it keeps, and end whatever shows it. Nothing
+	 * under its id is left to complete or decide, so a later change may take
+	 * the id. */
+	finishEnded(operation: ManagedOperation, verdict: ReceiptVerdict, refusal?: unknown): void {
 		const record = this.#records.get(operation.id);
 		this.finish(operation);
 		if (record != null) this.#forget(record);
-		this.end(operation.id, verdict);
-		return verdict;
+		this.end(operation.id, verdict, refusal);
 	}
 	/** Hear each change the page let go without its outcome, under its id and
 	 * verdict, before its gesture hears the verdict. */
-	onEnded(listener: (id: string, verdict: ReceiptVerdict) => void): () => void {
+	onEnded(listener: EndingListener): () => void {
 		this.#endings.add(listener);
 		return () => this.#endings.delete(listener);
 	}
 	/** End whatever shows the change `id`, which the page let go with
 	 * `verdict`. Held acquisitions end here too, so every change the page lets
 	 * go ends the same way. */
-	end(id: string, verdict: ReceiptVerdict): void {
+	end(id: string, verdict: ReceiptVerdict, refusal: unknown = verdictRefusal(verdict)): void {
 		for (const listener of this.#endings) {
 			try {
-				listener(id, verdict);
+				listener(id, verdict, refusal);
 			} catch (error) {
 				this.environment.report(managedText.resultRecovery, error);
 			}
@@ -603,8 +610,9 @@ export class ManagedEffects {
 			const status = await this.environment.overStamped(
 				link,
 				() =>
-					resumeEffect(recovered, () => {
-						if (request != null) this.finish(request);
+					resumeEffect(recovered, (refusal) => {
+						if (request != null) this.finishEnded(request, "receipt-lost", refusal);
+						else this.end(operation, "receipt-lost", refusal);
 					}, (observed) => request?.observeStatus(observed)),
 			);
 			if (this.environment.stopped()) throw new LocalRefusal("session-closed");

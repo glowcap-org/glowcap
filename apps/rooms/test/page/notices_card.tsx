@@ -1,0 +1,109 @@
+// A room's card for the notices proof: its real tabs, with a Close that asks
+// the forms on it first, as the page's own does.
+import { useState } from "react";
+import { MemoryRouter } from "react-router";
+import { ConvBody } from "../../web/ui/cards/ConvBody.tsx";
+import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/commitment.tsx";
+import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
+import { CapabilitySetProvider, useCapabilitySetModel } from "../../web/ui/settings/CapabilitySetModel.tsx";
+import type { DirId } from "../../web/ui/directory.ts";
+import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
+import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import * as store from "../../web/ui/store.ts";
+import type { PageProjection } from "../../web/ui/store/projection.ts";
+import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
+import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
+import { fakeHandle } from "../support/managed_link.ts";
+
+const managed = fakeHandle<ManagedRoomsSession>({
+	permits: () => true,
+	current: null,
+	subscribe: () => () => {},
+});
+
+/** The operations links on their Settings tab, whose save runs on when the tab
+ * is left. */
+export function LinksCard() {
+	const [forms] = useState(() => new UnsavedForms());
+	return (
+		<CommitmentProvider unsavedForms={forms}>
+			<CapabilitySetProvider>
+				<LinksTab />
+			</CapabilitySetProvider>
+		</CommitmentProvider>
+	);
+}
+
+function LinksTab() {
+	const links = useCapabilitySetModel();
+	const commitments = useCommitments();
+	const [shown, setShown] = useState(true);
+	const [open, setOpen] = useState(true);
+	if (!open) return <p id="linksClosed">closed</p>;
+	return (
+		<div id="links">
+			<button type="button" id="linksSave" onClick={() => void links.commit(new Map())}>Save</button>
+			<button type="button" id="linksLeave" onClick={() => setShown(false)}>Leave</button>
+			<button type="button" id="linksClose" onClick={() => commitments.request(() => setOpen(false))}>
+				Close
+			</button>
+			{shown && <CapabilitySetForm />}
+		</div>
+	);
+}
+
+export function RoomCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
+	const [forms] = useState(() => new UnsavedForms());
+	return (
+		<MemoryRouter>
+			<ManagedSessionProvider value={managed}>
+				<CommitmentProvider unsavedForms={forms}>
+					<Card projection={projection} directory={directory} />
+					<CommitmentPrompt />
+				</CommitmentProvider>
+			</ManagedSessionProvider>
+		</MemoryRouter>
+	);
+}
+
+function Card({ projection, directory }: { projection: PageProjection; directory: DirId }) {
+	const commitments = useCommitments();
+	const [asking, setAsking] = useState(false);
+	const [open, setOpen] = useState(true);
+	const [conv] = useState(() => {
+		const room = store.ensureRoom(projection, directory, "atrium", {
+			persistId: "atrium",
+			policy: OPEN_ROOM_POLICY,
+		});
+		return {
+			...room,
+			membership: "joined" as const,
+			managerToken: "manager-token",
+			grants: new Set(["steward"] as const),
+		};
+	});
+	if (!open) return <p id="cardClosed">closed</p>;
+	return (
+		<div id="card">
+			<button type="button" id="cardClose" onClick={() => commitments.request(() => setOpen(false))}>
+				Close
+			</button>
+			<ConvBody
+				conv={conv}
+				archiveShares={[]}
+				dir={projection.get().dirs.get(directory) ?? null}
+				directory="directory"
+				named="#atrium"
+				standing=""
+				follows="you"
+				asking={asking}
+				setAsking={setAsking}
+				askingLeave={false}
+				initialPane="capabilities"
+				request={0}
+				administeredBridge={null}
+				canInteract
+			/>
+		</div>
+	);
+}

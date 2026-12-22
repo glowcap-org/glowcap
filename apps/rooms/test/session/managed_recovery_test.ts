@@ -1,5 +1,6 @@
 // Recovery controls name retained tasks that have stopped, never live work.
 import "./managed_recovery/card_words.ts";
+import "./managed_recovery/ended_for_good.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle } from "../support/wait.ts";

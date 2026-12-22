@@ -3,6 +3,7 @@
 // in the shell graph and this body loads inside it, so the dialog opens at
 // once and a slow or failed load is explained within it.
 
+import { SurfaceScope } from "../Menu.tsx";
 import { useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { RoomConv, SessionConv } from "../conversation.ts";
@@ -159,27 +160,29 @@ function RoomCardBody(
 				role={tabbed ? "tabpanel" : undefined}
 				aria-labelledby={tabbed ? "convcardAboutTab" : undefined}
 			>
-				<ConvFacts conv={conv} dir={dir} directory={directory} bridgeOrigin={bridgeOrigin} />
-				<div className="group well">
-					<div className="dircard-standing">
-						<span>{memberStanding}</span>
-						<StandingMenu
-							id="convcardStanding"
-							own={conv.standing}
-							effective={standing}
-							follows={follows}
-							about={named}
-							up
-							onSay={(said) => session.setRoomStanding(conv.key, said)}
-							pending={conv.standingPending}
-							disabled={!canInteract}
-						/>
+				<SurfaceScope hidden={pane !== "about"} returnTo="convcardAboutTab">
+					<ConvFacts conv={conv} dir={dir} directory={directory} bridgeOrigin={bridgeOrigin} />
+					<div className="group well">
+						<div className="dircard-standing">
+							<span>{memberStanding}</span>
+							<StandingMenu
+								id="convcardStanding"
+								own={conv.standing}
+								effective={standing}
+								follows={follows}
+								about={named}
+								up
+								onSay={(said) => session.setRoomStanding(conv.key, said)}
+								pending={conv.standingPending}
+								disabled={!canInteract}
+							/>
+						</div>
 					</div>
-				</div>
-				{canInteract && <RoomArchiveHistory conv={conv} you={dir?.nick ?? ""} />}
-				{canInteract && (
-					<LeaveControls conv={conv} asking={asking} setAsking={setAsking} askingLeave={askingLeave} />
-				)}
+					{canInteract && <RoomArchiveHistory conv={conv} you={dir?.nick ?? ""} />}
+					{canInteract && (
+						<LeaveControls conv={conv} asking={asking} setAsking={setAsking} askingLeave={askingLeave} />
+					)}
+				</SurfaceScope>
 			</div>
 			{canInteract && (
 				<div
@@ -188,7 +191,9 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardCapabilitiesTab"
 				>
-					<RoomCapabilities conv={conv} available={roomAvailable} authoritySource={authoritySource} />
+					<SurfaceScope hidden={pane !== "capabilities"} returnTo="convcardCapabilitiesTab">
+						<RoomCapabilities conv={conv} available={roomAvailable} authoritySource={authoritySource} />
+					</SurfaceScope>
 				</div>
 			)}
 			{ownSeat !== undefined && (
@@ -198,12 +203,14 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardBridgeTab"
 				>
-					<BridgeIdentityForm
-						key={conv.seat?.key}
-						conv={conv}
-						connected={roomAvailable}
-						stateKey={`${ownSeat.state}\u0000${ownSeat.nick}`}
-					/>
+					<SurfaceScope hidden={pane !== "bridge"} returnTo="convcardBridgeTab">
+						<BridgeIdentityForm
+							key={conv.seat?.key}
+							conv={conv}
+							connected={roomAvailable}
+							stateKey={`${ownSeat.state}\u0000${ownSeat.nick}`}
+						/>
+					</SurfaceScope>
 				</div>
 			)}
 			{canModerate && (
@@ -213,12 +220,14 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardModerationTab"
 				>
-					<RoomModeration
-						conv={conv}
-						you={dir?.nick ?? ""}
-						available={roomAvailable}
-						administeredBridge={administeredBridge}
-					/>
+					<SurfaceScope hidden={pane !== "moderation"} returnTo="convcardModerationTab">
+						<RoomModeration
+							conv={conv}
+							you={dir?.nick ?? ""}
+							available={roomAvailable}
+							administeredBridge={administeredBridge}
+						/>
+					</SurfaceScope>
 				</div>
 			)}
 		</>

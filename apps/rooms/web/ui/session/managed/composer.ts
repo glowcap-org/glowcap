@@ -13,8 +13,9 @@ import type { RoomsConversationController } from "../../controller/session.ts";
 import { interpretComposerSend, type SubmittedLine } from "../../composer/commit.ts";
 import { composerLineRefusal, type ComposerPlan, planComposerSend } from "../../composer/send.ts";
 import { draftWithMention, recalledDraft } from "../../composer/draft.ts";
-import { type Conv, isSessionConv, isUnsent, type SessionConv } from "../../conversation.ts";
+import { type Conv, holdsUnsent, isSessionConv, type SessionConv } from "../../conversation.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
+import { commandRefused } from "../../../../lib/text/conversation.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
 import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
 import { type CompletedLine, degradedCompletion, type LineSettlement } from "./completed_line.ts";
@@ -172,10 +173,20 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		return restored;
 	}
 	/** Hand back a command that did not go through: to the composer, or as the
-	 * last thing sent once words typed since hold it. */
-	function giveBack(row: Conv, thread: string | undefined, cleared: Draft | undefined, draft: Draft): void {
-		if (cleared != null && restoreSubmission(row, thread, cleared, draft)) return;
+	 * last thing sent once words typed since hold it. Says whether the composer
+	 * took it. */
+	function giveBack(row: Conv, thread: string | undefined, cleared: Draft | undefined, draft: Draft): boolean {
+		if (cleared != null && restoreSubmission(row, thread, cleared, draft)) return true;
 		store.rememberLastSent(projection, store.draftKey(row.key, thread), draft.text);
+		return false;
+	}
+	/** Say why a command was refused where it was typed, whatever refused it.
+	 * With the composer taken, the next line sent replaces it as the last, so
+	 * the refusal repeats it. */
+	function sayCommandRefused(row: Conv, command: string, returned: boolean, error: unknown): void {
+		if (store.getConv(projection, row.key) == null) throw error;
+		const why = error instanceof CommandRefused ? error.message : refusalText(error);
+		store.deliver(projection, row.key, store.sysItem(projection, returned ? why : commandRefused(command, why)));
 	}
 	/** Typing in `row` hears what became of the line `cleared` left as. When
 	 * it waited for the line it hears the first answer. A line it did not
@@ -298,8 +309,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				// What stood over the reader's draft is no part of it, so a draft
 				// that cannot be kept holds nothing back. The composer says why.
 				if (!store.standsOver(draft)) {
-					if (plan?.kind !== "send") giveBack(row, thread, cleared, draft);
-					else if (!restoreSubmission(row, thread, cleared, draft)) unsaved = { error };
+					if (plan?.kind !== "send") {
+						const returned = giveBack(row, thread, cleared, draft);
+						return sayCommandRefused(row, draft.text, returned, error);
+					}
+					if (!restoreSubmission(row, thread, cleared, draft)) unsaved = { error };
 					// A line with nowhere to return to is shown below as not sent.
 					if (unsaved == null) throw error;
 				}
@@ -323,15 +337,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				// offers its text again.
 				const left = error instanceof DOMException && error.name === "AbortError";
 				const done = left || error instanceof ResultExpired;
-				giveBack(row, thread, done ? undefined : cleared, draft);
+				const returned = giveBack(row, thread, done ? undefined : cleared, draft);
 				if (left || error instanceof CommandShown) return;
-				if (store.getConv(projection, row.key) == null) throw error;
-				// Said where it was typed, whatever refused it. A wait the command
-				// met is its own: filed under this conversation it would hold
-				// ordinary lines to it.
-				const why = error instanceof CommandRefused ? error.message : refusalText(error);
-				store.deliver(projection, row.key, store.sysItem(projection, why));
-				return;
+				// A wait the command met is its own. Filed under this
+				// conversation it would hold ordinary lines to it.
+				return sayCommandRefused(row, prepared.original, returned || done, error);
 			}
 			store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
 			return;
@@ -361,11 +371,21 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				awaitingReceipt: true,
 				retryable: false,
 			});
-			return await sendLine(row, thread, place, draft, prepared, item.id, cleared, unsaved);
+			const key = store.draftKey(row.key, thread);
+			return await sendLine(row, thread, place, draft, prepared, item.id, cleared, async () => {
+				if (unsaved != null) throw unsaved.error;
+				heldToWait(key);
+				try {
+					await session.drafts.flush(slot(row, thread));
+				} catch (error) {
+					// As above, their own draft holds back nothing written over it.
+					if (!store.standsOver(draft)) throw error;
+				}
+			});
 		}
 	}
-	/** Send `submitted` as the line shown as `id`. `unsaved` is why the draft
-	 * behind it could not be kept, which refuses it before anything leaves. */
+	/** Send `submitted` as the line shown as `id`. `ready` runs before anything
+	 * leaves, and refuses the line by throwing. */
 	async function sendLine(
 		row: SessionConv,
 		thread: string | undefined,
@@ -374,9 +394,15 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		submitted: SubmittedLine,
 		id: number,
 		cleared?: Draft,
-		unsaved?: { error: unknown },
+		ready?: () => Promise<void>,
 	): Promise<void> {
-		const key = store.draftKey(row.key, thread);
+		const shown = () => {
+			const line = store.historyOf(projection, row.key).find((line) => line.id === id);
+			return line?.kind === "chat" ? line : undefined;
+		};
+		/** The name of an earlier send of this line nobody has an answer to. It
+		 * may have arrived, whatever becomes of this one. */
+		const inDoubt = shown()?.correlation;
 		const encodedPlace = place == null ? "" : encodePlace(place);
 		let confirmed = false;
 		/** The send's own change, once the gesture has named it. */
@@ -416,7 +442,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		 * result expired was delivered, an uncertain observation retains
 		 * its recovery, and a terminal refusal restores the cleared draft.
 		 * A line the session holds no trace of restores the draft too, and
-		 * shows as unconfirmed, because it may have arrived. */
+		 * shows as unconfirmed, because it may have arrived. So does one an
+		 * earlier send of is in doubt. */
 		const settleSendFailure = (error: unknown) => {
 			if (confirmed) return;
 			if (error instanceof ResultAcquisitionError) {
@@ -434,10 +461,10 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			// send.
 			const outcomeRetained = error instanceof TerminalObservationError || retained.has(draft);
 			const traceLost = LocalRefusal.is(error, "receipt-lost");
-			const unconfirmed = outcomeRetained || traceLost;
-			const line = store.historyOf(projection, row.key).find((line) => line.id === id);
-			const landed = line?.kind === "chat" && line.lineId != null;
-			const again = line?.kind === "chat" && line.again != null;
+			const unconfirmed = outcomeRetained || traceLost || inDoubt != null;
+			const line = shown();
+			const landed = line?.lineId != null || line?.history != null;
+			const again = line?.again != null;
 			if (unconfirmed && landed) {
 				// The room's copy already named this line, so it went through.
 				store.updateItem(projection, row.key, id, {
@@ -451,28 +478,23 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			}
 			// A line that can be sent again under its first name, and one whose
 			// receipt is held, keep their words. Any other goes back to the
-			// composer, or waits on its own line, files and all, once words
-			// typed since hold the composer.
-			const waits = !outcomeRetained && !(unconfirmed && again) &&
-				!(cleared != null && restoreSubmission(row, thread, cleared, draft));
+			// composer, unless words typed since hold it. What stays on its line
+			// stays there whole, files and all.
+			const returned = !outcomeRetained && !(unconfirmed && again) &&
+				cleared != null && restoreSubmission(row, thread, cleared, draft);
 			store.updateItem(projection, row.key, id, {
 				state: unconfirmed ? "unconfirmed" : "failed",
 				retryable: retained.has(draft),
 				operation: retained.get(draft),
-				unsent: waits ? { draft, submitted } : undefined,
+				unsent: returned ? undefined : { draft, submitted },
 				// A receipt that left still names the line for the room's copy.
-				...(unconfirmed && !retained.has(draft) && sent != null ? { correlation: sent } : {}),
+				...(inDoubt == null && unconfirmed && !retained.has(draft) && sent != null
+					? { correlation: sent }
+					: {}),
 			});
 		};
 		try {
-			if (unsaved != null) throw unsaved.error;
-			heldToWait(key);
-			try {
-				await session.drafts.flush(slot(row, thread));
-			} catch (error) {
-				// As above, their own draft holds back nothing written over it.
-				if (!store.standsOver(draft)) throw error;
-			}
+			await ready?.();
 			await gesture(
 				draft,
 				(operation) =>
@@ -524,21 +546,27 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		}
 	}
 	/** Send the line `id` of `key` afresh when it still holds what it was to
-	 * send, files and all. Says whether it did. */
+	 * send, files and all. It left the composer, so what is typed there now
+	 * neither holds it back nor goes with it. Says whether it did. */
 	function sendUnsent(key: string, id: number): boolean {
 		const row = store.getConv(projection, key);
 		const item = store.historyOf(projection, key).find((line) => line.id === id);
 		if (row == null || !isSessionConv(row) || item?.kind !== "chat") return false;
-		if (item.unsent == null || !isUnsent(item.state)) return false;
+		if (item.unsent == null || !holdsUnsent(item)) return false;
 		const { draft, submitted } = item.unsent;
 		const thread = item.place?.kind === "in" ? item.place.word : undefined;
-		store.updateItem(projection, key, id, {
-			state: "sending",
-			awaitingReceipt: true,
-			operation: undefined,
-			correlation: undefined,
-		});
-		const wait = `send:${store.draftKey(key, thread)}`;
+		const place = store.draftKey(key, thread);
+		const wait = `send:${place}`;
+		try {
+			heldToWait(place);
+		} catch (error) {
+			failures(error);
+			return true;
+		}
+		clearRefusal(projection, wait);
+		// The receipt that held this line has ended, so this send is a new one.
+		retained.delete(draft);
+		store.updateItem(projection, key, id, { state: "sending", awaitingReceipt: true });
 		void sendLine(row, thread, item.place, draft, submitted, id).catch((error: unknown) => {
 			if (!rememberRefusal(projection, wait, error)) failures(error);
 		});

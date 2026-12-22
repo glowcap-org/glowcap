@@ -2,6 +2,7 @@ import { invariant } from "../../../lib/invariant.ts";
 import {
 	createContext,
 	type ReactNode,
+	type RefObject,
 	useContext,
 	useEffect,
 	useLayoutEffect,
@@ -28,6 +29,8 @@ import { type RoomsSessionController, useRoomsSession } from "../controller/sess
 import type { OperationsCapability } from "../application_data.ts";
 import { useSessionPaused } from "../hooks.ts";
 import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
+import { operationsLinksRefused } from "../../../lib/text/controls.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { Input } from "../Input.tsx";
 import { ModalForm } from "../ModalCard.tsx";
@@ -47,6 +50,8 @@ interface CapabilitySetModel {
 	readonly loaded: boolean;
 	readonly busy: boolean;
 	readonly errors: readonly string[];
+	/** Whether a form is drawn to show them. */
+	readonly drawn: RefObject<boolean>;
 	readonly notice: string;
 	readonly retryPending: boolean;
 	/** Why the kept set could not be read, or empty. What stands is the last
@@ -269,6 +274,8 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const commitWork = useRef<Promise<void> | null>(null);
 	const commitBarrier = useRef<PromiseWithResolvers<boolean> | null>(null);
 	const commitFinished = useRef(false);
+	const drawn = useRef(false);
+	const sayLate = useLateRefusal(operationsLinksRefused);
 	const read = useRef<() => Promise<void>>(() => Promise.resolve());
 	const rereading = useAsyncAction(() => read.current());
 
@@ -318,7 +325,9 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		if (state.busy || !commitFinished.current || commitBarrier.current == null) return;
 		commitFinished.current = false;
 		commitWork.current = null;
-		commitBarrier.current.resolve(state.errors.length > 0);
+		const refused = state.errors.length > 0;
+		if (refused && !drawn.current) sayLate(state.errors.join(" "));
+		commitBarrier.current.resolve(refused && drawn.current);
 		commitBarrier.current = null;
 	}, [state.busy, state.errors]);
 	useChangeGroup("settings-capability-set", {
@@ -364,6 +373,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		loaded: state.loaded,
 		busy: state.busy,
 		errors: state.errors,
+		drawn,
 		notice: state.notice,
 		retryPending: state.retryPending,
 		unread: state.unread,

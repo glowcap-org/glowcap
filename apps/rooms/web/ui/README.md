@@ -382,10 +382,15 @@ it opens, so one refused stays even once the reader is in its room another way.
 A wait a sent line met holds that composer until it runs out, and the line queued behind it. A command sent meanwhile
 does not end the wait. What was picked beside a command keeps for the next line.
 
-Refused work goes back to the composer unless the reader has typed since. Then a command is offered again as the last
-thing sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`). Its retry
+Refused work goes back to the composer unless the reader has typed since. Then a command is repeated in its
+refusal and offered as the last thing sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`). Its retry
 sends it afresh, and **Discard message** in its menu drops it. A queued line, and one waiting this way, count as work a
 reload would lose (`test/session/managed_composer/unsent.ts`).
+
+A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
+send may have arrived. While the session holds its receipt, the unfinished changes settle it, and the answer that
+nothing was sent makes it **Not sent**. `/clear` and a full log leave a line this page alone holds
+(`test/session/managed_composer/in_doubt.ts`).
 
 The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that
 room, the card gives the reason instead (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that

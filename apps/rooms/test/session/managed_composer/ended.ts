@@ -11,14 +11,14 @@ import { CommandShown } from "../../../web/ui/commands/types.ts";
 
 /** End `id` on the page as the projection does when the session hears the
  * verdict, before the gesture hears it. */
-function hear(f: ReturnType<typeof fixture>, id: string, verdict: ReceiptVerdict): Error {
+export function hear(f: ReturnType<typeof fixture>, id: string, verdict: ReceiptVerdict): Error {
 	Object.defineProperty(f.session, "pending", { configurable: true, value: [] });
 	store.endChange(
 		f.page.projection,
 		id,
 		verdict === "result-expired"
 			? { committed: true }
-			: { committed: false, refusal: refusalText(verdictRefusal(verdict)) },
+			: { committed: false, refusal: refusalText(verdictRefusal(verdict)), notSent: verdict === "not-sent" },
 	);
 	return verdictRefusal(verdict);
 }

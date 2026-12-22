@@ -76,17 +76,18 @@ export function confirmSentLine(
 	foldLine(projection, key, original, { ...echo, ...named, id, at: original.at, mine: original.mine }, echo);
 }
 
-/** The reader let a send's receipt go. Its outcome stays unknown, so the
- * bubble says it was not confirmed. The line keeps the receipt's name, so
- * the room's copy of it is still matched to this bubble. */
-export function releaseSentLine(projection: PageProjection, operation: string): void {
+/** A send's receipt is gone without a commit. Its outcome stays unknown, so
+ * the bubble says it was not confirmed, and keeps the receipt's name to match
+ * the room's copy by. One the session says was `notSent` has failed, unless an
+ * earlier send of the line is still in doubt. */
+export function releaseSentLine(projection: PageProjection, operation: string, notSent = false): void {
 	for (const [key, history] of projection.get().histories) {
 		for (const item of history) {
 			if (item.kind !== "chat" || item.operation !== operation) continue;
 			updateItem(projection, key, item.id, {
-				state: "unconfirmed",
+				state: notSent && item.correlation == null ? "failed" : "unconfirmed",
 				awaitingReceipt: undefined,
-				correlation: item.correlation ?? item.operation,
+				correlation: item.correlation ?? (notSent ? undefined : item.operation),
 				operation: undefined,
 				retryable: false,
 			});

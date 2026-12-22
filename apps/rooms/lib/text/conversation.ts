@@ -345,6 +345,10 @@ export function messageMoreFrom(from: string): string {
 }
 export const messageCopyText = "Copy text";
 export const messageDiscard = "Discard message";
+/** Why a command was refused, once the composer holds something else. */
+export function commandRefused(command: string, why: string): string {
+	return `“${command}”: ${why}`;
+}
 export const messageWithdrawn = "Message withdrawn";
 export const messageNotSent = "Not sent";
 export const messageNotConfirmed = "Not confirmed";

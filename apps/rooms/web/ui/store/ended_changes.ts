@@ -4,19 +4,24 @@ import type { PageProjection } from "./projection.ts";
 import { updateItem } from "./items.ts";
 import { confirmSentOperations, releaseSentLine } from "./sent_lines.ts";
 
-/** How a change ended: it went through, or it may not have, with the words a
- * line shows for that. */
-export type ChangeEnd = { readonly committed: true } | { readonly committed: false; readonly refusal: string };
+/** How a change ended: it went through, or it did not or may not have, with the
+ * words a line shows for that. */
+export type ChangeEnd = { readonly committed: true } | {
+	readonly committed: false;
+	readonly refusal: string;
+	/** The session answered that the change never left. */
+	readonly notSent?: boolean;
+};
 
 /** End every line that holds `operation`. A send that went through is
- * confirmed, and one that may not have is unconfirmed with nothing to retry.
+ * confirmed, one that never left has failed, and any other is unconfirmed.
  * An edit that went through drops its pending text, because the room's copy
  * of the line carries it, and one that may not have leaves the line editable
  * with the refusal. A take-back that went through hides the line, and one that
  * may not have is cleared with the refusal. */
 export function endChange(projection: PageProjection, operation: string, end: ChangeEnd): void {
 	if (end.committed) confirmSentOperations(projection, new Set([operation]));
-	else releaseSentLine(projection, operation);
+	else releaseSentLine(projection, operation, end.notSent);
 	const refusal = end.committed ? undefined : end.refusal;
 	for (const [key, history] of projection.get().histories) {
 		for (const item of history) {

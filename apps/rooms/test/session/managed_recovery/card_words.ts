@@ -2,15 +2,17 @@
 // it, and names the change, because the change's row is gone.
 import { assert, assertEquals } from "../../assert.ts";
 import { actVerdicts, type EndedSaid } from "../../../web/ui/session/managed/open_changes.ts";
+import type { EndingListener } from "../../../web/ui/session/managed/effects.ts";
 import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 
 Deno.test("the recovery card names a change its act ended, and says nothing of one that ended on its own", async () => {
-	let hear = (_id: string, _verdict: ReceiptVerdict) => {};
+	let listening: EndingListener = () => {};
+	const hear = (id: string, verdict: ReceiptVerdict) => listening(id, verdict, verdictRefusal(verdict));
 	const said: [string, EndedSaid][] = [];
 	const heard = actVerdicts({
 		onEnded: (listener) => {
-			hear = listener;
+			listening = listener;
 			return () => {};
 		},
 	}, (id, ended) => said.push([id, ended]));

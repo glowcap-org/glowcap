@@ -22,6 +22,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { SurfaceShown } from "./async_action.ts";
 import { Button } from "./Button.tsx";
 import { ModalHead } from "./ModalHead.tsx";
 import { useHeldModal, useModalDialog } from "./modal.ts";
@@ -211,7 +212,8 @@ export function useCommitments(): CommitmentBoundary {
  * result. A close/navigation request arriving in that gap waits, then asks the
  * form's current dirty state. It cannot prompt about values the successful
  * commit has already reset. `finish(true)` says the form is showing a refusal,
- * which keeps it open. The first finish answers. Instance-owned by the form
+ * which keeps it open. On a hidden surface nobody sees one, so the request goes
+ * on and the refusal is left to a notice. The first finish answers. Instance-owned by the form
  * using it. */
 export function useCommitSettling(): {
 	begin(): void;
@@ -221,6 +223,9 @@ export function useCommitSettling(): {
 	const barrier = useRef<PromiseWithResolvers<boolean> | null>(null);
 	const finished = useRef<{ refused: boolean } | null>(null);
 	const [, scheduleLayout] = useState(0);
+	const surface = useContext(SurfaceShown);
+	const shown = useRef(surface);
+	shown.current = surface;
 	const begin = useCallback(() => {
 		if (barrier.current != null) return;
 		barrier.current = Promise.withResolvers<boolean>();
@@ -228,7 +233,7 @@ export function useCommitSettling(): {
 	}, []);
 	const finish = useCallback((refused = false) => {
 		if (barrier.current == null || finished.current != null) return;
-		finished.current = { refused };
+		finished.current = { refused: refused && shown.current };
 		scheduleLayout((revision) => revision + 1);
 	}, []);
 	const current = useCallback(() => barrier.current?.promise ?? null, []);
