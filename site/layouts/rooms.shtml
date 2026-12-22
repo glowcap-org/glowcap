@@ -27,9 +27,12 @@
 		<div :html="$page.content()"></div>
 	</article>
 	<nav class="cards" aria-label="Learn and run Rooms">
-		<a class="card" href="$site.page('rooms/start').link()">
-			<h2>Run Rooms</h2>
-			<p>Start Rooms on your machine, join as two people, start a direct conversation, and open your session on your phone.</p>
+		<a class="card card-lead" href="$site.page('rooms/start').link()">
+			<span class="card-lead-mark" aria-hidden="true"></span>
+			<div>
+				<h2>Run Rooms</h2>
+				<p>Start Rooms on your machine, join as two people, start a direct conversation, and open your session on your phone.</p>
+			</div>
 		</a>
 		<a class="card" href="$site.page('rooms/agents').link()">
 			<h2>Work with an AI agent</h2>

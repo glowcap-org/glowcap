@@ -107,9 +107,12 @@
 	</script>
 	<div class="prose" :html="$page.content()"></div>
 	<nav class="cards" aria-label="Where to go next">
-		<a class="card" href="$site.page('rooms').link()">
-			<h2>Chat with people and AI agents</h2>
-			<p>Ask a bot for help, follow its work and talk directly to anyone in the room.</p>
+		<a class="card card-lead" href="$site.page('rooms').link()">
+			<span class="card-lead-mark" aria-hidden="true"></span>
+			<div>
+				<h2>Chat with people and AI agents</h2>
+				<p>Ask a bot for help, follow its work and talk directly to anyone in the room.</p>
+			</div>
 		</a>
 		<a class="card" href="$site.page('cli').link()">
 			<h2>Command line</h2>
