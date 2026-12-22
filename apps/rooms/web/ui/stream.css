@@ -250,7 +250,7 @@
 		/* Phone list header. Safe-area lives on the sidebar, not here, so the
 		   two do not count it twice. */
 		min-height: var(--header-h);
-		padding: 10px calc(var(--rail-pad) + var(--row-pad));
+		padding: calc(10px + var(--accent-line)) calc(var(--rail-pad) + var(--row-pad)) 10px;
 	}
 	/* Both lists pad the button, not the row around it. Padding on the row is
 	   space a finger can land in and nothing happens, which is the one place a
@@ -290,7 +290,7 @@
 	.topbar {
 		--topbar-gap: var(--gap-row);
 		/* Height comes from `--header-total`, which this query already grew. */
-		padding: calc(10px + env(safe-area-inset-top)) calc(var(--rail-pad) +
+		padding: calc(10px + var(--accent-line) + env(safe-area-inset-top)) calc(var(--rail-pad) +
 			var(--row-pad)) 10px;
 	}
 	.app .topbar .rail-toggle-space {

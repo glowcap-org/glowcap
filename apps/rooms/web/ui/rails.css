@@ -145,9 +145,39 @@
 	align-items: center;
 	column-gap: var(--gap-row);
 	min-height: var(--header-h);
-	padding: 12px calc(var(--rail-pad) + var(--row-pad));
+	padding: calc(12px + var(--accent-line)) calc(var(--rail-pad) + var(--row-pad)) 12px;
 	color: var(--ink);
 	border-bottom: 1px solid var(--rule);
+}
+/* The conversation's ribbon runs the width of its own column and stops at the
+   rail, which is the boundary the two surfaces have. The rail answers
+   with the same ribbon turned down, so the break reads as two headers that know
+   about each other rather than one that forgot its flourish. Turned down by
+   opacity rather than by a darker colour of its own: the ink in this palette is
+   cream in the dark theme, so anything mixed toward it there comes out brighter
+   than it started, and this has to read as the quieter of the two in both.
+
+   It also runs the other way, teal to amber, so it arrives at the seam in the
+   colour the conversation's ribbon departs in. Two bars, one hue crossing
+   between them: the break stays a break, and the eye still reads a line that
+   goes all the way across.
+
+   Both bars, and the cards' stripe in join.css, cross in oklch: halfway
+   between this amber and this teal in sRGB is a washed-out sage, palest on
+   the dark palette, while oklch holds the saturation across the span. */
+.workspace::before {
+	--stripe-start: var(--teal);
+	--stripe-end: var(--accent);
+	content: "";
+	position: absolute;
+	inset: 0 0 auto 0;
+	height: var(--accent-line);
+	/* Paint, not a surface. It lies across the top edge of a bar that holds
+	   controls, and a press landing in its three pixels belongs to whatever is
+	   under them. */
+	pointer-events: none;
+	background: linear-gradient(90deg in oklch, var(--stripe-start), var(--stripe-end));
+	opacity: .38;
 }
 /* The button stands above both headers. Each header reserves its space when
    it meets the left edge. The one DOM node keeps its ink and focus as the
@@ -166,7 +196,7 @@
 	position: absolute;
 	z-index: 6;
 	inset-inline-start: calc(var(--rail-pad) + var(--row-pad));
-	inset-block-start: calc(var(--rail-toggle-inset) + (var(--header-h) - var(--rail-toggle-size) - 1px) / 2);
+	inset-block-start: calc(var(--rail-toggle-inset) + (var(--header-h) - var(--rail-toggle-size) + var(--accent-line) - 1px) / 2);
 }
 #roomsRailToggle.has-unread::after {
 	content: "";

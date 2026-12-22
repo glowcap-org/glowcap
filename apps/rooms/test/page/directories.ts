@@ -117,19 +117,19 @@ export async function run(
 		fail(`the foot's title does not say which name is on which directory: ${JSON.stringify(identity)}`);
 	}
 
-	// Compare the line after each directory color settles. Removing the mark
-	// proves that the drawn line depends on the directory the rail names.
+	// Compare the stripe after each directory color settles. Removing the mark
+	// proves that the rendered stripe depends on the directory the rail names.
 	const stripe = await tab.evaluate(async () => {
 		const area = document.querySelector(".workarea")!;
 		const here = document.querySelector("#roomList li.here");
 		const bar = document.querySelector(".topbar")!;
 		const painted = async () => {
-			getComputedStyle(bar, "::before").backgroundColor;
+			getComputedStyle(bar, "::before").backgroundImage;
 			const transitions = bar.getAnimations({ subtree: true }).filter((animation) =>
-				animation instanceof CSSTransition && animation.transitionProperty === "background-color"
+				animation instanceof CSSTransition && animation.transitionProperty === "--stripe-end"
 			);
 			await Promise.all(transitions.map((animation) => animation.finished));
-			return getComputedStyle(bar, "::before").backgroundColor;
+			return getComputedStyle(bar, "::before").backgroundImage;
 		};
 		const worn = area.getAttribute("data-dir");
 		const withMark = await painted();
@@ -359,9 +359,10 @@ export async function run(
 			`the card's directory mark is ${marksAgree.card} where the rail draws that directory ${marksAgree.rail}`,
 		);
 	}
-	// The card's top line wears this directory's colour. Compared to the mark
-	// rather than named, because a line in teal would still look like a mark and
-	// would be about the wrong directory.
+	// The card's top stripe is the same bar Settings wears, with this directory's
+	// colour in the teal stop. Compared to the mark rather than named, because a
+	// bar that stayed teal would still look like a modal and would be about the
+	// wrong directory.
 	const stripeAgrees = await tab.evaluate(() => {
 		const card = document.querySelector(".modal-card.dircard");
 		const mark = document.querySelector(".dircard .dircard-mark");
@@ -383,10 +384,10 @@ export async function run(
 	if (stripeAgrees === null) fail("the directory card had no stripe or mark to compare");
 	else if (stripeAgrees.stripe !== stripeAgrees.mark) {
 		fail(
-			`the directory card's top line is ${stripeAgrees.stripe} where that directory is ${stripeAgrees.mark}`,
+			`the directory card's top stripe is ${stripeAgrees.stripe} where that directory is ${stripeAgrees.mark}`,
 		);
 	} else if (stripeAgrees.stripe === stripeAgrees.teal) {
-		fail("the directory card's top line is teal, the colour of this page's own directory");
+		fail("the directory card's top stripe stayed teal, the colour of this page's own directory");
 	}
 	// Where you are here is a hanging menu, not more card. It is drawn at the end
 	// of the document and lifted into the browser's top layer, so it is found by

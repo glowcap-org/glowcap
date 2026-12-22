@@ -327,8 +327,9 @@ html:has(.app.covered) {
    would have a reader checking they opened the one they meant.
 
    On the heading rather than as a wash over the panel, and at the size of the
-   words beside it. This is an identity, not a status. A card about a
-   foreign directory draws its top line in the same color. */
+   words beside it. This is an identity, not a status. The card's top stripe is
+   the bar every modal wears. A foreign directory recolors that bar's teal stop
+   so it agrees with this mark. */
 .dircard-mark {
 	display: inline-flex;
 	flex: none;

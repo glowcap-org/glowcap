@@ -445,14 +445,16 @@ export function App() {
 				   showing no colours at all, so the chat side never draws a
 				   distinction a reader cannot also see beside it.
 
-				   Operations and the join card are about no conversation, so the bar
-				   over them names no directory and draws no line. */
+				   With no conversation open there is no directory to name, which is
+				   the same "unknown" the join card wears when it is aimed at an
+				   address this tab does not hold. Saying so rather than saying
+				   nothing is what lets the bar keep its stripe on the way in. */
 			}
 			<MenuScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
 				<div
 					className="workarea"
 					data-dir={ops.on || conv === null
-						? undefined
+						? "unknown"
 						: dirWhere(conv.dir, state.homeDirectory, state.dirs).mark}
 					inert={mobile && state.listScreen ? true : undefined}
 					onFocusCapture={(event) => {
