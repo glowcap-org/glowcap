@@ -1,9 +1,9 @@
 // The acts on a room card's capabilities, apart from the wells that draw them.
 //
 // Taking, recovering, and discarding a manager or moderator, minting and
-// revoking the entry link, and changing the room's access all share one
-// settling commitment and one busy flag, because the card refuses to close
-// over a paste in flight and refuses a second act while one is answering.
+// revoking the entry link, and changing the room's access all share one busy
+// flag, because the card refuses a second act while one is answering. All but
+// the last share one settling commitment, so closing waits on them.
 // That shared state is the subject here; `RoomCapabilities.tsx` is the three
 // wells that read it.
 
@@ -16,7 +16,6 @@ import { actionRefusal } from "./async_action.ts";
 import type { RoomConv } from "./conversation.ts";
 import { useChangeGroup, useCommitSettling } from "./commitment.tsx";
 import { policyForRoomPreset, type RoomPreset } from "./room_policy.ts";
-import { LocalRefusal } from "../../lib/text/failure.ts";
 import { roomAccessRefused } from "../../lib/text/controls.ts";
 import { useSayLate } from "./late_refusal.ts";
 
@@ -62,7 +61,8 @@ export function useRoomCapabilityActs(
 	 * gone leaves it to a notice. */
 	const run = (act: Act, work: () => Promise<string>, landed = () => {}) => {
 		if (authorityWorking) return;
-		commit.begin();
+		// Changing access holds nothing typed, so the card may close over it.
+		if (act !== "policy") commit.begin();
 		setRunning(act);
 		forget(act);
 		void actionRefusal(work).then((refused) => {
@@ -95,9 +95,6 @@ export function useRoomCapabilityActs(
 	useChangeGroup(`room-capabilities:${conv.key}`, {
 		dirty: (managerTakeShown && managerPasted !== "") || (stewardTakeShown && pasted !== ""),
 		discard: () => {
-			if (authorityWorking) {
-				throw new LocalRefusal("room-link-busy");
-			}
 			setManagerPasted("");
 			setPasted("");
 			forget("take-manager", "claim-steward", "take-steward");

@@ -29,7 +29,6 @@ import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { PermissionFields, permissionRefusal } from "./PermissionFields.tsx";
 import { ShareControl } from "./ShareControl.tsx";
-import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { useSayLate } from "../late_refusal.ts";
@@ -112,6 +111,12 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	const sayLate = useSayLate(open);
 	const refusedLate = (refusal: PressRefusal | null) =>
 		sayLate(refusal?.said ?? "", (why) => accessChangeRefused(controlName(control, text), why));
+	// How a change ended is on the card. Once that has closed, one that did not
+	// go through is said.
+	const endedLate = (result: EditState) => {
+		if (result.phase === "ended" && result.outcome === "committed") return;
+		sayLate(result.reason, (why) => accessChangeRefused(controlName(control, text), why));
+	};
 	const [revoke, setRevoke] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const [removed, setRemoved] = useState(false);
@@ -159,8 +164,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		dirty: open && !removed &&
 			(offers.discard || (offers.inputs && (labelChanged || permissionsChanged))),
 		discard: async () => {
-			if (busy) throw new LocalRefusal("access-edit-submitting");
-			await gestures.close(offers);
+			if (!busy) await gestures.close(offers);
 			forgetEdits();
 		},
 		settling: commit.current,
@@ -186,6 +190,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 			commit.begin();
 			try {
 				const result = await gestures.press(intent, offers.base);
+				endedLate(result);
 				if (result.phase !== "ended") return;
 				if (result.outcome !== "committed") return commit.finish(true);
 				setRevoke(false);
@@ -207,8 +212,8 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 				await gestures.discard();
 				forgetEdits();
 			}),
-		reapply: () => void run("reapply", () => gestures.reapply()),
-		checkAgain: () => void run("recover", () => gestures.checkAgain()),
+		reapply: () => void run("reapply", () => gestures.reapply().then(endedLate)),
+		checkAgain: () => void run("recover", () => gestures.checkAgain().then(endedLate)),
 	};
 	const refused = pressRefused(refusal, management, control);
 	const rows: RowProps = { control, offers, running, locked };

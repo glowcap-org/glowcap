@@ -63,6 +63,11 @@ export async function editLine(
 		// any other refusal, including an unknown retained outcome.
 		const counted = admissionRefusal(error)?.retryAfterMs != null;
 		patch(false, counted ? undefined : refusalText(error));
+		// The session may have ended the change on its line first, reason and all.
+		const now = current();
+		if (counted && now?.kind === "chat" && now.lineId === item.lineId && now.pendingEdit == null) {
+			store.updateItem(projection, key, id, { editFailure: undefined });
+		}
 		if (error instanceof ResultExpired) return;
 		if (!counted) saidOnLine(error);
 		throw error;

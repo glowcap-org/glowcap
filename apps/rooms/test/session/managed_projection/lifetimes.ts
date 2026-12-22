@@ -444,6 +444,20 @@ Deno.test("a room another tab got into says nothing of the refusal it met here",
 	}
 });
 
+for (const withdrawn of [false, true]) {
+	Deno.test(`a refused join ${withdrawn ? "goes with access taken away" : "waits out paused access"}`, () => {
+		const f = fixture();
+		const { projection } = f.page;
+		try {
+			keepRefusedJoin(projection, { directory: "directory", room: "garden", asked: null, text: "refused" });
+			f.withdraw("unavailable", withdrawn);
+			assertEquals(projection.get().refusedJoins.size, withdrawn ? 0 : 1);
+		} finally {
+			f.close();
+		}
+	});
+}
+
 for (const left of ["room", "directory", "cancelled room"] as const) {
 	Deno.test(`a ${left} gone from the session ${left === "cancelled room" ? "keeps" : "forgets"} its refused join`, () => {
 		const f = fixture();

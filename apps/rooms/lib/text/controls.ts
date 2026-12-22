@@ -81,6 +81,7 @@ export const sessionMoveRefused = (why: string): string => couldnt("move this br
 export const savedMentionsRefused = (room: string, why: string): string =>
 	couldnt(`stop the saved mentions in ${room}`, why);
 export const accessChangeRefused = (name: string, why: string): string => couldnt(`finish your change to ${name}`, why);
+export const accessHoldRefused = (why: string): string => couldnt("add that access", why);
 export const homeDirectoryRefused = (why: string): string => couldnt("change your home directory", why);
 export const leaveRefused = (name: string, why: string): string => couldnt(`leave ${name}`, why);
 export const closeDmRefused = (name: string, why: string): string => couldnt(`close your messages with ${name}`, why);

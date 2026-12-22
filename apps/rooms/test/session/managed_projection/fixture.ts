@@ -85,6 +85,7 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 	const session = {
 		current: current as WorkspaceSnapshot | null,
 		freshness: "current",
+		withdrawn: false,
 		subscribe: () => () => {},
 		onActivity: () => () => {},
 		access: { status: "active" },
@@ -151,9 +152,10 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		current,
 		projection,
 		apply,
-		/** The session lets this page read nothing more, or closed. */
-		withdraw: (freshness: ManagedRoomsSession["freshness"]) => {
-			Object.assign(session, { current: null, freshness });
+		/** The session lets this page read nothing more, for good if `withdrawn`,
+		 * or closed. */
+		withdraw: (freshness: ManagedRoomsSession["freshness"], withdrawn = false) => {
+			Object.assign(session, { current: null, freshness, withdrawn });
 			projection.apply();
 		},
 		/** The session's verdict on `id`, whose receipt it no longer holds. */

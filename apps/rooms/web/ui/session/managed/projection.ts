@@ -192,6 +192,8 @@ export class ManagedProjection {
 			this.#identities.clear();
 			this.#announcedShares.clear();
 			projection.set({ homeDirectory: null, opsHeld: operationsHeld() });
+			// A pause may end, so what a join asked for waits it out.
+			if (this.#session.withdrawn) projection.set({ refusedJoins: new Map() });
 			return;
 		}
 		if (

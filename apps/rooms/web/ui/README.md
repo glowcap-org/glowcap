@@ -202,8 +202,9 @@ it closes over a typed server address, a member's introduction, a bridge identit
 way it is left. An untouched form is never asked about.
 
 A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
-as a lost connection does. An answer already sent does not hold its view open, and a link already being added is not
-asked about. Either goes on, and a refusal then arrives as a notice.
+as a lost connection does. A save left behind holds nothing after that, and the card opens again without what was typed.
+A change of room access, an answer already sent and a link already being added hold no card. All of these go on, and a
+refusal then arrives as a notice.
 
 A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
 first. The page then waits before it reloads itself onto a new build. It waits as well while a failure stands in a
@@ -372,9 +373,12 @@ settled control disabled, or postpones a failure.
 session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such
 as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone, or while the
 surface around it is hidden (`SurfaceScope`), becomes a notice saying what it was about. A surface that shows its own
-refusals gives each to `useSayLate` for the same notice. Where
-closing waits for an act in flight (`settling`), a refusal keeps the card open to say why. A partial file send retains
-its posted line, and no recovery path creates a replacement send from the bubble's text.
+refusals gives each to `useSayLate` for the same notice. A partial file send retains its posted line, and no recovery
+path creates a replacement send from the bubble's text.
+
+A form that is typed into and saved from a card uses `useFormSave`, which joins those with the wait on closing: a
+refusal keeps the card open to say why, becomes a notice once the card has gone, and is not there when the card opens
+again. The form gives the `settling` it returns to its `useChangeGroup`.
 
 A refused join is kept as it was asked for, and **Retry join** asks the same directory for exactly that again, with a
 nickname changed there since. A link is told apart by the link, never by its name. Any refusal keeps a private room

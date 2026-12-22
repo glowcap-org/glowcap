@@ -231,6 +231,10 @@ export class ManagedRoomsSession {
 		if (this.link?.live === false || this.#observationFailure != null) return "stale";
 		return freshness;
 	}
+	/** Access was taken away, rather than paused or out of reach. */
+	get withdrawn(): boolean {
+		return this.freshness === "unavailable" && this.access.status !== "paused";
+	}
 	/** Last accepted display data. Check freshness before relying on it. */
 	get current(): WorkspaceSnapshot | null {
 		return this.#view.snapshot;

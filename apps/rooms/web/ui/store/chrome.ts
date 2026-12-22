@@ -35,8 +35,8 @@ const MAX_TOASTS = 5;
 /** Put a notice on the stack. Several may be up. A new one takes the top and
  * the others move down. One that repeats stays where it stands, so a reader on
  * it keeps their place, and is raised again: it is read out and its time
- * starts over. A full stack drops the success raised longest ago, and a failure
- * or a warning only when it holds no success. */
+ * starts over. A full stack drops the success raised longest ago, and takes no
+ * success that would cost it a failure or a warning. */
 export function toast(projection: PageProjection, kind: ToastKind, text: string): void {
 	const standing = projection.get().toasts;
 	const raised = projection.allocToastId();
@@ -46,6 +46,7 @@ export function toast(projection: PageProjection, kind: ToastKind, text: string)
 		return;
 	}
 	const successes = standing.filter((one) => one.kind === "success");
+	if (standing.length >= MAX_TOASTS && successes.length === 0 && kind === "success") return;
 	const oldest = Math.min(...(successes.length > 0 ? successes : standing).map((one) => one.raised));
 	const kept = standing.length < MAX_TOASTS ? standing : standing.filter((one) => one.raised !== oldest);
 	projection.set({ toasts: [{ id: raised, kind, text, raised }, ...kept] });

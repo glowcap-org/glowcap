@@ -37,6 +37,7 @@ import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
+import { type LeftSave, LeftSaves } from "./left_saves.tsx";
 import { AskedInWriting, LeaveCard, OpenedTurn, OwnCard } from "./kept_forms.tsx";
 import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
@@ -73,6 +74,8 @@ interface View {
 	question: "in its view" | "reached" | "cut off" | "settled" | null;
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
+	/** One form to leave while its save runs. */
+	left: LeftSave | null;
 }
 
 export interface NoticesPage {
@@ -154,6 +157,7 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	recoverRoom: () => answered(ask()),
 	dirAddress: () => "directory",
 	createRoomLink: () => answered(ask()),
+	setManagedRoomPolicy: () => answered(ask()),
 	askRoomMemberOut: () => answered(ask()),
 	shareArchiveHistory: () => answered(ask()),
 	readOpsBundle: () => Promise.resolve(""),
@@ -288,6 +292,7 @@ function Page() {
 		leaveCard: false,
 		question: null,
 		late: null,
+		left: null,
 	});
 	const [forms] = useState(() => new UnsavedForms());
 	const detail = useRoomsState((held) => held.errorDetail);
@@ -322,6 +327,7 @@ function Page() {
 				<AskedInWriting at={view.question} sent={page.pressed} />
 			)}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}
+			{view.left != null && <LeftSaves shown={view.left} room={room} ask={ask} />}
 			<div id="wait">
 				<ActionFeedback action="probe" />
 			</div>

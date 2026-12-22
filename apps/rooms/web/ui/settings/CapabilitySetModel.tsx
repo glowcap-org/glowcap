@@ -17,7 +17,7 @@ import {
 	capabilityUriLabel,
 } from "../../../lib/text/settings.ts";
 import { holdingsSetChanged, holdingsSetSaved } from "../../../lib/text/operation_answers.ts";
-import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
@@ -275,6 +275,8 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const commitBarrier = useRef<PromiseWithResolvers<boolean> | null>(null);
 	const commitFinished = useRef(false);
 	const drawn = useRef(false);
+	/** The reader left while the commit ran, so its refusal keeps no draft. */
+	const leftBehind = useRef(false);
 	const sayLate = useLateRefusal(operationsLinksRefused);
 	const read = useRef<() => Promise<void>>(() => Promise.resolve());
 	const rereading = useAsyncAction(() => read.current());
@@ -315,7 +317,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const currentBundle = bundleShown(state);
 	const dirty = state.loaded && currentBundle !== state.savedBundle;
 	const discard = () => {
-		if (committing.current) throw new LocalRefusal("settings-capability-set-saving");
+		leftBehind.current = committing.current;
 		dispatch({ kind: "discard" });
 	};
 	// After a commit's final state lands, release the change group's settle.
@@ -326,7 +328,9 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		commitFinished.current = false;
 		commitWork.current = null;
 		const refused = state.errors.length > 0;
-		if (refused && !drawn.current) sayLate(state.errors.join(" "));
+		if (refused && (leftBehind.current || !drawn.current)) sayLate(state.errors.join(" "));
+		if (leftBehind.current) dispatch({ kind: "discard" });
+		leftBehind.current = false;
 		commitBarrier.current.resolve(refused && drawn.current);
 		commitBarrier.current = null;
 	}, [state.busy, state.errors]);

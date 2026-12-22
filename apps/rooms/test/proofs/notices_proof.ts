@@ -7,6 +7,7 @@ import type { NoticesPage } from "../page/notices_fixture.tsx";
 import type { PhonePage } from "../page/phone_join_fixture.tsx";
 import type { LateControl } from "../page/late_controls.tsx";
 import { keptForms } from "../page/kept_forms.ts";
+import { leftSaves } from "../page/left_saves.ts";
 import { dismissJoinRefusal, retryCountdown, retryJoin, roomRefused } from "../../lib/text/admission.ts";
 import {
 	accessChangeRefused,
@@ -350,6 +351,8 @@ try {
 	await show({ seated: false });
 	await gone();
 	await keptForms(page, show);
+	await gone();
+	await leftSaves(page, show, gone);
 	await gone();
 	// A refused rejoin is said under the field, and in a notice as well once the
 	// rooms list covers it.

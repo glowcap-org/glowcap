@@ -42,7 +42,7 @@ import type { ArchiveTargetView } from "../archive_model.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { actionRefusal, useAsyncAction } from "../async_action.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal, useSayLate } from "../late_refusal.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
@@ -52,7 +52,8 @@ import { Said } from "../Said.tsx";
 import { Switch } from "../Switch.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Submodal } from "../Submodal.tsx";
-import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
+import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useFormSave } from "../form_save.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { pressRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
@@ -230,38 +231,32 @@ function ArchivePeerModal(
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const [link, setLink] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [why, setWhy] = useState("");
 	const [taken, setTaken] = useState("");
-	const commit = useCommitSettling();
+	const { save, settling } = useFormSave(
+		async () => {
+			setTaken("");
+			const refused = await session.takeArchivePeer(link);
+			if (refused !== "") return refused;
+			setLink("");
+			setTaken(historyPeerTaken);
+		},
+		(why) => pressRefused(historyPeerCommit, why),
+		open,
+	);
 	useChangeGroup("settings-archive-peer", {
 		dirty: link !== "",
 		discard: () => {
 			setLink("");
-			setWhy("");
+			save.clear();
 			setTaken("");
 		},
-		settling: commit.current,
+		settling,
 	});
-	const take = async () => {
+	const take = () => {
 		// An archive peer is reached at the address its capability names, so
 		// one this browser cannot open on its own needs the Rooms server first.
 		if (linkNeedsServer(link.trim()) && serverGate(serverNeedAddress) == null) return;
-		commit.begin();
-		setBusy(true);
-		setWhy("");
-		setTaken("");
-		try {
-			const refused = await actionRefusal(() => session.takeArchivePeer(link));
-			setWhy(refused);
-			if (refused === "") {
-				setLink("");
-				setTaken(historyPeerTaken);
-			} else commit.finish(true);
-		} finally {
-			setBusy(false);
-			commit.finish();
-		}
+		void save.run();
 	};
 	return (
 		<Submodal
@@ -277,14 +272,14 @@ function ArchivePeerModal(
 				className="group well"
 				onSubmit={(event) => {
 					event.preventDefault();
-					void take();
+					take();
 				}}
 			>
 				<Field
 					id="archivePeerLink"
 					label={historyArchivePeerLabel}
 					hint={historyPeerLead}
-					said={why}
+					said={save.why}
 				>
 					{(wiring) => (
 						<Input
@@ -293,10 +288,10 @@ function ArchivePeerModal(
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							value={link}
-							busy={busy}
+							busy={save.busy}
 							onChange={(event) => {
 								setLink(event.currentTarget.value);
-								setWhy("");
+								save.clear();
 								setTaken("");
 							}}
 							placeholder={sturdyrefPlaceholder}
@@ -305,7 +300,7 @@ function ArchivePeerModal(
 				</Field>
 				<TextLine guidance>{historyPeerSessionRetains}</TextLine>
 				<div className="actions" data-fill>
-					<Button type="submit" size="large" busy={busy} disabled={link.trim() === ""}>
+					<Button type="submit" size="large" busy={save.busy} disabled={link.trim() === ""}>
 						{historyPeerCommit}
 					</Button>
 				</div>

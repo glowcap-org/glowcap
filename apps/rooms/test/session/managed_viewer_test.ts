@@ -254,7 +254,7 @@ Deno.test("withdrawing access fences a workspace read already in flight", async 
 			"revocation explains the refusal",
 		);
 	}
-	assertEquals(session.access.status, "revoked");
+	assertEquals([session.access.status, session.withdrawn], ["revoked", true]);
 	assertEquals((await Promise.allSettled([session.readNow()]))[0].status, "rejected");
 	assertEquals(session.current, null);
 	poll.resolve({ ...first, changed: false });

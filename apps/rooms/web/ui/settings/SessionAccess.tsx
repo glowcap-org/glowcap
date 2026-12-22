@@ -26,8 +26,9 @@ import { Submodal } from "../Submodal.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";
-import { accessChangeRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
-import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
+import { accessChangeRefused, accessHoldRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useFormSave } from "../form_save.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
@@ -272,41 +273,36 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const [uri, setUri] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [why, setWhy] = useState("");
 	const group = "settings-session-hold";
-	const settlement = useCommitSettling();
+	const { save, settling } = useFormSave(
+		async () => {
+			try {
+				// The answer stands until the person edits the link it answered.
+				const failure = await holdPress(management, crypto.randomUUID(), uri);
+				if (failure != null) return failure;
+			} catch {
+				// tolerant: the owner reported the fault, and the card stays usable.
+				return;
+			}
+			setUri("");
+			onClose();
+		},
+		accessHoldRefused,
+		open,
+	);
 	useChangeGroup(group, {
 		dirty: open && uri !== "",
 		discard: () => {
 			setUri("");
-			setWhy("");
+			save.clear();
 		},
-		settling: settlement.current,
+		settling,
 	});
-	const hold = async () => {
+	const hold = () => {
 		// The control is reached at the address its link names, so one this
 		// browser cannot open on its own needs the Rooms server first.
 		if (linkNeedsServer(uri.trim()) && serverGate(serverNeedAddress) == null) return;
-		settlement.begin();
-		setBusy(true);
-		setWhy("");
-		try {
-			// The answer stands until the person edits the link it answered.
-			const failure = await holdPress(management, crypto.randomUUID(), uri);
-			if (failure != null) {
-				setWhy(failure);
-				return;
-			}
-			setUri("");
-			settlement.finish();
-			onClose();
-		} catch {
-			// tolerant: the owner reported the fault, and the card stays usable.
-		} finally {
-			settlement.finish(true);
-			setBusy(false);
-		}
+		void save.run();
 	};
 	return (
 		<Submodal
@@ -322,28 +318,28 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 				className="group well"
 				onSubmit={(event) => {
 					event.preventDefault();
-					void hold();
+					hold();
 				}}
 			>
-				<Field id="sessionControlUri" label={text.controlLink} hint={text.controlLinkHint} said={why}>
+				<Field id="sessionControlUri" label={text.controlLink} hint={text.controlLinkHint} said={save.why}>
 					{(wiring) => (
 						<Input
 							id={wiring.id}
 							{...addressField}
 							value={uri}
-							busy={busy}
+							busy={save.busy}
 							placeholder={sturdyrefPlaceholder}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							onChange={(event) => {
 								setUri(event.currentTarget.value);
-								setWhy("");
+								save.clear();
 							}}
 						/>
 					)}
 				</Field>
 				<div className="actions" data-fill>
-					<Button type="submit" size="large" busy={busy} disabled={uri.trim() === ""}>
+					<Button type="submit" size="large" busy={save.busy} disabled={uri.trim() === ""}>
 						{text.holdControl}
 					</Button>
 				</div>

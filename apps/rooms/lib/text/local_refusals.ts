@@ -15,7 +15,7 @@ import {
 import { notARoomEntryLink } from "./commands.ts";
 import { managedSessionText } from "./managed_session.ts";
 import { storageBlocked } from "./page.ts";
-import { recoverManagerJoinFirst, roomCapabilityWait } from "./room_link_answers.ts";
+import { recoverManagerJoinFirst } from "./room_link_answers.ts";
 import { managedAccessText } from "./managed_access.ts";
 import { conversationNoLongerOpen } from "./attached.ts";
 import { cannotSendRegistrationEnded } from "./conversation.ts";
@@ -323,15 +323,12 @@ export const LOCAL_REFUSALS = {
 			"Rooms couldn't confirm whether your change was saved, and can't check it now. Look at this access to see whether it changed.",
 		retry: "after-state-change",
 	},
-	"settings-capability-set-saving": { summary: "Wait for the capability set to finish saving.", retry: "soon" },
 	"storage-blocked": { summary: storageBlocked, retry: "after-state-change" },
-	"room-link-busy": { summary: roomCapabilityWait, retry: "soon" },
 	"capability-set-incomplete": {
 		summary: "Enter the complete link for every item you turned on.",
 		retry: "after-request-change",
 	},
 	"access-issuance-busy": { summary: managedAccessText.issueBusy, retry: "soon" },
-	"room-recovery-busy": { summary: "Wait for the room recovery to finish.", retry: "soon" },
 	"manager-recovery-needs-membership": { summary: recoverManagerJoinFirst, retry: "after-state-change" },
 	"connection-setting-busy": { summary: "Wait for the connection setting to finish saving.", retry: "soon" },
 	"conversation-not-open": { summary: conversationNoLongerOpen, retry: "after-state-change" },

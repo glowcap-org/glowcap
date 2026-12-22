@@ -13,7 +13,7 @@
 // enough to need its own line, with a sentence about what attaching does to
 // what is already here, is a form and not a row.
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
 	sessionCapabilityLabel,
 	sessionContinueLocally,
@@ -66,8 +66,9 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { Submodal } from "../Submodal.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { useRequestReload } from "./request_reload.ts";
-import { useChangeGroup, useCommitments, useCommitSettling, useConfirmedAct } from "../commitment.tsx";
-import { actionRefusal, useAsyncAction } from "../async_action.ts";
+import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { useFormSave } from "../form_save.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { sessionMoveRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
@@ -224,47 +225,33 @@ function AttachModal(
 	const commitments = useCommitments();
 	const requestReload = useRequestReload();
 	const [link, setLink] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [why, setWhy] = useState("");
-	const settlement = useCommitSettling();
+	const { save, settling } = useFormSave(
+		async (candidate: string) => {
+			const refusal = sessionCapabilityRefusal(candidate) || await browser.attachRoomsSession(candidate);
+			if (refusal === "") setLink("");
+			return refusal;
+		},
+		sessionMoveRefused,
+		open,
+	);
 	useChangeGroup("settings-session-attach", {
 		dirty: link !== "",
 		discard: () => {
 			setLink("");
-			setWhy("");
+			save.clear();
 		},
-		settling: settlement.current,
+		settling,
 	});
-	// A ref rather than the busy flag, because two presses can reach this
-	// before React has redrawn the button that the flag disables, and attaching
-	// twice is two attempts to move this browser at once.
-	const running = useRef(false);
-	const attach = async (candidate: string) => {
-		running.current = true;
-		settlement.begin();
-		setBusy(true);
-		setWhy("");
-		try {
-			const refusal = await actionRefusal(() => browser.attachRoomsSession(candidate));
-			setWhy(refusal);
-			if (refusal === "") setLink("");
-			settlement.finish(refusal !== "");
-		} finally {
-			running.current = false;
-			setBusy(false);
-		}
-	};
 	const submit = () => {
-		if (running.current) return;
+		if (save.busy) return;
 		const candidate = link.trim();
-		const shape = sessionCapabilityRefusal(candidate);
-		if (shape !== "") {
-			setWhy(shape);
-			return;
-		}
-		// Reusing the session's own link leaves the page and its drafts in place.
-		if (sharedRoomsSession(browser.controllerSelection.getSnapshot())?.sturdyref === candidate) {
-			void attach(candidate);
+		// A link no session has is refused where it was pasted, and the session's
+		// own leaves the page and its drafts in place. Neither reloads.
+		if (
+			sessionCapabilityRefusal(candidate) !== "" ||
+			sharedRoomsSession(browser.controllerSelection.getSnapshot())?.sturdyref === candidate
+		) {
+			void save.run(candidate);
 			return;
 		}
 		// The session is reached at the address its link names, so a link this
@@ -277,7 +264,7 @@ function AttachModal(
 		) {
 			return;
 		}
-		requestReload(() => attach(candidate), { except: ["settings-session-attach"] });
+		requestReload(() => save.run(candidate), { except: ["settings-session-attach"] });
 	};
 	return (
 		<Submodal
@@ -305,19 +292,19 @@ function AttachModal(
 						: sharedSession
 						? sessionAttachSharedHint
 						: sessionAttachLocalHint}
-					said={why}
+					said={save.why}
 				>
 					{(wiring) => (
 						<Input
 							id={wiring.id}
 							{...addressField}
 							value={link}
-							busy={busy}
+							busy={save.busy}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							onChange={(event) => {
 								setLink(event.currentTarget.value);
-								setWhy("");
+								save.clear();
 							}}
 							placeholder={sturdyrefPlaceholder}
 						/>
@@ -328,7 +315,7 @@ function AttachModal(
 						id="sessionAttachGo"
 						type="submit"
 						size="large"
-						busy={busy}
+						busy={save.busy}
 						disabled={link.trim() === ""}
 					>
 						{sessionAttachCommit}

@@ -1,7 +1,15 @@
 // What a wait holds, and what leaves the composer beside a command or an edit.
 import { assert, assertEquals } from "../../assert.ts";
 import { reloadLosesWork } from "../../../web/ui/build_reload.ts";
+import { fakeHandle } from "../../support/managed_link.ts";
+import { heldRoom, snapshot, viewer } from "../../support/managed_viewer.ts";
+import type { CommandPowers } from "../../../web/ui/commands.ts";
 import { fixture, limited, plan, posting, settled, store } from "./fixture.ts";
+const { managedComposer } = await import("../../../web/ui/session/managed/composer.ts");
+const { editLine } = await import("../../../web/ui/session/managed/edit.ts");
+const { presentationFiles } = await import("../../../web/ui/session/managed/files.ts");
+const { ManagedProjection } = await import("../../../web/ui/session/managed/projection.ts");
+const { RoomsPage } = await import("../../../web/ui/page.ts");
 
 const said = (f: ReturnType<typeof fixture>) => f.commands.map(([verb]) => verb);
 
@@ -91,5 +99,69 @@ for (const files of [[], [attached]]) {
 		assertEquals(said(f), [], "it went as one change");
 		answers[0].resolve();
 		await settled();
+	});
+}
+
+for (const typed of [false, true]) {
+	Deno.test(`an edit the session makes wait is said once${typed ? " by /edit" : ""}, and not on its line`, async () => {
+		const page = new RoomsPage();
+		const current = snapshot();
+		current.intent.conversations.push(heldRoom({ seat: "seat" }));
+		const failure = {
+			status: -12,
+			reason: "rate-limited",
+			code: "rate-limited",
+			detail: "retry-after-ms=60000; scope=message; owner=session",
+			retryAfterMs: 60000,
+			scope: "message",
+			owner: "session",
+		};
+		let sent = 0;
+		const session = viewer({
+			snapshot: () => Promise.resolve(current),
+			prepareCommand: () => {
+				sent += 1;
+				return Promise.resolve({
+					submit: () => Promise.resolve({ status: "unsent" }),
+					status: () => Promise.resolve("unsent"),
+					result: () => Promise.resolve({ observationFailure: "rate-limited", knownAbsent: true, failure }),
+					free() {},
+				});
+			},
+		});
+		await session.readNow();
+		const { projection } = page;
+		const shown = new ManagedProjection(
+			page,
+			session,
+			presentationFiles(projection, () => null),
+			() => {},
+			() => {},
+		);
+		const stop = shown.bind();
+		try {
+			const row = [...projection.get().convs.values()].find((conv) => conv.type === "room");
+			assert(row != null, "the held room is shown");
+			store.setRoomMembership(projection, row.key, "joined", "");
+			store.switchTo(projection, row.key);
+			const line = store.chatItem(projection, "ada", "said earlier", true);
+			store.deliver(projection, row.key, { ...line, lineId: 7, held: true });
+			const editLast = (text: string) => editLine(page, session, row.key, line.id, text).then(() => null);
+			const powers = fakeHandle<CommandPowers>({ you: () => "ada", standingHere: () => "", editLast });
+			const composer = managedComposer(page, session, () => powers);
+			if (!typed) store.startChange(projection, line.id, "said earlier");
+			composer.setDraft(typed ? "/edit said better" : "said better");
+			composer.send();
+			const said = () =>
+				projection.get().actionRefusals.size +
+				store.historyOf(projection, row.key).filter((item) => item.kind === "sys").length;
+			for (let turn = 0; said() === 0 && turn < 100; turn++) await new Promise((next) => setTimeout(next, 5));
+			const item = store.historyOf(projection, row.key).find(({ id }) => id === line.id);
+			assert(item?.kind === "chat", "the line stays");
+			assertEquals([sent, said(), item.editFailure, item.pendingEdit], [1, 1, undefined, undefined]);
+		} finally {
+			stop();
+			await session.close();
+		}
 	});
 }

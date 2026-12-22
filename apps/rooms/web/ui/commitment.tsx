@@ -36,6 +36,8 @@ import type { UnsavedForms } from "./unsaved_forms.ts";
 
 interface ChangeGroup {
 	dirty(): boolean;
+	/** Drop what is typed. A save in flight runs on without the form, which
+	 * leaves a refusal of it to a notice. */
 	discard(): void | Promise<void>;
 	/** A commit already in flight. A conflicting action waits for it, then
 	 * re-evaluates dirtiness instead of asking to discard work being saved. One
@@ -118,6 +120,8 @@ function selectedGroups(
 export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: UnsavedForms; children?: ReactNode }) {
 	const groups = useRef(new Map<string, { token: symbol; group: ChangeGroup }>());
 	const pendingRef = useRef<PendingCommitment | null>(null);
+	/** Saves the reader has chosen to leave behind. None holds a later request. */
+	const leftBehind = useRef(new WeakSet<Promise<unknown>>());
 	const allowUnload = useRef(false);
 	const [pending, setPending] = useState<PendingCommitment | null>(null);
 	const [waitingAct, setWaitingAct] = useState<symbol | null>(null);
@@ -165,7 +169,8 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			if (held !== null && (held.waiting == null || held.waiting.asked || held.selection.act != null)) return;
 			pendingRef.current = null;
 			const selected = selectedGroups(groups.current, selection);
-			const settling = selected.flatMap(([, group]) => group.settling?.() ?? []);
+			const settling = selected.flatMap(([, group]) => group.settling?.() ?? [])
+				.filter((save) => !leftBehind.current.has(save));
 			if (settling.length > 0) {
 				const since = held?.waiting?.since ?? performance.now();
 				const asked = selection.act == null && performance.now() - since >= QUIET_WAIT_MS &&
@@ -223,7 +228,10 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			setError("");
 			try {
 				for (const [, group] of selectedGroups(groups.current, request.selection)) {
-					if (group.dirty()) await group.discard();
+					if (!group.dirty()) continue;
+					const save = group.settling?.();
+					await group.discard();
+					if (save != null) leftBehind.current.add(save);
 				}
 				pendingRef.current = null;
 				setPending(null);
