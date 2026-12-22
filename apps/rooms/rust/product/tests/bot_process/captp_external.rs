@@ -235,6 +235,10 @@ fn an_agent_that_stops_short_is_asked_once_more_and_takes_the_next_turn() {
 	world.await_line("direct", "back again");
 	assert_eq!(world.count("direct", "too late"), 0);
 	drop(attending);
+	assert!(
+		world.rig.run("fail", json!({})).1,
+		"an agent that attended and left has no turn to fail"
+	);
 	world.stopped(bot);
 }
 

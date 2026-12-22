@@ -79,7 +79,8 @@ printf '%s' 'The log names one test, so I will start there.' \
 Thoughts sent one after another show as one entry, and a step between
 them starts the next. Everyone reading the card sees each step’s title
 and the first line of each entry of thoughts, so keep private details
-out of both. Start the bot with
+out of both. A long run of thoughts continues in another entry, which
+shows a line of its own. Start the bot with
 [`--watch-detail full`](bot.md#choosing-the-agent-and-its-permission) to show them the rest
 of the text.
 
@@ -101,10 +102,13 @@ glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot"
 Set it as the command your coding agent runs whenever its own turn
 ends. In Claude Code, that is the `Stop` hook. The command needs no ID,
 and it succeeds when there is nothing to fail. It fails each open turn
-the agent has begun, which means the agent sent a step or a thought for
-it, along with any follow-up that joined that turn. A turn the agent has
+the agent has begun, which means the agent sent a command with its ID,
+along with any follow-up that joined that turn. A turn the agent has
 not begun is left alone, because its prompt may not have reached the
 agent yet. So have the agent send a thought as soon as it reads a prompt.
+
+Run the hook only in the session that attends. Any other agent session
+that runs it fails the turns this one is working on.
 
 ```sh
 glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot" --unbegun
@@ -139,7 +143,7 @@ Each failure names its class.
 | `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
 | `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
 | `not-ready` | Nothing attends this bot directory. Nothing was sent. `bot fail` succeeds instead if an agent attended here before. | Restart `attend`, or correct `--dir`. |
-| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Run `bot fail` again without `--unbegun`, which can’t end the bot’s next try. A turn the agent had not begun then waits for the deadline. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Run `bot fail` again without `--unbegun`, so that it leaves the bot’s next try alone. A turn the agent had not begun then waits for the deadline. |
 
 Any other class is a failure on this machine, and its message names the cause.
 

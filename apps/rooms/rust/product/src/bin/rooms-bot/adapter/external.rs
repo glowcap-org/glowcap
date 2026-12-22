@@ -38,7 +38,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 pub use wire::Verb;
-use wire::{Command, Outcome, PROMPT, Reply, STOP, TOO_LONG, turn_of};
+use wire::{Command, NO_COMMAND, Outcome, PROMPT, Reply, STOP, TOO_LONG, turn_of};
 
 /// Why the plug cannot hold a safe run.
 pub const UNCONFINED: &str =
@@ -52,7 +52,6 @@ const JOINED: &str = "a follow-up joined this turn. Read it, then answer with it
 /// Why a turn ended that its agent failed without a reason of its own.
 const STOPPED_SHORT: &str = "the agent stopped before it answered";
 /// Why a line that is no command is refused.
-const NO_COMMAND: &str = "the bot takes a step, a thought, an answer, or a failure";
 /// Why an answer with no text is refused, and the turn stays open.
 const NO_ANSWER: &str = "an answer needs text. To end the turn and post nothing, answer with [[no reply]]";
 

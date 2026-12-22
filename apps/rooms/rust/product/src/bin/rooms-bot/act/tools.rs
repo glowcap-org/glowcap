@@ -408,7 +408,7 @@ mod tests {
 		let line = |refusal: Refusal, verb| refusal.error(verb).to_string();
 		assert_eq!(
 			line(Refusal::NoTurn, Verb::Say),
-			"The Rooms turn this belongs to is not running, so it did not act."
+			"That Rooms turn is not running, so nothing was done."
 		);
 		let earlier = line(Refusal::Earlier, Verb::Say);
 		assert!(earlier.contains("has not listed") && earlier.contains("Rooms action commands"));

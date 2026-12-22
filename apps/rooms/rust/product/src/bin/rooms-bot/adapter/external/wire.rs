@@ -19,6 +19,8 @@ pub(super) const MAX_TEXT_BYTES: usize = 256 * 1024;
 pub(super) const TOO_LONG: &str =
 	"the text is longer than one command carries. Send less, or send a file with bot send";
 /// Why a command that must name a turn and names none is refused.
+/// The refusal of a line that is no command.
+pub(super) const NO_COMMAND: &str = "the bot takes a step, a thought, an answer, or a failure";
 pub(super) const NO_ID: &str = "--id names no turn. Use the id the prompt named";
 /// The longest line the socket's holder reads: a full command with every
 /// byte of its text escaped, and its other members.
@@ -103,11 +105,26 @@ impl Command {
 		bytes > MAX_TEXT_BYTES
 	}
 
-	/// The line that carries it to the session that numbers it `request`.
-	pub(super) fn numbered(mut line: Value, request: u64) -> Value {
-		line["request"] = json!(request);
-		line
+	/// The id of the turn it names, which a failure does not.
+	pub(super) fn turn(&self) -> Option<&str> {
+		match self {
+			Self::Step { id, .. } | Self::Thought { id, .. } | Self::Answer { id, .. } => Some(id),
+			Self::Fail { .. } => None,
+		}
 	}
+
+	/// It as the session that numbers it `request` reads it.
+	pub(super) fn numbered(&self, request: u64) -> Numbered<'_> {
+		Numbered { request, command: self }
+	}
+}
+
+/// A command with the number its session answers it by.
+#[derive(Serialize)]
+pub(super) struct Numbered<'a> {
+	request: u64,
+	#[serde(flatten)]
+	command: &'a Command,
 }
 
 /// The session key and the prompt number a turn id names. The listener
@@ -117,9 +134,10 @@ pub(super) fn turn_of(id: &str) -> Option<(&str, u64)> {
 	Some((key, prompt.parse().ok()?))
 }
 
-/// What became of a command. Only `Taken` had an effect.
+/// What became of a command. Only `Taken` changed the card or ended the
+/// turn. An `Invalid` command that names the open turn still begins it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Outcome {
+pub(super) enum Outcome {
 	/// It had no turn it may act on.
 	Over,
 	Taken,
@@ -222,7 +240,7 @@ pub(super) fn connected_of(line: &Value) -> Option<&str> {
 	line["connected"].as_str()
 }
 
-pub(super) fn write_line(mut to: &UnixStream, value: &Value) -> std::io::Result<()> {
+pub(super) fn write_line(mut to: &UnixStream, value: &impl Serialize) -> std::io::Result<()> {
 	let mut bytes = serde_json::to_vec(value)?;
 	bytes.push(b'\n');
 	to.write_all(&bytes)
@@ -279,8 +297,13 @@ mod tests {
 		for (verb, command) in commands {
 			let line = serde_json::to_value(&command).unwrap();
 			assert_eq!(line["verb"], verb.name());
-			let read = Command::deserialize(&Command::numbered(line.clone(), 7)).unwrap();
-			assert_eq!(serde_json::to_value(&read).unwrap(), line);
+			let read = Command::deserialize(&line).unwrap();
+			let numbered = serde_json::to_value(read.numbered(7)).unwrap();
+			assert_eq!(numbered["request"], 7);
+			assert_eq!(
+				serde_json::to_value(Command::deserialize(&numbered).unwrap()).unwrap(),
+				line
+			);
 		}
 		assert_eq!(
 			serde_json::to_value(Command::Fail {

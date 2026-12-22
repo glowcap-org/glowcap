@@ -9,7 +9,8 @@
 use super::{
 	socket_of,
 	wire::{
-		self, Command, MAX_REQUEST_BYTES, NO_ID, Outcome, PROMPT, RESULT_WAIT, Reply, STOP, frame, turn_of, write_line,
+		self, Command, MAX_REQUEST_BYTES, NO_COMMAND, NO_ID, Outcome, PROMPT, RESULT_WAIT, Reply, STOP, frame, turn_of,
+		write_line,
 	},
 };
 use crate::bot::{act::TURN_ENVIRONMENT, error::Error, nonce, request::Request, runner::MAX_LINE_BYTES, store};
@@ -41,6 +42,20 @@ struct Session {
 	writer: Arc<Mutex<UnixStream>>,
 	waiting: BTreeMap<u64, mpsc::Sender<Outcome>>,
 	requests: u64,
+	/// The id of its open turn: the one the plug last showed a prompt for
+	/// and has not ended since.
+	open: Option<String>,
+}
+
+impl Session {
+	fn new(writer: UnixStream) -> Self {
+		Self {
+			writer: Arc::new(Mutex::new(writer)),
+			waiting: BTreeMap::new(),
+			requests: 0,
+			open: None,
+		}
+	}
 }
 type Shared = Arc<Mutex<BTreeMap<String, Session>>>;
 
@@ -170,85 +185,74 @@ fn serve(stream: &UnixStream, shared: &Shared) -> Result<(), Error> {
 		return Ok(());
 	};
 	let Some(environment) = wire::hello_of(&mut first) else {
-		let answer = requested(shared, &first).map_or_else(|| json!({}), |outcome| outcome.json());
+		let heard = match serde_json::from_value::<Command>(first) {
+			Ok(command) => requested(shared, &command),
+			Err(_) => Some(Outcome::Invalid(NO_COMMAND.into())),
+		};
+		let answer = heard.map_or_else(|| json!({}), |outcome| outcome.json());
 		return write_line(stream, &answer).map_err(socket_error);
 	};
 	environment.retain(|name, value| TURN_ENVIRONMENT.contains(&name.as_str()) && value.is_string());
 	let environment = Value::Object(std::mem::take(environment));
 	stream.set_read_timeout(None).map_err(socket_error)?;
 	let key = nonce::hex()?;
-	let writer = Arc::new(Mutex::new(stream.try_clone().map_err(socket_error)?));
+	let session = Session::new(stream.try_clone().map_err(socket_error)?);
 	// The session is in the map before its key is published, so a command
 	// can reach it, and the writer stays locked until then, so no command
 	// reaches the plug before its key does. Clean up even if the adapter
 	// disconnects before reading its acknowledgement.
 	let connected = {
+		let writer = session.writer.clone();
 		let first = locked(&writer);
-		locked(shared).insert(
-			key.clone(),
-			Session {
-				writer: writer.clone(),
-				waiting: BTreeMap::new(),
-				requests: 0,
-			},
-		);
+		locked(shared).insert(key.clone(), session);
 		write_line(&first, &wire::connected(&key))
 	};
 	let served = connected.and_then(|()| session_lines(&mut reader, shared, &key, &environment));
-	locked(shared).remove(&key);
+	// A session that ends with its turn open abandoned that turn, at the
+	// bot's deadline or with the bot itself, so the agent is told to stop.
+	let left = locked(shared).remove(&key);
+	if let Some(id) = left.and_then(|session| session.open) {
+		say(&wire::shown(STOP, &id, json!({})));
+	}
 	served.map_err(socket_error)
 }
 
-/// Pass on what the plug shows the agent, and hand each reply to the
-/// command that waits for it. A session that ends with its turn open
-/// abandoned that turn, at the bot's deadline or with the bot itself, so
-/// the agent is told to stop.
+/// Pass on what the plug shows the agent, hand each reply to the command
+/// that waits for it, and keep the session's open turn.
 fn session_lines(reader: &mut impl BufRead, shared: &Shared, key: &str, environment: &Value) -> std::io::Result<()> {
-	let (open, read) = session_read(reader, shared, key, environment);
-	if let Some(id) = open {
-		say(&wire::shown(STOP, &id, json!({})));
-	}
-	read
-}
-
-/// Read a session to its end. The first result is the turn it left open:
-/// the one the plug last showed a prompt for and has not ended since.
-fn session_read(
-	reader: &mut impl BufRead,
-	shared: &Shared,
-	key: &str,
-	environment: &Value,
-) -> (Option<String>, std::io::Result<()>) {
-	let mut open = None;
-	let read = loop {
+	let opened = |open: Option<String>| {
+		if let Some(session) = locked(shared).get_mut(key) {
+			session.open = open;
+		}
+	};
+	loop {
 		let mut line = match frame(reader, MAX_LINE_BYTES) {
 			Ok(Some(line)) => line,
-			Ok(None) => break Ok(()),
+			Ok(None) => return Ok(()),
 			// An adapter that was killed with lines unread ends as one that left.
-			Err(error) if error.kind() == ErrorKind::ConnectionReset => break Ok(()),
-			Err(error) => break Err(error),
+			Err(error) if error.kind() == ErrorKind::ConnectionReset => return Ok(()),
+			Err(error) => return Err(error),
 		};
 		if let Some(shown) = wire::show_of(&mut line) {
-			open = None;
-			if shown["kind"] == PROMPT {
+			let prompt = shown["kind"] == PROMPT;
+			if prompt {
 				shown["env"] = environment.clone();
-				open = shown["id"].as_str().map(str::to_owned);
 			}
+			opened(shown["id"].as_str().filter(|_| prompt).map(str::to_owned));
 			say(shown);
 		} else if let Some(reply) = Reply::of(&line) {
-			if reply.ended {
-				open = None;
-			}
-			let waiting = locked(shared)
-				.get_mut(key)
-				.and_then(|session| session.waiting.remove(&reply.request));
+			let waiting = locked(shared).get_mut(key).and_then(|session| {
+				if reply.ended {
+					session.open = None;
+				}
+				session.waiting.remove(&reply.request)
+			});
 			if let Some(waiting) = waiting {
 				// best-effort: a command that stopped waiting reads no result.
 				let _ = waiting.send(reply.outcome);
 			}
 		}
-	};
-	(open, read)
+	}
 }
 
 /// How much one session's result for a command needs the sender's
@@ -264,14 +268,17 @@ fn weight(heard: Option<&Outcome>) -> u8 {
 }
 
 /// Hand one command to the session its turn names, or to every session
-/// when it names no turn, and wait for each plug's result. Several
-/// sessions are written to at once and share one wait, so sessions that
-/// take nothing in delay the command by one write timeout, however many
-/// they are. The answer is the result that most needs attention, and none
-/// when a session it was written to gave none.
-fn requested(shared: &Shared, request: &Value) -> Option<Outcome> {
-	let keys = match request["id"].as_str() {
-		None => locked(shared).keys().cloned().collect(),
+/// with an open turn when it names none, and wait for each plug's result.
+/// Several sessions are written to at once and share one wait. The answer
+/// is the result that most needs attention, and none when a session it
+/// was written to gave none.
+fn requested(shared: &Shared, command: &Command) -> Option<Outcome> {
+	let keys = match command.turn() {
+		None => {
+			let sessions = locked(shared);
+			let open = sessions.iter().filter(|(_, session)| session.open.is_some());
+			open.map(|(key, _)| key.clone()).collect()
+		}
 		Some(id) => match turn_of(id) {
 			Some((key, _)) => vec![key.to_owned()],
 			None => return Some(Outcome::Invalid(NO_ID.into())),
@@ -279,11 +286,11 @@ fn requested(shared: &Shared, request: &Value) -> Option<Outcome> {
 	};
 	let until = Instant::now() + RESULT_WAIT;
 	let sent: Vec<_> = match &keys[..] {
-		[key] => vec![sent(shared, key, request.clone())],
+		[key] => vec![sent(shared, key, command)],
 		keys => std::thread::scope(|scope| {
 			let writes: Vec<_> = keys
 				.iter()
-				.map(|key| std::thread::Builder::new().spawn_scoped(scope, || sent(shared, key, request.clone())))
+				.map(|key| std::thread::Builder::new().spawn_scoped(scope, || sent(shared, key, command)))
 				.collect();
 			writes
 				.into_iter()
@@ -326,8 +333,8 @@ enum Sent {
 	Unheard,
 }
 
-/// Write one request to the session `key` names, numbered for that session.
-fn sent(shared: &Shared, key: &str, request: Value) -> Sent {
+/// Write one command to the session `key` names, numbered for that session.
+fn sent(shared: &Shared, key: &str, command: &Command) -> Sent {
 	let (result, arrives) = mpsc::channel();
 	let (number, writer) = {
 		let mut routes = locked(shared);
@@ -339,7 +346,7 @@ fn sent(shared: &Shared, key: &str, request: Value) -> Sent {
 		(session.requests, session.writer.clone())
 	};
 	let writer = locked(&writer);
-	if write_line(&writer, &Command::numbered(request, number)).is_err() {
+	if write_line(&writer, &command.numbered(number)).is_err() {
 		// best-effort: prevent a partial frame from joining a later command.
 		let _ = writer.shutdown(std::net::Shutdown::Both);
 		if let Some(session) = locked(shared).get_mut(key) {
@@ -368,14 +375,9 @@ mod tests {
 		let routes = Shared::default();
 		let (reply, received) = mpsc::channel();
 		let (writer, _reader) = UnixStream::pair().unwrap();
-		locked(&routes).insert(
-			"first".into(),
-			Session {
-				writer: Arc::new(Mutex::new(writer)),
-				waiting: BTreeMap::from([(1, reply)]),
-				requests: 1,
-			},
-		);
+		let mut first = Session::new(writer);
+		first.waiting.insert(1, reply);
+		locked(&routes).insert("first".into(), first);
 		let deliver = |key: &str, taken: bool| {
 			let bytes = format!("{}\n", json!({"result":{"request":1,"taken":taken}}));
 			session_lines(&mut bytes.as_bytes(), &routes, key, &Value::Null).unwrap();
@@ -424,26 +426,32 @@ mod tests {
 	#[test]
 	fn a_command_for_no_turn_or_an_unknown_session_has_no_effect() {
 		let shared = Shared::default();
+		let thought = |id: &str| Command::Thought {
+			id: id.into(),
+			text: "x".into(),
+		};
 		assert_eq!(
-			requested(&shared, &json!({"id": "gone.one"})),
+			requested(&shared, &thought("gone.one")),
 			Some(Outcome::Invalid(NO_ID.into()))
 		);
-		assert_eq!(requested(&shared, &json!({"id": "gone.1"})), Some(Outcome::Over));
+		assert_eq!(requested(&shared, &thought("gone.1")), Some(Outcome::Over));
 		assert!(locked(&shared).is_empty());
 	}
 
-	/// A session that answers the request it reads with `outcome`, or leaves
-	/// without answering when there is none.
+	fn fail(text: &str) -> Command {
+		Command::Fail {
+			text: text.into(),
+			unbegun: false,
+		}
+	}
+
+	/// A session with an open turn that answers the request it reads with
+	/// `outcome`, or leaves without answering when there is none.
 	fn session(shared: &Shared, key: &str, outcome: Option<Outcome>) -> std::thread::JoinHandle<Value> {
 		let (ours, theirs) = UnixStream::pair().unwrap();
-		locked(shared).insert(
-			key.into(),
-			Session {
-				writer: Arc::new(Mutex::new(ours)),
-				waiting: BTreeMap::new(),
-				requests: 0,
-			},
-		);
+		let mut session = Session::new(ours);
+		session.open = Some(format!("{key}.1"));
+		locked(shared).insert(key.into(), session);
 		let (shared, key) = (shared.clone(), key.to_owned());
 		std::thread::spawn(move || {
 			let request = frame(&mut BufReader::new(&theirs), MAX_REQUEST_BYTES).unwrap().unwrap();
@@ -458,11 +466,14 @@ mod tests {
 	}
 
 	#[test]
-	fn a_session_that_ends_leaves_open_only_a_turn_the_plug_has_not_ended() {
+	fn a_session_keeps_open_only_a_turn_the_plug_has_not_ended() {
 		let shared = Shared::default();
+		let (writer, _reader) = UnixStream::pair().unwrap();
+		locked(&shared).insert("k".into(), Session::new(writer));
 		let left = |lines: &[Value]| {
 			let bytes: String = lines.iter().map(|line| format!("{line}\n")).collect();
-			session_read(&mut bytes.as_bytes(), &shared, "k", &json!({})).0
+			session_lines(&mut bytes.as_bytes(), &shared, "k", &json!({})).unwrap();
+			locked(&shared).get_mut("k").unwrap().open.take()
 		};
 		let prompt = wire::show(wire::shown(PROMPT, "k.1", json!({"text": "go"})));
 		let answered = Reply::to(&json!({"request": 1}), &Outcome::Taken, true);
@@ -476,22 +487,20 @@ mod tests {
 	}
 
 	#[test]
-	fn a_command_that_names_no_turn_reaches_every_session() {
+	fn a_command_that_names_no_turn_reaches_every_session_with_an_open_turn() {
 		let shared = Shared::default();
-		assert_eq!(requested(&shared, &json!({"verb": "fail"})), Some(Outcome::Over));
-		let idle = session(&shared, "idle", Some(Outcome::Over));
+		assert_eq!(requested(&shared, &fail("")), Some(Outcome::Over));
+		// A session with no open turn is never written to, so one that
+		// would give no result costs the command nothing.
+		let (idle, _unread) = UnixStream::pair().unwrap();
+		locked(&shared).insert("idle".into(), Session::new(idle));
+		assert_eq!(requested(&shared, &fail("")), Some(Outcome::Over));
+		let unbegun = session(&shared, "unbegun", Some(Outcome::Over));
 		let working = session(&shared, "working", Some(Outcome::Taken));
-		assert_eq!(
-			requested(&shared, &json!({"verb": "fail", "text": "why"})),
-			Some(Outcome::Taken)
-		);
-		assert_eq!(idle.join().unwrap()["text"], "why");
+		assert_eq!(requested(&shared, &fail("why")), Some(Outcome::Taken));
+		assert_eq!(unbegun.join().unwrap()["text"], "why");
 		assert_eq!(working.join().unwrap()["verb"], "fail");
-		let idle = session(&shared, "idle", Some(Outcome::Over));
-		let also_idle = session(&shared, "working", Some(Outcome::Over));
-		assert_eq!(requested(&shared, &json!({"verb": "fail"})), Some(Outcome::Over));
-		idle.join().unwrap();
-		also_idle.join().unwrap();
+		assert_eq!(locked(&shared)["idle"].requests, 0);
 	}
 
 	#[test]
@@ -499,7 +508,7 @@ mod tests {
 		let shared = Shared::default();
 		let working = session(&shared, "working", Some(Outcome::Taken));
 		let left = session(&shared, "left", None);
-		assert_eq!(requested(&shared, &json!({"verb": "fail"})), None);
+		assert_eq!(requested(&shared, &fail("")), None);
 		working.join().unwrap();
 		left.join().unwrap();
 	}
