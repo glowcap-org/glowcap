@@ -387,6 +387,37 @@ fn a_harness_that_closes_its_pipes_and_outlives_eof_is_reaped_at_the_deadline() 
 	);
 }
 
+/// The adapter closes the harness's input and lets it end by itself, as it
+/// does for a client that closes its input.
+#[test]
+fn a_client_that_closes_its_end_stops_the_harness_through_its_input() {
+	// Pi keeps writing through its turn, so the adapter still has lines to
+	// write once nothing reads them, until its input ends.
+	let delta = "\t\techo '{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"pong\"}}'\n";
+	let ending = "\t\techo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}'\n\t\techo '{\"type\":\"agent_end\",\"willRetry\":false,\"messages\":[{\"role\":\"assistant\",\"stopReason\":\"stop\"}]}'\n\t\techo '{\"type\":\"agent_settled\"}' ;;\n";
+	let writing = format!("\t\t( while :; do\n{delta}\t\tsleep 0.05; done ) &\n\t\t;;\n");
+	let script = PI
+		.replace(&format!("{delta}{ending}"), &writing)
+		.replace("echo 'pi read its last line'", "kill $!\necho 'pi read its last line'");
+	assert!(script.contains("kill $!") && !script.contains("message_end"));
+	let mut adapter = Adapter::with_program("bot-adapter-client-stops-reading", false, &script);
+	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
+	// The reader ends at the next line it cannot hand on, which closes the
+	// pipe the adapter writes to.
+	adapter.output = mpsc::channel().1;
+	adapter.request(
+		2,
+		"session/prompt",
+		json!({"sessionId":SESSION,"prompt":[{"type":"text","text":"ping"}]}),
+	);
+	let (status, _, last) = adapter.exits();
+	assert!(status.success(), "{last}");
+	assert_eq!(
+		last, "pi read its last line",
+		"the harness was killed before its input ended"
+	);
+}
+
 #[test]
 fn client_eof_starts_shutdown_while_a_harness_has_stopped_reading_its_input() {
 	// The fourth startup answer opens the session. Keep both output pipes open

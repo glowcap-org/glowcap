@@ -38,9 +38,10 @@ pub(super) use writer::through_a_late_reader;
 use writer::{Batch, write_provider, writer};
 
 mod output;
+use output::{Output, Progress};
 mod writer;
 
-/// How long the harness has to exit once the client closes its input,
+/// How long the harness has to exit once the client closes either end,
 /// before it is killed.
 const SHUTDOWN: Duration = Duration::from_secs(5);
 
@@ -92,28 +93,23 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 		)
 	})?;
 	let mut harness: Option<Harness> = None;
-	let (writes, written) = output::writer()?;
-	let mut pending = output::Pending::default();
-	let mut client_open = true;
-	// Once the client closes its input, the harness has until this deadline
-	// to finish what it writes and exit.
+	let mut output = Output::start()?;
+	// Once the client is gone, the harness has until this deadline to
+	// finish and exit.
 	let mut ending: Option<Instant> = None;
 	let result = loop {
 		if ending.is_some_and(|deadline| Instant::now() >= deadline) {
 			break Ok(());
 		}
+		let backed_up = output.backed_up();
 		let input = tokio::select! {
 			() = shutdown_at(ending) => None,
-			() = writes.closed() => None,
-			request = requests.recv(), if client_open => Some(request.unwrap_or(Input::ClientClosed)),
-			event = provider.recv(), if pending.is_empty() => event,
-			permit = writes.reserve(), if !pending.is_empty() => {
-				match permit {
-					Ok(permit) => permit.send(pending.take()),
-					Err(_) => break Ok(()),
-				}
-				continue;
-			}
+			progress = output.advance() => match progress {
+				Progress::Handed => continue,
+				Progress::ClientGone => Some(Input::ClientClosed),
+			},
+			request = requests.recv(), if ending.is_none() => Some(request.unwrap_or(Input::ClientClosed)),
+			event = provider.recv(), if !backed_up => event,
 		};
 		let Some(input) = input else {
 			break Ok(());
@@ -122,12 +118,11 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 			Input::Failed(error) => break Err(error),
 			Input::Client(line) => agent.client(&line),
 			Input::ClientClosed => {
-				client_open = false;
 				let Some(running) = &mut harness else {
 					break Ok(());
 				};
 				drop(running.input.take());
-				ending = Some(Instant::now() + SHUTDOWN);
+				ending.get_or_insert_with(|| Instant::now() + SHUTDOWN);
 				continue;
 			}
 			Input::Out(line) => agent.harness(&line),
@@ -189,7 +184,7 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 				}
 			}
 		};
-		if let Err(error) = apply(turned, &mut agent, &mut harness, &send, &mut pending) {
+		if let Err(error) = apply(turned, &mut agent, &mut harness, &send, &mut output) {
 			break Err(error);
 		}
 		if harness.is_none() && (ending.is_some() || agent.over()) {
@@ -203,7 +198,7 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 		let deadline = ending.unwrap_or_else(|| Instant::now() + SHUTDOWN);
 		tokio::select! {
 			() = shutdown_at(Some(deadline)) => {}
-			() = output::flush(writes, pending, written) => {}
+			() = output.flush() => {}
 		}
 	}
 	result.and_then(|()| match (agent.ended(), ending) {
@@ -226,7 +221,7 @@ fn apply<P: Plug>(
 	agent: &mut Agent<P>,
 	harness: &mut Option<Harness>,
 	send: &lanes::Sender<Input>,
-	pending: &mut output::Pending,
+	output: &mut Output,
 ) -> Result<(), Error> {
 	let Turned {
 		mut client,
@@ -303,7 +298,7 @@ fn apply<P: Plug>(
 			}
 		}
 	}
-	pending.push(client)?;
+	output.push(client)?;
 	let provider = harness.as_ref().and_then(|harness| harness.input.as_ref());
 	let queued = write_provider(provider, lines, answer_receipt)?;
 	if !queued && let Some(receipt) = answer_receipt {
@@ -369,8 +364,7 @@ fn scan_rest(from: &mut impl BufRead, scanner: &mut Scanner) -> io::Result<()> {
 	}
 }
 
-/// End a harness that outlived its deadline, or whose client stopped
-/// reading.
+/// Kill and reap a harness.
 fn kill(harness: Harness) {
 	let Some(mut child) = harness.child else { return };
 	// best-effort: the harness may have exited since its last line.
