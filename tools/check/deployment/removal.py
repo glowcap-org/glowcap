@@ -241,6 +241,7 @@ def live_release(deploy, configure):
         command = [*rooms, *args]
         with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True) as child:
             try:
+                assert child.stdout is not None
                 assert select.select([child.stdout], [], [], 15)[0], "Rooms startup timed out"
                 line = child.stdout.readline().strip()
                 assert line, "Rooms startup failed"
