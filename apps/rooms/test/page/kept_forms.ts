@@ -82,4 +82,22 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await show({ question: "settled" });
 	if (await answer.count() > 0) fail("a question that ended still took an answer");
 	await show({ question: null });
+
+	// Closing the agent's own view asks too, and a reopened one starts clean.
+	const view = page.locator(".live-opened");
+	await show({ question: "in its view" });
+	await answer.waitFor().catch(waiting("the agent's view shows no answer field"));
+	await page.keyboard.press("Escape");
+	await view.waitFor({ state: "detached" }).catch(waiting("an unwritten answer held its view"));
+	await unasked("an unwritten answer");
+	await show({ question: null });
+	await show({ question: "in its view" });
+	await answer.fill("the usual");
+	await page.keyboard.press("Escape");
+	await keep.click().catch(waiting("closing the agent's view dropped an answer unasked"));
+	if (await answer.inputValue() !== "the usual") fail("staying lost the answer");
+	await page.keyboard.press("Escape");
+	await discard.click();
+	await view.waitFor({ state: "detached" }).catch(waiting("discarding an answer left its view"));
+	await show({ question: null });
 }

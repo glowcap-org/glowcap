@@ -88,10 +88,10 @@ export class ManagedProjection {
 	}
 	/** Say that what this page alone held for `row` goes with it. */
 	#sayUnsentGone(row: SessionConv): void {
-		const projection = this.#page.projection;
-		if (!store.holdsUnsentIn(projection.get(), row.key)) return;
-		const where = convCalled(row);
-		store.toast(projection, "failure", unsentGone(where));
+		const { projection } = this.#page;
+		if (store.holdsUnsentIn(projection.get(), row.key) || this.#session.drafts.holdsAlone(row.persistId)) {
+			store.toast(projection, "failure", unsentGone(convCalled(row)));
+		}
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
 		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);

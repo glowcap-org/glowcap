@@ -25,6 +25,7 @@ import {
 	roomUnbridgeSay,
 } from "../../../lib/text/room_authority.ts";
 import { kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
+import { useState } from "react";
 import { useAskedAction } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -53,6 +54,8 @@ export function RoomModeration(
 	},
 ) {
 	const members = useConversationMembers(conv.key);
+	// The session takes one such change to a room at a time.
+	const [kicking, setKicking] = useState(false);
 	const canRemoveMembers = available && conv.grants.has("steward");
 	if (!canRemoveMembers && administeredBridge === null) return null;
 	const targets = membersToModerate(members, you);
@@ -67,7 +70,15 @@ export function RoomModeration(
 							? <p className="empty">{moderationNobodyElse}</p>
 							: (
 								<ul className="entries">
-									{targets.map((name) => <Member key={name} conv={conv} name={name} />)}
+									{targets.map((name) => (
+										<Member
+											key={name}
+											conv={conv}
+											name={name}
+											kicking={kicking}
+											onKicking={setKicking}
+										/>
+									))}
 								</ul>
 							)}
 					</div>
@@ -78,11 +89,20 @@ export function RoomModeration(
 	);
 }
 
-/** One member online here, with the act that asks them to leave. */
-function Member({ conv, name }: { conv: RoomConv; name: string }) {
+/** One member online here, with the act that asks them to leave. While one
+ * member is asked, `kicking`, no other can be. */
+function Member({ conv, name, kicking, onKicking }: {
+	conv: RoomConv;
+	name: string;
+	kicking: boolean;
+	onKicking: (kicking: boolean) => void;
+}) {
 	const session = useRoomsSession();
 	const { asking, ask, act: kick } = useAskedAction(
-		() => session.askRoomMemberOut(conv.key, name),
+		() => {
+			onKicking(true);
+			return session.askRoomMemberOut(conv.key, name).finally(() => onKicking(false));
+		},
 		(why) => kickRefused(name, conv.id, why),
 	);
 	return (
@@ -100,6 +120,7 @@ function Member({ conv, name }: { conv: RoomConv; name: string }) {
 					keep={roomKeepHere}
 					commit={kick.busy ? moderationKicking : moderationKick}
 					commitId={`convcardKickConfirm-${name}`}
+					commitDisabled={kicking && !kick.busy}
 					busy={kick.busy}
 					onKeep={() => ask(false)}
 					onCommit={() => void kick.run()}

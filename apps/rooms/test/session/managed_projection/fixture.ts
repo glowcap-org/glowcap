@@ -110,6 +110,7 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			},
 			sync() {},
 			value: (_id: string, accepted: string) => staged ?? accepted,
+			holdsAlone: () => false,
 			retire: () => {
 				staged = undefined;
 			},

@@ -20,6 +20,7 @@ await import("./managed_projection/notices.ts");
 await import("./managed_projection/delivery.ts");
 await import("./managed_projection/catch_up.ts");
 await import("./managed_projection/direct_readiness.ts");
+await import("./managed_projection/unsent_draft.ts");
 
 Deno.test("a conversation closed elsewhere says what went with it, and one left from here does not", () => {
 	for (const here of [false, true]) {

@@ -138,9 +138,9 @@ function IncomingShares({ shares }: { shares: readonly ArchiveShareView[] }) {
 	// is theirs to do rather than the reader's. Its two siblings on the room
 	// card, the manager and the moderator, both ask before letting one go.
 	const [discarding, setDiscarding] = useState<string | null>(null);
-	/** Why a read did not happen, by the share it was asked of. The row already
-	 * draws a failure the store reports. This is the one the reader's own press
-	 * came back with, which had nowhere to go. */
+	/** Why a read did not happen, by the share it was asked of. The store keeps
+	 * the reason a read failed, so the row draws this one only when the read
+	 * was refused before it began. */
 	const [shareWhy, setShareWhy] = useState<Readonly<Record<string, string>>>({});
 	const [reading, setReading] = useState<ReadonlySet<string>>(() => new Set());
 	if (shares.length === 0) return null;
@@ -157,8 +157,9 @@ function IncomingShares({ shares }: { shares: readonly ArchiveShareView[] }) {
 					{offered.custody === "durable" && offered.status !== "dropping" && (
 						<ArchiveOfferLink id={offered.id} />
 					)}
-					{offered.error !== "" && <Said kind="failure">{offered.error}</Said>}
-					{(shareWhy[offered.id] ?? "") !== "" && <Said kind="failure">{shareWhy[offered.id]}</Said>}
+					{(offered.error || shareWhy[offered.id]) && (
+						<Said kind="failure">{offered.error || shareWhy[offered.id]}</Said>
+					)}
 					{discarding === offered.id
 						? (
 							<Confirm

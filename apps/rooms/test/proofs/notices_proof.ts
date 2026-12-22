@@ -389,6 +389,20 @@ try {
 		await show({ moderation: null });
 		await gone();
 	}
+	// The session takes one kick in a room at a time, so a second waits.
+	await show({ moderation: "listed" });
+	const kick = (name: string) =>
+		page.locator("#moderation .entry", { hasText: name }).getByRole("button", {
+			name: moderationKick,
+			exact: true,
+		});
+	for (const each of await page.getByRole("button", { name: moderationKickAsk }).all()) await each.click();
+	await kick("bo").click();
+	if (!await kick("cy").isDisabled()) fail("a second member could be asked to leave while the first was");
+	await refuseActs();
+	await page.locator("#moderation").getByText("the route broke").waitFor();
+	if (await kick("cy").isDisabled()) fail("a kick that ended still held the other");
+	await show({ moderation: null });
 	// The operations links do the same for their Settings tab.
 	for (const left of [false, true]) {
 		await show({ links: true });

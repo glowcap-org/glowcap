@@ -15,7 +15,7 @@ import type { SvgPicture } from "./svg_picture.ts";
 /** What the page knows about a line it sent: still on its way, definitely
  * nowhere, or somewhere nobody can yet confirm. "unconfirmed" is the runtime's
  * `delivery-uncertain` evidence: the send may have reached the other side, so
- * it is drawn as unsent but never offered a blind retry. */
+ * it is drawn as unsent, and sending it again warns when it could post twice. */
 export type SendState = "sending" | "failed" | "unconfirmed";
 
 export function isUnsent(state: SendState | undefined): boolean {

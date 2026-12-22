@@ -54,7 +54,7 @@ Releases before 0.1.7 are in the
 - In Rooms, joining a room with the nickname field left empty keeps the nickname you already hold in that directory. Before, it could register you again and drop you out of every open room for a moment.
 - In Rooms, a message refused after you have typed something else keeps its words, files and reason on its **Not sent** line, where you can send it again or discard it. Before, its files were lost. `/clear` and a busy room no longer remove it.
 - In Rooms, pressing **Escape** while a changed message is being saved no longer loses the new words if the change is refused. They come back to the message box, or the message says why once you have typed something else.
-- In Rooms, closing your own card over a half-written introduction, or a room's card over bridge details you have changed, asks before it discards them.
+- In Rooms, closing your own card over a half-written introduction, a room's card over bridge details you have changed, or an agent's turn over an unsent answer, asks before it discards them.
 - In Rooms, an answer you are writing to an agent stays in its field when the connection drops for a moment. Before, it was erased.
 - When access to a shared Rooms session is paused or withdrawn, a notice says if anything you had not sent went with it.
 - On a phone, **Send** in Rooms works for a command while the room asks you to wait before the next message.

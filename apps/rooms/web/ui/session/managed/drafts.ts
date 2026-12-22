@@ -95,6 +95,13 @@ export class ManagedDrafts {
 		for (const [id, text] of this.#values) if (!this.#held(id, text)) return true;
 		return false;
 	}
+	/** Whether this tab holds words of the conversation `id`, or of one of its
+	 * threads, that the session is not known to. */
+	holdsAlone(id: string): boolean {
+		return [...this.#values].some(([key, text]) =>
+			draftConv(key) === id && text.trim() !== "" && !this.#held(key, text)
+		);
+	}
 	#held(id: string, text: string): boolean {
 		const row = rowOf(this.#session.current, id);
 		if (row != null && keptDraft(row, id) === text) return true;

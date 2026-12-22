@@ -42,6 +42,7 @@ import { ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveCall } from "../kind.ts";
 import { useUnsavedForm } from "../../commitment.tsx";
+import { useAnswerOnCard } from "./unsent_answers.ts";
 
 /** The calls the record's view makes, for the requests among its steps. */
 export const RequestCall = createContext<LiveCall | null>(null);
@@ -99,6 +100,8 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	const [text, setText] = useState("");
 	const written = text !== "" && request.free_text && requestOpen != null;
 	useUnsavedForm(written);
+	// One being sent has left the field, so closing over it drops nothing.
+	useAnswerOnCard(written && control?.busy !== true && act?.busy !== true);
 	if (answer == null && !written) return <Settled request={request} entry={entry} />;
 	const reference = waiting?.reference ?? null;
 	const refused = answer != null && answer.why !== "";
