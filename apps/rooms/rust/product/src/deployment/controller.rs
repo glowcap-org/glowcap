@@ -38,7 +38,12 @@ impl Controller {
 		)?);
 		let mut bytes = serde_json::to_vec(report)?;
 		if bytes.len() > MAX_VIEW {
-			*report = json!({"receipts":report["receipts"],"revision":report["revision"],"updated":report["updated"],"target":null,"conditions":{},"offers":{},"accepting":false,"withdraw":report["withdraw"],"summary":"This plan is too large for the operator page. Review and apply it on the host."});
+			*report = json!({
+				"revision":report["revision"], "updated":report["updated"],
+				"active":report["active"], "receipts":report["receipts"],
+				"target":null, "conditions":{}, "offers":{},
+				"summary":"This plan is too large for the operator page. Review and apply it on the host."
+			});
 			bytes = serde_json::to_vec(report)?;
 		}
 		// The view is a disposable projection. Publish an entire snapshot
@@ -111,7 +116,7 @@ impl Controller {
 		if resetting || matches!(&request.action, HostAction::Plan { apply: true, .. }) {
 			let mut notice = json!({
 				"revision":operation()?, "target":null, "conditions":{}, "offers":{},
-				"accepting":false, "withdraw":false,
+				"active":null,
 				"summary":"The host is updating this deployment. Repairs are paused until the next check."
 			});
 			// A replacement directory must not inherit the previous epoch's receipts.
@@ -321,17 +326,15 @@ mod tests {
 		let mut next = Run::new(&controller, Caller::Observe)?;
 		next.target(&root, &cfg, cfg.register(None)?.dependencies)?;
 		next.observe("owner", Observation::new(Some("session".into()), vec![]));
-		next.observe(
-			"room/work",
-			Observation::new(
-				Some("room".into()),
-				vec![Change::Policy {
-					from: "open".into(),
-					to: "private".into(),
-				}],
-			),
+		let policy = Observation::new(
+			Some("room".into()),
+			vec![Change::Policy {
+				from: "open".into(),
+				to: "private".into(),
+			}],
 		);
-		let (mut report, _) = next.finish(&root)?;
+		next.observe("room/work", policy.clone());
+		let (mut report, offer) = next.finish(&root)?;
 		let req = Request {
 			revision: report["revision"].as_str().unwrap().into(),
 			work: Action::Approve {
@@ -340,10 +343,35 @@ mod tests {
 		};
 		assert!(req.allowed(&report));
 
+		// The directory can withdraw only the run it actually sees. Even
+		// the compact view must carry the selected row and review identity.
+		controller.socket.set_nonblocking(true)?;
+		let mut applying = Run::new(
+			&controller,
+			Caller::Operator {
+				before: &offer,
+				node: "room/work",
+			},
+		)?;
+		applying.observe("room/work", policy);
+		applying.before("room/work")?;
+		let mut active: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
+		let withdraw = Request {
+			revision: active["revision"].as_str().unwrap().into(),
+			work: Action::Withdraw,
+		};
+		assert!(withdraw.allowed(&active));
+		assert!(!withdraw.allowed(&report));
+		assert!(!req.allowed(&active));
+		active["summary"] = json!("x".repeat(MAX_VIEW));
+		controller.publish(&mut active)?;
+		assert!(withdraw.allowed(&active));
+		assert_eq!(active["active"], json!({"request":req.revision,"node":"room/work"}));
+
 		for i in 0..10 {
 			controller.remember(&i.to_string(), "room/work", &json!({"converged":true}));
 		}
-		let mut pause = json!({"target":null,"accepting":false,"withdraw":false});
+		let mut pause = json!({"target":null,"active":null});
 		controller.publish(&mut pause)?;
 		assert_eq!(pause["receipts"][0]["request"], "9");
 		report["summary"] = json!("x".repeat(MAX_VIEW));

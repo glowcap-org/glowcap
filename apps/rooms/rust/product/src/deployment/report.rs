@@ -19,6 +19,12 @@ struct Condition {
 	status: State,
 	messages: Vec<String>,
 }
+pub(super) enum Publication<'a> {
+	Review(&'a actions::Plan),
+	Applying { request: &'a str, node: &'a str },
+	Closed,
+}
+
 #[derive(Default)]
 pub(super) struct Report {
 	target: Value,
@@ -81,9 +87,16 @@ impl Report {
 	pub fn converged(&self) -> bool {
 		!self.failed && self.conditions.values().all(|c| c.status == State::Current)
 	}
-	pub fn view(&self, revision: &str, done: bool, plan: Option<&actions::Plan>) -> Value {
+	pub fn view(&self, revision: &str, publication: Publication<'_>) -> Value {
+		let (offers, active) = match publication {
+			Publication::Review(plan) if !self.target.is_null() && !self.conditions.contains_key("deployment") => {
+				(actions::offers(plan, &self.dependencies), Value::Null)
+			}
+			Publication::Applying { request, node } => (json!({}), json!({"request":request,"node":node})),
+			Publication::Closed | Publication::Review(_) => (json!({}), Value::Null),
+		};
+		let done = active.is_null();
 		let current = done && self.converged();
-		let accepting = done && plan.is_some() && !self.target.is_null() && !self.conditions.contains_key("deployment");
 		let summary = if !done {
 			"Applying approved changes."
 		} else if self.failed {
@@ -93,17 +106,17 @@ impl Report {
 		} else {
 			"Review pending changes before applying."
 		};
-		let offers = if let Some(plan) = plan.filter(|_| accepting) {
-			actions::offers(plan, &self.dependencies)
-		} else {
-			json!({})
-		};
 		let failure = self
 			.conditions
 			.values()
 			.find(|c| matches!(c.status, State::Failed | State::Unknown))
 			.and_then(|c| c.messages.first());
-		json!({"revision":revision,"target":self.target,"generation":self.generation,"dependencies":self.dependencies,"conditions":self.conditions,"ok":!self.failed,"converged":current,"summary":summary,"failure":failure,"offers":offers,"accepting":accepting,"withdraw":!done})
+		json!({
+			"revision":revision, "generation":self.generation, "target":self.target,
+			"dependencies":self.dependencies, "conditions":self.conditions,
+			"offers":offers, "active":active,
+			"ok":!self.failed, "converged":current, "summary":summary, "failure":failure,
+		})
 	}
 }
 pub(super) fn print(report: &Value) {

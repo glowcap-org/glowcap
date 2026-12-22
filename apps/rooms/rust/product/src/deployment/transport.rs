@@ -258,7 +258,7 @@ mod tests {
 				node: "room/work".into(),
 			},
 		};
-		let report = json!({"revision":req.revision,"accepting":true,"offers":{"room/work":true}});
+		let report = json!({"revision":req.revision,"active":null,"offers":{"room/work":true}});
 		let view = root.join("console/view");
 		fs::create_dir_all(&view)?;
 		let requests = UnixDatagram::bind(view.join("request.sock"))?;

@@ -158,14 +158,16 @@ Read the operator report with the following command.
 glowcap apps rooms deployment configure --dir "$PWD" --status
 ```
 
-Check `updated` (Unix milliseconds) and read `conditions`. Each key identifies one resource. For Scout, review `session/scout`, the `seat/scout/` entries and `bot/scout`. When the report is accepting requests and offers `bot/scout`, you can approve the changes shown for that bot. Substitute the report’s `revision` below. It identifies a single review of the running deployment and expires when the controller publishes another plan.
+Check `updated` (Unix milliseconds) and read `conditions`. Each key identifies one resource. For Scout, review `session/scout`, the `seat/scout/` entries and `bot/scout`. When `offers["bot/scout"]` is true, you can approve the changes shown for that bot. Substitute the report’s `revision` below. It identifies a single review of the running deployment and expires when the controller publishes another plan.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" \
   --request '{"revision":"0123456789abcdef0123456789abcdef","work":{"action":"approve","node":"bot/scout"}}'
 ```
 
-A successful send means the request reached the socket. In `receipts`, look for an entry whose `request` matches the revision you approved and whose `node` matches your selection. Only `verified: true` confirms the repair. The controller keeps the last eight results in memory until it restarts or resets the deployment. If yours is missing, check the current plan before sending another request. If a report offers `withdraw`, use that report’s revision with `{"action":"withdraw"}` as the work.
+A successful send means the request reached the socket. In `receipts`, look for an entry whose `request` matches the revision you approved and whose `node` matches your selection. Only `verified: true` confirms the repair. The controller keeps the last eight results in memory until it restarts or resets the deployment. If yours is missing, check the current plan before sending another request.
+
+While a repair runs, `active.request` identifies the original review and `active.node` names the selected item or section. Check both before withdrawing. Two operators may have selected different items from the same review. To withdraw, use the running report’s `revision` with `{"action":"withdraw"}` as the work.
 
 ### Let someone invite Scout to one room
 

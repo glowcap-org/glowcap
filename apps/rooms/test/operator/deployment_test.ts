@@ -21,8 +21,7 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		summary: "",
 		conditions: {},
 		offers: {},
-		withdraw: false,
-		accepting: true,
+		active: null,
 		target,
 	});
 	if (!report?.target) throw new Error("missing report");
@@ -46,31 +45,34 @@ Deno.test("an unchecked or uncertain resource cannot appear current", () => {
 	);
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
-	const pending = { revision: "a".repeat(32), node: "room/desk" };
+	const pending = { request: "a".repeat(32), node: "room/desk" };
 	const report = {
 		revision: "b".repeat(32),
 		summary: "",
 		updated: 1,
-		accepting: true,
 		target: null,
-		withdraw: false,
+		active: null,
 		conditions: {},
 		offers: {},
 	};
-	const ack = { request: pending.revision, node: pending.node, verified: true };
+	const ack = { request: pending.request, node: pending.node, verified: true };
 	assertEquals(
-		receipt(pending, { ...report, withdraw: true, receipts: [{ ...ack, request: "c".repeat(32) }, ack] }),
+		receipt(pending, { ...report, active: pending, receipts: [{ ...ack, request: "c".repeat(32) }, ack] }),
 		"The host verified the requested changes.",
 	);
 	assertEquals(parseReport({ ...report, receipts: [{ ...ack, verified: "yes" }] }), undefined);
 	const withdrawal = { ...pending, withdrawing: true };
-	assertEquals(receipt(withdrawal, { ...report, withdraw: true }), undefined);
+	assertEquals(receipt(withdrawal, { ...report, active: pending }), undefined);
 	assertEquals(
 		receipt(withdrawal, { ...report, receipts: [{ ...ack, verified: false, reason: "Approval withdrawn" }] }),
 		"Approval withdrawn",
 	);
 	assertEquals(receipt(withdrawal, { ...report, receipts: [ack] }), "The host verified the requested changes.");
-	assertEquals(receipt(pending, { ...report, withdraw: true }), undefined);
+	assertEquals(receipt(pending, { ...report, active: pending }), undefined);
+	const other = { ...pending, node: "bot/desk" };
+	assertEquals(receipt(pending, { ...report, active: other }), receipt(pending, report));
+	assertEquals(parseReport({ ...report, active: other, offers: { "bot/desk": true } }), undefined);
+	assertEquals(parseReport({ ...report, active: other })?.active, other);
 	assertEquals(receipt(pending, { ...report, receipts: [ack] }), "The host verified the requested changes.");
 	assertEquals(
 		receipt(pending, { ...report, receipts: [{ ...ack, verified: false, reason: "Room changed" }] }),

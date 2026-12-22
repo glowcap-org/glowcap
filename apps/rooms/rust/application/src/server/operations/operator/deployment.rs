@@ -21,8 +21,14 @@ impl Request {
 	pub fn allowed(&self, view: &serde_json::Value) -> bool {
 		view["revision"] == self.revision
 			&& match &self.work {
-				Action::Withdraw => view["withdraw"] == true,
-				Action::Approve { node } => view["accepting"] == true && view["offers"][node] == true,
+				Action::Withdraw => {
+					view["active"]["request"].is_string()
+						&& view["active"]["node"].is_string()
+						&& view["offers"].as_object().is_some_and(|offers| offers.is_empty())
+				}
+				Action::Approve { node } => {
+					view.get("active").is_some_and(serde_json::Value::is_null) && view["offers"][node] == true
+				}
 			}
 	}
 	pub fn parse(input: &str) -> Option<Self> {

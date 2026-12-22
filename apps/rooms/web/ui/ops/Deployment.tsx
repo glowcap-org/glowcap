@@ -5,7 +5,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { branches, parseReport, type Pending, receipt, type Report } from "./deployment.ts";
+import { branches, parseReport, type Pending, receipt, type Report, resource } from "./deployment.ts";
 
 export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
@@ -56,15 +56,13 @@ export function Deployment({ selection }: { selection: string }) {
 		};
 	}, [report?.updated]);
 	const stale = lost || !report || Math.abs(clock - report.updated) >= 90000;
-	const enabled = !stale && report?.accepting && !pending;
+	const enabled = !stale && !pending;
 	async function request(node?: string) {
-		if (!report || (node ? !enabled : !report.withdraw)) return;
+		if (!report) return;
+		const approval = node ? { request: report.revision, node } : report.active;
+		if (!approval || (node && (!enabled || !report.offers[node]))) return;
 		setConfirm("");
-		setPending(
-			node
-				? { revision: report.revision, node }
-				: { revision: pending?.revision ?? report.revision, node: pending?.node, withdrawing: true },
-		);
+		setPending(node ? approval : { ...approval, withdrawing: true });
 		setNotice("");
 		const input = JSON.stringify({
 			revision: report.revision,
@@ -115,7 +113,7 @@ export function Deployment({ selection }: { selection: string }) {
 			<div className="deployment-head">
 				<Link to={{ hash: "" }}>{copy.directory}</Link>
 				<strong>{copy.title}</strong>
-				{report?.withdraw && (
+				{report?.active && (
 					<Button
 						variant="quiet"
 						disabled={!!pending?.withdrawing}
@@ -145,7 +143,7 @@ export function Deployment({ selection }: { selection: string }) {
 					<>
 						<p role="status">{stale ? copy.stale : report.summary}</p>
 						<span className="entry-meta">{copy.updated} {new Date(report.updated).toLocaleString()}</span>
-						{report.withdraw && <p>{copy.stopping}</p>}
+						{report.active && <p>{copy.stopping(resource(report.active.node))}</p>}
 						{report.conditions.deployment?.messages.map((m, i) => <Said key={i} kind="failure">{m}</Said>)}
 					</>
 				)}

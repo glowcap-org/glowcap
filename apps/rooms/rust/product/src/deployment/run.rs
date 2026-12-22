@@ -7,7 +7,7 @@ use super::{
 use controller::Controller;
 use glowcap::{PendingWork, Runtime, RuntimeConfig, iroh};
 use live::Deployment;
-use report::Report;
+use report::{Publication, Report};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -114,20 +114,26 @@ impl<'a> Run<'a> {
 		Some(Approved(std::mem::take(&mut self.offer.actions)))
 	}
 	pub fn before(&mut self, key: &str) -> Result<()> {
-		if let Caller::Operator { .. } = self.caller {
+		if let Caller::Operator { before, node } = self.caller {
 			self.report.working(key)?;
-			let mut view = self.report.view(&self.offer.revision, false, None);
+			let mut view = self.report.view(
+				&self.offer.revision,
+				Publication::Applying {
+					request: &before.revision,
+					node,
+				},
+			);
 			self.controller.publish(&mut view)?;
 			self.controller.boundary(&self.offer.revision)?;
 		}
 		Ok(())
 	}
 	pub fn finish(self, root: &Path) -> Result<(Value, Offer)> {
-		let mut report = self.report.view(
-			&self.offer.revision,
-			true,
-			matches!(self.caller, Caller::Observe).then_some(&self.offer.actions),
-		);
+		let publication = match self.caller {
+			Caller::Observe => Publication::Review(&self.offer.actions),
+			_ => Publication::Closed,
+		};
+		let mut report = self.report.view(&self.offer.revision, publication);
 		if matches!(self.caller, Caller::Host { .. }) {
 			report["admissionDirectories"] = admission::paths(root, &self.offer.grants)?
 		}

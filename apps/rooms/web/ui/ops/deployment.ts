@@ -20,16 +20,16 @@ type Target = {
 	>;
 	rooms: Room[];
 };
+type Approval = { request: string; node: string };
 export type Report = {
 	generation?: string;
 	dependencies?: Dependencies;
 	conditions: Conditions;
 	offers: Record<string, true>;
-	withdraw: boolean;
-	receipts?: { request: string; node: string; verified: boolean; reason?: string | null }[];
+	active: Approval | null;
+	receipts?: (Approval & { verified: boolean; reason?: string | null })[];
 	revision: string;
 	updated: number;
-	accepting: boolean;
 	summary: string;
 
 	target: Target | null;
@@ -58,12 +58,17 @@ export function parseReport(value: unknown): Report | null | undefined {
 	if (value === null) return null;
 	return complete(value) ? value : undefined;
 }
+function approval(value: unknown): value is Approval & Record<string, unknown> {
+	return object(value) && text(value.request) && /^[0-9a-f]{32}$/.test(value.request) && text(value.node) &&
+		value.node.length > 0;
+}
 function complete(value: unknown): value is Report {
 	if (
 		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
-		!Number.isSafeInteger(value.updated) || typeof value.accepting !== "boolean" || !text(value.summary) ||
-		typeof value.withdraw !== "boolean" || !(value.target === null || target(value.target)) ||
+		!Number.isSafeInteger(value.updated) || !text(value.summary) ||
+		!(value.target === null || target(value.target)) ||
 		!object(value.offers) || Array.isArray(value.offers) || !Object.values(value.offers).every((v) => v === true) ||
+		(value.active !== null && (!approval(value.active) || Object.keys(value.offers).length !== 0)) ||
 		!object(value.conditions) || Array.isArray(value.conditions) ||
 		!Object.values(value.conditions).every((c) =>
 			object(c) && text(c.status) && ["current", "working", "pending", "unknown", "failed"].includes(c.status) &&
@@ -72,9 +77,9 @@ function complete(value: unknown): value is Report {
 	) return false;
 	if (
 		value.receipts !== undefined &&
-		(!Array.isArray(value.receipts) ||
+		(!Array.isArray(value.receipts) || value.receipts.length > 8 ||
 			!value.receipts.every((ack) =>
-				object(ack) && text(ack.request) && text(ack.node) && typeof ack.verified === "boolean" &&
+				approval(ack) && typeof ack.verified === "boolean" &&
 				(ack.reason == null || text(ack.reason))
 			))
 	) return false;
@@ -248,10 +253,11 @@ export function resource(key: string) {
 	if (key.startsWith("room/")) return "#" + key.slice(5);
 	return key.replace(/^bot\//, "");
 }
-export type Pending = { revision: string; node?: string; withdrawing?: boolean };
+export type Pending = Approval & { withdrawing?: boolean };
 export function receipt(pending: Pending, report: Report) {
-	const ack = report.receipts?.find((item) => item.request === pending.revision && item.node === pending.node);
+	const matches = (item: Approval) => item.request === pending.request && item.node === pending.node;
+	const ack = report.receipts?.find(matches);
 	if (ack) return ack.verified ? copy.verified : ack.reason || copy.unconfirmed;
-	if (report.revision === pending.revision || report.withdraw) return;
+	if (report.revision === pending.request || (report.active && matches(report.active))) return;
 	return copy.unconfirmed;
 }

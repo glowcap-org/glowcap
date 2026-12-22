@@ -4,7 +4,8 @@ export const deployment = {
 	title: deploymentTitle,
 	directory: "Operator",
 	withdraw: "Withdraw approval",
-	stopping: "The current change can finish. Withdrawing stops the next one.",
+	stopping: (target: string) =>
+		"Restoring " + target + ". Withdrawing approval stops the next change. The current one can finish.",
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
