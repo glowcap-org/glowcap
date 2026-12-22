@@ -14,6 +14,7 @@ import {
 	messageCopyText,
 	messageDiscard,
 	messageEdited,
+	messageMayRepeat,
 	messageMention,
 	messageMore,
 	messageMoreFrom,
@@ -324,7 +325,13 @@ function Bubble(
 			}
 			{isUnsent(item.state) && (
 				<div className="delivery-failure" role="status">
-					<span>{item.state === "unconfirmed" ? messageNotConfirmed : messageNotSent}</span>
+					<span>
+						{item.state !== "unconfirmed"
+							? messageNotSent
+							: holdsUnsent(item) && !sendsAgain(item)
+							? messageMayRepeat
+							: messageNotConfirmed}
+					</span>
 					{sendsAgain(item) && (
 						<IconButton
 							icon="retry"

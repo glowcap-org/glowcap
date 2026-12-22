@@ -1,13 +1,16 @@
 // A room's card for the notices proof: its real tabs, with a Close that asks
 // the forms on it first, as the page's own does.
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { ConvBody } from "../../web/ui/cards/ConvBody.tsx";
 import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/commitment.tsx";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
 import { CapabilitySetProvider, useCapabilitySetModel } from "../../web/ui/settings/CapabilitySetModel.tsx";
+import type { Conv } from "../../web/ui/conversation.ts";
 import type { DirId } from "../../web/ui/directory.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
+import { SurfaceScope } from "../../web/ui/Menu.tsx";
+import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import * as store from "../../web/ui/store.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
@@ -48,6 +51,39 @@ function LinksTab() {
 				Close
 			</button>
 			{shown && <CapabilitySetForm />}
+		</div>
+	);
+}
+
+/** The composer's way back into a room, behind the phone's list of rooms or
+ * in front of it. */
+export function Rejoin({ projection, directory, hidden }: {
+	projection: PageProjection;
+	directory: DirId;
+	hidden: boolean;
+}) {
+	const field = useRef<HTMLTextAreaElement>(null);
+	const [conv] = useState(() =>
+		store.ensureRoom(projection, directory, "annex", {
+			persistId: "annex",
+			membership: "unavailable",
+			policy: OPEN_ROOM_POLICY,
+		})
+	);
+	return (
+		<SurfaceScope hidden={hidden} returnTo="act">
+			<RejoinPress conv={conv} field={field} />
+			<textarea ref={field} />
+		</SurfaceScope>
+	);
+}
+
+function RejoinPress({ conv, field }: { conv: Conv; field: RefObject<HTMLTextAreaElement | null> }) {
+	const { press, why } = useComposerReconnect(conv, "ada", true, field);
+	return (
+		<div id="rejoin">
+			{press}
+			<p>{why}</p>
 		</div>
 	);
 }

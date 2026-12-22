@@ -7,21 +7,25 @@ import { postAct } from "./act.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
-import type { Committed } from "./committed.ts";
 import { CommandRefused, CommandShown, type PowersIn } from "../../commands/types.ts";
 import type { RoomsConversationController } from "../../controller/session.ts";
-import { interpretComposerSend, type SubmittedLine } from "../../composer/commit.ts";
-import { composerLineRefusal, type ComposerPlan, planComposerSend } from "../../composer/send.ts";
+import {
+	applyComposerPlan,
+	composerLineRefusal,
+	type ComposerPlan,
+	planComposerSend,
+	type SubmittedLine,
+} from "../../composer/send.ts";
 import { draftWithMention, recalledDraft } from "../../composer/draft.ts";
-import { type Conv, holdsUnsent, isSessionConv, type SessionConv } from "../../conversation.ts";
+import { type ChatItem, type Conv, holdsUnsent, isSessionConv, type SessionConv } from "../../conversation.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { commandRefused } from "../../../../lib/text/conversation.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
-import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
-import { type CompletedLine, degradedCompletion, type LineSettlement } from "./completed_line.ts";
+import { ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
+import { type CompletedLine, degradedCompletion, settleLineAcquisition } from "./completed_line.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import { retainedChanges } from "./retained.ts";
-import { sendAgain } from "./send_again.ts";
+import { sendAgain, sendsAgain } from "./send_again.ts";
 import { showOwnDraft } from "./own_draft.ts";
 import { keptFiles, uploadLine } from "./upload.ts";
 
@@ -319,10 +323,13 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				}
 			}
 		}
-		const prepared = interpretComposerSend(projection, row, draft, powersIn(row), plan);
-		if (prepared == null) {
-			if (cleared != null) giveBack(row, thread, cleared, draft);
-			return;
+		const powers = powersIn(row);
+		const prepared = applyComposerPlan(plan ?? planComposerSend(row, draft, powers), row, powers);
+		if (prepared.kind === "nothing") return;
+		if (prepared.kind === "refused") {
+			// One refused before it left the composer is still there.
+			const returned = cleared == null || giveBack(row, thread, cleared, draft);
+			return sayCommandRefused(row, draft.text, returned, new CommandRefused(prepared.why));
 		}
 		if (prepared.kind === "handled") {
 			// The submitted command owns its draft while it settles. The visible
@@ -419,24 +426,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			);
 			store.rememberLastSent(projection, store.draftKey(row.key, thread), submitted.original);
 		};
-		const settleLineAcquisition = async (
-			command: ManagedOperation,
-			after: Committed,
-		): Promise<LineSettlement> => {
-			try {
-				return {
-					kind: "acquired",
-					completed: await session.actions.acquireLine(row.persistId, command, after),
-				};
-			} catch (error) {
-				if (error instanceof ResultAcquisitionError) {
-					return { kind: "degraded", completed: degradedCompletion(error), failure: error };
-				}
-				if (!(error instanceof ResultExpired)) throw error;
-				session.finish(command);
-				return { kind: "expired" };
-			}
-		};
 		/** A send that did not confirm still settles its presentation
 		 * exactly: delivery evidence degrades to a receipt, a commit whose
 		 * result expired was delivered, an uncertain observation retains
@@ -515,7 +504,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 							...(encodedPlace === "" ? [] : ["", "", encodedPlace]),
 						], operation),
 				async (command, after) => {
-					const settlement = await settleLineAcquisition(command, after);
+					const settlement = await settleLineAcquisition(session, row.persistId, command, after);
 					confirm(settlement.kind === "expired" ? undefined : settlement.completed);
 					// Delivery stays confirmed while the original operation
 					// retains recovery of its result. A new send is never a
@@ -545,30 +534,31 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			throw error;
 		}
 	}
-	/** Send the line `id` of `key` afresh when it still holds what it was to
-	 * send, files and all. It left the composer, so what is typed there now
-	 * neither holds it back nor goes with it. Says whether it did. */
-	function sendUnsent(key: string, id: number): boolean {
-		const row = store.getConv(projection, key);
-		const item = store.historyOf(projection, key).find((line) => line.id === id);
-		if (row == null || !isSessionConv(row) || item?.kind !== "chat") return false;
-		if (item.unsent == null || !holdsUnsent(item)) return false;
-		const { draft, submitted } = item.unsent;
+	/** Send a line the log still offers to send, under its first name when the
+	 * room can match it by that, and afresh when it holds what it was to send.
+	 * It left the composer, so what is typed there now neither holds it back
+	 * nor goes with it. A wait the composer is under holds the line too, and
+	 * one the line meets holds the composer. Says whether it offers either. */
+	function sendFromLog(row: SessionConv, item: ChatItem): boolean {
+		const { id, again, unsent } = item;
+		const first = sendsAgain(item) ? again : undefined;
+		if (first == null && (unsent == null || !holdsUnsent(item))) return false;
 		const thread = item.place?.kind === "in" ? item.place.word : undefined;
-		const place = store.draftKey(key, thread);
+		const place = store.draftKey(row.key, thread);
 		const wait = `send:${place}`;
-		try {
+		const send = async () => {
 			heldToWait(place);
-		} catch (error) {
-			failures(error);
-			return true;
-		}
-		clearRefusal(projection, wait);
-		// The receipt that held this line has ended, so this send is a new one.
-		retained.delete(draft);
-		store.updateItem(projection, key, id, { state: "sending", awaitingReceipt: true });
-		void sendLine(row, thread, item.place, draft, submitted, id).catch((error: unknown) => {
-			if (!rememberRefusal(projection, wait, error)) failures(error);
+			clearRefusal(projection, wait);
+			if (first != null) return await sendAgain(page, session, row, { id, again: first });
+			if (unsent == null) return;
+			// The receipt that held this line has ended, so this send is a new one.
+			retained.delete(unsent.draft);
+			store.updateItem(projection, row.key, id, { state: "sending", awaitingReceipt: true });
+			await sendLine(row, thread, item.place, unsent.draft, unsent.submitted, id);
+		};
+		const held = waitOf(place) > 0;
+		void send().catch((error: unknown) => {
+			if (held || !rememberRefusal(projection, wait, error)) failures(error);
 		});
 		return true;
 	}
@@ -619,9 +609,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			void submit(thread, toAgent).catch(failures);
 		},
 		retry: (key, id) => {
-			if (sendAgain(page, session, key, id, failures) || sendUnsent(key, id)) return;
+			const row = store.getConv(projection, key);
 			const item = store.historyOf(projection, key).find((line) => line.id === id);
-			if (item?.kind !== "chat" || item.operation == null || item.state === "sending") return;
+			if (item?.kind !== "chat") return;
+			if (row != null && isSessionConv(row) && sendFromLog(row, item)) return;
+			if (item.operation == null || item.state === "sending") return;
 			const { operation, state } = item;
 			// The line dims while its original observation resumes, then shows
 			// the outcome without submitting another send. A receipt the

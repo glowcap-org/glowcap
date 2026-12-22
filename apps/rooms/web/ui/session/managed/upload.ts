@@ -55,7 +55,7 @@ export async function uploadLine(
 	session.effects.reserve(operation, line == null ? "say" : "editLine", [
 		id,
 		...(line == null ? [] : [String(line)]),
-	]);
+	], files.length > 0);
 	return await session.perform(
 		operation,
 		async (workspace) => {

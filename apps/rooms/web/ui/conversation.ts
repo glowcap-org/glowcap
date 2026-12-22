@@ -94,7 +94,7 @@ export type Item =
 		 * composer. The line sends it afresh, or the reader discards it. */
 		unsent?: {
 			readonly draft: import("./store/projection.ts").Draft;
-			readonly submitted: import("./composer/commit.ts").SubmittedLine;
+			readonly submitted: import("./composer/send.ts").SubmittedLine;
 		};
 		/** The action or notice this line's text carries, stamped by the store
 		 * when the line is made or its text changes. */

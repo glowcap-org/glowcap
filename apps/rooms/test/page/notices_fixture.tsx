@@ -28,7 +28,7 @@ import { PageProjection } from "../../web/ui/store/projection.ts";
 import { Toasts } from "../../web/ui/Toast.tsx";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { LinksCard, RoomCard } from "./notices_card.tsx";
+import { LinksCard, Rejoin, RoomCard } from "./notices_card.tsx";
 
 export interface NoticesPage {
 	/** Put a surface on the page, keep it mounted but closed, or take it off. */
@@ -60,6 +60,8 @@ export interface NoticesPage {
 	card(shown: boolean): void;
 	/** Put a fresh operations links tab on the page, or take it off. */
 	links(shown: boolean): void;
+	/** Put the way back into a room on the page, hide it, or take it off. */
+	rejoin(state: "shown" | "hidden" | "gone"): void;
 	/** How many times the card left its room. */
 	left: number;
 	/** What the message's own controls asked for. */
@@ -75,6 +77,7 @@ let rows: NoticesPage["rows"] = () => {};
 let hideRows: NoticesPage["hideRows"] = () => {};
 let unsent: NoticesPage["unsent"] = () => {};
 let card: NoticesPage["card"] = () => {};
+let rejoin: NoticesPage["rejoin"] = () => {};
 let links: NoticesPage["links"] = () => {};
 let acts: NoticesPage["acts"] = () => {};
 let asked: PromiseWithResolvers<void>[] = [];
@@ -91,6 +94,7 @@ let act = Promise.withResolvers<void>();
 let retry = Promise.withResolvers<boolean>();
 const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
+	recoverRoom: () => answered(ask()),
 	dirAddress: () => "directory",
 	createRoomLink: () => answered(ask()),
 	shareArchiveHistory: () => answered(ask()),
@@ -104,6 +108,7 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	retryJoin: () => (retry = Promise.withResolvers<boolean>()).promise,
 });
 const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
+	toast: (kind, text) => toast(projection, kind, text),
 	showActiveConversation: async (selection) => {
 		if (await selection !== false) page.shows++;
 	},
@@ -189,6 +194,8 @@ function Unsent({ state }: { state: "failed" | "unconfirmed" }) {
 function Page() {
 	const [carded, setCarded] = useState(false);
 	card = (shown) => flushSync(() => setCarded(shown));
+	const [rejoining, setRejoining] = useState<Parameters<NoticesPage["rejoin"]>[0]>("gone");
+	rejoin = (state) => flushSync(() => setRejoining(state));
 	const [linked, setLinked] = useState(false);
 	links = (shown) => flushSync(() => setLinked(shown));
 	const [acting, setActing] = useState(false);
@@ -210,6 +217,9 @@ function Page() {
 				</SurfaceScope>
 			)}
 			{acting && <Acts />}
+			{rejoining !== "gone" && (
+				<Rejoin projection={projection} directory={directory} hidden={rejoining === "hidden"} />
+			)}
 			{linked && <LinksCard />}
 			{carded && <RoomCard projection={projection} directory={directory} />}
 			{sent != null && <Unsent state={sent} />}
@@ -245,6 +255,7 @@ const page: NoticesPage = {
 	unsent: (state) => unsent(state),
 	card: (shown) => card(shown),
 	links: (shown) => links(shown),
+	rejoin: (state) => rejoin(state),
 	left: 0,
 	pressed: [],
 	shows: 0,

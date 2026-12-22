@@ -49,7 +49,7 @@ import { FilePick } from "../FilePick.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { actionRefusal } from "../error_text.ts";
 
 const STATE_FILE = "glowcap-rooms-state.json";
@@ -64,6 +64,7 @@ export function SessionDataModal(
 ) {
 	const session = useRoomsSession();
 	const commitments = useCommitments();
+	const confirmed = useConfirmedAct();
 	const [includeCapabilities, setIncludeCapabilities] = useState(false);
 	const [file, setFile] = useState<{ name: string; text: string } | null>(null);
 	const [busy, setBusy] = useState<"export" | "import" | "clear" | null>(null);
@@ -290,11 +291,13 @@ export function SessionDataModal(
 									commitDisabled={busy !== null && busy !== "clear"}
 									keepId="stateClearKeep"
 									commitId="stateClear"
+									waiting={confirmed.waiting}
 									onKeep={() => {
+										confirmed.withdraw();
 										setClearError("");
 										setConfirming(false);
 									}}
-									onCommit={() => commitments.request(clear)}
+									onCommit={() => commitments.request(clear, { act: confirmed.act })}
 								/>
 							)
 							: (

@@ -2,7 +2,9 @@
 // the exact field acquired from that receipt remains in the same membership.
 import { conversationById } from "./conversation_lookup.ts";
 import * as z from "zod/mini";
-import type { ResultAcquisitionError } from "./operation.ts";
+import type { Committed } from "./committed.ts";
+import { type ManagedOperation, ResultAcquisitionError, ResultExpired } from "./operation.ts";
+import type { ManagedRoomsSession } from "./session.ts";
 import { conversationIdentity, HistoryCoordinateSchema, type WorkspaceSnapshot } from "./model.ts";
 
 /** The schema is the one definition of a command's line receipt: the type
@@ -44,7 +46,7 @@ export class CompletedLine {
  * acquisition failed, so the receipt is partial and the original operation
  * retains recovery; `expired` means the line's returned authority expired
  * with an earlier session and it stands as sent, unchangeable. */
-export type LineSettlement =
+type LineSettlement =
 	| { kind: "acquired"; completed: CompletedLine }
 	| { kind: "degraded"; completed: CompletedLine; failure: ResultAcquisitionError }
 	| { kind: "expired" };
@@ -54,4 +56,24 @@ export type LineSettlement =
 export function degradedCompletion(error: ResultAcquisitionError): CompletedLine {
 	const result: unknown = error.result;
 	return new CompletedLine(isLineResult(result) ? result : null);
+}
+
+/** Acquire the line a committed `command` made in `conversation`. Delivery is
+ * known by then, so a failed or expired acquisition is a settlement too. */
+export async function settleLineAcquisition(
+	session: ManagedRoomsSession,
+	conversation: string,
+	command: ManagedOperation,
+	after: Committed,
+): Promise<LineSettlement> {
+	try {
+		return { kind: "acquired", completed: await session.actions.acquireLine(conversation, command, after) };
+	} catch (error) {
+		if (error instanceof ResultAcquisitionError) {
+			return { kind: "degraded", completed: degradedCompletion(error), failure: error };
+		}
+		if (!(error instanceof ResultExpired)) throw error;
+		session.finish(command);
+		return { kind: "expired" };
+	}
 }

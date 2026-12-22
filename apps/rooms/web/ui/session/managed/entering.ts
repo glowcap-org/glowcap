@@ -63,7 +63,8 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		opening: ConversationOpening,
 		asked: RefusedJoin["asked"],
 	): Promise<void> {
-		// A room this session already holds needs no admission, so no wait holds it.
+		// A room this session holds its own entrance to asks its directory
+		// nothing, so no wait holds it.
 		const saved = savedRoom(session, id, name);
 		if (saved != null) {
 			await opening.select(saved);

@@ -114,6 +114,9 @@ export function planComposerSend(
 	};
 }
 
+/** A line as it was submitted, ready to send. */
+export type SubmittedLine = Extract<PreparedComposerSend, { kind: "send" }>;
+
 export function applyComposerPlan(plan: ComposerPlan, conv: Conv | null, powers: CommandPowers): PreparedComposerSend {
 	if (plan.kind !== "command") return plan;
 	const outcome = applyCommandPlan(plan.plan, powers, conv);

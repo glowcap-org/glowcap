@@ -31,6 +31,8 @@ interface EffectRecord {
 	 * run: the completion runs again over it, and the session is not asked for it. */
 	finished?: ManagedOperation;
 	preparing?: boolean;
+	/** It carries files only this page can read, for as long as it is held. */
+	uploads?: boolean;
 	recovering?: Promise<ManagedOperation>;
 	completing?: Promise<boolean>;
 	result?: Promise<unknown>;
@@ -126,10 +128,10 @@ export class ManagedEffects {
 	get pendingOperations(): Iterable<ManagedOperation> {
 		return [...this.#records.values()].flatMap((record) => record.operation == null ? [] : [record.operation]);
 	}
-	/** Whether a change is being prepared and not yet submitted, so the
-	 * session holds no record of it. */
-	get preparing(): boolean {
-		return [...this.#records.values()].some((record) => record.preparing === true);
+	/** Whether a reload would drop a change: one not yet submitted, which the
+	 * session holds no record of, or one whose files this page still supplies. */
+	get reloadLoses(): boolean {
+		return [...this.#records.values()].some((record) => record.preparing === true || record.uploads === true);
 	}
 	get pending(): readonly string[] {
 		return [...this.#records].filter(([, record]) => record.operation != null || record.adopted).map(([id]) => id);
@@ -208,7 +210,7 @@ export class ManagedEffects {
 	}
 	/** Reserve conflict ownership before non-command preparation, such as reading
 	 * picked files. It follows the same command policy until the receipt retires. */
-	reserve(operation: string, name: string, args: string[]): void {
+	reserve(operation: string, name: string, args: string[], uploads = false): void {
 		let scope = gestureScope(name, args);
 		if (name === "setEffectiveStanding") {
 			const room = conversationById(this.session.current, args[0]);
@@ -232,6 +234,7 @@ export class ManagedEffects {
 		}
 		const record = this.#record(operation);
 		record.intent = { name, args: [...args], scope };
+		record.uploads = uploads;
 	}
 
 	// A gesture registers its completion before preparation. Lost admission or

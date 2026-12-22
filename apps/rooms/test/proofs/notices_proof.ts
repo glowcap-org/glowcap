@@ -7,6 +7,7 @@ import { dismissJoinRefusal, retryJoin } from "../../lib/text/admission.ts";
 import {
 	archiveHistoryTitle,
 	archiveShareWith,
+	composerJoinRefused,
 	historyShareRefused,
 	invitationDeclineRefused,
 	invitationTakeRefused,
@@ -21,6 +22,8 @@ import {
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
 	messageDiscard,
+	messageMayRepeat,
+	messageNotSent,
 	rowDeclineInvitation,
 	rowLeave,
 	rowTakeInvitation,
@@ -235,6 +238,38 @@ try {
 		await page.evaluate(() => notices.card(false));
 		await gone();
 	}
+	// A confirmed leave shows that it waits. Closing the card meanwhile does not
+	// drop it, and staying does.
+	for (const next of ["close", "stay"] as const) {
+		await page.evaluate(() => notices.card(true));
+		await page.click("#convcardCreateRoomLink");
+		await page.click("#convcardAboutTab");
+		await page.click("#convcardLeaveAsk");
+		await page.click("#convcardLeave");
+		await page.waitForSelector("#convcardLeave[data-busy]");
+		await page.click(next === "close" ? "#cardClose" : "#convcardLeaveStay");
+		await page.evaluate(() => notices.refuseActs("the route broke"));
+		await raised(roomAccessRefused("atrium", "the route broke"));
+		if (next === "close") await page.waitForFunction(() => notices.left === 2);
+		await gone();
+		if (await page.evaluate(() => notices.left) !== 2) fail(`${next} after a confirmed leave`);
+		await page.evaluate(() => notices.card(false));
+	}
+	// A refused rejoin is said under the field, and in a notice as well once the
+	// rooms list covers it.
+	for (const state of ["shown", "hidden"] as const) {
+		await page.evaluate(() => notices.rejoin("shown"));
+		await page.click("#rejoin button");
+		await page.evaluate((state) => notices.rejoin(state), state);
+		await page.evaluate(() => notices.refuseActs("the route broke"));
+		if (state === "hidden") await raised(composerJoinRefused("annex", "").trim());
+		else {
+			await page.locator("#rejoin").getByText("the route broke").waitFor();
+			if ((await texts()).length > 0) fail("a rejoin refusal on screen was also a notice");
+		}
+		await page.evaluate(() => notices.rejoin("gone"));
+		await gone();
+	}
 	// The operations links do the same for their Settings tab.
 	for (const left of [false, true]) {
 		await page.evaluate(() => notices.links(true));
@@ -257,6 +292,7 @@ try {
 	for (const [state, label] of [["failed", messageRetry], ["unconfirmed", messageSendAgain]] as const) {
 		await page.evaluate((state) => notices.unsent(state), state);
 		const line = page.locator("#unsent");
+		await line.getByText(state === "failed" ? messageNotSent : messageMayRepeat, { exact: true }).waitFor();
 		await line.getByRole("button", { name: label }).click();
 		await line.locator(".line-acts button").click();
 		await page.getByText(messageDiscard, { exact: true }).click();

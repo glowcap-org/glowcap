@@ -352,6 +352,8 @@ export function commandRefused(command: string, why: string): string {
 export const messageWithdrawn = "Message withdrawn";
 export const messageNotSent = "Not sent";
 export const messageNotConfirmed = "Not confirmed";
+/** For a message the conversation could not match to its first copy. */
+export const messageMayRepeat = "Not confirmed. Sending it again may post it twice.";
 
 /** The member card: who this is, what they are called where, and whether a
  * direct message can reach them. */

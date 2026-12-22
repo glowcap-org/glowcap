@@ -22,7 +22,7 @@ const RECHECK_MS = 5_000;
 
 /** What a reload would destroy: an edit the session holds no write of, picked
  * files, an unsaved form, a refused join kept to retry, a change still being
- * prepared. Work the session holds a record of is not on it, because the
+ * prepared or uploading. Other work the session holds a record of is not on it, because the
  * reloaded page adopts that work again. */
 export interface ReloadLoss {
 	/** Whether a reload now would destroy something. */

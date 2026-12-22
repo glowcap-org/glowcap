@@ -169,6 +169,9 @@ one sentence what will be lost, then offers a way out and a red button that comm
 never looks like joining. Focus moves to the way out, Escape takes it without closing the card, and choosing to keep
 returns focus to the action that asked.
 
+A confirmed act that a save in flight holds back takes `useConfirmedAct`. Its button shows busy, the way out still takes
+it back, and closing the card meanwhile does not replace it.
+
 ### Lists, doors, and sections
 
 - **`entries`** is a list of things the surface knows about. Each entry has a head (the name, a short fact, and its
@@ -389,7 +392,9 @@ reload would lose (`test/session/managed_composer/unsent.ts`).
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. While the session holds its receipt, the unfinished changes settle it, and the answer that
-nothing was sent makes it **Not sent**. `/clear` and a full log leave a line this page alone holds
+nothing was sent makes it **Not sent**. The room matches a plain message by the name of its first send, so
+**Send again** adds no second copy. One with files, and any direct message, has no such name, and its line says that
+sending it again may post it twice. `/clear` and a full log leave a line this page alone holds
 (`test/session/managed_composer/in_doubt.ts`).
 
 The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that
@@ -398,7 +403,8 @@ name stands in its place, a notice names the room as well.
 
 A command acts on the conversation it was typed in, even when it waited behind a send while the reader opened another.
 Its refusal is a line there. It never holds that conversation's messages. Closing or reloading the page by hand asks
-first while a form holds unsaved text, or while the page alone holds picked files, an unsaved draft or a refused join.
+first while a form holds unsaved text, while files are uploading, or while the page alone holds picked files, an
+unsaved draft or a refused join.
 
 Editing a message, or pressing a control that writes a command for the reader, sets their draft aside with its files.
 The band over the field says so. Sending the edit or command brings the draft back, and so does **Escape** or the

@@ -34,6 +34,7 @@ export function Confirm(
 		commit,
 		tone = "danger",
 		busy = false,
+		waiting = false,
 		commitDisabled = false,
 		focusOnMount = true,
 		keepId,
@@ -53,6 +54,8 @@ export function Confirm(
 		commit: string;
 		tone?: "danger" | "primary";
 		busy?: boolean;
+		/** The commitment waits on a save under way, and can still be taken back. */
+		waiting?: boolean;
 		commitDisabled?: boolean;
 		/** Static examples render the question without taking the reader’s focus. */
 		focusOnMount?: boolean;
@@ -102,7 +105,13 @@ export function Confirm(
 			<p>{say}</p>
 			<div className="actions">
 				<Button ref={keepButton} id={keepId} variant="quiet" disabled={busy} onClick={back}>{keep}</Button>
-				<Button id={commitId} variant={tone} busy={busy} disabled={commitDisabled} onClick={onCommit}>
+				<Button
+					id={commitId}
+					variant={tone}
+					busy={busy || waiting}
+					disabled={commitDisabled}
+					onClick={onCommit}
+				>
 					{commit}
 				</Button>
 			</div>

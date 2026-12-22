@@ -400,7 +400,7 @@ for (const refused of [false, true]) {
 			f.completion.resolve();
 			for (let i = 0; i < 5; i++) await tick();
 			assertEquals(upload, { conversation: "first", caption: "", sources: 1 });
-			assertEquals(reserved, [["say", ["first"]]]);
+			assertEquals(reserved, [["say", ["first"], true]], "its files hold a reload back");
 			assertEquals(f.commands.map(([, args]) => args[1]), ["first text"]);
 			assertEquals(store.activeDraft(f.page.projection).text, "later typing");
 			// The text line is its own typing stop. The file line waits on its

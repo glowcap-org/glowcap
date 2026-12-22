@@ -1,5 +1,6 @@
 // Leaving a form while its save is in flight waits for that save, and a second
-// request made meanwhile is the one that runs.
+// request made meanwhile is the one that runs. An act the reader confirmed
+// keeps its place, and only the reader takes it back.
 /// <reference lib="dom" />
 import "./support/match_media.ts";
 import { createElement } from "react";
@@ -32,6 +33,36 @@ Deno.test("the last request made while a save is in flight is the one that runs"
 	save.resolve();
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assertEquals(ran, ["close"]);
+});
+
+Deno.test("a confirmed act waiting on a save outlasts a close, and does not run once taken back", async () => {
+	for (const withdrawn of [false, true]) {
+		let held: ReturnType<typeof useCommitments> | undefined;
+		const Grab = () => {
+			held = useCommitments();
+			return null;
+		};
+		renderToStaticMarkup(
+			createElement(CommitmentProvider, { unsavedForms: new UnsavedForms() }, createElement(Grab)),
+		);
+		assert(held != null, "the provider gave no boundary");
+		const save = Promise.withResolvers<void>();
+		let saving: Promise<void> | null = save.promise;
+		held.register("form", Symbol("form"), { dirty: () => false, discard: () => {}, settling: () => saving });
+		const ran: string[] = [];
+		const act = Symbol("leave");
+		held.request(() => void ran.push("tab"));
+		held.request(() => void ran.push("leave"), { act });
+		held.request(() => void ran.push("close"));
+		held.withdraw(Symbol("another"));
+		if (withdrawn) held.withdraw(act);
+		saving = null;
+		save.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assertEquals(ran, withdrawn ? [] : ["leave"]);
+		held.request(() => void ran.push("next"));
+		assertEquals(ran.at(-1), "next", "nothing is left waiting");
+	}
 });
 
 Deno.test("a save that is refused drops the request to leave, so the form stays to say why", async () => {

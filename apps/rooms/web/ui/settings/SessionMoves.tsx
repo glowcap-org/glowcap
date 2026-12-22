@@ -66,7 +66,7 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { Submodal } from "../Submodal.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { useRequestReload } from "./request_reload.ts";
-import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
+import { useChangeGroup, useCommitments, useCommitSettling, useConfirmedAct } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { sessionMoveRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
@@ -80,6 +80,7 @@ export function SessionMoves(
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const requestReload = useRequestReload();
+	const confirmed = useConfirmedAct();
 	const [open, setOpen] = useState(false);
 	const [asking, setAsking] = useState<"leave" | "local-copy" | "share" | null>(null);
 	// Each answer moves the whole browser, so one runs at a time and its
@@ -92,6 +93,7 @@ export function SessionMoves(
 	/** Open one question, or none. The last one's refusal goes with it. */
 	const ask = (next: typeof asking) => {
 		move.clear();
+		confirmed.withdraw();
 		setAsking(next);
 	};
 	const sharedSession = sessionKind === "attached" || sessionKind === "hosted";
@@ -109,8 +111,12 @@ export function SessionMoves(
 							keep={sessionKeepLocal}
 							commit={sessionShareLabel}
 							busy={move.busy}
+							waiting={confirmed.waiting}
 							onKeep={() => ask(null)}
-							onCommit={() => commitments.request(() => move.run(() => browser.shareRoomsSession()))}
+							onCommit={() =>
+								commitments.request(() => move.run(() => browser.shareRoomsSession()), {
+									act: confirmed.act,
+								})}
 						/>
 					)
 					: asking === "local-copy"
@@ -122,8 +128,12 @@ export function SessionMoves(
 							keep={sessionStayAttached}
 							commit={sessionContinueLocally}
 							busy={move.busy}
+							waiting={confirmed.waiting}
 							onKeep={() => ask(null)}
-							onCommit={() => requestReload(() => move.run(() => browser.useLocalRoomsSession()))}
+							onCommit={() =>
+								requestReload(() => move.run(() => browser.useLocalRoomsSession()), {
+									act: confirmed.act,
+								})}
 						/>
 					)
 					: asking === "leave"
@@ -142,8 +152,12 @@ export function SessionMoves(
 								? sessionDetachBrowser
 								: sessionLeaveWorkspace}
 							busy={move.busy}
+							waiting={confirmed.waiting}
 							onKeep={() => ask(null)}
-							onCommit={() => requestReload(() => move.run(() => browser.leaveRoomsSession()))}
+							onCommit={() =>
+								requestReload(() => move.run(() => browser.leaveRoomsSession()), {
+									act: confirmed.act,
+								})}
 						/>
 					)
 					: (

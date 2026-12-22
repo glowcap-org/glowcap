@@ -5,7 +5,7 @@ import { assert, assertEquals } from "../../assert.ts";
 import { MAX_SCROLLBACK } from "../../../lib/limits.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
 import { commandRefused } from "../../../lib/text/conversation.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { TerminalObservationError } from "../../../web/ui/session/managed/operation.ts";
 import { rememberRefusal } from "../../../web/ui/admission_feedback.ts";
 import { hear } from "./ended.ts";
@@ -165,6 +165,93 @@ Deno.test("clearing and a busy room leave a line nobody else has", async () => {
 		assertEquals(lines(f).map((line) => [line.text, line.unsent != null]), [["first", true]]);
 		for (let at = 0; at < MAX_SCROLLBACK + 2; at++) said(String(at));
 		assertEquals([lines(f).length, lines(f)[0].text, lines(f)[1].text], [MAX_SCROLLBACK, "first", "3"]);
+	} finally {
+		f.close();
+	}
+});
+
+/** A plain room message whose answer was lost, with no receipt held. */
+async function lostLine() {
+	const f = fixture({}, { id: 7, line: "line" });
+	f.executing(() => Promise.reject(new LocalRefusal("receipt-lost")));
+	f.actions.setDraft("first");
+	f.actions.send();
+	await settled();
+	assertEquals([lines(f)[0].state, lines(f)[0].again != null], ["unconfirmed", true]);
+	return f;
+}
+
+Deno.test("a plain line sent again keeps to its composer's wait, and one it meets holds the composer", async () => {
+	const f = await lostLine();
+	let sends = 0;
+	try {
+		f.executing(() => {
+			sends++;
+			return Promise.reject(wait());
+		});
+		for (let press = 0; press < 3; press++) {
+			f.actions.retry(f.first.key, lines(f)[0].id);
+			await settled();
+		}
+		assertEquals([sends, lines(f)[0].state], [1, "unconfirmed"]);
+		f.actions.setDraft("next");
+		f.actions.send();
+		await settled();
+		assertEquals([sends, store.activeDraft(f.page.projection).text], [1, "next"]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a plain line sent again is settled by the receipt the session holds for it", async () => {
+	const f = await lostLine();
+	try {
+		f.executing((id) => {
+			holding(f, [id]);
+			return Promise.reject(new Error("the connection broke"));
+		});
+		f.actions.retry(f.first.key, lines(f)[0].id);
+		await settled();
+		const { operation } = lines(f)[0];
+		assert(operation != null, "the line keeps the receipt's name");
+		store.confirmSentOperations(f.page.projection, new Set([operation]));
+		assertEquals(lines(f)[0].state, undefined);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a plain line whose first copy arrives while it is sent again has landed", async () => {
+	const f = await lostLine();
+	const answer = Promise.withResolvers<void>();
+	try {
+		f.executing(() => answer.promise);
+		f.actions.retry(f.first.key, lines(f)[0].id);
+		store.updateItem(f.page.projection, f.first.key, lines(f)[0].id, { lineId: 9, correlation: undefined });
+		answer.reject(new Error("the connection broke"));
+		await settled();
+		assertEquals(lines(f)[0].state, undefined);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a command refused at once after the reader typed on is repeated in its refusal", async () => {
+	const f = fixture({ directories: () => [] });
+	try {
+		f.actions.setDraft("first");
+		f.actions.send();
+		await settled();
+		f.actions.setDraft("/list nowhere");
+		f.actions.send();
+		f.actions.setDraft("typed since");
+		f.completion.resolve();
+		await settled();
+		const said = store.historyOf(f.page.projection, f.first.key).at(-1);
+		assert(
+			said?.kind === "sys" && said.text.startsWith(commandRefused("/list nowhere", "")),
+			`the refusal says ${said?.kind === "sys" ? said.text : said?.kind}`,
+		);
 	} finally {
 		f.close();
 	}

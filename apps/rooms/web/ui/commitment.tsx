@@ -59,6 +59,9 @@ export interface CommitmentSelection {
 	 * With it, any other unsaved form is asked about too, since the reload takes
 	 * that as well. */
 	readonly losesOnReload?: () => boolean;
+	/** The act the reader already answered a question for (`useConfirmedAct`).
+	 * While it waits on a save, no later request takes its place. */
+	readonly act?: symbol;
 }
 
 interface PendingCommitment {
@@ -83,6 +86,10 @@ interface CommitmentBoundary {
 	/** Say whether the form `token` names holds unsaved changes. */
 	readonly mark: UnsavedForms["mark"];
 	request(proceed: () => void | Promise<void>, selection?: CommitmentSelection): void;
+	/** The confirmed act waiting on a save in flight, if any. */
+	readonly waitingAct: symbol | null;
+	/** Take back `act` while it still waits. */
+	withdraw(act: symbol): void;
 	keep(): void;
 	discard(): Promise<void>;
 }
@@ -107,6 +114,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	const pendingRef = useRef<PendingCommitment | null>(null);
 	const allowUnload = useRef(false);
 	const [pending, setPending] = useState<PendingCommitment | null>(null);
+	const [waitingAct, setWaitingAct] = useState<symbol | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [lead, setLead] = useState(unsavedLead);
@@ -144,17 +152,21 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		unregister,
 		mark: unsavedForms.mark,
 		request: (proceed, selection = {}) => {
-			// A request still waiting on a save gives way to the one asked for last.
-			if (pendingRef.current !== null && !pendingRef.current.waiting) return;
+			// A request still waiting on a save gives way to the one asked for
+			// last, unless the reader has confirmed it.
+			const held = pendingRef.current;
+			if (held !== null && (!held.waiting || held.selection.act != null)) return;
 			pendingRef.current = null;
 			const selected = selectedGroups(groups.current, selection);
 			const settling = selected.flatMap(([, group]) => group.settling?.() ?? []);
 			if (settling.length > 0) {
 				const waiting = { proceed, selection, waiting: true };
 				pendingRef.current = waiting;
+				setWaitingAct(selection.act ?? null);
 				void Promise.allSettled(settling).then((settled) => {
 					if (pendingRef.current !== waiting) return;
 					pendingRef.current = null;
+					setWaitingAct(null);
 					if (settled.some((save) => save.status === "fulfilled" && save.value === true)) return;
 					boundary.request(proceed, selection);
 				});
@@ -172,6 +184,12 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			setError("");
 			setLead(edited ? unsavedLead : unsavedPageLead);
 			setPending(request);
+		},
+		waitingAct,
+		withdraw: (act) => {
+			if (!pendingRef.current?.waiting || pendingRef.current.selection.act !== act) return;
+			pendingRef.current = null;
+			setWaitingAct(null);
 		},
 		keep: () => {
 			if (busy) return;
@@ -197,7 +215,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 				setBusy(false);
 			}
 		},
-	}), [busy, error, lead, pending, register, unregister, unsavedForms]);
+	}), [busy, error, lead, pending, waitingAct, register, unregister, unsavedForms]);
 
 	return <CommitmentContext.Provider value={boundary}>{children}</CommitmentContext.Provider>;
 }
@@ -206,6 +224,19 @@ export function useCommitments(): CommitmentBoundary {
 	const boundary = useContext(CommitmentContext);
 	invariant(boundary != null, "a change commitment was requested outside its provider");
 	return boundary;
+}
+
+/** An act the reader confirms before it is requested, such as leaving a room.
+ * Pass `act` with the request. While a save in flight holds it, `waiting` says
+ * so for the question to show, and answering the question the other way
+ * withdraws it. It goes with the question if that leaves the page. */
+export function useConfirmedAct(): { readonly act: symbol; readonly waiting: boolean; withdraw(): void } {
+	const { waitingAct, withdraw } = useCommitments();
+	const act = useRef(Symbol("act")).current;
+	const latest = useRef(withdraw);
+	latest.current = withdraw;
+	useEffect(() => () => latest.current(act), [act]);
+	return { act, waiting: waitingAct === act, withdraw: () => withdraw(act) };
 }
 
 /** Bridge an async form commit to the first React layout that contains its

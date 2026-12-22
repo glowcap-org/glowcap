@@ -285,7 +285,7 @@ Deno.test("a send the session holds no trace of after the break shows as unconfi
 });
 
 for (const committed of [false, true]) {
-	Deno.test(`a retried line whose receipt left the session ${committed ? "is confirmed" : "stays unconfirmed with nothing to retry"}`, async () => {
+	Deno.test(`a retried line whose receipt left the session ${committed ? "is confirmed" : "stays unconfirmed and lets the receipt go"}`, async () => {
 		const f = fixture();
 		let completions = 0;
 		try {
@@ -312,10 +312,12 @@ for (const committed of [false, true]) {
 			const line = () => store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
 			const held = line();
 			assert(held?.kind === "chat" && held.operation != null, "the held line keeps its receipt");
-			for (let press = 0; press < 2; press++) {
-				f.actions.retry(f.first.key, held.id);
-				await tick();
-			}
+			f.actions.retry(f.first.key, held.id);
+			await tick();
+			// A second press asks for a send of its own, never the old receipt.
+			f.executing(() => Promise.reject(new LocalRefusal("receipt-lost")));
+			f.actions.retry(f.first.key, held.id);
+			await tick();
 			const settled = line();
 			assert(settled?.kind === "chat", "the line is still shown");
 			assertEquals(

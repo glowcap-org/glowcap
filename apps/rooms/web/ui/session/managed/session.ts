@@ -236,10 +236,10 @@ export class ManagedRoomsSession {
 		return this.#view.snapshot;
 	}
 	/** Whether a reload would drop what the person did: an edit with no write
-	 * the session holds, or a change still being prepared. Everything the
+	 * the session holds, or a change still being prepared or uploading. Everything else the
 	 * session holds a record of is adopted again by the reloaded page. */
 	get reloadLoses(): boolean {
-		return this.drafts.reloadLoses || this.effects.preparing;
+		return this.drafts.reloadLoses || this.effects.reloadLoses;
 	}
 	get access(): UseView {
 		return this.#view.access;

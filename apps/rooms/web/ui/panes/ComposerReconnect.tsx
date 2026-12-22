@@ -9,7 +9,8 @@
 // stays where they pressed it until the join has run, and when it ends with
 // the room joined, the keyboard moves on to the field the send slot serves,
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SurfaceShown } from "../async_action.ts";
 import {
 	composerJoin,
 	composerJoining,
@@ -60,7 +61,7 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * is the composer's field, which the keyboard moves to once a join pressed
  * here has joined the room. `why` is the refusal a press here met, which the
  * composer's status line says until another try or the join. A reader who has
- * gone to another conversation by then hears it as a notice naming the room. */
+ * gone to another conversation by then, or put a list over this one, hears it as a notice naming the room. */
 export function useComposerReconnect(
 	conv: Conv | null,
 	nick: string,
@@ -79,6 +80,8 @@ export function useComposerReconnect(
 	const startedHere = started != null && started.room === room?.key;
 	const joined = room?.membership === "joined";
 	const shown = useRef<string | null>(null);
+	const surface = useRef(true);
+	surface.current = useContext(SurfaceShown);
 	useLayoutEffect(() => {
 		shown.current = room?.key ?? null;
 		return () => {
@@ -119,8 +122,9 @@ export function useComposerReconnect(
 			setRecovering((was) => new Set([...was].filter((key) => key !== room.key)));
 			if (refused === "") return;
 			setStarted((was) => was?.room === room.key ? null : was);
-			if (shown.current === room.key) setRefusal({ room: room.key, why: refused });
-			else browser.toast("failure", composerJoinRefused(room.id, refused));
+			const here = shown.current === room.key;
+			if (here) setRefusal({ room: room.key, why: refused });
+			if (!here || !surface.current) browser.toast("failure", composerJoinRefused(room.id, refused));
 		});
 	};
 	const press = (

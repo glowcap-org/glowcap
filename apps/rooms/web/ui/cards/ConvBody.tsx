@@ -26,7 +26,7 @@ import { type TabFace, Tabs } from "../Tabs.tsx";
 import type { ArchiveShareView } from "../archive_model.ts";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
 import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
-import { useCommitments } from "../commitment.tsx";
+import { useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { memberStanding } from "../../../lib/text/conversation.ts";
 import { directoryLeaveKeep } from "../../../lib/text/conversation.ts";
@@ -180,7 +180,13 @@ function RoomCardBody(
 					</div>
 					{canInteract && <RoomArchiveHistory conv={conv} you={dir?.nick ?? ""} />}
 					{canInteract && (
-						<LeaveControls conv={conv} asking={asking} setAsking={setAsking} askingLeave={askingLeave} />
+						<LeaveControls
+							key={conv.key}
+							conv={conv}
+							asking={asking}
+							setAsking={setAsking}
+							askingLeave={askingLeave}
+						/>
 					)}
 				</SurfaceScope>
 			</div>
@@ -245,6 +251,7 @@ function LeaveControls(
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const commitments = useCommitments();
+	const confirmed = useConfirmedAct();
 	const leaving = useAsyncAction(
 		() => session.endConv(),
 		useLateRefusal((why) =>
@@ -263,12 +270,14 @@ function LeaveControls(
 					keepId="convcardLeaveStay"
 					commitId="convcardLeave"
 					busy={leaving.busy}
+					waiting={confirmed.waiting}
 					onKeep={() => {
+						confirmed.withdraw();
 						leaving.clear();
 						setAsking(false);
 						if (askingLeave) browser.aboutConversation();
 					}}
-					onCommit={() => commitments.request(() => leaving.run())}
+					onCommit={() => commitments.request(() => leaving.run(), { act: confirmed.act })}
 				/>
 				{leaving.why !== "" && <Said id="convcardLeaveWhy" kind="failure">{leaving.why}</Said>}
 			</>
@@ -338,7 +347,13 @@ export function ConvBody(
 				<ConvFacts conv={conv} dir={dir} directory={directory} />
 				{canInteract && conv.type === "dm" && <DmArchiveHistory conv={conv} shares={archiveShares} />}
 				{canInteract && (
-					<LeaveControls conv={conv} asking={asking} setAsking={setAsking} askingLeave={askingLeave} />
+					<LeaveControls
+						key={conv.key}
+						conv={conv}
+						asking={asking}
+						setAsking={setAsking}
+						askingLeave={askingLeave}
+					/>
 				)}
 			</>
 		);
