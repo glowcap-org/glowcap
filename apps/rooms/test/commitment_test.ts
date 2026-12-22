@@ -133,3 +133,22 @@ Deno.test("the page asks before it unloads over work, and not once the reader ha
 	]);
 	assertEquals(asked(true, true, true), false);
 });
+
+Deno.test("only an act that reloads the page turns off the browser's own question", async () => {
+	for (const reloads of [false, true]) {
+		let held: ReturnType<typeof useCommitments> | undefined;
+		const Grab = () => {
+			held = useCommitments();
+			return null;
+		};
+		renderToStaticMarkup(
+			createElement(CommitmentProvider, { unsavedForms: new UnsavedForms() }, createElement(Grab)),
+		);
+		assert(held != null, "the provider gave no boundary");
+		const done = Promise.withResolvers<void>();
+		held.request(() => done.promise, reloads ? { losesOnReload: () => false } : {});
+		assertEquals(held.unloading(), reloads);
+		done.resolve();
+		await done.promise;
+	}
+});

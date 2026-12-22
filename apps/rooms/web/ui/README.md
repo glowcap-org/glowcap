@@ -202,7 +202,8 @@ server address asks before it closes over one. A link already being added
 is not asked about: adding goes on, and a refusal then arrives as a notice.
 
 A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
-first. The page then waits before it reloads itself onto a new build.
+first. The page then waits before it reloads itself onto a new build. It waits as well while a failure stands in a
+notice, because the notice may be all that says it.
 
 A file picker is a `FilePick`: the platform's file input, made transparent and laid over a face the page draws, because
 the platform's control cannot be styled.
@@ -366,7 +367,8 @@ settled control disabled, or postpones a failure.
 `useAsyncAction` owns a control's refusal and cancellation signal. Closing a card drops its presentation, while the
 session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such
 as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone, or while the
-surface around it is hidden (`SurfaceScope`), becomes a notice saying what it was about. A surface that shows its own refusals gives each to `useSayLate` for the same notice. Where
+surface around it is hidden (`SurfaceScope`), becomes a notice saying what it was about. A surface that shows its own
+refusals gives each to `useSayLate` for the same notice. Where
 closing waits for an act in flight (`settling`), a refusal keeps the card open to say why. A partial file send retains
 its posted line, and no recovery path creates a replacement send from the bubble's text.
 
@@ -386,9 +388,15 @@ A wait a sent line met holds that composer until it runs out, and the line queue
 does not end the wait. What was picked beside a command keeps for the next line.
 
 Refused work goes back to the composer unless the reader has typed since. Then a command is repeated in its
-refusal and offered as the last thing sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`). Its retry
-sends it afresh, and **Discard message** in its menu drops it. A queued line, and one waiting this way, count as work a
-reload would lose (`test/session/managed_composer/unsent.ts`).
+refusal and offered as the last thing sent, and a line waits on its own **Not sent** message with its files (`unsent`
+in `conversation.ts`) and the reason beside it. A line is judged by its own send. When the draft write ahead of it ends
+without a sure answer, the line is **Not sent**. Its retry sends it afresh, and **Discard message** in its menu drops
+it. A queued line, and one waiting this way, count as work a reload would lose
+(`test/session/managed_composer/unsent.ts`).
+
+Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft this page
+alone holds (`store/unsent.ts`). The sidebar's own button and `/leave` open the card's question for it, and leave at
+once otherwise. A conversation closed from another tab raises a notice that the work went with it.
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. While the session holds its receipt, the unfinished changes settle it, and the answer that
@@ -399,7 +407,8 @@ sending it again may post it twice. `/clear` and a full log leave a line this pa
 
 The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that
 room, the card gives the reason instead (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that
-name stands in its place, a notice names the room as well.
+name stands in its place, a notice names the room as well. On a phone the rooms list covers the join card, so the list
+offers the refused join and any other refusal is a notice (`cards/join_late.ts`).
 
 A command acts on the conversation it was typed in, even when it waited behind a send while the reader opened another.
 Its refusal is a line there. It never holds that conversation's messages. Closing or reloading the page by hand asks

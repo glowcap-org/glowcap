@@ -3,7 +3,8 @@
 // on screen is not, and a notice keeps its time while its tab is hidden.
 import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
-import { dismissJoinRefusal, retryJoin } from "../../lib/text/admission.ts";
+import type { PhonePage } from "../page/phone_join_fixture.tsx";
+import { dismissJoinRefusal, retryJoin, roomRefused } from "../../lib/text/admission.ts";
 import {
 	archiveHistoryTitle,
 	archiveShareWith,
@@ -33,39 +34,52 @@ import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 
 declare const notices: NoticesPage;
+declare const phone: PhonePage;
 
 const deadline = setTimeout(() => fail("notices proof timed out after 60s"), 60_000);
 const out = await Deno.makeTempDir({ prefix: "rooms-notices-" });
 let browser: Browser | null = null;
 let front: Deno.HttpServer | null = null;
 try {
-	const built = await new Deno.Command(Deno.execPath(), {
-		args: [
-			"bundle",
-			`--config=${ROOT}apps/rooms/deno.json`,
-			"--platform=browser",
-			`--output=${out}/page.js`,
-			`${ROOT}apps/rooms/test/page/notices_fixture.tsx`,
-		],
-		stdout: "piped",
-		stderr: "piped",
-	}).output();
-	if (!built.success) fail(new TextDecoder().decode(built.stderr));
-	const script = await Deno.readFile(`${out}/page.js`);
+	const [script, phoneScript] = await Promise.all(["notices_fixture", "phone_join_fixture"].map(async (name) => {
+		const built = await new Deno.Command(Deno.execPath(), {
+			args: [
+				"bundle",
+				`--config=${ROOT}apps/rooms/deno.json`,
+				"--platform=browser",
+				`--output=${out}/${name}.js`,
+				`${ROOT}apps/rooms/test/page/${name}.tsx`,
+			],
+			stdout: "piped",
+			stderr: "piped",
+		}).output();
+		if (!built.success) fail(new TextDecoder().decode(built.stderr));
+		return await Deno.readFile(`${out}/${name}.js`);
+	}));
+	const tokens = await Deno.readFile(`${ROOT}ui/tokens.css`);
 	front = Deno.serve(
 		{ port: 0, hostname: "127.0.0.1", onListen() {} },
 		async (request) => {
 			const { pathname } = new URL(request.url);
-			if (pathname === "/page.js") {
-				return new Response(script, { headers: { "content-type": "text/javascript" } });
+			if (pathname === "/page.js" || pathname === "/phone.js") {
+				return new Response(pathname === "/page.js" ? script : phoneScript, {
+					headers: { "content-type": "text/javascript" },
+				});
 			}
 			if (pathname === "/rooms.wasm") {
 				const artifact = await Deno.open(`${ROOT}zig-out/wasm/rooms/rooms_browser_bg.wasm`);
 				return new Response(artifact.readable, { headers: { "content-type": "application/wasm" } });
 			}
-			return new Response('<!doctype html><div id="app"></div><script type="module" src="/page.js"></script>', {
-				headers: { "content-type": "text/html" },
-			});
+			if (pathname === "/tokens.css") {
+				return new Response(tokens, { headers: { "content-type": "text/css" } });
+			}
+			const src = pathname === "/phone" ? "/phone.js" : "/page.js";
+			return new Response(
+				`<!doctype html><link rel="stylesheet" href="/tokens.css"><div id="app"></div><script type="module" src="${src}"></script>`,
+				{
+					headers: { "content-type": "text/html" },
+				},
+			);
 		},
 	);
 	browser = await chromium.launch({ args: ["--no-sandbox"] });
@@ -314,6 +328,31 @@ try {
 	}
 	await row.getByRole("button", { name: dismissJoinRefusal("plans") }).click();
 	await row.waitFor({ state: "detached" });
+	// On a phone the list covers the card that asks, so the list or a notice
+	// answers. A room holding a line not sent asks on its card before it is left.
+	for (const kind of ["wait", "broken"]) {
+		const small = await browser.newPage({ viewport: { width: 390, height: 800 } });
+		small.setDefaultTimeout(10_000);
+		small.on("pageerror", (error) => errors.push(String(error)));
+		await small.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/phone?kind=${kind}`);
+		await small.click("#newRoomBtn").catch((error) => fail(`the phone page: ${errors.join("; ") || error}`));
+		await small.keyboard.type("plans");
+		await small.keyboard.press("Enter");
+		const answer = kind === "wait" ? small.locator("#rail .join-refusal-row") : small.locator(".toast-text", {
+			hasText: roomRefused("plans", "").trim(),
+		});
+		await answer.waitFor().catch(async () =>
+			fail(`a refused join (${kind}) said nothing over the list: ${await small.locator("body").innerText()}`)
+		);
+		if (kind === "wait" && await small.locator(".toast-text").count() > 0) {
+			fail("the list and a notice both said it");
+		}
+		await small.getByRole("button", { name: rowLeave("#lobby", "", false) }).first().click({ force: true });
+		await small.waitForFunction(() => phone.asked.length > 0);
+		const asked = await small.evaluate(() => phone.asked.join());
+		if (asked !== "about true") fail(`leaving a room with a line not sent asked for ${asked}`);
+		await small.close();
+	}
 	if (errors.length !== 0) fail(`the page threw: ${errors.join("; ")}`);
 	console.log("PASS: late refusals become notices, hidden notices wait, and a refused join retries and dismisses");
 } finally {

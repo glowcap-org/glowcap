@@ -81,6 +81,7 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		},
 	};
 	const endings: EndingListener[] = [];
+	const leaves = new Set<string>();
 	const session = {
 		current,
 		subscribe: () => () => {},
@@ -93,6 +94,7 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			roomStandingPending: () => false,
 			standing: (_name: string, _target: string | null, accepted: string | null) => accepted,
 			cancelledConversations: cancelledEffects,
+			leaving: (id: string) => leaves.has(id),
 			onEnded: (listener: EndingListener) => {
 				endings.push(listener);
 				return () => endings.splice(endings.indexOf(listener), 1);
@@ -135,6 +137,8 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		acquisitions,
 		cancelledAcquisitions,
 		cancelledEffects,
+		/** Conversations this page asked to leave. */
+		leaves,
 		navigation,
 		current,
 		projection,

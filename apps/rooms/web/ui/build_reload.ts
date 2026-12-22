@@ -60,14 +60,17 @@ export function reloadLosesWork(page: ReloadingPage): boolean {
 }
 
 /** What a reload the page starts by itself would destroy: picked files, its
- * unsaved forms, and what its session says it would drop. The session is heard
+ * unsaved forms, a failure said only in a notice, and what its session says it
+ * would drop. The session is heard
  * as it is now, including one opened after the wait began. A reload the reader
  * asks for reads `reloadLosesWork`, and its request asks about the forms. */
 export function pageReloadLoss(
 	page: ReloadingPage & { readonly unsavedForms: Pick<UnsavedForms, "any" | "subscribe"> },
 ): ReloadLoss {
 	return {
-		loses: () => page.unsavedForms.any || reloadLosesWork(page),
+		loses: () =>
+			page.unsavedForms.any || reloadLosesWork(page) ||
+			page.projection.get().toasts.some((notice) => notice.kind === "failure"),
 		subscribe: (listener) => {
 			let session = page.managedSession;
 			let stopSession = session?.subscribe(listener) ?? null;

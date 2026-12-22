@@ -151,7 +151,9 @@ export function managedCommandPowers(
 		leaveHere: async () => {
 			const row = active();
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
-			else if (row != null) await session.actions.run("leaveConversation", [row.persistId]);
+			else if (row != null && onScreen() && store.holdsUnsentIn(projection.get(), row.key)) {
+				browser.aboutConversation("about", true);
+			} else if (row != null) await session.actions.run("leaveConversation", [row.persistId]);
 		},
 		directMessage: async (who) => {
 			const id = directory();

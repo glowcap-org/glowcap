@@ -332,6 +332,7 @@ function Bubble(
 							? messageMayRepeat
 							: messageNotConfirmed}
 					</span>
+					{item.state === "failed" && item.sendFailure && <span>{item.sendFailure}</span>}
 					{sendsAgain(item) && (
 						<IconButton
 							icon="retry"

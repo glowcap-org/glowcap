@@ -96,6 +96,8 @@ export type Item =
 			readonly draft: import("./store/projection.ts").Draft;
 			readonly submitted: import("./composer/send.ts").SubmittedLine;
 		};
+		/** Why it was not sent, while its state is failed. */
+		sendFailure?: string;
 		/** The action or notice this line's text carries, stamped by the store
 		 * when the line is made or its text changes. */
 		carried?: LineCarried;

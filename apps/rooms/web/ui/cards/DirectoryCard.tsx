@@ -12,6 +12,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
+import { holdsUnsentOn } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
@@ -45,7 +46,7 @@ import {
 	directoryThisCloses,
 	factCopyAddressFor,
 } from "../../../lib/text/conversation.ts";
-import { memberStanding } from "../../../lib/text/conversation.ts";
+import { leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { heldNickname } from "../join_nick.ts";
 
@@ -174,6 +175,7 @@ function DirectoryDialog(
 		else if (open) setAsking(false);
 	}, [askingLeave, open]);
 	const name = directoryName(dir.id, homeDirectory);
+	const drops = useRoomsState((state) => holdsUnsentOn(state, dir.id));
 	const leaving = useAsyncAction(
 		() => session.leaveDirectory(dir.id),
 		useLateRefusal((why) => leaveRefused(name, why)),
@@ -258,7 +260,7 @@ function DirectoryDialog(
 								label={directoryLeaveLabel(name)}
 								say={`${directoryLeaveAsk(name)} ${
 									whatGoes(rooms, lines)
-								} ${directoryLeaveNameGoesBack}`}
+								} ${directoryLeaveNameGoesBack}${drops ? ` ${leaveDropsUnsent}` : ""}`}
 								keep={directoryLeaveKeep}
 								commit={directoryLeaveCommit}
 								keepId="dircardLeaveStay"

@@ -1,8 +1,9 @@
 // Submission stays with the initiating draft and conversation through command
 // admission, effect completion and exact result acquisition.
-import { clearRefusal, failureNow, remaining, rememberRefusal } from "../../admission_feedback.ts";
+import { admissionRefusal, clearRefusal, failureNow, remaining, rememberRefusal } from "../../admission_feedback.ts";
 import { editLine } from "./edit.ts";
 import { withdrawLine } from "./withdraw.ts";
+import { roomCalled } from "../../text.ts";
 import { postAct } from "./act.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
@@ -19,9 +20,9 @@ import {
 import { draftWithMention, recalledDraft } from "../../composer/draft.ts";
 import { type ChatItem, type Conv, holdsUnsent, isSessionConv, type SessionConv } from "../../conversation.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
-import { commandRefused } from "../../../../lib/text/conversation.ts";
+import { commandRefused, messageRefusedIn } from "../../../../lib/text/conversation.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
-import { ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
+import { ResultAcquisitionError, ResultExpired, sendRefused, TerminalObservationError } from "./operation.ts";
 import { type CompletedLine, degradedCompletion, settleLineAcquisition } from "./completed_line.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import { retainedChanges } from "./retained.ts";
@@ -236,7 +237,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		}
 		if (waitOf(key) === 0) clearRefusal(projection, `send:${key}`);
 		const task = perform(row, thread, place, draft, plan, cleared).catch((error: unknown) => {
-			if (!rememberRefusal(projection, `send:${key}`, error)) throw error;
+			const open = store.getConv(projection, row.key) != null;
+			if (open && rememberRefusal(projection, `send:${key}`, error)) return;
+			if (!open || plan?.kind !== "send" || projection.get().activeKey === row.key) throw error;
+			const where = row.type === "room" ? roomCalled(row.id, row.held) : row.id;
+			store.toast(projection, "failure", messageRefusedIn(where, refusalText(error)));
 		}).finally(() => {
 			sending.delete(key);
 			// A line that neither landed nor came back has an outcome nobody
@@ -309,7 +314,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		if (cleared != null && isSessionConv(row) && kept(row, thread)) {
 			try {
 				await session.drafts.flush(slot(row, thread));
-			} catch (error) {
+			} catch (cause) {
+				const error = sendRefused(cause);
 				// What stood over the reader's draft is no part of it, so a draft
 				// that cannot be kept holds nothing back. The composer says why.
 				if (!store.standsOver(draft)) {
@@ -386,7 +392,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 					await session.drafts.flush(slot(row, thread));
 				} catch (error) {
 					// As above, their own draft holds back nothing written over it.
-					if (!store.standsOver(draft)) throw error;
+					if (!store.standsOver(draft)) throw sendRefused(error);
 				}
 			});
 		}
@@ -476,6 +482,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				retryable: retained.has(draft),
 				operation: retained.get(draft),
 				unsent: returned ? undefined : { draft, submitted },
+				// The composer counts a wait down, so the line does not repeat it.
+				sendFailure: admissionRefusal(error) == null ? refusalText(error) : undefined,
 				// A receipt that left still names the line for the room's copy.
 				...(inDoubt == null && unconfirmed && !retained.has(draft) && sent != null
 					? { correlation: sent }

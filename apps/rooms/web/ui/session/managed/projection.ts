@@ -30,6 +30,8 @@ import { type PresentedFile, presentFile } from "./files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import { ActivityRosters } from "./rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
+import { unsentGone } from "../../../../lib/text/conversation.ts";
+import { roomCalled } from "../../text.ts";
 import { applyTyping } from "../../typing.ts";
 import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../../admission_feedback.ts";
 import { occupancyPolicy } from "../../room_policy.ts";
@@ -206,6 +208,14 @@ export class ManagedProjection {
 		const presented = new Map<string, SessionConv>();
 		for (const row of projection.get().convs.values()) {
 			if (!directories.has(row.dir) || (isSessionConv(row) && !conversations.has(row.persistId))) {
+				// A leave from this page asked first. One from another tab did not.
+				if (
+					isSessionConv(row) && store.holdsUnsentIn(projection.get(), row.key) &&
+					!this.#session.effects.leaving(row.persistId, row.dir)
+				) {
+					const where = row.type === "room" ? roomCalled(row.id, row.held) : row.id;
+					store.toast(projection, "failure", unsentGone(where));
+				}
 				this.#forgetConversation(row.key);
 				if (isSessionConv(row)) {
 					this.#identities.delete(row.persistId);

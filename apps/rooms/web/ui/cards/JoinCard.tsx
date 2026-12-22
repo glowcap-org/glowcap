@@ -7,6 +7,7 @@
 
 import { useActionCooldown } from "../ActionFeedback.tsx";
 import { activeRefusal, admissionRefusal, joinRefusalKeys } from "../admission_feedback.ts";
+import { useSayJoinLate } from "./join_late.ts";
 import { memo, useActionState, useEffect, useRef } from "react";
 import { avatarLabel } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
@@ -382,8 +383,11 @@ export const JoinCard = memo(function JoinCard(
 			if (halt.current === run) halt.current = null;
 		}
 	};
+	const sayLate = useSayJoinLate();
 	const [error, join, joining] = useActionState(async (was: JoinError, form: FormData): Promise<JoinError> => {
 		const answer = await submit(was, form);
+		// The same answer back means a wait still stands, and that is what to say.
+		sayLate(answer === was ? null : answer?.text ?? null, joinTarget, wantedRoom);
 		if (answer === null || answer === was) return answer;
 		return { ...answer, asked: { address, room, nick } };
 	}, null);

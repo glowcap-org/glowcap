@@ -128,8 +128,9 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		groups.current.delete(key);
 	}, []);
 
-	const run = async (proceed: PendingCommitment["proceed"]): Promise<void> => {
-		allowUnload.current = true;
+	const run = async ({ proceed, selection }: Pick<PendingCommitment, "proceed" | "selection">): Promise<void> => {
+		// Only a reload the reader answered for leaves the page unasked.
+		allowUnload.current = selection.losesOnReload != null;
 		try {
 			await proceed();
 		} finally {
@@ -177,7 +178,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			const edited = dirty.length > 0 ||
 				(selection.losesOnReload != null && unsavedForms.anyBut(selection.except ?? []));
 			if (!edited && selection.losesOnReload?.() !== true) {
-				void run(proceed);
+				void run(request);
 				return;
 			}
 			pendingRef.current = request;
@@ -208,7 +209,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 				}
 				pendingRef.current = null;
 				setPending(null);
-				await run(request.proceed);
+				await run(request);
 			} catch (cause) {
 				setError(refusalText(cause));
 			} finally {

@@ -126,6 +126,34 @@ Deno.test("a wait over a whole directory is said for the room asked for last", (
 	});
 	assert(standing() === asked, "a background report took the wait from the room asked for");
 });
+Deno.test("a report about another room leaves a standing wait with the room it was said for", () => {
+	const projection = new PageProjection();
+	const directory = dirId("directory");
+	store.openDir(projection, directory, "directory");
+	const other = store.ensureRoom(projection, directory, "b", { persistId: "other" });
+	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
+	const { message: reason } = limited;
+	rememberJoinRefusal(projection, "directory", "a", limited);
+	const asked = projection.get().actionRefusals.get("join:directory");
+	assertEquals(asked?.target?.room, "a");
+	membershipStatus(projection, () => {})({
+		failures: [{
+			target: { kind: "room", id: "other" },
+			reason,
+			failure: {
+				status: -12,
+				reason,
+				code: limited.code,
+				detail: limited.detail,
+				retryAfterMs: limited.retryAfterMs,
+				scope: limited.retryScope,
+				owner: "directory",
+			},
+		}],
+	});
+	assert(projection.get().actionRefusals.get("join:directory") === asked, "the report took the wait");
+	store.forgetConv(projection, other.key);
+});
 Deno.test("a refused join outlasts every report about its directory", () => {
 	const projection = new PageProjection();
 	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");

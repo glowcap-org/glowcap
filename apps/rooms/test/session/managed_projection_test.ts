@@ -6,6 +6,7 @@ import type { ActivityPage } from "../../web/ui/session/managed/model.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import type { Presence } from "../../lib/room/presence.ts";
 import { initializeApplication } from "../support/application.ts";
+import { unsentGone } from "../../lib/text/conversation.ts";
 import { ROOM_SENDER } from "../../lib/protocol_data.ts";
 
 const store = await import("../../web/ui/store.ts");
@@ -19,6 +20,28 @@ await import("./managed_projection/notices.ts");
 await import("./managed_projection/delivery.ts");
 await import("./managed_projection/catch_up.ts");
 await import("./managed_projection/direct_readiness.ts");
+
+Deno.test("a conversation closed elsewhere says what went with it, and one left from here does not", () => {
+	for (const here of [false, true]) {
+		const f = fixture();
+		try {
+			const row = f.selected();
+			const { projection } = f.page;
+			store.deliver(projection, row.key, {
+				...store.chatItem(projection, "ada", "not sent", true, "failed"),
+				unsent: { draft: store.activeDraft(projection), submitted: { kind: "send" } as never },
+			});
+			if (here) f.leaves.add(row.persistId);
+			f.current.intent.conversations = [];
+			f.current.intent.active = null;
+			f.apply();
+			assertEquals(projection.get().convs.has(row.key), false);
+			assertEquals(projection.get().toasts.map((notice) => notice.text), here ? [] : [unsentGone("#garden")]);
+		} finally {
+			f.close();
+		}
+	}
+});
 
 Deno.test("managed occupancy changes visibility and keeps the independent seat live", () => {
 	const row = room();

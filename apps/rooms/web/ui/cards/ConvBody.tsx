@@ -8,7 +8,8 @@ import { useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { RoomConv, SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
-import { useConversationMembers } from "../hooks.ts";
+import { useConversationMembers, useRoomsState } from "../hooks.ts";
+import { holdsUnsentIn } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { closeDmRefused, leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
@@ -35,6 +36,7 @@ import {
 	leaveDmAsk,
 	leaveDmCommit,
 	leaveDmSay,
+	leaveDropsUnsent,
 	leavePrivateRoomSay,
 	leaveRoomAsk,
 	leaveRoomCommit,
@@ -252,6 +254,7 @@ function LeaveControls(
 	const session = useRoomsSession();
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
+	const drops = useRoomsState((state) => holdsUnsentIn(state, conv.key));
 	const leaving = useAsyncAction(
 		() => session.endConv(),
 		useLateRefusal((why) =>
@@ -264,7 +267,7 @@ function LeaveControls(
 				<Confirm
 					id="convcardLeaveSaid"
 					label={leaveAsk(conv)}
-					say={leaveSaid(conv)}
+					say={drops ? `${leaveSaid(conv)} ${leaveDropsUnsent}` : leaveSaid(conv)}
 					keep={directoryLeaveKeep}
 					commit={leaveCommit(conv)}
 					keepId="convcardLeaveStay"

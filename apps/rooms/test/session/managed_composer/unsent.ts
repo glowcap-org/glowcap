@@ -6,7 +6,14 @@ import { reloadLosesWork } from "../../../web/ui/build_reload.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
 import { fakeHandle } from "../../support/managed_link.ts";
 import { snapshot } from "../../support/managed_viewer.ts";
-import type { ManagedOperation } from "../../../web/ui/session/managed/operation.ts";
+import { messageRefusedIn } from "../../../lib/text/conversation.ts";
+import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import {
+	type ManagedOperation,
+	ResultAcquisitionError,
+	ResultExpired,
+	TerminalObservationError,
+} from "../../../web/ui/session/managed/operation.ts";
 import type { RoomsManagedWorkspace } from "../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { keptFiles } from "../../../web/ui/session/managed/upload.ts";
 import { fixture, store, tick } from "./fixture.ts";
@@ -58,6 +65,69 @@ export function posting() {
 export const lines = (f: Fixture) =>
 	store.historyOf(f.page.projection, f.first.key).flatMap((item) => item.kind === "chat" ? [item] : []);
 export const losesWork = (f: Fixture) => reloadLosesWork({ projection: f.page.projection, managedSession: null });
+
+for (const unsure of ["terminal", "receipt lost", "result unread", "result expired"] as const) {
+	for (const typed of [true, false]) {
+		const then = typed ? "and the reader typed on" : "with an empty composer";
+		Deno.test(`a send stopped by an unsure draft write (${unsure}) is not sent, ${then}`, async () => {
+			const { f, uploads } = posting();
+			const { projection } = f.page;
+			const failure = {
+				"terminal": new TerminalObservationError("gone"),
+				"receipt lost": new LocalRefusal("receipt-lost"),
+				"result unread": new ResultAcquisitionError(null, new Error("unread"), null),
+				"result expired": new ResultExpired(),
+			}[unsure];
+			try {
+				let writes = 0;
+				f.session.drafts.flush = () => ++writes === 1 ? Promise.resolve() : Promise.reject(failure);
+				f.actions.setDraft("first");
+				f.actions.send();
+				if (typed) f.actions.setDraft("typed since");
+				await settled();
+				assert(writes > 1, "the write ahead of the send ran");
+				assertEquals([f.commands.length, uploads.length], [0, 0], "nothing was sent");
+				const [line] = lines(f);
+				assertEquals(line.state, "failed");
+				assert(line.sendFailure?.includes("Nothing was sent") === true, "the line says why");
+				if (typed) assertEquals(line.unsent?.submitted.text, "first");
+				else assertEquals(store.activeDraft(projection).text, "first");
+			} finally {
+				f.close();
+			}
+		});
+	}
+}
+
+Deno.test("a refusal met while the reader is elsewhere names the conversation, and a wait that outlives it is said", async () => {
+	for (const gone of [false, true]) {
+		const { f, answers } = posting();
+		const { projection } = f.page;
+		try {
+			f.actions.setDraft("first");
+			store.addDraftFiles(projection, [plan()]);
+			f.actions.send();
+			await settled();
+			store.switchTo(projection, f.second.key);
+			if (gone) store.forgetConv(projection, f.first.key);
+			answers[0].reject(
+				gone
+					? new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session")
+					: new Error("the room refused it"),
+			);
+			await settled();
+			const said = projection.get().toasts.map((notice) => notice.text);
+			assertEquals(said.length, 1);
+			if (gone) assertEquals(projection.get().actionRefusals.size, 0, "no wait is filed for a room that is gone");
+			else {
+				assertEquals(said, [messageRefusedIn("#first", refusalText(new Error("the room refused it")))]);
+				assertEquals(lines(f)[0].sendFailure, refusalText(new Error("the room refused it")));
+			}
+		} finally {
+			f.close();
+		}
+	}
+});
 
 for (const failed of ["the draft could not be kept", "the room refused it"] as const) {
 	Deno.test(`a message with a file waits on its own line when ${failed} and the reader typed on`, async () => {

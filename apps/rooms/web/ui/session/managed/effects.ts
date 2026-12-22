@@ -20,6 +20,7 @@ import { SESSION_CONTENT } from "../../../../lib/session_content_data.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 
 import { gesturesConflict, gestureScope } from "./gestures.ts";
+import { type HeldIntent, heldStanding, leaving, roomStandingPending, standingVersion } from "./held_intents.ts";
 import { OperationLifecycle } from "./lifecycle.ts";
 import { CancellationRecovery } from "./cancellation.ts";
 import { TrackedJobs } from "./tracked_jobs.ts";
@@ -36,7 +37,7 @@ interface EffectRecord {
 	recovering?: Promise<ManagedOperation>;
 	completing?: Promise<boolean>;
 	result?: Promise<unknown>;
-	intent?: { name: string; args: string[]; scope: string | null };
+	intent?: HeldIntent;
 	command?: Promise<ManagedOperation>;
 	completion?: (operation: ManagedOperation) => Promise<unknown>;
 	adopted?: boolean;
@@ -91,33 +92,16 @@ export class ManagedEffects {
 		return this.session.readNow();
 	}
 	get standingVersion(): string {
-		return [...this.#records].filter(([, record]) =>
-			["setStanding", "setDirectoryStanding", "setRoomStanding", "setEffectiveStanding"].includes(
-				record.intent?.name ?? "",
-			)
-		).map(([id]) => id).join(",");
+		return standingVersion(this.#records);
 	}
 	standing(name: string, target: string | null, accepted: string | null): string | null {
-		for (const record of this.#records.values()) {
-			const intent = record.intent;
-			if (
-				intent?.name === "setEffectiveStanding" &&
-				intent.scope === gestureScope(name, target == null ? [] : [target])
-			) {
-				return intent.args[1] ?? null;
-			}
-			if (intent?.name === name && (target == null || intent.args[0] === target)) {
-				return intent.args[target == null ? 0 : 1] ?? null;
-			}
-		}
-		return accepted;
+		return heldStanding(this.#records, name, target, accepted);
 	}
 	roomStandingPending(target: string): boolean {
-		const scope = gestureScope("setRoomStanding", [target]);
-		return [...this.#records.values()].some(({ intent }) =>
-			intent?.scope === scope &&
-			(intent.name === "setRoomStanding" || intent.name === "setEffectiveStanding")
-		);
+		return roomStandingPending(this.#records, target);
+	}
+	leaving(conversation: string, directory: string): boolean {
+		return leaving(this.#records, conversation, directory);
 	}
 	get diagnostics() {
 		return [...this.#records.values()].map((record) => record.lifecycle.inspect());

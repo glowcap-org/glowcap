@@ -7,6 +7,7 @@ import { settle } from "./support/wait.ts";
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
 const { PageProjection } = await import("../web/ui/store/projection.ts");
+const { toast } = await import("../web/ui/store/chrome.ts");
 const { openDir, setDirSession } = await import("../web/ui/store/dirs.ts");
 const { bindReloadToBuild, pageReloadLoss } = await import("../web/ui/build_reload.ts");
 const { mayReloadFor, servedBuild } = await import("../web/ui/served_build.ts");
@@ -380,6 +381,11 @@ Deno.test("a page's reload loss hears the session it shows now, including one op
 	assertEquals([loss.loses(), heard], [true, 1], "and so does another one after it is saved");
 	unsavedForms.mark(other, false);
 	assertEquals([loss.loses(), heard], [false, 2], "the last one saved lets the wait go");
+	toast(projection, "failure", "the room refused it");
+	assertEquals([loss.loses(), heard], [true, 3], "a failure only a notice says holds it");
+	projection.set({ toasts: [] });
+	toast(projection, "success", "saved");
+	assertEquals([loss.loses(), heard], [false, 5], "and lets go with the notice");
 	const listeners = new Set<() => void>();
 	page.managedSession = {
 		reloadLoses: true,

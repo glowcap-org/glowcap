@@ -93,6 +93,23 @@ for (const [text, expected] of Object.entries(COMMANDS)) {
 	}
 }
 
+Deno.test("leaving by command asks on the card while the conversation holds a line not sent", async () => {
+	const f = twoRooms();
+	try {
+		const { projection } = f.page;
+		store.deliver(projection, f.first.key, {
+			...store.chatItem(projection, "ada", "not sent", true, "failed"),
+			unsent: { draft: store.activeDraft(projection), submitted: { kind: "send" } as never },
+		});
+		f.actions.setDraft("/leave");
+		f.actions.send();
+		await tick();
+		assertEquals(f.ran, [["aboutConversation"]]);
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("a command refused at once says so where it was typed", async () => {
 	const f = twoRooms();
 	try {

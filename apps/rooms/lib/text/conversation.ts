@@ -239,6 +239,12 @@ export const cannotSendJoining = "Joining this room…";
 /** Leaving a conversation from its card. */
 export const leaveDmAsk = "Close this conversation";
 export const leaveRoomAsk = "Leave this room";
+/** Added when leaving drops work this page alone holds. */
+export const leaveDropsUnsent = "What you haven’t sent there goes too.";
+/** Work that went with a conversation closed somewhere else. */
+export function unsentGone(where: string): string {
+	return `${where} was closed, and what you hadn’t sent there went with it.`;
+}
 export const leaveDmCommit = "Close";
 export const leaveRoomCommit = "Leave";
 export function leaveDmSay(nick: string): string {
@@ -351,6 +357,10 @@ export function commandRefused(command: string, why: string): string {
 }
 export const messageWithdrawn = "Message withdrawn";
 export const messageNotSent = "Not sent";
+/** A message refused while the reader is in another conversation. */
+export function messageRefusedIn(where: string, why: string): string {
+	return `Your message to ${where}: ${why}`;
+}
 export const messageNotConfirmed = "Not confirmed";
 /** For a message the conversation could not match to its first copy. */
 export const messageMayRepeat = "Not confirmed. Sending it again may post it twice.";

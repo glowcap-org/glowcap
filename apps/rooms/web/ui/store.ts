@@ -20,6 +20,7 @@ import { patchDir } from "./store/dirs.ts";
 export * from "./store/projection.ts";
 export * from "./store/chrome.ts";
 export * from "./store/drafts.ts";
+export * from "./store/unsent.ts";
 export * from "./store/archive.ts";
 export * from "./store/convs.ts";
 export * from "./store/rooms.ts";

@@ -65,7 +65,7 @@ import { Foot } from "../sidebar/Foot.tsx";
 import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { emptyDirs } from "../store.ts";
+import { emptyDirs, holdsUnsentIn, holdsUnsentOn } from "../store.ts";
 
 /** Whether following this link stays in this tab. */
 function landsHere(press: MouseEvent<HTMLElement>): boolean {
@@ -184,7 +184,15 @@ function SidebarPane(
 		// than of a field: naming the answer twice is how the panel and the card
 		// came to disagree, and this branch is the copy that was left behind.
 		: destination(here, here, dirs, directoryContext, homeDirectoryName);
-	const onCard = linked
+	/** Leave a conversation from its row. One holding what only this page has
+	 * opens its card, which asks first. */
+	const leave = async (key: string, go: () => void | Promise<void>) => {
+		if (!holdsUnsentIn(projection.get(), key)) return await go();
+		await browser.showActiveConversation(rooms.openConv(key));
+		if (projection.get().activeKey === key) browser.aboutConversation("about", true);
+	};
+	// A card behind the phone's list says nothing, so the list speaks for it.
+	const onCard = linked && !(mobile && railShown)
 		? joinRefusalTarget(
 			submittedRoomDestination(
 				join.address.value,
@@ -417,13 +425,16 @@ function SidebarPane(
 								}
 								void browser.showActiveConversation(rooms.pickRoom(conv.dir, conv.id, conv.key));
 							}}
-							onLeave={rooms.leaveRoom}
+							onLeave={(key) => leave(key, () => rooms.leaveRoom(key))}
 							onAbout={browser.showDirectory}
 							// The address, not the identity: what a row hands over has to be
 							// dialable, and the hints are part of what makes it so.
 							onJoinOn={(dir) =>
 								browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })}
-							onLeaveDir={rooms.leaveDirectory}
+							onLeaveDir={(dir) =>
+								holdsUnsentOn(projection.get(), dir)
+									? browser.aboutDirectory(dir, true)
+									: rooms.leaveDirectory(dir)}
 						/>
 						<JoinRefusal onCard={onCard} />
 					</RailSection>
@@ -445,7 +456,7 @@ function SidebarPane(
 						onSelect={(key) => {
 							void browser.showActiveConversation(rooms.openConv(key));
 						}}
-						onClose={rooms.closeDm}
+						onClose={(conv) => leave(conv.key, () => rooms.closeDm(conv))}
 						onAbout={browser.showDirectory}
 					/>
 				</div>
