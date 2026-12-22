@@ -52,8 +52,7 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 			onRetry={async () => {
 				setRetrying(entry);
 				try {
-					// Operations is left only for a room that opened.
-					if (await session.retryJoin(entry)) await browser.showActiveConversation(Promise.resolve());
+					await browser.showActiveConversation(session.retryJoin(entry));
 				} finally {
 					setRetrying(null);
 				}

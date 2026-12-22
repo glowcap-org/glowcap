@@ -1,8 +1,6 @@
 // Submission stays with the initiating draft and conversation through command
 // admission, effect completion and exact result acquisition.
-import { conversationById } from "./conversation_lookup.ts";
-import { admissionRefusal, clearRefusal, remaining, rememberRefusal } from "../../admission_feedback.ts";
-import { conversationIdentity } from "./model.ts";
+import { admissionRefusal, clearRefusal, failureNow, remaining, rememberRefusal } from "../../admission_feedback.ts";
 import { editLine } from "./edit.ts";
 import { withdrawLine } from "./withdraw.ts";
 import { postAct } from "./act.ts";
@@ -16,16 +14,14 @@ import { interpretComposerSend } from "../../composer/commit.ts";
 import { composerLineRefusal, type ComposerPlan, planComposerSend } from "../../composer/send.ts";
 import { draftWithMention, recalledDraft } from "../../composer/draft.ts";
 import { type Conv, isSessionConv, type SessionConv } from "../../conversation.ts";
-import { applicationModule } from "../../application.ts";
-import { pickedSource } from "../../file_source.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
-import type { RoomsBrowserSource } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
 import { type CompletedLine, degradedCompletion, type LineSettlement } from "./completed_line.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import { sendAgain } from "./send_again.ts";
 import { showOwnDraft } from "./own_draft.ts";
+import { uploadLine } from "./upload.ts";
 
 type Draft = ReturnType<typeof store.draftFor>;
 interface Send {
@@ -127,6 +123,13 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		session.drafts.stage(slot(row, thread), draft.text);
 		session.drafts.sync(slot(row, thread));
 	}
+	/** Seconds the composer at `key` still waits before it may send. */
+	const waitOf = (key: string) => remaining(projection.get().actionRefusals.get(`send:${key}`));
+	/** Refuse a line that was waiting behind the one that met a wait. */
+	function heldToWait(key: string): void {
+		const wait = projection.get().actionRefusals.get(`send:${key}`);
+		if (wait != null && remaining(wait) > 0) throw failureNow(wait);
+	}
 	function submit(thread?: string, toAgent = false): Promise<void> {
 		const row = store.activeConv(projection);
 		if (row == null) return Promise.resolve();
@@ -147,7 +150,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			? { kind: DIRECT_SESSION_PLACE }
 			: undefined;
 		if (plan?.kind === "nothing") return Promise.resolve();
-		if (plan?.kind !== "command" && remaining(projection.get().actionRefusals.get(`send:${key}`)) > 0) {
+		if (plan?.kind !== "command" && waitOf(key) > 0) {
 			return Promise.resolve();
 		}
 		if (previous == null) return start(row, thread, place, draft, plan);
@@ -160,9 +163,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		// and files out of the editable draft. Later typing cannot cancel that
 		// submitted effect or become part of it.
 		const cleared = plan?.kind === "command" || plan?.kind === "send"
-			? clearSubmission(row, thread, draft)
+			? clearSubmission(row, thread, draft, plan)
 			: undefined;
+		store.setSendWaiting(projection, key, true);
 		const runQueued = () => {
+			store.setSendWaiting(projection, key, false);
 			if (store.getConv(projection, row.key) == null) return;
 			if (cleared == null && store.draftFor(projection, key) !== draft) return;
 			return start(row, thread, place, draft, plan, cleared);
@@ -173,18 +178,27 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		previous.queued = { draft, task };
 		return task;
 	}
-	function clearSubmission(row: Conv, thread: string | undefined, draft: Draft): Draft | undefined {
+	function clearSubmission(
+		row: Conv,
+		thread: string | undefined,
+		draft: Draft,
+		plan: Pick<ComposerPlan, "kind">,
+	): Draft | undefined {
 		const key = store.draftKey(row.key, thread);
-		if (!store.replaceDraft(projection, key, draft, store.draftAfter(draft))) return;
+		const next = store.draftAfter(draft);
+		// A command carries no files, so any picked beside it stay for the next line.
+		const files = plan.kind === "command" ? draft.files : [];
+		const left = files.length === 0 ? next : { ...next, files: [...next.files, ...files] };
+		if (!store.replaceDraft(projection, key, draft, left)) return;
 		if (store.standsOver(draft)) return takeUp(row, thread);
 		keep(row, thread);
 		return store.draftFor(projection, key);
 	}
-	function restoreSubmission(row: Conv, thread: string | undefined, cleared: Draft, draft: Draft): void {
+	function restoreSubmission(row: Conv, thread: string | undefined, cleared: Draft, draft: Draft): boolean {
 		settleLine(row, cleared, false);
-		if (store.replaceDraft(projection, store.draftKey(row.key, thread), cleared, draft)) {
-			keep(row, thread);
-		}
+		const restored = store.replaceDraft(projection, store.draftKey(row.key, thread), cleared, draft);
+		if (restored) keep(row, thread);
+		return restored;
 	}
 	/** Typing in `row` hears what became of the line `cleared` left as. When
 	 * it waited for the line it hears the first answer. A line it did not
@@ -214,7 +228,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		// plan here changes a line it already sent.
 		const key = store.draftKey(row.key, thread);
 		if ((plan?.kind === "command" || plan?.kind === "send") && !retained.has(draft)) {
-			cleared ??= clearSubmission(row, thread, draft);
+			cleared ??= clearSubmission(row, thread, draft, plan);
 		}
 		// A line with nothing to upload first ends this member's typing where
 		// it arrives, so the conversation's typing waits for it from here. A
@@ -228,7 +242,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			session.typing.lineLeft(row.persistId);
 			linesOut.add(cleared);
 		}
-		clearRefusal(projection, `send:${key}`);
+		if (waitOf(key) === 0) clearRefusal(projection, `send:${key}`);
 		const task = perform(row, thread, place, draft, plan, cleared).catch((error: unknown) => {
 			if (!rememberRefusal(projection, `send:${key}`, error)) throw error;
 		}).finally(() => {
@@ -248,6 +262,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		plan?: ComposerPlan,
 		cleared?: Draft,
 	): Promise<void> {
+		const key = store.draftKey(row.key, thread);
 		const encodedPlace = place == null ? "" : encodePlace(place);
 		const original = retained.get(draft);
 		if (original != null) {
@@ -257,13 +272,14 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		}
 		if (draft.changing != null) {
 			if (!isSessionConv(row)) return;
+			heldToWait(key);
 			const item = store.historyOf(projection, row.key).find((line) => line.id === draft.changing);
 			if (item?.kind !== "chat" || item.lineId == null || !item.held) {
 				throw new LocalRefusal("message-gone");
 			}
 			const refusal = composerLineRefusal(row, draft.text);
 			if (refusal != null) throw new LocalRefusal("message-too-long", { cause: refusal });
-			if (draft.keeping == null) {
+			if (draft.keeping == null && draft.files.length === 0) {
 				if (await editLine(page, session, row.key, item.id, draft.text)) clearChanged(row, thread, draft);
 				return;
 			}
@@ -271,7 +287,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				await gesture(
 					draft,
 					(operation) =>
-						upload(
+						uploadLine(
+							session,
 							operation,
 							row.persistId,
 							draft.text,
@@ -280,7 +297,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 							"",
 							item.lineId,
 							(item.attachments ?? []).flatMap((file, i) =>
-								draft.keeping?.some((kept) => kept.id === file.id) ? [i] : []
+								draft.keeping?.some((kept) => kept.id === file.id) === false ? [] : [i]
 							),
 						),
 					async (command, after) => {
@@ -318,7 +335,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			// The submitted command owns its draft while it settles. The visible
 			// composer is ready for the next gesture; refusal restores only that
 			// untouched empty draft, never text the reader typed meanwhile.
-			cleared ??= clearSubmission(row, thread, draft);
+			cleared ??= clearSubmission(row, thread, draft, { kind: "command" });
 			try {
 				await prepared.completion;
 			} catch (error) {
@@ -327,8 +344,9 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				// offers its text again.
 				const left = error instanceof DOMException && error.name === "AbortError";
 				const done = left || error instanceof ResultExpired;
-				if (cleared != null && !done) restoreSubmission(row, thread, cleared, draft);
-				if (done) store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
+				// Words typed since keep the composer, so the command is left to recall.
+				const restored = cleared != null && !done && restoreSubmission(row, thread, cleared, draft);
+				if (!restored) store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
 				if (left || error instanceof CommandShown) return;
 				// A wait the command met is its own. Filed under this conversation
 				// it would hold ordinary lines to it.
@@ -451,6 +469,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				});
 			};
 			try {
+				heldToWait(key);
 				try {
 					await session.drafts.flush(slot(row, thread));
 				} catch (error) {
@@ -461,7 +480,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 					draft,
 					(operation) =>
 						prepared.files.length !== 0
-							? upload(
+							? uploadLine(
+								session,
 								operation,
 								row.persistId,
 								prepared.text,
@@ -507,69 +527,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			}
 			return;
 		}
-	}
-	async function upload(
-		operation: string,
-		id: string,
-		text: string,
-		previews: readonly string[],
-		files: readonly File[],
-		place: string,
-		line?: number,
-		keep: number[] = [],
-	): Promise<ManagedOperation> {
-		const original = conversationById(session.current, id);
-		if (original == null) throw new LocalRefusal("conversation-gone");
-		const identity = conversationIdentity(original);
-		const originalLine = line == null ? undefined : original.lines?.find((row) => row.id === line)?.handle;
-		session.effects.reserve(operation, line == null ? "say" : "editLine", [
-			id,
-			...(line == null ? [] : [String(line)]),
-		]);
-		return await session.perform(
-			operation,
-			async (workspace) => {
-				const snapshot = await session.readNow();
-				const current = conversationById(snapshot, id);
-				if (
-					current == null || conversationIdentity(current) !== identity ||
-					(line != null && current.lines?.find((row) => row.id === line)?.handle !== originalLine)
-				) {
-					throw new LocalRefusal("message-selection-changed");
-				}
-				// Each preparation reads the picked files again, because wasm
-				// consumes a source wrapper during argument conversion.
-				const wrappers: RoomsBrowserSource[] = [];
-				try {
-					for (const file of files) {
-						const source = await pickedSource(file);
-						wrappers.push(
-							new (applicationModule().RoomsBrowserSource)(
-								source.name,
-								source.mime,
-								source.size ?? file.size,
-								source.width ?? 0,
-								source.height ?? 0,
-								source.read,
-							),
-						);
-					}
-					return workspace().prepareUpload(
-						operation,
-						snapshot.revision,
-						id,
-						text,
-						JSON.stringify(previews),
-						wrappers.splice(0),
-						line == null ? undefined : String(line),
-						new Uint32Array(keep),
-						place,
-					);
-				} finally {
-					for (const wrapper of wrappers) wrapper.free();
-				}
-			},
-		);
 	}
 	return {
 		setDraft,

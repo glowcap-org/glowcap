@@ -370,14 +370,19 @@ its posted line, and no recovery path creates a replacement send from the bubble
 A refused join is kept as it was asked for, with its link, nickname and room access, and **Retry join** asks the
 directory that refused it for exactly that again, except that a nickname changed there since stays. A link is told apart
 by the link, never by its name. A wait keeps any join, however it was asked for, and any refusal keeps a private room
-made from the sidebar. A private room that was made, or may have been, is not offered again, and the reader is told
-where to look for it.
+made from the sidebar. The sidebar does not offer again a private room that was made, or may have been, and the reader
+is told where to look for it. A kept join always says why it was refused last.
 
 It is kept through any other failure, a retry given up for another conversation, and whatever else the directory
 refuses. A private room given up on that may have been made is said in a notice instead. It goes once the join lands,
 the reader dismisses it, or they leave that room or its directory, from this tab or another. A directory's wait holds
 every room it covers while it runs, and afterwards speaks only for the room it was said of. A link names no room until
 it opens, so one refused stays even once the reader is in its room another way.
+
+A wait a sent line met holds that composer until it runs out. A line already queued behind it comes back to the
+composer, and a command sent meanwhile does not end the wait. A line still queued counts as work a reload would lose.
+What was picked or typed beside a command stays: its files keep for the next line, and a refused command the reader has
+typed past is offered again as the last thing sent.
 
 The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that
 room, the card gives the reason instead (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that

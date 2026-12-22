@@ -218,11 +218,12 @@ export function createManagedController(
 		if (said != null) store.toast(projection, "failure", said);
 	};
 	// A verb settles when its work does and never rejects: the toast is where
-	// its failure is told, so a control awaiting it only learns it is done.
-	const act = (work: Promise<unknown>, resume: Resume = null): Promise<void> =>
-		work.then(() => undefined, (error: unknown) => {
-			if (error instanceof DOMException && error.name === "AbortError") return;
-			failure(error, resume);
+	// its failure is told, so a control awaiting it only learns whether it was
+	// done.
+	const act = (work: Promise<unknown>, resume: Resume = null): Promise<boolean> =>
+		work.then(() => true, (error: unknown) => {
+			if (!(error instanceof DOMException && error.name === "AbortError")) failure(error, resume);
+			return false;
 		});
 	// A refused join is said on the sidebar's row, which offers it again. A
 	// notice says what that row cannot: with the sidebar hidden, with nothing
@@ -271,19 +272,20 @@ export function createManagedController(
 		return false;
 	};
 	// Opening a direct line by name, for a press and for `/msg` alike. Settles
-	// to what a failure says, or "" once the line is open or the page has
-	// asked for a Rooms server.
-	const openDm = (peer: string, at = directory()): Promise<string> => {
+	// to whether it opened and what a failure says. Nothing is said once the page
+	// has asked for a Rooms server or the reader has gone elsewhere.
+	const reachDm = (peer: string, at: DirId): Promise<{ opened: boolean; said: string }> => {
 		const resume = () => dmAddress(peer);
-		if (!reachableForDm(resume)) return Promise.resolve("");
+		if (!reachableForDm(resume)) return Promise.resolve({ opened: false, said: "" });
 		return session.openings.run(async (opening) => {
 			const id = await session.actions.direct(at, peer, false, undefined, opening);
 			if (id != null) await opening.select(id);
-		}, { kind: "direct", peer }).then(() => "", (error: unknown) => {
-			if (error instanceof DOMException && error.name === "AbortError") return "";
-			return dmExplained(peer)(error, resume) ?? "";
+		}, { kind: "direct", peer }).then(() => ({ opened: true, said: "" }), (error: unknown) => {
+			const left = error instanceof DOMException && error.name === "AbortError";
+			return { opened: false, said: left ? "" : dmExplained(peer)(error, resume) ?? "" };
 		});
 	};
+	const openDm = (peer: string, at = directory()): Promise<string> => reachDm(peer, at).then(({ said }) => said);
 	const dirAddressOf = (id: DirId) => dirAddress(projection.get().dirs, id);
 	const current = () => store.activeConv(projection);
 	const run = (name: string, ...args: string[]) => session.actions.run(name, args);
@@ -367,14 +369,14 @@ export function createManagedController(
 			const resume = () => roomAddress(name, { directory: dirAddressOf(id) });
 			return row != null && row.type !== "directory"
 				? act(select(row.persistId), resume)
-				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume).then(() => undefined);
+				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume);
 		},
 		openManagedRoom: (id, name, policy) =>
 			enterRoom(
 				make(id, name, policy),
 				{ directory: id, room: name, asked: { policy } },
 				madeAt(id, name, policy),
-			).then(() => undefined),
+			),
 		acceptInvite: (id) => answered(session.actions.acceptInvitation(id)),
 		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
@@ -532,8 +534,9 @@ export function createManagedController(
 			}
 		},
 		startDm: (peer) =>
-			openDm(peer).then((said) => {
+			reachDm(peer, directory()).then(({ opened, said }) => {
 				if (said !== "") store.toast(projection, "failure", said);
+				return opened;
 			}),
 		recoverDm: (key) => {
 			const row = store.getConv(projection, key);

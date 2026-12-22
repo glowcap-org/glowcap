@@ -42,8 +42,10 @@ export interface RoomsBrowserController {
 	setHelpTab(tab: HelpTab): void;
 	closeHelp(): void;
 	openOperations(): void;
-	/** Acknowledge a conversation after its selection settles, while this arrival remains current. */
-	showActiveConversation(selection: Promise<void>): Promise<void>;
+	/** Acknowledge a conversation after its selection settles, while this arrival
+	 * remains current. A selection that settles to false opened nothing, so the
+	 * page stays where it is. */
+	showActiveConversation(selection: Promise<boolean | void>): Promise<void>;
 	/** Stop waiting for the current acquisition and prevent its late navigation. */
 	cancelConversationOpening(): void;
 	setOpsPane(pane: OperationsCapability): void;

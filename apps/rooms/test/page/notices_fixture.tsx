@@ -13,6 +13,9 @@ import { useLateRefusal, useSayLate } from "../../web/ui/late_refusal.ts";
 import { ModalProvider } from "../../web/ui/modal.ts";
 import { JoinRefusal } from "../../web/ui/sidebar/JoinRefusal.tsx";
 import { InviteRow, RoomRow } from "../../web/ui/sidebar/rows.tsx";
+import { StandingMenu } from "../../web/ui/Standing.tsx";
+import { RoomArchiveHistory } from "../../web/ui/cards/ArchiveHistory.tsx";
+import { useRoomCapabilityActs } from "../../web/ui/room_capability_acts.ts";
 import { OpsHead } from "../../web/ui/ops/Head.tsx";
 import { dirId } from "../../web/ui/directory.ts";
 import * as store from "../../web/ui/store.ts";
@@ -33,6 +36,10 @@ export interface NoticesPage {
 	rows(shown: boolean): void;
 	/** Settle the leave and the invitation the rows asked for. */
 	refuseRows(why: string): void;
+	/** Put the card's own acts on the page, or take them off. */
+	acts(shown: boolean): void;
+	/** Refuse every act the card asked for. */
+	refuseActs(why: string): void;
 	/** Say why the operator page's last read was refused. */
 	refuseOps(why: string): void;
 	/** Raise a notice as any part of the page does. */
@@ -48,18 +55,28 @@ const projection = new PageProjection();
 let surface: NoticesPage["surface"] = () => {};
 let answer: NoticesPage["answer"] = () => {};
 let rows: NoticesPage["rows"] = () => {};
+let acts: NoticesPage["acts"] = () => {};
+let asked: PromiseWithResolvers<void>[] = [];
+const ask = () => {
+	const next = Promise.withResolvers<void>();
+	asked.push(next);
+	return next.promise;
+};
+/** As the controller settles a verb: its refusal is the string it answers with. */
+const answered = (work: Promise<void>) => work.then(() => "", (error: Error) => error.message);
 let leave = Promise.withResolvers<void>();
 let invitation = Promise.withResolvers<string>();
 let act = Promise.withResolvers<void>();
 let retry = Promise.withResolvers<boolean>();
 const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
+	createRoomLink: () => answered(ask()),
+	shareArchiveHistory: () => answered(ask()),
 	retryJoin: () => (retry = Promise.withResolvers<boolean>()).promise,
 });
 const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
-	showActiveConversation: () => {
-		page.shows++;
-		return Promise.resolve();
+	showActiveConversation: async (selection) => {
+		if (await selection !== false) page.shows++;
 	},
 });
 
@@ -101,7 +118,21 @@ function Rows() {
 	);
 }
 
+/** What a room's card offers: its access, its history, and the reader's standing. */
+function Acts() {
+	const access = useRoomCapabilityActs(room, "local");
+	return (
+		<>
+			<button type="button" id="access" onClick={access.createLink}>Access</button>
+			<StandingMenu own={null} effective="" follows="you" about="#lobby" onSay={ask} />
+			<RoomArchiveHistory conv={room} you="ada" />
+		</>
+	);
+}
+
 function Page() {
+	const [acting, setActing] = useState(false);
+	acts = (shown) => flushSync(() => setActing(shown));
 	const [listed, setListed] = useState(false);
 	rows = (shown) => flushSync(() => setListed(shown));
 	const [state, setState] = useState<Parameters<NoticesPage["surface"]>[0]>("shown");
@@ -110,6 +141,7 @@ function Page() {
 		<>
 			{state !== "gone" && <Surface shown={state === "shown"} />}
 			{listed && <Rows />}
+			{acting && <Acts />}
 			<OpsHead cap="listeners">Listeners</OpsHead>
 			<ul>
 				<JoinRefusal onCard={null} />
@@ -127,6 +159,11 @@ const page: NoticesPage = {
 	refuseRows: (why) => {
 		leave.reject(new Error(why));
 		invitation.resolve(why);
+	},
+	acts: (shown) => acts(shown),
+	refuseActs: (why) => {
+		for (const act of asked) act.reject(new Error(why));
+		asked = [];
 	},
 	refuseOps: (why) => store.setOpsRefused(projection, "listeners", why),
 	raise: (text) => toast(projection, "failure", text),

@@ -443,6 +443,34 @@ for (const command of ["/join plans", `/join ${LINK}`]) {
 		}
 	});
 }
+Deno.test("a kept join says why it was refused last, whoever asked again", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	const session = composing(f);
+	const refusing = (error: Error) => {
+		const refuse = () => Promise.reject(error);
+		Object.assign(session.actions, { publicRoom: refuse, createRoom: refuse, roomLink: refuse });
+	};
+	const here = store.ensureRoom(projection, f.id, "here", { persistId: "here" });
+	store.switchTo(projection, here.key);
+	const why = () => standingRefusedJoins(projection.get()).map((join) => join.text);
+	try {
+		refusing(limitedJoin(1));
+		f.controller.setDraft("/join plans");
+		f.controller.send();
+		await settled();
+		const [first] = why();
+		refusing(new RoomsError("no-such-room", ""));
+		f.controller.setDraft("/join plans");
+		f.controller.send();
+		await settled();
+		const [last, ...others] = why();
+		assertEquals(others, []);
+		assert(last !== "" && last !== first, `the reason moved on from ${JSON.stringify(first)}`);
+	} finally {
+		f.close();
+	}
+});
 Deno.test("a refused link is answered by the same link, whatever name or door it is given", async () => {
 	for (const way of ["card", "command"]) {
 		const f = fixture();

@@ -87,6 +87,15 @@ export function heldHereAlone(draft: Draft): boolean {
 		(aside != null && heldHereAlone(aside));
 }
 
+/** Say whether a gesture sent from the composer at `key` waits behind another.
+ * It has left the composer, and no session holds it yet. */
+export function setSendWaiting(projection: PageProjection, key: string, waiting: boolean): void {
+	const next = new Set(projection.get().waitingSends);
+	if (waiting) next.add(key);
+	else next.delete(key);
+	projection.set({ waitingSends: next });
+}
+
 /** Put a draft the page wrote in the composer, setting aside what the reader
  * had there. */
 function interrupt(projection: PageProjection, key: string, next: Draft): void {

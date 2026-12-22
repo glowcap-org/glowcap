@@ -46,8 +46,9 @@ export interface RoomsDirectoryController {
 	readonly directoryReady: Promise<void>;
 	// Each verb below settles when its work does and never rejects; its
 	// failure has already been told. A control awaits one to show it busy.
-	pickRoom(dir: DirId, name: string, key?: string): Promise<void>;
-	openManagedRoom(dir: DirId, label: string, policy: RoomPolicy): Promise<void>;
+	/** This and the next settle to whether the room opened. */
+	pickRoom(dir: DirId, name: string, key?: string): Promise<boolean>;
+	openManagedRoom(dir: DirId, label: string, policy: RoomPolicy): Promise<boolean>;
 	/** Take up an invitation. Answers the refusal, or the empty string. */
 	acceptInvite(id: string): Promise<string>;
 	/** Put an invitation away. Answers the refusal, or the empty string. */
@@ -82,8 +83,8 @@ export interface RoomsDirectoryController {
 }
 
 export interface RoomsConversationController {
-	/** Settles when the conversation opens. Its failure has already been told. */
-	startDm(who: string): Promise<void>;
+	/** Settles to whether the conversation opened. A failure has already been told. */
+	startDm(who: string): Promise<boolean>;
 	/** Reconnect to the exact peer registration. An empty string is success,
 	 * or the page asking for a server. */
 	recoverDm(key: string): Promise<string>;

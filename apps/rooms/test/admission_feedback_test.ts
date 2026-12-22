@@ -215,10 +215,10 @@ Deno.test("a dismissed refusal says nothing once its wait is over", () => {
 Deno.test("a wait that is over speaks on the join card only for the room it was said of", () => {
 	const directory = dirId("directory");
 	const text = "The directory is busy.";
-	const drawn = (room: string, entry: Partial<ActionRefusal>) => {
+	const drawn = (room: string, entry: Partial<ActionRefusal>, answered = false, said = "b") => {
 		const projection = new PageProjection();
 		keepRefusedJoin(projection, { directory, room: "a", asked: null, text: "a was refused" });
-		const wait = { text, failure: new RoomsError("rate-limited", ""), target: { directory, room: "b" } };
+		const wait = { text, failure: new RoomsError("rate-limited", ""), target: { directory, room: said } };
 		projection.set({
 			actionRefusals: new Map([[joinRefusalKeys(directory, "b")[0], { ...wait, until: null, ...entry }]]),
 		});
@@ -227,7 +227,7 @@ Deno.test("a wait that is over speaks on the join card only for the room it was 
 			createElement(
 				RoomsProjectionProvider,
 				{ value: projection },
-				createElement(JoinFeedback, { target: { directory, room }, answered: false }),
+				createElement(JoinFeedback, { target: { directory, room }, answered }),
 			),
 		);
 	};
@@ -238,6 +238,9 @@ Deno.test("a wait that is over speaks on the join card only for the room it was 
 	assert(drawn("a", {}).includes("a was refused"), "another room says its own reason");
 	assert(drawn("a", { dismissed: true }).includes("a was refused"), "dismissing b leaves a its reason");
 	assertEquals(drawn("b", { dismissed: true }), "");
+	assert(drawn("a", {}, false, "a").includes("a was refused"), "a newer reason replaces the wait it followed");
+	assertEquals(drawn("b", {}, true), "", "the card's own answer replaces one over");
+	assert(drawn("b", { until }, true).includes(text), "a running wait is still counted down beside it");
 });
 Deno.test("a directory's wait holds only the row it is said on", () => {
 	const projection = new PageProjection();

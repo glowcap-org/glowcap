@@ -155,6 +155,8 @@ export interface State {
 	actionRefusals: ReadonlyMap<string, import("../admission_feedback.ts").ActionRefusal>;
 	/** Joins the reader asked for that were refused, the latest last. */
 	refusedJoins: ReadonlyMap<string, import("../admission_feedback.ts").RefusedJoin>;
+	/** The composers with a gesture sent and still waiting behind another. */
+	waitingSends: ReadonlySet<string>;
 	/** Whether the tab is being looked at, and a count that rises each time it is
 	 * returned to. One subscriber writes both. Everything that asks reads here,
 	 * so `document.hidden` is read in exactly one place in the tree (`hooks.ts`). */
@@ -379,6 +381,7 @@ export function initialState(): State {
 		toasts: [],
 		actionRefusals: new Map(),
 		refusedJoins: new Map(),
+		waitingSends: new Set(),
 		visible: true,
 		returns: 0,
 		online: true,
@@ -582,6 +585,7 @@ export class PageProjection {
 export function appShellState({
 	actionRefusals: _actionRefusals,
 	refusedJoins: _refusedJoins,
+	waitingSends: _waitingSends,
 	drafts: _drafts,
 	lastSent: _lastSent,
 	typers: _typers,
@@ -592,7 +596,16 @@ export function appShellState({
 	...state
 }: State): Omit<
 	State,
-	"actionRefusals" | "refusedJoins" | "drafts" | "lastSent" | "typers" | "members" | "histories" | "unreads" | "convs"
+	| "actionRefusals"
+	| "refusedJoins"
+	| "waitingSends"
+	| "drafts"
+	| "lastSent"
+	| "typers"
+	| "members"
+	| "histories"
+	| "unreads"
+	| "convs"
 > {
 	return state;
 }

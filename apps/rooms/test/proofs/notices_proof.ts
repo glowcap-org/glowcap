@@ -4,7 +4,18 @@
 import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import { dismissJoinRefusal, retryJoin } from "../../lib/text/admission.ts";
-import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../lib/text/controls.ts";
+import {
+	archiveHistoryTitle,
+	archiveShareWith,
+	historyShareRefused,
+	invitationDeclineRefused,
+	invitationTakeRefused,
+	leaveRefused,
+	roomAccessRefused,
+	standingAway,
+	standingRefused,
+} from "../../lib/text/controls.ts";
+import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import { rowDeclineInvitation, rowLeave, rowTakeInvitation } from "../../lib/text/conversation.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
@@ -47,7 +58,10 @@ try {
 	await page.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/`);
 	await page.waitForSelector("#act").catch((error) => fail(`the page did not draw: ${errors.join("; ") || error}`));
 	const texts = () => page.locator(".toast-text").allInnerTexts();
-	const raised = (text: string) => page.locator(".toast-text", { hasText: text }).waitFor();
+	const raised = (text: string) =>
+		page.locator(".toast-text", { hasText: text }).waitFor().catch(async () =>
+			fail(`no notice says ${JSON.stringify(text)}, only ${JSON.stringify(await texts())}; ${errors.join("; ")}`)
+		);
 
 	await page.evaluate(() => notices.answer("while shown"));
 	await page.click("#act");
@@ -120,6 +134,26 @@ try {
 		await raised(leaveRefused("#lobby", "").trim());
 		await gone();
 	}
+	// A room card's own acts, answered after the card has gone.
+	await page.evaluate(() => notices.acts(true));
+	await page.click("#access");
+	await page.locator(".standing-said").click();
+	await page.getByText(standingAway, { exact: true }).click();
+	await page.getByRole("button", { name: archiveDoorOpen }).click();
+	await page.getByRole("dialog", { name: archiveHistoryTitle }).waitFor();
+	await page.getByLabel(archiveShareWith).fill("bo");
+	await page.getByLabel(archiveShareWith).press("Enter");
+	await page.evaluate(() => notices.acts(false));
+	await page.mouse.move(1200, 700);
+	await page.evaluate(() => notices.refuseActs("the route broke"));
+	for (
+		const refused of [
+			roomAccessRefused("lobby", "the route broke"),
+			standingRefused("#lobby", "").trim(),
+			historyShareRefused("bo", "the route broke"),
+		]
+	) await raised(refused);
+	await gone();
 	await page.evaluate(() => notices.refuseOps("the old link was refused"));
 	await page.locator(".ops-head", { hasText: "the old link was refused" }).waitFor();
 

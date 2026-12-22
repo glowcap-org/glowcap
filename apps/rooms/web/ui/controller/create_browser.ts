@@ -103,7 +103,7 @@ export function createRoomsBrowserController(
 			const gesture = ++conversationGesture;
 			const arrival = globalThis.history?.state?.key;
 			try {
-				await selection;
+				if (await selection === false) return;
 			} catch (error) {
 				store.toast(projection, "failure", refusalText(error));
 				return;

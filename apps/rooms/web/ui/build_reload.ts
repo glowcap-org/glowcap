@@ -7,8 +7,8 @@
 // includes the wait for a first connection. Checks may overlap.
 //
 // A reload waits while it would destroy work the page alone holds: picked
-// files, a draft no session keeps, a form nobody has saved, or what
-// the session it shows says a reload drops (`ReloadLoss`).
+// files, a draft no session keeps, a line waiting behind another, a form nobody
+// has saved, or what the session it shows says a reload drops (`ReloadLoss`).
 
 import { standingRefusedJoins } from "./admission_feedback.ts";
 import type { PageProjection } from "./store/projection.ts";
@@ -47,7 +47,7 @@ interface ReloadingPage {
 
 export function reloadLosesWork(page: ReloadingPage): boolean {
 	const state = page.projection.get();
-	return page.managedSession?.reloadLoses === true ||
+	return page.managedSession?.reloadLoses === true || state.waitingSends.size > 0 ||
 		[...state.drafts].some(([key, draft]) =>
 			heldHereAlone(draft) ||
 			(draft.text.trim() !== "" && !sessionKeeps(getConv(page.projection, draftConv(key)), draftThread(key)))

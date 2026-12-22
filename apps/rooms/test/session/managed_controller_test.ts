@@ -128,7 +128,9 @@ Deno.test("showing the current address preserves a pending room acquisition; lea
 		await pending;
 		assertEquals(selected, [true]);
 		active = "/directory#dir=other";
-		await browser.showActiveConversation(Promise.resolve());
+		await browser.showActiveConversation(Promise.resolve(false));
+		assertEquals(navigated, [], "nothing opened, so the page stays");
+		await browser.showActiveConversation(Promise.resolve(true));
 		assertEquals(navigated, [active]);
 	} finally {
 		release.resolve();

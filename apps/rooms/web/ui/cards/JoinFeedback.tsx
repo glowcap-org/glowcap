@@ -10,12 +10,12 @@ export function JoinFeedback({ target, answered }: { target: JoinTarget; answere
 	const keys = joinRefusalKeys(target.directory, target.room);
 	const seconds = useActionCooldown(keys);
 	const wait = useRoomsState((state) => activeRefusal(state.actionRefusals, keys));
-	// A wait holds every room it covers while it runs. Once over, it speaks only
-	// for the room it was said of.
-	const waits = seconds > 0 || (wait != null && saidFor(wait, target));
 	const kept = useRoomsState((state) => standingRefusedJoin(state, target.directory, target.room)?.text);
-	if (waits) return <ActionFeedback action={keys} />;
-	if (answered || kept == null) return null;
+	// A wait holds every room it covers while it runs. Once over, it speaks only
+	// for the room it was said of, and only until something newer is said.
+	if (seconds > 0) return <ActionFeedback action={keys} />;
+	if (answered) return null;
+	if (kept == null) return wait != null && saidFor(wait, target) ? <ActionFeedback action={keys} /> : null;
 	return (
 		<div className="action-feedback">
 			<Said kind="warning">{kept}</Said>

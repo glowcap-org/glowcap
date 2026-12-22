@@ -16,6 +16,8 @@ import {
 	type RefusedJoin,
 	remaining,
 	rememberJoinRefusal,
+	retryRefused,
+	standingRefusedJoin,
 } from "../../admission_feedback.ts";
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
 import { toast } from "../../store/chrome.ts";
@@ -89,7 +91,12 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 			await enter();
 			joinLanded(projection, id, name);
 		} catch (error) {
-			rememberJoinRefusal(projection, id, name, error, opening.signal.aborted ? undefined : asked);
+			const left = opening.signal.aborted;
+			if (!rememberJoinRefusal(projection, id, name, error, left ? undefined : asked) && !left) {
+				// One kept from before says why it was refused last.
+				const kept = standingRefusedJoin(projection.get(), id, name);
+				if (kept != null) retryRefused(projection, kept, refusalText(error));
+			}
 			throw error;
 		}
 	}

@@ -3,6 +3,7 @@
 import "../support/match_media.ts";
 import { assert, assertEquals } from "@std/assert";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
+import { fixture } from "../support/managed_controller.ts";
 import { failureView, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { managedWorkspaceActions } from "../../web/ui/session/managed/workspace.ts";
 import { managedOperations } from "../../web/ui/session/managed/operations.ts";
@@ -234,3 +235,26 @@ Deno.test("a room change whose fresh read no longer holds the room is refused as
 		}
 	}
 });
+for (const verb of ["pickRoom", "a held room", "startDm"] as const) {
+	for (const refused of [false, true]) {
+		Deno.test(`${verb} settles to whether it opened, refused=${refused}`, async () => {
+			const f = fixture();
+			const session = f.page.managedSession!;
+			session.actions.direct = () => Promise.resolve("direct");
+			session.navigation.select = () =>
+				refused ? Promise.reject(new Error("the route broke")) : Promise.resolve();
+			const held = store.ensureRoom(f.page.projection, f.id, "held", { persistId: "held" });
+			try {
+				const opened = await (verb === "startDm" ? f.controller.startDm("bo") : f.controller.pickRoom(
+					f.id,
+					verb === "pickRoom" ? "created" : "held",
+					verb === "pickRoom" ? undefined : held.key,
+				));
+				assertEquals(opened, !refused);
+			} finally {
+				await session.openings.close();
+				f.close();
+			}
+		});
+	}
+}
