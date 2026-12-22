@@ -14,6 +14,7 @@ const { createRoomsBrowserController } = await import("../../web/ui/controller/c
 const { createManagedController } = await import("../../web/ui/session/managed/controller.ts");
 const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
 const store = await import("../../web/ui/store.ts");
+const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
 for (const line of ["introducing", "live", "closed"] as const) {
 	Deno.test(`direct rail close removes the same conversation as confirmed Close, line=${line}`, async () => {
 		const f = fixture();
@@ -259,6 +260,39 @@ Deno.test("managed rail naming creates an absent room through authoritative dire
 	}
 });
 
+for (const kind of ["private", "link"] as const) {
+	Deno.test(`retrying a refused ${kind} join asks for exactly that join again`, async () => {
+		const f = fixture();
+		const asked: unknown[][] = [];
+		const acquire = (...args: unknown[]) => {
+			asked.push(args.slice(0, 4));
+			return asked.length === 1
+				? Promise.reject(new RoomsError("rate-limited", "retry-after-ms=1; scope=join; owner=directory"))
+				: Promise.resolve("room");
+		};
+		f.page.managedSession!.actions.createRoom = acquire;
+		f.page.managedSession!.actions.roomLink = acquire;
+		try {
+			const joined = await f.controller.join(
+				kind === "private"
+					? { room: "plans", address: "", policy: privateRoomPolicy() }
+					: { room: "plans", address: "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ" },
+				{ kind: "exact", name: "ada" },
+			);
+			assertEquals(joined.ok, false);
+			const refusal = [...f.page.projection.get().actionRefusals.values()][0];
+			assertEquals(refusal.target?.room, "plans");
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			await f.controller.retryJoin(refusal.target!);
+			assertEquals(asked.length, 2);
+			assertEquals(asked[1].slice(0, 3), asked[0].slice(0, 3));
+			assertEquals(f.page.projection.get().actionRefusals.size, 0);
+		} finally {
+			await f.page.managedSession!.openings.close();
+			f.close();
+		}
+	});
+}
 for (const kind of ["name", "link", "creation"] as const) {
 	Deno.test(`a late ${kind} acquisition settles without replacing a newer directory view`, async () => {
 		const f = fixture();

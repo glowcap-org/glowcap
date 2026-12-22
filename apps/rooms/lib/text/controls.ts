@@ -88,6 +88,33 @@ export function invitationDeclineRefused(room: string, why: string): string {
 export function revokeRefused(name: string, why: string): string {
 	return `Rooms couldn’t revoke ${name}. ${why}`;
 }
+export function publishRefused(room: string, why: string): string {
+	return `Rooms couldn’t publish ${room}. ${why}`;
+}
+export function roomAccessRefused(room: string, why: string): string {
+	return `Rooms couldn’t change access to ${room}. ${why}`;
+}
+export function kickRefused(name: string, room: string, why: string): string {
+	return `Rooms couldn’t remove ${name} from ${room}. ${why}`;
+}
+export function unbridgeRefused(room: string, why: string): string {
+	return `Rooms couldn’t unbridge ${room}. ${why}`;
+}
+export function bridgeActRefused(action: string, why: string): string {
+	return `“${action}” didn’t go through. ${why}`;
+}
+export function gatewayRemoveRefused(channel: string, connection: string, why: string): string {
+	return `Rooms couldn’t remove ${channel} from ${connection}. ${why}`;
+}
+export function gatewayCloseRefused(connection: string, why: string): string {
+	return `Rooms couldn’t close ${connection}. ${why}`;
+}
+export function listenerUpRefused(transport: string, why: string): string {
+	return `Rooms couldn’t bring up the ${transport} listener. ${why}`;
+}
+export function listenerDownRefused(transport: string, why: string): string {
+	return `Rooms couldn’t take down the ${transport} listener. ${why}`;
+}
 export function botAddRefused(why: string): string {
 	return `Rooms couldn’t add the bot. ${why}`;
 }

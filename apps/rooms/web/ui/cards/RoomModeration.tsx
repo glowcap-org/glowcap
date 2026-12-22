@@ -25,6 +25,8 @@ import {
 	roomModerationTitle,
 	roomUnbridgeSay,
 } from "../../../lib/text/room_authority.ts";
+import { kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
+import { useSayLate } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -54,6 +56,7 @@ export function RoomModeration(
 ) {
 	const session = useRoomsSession();
 	const members = useConversationMembers(conv.key);
+	const sayLate = useSayLate();
 	const [asking, setAsking] = useState<string | null>(null);
 	const [working, setWorking] = useState<string | null>(null);
 	const [askWhy, setAskWhy] = useState<Readonly<Record<string, string>>>({});
@@ -117,9 +120,13 @@ export function RoomModeration(
 															session.askRoomMemberOut(conv.key, name)
 														).then(
 															(refused) => {
+																sayLate(refused, (why) =>
+																	kickRefused(name, conv.id, why));
 																setAskWhy((prior) => ({ ...prior, [name]: refused }));
 																if (refused === "") {
-																	setAsking((open) => open === name ? null : open);
+																	setAsking((open) =>
+																		open === name ? null : open
+																	);
 																}
 															},
 														).finally(() => setWorking(null));
@@ -168,7 +175,10 @@ export function RoomModeration(
 												administeredBridge.leaseId,
 											)
 										)
-											.then((refused) => setUnbridgeWhy(refused))
+											.then((refused) => {
+												setUnbridgeWhy(refused);
+												sayLate(refused, (why) => unbridgeRefused(conv.id, why));
+											})
 											.finally(() => setUnbridging(false));
 									}}
 								/>

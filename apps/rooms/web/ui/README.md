@@ -194,7 +194,8 @@ under the list it adds to, so it stays on Holdings. A label ending in an
 ellipsis opens a card rather than committing, and the commit button is at the foot of that card.
 
 Closing Settings with an unsaved form asks first, in a dialog over it (`CommitmentPrompt`). Changing tabs asks the same
-about a pasted bot link and a typed server address, because each field leaves with its tab. A link already being added
+about a pasted bot link and a typed server address, because each field leaves with its tab. A card that asks for a
+server address asks before it closes over one. A link already being added
 is not asked about: adding goes on, and a refusal then arrives as a notice.
 
 A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
@@ -362,8 +363,12 @@ settled control disabled, or postpones a failure.
 `useAsyncAction` owns a control's refusal and cancellation signal. Closing a card drops its presentation, while the
 session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such
 as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone becomes a notice
-naming what it was about. A partial file send retains its posted line, and no recovery path
-creates a replacement send from the bubble's text.
+naming what it was about. A surface that shows its own refusals gives each to `useSayLate` for the same notice. Where
+closing waits for an act in flight (`settling`), a refusal keeps the card open to say why. A partial file send retains
+its posted line, and no recovery path creates a replacement send from the bubble's text.
+
+A refused join in the sidebar keeps the join as it was asked for, with its link, nickname and room access, and
+**Retry join** asks for exactly that again.
 
 How each kind of change shows while it is pending:
 

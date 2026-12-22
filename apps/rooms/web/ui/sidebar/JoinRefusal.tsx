@@ -1,5 +1,5 @@
 import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
-import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
+import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 // A failed new selection still owns its target after the temporary row retires.
 import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
 import { useAsyncAction } from "../async_action.ts";
@@ -7,16 +7,19 @@ import { Button } from "../Button.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { dirId } from "../directory.ts";
-import { type ActionRefusal, dismissRefusal, joinRefusalKeys } from "../admission_feedback.ts";
+import { type ActionRefusal, dismissRefusal, joinRefusalKeys, type JoinTarget } from "../admission_feedback.ts";
 export function JoinRefusal() {
 	const refusals = useRoomsState((state) => state.actionRefusals);
 	const visible = useRoomsState((state) => state.activeKey != null);
 	const conversations = useRoomsState((state) => state.convs);
 	const projection = useRoomsProjection();
+	const session = useRoomsSession();
 	const row = useRef<HTMLLIElement>(null);
 	const dismissed = useRef(false);
-	const entry = useMemo(() => {
+	// A retry takes its refusal away as it starts, and its row stays to show it
+	// running.
+	const [retrying, setRetrying] = useState<readonly [string, ActionRefusal] | null>(null);
+	const latest = useMemo(() => {
 		// Index each joined target once. Message projection must not search every
 		// conversation again for every retained refusal.
 		const joined = new Set<string>();
@@ -35,6 +38,7 @@ export function JoinRefusal() {
 		}
 		return latest;
 	}, [refusals, conversations]);
+	const entry = retrying ?? latest;
 	// The row takes its focused control with it, so the keyboard moves on to the
 	// next refusal, or to the control that starts another join.
 	useLayoutEffect(() => {
@@ -50,6 +54,14 @@ export function JoinRefusal() {
 			row={row}
 			action={action}
 			target={refusal.target!}
+			onRetry={async (target) => {
+				setRetrying(entry);
+				try {
+					await session.retryJoin(target);
+				} finally {
+					setRetrying(null);
+				}
+			}}
 			onDismiss={() => {
 				dismissed.current = true;
 				dismissRefusal(projection, action);
@@ -60,14 +72,14 @@ export function JoinRefusal() {
 
 /** One refused join. It holds its own retry, so another room's refusal taking
  * its place is not drawn as already trying. */
-function JoinRefusalRow({ row, action, target, onDismiss }: {
+function JoinRefusalRow({ row, action, target, onRetry, onDismiss }: {
 	row: RefObject<HTMLLIElement | null>;
 	action: string;
-	target: NonNullable<ActionRefusal["target"]>;
+	target: JoinTarget;
+	onRetry: (target: JoinTarget) => Promise<void>;
 	onDismiss: () => void;
 }) {
-	const session = useRoomsSession();
-	const retry = useAsyncAction(() => session.pickRoom(dirId(target.directory), target.room));
+	const retry = useAsyncAction(() => onRetry(target));
 	const cooldown = useActionCooldown(action);
 	return (
 		<li className="join-refusal-row" ref={row}>

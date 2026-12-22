@@ -221,7 +221,9 @@ function ToastSlot(
 		// A notice raised behind another tab keeps its time for the return, and
 		// one raised again under the pointer or the keyboard is still held.
 		if (document.hidden) holds.add("hidden");
-		if (node?.matches(":hover")) holds.add("pointer");
+		// A touch screen leaves the last thing tapped hovered, with no pointer
+		// left to move off it.
+		if (node?.matches(":hover") && matchMedia("(hover: hover)").matches) holds.add("pointer");
 		if (node?.contains(document.activeElement)) holds.add("focus");
 		if (holds.size === 0) arm();
 		const visibility = () => document.hidden ? hold("hidden") : resume("hidden");

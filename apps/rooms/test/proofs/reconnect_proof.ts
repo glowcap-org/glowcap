@@ -376,6 +376,7 @@ try {
 	// Text nobody saved holds the page on its build until it is saved or gone.
 	await tab.click("#settingsBtn");
 	await tab.click("#connectionTab");
+	await tab.click("#serverChange");
 	await tab.fill("#serverAddress", "https://half.typed");
 	const loads = reloads;
 	const named = tab.waitForResponse("**/ui-version", { timeout: 60_000 });

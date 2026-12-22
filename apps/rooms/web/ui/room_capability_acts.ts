@@ -17,6 +17,8 @@ import type { RoomConv } from "./conversation.ts";
 import { useChangeGroup, useCommitSettling } from "./commitment.tsx";
 import { policyForRoomPreset, type RoomPreset } from "./room_policy.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
+import { roomAccessRefused } from "../../lib/text/controls.ts";
+import { useSayLate } from "./late_refusal.ts";
 
 type AuthorityAct = "drop-manager" | "drop-steward" | "revoke-steward" | "revoke-room" | "unregister-room";
 
@@ -56,6 +58,14 @@ export function useRoomCapabilityActs(
 	const [policyBusy, setPolicyBusy] = useState(false);
 	const [policySaid, setPolicySaid] = useState("");
 	const commit = useCommitSettling();
+	const sayLate = useSayLate();
+	/** A refusal keeps the card open to say it. A card already gone leaves it to
+	 * a notice. */
+	const settled = (refused: string) => {
+		if (refused === "") return;
+		commit.finish(true);
+		sayLate(refused, (why) => roomAccessRefused(conv.id, why));
+	};
 	// Every act here changes the same room's authority or access, so while one
 	// runs the others wait rather than race it.
 	const authorityWorking = takingManager !== null || taking !== null || linking || authorityBusy !== null ||
@@ -69,6 +79,7 @@ export function useRoomCapabilityActs(
 		setPolicySaid("");
 		void actionRefusal(() => session.setManagedRoomPolicy(conv.key, policyForRoomPreset(next))).then((refused) => {
 			setPolicySaid(refused);
+			settled(refused);
 			if (refused === "") browser.toast("success", roomAccessNow(next));
 		}).finally(() => setPolicyBusy(false));
 	};
@@ -103,6 +114,7 @@ export function useRoomCapabilityActs(
 			if (from === "claim") setClaimSaid(refused);
 			else setTakeSaid(refused);
 			if (refused === "" && from === "form") setPasted("");
+			settled(refused);
 		}).finally(() => {
 			setTaking(null);
 			commit.finish();
@@ -116,6 +128,7 @@ export function useRoomCapabilityActs(
 		void actionRefusal(() => session.managerRoom(conv.key, managerPasted)).then((refused) => {
 			setManagerSaid(refused);
 			if (refused === "") setManagerPasted("");
+			settled(refused);
 		}).finally(() => {
 			setTakingManager(null);
 			commit.finish();
@@ -125,7 +138,10 @@ export function useRoomCapabilityActs(
 		commit.begin();
 		setTakingManager("recover");
 		setRecoverSaid("");
-		void actionRefusal(() => session.recoverRoomManager(conv.key)).then(setRecoverSaid).finally(() => {
+		void actionRefusal(() => session.recoverRoomManager(conv.key)).then((refused) => {
+			setRecoverSaid(refused);
+			settled(refused);
+		}).finally(() => {
 			setTakingManager(null);
 			commit.finish();
 		});
@@ -134,7 +150,10 @@ export function useRoomCapabilityActs(
 		commit.begin();
 		setLinking(true);
 		setLinkSaid("");
-		void actionRefusal(() => session.createRoomLink(conv.key)).then(setLinkSaid).finally(() => {
+		void actionRefusal(() => session.createRoomLink(conv.key)).then((refused) => {
+			setLinkSaid(refused);
+			settled(refused);
+		}).finally(() => {
 			setLinking(false);
 			commit.finish();
 		});
@@ -149,6 +168,7 @@ export function useRoomCapabilityActs(
 		setAuthoritySaid((prior) => ({ ...prior, [confirmation.act]: "" }));
 		void actionRefusal(work).then((refused) => {
 			setAuthoritySaid((prior) => ({ ...prior, [confirmation.act]: refused }));
+			settled(refused);
 			if (refused === "") {
 				setConfirming(null);
 				browser.toast("success", success);

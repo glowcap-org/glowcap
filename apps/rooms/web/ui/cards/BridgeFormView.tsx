@@ -36,6 +36,8 @@ import { refusalText } from "../../../lib/text/failure.ts";
 import { secretPromise } from "../../../lib/text/page.ts";
 import { Input } from "../Input.tsx";
 import { useUnsavedForm } from "../commitment.tsx";
+import { useSayLate } from "../late_refusal.ts";
+import { bridgeActRefused } from "../../../lib/text/controls.ts";
 
 const SECRET_PROMISE = secretPromise;
 
@@ -139,6 +141,7 @@ export function BridgeFormView(
 	const [working, setWorking] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const [why, setWhy] = useState("");
+	const sayLate = useSayLate();
 	const request = useRef(0);
 	useEffect(() => () => {
 		request.current += 1;
@@ -180,26 +183,30 @@ export function BridgeFormView(
 		const own = ++request.current;
 		setConfirming(null);
 		const submission = bridgeFormSubmission(form, action, values, toggles);
-		const sent = { ...values };
-		for (const field of bridgeFormFields(form)) if (field.kind === "secret") delete sent[field.id];
-		setValues(sent);
 		if ("why" in submission) {
 			setWhy(submission.why);
 			return;
+		}
+		// Only the primary action sends the entries. Any other leaves them, saved
+		// or not, as they stand.
+		const submits = action.tone === "primary";
+		const sent = { ...values };
+		if (submits) {
+			for (const field of bridgeFormFields(form)) if (field.kind === "secret") delete sent[field.id];
+			setValues(sent);
 		}
 		const asked = seeded.current;
 		setWorking(action.id);
 		setWhy("");
 		void Promise.resolve().then(() => onAct(action.id, submission.answers, submission.secrets))
+			.catch(refusalText)
 			.then((refused) => {
+				sayLate(refused, (why) => bridgeActRefused(action.label, why));
 				if (request.current !== own) return;
 				setWhy(refused);
-				if (refused !== "") return;
+				if (refused !== "" || !submits) return;
 				if (resetOnDone || seeded.current !== asked) open(declaredBridgeEntries(seeded.current));
 				else setHeld({ values: sent, toggles });
-			})
-			.catch((error) => {
-				if (request.current === own) setWhy(refusalText(error));
 			})
 			.finally(() => {
 				if (request.current === own) setWorking(null);

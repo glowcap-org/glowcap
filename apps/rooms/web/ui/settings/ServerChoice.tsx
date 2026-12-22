@@ -40,7 +40,15 @@ export type RequestServerSave = (save: () => void) => void;
  * runs once the choice is kept, by default the covered reload every server
  * change takes, and `saveLabel` says what it leads to. */
 export function ServerChoice(
-	{ onSaved = reloadNow, saveLabel = saveAndReload, framed = false, requestSave = (save) => save() }: {
+	{
+		group = SERVER_ADDRESS_GROUP,
+		onSaved = reloadNow,
+		saveLabel = saveAndReload,
+		framed = false,
+		requestSave = (save) => save(),
+	}: {
+		/** What this draft registers as, apart from another open beside it. */
+		group?: string;
 		onSaved?: () => void;
 		requestSave?: RequestServerSave;
 		saveLabel?: string;
@@ -49,7 +57,7 @@ export function ServerChoice(
 ) {
 	const [saved] = useState(chosenServer);
 	const [typed, setTyped] = useState(saved ?? "");
-	useChangeGroup(SERVER_ADDRESS_GROUP, {
+	useChangeGroup(group, {
 		dirty: typed !== (saved ?? ""),
 		discard: () => {
 			setTyped(saved ?? "");

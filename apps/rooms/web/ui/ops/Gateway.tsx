@@ -19,6 +19,8 @@ import type { BridgeGateway, GatewayConnection, GatewayLease, GatewayStatus } fr
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { actionRefusal } from "../error_text.ts";
+import { gatewayCloseRefused, gatewayRemoveRefused } from "../../../lib/text/controls.ts";
+import { useSayLate } from "../late_refusal.ts";
 import {
 	gatewayClose,
 	gatewayCloseAsk,
@@ -75,6 +77,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	const bridged = useRoomsState((current) => current.opsDirs.irc ?? null);
 	const homeDirectory = useRoomsState((current) => current.homeDirectory);
 	const navigate = useNavigate();
+	const sayLate = useSayLate();
 	const [confirmingRemove, setConfirmingRemove] = useState<string | null>(null);
 	const [confirmingClose, setConfirmingClose] = useState<string | null>(null);
 	const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
@@ -142,6 +145,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 		setRemoving((prior) => new Set(prior).add(key));
 		setRemoveWhy((prior) => ({ ...prior, [key]: undefined }));
 		void actionRefusal(() => session.removeBridgeLease(connection.id, lease.id)).then((why) => {
+			sayLate(why, (said) => gatewayRemoveRefused(lease.title, connection.title, said));
 			if (why !== "") setRemoveWhy((prior) => ({ ...prior, [key]: why }));
 			else setConfirmingRemove((open) => open === key ? null : open);
 		}).finally(() => {
@@ -157,6 +161,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 		setClosing((prior) => new Set(prior).add(connection.id));
 		setCloseWhy((prior) => ({ ...prior, [connection.id]: undefined }));
 		void actionRefusal(() => session.closeBridgeConnection(connection.id)).then((why) => {
+			sayLate(why, (said) => gatewayCloseRefused(connection.title, said));
 			if (why !== "") setCloseWhy((prior) => ({ ...prior, [connection.id]: why }));
 			else setConfirmingClose((open) => open === connection.id ? null : open);
 		}).finally(() => {

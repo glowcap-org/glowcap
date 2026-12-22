@@ -16,6 +16,8 @@ import {
 	recoveryUseCurrent,
 	roomRecoveryTitle,
 } from "../../../lib/text/settings.ts";
+import { composerJoinRefused } from "../../../lib/text/controls.ts";
+import { useSayLate } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { actionRefusal } from "../error_text.ts";
@@ -36,6 +38,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	const [recovering, setRecovering] = useState(false);
 	const [said, setSaid] = useState("");
 	const commit = useCommitSettling();
+	const sayLate = useSayLate();
 	// A row that asks to join is under way, unless its join waits for this
 	// card: one whose outcome is unknown is retried as it stands, and one whose
 	// invitation was spent takes a new link.
@@ -64,6 +67,8 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 		void actionRefusal(() => session.recoverRoom(conv.key, linked ? link : undefined)).then((refused) => {
 			setSaid(refused);
 			if (refused === "") setLink("");
+			else commit.finish(true);
+			sayLate(refused, (why) => composerJoinRefused(conv.id, why));
 		}).finally(() => {
 			setRecovering(false);
 			commit.finish();

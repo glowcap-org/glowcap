@@ -33,6 +33,8 @@ import { identifierField } from "../field.ts";
 import type { ListenerRow } from "../../../lib/room/client.ts";
 import { OpsHead } from "./Head.tsx";
 import { actionRefusal } from "../error_text.ts";
+import { listenerDownRefused, listenerUpRefused } from "../../../lib/text/controls.ts";
+import { useSayLate } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 import { useUnsavedForm } from "../commitment.tsx";
 
@@ -53,6 +55,7 @@ function knobStartValue(kind: string, hint: string): string {
 
 export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null }) {
 	const session = useRoomsSession();
+	const sayLate = useSayLate();
 	/** Every transport whose verb is in flight, so each switch remains parked
 	 * until its own answer lands even when another row is asked meanwhile. */
 	const [busyOn, setBusyOn] = useState<ReadonlySet<string>>(() => new Set());
@@ -98,6 +101,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 		if (id !== null) {
 			setBusyOn((prior) => new Set(prior).add(row.transport));
 			void actionRefusal(() => session.listenerDown(id)).then((why) => {
+				sayLate(why, (said) => listenerDownRefused(row.transport, said));
 				setBusyOn((prior) => {
 					const next = new Set(prior);
 					next.delete(row.transport);
@@ -137,6 +141,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 			session.listenerUp(row.transport, Object.keys(options).length === 0 ? undefined : options)
 		)
 			.then((why) => {
+				sayLate(why, (said) => listenerUpRefused(row.transport, said));
 				setBusyOn((prior) => {
 					const next = new Set(prior);
 					next.delete(row.transport);

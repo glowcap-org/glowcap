@@ -88,6 +88,7 @@ import type { DirId, DirView } from "../directory.ts";
 import { WorkingAction } from "../WorkingAction.tsx";
 import { suggestedNickname } from "../application.ts";
 import { useUnsavedForm } from "../commitment.tsx";
+import { SPENT_JOIN } from "../store/reaching.ts";
 
 type JoinError = {
 	field: "address" | "room" | "nick" | "form";
@@ -358,13 +359,7 @@ export const JoinCard = memo(function JoinCard(
 				if (ANSWERED_ELSEWHERE.has(outcome.code)) return null;
 				return { field: "form", text: outcome.text };
 			}
-			// The lock is an intention about the room just made, and it is now
-			// spent: left pressed, the next name typed here would mint a private
-			// room nobody asked for.
-			browser.editJoin({
-				nick: "",
-				...(roomPreset === "open" ? {} : { roomPreset: "open" as const }),
-			});
+			browser.editJoin(SPENT_JOIN);
 			return null;
 		} catch (err) {
 			if (run.signal.aborted) return null;

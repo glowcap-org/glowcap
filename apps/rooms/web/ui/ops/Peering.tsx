@@ -29,8 +29,8 @@ import {
 	peeringRevokeSay,
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { revokeRefused } from "../../../lib/text/controls.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
+import { useLateRefusal, useSayLate } from "../late_refusal.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useUnsavedForm } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
@@ -61,6 +61,7 @@ export function PeeringPane(
 	},
 ) {
 	const session = useRoomsSession();
+	const sayLate = useSayLate();
 	const [picked, setPicked] = useState("");
 	/** The published name, once the reader has touched it. An untouched field
 	 * follows the picked room's own name. */
@@ -85,6 +86,7 @@ export function PeeringPane(
 		setPublishing(true);
 		void actionRefusal(() => session.publishPeeredRoom(chosen.key, publishedName)).then((why) => {
 			setPublishing(false);
+			sayLate(why, (said) => publishRefused(publishedName, said));
 			if (why !== "") {
 				setRefused(why);
 				return;

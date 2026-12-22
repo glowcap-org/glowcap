@@ -170,13 +170,17 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 			commit.begin();
 			try {
 				const result = await gestures.press(intent, offers.base);
-				if (result.phase !== "ended" || result.outcome !== "committed") return;
+				if (result.phase !== "ended") return;
+				if (result.outcome !== "committed") return commit.finish(true);
 				setRevoke(false);
 				// A revoked access keeps its record, named and marked revoked, under
 				// the access it was created from. Its row here has nothing left to
 				// manage, so it leaves the list, and a failed removal leaves the
 				// ended card offering Remove.
 				if (intent.kind === "revoke" && !own) void remove.run();
+			} catch (error) {
+				commit.finish(true);
+				throw error;
 			} finally {
 				commit.finish();
 			}

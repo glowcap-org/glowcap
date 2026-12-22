@@ -60,6 +60,18 @@ export function editJoin(projection: PageProjection, patch: {
 	projection.set({ edits: { ...current(state.edits, state.reaching), ...patch } });
 }
 
+/** The answers a join that worked leaves behind. What was typed for it is
+ * spent, and the card offers it back as remembered. So is the lock: left
+ * pressed, the next name typed would make a private room nobody asked for. */
+export const SPENT_JOIN = { room: undefined, address: undefined, nick: "", roomPreset: "open" } as const;
+
+/** A join for `room` worked away from the card. Its answers there are spent,
+ * unless the reader has since typed another room. */
+export function joinSpent(projection: PageProjection, room: string): void {
+	const { edits, reaching } = projection.get();
+	if (current(edits, reaching).room === room) editJoin(projection, SPENT_JOIN);
+}
+
 /** What this browser should offer next time, written when a join has actually
  * worked.
  *

@@ -33,7 +33,8 @@ import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
 import {
 	activeRefusal,
 	admissionRefusal,
-	clearRefusal,
+	type AskedJoin,
+	clearJoinRefusals,
 	joinRefusalKeys,
 	remaining,
 	rememberJoinRefusal,
@@ -263,7 +264,7 @@ export function createManagedController(
 		if (session.permits("interactWorkspace")) await session.navigation.select(id);
 	}
 	async function pick(id: DirId, name: string): Promise<void> {
-		await session.openings.run((opening) => namedRoom(id, name, policyForRoomPreset("open"), opening), {
+		await session.openings.run((opening) => namedRoom(id, name, policyForRoomPreset("open"), opening, null), {
 			kind: "room",
 			directory: id,
 			name,
@@ -347,18 +348,24 @@ export function createManagedController(
 		if (listed.offers == null) throw new LocalRefusal("needs-invitation");
 		await selected(await session.actions.publicRoom(id, listed.name, listed.id, opening));
 	}
-	async function namedRoom(id: DirId, name: string, policy: RoomPolicy, opening: ConversationOpening): Promise<void> {
+	async function namedRoom(
+		id: DirId,
+		name: string,
+		policy: RoomPolicy,
+		opening: ConversationOpening,
+		asked: AskedJoin | null,
+	): Promise<void> {
 		const keys = joinRefusalKeys(id, name);
 		const refusal = activeRefusal(projection.get().actionRefusals, keys);
 		if (refusal != null && remaining(refusal) > 0) {
-			rememberJoinRefusal(projection, id, name, refusal.failure);
+			rememberJoinRefusal(projection, id, name, refusal.failure, asked);
 			throw refusal.failure;
 		}
-		for (const key of keys) clearRefusal(projection, key);
+		clearJoinRefusals(projection, id, name);
 		try {
 			await enterNamedRoom(id, name, policy, opening);
 		} catch (error) {
-			rememberJoinRefusal(projection, id, name, error);
+			rememberJoinRefusal(projection, id, name, error, asked);
 			throw error;
 		}
 	}
@@ -410,7 +417,7 @@ export function createManagedController(
 		if (name !== "" && !signal?.aborted) await registeredAfter(session, id, signal);
 		return id;
 	}
-	return {
+	const controller: RoomsSessionController = {
 		...composer,
 		...roomActions,
 		...managedWorkspaceActions(page, session, () => history.refresh()),
@@ -478,6 +485,7 @@ export function createManagedController(
 		join: (destination: RoomDestination, nick, signal) => {
 			// Where the act picks up after a reload, read from what was typed
 			// rather than the plan, which refuses a link that is not a room's.
+			const asked = { destination, nick };
 			const linked = typedRoomLink(destination.address, destination.room);
 			const resume = () =>
 				linked === null
@@ -498,11 +506,12 @@ export function createManagedController(
 								nick,
 								home: takesHome(plan.address, false),
 							}, opening);
+							clearJoinRefusals(projection, id, destination.room);
 							if (room != null) await opening.select(room);
 							if (signal.aborted) return { ok: true };
 							store.openDir(projection, id, plan.address);
 						} else {
-							await namedRoom(id, plan.room, plan.policy, opening);
+							await namedRoom(id, plan.room, plan.policy, opening, asked);
 							if (signal?.aborted) return { ok: true };
 						}
 						if (plan.kind !== "room-link") {
@@ -529,7 +538,7 @@ export function createManagedController(
 				const said = linked === null
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
-				if (said != null) rememberJoinRefusal(projection, id, destination.room, error);
+				if (said != null) rememberJoinRefusal(projection, id, destination.room, error, asked);
 				return {
 					ok: false,
 					code: roomsErrorIn(error)?.code ?? null,
@@ -537,6 +546,14 @@ export function createManagedController(
 					text: said ?? "",
 				};
 			});
+		},
+		retryJoin: async ({ directory, room, asked }) => {
+			if (asked == null) return await controller.pickRoom(dirId(directory), room);
+			const outcome = await controller.join(asked.destination, asked.nick);
+			if (outcome.ok) store.joinSpent(projection, asked.destination.room);
+			else if (outcome.text !== "" && admissionRefusal(outcome.failure) == null) {
+				store.toast(projection, "failure", outcome.text);
+			}
 		},
 		reachDirectory: async (address, nick, { home = false, signal } = {}) => {
 			if (signal?.aborted) return "";
@@ -622,4 +639,5 @@ export function createManagedController(
 				: run("setRoomStanding", row.persistId, value)).then(() => undefined);
 		},
 	};
+	return controller;
 }

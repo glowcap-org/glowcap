@@ -265,7 +265,7 @@ function ArchivePeerModal(
 			if (refused === "") {
 				setLink("");
 				setTaken(historyPeerTaken);
-			}
+			} else commit.finish(true);
 		} finally {
 			setBusy(false);
 			commit.finish();

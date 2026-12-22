@@ -34,14 +34,16 @@ interface ChangeGroup {
 	dirty(): boolean;
 	discard(): void | Promise<void>;
 	/** A commit already in flight. A conflicting action waits for it, then
-	 * re-evaluates dirtiness instead of asking to discard work being saved. */
-	settling?(): Promise<void> | null;
+	 * re-evaluates dirtiness instead of asking to discard work being saved. One
+	 * that settles to true was refused, and the action is dropped, so the form
+	 * stays to say why. */
+	settling?(): Promise<unknown> | null;
 }
 
 interface ChangeGroupInput {
 	readonly dirty: boolean;
 	discard(): void | Promise<void>;
-	settling?(): Promise<void> | null;
+	settling?(): Promise<unknown> | null;
 }
 
 export interface CommitmentSelection {
@@ -134,9 +136,10 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			if (settling.length > 0) {
 				const waiting = { proceed, selection, waiting: true };
 				pendingRef.current = waiting;
-				void Promise.allSettled(settling).then(() => {
+				void Promise.allSettled(settling).then((settled) => {
 					if (pendingRef.current !== waiting) return;
 					pendingRef.current = null;
+					if (settled.some((save) => save.status === "fulfilled" && save.value === true)) return;
 					boundary.request(proceed, selection);
 				});
 				return;
@@ -202,37 +205,40 @@ export function useCommitments(): CommitmentBoundary {
 /** Bridge an async form commit to the first React layout that contains its
  * result. A close/navigation request arriving in that gap waits, then asks the
  * form's current dirty state. It cannot prompt about values the successful
- * commit has already reset. Instance-owned by the form using it. */
+ * commit has already reset. `finish(true)` says the form is showing a refusal,
+ * which keeps it open. The first finish answers. Instance-owned by the form
+ * using it. */
 export function useCommitSettling(): {
 	begin(): void;
-	finish(): void;
-	current(): Promise<void> | null;
+	finish(refused?: boolean): void;
+	current(): Promise<boolean> | null;
 } {
-	const barrier = useRef<PromiseWithResolvers<void> | null>(null);
-	const finished = useRef(false);
+	const barrier = useRef<PromiseWithResolvers<boolean> | null>(null);
+	const finished = useRef<{ refused: boolean } | null>(null);
 	const [, scheduleLayout] = useState(0);
 	const begin = useCallback(() => {
 		if (barrier.current != null) return;
-		barrier.current = Promise.withResolvers<void>();
-		finished.current = false;
+		barrier.current = Promise.withResolvers<boolean>();
+		finished.current = null;
 	}, []);
-	const finish = useCallback(() => {
-		if (barrier.current == null) return;
-		finished.current = true;
+	const finish = useCallback((refused = false) => {
+		if (barrier.current == null || finished.current != null) return;
+		finished.current = { refused };
 		scheduleLayout((revision) => revision + 1);
 	}, []);
 	const current = useCallback(() => barrier.current?.promise ?? null, []);
 	useLayoutEffect(() => {
-		if (!finished.current || barrier.current == null) return;
+		if (finished.current == null || barrier.current == null) return;
 		const settled = barrier.current;
+		const { refused } = finished.current;
 		barrier.current = null;
-		finished.current = false;
-		settled.resolve();
+		finished.current = null;
+		settled.resolve(refused);
 	});
 	useEffect(() => () => {
-		barrier.current?.resolve();
+		barrier.current?.resolve(false);
 		barrier.current = null;
-		finished.current = false;
+		finished.current = null;
 	}, []);
 	return useMemo(() => ({ begin, finish, current }), [begin, finish, current]);
 }
@@ -289,6 +295,13 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 		},
 		[register, key],
 	);
+}
+
+/** Close the card one form is drawn on, asking first about what it holds. With
+ * no provider there is nobody to ask, and the card just closes. */
+export function useCloseForm(key: string, close: () => void): () => void {
+	const boundary = useContext(CommitmentContext);
+	return () => boundary == null ? close() : boundary.request(close, { only: [key] });
 }
 
 /** Rooms' conventional rendering of the headless commitment question. It is

@@ -305,8 +305,9 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	const [records, setRecords] = useState<"line" | "standing">("line");
 	const [lasting, setLasting] = useState<"once" | "kept">("once");
 	const [working, setWorking] = useState(false);
-	useUnsavedForm(open && peer !== "");
 	const [shared, setShared] = useState("");
+	// A name the history already went to is nothing unsaved.
+	useUnsavedForm(open && peer !== "" && peer.trim() !== shared);
 	const [why, setWhy] = useState("");
 	// The account travels over a direct message, so the names worth suggesting
 	// are the ones in this room that can receive one. Offering the whole roster
@@ -349,8 +350,6 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 			setWhy(refused);
 			if (refused === "") {
 				setShared(peer.trim());
-				// The share is made, so the field is ready for another name.
-				setPeer("");
 			}
 		} finally {
 			setWorking(false);

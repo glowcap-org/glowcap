@@ -3,5 +3,8 @@
 
 /** A pasted bot link, on Holdings. */
 export const BOT_LINK_GROUP = "settings-bot-link";
-/** A Rooms server's address, on Connection and in the cards that ask for one. */
+/** A Rooms server's address, on Connection or in the card its Change opens. */
 export const SERVER_ADDRESS_GROUP = "settings-server-address";
+/** The same address in the card an act opens when it needs a server. That card
+ * can open over Connection, and each keeps its own draft. */
+export const SERVER_ASK_GROUP = "server-ask-address";
