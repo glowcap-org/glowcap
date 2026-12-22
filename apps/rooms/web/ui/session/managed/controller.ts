@@ -50,7 +50,7 @@ import {
 	standingRefusedJoin,
 	waitOver,
 } from "../../admission_feedback.ts";
-import { secondCouldBeMade } from "./named_room.ts";
+import { retryCannotHelp } from "./named_room.ts";
 import { roomRefused } from "../../../../lib/text/admission.ts";
 import { managedComposer } from "./composer.ts";
 import { roomEntries } from "./entering.ts";
@@ -247,7 +247,7 @@ export function createManagedController(
 			if (gaveUp(error)) return false;
 			const text = explained(error, resume);
 			if (text == null) return false;
-			if (secondCouldBeMade(asked?.policy.visibility === "secret", error)) {
+			if (retryCannotHelp(asked?.policy.visibility === "secret", error)) {
 				dropRefusedJoin(projection, directory, room);
 			} else if (admissionRefusal(error) == null) {
 				if (asked != null) keepRefusedJoin(projection, { directory, room, asked, text });
@@ -455,7 +455,7 @@ export function createManagedController(
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
 				const room = askedRoom(destination);
-				if (secondCouldBeMade(secret, error)) dropRefusedJoin(projection, id, room);
+				if (retryCannotHelp(secret, error)) dropRefusedJoin(projection, id, room);
 				else if (said != null && !rememberJoinRefusal(projection, id, room, error, asked)) {
 					refusedAgain(projection, id, room, said);
 				}

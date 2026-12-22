@@ -8,7 +8,6 @@ import { createContext } from "react";
 import type { Composer } from "./Composer.tsx";
 import type { Log } from "./Log.tsx";
 import type { LiveRooms, SessionPhase } from "../directory.ts";
-import type { SendControlPolicy } from "../send_controls.ts";
 import type { StandingSession } from "../live/SessionRow.tsx";
 
 /** The published agent sessions already read for this column's composer. */
@@ -26,7 +25,6 @@ export interface ConversationSettings {
 	readonly composerPhase: SessionPhase;
 	readonly composerAvailability: string;
 	readonly ignored: ReadonlySet<string>;
-	readonly sendControls: SendControlPolicy;
 	readonly mobile: boolean;
 	readonly Log: typeof Log;
 	readonly Composer: typeof Composer;

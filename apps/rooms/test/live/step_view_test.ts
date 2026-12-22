@@ -241,7 +241,7 @@ Deno.test("a request's choices are named by its question, and a pressed one hold
 Deno.test("a written answer being sent keeps the keyboard in its field, and another act takes the field away", () => {
 	const drawn = (sending: boolean, busy: boolean) => {
 		const html = renderToStaticMarkup(
-			createElement(Written, { answer: { run: () => Promise.resolve() }, sending, busy }),
+			createElement(Written, { text: "", onText: () => {}, onSend: () => {}, sending, busy }),
 		);
 		return {
 			field: attributesWith(html, `aria-label="${liveAnswerField}"`),

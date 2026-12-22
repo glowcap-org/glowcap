@@ -44,8 +44,7 @@ for (const verdict of ["not-sent", "receipt-lost"] as const) {
 		f.actions.withdraw(f.first.key, line.id);
 		assertEquals(lines(f).length, 1, "the held receipt settles it first");
 		f.session.completeOperation = (id) => Promise.reject(hear(f, id, verdict));
-		f.actions.retry(f.first.key, line.id);
-		await settled();
+		await f.session.completeOperation(first).catch(() => {});
 		assertEquals(
 			[lines(f)[0].state, lines(f)[0].operation],
 			[verdict === "not-sent" ? "failed" : "unconfirmed", undefined],
@@ -75,12 +74,14 @@ Deno.test("words in doubt that arrive while they are sent again are no longer un
 	});
 	const [line] = lines(f);
 	assertEquals([line.state, losesWork(f)], ["unconfirmed", true]);
+	const { toasts } = projection.get();
 	f.actions.retry(f.first.key, line.id);
 	await settled();
 	store.updateItem(projection, f.first.key, line.id, { lineId: 9, correlation: undefined });
 	again.reject(new Error("refused"));
 	await settled();
 	assertEquals([lines(f)[0].state, lines(f)[0].unsent, losesWork(f)], [undefined, undefined, false]);
+	assertEquals(projection.get().toasts, toasts, "nothing is refused about a line that arrived");
 });
 
 for (const refused of ["by a wait already running", "by the room"] as const) {
@@ -107,12 +108,14 @@ Deno.test("a line whose first copy arrives while it is sent again has landed, wh
 	const { f, answers } = await interrupted("lost");
 	using _ = f;
 	const [line] = lines(f);
+	const { toasts } = f.page.projection.get();
 	f.actions.retry(f.first.key, line.id);
 	await settled();
 	store.updateItem(f.page.projection, f.first.key, line.id, { lineId: 9, correlation: undefined });
 	answers[0].reject(new Error("refused"));
 	await settled();
 	assertEquals([lines(f)[0].state, lines(f)[0].unsent], [undefined, undefined]);
+	assertEquals(f.page.projection.get().toasts, toasts);
 });
 
 Deno.test("a final failure to learn a send's outcome leaves its line to send again", async () => {

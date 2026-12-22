@@ -22,7 +22,6 @@ export function confirmSentOperations(projection: PageProjection, operations: Re
 				awaitingReceipt: undefined,
 				correlation: item.correlation ?? item.operation,
 				operation: undefined,
-				retryable: undefined,
 				unsent: undefined,
 			});
 		}
@@ -61,7 +60,6 @@ export function confirmSentLine(
 		awaitingReceipt: undefined,
 		operation: undefined,
 		correlation: liveId != null || receipt.history != null ? undefined : original.correlation ?? original.operation,
-		retryable: undefined,
 		unsent: undefined,
 		// An archive match may already have a live name from the current
 		// membership. An older receipt cannot take that identity away.
@@ -92,7 +90,6 @@ export function releaseSentLine(projection: PageProjection, operation: string, n
 				awaitingReceipt: undefined,
 				correlation: item.correlation ?? (failed ? undefined : item.operation),
 				operation: undefined,
-				retryable: false,
 			});
 		}
 	}

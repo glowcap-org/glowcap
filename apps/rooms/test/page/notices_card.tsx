@@ -75,6 +75,8 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 	const conv = useRoomsState((state) => state.convs.get(key)) as RoomConv | undefined;
 	const dir = useRoomsState((state) => state.dirs.get(directory));
 	const seated = useRef(false);
+	const [open, setOpen] = useState(true);
+	if (!open) return <p id="seatedClosed">closed</p>;
 	if (conv?.seat == null && !seated.current) return null;
 	seated.current = true;
 	return (
@@ -82,6 +84,7 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 			<ManagedSessionProvider value={managed}>
 				<CommitmentProvider unsavedForms={forms}>
 					<div id="seated">
+						<SeatedClose onClose={() => setOpen(false)} />
 						<button
 							type="button"
 							id="seatEnd"
@@ -107,10 +110,17 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 							canInteract
 						/>
 					</div>
+					<CommitmentPrompt />
 				</CommitmentProvider>
 			</ManagedSessionProvider>
 		</MemoryRouter>
 	);
+}
+
+/** Closes as the page's own card does, asking what stands on it first. */
+function SeatedClose({ onClose }: { onClose: () => void }) {
+	const commitments = useCommitments();
+	return <button type="button" id="seatedClose" onClick={() => commitments.request(onClose)}>Close</button>;
 }
 
 /** A direct message's card that moves to another while it stays open, as the

@@ -36,7 +36,7 @@ import {
 import { refusalText } from "../../../lib/text/failure.ts";
 import { secretPromise } from "../../../lib/text/page.ts";
 import { Input } from "../Input.tsx";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
 import { useSayLate } from "../late_refusal.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 
@@ -101,39 +101,48 @@ function LeafField(
  * An action declaring `confirm` opens its second step before it runs, whatever
  * its tone: the declaration decides, not the button that carried it. */
 export function BridgeFormView(
-	{ form, seat, idPrefix, connected, resetOnDone = false, layout = "stack", standingIssue = "", onAct }: {
-		form: BridgeForm;
-		/** The seat a member's own form speaks for. Secrets typed for one seat are
-		 * dropped when it changes or ends, and the other entries stay. */
-		seat?: string;
-		idPrefix: string;
-		connected: boolean;
-		/** Clear the fields after an action that succeeds, for a form that opens
-		 * something new rather than editing a standing identity. */
-		resetOnDone?: boolean;
-		/** How the form is laid out. A wide surface (the operations pane's
-		 * connection form) packs its fields into a `grid` with a footer. A short
-		 * one-field-and-act form (a lease's channel beside Join) is a single `row`.
-		 * Everything else `stack`s. It is where the form is drawn, not what it asks,
-		 * so it is the caller's choice rather than the bridge's. */
-		layout?: "stack" | "grid" | "row";
-		/** A failure the owner already knows about (a bridge link that dropped),
-		 * shown in the form's own refusal line while no act has one of its own. */
-		standingIssue?: string;
-		onAct: (action: string, answers: Record<string, string>, secrets: Record<string, string>) => Promise<string>;
-	},
+	{ form, seat, idPrefix, connected, resetOnDone = false, layout = "stack", standingIssue = "", group = null, onAct }:
+		{
+			form: BridgeForm;
+			/** The seat a member's own form speaks for. Secrets typed for one seat are
+			 * dropped when it changes or ends, and the other entries stay. */
+			seat?: string;
+			idPrefix: string;
+			connected: boolean;
+			/** Clear the fields after an action that succeeds, for a form that opens
+			 * something new rather than editing a standing identity. */
+			resetOnDone?: boolean;
+			/** How the form is laid out. A wide surface (the operations pane's
+			 * connection form) packs its fields into a `grid` with a footer. A short
+			 * one-field-and-act form (a lease's channel beside Join) is a single `row`.
+			 * Everything else `stack`s. It is where the form is drawn, not what it asks,
+			 * so it is the caller's choice rather than the bridge's. */
+			layout?: "stack" | "grid" | "row";
+			/** A failure the owner already knows about (a bridge link that dropped),
+			 * shown in the form's own refusal line while no act has one of its own. */
+			standingIssue?: string;
+			/** What the form is asked about by, on a card that asks before it closes
+			 * over one. Null where it may be left unasked. */
+			group?: string | null;
+			onAct: (
+				action: string,
+				answers: Record<string, string>,
+				secrets: Record<string, string>,
+			) => Promise<string>;
+		},
 ) {
 	/** The entries the bridge already has: what it declared, or what it last took. */
 	const [held, setHeld] = useState(() => declaredBridgeEntries(form));
 	const [values, setValues] = useState<Record<string, string>>(held.values);
 	const [toggles, setToggles] = useState(held.toggles);
 	const edited = !sameBridgeEntries({ values, toggles }, held);
-	useUnsavedForm(edited);
 	const open = (entries: BridgeEntries) => {
 		setHeld(entries);
 		setValues(entries.values);
 		setToggles(entries.toggles);
 	};
+	const commit = useCommitSettling();
+	useChangeGroup(group, { dirty: edited, discard: () => open(held), settling: commit.current });
 	const setAnswer = (id: string, value: string) => setValues((current) => ({ ...current, [id]: value }));
 	const setToggle = (id: string, on: boolean) =>
 		setToggles((current) => {
@@ -203,6 +212,7 @@ export function BridgeFormView(
 		const sent = withoutBridgeSecrets(form, values);
 		setValues(sent);
 		const asked = seeded.current;
+		if (submits) commit.begin();
 		setWorking(action.id);
 		setWhy("");
 		void Promise.resolve().then(() => onAct(action.id, submission.answers, submission.secrets))
@@ -211,6 +221,7 @@ export function BridgeFormView(
 				sayLate(refused, (why) => pressRefused(action.label, why));
 				if (request.current !== own) return;
 				setWhy(refused);
+				commit.finish(refused !== "");
 				if (refused !== "" || !submits) return;
 				if (resetOnDone || seeded.current !== asked) open(declaredBridgeEntries(seeded.current));
 				else setHeld({ values: sent, toggles });

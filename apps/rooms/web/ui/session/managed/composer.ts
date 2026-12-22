@@ -382,7 +382,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				...item,
 				...(place == null ? {} : { place }),
 				awaitingReceipt: true,
-				retryable: false,
 			});
 			const key = store.draftKey(row.key, thread);
 			return await sendLine(row, thread, place, draft, prepared, item.id, cleared, async () => {
@@ -434,18 +433,20 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		 * result expired was delivered, an uncertain observation retains
 		 * its recovery, and a terminal refusal restores the cleared draft.
 		 * A line the session holds no trace of, or an earlier send of which is
-		 * in doubt, shows as unconfirmed, because it may have arrived. */
-		const settleSendFailure = (error: unknown) => {
-			if (confirmed) return;
+		 * in doubt, shows as unconfirmed, because it may have arrived. Says
+		 * whether the line turned out to have landed, which leaves nothing to
+		 * report. */
+		const settleSendFailure = (error: unknown): boolean => {
+			if (confirmed) return false;
 			// Only the send's own verdict speaks for the line: the draft's
 			// write ahead of it is a change of its own.
-			if (sent != null && delivered(error, confirm)) return;
+			if (sent != null && delivered(error, confirm)) return true;
 			// Presentation is not delivery evidence. A retained receipt
 			// keeps its original source and cannot authorize a fresh blind
 			// send.
 			const unconfirmed = error instanceof TerminalObservationError || retained.has(draft) ||
 				LocalRefusal.is(error, "receipt-lost") || inDoubt != null;
-			if (unconfirmed && landed(projection, row.key, id, retained.get(draft))) return;
+			if (unconfirmed && landed(projection, row.key, id, retained.get(draft))) return true;
 			// A line that may have arrived keeps its words and files, beside the
 			// warning that sending it again may repeat it. Any other goes back to
 			// the composer, unless words typed since hold it.
@@ -455,7 +456,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			if (!unconfirmed && !counted) saidOnLine(error);
 			store.updateItem(projection, row.key, id, {
 				state: unconfirmed ? "unconfirmed" : "failed",
-				retryable: retained.has(draft),
 				operation: retained.get(draft),
 				unsent: returned ? undefined : { draft, submitted },
 				sendFailure: counted ? undefined : refusalText(error),
@@ -464,6 +464,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 					? { correlation: sent }
 					: {}),
 			});
+			return false;
 		};
 		try {
 			await ready?.();
@@ -506,8 +507,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				},
 			);
 		} catch (error) {
-			settleSendFailure(error);
-			throw error;
+			if (!settleSendFailure(error)) throw error;
 		}
 	}
 	/** Send a line the log still offers to send, under its first name when the
@@ -559,7 +559,9 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			const left = store.draftFor(projection, key);
 			store.resumeDraft(projection, key);
 			const under = takeUp(row, thread);
-			if (left.changing != null && sending.get(key)?.draft === left) putAway.set(left, under);
+			// The same change, even when more was typed into it since it was sent.
+			const sent = sending.get(key)?.draft;
+			if (sent != null && left.changing != null && sent.changing === left.changing) putAway.set(sent, under);
 		},
 		useSessionDraft: (key) => {
 			const row = store.getConv(projection, store.draftConv(key));
@@ -592,23 +594,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			const row = store.getConv(projection, key);
 			const item = store.historyOf(projection, key).find((line) => line.id === id);
 			if (item?.kind !== "chat") return;
-			if (row != null && isSessionConv(row) && sendFromLog(row, item)) return;
-			if (item.operation == null || item.state === "sending") return;
-			const { operation, state } = item;
-			// The line dims while its original observation resumes, then shows
-			// the outcome without submitting another send. A receipt the
-			// session no longer holds has already ended the line.
-			store.updateItem(projection, key, id, { state: "sending" });
-			const still = () =>
-				store.historyOf(projection, key).some((line) =>
-					line.id === id && line.kind === "chat" && line.state === "sending"
-				);
-			void session.completeOperation(operation).then(() => {
-				if (still()) store.confirmSentOperations(projection, new Set([operation]));
-			}, (error: unknown) => {
-				if (still()) store.updateItem(projection, key, id, { state });
-				refusals.notice(row, error);
-			});
+			if (row != null && isSessionConv(row)) sendFromLog(row, item);
 		},
 		act: (key, act, thread) => postAct(session, store.getConv(projection, key), thread, act),
 		withdraw: (key, id) => {

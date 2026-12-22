@@ -38,10 +38,8 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 			const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
 			assert(line?.kind === "chat", "the line is still shown");
 			assertEquals(
-				[line.state, line.retryable, line.operation, store.activeDraft(f.page.projection).text],
-				verdict === "result-expired"
-					? [undefined, undefined, undefined, ""]
-					: ["unconfirmed", false, undefined, ""],
+				[line.state, line.operation, store.activeDraft(f.page.projection).text],
+				verdict === "result-expired" ? [undefined, undefined, ""] : ["unconfirmed", undefined, ""],
 				"a delivered send is confirmed, and a lost one keeps its words on its line",
 			);
 		} finally {
@@ -69,7 +67,7 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 					f.session.completeOperation = (id: string) => {
 						asked.push(id);
 						const refusal = hear(f, id, verdict);
-						return verdict === "result-expired" ? Promise.resolve(true) : Promise.reject(refusal);
+						return verdict === "result-expired" ? Promise.resolve() : Promise.reject(refusal);
 					};
 					for (let press = 0; press < 3; press++) {
 						f.actions.send();

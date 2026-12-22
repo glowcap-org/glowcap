@@ -35,7 +35,7 @@ interface EffectRecord {
 	/** It carries files only this page can read, for as long as it is held. */
 	uploads?: boolean;
 	recovering?: Promise<ManagedOperation>;
-	completing?: Promise<boolean>;
+	completing?: Promise<void>;
 	result?: Promise<unknown>;
 	intent?: HeldIntent;
 	command?: Promise<ManagedOperation>;
@@ -250,7 +250,6 @@ export class ManagedEffects {
 		const task = this.#inFlight.track(record.lifecycle.own("preparing", async () => {
 			value = await surviving(this, operation, await prepare(), complete) as T;
 			record.adopted = true;
-			return true;
 		}));
 		record.completing = task;
 		try {
@@ -297,17 +296,17 @@ export class ManagedEffects {
 			}),
 		);
 	}
-	completeOperation(id: string): Promise<boolean> {
+	completeOperation(id: string): Promise<void> {
 		const record = this.#record(id);
 		const existing = record.completing;
 		if (existing != null) return existing;
 		const result = record.result;
-		if (result != null) return result.then(() => true);
+		if (result != null) return result.then(() => {});
 		const task = this.#inFlight.track(
 			record.lifecycle.own("completing", async () => {
 				if (record.adopted) {
 					this.#forget(record);
-					return true;
+					return;
 				}
 				const held: { operation: ManagedOperation | null } = { operation: null };
 				try {
@@ -331,7 +330,6 @@ export class ManagedEffects {
 					this.environment.report(managedText.resultRecovery, error);
 				}
 				if (record.operation == null) this.#forget(record);
-				return true;
 			}).finally(() => {
 				record.completing = undefined;
 				this.environment.changed();

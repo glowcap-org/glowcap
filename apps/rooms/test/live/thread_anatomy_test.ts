@@ -40,7 +40,6 @@ import { ModalProvider } from "../../web/ui/modal.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
 import { type ConversationSettings, ConversationSettingsContext } from "../../web/ui/panes/conversation_settings.ts";
 import { Log } from "../../web/ui/panes/Log.tsx";
-import { sendControlsFor } from "../../web/ui/send_controls.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import type { StopWord } from "../../web/ui/session/managed/following.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
@@ -88,7 +87,6 @@ const settings: ConversationSettings = {
 	composerPhase: "connected",
 	composerAvailability: "",
 	ignored: new Set(),
-	sendControls: sendControlsFor("local"),
 	Log,
 	Composer,
 	mobile: false,
@@ -285,7 +283,6 @@ Deno.test("the main chat marks no line with where it asked a session's turn", ()
 			hidden: false,
 			changing: undefined,
 			ignored: settings.ignored,
-			sendControls: settings.sendControls,
 		}),
 		room,
 		ROOM_HISTORY,

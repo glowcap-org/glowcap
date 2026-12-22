@@ -48,7 +48,6 @@ import { Viewer } from "../panes/Viewer.tsx";
 import { Toasts } from "../Toast.tsx";
 import type { AdministeredBridge, IrcGatewayState } from "../ops/capabilities.ts";
 import { dirMarkIn, type LiveRooms } from "../directory.ts";
-import { sendControlsFor } from "../send_controls.ts";
 import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { loadOpsPage } from "../chunks.ts";
 import { LoadingSurface } from "../Loading.tsx";
@@ -344,7 +343,6 @@ export function App() {
 		? state.managedAccess.effective?.permissions
 		: undefined;
 	const canInteract = permissions?.includes("interactWorkspace") === true;
-	const sendControls = sendControlsFor(controller.kind);
 
 	const appClass = ["app"];
 	if (!state.railOpen) appClass.push("rooms-hidden");
@@ -529,7 +527,6 @@ export function App() {
 										composerPhase={activeDir?.session ?? "disconnected"}
 										composerAvailability={composerAvailability}
 										ignored={state.ignored}
-										sendControls={sendControls}
 										mobile={mobile}
 										over={over}
 									/>

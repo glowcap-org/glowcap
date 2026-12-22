@@ -14,9 +14,8 @@ const store = await import("../../web/ui/store.ts");
 const { authorityToken } = await import("../../web/ui/store/rooms.ts");
 const projection = new store.PageProjection();
 const types = await import("../../web/ui/conversation.ts");
-const { canRetry, isUnsent } = types;
+const { isUnsent } = types;
 const { dirId } = await import("../../web/ui/directory.ts");
-const { sendControlsFor } = await import("../../web/ui/send_controls.ts");
 const { MAX_SCROLLBACK } = await import("../../lib/limits.ts");
 const { registrationId } = await import("../support/registration.ts");
 const { roomAuthorityToken } = await import("../../lib/room/authority.ts");
@@ -143,28 +142,11 @@ Deno.test("an authoritative withdrawal settles only the matching edit intent", (
 	);
 });
 
-Deno.test("an unsent message offers a retry only where one could work", () => {
-	// The interface must never offer an action that could do harm. A line lost
-	// with a session may go the moment one comes back; a line the runtime could
-	// not confirm may already have reached the other side, so sending it again
-	// could land it twice, and the page offers no retry for it.
+Deno.test("a message is unsent once it failed or nobody confirmed it", () => {
 	assert(!isUnsent("sending"), "a line still going is not unsent");
 	assert(!isUnsent(undefined), "a line that went is not unsent");
 	assert(isUnsent("failed"), "a line that failed is unsent");
 	assert(isUnsent("unconfirmed"), "a line nobody confirmed is drawn as unsent");
-	assert(canRetry("failed"), "a line that failed may be sent again");
-	assert(!canRetry("unconfirmed"), "a line that may have landed must offer no blind retry");
-	assert(!canRetry("sending"), "a line still going needs no retry");
-	assert(!canRetry(undefined), "a line that went needs no retry");
-});
-
-Deno.test("message retry belongs only to the controller that can repeat safely", () => {
-	const local = sendControlsFor("local");
-	assert(local.retry, "local sends lost their recovery control");
-	const shared = sendControlsFor("attached");
-	assert(!shared.retry, "attached sends exposed a retry they cannot own");
-	const hosted = sendControlsFor("hosted");
-	assert(!hosted.retry, "hosted sends exposed a retry they cannot own");
 });
 
 Deno.test("room management is retained authority, never creator-connection state", () => {

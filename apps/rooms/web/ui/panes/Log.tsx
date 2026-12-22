@@ -9,7 +9,6 @@
 
 import { memo, type ReactNode, type Ref, useMemo } from "react";
 import type { BridgeFacts, ChatItem, Conv, Item, Unread } from "../conversation.ts";
-import type { SendControlPolicy } from "../send_controls.ts";
 import { type LineAside, MessageGroup } from "./Message.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -47,7 +46,6 @@ function drawBlock(
 	onEdit: ((item: ChatItem) => void) | undefined,
 	onWithdraw: (id: number) => void,
 	onMention: ((who: string) => void) | undefined,
-	sendControls: SendControlPolicy,
 	changing: number | undefined,
 	/** What the bridge behind this room calls its own, so an author line can name
 	 * a foreign member the way the roster does. Undefined in an ordinary room. */
@@ -109,7 +107,6 @@ function drawBlock(
 					onEdit={onEdit}
 					onWithdraw={onWithdraw}
 					onMention={onMention}
-					sendControls={sendControls}
 					bridge={bridge}
 					changing={changing}
 					aside={aside}
@@ -126,7 +123,6 @@ function LogPane(
 		nick,
 		hidden,
 		ignored,
-		sendControls,
 		changing,
 		readingEarlier,
 		place,
@@ -159,7 +155,6 @@ function LogPane(
 		 * log keeps being a function of its props, and so unignoring somebody
 		 * repaints for the same reason an arriving line does. */
 		ignored: ReadonlySet<string>;
-		sendControls: SendControlPolicy;
 		/** The lines the log shows, every line of the main stream when absent. */
 		place?: LogPlace;
 		thread?: string;
@@ -257,7 +252,6 @@ function LogPane(
 							edit,
 							withdraw,
 							mention,
-							sendControls,
 							changing,
 							conv.type === "room" ? conv.bridge : undefined,
 							aside,

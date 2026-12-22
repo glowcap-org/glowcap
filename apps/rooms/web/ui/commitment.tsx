@@ -305,8 +305,10 @@ export function useUnsavedForm(unsaved: boolean, name: string | null = null): vo
 
 /** Register one form-owned draft. The getter stays current without replacing
  * the provider registry or coupling sibling forms to one combined state. The
- * setup screen draws some of these forms with no provider and nothing to ask. */
-export function useChangeGroup(key: string, group: ChangeGroupInput): void {
+ * setup screen draws some of these forms with no provider and nothing to ask.
+ * With no `key` the form stands on no card that could ask, and only holds a
+ * reload (`useUnsavedForm`). */
+export function useChangeGroup(key: string | null, group: ChangeGroupInput): void {
 	// The two verbs, not the registry they came from. These effects depend on
 	// being able to call them and on nothing else about the boundary, and taking
 	// them out here says so in the dependency lists below instead of leaving
@@ -315,7 +317,7 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 	const register = boundary?.register;
 	const unregister = boundary?.unregister;
 	useUnsavedForm(group.dirty, key);
-	const token = useRef(Symbol(key));
+	const token = useRef(Symbol(key ?? "form"));
 	const dirty = useRef(group.dirty);
 	const discard = useRef(group.discard);
 	const settling = useRef(group.settling);
@@ -326,11 +328,12 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 	}, [group.discard, group.settling]);
 	useLayoutEffect(() => {
 		const owned = token.current;
-		return () => unregister?.(key, owned);
+		return () => key == null ? undefined : unregister?.(key, owned);
 	}, [unregister, key]);
 
 	useLayoutEffect(
 		() => {
+			if (key == null) return;
 			register?.(key, token.current, {
 				dirty: () => dirty.current,
 				discard: () => discard.current(),

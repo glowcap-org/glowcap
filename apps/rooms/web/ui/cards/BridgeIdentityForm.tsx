@@ -60,6 +60,7 @@ export function BridgeIdentityForm(
 				form={form}
 				seat={conv.seat?.key}
 				idPrefix="convcardBridge"
+				group="bridge-identity"
 				connected={connected}
 				standingIssue={fetchWhy !== "" ? fetchWhy : conv.bridgeIssue}
 				onAct={(action, answers, secrets) =>

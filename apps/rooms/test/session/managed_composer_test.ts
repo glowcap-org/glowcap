@@ -49,7 +49,7 @@ for (const outcome of ["committed", "refused", "unknown", "terminal"] as const) 
 				lines[0].state,
 				outcome === "committed" ? undefined : outcome === "refused" ? "failed" : "unconfirmed",
 			);
-			if (outcome === "terminal") assertEquals([f.session.pending, lines[0].retryable], [[], false]);
+			if (outcome === "terminal") assertEquals(f.session.pending, []);
 			assertEquals(store.activeDraft(f.page.projection).text, "new conversation draft");
 			assertEquals(f.commands.length, 1);
 		} finally {

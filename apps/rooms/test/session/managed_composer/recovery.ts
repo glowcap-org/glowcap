@@ -58,7 +58,7 @@ Deno.test("an uncertain chat keeps its own recovery while a newly typed command 
 		});
 		f.session.completeOperation = () => {
 			recovered++;
-			return Promise.resolve(true);
+			return Promise.resolve();
 		};
 		f.actions.setDraft("uncertain chat");
 		f.actions.send();
@@ -70,11 +70,7 @@ Deno.test("an uncertain chat keeps its own recovery while a newly typed command 
 		assertEquals(commands, 1);
 		assertEquals(store.activeDraft(f.page.projection).text, "");
 		const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
-		assert(line != null, "the post is shown");
-		f.actions.retry(f.first.key, line.id);
-		await tick();
-		assertEquals(recovered, 1);
-		assertEquals(commands, 1);
+		assert(line?.kind === "chat" && line.operation != null, "the post is shown with its receipt");
 	} finally {
 		f.close();
 	}
@@ -92,7 +88,7 @@ Deno.test("each uncertain line recovers its own receipt in one conversation", as
 		});
 		f.session.completeOperation = (id) => {
 			recovered.push(id);
-			return Promise.resolve(true);
+			return Promise.resolve();
 		};
 		for (const text of ["first uncertain line", "second uncertain line"]) {
 			f.actions.setDraft(text);
@@ -102,11 +98,7 @@ Deno.test("each uncertain line recovers its own receipt in one conversation", as
 		const lines = store.historyOf(f.page.projection, f.first.key).filter((item) => item.kind === "chat");
 		assertEquals(lines.map((line) => line.text), ["first uncertain line", "second uncertain line"]);
 		assertEquals(recovered, []);
-		for (const line of lines) {
-			f.actions.retry(f.first.key, line.id);
-			await tick();
-		}
-		assertEquals(recovered, operations);
+		assertEquals(lines.map((line) => line.operation), operations);
 	} finally {
 		f.close();
 	}
@@ -164,17 +156,15 @@ Deno.test("a line that recovers tells typing it landed, and only once", async ()
 		});
 		f.session.completeOperation = async () => {
 			await recover?.();
-			return true;
 		};
 		f.actions.setDraft("uncertain line");
 		f.actions.send();
 		await tick();
 		assertEquals([f.linesSettled, f.linesLanded], [[["first", false]], []], "typing waits on no unknown answer");
 		const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
-		if (line == null) throw new Error("the uncertain line is shown");
+		if (line?.kind !== "chat" || line.operation == null) throw new Error("the uncertain line is shown");
 		f.completion.resolve();
-		f.actions.retry(f.first.key, line.id);
-		await tick();
+		await f.session.completeOperation(line.operation);
 		assertEquals(f.linesLanded, ["first"], "the line ended what the member typed while it was uncertain");
 		await f.session.completeOperation("the same result");
 		assertEquals(f.linesLanded, ["first"], "a result that confirms again landed once");
@@ -205,7 +195,10 @@ for (const retainedReceipt of [false, true]) {
 			await tick();
 			assertEquals(f.commands.length, 1);
 			const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
-			assertEquals(line?.kind === "chat" ? [line.state, line.retryable] : null, ["unconfirmed", retainedReceipt]);
+			assertEquals(line?.kind === "chat" ? [line.state, line.operation != null] : null, [
+				"unconfirmed",
+				retainedReceipt,
+			]);
 		} finally {
 			f.close();
 		}
@@ -277,7 +270,7 @@ Deno.test("a send the session holds no trace of after the break shows as unconfi
 		f.actions.send();
 		await tick();
 		const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
-		assertEquals(line?.kind === "chat" ? [line.state, line.retryable] : null, ["unconfirmed", false]);
+		assertEquals(line?.kind === "chat" ? [line.state, line.operation] : null, ["unconfirmed", undefined]);
 		assertEquals(operations.length, 1, "it is not sent again");
 	} finally {
 		f.close();
@@ -304,7 +297,7 @@ for (const committed of [false, true]) {
 					id,
 					committed ? { committed } : { committed, refusal: refusalText(new LocalRefusal("receipt-lost")) },
 				);
-				return committed ? Promise.resolve(true) : Promise.reject(new LocalRefusal("receipt-lost"));
+				return committed ? Promise.resolve() : Promise.reject(new LocalRefusal("receipt-lost"));
 			};
 			f.actions.setDraft("held line");
 			f.actions.send();
@@ -312,17 +305,16 @@ for (const committed of [false, true]) {
 			const line = () => store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
 			const held = line();
 			assert(held?.kind === "chat" && held.operation != null, "the held line keeps its receipt");
-			f.actions.retry(f.first.key, held.id);
-			await tick();
-			// A second press asks for a send of its own, never the old receipt.
+			await f.session.completeOperation(held.operation).catch(() => {});
+			// Pressing its line asks for a send of its own, never the old receipt.
 			f.executing(() => Promise.reject(new LocalRefusal("receipt-lost")));
 			f.actions.retry(f.first.key, held.id);
 			await tick();
 			const settled = line();
 			assert(settled?.kind === "chat", "the line is still shown");
 			assertEquals(
-				[settled.state, settled.operation, settled.retryable, completions],
-				committed ? [undefined, undefined, undefined, 1] : ["unconfirmed", undefined, false, 1],
+				[settled.state, settled.operation, completions],
+				committed ? [undefined, undefined, 1] : ["unconfirmed", undefined, 1],
 			);
 		} finally {
 			f.close();

@@ -22,7 +22,7 @@ import {
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
 import { toast } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { enterNamedRoom, openNewRoom, savedRoom, secondCouldBeMade } from "./named_room.ts";
+import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
@@ -50,7 +50,7 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 	/** Whoever gave up on a private room has stopped listening for how its
 	 * making ends. One that may exist is said in a notice and not offered again. */
 	const givenUp = (id: DirId, name: string, policy: RoomPolicy, opening: ConversationOpening) => (error: unknown) => {
-		if (opening.signal.aborted && secondCouldBeMade(policy.visibility === "secret", error)) {
+		if (opening.signal.aborted && retryCannotHelp(policy.visibility === "secret", error)) {
 			dropRefusedJoin(projection, id, name);
 			toast(projection, "failure", roomRefused(name, refusalText(error)));
 		}

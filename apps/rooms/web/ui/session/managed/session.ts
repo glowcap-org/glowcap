@@ -553,7 +553,7 @@ export class ManagedRoomsSession {
 			? this.actions.release(id).then(() => "released")
 			: this.effects.releaseOperation(id);
 	}
-	completeOperation(id: string): Promise<boolean> {
+	completeOperation(id: string): Promise<void> {
 		return this.effects.completeOperation(id);
 	}
 	completeResult(operation: ManagedOperation): Promise<unknown> {

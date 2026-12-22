@@ -14,7 +14,8 @@
 // about names rather than about whose card this is.
 
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
-import { MemberProfileEditor } from "./MemberProfileEditor.tsx";
+import { useCommitments } from "../commitment.tsx";
+import { INTRODUCTION_GROUP, MemberProfileEditor } from "./MemberProfileEditor.tsx";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DirId, DirView } from "../directory.ts";
 import type { MemberRef } from "../member_ref.ts";
@@ -186,7 +187,10 @@ function MemberDialog(
 	const session = useRoomsSession();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	useModalDialog(dialog, () => browser.aboutMember(null), close, open, onExited);
+	const commitments = useCommitments();
+	const leave = (proceed: () => void) => commitments.request(proceed, { only: [INTRODUCTION_GROUP] });
+	const requestClose = () => leave(() => browser.aboutMember(null));
+	useModalDialog(dialog, requestClose, close, open, onExited);
 	const presence = presenceOf(view);
 	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile.workspace[0]);
 	// A form being written stays up while the room is out of reach, and a save
@@ -217,7 +221,7 @@ function MemberDialog(
 						}
 						closeId="membercardClose"
 						closeRef={close}
-						onClose={() => browser.aboutMember(null)}
+						onClose={requestClose}
 					/>
 
 					{
@@ -263,7 +267,8 @@ function MemberDialog(
 																	id={at === 0 ? "membercardDirectory" : undefined}
 																	className="membercard-door"
 																	variant="link"
-																	onClick={() => browser.showDirectory(grant.id)}
+																	onClick={() =>
+																		leave(() => browser.showDirectory(grant.id))}
 																>
 																	{grant.where}
 																</Button>
@@ -352,10 +357,11 @@ function MemberDialog(
 								<Button
 									id="membercardBridge"
 									variant="quiet"
-									onClick={() => {
-										browser.aboutMember(null);
-										browser.manageBridgeIdentity();
-									}}
+									onClick={() =>
+										leave(() => {
+											browser.aboutMember(null);
+											browser.manageBridgeIdentity();
+										})}
 								>
 									{memberManageBridgeIdentity(view.bridgeBadge ?? "bridge")}
 								</Button>

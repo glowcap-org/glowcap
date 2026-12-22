@@ -6,7 +6,7 @@ import { timedOutOutcome } from "../support/managed_link.ts";
 import { viewer } from "../support/managed_viewer.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { ResultExpired, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
-import { RoomsError, SESSION_REQUEST_TIMED_OUT, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
+import { ROOM_EXISTS, RoomsError, SESSION_REQUEST_TIMED_OUT, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { roomMade, roomMayExist } from "../../lib/text/admission.ts";
 const { policyForRoomPreset, privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
@@ -105,6 +105,28 @@ for (const from of ["the sidebar", "a kept policy", "the card"] as const) {
 		actions.createRoom = () => Promise.reject(new LocalRefusal("receipt-lost"));
 		assertEquals(await f.controller.retryJoin(refused), false);
 		assertEquals(projection.get().refusedJoins.size, 1);
+	});
+}
+for (const at of ["at once", "after its first answer was lost"] as const) {
+	Deno.test(`a public room whose name is taken ${at} is said and not offered again`, async () => {
+		await using f = fixture();
+		const { projection } = f.page;
+		const { actions } = f.session;
+		projection.set({ mobile: false, railOpen: true });
+		const taken = () => Promise.reject(new RoomsError(ROOM_EXISTS, 'room "garden" already exists'));
+		const policy = policyForRoomPreset("moderated");
+		if (at === "at once") {
+			actions.createRoom = taken;
+			assertEquals(await f.controller.openManagedRoom(f.id, "garden", policy), false);
+		} else {
+			actions.createRoom = () => Promise.reject(new LocalRefusal("receipt-lost"));
+			await f.controller.openManagedRoom(f.id, "garden", policy);
+			const [refused] = projection.get().refusedJoins.values();
+			assert(refused != null, "a lost answer keeps the room to ask for again");
+			actions.createRoom = taken;
+			assertEquals(await f.controller.retryJoin(refused), false);
+		}
+		assertEquals([projection.get().refusedJoins.size, projection.get().toasts.length], [0, 1]);
 	});
 }
 // The real creation over a workspace that misses its deadline while the link stands.

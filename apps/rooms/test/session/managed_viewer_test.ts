@@ -443,7 +443,7 @@ Deno.test("managed recovery coalesces the original completion across concurrent 
 	assertEquals(recoveries, 0, "the retained committed request completes without privileged recovery");
 	assertEquals(completions, 1);
 	completion.resolve();
-	assertEquals(await first, true);
+	await first;
 	assertEquals(session.pending, []);
 	await session.close();
 });

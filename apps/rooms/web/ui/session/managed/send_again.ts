@@ -48,7 +48,6 @@ export function landed(projection: PageProjection, key: string, id: number, held
 	store.updateItem(projection, key, id, {
 		state: undefined,
 		awaitingReceipt: undefined,
-		retryable: held != null,
 		operation: held,
 		unsent: undefined,
 	});
@@ -85,14 +84,8 @@ export async function sendAgain(
 	} catch (error) {
 		// A receipt the session still holds settles the line.
 		const held = session.pending.includes(operation) ? operation : undefined;
-		if (!delivered(error, confirm) && !landed(projection, key, id, held)) {
-			store.updateItem(projection, key, id, {
-				state: "unconfirmed",
-				awaitingReceipt: undefined,
-				operation: held,
-				retryable: held != null,
-			});
-		}
+		if (delivered(error, confirm) || landed(projection, key, id, held)) return;
+		store.updateItem(projection, key, id, { state: "unconfirmed", awaitingReceipt: undefined, operation: held });
 		throw error;
 	}
 }

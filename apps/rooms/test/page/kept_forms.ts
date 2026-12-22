@@ -1,0 +1,85 @@
+// What a half-written form does when its card closes or its connection breaks:
+// a card asks before it drops typed words and never over an untouched form, and
+// an answer to an agent is still in its field once the agent can be reached.
+import type { Page } from "playwright";
+import type { NoticesPage } from "./notices_fixture.tsx";
+import { memberProfileText } from "../../lib/text/conversation.ts";
+import { liveAnswerField, liveAnswerSend } from "../../lib/text/live_opened.ts";
+import { fail } from "../support/fail.ts";
+
+declare const notices: NoticesPage;
+
+export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>) {
+	const keep = page.locator("#settingsUnsavedKeep");
+	const discard = page.locator("#settingsUnsavedDiscard");
+	const waiting = (what: string) => (error: unknown) => fail(`${what}: ${error}`);
+	const unasked = async (what: string) => {
+		if (await keep.count() > 0) fail(`${what} was asked about`);
+	};
+
+	const card = page.locator("#membercardTitle");
+	const add = page.getByRole("button", { name: memberProfileText.add, exact: true });
+	const about = page.locator("#roomProfileAbout");
+	await show({ ownCard: true });
+	await add.click().catch(waiting("the reader's own card offers no introduction"));
+	await page.keyboard.press("Escape");
+	await card.waitFor({ state: "detached" }).catch(waiting("an untouched introduction held its card"));
+	await unasked("an untouched introduction");
+	await show({ ownCard: false });
+	await show({ ownCard: true });
+	await add.click();
+	await about.fill("Keeps bees");
+	for (const leave of ["Escape", "#membercardClose", "#membercardDirectory"]) {
+		await (leave === "Escape" ? page.keyboard.press(leave) : page.click(leave));
+		await keep.click().catch(waiting(`${leave} dropped an introduction unasked`));
+		await keep.waitFor({ state: "detached" });
+		if (await about.inputValue() !== "Keeps bees") fail(`staying after ${leave} lost the introduction`);
+	}
+	// One being saved is waited for. Refused, it stays to say why.
+	await page.getByRole("button", { name: memberProfileText.save, exact: true }).click();
+	await page.keyboard.press("Escape");
+	await page.evaluate(() => notices.refuseActs("the route broke"));
+	await page.locator(".member-profile-form").getByText("the route broke").waitFor()
+		.catch(waiting("a refused introduction did not say why"));
+	await unasked("an introduction being saved");
+	await page.keyboard.press("Escape");
+	await discard.click();
+	await card.waitFor({ state: "detached" }).catch(waiting("discarding an introduction left its card"));
+	await show({ ownCard: false });
+
+	const nick = page.getByLabel("Nick", { exact: true });
+	const closed = page.locator("#seatedClosed");
+	const close = () => page.locator("#seatedClose").click();
+	await show({ seated: true });
+	await nick.waitFor();
+	await close();
+	await closed.waitFor().catch(waiting("an untouched bridge form held its card"));
+	await show({ seated: false });
+	await show({ seated: true });
+	await nick.fill("typed-nick");
+	await close();
+	await keep.click().catch(waiting("closing dropped bridge details unasked"));
+	if (await nick.inputValue() !== "typed-nick") fail("staying lost the bridge details");
+	await page.locator("#seated").getByRole("button", { name: "Link" }).click();
+	await close();
+	await page.evaluate(() => notices.landActs());
+	await closed.waitFor().catch(waiting("bridge details that were taken held their card"));
+	await unasked("a bridge form being sent");
+	await show({ seated: false });
+
+	const answer = page.getByLabel(liveAnswerField);
+	const send = page.locator("#question").getByRole("button", { name: liveAnswerSend });
+	await show({ question: "reached" });
+	await answer.fill("the usual");
+	await show({ question: "cut off" });
+	if (await answer.inputValue().catch(() => null) !== "the usual") fail("a broken connection took a written answer");
+	if (!await send.isDisabled()) fail("an answer nobody can receive could be sent");
+	await answer.fill("the usual one");
+	await show({ question: "reached" });
+	await send.click();
+	const sent = await page.evaluate(() => notices.pressed.splice(0));
+	if (!sent.join().includes("the usual one")) fail(`the agent was sent ${JSON.stringify(sent)}`);
+	await show({ question: "settled" });
+	if (await answer.count() > 0) fail("a question that ended still took an answer");
+	await show({ question: null });
+}

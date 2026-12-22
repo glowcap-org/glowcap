@@ -21,7 +21,6 @@ import { StandingMenu } from "../../web/ui/Standing.tsx";
 import { DmArchiveHistory, RoomArchiveHistory } from "../../web/ui/cards/ArchiveHistory.tsx";
 import { RoomModeration } from "../../web/ui/cards/RoomModeration.tsx";
 import { useRoomCapabilityActs } from "../../web/ui/room_capability_acts.ts";
-import { sendControlsFor } from "../../web/ui/send_controls.ts";
 import { MessageGroup } from "../../web/ui/panes/Message.tsx";
 import { OpsHead } from "../../web/ui/ops/Head.tsx";
 import { dirId } from "../../web/ui/directory.ts";
@@ -38,6 +37,7 @@ import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
+import { AskedInWriting, OwnCard } from "./kept_forms.tsx";
 import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
 /** What is on the page. Each part is put on fresh, or taken off. */
@@ -65,6 +65,10 @@ interface View {
 	directs: boolean;
 	/** The join card's own account of the join the sidebar kept. */
 	joinCard: boolean;
+	/** The reader's own member card. */
+	ownCard: boolean;
+	/** An agent's question answered in writing, while its connection holds or not. */
+	question: "reached" | "cut off" | "settled" | null;
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
 }
@@ -135,6 +139,7 @@ let retry = Promise.withResolvers<boolean>();
 const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
 	setKeepHistory: ask,
+	setRoomProfile: ask,
 	useOwnedArchive: ask,
 	clearRoomsState: () => answered(ask()),
 	importRoomsState: () => answered(ask()),
@@ -163,6 +168,8 @@ const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>(
 	showError: (detail) => store.showErrorDetail(projection, detail),
 	closeError: () => store.closeErrorDetail(projection),
 	closeAboutConversation: () => void page.closed++,
+	aboutMember: (about) => store.showAboutMember(projection, about),
+	showDirectory: () => store.showAboutMember(projection, null),
 	setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
 	openSettings: () => store.openSettings(projection),
 	showActiveConversation: async (selection) => {
@@ -230,8 +237,7 @@ function Acts() {
 function Unsent({ state }: { state: "failed" | "unconfirmed" }) {
 	const draft = { text: "first", files: [], previews: [] };
 	const submitted = { kind: "send", original: "first", text: "first", files: [], previewUrls: [] } as const;
-	const line = { ...store.chatItem(projection, "ada", "first", true, state), retryable: false };
-	const item = { ...line, unsent: { draft, submitted } };
+	const item = { ...store.chatItem(projection, "ada", "first", true, state), unsent: { draft, submitted } };
 	return (
 		<div id="unsent">
 			<MessageGroup
@@ -242,7 +248,6 @@ function Unsent({ state }: { state: "failed" | "unconfirmed" }) {
 				onWithdraw={() => page.pressed.push("discard")}
 				changing={undefined}
 				bridge={undefined}
-				sendControls={sendControlsFor("attached")}
 			/>
 		</div>
 	);
@@ -277,6 +282,8 @@ function Page() {
 		rejoin: "gone",
 		directs: false,
 		joinCard: false,
+		ownCard: false,
+		question: null,
 		late: null,
 	});
 	const [forms] = useState(() => new UnsavedForms());
@@ -305,6 +312,8 @@ function Page() {
 					<JoinFeedback target={{ directory: "directory", room: "plans" }} answered={false} />
 				</div>
 			)}
+			{view.ownCard && <OwnCard projection={projection} directory={directory} />}
+			{view.question != null && <AskedInWriting at={view.question} sent={page.pressed} />}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}
 			<div id="wait">
 				<ActionFeedback action="probe" />

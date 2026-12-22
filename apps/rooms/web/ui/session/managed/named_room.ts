@@ -11,7 +11,7 @@ import { ROOM_EXISTS, roomsErrorIn } from "../../../../lib/error_codes.ts";
 
 /** Make the room `name` and open it. A failure says how far it got: one whose
  * making may have gone through, and one that was made and did not open, are
- * refusals that `secondCouldBeMade` tells apart from a room never made. */
+ * refusals that `retryCannotHelp` tells apart from a room never made. */
 export async function openNewRoom(
 	session: ManagedRoomsSession,
 	id: DirId,
@@ -36,10 +36,12 @@ export async function openNewRoom(
 	}
 }
 
-/** Whether asking again for the room `error` kept from opening could make a
- * second one: a `secret` room that exists, or may. A public one is entered. */
-export function secondCouldBeMade(secret: boolean, error: unknown): boolean {
-	return secret && (LocalRefusal.is(error, "room-made") || LocalRefusal.is(error, "room-unconfirmed"));
+/** Whether asking again for the room `error` kept from opening is no way to
+ * it: the name is taken, or a `secret` room exists, or may, and asking could
+ * make a second one. */
+export function retryCannotHelp(secret: boolean, error: unknown): boolean {
+	return roomsErrorIn(error)?.code === ROOM_EXISTS ||
+		secret && (LocalRefusal.is(error, "room-made") || LocalRefusal.is(error, "room-unconfirmed"));
 }
 
 /** The conversation this session holds its own entrance to under `name`, or

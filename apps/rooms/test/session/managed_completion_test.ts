@@ -487,7 +487,7 @@ Deno.test("viewer result completion and recovery share adoption and release the 
 		const recovering = session.completeOperation("creation");
 		release.resolve();
 		await completing;
-		assertEquals(await recovering, true);
+		await recovering;
 		assertEquals([commands, candidates, receipts], [1, 1, 1]);
 		assertEquals(session.pending, []);
 	} finally {

@@ -38,7 +38,7 @@ import {
 import { Button } from "../../Button.tsx";
 import { Input } from "../../Input.tsx";
 import { RichText } from "../../panes/RichText.tsx";
-import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
+import { ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveCall } from "../kind.ts";
 import { useUnsavedForm } from "../../commitment.tsx";
@@ -94,14 +94,19 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 		(answer) => answerAct(entry.id, answer),
 	);
 	const answer = control ?? act;
-	if (answer == null) return <Settled request={request} entry={entry} />;
+	// Words being written outlast a break in the connection. They stay in their
+	// field, which sends them once the request can be answered again.
+	const [text, setText] = useState("");
+	const written = text !== "" && request.free_text && requestOpen != null;
+	useUnsavedForm(written);
+	if (answer == null && !written) return <Settled request={request} entry={entry} />;
 	const reference = waiting?.reference ?? null;
-	const refused = answer.why !== "";
-	const pressed = heldChoice(held, entry.id, reference, refused || (control == null && !answer.busy));
-	const busy = answer.busy || decline?.busy === true || pressed != null;
+	const refused = answer != null && answer.why !== "";
+	const pressed = heldChoice(held, entry.id, reference, refused || (control == null && answer?.busy !== true));
+	const busy = answer?.busy === true || decline?.busy === true || pressed != null;
 	// The answer's call runs for a pressed choice or for what was written, and
 	// a held choice names which one it was.
-	const writing = answer.busy && pressed == null;
+	const writing = answer?.busy === true && pressed == null;
 	const declining = decline != null && (
 		<Button
 			variant="link"
@@ -123,10 +128,10 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 					choices={request.choices}
 					labelledBy={prompted(request, entry) ? promptId : null}
 					pressed={pressed}
-					busy={busy}
+					busy={busy || answer == null}
 					onPress={(at) => {
 						setHeld({ entry: entry.id, control: reference, at });
-						void answer.run(answered(at, ""));
+						void answer?.run(answered(at, ""));
 					}}
 				>
 					{!request.free_text && declining}
@@ -134,11 +139,11 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 			)}
 			{request.free_text && (
 				<Written
-					answer={{
-						run: (body) => {
-							setHeld(null);
-							return answer.run(body);
-						},
+					text={text}
+					onText={setText}
+					onSend={answer == null ? null : () => {
+						setHeld(null);
+						void answer.run(answered(null, text));
 					}}
 					sending={writing}
 					busy={busy}
@@ -146,7 +151,7 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 			)}
 			{(request.free_text || request.choices.length === 0) && <div className="live-request-acts">{declining}
 			</div>}
-			<ControlRefused press={answer.why === "" ? decline : answer} />
+			<ControlRefused press={refused ? answer : decline} />
 		</div>
 	);
 }
@@ -220,15 +225,20 @@ function Prompt({ request, entry, id }: { request: TranscriptRequest; entry: Tra
 
 /** The field a free-text request is answered in. While what was written is
  * `sending`, the field keeps the keyboard and holds its text, because Enter in
- * it is the submit. Another act of the request, `busy`, takes it out of reach. */
+ * it is the submit. Another act of the request, `busy`, takes it out of reach.
+ * With no `onSend` nothing can take the answer, and the words wait. */
 export function Written(
-	{ answer, sending, busy }: { answer: Pick<ControlPress, "run">; sending: boolean; busy: boolean },
+	{ text, onText, onSend, sending, busy }: {
+		text: string;
+		onText: (text: string) => void;
+		onSend: (() => void) | null;
+		sending: boolean;
+		busy: boolean;
+	},
 ) {
-	const [text, setText] = useState("");
-	useUnsavedForm(text !== "");
 	const send = (event: FormEvent) => {
 		event.preventDefault();
-		if (text.trim() !== "") void answer.run(answered(null, text));
+		if (text.trim() !== "") onSend?.();
 	};
 	return (
 		<form className="live-request-written" onSubmit={send}>
@@ -237,9 +247,14 @@ export function Written(
 				value={text}
 				busy={sending}
 				disabled={busy}
-				onChange={(event) => setText(event.target.value)}
+				onChange={(event) => onText(event.target.value)}
 			/>
-			<Button variant="quiet" type="submit" busy={sending} disabled={busy || text.trim() === ""}>
+			<Button
+				variant="quiet"
+				type="submit"
+				busy={sending}
+				disabled={busy || onSend == null || text.trim() === ""}
+			>
 				{liveAnswerSend}
 			</Button>
 		</form>

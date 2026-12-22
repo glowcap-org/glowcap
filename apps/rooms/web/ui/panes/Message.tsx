@@ -24,8 +24,7 @@ import {
 	messageSendingLong,
 	messageWithdrawn,
 } from "../../../lib/text/conversation.ts";
-import { type BridgeFacts, canRetry, type ChatItem, discardable, holdsUnsent, isUnsent } from "../conversation.ts";
-import type { SendControlPolicy } from "../send_controls.ts";
+import { type BridgeFacts, type ChatItem, discardable, holdsUnsent, isUnsent } from "../conversation.ts";
 import type { Group } from "../log_blocks.ts";
 import { RoomLineActions } from "../message/RoomLineActions.tsx";
 import { Avatar } from "../Avatar.tsx";
@@ -215,7 +214,7 @@ function placeLineMenu(at: DOMRect, mine: boolean): { above: boolean; inward: bo
 }
 
 function Bubble(
-	{ item, nick, convKey, onRetry, onEdit, onWithdraw, onMention, sendControls, changing }: {
+	{ item, nick, convKey, onRetry, onEdit, onWithdraw, onMention, changing }: {
 		item: ChatItem;
 		nick: string;
 		convKey: string;
@@ -223,7 +222,6 @@ function Bubble(
 		onEdit?: (item: ChatItem) => void;
 		onWithdraw: (id: number) => void;
 		onMention?: (who: string) => void;
-		sendControls: SendControlPolicy;
 		/** Whether this is the line the composer is part way through rewriting. */
 		changing: boolean;
 	},
@@ -333,25 +331,10 @@ function Bubble(
 							: messageNotConfirmed}
 					</span>
 					{item.state === "failed" && item.sendFailure && <span>{item.sendFailure}</span>}
-					{sendsAgain(item) && (
+					{(sendsAgain(item) || holdsUnsent(item)) && (
 						<IconButton
 							icon="retry"
-							label={messageSendAgain}
-							size="small"
-							variant="ghost"
-							tone="on-accent"
-							onClick={() => onRetry(item.id)}
-						/>
-					)}
-					{
-						/* This page holds an unsent line itself, so it can send it
-						    whichever controller owns the session. */
-					}
-					{((holdsUnsent(item) && !sendsAgain(item)) ||
-						(sendControls.retry && item.retryable !== false && canRetry(item.state))) && (
-						<IconButton
-							icon="retry"
-							label={canRetry(item.state) ? messageRetry : messageSendAgain}
+							label={item.state === "failed" ? messageRetry : messageSendAgain}
 							size="small"
 							variant="ghost"
 							tone="on-accent"
@@ -383,7 +366,7 @@ function sameGroup(a: Group, b: Group): boolean {
 export type LineAside = (item: ChatItem) => ReactNode;
 
 export const MessageGroup = memo(function MessageGroup(
-	{ group, nick, convKey, onRetry, onEdit, onWithdraw, onMention, sendControls, changing, bridge, aside }: {
+	{ group, nick, convKey, onRetry, onEdit, onWithdraw, onMention, changing, bridge, aside }: {
 		group: Group;
 		nick: string;
 		/** Which conversation these lines are in, so a file's fetch names the
@@ -393,7 +376,6 @@ export const MessageGroup = memo(function MessageGroup(
 		onEdit?: (item: ChatItem) => void;
 		onWithdraw: (id: number) => void;
 		onMention?: (who: string) => void;
-		sendControls: SendControlPolicy;
 		/** The line being rewritten, so the one on screen can say it is the one. */
 		changing: number | undefined;
 		/** What the bridge behind this room calls its own, when there is one. The
@@ -433,7 +415,6 @@ export const MessageGroup = memo(function MessageGroup(
 						onEdit={onEdit}
 						onWithdraw={onWithdraw}
 						onMention={onMention}
-						sendControls={sendControls}
 						changing={item.id === changing}
 					/>
 					{aside?.(item)}
@@ -457,5 +438,4 @@ export const MessageGroup = memo(function MessageGroup(
 	prev.onEdit === next.onEdit &&
 	prev.onWithdraw === next.onWithdraw &&
 	prev.onMention === next.onMention &&
-	prev.sendControls.retry === next.sendControls.retry &&
 	sameGroup(prev.group, next.group));

@@ -12,10 +12,13 @@ import { Input } from "../Input.tsx";
 import { Select } from "../Select.tsx";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { profileRefused } from "../../../lib/text/controls.ts";
+
+/** What the card holding the form asks about before it closes. */
+export const INTRODUCTION_GROUP = "introduction";
 
 export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	room: string;
@@ -31,12 +34,24 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	const [kind, setKind] = useState<ProfileKind>("");
 	const [about, setAbout] = useState("");
 	const [refusedAbout, setRefusedAbout] = useState("");
+	const commit = useCommitSettling();
 	const save = useAsyncAction(async () => {
-		await onSave(kind, about);
-		setEditing(false);
+		commit.begin();
+		let refused = true;
+		try {
+			await onSave(kind, about);
+			refused = false;
+			setEditing(false);
+		} finally {
+			commit.finish(refused);
+		}
 	}, useLateRefusal((why) => profileRefused(room, why)));
 	const writing = editing && (kind !== (profile?.kind ?? "") || about !== (profile?.about ?? ""));
-	useUnsavedForm(writing);
+	useChangeGroup(INTRODUCTION_GROUP, {
+		dirty: writing,
+		discard: () => setEditing(false),
+		settling: commit.current,
+	});
 	useEffect(() => onWriting(writing), [onWriting, writing]);
 	useEffect(() => {
 		if (editing) kindSelect.current?.focus();

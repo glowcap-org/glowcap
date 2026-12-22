@@ -223,14 +223,16 @@ for (const kind of ["edit", "command"] as const) {
 
 for (const refusal of [limited(), new Error("nope")]) {
 	const kind = refusal.message === "nope" ? "refused" : "met with a wait";
-	for (const typed of [false, true]) {
-		Deno.test(`a change put away while it is sent, then ${kind}, ${typed ? "is said on its line" : "comes back"}`, async () => {
+	for (const [typed, more] of [[false, false], [false, true], [true, false]]) {
+		const how = more ? "after more was typed" : "while it is sent";
+		Deno.test(`a change put away ${how}, then ${kind}, ${typed ? "is said on its line" : "comes back"}`, async () => {
 			using f = fixture();
 			const line = posted(f, "said earlier", 7);
 			f.actions.setDraft("half written");
 			store.startChange(f.page.projection, line, "said earlier");
 			f.submit("said better");
 			await settled();
+			if (more) f.actions.setDraft("said better!");
 			f.actions.resumeDraft();
 			if (typed) f.actions.setDraft("half written, and more");
 			f.completion.reject(refusal);

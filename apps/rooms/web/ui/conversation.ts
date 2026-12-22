@@ -22,10 +22,6 @@ export function isUnsent(state: SendState | undefined): boolean {
 	return state === "failed" || state === "unconfirmed";
 }
 
-export function canRetry(state: SendState | undefined): boolean {
-	return state === "failed";
-}
-
 /** Whether this page holds a line that was not sent, to send afresh or drop.
  * One whose receipt is still held is settled by that receipt first. */
 export function holdsUnsent(item: { unsent?: unknown; operation?: string; state?: SendState }): boolean {
@@ -35,10 +31,10 @@ export function holdsUnsent(item: { unsent?: unknown; operation?: string; state?
 /** Whether a line that was not sent can be dropped from the log: one held
  * here, or one whose words went back to the composer. */
 export function discardable(
-	item: { unsent?: unknown; operation?: string; state?: SendState; retryable?: boolean },
+	item: { unsent?: unknown; operation?: string; state?: SendState },
 ): boolean {
 	return holdsUnsent(item) ||
-		(item.state === "failed" && item.unsent == null && item.operation == null && item.retryable === false);
+		(item.state === "failed" && item.unsent == null && item.operation == null);
 }
 
 export interface AttachmentView {
@@ -86,9 +82,6 @@ export type Item =
 		/** The managed send still owns its original receipt. An echo alone does
 		 * not settle upload completion or confirm its result acquisition. */
 		awaitingReceipt?: boolean;
-		/** A managed send recovers its exact receipt through the session owner.
-		 * A bubble cannot manufacture a new request from descriptive text. */
-		retryable?: boolean;
 		/** The existing session receipt for this submitted line. Recovery uses
 		 * this scalar identity even after the composer accepts a newer draft. */
 		operation?: string;

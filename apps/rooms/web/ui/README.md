@@ -197,9 +197,10 @@ under the list it adds to, so it stays on Holdings. A label ending in an
 ellipsis opens a card rather than committing, and the commit button is at the foot of that card.
 
 Closing Settings with an unsaved form asks first, in a dialog over it (`CommitmentPrompt`). Changing tabs asks the same
-about a pasted bot link and a typed server address, because each field leaves with its tab. A card that asks for a
-server address asks before it closes over one. A link already being added
-is not asked about: adding goes on, and a refusal then arrives as a notice.
+about a pasted bot link and a typed server address, because each field leaves with its tab. A card asks before
+it closes over a typed server address, a member's introduction or a bridge identity, whichever way it is left. An
+untouched form is never asked about, and a card waits for one being saved. A link already being added is not asked
+about: adding goes on, and a refusal then arrives as a notice.
 
 A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
 first. The page then waits before it reloads itself onto a new build. It waits as well while a failure stands in a
@@ -375,8 +376,10 @@ its posted line, and no recovery path creates a replacement send from the bubble
 A refused join is kept as it was asked for, and **Retry join** asks the same directory for exactly that again, with a
 nickname changed there since. A link is told apart by the link, never by its name. Any refusal keeps a private room
 made from the sidebar, and a wait keeps every join. It goes once the join lands, the reader dismisses it, or they leave
-that room or its directory. A private room that was made, or may have been, is not offered again, and the reader is told
-where to look for it. One the reader gave up on can be, once the page has left the room it made.
+that room or its directory.
+
+A room whose name is taken is not offered again. Neither is a private room that was made, or may have been, and the
+reader is told where to look for it. One the reader gave up on can be, once the page has left the room it made.
 
 The sidebar shows the join refused last. While the join card names that room, the card gives the reason instead
 (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that name stands in its place, a notice does.
@@ -395,10 +398,14 @@ or its line says why. A line is **Not sent** as well when the draft write ahead 
 (`test/session/managed_composer/unsent.ts`).
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
-send may have arrived. The session's receipt settles it. The room matches a plain message by the name of its first
+send may have arrived. The session's receipt settles it. One that turns out to have arrived is not
+reported as refused. The room matches a plain message by the name of its first
 send, so **Send again** adds no second copy. One with files, and any direct message, has no such name. Its line says
 that it may post twice, and keeps its words and files rather than return them to the composer
 (`test/session/managed_composer/in_doubt.ts`).
+
+An answer being written to an agent stays in its field while the connection to the agent breaks, and can be sent once it
+is back (`live/transcript/Request.tsx`).
 
 A command acts on the conversation it was typed in, even when it waited behind a send while the reader opened another.
 Its refusal is a line there, and never holds that conversation's messages. What was picked beside it keeps for the next

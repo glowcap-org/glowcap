@@ -6,6 +6,7 @@ import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import type { PhonePage } from "../page/phone_join_fixture.tsx";
 import type { LateControl } from "../page/late_controls.tsx";
+import { keptForms } from "../page/kept_forms.ts";
 import { dismissJoinRefusal, retryCountdown, retryJoin, roomRefused } from "../../lib/text/admission.ts";
 import {
 	accessChangeRefused,
@@ -348,6 +349,7 @@ try {
 	await refuseActs();
 	await show({ seated: false });
 	await gone();
+	await keptForms(page, show);
 	// A refused rejoin is said under the field, and in a notice as well once the
 	// rooms list covers it.
 	for (const state of ["shown", "hidden"] as const) {
