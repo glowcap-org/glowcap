@@ -324,6 +324,12 @@ impl Projection<'_> {
 			mdast::Node::InlineCode(value) => self.leaf(Node::InlineCode {
 				text: value.value.clone(),
 			}),
+			// A fence around nothing would draw as an empty box that says
+			// nothing, so it is no block.
+			mdast::Node::Code(value) if value.value.trim().is_empty() => {
+				self.bump()?;
+				Ok(None)
+			}
 			mdast::Node::Code(value) => self.leaf(Node::CodeBlock {
 				language: value.lang.clone(),
 				text: value.value.clone(),

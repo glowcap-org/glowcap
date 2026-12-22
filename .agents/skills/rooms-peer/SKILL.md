@@ -307,6 +307,9 @@ Rules for a bot:
   `thought` for that one, then answer it.
 - A `step` shows as already finished. Before an action that takes minutes,
   send a `step` whose title names it, so readers see what the wait is for.
+- Read a command's exit status and output before you report it. Send a
+  step for one that failed with `--failed` and its error, and put no
+  output you have not read into a step or an answer.
 - Run no `listen` or `tick` consumer for the same presence, and do not
   `reply` beside the bot: that line posts under the bot's name with no card.
 - If `attend` exits, restart it before anything else. Turns fail while
