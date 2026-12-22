@@ -55,6 +55,20 @@ enum Run {
 	NotStarted,
 }
 
+impl Run {
+	/// This result for a turn whose reader's stop is saved. The feed takes a
+	/// stop until the turn's ending is known, and it can still be finishing
+	/// a call after the run returns. The stop then owns the ending, so what
+	/// the run brought back is dropped, as the stopped record already shows.
+	/// A run the bot's own stop ended is still recorded cut off.
+	fn under_stop(self, called_off: bool) -> Self {
+		match self {
+			Self::Answer(_) | Self::Retry(_) | Self::GiveUp(_) if called_off => Self::CalledOff,
+			run => run,
+		}
+	}
+}
+
 /// What the runs of one reply share while this process serves it: the
 /// deadline that bounds them all, and the kind of the last run that ended in
 /// a retry, for the give-up after the last try. [`run`] keeps it while a
@@ -189,7 +203,8 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 				None => attempt.await?,
 			}
 		};
-		match run {
+		let called_off = env.ledger.borrow().called_off(id);
+		match run.under_stop(called_off) {
 			Run::Answer(text) => {
 				env.facts.borrow_mut().answered();
 				// What its asker said while the run worked joined the turn after
@@ -459,6 +474,25 @@ fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish) -> Run {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// A reader's stop taken after the run returned still ends the turn as
+	/// stopped: the answer, the retry and the give-up are dropped. The bot's
+	/// own stop keeps its record of a cut-off run.
+	#[test]
+	fn a_saved_stop_ends_the_turn_whatever_its_run_brought_back() {
+		let give_up = || Run::GiveUp(Cause::failed(FailureKind::SignIn));
+		for run in [Run::Answer("done".into()), Run::Retry(FailureKind::Crash), give_up()] {
+			assert!(matches!(run.under_stop(true), Run::CalledOff));
+		}
+		assert!(matches!(Run::Answer("done".into()).under_stop(false), Run::Answer(text) if text == "done"));
+		assert!(matches!(
+			Run::Retry(FailureKind::Crash).under_stop(false),
+			Run::Retry(FailureKind::Crash)
+		));
+		assert!(matches!(give_up().under_stop(false), Run::GiveUp(_)));
+		assert!(matches!(Run::Stopped.under_stop(true), Run::Stopped));
+		assert!(matches!(Run::NotStarted.under_stop(true), Run::NotStarted));
+	}
 
 	#[test]
 	fn a_sign_in_give_up_holds_fixed_words_and_the_next_step_for_the_room_and_the_operator() {
