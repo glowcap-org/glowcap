@@ -269,5 +269,11 @@ fn a_turn_fails_with_the_reason_when_no_agent_attends() {
 	super::rig::eventually("the bot to log why the turn failed", || {
 		world.rig.log().contains("no agent attends this bot").then_some(())
 	});
+	super::rig::eventually("the bot to say nobody answers for it", || {
+		(world.count_starting("direct", "I could not answer that: no agent is answering for this bot") == 1)
+			.then_some(())
+	});
+	assert_eq!(world.rig.status()["status"]["unanswered"]["kind"], "unattended");
+	assert_eq!(world.rig.log().matches("no agent attends this bot").count(), 1);
 	world.stopped(bot);
 }

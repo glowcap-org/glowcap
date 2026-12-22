@@ -110,7 +110,8 @@ pub(super) fn ends_thread(kind: FailureKind) -> bool {
 /// own, whatever class the error names. Otherwise the class the error
 /// classification proposal gives decides: a limit the agent's account or
 /// provider set, an outage of the service behind it, or a request that a
-/// second try would send again, which the run declines. An error that
+/// second try would send again, which the run declines. The bot's own
+/// adapter names one more class, an agent that is not listening. An error that
 /// names no class fails by its code: a quota the account used up is a usage
 /// limit, and params or a protocol version the adapter refuses decline.
 /// Every other error is a crash the turn may try again.
@@ -125,6 +126,7 @@ pub(crate) fn refusal_kind(refusal: &Refusal) -> FailureKind {
 		Some("usage_limit" | "rate_limited" | "budget_exceeded") => return FailureKind::UsageLimit,
 		Some("overloaded" | "connection" | "provider_error") => return FailureKind::Outage,
 		Some("invalid_request" | "policy" | "context_window_exceeded") => return FailureKind::Declined,
+		Some(rpc::UNATTENDED) => return FailureKind::Unattended,
 		_ => {}
 	}
 	match refusal.code {

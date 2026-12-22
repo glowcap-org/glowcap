@@ -153,7 +153,8 @@ pub enum Endpoint {
 	Socket {
 		path: PathBuf,
 		hello: String,
-		unavailable: &'static str,
+		/// What a turn fails with when nothing listens at `path`.
+		unavailable: Refusal,
 	},
 }
 

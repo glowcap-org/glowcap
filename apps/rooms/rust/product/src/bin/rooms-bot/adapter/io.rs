@@ -252,11 +252,14 @@ fn apply<P: Plug>(
 				});
 			}
 			Err(error) => {
-				let detail = match error.kind() {
-					io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => unavailable.to_owned(),
-					_ => format!("the agent's socket could not be reached: {error}"),
+				let refusal = match error.kind() {
+					io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => unavailable,
+					_ => Refusal::new(
+						rpc::INTERNAL_ERROR,
+						format!("the agent's socket could not be reached: {error}"),
+					),
 				};
-				client.extend(agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail)).client);
+				client.extend(agent.failed(refusal).client);
 			}
 		},
 		Some(Endpoint::Process(start)) => {
