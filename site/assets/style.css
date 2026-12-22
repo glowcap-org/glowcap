@@ -184,7 +184,7 @@ a:hover {
   justify-content: space-between;
   gap: 1rem;
   padding: calc(0.7rem + var(--accent-line)) var(--header-inset) 0.7rem;
-  background: color-mix(in srgb, var(--paper) 86%, transparent);
+  background: color-mix(in srgb, var(--paper-raised) 70%, transparent);
   backdrop-filter: blur(var(--frost));
   -webkit-backdrop-filter: blur(var(--frost));
   border-bottom: 1px solid var(--rule);
@@ -299,10 +299,6 @@ html.js .hero-mark:not(.mark-shaded):not(.mark-still) > .icon-mark {
   color: var(--ink-soft);
 }
 
-.top-nav a:hover {
-  color: var(--ink);
-}
-
 /* The theme switch. It shows the theme you would move to, not the one you are
    in, so the icon reads as an action. Which icon that is comes straight from
    the same conditions that pick the palette, so the button cannot fall out of
@@ -327,14 +323,15 @@ html.js .hero-mark:not(.mark-shaded):not(.mark-still) > .icon-mark {
   cursor: pointer;
   color: var(--ink-soft);
   background: transparent;
-  border: 0;
+  border: 1px solid var(--rule);
   border-radius: var(--radius-control);
-  transition: color var(--motion-state) ease, background-color var(--motion-state) ease;
+  transition: color var(--motion-state) ease, border-color var(--motion-state) ease, background-color var(--motion-state) ease;
 }
 
 .theme-toggle:hover {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .theme-toggle svg {

@@ -107,6 +107,14 @@
   }
 }
 
+/* Small phones draw the links closer, so the theme button keeps the page's
+   right edge. */
+@media (max-width: 23.5rem) {
+  .top-nav {
+    gap: 0.5rem;
+  }
+}
+
 /* The smallest phones show the mark alone, so the links beside it keep their
    spacing. The name stays in the page for a screen reader. */
 @media (max-width: 22rem) {

@@ -1,8 +1,6 @@
 /* App destinations share one launcher and a place above the footer index. */
 .apps-menu {
   position: relative;
-  /* The word stands as far from Source as Source does from API. */
-  margin-left: -0.5rem;
 }
 
 .apps-menu summary {
@@ -11,9 +9,11 @@
   gap: 0.45rem;
   min-height: var(--icon-button-size);
   box-sizing: border-box;
-  padding: 0.3rem 0.6rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--rule);
   border-radius: var(--radius-control);
-  color: var(--ink-soft);
+  color: var(--ink);
+  font-weight: 600;
   list-style: none;
   cursor: pointer;
 }
@@ -25,8 +25,8 @@
 .apps-menu summary:hover,
 .apps-menu summary:focus-visible,
 .apps-menu[open] summary {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
-  color: var(--ink);
+  background: var(--paper-raised);
+  border-color: var(--ink-soft);
 }
 
 .apps-chevron {
