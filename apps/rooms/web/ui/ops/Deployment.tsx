@@ -100,7 +100,7 @@ export function Deployment({ selection }: { selection: string }) {
 						{row.messages.map((step, i) => <p key={i}>{step}</p>)}
 					</div>
 				))}
-				<p>{copy.confirm(title)} {node.startsWith("bot") && copy.restart}</p>
+				<p>{copy.confirm(title)}</p>
 				<div className="actions">
 					<Button disabled={!enabled} onClick={() => void request(node)}>{copy.restore}</Button>
 					<Button variant="quiet" onClick={() => setConfirm("")}>{copy.cancel}</Button>
@@ -148,10 +148,12 @@ export function Deployment({ selection }: { selection: string }) {
 					</>
 				)}
 				{pending && !stale && <p role="status">{copy.waiting}</p>}
-				{notice && <p role="status">{notice}</p>}
+				{confirm && report && !stale && !confirm.startsWith(report.revision + ":")
+					? <p role="status">{copy.expired}</p>
+					: notice && <p role="status">{notice}</p>}
 			</section>
-			{report?.target && report.dependencies &&
-				branches(report.target, report.conditions, report.dependencies).map((group) => {
+			{report?.target &&
+				branches(report.target, report.conditions).map((group) => {
 					const { rows } = group;
 					return (
 						<section className="ops-section" key={group.key}>
@@ -160,7 +162,7 @@ export function Deployment({ selection }: { selection: string }) {
 								({rows.filter((r) => r.state === copy.states.reconciled).length}/{rows.length})
 								{rows.length > 1 && <span data-state={group.state}>{group.state}</span>}
 							</SectionTitle>
-							{group.repair && repair(group.key, group.title, group.changes)}
+							{group.changes.length > 1 && repair(group.key, group.title, group.changes)}
 							<div className="well deployment-branches">
 								{rows.map((row) => {
 									return (
@@ -171,11 +173,11 @@ export function Deployment({ selection }: { selection: string }) {
 											</summary>
 											<p>{row.detail}</p>
 											{row.messages.map((step, i) => <p key={i}>{step}</p>)}
-											{row.state === copy.states.modified && (row.key.startsWith("stop/")
-												? <p>{copy.host}</p>
-												: row.needs.length
+											{row.needs.length > 0
 												? <p>{copy.needs(row.needs)}</p>
-												: repair(row.key, row.title))}
+												: row.state === copy.states.modified && (row.key.startsWith("stop/")
+													? <p>{copy.host}</p>
+													: repair(row.key, row.title))}
 										</details>
 									);
 								})}

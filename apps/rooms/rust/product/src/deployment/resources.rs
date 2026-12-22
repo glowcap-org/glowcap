@@ -2,12 +2,18 @@
 //! must be verified before the agent can start. Selection walks upstream only.
 use super::*;
 use std::collections::BTreeMap;
+/// Only running members can have a session or agent in a schedule.
+#[derive(Clone, Copy)]
+pub(super) struct Bot<'a> {
+	pub name: &'a str,
+	pub spec: &'a profile::Bot,
+}
 pub(super) enum Resource<'a> {
 	Shared,
 	ManagedRoom(&'a Room),
-	Session(&'a str),
+	Session(Bot<'a>),
 	Seat(&'a str, &'a Room),
-	Agent(&'a str),
+	Agent(Bot<'a>),
 	Stop(&'a str),
 }
 pub(super) type Dependencies = BTreeMap<String, Vec<String>>;
@@ -17,7 +23,7 @@ pub(super) struct Entry<'a> {
 	pub resource: Resource<'a>,
 }
 pub(super) type Layer<'a> = Vec<Entry<'a>>;
-pub(super) struct Graph<'a> {
+pub(super) struct Schedule<'a> {
 	pub layers: Vec<Layer<'a>>,
 	pub dependencies: Dependencies,
 }
@@ -34,7 +40,7 @@ impl<'a> Entry<'a> {
 }
 
 impl Baseline {
-	pub(super) fn register(&self, node: Option<&str>) -> Result<Graph<'_>> {
+	pub(super) fn schedule(&self, node: Option<&str>) -> Result<Schedule<'_>> {
 		self.validate()?;
 		let selected = |key: &str| node.is_none_or(|scope| intent::contains(scope, key));
 		let seat = node
@@ -56,9 +62,10 @@ impl Baseline {
 		let mut seats = vec![];
 		let mut agents = vec![];
 		for (name, member) in &self.bots {
-			if member.running().is_none() {
+			let Some(spec) = member.running() else {
 				continue;
-			}
+			};
+			let target = Bot { name, spec };
 			let bot = format!("bot/{name}");
 			let start = selected(&bot);
 			let mut edges = vec!["owner".into()];
@@ -84,11 +91,11 @@ impl Baseline {
 				sessions.push(Entry::new(
 					session.clone(),
 					vec!["owner".into()],
-					Resource::Session(name),
+					Resource::Session(target),
 				));
 				if start {
 					needs.push(session);
-					agents.push(Entry::new(bot.clone(), needs, Resource::Agent(name)));
+					agents.push(Entry::new(bot.clone(), needs, Resource::Agent(target)));
 				}
 			}
 			dependencies.insert(bot, edges);
@@ -118,7 +125,7 @@ impl Baseline {
 				}
 			}
 		}
-		Ok(Graph {
+		Ok(Schedule {
 			layers: vec![owner, workspaces, seats, agents, stops],
 			dependencies,
 		})

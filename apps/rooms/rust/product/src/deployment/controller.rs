@@ -17,7 +17,6 @@ use std::{
 pub(super) struct Controller {
 	path: PathBuf,
 	socket: UnixDatagram,
-	pub binary: [u8; 32],
 	receipts: std::collections::VecDeque<Value>,
 }
 impl Controller {
@@ -225,7 +224,6 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<H
 	let mut controller = Controller {
 		path: view.join("status.json"),
 		socket,
-		binary: inputs::implementation()?,
 		receipts: Default::default(),
 	};
 	if let Some(request) = local {
@@ -253,7 +251,6 @@ impl Controller {
 		Self {
 			path,
 			socket,
-			binary: [0; 32],
 			receipts: Default::default(),
 		}
 	}
@@ -324,7 +321,7 @@ mod tests {
 		assert!(!failed.to_string().contains("/host/path"));
 		assert!(failed.to_string().contains("no confirmed seat in work"));
 		let mut next = Run::new(&controller, Caller::Observe)?;
-		next.target(&root, &cfg, cfg.register(None)?.dependencies)?;
+		next.target(&root, &cfg, cfg.schedule(None)?.dependencies)?;
 		next.observe("owner", Observation::new(Some("session".into()), vec![]));
 		let policy = Observation::new(
 			Some("room".into()),

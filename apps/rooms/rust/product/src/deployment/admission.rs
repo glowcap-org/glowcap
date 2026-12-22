@@ -48,7 +48,7 @@ impl Grant {
 			.find(|name| self.key(name) == node && self.allowed.contains(name))
 			.ok_or("admission revoked")?;
 		if !room.members.includes(bot)
-			&& let profile::Members::Named(names) = &mut room.members
+			&& let intent::Members::Named(names) = &mut room.members
 		{
 			names.push(bot.clone());
 			// The controller compiles the selected seat once after this update.
@@ -156,9 +156,9 @@ mod tests {
 		grant.register(&root, &mut cfg, &key)?;
 		let saved = Baseline::saved(&root)?.unwrap();
 		assert!(!saved.rooms[1].members.includes("desk"));
-		let graph = saved.register(Some(&key))?;
+		let schedule = saved.schedule(Some(&key))?;
 		assert_eq!(
-			graph
+			schedule
 				.layers
 				.iter()
 				.flatten()

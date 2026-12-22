@@ -63,13 +63,7 @@ impl<'a> Run<'a> {
 		dependencies: resources::Dependencies,
 	) -> Result<inputs::Inputs> {
 		let generation = self.report.target(cfg, dependencies)?;
-		let inputs = inputs::Inputs::capture(
-			root,
-			cfg,
-			generation,
-			&self.controller.binary,
-			matches!(self.caller, Caller::Reset(_)),
-		)?;
+		let inputs = inputs::Inputs::capture(root, cfg, generation, matches!(self.caller, Caller::Reset(_)))?;
 		if let Caller::Operator { before, .. } = self.caller
 			&& before.version != inputs.version
 		{
@@ -130,8 +124,9 @@ impl<'a> Run<'a> {
 	}
 	pub fn finish(self, root: &Path) -> Result<(Value, Offer)> {
 		let publication = match self.caller {
-			Caller::Observe => Publication::Review(&self.offer.actions),
-			_ => Publication::Closed,
+			Caller::Observe => Publication::Review,
+			Caller::Operator { .. } => Publication::Closed,
+			_ => Publication::Detail,
 		};
 		let mut report = self.report.view(&self.offer.revision, publication);
 		if matches!(self.caller, Caller::Host { .. }) {
@@ -163,6 +158,12 @@ impl<'a> Run<'a> {
 				return Err(reset::REBUILD.into());
 			}
 		}
+		// All writers use the same Compose lease, including a registration
+		// made through a room grant. A watch or plain preview takes no lease.
+		let writer = match self.caller {
+			Caller::Observe | Caller::Host { apply: false, .. } => None,
+			_ => Some(host::Writer::acquire(root)?),
+		};
 		let mut cfg = Baseline::saved(root)?.ok_or("missing baseline.json")?;
 		let node = match self.caller {
 			Caller::Admission { grant, seat } => {
@@ -173,15 +174,15 @@ impl<'a> Run<'a> {
 			Caller::Host { node, .. } => node,
 			Caller::Observe | Caller::Reset(_) => None,
 		};
-		let resources::Graph { layers, dependencies } = cfg.register(node)?;
+		let resources::Schedule { layers, dependencies } = cfg.schedule(node)?;
 		let mut inputs = self.target(root, &cfg, dependencies)?;
-		if let Caller::Reset(confirm) = self.caller {
-			let inventory = reset::Inventory::read(root, &cfg, &mut inputs).await?;
+		if let (Caller::Reset(confirm), Some(lease)) = (&self.caller, writer.as_ref()) {
+			let inventory = reset::Inventory::read(lease, &cfg, &mut inputs).await?;
 			if let Some(digest) = confirm {
-				let image = inventory.teardown(root, digest).await?;
+				let image = inventory.teardown(digest).await?;
 				// The old data is gone even if starting the replacement fails.
 				self.reset = Reset::Rebuilding;
-				host::cli(root, &["up"], &["--image", &image]).await?;
+				lease.cli(&["up"], &["--image", &image]).await?;
 			} else {
 				return Ok(Some(inventory.preview(&cfg)?));
 			}
@@ -195,11 +196,15 @@ impl<'a> Run<'a> {
 			inputs: &inputs,
 			rt: &rt,
 		};
-		deployment.survey(&layers, self).await;
-		if let Some(approved) = self.approve() {
-			deployment.apply(&layers, self, approved).await;
+		let result = deployment.survey(&layers, self).await;
+		if result.is_ok()
+			&& let Some(lease) = &writer
+			&& let Some(approved) = self.approve()
+		{
+			deployment.apply(lease, &layers, self, approved).await;
 		}
 		rt.close(PendingWork::Cancel).await?;
+		result?;
 		if matches!(self.reset, Reset::Rebuilding)
 			&& matches!(
 				self.caller,

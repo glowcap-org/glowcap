@@ -358,8 +358,7 @@ impl Config {
 			}
 			None => stored.map_or_else(Permission::default, |stored| stored.permission),
 		};
-		let raised =
-			stored.is_some_and(|stored| stored.permission == Permission::Safe && permission == Permission::Full);
+		let raised = stored.is_some_and(|stored| permission.requires_flag(stored.permission));
 		if raised && request.came_from_environment("permission") {
 			return Err(Error::Config(
 				"GLOWCAP_ROOMS_BOT_PERMISSION=full does not raise a bot stored as safe. To let this bot do anything you can, run serve once with --permission full"

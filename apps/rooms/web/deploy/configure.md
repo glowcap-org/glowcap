@@ -53,6 +53,8 @@ If someone saved a different target in the meantime, Rooms refuses the replaceme
 
 [Set up the agent image and sign-in](members.md) on the host. Claude supports `safe` and `full`. Codex and Pi require `full`. The deployment manages each listed bot’s `bot.env` and uses one shared session per bot. If the existing file has extra settings, the plan stops so you can move them to a private Compose override.
 
+Changing the saved target from `safe` to `full` cannot grant a running bot more permission. Rooms checks the running bot and its stored settings before stopping it. To approve that change, wait for the bot to finish its work and [start it once with an explicit permission flag](members.md#look-after-the-members). If the generated `workspace.compose.yml` sets a command, put the flag on that command for this start. Remove the flag once the bot is healthy, then review the plan again.
+
 Setting `operations` or `operate_bots` to `false` stops Rooms from adding the corresponding links to the shared session. Anyone who already holds a link keeps that access. To retire a bot’s operator link, follow the [bot operator instructions](../../../../docs/rooms/bot.md). Removing one saved copy leaves other copies usable.
 
 ## Give a bot a working copy
@@ -140,9 +142,13 @@ glowcap apps rooms deployment configure --dir "$PWD" --watch
 
 Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review changes** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
 
-Every holder of the directory operator capability can approve changes from the published plan. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. Only the host can change the target, stop a bot or reset the deployment. Stopping the controller leaves the last report visible with its timestamp.
+Anyone with the directory operator capability can approve a repair. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
+
+Only the host can replace the target, mark a bot as stopped or reset the deployment. A room coordinator can invite an approved candidate to their room.
 
 ### When a repair stops
+
+If the controller stops, the page keeps the last report and shows when it was checked. Restart the controller with `--watch` to get a fresh plan.
 
 Suppose you’re restoring three bots and the host restarts while it’s working on Scout. Open **Deployment** again. Rooms checks each session, room and seat. If Scout has a session but still needs an invitation, the plan shows the missing seat. Review the remaining changes and approve them again.
 
@@ -158,7 +164,9 @@ Read the operator report with the following command.
 glowcap apps rooms deployment configure --dir "$PWD" --status
 ```
 
-Check `updated` (Unix milliseconds) and read `conditions`. Each key identifies one resource. For Scout, review `session/scout`, the `seat/scout/` entries and `bot/scout`. When `offers["bot/scout"]` is true, you can approve the changes shown for that bot. Substitute the report’s `revision` below. It identifies a single review of the running deployment and expires when the controller publishes another plan.
+Check `updated` (Unix milliseconds) before relying on `conditions`. Scout’s `bot/scout` row covers its session, room memberships and process. The `needs` list names prerequisites that still need attention. Run `configure --json` on the host to see each session and seat separately.
+
+If `offers["bot/scout"]` is true, you can approve the changes shown for Scout. Substitute the report’s `revision` below. That approval expires when the controller publishes another plan.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" \

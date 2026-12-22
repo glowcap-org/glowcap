@@ -34,7 +34,6 @@ pub enum Change {
 		files: Vec<&'static str>,
 		contents: [u8; 32],
 		project: Option<(String, String)>,
-		session: Option<String>,
 		agent: Option<String>,
 	},
 	Seat,
@@ -59,9 +58,13 @@ impl Change {
 				previous,
 				files,
 				project,
+				agent,
 				..
 			} => {
 				let mut steps = vec![];
+				if agent.is_some() && (!files.is_empty() || project.is_some()) {
+					steps.push("Stop the running bot before changing its settings".into());
+				}
 				if let Some(name) = previous {
 					steps.push(format!("Rename from {name}"))
 				}
@@ -102,37 +105,6 @@ pub fn approved(review: &Plan, current: &Plan, node: &str) -> bool {
 	})
 }
 
-/// Only offer work that can be approved in this scope. A bot row is
-/// observed last, after its session and all its seats answered. A missing
-/// row therefore blocks the whole group but leaves siblings independent.
-pub fn offers(plan: &Plan, dependencies: &resources::Dependencies) -> Value {
-	let changed: BTreeSet<_> = plan
-		.iter()
-		.filter(|(_, obs)| !obs.changes.is_empty())
-		.map(|(key, _)| resources::group(key))
-		.collect();
-	let mut offers = serde_json::Map::new();
-	let mut blocked = BTreeSet::new();
-	for (node, needs) in dependencies {
-		if !plan.contains_key(node)
-			|| needs
-				.iter()
-				.any(|key| plan.get(key).is_none_or(|obs| !obs.changes.is_empty()))
-		{
-			blocked.insert(node);
-		} else if changed.contains(node) {
-			offers.insert(node.clone(), Value::Bool(true));
-		}
-	}
-	for section in ["rooms", "bots"] {
-		if !blocked.iter().any(|key| intent::contains(section, key))
-			&& offers.keys().any(|key| intent::contains(section, key))
-		{
-			offers.insert(section.into(), Value::Bool(true));
-		}
-	}
-	Value::Object(offers)
-}
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -151,47 +123,6 @@ mod tests {
 		let reviewed = action(Management::Recover(serde_json::from_value(id.clone()).unwrap()));
 		assert!(!reviewed.covers(&action(Management::Join(serde_json::from_value(id).unwrap()))));
 		assert!(!reviewed.covers(&action(Management::Create)));
-	}
-
-	#[test]
-	fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
-		let cfg: Baseline = serde_json::from_value(json!({
-			"owner": "pat",
-			"rooms": [{"name":"work","policy":"private","members":["desk"]}],
-			"bots": {
-				"desk": {"state":"running","harness":"pi","permission":"full"},
-				"other": {"state":"running","harness":"pi","permission":"full"}
-			}
-		}))
-		.unwrap();
-		let graph = cfg.register(None).unwrap();
-		let mut plan: Plan = graph
-			.layers
-			.iter()
-			.flatten()
-			.map(|entry| (entry.key.clone(), Observation::new(None, vec![])))
-			.collect();
-		let change = |c| Observation::new(None, vec![c]);
-		plan.insert(
-			"room/work".into(),
-			change(Change::Manage {
-				policy: "private".into(),
-				source: Management::Create,
-			}),
-		);
-		plan.insert("seat/desk/work".into(), change(Change::Seat));
-		plan.insert("bot/other".into(), change(Change::Start));
-		assert_eq!(
-			offers(&plan, &graph.dependencies),
-			json!({"rooms":true,"room/work":true,"bot/other":true})
-		);
-		plan.remove("room/work");
-		assert_eq!(offers(&plan, &graph.dependencies), json!({"bot/other":true}));
-		plan.insert("room/work".into(), Observation::new(None, vec![]));
-		assert_eq!(
-			offers(&plan, &graph.dependencies),
-			json!({"bots":true,"bot/desk":true,"bot/other":true})
-		);
 	}
 
 	#[test]

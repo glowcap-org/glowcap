@@ -4,7 +4,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Read};
 
-pub(super) fn implementation() -> Result<[u8; 32]> {
+fn implementation() -> Result<[u8; 32]> {
 	let mut hash = Sha256::new();
 	let mut buffer = vec![0; 65536];
 	#[cfg(target_os = "linux")]
@@ -50,12 +50,14 @@ pub(super) struct Inputs {
 	pub commits: BTreeMap<String, String>,
 }
 impl Inputs {
-	pub fn capture(root: &Path, cfg: &Baseline, generation: &str, binary: &[u8; 32], reset: bool) -> Result<Self> {
+	pub fn capture(root: &Path, cfg: &Baseline, generation: &str, reset: bool) -> Result<Self> {
 		let mut hash = Sha256::new();
-		hash.update(binary);
 		hash.update(generation.as_bytes());
 		let mut profiles = BTreeMap::new();
 		if reset {
+			// Only reset confirmations cross controller lifetimes. Operator
+			// approvals require the exact offer still held by this process.
+			hash.update(implementation()?);
 			for (name, member) in &cfg.bots {
 				if member.running().is_none() {
 					continue;
@@ -102,9 +104,9 @@ mod tests {
 		let path = root.join("baseline/desk");
 		std::fs::create_dir_all(&path)?;
 		std::os::unix::fs::symlink("missing", path.join("compose.override.yml"))?;
-		let scoped = Inputs::capture(&root, &cfg, "generation", &[0; 32], false)?;
+		let scoped = Inputs::capture(&root, &cfg, "generation", false)?;
 		assert!(scoped.files(&root, "desk").is_err());
-		assert!(Inputs::capture(&root, &cfg, "generation", &[0; 32], true).is_err());
+		assert!(Inputs::capture(&root, &cfg, "generation", true).is_err());
 		std::fs::remove_dir_all(root)?;
 		Ok(())
 	}

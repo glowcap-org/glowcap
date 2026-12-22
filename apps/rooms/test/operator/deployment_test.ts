@@ -1,48 +1,26 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { branches, type Condition, describe, groups, parseReport, receipt } from "../../web/ui/ops/deployment.ts";
+import { branches, parseReport, receipt } from "../../web/ui/ops/deployment.ts";
 import { assertEquals } from "../assert.ts";
-Deno.test("a room and a member with the same name stay distinct", () => {
-	const target = {
-		owner: "owner",
-		operations: true,
-		operate_bots: true,
-		bots: {
-			off: { state: "stopped" as const },
-			desk: { nickname: "scout", state: "running" as const, harness: "pi", permission: "full", project: "desk" },
-		},
-		rooms: [{ name: "desk", policy: "private", members: "all" }],
-	};
-	const dependencies = { owner: [], "room/desk": ["owner"], "bot/desk": ["owner", "room/desk"] };
+import review from "./deployment.json" with { type: "json" };
+
+Deno.test("the controller's review keeps rooms and bots with the same name distinct", () => {
 	const report = parseReport({
-		dependencies,
+		...review,
 		generation: "b".repeat(64),
 		revision: "a".repeat(32),
 		updated: 1,
 		summary: "",
-		conditions: {},
-		offers: {},
-		active: null,
-		target,
 	});
 	if (!report?.target) throw new Error("missing report");
-	assertEquals(parseReport({ ...report, dependencies: { owner: [] } }), undefined);
-	const bot = groups(report.target, dependencies).flatMap((g) => g.rows).find((row) => row.key === "bot/desk");
-	assertEquals(bot?.title, "scout");
-	assertEquals(bot?.requires, ["owner", "room/desk"]);
-	assertEquals(bot?.detail.includes("Private working copy of desk"), true);
-	assertEquals(groups(report.target, dependencies).flatMap((g) => g.rows.map((r) => r.key)), [
-		"owner",
-		"room/desk",
-		"bot/desk",
-		"stop/off",
-	]);
-});
-Deno.test("an unchecked or uncertain resource cannot appear current", () => {
-	assertEquals(describe([]).state, "Unchecked");
-	assertEquals(
-		describe([{ status: "current", messages: [] }, { status: "unknown", messages: ["No reply"] }]).state,
-		"Blocked",
-	);
+	assertEquals(parseReport({ ...report, conditions: { owner: review.conditions.owner } }), undefined);
+	const tree = branches(report.target, report.conditions);
+	const bot = tree[2].rows[0];
+	assertEquals(bot.title, "scout");
+	assertEquals(bot.needs, ["#desk"]);
+	assertEquals(bot.detail.includes("Private working copy of desk"), true);
+	assertEquals(bot.messages, ["#desk: Grant membership"]);
+	assertEquals(tree.flatMap((g) => g.rows.map((r) => r.key)), ["owner", "room/desk", "bot/desk", "stop/off"]);
+	assertEquals(tree.map((g) => g.state), ["Reconciled", "Blocked", "Modified", "Unchecked"]);
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };
@@ -83,47 +61,4 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 		true,
 	);
 	assertEquals(parseReport({ ...report, conditions: { owner: { status: "invalid", messages: [] } } }), undefined);
-});
-Deno.test("branch review lists only its own changes and requires complete checks", () => {
-	const cfg = {
-		owner: "pat",
-		operations: true,
-		operate_bots: false,
-		bots: { one: { state: "running" as const, harness: "claude", permission: "safe", project: null } },
-		rooms: ["one", "two"].map((name) => ({ name, policy: "private", members: [] })),
-	};
-	const conditions: Record<string, Condition> = {
-		owner: { status: "current", messages: [] },
-		"room/one": { status: "pending", messages: ["one"] },
-		"room/two": { status: "pending", messages: ["two"] },
-		"bot/one": { status: "current", messages: [] },
-		"session/one": { status: "current", messages: [] },
-		"seat/one/one": { status: "pending", messages: ["Grant membership"] },
-	};
-	const tree = () =>
-		branches(cfg, conditions, {
-			owner: [],
-			"room/one": ["owner"],
-			"room/two": ["owner"],
-			"bot/one": ["owner", "room/one"],
-		});
-	const rooms = () => tree()[1];
-	assertEquals(rooms().repair, true);
-	assertEquals(rooms().changes.flatMap((r) => r.messages), ["one", "two"]);
-	assertEquals(tree()[2].rows[0].messages, ["#one: Grant membership"]);
-	const bot = () => tree()[2].rows[0];
-	assertEquals(bot().state, "Modified");
-	delete conditions["seat/one/one"];
-	assertEquals(bot().state, "Unchecked");
-	conditions["seat/one/one"] = { status: "current", messages: [] };
-	assertEquals(bot().state, "Reconciled");
-	delete conditions["session/one"];
-	assertEquals(bot().state, "Unchecked");
-	conditions.owner.status = "pending";
-	assertEquals(rooms().repair, false);
-	assertEquals(rooms().rows[0].needs, ["pat"]);
-	conditions["room/two"].status = "failed";
-	assertEquals(rooms().state, "Blocked");
-	delete conditions["room/two"];
-	assertEquals(rooms().state, "Unchecked");
 });

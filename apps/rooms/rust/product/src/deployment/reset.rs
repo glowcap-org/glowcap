@@ -38,8 +38,8 @@ struct Receipt {
 	members: BTreeMap<String, archive::Member>,
 	homes: BTreeMap<String, archive::Identity>,
 }
-pub(super) struct Inventory {
-	lease: fs::File,
+pub(super) struct Inventory<'a> {
+	writer: &'a host::Writer<'a>,
 	selection: Selection,
 	recovery: Receipt,
 	receipts: Vec<PathBuf>,
@@ -174,19 +174,9 @@ impl Selection {
 		Ok(volumes)
 	}
 }
-impl Inventory {
-	pub async fn read(root: &Path, cfg: &Baseline, inputs: &mut inputs::Inputs) -> Result<Self> {
-		let path = root.join("lock");
-		if path.is_symlink() {
-			return Err("linked deployment lock".into());
-		}
-		let lease = fs::OpenOptions::new()
-			.read(true)
-			.write(true)
-			.create(true)
-			.truncate(false)
-			.open(path)?;
-		lease.try_lock().map_err(|_| "another deployment operation is active")?;
+impl<'a> Inventory<'a> {
+	pub async fn read(writer: &'a host::Writer<'a>, cfg: &Baseline, inputs: &mut inputs::Inputs) -> Result<Self> {
+		let root = writer.root;
 		let selected = fs::read_to_string(root.join("image"))?;
 		let image = docker(&["image", "inspect", "--format", "{{.Id}}", selected.trim()]).await?;
 		if !image
@@ -195,7 +185,7 @@ impl Inventory {
 		{
 			return Err("cannot verify selected image".into());
 		}
-		let selection: Selection = serde_json::from_slice(&host::cli(root, &["inventory"], &[]).await?)?;
+		let selection: Selection = serde_json::from_slice(&writer.cli(&["inventory"], &[]).await?)?;
 		let mut recovery: Receipt = storage::read(&pending(root), 1024 * 1024)?
 			.map(|b| serde_json::from_slice(&b))
 			.transpose()?
@@ -223,7 +213,7 @@ impl Inventory {
 			&receipts,
 		))?));
 		Ok(Self {
-			lease,
+			writer,
 			selection,
 			recovery,
 			receipts,
@@ -277,7 +267,8 @@ impl Inventory {
 			"reuseAgentHomes": homes, "target": cfg, "generation": cfg.generation()?
 		}))
 	}
-	pub async fn teardown(self, root: &Path, confirm: &str) -> Result<String> {
+	pub async fn teardown(self, confirm: &str) -> Result<String> {
+		let root = self.writer.root;
 		if confirm != self.digest {
 			return Err("reset preview changed. Run --reset again and review the new inventory".into());
 		}
@@ -320,7 +311,6 @@ impl Inventory {
 		// never leave the next host wondering whether to repeat deletion.
 		fs::rename(pending(root), rebuilding(root))?;
 		fs::File::open(root.join("console"))?.sync_all()?;
-		drop(self.lease);
 		Ok(self.image)
 	}
 }

@@ -101,6 +101,35 @@ fn run(comptime verb: Verb) *const fn (*Ctx, *types.Parsed) anyerror!u8 {
     }.execute;
 }
 
+const state_lock = @import("../../operability/state_lock.zig");
+
+/// The controller lends its exclusive lease to a child command on stdin.
+/// Never unlock or downgrade that description here. A separate open of the
+/// same path still fails tryLock, as does a lease for another deployment.
+fn inherited(state: config.Config) !bool {
+    const file = Io.File.stdin();
+    const stat = try file.stat(state.io);
+    if (stat.kind != .file or stat.inode != (try state.dir.statFile(state.io, "lock", .{})).inode) return false;
+    var actual: [Io.Dir.max_path_bytes]u8 = undefined;
+    var expected: [Io.Dir.max_path_bytes]u8 = undefined;
+    const n = try file.realPath(state.io, &actual);
+    const m = try state.dir.realPathFile(state.io, "lock", &expected);
+    return std.mem.eql(u8, actual[0..n], expected[0..m]) and try file.tryLock(state.io, .exclusive);
+}
+
+fn acquire(state: config.Config, mode: Io.File.Lock) !?state_lock.Guard {
+    const guard = switch (mode) {
+        .none => return null,
+        .shared => state_lock.tryAcquireShared(state.io, state.path),
+        .exclusive => state_lock.tryAcquire(state.io, state.path),
+    };
+    return guard catch |err| {
+        // tolerant: an unreadable stdin cannot establish lease ownership. Preserve Busy.
+        if (err == error.Busy and (inherited(state) catch false)) return null;
+        return err;
+    };
+}
+
 fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     var arena = std.heap.ArenaAllocator.init(ctx.gpa);
     defer arena.deinit();
@@ -195,17 +224,12 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     defer directory.close(ctx.io);
     const state: config.Config = .{ .io = ctx.io, .gpa = gpa, .dir = directory, .path = absolute_dir, .templates = templates };
     const mode = comptime verb.lock();
-    const state_lock = @import("../../operability/state_lock.zig");
-    var lock: ?state_lock.Guard = switch (mode) {
-        .none => null,
-        .shared => try state_lock.tryAcquireShared(ctx.io, absolute_dir),
-        .exclusive => try state_lock.tryAcquire(ctx.io, absolute_dir),
-    };
+    var lock = try acquire(state, mode);
     defer if (lock) |*guard| guard.deinit();
     if (mode != .none and verb != .backup_plan) try state.requireWritable();
     const rebuilding = starts and try state.exists(config.rebuilding);
     if (rebuilding) {
-        // The controller hands the lease to up after teardown. Another
+        // The controller keeps its lease through up after teardown. Another
         // writer may resume the same image, never replace the selection.
         const pinned = try state.image() orelse return error.InvalidImageSelection;
         if (verb == .reset or build.len != 0 or (image.len != 0 and !std.mem.eql(u8, image, pinned))) {

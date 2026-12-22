@@ -15,6 +15,7 @@ export const deployment = {
 	lost: "The directory couldn’t return a report. Any results below are from the last check.",
 	loading: "Reading deployment…",
 	empty: "This directory has no report. Ask the host administrator to connect a deployment controller.",
+	expired: "Rooms checked the deployment again. Review the latest changes before approving.",
 	stale: "Last known state. Check the host controller before making changes.",
 	updated: "Updated",
 	restore: "Restore settings",
@@ -24,7 +25,6 @@ export const deployment = {
 	confirm: (name: string) =>
 		`Restore the saved settings for ${name}? Messages and unrelated memberships stay in place.`,
 	needs: (names: string[]) => `Check and restore these first: ${names.join(", ")}.`,
-	restart: "Changing a profile restarts that bot.",
 	shared: "Shared session",
 	rooms: "Rooms",
 	bots: "Bots",

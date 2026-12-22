@@ -6,6 +6,7 @@
 //! to live Rooms. Reports expose progress without the private action identities.
 mod actions;
 mod admission;
+mod checkout;
 mod controller;
 mod fault;
 mod host;

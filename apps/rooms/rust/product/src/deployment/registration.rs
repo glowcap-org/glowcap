@@ -21,7 +21,7 @@ impl Registration {
 		})
 	}
 	pub(super) fn commit(&self, root: &Path) -> Result<Value> {
-		let graph = self.target.register(None)?;
+		self.target.validate()?;
 		let generation = self.target.generation()?;
 		let current = match Baseline::saved(root)? {
 			Some(target) => target.generation()?,
@@ -36,7 +36,7 @@ impl Registration {
 			self.target.save(root)?;
 		}
 		Ok(
-			json!({"ok":true,"generation":generation,"resources":graph.layers.iter().map(Vec::len).sum::<usize>(),"summary":format!("Registered {generation}. Review the plan before applying it.")}),
+			json!({"ok":true,"generation":generation,"summary":format!("Registered {generation}. Review the plan before applying it.")}),
 		)
 	}
 }

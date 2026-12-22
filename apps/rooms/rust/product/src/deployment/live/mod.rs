@@ -6,7 +6,7 @@ mod pass;
 mod rooms;
 use super::*;
 use glowcap::{CaptpVersion, ConnectOptions, Runtime};
-use host::{docker, find};
+use host::{Processes, docker};
 use rooms_application::{
 	content::session::{
 		custody::{Coordinate, FieldKey, Role},
@@ -75,10 +75,16 @@ struct Shared {
 	joined: bool,
 }
 impl Deployment<'_> {
-	async fn owner(&self) -> Result<(Shared, Observation)> {
+	async fn owner(&self, processes: &Processes) -> Result<(Shared, Observation)> {
 		let name = &self.cfg.owner;
-		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
-		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
+		let session = processes
+			.find(self.root, "session")
+			.await?
+			.ok_or("shared session is down")?;
+		let dir = processes
+			.find(self.root, "directory")
+			.await?
+			.ok_or("directory is down")?;
 		let w = attach(self.rt, &session).await?;
 		let snap = w.snapshot().await?;
 		let expected = docker(&["exec", &dir, "/runtime/bin/glowcap", "apps", "rooms", "locator"]).await?;
@@ -106,8 +112,15 @@ impl Deployment<'_> {
 	async fn update_owner(&self, shared: &Shared, approved: &Observation) -> Result<()> {
 		let name = &self.cfg.owner;
 		let w = &shared.space;
-		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
-		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
+		let processes = Processes::default();
+		let session = processes
+			.find(self.root, "session")
+			.await?
+			.ok_or("shared session is down")?;
+		let dir = processes
+			.find(self.root, "directory")
+			.await?
+			.ok_or("directory is down")?;
 		if approved.identity.as_ref() != Some(&format!("{session}:{dir}:{}", shared.authority)) {
 			return Err("deployment changed".into());
 		}

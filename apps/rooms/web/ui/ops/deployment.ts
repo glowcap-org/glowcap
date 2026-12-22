@@ -1,8 +1,15 @@
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 // The directory is remote. Only a complete report describes a saved target.
-export type Condition = { status: "current" | "working" | "pending" | "unknown" | "failed"; messages: string[] };
+const states = {
+	failed: copy.states.blocked,
+	unknown: copy.states.blocked,
+	working: copy.states.reconciling,
+	unchecked: copy.states.unchecked,
+	pending: copy.states.modified,
+	current: copy.states.reconciled,
+};
+type Condition = { status: keyof typeof states; messages: string[]; needs: string[]; rooms: string[] };
 type Conditions = Record<string, Condition>;
-type Dependencies = Record<string, string[]>;
 type Room = { admit?: string[]; name: string; policy: string; members: string[] | "all" };
 type Target = {
 	owner: string;
@@ -23,7 +30,6 @@ type Target = {
 type Approval = { request: string; node: string };
 export type Report = {
 	generation?: string;
-	dependencies?: Dependencies;
 	conditions: Conditions;
 	offers: Record<string, true>;
 	active: Approval | null;
@@ -36,7 +42,8 @@ export type Report = {
 };
 const object = (value: unknown): value is Record<string, unknown> => value != null && typeof value === "object";
 const text = (value: unknown): value is string => typeof value === "string";
-const names = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 64 && value.every(text);
+const names = (value: unknown, max = 64): value is string[] =>
+	Array.isArray(value) && value.length <= max && value.every(text);
 function target(value: unknown): value is Target {
 	return object(value) && text(value.owner) && typeof value.operations === "boolean" &&
 		typeof value.operate_bots === "boolean" && object(value.bots) && !Array.isArray(value.bots) &&
@@ -71,8 +78,8 @@ function complete(value: unknown): value is Report {
 		(value.active !== null && (!approval(value.active) || Object.keys(value.offers).length !== 0)) ||
 		!object(value.conditions) || Array.isArray(value.conditions) ||
 		!Object.values(value.conditions).every((c) =>
-			object(c) && text(c.status) && ["current", "working", "pending", "unknown", "failed"].includes(c.status) &&
-			names(c.messages)
+			object(c) && text(c.status) && Object.hasOwn(states, c.status) &&
+			names(c.messages, 80) && names(c.rooms) && names(c.needs, 65)
 		)
 	) return false;
 	if (
@@ -84,26 +91,17 @@ function complete(value: unknown): value is Report {
 			))
 	) return false;
 	if (value.target !== null) {
-		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation) || !object(value.dependencies)) {
-			return false;
-		}
-		const edges = value.dependencies;
-		const resources = new Set([
-			"owner",
-			...value.target.rooms.map((r) => "room/" + r.name),
-			...Object.entries(value.target.bots).flatMap(([n, b]) => b.state === "running" ? ["bot/" + n] : []),
-		]);
-		for (const key of resources) {
-			const deps = edges[key];
-			if (!Array.isArray(deps) || deps.length > 65 || !deps.every((d) => text(d) && resources.has(d))) {
-				return false;
-			}
-		}
+		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation)) return false;
+		const { conditions, target } = value;
+		if (
+			!conditions.owner || !target.rooms.every((r) => conditions["room/" + r.name]) ||
+			!Object.entries(target.bots).every(([name, bot]) => bot.state === "stopped" || conditions["bot/" + name])
+		) return false;
 	}
 	return true;
 }
 
-export function groups(cfg: Target, dependencies: Dependencies) {
+function groups(cfg: Target, conditions: Conditions) {
 	const label = (key: string) => {
 		const bot = cfg.bots[key];
 		return bot?.state === "running" ? bot.nickname ?? key : key;
@@ -114,7 +112,6 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			title: copy.shared,
 			rows: [{
 				key: "owner",
-				requires: dependencies.owner,
 				title: cfg.owner,
 				detail: cfg.operations ? copy.operations : copy.manager,
 			}],
@@ -124,7 +121,6 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			title: copy.rooms,
 			rows: cfg.rooms.map((r) => ({
 				key: "room/" + r.name,
-				requires: dependencies["room/" + r.name],
 				title: "#" + r.name,
 				detail: [
 					r.policy,
@@ -141,11 +137,9 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			title: copy.bots,
 			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
 				if (bot.state === "stopped") return [];
-				const requires = dependencies["bot/" + name];
-				const seats = requires.filter((key) => key.startsWith("room/")).map(resource);
+				const seats = conditions["bot/" + name].rooms.map((room) => "#" + room);
 				return {
 					key: "bot/" + name,
-					requires,
 					title: label(name),
 					detail: [
 						copy.agent(bot.harness, bot.permission),
@@ -162,87 +156,26 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			title: copy.stopped,
 			rows: Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "stopped").map((name) => ({
 				key: "stop/" + name,
-				requires: [] as string[],
 				title: name,
 				detail: copy.stop,
 			})),
 		},
 	].filter((group) => group.rows.length);
 }
-export function describe(items: Condition[]) {
-	const states = new Set(items.map((c) => c.status));
-	const state = states.has("failed") || states.has("unknown")
-		? copy.states.blocked
-		: states.has("working")
-		? copy.states.reconciling
-		: states.has("pending")
-		? copy.states.modified
-		: states.has("current")
-		? copy.states.reconciled
-		: copy.states.unchecked;
-	return { state, messages: items.flatMap((c) => c.messages) };
-}
-export function branches(cfg: Target, conditions: Conditions, dependencies: Dependencies) {
-	// A bot's check covers its session, its required seats and its process.
-	// A missing observation in a scoped report cannot stand in for a check.
-	const tree = groups(cfg, dependencies).map((group) => ({
-		...group,
-		rows: group.rows.map((row) => {
-			const items: Condition[] = [];
-			let complete = true;
-			function add(key: string, room?: string) {
-				const condition = conditions[key];
-				if (!condition) {
-					complete = false;
-					return;
-				}
-				items.push(
-					room === undefined
-						? condition
-						: { ...condition, messages: condition.messages.map((message) => "#" + room + ": " + message) },
-				);
-			}
-			if (row.key.startsWith("bot/")) {
-				const bot = row.key.slice(4);
-				add("session/" + bot);
-				for (const key of row.requires) {
-					if (!key.startsWith("room/")) continue;
-					const room = key.slice(5);
-					add("seat/" + bot + "/" + room, room);
-				}
-			}
-			add(row.key);
-			const summary = describe(items);
-			if (!complete && summary.state !== copy.states.blocked && summary.state !== copy.states.reconciling) {
-				summary.state = copy.states.unchecked;
-			}
-			return { ...row, ...summary };
-		}),
-	}));
-	const nodes = new Map(tree.flatMap((g) => g.rows.map((row) => [row.key, row] as const)));
-	return tree.map((group) => {
-		// A requirement the plan has no row for still blocks the repair.
-		const rows = group.rows.map((row) => ({
-			...row,
-			needs: row.requires
-				.filter((key) => nodes.get(key)?.state !== copy.states.reconciled)
-				.map((key) => nodes.get(key)?.title ?? resource(key)),
-		}));
-		const states = new Set(rows.map((row) => row.state));
-		const state = [
-			copy.states.blocked,
-			copy.states.reconciling,
-			copy.states.unchecked,
-			copy.states.modified,
-			copy.states.reconciled,
-		].find((label) => states.has(label));
+export function branches(cfg: Target, conditions: Conditions) {
+	return groups(cfg, conditions).map((group) => {
+		const rows = group.rows.map((row) => {
+			const check = conditions[row.key];
+			return {
+				...row,
+				state: states[check?.status ?? "unchecked"],
+				messages: check?.messages ?? [],
+				needs: check?.needs.map((key) => key === "owner" ? cfg.owner : resource(key)) ?? [],
+			};
+		});
+		const state = Object.values(states).find((label) => rows.some((row) => row.state === label));
 		const changes = rows.filter((row) => row.state === copy.states.modified);
-		const repair = (group.key === "rooms" || group.key === "bots") &&
-			rows.every((r) =>
-				!r.needs.length && (r.state === copy.states.reconciled || r.state === copy.states.modified)
-			) &&
-			changes.length > 1;
-		return { ...group, rows, state, changes, repair };
+		return { ...group, rows, state, changes };
 	});
 }
 export function resource(key: string) {

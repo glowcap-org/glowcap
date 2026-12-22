@@ -3,6 +3,8 @@
 mod announce;
 #[path = "rooms-bot/mod.rs"]
 mod bot;
+#[path = "../permission.rs"]
+mod permission;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {

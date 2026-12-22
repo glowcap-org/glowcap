@@ -3,6 +3,27 @@ use super::*;
 use rooms_application::room::policy::RoomPolicy;
 use std::collections::BTreeMap;
 
+#[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Members {
+	All,
+	#[serde(untagged)]
+	Named(Vec<String>),
+}
+impl Default for Members {
+	fn default() -> Self {
+		Self::Named(Vec::new())
+	}
+}
+impl Members {
+	pub(super) fn includes(&self, name: &str) -> bool {
+		match self {
+			Self::All => true,
+			Self::Named(names) => names.iter().any(|member| member == name),
+		}
+	}
+}
+
 const MAX_BOTS: usize = 64;
 const MAX_ROOMS: usize = 64;
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
@@ -24,7 +45,7 @@ pub(super) struct Room {
 	pub(super) name: String,
 	pub(super) policy: String,
 	#[serde(default)]
-	pub(super) members: profile::Members,
+	pub(super) members: Members,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub(super) admit: Vec<String>,
 }
@@ -116,7 +137,7 @@ impl Baseline {
 				}
 			}
 			let mut seen = BTreeSet::new();
-			if let profile::Members::Named(members) = &room.members {
+			if let Members::Named(members) = &room.members {
 				for member in members {
 					if !active(member) || !seen.insert(member) {
 						return Err("undeclared or repeated room member".into());
@@ -147,14 +168,14 @@ mod tests {
 	fn every_prerequisite_is_in_an_earlier_stage() {
 		let cfg = baseline();
 		for scope in [None, Some("rooms"), Some("bots"), Some("seat/two/b")] {
-			let graph = cfg.register(scope).unwrap();
+			let schedule = cfg.schedule(scope).unwrap();
 			let mut ready = BTreeSet::new();
-			for layer in &graph.layers {
+			for layer in &schedule.layers {
 				for entry in layer {
 					assert!(entry.needs.iter().all(|key| ready.contains(key)), "{}", entry.key);
 					if matches!(entry.resource, resources::Resource::Stop(_)) {
 						assert!(scope.is_none());
-						assert!(graph.dependencies.keys().eq(entry.needs.iter()));
+						assert!(schedule.dependencies.keys().eq(entry.needs.iter()));
 					}
 				}
 				for entry in layer {
@@ -168,9 +189,9 @@ mod tests {
 	fn scoped_registration_keeps_only_required_resources() {
 		let cfg = baseline();
 		let keys = |node| {
-			let graph = cfg.register(Some(node)).unwrap();
-			assert_eq!(graph.dependencies["bot/two"], ["owner", "room/a", "room/b"]);
-			graph.layers.into_iter().flatten().map(|r| r.key).collect::<Vec<_>>()
+			let schedule = cfg.schedule(Some(node)).unwrap();
+			assert_eq!(schedule.dependencies["bot/two"], ["owner", "room/a", "room/b"]);
+			schedule.layers.into_iter().flatten().map(|r| r.key).collect::<Vec<_>>()
 		};
 		assert_eq!(keys("seat/two/b"), ["owner", "room/b", "session/two", "seat/two/b"]);
 		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);
@@ -194,7 +215,7 @@ mod tests {
 			]
 		);
 		for bad in ["bot/../one", "bot/other", "room/missing", "stop/other", ""] {
-			assert!(cfg.register(Some(bad)).is_err());
+			assert!(cfg.schedule(Some(bad)).is_err());
 		}
 	}
 	#[test]
