@@ -220,7 +220,7 @@ fn an_external_agent_is_told_to_answer_with_a_command() {
 		instructions: None,
 	});
 	assert!(
-		text.contains("Send your reply with /g apps rooms bot answer. Rooms posts it here."),
+		text.contains("Send your reply with /g apps rooms bot answer, giving the bot's directory as --dir"),
 		"{text}"
 	);
 	assert!(text.contains("answer with [[no reply]] alone"), "{text}");

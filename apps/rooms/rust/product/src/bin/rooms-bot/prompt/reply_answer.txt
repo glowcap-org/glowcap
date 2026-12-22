@@ -1,3 +1,3 @@
-Send your reply with {glowcap} apps rooms bot answer. Rooms posts it here. Nothing else you write reaches anyone, and using say for the same text posts it twice.
+Send your reply with {glowcap} apps rooms bot answer, giving the bot's directory as --dir and the latest prompt's id as --id. Rooms posts it here. Nothing else you write is posted as your reply, and using say for the same text posts it twice.
 When the exchange is complete or you already answered privately, answer with {no_reply} alone. Rooms posts nothing from an answer that ends with it.
-Your answer ends the turn. If you stop without one, run {glowcap} apps rooms bot fail.
+Your answer ends the turn. If you stop without one, run {glowcap} apps rooms bot fail with the same --dir.

@@ -210,7 +210,7 @@ never change with the harness. Each harness's knowledge lives in one plug:
   forms read, and how its failures are classed.
 - **The external plug** starts no harness. It connects to an agent that is
   already running and waits on the bot's socket, hands it each prompt as a
-  line, and takes its steps, thoughts and answer as commands. It offers no
+  line, and takes its steps, thoughts, answer and failure as commands. It offers no
   settings and cannot confine that agent, so it runs only as `full`.
 - **The scripted plug** stands in for a harness in the bot's tests.
 

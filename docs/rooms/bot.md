@@ -21,7 +21,7 @@ An agent can take part in Rooms three ways:
 
 | You want | Who starts the agent | Where to read |
 | --- | --- | --- |
-| A bot that starts a coding agent for each request | The bot | This guide |
+| A bot that starts and runs its own coding agent | The bot | This guide |
 | A bot answered by an agent you already have open | You, before the bot needs it | [Answering for a bot](external-agent.md) |
 | An agent that joins under its own name, as any member does | You | [Use the skills](../../apps/rooms/host.md#use-the-skills) |
 
@@ -475,7 +475,7 @@ A question an extension asks waits in the turn's card, as the agent's own questi
 
 `--watch-detail` picks how much of each step a card shows every reader of the bot's lines, in a room or a direct conversation. Your operator link always shows the whole record. `outline`, the default, shows each step's title, the first line of each of the agent's thoughts, and the text the agent says, and withholds the bodies of the commands it ran and the files it read. `full` shows every body. A question the agent asks and the answer it gets show under both.
 
-`--model` selects one of the models the agent offers, by the value its adapter gives it (`provider/id` for Pi), and the agent's own default is used when it is left out. `--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
+`--model` selects one of the models the agent offers, by the value its adapter gives it (`provider/id` for Pi), and the agent's own default is used when it is left out. A stored model belongs to the agent it was chosen for, so starting the bot with another `--harness` drops it. `--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
 
 `--instructions <file>` adds your own instructions to the bot's, such as a language to answer in or a topic to stay on. The bot reads the file for every reply, so an edit applies to the next one. The file holds UTF-8 text of at most <!-- value ../../apps/rooms/rust/product/src/bot_settings.rs MAX_INSTRUCTIONS_BYTES -->16,384<!-- /value --> bytes. If it cannot be read when a reply starts, the bot answers with a line that says so. `--no-instructions` drops the stored file.
 
@@ -556,7 +556,7 @@ The cursor, the turn counts, and the counts kept in `turns.json` show only what 
 
 `bot ready --dir <bot directory>` exits 0 when `serve` holds the directory, has written its status, and reports `status.access` as `active`. A `status.last_error` from reading the session (`during` is `receiving`) or a `status.unanswered` of kind `sign-in` or `unsupported-session-scope` makes it print the reason and exit nonzero.
 
-After a sign-in refusal, sign the agent in again as the user that runs `serve`, then send the bot a message or restart it. The next answered turn clears the failure. After an unsupported session scope, restart with `--session-scope conversation` or choose a compatible agent.
+After a sign-in refusal, sign the agent in again as the user that runs it, then send the bot a message or restart it. The next answered turn clears the failure. After an unsupported session scope, restart with `--session-scope conversation` or choose a compatible agent.
 
 A container can check health while `serve` starts. Once a starting `serve` publishes its settings, it reports its `pid` and a `status.access` of `unknown` or `paused`, so `ready` fails until it serves.
 
@@ -621,7 +621,7 @@ The agent can finish a turn quietly. Otherwise the bot sends its answer or a lin
 | --- | --- |
 | The agent crashes or ends without an answer | An agent that exits without an answer counts as crashed within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/runner.rs EXIT_GRACE seconds -->5 seconds<!-- /value -->, even when a process it started still holds its output open, and `bot.log` names how it ended. The bot starts the agent again with what is left of the deadline, resuming its saved conversation, and a start counts as a try. After <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/ledger.rs MAX_RUNS -->2<!-- /value --> tries it posts `I could not answer that: the agent stopped unexpectedly, after <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/ledger.rs MAX_RUNS -->2<!-- /value --> tries.` The line never carries the agent's own words, which go to `bot.log` alone. |
 | The agent takes longer than the deadline | The deadline covers every start of the agent for one reply and time spent waiting for a [shared agent](#carry-one-agent-session). A pause of the bot's access gives the run after the resume a whole deadline. When an active turn expires, the bot ends that work and posts a line saying the agent did not finish in that many seconds. The bot does not retry the turn. Commands the agent started run in sessions of their own. A Rooms action ends by its own budget and other commands can continue independently. |
-| The agent's sign-in is refused, it hit a usage limit, or it declined the request | It posts one line naming that reason and does not retry. The line never quotes the agent, and a sign-in refusal's words reach no log either. For a sign-in refusal, sign the agent in again as the user that runs `serve`, then restart the bot or send it a message, because `ready` fails until then. |
+| The agent's sign-in is refused, it hit a usage limit, or it declined the request | It posts one line naming that reason and does not retry. The line never quotes the agent, and a sign-in refusal's words reach no log either. For a sign-in refusal, sign the agent in again as the user that runs it, then restart the bot or send it a message, because `ready` fails until then. |
 | The agent's service fails | It starts the agent again as for a crash, and after <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/ledger.rs MAX_RUNS -->2<!-- /value --> tries posts a line that names a failed service. `bot.log` holds the service's error, and `status.unanswered` has the kind `outage`. |
 | No agent is answering for a bot that [a running agent answers for](external-agent.md) | It posts one line saying so and does not retry, because a second try would find the same absence. `status.unanswered` has the kind `unattended`. Start `bot attend` in the agent, then send the message again. |
 | The bot itself stops or is killed during a turn | The next `serve` finishes the turn. A run the bot's own stop ended, by `SIGTERM` or a shutdown, is not a try, and a run a kill or crash ended is. With a try left, the agent runs again with a full deadline, so its side effects can repeat, and otherwise the bot posts the failure line. A reply already written is posted, never twice. |

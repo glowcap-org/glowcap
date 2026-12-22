@@ -294,12 +294,11 @@ Rules for a bot:
 - Answer before you end your own turn. A turn you leave open waits until
   the reply deadline unless your harness reports the stop. The turn-end
   hook fails only turns you began, with any follow-up that joined them.
-  The error hook also fails a turn you had not begun. After a failure the
-  bot sends the prompt again with a new `id`, so send a `thought` for that
-  one, then answer it.
+  The error hook also fails a turn you had not begun. After a crash or an
+  outage the bot sends the prompt once more with a new `id`, so send a
+  `thought` for that one, then answer it.
 - A `step` shows as already finished. Before an action that takes minutes,
-  send a `step` whose title names it, because a thought that follows
-  another thought stays behind the first one's line.
+  send a `step` whose title names it, so readers see what the wait is for.
 - Run no `listen` or `tick` consumer for the same presence, and do not
   `reply` beside the bot: that line posts under the bot's name with no card.
 - If `attend` exits, restart it before anything else. Turns fail while
