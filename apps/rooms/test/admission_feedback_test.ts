@@ -25,6 +25,8 @@ const store = await import("../web/ui/store.ts");
 const { RoomsPage } = await import("../web/ui/page.ts");
 const { dirId } = await import("../web/ui/directory.ts");
 const { ActionFeedback, useActionCooldown } = await import("../web/ui/ActionFeedback.tsx");
+const { reloadLosesWork } = await import("../web/ui/build_reload.ts");
+const { privateRoomPolicy } = await import("../web/ui/room_policy.ts");
 const { JoinRefusal } = await import("../web/ui/sidebar/JoinRefusal.tsx");
 const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");
 const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
@@ -141,17 +143,16 @@ Deno.test("the sidebar offers the last refused join until its room is held", () 
 	const page = new RoomsPage();
 	const { projection } = page;
 	const directory = dirId("directory");
-	const drawn = () => {
+	const drawn = (onCard: { directory: string; room: string } | null = null) => {
 		projection.api.getInitialState = projection.api.getState;
 		return renderToStaticMarkup(
 			createElement(
 				RoomsProjectionProvider,
 				{ value: projection },
-				createElement(RoomsSessionProvider, { value: {} as never }, createElement(JoinRefusal)),
+				createElement(RoomsSessionProvider, { value: {} as never }, createElement(JoinRefusal, { onCard })),
 			),
 		);
 	};
-	projection.set({ activeKey: "elsewhere" });
 	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
 	rememberJoinRefusal(projection, directory, "plans", limited, null);
 	assert(drawn().includes("retry-countdown"), "it waits with a countdown");
@@ -161,6 +162,8 @@ Deno.test("the sidebar offers the last refused join until its room is held", () 
 	const after = drawn();
 	assert(after.includes("plans") && after.includes("Retry join"), "the join is still offered");
 	assert(after.includes("rate-limited"), "with why it was refused");
+	assertEquals(drawn({ directory, room: "Plans" }), "", "the join card says its own refusal");
+	assert(drawn({ directory, room: "lobby" }).includes("plans"), "a card asking for another room says nothing of it");
 	projection.set({ convs: new Map([["r", { type: "room", key: "r", dir: directory, id: "plans" } as never]]) });
 	assertEquals(drawn(), "", "a held room says its own standing");
 });
@@ -309,4 +312,21 @@ Deno.test("a join's answers stand until the reader types others or arrives anoth
 	const again = store.joinAnswersStanding(projection);
 	projection.set({ reaching: { source: "restore", seq: 9 } });
 	assertEquals(again(), false);
+});
+
+Deno.test("a refused join holds a reload until it is answered, unless a name brings it back", () => {
+	const projection = new PageProjection();
+	const loses = () => reloadLosesWork({ projection, managedSession: null });
+	const wait = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
+	rememberJoinRefusal(projection, "directory", "plans", wait, null);
+	assertEquals(loses(), false, "a room picked by name alone");
+	const asked = { policy: privateRoomPolicy() };
+	rememberJoinRefusal(projection, "directory", "plans", wait, asked);
+	assertEquals(loses(), true);
+	const room = { type: "room", key: "r", dir: dirId("directory"), id: "plans" };
+	projection.set({ convs: new Map([["r", room as never]]) });
+	assertEquals(loses(), false, "the room is held");
+	projection.set({ convs: new Map() });
+	dismissRefusedJoin(projection, { directory: "directory", room: "plans" });
+	assertEquals(loses(), false);
 });

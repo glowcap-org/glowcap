@@ -45,6 +45,7 @@ import { actionRefusal } from "../error_text.ts";
 import {
 	peeringAsPlaceholder,
 	peeringFrom,
+	peeringPickRoom,
 	peeringPublish,
 	peeringPublishing,
 	peeringPublishingAction,
@@ -70,7 +71,9 @@ export function PeeringPane(
 	const [published, setPublished] = useState("");
 	const [refused, setRefused] = useState<string | null>(null);
 
-	const source = sources.find((row) => row.key === picked) ?? sources[0] ?? null;
+	// A room the reader picked or named stays the one published. If its directory
+	// goes, they pick again rather than publish another room under that name.
+	const source = picked === "" ? sources[0] ?? null : sources.find((row) => row.key === picked) ?? null;
 	useUnsavedForm(state !== null && named !== null && named !== source?.room);
 
 	// The modal draws one pane per held capability; see the listeners pane.
@@ -130,6 +133,7 @@ export function PeeringPane(
 												setRefused(null);
 											}}
 										>
+											{source === null && <option value="" disabled>{peeringPickRoom}</option>}
 											{sources.map((row) => (
 												<option key={row.key} value={row.key}>
 													{row.room} · on {row.directory}
@@ -155,6 +159,7 @@ export function PeeringPane(
 										busy={publishing}
 										onChange={(event) => {
 											setNamed(event.target.value);
+											if (source !== null) setPicked(source.key);
 											setRefused(null);
 										}}
 										{...identifierField}
@@ -169,7 +174,7 @@ export function PeeringPane(
 									id="peeringPublish"
 									type="submit"
 									busy={publishing}
-									disabled={name === ""}
+									disabled={name === "" || source === null}
 								>
 									{publishing ? peeringPublishingAction : peeringPublish}
 								</Button>

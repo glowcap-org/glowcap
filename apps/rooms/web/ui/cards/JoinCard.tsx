@@ -32,6 +32,7 @@ import {
 	type JoinAnswers,
 	joinLead,
 	joinNickTarget,
+	joinRefusalTarget,
 	type JoinResolution,
 	joinRoomOffers,
 	looksLikeRoomLink,
@@ -189,11 +190,14 @@ export const JoinCard = memo(function JoinCard(
 	const { standing } = resolved;
 	const wantedRoom = room.trim();
 	const projection = useRoomsProjection();
-	const feedbackFor = (at: string, room: string) => {
-		const target = joinNickTarget(at, room, directoryContext, (at) => session.directoryId(at));
-		return joinRefusalKeys(target?.directory ?? homeDirectory ?? "", (target?.room ?? room).trim());
+	// Read from the destination a submit would ask for, so a wait filed under it
+	// is found again.
+	const feedbackFor = (address: string, room: string, { fixed }: JoinResolution) => {
+		const asked = submittedRoomDestination(address, room, answers.room.from, fixed, roomPreset);
+		const target = joinRefusalTarget(asked, directoryContext, (at) => session.directoryId(at));
+		return joinRefusalKeys(target.directory, target.room);
 	};
-	const joinFeedback = feedbackFor(address, room);
+	const joinFeedback = feedbackFor(address, room, resolved);
 	const cooldown = useActionCooldown(joinFeedback);
 	// The card asks one question at a time. A directory the reader named and this
 	// tab has not reached has no listing, so there is nothing here that could
@@ -287,7 +291,7 @@ export const JoinCard = memo(function JoinCard(
 			);
 			failureField = submitted.act === "connect" ? "address" : "form";
 			if (submitted.act === "connect") {
-				const waits = feedbackFor(typedText, typedRoom);
+				const waits = feedbackFor(typedText, typedRoom, submitted);
 				const waited = activeRefusal(projection.get().actionRefusals, waits);
 				const why = await session.reachDirectory(
 					typedText,

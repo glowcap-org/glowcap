@@ -239,6 +239,7 @@ export function peeringListedAs(name: string): string {
 }
 export const peeringLead = "List a durable room from another directory here, and revoke what this tab published.";
 export const peeringPublishTitle = "Publish a room";
+export const peeringPickRoom = "Choose a room";
 export const peeringNothingToPublish =
 	"Nothing to publish yet. Hold a room link on another connected directory, and it will be offered here.";
 export const peeringAsHint =

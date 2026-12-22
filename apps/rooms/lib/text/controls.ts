@@ -73,6 +73,12 @@ export const composerRetryJoining = "Retry joining";
 export function composerJoinRefused(room: string, why: string): string {
 	return `Rooms couldn’t rejoin ${room}. ${why}`;
 }
+export function standingRefused(about: string, why: string): string {
+	return `Rooms couldn’t change your standing${about === "you" ? "" : ` in ${about}`}. ${why}`;
+}
+export function homeDirectoryRefused(why: string): string {
+	return `Rooms couldn’t change your home directory. ${why}`;
+}
 export function leaveRefused(name: string, why: string): string {
 	return `Rooms couldn’t leave ${name}. ${why}`;
 }

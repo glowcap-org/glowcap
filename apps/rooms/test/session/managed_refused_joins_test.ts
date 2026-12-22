@@ -6,8 +6,10 @@ import { deferred } from "../support/managed_viewer.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
 const store = await import("../../web/ui/store.ts");
-const { rememberJoinRefusal } = await import("../../web/ui/admission_feedback.ts");
-const { addressFields, joinAddressHolds } = await import("../../web/ui/route_address.ts");
+const { activeRefusal, joinRefusalKeys, rememberJoinRefusal } = await import("../../web/ui/admission_feedback.ts");
+const { joinRefusalTarget, roomLinkDestination, submittedRoomDestination } = await import("../../web/ui/joining.ts");
+const { PageProjection } = await import("../../web/ui/store/projection.ts");
+const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/route_address.ts");
 const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
 for (const kind of ["private", "link"] as const) {
 	Deno.test(`retrying a refused ${kind} join asks for exactly that join again`, async () => {
@@ -265,5 +267,99 @@ Deno.test("a join that needs a Rooms server comes back with its name and access"
 		if (prior) Object.defineProperty(globalThis, "location", prior);
 		else Reflect.deleteProperty(globalThis, "location");
 		f.close();
+	}
+});
+
+for (const scope of ["join", "room-join"] as const) {
+	Deno.test(`a refused link nobody named is said on the card and kept to retry, scope=${scope}`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const link = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
+		const asked: unknown[] = [];
+		f.page.managedSession!.actions.roomLink = (...args) => {
+			asked.push(args.slice(0, 3));
+			return asked.length === 1
+				? Promise.reject(new RoomsError("rate-limited", `retry-after-ms=1; scope=${scope}; owner=directory`))
+				: Promise.resolve("room");
+		};
+		const context = { home: null, defaultDirectory: null };
+		// The room field still shows a name remembered from the join before.
+		const destination = submittedRoomDestination(link, "lobby", "recent", false, "open");
+		const target = joinRefusalTarget(destination, context, () => null);
+		try {
+			await f.controller.join(destination, { kind: "exact", name: "ada" });
+			const refusals = projection.get().actionRefusals;
+			assert(
+				activeRefusal(refusals, joinRefusalKeys(target.directory, target.room)) != null,
+				"the card finds it",
+			);
+			const [refused] = projection.get().refusedJoins.values();
+			assertEquals([refused.directory, refused.room], [target.directory, link]);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			await f.controller.retryJoin(refused);
+			assertEquals(asked[1], asked[0]);
+			assertEquals([projection.get().refusedJoins.size, projection.get().actionRefusals.size], [0, 0]);
+		} finally {
+			await f.page.managedSession!.openings.close();
+			f.close();
+		}
+	});
+}
+Deno.test("a retry keeps a nickname changed since the refusal", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	const session = f.page.managedSession!;
+	const names: unknown[] = [];
+	const link = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
+	session.actions.roomLink = (_directory, _uri, _name, { nick }) => {
+		names.push(nick);
+		return Promise.reject(new RoomsError("rate-limited", "retry-after-ms=1; scope=room-join; owner=directory"));
+	};
+	try {
+		const at = roomLinkDestination(link, "")!.directory;
+		const nickAt = (nick: string) => {
+			const dirs = new Map(projection.get().dirs);
+			dirs.set(at, { ...dirs.get(f.id)!, id: at, nick });
+			projection.set({ dirs });
+		};
+		nickAt("ada");
+		await f.controller.join({ room: "plans", address: link }, { kind: "exact", name: "bee" });
+		const [first] = projection.get().refusedJoins.values();
+		await f.controller.retryJoin(first);
+		nickAt("grace");
+		const [second] = projection.get().refusedJoins.values();
+		await f.controller.retryJoin(second);
+		assertEquals(names, ["bee", "bee", "grace"].map((name) => ({ kind: "exact", name })));
+	} finally {
+		f.close();
+	}
+});
+Deno.test("a Connect the reader gave up on says nothing", async () => {
+	const f = fixture();
+	const session = f.page.managedSession!;
+	session.actions.directory = (_id, _route, _nick, _home, signal) => {
+		session.openings.dismiss();
+		return Promise.reject(signal!.reason);
+	};
+	try {
+		assertEquals(await f.controller.reachDirectory("ocapn://elsewhere.iroh", { kind: "exact", name: "ada" }), "");
+	} finally {
+		f.close();
+	}
+});
+Deno.test("a link typed in the room's field comes back in the address's", () => {
+	const link = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
+	const projection = new PageProjection();
+	store.editJoin(projection, { room: link, nick: "ada" });
+	const answers = store.answers(projection);
+	const prior = Object.getOwnPropertyDescriptor(globalThis, "location");
+	Object.defineProperty(globalThis, "location", { configurable: true, value: { search: "" } });
+	try {
+		const at = new URL(joinAddress({ address: link, nick: "ada" }), "http://rooms.example");
+		assertEquals(joinAddressHolds(at, answers), true);
+		assertEquals(joinAddressHolds(new URL(joinAddress({ nick: "ada" }), at), answers), false);
+	} finally {
+		if (prior) Object.defineProperty(globalThis, "location", prior);
+		else Reflect.deleteProperty(globalThis, "location");
 	}
 });

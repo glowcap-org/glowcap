@@ -12,7 +12,13 @@ import { browserDoors, directoryId } from "../../application.ts";
 import { dirAddress } from "../../page_bootstrap.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { relayAway } from "../../store/projection.ts";
-import { planJoinDestination, type RoomDestination, roomLinkDestination, typedRoomLink } from "../../joining.ts";
+import {
+	askedRoom,
+	planJoinDestination,
+	type RoomDestination,
+	roomLinkDestination,
+	typedRoomLink,
+} from "../../joining.ts";
 import {
 	directoryUnreachable,
 	doorBlocked,
@@ -38,6 +44,7 @@ import {
 	dropRefusedJoins,
 	joinLanded,
 	joinRefusalKeys,
+	nickHeld,
 	type RefusedJoin,
 	remaining,
 	rememberJoinRefusal,
@@ -392,8 +399,7 @@ export function createManagedController(
 		leaveRoom: (key) => {
 			const row = store.getConv(projection, key);
 			if (row?.type !== "room") return Promise.resolve();
-			dropRefusedJoin(projection, row.dir, row.id);
-			return run("leaveConversation", row.persistId).then(() => undefined);
+			return run("leaveConversation", row.persistId).then(() => dropRefusedJoin(projection, row.dir, row.id));
 		},
 		leaveDirectory: (id) => run("leaveDirectory", id).then(() => dropRefusedJoins(projection, id)),
 		openConv: (key) => {
@@ -405,9 +411,12 @@ export function createManagedController(
 		endConv: () => {
 			const row = current();
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
-			if (row?.type === "room") dropRefusedJoin(projection, row.dir, row.id);
 			return row != null && row.type !== "directory"
-				? answered(run("leaveConversation", row.persistId))
+				? answered(
+					run("leaveConversation", row.persistId).then(() => {
+						if (row.type === "room") dropRefusedJoin(projection, row.dir, row.id);
+					}),
+				)
 				: Promise.resolve("");
 		},
 		releaseNick: async (id) => {
@@ -457,7 +466,7 @@ export function createManagedController(
 						}, opening);
 						if (room != null) await opening.select(room);
 						signal.throwIfAborted();
-						joinLanded(projection, id, destination.room);
+						joinLanded(projection, id, askedRoom(destination));
 						store.openDir(projection, id, plan.address);
 						return { ok: true };
 					}
@@ -485,7 +494,7 @@ export function createManagedController(
 				const said = linked === null
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
-				if (said != null) rememberJoinRefusal(projection, id, destination.room, error, asked);
+				if (said != null) rememberJoinRefusal(projection, id, askedRoom(destination), error, asked);
 				return {
 					ok: false,
 					code: roomsErrorIn(error)?.code ?? null,
@@ -506,14 +515,19 @@ export function createManagedController(
 				}
 				// A blank address meant home when it was asked. The retry goes to the
 				// directory that refused it, whichever is home now.
-				const { destination, nick } = asked;
+				const { destination } = asked;
+				// A nickname the reader changed since is the one they go by there.
+				const now = nickHeld(projection, at);
+				const nick: JoinNicknameIntent = now === "" || now === join.heldNick
+					? asked.nick
+					: { kind: "exact", name: now };
 				const moved = destination.address === "" && destinationOf("").id !== at;
 				const outcome = await controller.join(
 					moved ? { ...destination, address: dirAddressOf(at) } : destination,
 					nick,
 				);
 				if (!outcome.ok) return outcome.text;
-				store.joinSpent(projection, room);
+				store.joinSpent(projection, destination);
 				return "";
 			};
 			const why = await again();
@@ -531,6 +545,7 @@ export function createManagedController(
 				waitOver(projection, id);
 				return "";
 			} catch (error) {
+				if (error instanceof DOMException && error.name === "AbortError") return "";
 				const said = await unreached(error, resume, address);
 				if (said == null) return "";
 				rememberJoinRefusal(projection, destinationOf(address).id ?? "", "", error);

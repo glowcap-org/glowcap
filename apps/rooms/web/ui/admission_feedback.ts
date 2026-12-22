@@ -2,7 +2,8 @@
 // expiry only enables another explicit gesture. Each page owns its bounded map.
 import { RoomsError, roomsErrorIn } from "../../lib/error_codes.ts";
 import { refusalBesideCountdown, refusalText } from "../../lib/text/failure.ts";
-import type { PageProjection } from "./store/projection.ts";
+import { dirId } from "./directory.ts";
+import type { PageProjection, State } from "./store/projection.ts";
 import type { RoomDestination } from "./joining.ts";
 import type { RoomPolicy } from "./room_policy.ts";
 import type { JoinNicknameIntent } from "./controller/session.ts";
@@ -35,6 +36,8 @@ export interface RefusedJoin extends JoinTarget {
 	readonly asked: AskedJoin | AskedRoom | null;
 	/** Why it was refused last. */
 	readonly text: string;
+	/** The nickname the directory held then, so a retry leaves a later one be. */
+	readonly heldNick: string;
 }
 
 export interface ActionRefusal {
@@ -130,6 +133,23 @@ function fileRefusedJoin(projection: PageProjection, join: RefusedJoin): void {
 	projection.set({ refusedJoins: next.set(key, join) });
 }
 
+/** The nickname a directory holds for this page now, or "" for none. */
+export function nickHeld(projection: PageProjection, directory: string): string {
+	return projection.get().dirs.get(dirId(directory))?.nick ?? "";
+}
+
+/** The refused joins still to be answered, oldest first. A room held since says
+ * its own standing. */
+export function standingRefusedJoins(
+	{ refusedJoins, convs }: Pick<State, "refusedJoins" | "convs">,
+): readonly RefusedJoin[] {
+	if (refusedJoins.size === 0) return [];
+	// Index each held room once, rather than searching them all per refusal.
+	const held = new Set<string>();
+	for (const conv of convs.values()) if (conv.type === "room") held.add(refusedJoinKey(conv.dir, conv.id));
+	return [...refusedJoins].filter(([key]) => !held.has(key)).map(([, join]) => join);
+}
+
 /** What a retry of `join` was told, unless the retry filed its own answer. */
 export function retryRefused(projection: PageProjection, join: RefusedJoin, text: string): void {
 	if (projection.get().refusedJoins.get(refusedJoinKey(join.directory, join.room)) !== join) return;
@@ -187,7 +207,13 @@ export function rememberJoinRefusal(
 	const key = typed?.retryScope === "room-join" ? keys[1] : keys[0];
 	if (!rememberRefusal(projection, key, error, { directory, room })) return false;
 	if (asked !== undefined && room !== "") {
-		fileRefusedJoin(projection, { directory, room, asked, text: projection.get().actionRefusals.get(key)!.text });
+		fileRefusedJoin(projection, {
+			directory,
+			room,
+			asked,
+			text: projection.get().actionRefusals.get(key)!.text,
+			heldNick: nickHeld(projection, directory),
+		});
 	}
 	return true;
 }

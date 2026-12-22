@@ -31,7 +31,7 @@ import {
 	settingsHomeUseServer,
 } from "../../../lib/text/settings.ts";
 import { settingsHoldingsTab } from "../../../lib/text/session_settings.ts";
-import { saveAndReload } from "../../../lib/text/controls.ts";
+import { homeDirectoryRefused, saveAndReload } from "../../../lib/text/controls.ts";
 import { serverNeedDm } from "../../../lib/text/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -66,6 +66,7 @@ import { settingsSessionTab } from "../../../lib/text/session_settings.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 
 const Holdings = lazy(loadSettingsHoldings);
@@ -185,6 +186,7 @@ function SettingsDialog(
 			setHomeFrom(from);
 			return session.chooseHomeDirectory(id);
 		},
+		useLateRefusal(homeDirectoryRefused),
 	);
 	const homeBusy = home.busy ? homeFrom : null;
 	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) =>

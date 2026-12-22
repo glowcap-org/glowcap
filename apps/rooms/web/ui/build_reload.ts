@@ -10,6 +10,7 @@
 // files, a form nobody has saved, or what the session it shows says a reload
 // drops (`ReloadLoss`).
 
+import { standingRefusedJoins } from "./admission_feedback.ts";
 import type { PageProjection } from "./store/projection.ts";
 import { watchConnections } from "./connection_watch.ts";
 import type { PageBuild } from "./served_build.ts";
@@ -18,8 +19,9 @@ import type { UnsavedForms } from "./unsaved_forms.ts";
 const RECHECK_MS = 5_000;
 
 /** What a reload would destroy: an edit the session holds no write of, picked
- * files, an unsaved form, a change still being prepared. Work the session holds a record of is
- * not on it, because the reloaded page adopts that work again. */
+ * files, an unsaved form, a refused join kept to retry, a change still being
+ * prepared. Work the session holds a record of is not on it, because the
+ * reloaded page adopts that work again. */
 export interface ReloadLoss {
 	/** Whether a reload now would destroy something. */
 	loses(): boolean;
@@ -42,8 +44,11 @@ interface ReloadingPage {
 }
 
 export function reloadLosesWork(page: ReloadingPage): boolean {
+	const state = page.projection.get();
 	return page.managedSession?.reloadLoses === true ||
-		[...page.projection.get().drafts.values()].some((draft) => draft.files.length > 0);
+		[...state.drafts.values()].some((draft) => draft.files.length > 0) ||
+		// One picked by its name alone is as easily picked again.
+		standingRefusedJoins(state).some((join) => join.asked !== null);
 }
 
 /** What a reload the page starts by itself would destroy: picked files, its

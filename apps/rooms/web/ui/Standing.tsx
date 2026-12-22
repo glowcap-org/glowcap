@@ -13,12 +13,14 @@
 
 import { useUnsavedForm } from "./commitment.tsx";
 import { useAsyncAction } from "./async_action.ts";
+import { useLateRefusal } from "./late_refusal.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 import { Said } from "./Said.tsx";
 import { useTextArrival } from "./text_arrival.ts";
 import { type ReactNode, useState } from "react";
 import { MAX_AWAY, PLAIN_AWAY } from "./limits.ts";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "./Menu.tsx";
+import { standingRefused } from "../../lib/text/controls.ts";
 import { standingLabel, standingWhyLabel } from "../../lib/text/conversation.ts";
 import {
 	standingAway,
@@ -90,7 +92,7 @@ export function StandingMenu(
 	const [reason, setReason] = useState("");
 	const action = useAsyncAction(async (_signal, next: string | null) => {
 		await onSay(next);
-	});
+	}, useLateRefusal((why) => standingRefused(about, why)));
 	// A reason left in a closed menu is one the reader walked away from, unless
 	// it was refused and is there to send again.
 	useUnsavedForm(reason.trim() !== "" && (open || action.busy || action.why !== ""));

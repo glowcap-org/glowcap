@@ -1,7 +1,7 @@
 // Canonical browser addresses for Rooms presentation state.
 
 import type { Given } from "./intent.ts";
-import type { JoinAnswers } from "./joining.ts";
+import { type JoinAnswers, typedRoomLink } from "./joining.ts";
 import type { RoomPreset } from "./room_policy.ts";
 
 /** Keep only the page-startup choices that every navigable Rooms address
@@ -86,7 +86,11 @@ export function joinAddressHolds(
 	{ room, address, nick, roomPreset }: JoinAnswers,
 ): boolean {
 	const fields = addressFields(at);
-	const typed = { room, address, nick };
+	// A link typed in the room's field comes back in the address's.
+	const linked = typedRoomLink(address.value, room.value);
+	const typed = linked !== null && linked.link === room.value.trim()
+		? { address: room, nick }
+		: { room, address, nick };
 	return at.pathname.endsWith("/join") &&
 		(roomPreset.from !== "edited" || roomPreset.value !== "private" || fields.get("private") === "1") &&
 		Object.entries(typed).every(([field, { value, from }]) =>

@@ -386,6 +386,23 @@ export function joinNickTarget(
 	return directory === null ? null : { directory, link: null, room: room || JOIN_DEFAULT_ROOM };
 }
 
+/** The room a join asks for, as its refusals are filed. A room link nobody
+ * named is told apart by the link itself. */
+export function askedRoom({ address, room }: Pick<RoomDestination, "address" | "room">): string {
+	const linked = typedRoomLink(address, room);
+	return linked === null ? room.trim() : linked.label.trim() || linked.link;
+}
+
+/** Where a submitted join's refusals are filed. */
+export function joinRefusalTarget(
+	destination: Pick<RoomDestination, "address" | "room">,
+	context: DirectoryDestinationContext,
+	directoryOf: (address: string) => DirId | null,
+): { directory: string; room: string } {
+	const target = joinNickTarget(destination.address, destination.room, context, directoryOf);
+	return { directory: target?.directory ?? context.home ?? "", room: askedRoom(destination) };
+}
+
 /** The empty field offers this page's own directory. A reader's edit stays
  * verbatim, including an explicit route to that directory.
  *

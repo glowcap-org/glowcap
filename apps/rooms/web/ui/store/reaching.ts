@@ -10,7 +10,13 @@
 
 import { current, type Reach } from "../intent.ts";
 import type { RoomPreset } from "../room_policy.ts";
-import { type DirectoryDestinationContext, type JoinAnswers, joinAnswers } from "../joining.ts";
+import {
+	type DirectoryDestinationContext,
+	type JoinAnswers,
+	joinAnswers,
+	type RoomDestination,
+	typedRoomLink,
+} from "../joining.ts";
 import { clearConv, showJoinCard } from "./chrome.ts";
 import type { PageProjection, State } from "./projection.ts";
 
@@ -72,11 +78,14 @@ export function joinAnswersStanding(projection: PageProjection): () => boolean {
 	return () => projection.get().edits === edits && projection.get().reaching === reaching;
 }
 
-/** A join for `room` worked away from the card. Its answers there are spent,
- * unless the reader has since typed another room. */
-export function joinSpent(projection: PageProjection, room: string): void {
+/** A join worked away from the card. Its answers there are spent, unless the
+ * reader has since typed another. */
+export function joinSpent(projection: PageProjection, asked: Pick<RoomDestination, "address" | "room">): void {
 	const { edits, reaching } = projection.get();
-	if (current(edits, reaching).room === room) editJoin(projection, SPENT_JOIN);
+	const { address = "", room = "" } = current(edits, reaching);
+	const linked = typedRoomLink(address, room);
+	const same = linked === null ? asked.room !== "" && room === asked.room : linked.link === asked.address;
+	if (same) editJoin(projection, SPENT_JOIN);
 }
 
 /** What this browser should offer next time, written when a join has actually

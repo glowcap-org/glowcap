@@ -368,7 +368,7 @@ closing waits for an act in flight (`settling`), a refusal keeps the card open t
 its posted line, and no recovery path creates a replacement send from the bubble's text.
 
 A refused join is kept as it was asked for, with its link, nickname and room access, and **Retry join** asks the
-directory that refused it for exactly that again. It is kept through any other failure, a retry given up for another
+directory that refused it for exactly that again, except that a nickname changed there since stays. It is kept through any other failure, a retry given up for another
 conversation, and whatever else the directory refuses. It goes once the join lands, the reader dismisses it, or they
 leave that room or its directory. The sidebar shows the join refused last, and the one before it once that is settled.
 

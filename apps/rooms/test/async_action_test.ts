@@ -11,6 +11,8 @@ import { Button } from "../web/ui/Button.tsx";
 import { Switch } from "../web/ui/Switch.tsx";
 import { IconButton } from "../web/ui/IconButton.tsx";
 import { StandingMenu } from "../web/ui/Standing.tsx";
+import { RoomsProjectionProvider } from "../web/ui/hooks.ts";
+import { PageProjection } from "../web/ui/store/projection.ts";
 import { RoomAccessControl } from "../web/ui/cards/RoomAccess.tsx";
 import { openRoomPolicy } from "../web/ui/room_policy.ts";
 import { Input } from "../web/ui/Input.tsx";
@@ -282,15 +284,19 @@ Deno.test("a busy control keeps the keyboard even when disabled, and an idle dis
 				? createElement(IconButton, { id: "pressed", icon: "download", label: "Save", busy, disabled })
 				: control === "switch"
 				? createElement(Switch, { id: "pressed", checked: false, label: "Save", busy, disabled })
-				: createElement(StandingMenu, {
-					id: "pressed",
-					own: null,
-					effective: "",
-					about: "you",
-					onSay: () => {},
-					pending: busy,
-					disabled,
-				}),
+				: createElement(
+					RoomsProjectionProvider,
+					{ value: new PageProjection() },
+					createElement(StandingMenu, {
+						id: "pressed",
+						own: null,
+						effective: "",
+						about: "you",
+						onSay: () => {},
+						pending: busy,
+						disabled,
+					}),
+				),
 		);
 	for (const control of ["button", "icon", "switch", "standing"] as const) {
 		assertEquals(

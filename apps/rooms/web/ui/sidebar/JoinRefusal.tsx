@@ -1,4 +1,4 @@
-import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
+import { dismissJoinRefusal, refusedRoomLink, retryJoin } from "../../../lib/text/admission.ts";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 // A failed new selection still owns its target after the temporary row retires.
 import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
@@ -7,11 +7,19 @@ import { Button } from "../Button.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { dismissRefusedJoin, joinRefusalKeys, type RefusedJoin } from "../admission_feedback.ts";
+import {
+	dismissRefusedJoin,
+	joinRefusalKeys,
+	type JoinTarget,
+	type RefusedJoin,
+	standingRefusedJoins,
+} from "../admission_feedback.ts";
+import { looksLikeRoomLink } from "../joining.ts";
 import { Said } from "../Said.tsx";
-export function JoinRefusal() {
+/** The refused join the sidebar offers again. `onCard` is the join the card on
+ * screen asks for, whose refusal is said there. */
+export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 	const refused = useRoomsState((state) => state.refusedJoins);
-	const visible = useRoomsState((state) => state.activeKey != null);
 	const conversations = useRoomsState((state) => state.convs);
 	const projection = useRoomsProjection();
 	const session = useRoomsSession();
@@ -21,16 +29,10 @@ export function JoinRefusal() {
 	// This one stays to show the retry running.
 	const [retrying, setRetrying] = useState<RefusedJoin | null>(null);
 	const latest = useMemo(() => {
-		// Index each joined target once. Message projection must not search every
-		// conversation again for every retained refusal.
-		const joined = new Set<string>();
-		for (const conversation of conversations.values()) {
-			if (conversation.type === "room") joined.add(joinRefusalKeys(conversation.dir, conversation.id)[1]);
-		}
-		let latest: RefusedJoin | undefined;
-		for (const [key, join] of refused) if (!joined.has(key)) latest = join;
-		return latest;
-	}, [refused, conversations]);
+		const shown = onCard === null ? null : joinRefusalKeys(onCard.directory, onCard.room)[1];
+		return standingRefusedJoins({ refusedJoins: refused, convs: conversations })
+			.findLast((join) => joinRefusalKeys(join.directory, join.room)[1] !== shown);
+	}, [refused, conversations, onCard?.directory, onCard?.room]);
 	const entry = retrying ?? latest;
 	// The row takes its focused control with it, so the keyboard moves on to the
 	// next refusal, or to the control that starts another join.
@@ -39,7 +41,7 @@ export function JoinRefusal() {
 		dismissed.current = false;
 		(row.current?.querySelector("button") ?? document.getElementById("newRoomBtn"))?.focus();
 	}, [entry]);
-	if (!visible || entry == null) return null;
+	if (entry == null) return null;
 	return (
 		<JoinRefusalRow
 			key={joinRefusalKeys(entry.directory, entry.room)[1]}
@@ -72,13 +74,14 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 	const retry = useAsyncAction(onRetry);
 	const waits = joinRefusalKeys(join.directory, join.room);
 	const cooldown = useActionCooldown(waits);
+	const name = looksLikeRoomLink(join.room) ? refusedRoomLink : join.room;
 	return (
 		<li className="join-refusal-row" ref={row}>
 			<div className="join-refusal-head">
-				<span>{join.room}</span>
+				<span>{name}</span>
 				<IconButton
 					icon="close"
-					label={dismissJoinRefusal(join.room)}
+					label={dismissJoinRefusal(name)}
 					size="small"
 					variant="ghost"
 					disabled={retry.busy}

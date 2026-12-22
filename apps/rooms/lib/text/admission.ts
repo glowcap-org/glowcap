@@ -7,6 +7,8 @@ export function retryLimit(advice: RetryAdvice): string {
 	return `${scope}${owner}.`;
 }
 export const retryJoin = "Retry join";
+/** A refused join by a link nobody named. */
+export const refusedRoomLink = "Room link";
 export function dismissJoinRefusal(room: string): string {
 	return `Dismiss the refused join to ${room}`;
 }

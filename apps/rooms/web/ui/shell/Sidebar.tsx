@@ -32,9 +32,11 @@ import {
 	destination,
 	type DirectoryDestinationContext,
 	type JoinAnswers,
+	joinRefusalTarget,
 	type JoinResolution,
 	joinRoomOffers,
 	privateRoomNameRefusal,
+	submittedRoomDestination,
 } from "../joining.ts";
 import { policyForRoomPreset } from "../room_policy.ts";
 import { CAUGHT_UP, type Invitation } from "../conversation.ts";
@@ -182,6 +184,19 @@ function SidebarPane(
 		// than of a field: naming the answer twice is how the panel and the card
 		// came to disagree, and this branch is the copy that was left behind.
 		: destination(here, here, dirs, directoryContext, homeDirectoryName);
+	const onCard = linked
+		? joinRefusalTarget(
+			submittedRoomDestination(
+				join.address.value,
+				join.room.value,
+				join.room.from,
+				joinResolution.fixed,
+				join.roomPreset.value,
+			),
+			directoryContext,
+			rooms.directoryId,
+		)
+		: null;
 	// At most one "+" field is open anywhere in the rail, so this is the open
 	// panel's own id rather than a flag per place that could hold one.
 	const [open, setOpen] = useState<string | null>(null);
@@ -410,7 +425,7 @@ function SidebarPane(
 								browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })}
 							onLeaveDir={rooms.leaveDirectory}
 						/>
-						<JoinRefusal />
+						<JoinRefusal onCard={onCard} />
 					</RailSection>
 					<DirectMessages
 						canInteract={canInteract}
