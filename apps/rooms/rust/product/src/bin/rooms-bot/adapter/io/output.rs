@@ -1,7 +1,7 @@
 //! Ordered ACP stdout. Backpressure pauses provider updates while the bridge
 //! continues admitting client replies and writing them to the provider. A
-//! client that stops reading is gone, and what the harness writes after
-//! that is dropped.
+//! client that closes its end is gone, which the next write finds, and
+//! what the harness writes after that is dropped.
 use crate::bot::{Error, runner::MAX_LINE_BYTES};
 use std::{
 	io::{self, Write},
@@ -43,7 +43,7 @@ impl Pending {
 
 /// The lines owed to the client, and the thread that writes them.
 pub(super) struct Output {
-	/// The client, until it stops reading.
+	/// The client, until it closes its end.
 	client: Option<Client>,
 	written: oneshot::Receiver<()>,
 }
@@ -58,7 +58,7 @@ struct Client {
 pub(super) enum Progress {
 	/// The writer took what was pending.
 	Handed,
-	/// The client stopped reading, and what was pending is dropped.
+	/// The client closed its end, and what was pending is dropped.
 	ClientGone,
 }
 
@@ -97,7 +97,7 @@ impl Output {
 	}
 
 	/// Hand the writer what is pending once it has room, or learn that the
-	/// client stopped reading. After that this never resolves.
+	/// client closed its end. After that this never resolves.
 	pub(super) async fn advance(&mut self) -> Progress {
 		let Some(client) = &mut self.client else {
 			return std::future::pending().await;

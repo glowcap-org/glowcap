@@ -390,7 +390,7 @@ fn a_harness_that_closes_its_pipes_and_outlives_eof_is_reaped_at_the_deadline() 
 /// The adapter closes the harness's input and lets it end by itself, as it
 /// does for a client that closes its input.
 #[test]
-fn a_client_that_stops_reading_ends_the_harness_through_its_input() {
+fn a_client_that_closes_its_end_stops_the_harness_through_its_input() {
 	// Pi keeps writing through its turn, so the adapter still has lines to
 	// write once nothing reads them, until its input ends.
 	let delta = "\t\techo '{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"pong\"}}'\n";

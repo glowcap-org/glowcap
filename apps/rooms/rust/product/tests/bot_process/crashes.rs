@@ -369,7 +369,7 @@ fn a_hung_harness_is_killed_with_everything_it_started() {
 }
 
 /// When a bot is killed, its adapter closes the agent's input and waits
-/// for the agent, whether it was reading or writing. An agent that runs on
+/// for the agent, whether the adapter was reading or writing. An agent that runs on
 /// past its input keeps the adapter's group alive, so the restart ends
 /// that group and answers the turn.
 #[test]

@@ -41,8 +41,8 @@ mod output;
 use output::{Output, Progress};
 mod writer;
 
-/// How long the harness has to exit once the client closes its input or
-/// stops reading, before it is killed.
+/// How long the harness has to exit once the client closes either end,
+/// before it is killed.
 const SHUTDOWN: Duration = Duration::from_secs(5);
 
 /// How much of the end of the harness's standard error the plug reads.
