@@ -35,10 +35,11 @@ use crate::bot::harness::{
 	acp::rpc::{self, Refusal},
 	lines,
 };
+use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 pub use wire::Verb;
-use wire::{Command, Connected, Environment, Line, Numbered, Outcome, Reply, Shown, TOO_LONG, turn_of};
+use wire::{Command, Connected, Environment, Line, NO_COMMAND, Numbered, Outcome, Reply, Shown, TOO_LONG, turn_of};
 
 /// Why the plug cannot hold a safe run.
 pub const UNCONFINED: &str =
@@ -64,6 +65,11 @@ const NOBODY_ATTENDS: &str = "no agent attends this bot. Run glowcap apps rooms 
 const STOPPED_SHORT: &str = "the agent stopped before it answered";
 /// Why an answer with no text is refused, and the turn stays open.
 const NO_ANSWER: &str = "an answer needs --text. To end the turn and post nothing, answer with [[no reply]]";
+
+/// The opening failure when the listener's first line is not its greeting,
+/// which is a listener from another version.
+const NO_GREETING: &str = "the agent's bot attend did not greet this bot in a form it reads. Restart bot attend with the \
+	same glowcap as the bot";
 
 /// The name `--harness` takes.
 pub const NAME: &str = "external";
@@ -306,7 +312,7 @@ impl Plug for External {
 	fn read(&mut self, line: &str) -> Out {
 		if self.key.is_none() {
 			let Ok(Connected { key }) = serde_json::from_str(line) else {
-				return Out::default();
+				return Out::events([Event::NotOpened(Refusal::new(rpc::INTERNAL_ERROR, NO_GREETING))]);
 			};
 			let session = self.resume.clone().unwrap_or_else(|| key.clone());
 			self.key = Some(key);
@@ -316,8 +322,22 @@ impl Plug for External {
 				commands: None,
 			}]);
 		}
-		// Every other line is a command, and each one gets a reply.
-		serde_json::from_str(line).map_or_else(|_| Out::default(), |command| self.command(command))
+		// Every other line is a command. One the plug cannot read is refused
+		// by its number, and a line with no number has nobody to answer.
+		if let Ok(command) = serde_json::from_str(line) {
+			return self.command(command);
+		}
+		let Ok(Numbered { request, .. }) = serde_json::from_str::<Numbered<IgnoredAny>>(line) else {
+			return Out::default();
+		};
+		Out {
+			events: Vec::new(),
+			lines: vec![self::line(Line::Reply(Reply {
+				request,
+				outcome: Outcome::Invalid(NO_COMMAND.into()),
+				ended: false,
+			}))],
+		}
 	}
 
 	/// [`attend`] reads no request longer than a full command encodes
