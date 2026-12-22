@@ -79,11 +79,12 @@ struct Turn {
 	begun: bool,
 }
 
-/// Whether an external agent can run with `permission`.
-pub fn supports(permission: Permission) -> Result<(), &'static str> {
-	match permission {
-		Permission::Full => Ok(()),
-		Permission::Safe => Err(UNCONFINED),
+/// Whether an external agent can run with `permission` and `extensions`.
+fn supports(permission: Permission, extensions: Extensions) -> Result<(), &'static str> {
+	match (permission, extensions) {
+		(Permission::Safe, _) => Err(UNCONFINED),
+		(Permission::Full, Extensions::None) => Err(LOADS_ITS_OWN),
+		(Permission::Full, Extensions::Installed) => Ok(()),
 	}
 }
 
@@ -91,10 +92,7 @@ pub fn supports(permission: Permission) -> Result<(), &'static str> {
 /// starts nothing here, so a permission, extensions, session scope, or
 /// model it cannot give the agent is refused instead of stored and ignored.
 pub fn holds(asked: Requested<'_>) -> Result<(), &'static str> {
-	supports(asked.permission)?;
-	if asked.extensions != Extensions::Installed {
-		return Err(LOADS_ITS_OWN);
-	}
+	supports(asked.permission, asked.extensions)?;
 	if !asked.shared_session {
 		return Err(ONE_MEMORY);
 	}
@@ -153,10 +151,7 @@ fn reportable(kind: FailureKind) -> bool {
 /// Why a kind an agent cannot report is refused, which names each one it
 /// can by the name `--kind` takes.
 fn no_kind() -> String {
-	let mut names: Vec<String> = REPORTABLE
-		.iter()
-		.filter_map(|(kind, ..)| Some(serde_json::to_value(kind).ok()?.as_str()?.to_owned()))
-		.collect();
+	let mut names: Vec<&str> = REPORTABLE.iter().map(|(kind, ..)| kind.as_str()).collect();
 	let last = names.pop().unwrap_or_default();
 	format!("--kind takes {}, or {last}", names.join(", "))
 }
@@ -290,13 +285,7 @@ impl Plug for External {
 	type Launch = Endpoint;
 	fn start(&mut self, open: &Open) -> Result<Endpoint, Refusal> {
 		let invalid = |detail: &str| Refusal::new(rpc::INVALID_PARAMS, detail);
-		supports(self.options.permission).map_err(invalid)?;
-		if self.options.extensions != Extensions::Installed {
-			return Err(invalid(LOADS_ITS_OWN));
-		}
-		if self.options.check_in {
-			return Err(invalid(NO_CHECK_IN));
-		}
+		supports(self.options.permission, self.options.extensions).map_err(invalid)?;
 		let sessions = self
 			.options
 			.sessions

@@ -41,6 +41,13 @@ impl SessionScope {
 		}
 	}
 
+	/// The scope `--session-scope` names, or none.
+	fn parse(name: &str) -> Option<Self> {
+		[Self::Conversation, Self::Bot]
+			.into_iter()
+			.find(|scope| scope.as_str() == name)
+	}
+
 	fn is_conversation(&self) -> bool {
 		*self == Self::Conversation
 	}
@@ -242,9 +249,8 @@ impl Config {
 			None => stored
 				.as_ref()
 				.map_or(SessionScope::default(), |config| config.session_scope),
-			Some("conversation") => SessionScope::Conversation,
-			Some("bot") => SessionScope::Bot,
-			Some(_) => return Err(Error::Usage("--session-scope must be conversation or bot".into())),
+			Some(name) => SessionScope::parse(name)
+				.ok_or_else(|| Error::Usage("--session-scope must be conversation or bot".into()))?,
 		};
 		// A model is one of its agent's own, so a stored one does not follow
 		// the bot to another agent.
@@ -262,11 +268,13 @@ impl Config {
 		adapter
 			.supports(asked, &home::path(&store::directory(&request.state)?))
 			.map_err(|reason| {
+				let model = model.as_ref().map(|model| format!(", --model {model}"));
 				Error::Config(format!(
-					"--harness {harness} cannot run with --permission {}, --extensions {} and --session-scope {}: \
+					"--harness {harness} cannot run with --permission {}, --extensions {}{} and --session-scope {}: \
 					 {reason}",
 					permission.as_str(),
 					extensions.as_str(),
+					model.unwrap_or_default(),
 					session_scope.as_str()
 				))
 			})?;

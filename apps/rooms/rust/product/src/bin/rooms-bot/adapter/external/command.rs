@@ -48,8 +48,7 @@ fn kind(request: &Request) -> Result<Option<FailureKind>, Error> {
 	let Some(name) = request.single("kind")? else {
 		return Ok(None);
 	};
-	serde_json::from_value::<FailureKind>(name.into())
-		.ok()
+	FailureKind::parse(name)
 		.filter(|kind| reportable(*kind))
 		.map(Some)
 		.ok_or_else(|| Error::Usage(no_kind()))

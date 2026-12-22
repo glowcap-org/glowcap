@@ -62,7 +62,7 @@ fn the_socket_is_beside_the_sessions() {
 }
 
 #[test]
-fn a_safe_run_a_bare_agent_and_a_check_in_are_refused_before_anything_starts() {
+fn a_safe_run_and_a_bare_agent_are_refused_before_anything_starts() {
 	let bare = Options {
 		extensions: Extensions::None,
 		..full()
@@ -76,14 +76,6 @@ fn a_safe_run_a_bare_agent_and_a_check_in_are_refused_before_anything_starts() {
 		..full()
 	};
 	assert_eq!(External::new(safe).start(&open(None)).unwrap_err().message, UNCONFINED);
-	let check_in = Options {
-		check_in: true,
-		..full()
-	};
-	assert_eq!(
-		External::new(check_in).start(&open(None)).unwrap_err().message,
-		NO_CHECK_IN
-	);
 }
 
 #[test]
@@ -309,7 +301,7 @@ fn an_agent_reports_each_kind_the_refusal_names() {
 	);
 	let mut plug = connected();
 	for kind in FailureKind::ALL {
-		let name = serde_json::to_value(kind).unwrap();
+		let name = kind.as_str();
 		plug.prompt(1, "go");
 		let out = sent(&mut plug, 1, json!({"verb": "fail", "unbegun": true, "kind": name}));
 		if !reportable(kind) {

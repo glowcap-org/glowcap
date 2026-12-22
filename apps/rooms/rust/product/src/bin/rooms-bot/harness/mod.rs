@@ -211,27 +211,21 @@ pub struct Invocation {
 	pub resume: Option<String>,
 }
 
-/// Why a run failed. The serde names are stored and printed, and the guide
-/// names every kind by its stored name, which
+/// Why a run failed. Each kind is stored and printed under its
+/// [`FailureKind::as_str`] name, and the guide names every kind by it, which
 /// `the_guide_names_every_kind_of_failure_by_its_stored_name` holds, so a
 /// rename starts there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum FailureKind {
-	#[serde(rename = "sign-in")]
 	SignIn,
-	#[serde(rename = "usage-limit")]
 	UsageLimit,
-	#[serde(rename = "declined")]
 	Declined,
-	#[serde(rename = "unsupported-session-scope")]
 	UnsupportedSessionScope,
 	/// The agent's service failed or could not be reached.
-	#[serde(rename = "outage")]
 	Outage,
 	/// The agent runs elsewhere and is not listening for the bot.
-	#[serde(rename = "unattended")]
 	Unattended,
-	#[serde(rename = "crash")]
 	Crash,
 }
 
@@ -247,6 +241,23 @@ impl FailureKind {
 		Self::Crash,
 	];
 
+	/// The name the kind is stored and printed under, and `bot fail --kind`
+	/// takes.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::SignIn => "sign-in",
+			Self::UsageLimit => "usage-limit",
+			Self::Declined => "declined",
+			Self::UnsupportedSessionScope => "unsupported-session-scope",
+			Self::Outage => "outage",
+			Self::Unattended => "unattended",
+			Self::Crash => "crash",
+		}
+	}
+	/// The kind `name` names, or none.
+	pub fn parse(name: &str) -> Option<Self> {
+		Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+	}
 	/// Words for the line the bot posts when a turn fails this way.
 	pub fn label(self) -> &'static str {
 		match self {
@@ -425,10 +436,13 @@ mod tests {
 	/// A kind's label reads back as the kind, so the turn that resumes
 	/// after a restart names the failure it last had.
 	#[test]
-	fn a_kind_is_found_again_from_its_label() {
-		for kind in every_kind() {
+	fn a_kind_is_found_again_from_its_label_and_from_its_name() {
+		for kind in FailureKind::ALL {
 			assert_eq!(FailureKind::of_label(kind.label()), Some(kind));
+			assert_eq!(FailureKind::parse(kind.as_str()), Some(kind));
+			assert_eq!(serde_json::json!(kind), kind.as_str(), "the stored name");
 		}
+		assert_eq!(FailureKind::parse("crashed"), None);
 		assert_eq!(FailureKind::of_label("the work was cut off"), None);
 	}
 
@@ -464,8 +478,8 @@ mod tests {
 	#[test]
 	fn the_guide_names_every_kind_of_failure_by_its_stored_name() {
 		let guide = include_str!("../../../../../../../../docs/rooms/bot.md");
-		for kind in every_kind() {
-			let name = serde_json::to_string(&kind).unwrap().replace('"', "");
+		for kind in FailureKind::ALL {
+			let name = kind.as_str();
 			assert!(guide.contains(&format!("`{name}`")), "the guide does not name `{name}`");
 		}
 	}
