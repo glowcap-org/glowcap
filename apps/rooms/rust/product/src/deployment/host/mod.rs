@@ -50,7 +50,7 @@ pub(super) struct Writer<'a> {
 	lease: File,
 }
 impl<'a> Writer<'a> {
-	pub fn acquire(root: &'a Path) -> Result<Self> {
+	fn file(root: &Path) -> Result<File> {
 		let path = root.join("lock");
 		if path.is_symlink() {
 			return Err("linked deployment lock".into());
@@ -61,7 +61,12 @@ impl<'a> Writer<'a> {
 			.create(true)
 			.truncate(false)
 			.open(path)?;
-		lease.try_lock().map_err(|_| "another deployment operation is active")?;
+		Ok(lease)
+	}
+	const BUSY: &str = "another deployment operation is active";
+	pub fn acquire(root: &'a Path) -> Result<Self> {
+		let lease = Self::file(root)?;
+		lease.try_lock().map_err(|_| Self::BUSY)?;
 		Ok(Self { root, lease })
 	}
 }

@@ -131,6 +131,18 @@ pub(in super::super) fn member_project(path: &Path) -> Result<Option<String>> {
 }
 impl Project<'_> {
 	pub(super) fn selected(&self, kind: &'static str) -> Result<Option<String>> {
+		let Some(p) = self.process(kind)? else { return Ok(None) };
+		if !p.healthy {
+			return Err(Fault::Said(format!("The {kind} service is unhealthy. Check its logs")));
+		}
+		Ok(Some(p.id.clone()))
+	}
+	// Revoking the agent’s own access can turn readiness off halfway
+	// through release. The controller still requires a live idle report.
+	pub(super) fn retiring_agent(&self) -> Result<Option<AgentId>> {
+		Ok(self.process("bot")?.map(|p| AgentId(p.id.clone())))
+	}
+	fn process(&self, kind: &'static str) -> Result<Option<&Process>> {
 		let Some(row) = self.services.get(kind) else {
 			return Ok(None);
 		};
@@ -141,10 +153,7 @@ impl Project<'_> {
 		if self.name != p.project {
 			return Err("service belongs to a different Compose project".into());
 		}
-		if !p.healthy {
-			return Err(Fault::Said(format!("The {kind} service is unhealthy. Check its logs")));
-		}
-		Ok(Some(p.id.clone()))
+		Ok(Some(p))
 	}
 }
 

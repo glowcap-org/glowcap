@@ -23,7 +23,8 @@ if 'ADMIN_SCENARIO' in os.environ:
     if 'RELEASE_SESSION' in os.environ:
         if a[:2] == ['ps','--no-trunc']:
             for cid, project, directory, service in case['containers']:
-                print(json.dumps([cid, 'running', 'healthy', directory, project, service]))
+                health = 'unhealthy' if service == 'bot' else 'healthy'
+                print(json.dumps([cid, 'running', health, directory, project, service]))
             sys.exit(0)
         if a[:2] == ['exec', 'a'*64] and a[-3:] == ['bot', 'status', '--dir=/bot-state']:
             print(json.dumps(dict(running=True, status=dict(open_turns=int(case['current'] in case['busy']), sending=0, queued=0))))
@@ -38,6 +39,14 @@ if 'ADMIN_SCENARIO' in os.environ:
     if a[:4] == ['ps', '--all', '--no-trunc', '--format'] and 'containers' in case:
         if case['running']['iris']:
             for row in case['containers']: print(json.dumps(row))
+        sys.exit(0)
+    if 'containers' in case and a[0] in ('stop', 'rm'):
+        assert a[-1] in [row[0] for row in case['containers']]
+        if a[0] == 'rm':
+            case['containers'] = [row for row in case['containers'] if row[0] != a[-1]]
+            case['running']['iris'] = bool(case['containers'])
+            case['stopped'] = not case['running']['iris']
+            scenario.write_text(json.dumps(case))
         sys.exit(0)
     def withdraw(default):
         # The host removes the file at `grant_path`, or at `default` without one.

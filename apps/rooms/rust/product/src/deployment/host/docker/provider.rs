@@ -175,7 +175,7 @@ impl Storage for Docker {
 				Ok(Some((
 					project.name.to_owned(),
 					project.selected("member-session")?,
-					project.selected("bot")?,
+					project.retiring_agent()?,
 				)))
 			})
 			.await?
@@ -185,7 +185,7 @@ impl Storage for Docker {
 		);
 		Ok(Release {
 			generation: generation.to_owned(),
-			agent: agent.map(AgentId),
+			agent,
 			session,
 			project,
 			journal: directory.join("release.json"),

@@ -50,11 +50,14 @@ fn clear(path: &Path) -> Result<()> {
 	Ok(())
 }
 
-fn selected(intent: &Intent) -> Result<Vec<&workspace::Room>> {
+fn selected(intent: &Intent, only: Option<FieldKey<RoomSeat>>) -> Result<Vec<&workspace::Room>> {
 	let mut seen = BTreeSet::new();
 	let mut rooms = Vec::new();
 	for row in intent.conversations.as_slice() {
 		let Conversation::Room(room) = row else { continue };
+		if only.is_some() && room.seat != only {
+			continue;
+		}
 		if room.control.is_some() {
 			return Err("Transfer room management and release the bot’s manager access before removal.".into());
 		}
@@ -74,7 +77,7 @@ pub(in crate::deployment) async fn inventory(w: &Space) -> Result<Vec<Seat>> {
 	let snap = w.snapshot().await?;
 	let session = w.durable_name().await?;
 	let mut seats = Vec::new();
-	for room in selected(&snap.intent)? {
+	for room in selected(&snap.intent, None)? {
 		let key = room.seat.ok_or("Missing room seat.")?;
 		seats.push(Seat {
 			name: room.name.text().as_str().ok_or("Invalid room name.")?.into(),
@@ -89,7 +92,7 @@ pub(in crate::deployment) async fn inventory(w: &Space) -> Result<Vec<Seat>> {
 
 async fn checked_revision(w: &Space, seat: &Seat) -> Result<u64> {
 	let snap = w.snapshot().await?;
-	let matching = selected(&snap.intent)?.iter().any(|row| {
+	let matching = selected(&snap.intent, Some(seat.key))?.iter().any(|row| {
 		row.id.text().as_str() == Some(seat.conversation.as_str())
 			&& row.name.text().as_str() == Some(seat.name.as_str())
 			&& row.seat == Some(seat.key)
@@ -145,7 +148,7 @@ pub(in crate::deployment) async fn release(
 	match settle(&command, receipt).await? {
 		EffectStatus::Committed => {
 			let snap = w.snapshot().await?;
-			if selected(&snap.intent)?.iter().any(|row| row.seat == Some(seat.key)) {
+			if !selected(&snap.intent, Some(seat.key))?.is_empty() {
 				return Err("The session still holds the retired seat.".into());
 			}
 			// A departure returns an acknowledgment with no retained fields.
@@ -183,13 +186,24 @@ fn a_shared_seat_needs_one_goodbye_but_every_alias_must_be_safe_to_retire() -> R
 			.try_push(Conversation::Room(Box::new(room.clone())))
 			.map_err(|_| "workspace full")?;
 	}
-	assert_eq!(selected(&intent)?.len(), 1);
+	assert_eq!(selected(&intent, None)?.len(), 1);
+	let original = room.seat;
+	room.id = serde_json::from_value(json!("other"))?;
+	room.seat = Some(key()?);
+	room.control = Some(key()?);
+	intent
+		.conversations
+		.try_push(Conversation::Room(Box::new(room.clone())))
+		.map_err(|_| "workspace full")?;
+	assert!(selected(&intent, None).is_err());
+	assert_eq!(selected(&intent, original)?.len(), 1);
+	room.seat = original;
 	room.id = serde_json::from_value(json!("manager"))?;
 	room.control = Some(key()?);
 	intent
 		.conversations
 		.try_push(Conversation::Room(Box::new(room)))
 		.map_err(|_| "workspace full")?;
-	assert!(selected(&intent).is_err());
+	assert!(selected(&intent, original).is_err());
 	Ok(())
 }

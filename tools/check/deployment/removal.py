@@ -87,11 +87,17 @@ def configured_removal(deploy, *, release=False):
     scenario.write_text(json.dumps(case))
     configure("--remove", "iris", "--confirm", token, ok=False)
     assert not any(
-        "down" in cmd or cmd[:2] == ["volume", "rm"] for cmd in map(json.loads, deploy.log.read_text().splitlines())
+        "down" in cmd or cmd[0] in ("stop", "rm") or cmd[:2] == ["volume", "rm"]
+        for cmd in map(json.loads, deploy.log.read_text().splitlines())
     )
     token = configure("--remove", "iris")["confirm"]
     configure("--remove", "iris", "--confirm", token, ok=False)
     case = json.loads(scenario.read_text())
+    calls = list(map(json.loads, deploy.log.read_text().splitlines()))
+    assert not any("down" in cmd for cmd in calls)
+    assert [(cmd[0], cmd[-1]) for cmd in calls if cmd[0] in ("stop", "rm")] == [
+        (action, row[0]) for row in containers for action in ("stop", "rm")
+    ]
     assert len(case["removed"]) == 1 and staged.is_dir() and not iris.exists(), case
 
     # The retired name cannot be reused. The next approval covers only what remains.

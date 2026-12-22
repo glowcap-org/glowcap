@@ -173,7 +173,7 @@ glowcap apps rooms deployment configure --dir "$PWD" --if-current "$registered" 
 reviewed=$registered
 ```
 
-Check the recipients and the changes in that plan. Only the host can verify live services, working files and access. If the plan succeeded and shows the changes you want, apply that version.
+Check the recipients and the changes in that plan. The generation identifies the saved settings. Apply checks live services, working files and access again, so the repairs needed to reach those settings can change between commands. If the plan succeeded and shows the changes you want, apply that version.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --if-current "${reviewed:?Review the plan first}" --apply --json
@@ -196,7 +196,7 @@ A plan can succeed with changes pending. An apply checks the plan again, makes t
 
 If Scout manages the workshop, you can prepare its session before the room exists. Preview `--node session/scout` and add `--apply` to proceed. Updating files can stop Scout. Session preparation never starts the agent.
 
-On the operator page, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` handles all three steps together.
+On the operator page, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` can handle all three steps together when the room is new. If Scout’s session reveals an existing room, Rooms stops before joining it or recovering management. Preview the same node again and review the room it found.
 
 Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Only a full host apply stops bots marked `stopped`. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 

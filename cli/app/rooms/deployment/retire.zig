@@ -182,11 +182,12 @@ fn execute(state: Config, docker: Docker, name: []const u8, generation: []const 
         return reply(state, .{ .ok = true, .summary = summary, .confirm = &digest, .removal = plan });
     };
     if (!eql(u8, token, &digest)) return refused(state, "The removal preview changed. Preview this bot again before confirming.");
-    if (!plan.retired) {
-        const member = try members.child(state, name);
-        defer member.dir.close(state.io);
-        const compose = try members.composeFor(state, member, docker, plan.project);
-        try docker.quiet(try compose.args(&.{"down"}), 120);
+    // A project name can resolve to new services after confirmation.
+    // Only the full IDs covered by the digest may be stopped or removed.
+    for ([_]?[]const u8{ plan.services.bot, plan.services.session }) |service| {
+        const id = service orelse continue;
+        try docker.quiet(&.{ "stop", "--time", "30", id }, 120);
+        try docker.quiet(&.{ "rm", id }, 120);
     }
     const verified = try inspect(state, docker, name, generation, true) orelse return error.MemberChanged;
     plan.services = .{};

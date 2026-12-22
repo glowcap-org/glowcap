@@ -41,6 +41,9 @@ impl Registration {
 		})
 	}
 	pub fn commit(&self, root: &Path) -> Result<Value> {
+		// A mutation child may still own the previous controller's lease.
+		// Registration never hands its lease to a subprocess.
+		let _writer = storage::LocalLock::try_acquire(super::Writer::file(root)?).map_err(|_| super::Writer::BUSY)?;
 		let contents = self.target.checked_contents()?;
 		let generation = self.target.generation()?;
 		// An older or damaged file must never be treated as absent. An
@@ -165,6 +168,21 @@ mod tests {
 		assert!(check("a\u{202e}b", "private").is_err());
 	}
 
+	#[test]
+	fn registration_cannot_overtake_a_surviving_writer() -> Result<()> {
+		let root = rooms_testing::scratch::Scratch::create("registration-lease");
+		let request = Registration {
+			expected: "absent".into(),
+			target: serde_json::from_value(json!({"owner":"pat"}))?,
+		};
+		let writer = super::super::Writer::acquire(&root)?;
+		let child = writer.lease.try_clone()?;
+		drop(writer);
+		assert!(request.commit(&root).is_err());
+		assert!(!root.join(TARGET).exists());
+		drop(child);
+		Ok(())
+	}
 	#[test]
 	fn unreadable_schema_requires_the_reviewed_file_digest() -> Result<()> {
 		for previous in [br#"{"owner":"pat","operations":true}"#.as_slice(), br#"{"owner":""}"#] {
