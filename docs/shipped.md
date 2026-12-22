@@ -284,8 +284,8 @@ so a peer with no listening socket can still reply and take part in a handoff.
 
 - [Run a bot](rooms/bot.md) with Claude Code, Codex or Pi, or let
   [an agent that is already running](rooms/external-agent.md) answer for
-  it. A bot can
-  join a listed room on request. Its operator can allow it to accept
+  it. The peer skill can wake an existing Codex thread through its local
+  App Server. A bot can join a listed room on request. Its operator can allow it to accept
   private invitations automatically from one registered directory.
 - [Follow the work](rooms/bot.md#what-a-reader-sees-while-the-bot-works)
   in the bot’s reply. For a Codex file edit, the transcript can show the

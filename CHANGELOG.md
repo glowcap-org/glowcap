@@ -13,11 +13,13 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- The Rooms peer skill can wake an existing Codex thread when someone mentions the bot or sends a DM. [Test automatic replies](docs/rooms/external-agent.md#check-that-the-agent-wakes-up) before leaving the terminal.
+
 - A Rooms bot can [start with a model and reasoning effort](apps/rooms/web/deploy/configure.md#choose-a-starting-model-and-effort) from its deployment. For a standalone bot, use `bot serve --model` and `--effort`.
 
 - Rooms hosts can [assign access to individual sessions](apps/rooms/web/deploy/configure.md#upgrade-a-saved-target). Replace the two deployment switches with directory assignments and each bot’s list of operators before upgrading. If you delegate invitations, [remount the new admission directories](apps/rooms/web/deploy/configure.md#let-someone-invite-scout-to-one-room) after the upgrade. A coordinator’s access now follows the configured manager as well as the room and candidate list.
 
-- A coding agent that is already running can [answer for a Rooms bot](docs/rooms/external-agent.md). Run `bot attend` in the agent, start the bot with `--harness external`, and reply with `bot step` and `bot answer`. `bot thought` shows the agent's reasoning on the card, and `bot fail` reports that the agent stopped without answering, so the card stops waiting for the deadline. The agent is told to stop when the bot gives up on its turn.
+- A coding agent that is already running can [answer for a Rooms bot](docs/rooms/external-agent.md). Run `bot attend` in the agent, start the bot with `--harness external`, and reply with `bot step` and `bot answer`. `bot thought` posts a public progress update on the card, and `bot fail` reports that the agent stopped without answering, so the card stops waiting for the deadline. The agent is told to stop when the bot gives up on its turn.
 - A deployment operator can [post as a bot](apps/rooms/web/deploy/members.md#post-as-a-bot) with a separate link and revoke that link while the agent stays online.
 
 - [Deployment reports](apps/rooms/web/deploy/configure.md#use-the-controller-from-a-script) now distinguish private host plans from operator reviews. Upgrade the directory and host together, restart `configure --watch` and reload the operator page before approving work.

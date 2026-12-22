@@ -57,13 +57,13 @@ impl Verb {
 		match self {
 			Self::Step => &["id", "title", "text", "failed"],
 			Self::Thought | Self::Answer => &["id", "text"],
-			Self::Fail => &["text", "unbegun", "kind"],
+			Self::Fail => &["id", "text", "unbegun", "kind"],
 		}
 	}
 }
 
-/// One command, as `bot <verb>` sends it and the plug reads it. Every
-/// command but a failure names its turn by the id the prompt gave.
+/// One command, as `bot <verb>` sends it and the plug reads it. Only a
+/// session-wide failure omits the id the prompt gave.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "verb", rename_all = "lowercase")]
 pub(super) enum Command {
@@ -83,6 +83,13 @@ pub(super) enum Command {
 	Answer {
 		id: String,
 		text: String,
+	},
+	// A distinct verb prevents an older listener from interpreting a
+	// prompt-specific failure as a broadcast.
+	FailPrompt {
+		id: String,
+		text: String,
+		kind: Option<FailureKind>,
 	},
 	Fail {
 		/// Why the agent stopped.
@@ -105,15 +112,21 @@ impl Command {
 	pub(super) fn too_long(&self) -> bool {
 		let bytes = match self {
 			Self::Step { title, text, .. } => title.len() + text.len(),
-			Self::Thought { text, .. } | Self::Answer { text, .. } | Self::Fail { text, .. } => text.len(),
+			Self::Thought { text, .. }
+			| Self::Answer { text, .. }
+			| Self::FailPrompt { text, .. }
+			| Self::Fail { text, .. } => text.len(),
 		};
 		bytes > MAX_TEXT_BYTES
 	}
 
-	/// The id of the turn it names, which a failure does not.
+	/// The prompt id, or none for a session-wide failure.
 	pub(super) fn turn(&self) -> Option<&str> {
 		match self {
-			Self::Step { id, .. } | Self::Thought { id, .. } | Self::Answer { id, .. } => Some(id),
+			Self::Step { id, .. }
+			| Self::Thought { id, .. }
+			| Self::Answer { id, .. }
+			| Self::FailPrompt { id, .. } => Some(id),
 			Self::Fail { .. } => None,
 		}
 	}

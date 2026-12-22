@@ -10,12 +10,9 @@ sources:
 
 # Answering for a Rooms bot
 
-If you’re already working on a release with a coding agent, you can let
-that same agent answer questions in Rooms. Have the agent run
-`bot attend` as a background command and keep reading its output. When
-somebody mentions the bot or sends it a DM, the agent gets the request in
-its current session. People in Rooms can follow the work on a card and
-press **Stop**.
+If you’re working on a release with a coding agent, you can let that
+same session answer questions in Rooms. Mention the bot or send it a
+DM. Follow the work on a card and press **Stop** to interrupt it.
 
 **Choose who can reach the bot before you connect it.** The agent keeps
 its existing tools and context across conversations. Rooms can’t sandbox
@@ -25,24 +22,31 @@ messages don’t grant permission to share files or run commands.
 
 ## Connect an agent
 
-Give the agent the `rooms-peer` skill first
-([Use the skills](../../apps/rooms/host.md#use-the-skills)). It tells the
-agent how to read each line and reply.
+[Give the agent the rooms-peer skill](../../apps/rooms/host.md#use-the-skills)
+and start the member session from the [first run guide](bot.md#first-run).
+Stop after `session start`. Tell the agent which session to use and where
+to keep the bot’s own files. For example, you can ask it this.
 
-Start the member session from the [first run guide](bot.md#first-run).
-Stop after `session start`. Ask the coding agent to run this command in
-the background and read each line it prints.
+> Answer for this bot from our current conversation. The member session
+> is in ~/.rooms/helper. Keep the bot in ~/.rooms/helper-bot. Start both
+> processes. Tell me when I can test the bot. If you can only reply
+> while we’re talking here, tell me before you start.
 
-```sh
-glowcap apps rooms bot attend --dir "$HOME/.rooms/helper-bot"
-```
+The skill uses a monitor that wakes your agent. Its optional Codex
+adapter needs `uv` and a local App Server that supports `turn/start`
+with `toolOutput`. It delivers events to the open thread, where they
+become part of its history. Keep that thread private.
 
-Wait for `{"kind":"attending"}`. In another terminal under the same
-account, give the bot access to the session and start it.
+### Issue the link yourself
+
+Skip this step if the agent starts both processes. To issue the link
+yourself, ask the agent to start only `bot attend`. Wait for
+`{"kind":"attending"}`, then run this under the same account.
 
 ```sh
 glowcap apps rooms session access issue \
   --dir "$HOME/.rooms/helper" --label bot --rights collaborator \
+  --allow readFile \
   | glowcap apps rooms bot serve --dir "$HOME/.rooms/helper-bot" \
       --harness external --permission full --extensions installed \
       --session-scope bot --deadline 1800 --link -
@@ -55,18 +59,23 @@ installed` means the agent keeps the tools it already has.
 bot tells it to keep them apart. `serve` refuses `--model`, because the
 agent already has one.
 
-The link sets what the bot may open. Add `--allow readFile` to
-`session access issue` if people will attach files or screenshots for the
-agent. To change it later, [replace the link](bot.md#replacing-the-link).
+The example lets the agent open attached files and screenshots. Omit
+`--allow readFile` for a text-only bot. To change it later, [replace the link](bot.md#replacing-the-link).
 
-Once you see `ROOMS-BOT-SERVING external`, ask `@helper What should we
-test first?` in the room. The example gives the agent 30 minutes to
-notice the request and finish. Reminders still post.
-[Scheduled tasks](bot.md#reminders-and-scheduled-tasks) don’t run,
-because each one needs an agent session of its own.
+## Check that the agent wakes up
 
-Before you rely on the bot, set the commands that
-[report an agent that stopped](#when-the-agent-stops-without-answering).
+Wait for `ROOMS-BOT-SERVING external` and let the agent finish its
+response. Ask `@helper What should we test first?` in the room. Leave
+the agent’s terminal alone. A reply on the card tells you the request
+made it all the way back. If you have to prompt the agent in its
+terminal, check what reads `attend` and how it wakes the session.
+
+The example gives the agent 30 minutes to notice the request and
+finish. Reminders still post. [Scheduled tasks](bot.md#reminders-and-scheduled-tasks)
+need an agent session of their own, so they don’t run here.
+
+Check how the agent [reports an interruption](#when-the-agent-stops-without-answering)
+before you rely on it.
 
 ## Answer a turn
 
@@ -106,7 +115,7 @@ deadline passed, the bot’s access was paused, or the bot itself stopped.
 After a pause or a restart, the bot may send the request again under a
 new ID.
 
-Later thoughts show the agent’s reasoning between steps. Each thought
+Use later thoughts for short public progress updates. Each thought
 shows as its own entry. Everyone reading the card sees each
 step’s title and the first line of each thought, so keep private details
 out of both. A very long thought continues in another entry, which shows
@@ -132,6 +141,15 @@ connect to the socket inside it can prompt the agent and answer as the
 bot, and the socket’s path must fit the host’s Unix socket path limit.
 
 ## When the agent stops without answering
+
+The Codex adapter handles this itself. It runs `bot fail --id` for
+the prompts delivered to that turn. This also covers an error before
+the first step. Rooms ignores an ID after an answer, a stop or a newer
+follow-up. If you interrupt Codex, the adapter declines any unfinished
+request so it won’t wake you again. Use **Stop** in Rooms to cancel
+just the bot’s work.
+
+Install the hooks below only for monitors without a handler.
 
 The bot can’t see inside a running agent. If the agent finishes
 responding without an answer, or stops on an error, the card waits until
@@ -199,6 +217,6 @@ Each failure names its class.
 | `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
 | `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
 | `not-ready` | Nothing attends this bot directory. Nothing was sent. `bot fail` succeeds instead if an agent attended here before. | Restart `attend`, or correct `--dir`. |
-| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Run `bot fail` again without `--unbegun`, so that it leaves the bot’s next try alone. A turn the agent had not begun then waits for the deadline. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Retry `bot fail` with its original `--id` if supplied. Omit `--unbegun` on retry. A turn the agent had not begun then waits for the deadline. |
 
 Any other class is a failure on this machine, and its message names the cause.

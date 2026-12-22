@@ -15,8 +15,8 @@
 //! names another turn is refused with no effect, so a late answer never
 //! lands in the next turn.
 //!
-//! A command that names the open turn begins it. A failure names no turn,
-//! because the agent that stops short may not know one. It ends a turn the
+//! A command that names the open turn begins it. A failure can target the
+//! exact latest prompt. Without an id it ends a turn the
 //! agent has begun. With `unbegun` it also ends one the agent has not,
 //! because an error can strike as the agent reads the prompt. The plug
 //! answers each command with its [`Outcome`].
@@ -264,15 +264,23 @@ impl External {
 					Event::Idle(Stop::EndTurn),
 				]
 			}
-			Command::Fail { text, unbegun, kind } => {
-				let why = if text.trim().is_empty() { STOPPED_SHORT } else { &text };
-				let refusal = reported(kind, why).ok_or_else(|| invalid(&no_kind()))?;
-				if self.turn.take_if(|turn| turn.begun || unbegun).is_none() {
+			Command::FailPrompt { id, text, kind } => {
+				if id != self.id() {
 					return Err(Outcome::Over);
 				}
-				vec![Event::Idle(Stop::Failed(refusal))]
+				self.failed(&text, true, kind)?
 			}
+			Command::Fail { text, unbegun, kind } => self.failed(&text, unbegun, kind)?,
 		})
+	}
+
+	fn failed(&mut self, text: &str, unbegun: bool, kind: Option<FailureKind>) -> Result<Vec<Event>, Outcome> {
+		let why = if text.trim().is_empty() { STOPPED_SHORT } else { text };
+		let refusal = reported(kind, why).ok_or_else(|| Outcome::Invalid(no_kind()))?;
+		if self.turn.take_if(|turn| turn.begun || unbegun).is_none() {
+			return Err(Outcome::Over);
+		}
+		Ok(vec![Event::Idle(Stop::Failed(refusal))])
 	}
 
 	/// End the open turn as cancelled, and tell the agent to stop.

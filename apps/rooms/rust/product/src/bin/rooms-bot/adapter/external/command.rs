@@ -79,6 +79,11 @@ pub fn send(verb: Verb, request: &Request) -> Result<(), Error> {
 			id: id()?,
 			text: text(request)?,
 		},
+		Verb::Fail if request.named.contains_key("id") => Command::FailPrompt {
+			id: id()?,
+			text: text(request)?,
+			kind: kind(request)?,
+		},
 		Verb::Fail => Command::Fail {
 			text: text(request)?,
 			unbegun: request.named.contains_key("unbegun"),
