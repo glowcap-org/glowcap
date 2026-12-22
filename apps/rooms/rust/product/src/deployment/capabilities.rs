@@ -53,7 +53,7 @@ pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, approved: Opt
 				.await?
 				.is_some_and(|saved| same_authority(&saved, link))
 			{
-				return Err(format!("different {id} authority already held").into());
+				return Err(Fault::Said(format!("different {id} authority already held")));
 			}
 			continue;
 		}

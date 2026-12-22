@@ -4,7 +4,7 @@ use super::*;
 use rooms_platform::storage;
 use std::path::Path;
 
-async fn idle(id: &str) -> Result<()> {
+async fn status(id: &str) -> Result<Value> {
 	let status: Value = serde_json::from_str(
 		&docker(&[
 			"exec",
@@ -18,11 +18,17 @@ async fn idle(id: &str) -> Result<()> {
 		])
 		.await?,
 	)?;
-	if status["running"] != true
-		|| status["status"]["sending"] != 0
-		|| status["status"]["open_turns"] != 0
-		|| status["status"]["queued"] != 0
-	{
+	if status["running"] != true {
+		return Err("agent is no longer running".into());
+	}
+	Ok(status)
+}
+pub(super) async fn verify_agent(id: &str, spec: &profile::Bot) -> Result<()> {
+	spec.verify(&status(id).await?)
+}
+async fn idle(id: &str) -> Result<()> {
+	let status = status(id).await?;
+	if status["status"]["sending"] != 0 || status["status"]["open_turns"] != 0 || status["status"]["queued"] != 0 {
 		return Err("member has work in progress".into());
 	}
 	Ok(())
@@ -51,8 +57,9 @@ impl Session {
 	pub fn change(&self) -> Option<Change> {
 		self.needs_prepare().then(|| Change::Prepare {
 			previous: self.old.clone(),
+			contents: inputs::fingerprint(&self.updates),
 			files: self.updates.iter().map(|(file, _)| *file).collect(),
-			project: self.checkout.as_ref().map(|c| c.project.clone()),
+			project: self.checkout.as_ref().map(|c| (c.project.clone(), c.commit.clone())),
 			session: self.running.clone(),
 			agent: self.agent.clone(),
 		})
@@ -103,7 +110,13 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, autho
 			updates.push((file, bytes));
 		}
 	}
-	let checkout = spec.workspace(root, &path)?;
+	let checkout = spec.workspace(root, &path).await?;
+	if let Some(c) = &checkout
+		&& let Some(expected) = inputs.commits.get(&c.project)
+		&& *expected != c.commit
+	{
+		return Err("Project changed since reset confirmation. Review the new checkout before applying.".into());
+	}
 	let running = find(&path, "member-session").await?;
 	let (old, client) = if let Some(id) = &running {
 		let (w, previous) = inspect(deployment_state.rt, id, authority, nickname).await?;

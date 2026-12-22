@@ -13,6 +13,7 @@ def backup(deploy, scratch):
     deploy.call("bots", "init", "--room", "workshop", "scout")
     deploy.call("bots", "init", "waiting")
     root = deploy.workspace
+    scout, waiting = (root / "bots" / nick for nick in ("scout", "waiting"))
     stores = scratch / "volumes"
     stores.mkdir()
     fixture = scratch / "backup-tools"
@@ -25,6 +26,10 @@ def backup(deploy, scratch):
 import json, os, pathlib, sys
 a = sys.argv[1:]
 root = pathlib.Path(os.environ['STORES'])
+scout = pathlib.Path(os.environ['SCOUT_DIR'])
+def project_name(path):
+    return 'glowcap-member-' + path.name + '-' + (path/'project-id').read_text()
+
 with (root.parent/'backup-calls').open('a') as calls:
     calls.write(json.dumps(a) + '\\n')
 if os.environ.get('PRIVATE_CONFIG_FAILURE') and a[-3:] == ['config', '--format', 'json']:
@@ -35,7 +40,7 @@ if a[:1] == ['compose'] and a[-3:] == ['config', '--format', 'json']:
     p = pathlib.Path(a[a.index('--project-directory')+1])
     model = json.loads((p/'fixtures.json').read_text())
     if '--project-name' in a:
-        assert a[a.index('--project-name')+1] == 'glowcap-member-' + p.name + '-' + (p/'project-id').read_text()
+        assert a[a.index('--project-name')+1] == project_name(p)
         assert str(p.parent.parent/'bots.override.yml') in a
         if (p/'compose.override.yml').exists():
             assert str(p/'compose.override.yml') in a
@@ -60,14 +65,20 @@ elif a[:1] == ['run'] and '/volume:ro' in a[a.index('-v')+1]:
     assert directory.is_dir()
     os.execvp('tar',['tar','czf','-','-C',str(directory),'.'])
 elif a[:1] == ['compose'] and a[-4:] == ['ps', '--all', '--no-trunc', '--quiet']:
-    if (os.environ.get('STALE_MOUNT') or os.environ.get('RUNNING') or os.environ.get('STALE_FILE')) and pathlib.Path(a[a.index('--project-directory')+1]).name == 'scout': print('member-container')
+    if pathlib.Path(a[a.index('--project-directory')+1]) == scout and any(
+        os.environ.get(flag) for flag in ('STALE_MOUNT', 'RUNNING', 'STALE_FILE')
+    ):
+        print('member-container')
 elif a[:1] == ['inspect'] and a[-1] == 'member-container':
+    labels = {'service': 'member-session', 'project': project_name(scout), 'project.working_dir': str(scout)}
+    template = a[a.index('--format')+1]
+    fields = [template.index('"com.docker.compose.' + key + '"') for key in labels]
+    assert fields == sorted(fields)
     session = 'older-data' if os.environ.get('STALE_MOUNT') else 'restored-session'
     mounts = [dict(Type='volume', Destination='/session-state', Name=session, Source='/volume'),
               dict(Type='bind', Destination='/policy', Source=str(root.parent/('other-policy' if os.environ.get('STALE_FILE') else 'policy'))),
               dict(Type='bind', Destination='/run/secrets/grant', Source=str(root.parent/'grant'))]
-    labels = ['member-session', 'scout', str(root)]
-    print('member-container\\t' + json.dumps(labels) + '\\t' + json.dumps(mounts))
+    print('member-container', json.dumps(list(labels.values())), json.dumps(mounts), sep='\\t')
 else:
     real = os.environ['OTHER_DOCKER']
     os.execv(real,[real,*a])
@@ -76,6 +87,7 @@ else:
     script.chmod(0o700)
     deploy.env.update(
         STORES=str(stores),
+        SCOUT_DIR=str(scout),
         OTHER_DOCKER=str(Path(deploy.env["PATH"].split(":")[0]) / "docker"),
         PATH=f"{fixture}:{deploy.env['PATH']}",
     )
@@ -115,7 +127,6 @@ else:
         (project / "fixtures.json").write_text(json.dumps({"services": configured, "volumes": volumes}))
 
     configure(root, {"session": {"base-session": "/session-state"}, "directory": {"base-directory": "/state"}}, True)
-    scout, waiting = (root / "bots" / nick for nick in ("scout", "waiting"))
     services = {
         "member-session": {"identity": "/session-state"},
         "bot": {"agent": "/bot-state", "home": "/bot-state/home"},

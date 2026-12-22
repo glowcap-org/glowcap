@@ -265,7 +265,7 @@ async fn reach(prepared: Prepared, mut shutdown: watch::Receiver<bool>) -> Resul
 	if *shutdown.borrow() {
 		return Ok(());
 	}
-	let rooms = captp::Attached::open(&store, linking.link().clone())?;
+	let rooms = captp::Attached::open(&store, linking.link().clone(), config.shared_session())?;
 	let link = linking.link().clone();
 	let start = match linking.stage() {
 		LinkStage::Stored => Start::Stored,

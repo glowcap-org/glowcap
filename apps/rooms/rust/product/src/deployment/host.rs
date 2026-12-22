@@ -1,18 +1,38 @@
 //! Host effects. Only this adapter invokes Docker and the installed product CLI.
 use super::*;
-pub(super) async fn docker(args: &[&str]) -> Result<String> {
-	let out = tokio::time::timeout(
-		Duration::from_secs(60),
-		tokio::process::Command::new("docker")
-			.args(args)
+use std::process::Stdio;
+use tokio::{io::AsyncReadExt, process::Command};
+
+/// Docker can report data supplied by an agent container. Bound the
+/// response before parsing and never forward private diagnostics.
+async fn run(cmd: &mut Command, capture: bool, seconds: u64) -> Result<(bool, Vec<u8>)> {
+	const MAX: u64 = 4 * 1024 * 1024;
+	tokio::time::timeout(Duration::from_secs(seconds), async {
+		let mut child = cmd
 			.kill_on_drop(true)
-			.output(),
-	)
-	.await??;
-	if !out.status.success() {
+			.stdin(Stdio::null())
+			.stdout(if capture { Stdio::piped() } else { Stdio::null() })
+			.stderr(Stdio::null())
+			.spawn()?;
+		let mut bytes = Vec::new();
+		if let Some(out) = child.stdout.take() {
+			out.take(MAX + 1).read_to_end(&mut bytes).await?;
+			if bytes.len() as u64 > MAX {
+				return Err("Deployment command response exceeds 4 MiB".into());
+			}
+		}
+		Ok((child.wait().await?.success(), bytes))
+	})
+	.await?
+}
+pub(super) async fn docker(args: &[&str]) -> Result<String> {
+	let (success, bytes) = run(Command::new("docker").args(args), true, 60).await?;
+	if !success {
 		return Err("Docker request failed. Check deployment status.".into());
 	}
-	Ok(String::from_utf8(out.stdout)?.trim().to_owned())
+	let mut output = String::from_utf8(bytes)?;
+	output.truncate(output.trim_end().len());
+	Ok(output)
 }
 pub(super) async fn attach(rt: &Runtime, container: &str) -> Result<Space> {
 	let link = docker(&[
@@ -63,32 +83,25 @@ pub(super) async fn cli(root: &Path, command: &[&str], args: &[&str]) -> Result<
 		.and_then(Path::parent)
 		.ok_or("missing installation")?
 		.join("bin/glowcap");
-	let result = tokio::time::timeout(
-		Duration::from_secs(1800),
-		tokio::process::Command::new(cli)
+	let (success, bytes) = run(
+		Command::new(cli)
 			.args(["apps", "rooms", "deployment"])
 			.args(command)
 			.arg("--dir")
 			.arg(root)
-			.args(args)
-			.kill_on_drop(true)
-			.stdout(if command == ["inventory"] {
-				std::process::Stdio::piped()
-			} else {
-				std::process::Stdio::null()
-			})
-			.stderr(std::process::Stdio::null())
-			.output(),
+			.args(args),
+		command == ["inventory"],
+		1800,
 	)
-	.await??;
-	if !result.status.success() {
+	.await?;
+	if !success {
 		return Err(format!(
 			"Deployment {} failed. Inspect its configuration and Docker status.",
 			command.join(" ")
 		)
 		.into());
 	}
-	Ok(result.stdout)
+	Ok(bytes)
 }
 pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 	let parent = path.parent().ok_or("no parent")?;
@@ -96,4 +109,16 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 	rooms_platform::storage::atomic::replace_at(parent, name, [bytes])
 		.map_err(|e| Fault::Foreign(format!("writing {name}: {e:?}").into()))?;
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[tokio::test]
+	async fn a_response_past_the_bound_fails_instead_of_returning_a_prefix() -> Result<()> {
+		let result = run(Command::new("head").args(["-c", "4194305", "/dev/zero"]), true, 10).await;
+		assert!(matches!(result,Err(Fault::Said(reason)) if reason.contains("4 MiB")));
+		Ok(())
+	}
 }

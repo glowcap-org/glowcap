@@ -58,6 +58,13 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 		offers: {},
 	};
 	const ack = { request: pending.revision, node: pending.node, verified: true };
+	const withdrawal = { ...pending, withdrawing: true };
+	assertEquals(receipt(withdrawal, { ...report, withdraw: true }), undefined);
+	assertEquals(
+		receipt(withdrawal, { ...report, receipt: { ...ack, verified: false, reason: "Approval withdrawn" } }),
+		"Approval withdrawn",
+	);
+	assertEquals(receipt(withdrawal, { ...report, receipt: ack }), "The host verified the requested changes.");
 	assertEquals(receipt(pending, { ...report, withdraw: true }), undefined);
 	assertEquals(receipt(pending, { ...report, receipt: ack }), "The host verified the requested changes.");
 	assertEquals(
@@ -83,6 +90,7 @@ Deno.test("branch review lists only its own changes and requires complete checks
 		"room/one": { status: "pending", messages: ["one"] },
 		"room/two": { status: "pending", messages: ["two"] },
 		"bot/one": { status: "current", messages: [] },
+		"session/one": { status: "current", messages: [] },
 		"seat/one/one": { status: "pending", messages: ["Grant membership"] },
 	};
 	const tree = () =>
@@ -96,6 +104,14 @@ Deno.test("branch review lists only its own changes and requires complete checks
 	assertEquals(rooms().repair, true);
 	assertEquals(rooms().changes.flatMap((r) => r.messages), ["one", "two"]);
 	assertEquals(tree()[2].rows[0].messages, ["#one: Grant membership"]);
+	const bot = () => tree()[2].rows[0];
+	assertEquals(bot().state, "Modified");
+	delete conditions["seat/one/one"];
+	assertEquals(bot().state, "Unchecked");
+	conditions["seat/one/one"] = { status: "current", messages: [] };
+	assertEquals(bot().state, "Reconciled");
+	delete conditions["session/one"];
+	assertEquals(bot().state, "Unchecked");
 	conditions.owner.status = "pending";
 	assertEquals(rooms().repair, false);
 	assertEquals(rooms().rows[0].needs, ["pat"]);

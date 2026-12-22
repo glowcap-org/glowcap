@@ -11,9 +11,11 @@ pub(super) enum Resource<'a> {
 	Agent(&'a str),
 	Stop(&'a str),
 }
+pub(super) type Dependencies = BTreeMap<String, Vec<String>>;
+pub(super) type Layer<'a> = Vec<Entry<Resource<'a>>>;
 pub(super) struct Graph<'a> {
-	pub layers: Vec<Vec<Entry<Resource<'a>>>>,
-	pub dependencies: BTreeMap<String, Vec<String>>,
+	pub layers: Vec<Layer<'a>>,
+	pub dependencies: Dependencies,
 }
 pub fn group(key: &str) -> String {
 	if let Some(name) = key.strip_prefix("session/").or_else(|| key.strip_prefix("seat/")) {

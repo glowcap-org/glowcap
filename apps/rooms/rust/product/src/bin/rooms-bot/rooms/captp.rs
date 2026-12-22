@@ -1,5 +1,6 @@
 //! The bot attaches with a revocable session grant. On loss it drops the
 //! connection and redials on the next read under the engine's backoff.
+mod activity;
 mod command;
 mod dial;
 mod direct_events;
@@ -40,6 +41,7 @@ const DECLARE_BOT: &str = "declareBot";
 const MAX_ECHO_READS: usize = attached::MAX_ACTIVITY_EVENTS / attached::MAX_BATCH + 1;
 
 pub struct Attached {
+	shared: bool,
 	root: std::path::PathBuf,
 	dial: Dial,
 	log: Log,
@@ -59,11 +61,12 @@ pub struct Attached {
 
 impl Attached {
 	/// Prepare to attach with the bot's own identity. Nothing is dialed yet.
-	pub fn open(store: &Store, link: Link) -> Result<Self, Error> {
+	pub fn open(store: &Store, link: Link, shared: bool) -> Result<Self, Error> {
 		let seed = identity::seed(store)?;
 		let (calls, called) = mpsc::channel(rooms_application::live::hosting::MAX_CALLS);
 		let (direct_calls, direct_called) = mpsc::channel(hosting::DIRECT_CALLS);
 		Ok(Self {
+			shared,
 			root: store.root().to_owned(),
 			dial: Dial::new(link, Some(seed))?,
 			log: store.logger(),
@@ -218,71 +221,7 @@ impl Rooms for Attached {
 	}
 
 	async fn events(&self, after: &Cursor, wait: Wait) -> Result<Batch, RoomsError> {
-		let live = self.live().await?;
-		let mut raw = match live.view.events(after.as_str(), wait == Wait::Hold).await {
-			Ok(raw) => raw,
-			// A cursor does not outlive its session's run. Follow what the
-			// restarted session reports now. Whatever it held between the last
-			// read and the restart is gone, so the read is reported as a gap.
-			Err(attached::Error::Stale) => {
-				self.log
-					.line("the session restarted. Reading its new activity from the start of this run");
-				match live.view.events("", false).await {
-					Ok(mut raw) => {
-						raw.gap = true;
-						raw
-					}
-					Err(cause) => return Err(self.failed(&live, cause, Ask::Read).await),
-				}
-			}
-			Err(cause) => return Err(self.failed(&live, cause, Ask::Read).await),
-		};
-		live.presence.heard(&raw);
-		let in_rooms = raw
-			.events
-			.iter()
-			.any(|event| event.conversation.kind == attached::Kind::Room);
-		let own_direct = crate::bot::direct_context::present(&self.root) && direct_events::own_line(&raw);
-		let peers = direct_events::peers(&raw);
-		let snapshot = if in_rooms || own_direct || !peers.is_empty() {
-			match live.view.snapshot().await {
-				Ok(snapshot) => Some(snapshot),
-				Err(cause) => return Err(self.failed(&live, cause, Ask::Read).await),
-			}
-		} else {
-			None
-		};
-		live.observe_home(snapshot.as_ref());
-		if in_rooms && let Some(snapshot) = &snapshot {
-			self.publications.observe(snapshot);
-		}
-		if direct_events::routes_changed(&raw)
-			|| in_rooms
-				&& snapshot.as_ref().is_some_and(|snapshot| {
-					names::undeclared_room_name(snapshot.intent.conversations.as_slice()).is_some()
-				}) {
-			self.room_needs_kind.notify_one();
-		}
-		let mut scopes = std::collections::BTreeMap::new();
-		if !peers.is_empty()
-			&& let Some(before) = &snapshot
-		{
-			scopes = match direct_events::admitted(&live, before, &peers).await {
-				Ok(scopes) => scopes,
-				Err(cause) => return Err(self.failed(&live, cause, Ask::Read).await),
-			};
-		}
-		raw.unavailable |= peers.len() != scopes.len();
-		let names = snapshot.as_ref().map(Names::of).unwrap_or_default();
-		map::batch(
-			raw,
-			&names,
-			&scopes,
-			snapshot
-				.as_ref()
-				.filter(|_| own_direct)
-				.map(|snapshot| (live.grant.as_str(), snapshot)),
-		)
+		self.read_activity(after, wait).await
 	}
 
 	async fn base(&self) -> Result<Base, RoomsError> {

@@ -9,7 +9,7 @@ sources:
 
 # Restore a Rooms deployment
 
-Suppose a bot loses its seat in a private room. You want it back in the room without opening the door to everyone else, replacing its session or interrupting another bot. You can keep the intended membership in a file and ask Rooms to restore just that bot.
+Suppose someone removes a private room from a bot’s session. You want it back in the room without opening the door to everyone else, replacing its session or interrupting another bot. You can keep the intended membership in a file and ask Rooms to restore just that bot. If the session still lists a room under that name but Rooms can’t verify its identity, inspect that entry first. Rooms won’t replace it on the strength of a name.
 
 Start the [Compose deployment](README.md) first. Use a separate Docker daemon for a trial alongside an existing deployment. The containers and volumes have fixed names even with a different `--dir`. The development server from `zig build rooms-dev` runs its own processes and doesn’t read this file.
 
@@ -97,7 +97,7 @@ Only the host can request a reset. Preview it while both the directory and the s
 glowcap apps rooms deployment configure --dir "$PWD" --reset
 ```
 
-Check the list of members and volumes, including bots that aren’t in the file. The controller checks the Compose mounts and refuses external or shared state volumes. A changed inventory or target invalidates the confirmation. To proceed, copy the digest from the preview into the command below.
+Check the list of members and volumes, including bots that aren’t in the file. The controller checks the Compose mounts and refuses external or shared state volumes. If the target, inventory, Compose settings or source commits change, preview the reset again. To proceed, copy the digest from the preview into the command below.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --reset --confirm "$digest"
@@ -107,9 +107,9 @@ Rooms removes the selected containers, their Rooms data volumes, saved bot links
 
 The host keeps its configuration, source repositories and credentials. Each previous member’s local files, including edited working copies, move to `retained/<compose-project>/`. A returning bot reuses its agent home and gets a new checkout. Keep the retained directory private.
 
-If the reset stops partway through, run `configure --reset` again. Review what remains and check the bot keys listed for agent home reuse before confirming. Rooms can finish moving a bot’s files even if the host stopped between moving its project and returning its sign-in directory. If it finds two copies of a home or a different directory at the same path, it stops. Keep both copies private and inspect them before retrying.
+If you lose the reply, check `configure --status` before doing anything else. If it reports an interrupted teardown, run `configure --reset` again. Review what remains and check the bot keys listed for agent home reuse before confirming. Rooms can finish moving a bot’s files even if the host stopped between moving its project and returning its sign-in directory. If it finds two copies of a home or a different directory at the same path, it stops. Keep both copies private and inspect them before retrying.
 
-Ordinary repairs stay blocked until teardown finishes. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish. Repeating a completed reset would erase the new deployment.
+Ordinary repairs stay blocked until teardown finishes. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish. Rooms refuses another reset until a full `configure --apply` verifies the replacement.
 
 ## When the run stops
 

@@ -143,38 +143,49 @@ pub const Unit = enum {
     }
 };
 
+fn createdAt(docker: Docker, target: volumes_config.Selected.Resolved) ![]const u8 {
+    const data = try docker.privateQuery(&.{ "volume", "inspect", target.name });
+    const found = try std.json.parseFromSliceLeaky([]const volumes_config.Inspected, docker.gpa, data, .{ .ignore_unknown_fields = true });
+    if (found.len != 1 or !std.mem.eql(u8, found[0].Name, target.name) or !found[0].belongsTo("glowcap-rooms", target.key)) return error.ForeignVolume;
+    return found[0].CreatedAt orelse error.InvalidDockerResponse;
+}
+
 pub fn reset(docker: Docker, unit: Unit, confirmed: bool) !void {
     const selected = try volumes_config.Selected.load(docker);
     defer selected.deinit();
-    var targets: [2][]const u8 = undefined;
+    var targets: [2]volumes_config.Selected.Resolved = undefined;
+    const volumes = try docker.query(&.{ "volume", "ls", "--quiet" });
     var count: usize = 0;
     for ([_]Unit{ .session, .directory }) |candidate| {
         if (unit != .all and unit != candidate) continue;
         const kind = std.meta.stringToEnum(volumes_config.Kind, @tagName(candidate)).?;
-        const target = try selected.name(kind, true);
+        const target = try selected.resolve(kind.service(), kind.target(), true);
+        if (!config.containsLine(volumes, target.name)) {
+            if (unit != .all) return error.MissingDeploymentVolume;
+            continue;
+        }
         for (targets[0..count]) |previous| {
-            if (std.mem.eql(u8, previous, target)) return error.AmbiguousDeploymentVolume;
+            if (std.mem.eql(u8, previous.name, target.name)) return error.AmbiguousDeploymentVolume;
         }
         targets[count] = target;
         count += 1;
     }
-    const volumes = try docker.query(&.{ "volume", "ls", "--quiet" });
-    if (unit != .all and !config.containsLine(volumes, targets[0])) return error.MissingDeploymentVolume;
     log.writeMsg(docker.io, try docker.gpa.print("Reset {s} permanently removes {s}. To restart while keeping data and links, use `deployment restart`.\n", .{ @tagName(unit), unit.description() }));
     if (!confirmed and !try confirmReset(docker, unit)) {
         log.writeMsg(docker.io, "Reset cancelled. No services or volumes were changed.\n");
         return;
     }
+    const chosen = targets[0..count];
+    try @import("backup.zig").verifyBase(docker, selected, chosen);
+    var created: [2][]const u8 = undefined;
+    for (chosen, 0..) |target, i| created[i] = try createdAt(docker, target);
     try docker.run(try docker.composeArgs(&.{"down"}), 120);
-    // The override may declare other volumes. Even `all` only removes the
-    // two named units (session and state), never every volume Compose can name.
-    for (targets[0..count]) |target| {
-        if (config.containsLine(volumes, target)) {
-            docker.run(&.{ "volume", "rm", target }, 60) catch |err| {
-                log.err(docker.io, "reset could not remove {s}. The stack remains stopped and earlier selected volumes may already have been removed. Inspect the data before running deployment up", .{target});
-                return err;
-            };
-        }
+    for (chosen, 0..) |target, i| {
+        if (!std.mem.eql(u8, created[i], try createdAt(docker, target))) return error.DeploymentVolumeChanged;
+        docker.run(&.{ "volume", "rm", target.name }, 60) catch |err| {
+            log.err(docker.io, "reset could not remove {s}. The stack remains stopped and earlier selected volumes may already have been removed. Inspect the data before running deployment up", .{target.name});
+            return err;
+        };
     }
     try up(docker);
 }

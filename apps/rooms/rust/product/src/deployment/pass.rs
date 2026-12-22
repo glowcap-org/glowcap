@@ -3,7 +3,7 @@
 use super::*;
 use controller::Caller;
 use futures_util::{StreamExt, stream};
-use resources::{Graph, Resource};
+use resources::{Layer, Resource};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -69,7 +69,7 @@ impl Resource<'_> {
 					return Ok((
 						pending(Change::Manage {
 							policy: r.policy.clone(),
-							existing: None,
+							source: actions::Management::Create,
 						}),
 						Output::Room(None),
 					));
@@ -86,7 +86,7 @@ impl Resource<'_> {
 					let target = d.cfg.bots[*name].running().ok_or("inactive member")?.nickname(name);
 					let (bot, previous) = members::inspect(d.rt, &id, authority, target).await?;
 					if previous.is_some() {
-						return Err(registration_failure(target).into());
+						return Err(registration_failure(target));
 					}
 					return Ok((Observation::new(Some(id), vec![]), Output::Session(bot)));
 				}
@@ -117,7 +117,9 @@ impl Resource<'_> {
 				} else {
 					find(&d.root.join("bots").join(name), "bot").await?
 				};
-				if agent.is_none() {
+				if let Some(id) = &agent {
+					members::verify_agent(id, d.cfg.bots[*name].running().ok_or("inactive member")?).await?;
+				} else {
 					changes.push(Change::Start)
 				}
 				if d.cfg.operate_bots {
@@ -155,6 +157,9 @@ impl Resource<'_> {
 					let id = find(&d.root.join("bots").join(name), "bot")
 						.await?
 						.ok_or("agent unavailable")?;
+					if obs.identity.is_none() {
+						members::verify_agent(&id, d.cfg.bots[*name].running().ok_or("inactive member")?).await?;
+					}
 					if obs.identity.as_ref().is_some_and(|prior| prior != &id) {
 						return Err("agent was replaced".into());
 					}
@@ -168,11 +173,11 @@ impl Resource<'_> {
 	}
 }
 impl Deployment<'_> {
-	pub async fn reconcile(&self, graph: &Graph<'_>, report: &mut Run<'_>) {
+	pub async fn reconcile(&self, layers: &[Layer<'_>], report: &mut Run<'_>) {
 		let admission = matches!(report.caller, Caller::Admission { .. });
 		let mut handles = Handles::default();
 		let mut unavailable = BTreeSet::new();
-		for layer in &graph.layers {
+		for layer in layers {
 			let mut outputs = vec![];
 			let mut ready = vec![];
 			for entry in layer {
@@ -229,7 +234,7 @@ impl Deployment<'_> {
 			return;
 		}
 		let mut live = Handles::default();
-		for entry in graph.layers.iter().flatten() {
+		for entry in layers.iter().flatten() {
 			let key = &entry.key;
 			let resource = &entry.resource;
 			let (obs, output) = match resource.observe(self, &live, admission).await {
@@ -240,7 +245,7 @@ impl Deployment<'_> {
 				}
 			};
 			let before = &report.offer.actions[key];
-			if before.identity != obs.identity || !obs.changes.iter().all(|c| before.changes.contains(c)) {
+			if !before.covers(&obs) {
 				report.block(key, "Resource changed. Review a new plan.".into());
 				return;
 			}
@@ -261,6 +266,16 @@ impl Deployment<'_> {
 				Ok((after, output)) if after.changes.is_empty() => {
 					live.install(resource, output);
 					report.observe(key, after);
+				}
+				Ok((after, _))
+					if matches!(resource, Resource::ManagedRoom(_))
+						&& matches!(after.changes.as_slice(), [Change::Policy { .. }]) =>
+				{
+					report.block(
+						key,
+						"Management is restored. Review the remaining policy change before applying it.".into(),
+					);
+					return;
 				}
 				Ok(_) => {
 					report.block(

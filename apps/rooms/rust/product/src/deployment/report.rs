@@ -24,7 +24,7 @@ pub(super) struct Run<'a> {
 	controller: &'a Controller,
 	pub offer: Offer,
 	target: Value,
-	dependencies: Value,
+	dependencies: resources::Dependencies,
 	generation: Option<String>,
 	conditions: BTreeMap<String, Condition>,
 	pub failed: bool,
@@ -39,17 +39,28 @@ impl<'a> Run<'a> {
 				..Offer::default()
 			},
 			target: Value::Null,
-			dependencies: Value::Null,
+			dependencies: BTreeMap::new(),
 			generation: None,
 			conditions: BTreeMap::new(),
 			failed: false,
 		})
 	}
-	pub fn target(&mut self, root: &Path, cfg: &Baseline, graph: &resources::Graph<'_>) -> Result<inputs::Inputs> {
+	pub fn target(
+		&mut self,
+		root: &Path,
+		cfg: &Baseline,
+		dependencies: resources::Dependencies,
+	) -> Result<inputs::Inputs> {
 		let generation = self.generation.insert(cfg.generation()?);
 		self.target = serde_json::to_value(cfg)?;
-		self.dependencies = serde_json::to_value(&graph.dependencies)?;
-		let inputs = inputs::Inputs::capture(root, cfg, generation, &self.controller.binary)?;
+		self.dependencies = dependencies;
+		let inputs = inputs::Inputs::capture(
+			root,
+			cfg,
+			generation,
+			&self.controller.binary,
+			matches!(self.caller, Caller::Reset(_)),
+		)?;
 		if let Caller::Operator { before, .. } = self.caller
 			&& before.version != inputs.version
 		{
@@ -112,8 +123,11 @@ impl<'a> Run<'a> {
 		}
 		Ok(())
 	}
+	pub fn converged(&self) -> bool {
+		!self.failed && self.conditions.values().all(|c| c.status == State::Current)
+	}
 	fn view(&self, done: bool) -> Value {
-		let current = done && !self.failed && self.conditions.values().all(|c| c.status == State::Current);
+		let current = done && self.converged();
 		let accepting = done
 			&& matches!(self.caller, Caller::Observe)
 			&& !self.target.is_null()
@@ -128,7 +142,7 @@ impl<'a> Run<'a> {
 			"Review pending changes before applying."
 		};
 		let offers = if accepting {
-			actions::offers(&self.offer.actions)
+			actions::offers(&self.offer.actions, &self.dependencies)
 		} else {
 			json!({})
 		};

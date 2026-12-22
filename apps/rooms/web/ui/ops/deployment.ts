@@ -176,22 +176,41 @@ export function describe(items: Condition[]) {
 	return { state, messages: items.flatMap((c) => c.messages) };
 }
 export function branches(cfg: Target, conditions: Conditions, dependencies: Dependencies) {
-	const byTarget = new Map<string, Condition[]>();
-	for (const [key, condition] of Object.entries(conditions)) {
-		const [, name, ...room] = key.split("/");
-		const seat = key.startsWith("seat/");
-		const parent = seat || key.startsWith("session/") ? "bot/" + name : key;
-		const list = byTarget.get(parent) ?? [];
-		list.push(
-			seat
-				? { ...condition, messages: condition.messages.map((m) => "#" + room.join("/") + ": " + m) }
-				: condition,
-		);
-		byTarget.set(parent, list);
-	}
+	// A bot's check covers its session, its required seats and its process.
+	// A missing observation in a scoped report cannot stand in for a check.
 	const tree = groups(cfg, dependencies).map((group) => ({
 		...group,
-		rows: group.rows.map((row) => ({ ...row, ...describe(byTarget.get(row.key) ?? []) })),
+		rows: group.rows.map((row) => {
+			const items: Condition[] = [];
+			let complete = true;
+			function add(key: string, room?: string) {
+				const condition = conditions[key];
+				if (!condition) {
+					complete = false;
+					return;
+				}
+				items.push(
+					room === undefined
+						? condition
+						: { ...condition, messages: condition.messages.map((message) => "#" + room + ": " + message) },
+				);
+			}
+			if (row.key.startsWith("bot/")) {
+				const bot = row.key.slice(4);
+				add("session/" + bot);
+				for (const key of row.requires) {
+					if (!key.startsWith("room/")) continue;
+					const room = key.slice(5);
+					add("seat/" + bot + "/" + room, room);
+				}
+			}
+			add(row.key);
+			const summary = describe(items);
+			if (!complete && summary.state !== copy.states.blocked && summary.state !== copy.states.reconciling) {
+				summary.state = copy.states.unchecked;
+			}
+			return { ...row, ...summary };
+		}),
 	}));
 	const nodes = new Map(tree.flatMap((g) => g.rows.map((row) => [row.key, row] as const)));
 	return tree.map((group) => {
@@ -206,7 +225,6 @@ export function branches(cfg: Target, conditions: Conditions, dependencies: Depe
 		const state = [
 			copy.states.blocked,
 			copy.states.reconciling,
-
 			copy.states.unchecked,
 			copy.states.modified,
 			copy.states.reconciled,
@@ -228,10 +246,10 @@ export function resource(key: string) {
 	if (key.startsWith("room/")) return "#" + key.slice(5);
 	return key.replace(/^bot\//, "");
 }
-export type Pending = { revision: string; node?: string };
+export type Pending = { revision: string; node?: string; withdrawing?: boolean };
 export function receipt(pending: Pending, report: Report) {
 	if (report.revision === pending.revision || report.withdraw) return;
-	if (!pending.node) return "";
+	if (!pending.node) return copy.unconfirmed;
 	const ack = report.receipt;
 	if (ack?.request !== pending.revision || ack.node !== pending.node) return copy.unconfirmed;
 	return ack.verified ? copy.verified : ack.reason || copy.unconfirmed;

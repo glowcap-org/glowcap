@@ -35,7 +35,7 @@ fn read(root: &Path, name: &str) -> Result<Files> {
 	}
 	Ok(files)
 }
-fn fingerprint(files: &Files) -> [u8; 32] {
+pub(super) fn fingerprint(files: &Files) -> [u8; 32] {
 	let mut hash = Sha256::new();
 	for (name, bytes) in files {
 		hash.update(name);
@@ -47,27 +47,36 @@ fn fingerprint(files: &Files) -> [u8; 32] {
 pub(super) struct Inputs {
 	pub version: [u8; 32],
 	profiles: BTreeMap<String, [u8; 32]>,
+	pub commits: BTreeMap<String, String>,
 }
 impl Inputs {
-	pub fn capture(root: &Path, cfg: &Baseline, generation: &str, binary: &[u8; 32]) -> Result<Self> {
+	pub fn capture(root: &Path, cfg: &Baseline, generation: &str, binary: &[u8; 32], reset: bool) -> Result<Self> {
 		let mut hash = Sha256::new();
 		hash.update(binary);
 		hash.update(generation.as_bytes());
 		let mut profiles = BTreeMap::new();
-		for (name, member) in &cfg.bots {
-			if member.running().is_none() {
-				continue;
+		if reset {
+			for (name, member) in &cfg.bots {
+				if member.running().is_none() {
+					continue;
+				}
+				let digest = fingerprint(&read(root, name)?);
+				hash.update(digest);
+				profiles.insert(name.clone(), digest);
 			}
-			let digest = fingerprint(&read(root, name)?);
-			hash.update(digest);
-			profiles.insert(name.clone(), digest);
 		}
 		let version = hash.finalize().into();
-		Ok(Self { version, profiles })
+		Ok(Self {
+			version,
+			profiles,
+			commits: BTreeMap::new(),
+		})
 	}
 	pub fn files(&self, root: &Path, name: &str) -> Result<Files> {
 		let files = read(root, name)?;
-		if self.profiles.get(name) != Some(&fingerprint(&files)) {
+		if let Some(approved) = self.profiles.get(name)
+			&& approved != &fingerprint(&files)
+		{
 			return Err("member profile changed during review".into());
 		}
 		Ok(files)
@@ -82,5 +91,21 @@ mod tests {
 		let file = "compose.override.yml";
 		assert_ne!(fingerprint(&vec![(file, vec![1])]), fingerprint(&vec![(file, vec![2])]));
 		assert_ne!(fingerprint(&vec![]), fingerprint(&vec![(file, vec![])]));
+	}
+
+	#[test]
+	fn room_repair_does_not_open_sibling_profiles_but_reset_checks_every_profile() -> Result<()> {
+		let cfg: Baseline = serde_json::from_value(
+			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}}),
+		)?;
+		let root = std::env::temp_dir().join(operation()?);
+		let path = root.join("baseline/desk");
+		std::fs::create_dir_all(&path)?;
+		std::os::unix::fs::symlink("missing", path.join("compose.override.yml"))?;
+		let scoped = Inputs::capture(&root, &cfg, "generation", &[0; 32], false)?;
+		assert!(scoped.files(&root, "desk").is_err());
+		assert!(Inputs::capture(&root, &cfg, "generation", &[0; 32], true).is_err());
+		std::fs::remove_dir_all(root)?;
+		Ok(())
 	}
 }

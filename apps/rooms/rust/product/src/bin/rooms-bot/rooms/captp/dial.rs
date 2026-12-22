@@ -53,6 +53,7 @@ impl fmt::Display for Failure {
 pub struct Live {
 	/// The first assigned home nickname observed on this connection.
 	pub(super) nickname: std::cell::OnceCell<String>,
+	pub(super) read_home: std::cell::Cell<bool>,
 	pub(super) presence: super::presence::Readers,
 	runtime: Runtime,
 	pub view: View<HostPlatform>,
@@ -209,6 +210,7 @@ impl Dial {
 		match View::attach(&runtime, HostPlatform, self.link.as_str()).await {
 			Ok(view) => Ok(Live {
 				nickname: Default::default(),
+				read_home: Default::default(),
 				presence: Default::default(),
 				runtime,
 				view,

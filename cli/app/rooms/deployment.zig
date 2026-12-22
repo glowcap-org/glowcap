@@ -191,6 +191,10 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
         .exclusive => try state_lock.tryAcquire(ctx.io, absolute_dir),
     };
     defer if (lock) |*guard| guard.deinit();
+    if (verb == .reset and (try state.exists("console/reset-pending.json") or try state.exists("console/reset-rebuild.json"))) {
+        log.err(ctx.io, "finish the deployment reset first. Check deployment configure --status", .{});
+        return error.ResetInProgress;
+    }
     if (starts) {
         try state.prepare();
         // Up and reset choose an image by one rule, before any service stops:

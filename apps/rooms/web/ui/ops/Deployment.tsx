@@ -58,9 +58,13 @@ export function Deployment({ selection }: { selection: string }) {
 	const stale = lost || !report || Math.abs(clock - report.updated) >= 90000;
 	const enabled = !stale && report?.accepting && !pending;
 	async function request(node?: string) {
-		if (!report || stale || (node ? !enabled : !report.withdraw)) return;
+		if (!report || (node ? !enabled : !report.withdraw)) return;
 		setConfirm("");
-		setPending({ revision: report.revision, node });
+		setPending(
+			node
+				? { revision: report.revision, node }
+				: { revision: pending?.revision ?? report.revision, node: pending?.node, withdrawing: true },
+		);
 		setNotice("");
 		const input = JSON.stringify({
 			revision: report.revision,
@@ -114,7 +118,7 @@ export function Deployment({ selection }: { selection: string }) {
 				{report?.withdraw && (
 					<Button
 						variant="quiet"
-						disabled={stale || !!pending && !pending.node}
+						disabled={!!pending?.withdrawing}
 						onClick={() => void request()}
 					>
 						{copy.withdraw}

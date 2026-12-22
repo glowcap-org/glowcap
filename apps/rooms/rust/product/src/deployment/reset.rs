@@ -27,6 +27,7 @@ struct Project {
 }
 #[derive(Deserialize, serde::Serialize)]
 struct Selection {
+	configuration: [u8; 32],
 	projects: Vec<Project>,
 	containers: BTreeMap<String, Container>,
 }
@@ -46,6 +47,24 @@ pub(super) struct Inventory {
 }
 pub fn pending(root: &Path) -> PathBuf {
 	root.join("console/reset-pending.json")
+}
+pub(super) fn rebuilding(root: &Path) -> PathBuf {
+	root.join("console/reset-rebuild.json")
+}
+pub(super) const INTERRUPTED: &str = "A reset was interrupted. Review a fresh --reset preview before continuing.";
+pub(super) const REBUILD: &str = "Rooms data was reset. If the base is down, run deployment up. Finish with configure --apply. Do not repeat the reset.";
+pub(super) fn finish_rebuild(root: &Path) -> Result<()> {
+	// Retire the old projection before clearing the durable marker.
+	// A one-shot controller has no watch cycle to replace it.
+	let view = root.join("console/view");
+	match fs::remove_file(view.join("status.json")) {
+		Ok(()) => fs::File::open(view)?.sync_all()?,
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+		Err(e) => return Err(e.into()),
+	}
+	fs::remove_file(rebuilding(root))?;
+	fs::File::open(root.join("console"))?.sync_all()?;
+	Ok(())
 }
 fn directory(path: &Path) -> Result<()> {
 	if path.is_symlink() || path.try_exists()? && !path.is_dir() {
@@ -88,10 +107,7 @@ async fn inspect_volume(mount: &Mount, project: &str) -> Result<String> {
 		.to_owned())
 }
 impl Selection {
-	// A live directory proves ownership of its own mount only. A detached
-	// base volume needs a matching receipt from this deployment.
-	fn attached(&self, root: &Path) -> Result<BTreeSet<&str>> {
-		let mut attached = BTreeSet::new();
+	fn validate_containers(&self, root: &Path) -> Result<()> {
 		let projects: BTreeMap<_, _> = self.projects.iter().map(|p| (&p.key, p)).collect();
 		for (id, container) in &self.containers {
 			if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -102,7 +118,6 @@ impl Selection {
 				return Err("unexpected Compose project or service".into());
 			}
 			let expected = if project.key == "@base" {
-				attached.insert(container.service.as_str());
 				root.to_owned()
 			} else {
 				root.join("bots").join(&project.key)
@@ -111,10 +126,31 @@ impl Selection {
 				return Err("container belongs to another deployment directory".into());
 			}
 		}
-		Ok(attached)
+		Ok(())
+	}
+	/// Compose labels establish which project owns a container. Only the
+	/// actual users of this volume establish that it is attached to that
+	/// service. A detached base volume needs a matching reset receipt.
+	fn check_users(&self, project: &Project, mount: &Mount, users: &str, recorded: bool) -> Result<()> {
+		for id in users.lines() {
+			let container = self
+				.containers
+				.get(id)
+				.ok_or("another container uses a selected volume")?;
+			if container.owner != project.key || container.service != mount.service {
+				return Err("a selected volume is mounted by the wrong deployment service".into());
+			}
+		}
+		if project.key == "@base" && users.is_empty() && !recorded {
+			return Err(Fault::Said(format!(
+				"Start the {} service before resetting detached volume {}",
+				mount.service, mount.name
+			)));
+		}
+		Ok(())
 	}
 	async fn check(&self, root: &Path, prior: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
-		let attached = self.attached(root)?;
+		self.validate_containers(root)?;
 		let mut seen = BTreeSet::new();
 		let mut volumes = BTreeMap::new();
 		let existing = docker(&["volume", "ls", "--quiet"]).await?;
@@ -128,21 +164,9 @@ impl Selection {
 				}
 				if names.contains(name.as_str()) {
 					let created = inspect_volume(mount, &project.project).await?;
-					if project.key == "@base"
-						&& !attached.contains(mount.service.as_str())
-						&& prior.get(name) != Some(&created)
-					{
-						return Err(format!(
-							"start the {} service before resetting detached volume {name}",
-							mount.service
-						)
-						.into());
-					}
+					let users = docker(&["ps", "-aq", "--no-trunc", "--filter", &format!("volume={name}")]).await?;
+					self.check_users(project, mount, &users, prior.get(name) == Some(&created))?;
 					volumes.insert(name.clone(), created);
-					let ids = docker(&["ps", "-aq", "--no-trunc", "--filter", &format!("volume={name}")]).await?;
-					if ids.lines().any(|id| !self.containers.contains_key(id)) {
-						return Err("another container uses a selected volume".into());
-					}
 				}
 			}
 		}
@@ -150,7 +174,7 @@ impl Selection {
 	}
 }
 impl Inventory {
-	pub async fn read(root: &Path, cfg: &Baseline, inputs: &inputs::Inputs) -> Result<Self> {
+	pub async fn read(root: &Path, cfg: &Baseline, inputs: &mut inputs::Inputs) -> Result<Self> {
 		let path = root.join("lock");
 		if path.is_symlink() {
 			return Err("linked deployment lock".into());
@@ -177,7 +201,12 @@ impl Inventory {
 			.unwrap_or_default();
 		recovery.plan(root, cfg, &selection.projects)?;
 		for member in cfg.bots.values().filter_map(intent::Member::running) {
-			member.check_source(root)?;
+			if let Some(c) = member.checkout(root).await?
+				&& let Some(previous) = inputs.commits.insert(c.project, c.commit.clone())
+				&& previous != c.commit
+			{
+				return Err("Project changed during reset review".into());
+			}
 		}
 		recovery.volumes = selection.check(root, &recovery.volumes).await?;
 		let receipts = receipts(root)?;
@@ -186,6 +215,7 @@ impl Inventory {
 			storage::read(&root.join("console/reset-id"), 64)?,
 			root,
 			&inputs.version,
+			&inputs.commits,
 			&image,
 			&selection,
 			&recovery,
@@ -246,7 +276,7 @@ impl Inventory {
 			"reuseAgentHomes": homes, "target": cfg, "generation": cfg.generation()?
 		}))
 	}
-	pub async fn replace(self, root: &Path, confirm: &str) -> Result<()> {
+	pub async fn teardown(self, root: &Path, confirm: &str) -> Result<String> {
 		if confirm != self.digest {
 			return Err("reset preview changed. Run --reset again and review the new inventory".into());
 		}
@@ -285,13 +315,12 @@ impl Inventory {
 			fs::remove_file(path)?
 		}
 		self.recovery.archive(root)?;
-		fs::remove_file(pending(root))?;
+		// Commit the transition in one rename. A crash before startup must
+		// never leave the next host wondering whether to repeat deletion.
+		fs::rename(pending(root), rebuilding(root))?;
 		fs::File::open(root.join("console"))?.sync_all()?;
 		drop(self.lease);
-		host::cli(root, &["up"], &["--image", &self.image])
-			.await
-			.map_err(|_| "reset removed Rooms data. Restore the base with deployment up, then run configure --apply")?;
-		Ok(())
+		Ok(self.image)
 	}
 }
 #[cfg(test)]
@@ -301,15 +330,28 @@ mod tests {
 	fn a_directory_container_cannot_vouch_for_the_session_volume() -> Result<()> {
 		let root = std::env::temp_dir();
 		let mut selection: Selection = serde_json::from_value(json!({
+			"configuration":([0u8;32]),
 			"projects":[{"key":"@base","project":"rooms","volumes":[
 				{"service":"directory","key":"directory-state","name":"a"},
 				{"service":"session","key":"session-state","name":"b"}
 			]}],
 			"containers":{("a".repeat(64)):{"owner":"@base","service":"directory","project":"rooms","directory":root}}
 		}))?;
-		assert_eq!(selection.attached(&root)?, BTreeSet::from(["directory"]));
+		selection.validate_containers(&root)?;
+		let base = &selection.projects[0];
+		let id = "a".repeat(64);
+		let directory = &base.volumes[0];
+		selection.check_users(base, directory, &id, false)?;
+		assert!(selection.check_users(base, directory, "", false).is_err());
+		selection.check_users(base, directory, "", true)?;
+		assert!(selection.check_users(base, &base.volumes[1], &id, true).is_err());
+		assert!(
+			selection
+				.check_users(base, directory, &format!("{id}\n{}", "b".repeat(64)), true)
+				.is_err()
+		);
 		selection.containers.values_mut().next().unwrap().project = "other".into();
-		assert!(selection.attached(&root).is_err());
+		assert!(selection.validate_containers(&root).is_err());
 		Ok(())
 	}
 	#[test]

@@ -117,11 +117,6 @@ impl Controller {
 						continue;
 					};
 					let resetting = matches!(&request.action, HostAction::Reset { confirm: Some(_) });
-					if resetting {
-						// The new directory must not inherit listeners or receipts.
-						grants.clear();
-						*last = None;
-					}
 					if resetting || matches!(&request.action, HostAction::Plan { apply: true, .. }) {
 						self.publish(&mut json!({
 							"revision":operation()?, "target":null, "conditions":{}, "offers":{},
@@ -130,6 +125,11 @@ impl Controller {
 						}))?;
 					}
 					let response = self.host(root, maintenance, request).await?;
+					if resetting && (response["reset"] == true || reset::pending(root).try_exists()?) {
+						// A refused confirmation leaves the current epoch intact.
+						grants.clear();
+						*last = None;
+					}
 					transport::reply(stream, &response);
 				}
 				transport::Wake::Admission(index) => {
@@ -160,7 +160,7 @@ impl Controller {
 						continue;
 					}
 					let Action::Approve { node } = req.work else { continue };
-					let (result, _) = once(
+					let (mut result, _) = once(
 						maintenance,
 						root,
 						self,
@@ -173,6 +173,9 @@ impl Controller {
 					*last = Some(
 						json!({"request":req.revision,"node":node,"verified":result["converged"]==true,"reason":result["failure"]}),
 					);
+					// A full refresh may wait on unrelated resources.
+					result["receipt"] = json!(last);
+					self.publish(&mut result)?;
 				}
 			}
 			return Ok(());
@@ -288,13 +291,21 @@ mod tests {
 			&Fault::from("no confirmed seat in work"),
 			"Check the room.",
 		);
+		admission.fail(
+			false,
+			"bot/desk",
+			&Fault::from(format!("expected a private directory at {}", root.display())),
+			"Check the bot.",
+		);
 		let (failed, _) = admission.finish(&root)?;
+		assert!(!failed.to_string().contains(root.to_str().unwrap()));
 		assert_eq!(failed["conditions"]["seat/desk/work"]["status"], "unknown");
 		// Only a sentence this module wrote reaches the page, whatever the other error says.
 		assert!(!failed.to_string().contains("/host/path"));
 		assert!(failed.to_string().contains("no confirmed seat in work"));
 		let mut next = Run::new(&controller, Caller::Observe)?;
-		next.target(&root, &cfg, &cfg.register(None)?)?;
+		next.target(&root, &cfg, cfg.register(None)?.dependencies)?;
+		next.observe("owner", Observation::new(Some("session".into()), vec![]));
 		next.observe(
 			"room/work",
 			Observation::new(
@@ -313,6 +324,7 @@ mod tests {
 			},
 		};
 		assert!(req.allowed(&report));
+
 		report["summary"] = json!("x".repeat(MAX_VIEW));
 		controller.publish(&mut report)?;
 		assert!(!req.allowed(&report));

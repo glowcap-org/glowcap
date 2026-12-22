@@ -142,7 +142,7 @@ impl Deployment<'_> {
 			rename(w, &shared.authority, from, to).await?;
 		}
 		if nickname_change(&w.snapshot().await?.intent, &shared.authority, name)?.is_some() {
-			return Err(registration_failure(name).into());
+			return Err(registration_failure(name));
 		}
 		if self.cfg.operations {
 			capabilities::operations(self.rt, w, &dir, Some(&approved.changes)).await?;
@@ -164,7 +164,7 @@ fn nickname_change(intent: &Intent, authority: &str, target: &str) -> Result<Opt
 		return Ok(Some(nick.to_owned()));
 	}
 	if current.assigned_nick.as_ref().and_then(|n| n.text().as_str()) != Some(target) {
-		return Err(registration_failure(target).into());
+		return Err(registration_failure(target));
 	}
 	Ok(None)
 }
@@ -184,8 +184,10 @@ async fn rename(w: &Space, authority: &str, from: &str, to: &str) -> Result<()> 
 	.await?;
 	Ok(())
 }
-fn registration_failure(name: &str) -> String {
-	format!("Registration of {name} is unconfirmed. Check the connection and Operator → Nicknames for a prior holder")
+fn registration_failure(name: &str) -> Fault {
+	Fault::Said(format!(
+		"Registration of {name} is unconfirmed. Check the connection and Operator → Nicknames for a prior holder"
+	))
 }
 
 async fn bounded<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
@@ -242,11 +244,16 @@ async fn once(
 	caller: controller::Caller<'_>,
 ) -> Result<(Value, controller::Offer)> {
 	let mut report = Run::new(controller, caller)?;
-	let mut rebuilt = false;
+	let mut erased = false;
+	let mut rebuilding = false;
 	let result: Result<Option<Value>> = async {
 		let _locks = lock(root, maintenance)?;
 		if !matches!(report.caller, controller::Caller::Reset(_)) && reset::pending(root).try_exists()? {
-			return Err("A reset was interrupted. Review a fresh --reset preview before continuing.".into());
+			return Err(reset::INTERRUPTED.into());
+		}
+		rebuilding = reset::rebuilding(root).try_exists()?;
+		if rebuilding && matches!(report.caller, controller::Caller::Reset(_)) {
+			return Err(reset::REBUILD.into());
 		}
 		let mut cfg = Baseline::saved(root)?.ok_or("missing baseline.json")?;
 		use controller::Caller;
@@ -259,13 +266,16 @@ async fn once(
 			Caller::Host { node, .. } => node,
 			Caller::Observe | Caller::Reset(_) => None,
 		};
-		let graph = cfg.register(node)?;
-		let inputs = report.target(root, &cfg, &graph)?;
+		let resources::Graph { layers, dependencies } = cfg.register(node)?;
+		let mut inputs = report.target(root, &cfg, dependencies)?;
 		if let controller::Caller::Reset(confirm) = report.caller {
-			let inventory = reset::Inventory::read(root, &cfg, &inputs).await?;
+			let inventory = reset::Inventory::read(root, &cfg, &mut inputs).await?;
 			if let Some(digest) = confirm {
-				inventory.replace(root, digest).await?;
-				rebuilt = true;
+				let image = inventory.teardown(root, digest).await?;
+				// The old data is gone even if starting the replacement fails.
+				erased = true;
+				rebuilding = true;
+				host::cli(root, &["up"], &["--image", &image]).await?;
 			} else {
 				return Ok(Some(inventory.preview(&cfg)?));
 			}
@@ -279,8 +289,22 @@ async fn once(
 			inputs: &inputs,
 			rt: &rt,
 		};
-		deployment.reconcile(&graph, &mut report).await;
+		deployment.reconcile(&layers, &mut report).await;
 		rt.close(PendingWork::Cancel).await?;
+		if rebuilding
+			&& matches!(
+				report.caller,
+				Caller::Reset(Some(_))
+					| Caller::Host {
+						apply: true,
+						node: None
+					}
+			)
+			&& report.converged()
+		{
+			reset::finish_rebuild(root)?;
+			rebuilding = false;
+		}
 		Ok(None)
 	}
 	.await;
@@ -296,12 +320,13 @@ async fn once(
 		);
 	}
 	let (mut result, offer) = report.finish(root)?;
-	if rebuilt {
+	if erased || rebuilding {
 		result["reset"] = json!(true);
-		result["summary"] = json!(if result["converged"] == true {
-			"Rooms data was reset and the configuration verified."
+		result["rebuilding"] = json!(rebuilding);
+		result["summary"] = json!(if rebuilding {
+			reset::REBUILD
 		} else {
-			"Rooms data was reset. Resolve the reported issues and run configure --apply. Do not repeat the reset."
+			"Rooms data was reset and the configuration verified."
 		});
 	}
 	Ok((result, offer))

@@ -8,20 +8,36 @@ use std::{
 };
 
 pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
-	let view = root.join("console/view");
-	if let Some(body) = body {
-		Request::parse(body).ok_or("invalid deployment request")?;
-		let socket = UnixDatagram::unbound()?;
-		socket.set_nonblocking(true)?;
-		socket.send_to(body.as_bytes(), view.join("request.sock"))?;
-		return Ok(json!({"ok":true,"summary":"Request sent. Check --status for the outcome."}));
+	if body.is_none() && reset::pending(root).try_exists()? {
+		return Ok(json!({"ok":true,"converged":false,"summary":reset::INTERRUPTED}));
 	}
+	let view = root.join("console/view");
 	let bytes = rooms_platform::storage::read(
 		&view.join("status.json"),
 		rooms_application::server::operations::operator::deployment::MAX_VIEW,
-	)?
-	.ok_or("no controller report")?;
-	Ok(serde_json::from_slice(&bytes)?)
+	)?;
+	let report: Option<Value> = bytes.as_deref().map(serde_json::from_slice).transpose()?;
+	if body.is_none()
+		&& reset::rebuilding(root).try_exists()?
+		&& !report.as_ref().is_some_and(|r| r["rebuilding"] == true)
+	{
+		return Ok(json!({"ok":true,"reset":true,"rebuilding":true,"converged":false,"summary":reset::REBUILD}));
+	}
+	if body.is_none() && report.is_none() && root.join("console/reset-id").try_exists()? {
+		return Ok(
+			json!({"ok":true,"reset":true,"rebuilding":false,"summary":"The last reset finished. Run configure to check the current deployment."}),
+		);
+	}
+	let report = report.ok_or("no controller report")?;
+	let Some(input) = body else { return Ok(report) };
+	let request = Request::parse(input).ok_or("invalid deployment request")?;
+	if !request.allowed(&report) {
+		return Err("Refresh the deployment plan before requesting this change.".into());
+	}
+	let socket = UnixDatagram::unbound()?;
+	socket.set_nonblocking(true)?;
+	socket.send_to(input.as_bytes(), view.join("request.sock"))?;
+	Ok(json!({"ok":true,"summary":"Request sent. Check --status for the outcome."}))
 }
 
 const MAX_PLAN: u64 = 2 * 1024 * 1024;
@@ -89,7 +105,7 @@ pub(super) fn receive_request<T: serde::de::DeserializeOwned>(
 pub(super) fn reply(stream: UnixStream, result: &Value) {
 	let mut output = std::io::BufWriter::new(stream);
 	if serde_json::to_writer(&mut output, result).is_err() || output.flush().is_err() {
-		eprintln!("Host client disconnected. The controller retained the repair outcome.");
+		eprintln!("Host client disconnected. Check deployment status before retrying.");
 	}
 }
 pub(super) fn bind(console: &Path) -> Result<(UnixListener, UnixDatagram)> {
@@ -171,5 +187,64 @@ pub(super) fn wait(
 		if let Some(index) = fds[2..2 + grants.len()].iter().position(|fd| fd.any() == Some(true)) {
 			return Ok(Wake::Admission(index));
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::fs;
+	#[test]
+	fn teardown_progress_survives_a_lost_reply() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		fs::create_dir_all(root.join("console/view"))?;
+		fs::write(reset::pending(&root), "{}")?;
+		fs::write(root.join("console/reset-id"), operation()?)?;
+		assert_eq!(control(&root, None)?["summary"], reset::INTERRUPTED);
+		fs::rename(reset::pending(&root), reset::rebuilding(&root))?;
+		assert_eq!(control(&root, None)?["summary"], reset::REBUILD);
+		let status = root.join("console/view/status.json");
+		fs::write(&status, r#"{"converged":true}"#)?;
+		assert_eq!(control(&root, None)?["converged"], false);
+		fs::write(&status, r#"{"rebuilding":true,"conditions":{}}"#)?;
+		assert!(control(&root, None)?["conditions"].is_object());
+		reset::finish_rebuild(&root)?;
+		assert!(!reset::rebuilding(&root).exists());
+		assert_eq!(control(&root, None)?["rebuilding"], false);
+		fs::remove_dir_all(root)?;
+		Ok(())
+	}
+	#[test]
+	fn only_a_current_offer_reaches_the_controller_socket() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		let req = Request {
+			revision: operation()?,
+			work: rooms_application::server::operations::operator::deployment::Action::Approve {
+				node: "room/work".into(),
+			},
+		};
+		let report = json!({"revision":req.revision,"accepting":true,"offers":{"room/work":true}});
+		let view = root.join("console/view");
+		fs::create_dir_all(&view)?;
+		let requests = UnixDatagram::bind(view.join("request.sock"))?;
+		requests.set_nonblocking(true)?;
+		fs::write(view.join("status.json"), serde_json::to_vec(&report)?)?;
+		let mut input = serde_json::to_value(&req)?;
+		input["revision"] = json!(operation()?);
+		assert!(transport::control(&root, Some(&input.to_string())).is_err());
+		let mut buf = [0; 1024];
+		assert_eq!(
+			requests.recv(&mut buf).unwrap_err().kind(),
+			std::io::ErrorKind::WouldBlock
+		);
+		transport::control(&root, Some(&serde_json::to_string(&req)?))?;
+		let size = requests.recv(&mut buf)?;
+		assert_eq!(
+			Request::parse(std::str::from_utf8(&buf[..size])?).unwrap().revision,
+			req.revision
+		);
+
+		fs::remove_dir_all(root)?;
+		Ok(())
 	}
 }

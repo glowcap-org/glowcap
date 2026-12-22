@@ -120,6 +120,8 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 		return;
 	}
 	let mut ended = std::pin::pin!(ended);
+	// A first start has already read to the head before this task begins.
+	env.operator.connected(env.rooms.operator_connection());
 	let mut opened = None;
 	loop {
 		tokio::select! {

@@ -385,3 +385,26 @@ fn replacing_access_starts_a_shared_provider_session_without_the_old_grants_cont
 	});
 	world.finish();
 }
+
+#[test]
+fn a_shared_bot_publishes_operator_access_before_its_first_message() {
+	let world = World::new("bot-shared-idle");
+	let link = world.rig.dir.join("operator.link");
+	// The second attachment starts with an up-to-date activity cursor.
+	// Force it to publish again without help from a new room event.
+	for _ in 0..2 {
+		if link.exists() {
+			std::fs::remove_file(&link).unwrap();
+		}
+		let bot = world
+			.rig
+			.serve_linked(&world.fixture.peers[0].link, json!({"session-scope":["bot"]}));
+		eventually("the idle bot's operator link", || {
+			std::fs::read_to_string(&link)
+				.ok()
+				.filter(|value| value.starts_with("ocapn://"))
+		});
+		world.stopped(bot);
+	}
+	world.finish();
+}
