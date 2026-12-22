@@ -14,6 +14,7 @@
 // components to the page's instance, and the session projection drives it from the CapTP side
 // without importing a single view.
 
+import type { Interaction } from "../ops/deployment/interaction.ts";
 import type { UseView } from "../session/managed/model.ts";
 import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
 import type { Act, Edits, Remembered } from "../intent.ts";
@@ -277,6 +278,9 @@ export interface State {
 	/** Room stewardships reported by the held Rooms operator capability. */
 	operator: RoomsOperatorState | null;
 	operatorForgetReceipt: OperatorForgetReceipt | null;
+	/** The deployment review or request in hand, and the Operator link it was
+	 * made through. */
+	deploymentAsked: { readonly selection: string; readonly at: Interaction } | null;
 	/** The directory each held operations capability governs. A Rooms server
 	 * mints its capabilities on its directory's own address, so this is read off
 	 * the address each was taken from. Absent until a capability is read. */
@@ -418,6 +422,7 @@ export function initialState(): State {
 		irc: null,
 		operator: null,
 		operatorForgetReceipt: null,
+		deploymentAsked: null,
 		opsDirs: {},
 		opsRefused: {},
 		opsSelections: {},

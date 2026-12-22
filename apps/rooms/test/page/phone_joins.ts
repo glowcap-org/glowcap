@@ -2,7 +2,7 @@
 // while another is refused.
 import type { Browser } from "playwright";
 import type { PhonePage } from "./phone_join_fixture.tsx";
-import { refusedRoomLink, roomRefused } from "../../lib/text/admission.ts";
+import { dismissJoinRefusal, refusedRoomLink, roomRefused } from "../../lib/text/admission.ts";
 import { rowLeave } from "../../lib/text/conversation.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
@@ -31,6 +31,20 @@ export async function phoneJoins(browser: Browser, url: string, errors: string[]
 		if (kind === "wait" && await small.locator(".toast-text").count() > 0) {
 			fail("the list and a notice both said it");
 		}
+		// The wait covers the whole directory, so another room asked for under
+		// the list is told of it too, and again once that was put away.
+		if (kind === "wait") {
+			for (const room of ["other", "other"]) {
+				await small.fill("#newRoomInput", room);
+				await small.press("#newRoomInput", "Enter");
+				const told = small.getByRole("button", { name: dismissJoinRefusal(room) });
+				await told.waitFor().catch(() => fail(`a join of ${room} met the wait and nothing said so`));
+				await told.click();
+				await told.waitFor({ state: "detached" });
+			}
+			const joins = await small.evaluate(() => phone.joins);
+			if (joins !== 1) fail(`a wait let ${joins} joins through`);
+		}
 		await small.getByRole("button", { name: rowLeave("#lobby", "", false) }).first().click({ force: true });
 		await small.waitForFunction(() => phone.asked.length > 0);
 		const asked = await small.evaluate(() => phone.asked.join());
@@ -53,6 +67,28 @@ export async function phoneJoins(browser: Browser, url: string, errors: string[]
 		.catch(() => fail("a refused link said nothing over the list"));
 	if (!unnamed.includes(roomRefused(refusedRoomLink, "").trim())) fail(`a refused link was called: ${unnamed}`);
 	await pasted.close();
+	// The sidebar's field stays live while the card joins. Naming another room
+	// there leaves the refusal of the first nowhere on the card to stand.
+	for (const moved of [false, true]) {
+		const wide = await browser.newPage();
+		wide.setDefaultTimeout(10_000);
+		wide.on("pageerror", (error) => errors.push(String(error)));
+		await wide.goto(`${url}?kind=moving`);
+		await wide.click("#newRoomBtn");
+		await wide.fill("#newRoomInput", "plans");
+		await wide.press("#newRoomInput", "Enter");
+		await wide.waitForFunction(() => phone.joins === 1);
+		if (moved) await wide.fill("#newRoomInput", "plansx");
+		await wide.evaluate(() => phone.refuseLink());
+		const said = moved
+			? wide.locator(".toast-text", { hasText: roomRefused("plans", "").trim() })
+			: wide.locator("#joinError");
+		await said.waitFor().catch(() =>
+			fail(`a join refused with its room ${moved ? "changed" : "kept"} said nothing`)
+		);
+		if (!moved && await wide.locator(".toast-text").count() > 0) fail("the card and a notice both said a refusal");
+		await wide.close();
+	}
 	// A wait met from the card bars its button, which keeps the keyboard.
 	const card = await browser.newPage();
 	card.setDefaultTimeout(10_000);

@@ -50,6 +50,7 @@ import {
 import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority.ts";
 import { scenarioDeadline } from "../support/deadline.ts";
 import { lateDeployment } from "../page/late_deployment.ts";
+import { refusedReads } from "../page/refused_reads.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 
@@ -321,6 +322,7 @@ try {
 	await show({ late: null });
 	await gone();
 	await lateDeployment(page, show, gone);
+	await refusedReads(page, show);
 	// A bridge identity being filled in outlives the seat it was opened for. Its
 	// password does not, and no act leaves one behind.
 	await show({ seated: true });
@@ -408,7 +410,7 @@ try {
 	// Each of these is pressed, taken away, and refused.
 	const access = accessChangeRefused(managedAccessText.revokedName, "");
 	const late: Record<
-		Exclude<LateControl, "accessName" | "deployment">,
+		Exclude<LateControl, "accessName" | "deployment" | "search" | "bridgeRead">,
 		readonly [presses: readonly string[], said: string]
 	> = {
 		operator: [

@@ -3,17 +3,20 @@
 import { type ComponentProps, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
+import { BridgeIdentityForm } from "../../web/ui/cards/BridgeIdentityForm.tsx";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
 import { DirectoryCard } from "../../web/ui/cards/DirectoryCard.tsx";
 import { MemberProfileEditor } from "../../web/ui/cards/MemberProfileEditor.tsx";
 import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import type { DmConv } from "../../web/ui/conversation.ts";
+import type { DmConv, RoomConv } from "../../web/ui/conversation.ts";
 import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRemoveAsk } from "../../lib/text/operator.ts";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { Deployment } from "../../web/ui/ops/Deployment.tsx";
+import { OperatorSearch } from "../../web/ui/ops/OperatorSearch.tsx";
+import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
 import { PeeringPane } from "../../web/ui/ops/Peering.tsx";
 import type { ManagedAccess } from "../../web/ui/session/managed/access.ts";
 import { type GrantView, type ManagementView, NO_MANAGEMENT } from "../../web/ui/session/managed/access_powers.ts";
@@ -47,7 +50,9 @@ export type LateControl =
 	| "archive"
 	| "sessionData"
 	| "operator"
-	| "deployment";
+	| "deployment"
+	| "search"
+	| "bridgeRead";
 
 type Browser = ComponentProps<typeof RoomsBrowserProvider>["value"];
 
@@ -133,9 +138,11 @@ function OperatorRow({ request }: { request: () => Promise<string> }) {
 }
 
 /** The deployment page over one bot the host offers to restore. A press on its
- * way back to the operator page leaves the request running. */
+ * way back to the operator page leaves the request running, and another returns. */
 function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	const [open, setOpen] = useState(true);
+	// Each pane is another Operator link, so it starts with no request of its own.
+	const [selection] = useState(() => crypto.randomUUID());
 	const [session] = useState(() => {
 		const ready = Object.fromEntries(
 			Object.entries(deploymentReview.conditions).map((
@@ -158,8 +165,56 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	});
 	return (
 		<RoomsSessionProvider value={session}>
-			{open && <Deployment selection="first" />}
-			<button type="button" id="deploymentLeave" onClick={() => setOpen(false)}>Leave</button>
+			{open && <Deployment selection={selection} />}
+			<button type="button" id="deploymentLeave" onClick={() => setOpen((shown) => !shown)}>Leave</button>
+		</RoomsSessionProvider>
+	);
+}
+
+/** The operator page's search, over a directory that holds every answer. */
+function Search({ ask }: { ask: () => Promise<void> }) {
+	const [typed, setTyped] = useState("");
+	const [held, setHeld] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [session] = useState(() =>
+		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
+			operatorActivity: createOperatorActivity(),
+			searchOperator: (_selection, search) =>
+				ask().then(() => {
+					setHeld(search);
+					return "";
+				}, (error: Error) => error.message),
+		})
+	);
+	return (
+		<RoomsSessionProvider value={session}>
+			<OperatorActivityProvider>
+				<OperatorSearch
+					selection="first"
+					search={held}
+					referenceKind={null}
+					typed={typed}
+					setTyped={setTyped}
+					busy={busy}
+					setBusy={setBusy}
+				/>
+			</OperatorActivityProvider>
+		</RoomsSessionProvider>
+	);
+}
+
+/** A bridged room's identity form, whose first read has still to answer. */
+function BridgeRead({ ask }: { ask: () => Promise<void> }) {
+	const [session] = useState(() =>
+		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({ bridgeForm: () => ask().then(() => form) })
+	);
+	return (
+		<RoomsSessionProvider value={session}>
+			<BridgeIdentityForm
+				conv={fakeHandle<RoomConv>({ key: "irc", seat: undefined, bridgeIssue: "" })}
+				connected
+				stateKey="on"
+			/>
 		</RoomsSessionProvider>
 	);
 }
@@ -243,6 +298,8 @@ export function LateControls({ shown, projection, direct, ask }: {
 			</OperatorActivityProvider>
 		),
 		deployment: () => <DeploymentPane ask={ask} />,
+		search: () => <Search ask={ask} />,
+		bridgeRead: () => <BridgeRead ask={ask} />,
 	};
 	return (
 		<MemoryRouter>

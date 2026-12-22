@@ -158,9 +158,16 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 	const withdrawal = { ...pending, withdrawing: true };
 	assertEquals(receipt(withdrawal, { ...report, active: pending }), undefined);
 	assertEquals(
-		receipt(withdrawal, { ...report, receipts: [{ ...ack, verified: false, reason: "Approval withdrawn" }] }),
+		receipt(withdrawal, {
+			...report,
+			receipts: [{ ...ack, verified: false, withdrawn: true, reason: "Approval withdrawn" }],
+		}),
 		{ said: "Approval withdrawn" },
 	);
+	// A step that failed before the withdrawal was read is still a failure.
+	const failed = { ...ack, verified: false, withdrawn: false, reason: "Container failed to start" };
+	assertEquals(receipt(withdrawal, { ...report, receipts: [failed] }), { said: failed.reason, kind: "failure" });
+	assertEquals(parseReport({ ...report, receipts: [{ ...ack, withdrawn: "yes" }] }), undefined);
 	const finished = { ...report, receipts: [ack] };
 	const tooLate = { said: "The host finished and verified the repair before it could be withdrawn." };
 	assertEquals(receipt(withdrawal, finished), tooLate);

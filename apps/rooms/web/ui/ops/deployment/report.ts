@@ -37,7 +37,7 @@ export type Report = {
 	conditions: Conditions;
 	offers: Record<string, true>;
 	active: Approval | null;
-	receipts?: (Approval & { verified: boolean; reason?: string | null })[];
+	receipts?: (Approval & { verified: boolean; withdrawn?: boolean; reason?: string | null })[];
 	revision: string;
 	updated: number;
 	summary: string;
@@ -104,6 +104,7 @@ function complete(value: unknown): value is Report {
 		(!Array.isArray(value.receipts) || value.receipts.length > 8 ||
 			!value.receipts.every((ack) =>
 				approval(ack) && typeof ack.verified === "boolean" &&
+				(ack.withdrawn === undefined || typeof ack.withdrawn === "boolean") &&
 				(ack.reason == null || text(ack.reason))
 			))
 	) return false;

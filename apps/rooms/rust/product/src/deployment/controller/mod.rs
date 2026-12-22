@@ -32,6 +32,9 @@ use std::{
 	time::SystemTime,
 };
 
+/// Why a run its operator withdrew stopped.
+const WITHDRAWN: &str = "Approval withdrawn. No further changes will start";
+
 struct Controller {
 	provider: Infrastructure,
 	path: PathBuf,
@@ -47,9 +50,14 @@ impl Controller {
 			return Err("Only an operator review can produce a receipt.".into());
 		}
 		let verified = result["converged"] == true;
+		// A step can fail on its own before the withdrawal is read.
+		let withdrawn = result["failure"]
+			.as_str()
+			.is_some_and(|said| said.starts_with(WITHDRAWN));
 		self.receipts.truncate(CAPACITY - 1);
-		self.receipts
-			.push_front(json!({"request":revision,"node":node,"verified":verified,"reason":result["failure"]}));
+		self.receipts.push_front(
+			json!({"request":revision,"node":node,"verified":verified,"withdrawn":withdrawn,"reason":result["failure"]}),
+		);
 		if verified {
 			result["converged"] = json!(false);
 			result["summary"] = json!("Verified the requested changes. Checking the rest of the deployment.");
@@ -104,7 +112,7 @@ impl Controller {
 		for _ in 0..32 {
 			match self.receive() {
 				Ok(Some(req)) if req.revision == revision && matches!(req.work, Action::Withdraw {}) => {
-					return Err("Approval withdrawn. No further changes will start".into());
+					return Err(WITHDRAWN.into());
 				}
 				Ok(_) => {}
 				Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),

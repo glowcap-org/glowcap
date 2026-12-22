@@ -44,6 +44,10 @@ export async function lateDeployment(
 	const said = pressRefused(copy.restore, WHY, "scout");
 	await page.locator(".toast-text", { hasText: said }).waitFor()
 		.catch((error) => fail(`a refusal after the deployment page was left was not said: ${error}`));
+	// The host may still act on it, so the page holds the request on return.
+	await page.click("#deploymentLeave");
+	await page.locator("#late [role=alert]", { hasText: WHY }).waitFor()
+		.catch((error) => fail(`the deployment page forgot a request it still waits on: ${error}`));
 	await show({ late: null });
 	await page.mouse.move(1200, 700);
 	await gone();

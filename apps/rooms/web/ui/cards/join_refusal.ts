@@ -18,7 +18,7 @@ export interface Waits {
 	readonly keeps: JoinError;
 }
 
-interface Asked {
+export interface Asked {
 	readonly address: string;
 	readonly room: string;
 	readonly nick: string;
@@ -31,4 +31,11 @@ export function stillAsked(error: NonNullable<JoinError>, now: Asked): boolean {
 	if (field === "address") return asked.address === now.address;
 	if (field === "room") return asked.room === now.room;
 	return asked.address === now.address && asked.room === now.room && asked.nick === now.nick;
+}
+
+/** Whether a refusal arrives with nowhere on the card to stand, because the
+ * sidebar's field changed what it was about while the join ran. A nickname is
+ * refused for one room, so naming another moves it too. */
+export function movedOn(error: NonNullable<JoinError>, asked: Asked, now: Asked): boolean {
+	return !stillAsked({ ...error, asked, field: error.field === "nick" ? "form" : error.field }, now);
 }

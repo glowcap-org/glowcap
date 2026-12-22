@@ -4,7 +4,7 @@
 // The host's controller publishes a report and this page reads it. Nothing
 // here changes the deployment. An approval names one offer in one report, and
 // the controller answers it in a later one.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useRoomsSession } from "../controller/session.ts";
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
@@ -20,7 +20,8 @@ import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { Plan, Reason, Settings } from "./deployment/Plan.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
-import { advance, fresh, type Interaction, reviewClosed, unanswered } from "./deployment/interaction.ts";
+import { advance, fresh, reviewClosed, unanswered } from "./deployment/interaction.ts";
+import { useInteraction } from "./deployment/asked.ts";
 import { resource, type Row } from "./deployment/tree.ts";
 import { useDeploymentReport } from "./deployment/watch.ts";
 
@@ -37,7 +38,7 @@ export function Deployment({ selection }: { selection: string }) {
 	const watch = useDeploymentReport(selection, READ_MS);
 	const { report, lost, stale } = watch;
 	const sayLate = useSayLate();
-	const [interaction, setInteraction] = useState<Interaction>(null);
+	const [interaction, setInteraction] = useInteraction(selection);
 	const pending = interaction != null && "request" in interaction ? interaction : undefined;
 	const review = interaction != null && "review" in interaction ? interaction.review : undefined;
 	const ended = interaction != null && "said" in interaction ? interaction : undefined;

@@ -8,7 +8,8 @@
 import { useActionCooldown } from "../ActionFeedback.tsx";
 import { activeRefusal, admissionRefusal, joinRefusalKeys, remaining } from "../admission_feedback.ts";
 import { useSayJoinLate } from "./join_late.ts";
-import { memo, useActionState, useEffect, useRef } from "react";
+import { memo, useActionState, useContext, useEffect, useRef } from "react";
+import { SurfaceShown } from "../async_action.ts";
 import { avatarLabel } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM, nickRefusal } from "../limits.ts";
@@ -93,8 +94,8 @@ import { WorkingAction } from "../WorkingAction.tsx";
 import { suggestedNickname } from "../application.ts";
 import { useUnsavedForm } from "../commitment.tsx";
 import { JOIN_FORM } from "../settings/change_groups.ts";
-import { type JoinError, stillAsked, type Waits } from "./join_refusal.ts";
-import { joinAnswersStanding, SPENT_JOIN } from "../store/reaching.ts";
+import { type JoinError, movedOn, stillAsked, type Waits } from "./join_refusal.ts";
+import { answers as heldAnswers, joinAnswersStanding, SPENT_JOIN } from "../store/reaching.ts";
 
 function nickTargetKey(target: ReturnType<typeof joinNickTarget>): string | null {
 	return target === null ? null : JSON.stringify([target.directory, target.link, target.room.toLowerCase()]);
@@ -215,6 +216,7 @@ export const JoinCard = memo(function JoinCard(
 	};
 	const halt = useRef<AbortController | null>(null);
 	const asking = useRef(false);
+	const shown = useContext(SurfaceShown);
 	useEffect(() => () => halt.current?.abort(), []);
 	const submit = async (was: JoinError, form: FormData): Promise<JoinError | Waits> => {
 		const run = new AbortController();
@@ -362,12 +364,15 @@ export const JoinCard = memo(function JoinCard(
 	const [error, join, joining] = useActionState(async (was: JoinError, form: FormData): Promise<JoinError> => {
 		const answer = await submit(was, form).finally(() => asking.current = false);
 		if (answer === null) return null;
+		const asked = { address, room, nick };
+		const held = heldAnswers(projection);
+		const now = { address: held.address.value, room: held.room.value, nick: held.nick.value };
 		if ("keeps" in answer) {
-			sayLate(null, joinTarget);
+			sayLate(null, joinTarget, movedOn({ field: "form", text: "" }, asked, now));
 			return answer.keeps;
 		}
-		sayLate(answer.text, joinTarget);
-		return { ...answer, asked: { address, room, nick } };
+		sayLate(answer.text, joinTarget, movedOn(answer, asked, now));
+		return { ...answer, asked };
 	}, null);
 	const standingError = error !== null && stillAsked(error, { address, room, nick }) ? error : null;
 	// The card's top stripe stays accent into teal for home, matching Settings,
@@ -432,8 +437,11 @@ export const JoinCard = memo(function JoinCard(
 				data-dir={aimed.mark}
 				action={join}
 				// Enter here or in the sidebar while a join runs is the same
-				// press. Queued behind it, it could make a second room.
-				onSubmit={(event) => asking.current || cooldown > 0 ? event.preventDefault() : (asking.current = true)}
+				// press. Queued behind it, it could make a second room. A wait
+				// this card shows needs no press. Under the phone's list nothing
+				// shows it, so the press is answered there without being sent.
+				onSubmit={(event) =>
+					asking.current || (cooldown > 0 && shown) ? event.preventDefault() : (asking.current = true)}
 			>
 				<div className="join-body">
 					<h2 ref={titleRef}>{title}</h2>

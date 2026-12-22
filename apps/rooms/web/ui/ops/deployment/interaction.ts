@@ -6,6 +6,11 @@ type Pending = Approval & { withdrawing?: boolean; notice?: string };
  * operator's success nor a refusal, such as a withdrawal that was taken. */
 type Ended = { said: string; kind?: "success" | "warning" | "failure" };
 export type Interaction = null | Ended | { review: Approval } | Pending;
+/** What a page drawn again keeps: a request the host has still to answer. A
+ * review, and an outcome already said, went with the page before it. */
+export function resumed(held: Interaction): Interaction {
+	return held != null && "request" in held ? held : null;
+}
 export const reportLifetime = 90_000;
 export function fresh(report: Report, now: number) {
 	return Math.abs(now - report.updated) < reportLifetime;
@@ -43,7 +48,9 @@ export function receipt(pending: Pending, report: Report): Ended | undefined {
 	if (ack?.verified) {
 		return pending.withdrawing ? { said: copy.alreadyFinished } : { said: copy.verified, kind: "success" };
 	}
-	if (ack?.reason) return pending.withdrawing ? { said: ack.reason } : { said: ack.reason, kind: "failure" };
+	if (ack?.reason) {
+		return pending.withdrawing && ack.withdrawn ? { said: ack.reason } : { said: ack.reason, kind: "failure" };
+	}
 	if (ack) return unconfirmed;
 	if (report.revision === pending.request || (report.active && matches(report.active))) return;
 	return unconfirmed;

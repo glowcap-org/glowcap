@@ -63,7 +63,7 @@ fn withdrawal_during_checks_leaves_the_first_change_pending() -> Result<()> {
 	fs::create_dir(&root)?;
 	let (socket, sender) = UnixDatagram::pair()?;
 	socket.set_nonblocking(true)?;
-	let controller = Controller::new(root.join("status.json"), socket);
+	let mut controller = Controller::new(root.join("status.json"), socket);
 	let cfg: Baseline = serde_json::from_value(json!({"owner":"pat"}))?;
 	let offer = run::Offer::default();
 	let mut run = Run::new(
@@ -87,6 +87,18 @@ fn withdrawal_during_checks_leaves_the_first_change_pending() -> Result<()> {
 	assert!(report["failure"].as_str().unwrap().starts_with("Approval withdrawn"));
 	assert_eq!(report["converged"], false);
 	assert!(report["active"].is_null());
+	// The receipt tells a withdrawal from a step that failed on its own.
+	let revision = operation()?;
+	let mut failed = report.clone();
+	failed["failure"] = json!("Container failed to start");
+	controller.publish_repair(&revision, "owner", report)?;
+	controller.publish_repair(&revision, "owner", failed)?;
+	let withdrawn: Vec<_> = controller
+		.receipts
+		.iter()
+		.map(|receipt| &receipt["withdrawn"])
+		.collect();
+	assert_eq!(withdrawn, [&json!(false), &json!(true)]);
 	fs::remove_dir_all(root)?;
 	Ok(())
 }

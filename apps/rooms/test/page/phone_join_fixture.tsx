@@ -29,7 +29,7 @@ export interface PhonePage {
 	sent: number;
 	/** Refuse another room's reconnect with a wait, then open the one asked for. */
 	land(): void;
-	/** Put the list over the card, then refuse the link it asked for. */
+	/** Put a phone's list over the card, then refuse the join under way. */
 	refuseLink(): void;
 }
 
@@ -43,6 +43,8 @@ const lands = kind === "lands";
 const busy = kind === "busy";
 /** On a desktop, where the card itself meets a wait. */
 const carded = kind === "card";
+/** On a desktop, where the sidebar's field stays live while the card joins. */
+const moving = kind === "moving";
 /** Where the card itself joins by a pasted link. */
 const linked = kind === "link";
 const link = Promise.withResolvers<never>();
@@ -52,6 +54,8 @@ const answer = () => {
 	phone.joins++;
 	return lands
 		? opening.promise
+		: moving
+		? link.promise
 		: Promise.reject(kind === "wait" || carded ? limited() : new Error("the route broke"));
 };
 session.actions.publicRoom = answer;
@@ -79,7 +83,7 @@ store.deliver(projection, held.key, {
 		submitted: { kind: "send", original: "not sent", text: "not sent", files: [], previewUrls: [] },
 	},
 });
-const mobile = !lands && !busy && !carded;
+const mobile = !lands && !busy && !carded && !moving;
 projection.set({ mobile, listScreen: mobile && !linked, homeDirectory: f.id, activeKey: null });
 // A room joined before, which a link pasted since does not name.
 if (linked) projection.set({ remembered: { ...projection.get().remembered, room: "lobby-before" } });
