@@ -466,7 +466,7 @@ A question an extension asks waits in the turn's card, as the agent's own questi
 
 `--model` selects one of the models the agent offers, by the value its adapter gives it (`provider/id` for Pi), and the agent's own default is used when it is left out. `--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
 
-`--instructions <file>` adds your own instructions to the bot's, such as a language to answer in or a topic to stay on. The bot reads the file for every reply, so an edit applies to the next one. The file holds UTF-8 text of at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_INSTRUCTIONS_BYTES -->16,384<!-- /value --> bytes. If it cannot be read when a reply starts, the bot answers with a line that says so. `--no-instructions` drops the stored file.
+`--instructions <file>` adds your own instructions to the bot's, such as a language to answer in or a topic to stay on. The bot reads the file for every reply, so an edit applies to the next one. The file holds UTF-8 text of at most <!-- value ../../apps/rooms/rust/product/src/bot_settings.rs MAX_INSTRUCTIONS_BYTES -->16,384<!-- /value --> bytes. If it cannot be read when a reply starts, the bot answers with a line that says so. `--no-instructions` drops the stored file.
 
 ### Answer with an agent that is already running
 

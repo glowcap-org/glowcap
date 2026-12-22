@@ -73,6 +73,32 @@ pub fn plan(state: Config, docker: Docker, parsed: *Parsed) !void {
     }
 }
 
+/// Re-read after the interactive prompt. The Compose name is shared
+/// across workspaces, so even a matching project label is insufficient.
+pub fn verifyBase(docker: Docker, approved: Selected, targets: []const Selected.Resolved) !void {
+    var inventory: Inventory = .{};
+    try inventory.collect(docker, try docker.composeArgs(&.{}), "@base", .served, null);
+    if (!std.mem.eql(u8, approved.configuration, inventory.projects.items[0].selected.configuration)) return error.DeploymentMountChanged;
+    const containers = try verifyContainers(docker, inventory);
+    for (containers.map.values()) |container| {
+        if (!std.mem.eql(u8, container.project, "glowcap-rooms") or
+            !std.mem.eql(u8, container.directory, docker.workspace)) return error.ForeignDeployment;
+    }
+    for (targets) |target| {
+        const filter = try docker.gpa.print("volume={s}", .{target.name});
+        const users = try docker.query(&.{ "ps", "--all", "--quiet", "--no-trunc", "--filter", filter });
+        var ids = std.mem.tokenizeScalar(u8, users, '\n');
+        if (ids.peek() == null) {
+            log.err(docker.io, "start the {s} service before resetting detached volume {s}", .{ target.service, target.name });
+            return error.DetachedVolume;
+        }
+        while (ids.next()) |id| {
+            const user = containers.map.get(id) orelse return error.SharedVolume;
+            if (!std.mem.eql(u8, user.service, target.service)) return error.SharedVolume;
+        }
+    }
+}
+
 fn collectAll(state: Config, docker: Docker, names: []const []const u8, stages: std.StringHashMapUnmanaged(Stage)) !Inventory {
     var inventory: Inventory = .{};
     try inventory.collect(docker, try docker.composeArgs(&.{}), "@base", .served, null);
@@ -110,7 +136,22 @@ pub fn resetInventory(state: Config, docker: Docker) !void {
         const id = if (base) "glowcap-rooms" else try members.projectName(state, project.owner);
         try items.append(state.gpa, .{ .key = project.owner, .project = id, .volumes = targets.items });
     }
-    try stdout(state.io, try std.json.Stringify.valueAlloc(state.gpa, .{ .projects = items.items, .containers = containers }, .{}));
+    // Keep secret-bearing Compose data on the host. Bind the review to
+    // the resolved models and the templates used for the replacement.
+    const Sha256 = std.crypto.hash.sha2.Sha256;
+    var configuration = Sha256.init(.{});
+    var digest: [32]u8 = undefined;
+    for (inventory.projects.items) |project| {
+        Sha256.hash(project.selected.configuration, &digest, .{});
+        configuration.update(&digest);
+    }
+    for ([_][]const u8{ "docker-compose.yml", "member.compose.yml" }) |name| {
+        Sha256.hash(try state.template(name), &digest, .{});
+        configuration.update(&digest);
+    }
+    if (try state.read("bots.override.yml")) |bytes| configuration.update(bytes);
+    configuration.final(&digest);
+    try stdout(state.io, try std.json.Stringify.valueAlloc(state.gpa, .{ .configuration = digest, .projects = items.items, .containers = containers }, .{}));
 }
 
 const member_mounts = blk: {

@@ -1,8 +1,15 @@
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 // The directory is remote. Only a complete report describes a saved target.
-export type Condition = { status: "current" | "working" | "pending" | "unknown" | "failed"; messages: string[] };
+const states = {
+	failed: "blocked",
+	unknown: "blocked",
+	working: "reconciling",
+	unchecked: "unchecked",
+	pending: "modified",
+	current: "reconciled",
+} as const;
+type Condition = { status: keyof typeof states; messages: string[]; needs: string[]; rooms: string[] };
 type Conditions = Record<string, Condition>;
-type Dependencies = Record<string, string[]>;
 type Room = { admit?: string[]; name: string; policy: string; members: string[] | "all" };
 type Target = {
 	owner: string;
@@ -20,23 +27,23 @@ type Target = {
 	>;
 	rooms: Room[];
 };
+type Approval = { request: string; node: string };
 export type Report = {
 	generation?: string;
-	dependencies?: Dependencies;
 	conditions: Conditions;
 	offers: Record<string, true>;
-	withdraw: boolean;
-	receipt?: { request: string; node: string; verified: boolean; reason?: string | null } | null;
+	active: Approval | null;
+	receipts?: (Approval & { verified: boolean; reason?: string | null })[];
 	revision: string;
 	updated: number;
-	accepting: boolean;
 	summary: string;
 
 	target: Target | null;
 };
 const object = (value: unknown): value is Record<string, unknown> => value != null && typeof value === "object";
 const text = (value: unknown): value is string => typeof value === "string";
-const names = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 64 && value.every(text);
+const names = (value: unknown, max = 64): value is string[] =>
+	Array.isArray(value) && value.length <= max && value.every(text);
 function target(value: unknown): value is Target {
 	return object(value) && text(value.owner) && typeof value.operations === "boolean" &&
 		typeof value.operate_bots === "boolean" && object(value.bots) && !Array.isArray(value.bots) &&
@@ -58,45 +65,43 @@ export function parseReport(value: unknown): Report | null | undefined {
 	if (value === null) return null;
 	return complete(value) ? value : undefined;
 }
+function approval(value: unknown): value is Approval & Record<string, unknown> {
+	return object(value) && text(value.request) && /^[0-9a-f]{32}$/.test(value.request) && text(value.node) &&
+		value.node.length > 0;
+}
 function complete(value: unknown): value is Report {
 	if (
 		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
-		!Number.isSafeInteger(value.updated) || typeof value.accepting !== "boolean" || !text(value.summary) ||
-		typeof value.withdraw !== "boolean" || !(value.target === null || target(value.target)) ||
+		!Number.isSafeInteger(value.updated) || !text(value.summary) ||
+		!(value.target === null || target(value.target)) ||
 		!object(value.offers) || Array.isArray(value.offers) || !Object.values(value.offers).every((v) => v === true) ||
+		(value.active !== null && (!approval(value.active) || Object.keys(value.offers).length !== 0)) ||
 		!object(value.conditions) || Array.isArray(value.conditions) ||
 		!Object.values(value.conditions).every((c) =>
-			object(c) && text(c.status) && ["current", "working", "pending", "unknown", "failed"].includes(c.status) &&
-			names(c.messages)
+			object(c) && text(c.status) && Object.hasOwn(states, c.status) &&
+			names(c.messages, 80) && names(c.rooms) && names(c.needs, 65)
 		)
 	) return false;
-	const ack = value.receipt;
 	if (
-		ack != null &&
-		(!object(ack) || !text(ack.request) || !text(ack.node) || typeof ack.verified !== "boolean" ||
-			(ack.reason != null && !text(ack.reason)))
+		value.receipts !== undefined &&
+		(!Array.isArray(value.receipts) || value.receipts.length > 8 ||
+			!value.receipts.every((ack) =>
+				approval(ack) && typeof ack.verified === "boolean" &&
+				(ack.reason == null || text(ack.reason))
+			))
 	) return false;
 	if (value.target !== null) {
-		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation) || !object(value.dependencies)) {
-			return false;
-		}
-		const edges = value.dependencies;
-		const resources = new Set([
-			"owner",
-			...value.target.rooms.map((r) => "room/" + r.name),
-			...Object.entries(value.target.bots).flatMap(([n, b]) => b.state === "running" ? ["bot/" + n] : []),
-		]);
-		for (const key of resources) {
-			const deps = edges[key];
-			if (!Array.isArray(deps) || deps.length > 65 || !deps.every((d) => text(d) && resources.has(d))) {
-				return false;
-			}
-		}
+		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation)) return false;
+		const { conditions, target } = value;
+		if (
+			!conditions.owner || !target.rooms.every((r) => conditions["room/" + r.name]) ||
+			!Object.entries(target.bots).every(([name, bot]) => bot.state === "stopped" || conditions["bot/" + name])
+		) return false;
 	}
 	return true;
 }
 
-export function groups(cfg: Target, dependencies: Dependencies) {
+function groups(cfg: Target, conditions: Conditions) {
 	const label = (key: string) => {
 		const bot = cfg.bots[key];
 		return bot?.state === "running" ? bot.nickname ?? key : key;
@@ -107,7 +112,6 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			title: copy.shared,
 			rows: [{
 				key: "owner",
-				requires: dependencies.owner,
 				title: cfg.owner,
 				detail: cfg.operations ? copy.operations : copy.manager,
 			}],
@@ -117,7 +121,6 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			title: copy.rooms,
 			rows: cfg.rooms.map((r) => ({
 				key: "room/" + r.name,
-				requires: dependencies["room/" + r.name],
 				title: "#" + r.name,
 				detail: [
 					r.policy,
@@ -134,16 +137,14 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			title: copy.bots,
 			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
 				if (bot.state === "stopped") return [];
-				const requires = dependencies["bot/" + name];
-				const seats = requires.filter((key) => key.startsWith("room/")).map(resource);
+				const seats = conditions["bot/" + name].rooms.map((room) => "#" + room);
 				return {
 					key: "bot/" + name,
-					requires,
 					title: label(name),
 					detail: [
 						copy.agent(bot.harness, bot.permission),
 						...(bot.project ? [copy.project(bot.project)] : []),
-						...(cfg.operate_bots ? [copy.operated + cfg.owner] : []),
+						cfg.operate_bots ? copy.operated + cfg.owner : copy.unmanagedControl,
 						...(bot.nickname ? [copy.key + name] : []),
 						...(seats.length ? seats : [copy.dm]),
 					].join(", "),
@@ -155,69 +156,26 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 			title: copy.stopped,
 			rows: Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "stopped").map((name) => ({
 				key: "stop/" + name,
-				requires: [] as string[],
 				title: name,
 				detail: copy.stop,
 			})),
 		},
 	].filter((group) => group.rows.length);
 }
-export function describe(items: Condition[]) {
-	const states = new Set(items.map((c) => c.status));
-	const state = states.has("failed") || states.has("unknown")
-		? copy.states.blocked
-		: states.has("working")
-		? copy.states.reconciling
-		: states.has("pending")
-		? copy.states.modified
-		: states.has("current")
-		? copy.states.reconciled
-		: copy.states.unchecked;
-	return { state, messages: items.flatMap((c) => c.messages) };
-}
-export function branches(cfg: Target, conditions: Conditions, dependencies: Dependencies) {
-	const byTarget = new Map<string, Condition[]>();
-	for (const [key, condition] of Object.entries(conditions)) {
-		const [, name, ...room] = key.split("/");
-		const seat = key.startsWith("seat/");
-		const parent = seat || key.startsWith("session/") ? "bot/" + name : key;
-		const list = byTarget.get(parent) ?? [];
-		list.push(
-			seat
-				? { ...condition, messages: condition.messages.map((m) => "#" + room.join("/") + ": " + m) }
-				: condition,
-		);
-		byTarget.set(parent, list);
-	}
-	const tree = groups(cfg, dependencies).map((group) => ({
-		...group,
-		rows: group.rows.map((row) => ({ ...row, ...describe(byTarget.get(row.key) ?? []) })),
-	}));
-	const nodes = new Map(tree.flatMap((g) => g.rows.map((row) => [row.key, row] as const)));
-	return tree.map((group) => {
-		// A requirement the plan has no row for still blocks the repair.
-		const rows = group.rows.map((row) => ({
-			...row,
-			needs: row.requires
-				.filter((key) => nodes.get(key)?.state !== copy.states.reconciled)
-				.map((key) => nodes.get(key)?.title ?? resource(key)),
-		}));
-		const states = new Set(rows.map((row) => row.state));
-		const state = [
-			copy.states.blocked,
-			copy.states.reconciling,
-
-			copy.states.unchecked,
-			copy.states.modified,
-			copy.states.reconciled,
-		].find((label) => states.has(label));
-		const changes = rows.filter((row) => row.state === copy.states.modified);
-		const repair = (group.key === "rooms" || group.key === "bots") &&
-			rows.every((r) =>
-				!r.needs.length && (r.state === copy.states.reconciled || r.state === copy.states.modified)
-			) &&
-			changes.length > 1;
-		return { ...group, rows, state, changes, repair };
+export function branches(cfg: Target, conditions: Conditions) {
+	return groups(cfg, conditions).map((group) => {
+		const rows = group.rows.map((row) => {
+			const check = conditions[row.key];
+			return {
+				...row,
+				state: states[check?.status ?? "unchecked"],
+				messages: check?.messages ?? [],
+				needs: check?.needs.map((key) => key === "owner" ? cfg.owner : resource(key)) ?? [],
+			};
+		});
+		const state = Object.values(states).find((key) => rows.some((row) => row.state === key)) ?? "unchecked";
+		const changes = rows.filter((row) => row.state === "modified");
+		return { ...group, rows, state, changes };
 	});
 }
 export function resource(key: string) {
@@ -228,11 +186,29 @@ export function resource(key: string) {
 	if (key.startsWith("room/")) return "#" + key.slice(5);
 	return key.replace(/^bot\//, "");
 }
-export type Pending = { revision: string; node?: string };
+type Pending = Approval & { withdrawing?: boolean };
+export type Interaction = string | { review: Approval } | Pending;
+export const reportLifetime = 90_000;
+export function fresh(report: Report, now: number) {
+	return Math.abs(now - report.updated) < reportLifetime;
+}
+
+/** A review belongs to a single uninterrupted offer. A submitted request
+ * survives a disconnect until the controller reports its outcome. */
+export function advance(current: Interaction, report: Report | null | undefined, stale: boolean): Interaction {
+	if (typeof current === "string") return current;
+	if ("review" in current) {
+		const { request, node } = current.review;
+		return !stale && report?.revision === request && report.offers[node] ? current : copy.expired;
+	}
+	if (report === undefined) return current;
+	return report === null ? copy.unconfirmed : receipt(current, report) ?? current;
+}
+
 export function receipt(pending: Pending, report: Report) {
-	if (report.revision === pending.revision || report.withdraw) return;
-	if (!pending.node) return "";
-	const ack = report.receipt;
-	if (ack?.request !== pending.revision || ack.node !== pending.node) return copy.unconfirmed;
-	return ack.verified ? copy.verified : ack.reason || copy.unconfirmed;
+	const matches = (item: Approval) => item.request === pending.request && item.node === pending.node;
+	const ack = report.receipts?.find(matches);
+	if (ack) return ack.verified ? copy.verified : ack.reason || copy.unconfirmed;
+	if (report.revision === pending.request || (report.active && matches(report.active))) return;
+	return copy.unconfirmed;
 }

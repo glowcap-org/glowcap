@@ -9,7 +9,7 @@ sources:
 
 # Restore a Rooms deployment
 
-Suppose a bot loses its seat in a private room. You want it back in the room without opening the door to everyone else, replacing its session or interrupting another bot. You can keep the intended membership in a file and ask Rooms to restore just that bot.
+Suppose someone removes a private room from a bot’s session. You want it back in the room without opening the door to everyone else, replacing its session or interrupting another bot. You can keep the intended membership in a file and ask Rooms to restore just that bot. If the session still lists a room under that name but Rooms can’t verify its identity, inspect that entry first. Rooms won’t replace it on the strength of a name.
 
 Start the [Compose deployment](README.md) first. Use a separate Docker daemon for a trial alongside an existing deployment. The containers and volumes have fixed names even with a different `--dir`. The development server from `zig build rooms-dev` runs its own processes and doesn’t read this file.
 
@@ -52,6 +52,10 @@ glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if
 If someone saved a different target in the meantime, Rooms refuses the replacement. Review the new target before trying again. If you lost the reply, repeating a request for the already saved target succeeds.
 
 [Set up the agent image and sign-in](members.md) on the host. Claude supports `safe` and `full`. Codex and Pi require `full`. The deployment manages each listed bot’s `bot.env` and uses one shared session per bot. If the existing file has extra settings, the plan stops so you can move them to a private Compose override.
+
+Changing the saved target from `safe` to `full` cannot grant a running bot more permission. Rooms checks the running bot and its stored settings before stopping it. To approve that change, wait for the bot to finish its work and [start it once with an explicit permission flag](members.md#look-after-the-members). If the generated `workspace.compose.yml` sets a command, put the flag on that command for this start. Remove the flag once the bot is healthy, then review the plan again.
+
+Setting `operations` or `operate_bots` to `false` stops Rooms from adding the corresponding links to the shared session. Anyone who already holds a link keeps that access. To retire a bot’s operator link, follow the [bot operator instructions](../../../../docs/rooms/bot.md). Removing one saved copy leaves other copies usable.
 
 ## Give a bot a working copy
 
@@ -97,7 +101,7 @@ Only the host can request a reset. Preview it while both the directory and the s
 glowcap apps rooms deployment configure --dir "$PWD" --reset
 ```
 
-Check the list of members and volumes, including bots that aren’t in the file. The controller checks the Compose mounts and refuses external or shared state volumes. A changed inventory or target invalidates the confirmation. To proceed, copy the digest from the preview into the command below.
+Check the list of members and volumes, including bots that aren’t in the file. The controller checks the Compose mounts and refuses external or shared state volumes. If the target, inventory, Compose settings or source commits change, preview the reset again. To proceed, copy the digest from the preview into the command below.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --reset --confirm "$digest"
@@ -107,9 +111,9 @@ Rooms removes the selected containers, their Rooms data volumes, saved bot links
 
 The host keeps its configuration, source repositories and credentials. Each previous member’s local files, including edited working copies, move to `retained/<compose-project>/`. A returning bot reuses its agent home and gets a new checkout. Keep the retained directory private.
 
-If the reset stops partway through, run `configure --reset` again. Review what remains and check the bot keys listed for agent home reuse before confirming. Rooms can finish moving a bot’s files even if the host stopped between moving its project and returning its sign-in directory. If it finds two copies of a home or a different directory at the same path, it stops. Keep both copies private and inspect them before retrying.
+If you lose the reply, check `configure --status` before doing anything else. If it reports an interrupted teardown, run `configure --reset` again. Review what remains and check the bot keys listed for agent home reuse before confirming. Rooms can finish moving a bot’s files even if the host stopped between moving its project and returning its sign-in directory. If it finds two copies of a home or a different directory at the same path, it stops. Keep both copies private and inspect them before retrying.
 
-Ordinary repairs stay blocked until teardown finishes. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish. Repeating a completed reset would erase the new deployment.
+Ordinary repairs stay blocked until teardown finishes. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish. During recovery, `deployment up` uses the image selected for the reset. Rooms refuses a different image or another reset until a full `configure --apply` verifies the replacement.
 
 ## When the run stops
 
@@ -138,9 +142,13 @@ glowcap apps rooms deployment configure --dir "$PWD" --watch
 
 Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review changes** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
 
-Every holder of the directory operator capability can approve changes from the published plan. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. Only the host can change the target, stop a bot or reset the deployment. Stopping the controller leaves the last report visible with its timestamp.
+Anyone with the directory operator capability can approve a repair. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
+
+Only the host can replace the target, mark a bot as stopped or reset the deployment. A room coordinator can invite an approved candidate to their room.
 
 ### When a repair stops
+
+If the controller stops, the page keeps the last report and shows when it was checked. Restart the controller with `--watch` to get a fresh plan.
 
 Suppose you’re restoring three bots and the host restarts while it’s working on Scout. Open **Deployment** again. Rooms checks each session, room and seat. If Scout has a session but still needs an invitation, the plan shows the missing seat. Review the remaining changes and approve them again.
 
@@ -156,14 +164,18 @@ Read the operator report with the following command.
 glowcap apps rooms deployment configure --dir "$PWD" --status
 ```
 
-Check `updated` (Unix milliseconds) and read `conditions`. Each key identifies one resource. For Scout, review `session/scout`, the `seat/scout/` entries and `bot/scout`. When the report is accepting requests and offers `bot/scout`, you can approve the changes shown for that bot. Substitute the report’s `revision` below. It identifies a single review of the running deployment and expires when the controller publishes another plan.
+Check `updated` (Unix milliseconds) before relying on `conditions`. Scout’s `bot/scout` row covers its session, room memberships and process. The `needs` list names prerequisites that still need attention. Run `configure --json` on the host to see each session and seat separately.
+
+If `offers["bot/scout"]` is true, you can approve the changes shown for Scout. Substitute the report’s `revision` below. That approval expires when the controller publishes another plan.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" \
   --request '{"revision":"0123456789abcdef0123456789abcdef","work":{"action":"approve","node":"bot/scout"}}'
 ```
 
-A successful send means the request reached the socket. Read the next report and match both `receipt.request` and `receipt.node` to your request. Only `receipt.verified` confirms the repair. If a report offers `withdraw`, use that report’s revision with `{"action":"withdraw"}` as the work.
+A successful send means the request reached the socket. In `receipts`, look for an entry whose `request` matches the revision you approved and whose `node` matches your selection. Only `verified: true` confirms the repair. The controller keeps the last eight results in memory until it restarts or resets the deployment. If yours is missing, check the current plan before sending another request.
+
+While a repair runs, `active.request` identifies the original review and `active.node` names the selected item or section. Check both before withdrawing. Two operators may have selected different items from the same review. To withdraw, use the running report’s `revision` with `{"action":"withdraw"}` as the work.
 
 ### Let someone invite Scout to one room
 
@@ -178,6 +190,8 @@ Register the revised target, then apply it on the host to prepare the room and S
 ```sh
 glowcap apps rooms deployment configure --dir /run/workshop --admit scout
 ```
+
+If the command reports that the controller is busy, it hasn’t sent the invitation. Try again after the current check or repair finishes. If the reply was interrupted, check the host plan first. Scout may already be on the list.
 
 The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
 

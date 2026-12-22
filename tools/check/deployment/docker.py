@@ -263,7 +263,30 @@ if a[:2] == ['ps', '--all'] and 'label=org.glowcap.rooms.member=true' in a:
     print(os.environ.get('MEMBER_ROWS', ''))
     if 'label=com.docker.compose.oneoff=False' not in a and 'MEMBER_ONEOFF_ROW' in os.environ:
         print(os.environ['MEMBER_ONEOFF_ROW'])
-if a[:4] == ['ps', '--all', '--quiet', '--no-trunc']:
+if os.environ.get('EXISTING_VOLUME'):
+    workspace = pathlib.Path(os.environ['DOCKER_LOG'] + '.workspace')
+    services = {'a' * 64: 'session', 'b' * 64: 'directory'}
+    custom = os.environ.get('CUSTOM_VOLUMES')
+    if a[:1] == ['compose'] and a[-4:] == ['ps', '--all', '--no-trunc', '--quiet']:
+        workspace.write_text(a[a.index('--project-directory') + 1])
+        for identity in services: print(identity)
+    if a[:3] == ['inspect', '--type', 'container']:
+        for identity in a[5:]:
+            service = services[identity]
+            folder = '/other' if os.environ.get('OTHER_DEPLOYMENT') else workspace.read_text()
+            labels = [service, 'glowcap-rooms', folder]
+            name = 'custom-' + service if custom else 'glowcap-rooms-' + service + '-state'
+            target = '/session-state' if service == 'session' else '/state'
+            mounts = [dict(Type='volume', Destination=target, Source='/data', Name=name)]
+            print(identity, json.dumps(labels), json.dumps(mounts), sep='\\t')
+    if a[:2] == ['volume', 'inspect']:
+        key = 'session-state' if 'session' in a[-1] else 'directory-state'
+        project = 'other' if os.environ.get('FOREIGN_VOLUME') else 'glowcap-rooms'
+        labels = {'com.docker.compose.project': project, 'com.docker.compose.volume': key}
+        print(json.dumps([dict(Name=a[-1], Driver='local', Labels=labels, CreatedAt='2026-01-01')]))
+    if a[:1] == ['ps'] and a[-1].startswith('volume=') and not os.environ.get('DETACHED_VOLUME'):
+        print(('a' if 'session' in a[-1] else 'b') * 64)
+elif a[:4] == ['ps', '--all', '--quiet', '--no-trunc']:
     print(os.environ.get('MEMBER_CONTAINER', ''))
 image = 'sha256:' + 'a' * 64
 if a[:2] == ['volume', 'ls'] and os.environ.get('EXISTING_VOLUME'):
@@ -276,6 +299,8 @@ if a[:1] == ['compose'] and a[-3:] == ['config', '--format', 'json']:
     for service, source, target, name in zip(['session', 'directory'], ['session-state', 'directory-state'], ['/session-state', '/state'], names):
         model['services'][service] = {'volumes': [{'type': 'volume', 'source': source, 'target': target}]}
         model['volumes'][source] = {'name': prefix + name, 'external': bool(os.environ.get('EXTERNAL_VOLUMES'))}
+    if os.environ.get('PRIVATE_SETTING'):
+        model['services']['session']['environment'] = {'PRIVATE_SETTING': os.environ['PRIVATE_SETTING']}
     if os.environ.get('BIND_VOLUME'): model['services']['session']['volumes'][0]['type'] = 'bind'
     if os.environ.get('SHARED_VOLUME'): model['volumes']['directory-state']['name'] = model['volumes']['session-state']['name']
     print(json.dumps(model))

@@ -1,7 +1,7 @@
 //! Import only the deployment's boot authorities. The timeline listener
 //! binds the directory's loopback device, outside the session's network.
 use super::*;
-use rooms_application::{server::operations::bundle::Draft, session::operations::mutation::Kind};
+use rooms_application::server::operations::{Kind, bundle::Draft};
 use rooms_glowcap::client::workspace::OperationsSelection;
 use sha2::{Digest, Sha256};
 
@@ -13,47 +13,32 @@ pub(super) async fn import(rt: &Runtime, coordinate: Coordinate, link: &str) -> 
 		uri: Some(link.to_owned()),
 	})
 }
-pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, approved: Option<&[Change]>) -> Result<Vec<Change>> {
+pub(super) async fn operations(
+	rt: &Runtime,
+	w: &Space,
+	intent: &Intent,
+	dir: &str,
+	approved: Option<&[Change]>,
+) -> Result<Vec<Change>> {
 	let text = docker(&["exec", dir, "/runtime/bin/glowcap", "apps", "rooms", "capabilities"]).await?;
 	let bundle = Draft::parse(&text, true).map_err(|_| "invalid directory capabilities")?;
-	let original = OperationsSelection::from_intent(&w.snapshot().await?.intent)?;
+	let original = OperationsSelection::from_intent(intent)?;
 	let mut replacement = original.clone();
 
 	let mut missing = vec![];
 	let mut imports = vec![];
-	for (id, link) in bundle.entries() {
-		let kind = match id {
-			"operator" => None,
-			"irc" => Some(Kind::IrcGateway),
-			"peering" => Some(Kind::Peering),
-			"listeners" => Some(Kind::Listeners),
-			"diagnostics" => Some(Kind::Diagnostics),
-			"trace" if link.starts_with("ocapn://127.0.0.1%3A") => {
-				continue;
-			}
-			"trace" => Some(Kind::Trace),
-			_ => return Err("unknown operations capability".into()),
-		};
-		let existing = match kind {
-			None => original
-				.operators
-				.as_slice()
-				.first()
-				.map(|k| Coordinate::new(Role::Operator, *k)),
-			Some(kind) => original
-				.operations
-				.as_slice()
-				.iter()
-				.find(|row| row.kind == kind)
-				.map(|row| row.handle),
-		};
-		if let Some(c) = existing {
+	for (cap, link) in bundle.entries() {
+		if cap.kind == Kind::Trace && link.starts_with("ocapn://127.0.0.1%3A") {
+			continue;
+		}
+		let id = cap.id;
+		if let Some(c) = original.selected(cap.kind) {
 			if !w
 				.custody_recipe(c)
 				.await?
 				.is_some_and(|saved| same_authority(&saved, link))
 			{
-				return Err(format!("different {id} authority already held").into());
+				return Err(Fault::Said(format!("different {id} authority already held")));
 			}
 			continue;
 		}
@@ -65,25 +50,7 @@ pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, approved: Opt
 		if approved.is_none() {
 			continue;
 		}
-		let coordinate = if let Some(kind) = kind {
-			let handle = Coordinate {
-				role: Role::Operations,
-				key: key()?,
-			};
-			replacement
-				.operations
-				.try_push(workspace::Operations {
-					kind,
-					handle,
-					connection: None,
-				})
-				.map_err(|_| "operations full")?;
-			handle
-		} else {
-			let operator = key()?;
-			replacement.operators.try_push(operator).map_err(|_| "operators full")?;
-			Coordinate::new(Role::Operator, operator)
-		};
+		let coordinate = replacement.select(cap.kind, key()?)?;
 		imports.push(import(rt, coordinate, link).await.map_err(|e| e.during(id))?);
 	}
 	if !imports.is_empty() {
@@ -103,23 +70,29 @@ pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, approved: Opti
 		.map_err(|_| "No operator link. Check that this bot runs a shared agent and has attached to its session")?;
 	let id = workspace::Bot::id_for(&link)?;
 	let mut snap = w.snapshot().await?;
-	if let Some(row) = snap.intent.bots.as_slice().iter().find(|row| row.id == id) {
-		if w.custody_recipe(row.coordinate()).await?.as_deref() != Some(&link) {
-			return Err("saved operator link differs".into());
-		}
-		return Ok(None);
+	let saved = snap.intent.bots.as_slice().iter().find(|row| row.id == id);
+	if let Some(row) = saved
+		&& w.custody_recipe(row.coordinate()).await?.as_deref() != Some(&link)
+	{
+		return Err("saved operator link differs".into());
 	}
 	let change = Change::Control(Some(Sha256::digest(link.as_bytes()).into()));
-	let Some(allowed) = approved else {
-		return Ok(Some(change));
-	};
-	if allowed != &change && *allowed != Change::Control(None) {
-		return Err("bot authority changed".into());
+	if saved.is_none() {
+		let Some(allowed) = approved else {
+			return Ok(Some(change));
+		};
+		if allowed != &change && *allowed != Change::Control(None) {
+			return Err("bot authority changed".into());
+		}
 	}
+	// A saved link can outlive the object that answered it.
 	let wanted = Wanted::new(bot::KIND, &link, "brief").map_err(|_| "invalid operator link")?;
 	let hold = w.live_following(&wanted).await?;
 	if hold.probe().await?.is_some() {
 		return Err("the operator link is not answering".into());
+	}
+	if saved.is_some() {
+		return Ok(None);
 	}
 	let row = workspace::Bot { id, link: key()? };
 	let authority = import(rt, row.coordinate(), &link).await?;

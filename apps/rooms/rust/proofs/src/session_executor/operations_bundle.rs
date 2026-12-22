@@ -35,9 +35,9 @@ async fn check_custody(
 	draft: &Draft,
 	generation: u64,
 ) {
-	for (index, (label, uri)) in draft.entries().enumerate() {
+	for (index, (cap, uri)) in draft.entries().enumerate() {
 		let coordinate = custody::Coordinate {
-			role: if label == "operator" {
+			role: if cap.id == "operator" {
 				custody::Role::Operator
 			} else {
 				custody::Role::Operations

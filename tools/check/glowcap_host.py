@@ -9,6 +9,7 @@ query budget separate process limits, so one scenario's growth never spends
 another's deadline. Individual product commands also retain their deadlines.
 """
 
+import fcntl
 import hashlib
 import json
 import os
@@ -39,9 +40,15 @@ from deployment.recovery import eligibility, record_recovery, refusal_recovery, 
 from deployment.volumes import selected_volumes
 
 
-def run(binary, *args, env, ok=True, detached=False):
+def run(binary, *args, env, ok=True, detached=False, stdin=None):
     result = subprocess.run(
-        [str(binary), *map(str, args)], env=env, capture_output=True, text=True, timeout=20, start_new_session=detached
+        [str(binary), *map(str, args)],
+        env=env,
+        stdin=stdin,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        start_new_session=detached,
     )
     assert (result.returncode == 0) == ok, (args, result)
     return result
@@ -359,6 +366,30 @@ def reset(deploy):
     assert not any("up" in a for a in new_calls), "partial reset silently restarted"
     del env["FAIL_VOLUME"]
     selected_volumes(call, env, log)
+    console = workspace / "console"
+    console.mkdir(exist_ok=True)
+    # The controller keeps its writer lease even between nested CLI calls.
+    with (workspace / "lock").open("r+b") as lease, (workspace / "lock").open("r+b") as other:
+        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert "Busy" in call("up", stdin=other, ok=False).stderr
+        call("up", stdin=lease)
+        assert "Busy" in call("bots", "init", "scout", ok=False).stderr
+        assert "Busy" in call("backup-plan", ok=False).stderr
+    pending = console / "reset-pending.json"
+    pending.write_text("{}")
+    before = len(log.read_text())
+    for args in (("up",), ("restart",), ("reset", "all", "--yes"), ("bots", "init", "scout")):
+        refused = call(*args, ok=False)
+        assert "ResetInProgress" in refused.stderr, refused.stderr
+    calls = [json.loads(line) for line in log.read_text()[before:].splitlines()]
+    assert not (workspace / "bots/scout").exists()
+    assert not any(set(a) & {"up", "down", "restart", "rm"} for a in calls)
+    rebuilding = console / "reset-rebuild.json"
+    pending.rename(rebuilding)
+    refused = call("up", "--image", "other/rooms:latest", ok=False)
+    assert "ResetInProgress" in refused.stderr
+    assert "Keeping the selected image" in call("up").stderr
+    rebuilding.unlink()
 
 
 def child_output(binary, scratch):

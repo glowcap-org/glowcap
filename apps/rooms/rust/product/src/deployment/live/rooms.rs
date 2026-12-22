@@ -1,7 +1,9 @@
 //! A room is selected under the home directory. An existing membership is
 //! authoritative only after the seat answers for that exact room.
 use super::*;
-use rooms_glowcap::client::Error;
+use rooms_application::content::session::custody::{RoomInbox, RoomSeat};
+use rooms_glowcap::client::{Error, workspace::Snapshot};
+use std::collections::BTreeMap;
 pub(super) async fn send(w: &Space, base: u64, name: &str, args: &[String]) -> Result<Command<HostPlatform>> {
 	let op = operation()?;
 	let cmd = w.prepare_command(&op, base, name, args).await?;
@@ -32,15 +34,14 @@ fn invited(id: &str, d: &workspace::Directory, name: &str) -> Result<workspace::
 		Some(key()?),
 	))
 }
-pub(super) async fn manage(root: &Path, w: &Space, desired: &Room) -> Result<()> {
-	let snap = w.snapshot().await?;
+async fn manage(root: &Path, w: &Space, desired: &Room, snap: Snapshot) -> Result<workspace::Id> {
 	let d = home(&snap.intent)?;
 	let name = &desired.name;
 	let existing = room(&snap.intent, name)?;
 	let dir = d.id.text().as_str().ok_or("invalid home")?;
 	let cmd = if let Some(r) = existing {
 		if r.control.is_some() {
-			return Ok(());
+			return Err("room management changed".into());
 		}
 		let op = snap
 			.intent
@@ -129,72 +130,75 @@ pub(super) async fn manage(root: &Path, w: &Space, desired: &Room) -> Result<()>
 			result => {
 				result?;
 				cmd.release().await?;
-				return Ok(());
+				return Ok(existing.map_or(created.id, |row| row.id.clone()));
 			}
 		}
 	}
 	Err(format!("workspace changed repeatedly, inspect operation {}", cmd.operation()).into())
 }
 
-async fn seated(w: &Space, name: &str) -> Result<workspace::Room> {
-	for _ in 0..60 {
-		let snapshot = w.snapshot().await?;
-		if let Some(row) = room(&snapshot.intent, name)?
-			&& let (Some(inbox), Some(seat)) = (row.inbox, row.seat)
-			&& w.room_membership_ready(inbox, seat).await?
-		{
-			return Ok(row.clone());
+/// Start with the snapshot that selected the room. A pending seat can
+/// become ready on a later revision, but a namesake cannot replace it.
+async fn seated(w: &Space, name: &str, mut snapshot: Snapshot) -> Result<Snapshot> {
+	let expected = room(&snapshot.intent, name)?.map(|row| row.id.clone());
+	for attempt in 0..60 {
+		if attempt > 0 {
+			tokio::time::sleep(Duration::from_millis(250)).await;
+			snapshot = w.snapshot().await?;
 		}
-		tokio::time::sleep(Duration::from_millis(250)).await;
+		if let Some(row) = room(&snapshot.intent, name)? {
+			if expected.as_ref().is_some_and(|id| id != &row.id) {
+				return Err("room changed while awaiting membership".into());
+			}
+			if let (Some(inbox), Some(seat)) = (row.inbox, row.seat)
+				&& w.room_membership_ready(inbox, seat).await?
+			{
+				return Ok(snapshot);
+			}
+		}
 	}
-	Err(format!("no confirmed seat in {name}").into())
+	Err(Fault::Said(format!("no confirmed seat in {name}")))
 }
-async fn entrance(w: &Space, name: &str, apply: bool) -> Result<String> {
-	let mut snap = w.snapshot().await?;
+async fn ensure_entrance(w: &Space, name: &str, snap: Snapshot) -> Result<()> {
 	let row = room(&snap.intent, name)?.ok_or("missing managed room")?;
-	let access = if let Some(access) = row.access {
-		access
-	} else {
-		if !apply {
-			return Err("room entrance changed".into());
-		}
-		let id = row.id.text().as_str().ok_or("invalid room")?;
-		let cmd = send(w, snap.revision, "ensureRoomLink", &[id.into()]).await?;
-		let result: Value = serde_json::from_str(&cmd.result_text().await?)?;
-		let access = key()?;
-		let field = mapping(
-			Role::RoomAccess,
-			&result["room"],
-			Coordinate::new(Role::RoomAccess, access),
-		)?;
-		let before = row.clone();
-		snap = w.snapshot().await?;
-		let current = snap
-			.intent
-			.conversations
-			.as_mut_slice()
-			.iter_mut()
-			.find_map(|c| match c {
-				Conversation::Room(r) if r.id == before.id => Some(r),
-				_ => None,
-			})
-			.ok_or("room changed")?;
-		if current.control != before.control || current.entrance() != before.entrance() {
-			return Err("room entrance changed".into());
-		}
-		current.access = Some(access);
-		current.accepted = None;
-		current.public_entry = None;
-		current.reconnect = workspace::Reconnect::Requested;
-		cmd.prepare_result_acquisition(snap.revision, &[field], &[], &snap.intent)?
-			.submit()
-			.await?;
-		cmd.release().await?;
-		access
-	};
-	Ok(w.custody_recipe(Coordinate::new(Role::RoomAccess, access))
-		.await?
-		.ok_or("no durable entrance")?)
+	if row.control.is_none() {
+		return Err("room management changed".into());
+	}
+	if row.access.is_some() {
+		return Ok(());
+	}
+	let id = row.id.text().as_str().ok_or("invalid room")?;
+	let cmd = send(w, snap.revision, "ensureRoomLink", &[id.into()]).await?;
+	let result: Value = serde_json::from_str(&cmd.result_text().await?)?;
+	let access = key()?;
+	let field = mapping(
+		Role::RoomAccess,
+		&result["room"],
+		Coordinate::new(Role::RoomAccess, access),
+	)?;
+	let mut snap = w.snapshot().await?;
+	let current = snap
+		.intent
+		.conversations
+		.as_mut_slice()
+		.iter_mut()
+		.find_map(|c| match c {
+			Conversation::Room(r) if r.id == row.id => Some(r),
+			_ => None,
+		})
+		.ok_or("room changed")?;
+	if current.control != row.control || current.entrance() != row.entrance() {
+		return Err("room entrance changed".into());
+	}
+	current.access = Some(access);
+	current.accepted = None;
+	current.public_entry = None;
+	current.reconnect = workspace::Reconnect::Requested;
+	cmd.prepare_result_acquisition(snap.revision, &[field], &[], &snap.intent)?
+		.submit()
+		.await?;
+	cmd.release().await?;
+	Ok(())
 }
 pub(super) struct Target {
 	link: String,
@@ -211,7 +215,7 @@ pub(super) async fn observe(
 	let d = home(&snap.intent)?;
 	let current = room(&snap.intent, name)?;
 	if current.is_none_or(|row| row.control.is_none()) {
-		let mut existing = current.map(|r| serde_json::to_string(&r.id)).transpose()?;
+		let mut source = current.map_or(Management::Create, |r| Management::Recover(r.id.clone()));
 		if current.is_none() {
 			let listed = w
 				.directory_reader(d.id.text().as_str().ok_or("directory")?)
@@ -239,28 +243,35 @@ pub(super) async fn observe(
 			}
 			if !listed.is_empty() && !tracked {
 				if listed.len() != 1 {
-					return Err(format!("ambiguous listing for {name}").into());
+					return Err(Fault::Said(format!("ambiguous listing for {name}")));
 				}
-				existing = Some(serde_json::to_string(&listed[0].id)?);
+				source = Management::Join(listed[0].id.clone());
 			}
 		}
 		return Ok((
 			None,
 			Observation::new(
-				existing.clone(),
+				None,
 				vec![Change::Manage {
 					policy: desired.policy.clone(),
-					existing,
+					source,
 				}],
 			),
 		));
 	}
 	if let Some(row) = current.filter(|r| r.access.is_none()) {
-		let id = serde_json::to_string(&row.id)?;
-		return Ok((None, Observation::new(Some(id.clone()), vec![Change::Entrance(id)])));
+		return Ok((None, Observation::new(None, vec![Change::Entrance(row.id.clone())])));
 	}
-	let row = seated(w, name).await?;
-	let link = entrance(w, name, false).await?;
+	let snap = seated(w, name, snap).await?;
+	let row = room(&snap.intent, name)?.ok_or("room disappeared")?;
+	if row.control.is_none() {
+		return Err("room management changed".into());
+	}
+	let access = row.access.ok_or("room entrance changed")?;
+	let link = w
+		.custody_recipe(Coordinate::new(Role::RoomAccess, access))
+		.await?
+		.ok_or("no durable entrance")?;
 	let seat = Coordinate::new(Role::RoomSeat, row.seat.ok_or("missing seat")?);
 	let identity = w.room_management_identity(seat).await?;
 	let reference = rt.host().enliven(&link).await?;
@@ -297,44 +308,56 @@ pub(super) async fn observe(
 pub(super) async fn perform(root: &Path, w: &Space, desired: &Room, observation: &Observation) -> Result<()> {
 	let name = &desired.name;
 	match &observation.changes[0] {
-		Change::Manage { existing, .. } => {
+		Change::Manage { source, .. } => {
 			let snap = w.snapshot().await?;
 			let d = home(&snap.intent)?;
-			let current = room(&snap.intent, name)?;
-			if let Some(row) = current {
-				if existing.as_deref() != Some(&serde_json::to_string(&row.id)?) {
-					return Err("room changed".into());
+			let snap = match (source, room(&snap.intent, name)?) {
+				(Management::Create, None) => snap,
+				(Management::Recover(id), Some(row)) if row.id == *id => snap,
+				(Management::Join(publication), None) => {
+					let joined = w
+						.join_listed_room(
+							rooms_glowcap::client::workspace::PublicRoomImport {
+								id: serde_json::from_value(json!(operation()?))?,
+								directory: d.id.clone(),
+								name: serde_json::from_value(json!(name))?,
+								publication: publication.clone(),
+								source: key()?,
+							},
+							d.access,
+						)
+						.await?;
+					let joined_snap = seated(w, name, w.snapshot().await?).await?;
+					let row = room(&joined_snap.intent, name)?.ok_or("listed room disappeared")?;
+					if row.id.text().as_str() != Some(joined.as_str()) || row.publication.as_ref() != Some(publication)
+					{
+						return Err("listed room changed".into());
+					}
+					joined_snap
 				}
-			} else if let Some(publication) = existing {
-				w.join_listed_room(
-					rooms_glowcap::client::workspace::PublicRoomImport {
-						id: serde_json::from_value(json!(operation()?))?,
-						directory: d.id.clone(),
-						name: serde_json::from_value(json!(name))?,
-						publication: serde_json::from_str(publication)?,
-						source: key()?,
-					},
-					d.access,
-				)
-				.await?;
-				seated(w, name).await?;
+				_ => return Err("room changed".into()),
+			};
+			let managed = manage(root, w, desired, snap).await?;
+			let snap = seated(w, name, w.snapshot().await?).await?;
+			let row = room(&snap.intent, name)?.ok_or("managed room disappeared")?;
+			if row.id != managed || row.control.is_none() {
+				return Err("managed room changed".into());
 			}
-			manage(root, w, desired).await?;
-			seated(w, name).await?;
-			entrance(w, name, true).await?;
+			ensure_entrance(w, name, snap).await?;
 			creation::complete(root, name)?;
 		}
 		Change::Entrance(id) => {
 			let snap = w.snapshot().await?;
 			let row = room(&snap.intent, name)?.ok_or("room disappeared")?;
-			if serde_json::to_string(&row.id)? != *id {
+			if row.id != *id {
 				return Err("room changed".into());
 			}
-			entrance(w, name, true).await?;
+			ensure_entrance(w, name, snap).await?;
 		}
 		Change::Policy { .. } => {
 			let policy = RoomPolicy::from_preset(&desired.policy).ok_or("invalid policy")?;
-			let row = seated(w, name).await?;
+			let ready = seated(w, name, w.snapshot().await?).await?;
+			let row = room(&ready.intent, name)?.ok_or("room disappeared")?;
 			let seat = Coordinate::new(Role::RoomSeat, row.seat.ok_or("missing seat")?);
 			let identity = w.room_management_identity(seat).await?;
 			if observation.identity.as_ref() != Some(&identity) {
@@ -342,7 +365,7 @@ pub(super) async fn perform(root: &Path, w: &Space, desired: &Room, observation:
 			}
 			let snapshot = w.snapshot().await?;
 			let selected = room(&snapshot.intent, name)?.ok_or("room disappeared")?;
-			if selected.control != row.control || selected.seat != row.seat {
+			if selected.id != row.id || selected.control != row.control || selected.seat != row.seat {
 				return Err("managed seat changed".into());
 			}
 			let [a, b, c] = policy.modes();
@@ -364,19 +387,71 @@ pub(super) async fn perform(root: &Path, w: &Space, desired: &Room, observation:
 	}
 	Ok(())
 }
-pub(super) async fn missing(w: &Space, name: &str, target: &Target) -> Result<bool> {
-	let snap = w.snapshot().await?;
-	if room(&snap.intent, name)?.is_none() {
-		return Ok(true);
+/// During planning, keep only the home room coordinates from the
+/// nickname check. The writer always selects a fresh row before a change
+/// and on readback, even if another seat in this session was just added.
+pub(super) struct Member {
+	pub space: Space,
+	seats: Option<BTreeMap<String, Seat>>,
+}
+enum Seat {
+	Pending,
+	Ambiguous,
+	Held(FieldKey<RoomInbox>, FieldKey<RoomSeat>),
+}
+fn seat_index(intent: &Intent) -> Result<BTreeMap<String, Seat>> {
+	let mut index = BTreeMap::new();
+	for row in home_rooms(intent)? {
+		let Some(name) = row.name.text().as_str() else { continue };
+		index
+			.entry(name.to_owned())
+			.and_modify(|s| *s = Seat::Ambiguous)
+			.or_insert_with(|| match (row.inbox, row.seat) {
+				(Some(inbox), Some(seat)) => Seat::Held(inbox, seat),
+				_ => Seat::Pending,
+			});
 	}
-	let row = seated(w, name).await?;
-	if w.room_management_identity(Coordinate::new(Role::RoomSeat, row.seat.ok_or("missing seat")?))
-		.await?
-		!= target.identity
-	{
-		return Err(format!("different room already named {name}").into());
+	Ok(index)
+}
+
+impl Member {
+	pub fn new(space: Space, intent: &Intent, survey: bool) -> Result<Self> {
+		let seats = survey.then(|| seat_index(intent)).transpose()?;
+		Ok(Self { space, seats })
 	}
-	Ok(false)
+	pub async fn missing(&self, name: &str, target: &Target) -> Result<bool> {
+		let w = &self.space;
+		let confirmed = match &self.seats {
+			Some(index) => match index.get(name) {
+				None => return Ok(true),
+				Some(Seat::Ambiguous) => return Err("ambiguous room on home directory".into()),
+				Some(Seat::Held(inbox, seat)) if w.room_membership_ready(*inbox, *seat).await? => Some(*seat),
+				_ => None,
+			},
+			None => None,
+		};
+		let seat = if let Some(seat) = confirmed {
+			seat
+		} else {
+			// Pending observations and all writer checks take the settling path.
+			let snap = w.snapshot().await?;
+			if room(&snap.intent, name)?.is_none() {
+				if self.seats.is_some() {
+					return Err("room changed while awaiting membership".into());
+				}
+				return Ok(true);
+			}
+			let snap = seated(w, name, snap).await?;
+			room(&snap.intent, name)?.and_then(|r| r.seat).ok_or("missing seat")?
+		};
+		if w.room_management_identity(Coordinate::new(Role::RoomSeat, seat))
+			.await?
+			!= target.identity
+		{
+			return Err(Fault::Said(format!("different room already named {name}")));
+		}
+		Ok(false)
+	}
 }
 pub(super) async fn join(rt: &Runtime, w: &Space, name: &str, target: &Target) -> Result<()> {
 	let mut snap = w.snapshot().await?;
@@ -411,4 +486,28 @@ fn d_operator(intent: &Intent) -> Option<Coordinate> {
 		.as_slice()
 		.first()
 		.map(|k| Coordinate::new(Role::Operator, *k))
+}
+
+#[test]
+fn planning_keeps_only_home_seats_and_preserves_ambiguity() -> Result<()> {
+	let mut intent = Intent::empty();
+	let directory: workspace::Directory = serde_json::from_value(
+		json!({"id":"here","access":operation()?,"home":true,"nick":"bot","nickAllocation":"exact"}),
+	)?;
+	intent.directories.try_push(directory).unwrap();
+	for name in ["one", "one", "two", "elsewhere"] {
+		let mut row = invited(&operation()?, home(&intent)?, name)?;
+		if name == "elsewhere" {
+			row.directory = serde_json::from_value(json!("away"))?;
+		}
+		intent
+			.conversations
+			.try_push(Conversation::Room(Box::new(row)))
+			.unwrap();
+	}
+	let index = seat_index(&intent)?;
+	assert_eq!(index.len(), 2);
+	assert!(matches!(index["one"], Seat::Ambiguous));
+	assert!(matches!(index["two"], Seat::Pending));
+	Ok(())
 }

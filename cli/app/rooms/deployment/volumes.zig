@@ -3,6 +3,27 @@
 const std = @import("std");
 const Docker = @import("docker.zig").Client;
 
+pub const Inspected = struct {
+    Name: []const u8,
+    Driver: []const u8,
+    CreatedAt: ?[]const u8 = null,
+    Options: ?std.json.ArrayHashMap([]const u8) = null,
+    /// Docker reports no labels, or an empty set, for a volume Compose did not create.
+    Labels: ?struct {
+        @"com.docker.compose.project": ?[]const u8 = null,
+        @"com.docker.compose.volume": ?[]const u8 = null,
+    } = null,
+
+    /// A local volume that Compose created for `key` in `project`, with no options.
+    pub fn belongsTo(self: Inspected, project: []const u8, key: []const u8) bool {
+        const labels = self.Labels orelse return false;
+        if (self.Options) |options| if (options.map.count() != 0) return false;
+        return std.mem.eql(u8, self.Driver, "local") and
+            std.mem.eql(u8, labels.@"com.docker.compose.project" orelse return false, project) and
+            std.mem.eql(u8, labels.@"com.docker.compose.volume" orelse return false, key);
+    }
+};
+
 pub const Kind = enum {
     session,
     directory,
@@ -86,6 +107,7 @@ pub fn existing(docker: Docker, names: []const []const u8) ![]const []const u8 {
 pub const Selected = struct {
     docker: Docker,
     parsed: std.json.Parsed(Model),
+    configuration: []const u8,
 
     pub fn load(docker: Docker) !Selected {
         return loadArgs(docker, try docker.composeArgs(&.{ "config", "--format", "json" }));
@@ -93,7 +115,7 @@ pub const Selected = struct {
 
     pub fn loadArgs(docker: Docker, args: []const []const u8) !Selected {
         const bytes = try docker.privateQuery(args);
-        return .{ .docker = docker, .parsed = try std.json.parseFromSlice(Model, docker.gpa, bytes, .{
+        return .{ .docker = docker, .configuration = bytes, .parsed = try std.json.parseFromSlice(Model, docker.gpa, bytes, .{
             .allocate = .alloc_always,
             .ignore_unknown_fields = true,
         }) };
@@ -101,12 +123,6 @@ pub const Selected = struct {
 
     pub fn deinit(self: Selected) void {
         self.parsed.deinit();
-    }
-
-    /// Return a copied Docker volume name, after checking its service mount.
-    /// External volumes may be inspected, never reset.
-    pub fn name(self: Selected, kind: Kind, destructive: bool) ![]const u8 {
-        return self.mountName(kind.service(), kind.target(), destructive);
     }
 
     /// Refuse a model that declares a named volume outside `allowed`, whose

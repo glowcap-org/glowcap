@@ -12,7 +12,8 @@ sources:
 Run this in the configuration directory printed by `deployment doctor`. Choose a backup directory outside that
 configuration. The example creates one under your home.
 
-Keep the deployment configuration fixed and suspend other deployment commands and volume cleanup until the backup finishes. Stop any outside writers to shared volumes or bind mounts before archiving them.
+Stop `configure --watch` and bot-admin before taking the plan. Keep them stopped and suspend other deployment commands and volume cleanup until the backup finishes. The plan holds the deployment lock only while it lists the mounts. Stop any outside writers to shared volumes or bind mounts before archiving them.
+
 Use the configuration and overrides that started it. Run these commands on the Docker daemon’s host, using its local context. Bind paths and the configuration directory must be readable there, including the original owners’ files and ACLs.
 
 ## Check what will be saved

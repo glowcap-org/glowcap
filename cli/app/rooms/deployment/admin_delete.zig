@@ -123,25 +123,7 @@ fn check(state: Config, member: Config) !Grant {
     return if (eql(u8, id, recorded)) .granted else refuse(.grant_mismatch);
 }
 
-const Volume = struct {
-    Name: []const u8,
-    Driver: []const u8,
-    Options: ?std.json.ArrayHashMap([]const u8) = null,
-    /// Docker reports no labels, or an empty set, for a volume Compose did not create.
-    Labels: ?struct {
-        @"com.docker.compose.project": ?[]const u8 = null,
-        @"com.docker.compose.volume": ?[]const u8 = null,
-    } = null,
-
-    /// A local volume that Compose created for `key` in `project`, with no options.
-    fn belongsTo(self: Volume, project: []const u8, key: []const u8) bool {
-        const labels = self.Labels orelse return false;
-        if (self.Options) |options| if (options.map.count() != 0) return false;
-        return eql(u8, self.Driver, "local") and
-            eql(u8, labels.@"com.docker.compose.project" orelse return false, project) and
-            eql(u8, labels.@"com.docker.compose.volume" orelse return false, key);
-    }
-};
+const Volume = volumes.Inspected;
 
 const Names = []const []const u8;
 

@@ -120,7 +120,7 @@ impl Options {
 	}
 
 	pub(super) fn deployment(&self) -> Result<crate::deployment::CommandLine<'_>, Failure> {
-		use crate::deployment::{CommandLine, HostAction, HostRequest, registration::Registration};
+		use crate::deployment::{CommandLine, HostAction, HostRequest, Registration};
 		let maintenance = self.get("maintenance-lock").map(std::path::Path::new);
 		let json = self.get("json").is_some();
 		let mut modes = ["watch", "status", "request", "admit", "register", "reset"]

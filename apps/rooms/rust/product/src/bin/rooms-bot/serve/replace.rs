@@ -60,7 +60,7 @@ pub async fn replace_link(
 		return Ok(None);
 	};
 	let grant = old.fingerprint();
-	let rooms = captp::Attached::open(store, old)?;
+	let rooms = captp::Attached::open(store, old, false)?;
 	let ends = Instant::now() + REPLACE_LIMIT;
 	let settled = settle_old_access(&rooms, store, ledger, shutdown, ends).await;
 	if settled.is_ok() && !*shutdown.borrow() {

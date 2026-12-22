@@ -479,7 +479,9 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 				? request()
 				: Promise.resolve(operatorInventorySelectionChanged),
 		deploymentSnapshot: () => read("operator", (reader) => reader.deploymentSnapshot()),
-		requestDeployment: (input) => operator("requestDeployment", [input]),
+		// The deployment controller reports completion. An inventory refresh
+		// cannot tell us whether the host accepted the request.
+		requestDeployment: (input) => outcome(() => sendOperation("operator", "requestDeployment", [input])),
 		loadMoreOperator: (category) =>
 			outcome(() =>
 				operatorActivity.readInventory(async () => {

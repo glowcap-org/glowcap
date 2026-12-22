@@ -151,15 +151,30 @@ answer. `zig build rooms-rust-test` runs them in a process, while `zig build
 rooms-rust-browser-test` runs them in Wasm. The
 [fixtures guide](proofs/fixtures/README.md) says what each file holds.
 
-The [resource registry](product/src/deployment/registry.rs) checks dependencies
-and orders work. [Rooms](product/src/deployment/resources.rs) defines the
-resources that the controller can operate on. A bot depends on its session
-and each required seat. A room grant can
-request one seat for an existing session.
+## Restoring a deployment
 
-The CLI and the operator page
-read the same conditions. Approvals expire after a pass. Keep any receipt
-needed to resolve an uncertain effect with the resource that owns it.
+Suppose Scout needs a seat in a private room before it can start. The
+[saved target](product/src/deployment/baseline/mod.rs) names the room and
+the bot. The [schedule](product/src/deployment/baseline/schedule.rs) puts
+Scout’s session and the room ahead of that seat, and the seat ahead of the
+agent. If the room itself needs repair, the operator approves that separately.
+
+The [controller](product/src/deployment/controller/mod.rs) accepts requests
+from the host, directory operators and holders of room grants. A room grant
+can add a named candidate to that room and restore its seat. Starting the
+agent requires a separate approval.
+
+During a [run](product/src/deployment/controller/run/execute.rs), independent
+checks can overlap. Each [live observation](product/src/deployment/live/resource.rs)
+pairs a proposed change with the handle that can perform it. The controller
+checks that proposal against the approval, applies one change at a time and
+reads back the result before a dependent step can use it.
+
+The [host](product/src/deployment/host/mod.rs) holds the deployment lock
+across those changes, including child CLI commands. It keeps profile contents
+and checkout credentials out of the [operator report](product/src/deployment/controller/report.rs).
+An ordinary apply leaves unrelated state alone. Only the host can confirm
+a [reset](product/src/deployment/host/reset/mod.rs).
 
 ## Building and checking
 

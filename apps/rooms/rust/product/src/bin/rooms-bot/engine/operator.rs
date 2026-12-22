@@ -77,6 +77,17 @@ enum PendingRoot {
 }
 
 impl Root {
+	/// Attachment and turn publication share one owner. A failed mutation
+	/// withdraws the object even if the connection itself is still current.
+	async fn ensure<R: Rooms>(&mut self, env: &Env<'_, R>, connection: u64) -> Result<Option<&mut Shown>, String> {
+		if self.shown.as_ref().is_none_or(|one| one.handle.connection < connection) && self.can_open(connection) {
+			lose_listings(env, &mut self.shown, false);
+			self.shown = Some(open(env, connection, &mut self.pending).await?);
+			self.pending = None;
+		}
+		Ok(self.shown.as_mut().filter(|one| one.handle.connection == connection))
+	}
+
 	fn waits_for_withdrawal(&self, connection: u64) -> bool {
 		matches!(self.pending, Some(PendingRoot::Withdrawing(handle)) if handle.connection == connection)
 	}
@@ -120,28 +131,41 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 		return;
 	}
 	let mut ended = std::pin::pin!(ended);
-	let mut opened = None;
+	// A first start has already read to the head before this task begins.
+	env.operator.connected(env.rooms.operator_connection());
+	let mut retry = None;
+	let mut attempted = None;
+	let mut delay = 1u64;
 	loop {
 		tokio::select! {
 			biased;
 			() = &mut ended => return,
+			() = tokio::time::sleep_until(retry.unwrap_or_else(tokio::time::Instant::now)), if retry.is_some() => retry=None,
 			() = env.operator.news.notified() => {}
 		}
-		// Publish once on the first confirmed home read, even before a turn.
-		// A failed or withdrawn root still follows the ordinary turn recovery rules.
-		if let Some(connection) = env.operator.connected.get()
-			&& opened != Some(connection)
+		// A new attachment never waits out a previous connection's backoff.
+		let current = env.operator.connected.get();
+		if current != attempted {
+			attempted = current;
+			retry = None;
+			delay = 1;
+		}
+		if let Some(connection) = current
+			&& retry.is_none()
 		{
-			opened = Some(connection);
 			let mut root = env.operator.root.lock().await;
-			if root.shown.as_ref().is_none_or(|one| one.handle.connection < connection) && root.can_open(connection) {
-				lose_listings(env, &mut root.shown, false);
-				match open(env, connection, &mut root.pending).await {
-					Ok(shown) => {
-						root.shown = Some(shown);
-						root.pending = None;
+			match root.ensure(env, connection).await {
+				Ok(Some(_)) => delay = 1,
+				Ok(None) => {}
+				Err(_) => {
+					if delay == 1 {
+						env.store.log("operator link unavailable on attachment");
 					}
-					Err(_) => env.store.log("operator link unavailable on attachment"),
+					// An uncertain open still owns the slot until reattachment.
+					if !matches!(root.pending, Some(PendingRoot::Unconfirmed(_))) {
+						retry = Some(tokio::time::Instant::now() + std::time::Duration::from_secs(delay));
+						delay = (delay * 2).min(30);
+					}
 				}
 			}
 		}
@@ -199,43 +223,16 @@ pub(super) async fn list<R: Rooms>(env: &Env<'_, R>, id: TurnId, feed: &Feed) ->
 	if turn_link::host_has_ended(&env.shown_threads, transcript) {
 		return false;
 	}
-	if root
-		.shown
-		.as_ref()
-		.is_some_and(|one| one.handle.connection > transcript.connection)
-	{
-		return false;
-	}
-	if root
-		.shown
-		.as_ref()
-		.is_none_or(|one| one.handle.connection != transcript.connection)
-	{
-		// An object an older connection hosted ended with it.
-		lose_listings(env, &mut root.shown, false);
-		if !root.can_open(transcript.connection) {
+	let one = match root.ensure(env, transcript.connection).await {
+		Ok(Some(one)) => one,
+		Ok(None) => return false,
+		Err(cause) => {
+			env.store.log(&format!(
+				"turn {}: the operator's reference does not open: {cause}",
+				id.0
+			));
 			return false;
 		}
-		match open(env, transcript.connection, &mut root.pending).await {
-			Ok(opened) => {
-				root.shown = Some(opened);
-				root.pending = None;
-			}
-			Err(cause) => {
-				env.store.log(&format!(
-					"turn {}: the operator's reference does not open: {cause}",
-					id.0
-				));
-				return false;
-			}
-		}
-	}
-	let Some(one) = root
-		.shown
-		.as_mut()
-		.filter(|one| one.handle.connection == transcript.connection)
-	else {
-		return false;
 	};
 	let (Some(number), Some(kind)) = (one.next, Word::new(transcript::KIND)) else {
 		return false;

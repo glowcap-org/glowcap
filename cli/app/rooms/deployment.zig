@@ -35,7 +35,7 @@ pub const command: types.Command = .{ .name = "deployment", .short_help = "Run R
         .{ .name = "status", .short_help = "Inspect the sessions and agents of the named bots", .flags = &.{dir}, .positionals = optional_bot_keys, .run = run(.{ .bots = .status }) },
         .{ .name = "down", .short_help = "Stop the named bots and their sessions, retaining their identities and state", .flags = &.{dir}, .positionals = bot_keys, .run = run(.{ .bots = .down }) },
     } },
-    .{ .name = "configure", .short_help = "Compare the running deployment with baseline.json and optionally apply it", .flags = &.{ .{ .long = "dir", .kind = .string_flag, .help = "Deployment directory (required)" }, .{ .long = "json", .help = "Print the reconciliation report as JSON" }, .{ .long = "admit", .kind = .string_flag, .help = "Request membership for an approved bot using a room grant directory" }, .{ .long = "reset", .help = "Preview replacement of all Rooms identities and data from the saved target" }, .{ .long = "confirm", .kind = .string_flag, .help = "Confirm --reset with the digest returned by its preview" }, .{ .long = "register", .kind = .string_flag, .help = "Register desired state from a JSON file without applying it" }, .{ .long = "if-current", .kind = .string_flag, .help = "Expected saved generation, or absent for first registration" }, .{ .long = "maintenance-lock", .kind = .string_flag, .help = "Coordinate the controller with host maintenance" }, .{ .long = "status", .help = "Read current conditions and the latest approval receipt as JSON" }, .{ .long = "request", .kind = .string_flag, .help = "Send a revision-bound JSON request to the controller" }, .{ .long = "watch", .help = "Publish status and serve operator requests until stopped" }, .{ .long = "node", .kind = .string_flag, .help = "Select owner, rooms, bots, room/NAME or bot/NAME and its prerequisites" }, .{ .long = "apply", .help = "Apply the requested changes" } }, .run = @import("session.zig").front("rooms-session", "--dir must name the Rooms deployment", "configure") },
+    .{ .name = "configure", .short_help = "Compare the running deployment with baseline.json and optionally apply it", .flags = &.{ .{ .long = "dir", .kind = .string_flag, .help = "Deployment directory (required)" }, .{ .long = "json", .help = "Print the reconciliation report as JSON" }, .{ .long = "admit", .kind = .string_flag, .help = "Request membership for an approved bot using a room grant directory" }, .{ .long = "reset", .help = "Preview replacement of all Rooms identities and data from the saved target" }, .{ .long = "confirm", .kind = .string_flag, .help = "Confirm --reset with the digest returned by its preview" }, .{ .long = "register", .kind = .string_flag, .help = "Register desired state from a JSON file without applying it" }, .{ .long = "if-current", .kind = .string_flag, .help = "Expected saved generation, or absent for first registration" }, .{ .long = "maintenance-lock", .kind = .string_flag, .help = "Coordinate the controller with host maintenance" }, .{ .long = "status", .help = "Read conditions, active work and recent repair results as JSON" }, .{ .long = "request", .kind = .string_flag, .help = "Send a revision-bound JSON request to the controller" }, .{ .long = "watch", .help = "Publish status and serve operator requests until stopped" }, .{ .long = "node", .kind = .string_flag, .help = "Select owner, rooms, bots, room/NAME or bot/NAME and its prerequisites" }, .{ .long = "apply", .help = "Apply the requested changes" } }, .run = @import("session.zig").front("rooms-session", "--dir must name the Rooms deployment", "configure") },
     .{ .name = "inventory", .short_help = "Print the verified Compose resources for a deployment reset as JSON", .flags = &.{dir}, .run = run(.inventory) },
     .{ .name = "backup-plan", .short_help = "List the selected services and mounts to archive before stopping the deployment", .flags = &.{ dir, .{ .long = "unstarted", .kind = .string_flag, .repeatable = true, .help = "Member whose agent has never started. Require its session store" }, .{ .long = "files-only", .kind = .string_flag, .repeatable = true, .help = "Member prepared only on disk. Its session and agent have never started" } }, .run = run(.backup_plan) },
     .{ .name = "doctor", .short_help = "Inspect configuration and Docker availability without changing them", .flags = &.{dir}, .run = run(.doctor) },
@@ -77,7 +77,7 @@ const Verb = union(enum) {
         return switch (verb) {
             .up, .down, .restart, .reset => .exclusive,
             .backup_plan => .shared,
-            .bots => |member| if (member.mutating()) .shared else .none,
+            .bots => |member| if (member.mutating() or member == .drive or member == .session) .shared else .none,
             else => .none,
         };
     }
@@ -99,6 +99,35 @@ fn run(comptime verb: Verb) *const fn (*Ctx, *types.Parsed) anyerror!u8 {
             try perform(ctx, parsed, verb);
         }
     }.execute;
+}
+
+const state_lock = @import("../../operability/state_lock.zig");
+
+/// The controller lends its exclusive lease to a child command on stdin.
+/// Never unlock or downgrade that description here. A separate open of the
+/// same path still fails tryLock, as does a lease for another deployment.
+fn inherited(state: config.Config) !bool {
+    const file = Io.File.stdin();
+    const stat = try file.stat(state.io);
+    if (stat.kind != .file or stat.inode != (try state.dir.statFile(state.io, "lock", .{})).inode) return false;
+    var actual: [Io.Dir.max_path_bytes]u8 = undefined;
+    var expected: [Io.Dir.max_path_bytes]u8 = undefined;
+    const n = try file.realPath(state.io, &actual);
+    const m = try state.dir.realPathFile(state.io, "lock", &expected);
+    return std.mem.eql(u8, actual[0..n], expected[0..m]) and try file.tryLock(state.io, .exclusive);
+}
+
+fn acquire(state: config.Config, mode: Io.File.Lock) !?state_lock.Guard {
+    const guard = switch (mode) {
+        .none => return null,
+        .shared => state_lock.tryAcquireShared(state.io, state.path),
+        .exclusive => state_lock.tryAcquire(state.io, state.path),
+    };
+    return guard catch |err| {
+        // tolerant: an unreadable stdin cannot establish lease ownership. Preserve Busy.
+        if (err == error.Busy and (inherited(state) catch false)) return null;
+        return err;
+    };
 }
 
 fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
@@ -140,12 +169,23 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     if (build.len != 0) _ = try config.linuxPlatform(ctx.io, gpa, absolute_build);
     const starts = comptime verb.starts();
     const source_checkout = if (starts and image.len == 0 and build.len == 0 and @import("builtin").target.os.tag == .linux) checkout else null;
-    // Source selection and validation belong here. The checkout launcher owns
-    // its toolchain and refreshes the executable before any Docker effect.
-    if (source_checkout) |root| try prepareCheckout(ctx, parsed, gpa, root);
     const prefix = try installation.prefix(ctx);
     defer ctx.gpa.free(prefix);
     const templates = try std.Io.Dir.path.join(gpa, &.{ prefix, "share/glowcap/deployment" });
+    // An interrupted reset uses the installed image even from a checkout.
+    // This first look only decides whether to launch the builder. The
+    // authoritative phase check runs under the Compose lease below.
+    if (source_checkout) |root| {
+        const recovering = if (Io.Dir.cwd().openDir(ctx.io, absolute_dir, .{})) |directory| blk: {
+            defer directory.close(ctx.io);
+            const state: config.Config = .{ .io = ctx.io, .gpa = gpa, .dir = directory, .path = absolute_dir, .templates = templates };
+            break :blk try state.exists(config.pending) or try state.exists(config.rebuilding);
+        } else |err| switch (err) {
+            error.FileNotFound => false,
+            else => return err,
+        };
+        if (!recovering) try prepareCheckout(ctx, parsed, gpa, root);
+    }
     var environ = try ctx.environ.clone(gpa);
     try environ.put("COMPOSE_DISABLE_ENV_FILE", "1");
     const docker: Docker = .{ .io = ctx.io, .gpa = gpa, .environ = &environ, .workspace = absolute_dir };
@@ -184,14 +224,21 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     defer directory.close(ctx.io);
     const state: config.Config = .{ .io = ctx.io, .gpa = gpa, .dir = directory, .path = absolute_dir, .templates = templates };
     const mode = comptime verb.lock();
-    const state_lock = @import("../../operability/state_lock.zig");
-    var lock: ?state_lock.Guard = switch (mode) {
-        .none => null,
-        .shared => try state_lock.tryAcquireShared(ctx.io, absolute_dir),
-        .exclusive => try state_lock.tryAcquire(ctx.io, absolute_dir),
-    };
+    var lock = try acquire(state, mode);
     defer if (lock) |*guard| guard.deinit();
-    if (starts) {
+    if (mode != .none and verb != .backup_plan) try state.requireWritable();
+    const rebuilding = starts and try state.exists(config.rebuilding);
+    if (rebuilding) {
+        // The controller keeps its lease through up after teardown. Another
+        // writer may resume the same image, never replace the selection.
+        const pinned = try state.image() orelse return error.InvalidImageSelection;
+        if (verb == .reset or build.len != 0 or (image.len != 0 and !std.mem.eql(u8, image, pinned))) {
+            log.err(ctx.io, "finish the reset with deployment up and configure --apply before changing images", .{});
+            return error.ResetInProgress;
+        }
+        try state.prepare();
+        try operations.announceKept(state, docker);
+    } else if (starts) {
         try state.prepare();
         // Up and reset choose an image by one rule, before any service stops:
         // an explicit --image or --build, else a Linux checkout's prepared

@@ -399,7 +399,8 @@ the reset stops working. Use `restart` to keep the existing identity and access 
 
 - Without a terminal, such as ssh with no tty or a script, pass `--yes`. At the terminal, type the full word `yes` to
   proceed. `no`, an empty answer, or end-of-input cancels, and other answers explain the choices and prompt again.
-- Reset prepares configuration and a missing image before confirmation and needs no earlier `up`.
+- Reset prepares configuration and a missing image before confirmation. If you ran `down`, run `up` first.
+  Rooms checks the attached service, deployment directory and Compose labels before it removes a volume.
   It chooses its image as `up` does. An explicit `--image` or `--build` wins, then the prepared product on a Linux
   checkout, then, from an installed executable, the saved selection or the versioned release image. It names the image
   and its revision.

@@ -61,7 +61,7 @@ impl Receipt {
 		// An agent home can be provisioned before a project exists. Reuse is
 		// authorized by a running key, never by a display name or archive scan.
 		self.homes
-			.retain(|key, _| cfg.bots.get(key).and_then(intent::Member::running).is_some());
+			.retain(|key, _| cfg.bots.get(key).and_then(baseline::Member::running).is_some());
 		for (key, spec) in &cfg.bots {
 			if spec.running().is_none() {
 				continue;

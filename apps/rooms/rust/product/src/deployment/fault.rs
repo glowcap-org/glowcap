@@ -40,14 +40,16 @@ impl fmt::Debug for Fault {
 		fmt::Display::fmt(self, f)
 	}
 }
-impl From<&str> for Fault {
-	fn from(sentence: &str) -> Self {
+impl From<&'static str> for Fault {
+	fn from(sentence: &'static str) -> Self {
 		Self::Said(sentence.to_owned())
 	}
 }
+// Formatted context can contain paths, subprocess output or capabilities.
+// Only opt in to showing it when every field belongs in the operator view.
 impl From<String> for Fault {
-	fn from(sentence: String) -> Self {
-		Self::Said(sentence)
+	fn from(detail: String) -> Self {
+		Self::Foreign(detail.into())
 	}
 }
 /// Each foreign error is named here, so a new one is a choice made in review.

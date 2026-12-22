@@ -1,6 +1,32 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
-use super::*;
-use std::collections::BTreeMap;
+pub(super) mod profile;
+pub(super) mod schedule;
+use super::Result;
+use rooms_application::room::policy::RoomPolicy;
+pub(super) use schedule::{Scope, Step};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Members {
+	All,
+	#[serde(untagged)]
+	Named(Vec<String>),
+}
+impl Default for Members {
+	fn default() -> Self {
+		Self::Named(Vec::new())
+	}
+}
+impl Members {
+	pub(super) fn includes(&self, name: &str) -> bool {
+		match self {
+			Self::All => true,
+			Self::Named(names) => names.iter().any(|member| member == name),
+		}
+	}
+}
 
 const MAX_BOTS: usize = 64;
 const MAX_ROOMS: usize = 64;
@@ -23,7 +49,7 @@ pub(super) struct Room {
 	pub(super) name: String,
 	pub(super) policy: String,
 	#[serde(default)]
-	pub(super) members: profile::Members,
+	pub(super) members: Members,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub(super) admit: Vec<String>,
 }
@@ -115,7 +141,7 @@ impl Baseline {
 				}
 			}
 			let mut seen = BTreeSet::new();
-			if let profile::Members::Named(members) = &room.members {
+			if let Members::Named(members) = &room.members {
 				for member in members {
 					if !active(member) || !seen.insert(member) {
 						return Err("undeclared or repeated room member".into());
@@ -126,30 +152,62 @@ impl Baseline {
 		Ok(())
 	}
 }
-pub(super) fn contains(node: &str, target: &str) -> bool {
-	match node {
-		"rooms" => target.starts_with("room/"),
-		"bots" => target.starts_with("bot/"),
-		"owner" => target == node,
-		_ => (node.starts_with("room/") || node.starts_with("bot/")) && target == node,
-	}
-}
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use serde_json::json;
 	fn baseline() -> Baseline {
 		serde_json::from_value(json!({"owner":"pat","bots":{"other":{"state":"stopped"},"one":{"nickname":"prior","state":"running","harness":"claude","permission":"safe"},"two":{"state":"running","harness":"pi","permission":"full"}},"rooms":[
  {"name":"a","policy":"private","members":"all"},{"name":"b","policy":"open","members":["two"]}]}))
 		.unwrap()
 	}
 	#[test]
+	fn every_prerequisite_is_in_an_earlier_stage() {
+		let cfg = baseline();
+		for scope in [None, Some("rooms"), Some("bots"), Some("seat/two/b")] {
+			let schedule = cfg.schedule(Scope::host(scope)).unwrap();
+			let mut ready = BTreeSet::new();
+			for layer in &schedule.layers {
+				for step in layer {
+					assert_eq!(
+						step.blocked_by(&schedule.dependencies, |key| ready.contains(key)),
+						None,
+						"{step}"
+					);
+					if matches!(step, Step::Stop(_)) {
+						assert!(scope.is_none());
+						for key in schedule.dependencies.keys() {
+							assert_eq!(
+								step.blocked_by(&schedule.dependencies, |k| k != key).as_ref(),
+								Some(key)
+							);
+						}
+					}
+				}
+				for step in layer {
+					assert!(ready.insert(step.clone()));
+				}
+			}
+			assert_eq!(ready.contains(&Step::Stop("other".into())), scope.is_none());
+		}
+	}
+	#[test]
 	fn scoped_registration_keeps_only_required_resources() {
 		let cfg = baseline();
 		let keys = |node| {
-			let graph = cfg.register(Some(node)).unwrap();
-			assert_eq!(graph.dependencies["bot/two"], ["owner", "room/a", "room/b"]);
-			graph.layers.into_iter().flatten().map(|r| r.key).collect::<Vec<_>>()
+			let schedule = cfg.schedule(Scope::host(Some(node))).unwrap();
+			assert_eq!(
+				schedule.dependencies[&Step::Agent("two".into())],
+				[Step::Owner, Step::Room("a".into()), Step::Room("b".into())]
+			);
+			schedule
+				.layers
+				.into_iter()
+				.flatten()
+				.map(|r| r.to_string())
+				.collect::<Vec<_>>()
 		};
+		assert_eq!(keys("seat/two/b"), ["owner", "room/b", "session/two", "seat/two/b"]);
 		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);
 		assert_eq!(
 			keys("bot/one"),
@@ -170,8 +228,9 @@ mod tests {
 				"bot/two"
 			]
 		);
+		assert!(cfg.schedule(Scope::Row("seat/two/b")).is_err());
 		for bad in ["bot/../one", "bot/other", "room/missing", "stop/other", ""] {
-			assert!(cfg.register(Some(bad)).is_err());
+			assert!(cfg.schedule(Scope::Row(bad)).is_err());
 		}
 	}
 	#[test]

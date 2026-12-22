@@ -5,15 +5,24 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { branches, parseReport, type Pending, receipt, type Report } from "./deployment.ts";
+import {
+	advance,
+	branches,
+	fresh,
+	type Interaction,
+	parseReport,
+	type Report,
+	reportLifetime,
+	resource,
+} from "./deployment.ts";
 
 export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
 	const [report, setReport] = useState<Report | null>();
 	const [lost, setLost] = useState(false);
-	const [pending, setPending] = useState<Pending>();
-	const [notice, setNotice] = useState("");
-	const [confirm, setConfirm] = useState("");
+	const [interaction, setInteraction] = useState<Interaction>("");
+	const pending = typeof interaction !== "string" && "request" in interaction ? interaction : undefined;
+	const review = typeof interaction !== "string" && "review" in interaction ? interaction.review : undefined;
 	const [clock, setClock] = useState(Date.now);
 	useEffect(() => {
 		let done = false;
@@ -48,47 +57,56 @@ export function Deployment({ selection }: { selection: string }) {
 	useEffect(() => {
 		if (!report) return;
 		const expire = () => setClock(Date.now());
-		const timer = setTimeout(expire, Math.max(0, Math.min(90000, report.updated + 90000 - Date.now())));
+		const timer = setTimeout(
+			expire,
+			Math.max(0, Math.min(reportLifetime, report.updated + reportLifetime - Date.now())),
+		);
 		document.addEventListener("visibilitychange", expire);
 		return () => {
 			clearTimeout(timer);
 			document.removeEventListener("visibilitychange", expire);
 		};
 	}, [report?.updated]);
-	const stale = lost || !report || Math.abs(clock - report.updated) >= 90000;
-	const enabled = !stale && report?.accepting && !pending;
+	const stale = lost || !report || !fresh(report, clock);
+	const enabled = !stale && !pending;
 	async function request(node?: string) {
-		if (!report || stale || (node ? !enabled : !report.withdraw)) return;
-		setConfirm("");
-		setPending({ revision: report.revision, node });
-		setNotice("");
+		if (!report) return;
+		const approval = node ? { request: report.revision, node } : report.active;
+		if (!approval) return;
+		if (node && (!enabled || !fresh(report, Date.now()) || !report.offers[node])) {
+			setInteraction(copy.expired);
+			return;
+		}
+		const sent = node ? approval : { ...approval, withdrawing: true };
+		setInteraction(sent);
 		const input = JSON.stringify({
 			revision: report.revision,
 			work: node ? { action: "approve", node } : { action: "withdraw" },
 		});
+		let reason: string;
 		try {
-			const reason = await session.runOperatorInventoryAction(selection, () => session.requestDeployment(input));
-			if (reason) {
-				setNotice(reason);
-				setPending(undefined);
-			}
+			reason = await session.runOperatorInventoryAction(selection, () => session.requestDeployment(input));
 		} catch {
-			setPending(undefined);
-			setNotice(copy.unknown);
+			reason = copy.unknown;
 		}
+		// A receipt or a withdrawal can arrive before the original call returns.
+		if (reason) setInteraction((current) => current === sent ? reason : current);
 	}
 	useEffect(() => {
-		if (!pending || report === undefined) return;
-		const message = report === null ? copy.unconfirmed : receipt(pending, report);
-		if (message === undefined) return;
-		setPending(undefined);
-		setNotice(message);
-	}, [pending, report]);
+		setInteraction((current) => advance(current, report, stale));
+	}, [report, stale]);
 	function repair(node: string, title: string, changes?: ReturnType<typeof branches>[number]["changes"]) {
 		if (!report?.offers[node]) return null;
-		const id = report.revision + ":" + node;
-		if (confirm !== id) {
-			return <Button variant="quiet" disabled={!enabled} onClick={() => setConfirm(id)}>{copy.review}</Button>;
+		if (review?.request !== report.revision || review.node !== node) {
+			return (
+				<Button
+					variant="quiet"
+					disabled={!enabled}
+					onClick={() => setInteraction({ review: { request: report.revision, node } })}
+				>
+					{copy.review}
+				</Button>
+			);
 		}
 		return (
 			<div className="deployment-review">
@@ -98,10 +116,10 @@ export function Deployment({ selection }: { selection: string }) {
 						{row.messages.map((step, i) => <p key={i}>{step}</p>)}
 					</div>
 				))}
-				<p>{copy.confirm(title)} {node.startsWith("bot") && copy.restart}</p>
+				<p>{copy.confirm(title)}</p>
 				<div className="actions">
 					<Button disabled={!enabled} onClick={() => void request(node)}>{copy.restore}</Button>
-					<Button variant="quiet" onClick={() => setConfirm("")}>{copy.cancel}</Button>
+					<Button variant="quiet" onClick={() => setInteraction("")}>{copy.cancel}</Button>
 				</div>
 			</div>
 		);
@@ -111,10 +129,10 @@ export function Deployment({ selection }: { selection: string }) {
 			<div className="deployment-head">
 				<Link to={{ hash: "" }}>{copy.directory}</Link>
 				<strong>{copy.title}</strong>
-				{report?.withdraw && (
+				{report?.active && (
 					<Button
 						variant="quiet"
-						disabled={stale || !!pending && !pending.node}
+						disabled={!!pending?.withdrawing}
 						onClick={() => void request()}
 					>
 						{copy.withdraw}
@@ -141,39 +159,42 @@ export function Deployment({ selection }: { selection: string }) {
 					<>
 						<p role="status">{stale ? copy.stale : report.summary}</p>
 						<span className="entry-meta">{copy.updated} {new Date(report.updated).toLocaleString()}</span>
-						{report.withdraw && <p>{copy.stopping}</p>}
+						{report.active && <p>{copy.stopping(resource(report.active.node))}</p>}
 						{report.conditions.deployment?.messages.map((m, i) => <Said key={i} kind="failure">{m}</Said>)}
 					</>
 				)}
-				{pending && !stale && <p role="status">{copy.waiting}</p>}
-				{notice && <p role="status">{notice}</p>}
+				{pending && !stale && (pending.withdrawing || !report?.active) && (
+					<p role="status">{pending.withdrawing ? copy.withdrawing : copy.waiting}</p>
+				)}
+				{typeof interaction === "string" && interaction && <p role="status">{interaction}</p>}
 			</section>
-			{report?.target && report.dependencies &&
-				branches(report.target, report.conditions, report.dependencies).map((group) => {
+			{report?.target &&
+				branches(report.target, report.conditions).map((group) => {
 					const { rows } = group;
 					return (
 						<section className="ops-section" key={group.key}>
 							<SectionTitle>
-								{group.title}{" "}
-								({rows.filter((r) => r.state === copy.states.reconciled).length}/{rows.length})
-								{rows.length > 1 && <span data-state={group.state}>{group.state}</span>}
+								{group.title} ({rows.filter((r) => r.state === "reconciled").length}/{rows.length})
+								{rows.length > 1 && <span data-state={group.state}>{copy.states[group.state]}</span>}
 							</SectionTitle>
-							{group.repair && repair(group.key, group.title, group.changes)}
+							{group.changes.length > 1 && repair(group.key, group.title, group.changes)}
 							<div className="well deployment-branches">
 								{rows.map((row) => {
 									return (
 										<details key={row.key}>
 											<summary>
 												<strong>{row.title}</strong>{" "}
-												<span className="entry-meta" data-state={row.state}>{row.state}</span>
+												<span className="entry-meta" data-state={row.state}>
+													{copy.states[row.state]}
+												</span>
 											</summary>
 											<p>{row.detail}</p>
 											{row.messages.map((step, i) => <p key={i}>{step}</p>)}
-											{row.state === copy.states.modified && (row.key.startsWith("stop/")
-												? <p>{copy.host}</p>
-												: row.needs.length
+											{row.needs.length > 0
 												? <p>{copy.needs(row.needs)}</p>
-												: repair(row.key, row.title))}
+												: row.state === "modified" && (row.key.startsWith("stop/")
+													? <p>{copy.host}</p>
+													: repair(row.key, row.title))}
 										</details>
 									);
 								})}
