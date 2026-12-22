@@ -7,14 +7,14 @@ pub const Kind = enum {
     session,
     directory,
 
-    fn service(self: Kind) []const u8 {
+    pub fn service(self: Kind) []const u8 {
         return switch (self) {
             .session => "session",
             .directory => "directory",
         };
     }
 
-    fn target(self: Kind) []const u8 {
+    pub fn target(self: Kind) []const u8 {
         return switch (self) {
             .session => "/session-state",
             .directory => "/state",
@@ -120,6 +120,12 @@ pub const Selected = struct {
     }
 
     pub fn mountName(self: Selected, service_name: []const u8, target: []const u8, destructive: bool) ![]const u8 {
+        return (try self.resolve(service_name, target, destructive)).name;
+    }
+
+    pub const Resolved = struct { service: []const u8, key: []const u8, name: []const u8 };
+
+    pub fn resolve(self: Selected, service_name: []const u8, target: []const u8, destructive: bool) !Resolved {
         const service = self.parsed.value.services.map.get(service_name) orelse return error.MissingDeploymentMount;
         var source: ?[]const u8 = null;
         for (service.volumes) |mount| {
@@ -146,6 +152,6 @@ pub const Selected = struct {
         for (volume.name) |byte| {
             if (!std.ascii.isAlphanumeric(byte) and byte != '_' and byte != '-' and byte != '.') return error.InvalidDeploymentVolume;
         }
-        return self.docker.gpa.dupe(u8, volume.name);
+        return .{ .name = try self.docker.gpa.dupe(u8, volume.name), .key = source.?, .service = service_name };
     }
 };

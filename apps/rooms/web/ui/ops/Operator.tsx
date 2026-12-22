@@ -151,7 +151,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);
 	if (state == null) return null;
-	if (location.hash === "#deployment") return <Deployment selection={state.selection} />;
+	if (location.hash === "#deployment") return <Deployment key={state.selection} selection={state.selection} />;
 	const scopeReady = typedSearch === state.search && !searchBusy && !acts.busy(referencesFilterKey);
 	const more = (category: OperatorCategory) =>
 		state.next[category] != null && (

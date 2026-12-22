@@ -78,8 +78,8 @@ export function Deployment({ selection }: { selection: string }) {
 		}
 	}
 	useEffect(() => {
-		if (!pending || !report) return;
-		const message = receipt(pending, report);
+		if (!pending || report === undefined) return;
+		const message = report === null ? copy.unconfirmed : receipt(pending, report);
 		if (message === undefined) return;
 		setPending(undefined);
 		setNotice(message);
@@ -169,7 +169,7 @@ export function Deployment({ selection }: { selection: string }) {
 											</summary>
 											<p>{row.detail}</p>
 											{row.messages.map((step, i) => <p key={i}>{step}</p>)}
-											{row.state === copy.states.modified && (row.key.startsWith("retire/")
+											{row.state === copy.states.modified && (row.key.startsWith("stop/")
 												? <p>{copy.host}</p>
 												: row.needs.length
 												? <p>{copy.needs(row.needs)}</p>

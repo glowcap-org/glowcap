@@ -2,7 +2,7 @@
 //! member CLI owns project initialization, issuance, startup and shutdown.
 use super::*;
 use rooms_platform::storage;
-use std::{fs, path::Path};
+use std::path::Path;
 
 async fn idle(id: &str) -> Result<()> {
 	let status: Value = serde_json::from_str(
@@ -34,33 +34,45 @@ fn check_directory(path: &Path) -> Result<()> {
 	Ok(())
 }
 pub(super) struct Session {
-	old: Option<(String, PathBuf)>,
+	old: Option<String>,
 	updates: Vec<(&'static str, Vec<u8>)>,
 	checkout: Option<profile::Checkout>,
 	pub running: Option<String>,
+	pub client: Option<Space>,
 	pub agent: Option<String>,
 }
 impl Session {
+	pub fn restart(&self) -> bool {
+		self.checkout.is_some() || !self.updates.is_empty() || self.running.is_none()
+	}
+	fn needs_prepare(&self) -> bool {
+		self.old.is_some() || self.restart()
+	}
 	pub fn change(&self) -> Option<Change> {
-		(self.old.is_some() || self.checkout.is_some() || !self.updates.is_empty() || self.running.is_none()).then(
-			|| Change::Prepare {
-				previous: self.old.as_ref().map(|(name, _)| name.clone()),
-				files: self.updates.iter().map(|(file, _)| *file).collect(),
-				project: self.checkout.as_ref().map(|c| c.project.clone()),
-				session: self.running.clone(),
-				agent: self.agent.clone(),
-			},
-		)
+		self.needs_prepare().then(|| Change::Prepare {
+			previous: self.old.clone(),
+			files: self.updates.iter().map(|(file, _)| *file).collect(),
+			project: self.checkout.as_ref().map(|c| c.project.clone()),
+			session: self.running.clone(),
+			agent: self.agent.clone(),
+		})
 	}
 }
-pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Result<Session> {
-	let Deployment {
-		root,
-		source,
-		cfg,
-		inputs,
-		..
-	} = *deployment_state;
+pub(super) async fn inspect(
+	rt: &Runtime,
+	id: &str,
+	authority: &str,
+	nickname: &str,
+) -> Result<(Space, Option<String>)> {
+	bounded(async {
+		let w = attach(rt, id).await?;
+		let previous = nickname_change(&w.snapshot().await?.intent, authority, nickname)?;
+		Ok((w, previous))
+	})
+	.await
+}
+pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, authority: &str) -> Result<Session> {
+	let Deployment { root, cfg, inputs, .. } = *deployment_state;
 	let bots = root.join("bots");
 	check_directory(&bots)?;
 
@@ -68,27 +80,16 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Re
 	check_directory(&path)?;
 
 	let mut updates = Vec::new();
-	let mut old = None;
-	if let Some(rename) = cfg.rename.iter().find(|r| r.to == name) {
-		let previous = bots.join(&rename.from);
-		check_directory(&previous)?;
-		if previous.exists() {
-			if path.exists() {
-				return Err(format!("both {} and {name} exist", rename.from).into());
-			}
-			if previous.join("admin-delete").exists() || previous.join("managed-id").exists() {
-				return Err("cannot rename a deletion-authorized member".into());
-			}
-			old = Some((rename.from.clone(), previous));
-		}
-	}
-	let current = old.as_ref().map_or(&path, |(_, p)| p);
-	check_directory(&current.join("instructions"))?;
-	let spec = &cfg.bots[name];
+	check_directory(&path.join("instructions"))?;
+	let spec = cfg.bots[name].running().ok_or("inactive member")?;
+	let nickname = spec.nickname(name);
 	let mut files = spec.files();
-	files.extend(inputs.files(source, name)?);
+	if nickname != name || path.join("session-nick").try_exists()? {
+		files.push(("session-nick", nickname.as_bytes().to_vec()));
+	}
+	files.extend(inputs.files(root, name)?);
 	for (file, bytes) in files {
-		let dest = current.join(file);
+		let dest = path.join(file);
 		if dest.is_symlink() {
 			return Err("refusing to replace a linked member file".into());
 		}
@@ -102,88 +103,52 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str) -> Re
 			updates.push((file, bytes));
 		}
 	}
-	let checkout = spec.workspace(source, current)?;
-	let new_workspace = checkout.is_some();
-	let agent = find(current, "bot").await?;
-	let running = find(current, "member-session").await?;
-	if (!updates.is_empty() || old.is_some() || new_workspace)
-		&& let Some(id) = &agent
-	{
-		idle(id).await?
+	let checkout = spec.workspace(root, &path)?;
+	let running = find(&path, "member-session").await?;
+	let (old, client) = if let Some(id) = &running {
+		let (w, previous) = inspect(deployment_state.rt, id, authority, nickname).await?;
+		(previous, Some(w))
+	} else {
+		(None, None)
+	};
+	let mut session = Session {
+		client,
+		old,
+		updates,
+		checkout,
+		running,
+		agent: None,
+	};
+	// A current session leaves agent discovery to the agent resource.
+	if session.needs_prepare() {
+		session.agent = find(&path, "bot").await?;
+		if let Some(id) = &session.agent {
+			if session.running.is_none() {
+				return Err("stop the running agent before restoring its missing session".into());
+			}
+			idle(id).await?
+		}
 	}
-	Ok(Session {
-		old,
-		updates,
-		checkout,
-		running,
-		agent,
-	})
+	Ok(session)
 }
-pub(super) async fn prepare(root: &Path, name: &str, observed: Session) -> Result<()> {
+pub(super) async fn prepare(d: &Deployment<'_>, name: &str, authority: &str, observed: Session) -> Result<()> {
+	let root = d.root;
 	let Session {
+		client,
 		old,
 		updates,
 		checkout,
-		running,
+		running: _,
 		agent,
 	} = observed;
 	let path = root.join("bots").join(name);
 	let new_workspace = checkout.is_some();
-	let renaming = old.is_some();
-	if let Some((from, prior)) = old {
-		let from = &from;
-		if running.is_none() && prior.join("project-origin").exists() {
-			fs::rename(&prior, &path)?;
-		} else {
-			let id = running
-				.as_ref()
-				.ok_or("start the original member session before renaming")?;
-			let status: Value = serde_json::from_str(
-				&docker(&[
-					"exec",
-					id,
-					"/runtime/bin/glowcap",
-					"apps",
-					"rooms",
-					"session",
-					"status",
-					"--dir=/session-state",
-				])
-				.await?,
-			)?;
-			let home = status["workspace"]["directories"]
-				.as_array()
-				.and_then(|rows| rows.iter().find(|row| row["home"] == true))
-				.ok_or("missing home")?;
-			if home["nick"] == *from {
-				let dir = home["id"].as_str().ok_or("no home directory")?;
-				docker(&[
-					"exec",
-					id,
-					"/runtime/bin/glowcap",
-					"apps",
-					"rooms",
-					"session",
-					"command",
-					"--dir=/session-state",
-					"--",
-					"chooseDirectoryNickname",
-					dir,
-					name,
-					"exact",
-				])
-				.await?;
-			} else if home["nick"] != *name {
-				return Err("unexpected nickname during rename".into());
-			}
-			if !prior.join("project-origin").exists() {
-				host::write(&prior.join("project-origin"), from.as_bytes())?
-			}
-			host::bots(root, "down", &[from]).await?;
-			fs::rename(&prior, &path)?;
-		}
+	if let Some(old) = old {
+		let w = client.ok_or("session disappeared")?;
+		let nickname = d.cfg.bots[name].running().ok_or("inactive member")?.nickname(name);
+		rename(&w, authority, &old, nickname).await?;
 	}
-	if agent.is_some() && (!updates.is_empty() || new_workspace) && !renaming {
+	if agent.is_some() && (!updates.is_empty() || new_workspace) {
 		host::bots(root, "down", &[name]).await?;
 	}
 	if !path.join("project-id").exists() {
@@ -201,10 +166,7 @@ pub(super) async fn prepare(root: &Path, name: &str, observed: Session) -> Resul
 	}
 	Ok(())
 }
-pub(super) async fn start(root: &Path, name: &str) -> Result<()> {
-	host::bots(root, "up", &[name]).await
-}
-pub(super) async fn retirement(root: &Path, name: &str) -> Result<Option<String>> {
+pub(super) async fn running_processes(root: &Path, name: &str) -> Result<Option<String>> {
 	let path = root.join("bots").join(name);
 	check_directory(&path)?;
 	let agent = find(&path, "bot").await?;

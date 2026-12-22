@@ -140,7 +140,7 @@ pub fn list(state: Config, docker: Docker) ![]const u8 {
         if (try full(&out)) return out.written();
         try out.writer.print("{s} · deletion incomplete. {s}\n", .{ name, try finishWords(state.gpa, item, name) });
     }
-    for (try members.inventory(state, false)) |name| {
+    for (try members.inventory(state, .active)) |name| {
         // A live directory beside a retired one is listed above, as one name.
         if (try members.deleting(state, name)) continue;
         const member = try child(state, name);
@@ -208,7 +208,7 @@ fn describe(state: Config, docker: Docker, member: Config, name: []const u8, acc
 
 fn duplicate(state: Config, role: []const u8) !?[]const u8 {
     if (role.len == 0) return null;
-    for (try members.inventory(state, false)) |name| {
+    for (try members.inventory(state, .active)) |name| {
         const member = try child(state, name);
         defer member.dir.close(state.io);
         if ((try mode(member) orelse continue) == .archived) continue;

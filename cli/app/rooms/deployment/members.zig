@@ -39,7 +39,7 @@ pub const Verb = enum {
 pub fn perform(state: Config, docker: Docker, parsed: *Parsed, verb: Verb) !void {
     if (verb == .admin) return @import("admin.zig").serve(state, docker, if (parsed.repeated.get("room")) |values| values.items else &.{});
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    const names = if (parsed.positionals.len == 0 and verb == .status) try inventory(state, false) else if (verb == .session or verb == .drive) parsed.positionals[0..1] else parsed.positionals;
+    const names = if (parsed.positionals.len == 0 and verb == .status) try inventory(state, .active) else if (verb == .session or verb == .drive) parsed.positionals[0..1] else parsed.positionals;
     for (names) |nick| {
         if (!validName(nick)) {
             log.err(state.io, "choose a bot nickname of 1 to 32 lowercase letters, digits or hyphens, beginning with a letter or digit. Room-wide mentions are reserved", .{});
@@ -119,7 +119,8 @@ fn alphabetical(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.order(u8, a, b) == .lt;
 }
 
-pub fn inventory(state: Config, require_id: bool) ![]const []const u8 {
+pub fn inventory(state: Config, mode: enum { active, backup, reset }) ![]const []const u8 {
+    const require_id = mode != .active;
     const dir = state.dir.openDir(state.io, "bots", .{ .iterate = true, .follow_symlinks = !require_id }) catch |err| switch (err) {
         error.FileNotFound => return &.{},
         else => return err,
@@ -136,7 +137,15 @@ pub fn inventory(state: Config, require_id: bool) ![]const []const u8 {
         const id = try std.Io.Dir.path.join(state.gpa, &.{ "bots", entry.name, "project-id" });
         if (!try state.exists(id)) {
             if (!require_id) continue;
-            log.err(state.io, "restore {s} before backing up this member", .{id});
+            // A reset can leave sign-in files ready for a new project before up succeeds.
+            if (mode == .reset) {
+                const member = try dir.openDir(state.io, entry.name, .{ .iterate = true, .follow_symlinks = false });
+                defer member.close(state.io);
+                var files = member.iterate();
+                const first = try files.next(state.io) orelse continue;
+                if (first.kind == .directory and std.mem.eql(u8, first.name, "agent-home") and try files.next(state.io) == null) continue;
+            }
+            log.err(state.io, "restore {s} before continuing", .{id});
             return error.BotProjectMissing;
         }
         try names.append(state.gpa, try state.gpa.dupe(u8, entry.name));
@@ -248,9 +257,7 @@ pub fn projectIn(state: Config, directory: []const u8, nick: []const u8) ![]cons
     const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", directory, "project-id" });
     const id = try state.read(path) orelse return error.BotNotInitialized;
     if (id.len != 32 or !isHex(id)) return error.InvalidBotProject;
-    const origin = try state.read(try std.Io.Dir.path.join(state.gpa, &.{ "bots", directory, "project-origin" })) orelse nick;
-    if (!validName(origin)) return error.InvalidBotProject;
-    return state.gpa.print("{s}{s}-{s}", .{ project_prefix, origin, id });
+    return state.gpa.print("{s}{s}-{s}", .{ project_prefix, nick, id });
 }
 
 /// Docker reports all service states at one instant. Match its Compose
@@ -400,10 +407,12 @@ const Compose = struct {
 };
 
 fn provision(member: Config, compose: Compose, nick: []const u8, rooms: []const []const u8, locator: ?[]const u8) !void {
+    const nickname = try member.read("session-nick") orelse nick;
+    if (!validName(nickname)) return error.InvalidBotName;
     const has_link = try member.exists("bot-link");
     try compose.run(&.{ "up", "-d", "--wait", "--wait-timeout", "120", "member-session" }, 150);
     var join: std.ArrayList([]const u8) = .empty;
-    try join.appendSlice(member.gpa, &.{ "join", "--dir=/session-state", try member.gpa.print("--nick={s}", .{nick}), "--exact-nick" });
+    try join.appendSlice(member.gpa, &.{ "join", "--dir=/session-state", try member.gpa.print("--nick={s}", .{nickname}), "--exact-nick" });
     if (locator) |url| {
         try join.append(member.gpa, try member.gpa.print("--locator={s}", .{url}));
     } else if (!has_link) {

@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 #[derive(Clone, PartialEq, Eq)]
 pub enum Change {
 	Register(String),
-	RenameOwner(String),
+	RenameOwner {
+		from: String,
+		to: String,
+	},
 	Grant(&'static str, [u8; 32]),
 	Manage {
 		policy: String,
@@ -33,7 +36,7 @@ impl Change {
 	pub fn message(&self) -> String {
 		match self {
 			Self::Register(name) => format!("Register the shared session as {name}"),
-			Self::RenameOwner(name) => format!("Rename the shared session to {name}"),
+			Self::RenameOwner { from, to } => format!("Rename the shared session from {from} to {to}"),
 			Self::Grant(id, _) => format!("Grant {id}"),
 			Self::Manage { policy, existing } => format!(
 				"{} a {policy} room",
