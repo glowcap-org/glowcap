@@ -253,7 +253,7 @@ export function NamePanel(
 	// this panel names it back.
 	const mine = `#${id}, ${control}, [data-menu-in="${id}"]`;
 	// The question a submit may put is about this name too, and staying keeps it.
-	const region = link == null ? `${mine}, dialog` : `${mine}, ${link.form}`;
+	const region = [mine, link?.form ?? "dialog"].join();
 	useDismissOnClickOutside(showing, region, () => onOpen(false));
 
 	// Closing takes the field out of the tab order, so focus goes back to the

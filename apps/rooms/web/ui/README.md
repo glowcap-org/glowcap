@@ -210,9 +210,11 @@ way it is left. An untouched form is never asked about.
 Leaving the page asks the same question over the forms that go with it. The surface says so once with `GoesWithPage`: the
 content area, where the conversation and the Operations panes are drawn, the standing menu in the header, and the open
 conversation's card. Every `useChangeGroup` under it is covered. Settings, a directory's card and a member's card stay
-open over the move, so nothing asks about them. The router holds Back and Forward. Any other control that moves the page
-asks through `useLeavePage` before it changes what is open. A link on a card or in Settings closes that as well, so it
-asks with `"everything"`. A command typed in the message field, such as `/join`, moves without asking.
+open over the move, so nothing asks about them.
+
+The router holds Back and Forward. Any other control that moves the page asks through `useLeavePage` before it changes
+what is open. A link on a card or in Settings closes that as well, so it asks with `"everything"`. A command typed in
+the message field, such as `/join`, moves without asking.
 
 A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
 as a lost connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.
