@@ -6,7 +6,7 @@ mod admission;
 use admission::command;
 use rooms_application::failure::Retry;
 mod bootstrap;
-mod configure;
+
 mod listen;
 mod options;
 mod supervise;
@@ -29,10 +29,7 @@ fn emit(value: &Value) -> Result<(), Failure> {
 	Ok(())
 }
 pub(crate) fn operation() -> Result<String, Failure> {
-	let mut bytes = [0; 16];
-	rooms_platform::entropy::fill(&mut bytes)
-		.map_err(|error| Failure::new("entropy", Retry::AfterStateChange, error))?;
-	Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+	rooms_platform::entropy::identifier().map_err(|error| Failure::new("entropy", Retry::AfterStateChange, error))
 }
 async fn request(state: &Path, request: Value) -> Result<Value, Failure> {
 	request_encoded(
@@ -157,8 +154,9 @@ pub async fn run(body: &str) -> Result<(), String> {
 	let result = async {
 		let options = Options::read(body)?;
 		if options.verb == "configure" {
-			print = options.get("json") == Some("true");
-			return configure::run(&options)
+			let command = options.deployment()?;
+			print = command.json();
+			return crate::deployment::run(&options.state, command)
 				.await
 				.map_err(|cause| Failure::invalid(cause.to_string()));
 		}

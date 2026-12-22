@@ -4,40 +4,6 @@ use super::*;
 use rooms_platform::storage;
 use std::{fs, path::Path};
 
-async fn deployment(root: &Path, action: &str, names: &[&str]) -> Result<()> {
-	let executable = std::env::current_exe()?;
-	let cli = executable
-		.parent()
-		.and_then(Path::parent)
-		.ok_or("missing installation")?
-		.join("bin/glowcap");
-	let result = tokio::time::timeout(
-		Duration::from_secs(1800),
-		tokio::process::Command::new(cli)
-			.args(["apps", "rooms", "deployment", "bots", action, "--dir"])
-			.arg(root)
-			.args(names)
-			.kill_on_drop(true)
-			.stdout(std::process::Stdio::null())
-			.stderr(std::process::Stdio::null())
-			.status(),
-	)
-	.await??;
-	if !result.success() {
-		return Err(format!(
-			"bots {action} failed for {}. Inspect deployment bots status and logs.",
-			names.join(", ")
-		)
-		.into());
-	}
-	Ok(())
-}
-pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-	let parent = path.parent().ok_or("no parent")?;
-	let name = path.file_name().and_then(|s| s.to_str()).ok_or("invalid name")?;
-	rooms_platform::storage::atomic::replace_at(parent, name, [bytes]).map_err(|e| format!("writing {name}: {e:?}"))?;
-	Ok(())
-}
 async fn idle(id: &str) -> Result<()> {
 	let status: Value = serde_json::from_str(
 		&docker(&[
@@ -68,19 +34,24 @@ fn check_directory(path: &Path) -> Result<()> {
 	Ok(())
 }
 pub(super) async fn prepare(
-	root: &Path,
-	source: &Path,
-	cfg: &Baseline,
+	deployment_state: &Deployment<'_>,
 	name: &str,
 	apply: bool,
 	changes: &mut Vec<String>,
 ) -> Result<bool> {
+	let Deployment {
+		root,
+		source,
+		cfg,
+		inputs,
+		..
+	} = *deployment_state;
 	let bots = root.join("bots");
 	check_directory(&bots)?;
 
 	let path = bots.join(name);
 	check_directory(&path)?;
-	let profile = source.join("baseline").join(name);
+
 	let mut updates = Vec::new();
 	let mut old = None;
 	if let Some(rename) = cfg.rename.iter().find(|r| r.to == name) {
@@ -100,16 +71,7 @@ pub(super) async fn prepare(
 	check_directory(&current.join("instructions"))?;
 	let spec = &cfg.bots[name];
 	let mut files = spec.files();
-	for file in ["compose.override.yml", "instructions/role.md"] {
-		let source = profile.join(file);
-		if source.is_symlink() {
-			return Err("member profile must be a regular file".into());
-		}
-		let Some(bytes) = storage::read(&source, 1024 * 1024)? else {
-			continue;
-		};
-		files.push((file, bytes));
-	}
+	files.extend(inputs.files(source, name)?);
 	for (file, bytes) in files {
 		let dest = current.join(file);
 		if dest.is_symlink() {
@@ -191,9 +153,9 @@ pub(super) async fn prepare(
 				return Err("unexpected nickname during rename".into());
 			}
 			if !prior.join("project-origin").exists() {
-				write(&prior.join("project-origin"), from.as_bytes())?
+				host::write(&prior.join("project-origin"), from.as_bytes())?
 			}
-			deployment(root, "down", &[from]).await?;
+			host::bots(root, "down", &[from]).await?;
 			fs::rename(&prior, &path)?;
 		}
 	} else if running.is_none() || agent.is_none() {
@@ -203,25 +165,25 @@ pub(super) async fn prepare(
 		return Ok(false);
 	}
 	if agent.is_some() && (!updates.is_empty() || new_workspace) && !renaming {
-		deployment(root, "down", &[name]).await?;
+		host::bots(root, "down", &[name]).await?;
 	}
 	if !path.join("project-id").exists() {
-		deployment(root, "init", &[name]).await?;
+		host::bots(root, "init", &[name]).await?;
 	}
 	if let Some(checkout) = checkout {
 		checkout.install(&path).await?;
 	}
 	let restart = new_workspace || renaming || !updates.is_empty() || agent.is_none() || running.is_none();
 	for (file, bytes) in updates {
-		write(&path.join(file), &bytes)?
+		host::write(&path.join(file), &bytes)?
 	}
 	if restart && find(&path, "member-session").await?.is_none() {
-		deployment(root, "init", &["--locator", "http://directory:8080/locator", name]).await?;
+		host::bots(root, "init", &["--locator", "http://directory:8080/locator", name]).await?;
 	}
 	Ok(restart)
 }
 pub(super) async fn start(root: &Path, name: &str) -> Result<()> {
-	deployment(root, "up", &[name]).await
+	host::bots(root, "up", &[name]).await
 }
 pub(super) async fn retire(root: &Path, name: &str, apply: bool, changes: &mut Vec<String>) -> Result<()> {
 	let path = root.join("bots").join(name);
@@ -233,7 +195,7 @@ pub(super) async fn retire(root: &Path, name: &str, apply: bool, changes: &mut V
 			idle(&id).await?;
 		}
 		if apply {
-			deployment(root, "down", &[name]).await?;
+			host::bots(root, "down", &[name]).await?;
 		}
 	}
 	Ok(())

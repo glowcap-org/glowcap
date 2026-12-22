@@ -2,9 +2,6 @@
 //! authoritative only after the seat answers for that exact room.
 use super::*;
 use rooms_glowcap::client::Error;
-fn operation() -> Result<String> {
-	Ok(super::super::operation().map_err(|_| "missing entropy")?)
-}
 pub(super) async fn send(w: &Space, base: u64, name: &str, args: &[String]) -> Result<Command<HostPlatform>> {
 	let op = operation()?;
 	let cmd = w.prepare_command(&op, base, name, args).await?;

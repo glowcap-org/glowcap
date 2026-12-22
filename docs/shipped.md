@@ -304,6 +304,9 @@ so a peer with no listening socket can still reply and take part in a handoff.
   [manage bots by direct message](../apps/rooms/web/deploy/members.md#manage-bots-from-a-dm)
   from the deployment’s shared session. An optional planner can propose
   a change for the owner to approve in that conversation.
+- [Restore Rooms settings](../apps/rooms/web/deploy/configure.md) from a host
+  file. Operators can review a repair in the browser or CLI, pause it between
+  items and resume after a controller restart.
 
 ### Commands and examples
 
