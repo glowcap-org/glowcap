@@ -38,9 +38,16 @@ account, give the bot access to the session and start it.
 glowcap apps rooms session access issue \
   --dir "$HOME/.rooms/helper" --label bot --rights collaborator \
   | glowcap apps rooms bot serve --dir "$HOME/.rooms/helper-bot" \
-      --harness external --permission full --session-scope bot \
-      --deadline 1800 --link -
+      --harness external --permission full --extensions installed \
+      --session-scope bot --deadline 1800 --link -
 ```
+
+The bot starts nothing here, so `serve` refuses each setting that would
+shape an agent it started. It needs `--permission full` and
+`--extensions installed`, because the agent keeps its own permissions and
+tools. It needs `--session-scope bot`, because one agent answers every
+room and DM and that setting tells it to keep them apart. It takes no
+`--model`.
 
 Once you see `ROOMS-BOT-SERVING external`, ask `@helper What should we
 test first?` in the room. The example gives the agent 30 minutes to

@@ -27,7 +27,7 @@ mod scripted;
 
 use super::{
 	Error,
-	harness::{Extensions, Permission, acp},
+	harness::{Asked, Extensions, Permission, acp},
 	inbox::Reach,
 };
 use std::{
@@ -88,22 +88,19 @@ impl PlugName {
 		})
 	}
 
-	/// Why the plug cannot hold a run with `permission` and `extensions`, for
-	/// a bot whose home is `home` and whose actions run `glowcap`. The plug
-	/// refuses the same run when its session opens.
-	pub fn supports(
-		self,
-		permission: Permission,
-		extensions: Extensions,
-		home: &Path,
-		glowcap: &Path,
-	) -> Result<(), String> {
+	/// Why the plug cannot hold what `serve` was asked for, for a bot whose
+	/// home is `home` and whose actions run `glowcap`. The plug refuses the
+	/// same permission and extensions when its session opens.
+	pub fn supports(self, asked: Asked<'_>, home: &Path, glowcap: &Path) -> Result<(), String> {
 		acp::text_home(home)?;
+		let Asked {
+			permission, extensions, ..
+		} = asked;
 		match self {
 			PlugName::Claude => claude::supports(permission, extensions, home, glowcap, claude::skips_withheld_here()),
 			PlugName::Codex => codex::supports(permission, extensions).map(drop),
 			PlugName::Pi => pi::Pi::supports(permission).map_err(str::to_owned),
-			PlugName::External => external::supports(permission).map_err(str::to_owned),
+			PlugName::External => external::holds(asked).map_err(str::to_owned),
 			#[cfg(any(test, feature = "test-support"))]
 			PlugName::Scripted => Ok(()),
 		}

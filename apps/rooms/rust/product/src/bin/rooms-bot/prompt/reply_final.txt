@@ -1,0 +1,3 @@
+Write your reply in your final message. Rooms posts it here. Using say for the same text posts it twice.
+When the exchange is complete or you already answered privately, your final message is {no_reply} alone. Rooms posts nothing from a final message that ends with it.
+Your final message ends the turn, and nothing you write after it reaches anyone.

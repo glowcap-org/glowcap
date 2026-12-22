@@ -18,9 +18,9 @@ pub(super) const MAX_TEXT_BYTES: usize = 256 * 1024;
 /// Why a command with more text is refused.
 pub(super) const TOO_LONG: &str =
 	"the text is longer than one command carries. Send less, or send a file with bot send";
-/// Why a command that must name a turn and names none is refused.
 /// The refusal of a line that is no command.
 pub(super) const NO_COMMAND: &str = "the bot takes a step, a thought, an answer, or a failure";
+/// Why a command that must name a turn and names none is refused.
 pub(super) const NO_ID: &str = "--id names no turn. Use the id the prompt named";
 /// The longest line the socket's holder reads: a full command with every
 /// byte of its text escaped, and its other members.

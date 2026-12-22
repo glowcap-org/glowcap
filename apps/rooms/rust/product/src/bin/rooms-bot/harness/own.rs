@@ -5,7 +5,7 @@
 //! session the Rooms server when the adapter offers stdio servers and the
 //! run is full, and asks each plug what it can hold. The harness keeps its
 //! sessions in the conversation's state directory.
-use super::{Extensions, FailureKind, Invocation, Permission, Prepare, Turn, acp, lines, mcp};
+use super::{Asked, FailureKind, Invocation, Prepare, Turn, acp, lines, mcp};
 use crate::bot::{
 	ERROR_LINE_PREFIX,
 	adapter::{Options, PlugName},
@@ -59,13 +59,12 @@ impl Own {
 		self.plug.program()
 	}
 
-	/// Refuse a permission or a choice of extensions the plug cannot hold,
-	/// with the reason an operator needs. `serve` asks before any turn runs,
-	/// so an agent never runs with less confinement than was requested.
-	/// `home` is the bot's home, which a safe run may write as well as its
-	/// working directory.
-	pub fn supports(&self, permission: Permission, extensions: Extensions, home: &Path) -> Result<(), String> {
-		self.plug.supports(permission, extensions, home, &self.glowcap)
+	/// Refuse settings the plug cannot hold, with the reason an operator
+	/// needs. `serve` asks before any turn runs, so an agent never runs with
+	/// less confinement than was requested. `home` is the bot's home, which a
+	/// safe run may write as well as its working directory.
+	pub fn supports(&self, asked: Asked<'_>, home: &Path) -> Result<(), String> {
+		self.plug.supports(asked, home, &self.glowcap)
 	}
 
 	/// The process a turn runs: the bot's own adapter with the plug and the

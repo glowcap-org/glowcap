@@ -1,6 +1,7 @@
 //! The instructions delivered to a harness and the facts of this turn.
 use crate::bot::{
 	actions::MAX_ACTIONS_PER_TURN,
+	adapter::external,
 	background::MAX_RUNNING,
 	config::Config,
 	harness::Permission,
@@ -52,9 +53,20 @@ pub fn system(facts: &Facts<'_>) -> String {
 		),
 		Permission::Safe => String::new(),
 	};
+	// An agent the bot does not start ends its turn with a command, since the
+	// bot never sees its final message.
+	let reply = if facts.config.harness == external::NAME {
+		include_str!("reply_answer.txt")
+	} else {
+		include_str!("reply_final.txt")
+	}
+	.trim_end()
+	.replace("{glowcap}", &glowcap)
+	.replace("{no_reply}", NO_REPLY);
 	let mut text = fill(
 		SYSTEM,
 		&[
+			("reply", reply),
 			(
 				"audience",
 				if facts.config.shared_session() {
@@ -65,7 +77,6 @@ pub fn system(facts: &Facts<'_>) -> String {
 			),
 			("limit", MAX_LINE_BYTES.to_string()),
 			("parts", MAX_PARTS.to_string()),
-			("no_reply", NO_REPLY.to_owned()),
 			("actions", MAX_ACTIONS_PER_TURN.to_string()),
 			("files", MAX_MESSAGE_FILES.to_string()),
 			("glowcap", glowcap),
