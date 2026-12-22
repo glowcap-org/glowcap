@@ -5,7 +5,7 @@ mod members;
 mod observation;
 mod resource;
 mod rooms;
-use super::baseline::{Baseline, Room, profile, schedule};
+use super::baseline::{Baseline, Room, SHARED, profile, schedule};
 use super::{Fault, Result, host, operation};
 use glowcap::{CaptpVersion, ConnectOptions, Runtime};
 use host::{Processes, docker, inputs};
@@ -77,7 +77,8 @@ pub(super) struct Deployment<'a> {
 	pub rt: &'a Runtime,
 }
 struct Shared {
-	space: Space,
+	member: rooms::Member,
+	directory: String,
 	authority: String,
 	joined: bool,
 }
@@ -103,13 +104,11 @@ impl Deployment<'_> {
 		} else if let Some(from) = nickname_change(&snap.intent, &current.authority, name)? {
 			changes.push(Change::RenameOwner { from, to: name.clone() });
 		}
-		if self.cfg.operations {
-			changes.extend(capabilities::operations(self.rt, &w, &snap.intent, &dir, None).await?)
-		}
 		let obs = Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), changes);
 		Ok((
 			Shared {
-				space: w,
+				member: rooms::Member::new(w, &snap.intent, joined && processes.cached())?,
+				directory: dir,
 				authority: current.authority,
 				joined,
 			},
@@ -118,7 +117,7 @@ impl Deployment<'_> {
 	}
 	async fn update_owner(&self, shared: &Shared, approved: &Observation) -> Result<()> {
 		let name = &self.cfg.owner;
-		let w = &shared.space;
+		let w = &shared.member.space;
 		let processes = Processes::default();
 		let session = processes
 			.find(self.root, "session")
@@ -157,9 +156,6 @@ impl Deployment<'_> {
 		let current = w.snapshot().await?;
 		if nickname_change(&current.intent, &shared.authority, name)?.is_some() {
 			return Err(registration_failure(name));
-		}
-		if self.cfg.operations {
-			capabilities::operations(self.rt, w, &current.intent, &dir, Some(&approved.changes)).await?;
 		}
 		Ok(())
 	}

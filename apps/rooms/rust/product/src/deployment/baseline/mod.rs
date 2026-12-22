@@ -35,9 +35,7 @@ const MAX_ROOMS: usize = 64;
 pub(super) struct Baseline {
 	pub(super) owner: String,
 	#[serde(default)]
-	pub(super) operations: bool,
-	#[serde(default)]
-	pub(super) operate_bots: bool,
+	pub(super) operations: Vec<Operation>,
 	#[serde(default)]
 	pub(super) rooms: Vec<Room>,
 	#[serde(default, deserialize_with = "decode_bots")]
@@ -45,7 +43,20 @@ pub(super) struct Baseline {
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Operation {
+	pub(super) session: String,
+	pub(super) capability: String,
+}
+pub(super) const SHARED: &str = "@shared";
+fn shared() -> String {
+	SHARED.to_owned()
+}
+
+#[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Room {
+	#[serde(default = "shared")]
+	pub(super) manager: String,
 	pub(super) name: String,
 	pub(super) policy: String,
 	#[serde(default)]
@@ -123,6 +134,31 @@ impl Baseline {
 			}
 		}
 		let active = |key: &str| self.bots.get(key).and_then(Member::running).is_some();
+		let session = |key: &str| key == SHARED || active(key);
+		let mut assignments = BTreeSet::new();
+		for op in &self.operations {
+			if !session(&op.session)
+				|| rooms_application::server::operations::boot_capability(&op.capability).is_none()
+				|| !assignments.insert((&op.session, &op.capability))
+			{
+				return Err("unknown session, unknown directory capability or duplicate assignment".into());
+			}
+		}
+		let mut count = assignments.len();
+		for (key, member) in &self.bots {
+			let Some(spec) = member.running() else { continue };
+			let mut seen = BTreeSet::new();
+			for recipient in &spec.operators {
+				if !session(recipient) || recipient == key || !seen.insert(recipient) {
+					return Err("a bot operator must be a distinct session other than the bot itself".into());
+				}
+				count += 1;
+			}
+		}
+		// Bound the fan-out of live authority probes and the public report.
+		if count > 256 {
+			return Err("at most 256 operation and bot operator links per deployment".into());
+		}
 		let mut rooms = BTreeSet::new();
 		for room in &self.rooms {
 			if room.name.trim() != room.name
@@ -134,16 +170,19 @@ impl Baseline {
 			{
 				return Err("invalid room, repeated room or unknown policy".into());
 			}
+			if !session(&room.manager) {
+				return Err("a room manager must be a configured session".into());
+			}
 			let mut permitted = BTreeSet::new();
 			for bot in &room.admit {
-				if !active(bot) || !permitted.insert(bot) {
+				if bot == &room.manager || !active(bot) || !permitted.insert(bot) {
 					return Err("admission requires distinct registered bots".into());
 				}
 			}
 			let mut seen = BTreeSet::new();
 			if let Members::Named(members) = &room.members {
 				for member in members {
-					if !active(member) || !seen.insert(member) {
+					if member == &room.manager || !session(member) || !seen.insert(member) {
 						return Err("undeclared or repeated room member".into());
 					}
 				}
@@ -198,7 +237,11 @@ mod tests {
 			let schedule = cfg.schedule(Scope::host(Some(node))).unwrap();
 			assert_eq!(
 				schedule.dependencies[&Step::Agent("two".into())],
-				[Step::Owner, Step::Room("a".into()), Step::Room("b".into())]
+				[
+					Step::Session("two".into()),
+					Step::Seat("two".into(), "a".into()),
+					Step::Seat("two".into(), "b".into())
+				]
 			);
 			schedule
 				.layers
@@ -207,20 +250,20 @@ mod tests {
 				.map(|r| r.to_string())
 				.collect::<Vec<_>>()
 		};
-		assert_eq!(keys("seat/two/b"), ["owner", "room/b", "session/two", "seat/two/b"]);
+		assert_eq!(keys("seat/two/b"), ["owner", "session/two", "room/b", "seat/two/b"]);
 		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);
 		assert_eq!(
 			keys("bot/one"),
-			["owner", "room/a", "session/one", "seat/one/a", "bot/one"]
+			["owner", "session/one", "room/a", "seat/one/a", "bot/one"]
 		);
 		assert_eq!(
 			keys("bots"),
 			[
 				"owner",
-				"room/a",
-				"room/b",
 				"session/one",
 				"session/two",
+				"room/a",
+				"room/b",
 				"seat/one/a",
 				"seat/two/a",
 				"seat/two/b",
@@ -228,7 +271,7 @@ mod tests {
 				"bot/two"
 			]
 		);
-		assert!(cfg.schedule(Scope::Row("seat/two/b")).is_err());
+		assert!(cfg.schedule(Scope::Row("seat/two/missing")).is_err());
 		for bad in ["bot/../one", "bot/other", "room/missing", "stop/other", ""] {
 			assert!(cfg.schedule(Scope::Row(bad)).is_err());
 		}

@@ -1,17 +1,19 @@
 {
 	"target": {
 		"owner": "pat",
-		"operations": true,
-		"operate_bots": true,
+		"operations": [{ "session": "@shared", "capability": "diagnostics" }],
 		"bots": {
 			"off": { "state": "stopped" },
-			"desk": { "state": "running", "nickname": "scout", "harness": "pi", "permission": "full", "project": "desk" }
+			"desk": { "state": "running", "nickname": "scout", "harness": "pi", "permission": "full", "project": "desk", "operators": ["@shared"] }
 		},
-		"rooms": [{ "name": "desk", "policy": "private", "members": "all" }]
+		"rooms": [{ "name": "desk", "manager": "@shared", "policy": "private", "members": "all" }]
 	},
 	"conditions": {
 		"owner": { "status": "current", "messages": [], "needs": [], "rooms": [] },
+		"operation/@shared/diagnostics": { "access": "pat receives directory diagnostics", "status": "current", "messages": [], "needs": [], "rooms": [] },
+		"control/desk/@shared": { "access": "pat operates scout", "status": "pending", "messages": ["Save the operator link for all turns"], "needs": ["bot/desk"], "rooms": [] },
 		"room/desk": { "status": "unknown", "messages": ["Room creation unconfirmed. Check the room."], "needs": [], "rooms": [] },
+		"seat/desk/desk": { "access": "scout joins #desk", "status": "pending", "messages": ["Grant membership"], "needs": ["room/desk"], "rooms": [] },
 		"bot/desk": { "status": "pending", "messages": ["#desk: Grant membership"], "needs": ["room/desk"], "rooms": ["desk"] }
 	},
 	"offers": {},

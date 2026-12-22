@@ -2,6 +2,7 @@
 //! has a private identity. Only its human description enters a report.
 use super::{Baseline, Observation, Result, Step, schedule};
 use crate::deployment::Fault;
+use crate::deployment::baseline::SHARED;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 /// The longest cause a condition shows.
@@ -134,9 +135,11 @@ impl Report {
 /// this same snapshot. A partial observation can never claim a healthy bot.
 #[derive(Default, serde::Serialize)]
 struct Row<'a> {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	access: Option<String>,
 	status: State,
 	messages: Vec<std::borrow::Cow<'a, str>>,
-	needs: Vec<&'a Step>,
+	needs: Vec<Step>,
 	rooms: Vec<&'a str>,
 }
 impl<'a> Row<'a> {
@@ -160,24 +163,69 @@ impl<'a> Row<'a> {
 }
 
 impl Report {
+	fn session_name<'a>(&'a self, session: &'a str) -> &'a str {
+		if session == SHARED {
+			self.target["owner"].as_str().unwrap_or(session)
+		} else {
+			self.target["bots"][session]["nickname"].as_str().unwrap_or(session)
+		}
+	}
+	fn access(&self, key: &Step) -> Option<String> {
+		Some(match key {
+			Step::Operation(session, id) => format!("{} receives directory {id}", self.session_name(session)),
+			Step::Control(bot, session) => {
+				format!("{} operates {}", self.session_name(session), self.session_name(bot))
+			}
+			Step::Seat(session, room) => {
+				format!("{} joins #{room}", self.session_name(session))
+			}
+			_ => return None,
+		})
+	}
+	// A verified agent can still have pending profile or membership
+	// work. An operator approving only its link cannot approve those
+	// changes by implication. Dependencies always point to earlier layers.
+	fn ready(&self, key: &Step) -> bool {
+		self.conditions.get(key).is_some_and(|row| row.status == State::Current)
+			&& self
+				.dependencies
+				.get(key)
+				.is_some_and(|deps| deps.iter().all(|dep| self.ready(dep)))
+	}
 	fn rows(&self, review: bool) -> (Value, Value) {
 		let mut rows = BTreeMap::new();
 		let mut offers = BTreeMap::new();
 		let mut blocked = vec![];
 		for (key, deps) in &self.dependencies {
-			let mut row = Row::default();
-			if let Step::Agent(name) = key {
-				row.add(self.conditions.get(&Step::Session(name.clone())), None);
+			if matches!(key, Step::Session(_)) {
+				continue;
 			}
+			let mut row = Row {
+				access: self.access(key),
+				..Row::default()
+			};
 			for dep in deps {
-				match self.conditions.get(dep).map(|c| c.status) {
+				let required = match (key, dep) {
+					(Step::Agent(_), Step::Session(_)) => {
+						row.add(self.conditions.get(dep), None);
+						Step::Owner
+					}
+					(Step::Agent(_), Step::Seat(_, room)) => {
+						row.rooms.push(room);
+						row.add(self.conditions.get(dep), Some(room));
+						Step::Room(room.clone())
+					}
+					(Step::Agent(_), Step::Room(room)) => {
+						row.rooms.push(room);
+						dep.clone()
+					}
+					_ => dep.clone(),
+				};
+				match self.conditions.get(&required).map(|c| c.status) {
 					None => row.status = row.status.max(State::Unchecked),
-					Some(State::Current | State::Skipped) => {}
-					Some(_) => row.needs.push(dep),
-				}
-				if let (Step::Agent(name), Step::Room(room)) = (key, dep) {
-					row.rooms.push(room);
-					row.add(self.conditions.get(&Step::Seat(name.clone(), room.clone())), Some(room));
+					Some(State::Skipped) => {}
+					Some(State::Current) if self.ready(&required) => {}
+					Some(_) => row.needs.push(required),
 				}
 			}
 			row.add(self.conditions.get(key), None);
@@ -189,7 +237,7 @@ impl Report {
 			rows.insert(key, row);
 		}
 		let mut published = json!(offers);
-		for section in ["rooms", "bots"] {
+		for section in ["rooms", "bots", "access", "memberships"] {
 			if !blocked.iter().any(|key| key.selected(section)) && offers.keys().any(|key| key.selected(section)) {
 				published[section] = Value::Bool(true);
 			}
@@ -219,9 +267,18 @@ mod tests {
 		let cfg: Baseline = serde_json::from_value(expected["target"].clone())?;
 		let mut report = Report::default();
 		report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
-		for key in [&Step::Owner, &Step::Session("desk".into()), &Step::Agent("desk".into())] {
+		for key in [
+			&Step::Owner,
+			&Step::Session("desk".into()),
+			&Step::Agent("desk".into()),
+			&Step::Operation(SHARED.into(), "diagnostics".into()),
+		] {
 			report.observe(key, &Observation::new(None, vec![]));
 		}
+		report.observe(
+			&Step::Control("desk".into(), SHARED.into()),
+			&Observation::new(None, vec![Change::Control(Some([1; 32]))]),
+		);
 		report.fail(
 			true,
 			&Step::Room("desk".into()),
@@ -288,7 +345,10 @@ mod tests {
 		assert_eq!(partial["bot/desk"]["needs"], json!([]));
 		assert_eq!(project(&plan).1, json!({"bot/other":true}));
 		plan.insert(Step::Room("work".into()), Observation::new(None, vec![]));
-		assert_eq!(project(&plan).1, json!({"bots":true,"bot/desk":true,"bot/other":true}));
+		assert_eq!(
+			project(&plan).1,
+			json!({"bots":true,"bot/desk":true,"bot/other":true,"memberships":true,"seat/desk/work":true})
+		);
 		for key in [Step::Session("desk".into()), Step::Seat("desk".into(), "work".into())] {
 			let check = plan.remove(&key).unwrap();
 			let (rows, offers) = project(&plan);

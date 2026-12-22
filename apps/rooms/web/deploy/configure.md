@@ -18,19 +18,24 @@ Save the following as `target.json` in the deployment’s private directory. Her
 ```json
 {
   "owner": "pat",
-  "operations": true,
-  "operate_bots": true,
+  "operations": [{"session": "@shared", "capability": "diagnostics"}],
   "bots": {
-    "scout": {"state": "running", "harness": "claude", "permission": "safe", "project": "notes"}
+    "scout": {"state": "running", "harness": "claude", "permission": "safe", "project": "notes", "operators": ["@shared"]}
   },
   "rooms": [
     {"name": "general", "policy": "open"},
-    {"name": "workshop", "policy": "private", "members": "all"}
+    {"name": "workshop", "policy": "private", "manager": "@shared", "members": "all"}
   ]
 }
 ```
 
-Here `"all"` gives every running bot in this file a seat in the private room, including bots you add later. Use `"members": ["scout"]` to invite only Scout. Leaving a name out of a later plan won’t revoke a seat.
+The file names sessions by the keys that survive a rename. `@shared` is the shared session, currently called Pat. `scout` is the bot’s own session. Anyone who can use the shared session’s saved links may be able to inspect diagnostics and control Scout’s turns. Review who has that access before applying the file.
+
+The manager joins the room and holds its management link. If you leave out `manager`, the shared session manages the room. To let Scout manage a room and have Pat join as a member, use `"manager": "scout", "members": ["@shared"]`. A room has one configured manager. Changing it does not revoke an earlier manager’s link.
+
+Use `"members": ["scout"]` for a particular bot. Here `"all"` includes every bot configured to run, including ones you add later. To give a second session control of Scout, add its bot key to Scout’s `operators` list. A bot cannot operate itself.
+
+Each directory link has its own recipient. Choose `listeners`, `diagnostics`, `operator`, `peering`, `irc` or `trace`. A trace listener confined to the directory container cannot be used by a session. A directory operator can approve deployment repairs, so grant that link only to a session you trust with the whole deployment.
 
 ## Register the target
 
@@ -55,7 +60,19 @@ If someone saved a different target in the meantime, Rooms refuses the replaceme
 
 Changing the saved target from `safe` to `full` cannot grant a running bot more permission. Rooms checks the running bot and its stored settings before stopping it. To approve that change, wait for the bot to finish its work and [start it once with an explicit permission flag](members.md#look-after-the-members). If the generated `workspace.compose.yml` sets a command, put the flag on that command for this start. Remove the flag once the bot is healthy, then review the plan again.
 
-Setting `operations` or `operate_bots` to `false` stops Rooms from adding the corresponding links to the shared session. Anyone who already holds a link keeps that access. To retire a bot’s operator link, follow the [bot operator instructions](../../../../docs/rooms/bot.md). Removing one saved copy leaves other copies usable.
+Removing an assignment stops Rooms from restoring the link or membership. Anyone who already holds a link keeps that access. To retire a bot’s operator link, follow the [bot operator instructions](../../../../docs/rooms/bot.md). Removing one saved copy leaves other copies usable.
+
+### Upgrade a saved target
+
+If your file uses the old `operations` and `operate_bots` switches, copy it to `target.json`. Replace the switches with specific directory links and an `operators` list on each bot you want to control. Review the saved file and your changes together. For a file the new version cannot read, use the SHA-256 digest of the original bytes.
+
+```sh
+digest=$(sha256sum baseline.json | cut -d ' ' -f 1)
+diff -u baseline.json target.json
+glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if-current "file:$digest"
+```
+
+If the saved file changes before registration, review it again. Registration leaves running sessions alone.
 
 ## Give a bot a working copy
 
@@ -77,7 +94,7 @@ glowcap apps rooms deployment configure --dir "$PWD"
 glowcap apps rooms deployment configure --dir "$PWD" --apply
 ```
 
-Read the grants in the first report. With `operations`, the shared session receives the directory's available operations links. A trace listener confined to the directory container stays there. With `operate_bots`, the session can inspect and control every turn of each listed bot. Check who can use operations and read saved links in that session.
+Check each recipient in the first report. To inspect one assignment, pass its key to `--node`. For example, `operation/@shared/diagnostics` selects Pat’s diagnostics link, `control/scout/@shared` selects Pat’s control of Scout and `seat/scout/workshop` selects Scout’s membership. Use `--node memberships` to check seats or `--node access` for directory and bot operator links. A link repair waits for its prerequisites. It cannot start a bot on its own.
 
 A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the current condition of each resource. The host keeps the credentials.
 
