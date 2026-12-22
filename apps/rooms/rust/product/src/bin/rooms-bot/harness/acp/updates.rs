@@ -12,8 +12,9 @@ use serde_json::Value;
 /// deltas. The asker's own words are already the turn's, and the updates
 /// that describe the thread rather than the turn (its commands, settings,
 /// title, usage, state, and the points it can fork from) belong to the
-/// thread, which a turn's record does not hold. Every other update, including one the pinned version does not
-/// define, is kept as the adapter wrote it.
+/// thread, which a turn's record does not hold. Every other update,
+/// including one the pinned version does not define, is kept as the adapter
+/// wrote it.
 pub fn signals(params: &Value) -> Vec<Signal> {
 	let Some(update) = params.get("update") else {
 		return Vec::new();

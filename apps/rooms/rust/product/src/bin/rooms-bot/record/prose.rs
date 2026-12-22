@@ -1,6 +1,6 @@
 //! Prose and reasoning. A harness sends text in pieces, and consecutive
-//! pieces of one kind and one message grow one entry. Text one body cannot hold continues in
-//! a new entry of the same label.
+//! pieces of one kind and one message grow one entry. Text one body cannot
+//! hold continues in a new entry of the same label.
 use super::{Label, Record, subagents::Role, text};
 use crate::bot::reply::NO_REPLY;
 use rooms_application::live::transcript::{Body, Change, EntryId, MAX_BODY_BYTES, Refusal, Status};
@@ -86,6 +86,18 @@ impl Record {
 				self.run = self.start(label, within, message, &text, at);
 			}
 			Err(refusal) => self.unplaced.refuse(refusal),
+		}
+	}
+
+	/// Say `text` in as many entries as hold it. A `cut` text is part of what
+	/// was said, so its last entry shows as trimmed in place of its text.
+	pub(super) fn say(&mut self, label: Label, text: &str, cut: bool, at: u64) {
+		self.end_run(at);
+		self.run = self.start(label, None, None, text, at);
+		let last = self.run.as_ref().map(|run| run.id);
+		self.end_run(at);
+		if let Some(id) = last.filter(|_| cut) {
+			self.apply(Change::Trim { id });
 		}
 	}
 
