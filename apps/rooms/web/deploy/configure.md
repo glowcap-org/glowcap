@@ -158,10 +158,10 @@ An unknown outcome means that the controller lost confirmation. Check the affect
 
 ### Use the controller from a script
 
-Read the operator report with the following command.
+Use `--status` for a short report with the time since the last check. Add `--json` to read the saved report from a script.
 
 ```sh
-glowcap apps rooms deployment configure --dir "$PWD" --status
+glowcap apps rooms deployment configure --dir "$PWD" --status --json
 ```
 
 Check `updated` (Unix milliseconds) before relying on `conditions`. Scout’s `bot/scout` row covers its session, room memberships and process. The `needs` list names prerequisites that still need attention. Run `configure --json` on the host to see each session and seat separately.

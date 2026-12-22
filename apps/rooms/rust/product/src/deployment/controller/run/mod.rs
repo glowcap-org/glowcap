@@ -28,6 +28,7 @@ fn approved(review: &Plan, current: &Plan, node: &str) -> bool {
 pub(super) enum Caller<'a> {
 	Reset(Option<&'a str>),
 	Host {
+		detail: bool,
 		apply: bool,
 		node: Option<&'a str>,
 	},
@@ -172,7 +173,7 @@ impl<'a> Run<'a> {
 	pub(super) fn finish(self, root: &Path) -> Result<(Value, Offer)> {
 		let publication = match self.caller {
 			Caller::Observe => Publication::Review,
-			Caller::Operator { .. } => Publication::Closed,
+			Caller::Operator { .. } | Caller::Host { detail: false, .. } => Publication::Closed,
 			_ => Publication::Detail,
 		};
 		let mut report = self.report.view(&self.offer.revision, publication);
@@ -245,6 +246,7 @@ impl<'a> Run<'a> {
 			Caller::Host {
 				apply: true,
 				node: None,
+				..
 			} => progress == Progress::Rebuilding,
 			_ => false,
 		};

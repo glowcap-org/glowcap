@@ -34,12 +34,15 @@ pub fn check_environment(bytes: &[u8]) -> Result<()> {
 	Ok(())
 }
 
+pub fn project_dir(name: &str) -> String {
+	format!("/workspace/{name}")
+}
+
 impl Bot {
 	fn workdir(&self) -> String {
-		self.project.as_ref().map_or_else(
-			|| "/bot-state/agent-workspace".into(),
-			|name| format!("/workspace/{name}"),
-		)
+		self.project
+			.as_deref()
+			.map_or_else(|| "/bot-state/agent-workspace".into(), project_dir)
 	}
 	pub fn preflight(&self, report: &Value) -> Result<()> {
 		for source in ["agent", "status"] {

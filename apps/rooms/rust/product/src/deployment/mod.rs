@@ -6,6 +6,7 @@
 //! to live Rooms. Reports expose progress without the private action identities.
 mod baseline;
 mod controller;
+pub(crate) mod display;
 mod fault;
 mod host;
 mod live;
@@ -31,8 +32,14 @@ pub(crate) struct HostRequest {
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum HostAction {
-	Plan { apply: bool, node: Option<String> },
-	Reset { confirm: Option<String> },
+	Plan {
+		apply: bool,
+		node: Option<String>,
+		detail: bool,
+	},
+	Reset {
+		confirm: Option<String>,
+	},
 	Register(Box<Registration>),
 }
 impl HostAction {
@@ -49,10 +56,5 @@ pub(crate) enum CommandLine<'a> {
 	Status,
 	Admit(&'a str),
 	Request(&'a str),
-	Host { request: HostRequest, json: bool },
-}
-impl CommandLine<'_> {
-	pub fn json(&self) -> bool {
-		!matches!(self, Self::Host { json: false, .. })
-	}
+	Host(HostRequest),
 }

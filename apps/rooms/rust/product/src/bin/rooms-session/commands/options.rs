@@ -157,6 +157,7 @@ impl Options {
 				))
 			}
 			None => HostAction::Plan {
+				detail: json,
 				apply: self.get("apply") == Some("true"),
 				node: self.get("node").map(str::to_owned),
 			},
@@ -166,9 +167,6 @@ impl Options {
 			.map(std::path::absolute)
 			.transpose()
 			.map_err(|_| Failure::invalid("invalid maintenance path"))?;
-		Ok(CommandLine::Host {
-			json,
-			request: HostRequest { maintenance, action },
-		})
+		Ok(CommandLine::Host(HostRequest { maintenance, action }))
 	}
 }
