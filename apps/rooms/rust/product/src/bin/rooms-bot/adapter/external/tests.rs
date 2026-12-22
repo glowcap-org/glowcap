@@ -29,7 +29,7 @@ fn open(resume: Option<&str>) -> Open {
 fn connected() -> External {
 	let mut plug = External::new(full());
 	plug.start(&open(None)).unwrap();
-	plug.read(r#"{"connected":"k"}"#);
+	plug.read(r#"{"key":"k"}"#);
 	plug
 }
 
@@ -38,9 +38,14 @@ fn shown(out: &Out) -> Value {
 	line["show"].clone()
 }
 
+/// What the plug does with `command`, which its session numbered `request`.
+fn sent(plug: &mut External, request: u64, command: Value) -> Out {
+	plug.read(&json!({"request": request, "command": command}).to_string())
+}
+
 fn result(out: &Out) -> Value {
 	let line: Value = serde_json::from_str(out.lines.last().unwrap()).unwrap();
-	line["result"].clone()
+	line["reply"].clone()
 }
 
 #[test]
@@ -51,7 +56,7 @@ fn the_socket_is_beside_the_sessions() {
 	};
 	assert_eq!(path, Path::new("/w/bot/harness/external/agent.sock"));
 	assert_eq!(
-		socket_of(Path::new("/w/bot")),
+		directory_of(Path::new("/w/bot")).join(SOCKET),
 		Path::new("/w/bot/harness/external/agent.sock")
 	);
 }
@@ -92,10 +97,10 @@ fn opening_waits_for_a_key_and_preserves_a_resumed_session_id() {
 			commands: None,
 		}]
 	};
-	assert_eq!(new.read(r#"{"connected":"k"}"#).events, opened("k"));
+	assert_eq!(new.read(r#"{"key":"k"}"#).events, opened("k"));
 	let mut resumed = External::new(full());
 	resumed.start(&open(Some("earlier"))).unwrap();
-	assert_eq!(resumed.read(r#"{"connected":"k2"}"#).events, opened("earlier"));
+	assert_eq!(resumed.read(r#"{"key":"k2"}"#).events, opened("earlier"));
 }
 
 #[test]
@@ -105,12 +110,12 @@ fn a_prompt_starts_a_turn_and_a_second_one_joins_it() {
 	assert_eq!(first.events, [Event::Taken(7)]);
 	assert_eq!(
 		shown(&first),
-		json!({"kind": "prompt", "id": "k.1", "text": "hello", "joins": false, "instructions": "be brief"})
+		json!({"kind": "prompt", "id": "k.1", "text": "hello", "joins": false, "instructions": "be brief", "env": {}})
 	);
 	let second = plug.prompt(8, "and this");
 	assert_eq!(
 		shown(&second),
-		json!({"kind": "prompt", "id": "k.2", "text": "and this", "joins": true})
+		json!({"kind": "prompt", "id": "k.2", "text": "and this", "joins": true, "env": {}})
 	);
 }
 
@@ -119,36 +124,44 @@ fn an_answer_that_predates_a_follow_up_is_refused_and_the_turn_stays_open() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
 	plug.prompt(2, "and this");
-	let early = plug.read(r#"{"verb":"answer","request":1,"id":"k.1","text":"done"}"#);
+	let early = sent(&mut plug, 1, json!({"verb":"answer","id":"k.1","text":"done"}));
 	assert!(early.events.is_empty());
-	assert_eq!(result(&early)["invalid"], JOINED);
-	let step = plug.read(r#"{"verb":"step","request":2,"id":"k.1","title":"t","text":""}"#);
-	assert_eq!(result(&step), json!({"request": 2, "taken": true}));
-	let answer = plug.read(r#"{"verb":"answer","request":3,"id":"k.2","text":"both"}"#);
+	assert_eq!(result(&early)["outcome"]["invalid"], JOINED);
+	let step = sent(&mut plug, 2, json!({"verb":"step","id":"k.1","title":"t","text":""}));
+	assert_eq!(result(&step), json!({"request": 2, "outcome": "taken"}));
+	let answer = sent(&mut plug, 3, json!({"verb":"answer","id":"k.2","text":"both"}));
 	assert_eq!(answer.events.last(), Some(&Event::Idle(Stop::EndTurn)));
-	let other = plug.read(r#"{"verb":"answer","request":4,"id":"j.2","text":"x"}"#);
-	assert_eq!(result(&other), json!({"request": 4, "over": true}));
+	let other = sent(&mut plug, 4, json!({"verb":"answer","id":"j.2","text":"x"}));
+	assert_eq!(result(&other), json!({"request": 4, "outcome": "over"}));
 }
 
 #[test]
 fn a_session_takes_one_key_and_a_title_counts_toward_the_text_limit() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
-	let rekey = plug.read(r#"{"connected":"other","verb":"answer","request":1,"id":"other.1","text":"x"}"#);
-	assert_eq!(result(&rekey), json!({"request": 1, "over": true}));
-	let long = json!({"verb": "step", "request": 2, "id": "k.1", "title": "t".repeat(MAX_TEXT_BYTES), "text": "x"});
-	assert_eq!(result(&plug.read(&long.to_string()))["invalid"], TOO_LONG);
+	assert!(plug.read(r#"{"key":"other"}"#).lines.is_empty());
+	let rekey = sent(&mut plug, 1, json!({"verb":"answer","id":"other.1","text":"x"}));
+	assert_eq!(result(&rekey), json!({"request": 1, "outcome": "over"}));
+	let long = json!({"verb": "step", "id": "k.1", "title": "t".repeat(MAX_TEXT_BYTES), "text": "x"});
+	assert_eq!(result(&sent(&mut plug, 2, long))["outcome"]["invalid"], TOO_LONG);
 }
 
 #[test]
 fn a_step_shows_on_the_turn_and_an_answer_ends_it() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
-	let step = plug.read(r#"{"verb":"step","request":4,"id":"k.1","title":"read the plan","text":"three parts"}"#);
-	assert_eq!(result(&step), json!({"request": 4, "taken": true}));
+	let step = sent(
+		&mut plug,
+		4,
+		json!({"verb":"step","id":"k.1","title":"read the plan","text":"three parts"}),
+	);
+	assert_eq!(result(&step), json!({"request": 4, "outcome": "taken"}));
 	assert_eq!(step.events.len(), 1);
-	let answer = plug.read(r#"{"verb":"answer","request":5,"id":"k.1","text":"done"}"#);
-	assert_eq!(result(&answer), json!({"request": 5, "taken": true, "ended": true}));
+	let answer = sent(&mut plug, 5, json!({"verb":"answer","id":"k.1","text":"done"}));
+	assert_eq!(
+		result(&answer),
+		json!({"request": 5, "outcome": "taken", "ended": true})
+	);
 	assert_eq!(answer.events.last(), Some(&Event::Idle(Stop::EndTurn)));
 	assert_eq!(shown(&plug.prompt(2, "again"))["id"], "k.2");
 }
@@ -160,11 +173,11 @@ fn an_answer_for_a_turn_that_is_over_is_refused_with_no_effect() {
 	let stopped = plug.cancel();
 	assert_eq!(stopped.events, [Event::Idle(Stop::Cancelled)]);
 	assert_eq!(shown(&stopped), json!({"kind": "stop", "id": "k.1"}));
-	let late = plug.read(r#"{"verb":"answer","request":9,"id":"k.1","text":"late"}"#);
+	let late = sent(&mut plug, 9, json!({"verb":"answer","id":"k.1","text":"late"}));
 	assert!(late.events.is_empty());
-	assert_eq!(result(&late), json!({"request": 9, "over": true}));
+	assert_eq!(result(&late), json!({"request": 9, "outcome": "over"}));
 	plug.prompt(2, "next");
-	let stale = plug.read(r#"{"verb":"answer","request":10,"id":"k.1","text":"late"}"#);
+	let stale = sent(&mut plug, 10, json!({"verb":"answer","id":"k.1","text":"late"}));
 	assert!(stale.events.is_empty());
 	assert!(plug.cancel().events == [Event::Idle(Stop::Cancelled)]);
 	assert!(plug.close().events.is_empty());
@@ -182,73 +195,70 @@ fn disconnect_reports_that_the_agent_stopped_attending() {
 fn an_answer_with_no_text_or_too_much_is_refused_and_the_turn_stays_open() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
-	let empty = plug.read(r#"{"verb":"answer","request":1,"id":"k.1","text":" \n"}"#);
+	let empty = sent(&mut plug, 1, json!({"verb":"answer","id":"k.1","text":" \n"}));
 	assert!(empty.events.is_empty());
-	assert_eq!(result(&empty), json!({"request": 1, "invalid": NO_ANSWER}));
+	assert_eq!(result(&empty), json!({"request": 1, "outcome": {"invalid": NO_ANSWER}}));
 	assert!(NO_ANSWER.contains(crate::bot::reply::NO_REPLY));
-	let long = json!({"verb": "step", "request": 2, "id": "k.1", "title": "t", "text": "x".repeat(MAX_TEXT_BYTES + 1)});
-	let long = plug.read(&long.to_string());
+	let long = json!({"verb": "step", "id": "k.1", "title": "t", "text": "x".repeat(MAX_TEXT_BYTES + 1)});
+	let long = sent(&mut plug, 2, long);
 	assert!(long.events.is_empty());
-	assert_eq!(result(&long), json!({"request": 2, "invalid": TOO_LONG}));
-	let answer = plug.read(r#"{"verb":"answer","request":3,"id":"k.1","text":"done"}"#);
+	assert_eq!(result(&long), json!({"request": 2, "outcome": {"invalid": TOO_LONG}}));
+	let answer = sent(&mut plug, 3, json!({"verb":"answer","id":"k.1","text":"done"}));
 	assert_eq!(answer.events.last(), Some(&Event::Idle(Stop::EndTurn)));
 }
 
 #[test]
-fn a_line_with_no_verb_or_no_turn_id_is_refused() {
+fn a_line_that_is_no_numbered_command_changes_nothing() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
-	let other = plug.read(r#"{"request":4,"id":"k.1"}"#);
-	assert!(other.events.is_empty());
-	assert_eq!(result(&other)["request"], 4);
-	assert!(result(&other)["invalid"].is_string());
-	for verb in [Verb::Step, Verb::Thought, Verb::Answer] {
-		let unnamed = plug.read(&json!({"request": 5, "verb": verb.name(), "title": "t", "text": "x"}).to_string());
-		assert_eq!(
-			result(&unnamed),
-			json!({"request": 5, "invalid": NO_COMMAND}),
-			"{verb:?}"
-		);
+	for line in [
+		r#"{"request":4,"id":"k.1"}"#,
+		r#"{"request":5,"command":{"verb":"answer","text":"x"}}"#,
+		"not json",
+	] {
+		let out = plug.read(line);
+		assert!(out.events.is_empty() && out.lines.is_empty(), "{line}");
 	}
-	assert_eq!(Verb::named("fail"), Some(Verb::Fail));
-	assert_eq!(Verb::named("attend"), None);
 }
 
 #[test]
 fn a_thought_shows_as_the_agents_thinking_and_leaves_the_turn_open() {
 	let mut plug = connected();
 	plug.prompt(1, "why is the gate red?");
-	let out = plug.read(r#"{"request":1,"verb":"thought","id":"k.1","text":"The log names one test."}"#);
-	assert_eq!(result(&out), json!({"request": 1, "taken": true}));
+	let out = sent(
+		&mut plug,
+		1,
+		json!({"verb":"thought","id":"k.1","text":"The log names one test."}),
+	);
+	assert_eq!(result(&out), json!({"request": 1, "outcome": "taken"}));
 	let [Event::Update(update)] = &out.events[..] else {
 		panic!("expected one update, got {:?}", out.events)
 	};
 	assert_eq!(update["sessionUpdate"], "agent_thought_chunk");
 	assert_eq!(update["content"]["text"], "The log names one test.");
-	let empty = plug.read(r#"{"request":2,"verb":"thought","id":"k.1","text":" "}"#);
-	assert_eq!(result(&empty)["invalid"], "a thought needs text");
-	let answered = plug.read(r#"{"request":3,"verb":"answer","id":"k.1","text":"one test"}"#);
-	assert_eq!(result(&answered)["taken"], true);
+	let empty = sent(&mut plug, 2, json!({"verb":"thought","id":"k.1","text":" "}));
+	assert_eq!(result(&empty)["outcome"]["invalid"], "a thought needs text");
+	let answered = sent(&mut plug, 3, json!({"verb":"answer","id":"k.1","text":"one test"}));
+	assert_eq!(result(&answered)["outcome"], "taken");
 }
 
 #[test]
 fn a_failure_ends_only_a_turn_the_agent_began() {
 	let mut plug = connected();
-	let fail =
-		|plug: &mut External, text: &str| plug.read(&json!({"request": 9, "verb": "fail", "text": text}).to_string());
+	let fail = |plug: &mut External, text: &str| sent(plug, 9, json!({"verb": "fail", "text": text}));
 	let idle = fail(&mut plug, "");
-	assert_eq!(result(&idle), json!({"request": 9, "over": true}));
+	assert_eq!(result(&idle), json!({"request": 9, "outcome": "over"}));
 	assert!(idle.events.is_empty());
 
 	// The agent has not begun this turn, so a failure leaves it open.
 	plug.prompt(1, "ping");
 	let unread = fail(&mut plug, "");
-	assert_eq!(result(&unread), json!({"request": 9, "over": true}));
+	assert_eq!(result(&unread), json!({"request": 9, "outcome": "over"}));
 	assert!(unread.events.is_empty());
 
-	plug.read(r#"{"request":1,"verb":"thought","id":"k.1","text":"reading"}"#);
+	sent(&mut plug, 1, json!({"verb":"thought","id":"k.1","text":"reading"}));
 	let out = fail(&mut plug, "");
-	assert_eq!(result(&out), json!({"request": 9, "taken": true, "ended": true}));
+	assert_eq!(result(&out), json!({"request": 9, "outcome": "taken", "ended": true}));
 	assert_eq!(
 		out.events,
 		[Event::Idle(Stop::Failed(Refusal::new(
@@ -256,13 +266,13 @@ fn a_failure_ends_only_a_turn_the_agent_began() {
 			STOPPED_SHORT
 		)))]
 	);
-	let late = plug.read(r#"{"request":3,"verb":"answer","id":"k.1","text":"pong"}"#);
-	assert_eq!(result(&late), json!({"request": 3, "over": true}));
+	let late = sent(&mut plug, 3, json!({"verb":"answer","id":"k.1","text":"pong"}));
+	assert_eq!(result(&late), json!({"request": 3, "outcome": "over"}));
 
 	// The bot asks again in a turn the agent has yet to begin.
 	plug.prompt(2, "ping");
-	assert_eq!(result(&fail(&mut plug, ""))["over"], true);
-	plug.read(r#"{"request":4,"verb":"step","id":"k.2","title":"look"}"#);
+	assert_eq!(result(&fail(&mut plug, ""))["outcome"], "over");
+	sent(&mut plug, 4, json!({"verb":"step","id":"k.2","title":"look"}));
 	let out = fail(&mut plug, "the model refused the request");
 	let [Event::Idle(Stop::Failed(refusal))] = &out.events[..] else {
 		panic!("expected a failed stop, got {:?}", out.events)
@@ -274,20 +284,20 @@ fn a_failure_ends_only_a_turn_the_agent_began() {
 fn a_failure_ends_a_follow_up_with_the_turn_it_joined_and_an_unbegun_turn_when_told_to() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
-	plug.read(r#"{"request":1,"verb":"thought","id":"k.1","text":"reading"}"#);
+	sent(&mut plug, 1, json!({"verb":"thought","id":"k.1","text":"reading"}));
 	plug.prompt(2, "and this");
-	let out = plug.read(r#"{"request":2,"verb":"fail"}"#);
-	assert_eq!(result(&out)["taken"], true);
-	let late = plug.read(r#"{"request":3,"verb":"answer","id":"k.2","text":"both"}"#);
-	assert_eq!(result(&late), json!({"request": 3, "over": true}));
+	let out = sent(&mut plug, 2, json!({"verb":"fail"}));
+	assert_eq!(result(&out)["outcome"], "taken");
+	let late = sent(&mut plug, 3, json!({"verb":"answer","id":"k.2","text":"both"}));
+	assert_eq!(result(&late), json!({"request": 3, "outcome": "over"}));
 
 	// An agent that stopped on an error may have stopped as it read this.
 	plug.prompt(3, "go");
-	let out = plug.read(r#"{"request":4,"verb":"fail","unbegun":true}"#);
-	assert_eq!(result(&out), json!({"request": 4, "taken": true, "ended": true}));
+	let out = sent(&mut plug, 4, json!({"verb":"fail","unbegun":true}));
+	assert_eq!(result(&out), json!({"request": 4, "outcome": "taken", "ended": true}));
 	assert_eq!(
-		result(&plug.read(r#"{"request":5,"verb":"fail","unbegun":true}"#))["over"],
-		true
+		result(&sent(&mut plug, 5, json!({"verb":"fail","unbegun":true})))["outcome"],
+		"over"
 	);
 }
 
@@ -298,14 +308,13 @@ fn an_agent_reports_each_kind_the_refusal_names() {
 		"--kind takes sign-in, usage-limit, declined, outage, or crash"
 	);
 	let mut plug = connected();
-	for (request, kind) in FailureKind::ALL.into_iter().enumerate() {
+	for kind in FailureKind::ALL {
 		let name = serde_json::to_value(kind).unwrap();
-		plug.prompt(request as u64 + 1, "go");
-		let line = json!({"request": request, "verb": "fail", "unbegun": true, "kind": name});
-		let out = plug.read(&line.to_string());
+		plug.prompt(1, "go");
+		let out = sent(&mut plug, 1, json!({"verb": "fail", "unbegun": true, "kind": name}));
 		if !reportable(kind) {
 			// The bot finds this one itself, and the refusal leaves the turn open.
-			assert_eq!(result(&out)["invalid"], no_kind(), "{name}");
+			assert_eq!(result(&out)["outcome"]["invalid"], no_kind(), "{name}");
 			assert!(out.events.is_empty(), "{name}");
 			plug.cancel();
 			continue;

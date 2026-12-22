@@ -29,16 +29,16 @@ use super::{
 	Options,
 	plug::{Endpoint, Event, Open, Out, Plug, Stop},
 };
+use crate::bot::act::TURN_ENVIRONMENT;
 use crate::bot::harness::{
 	Extensions, FailureKind, Permission, Requested, Skipped,
 	acp::rpc::{self, Refusal},
 	lines,
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 pub use wire::Verb;
-use wire::{Command, NO_COMMAND, Outcome, PROMPT, Reply, STOP, TOO_LONG, turn_of};
+use wire::{Command, Connected, Environment, Line, Numbered, Outcome, Reply, Shown, TOO_LONG, turn_of};
 
 /// Why the plug cannot hold a safe run.
 pub const UNCONFINED: &str =
@@ -58,6 +58,8 @@ pub const NO_CHECK_IN: &str =
 /// Why an answer that names an earlier prompt of the turn is refused, and
 /// the turn stays open: the agent has not read the follow-up it would close.
 const JOINED: &str = "a follow-up joined this turn. Read it, then answer with its id";
+/// What a turn fails with when nothing listens at the socket.
+const NOBODY_ATTENDS: &str = "no agent attends this bot. Run glowcap apps rooms bot attend --dir <bot directory> in the agent that answers for it, then send the message again";
 /// Why a turn ended that its agent failed without a reason of its own.
 const STOPPED_SHORT: &str = "the agent stopped before it answered";
 /// Why an answer with no text is refused, and the turn stays open.
@@ -177,11 +179,6 @@ impl External {
 		format!("{}.{}", self.key.as_deref().unwrap_or_default(), self.prompts)
 	}
 
-	/// A line the attending agent reads about the open turn.
-	fn show(&self, kind: &str, body: Value) -> String {
-		lines::line(&wire::show(wire::shown(kind, &self.id(), body)))
-	}
-
 	/// Which prompt of the open turn `id` names, which begins that turn,
 	/// or the refusal of an id that names another.
 	fn open(&mut self, id: &str) -> Result<u64, Outcome> {
@@ -203,19 +200,20 @@ impl External {
 
 	/// What the agent sent: a step, a thought, or an answer for the open
 	/// turn it names, or its failure of the open turn.
-	fn command(&mut self, line: &Value) -> Out {
+	fn command(&mut self, Numbered { request, command }: Numbered<Command>) -> Out {
 		let open = self.turn.is_some();
-		let taken = Command::deserialize(line)
-			.map_err(|_| Outcome::Invalid(NO_COMMAND.into()))
-			.and_then(|command| self.taken(command));
-		let (events, outcome) = match taken {
+		let (events, outcome) = match self.taken(command) {
 			Ok(events) => (events, Outcome::Taken),
 			Err(refused) => (Vec::new(), refused),
 		};
 		let ended = open && self.turn.is_none();
 		Out {
 			events,
-			lines: vec![lines::line(&Reply::to(line, &outcome, ended))],
+			lines: vec![line(Line::Reply(Reply {
+				request,
+				outcome,
+				ended,
+			}))],
 		}
 	}
 
@@ -283,7 +281,7 @@ impl External {
 		}
 		Out {
 			events: vec![Event::Idle(Stop::Cancelled)],
-			lines: vec![self.show(STOP, json!({}))],
+			lines: vec![line(Line::Show(Shown::Stop { id: self.id() }))],
 		}
 	}
 }
@@ -304,34 +302,33 @@ impl Plug for External {
 			.sessions
 			.as_ref()
 			.ok_or_else(|| invalid("an external agent is found from --sessions"))?;
-		let socket = socket(sessions).ok_or_else(|| invalid("--sessions names no directory beside its own"))?;
+		let directory = sessions
+			.parent()
+			.ok_or_else(|| invalid("--sessions names no directory beside its own"))?;
 		self.resume.clone_from(&open.resume);
 		self.system = open.system.as_ref().map(|system| system.text.clone());
 		Ok(Endpoint::Socket {
-			path: socket,
-			hello: attend::hello(),
-			unavailable: Refusal::new(rpc::INTERNAL_ERROR, attend::NOBODY_ATTENDS).of_kind(rpc::UNATTENDED),
+			path: directory.join(SOCKET),
+			hello: hello(),
+			unavailable: Refusal::new(rpc::INTERNAL_ERROR, NOBODY_ATTENDS).of_kind(rpc::UNATTENDED),
 		})
 	}
 
 	fn read(&mut self, line: &str) -> Out {
-		let Ok(line) = serde_json::from_str::<Value>(line) else {
-			return Out::default();
-		};
 		if self.key.is_none() {
-			let Some(key) = wire::connected_of(&line) else {
+			let Ok(Connected { key }) = serde_json::from_str(line) else {
 				return Out::default();
 			};
-			self.key = Some(key.to_owned());
-			let session = self.resume.clone().unwrap_or_else(|| key.to_owned());
+			let session = self.resume.clone().unwrap_or_else(|| key.clone());
+			self.key = Some(key);
 			return Out::events([Event::Opened {
 				session,
 				options: json!([]),
 				commands: None,
 			}]);
 		}
-		// Every other line is a command, and each one gets a result.
-		self.command(&line)
+		// Every other line is a command, and each one gets a reply.
+		serde_json::from_str(line).map_or_else(|_| Out::default(), |command| self.command(command))
 	}
 
 	/// [`attend`] reads no request longer than a full command encodes
@@ -348,13 +345,16 @@ impl Plug for External {
 			first: self.prompts,
 			begun: false,
 		});
-		let mut shown = json!({"text": text, "joins": joins});
-		if let Some(system) = self.system.take() {
-			shown["instructions"] = Value::String(system);
-		}
+		let shown = Shown::Prompt {
+			id: self.id(),
+			text: text.to_owned(),
+			joins,
+			instructions: self.system.take(),
+			env: Environment::new(),
+		};
 		Out {
 			events: vec![Event::Taken(token)],
-			lines: vec![self.show(PROMPT, shown)],
+			lines: vec![line(Line::Show(shown))],
 		}
 	}
 
@@ -380,16 +380,24 @@ impl Plug for External {
 	}
 }
 
-/// The socket of the bot whose plug keeps a conversation's sessions in
-/// `sessions`.
-pub fn socket(sessions: &Path) -> Option<PathBuf> {
-	Some(sessions.parent()?.join(SOCKET))
+/// The directory that holds the agent socket of the bot whose directory is
+/// `root`, and each conversation's sessions beside it.
+fn directory_of(root: &Path) -> PathBuf {
+	crate::bot::store::harness_adapter(root, NAME)
 }
 
-/// The socket of the bot whose directory is `root`, beside the plug's
-/// sessions.
-pub fn socket_of(root: &Path) -> PathBuf {
-	crate::bot::store::harness_adapter(root, NAME).join(SOCKET)
+/// One line the adapter writes to the socket.
+fn line(line: Line) -> String {
+	lines::line(&json!(line))
+}
+
+/// The greeting that opens a session, which carries the bot's turn
+/// variables and no other.
+fn hello() -> String {
+	let environment = TURN_ENVIRONMENT
+		.iter()
+		.filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)));
+	line(Line::Hello(environment.collect()))
 }
 
 #[cfg(test)]

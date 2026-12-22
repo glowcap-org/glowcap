@@ -1,12 +1,12 @@
-//! Every line that crosses the bot's agent socket, written and read here:
-//! the command an agent sends and the outcome it is answered with, the
-//! greeting that opens an adapter's session, and what the plug shows the
-//! agent and replies to its commands.
+//! Every line that crosses the bot's agent socket, each a type that both
+//! ends write and read: the command an agent sends and the outcome it is
+//! answered with, the greeting that opens an adapter's session, and what
+//! the plug shows the agent and replies to its commands.
 
 use crate::bot::harness::FailureKind;
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
+	collections::BTreeMap,
 	io::{BufRead, Read, Write},
 	os::unix::net::UnixStream,
 	time::Duration,
@@ -117,19 +117,14 @@ impl Command {
 			Self::Fail { .. } => None,
 		}
 	}
-
-	/// It as the session that numbers it `request` reads it.
-	pub(super) fn numbered(&self, request: u64) -> Numbered<'_> {
-		Numbered { request, command: self }
-	}
 }
 
-/// A command with the number its session answers it by.
-#[derive(Serialize)]
-pub(super) struct Numbered<'a> {
-	request: u64,
-	#[serde(flatten)]
-	command: &'a Command,
+/// A command with the number its session answers it by. The listener writes
+/// one it borrows, and the plug reads one it owns.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Numbered<C> {
+	pub(super) request: u64,
+	pub(super) command: C,
 }
 
 /// The session key and the prompt number a turn id names. The listener
@@ -141,7 +136,8 @@ pub(super) fn turn_of(id: &str) -> Option<(&str, u64)> {
 
 /// What became of a command. Only `Taken` changed the card or ended the
 /// turn. An `Invalid` command that names the open turn still begins it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(super) enum Outcome {
 	/// It had no turn it may act on.
 	Over,
@@ -152,97 +148,58 @@ pub(super) enum Outcome {
 	Busy,
 }
 
-impl Outcome {
-	pub(super) fn json(&self) -> Value {
-		match self {
-			Self::Over => json!({"over": true}),
-			Self::Taken => json!({"taken": true}),
-			Self::Invalid(why) => json!({"invalid": why}),
-			Self::Busy => json!({"busy": true}),
-		}
-	}
-
-	/// The outcome an answer names, if it names one.
-	pub(super) fn of(answer: &Value) -> Option<Self> {
-		let named = |name: &str| answer[name] == json!(true);
-		match answer["invalid"].as_str() {
-			Some(why) => Some(Self::Invalid(why.to_owned())),
-			None if named("taken") => Some(Self::Taken),
-			None if named("over") => Some(Self::Over),
-			None if named("busy") => Some(Self::Busy),
-			None => None,
-		}
-	}
-}
-
 /// The plug's reply to one command.
+#[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Reply {
 	/// The number the session gave the command.
 	pub(super) request: u64,
 	pub(super) outcome: Outcome,
 	/// Whether the command ended its turn.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub(super) ended: bool,
 }
 
-impl Reply {
-	/// The line that answers the command `line` carried.
-	pub(super) fn to(line: &Value, outcome: &Outcome, ended: bool) -> Value {
-		let mut result = outcome.json();
-		result["request"] = line["request"].clone();
-		if ended {
-			result["ended"] = json!(true);
-		}
-		json!({"result": result})
-	}
+/// The bot's turn variables, by name.
+pub(super) type Environment = BTreeMap<String, String>;
 
-	pub(super) fn of(line: &Value) -> Option<Self> {
-		let result = line.get("result")?;
-		Some(Self {
-			request: result["request"].as_u64()?,
-			outcome: Outcome::of(result)?,
-			ended: result["ended"] == json!(true),
-		})
-	}
+/// What the plug shows the agent about a turn, which `bot attend` prints
+/// as one line.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub(super) enum Shown {
+	/// A prompt of the turn `id` names.
+	Prompt {
+		id: String,
+		text: String,
+		/// Whether it joins a turn the agent is already working on.
+		joins: bool,
+		/// The session's instructions, with its first prompt.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		instructions: Option<String>,
+		/// The listener fills this from the session's greeting.
+		#[serde(default)]
+		env: Environment,
+	},
+	/// The turn ended without the agent's answer.
+	Stop { id: String },
 }
 
-/// The kind of a line that hands the agent a turn's prompt.
-pub(super) const PROMPT: &str = "prompt";
-/// The kind of a line that tells the agent a turn ended without its answer.
-pub(super) const STOP: &str = "stop";
-
-/// What the agent reads about the turn `id` names.
-pub(super) fn shown(kind: &str, id: &str, mut body: Value) -> Value {
-	body["kind"] = json!(kind);
-	body["id"] = json!(id);
-	body
-}
-
-/// The line that carries `shown` from the plug to the listener.
-pub(super) fn show(shown: Value) -> Value {
-	json!({"show": shown})
-}
-
-/// What a line from the plug shows the agent, if it shows anything.
-pub(super) fn show_of(line: &mut Value) -> Option<&mut Value> {
-	line.get_mut("show").filter(|shown| shown.is_object())
-}
-
-/// The first line of an adapter's session, with the bot's turn variables.
-pub(super) fn hello(environment: Map<String, Value>) -> Value {
-	json!({"hello": environment})
-}
-
-pub(super) fn hello_of(line: &mut Value) -> Option<&mut Map<String, Value>> {
-	line.get_mut("hello")?.as_object_mut()
+/// A line `bot attend` reads from a connection. A command is the only line
+/// of its connection, and a greeting opens an adapter's session, which then
+/// sends what it shows the agent and its reply to each command.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Line {
+	Command(Command),
+	Hello(Environment),
+	Show(Shown),
+	Reply(Reply),
 }
 
 /// The listener's answer to a greeting, which names the session.
-pub(super) fn connected(key: &str) -> Value {
-	json!({"connected": key})
-}
-
-pub(super) fn connected_of(line: &Value) -> Option<&str> {
-	line["connected"].as_str()
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Connected {
+	pub(super) key: String,
 }
 
 pub(super) fn write_line(mut to: &UnixStream, value: &impl Serialize) -> std::io::Result<()> {
@@ -251,8 +208,10 @@ pub(super) fn write_line(mut to: &UnixStream, value: &impl Serialize) -> std::io
 	to.write_all(&bytes)
 }
 
-/// A partial last line is never a command, even if it parses as JSON.
-pub(super) fn frame(reader: &mut impl BufRead, limit: usize) -> std::io::Result<Option<Value>> {
+/// The next line, or none at the end. A partial last line is never a
+/// command, even if it parses as JSON, and a line that is not a `T` is
+/// invalid data.
+pub(super) fn frame<T: DeserializeOwned>(reader: &mut impl BufRead, limit: usize) -> std::io::Result<Option<T>> {
 	let mut bytes = Vec::new();
 	let n = reader.take(limit as u64 + 1).read_until(b'\n', &mut bytes)?;
 	if n == 0 {
@@ -261,7 +220,9 @@ pub(super) fn frame(reader: &mut impl BufRead, limit: usize) -> std::io::Result<
 	if n > limit || bytes.last() != Some(&b'\n') {
 		return Err(std::io::ErrorKind::InvalidData.into());
 	}
-	Ok(Some(serde_json::from_slice(&bytes)?))
+	let line =
+		serde_json::from_slice(&bytes).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+	Ok(Some(line))
 }
 
 #[cfg(test)]
