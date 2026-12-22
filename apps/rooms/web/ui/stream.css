@@ -35,8 +35,9 @@
 	align-items: center;
 	gap: var(--gap-row);
 }
-/* The selected name sits over the row's fill and a stronger wash on
-   hover. Mostly page ink keeps it readable on both grounds in both themes. */
+/* The selected name sits over the rail's gradient and a stronger wash on
+   hover. Mostly page ink keeps it readable on both grounds in both themes.
+   Teal still marks the name and the row's fill. */
 #dmList li.here {
 	background: color-mix(in srgb, var(--teal) 18%, transparent);
 	color: color-mix(in srgb, var(--teal-ink) 30%, var(--ink));

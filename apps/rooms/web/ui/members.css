@@ -147,7 +147,8 @@ about what pointing at a row promises. */
 	grid-template-columns: 26px minmax(0, 1fr) minmax(var(--mark-hit), auto);
 }
 /* The chip wears the presence pip on its corner, ringed by this panel's own
-   ground at full opacity. */
+   ground: the flat tone the rail reads as, because the ring is a box-shadow and
+   a shadow takes a colour, not a gradient. */
 #members .avatar-presence {
 	--presence-ring: var(--rail-tone);
 }

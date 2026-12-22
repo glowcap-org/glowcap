@@ -465,7 +465,8 @@
 	height: 9px;
 	/* The rail's punch-out ring, edged with the same hairline of ink the
 	   presence pip carries, so a teal phase dot cannot melt into a teal chip.
-	   The ring is the raised paper the rail is drawn from. */
+	   The ring is the rail gradient's base tone because a box-shadow takes a
+	   colour, not a gradient. */
 	box-shadow:
 		0 0 0 2px var(--paper-raised),
 		0 0 0 3px color-mix(in srgb, var(--ink) 26%, transparent);

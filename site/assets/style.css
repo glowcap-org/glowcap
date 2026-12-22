@@ -115,6 +115,19 @@ body {
   background: none;
 }
 
+/* The ground is a property of the window here exactly as in Rooms: the crown
+   holds the top of what a reader sees and the floor sits under the fold, on
+   every screenful of a long article rather than only at its end. A ground
+   painted on the scrolling document would show most readers nothing but paper.
+   The `html` backstop keeps overscroll rubber-banding on the same picture. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--page-bg);
+}
+
 .shell {
   flex: 1 0 auto;
 }

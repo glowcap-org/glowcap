@@ -160,7 +160,17 @@ html:has(.app.covered) {
 	   hold the control, so a card need not promise never to cut anything
 	   off on behalf of whatever somebody put in it. */
 	overflow: hidden;
-	background: var(--paper-raised);
+	/* The card settles the way the page does: raised paper cooling onto its
+	   gray foot, so a tall dialog quiets toward its base in both themes. It
+	   starts later than the page's settle because the card is short: the same
+	   stops compressed into a few hundred pixels change faster per pixel than
+	   the window's ground, and read harder for it. */
+	background: linear-gradient(
+		180deg,
+		var(--paper-raised) 68%,
+		color-mix(in srgb, var(--paper-raised) 55%, var(--raised-foot)) 86%,
+		var(--raised-foot) 100%
+	);
 	box-shadow: var(--shadow);
 	position: relative;
 }

@@ -35,7 +35,7 @@
 	position: absolute;
 	inset: calc(var(--composer-clear) - var(--log-fade-h)) var(--scroll-gutter) 0 0;
 	z-index: -1;
-	background: linear-gradient(to bottom, transparent 0, var(--paper) var(--log-fade-h));
+	background: linear-gradient(to bottom, transparent 0, var(--page-foot) var(--log-fade-h));
 }
 /* One row for what the field has to say about itself: why it refuses, what the
    draft is doing to the room's cap, what the keys do, and who else is typing.
@@ -202,7 +202,8 @@
 	border: 1px solid var(--rule);
 	border-bottom: none;
 	border-radius: var(--radius-well) var(--radius-well) 0 0;
-	background: var(--paper);
+	/* The ground color where this sits: the page's cooled foot. */
+	background: var(--page-foot);
 	--tuck: 14px;
 }
 .composer-context-said {

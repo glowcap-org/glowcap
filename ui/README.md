@@ -78,7 +78,7 @@ details where people read, work, and make decisions.
 - **Product tokens:** meanings both surfaces share, still in `tokens.css`:
   - `--accent-ink` / `--teal-ink` for words
   - `--accent-fill` / `--on-accent` for a filled amber control
-  - `--page-bg` for the ground, which is flat paper
+  - `--page-bg` for the warm ground
   - `--type-tiny` through `--type-display` for application chrome (site article
     type stays in rem)
   - `--radius-control` and its siblings

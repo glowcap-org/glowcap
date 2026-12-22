@@ -285,9 +285,10 @@
 	/* The punch-out ring, then the same hairline of ink the chip itself keeps:
 	   the pip is a tint that can land on an identical tint, light's teal
 	   avatars are the very teal the pip wears, so the ring alone reads as one
-	   shape. The hairline draws the pip's own edge in both themes. The
-	   ring is the surface's opaque tone. --rail-fill is translucent, and a
-	   translucent ring would let the chip show through it. */
+	   shape. The hairline draws the pip's own edge in both themes. A box-shadow
+	   takes a colour, not a gradient, so the ring is the surface's flat tone,
+	   handing it --page-bg or --rail-fill (both gradients) invalidates the
+	   whole declaration and the pip melts into the chip. */
 	box-shadow:
 		0 0 0 2px var(--presence-ring, var(--paper)),
 		0 0 0 3px color-mix(in srgb, var(--ink) 26%, transparent);

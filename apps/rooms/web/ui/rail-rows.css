@@ -124,8 +124,8 @@
    would hold nothing and add its own height to every captioned row. */
 #roomList .hash,
 #dmList .avatar-presence {
-	/* The rail's own ground at full opacity, so the pip's ring hides the chip
-	   under it. */
+	/* The flat tone the rail reads as: the pip's ring is a box-shadow, and a
+	   shadow takes a colour, not a gradient. */
 	--presence-ring: var(--rail-tone);
 }
 #dmList .avatar-chip {
@@ -234,8 +234,8 @@
    Membership is a distinction again in the browse list, where rooms you are not
    in also appear, and it is drawn there.
 
-   Selected names use mostly page ink to clear the fill and the hover wash
-   over it. The fill keeps the room's amber, matching the direct
+   Selected names use mostly page ink to clear the rail's tinted gradient and
+   hover wash. The fill keeps the room's amber, matching the direct
    line's treatment in teal. The browser proof checks both appearances. */
 #roomList li.here {
 	background: color-mix(in srgb, var(--accent) 16%, transparent);
@@ -282,7 +282,7 @@
 #roomList .hash {
 	color: var(--dir-mark, var(--accent));
 }
-/* Counts sit on a coloured wash over the rail. Mostly page ink
+/* Counts sit on a coloured wash over the rail's gradient. Mostly page ink
    keeps their small text readable, as it does for the selected row's name. */
 #roomList .rcount {
 	font-size: var(--type-tiny);
