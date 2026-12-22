@@ -30,7 +30,7 @@ use super::{
 	plug::{Endpoint, Event, Open, Out, Plug, Stop},
 };
 use crate::bot::harness::{
-	Asked, Extensions, FailureKind, Permission, Skipped,
+	Extensions, FailureKind, Permission, Requested, Skipped,
 	acp::rpc::{self, Refusal},
 	lines,
 };
@@ -38,7 +38,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 pub use wire::Verb;
-use wire::{Command, NO_COMMAND, NO_KIND, Outcome, PROMPT, Reply, STOP, TOO_LONG, turn_of};
+use wire::{Command, NO_COMMAND, Outcome, PROMPT, Reply, STOP, TOO_LONG, turn_of};
 
 /// Why the plug cannot hold a safe run.
 pub const UNCONFINED: &str =
@@ -86,9 +86,9 @@ pub fn supports(permission: Permission) -> Result<(), &'static str> {
 }
 
 /// Whether an external agent can hold what `serve` was asked for. The bot
-/// starts nothing here, so each setting that would shape a started agent
-/// is refused instead of stored and ignored.
-pub fn holds(asked: Asked<'_>) -> Result<(), &'static str> {
+/// starts nothing here, so a permission, extensions, session scope, or
+/// model it cannot give the agent is refused instead of stored and ignored.
+pub fn holds(asked: Requested<'_>) -> Result<(), &'static str> {
 	supports(asked.permission)?;
 	if asked.extensions != Extensions::Installed {
 		return Err(LOADS_ITS_OWN);
@@ -118,20 +118,45 @@ pub struct External {
 	updates: u64,
 }
 
-/// The refusal that fails a turn the way its agent says it stopped, in the
-/// words [`refusal_kind`](crate::bot::harness::acp::refusal_kind) reads
-/// back as `kind`. An agent that names no kind crashed. Every other kind is
-/// the bot's own to find, so an agent cannot report it.
-fn stopped(kind: Option<FailureKind>, why: &str) -> Option<Refusal> {
-	let internal = |class: &str| Refusal::new(rpc::INTERNAL_ERROR, why).of_kind(class);
-	Some(match kind {
-		None | Some(FailureKind::Crash) => Refusal::new(rpc::INTERNAL_ERROR, why),
-		Some(FailureKind::SignIn) => Refusal::new(rpc::AUTH_REQUIRED, why),
-		Some(FailureKind::UsageLimit) => internal("usage_limit"),
-		Some(FailureKind::Outage) => internal("provider_error"),
-		Some(FailureKind::Declined) => internal("policy"),
-		Some(_) => return None,
+/// The kinds of failure an agent can report, each with the code and class
+/// of the refusal that fails its turn that way, which
+/// [`refusal_kind`](crate::bot::harness::acp::refusal_kind) reads back as
+/// the kind. Every other kind is the bot's own to find.
+const REPORTABLE: [(FailureKind, i64, Option<&str>); 5] = [
+	(FailureKind::SignIn, rpc::AUTH_REQUIRED, None),
+	(FailureKind::UsageLimit, rpc::INTERNAL_ERROR, Some("usage_limit")),
+	(FailureKind::Declined, rpc::INTERNAL_ERROR, Some("policy")),
+	(FailureKind::Outage, rpc::INTERNAL_ERROR, Some("provider_error")),
+	(FailureKind::Crash, rpc::INTERNAL_ERROR, None),
+];
+
+/// The refusal that fails a turn as `kind` with the agent's own `why`, or
+/// none for a kind an agent cannot report. An agent that names no kind
+/// crashed.
+fn reported(kind: Option<FailureKind>, why: &str) -> Option<Refusal> {
+	let kind = kind.unwrap_or(FailureKind::Crash);
+	let (_, code, class) = REPORTABLE.iter().find(|(reportable, ..)| *reportable == kind)?;
+	let refusal = Refusal::new(*code, why);
+	Some(match class {
+		Some(class) => refusal.of_kind(class),
+		None => refusal,
 	})
+}
+
+/// Whether an agent can report `kind`.
+fn reportable(kind: FailureKind) -> bool {
+	REPORTABLE.iter().any(|(reportable, ..)| *reportable == kind)
+}
+
+/// Why a kind an agent cannot report is refused, which names each one it
+/// can by the name `--kind` takes.
+fn no_kind() -> String {
+	let mut names: Vec<String> = REPORTABLE
+		.iter()
+		.filter_map(|(kind, ..)| Some(serde_json::to_value(kind).ok()?.as_str()?.to_owned()))
+		.collect();
+	let last = names.pop().unwrap_or_default();
+	format!("--kind takes {}, or {last}", names.join(", "))
 }
 
 impl External {
@@ -242,7 +267,7 @@ impl External {
 			}
 			Command::Fail { text, unbegun, kind } => {
 				let why = if text.trim().is_empty() { STOPPED_SHORT } else { &text };
-				let refusal = stopped(kind, why).ok_or_else(|| invalid(NO_KIND))?;
+				let refusal = reported(kind, why).ok_or_else(|| invalid(&no_kind()))?;
 				if self.turn.take_if(|turn| turn.begun || unbegun).is_none() {
 					return Err(Outcome::Over);
 				}
@@ -268,6 +293,9 @@ impl Plug for External {
 	fn start(&mut self, open: &Open) -> Result<Endpoint, Refusal> {
 		let invalid = |detail: &str| Refusal::new(rpc::INVALID_PARAMS, detail);
 		supports(self.options.permission).map_err(invalid)?;
+		if self.options.extensions != Extensions::Installed {
+			return Err(invalid(LOADS_ITS_OWN));
+		}
 		if self.options.check_in {
 			return Err(invalid(NO_CHECK_IN));
 		}

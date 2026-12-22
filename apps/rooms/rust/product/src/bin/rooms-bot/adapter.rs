@@ -27,7 +27,7 @@ mod scripted;
 
 use super::{
 	Error,
-	harness::{Asked, Extensions, Permission, acp},
+	harness::{Extensions, Permission, Requested, acp},
 	inbox::Reach,
 };
 use std::{
@@ -91,9 +91,9 @@ impl PlugName {
 	/// Why the plug cannot hold what `serve` was asked for, for a bot whose
 	/// home is `home` and whose actions run `glowcap`. The plug refuses the
 	/// same permission and extensions when its session opens.
-	pub fn supports(self, asked: Asked<'_>, home: &Path, glowcap: &Path) -> Result<(), String> {
+	pub fn supports(self, asked: Requested<'_>, home: &Path, glowcap: &Path) -> Result<(), String> {
 		acp::text_home(home)?;
-		let Asked {
+		let Requested {
 			permission, extensions, ..
 		} = asked;
 		match self {

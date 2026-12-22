@@ -85,7 +85,7 @@ fn a_check_in_runs_through_the_plugs_that_can_hold_one() {
 fn a_run_a_plug_cannot_hold_is_refused_before_any_turn() {
 	let glowcap = Path::new("/opt/glowcap");
 	let home = Path::new("/w/bot/home");
-	let asked = |permission, extensions| Asked {
+	let asked = |permission, extensions| Requested {
 		permission,
 		extensions,
 		shared_session: false,

@@ -2,7 +2,7 @@
 //! bot directory stored, so a later `serve` with no flags reuses them.
 use super::{
 	error::Error,
-	harness::{self, Asked, Extensions, Permission},
+	harness::{self, Extensions, Permission, Requested},
 	home,
 	link::Link,
 	request::Request,
@@ -246,11 +246,14 @@ impl Config {
 			Some("bot") => SessionScope::Bot,
 			Some(_) => return Err(Error::Usage("--session-scope must be conversation or bot".into())),
 		};
+		// A model is one of its agent's own, so a stored one does not follow
+		// the bot to another agent.
+		let kept_model = stored.as_ref().filter(|stored| stored.harness == harness);
 		let model = request
 			.single("model")?
 			.map(str::to_owned)
-			.or_else(|| stored.as_ref().and_then(|stored| stored.model.clone()));
-		let asked = Asked {
+			.or_else(|| kept_model.and_then(|stored| stored.model.clone()));
+		let asked = Requested {
 			permission,
 			extensions,
 			shared_session: session_scope == SessionScope::Bot,

@@ -500,7 +500,7 @@ mod tests {
 		assert_eq!(cause.room, "the agent refused its sign-in");
 		assert_eq!(
 			cause.operator,
-			"the agent refused its sign-in. Sign the agent in again as the user that runs serve"
+			"the agent refused its sign-in. Sign the agent in again, as the user that runs it"
 		);
 	}
 

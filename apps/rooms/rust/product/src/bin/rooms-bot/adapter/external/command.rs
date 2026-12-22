@@ -3,10 +3,8 @@
 //! what the plug did with it.
 
 use super::{
-	socket_of, stopped,
-	wire::{
-		Command, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, NO_KIND, Outcome, RESULT_WAIT, TOO_LONG, Verb, frame, write_line,
-	},
+	no_kind, reportable, socket_of,
+	wire::{Command, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, Outcome, RESULT_WAIT, TOO_LONG, Verb, frame, write_line},
 };
 use crate::bot::{
 	error::{Declined, Error},
@@ -52,9 +50,9 @@ fn kind(request: &Request) -> Result<Option<FailureKind>, Error> {
 	};
 	serde_json::from_value::<FailureKind>(name.into())
 		.ok()
-		.filter(|kind| stopped(Some(*kind), "").is_some())
+		.filter(|kind| reportable(*kind))
 		.map(Some)
-		.ok_or_else(|| Error::Usage(NO_KIND.into()))
+		.ok_or_else(|| Error::Usage(no_kind()))
 }
 
 /// Send the agent's command and report what the plug did with it. A
