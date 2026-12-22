@@ -236,9 +236,17 @@ To proceed, set `release_digest` to the value from that preview.
 glowcap apps rooms deployment configure --dir "$PWD" --release scout --confirm "$release_digest"
 ```
 
-Confirmation stops the agent shown in the preview so it can’t take new work while leaving. Its session stays online to collect each room’s acknowledgment and revoke access. If work stops midway, preview again. If the preview shows an interrupted departure, its confirmation covers only that request. Run `--release scout` again afterwards to review any remaining rooms and grants. If the session no longer has the receipt or the seat, Rooms cannot prove the outcome. Ask the room manager to verify Scout is off the roster. Once they confirm, stop the controller, move `bots/scout/release.json` to a private location outside the deployment and restart the controller. Preview release again for the other rooms and grants. Keep the receipt in place while the outcome is uncertain.
+Confirmation stops Scout’s agent so it can’t take new work. The session stays online to collect each room’s acknowledgment and revoke access.
 
 A grant from another issuer still belongs to that issuer. For instance, if someone gave Scout a link to their own session, they’ll need to revoke it there. People who saved Scout under **Your bots** can remove the saved link themselves.
+
+#### Resume an interrupted release
+
+Run `--release scout` again without `--confirm`. If the preview shows an interrupted departure, confirmation covers only that request. Once the room acknowledges the departure, run `--release scout` again to see the remaining rooms and grants.
+
+If the session has neither the receipt nor the membership, Rooms can’t tell whether Scout left. Keep `bots/scout/release.json` in place and ask the room manager to check the roster.
+
+Wait for the manager to confirm Scout is off the roster. Then stop the controller and move `bots/scout/release.json` to a private location outside the deployment. Restart the controller and preview the release again.
 
 #### Erase local data
 
