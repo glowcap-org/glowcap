@@ -13,7 +13,7 @@ sources:
 
 Suppose someone removes a private room from a bot’s session. You want it back in the room without opening the door to everyone else, replacing its session or interrupting another bot. You can keep the intended membership in a file and ask Rooms to restore just that bot. If the session still lists a room under that name but Rooms can’t verify its identity, inspect that entry first. Rooms won’t replace it on the strength of a name.
 
-Start the [Compose deployment](README.md) first. Use a separate Docker daemon for a trial alongside an existing deployment. The containers and volumes have fixed names even with a different `--dir`. The development server from `zig build rooms-dev` runs its own processes and doesn’t read this file.
+You can try the configuration below with the [host CLI](../../host.md) alone. You need a running [Compose deployment](README.md) to compare it with live services or apply changes.
 
 Save the following as `target.json` in the deployment’s private directory. Here the shared session uses the name `pat`, manages two rooms and operates the bot `scout`.
 
@@ -30,6 +30,14 @@ Save the following as `target.json` in the deployment’s private directory. Her
   ]
 }
 ```
+
+Check who will manage the rooms and who can operate Scout before you save anything on the host.
+
+```sh
+glowcap apps rooms deployment validate --explain < target.json
+```
+
+This reads only the proposed settings. It works without Docker, even on a machine running another deployment. For a live trial alongside an existing deployment, use a separate Docker daemon. The containers and volumes have fixed names even with a different `--dir`. The development server from `zig build rooms-dev` runs its own processes and doesn’t read this file.
 
 The file names sessions by the keys that survive a rename. `@shared` is the shared session, currently called Pat. `scout` is the bot’s own session. Anyone who can use the shared session’s saved links may be able to inspect diagnostics and control Scout’s turns. Review who has that access before applying the file.
 

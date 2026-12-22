@@ -1,6 +1,7 @@
 //! Terminal view of the same resource rows the operator sees. Keep private
 //! admission paths, revisions and request payloads out of the terminal.
 mod plan;
+mod target;
 use super::baseline::{SHARED, session_name};
 use plan::{Item, Plan, Section};
 use serde_json::{Map, Value};

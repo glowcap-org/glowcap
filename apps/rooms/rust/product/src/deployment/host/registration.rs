@@ -2,6 +2,7 @@
 //! lock. It retires obsolete invitation sockets before saving the target.
 //! Repeating an accepted submission after losing the reply is safe.
 use super::{Baseline, Result, baseline::Member, reset};
+use crate::deployment::Validated;
 #[cfg(test)]
 use crate::deployment::operation;
 use rooms_platform::storage;
@@ -20,13 +21,16 @@ pub(crate) struct Registration {
 }
 
 /// Check exactly what registration can persist, before acquiring host authority.
-pub(crate) fn validate_target(bytes: &[u8]) -> Result<String> {
+pub(crate) fn validate_target(bytes: &[u8]) -> Result<Validated> {
 	if bytes.len() > MAX_TARGET {
 		return Err("Rooms target exceeds 1 MiB".into());
 	}
 	let target: Baseline = serde_json::from_slice(bytes)?;
 	target.checked_contents()?;
-	target.generation()
+	Ok(Validated {
+		generation: target.generation()?,
+		target,
+	})
 }
 
 impl Registration {
@@ -123,7 +127,7 @@ mod tests {
 			"rooms":[{"name":"work","policy":"private","members":["writer","desk"],"admit":["writer","desk"]},
 					 {"name":"general","policy":"open"}]
 		});
-		let check = |value: &Value| validate_target(&serde_json::to_vec(value)?);
+		let check = |value: &Value| -> Result<String> { Ok(validate_target(&serde_json::to_vec(value)?)?.generation) };
 		let original = check(&input)?;
 		for path in [
 			"/operations",

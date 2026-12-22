@@ -14,6 +14,11 @@ mod provider;
 
 type Infrastructure = host::docker::Docker;
 
+pub(crate) struct Validated {
+	target: baseline::Baseline,
+	pub generation: String,
+}
+
 pub(crate) use controller::run;
 pub(crate) use host::{MAX_TARGET, Registration, validate_target};
 use serde::Deserialize;
