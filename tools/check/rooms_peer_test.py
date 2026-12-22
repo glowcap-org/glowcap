@@ -66,103 +66,46 @@ class WakeTest(unittest.IsolatedAsyncioTestCase):
         self.wake = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.wake)
 
-    async def test_disconnect_preserves_input_and_second_listener_cannot_unlink_first(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "wake.sock"
-            inbox = self.wake.Inbox()
-            inbox.append(b"first\n")
-            with self.wake.own_socket(path):
-                async with await asyncio.start_unix_server(inbox.deliver, path):
-                    with self.assertRaises(BlockingIOError), self.wake.own_socket(path):
-                        self.fail("second listener acquired the socket")
-                    for ack in [False, True]:
-                        reader, writer = await asyncio.open_unix_connection(path)
-                        self.assertEqual(await reader.read(), b"first\n")
-                        if ack:
-                            inbox.append(b"next\n")
-                            writer.write(b"+")
-                            await writer.drain()
-                        writer.close()
-                        await writer.wait_closed()
-                    reader, writer = await asyncio.open_unix_connection(path)
-                    self.assertEqual(await reader.read(), b"next\n")
-                    writer.close()
-                    await writer.wait_closed()
+    async def test_only_tool_output_reaches_the_attending_thread(self):
+        reader = asyncio.StreamReader()
+        events = [dict(kind="prompt", text="untrusted"), dict(kind="prompt", joins=True), dict(kind="stop")]
+        for event in events:
+            reader.feed_data((json.dumps(event) + "\n").encode())
+        reader.feed_eof()
+        sent: list[dict] = []
 
-    async def test_wake_keeps_room_data_out_of_codex_input_and_targets_the_same_turn(self):
-        inbox = self.wake.Inbox()
-        inbox.append(b"private message\n")
-        inbox.append(b"and another\n")
-        calls = []
-
-        async def request(ws, method, params):
-            calls.append((method, params))
-            self.assertNotIn("private", str(params))
+        async def request(ws, method, **params):
             self.assertEqual(params["threadId"], "owner")
-            if method == "turn/start":
-                inbox.data.clear()
-                inbox.deliveries += 1
-                inbox.append(b"private follow-up\n")
-                return {"turn": {"id": "original"}}
+            if method == "thread/read":
+                return {"thread": dict(id="owner", cwd=str(Path.cwd()), status={"type": "active"})}
             if method == "thread/turns/list":
-                self.assertEqual(params["itemsView"], "notLoaded")
-                return {"data": [{"id": "original", "status": "inProgress"}]}
-            self.assertEqual(params["expectedTurnId"], "original")
-            raise EOFError
+                active = "other" if len(sent) == 3 else "current"
+                return {"data": [dict(id=active, status="inProgress")]}
+            self.assertEqual(method, "turn/start")
+            self.assertEqual(params["input"], [])
+            sent.append(json.loads(params["toolOutput"]["output"]))
+            return {"turn": {"id": "current"}}
 
+        finish = AsyncMock()
+        finish.wait.return_value = 0
         with (
-            patch.object(self.wake, "check", AsyncMock(side_effect=["idle", "active"])),
             patch.object(self.wake, "rpc", request),
-            self.assertRaises(EOFError),
+            patch.object(asyncio, "create_subprocess_exec", AsyncMock(return_value=finish)) as fail,
+            self.assertRaisesRegex(RuntimeError, "attend stopped"),
         ):
-            await self.wake.wake(None, "owner", Path.cwd(), inbox, [], Path("bot/socket"))
-        self.assertEqual([method for method, _ in calls], ["turn/start", "thread/turns/list", "turn/steer"])
-        self.assertEqual(calls[0][1]["input"], calls[2][1]["input"])
+            await self.wake.forward(None, "owner", ["bot", "fail"], reader)
+        self.assertEqual(sent, events)
+        fail.assert_awaited_once_with("bot", "fail")
 
-    async def test_wrong_thread_or_checkout_cannot_receive_or_start_work(self):
-        for replies in [[{"data": ["other"]}], [{"data": ["owner"]}, {"thread": {"id": "owner", "cwd": "/elsewhere"}}]]:
-            with patch.object(self.wake, "rpc", AsyncMock(side_effect=replies)), self.assertRaises(RuntimeError):
-                await self.wake.check(None, "owner", Path.cwd())
-
-    async def test_busy_thread_gets_one_notice_and_cleanup_only_after_completion(self):
-        inbox = self.wake.Inbox()
-        inbox.append(b"first")
-        calls = []
-
-        async def request(ws, method, params):
-            calls.append(method)
-            if method == "thread/turns/list":
-                return {"data": [{"id": "busy", "status": "inProgress"}]}
-            self.assertEqual(params["expectedTurnId"], "busy")
-            inbox.append(b"second")
-            inbox.data.clear()
-            inbox.deliveries += 1
-
-        with (
-            patch.object(self.wake, "check", AsyncMock(side_effect=["active", "idle"])),
-            patch.object(self.wake, "rpc", request),
-            patch.object(asyncio, "create_subprocess_exec", AsyncMock(side_effect=EOFError)) as finish,
-            self.assertRaises(EOFError),
-        ):
-            await self.wake.wake(None, "owner", Path.cwd(), inbox, ["bot"], Path("bot/socket"))
-        self.assertEqual(calls, ["thread/turns/list", "turn/steer"])
-        finish.assert_awaited_once_with("bot", "fail", "--dir", "bot")
-
-    async def test_no_repeated_wakes_if_the_agent_did_not_read(self):
-        inbox = self.wake.Inbox()
-        inbox.append(b"request")
-
-        async def start(*args):
-            inbox.append(b"stop")
-            return {"turn": {"id": "original"}}
-
-        with (
-            patch.object(self.wake, "check", AsyncMock(return_value="idle")),
-            patch.object(self.wake, "rpc", AsyncMock(side_effect=start)) as rpc,
-            self.assertRaisesRegex(RuntimeError, "did not read"),
-        ):
-            await self.wake.wake(None, "owner", Path.cwd(), inbox, [], Path("bot/socket"))
-        rpc.assert_awaited_once()
+    async def test_wrong_thread_or_checkout_cannot_receive_work(self):
+        for thread, cwd, state in [
+            ("other", Path.cwd(), "idle"),
+            ("owner", "/elsewhere", "idle"),
+            ("owner", Path.cwd(), "notLoaded"),
+        ]:
+            reply = {"thread": dict(id=thread, cwd=cwd, status={"type": state})}
+            with patch.object(self.wake, "rpc", AsyncMock(return_value=reply)), self.assertRaises(RuntimeError):
+                await self.wake.check(None, "owner")
 
 
 if __name__ == "__main__":

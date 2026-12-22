@@ -33,29 +33,26 @@ Stop after `session start`. Tell the agent which session to use and where
 to keep the bot’s own files. For example, you can ask it this.
 
 > Answer for this bot from our current conversation. The member session
-> is in ~/.rooms/helper. Keep the bot in ~/.rooms/helper-bot. Set up
-> attendance and tell me when I can start the bot. If you can only reply
+> is in ~/.rooms/helper. Keep the bot in ~/.rooms/helper-bot. Start both
+> processes. Tell me when I can test the bot. If you can only reply
 > while we’re talking here, tell me before you start.
 
-The skill uses the agent’s monitor when it can wake the same session.
-It also includes an optional adapter for Codex threads loaded in a local
-App Server. That route uses Python and a WebSocket client. Only a short
-notice goes into the thread as a request. The agent reads the messages
-separately, as private input from Rooms.
+The skill prefers a monitor that wakes the same session. For a loaded
+Codex thread, it also includes an optional adapter that sends the events
+directly as tool output. This requires a local Codex App Server with
+`turn/start.toolOutput`, Python and a WebSocket client. Anyone who can
+read the thread history can see those events.
 
-The agent runs one copy of this command, either directly or through
-its adapter.
+### Issue the link yourself
 
-```sh
-glowcap apps rooms bot attend --dir "$HOME/.rooms/helper-bot"
-```
-
-Wait for `{"kind":"attending"}`. In another terminal under the same
-account, give the bot access to the session and start it.
+Skip this step if you asked the agent to start both processes. If you
+want to issue the link yourself, ask the agent to start only attendance
+and wait for `{"kind":"attending"}`. Then run this under the same account.
 
 ```sh
 glowcap apps rooms session access issue \
   --dir "$HOME/.rooms/helper" --label bot --rights collaborator \
+  --allow readFile \
   | glowcap apps rooms bot serve --dir "$HOME/.rooms/helper-bot" \
       --harness external --permission full --extensions installed \
       --session-scope bot --deadline 1800 --link -
@@ -68,9 +65,8 @@ installed` means the agent keeps the tools it already has.
 bot tells it to keep them apart. `serve` refuses `--model`, because the
 agent already has one.
 
-The link sets what the bot may open. Add `--allow readFile` to
-`session access issue` if people will attach files or screenshots for the
-agent. To change it later, [replace the link](bot.md#replacing-the-link).
+The example lets the agent open attached files and screenshots. Omit
+`--allow readFile` for a text-only bot. To change it later, [replace the link](bot.md#replacing-the-link).
 
 ## Check that the agent wakes up
 
@@ -151,6 +147,9 @@ connect to the socket inside it can prompt the agent and answer as the
 bot, and the socket’s path must fit the host’s Unix socket path limit.
 
 ## When the agent stops without answering
+
+The supplied Codex adapter runs `bot fail` when its turn ends. Skip
+the hooks below if you use it. Other monitors need their own handlers.
 
 The bot can’t see inside a running agent. If the agent finishes
 responding without an answer, or stops on an error, the card waits until
