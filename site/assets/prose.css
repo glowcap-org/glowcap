@@ -60,12 +60,8 @@ h1, h2, h3, h4 {
 
 /* Display sizes use Plex's semibold weight. Body emphasis keeps the stronger
    bold, so page structure and emphasis remain distinct. */
-/* A heading that links stays a heading. Its underline on hover says it opens. */
-:is(h1, h2, h3, h4) a {
-  color: inherit;
-}
-
 h1 {
+  color: var(--teal-ink);
   font-size: 2.9rem;
   font-weight: 600;
   margin: 0 0 1rem;
@@ -73,6 +69,7 @@ h1 {
 }
 
 h2 {
+  color: var(--accent-ink);
   font-size: 1.65rem;
   font-weight: 600;
   letter-spacing: -0.015em;
