@@ -1,6 +1,7 @@
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 // The directory is remote. Only a complete report describes a saved target.
-export type Step = { target: string; phase: string; status: string; message: string };
+export type Condition = { status: "current" | "working" | "pending" | "unknown" | "failed"; messages: string[] };
+type Conditions = Record<string, Condition>;
 type Dependencies = Record<string, string[]>;
 type Room = { admit?: string[]; name: string; policy: string; members: string[] | "all" };
 type Target = {
@@ -12,30 +13,18 @@ type Target = {
 	retire: string[];
 	rename: { from: string; to: string }[];
 };
-type Execution = {
-	id: string;
-	request: string;
-	node: string;
-	state: keyof typeof copy.runs;
-	updated: number;
-	completed: string[];
-	pending: string | null;
-};
 export type Report = {
 	generation?: string;
 	dependencies?: Dependencies;
-	execution?: Execution | null;
-	history?: Execution[];
-	resume?: number[];
-	pause?: boolean;
-	cancel?: boolean;
-	repair?: boolean;
-	failure?: string;
+	conditions: Conditions;
+	offers: Record<string, true>;
+	withdraw: boolean;
+	receipt?: { request: string; node: string; verified: boolean; reason?: string | null } | null;
 	revision: string;
 	updated: number;
 	accepting: boolean;
 	summary: string;
-	steps: Step[];
+
 	target: Target | null;
 };
 const object = (value: unknown): value is Record<string, unknown> => value != null && typeof value === "object";
@@ -56,38 +45,25 @@ function target(value: unknown): value is Target {
 			(r.members === "all" || names(r.members))
 		);
 }
-function execution(run: unknown): run is Execution {
-	return object(run) && text(run.id) && text(run.request) && text(run.node) && text(run.state) &&
-		Object.hasOwn(copy.runs, run.state) && Number.isSafeInteger(run.updated) &&
-		(run.pending === null || text(run.pending)) && Array.isArray(run.completed) && run.completed.length <= 129 &&
-		run.completed.every(text);
-}
-export function waiting(report?: Report | null) {
-	return ["blocked", "interrupted", "paused"].includes(report?.execution?.state ?? "");
-}
 export function parseReport(value: unknown): Report | null | undefined {
 	if (value === null) return null;
 	if (
-		object(value) &&
-		((value.execution != null && !execution(value.execution)) ||
-			(value.history !== undefined &&
-				(!Array.isArray(value.history) || value.history.length > 8 || !value.history.every(execution))) ||
-			[value.pause, value.cancel, value.repair].some((v) => v !== undefined && typeof v !== "boolean"))
-	) return undefined;
-	if (object(value) && value.failure !== undefined && !text(value.failure)) return undefined;
-	if (
 		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
 		!Number.isSafeInteger(value.updated) || typeof value.accepting !== "boolean" || !text(value.summary) ||
-		!(value.target === null || target(value.target)) || !Array.isArray(value.steps) ||
-		!value.steps.every((s) => object(s) && [s.target, s.phase, s.status, s.message].every(text))
+		typeof value.withdraw !== "boolean" || !(value.target === null || target(value.target)) ||
+		!object(value.offers) || Array.isArray(value.offers) || !Object.values(value.offers).every((v) => v === true) ||
+		!object(value.conditions) || Array.isArray(value.conditions) ||
+		!Object.values(value.conditions).every((c) =>
+			object(c) && text(c.status) && ["current", "working", "pending", "unknown", "failed"].includes(c.status) &&
+			names(c.messages)
+		)
 	) return undefined;
-	if (value.resume !== undefined) {
-		const steps = value.steps;
-		if (
-			!Array.isArray(value.resume) || value.resume.length > steps.length ||
-			!value.resume.every((i) => Number.isSafeInteger(i) && steps[i]?.status === "planned")
-		) return undefined;
-	}
+	const ack = value.receipt;
+	if (
+		ack != null &&
+		(!object(ack) || !text(ack.request) || !text(ack.node) || typeof ack.verified !== "boolean" ||
+			(ack.reason != null && !text(ack.reason)))
+	) return undefined;
 	if (value.target !== null) {
 		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation) || !object(value.dependencies)) {
 			return undefined;
@@ -170,30 +146,32 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 		},
 	].filter((group) => group.rows.length);
 }
-export function describe(steps: Step[]) {
-	const phase = steps.at(-1)?.phase;
-	const current = steps.filter((s) => s.phase === phase);
-	const messages = current.filter((s) => !["checking", "current", "ready", "reconciling"].includes(s.status));
-	const state = current.some((s) => ["skipped", "blocked", "unconfirmed"].includes(s.status))
+export function describe(items: Condition[]) {
+	const states = new Set(items.map((c) => c.status));
+	const state = states.has("failed") || states.has("unknown")
 		? copy.states.blocked
-		: current.some((s) => ["planned", "drift"].includes(s.status))
-		? copy.states.modified
-		: phase === "apply"
+		: states.has("working")
 		? copy.states.reconciling
-		: current.some((s) => ["current", "ready"].includes(s.status))
+		: states.has("pending")
+		? copy.states.modified
+		: states.has("current")
 		? copy.states.reconciled
-		: phase
-		? copy.states.checking
 		: copy.states.unchecked;
-	return { state, messages };
+	return { state, messages: items.flatMap((c) => c.messages) };
 }
-
-export function branches(cfg: Target, steps: Step[], dependencies: Dependencies) {
-	const byTarget = new Map<string, Step[]>();
-	for (const step of steps) {
-		const list = byTarget.get(step.target);
-		if (list) list.push(step);
-		else byTarget.set(step.target, [step]);
+export function branches(cfg: Target, conditions: Conditions, dependencies: Dependencies) {
+	const byTarget = new Map<string, Condition[]>();
+	for (const [key, condition] of Object.entries(conditions)) {
+		const [, name, ...room] = key.split("/");
+		const seat = key.startsWith("seat/");
+		const parent = seat || key.startsWith("session/") ? "bot/" + name : key;
+		const list = byTarget.get(parent) ?? [];
+		list.push(
+			seat
+				? { ...condition, messages: condition.messages.map((m) => "#" + room.join("/") + ": " + m) }
+				: condition,
+		);
+		byTarget.set(parent, list);
 	}
 	const tree = groups(cfg, dependencies);
 	const nodes = new Map(
@@ -213,7 +191,7 @@ export function branches(cfg: Target, steps: Step[], dependencies: Dependencies)
 		const state = [
 			copy.states.blocked,
 			copy.states.reconciling,
-			copy.states.checking,
+
 			copy.states.unchecked,
 			copy.states.modified,
 			copy.states.reconciled,
@@ -235,20 +213,11 @@ export function resource(key: string) {
 	if (key.startsWith("room/")) return "#" + key.slice(5);
 	return key.replace(/^bot\//, "");
 }
-export function remaining(report: Report) {
-	return report.resume?.map((i) => report.steps[i]) ?? [];
-}
-export type Pending = { revision: string; node?: string; action?: "pause" | "resume" | "cancel" };
+export type Pending = { revision: string; node?: string };
 export function receipt(pending: Pending, report: Report) {
-	if (report.revision === pending.revision) return;
-	if (pending.action === "pause" || pending.action === "cancel") {
-		return report.execution?.state === (pending.action === "pause" ? "paused" : "cancelled")
-			? ""
-			: copy.unconfirmed;
-	}
-	if (!report.accepting && report.execution?.state === "running") return;
+	if (report.revision === pending.revision || report.withdraw) return;
 	if (!pending.node) return "";
-	return report.execution?.request === pending.revision && report.execution.node === pending.node
-		? ""
-		: copy.unconfirmed;
+	const ack = report.receipt;
+	if (ack?.request !== pending.revision || ack.node !== pending.node) return copy.unconfirmed;
+	return ack.verified ? copy.verified : ack.reason || copy.unconfirmed;
 }

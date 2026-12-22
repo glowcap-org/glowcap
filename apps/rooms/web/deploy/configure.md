@@ -75,7 +75,7 @@ glowcap apps rooms deployment configure --dir "$PWD" --apply
 
 Read the grants in the first report. With `operations`, the shared session receives the directory's available operations links. A trace listener confined to the directory container stays there. With `operate_bots`, the session can inspect and control every turn of each listed bot. Check who can use operations and read saved links in that session.
 
-A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the steps for each resource. The host keeps the credentials.
+A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the current condition of each resource. The host keeps the credentials.
 
 Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Neither selection retires bots. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 
@@ -108,41 +108,34 @@ Run `deployment up` again to attach the directories. The container reads the rep
 glowcap apps rooms deployment configure --dir "$PWD" --watch
 ```
 
-Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review reset** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
+Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review changes** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
 
-Every holder of the directory operator capability can request a check or a repair of a planned change. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. The host controls the target, retirements and all destructive resets. Stopping the controller leaves the last report visible with its timestamp.
+Every holder of the directory operator capability can approve changes from the published plan. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. The host controls the target, retirements and all destructive resets. Stopping the controller leaves the last report visible with its timestamp.
 
-### Pick up an interrupted repair
+### When a repair stops
 
-Suppose you’re restoring three bots and the host restarts while it’s working on Scout. Open **Deployment** again. The controller remembers which bot it had reached. Check Scout’s row to see what actually changed. If the session started but Scout still needs a seat, the next plan will show the missing membership.
+Suppose you’re restoring three bots and the host restarts while it’s working on Scout. Open **Deployment** again. Rooms checks each session, room and seat. If Scout has a session but still needs an invitation, the plan shows the missing seat. Review the remaining changes and approve them again.
 
-**Pause after this item** lets the current room or bot finish. Choose **Review remaining changes** to see what’s left, then **Resume repair** to approve it. If everything looks current, choose **Check this repair again** to verify it. A restart always needs that fresh approval. If the controller binary, baseline settings or a managed profile changed, cancel the old repair and review a new one. Cancelling leaves completed changes in place.
+Choose **Withdraw approval** to stop before the next resource. The current change can finish. Earlier changes stay in place. Approval expires when the controller restarts or finishes the request.
 
-The controller keeps one repair and eight earlier summaries in `console/repairs.json` on the host. Keep that file outside the directory container’s mount. The CLI sends plans and applies to the running controller over `console/host.sock`. Without a running service, the command runs the same controller for one pass. Both use the same lock and repair history.
-
-A host apply can retire a bot or use a different baseline. Only the host can resume it. Review the plan there and repeat the command with `--apply`. With the same scope and settings the controller continues the interrupted repair. A different host apply replaces it. If an operator repair is still open, resume or cancel that repair first.
+An unknown outcome means that the controller lost confirmation. Check the affected resource before trying again. For example, Rooms keeps the original room creation request and recovery key so it can check what happened without creating a second room.
 
 ### Use the controller from a script
 
-Read the same report as the operator page with the following command.
+Read the operator report with the following command.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --status
 ```
 
-Check `updated` (Unix milliseconds) and review `steps` before you act. When `repair` is true, you can request a repair of a planned item. Copy the report’s `revision` into the request.
+Check `updated` (Unix milliseconds) and read `conditions`. Each key identifies one resource. For Scout, review `session/scout`, the `seat/scout/` entries and `bot/scout`. When the report is accepting requests and offers `bot/scout`, you can approve the changes shown for that bot. Substitute the report’s `revision` below. It identifies a single review of the running deployment and expires when the controller publishes another plan.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" \
-  --request '{"revision":"0123456789abcdef0123456789abcdef","work":{"action":"repair","node":"bot/scout"}}'
+  --request '{"revision":"0123456789abcdef0123456789abcdef","work":{"action":"approve","node":"bot/scout"}}'
 ```
 
-A successful send means the request reached the socket. Read the report again and match `execution.request` to your revision. Only `verified` means the controller checked the result. A newer revision can supersede a request before the controller starts it.
-
-When the report offers `pause` or `cancel`, use `{"action":"pause"}` or `{"action":"cancel"}` for `work` with the current revision. A `resume` array lists the indexes in `steps` that need approval. Review those changes before sending `{"action":"resume"}`. An empty array offers verification alone.
-
-The execution keeps its original `id` across resumes. Use `{"action":"check"}` to refresh observations after you fix a problem on the host.
-
+A successful send means the request reached the socket. Read the next report and match both `receipt.request` and `receipt.node` to your request. Only `receipt.verified` confirms the repair. If a report offers `withdraw`, use that report’s revision with `{"action":"withdraw"}` as the work.
 
 ### Let someone invite Scout to one room
 
@@ -158,6 +151,6 @@ Register the revised target, then apply it on the host to prepare the room and S
 glowcap apps rooms deployment configure --dir /run/workshop --admit scout
 ```
 
-The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. Finish any interrupted repair on the host.
+The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
 
 Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. If you change the candidates, check the directory path again before sharing it. Restoring the same candidates can reopen the same path.

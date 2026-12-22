@@ -26,9 +26,6 @@ impl<T> Registry<T> {
 		slot.insert(Entry { key, needs, resource });
 		Ok(())
 	}
-	pub fn entries(&self) -> impl Iterator<Item = &Entry<T>> {
-		self.entries.values()
-	}
 	pub fn compile(self, selected: impl Fn(&str) -> bool) -> Result<Vec<Vec<Entry<T>>>, String> {
 		let mut included = BTreeSet::new();
 		let mut stack: Vec<_> = self.entries.keys().filter(|k| selected(k)).collect();
