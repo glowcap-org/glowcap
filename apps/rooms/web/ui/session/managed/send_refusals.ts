@@ -24,11 +24,16 @@ export function lineSays(error: unknown): boolean {
 /** Each `key` names a composer, by its conversation and thread. */
 export function sendRefusals(projection: PageProjection) {
 	const act = (key: string) => `send:${key}`;
+	/** Whether the reader can see `row`, and not the phone's list over it. */
+	const seen = (row: Conv) => {
+		const state = projection.get();
+		return state.activeKey === row.key && !(state.mobile && state.listScreen);
+	};
 	/** Raise a notice of what became of a message in `row`, by name once the
 	 * reader is elsewhere. */
 	function notice(row: Conv | null, error: unknown): void {
 		const why = refusalText(error);
-		if (row == null || projection.get().activeKey === row.key) return void store.toast(projection, "failure", why);
+		if (row == null || seen(row)) return void store.toast(projection, "failure", why);
 		const where = row.type === "room" ? roomCalled(row.id, row.held) : row.id;
 		store.toast(projection, "failure", messageRefusedIn(where, why));
 	}
@@ -44,7 +49,7 @@ export function sendRefusals(projection: PageProjection) {
 			const waits = open && !(onItsLine && admissionRefusal(error)?.retryAfterMs == null) &&
 				rememberRefusal(projection, act(key), error);
 			const said = waits || onItsLine;
-			if (projection.get().activeKey !== row.key || !said) notice(row, error);
+			if (!seen(row) || !said) notice(row, error);
 		},
 		/** Seconds the composer still waits before it may send. */
 		waitOf: (key: string) => remaining(projection.get().actionRefusals.get(act(key))),

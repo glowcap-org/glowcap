@@ -10,6 +10,9 @@ import {
 	ResultExpired,
 	TerminalObservationError,
 } from "../../../web/ui/session/managed/operation.ts";
+import type { CommandPowers } from "../../../web/ui/commands.ts";
+import { editLine } from "../../../web/ui/session/managed/edit.ts";
+import { fakeHandle } from "../../support/managed_link.ts";
 import { keptFiles } from "../../../web/ui/session/managed/upload.ts";
 import { fixture, limited, lines, losesWork, plan, posting, settled, store } from "./fixture.ts";
 
@@ -40,6 +43,25 @@ for (const unsure of ["terminal", "receipt lost", "result unread", "result expir
 			else assertEquals(store.activeDraft(projection).text, "first");
 		});
 	}
+}
+
+for (
+	const [kind, refusal] of [["refused", () => new Error("the room refused it")], ["told to wait", limited]] as const
+) {
+	Deno.test(`a message ${kind} behind the phone's list of rooms is said in a notice`, async () => {
+		using f = fixture();
+		const { projection } = f.page;
+		f.submit("first");
+		await settled();
+		projection.set({ mobile: true });
+		store.showRail(projection, true);
+		const error = refusal();
+		f.completion.reject(error);
+		await settled();
+		assertEquals(projection.get().toasts.map((notice) => notice.text), [
+			messageRefusedIn("#first", refusalText(error)),
+		]);
+	});
 }
 
 Deno.test("a refusal met while the reader is elsewhere names the conversation, and a wait that outlives it is said", async () => {
@@ -268,6 +290,30 @@ for (const elsewhere of [false, true]) {
 		assertEquals(
 			projection.get().toasts.map((notice) => notice.text),
 			elsewhere ? [messageRefusedIn("#first", why)] : [],
+		);
+	});
+}
+
+for (const typed of [false, true]) {
+	Deno.test(`an edit told to wait${typed ? " by /edit" : ""} is said once, off its line`, async () => {
+		using f = fixture();
+		const { projection } = f.page;
+		const line = store.chatItem(projection, "ada", "caption", true);
+		store.deliver(projection, f.first.key, { ...line, lineId: 7, held: true });
+		f.executing(() => Promise.reject(limited()));
+		if (typed) {
+			const edit = (text: string) => editLine(f.page, f.session, f.first.key, line.id, text).then(() => null);
+			f.commanding(() => fakeHandle<CommandPowers>({ you: () => "ada", standingHere: () => "", editLast: edit }));
+			f.submit("/edit new caption");
+		} else {
+			store.startChange(projection, line.id, "new caption");
+			f.actions.send();
+		}
+		await settled();
+		const said = store.historyOf(projection, f.first.key).filter((item) => item.kind === "sys").length;
+		assertEquals(
+			[lines(f)[0].editFailure, projection.get().actionRefusals.size, said, projection.get().toasts.length],
+			typed ? [undefined, 0, 1, 0] : [undefined, 1, 0, 0],
 		);
 	});
 }

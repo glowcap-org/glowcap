@@ -393,7 +393,8 @@ function SettingsDialog(
 														name={settingsHomeLabel}
 														id="settingsAboutDir"
 														act={reachAboutDirectory}
-														onClick={() => browser.showDirectory(dir.id)}
+														onClick={() =>
+															commitments.request(() => browser.showDirectory(dir.id))}
 													/>
 												)}
 											</EntryActs>

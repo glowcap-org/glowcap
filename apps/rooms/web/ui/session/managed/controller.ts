@@ -483,18 +483,8 @@ export function createManagedController(
 		retryJoin: async (join) => {
 			const { room, asked } = join;
 			const at = dirId(join.directory);
-			if (asked == null) {
-				const resume = () => roomAddress(room, { directory: dirAddressOf(at) });
-				return await enterRoom(pick(at, room), { directory: at, room, asked }, resume);
-			}
-			if ("policy" in asked) {
-				const { policy } = asked;
-				return await enterRoom(
-					make(at, room, policy),
-					{ directory: at, room, asked },
-					madeAt(at, room, policy),
-				);
-			}
+			if (asked == null) return await controller.pickRoom(at, room);
+			if ("policy" in asked) return await controller.openManagedRoom(at, room, asked.policy);
 			// A blank address meant home when it was asked. The retry goes to the
 			// directory that refused it, whichever is home now.
 			const { destination } = asked;

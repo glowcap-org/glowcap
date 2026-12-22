@@ -1,10 +1,8 @@
 import { retryCountdown } from "../../lib/text/admission.ts";
 import { useEffect, useState } from "react";
-import { type ActionRefusal, activeRefusal, remaining } from "./admission_feedback.ts";
+import { type ActionRefusal, activeRefusal, type JoinTarget, remaining } from "./admission_feedback.ts";
 import { useRoomsState } from "./hooks.ts";
 import { Said } from "./Said.tsx";
-
-type JoinTarget = NonNullable<ActionRefusal["target"]>;
 
 /** Whether a refusal is said for `target`. One wait can cover a directory and
  * is said on one room's row. */
@@ -30,6 +28,20 @@ export function useActionCooldown(action: string | readonly string[], target?: J
 	return saidFor(refusal, target) ? remaining(refusal, now) : 0;
 }
 
+/** A refusal, with the seconds left on its wait. */
+export function RefusalSaid({ text, seconds = 0, timed = seconds > 0 }: {
+	text: string;
+	seconds?: number;
+	timed?: boolean;
+}) {
+	return (
+		<div className="action-feedback" data-timed={timed || undefined}>
+			<Said kind="warning">{text}</Said>
+			{seconds > 0 && <i className="retry-countdown">{retryCountdown(seconds)}</i>}
+		</div>
+	);
+}
+
 export function ActionFeedback({ action, target }: {
 	action: string | readonly string[];
 	target?: JoinTarget;
@@ -38,10 +50,5 @@ export function ActionFeedback({ action, target }: {
 	const seconds = useActionCooldown(action);
 	if (refusal == null || (refusal.dismissed && seconds === 0)) return null;
 	if (!saidFor(refusal, target)) return null;
-	return (
-		<div className="action-feedback" data-timed={refusal.until != null || undefined}>
-			<Said kind="warning">{refusal.text}</Said>
-			{seconds > 0 && <i className="retry-countdown">{retryCountdown(seconds)}</i>}
-		</div>
-	);
+	return <RefusalSaid text={refusal.text} seconds={seconds} timed={refusal.until != null} />;
 }

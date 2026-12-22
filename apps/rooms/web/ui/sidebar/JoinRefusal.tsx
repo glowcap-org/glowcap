@@ -1,7 +1,7 @@
-import { dismissJoinRefusal, retryCountdown, retryJoin } from "../../../lib/text/admission.ts";
+import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 // A failed new selection still owns its target after the temporary row retires.
-import { useActionCooldown } from "../ActionFeedback.tsx";
+import { RefusalSaid, useActionCooldown } from "../ActionFeedback.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { IconButton } from "../IconButton.tsx";
@@ -17,7 +17,6 @@ import {
 	standingRefusedJoins,
 } from "../admission_feedback.ts";
 import { refusedJoinName } from "../joining.ts";
-import { Said } from "../Said.tsx";
 /** The refused join the sidebar offers again. `onCard` is the join the card on
  * screen asks for, whose refusal is said there. */
 export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
@@ -92,10 +91,7 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 				/>
 			</div>
 			{/* One reason through the wait and after it, so it is announced once. */}
-			<div className="action-feedback" data-timed>
-				<Said kind="warning">{join.text}</Said>
-				{cooldown > 0 && <i className="retry-countdown">{retryCountdown(cooldown)}</i>}
-			</div>
+			<RefusalSaid text={join.text} seconds={cooldown} timed />
 			<Button
 				disabled={cooldown > 0}
 				busy={retry.busy}

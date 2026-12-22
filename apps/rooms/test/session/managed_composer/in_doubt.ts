@@ -59,6 +59,30 @@ for (const verdict of ["not-sent", "receipt-lost"] as const) {
 	});
 }
 
+Deno.test("words in doubt that arrive while they are sent again are no longer unsent", async () => {
+	using f = fixture();
+	const { projection } = f.page;
+	f.executing(async (id, prepare) => {
+		await prepare();
+		throw hear(f, id, "receipt-lost");
+	});
+	f.submit("first");
+	await settled();
+	const again = Promise.withResolvers<void>();
+	f.executing(async (_id, prepare) => {
+		await prepare();
+		await again.promise;
+	});
+	const [line] = lines(f);
+	assertEquals([line.state, losesWork(f)], ["unconfirmed", true]);
+	f.actions.retry(f.first.key, line.id);
+	await settled();
+	store.updateItem(projection, f.first.key, line.id, { lineId: 9, correlation: undefined });
+	again.reject(new Error("refused"));
+	await settled();
+	assertEquals([lines(f)[0].state, lines(f)[0].unsent, losesWork(f)], [undefined, undefined, false]);
+});
+
 for (const refused of ["by a wait already running", "by the room"] as const) {
 	Deno.test(`a line in doubt sent again and refused ${refused} is still in doubt`, async () => {
 		const { f, uploads, answers, first } = await interrupted("lost");

@@ -1,6 +1,5 @@
 // Live moderation operations for one room membership and its IRC bridge.
 
-import { useState } from "react";
 import {
 	moderationBridgeAuthority,
 	moderationBridgeAuthorityHeld,
@@ -26,8 +25,7 @@ import {
 	roomUnbridgeSay,
 } from "../../../lib/text/room_authority.ts";
 import { kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
-import { useAsyncAction } from "../async_action.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { useAskedAction } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -83,17 +81,10 @@ export function RoomModeration(
 /** One member online here, with the act that asks them to leave. */
 function Member({ conv, name }: { conv: RoomConv; name: string }) {
 	const session = useRoomsSession();
-	const [asking, setAsking] = useState(false);
-	const kick = useAsyncAction(async () => {
-		const why = await session.askRoomMemberOut(conv.key, name);
-		if (why === "") setAsking(false);
-		return why;
-	}, useLateRefusal((why) => kickRefused(name, conv.id, why)));
-	// Opening the question, or keeping the member, puts away the last refusal.
-	const ask = (asked: boolean) => {
-		kick.clear();
-		setAsking(asked);
-	};
+	const { asking, ask, act: kick } = useAskedAction(
+		() => session.askRoomMemberOut(conv.key, name),
+		(why) => kickRefused(name, conv.id, why),
+	);
 	return (
 		<li className="entry">
 			<div className="entry-head">
@@ -122,15 +113,10 @@ function Member({ conv, name }: { conv: RoomConv; name: string }) {
 /** The room's bridge, with the act that takes it down. */
 function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }) {
 	const session = useRoomsSession();
-	const [confirmUnbridge, setConfirmUnbridge] = useState(false);
-	const unbridge = useAsyncAction(
+	const { asking, ask, act: unbridge } = useAskedAction(
 		() => session.removeBridgeLease(bridge.connectionId, bridge.leaseId),
-		useLateRefusal((why) => unbridgeRefused(conv.id, why)),
+		(why) => unbridgeRefused(conv.id, why),
 	);
-	const askUnbridge = (asked: boolean) => {
-		unbridge.clear();
-		setConfirmUnbridge(asked);
-	};
 	const badge = conv.bridge?.badge ?? roomBridgeDefault;
 	return (
 		<>
@@ -145,7 +131,7 @@ function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }
 					<dd>{moderationBridgeAuthorityHeld(badge)}</dd>
 				</dl>
 				<p className="hint" id="convcardUnbridgeHint">{moderationUnbridgeHint(badge)}</p>
-				{confirmUnbridge
+				{asking
 					? (
 						<Confirm
 							label={moderationUnbridgeLabel(badge)}
@@ -154,7 +140,7 @@ function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }
 							commit={unbridge.busy ? moderationUnbridging : moderationUnbridge}
 							commitId="convcardUnbridgeConfirm"
 							busy={unbridge.busy}
-							onKeep={() => askUnbridge(false)}
+							onKeep={() => ask(false)}
 							onCommit={() => void unbridge.run()}
 						/>
 					)
@@ -163,7 +149,7 @@ function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }
 							<Button
 								id="convcardUnbridgeAsk"
 								variant="quiet"
-								onClick={() => askUnbridge(true)}
+								onClick={() => ask(true)}
 							>
 								{moderationUnbridgeFrom(badge)}
 							</Button>

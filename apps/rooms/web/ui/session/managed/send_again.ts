@@ -74,6 +74,7 @@ export async function sendAgain(
 				awaitingReceipt: undefined,
 				operation: held ? operation : undefined,
 				retryable: held,
+				...(landed ? { unsent: undefined } : {}),
 			});
 		}
 		throw error;

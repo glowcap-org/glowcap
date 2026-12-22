@@ -116,7 +116,10 @@ export function useRoomCapabilityActs(
 		forget("recover-manager");
 		run("take-manager", () => session.managerRoom(conv.key, managerPasted), () => setManagerPasted(""));
 	};
-	const recoverManager = () => run("recover-manager", () => session.recoverRoomManager(conv.key));
+	const recoverManager = () => {
+		forget("take-manager");
+		run("recover-manager", () => session.recoverRoomManager(conv.key));
+	};
 	const createLink = () => run("link", () => session.createRoomLink(conv.key));
 	const changeAuthority = ({ act }: AuthorityConfirmation, work: () => Promise<string>, success: string) =>
 		run(act, work, () => {

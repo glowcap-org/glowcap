@@ -30,8 +30,8 @@ import {
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
-import { useLateRefusal, useSayLate } from "../late_refusal.ts";
-import { actionRefusal, useAsyncAction } from "../async_action.ts";
+import { useAskedAction, useSayLate } from "../late_refusal.ts";
+import { actionRefusal } from "../async_action.ts";
 import { useUnsavedForm } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -202,10 +202,9 @@ export function PeeringPane(
 /** One room this tab lists here, with the act that takes the listing back. */
 function Publication({ row }: { row: PeeringState["publications"][number] }) {
 	const session = useRoomsSession();
-	const [asking, setAsking] = useState(false);
-	const revoke = useAsyncAction(
+	const { asking, ask, act: revoke } = useAskedAction(
 		() => session.revokePeeredPublication(row.id),
-		useLateRefusal((why) => revokeRefused(row.name, why)),
+		(why) => revokeRefused(row.name, why),
 	);
 	const revoking = revoke.busy || row.phase === "revoking";
 	return (
@@ -227,7 +226,7 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 								type="button"
 								variant="quiet"
 								busy={revoking}
-								onClick={() => setAsking(true)}
+								onClick={() => ask(true)}
 							>
 								{peeringRevokeAsk}
 							</Button>
@@ -243,10 +242,7 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 					commit={peeringRevoke}
 					commitId={`peeringRevoke-${row.id}`}
 					busy={revoking}
-					onKeep={() => {
-						revoke.clear();
-						setAsking(false);
-					}}
+					onKeep={() => ask(false)}
 					onCommit={() => void revoke.run()}
 				/>
 			)}

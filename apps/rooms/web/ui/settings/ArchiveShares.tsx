@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ArchiveDurableShareView } from "../../../lib/archive/facet.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { revokeRefused } from "../../../lib/text/controls.ts";
-import { useLateRefusal } from "../late_refusal.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { useAskedAction } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { CopyField } from "../Copy.tsx";
@@ -107,12 +106,11 @@ export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveT
 /** One link this archive issued, with the act that ends it. */
 function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onRevoked: () => void }) {
 	const session = useRoomsSession();
-	const [asking, setAsking] = useState(false);
-	const revoke = useAsyncAction(async () => {
+	const { asking, ask, act: revoke } = useAskedAction(async () => {
 		const refused = await session.revokeIssuedArchiveShare(share.id);
 		if (refused === "") onRevoked();
 		return refused;
-	}, useLateRefusal((why) => revokeRefused(share.label, why)));
+	}, (why) => revokeRefused(share.label, why));
 	return (
 		<li className="entry">
 			<div className="entry-head">
@@ -127,10 +125,7 @@ function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onR
 						keep={archiveShareKeep}
 						commit={archiveShareRevoke}
 						busy={revoke.busy}
-						onKeep={() => {
-							revoke.clear();
-							setAsking(false);
-						}}
+						onKeep={() => ask(false)}
 						onCommit={() => void revoke.run()}
 					/>
 				)
@@ -139,7 +134,7 @@ function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onR
 						<Button
 							id={`issuedArchiveShareRevoke-${share.id}`}
 							variant="quiet"
-							onClick={() => setAsking(true)}
+							onClick={() => ask(true)}
 						>
 							{archiveShareRevokeAsk}
 						</Button>

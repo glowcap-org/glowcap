@@ -8,6 +8,7 @@
 // Durable authority for either kind remains visible in the separate
 // Capabilities tab.
 
+import { useCommitments } from "../commitment.tsx";
 import { TextLine } from "../TextLine.tsx";
 import { type Conv, conversationCarries, conversationTakesFiles, membersHere } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
@@ -72,6 +73,7 @@ export function ConvFacts(
 	},
 ) {
 	const browser = useRoomsBrowser();
+	const commitments = useCommitments();
 	const rooms = useRoomsSession();
 	const roster = useConversationMembers(conv.type === "room" ? conv.key : null);
 	const phase = dir?.session;
@@ -106,7 +108,7 @@ export function ConvFacts(
 						<Button
 							id="convcardDir"
 							variant="link"
-							onClick={() => browser.showDirectory(dir.id)}
+							onClick={() => commitments.request(() => browser.showDirectory(dir.id))}
 						>
 							{directory}
 						</Button>

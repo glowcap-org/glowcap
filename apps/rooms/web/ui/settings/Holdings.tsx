@@ -3,6 +3,7 @@
 // custody states, so this panel names both instead of calling configuration a
 // capability or pretending durable text is harmless metadata.
 
+import { useCommitments } from "../commitment.tsx";
 import { useEffect, useRef, useState } from "react";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
@@ -73,6 +74,7 @@ export function SessionLinkHolding({ shared }: { shared: SharedRoomsControllerSe
 
 export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }) {
 	const browser = useRoomsBrowser();
+	const commitments = useCommitments();
 	const session = useRoomsSession();
 	const convs = useRoomsState((state) => state.convs);
 	const rooms = [...convs.values()].filter((conv): conv is RoomConv => conv.type === "room");
@@ -108,8 +110,10 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 		setRefused(null);
 		void session.openConv(room.key).then(() => {
 			if (!mounted.current || !settingsRef.current || activeRef.current !== room.key) return;
-			browser.closeSettings();
-			browser.aboutConversation("capabilities");
+			commitments.request(() => {
+				browser.closeSettings();
+				browser.aboutConversation("capabilities");
+			});
 		}, (cause) => {
 			if (mounted.current && settingsRef.current) setRefused({ key: room.key, why: refusalText(cause) });
 		})

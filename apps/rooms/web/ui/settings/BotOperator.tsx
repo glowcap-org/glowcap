@@ -33,7 +33,7 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { useBotBearer } from "../hooks.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
 import { Said } from "../Said.tsx";
@@ -52,8 +52,7 @@ export function KeptBot(
 	{ id, onForget }: { id: string; onForget?: (id: string) => Promise<void> },
 ) {
 	const link = useBotBearer(id);
-	const [asking, setAsking] = useState(false);
-	const forget = useAsyncAction(async () => await onForget?.(id), useLateRefusal(botForgetRefused));
+	const { asking, ask, act: forget } = useAskedAction(async () => await onForget?.(id), botForgetRefused);
 	return (
 		<li className="entry">
 			<div className="entry-head kept-bot">
@@ -70,7 +69,7 @@ export function KeptBot(
 				)}
 				{onForget && !asking && (
 					<div className="actions">
-						<Button id={`botForgetAsk-${id}`} variant="quiet" onClick={() => setAsking(true)}>
+						<Button id={`botForgetAsk-${id}`} variant="quiet" onClick={() => ask(true)}>
 							{holdingsBotForgetAsk}
 						</Button>
 					</div>
@@ -84,10 +83,7 @@ export function KeptBot(
 						keep={holdingsBotKeep}
 						commit={holdingsBotForget}
 						busy={forget.busy}
-						onKeep={() => {
-							forget.clear();
-							setAsking(false);
-						}}
+						onKeep={() => ask(false)}
 						onCommit={() => void forget.run()}
 					/>
 					{forget.why !== "" && <Said kind="failure">{forget.why}</Said>}

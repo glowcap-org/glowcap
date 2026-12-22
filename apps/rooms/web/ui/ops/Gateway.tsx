@@ -5,7 +5,7 @@
 // Nothing here knows IRC. It knows a gateway. IRC is the one bridge that fills
 // it, so the words below read as IRC's.
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -19,8 +19,7 @@ import type { BridgeGateway, GatewayConnection, GatewayLease, GatewayStatus } fr
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { gatewayCloseRefused, gatewayRemoveRefused } from "../../../lib/text/controls.ts";
-import { useAsyncAction } from "../async_action.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { useAskedAction } from "../late_refusal.ts";
 import {
 	gatewayClose,
 	gatewayCloseAsk,
@@ -165,18 +164,10 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 /** One connection, its leases, and the acts that end either. */
 function Connection({ gateway, connection }: { gateway: BridgeGateway; connection: GatewayConnection }) {
 	const session = useRoomsSession();
-	const [asking, setAsking] = useState(false);
-	const close = useAsyncAction(async () => {
-		const why = await session.closeBridgeConnection(connection.id);
-		if (why === "") setAsking(false);
-		return why;
-	}, useLateRefusal((why) => gatewayCloseRefused(connection.title, why)));
-	// Opening the question, or keeping what it asks about, puts away the
-	// refusal the last answer met.
-	const ask = (asked: boolean) => {
-		close.clear();
-		setAsking(asked);
-	};
+	const { asking, ask, act: close } = useAskedAction(
+		() => session.closeBridgeConnection(connection.id),
+		(why) => gatewayCloseRefused(connection.title, why),
+	);
 	return (
 		<li
 			className="irc-connection"
@@ -298,16 +289,10 @@ function Lease(
 	// The gateway's rooms live on the directory the gateway was minted on.
 	const bridged = useRoomsState((current) => current.opsDirs.irc ?? null);
 	const homeDirectory = useRoomsState((current) => current.homeDirectory);
-	const [asking, setAsking] = useState(false);
-	const remove = useAsyncAction(async () => {
-		const why = await session.removeBridgeLease(connection.id, lease.id);
-		if (why === "") setAsking(false);
-		return why;
-	}, useLateRefusal((why) => gatewayRemoveRefused(lease.title, connection.title, why)));
-	const ask = (asked: boolean) => {
-		remove.clear();
-		setAsking(asked);
-	};
+	const { asking, ask, act: remove } = useAskedAction(
+		() => session.removeBridgeLease(connection.id, lease.id),
+		(why) => gatewayRemoveRefused(lease.title, connection.title, why),
+	);
 	const openRoom = () => {
 		if (bridged === null || lease.roomName === null) return;
 		session.pickRoom(bridged, lease.roomName);

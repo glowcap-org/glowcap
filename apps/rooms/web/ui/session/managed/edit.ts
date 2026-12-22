@@ -5,10 +5,12 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { ResultExpired } from "./operation.ts";
+import { admissionRefusal } from "../../admission_feedback.ts";
 import { saidOnLine } from "./send_refusals.ts";
 
 /** Edit line `id` of `key` to `text`. Returns once the edit went through, which
- * it did when only its result expired. The line shows any refusal. */
+ * it did when only its result expired. The line shows a refusal, unless that
+ * is a wait to count down. */
 export async function editLine(
 	page: RoomsPageContext,
 	session: ManagedRoomsSession,
@@ -57,10 +59,12 @@ export async function editLine(
 			},
 		);
 	} catch (error) {
-		patch(false, refusalText(error));
+		// A wait is counted down where the change was sent from. The line owns
+		// any other refusal, including an unknown retained outcome.
+		const counted = admissionRefusal(error)?.retryAfterMs != null;
+		patch(false, counted ? undefined : refusalText(error));
 		if (error instanceof ResultExpired) return;
-		// The line owns this refusal, including an unknown retained outcome.
-		saidOnLine(error);
+		if (!counted) saidOnLine(error);
 		throw error;
 	}
 }
