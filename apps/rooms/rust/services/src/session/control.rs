@@ -68,6 +68,7 @@ request::request! {
 		AccessIssue => "access-issue" { id: String, label: String, rights: String, #[serde(default)] allow: Vec<String> },
 		AccessList => "access-list" {},
 		AccessChange => "access-change" { id: String, change: crate::session::attached::Lifecycle },
+		AccessRevokeEntry => "access-revoke-entry" { id: String, entry: rooms_application::content::session::workspace::Entry },
 		AccessForget => "access-forget" { id: String },
 		AccessShare => "access-share" { id: String },
 	}
@@ -79,9 +80,11 @@ impl RequestBody {
 	async fn access_turn<'a>(&self, access: &'a RwLock<()>) -> Option<AccessTurn<'a>> {
 		match self {
 			Self::AccessIssue { .. } => Some(Either::Left(access.write().await)),
-			Self::AccessList {} | Self::AccessChange { .. } | Self::AccessForget { .. } | Self::AccessShare { .. } => {
-				Some(Either::Right(access.read().await))
-			}
+			Self::AccessList {}
+			| Self::AccessRevokeEntry { .. }
+			| Self::AccessChange { .. }
+			| Self::AccessForget { .. }
+			| Self::AccessShare { .. } => Some(Either::Right(access.read().await)),
 			_ => None,
 		}
 	}
@@ -375,6 +378,7 @@ impl Control {
 			} => accesses::issue(app, &id, &label, &rights, &allow).await,
 			RequestBody::AccessList {} => accesses::list(app).await,
 			RequestBody::AccessChange { id, change } => accesses::change(app, &id, change).await,
+			RequestBody::AccessRevokeEntry { id, entry } => accesses::revoke_entry(app, &id, entry).await,
 			RequestBody::AccessForget { id } => accesses::forget(app, &id).await,
 			RequestBody::AccessShare { id } => accesses::share(app, &id).await,
 			RequestBody::Command { id, base, name, args } => {

@@ -174,7 +174,8 @@ The [host](product/src/deployment/host/mod.rs) holds the deployment lock
 across those changes, including child CLI commands. It keeps profile contents
 and checkout credentials out of the [operator report](product/src/deployment/controller/report.rs).
 An ordinary apply leaves unrelated state alone. Only the host can confirm
-a [reset](product/src/deployment/host/reset/mod.rs).
+[releasing a bot’s seats and grants](product/src/deployment/controller/retirement.rs),
+deleting its local project or performing a [reset](product/src/deployment/host/reset/mod.rs).
 
 ## Building and checking
 

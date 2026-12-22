@@ -215,6 +215,12 @@ test "Rooms bot and access commands hand their flags and arguments to the privat
         try std.testing.expectEqualStrings("readFile", allowed[0].string);
         try std.testing.expectEqualStrings("history", allowed[1].string);
     }
+    {
+        const parsed = try handed(gpa, &access_root, &ctx, &.{ "revoke", "--dir", "/s", "--id", "abc", "--if-entry=3:8" });
+        defer parsed.deinit();
+        defer gpa.free(last.?);
+        try std.testing.expectEqualStrings("3:8", parsed.value.object.get("named").?.object.get("if-entry").?.array.items[0].string);
+    }
     for ([_][]const u8{ "pause", "resume", "revoke", "forget" }) |verb| {
         const parsed = try handed(gpa, &access_root, &ctx, &.{ verb, "--dir", "/s", "--id", "abc" });
         defer parsed.deinit();

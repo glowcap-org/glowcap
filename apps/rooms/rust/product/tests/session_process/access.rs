@@ -93,6 +93,12 @@ fn a_person_issues_lists_pauses_resumes_and_revokes_access_from_the_terminal() {
 	assert!(stdout.contains("--rights is required"), "{stdout}");
 	let listed = row(&one.state, "the bot");
 	assert_eq!(listed["id"], id.as_str());
+	assert_eq!(listed["issuedHere"], true);
+	let slot = listed["slot"].as_u64().unwrap();
+	let generation = listed["generation"].as_u64().unwrap();
+	let revoke = |generation: u64| json!({"id":[id],"if-entry":[format!("{slot}:{generation}")]});
+	let (ok, _, _) = request(&one.state, "revoke", revoke(generation ^ 1));
+	assert!(!ok, "revoked a different generation");
 	secret.assert_absent(listed.to_string(), "the access list");
 	assert_eq!(
 		(listed["state"].clone(), listed["effective"].clone()),
@@ -125,7 +131,7 @@ fn a_person_issues_lists_pauses_resumes_and_revokes_access_from_the_terminal() {
 		let again = view.say("access-say-3", &room, "resumed").await.unwrap();
 		assert_eq!(again.status, EffectStatus::Committed);
 		assert_eq!(row(&one.state, "the bot")["state"], "active");
-		access(&one.state, "revoke", named());
+		access(&one.state, "revoke", revoke(generation));
 		assert!(matches!(
 			view.say("access-say-4", &room, "revoked").await,
 			Err(Error::Revoked)

@@ -3,8 +3,12 @@ mod capabilities;
 mod creation;
 mod members;
 mod observation;
+mod release;
 mod resource;
 mod rooms;
+mod seats;
+pub(super) use release::release;
+
 use super::baseline::{Baseline, Room, SHARED, profile, schedule};
 use super::{Fault, Result, host, operation};
 use glowcap::{CaptpVersion, ConnectOptions, Runtime};
@@ -23,6 +27,14 @@ use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
 type Space = Workspace<HostPlatform>;
+
+pub(super) async fn runtime() -> Result<(glowcap::Host, Runtime)> {
+	use glowcap::{RuntimeConfig, iroh};
+	let provider = iroh::provider(rooms_platform::serving::iroh_config(iroh::Reachability::Discovery));
+	let host = glowcap::Host::with_options(rooms_glowcap::host_options())?;
+	let rt = Runtime::open(RuntimeConfig::providers([provider]).adopt_host(&host)).await?;
+	Ok((host, rt))
+}
 
 async fn attach(rt: &Runtime, container: &str) -> Result<Space> {
 	let link = docker(&[

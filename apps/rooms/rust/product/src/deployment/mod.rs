@@ -38,6 +38,7 @@ pub(crate) enum HostAction {
 		detail: bool,
 	},
 	Remove {
+		release: bool,
 		name: String,
 		confirm: Option<String>,
 	},

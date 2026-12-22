@@ -1,4 +1,5 @@
 //! Host effects. Only this adapter invokes Docker and the installed product CLI.
+pub(super) mod admissions;
 mod checkout;
 pub(super) mod inputs;
 mod registration;
@@ -167,38 +168,6 @@ pub(super) async fn removals(root: &Path, names: &[Arc<str>]) -> Result<Removals
 	let bytes = cli(root, Stdio::null(), &["inventory"], &args, 60).await?;
 	decode_removals(names, &bytes)
 }
-/// Only the local controller socket accepts destructive host requests. The
-/// child rechecks storage and binds confirmation to this exact saved target.
-pub(super) async fn remove(
-	root: &Path,
-	maintenance: Option<&Path>,
-	name: &str,
-	confirm: Option<&str>,
-) -> Result<Value> {
-	let _locks = lock(root, maintenance)?;
-	let writer = Writer::acquire(root)?;
-	match reset::Progress::read(root)? {
-		reset::Progress::Interrupted => return Err(reset::INTERRUPTED.into()),
-		reset::Progress::Rebuilding => return Err(reset::REBUILD.into()),
-		reset::Progress::Idle => {}
-	}
-	let target = Baseline::saved(root)?.ok_or("Register a target before removing a bot.")?;
-	target.validate()?;
-	if !matches!(target.bots.get(name), Some(baseline::Member::Removed {})) {
-		return Err("Mark this bot removed in the saved target before requesting deletion.".into());
-	}
-	let generation = target.generation()?;
-	let mut args = vec![name, "--generation", &generation];
-	if let Some(value) = confirm {
-		if value.len() != 64 || !value.bytes().all(|c| c.is_ascii_hexdigit()) {
-			return Err("Use the digest from the removal preview.".into());
-		}
-		args.extend(["--confirm", value]);
-	}
-	let reply = writer.cli(&["retire"], &args).await?;
-	Ok(serde_json::from_slice(&reply)?)
-}
-
 pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 	let parent = path.parent().ok_or("no parent")?;
 	let name = path.file_name().and_then(|s| s.to_str()).ok_or("invalid name")?;

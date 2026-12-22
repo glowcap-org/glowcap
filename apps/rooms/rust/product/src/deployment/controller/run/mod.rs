@@ -6,7 +6,7 @@ use super::{
 	reset, schedule,
 };
 
-use glowcap::{PendingWork, Runtime, RuntimeConfig, iroh};
+use glowcap::PendingWork;
 use live::Deployment;
 use report::{Publication, Report};
 use reset::Progress;
@@ -256,9 +256,7 @@ impl<'a> Run<'a> {
 		} else {
 			inputs::Inputs::default()
 		};
-		let provider = iroh::provider(rooms_platform::serving::iroh_config(iroh::Reachability::Discovery));
-		let host = glowcap::Host::with_options(rooms_glowcap::host_options())?;
-		let rt = Runtime::open(RuntimeConfig::providers([provider]).adopt_host(&host)).await?;
+		let (_host, rt) = live::runtime().await?;
 		let deployment = Deployment {
 			root,
 			cfg: &cfg,

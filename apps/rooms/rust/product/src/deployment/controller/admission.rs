@@ -2,11 +2,14 @@
 //! on its own. Possession allows one operation on the host's named candidates.
 //! Neither the room nor the operation is selected by the caller.
 use super::*;
-use sha2::{Digest, Sha256};
+#[cfg(test)]
+use host::admissions::prepare;
+use host::admissions::{directories, scopes, unlink_socket};
 use std::{
+	collections::BTreeMap,
 	fs,
 	os::unix::{
-		fs::{FileTypeExt, PermissionsExt},
+		fs::PermissionsExt,
 		net::{UnixListener, UnixStream},
 	},
 };
@@ -17,11 +20,6 @@ pub(super) struct Grant {
 	generation: String,
 }
 impl Grant {
-	fn directory(&self, console: &Path) -> Result<String> {
-		let epoch = rooms_platform::storage::read(&console.join("reset-id"), 64)?;
-		let digest = Sha256::digest(serde_json::to_vec(&(&epoch, &self.room, &self.allowed))?);
-		Ok(format!("grant-{}", rooms_application::fields::lower_hex(&digest[..12])))
-	}
 	pub fn seat(&self, bot: &str) -> Result<Step> {
 		if !self.allowed.iter().any(|b| b == bot) {
 			return Err("not a candidate".into());
@@ -59,7 +57,14 @@ impl Grant {
 	}
 }
 
+fn issued(console: &Path, grants: &[Grant]) -> Result<BTreeMap<String, PathBuf>> {
+	if grants.is_empty() {
+		return Ok(BTreeMap::new());
+	}
+	directories(console, grants.iter().map(|g| (g.room.as_str(), g.allowed.as_slice())))
+}
 pub(super) struct Listener {
+	directory: PathBuf,
 	pub socket: UnixListener,
 	pub grant: Grant,
 }
@@ -70,61 +75,55 @@ impl Listener {
 }
 
 pub(super) fn declarations(cfg: &Baseline, generation: &str) -> Vec<Grant> {
-	cfg.rooms
-		.iter()
-		.filter(|room| !room.admit.is_empty())
-		.map(|room| Grant {
-			room: room.name.clone(),
-			allowed: room.admit.clone(),
+	scopes(cfg)
+		.map(|(name, allowed)| Grant {
+			room: name.to_owned(),
+			allowed: allowed.to_owned(),
 			generation: generation.to_owned(),
 		})
 		.collect()
 }
 pub(super) fn refresh(console: &Path, active: &mut Vec<Listener>, grants: Vec<Grant>) {
 	let mut previous = std::mem::take(active);
+	let paths = match issued(console, &grants) {
+		Ok(paths) => paths,
+		Err(e) => {
+			eprintln!("Admission unavailable: {e}");
+			return;
+		}
+	};
 	for grant in grants {
-		if let Some(index) = previous
-			.iter()
-			.position(|l| l.grant.room == grant.room && l.grant.allowed == grant.allowed)
-		{
+		let dir = &paths[&grant.room];
+		if let Some(index) = previous.iter().position(|l| &l.directory == dir) {
 			let mut listener = previous.swap_remove(index);
 			listener.grant = grant;
 			active.push(listener);
 			continue;
 		}
-		match bind(console, &grant) {
-			Ok(socket) => active.push(Listener { socket, grant }),
+		match bind(dir) {
+			Ok(socket) => active.push(Listener {
+				socket,
+				grant,
+				directory: dir.clone(),
+			}),
 			Err(e) => eprintln!("Admission unavailable for {}: {e}", grant.room),
 		}
 	}
 }
-fn bind(console: &Path, grant: &Grant) -> Result<UnixListener> {
-	let dir = console.join(grant.directory(console)?);
+fn bind(dir: &Path) -> Result<UnixListener> {
 	if dir.is_symlink() {
 		return Err("linked grant directory".into());
 	}
-	rooms_platform::storage::create_directory(&dir)?;
-	fs::set_permissions(&dir, fs::Permissions::from_mode(0o711))?;
+	rooms_platform::storage::create_directory(dir)?;
+	fs::set_permissions(dir, fs::Permissions::from_mode(0o711))?;
 	let endpoint = dir.join("admit.sock");
-	if let Ok(meta) = endpoint.symlink_metadata() {
-		if !meta.file_type().is_socket() {
-			return Err("unexpected file at admission socket".into());
-		}
-		fs::remove_file(&endpoint)?;
-	}
+	unlink_socket(&endpoint)?;
 	let socket = UnixListener::bind(&endpoint)?;
 	fs::set_permissions(&endpoint, fs::Permissions::from_mode(0o622))?;
 	Ok(socket)
 }
 pub(super) fn paths(root: &Path, grants: &[Grant]) -> Result<Value> {
-	let mut paths = serde_json::Map::new();
-	for grant in grants {
-		paths.insert(
-			grant.room.clone(),
-			json!(root.join("console").join(grant.directory(&root.join("console"))?)),
-		);
-	}
-	Ok(Value::Object(paths))
+	Ok(json!(issued(&root.join("console"), grants)?))
 }
 pub(super) fn request(dir: &Path, bot: &str) -> Result<Value> {
 	transport::send(&dir.join("admit.sock"), &bot)
@@ -137,6 +136,47 @@ pub(super) fn receipt(response: &Value) -> Value {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn withdrawn_candidates_cannot_reopen_a_mounted_directory() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		let console = root.join("console");
+		fs::create_dir_all(&console)?;
+		let mut cfg: Baseline = serde_json::from_value(json!({
+		 "owner":"pat",
+		 "bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}},
+		 "rooms":[{"name":"work","policy":"private","admit":["desk"]},{"name":"other","policy":"private","admit":["desk"]}]
+		}))?;
+		let mut active = vec![];
+		let publish = |cfg: &Baseline, active: &mut Vec<Listener>| -> Result<_> {
+			let grants = declarations(cfg, &cfg.generation()?);
+			refresh(&console, active, grants);
+			assert_eq!(active.len(), 2);
+			paths(&root, &declarations(cfg, &cfg.generation()?))
+		};
+		let first = publish(&cfg, &mut active)?;
+		let old = Path::new(first["work"].as_str().unwrap());
+		assert!(old.join("admit.sock").exists());
+		cfg.owner = "lee".into();
+		prepare(&root, &cfg)?;
+		assert_eq!(first, publish(&cfg, &mut active)?);
+		// Two registrations with no intervening survey or restart.
+		cfg.rooms[0].admit.clear();
+		prepare(&root, &cfg)?;
+		assert!(!old.exists());
+		cfg.rooms[0].admit.push("desk".into());
+		prepare(&root, &cfg)?;
+		let fresh = publish(&cfg, &mut active)?;
+		assert_ne!(fresh["work"], first["work"]);
+		assert_eq!(fresh["other"], first["other"]);
+		assert!(UnixStream::connect(old.join("admit.sock")).is_err());
+		drop(active);
+		assert_eq!(fresh, publish(&cfg, &mut vec![])?);
+		fs::remove_file(console.join("admissions.json"))?;
+		assert_ne!(fresh, publish(&cfg, &mut vec![])?);
+		fs::remove_dir_all(root)?;
+		Ok(())
+	}
+
 	#[test]
 	fn grant_selects_one_existing_session_and_one_room() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);

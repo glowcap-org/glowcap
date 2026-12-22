@@ -4,6 +4,7 @@
 //! under the id `list` shows. An attached page manages the controls it holds.
 //! The issue and share-management commands return their links in the result.
 use super::{Failure, Options, operation, request};
+use rooms_application::content::session::workspace::Entry;
 use rooms_services::session::{attached::Lifecycle, control::rights};
 use serde_json::{Value, json};
 
@@ -20,6 +21,10 @@ enum Action {
 		id: String,
 		change: Lifecycle,
 	},
+	RevokeEntry {
+		id: String,
+		entry: Entry,
+	},
 	Forget(String),
 	Share(String),
 }
@@ -29,7 +34,8 @@ impl Action {
 		let allowed: &[&str] = match options.verb.as_str() {
 			"access-issue" => &["id", "label", "rights", "allow"],
 			"access-list" => &[],
-			"access-pause" | "access-resume" | "access-revoke" | "access-forget" | "access-share-management" => &["id"],
+			"access-revoke" => &["id", "if-entry"],
+			"access-pause" | "access-resume" | "access-forget" | "access-share-management" => &["id"],
 			_ => return Err(Failure::invalid("unknown access command")),
 		};
 		if let Some(key) = options.named.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -73,6 +79,22 @@ impl Action {
 			"access-list" => Ok(Self::List),
 			"access-pause" => change(Lifecycle::Pause),
 			"access-resume" => change(Lifecycle::Resume),
+			"access-revoke" if options.named.contains_key("if-entry") => {
+				let invalid = || Failure::invalid("--if-entry requires SLOT:GENERATION from session access list");
+				let value = single("if-entry")?;
+				let (slot, generation) = value.split_once(':').ok_or_else(invalid)?;
+				if !slot.bytes().chain(generation.bytes()).all(|b| b.is_ascii_digit()) {
+					return Err(invalid());
+				}
+				let entry = Entry {
+					slot: slot.parse().map_err(|_| invalid())?,
+					generation: generation.parse().map_err(|_| invalid())?,
+				};
+				Ok(Self::RevokeEntry {
+					id: single("id")?,
+					entry,
+				})
+			}
 			"access-revoke" => change(Lifecycle::Revoke),
 			"access-share-management" => Ok(Self::Share(single("id")?)),
 			_ => Ok(Self::Forget(single("id")?)),
@@ -95,6 +117,7 @@ impl Action {
 			}
 			Self::List => json!({"verb": "access-list"}),
 			Self::Change { id, change } => json!({"verb": "access-change", "id": id, "change": change}),
+			Self::RevokeEntry { id, entry } => json!({"verb":"access-revoke-entry","id":id,"entry":entry}),
 			Self::Forget(id) => json!({"verb": "access-forget", "id": id}),
 			Self::Share(id) => json!({"verb": "access-share", "id": id}),
 		})
@@ -207,6 +230,24 @@ mod tests {
 			.and_then(Action::body)
 			.unwrap();
 		assert_eq!(revoke, json!({"verb": "access-change", "id": "r1", "change": "revoke"}));
+		let guarded = Action::read(&request("access-revoke", json!({"id":["r1"],"if-entry":["3:8"]})))
+			.and_then(Action::body)
+			.unwrap();
+		assert_eq!(
+			guarded,
+			json!({"verb":"access-revoke-entry","id":"r1","entry":{"slot":3,"generation":8}})
+		);
+		for entry in [
+			"",
+			"1",
+			"x:1",
+			"1:+1",
+			"1:2:3",
+			"4294967296:1",
+			"1:18446744073709551616",
+		] {
+			assert!(Action::read(&request("access-revoke", json!({"id":["r1"],"if-entry":[entry]}))).is_err());
+		}
 		let share = Action::read(&request("access-share-management", json!({"id": ["s1"]})))
 			.and_then(Action::body)
 			.unwrap();

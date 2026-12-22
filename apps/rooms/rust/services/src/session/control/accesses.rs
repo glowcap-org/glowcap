@@ -251,18 +251,14 @@ pub(super) async fn list(app: &Application) -> Result<Value, Failure> {
 			}
 			continue;
 		};
-		let described = match restore(app, key).await {
-			Ok(control) => attached::describe(&control).await.map_err(failure),
-			Err(error) => Err(error),
-		};
-		let entry = match saved.issue {
-			Some(Issue::Saved(Entry { slot, generation })) => Some(GrantId { slot, generation }),
-			_ => None,
+		let (entry, described) = match restore(app, key, saved.issue).await {
+			Ok(held) => (held.issued, attached::describe(&held.control).await.map_err(failure)),
+			Err(error) => (None, Err(error)),
 		};
 		kept.push((id, entry, described));
 	}
 	let manages = |entry: &Option<GrantId>, described: &Result<Option<Grant>, Failure>, grant: &Grant| match described {
-		Ok(Some(kept)) => kept.id == grant.id,
+		Ok(Some(kept)) => *entry == Some(grant.id) && kept.id == grant.id,
 		Ok(None) => *entry == Some(grant.id),
 		Err(_) => false,
 	};
@@ -272,14 +268,14 @@ pub(super) async fn list(app: &Application) -> Result<Value, Failure> {
 			.iter()
 			.find(|(_, entry, described)| manages(entry, described, grant))
 			.map(|(id, _, _)| id.as_str());
-		rows.push(row(id, grant));
+		rows.push(row(id, grant, id.is_some()));
 	}
 	for (id, entry, described) in &kept {
 		if issued.iter().any(|grant| manages(entry, described, grant)) {
 			continue;
 		}
 		match described {
-			Ok(Some(grant)) => rows.push(row(Some(id), grant)),
+			Ok(Some(grant)) => rows.push(row(Some(id), grant, false)),
 			Ok(None) => rows.push(json!({
 				"id": id,
 				"state": "revoked",
@@ -312,10 +308,39 @@ const REVOKED_NOTE: &str = "This access is revoked and its control is kept under
 
 /// Pause, resume, or revoke the access row `id` keeps the control of.
 pub(super) async fn change(app: &Application, id: &str, lifecycle: Lifecycle) -> Result<Value, Failure> {
-	let control = restore(app, kept(app, id).await?.1).await?;
+	let control = kept(app, id).await?.control;
 	attached::change(&control, lifecycle).await.map_err(failure)?;
 	let now = attached::describe(&control).await.map_err(failure)?;
 	Ok(json!({"ok": true, "id": id, "state": now.map_or("revoked", |grant| state(grant.state))}))
+}
+
+/// Slot and generation are local to one issuer. Require the issuing session's
+/// own record before checking the live grant. Revoke that same handle at the
+/// revision just described, even if another writer changes the workspace.
+pub(super) async fn revoke_entry(app: &Application, id: &str, entry: Entry) -> Result<Value, Failure> {
+	let Held { control, issued } = kept(app, id).await?;
+	let Entry { slot, generation } = entry;
+	let expected = GrantId { slot, generation };
+	if issued != Some(expected) {
+		return Err(Failure::invalid(
+			"The saved issue changed. Check session access list again.",
+		));
+	}
+	let grant = attached::describe(&control)
+		.await
+		.map_err(failure)?
+		.ok_or_else(|| Failure::invalid("The access is no longer active. Check session access list again."))?;
+	if grant.id != expected {
+		return Err(Failure::invalid("The saved control manages another access."));
+	}
+	control
+		.revoke(grant.revision)
+		.await
+		.map_err(|error| failure(attached::failed(error)))?;
+	if attached::describe(&control).await.map_err(failure)?.is_some() {
+		return Err(Failure::uncertain("The session could not verify revocation."));
+	}
+	Ok(json!({"ok":true,"id":id,"state":"revoked"}))
 }
 
 /// The management link of the access row `id` keeps the control of. The link
@@ -324,7 +349,7 @@ pub(super) async fn change(app: &Application, id: &str, lifecycle: Lifecycle) ->
 /// access's rights nor issue under it. It works until the access is revoked,
 /// and it leaves the session only in this verb's reply.
 pub(super) async fn share(app: &Application, id: &str) -> Result<Value, Failure> {
-	let control = restore(app, kept(app, id).await?.1).await?;
+	let control = kept(app, id).await?.control;
 	if attached::describe(&control).await.map_err(failure)?.is_none() {
 		return Err(Failure::invalid(format!(
 			"access {id} is revoked, so nothing is left to manage"
@@ -360,7 +385,7 @@ pub(super) async fn forget(app: &Application, id: &str) -> Result<Value, Failure
 		let mut used = false;
 		let releases = match (saved.control, saved.issue) {
 			(Some(key), _) => {
-				let control = restore(app, key).await?;
+				let control = restore(app, key, saved.issue).await?.control;
 				if let Some(grant) = attached::describe(&control).await.map_err(failure)?
 					&& grant.effective != State::Revoked
 				{
@@ -463,35 +488,46 @@ async fn save(
 	Err(conflict())
 }
 
-/// The workspace now and the control key row `id` keeps.
-async fn kept(
-	app: &Application,
-	id: &str,
-) -> Result<(rooms_glowcap::client::workspace::Snapshot, FieldKey<SessionControl>), Failure> {
+struct Held {
+	control: Control<HostPlatform>,
+	issued: Option<GrantId>,
+}
+
+async fn kept(app: &Application, id: &str) -> Result<Held, Failure> {
 	let snapshot = app.workspace.snapshot().await.map_err(peer_failure)?;
-	let key = snapshot
+	let (key, issue) = snapshot
 		.intent
 		.accesses
 		.as_slice()
 		.iter()
 		.find(|row| row.id.text().as_str() == Some(id))
-		.and_then(|row| row.control)
+		.and_then(|row| row.control.map(|key| (key, row.issue)))
 		.ok_or_else(|| unknown(id))?;
-	Ok((snapshot, key))
+	restore(app, key, issue).await
 }
 
-/// The control the session kept under `key`, restored through its private
-/// custody.
-async fn restore(app: &Application, key: FieldKey<SessionControl>) -> Result<Control<HostPlatform>, Failure> {
+/// A durable foreign control always restores with its canonical publication URI.
+/// The workspace can name an entry but cannot change that custody evidence.
+fn local_entry(issue: Option<Issue>, uri: Option<&str>) -> Option<GrantId> {
+	match (issue, uri) {
+		(Some(Issue::Saved(Entry { slot, generation })), None) => Some(GrantId { slot, generation }),
+		_ => None,
+	}
+}
+
+async fn restore(app: &Application, key: FieldKey<SessionControl>, issue: Option<Issue>) -> Result<Held, Failure> {
 	let mut held = app
 		.custody
 		.restore_publication(&[Coordinate::new(Role::SessionControl, key)])
 		.await
 		.map_err(|error| peer_failure(error.into()))?;
-	let (reference, _) = held
+	let (reference, uri) = held
 		.pop()
 		.ok_or_else(|| Failure::uncertain("the session restored no control"))?;
-	Ok(local_control(app, reference))
+	Ok(Held {
+		control: local_control(app, reference),
+		issued: local_entry(issue, uri.as_deref()),
+	})
 }
 
 fn local_control(app: &Application, reference: glowcap::Ref) -> Control<HostPlatform> {
@@ -535,11 +571,12 @@ fn state(state: State) -> &'static str {
 	}
 }
 
-fn row(id: Option<&str>, grant: &Grant) -> Value {
+fn row(id: Option<&str>, grant: &Grant, issued_here: bool) -> Value {
 	let GrantId { slot, generation } = grant.id;
 	json!({
 		"id": id,
 		"saved": id.is_some(),
+		"issuedHere": issued_here,
 		"label": grant.label,
 		"rights": names(&grant.rights),
 		"state": state(grant.state),
@@ -553,4 +590,12 @@ fn row(id: Option<&str>, grant: &Grant) -> Value {
 /// of the messages quotes a link.
 fn failure(error: Error) -> Failure {
 	Failure::from(&error)
+}
+
+#[test]
+fn another_issuers_slot_and_generation_do_not_establish_local_custody() {
+	let issued = Some(Issue::Saved(Entry { slot: 1, generation: 9 }));
+	assert_eq!(local_entry(issued, None), Some(GrantId { slot: 1, generation: 9 }));
+	assert_eq!(local_entry(issued, Some("foreign")), None);
+	assert_eq!(local_entry(None, None), None);
 }

@@ -5,6 +5,7 @@ audience: human
 sources:
   - resource: /cli/app/rooms/deployment.zig
   - resource: /cli/app/rooms/deployment/retire.zig
+  - resource: /cli/app/rooms/deployment/retained.zig
   - resource: /apps/rooms/rust/product/src/deployment/
 ---
 
@@ -125,6 +126,30 @@ If you want to keep Scout’s session or working copy, use `stopped`. Removal er
 
 Replace Scout’s entry with `"scout": {"state": "removed"}`. Update each room’s manager and remove Scout from `members`, `admit`, directory grants and other bots’ `operators` lists. [Register the revised target](#register-the-target). A normal apply leaves the deletion for the host to confirm. Preview one bot at a time using its key, even if you renamed it. The management inbox `bot-admin` is exempt from configuration removal.
 
+#### Leave rooms and end access
+
+Keep Scout’s session running and let its work finish. Preview the rooms it will leave and the access it issued. Revoking an access ends it for everyone who has a copy of that link, including the bot itself.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --release scout
+```
+
+Check every room and access ID. If Scout still holds room management, arrange a handoff first. If a grant has no local control, inspect it with `deployment bots session --dir "$PWD" scout -- access list`. Only someone holding its management link can revoke it.
+
+To proceed, set `release_digest` to the value from that preview.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --release scout --confirm "$release_digest"
+```
+
+Rooms asks each room to acknowledge Scout’s departure before revoking access. If work stops midway, preview again. Scout’s session keeps the original request so a retry can check the outcome. If the room can’t confirm it, ask its manager to check the roster before erasing Scout’s session.
+
+A grant from another issuer still belongs to that issuer. For instance, if someone gave Scout a link to their own session, they’ll need to revoke it there. People who saved Scout under **Your bots** can remove the saved link themselves.
+
+#### Erase local data
+
+Use a fresh preview for deletion. You can do this with Scout offline. If you skip release, you may lose the only ability to leave a remote room or revoke a grant. Confirming deletion with an unresolved departure also discards its receipt.
+
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --remove scout
 ```
@@ -135,9 +160,19 @@ Check the project, volumes and local files. If another service mounts anything i
 glowcap apps rooms deployment configure --dir "$PWD" --remove scout --confirm "$digest"
 ```
 
-If the command stops partway through, repeat the preview and review what remains before confirming again. Once the deployment report lists Scout under **Confirmed absent**, you can omit the key from the next target. In **Operator → Deployment**, look under **Permanent removal**. Only the host can confirm deletion.
+If the command stops partway through, repeat the preview and review what remains before confirming again. Once the CLI lists Scout under **Confirmed absent**, you can omit the key from the next target. In **Operator → Deployment**, look under **Permanent removal**. Only the host can confirm deletion.
 
-Backups, retained copies from earlier resets, source repositories and files in `baseline/scout/` stay on the host. Other sessions keep their history and saved links. Review any grants Scout shared with others separately. Before reusing the key, disconnect old [invitation mounts](#let-someone-invite-scout-to-one-room). Restoring the same candidates can give a previous coordinator access again.
+Source repositories, files in `baseline/scout/` and other sessions’ histories stay where they are. Disconnect the old [invitation mount](#let-someone-invite-scout-to-one-room) from the coordinator. Reusing Scout’s key won’t reactivate it.
+
+#### Check older copies
+
+An earlier reset may have left sign-ins and working copies in `retained/`. Select one directory by its full project ID, including the random suffix. Check its path and size, then repeat the command with `--confirm` and the digest it printed. If a checkout contains links, inspect and move it out before retrying.
+
+```sh
+glowcap apps rooms deployment retire-copy --dir "$PWD" --project "$project_id"
+```
+
+A [deployment backup](backup.md#delete-one-backup) can restore old credentials for multiple bots. Deleting a backup requires its own preview and confirmation.
 
 ## Rebuild from the saved target
 
@@ -194,7 +229,7 @@ Under **Changes to review**, choose **Review changes** for one item or **Review 
 
 Anyone with the directory operator capability can approve a repair. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
 
-Only the host can replace the target, mark a bot as stopped or reset the deployment. A room coordinator can invite an approved candidate to their room.
+Only the host can replace the target, stop or remove a bot through configuration, or reset the deployment. A room coordinator can invite an approved candidate to their room.
 
 ### When a repair stops
 
@@ -247,4 +282,4 @@ If the command reports that the controller is busy, it hasn’t sent the invitat
 
 The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
 
-Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. If you change the candidates, check the directory path again before sharing it. Restoring the same candidates can reopen the same path.
+Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. Changing the set of candidates retires that room’s socket. Mount the new directory for anyone who should still be able to invite them. Restoring the same candidates later won’t reopen an old mount.
