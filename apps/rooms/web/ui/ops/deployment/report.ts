@@ -1,7 +1,7 @@
 // The directory is remote. Only a complete report describes a saved target.
 export const states = {
 	failed: "blocked",
-	unknown: "blocked",
+	unknown: "unknown",
 	working: "reconciling",
 	waiting: "waiting",
 	unchecked: "unchecked",
@@ -78,13 +78,15 @@ function isConditions(rows: unknown): rows is Conditions {
 	return object(rows) && !Array.isArray(rows) &&
 		Object.values(rows).every((c) =>
 			object(c) && (c.access === undefined || text(c.access)) && text(c.status) &&
-			Object.hasOwn(states, c.status) && names(c.messages, 80) && names(c.rooms) && names(c.needs, 65)
+			Object.hasOwn(states, c.status) && names(c.messages, 80) && names(c.rooms) && names(c.needs, 65) &&
+			(c.status !== "pending" || c.needs.length === 0)
 		);
 }
 function complete(value: unknown): value is Report {
 	if (
 		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
-		!Number.isSafeInteger(value.updated) || !text(value.summary) ||
+		typeof value.updated !== "number" || !Number.isSafeInteger(value.updated) || value.updated < 0 ||
+		Number.isNaN(new Date(value.updated).valueOf()) || !text(value.summary) ||
 		!(value.target === null || target(value.target)) ||
 		!object(value.offers) || Array.isArray(value.offers) || !Object.values(value.offers).every((v) => v === true) ||
 		(value.active !== null && (!approval(value.active) || Object.keys(value.offers).length !== 0)) ||

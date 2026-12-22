@@ -1,13 +1,13 @@
 import { deployment as copy } from "../../../lib/text/deployment.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
-import { SectionTitle } from "./Section.tsx";
+import { Plan, Settings } from "./deployment/Plan.tsx";
 import { advance, fresh, type Interaction, reportLifetime } from "./deployment/interaction.ts";
 import { parseReport, type Report } from "./deployment/report.ts";
-import { branches, resource } from "./deployment/tree.ts";
+import { resource, type Row } from "./deployment/tree.ts";
 
 export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
@@ -16,6 +16,15 @@ export function Deployment({ selection }: { selection: string }) {
 	const [interaction, setInteraction] = useState<Interaction>("");
 	const pending = typeof interaction !== "string" && "request" in interaction ? interaction : undefined;
 	const review = typeof interaction !== "string" && "review" in interaction ? interaction.review : undefined;
+	const status = useRef<HTMLElement>(null);
+	const confirmation = useRef<HTMLDivElement>(null);
+	const wasReviewing = useRef(false);
+	const returnTo = useRef<string | null>(null);
+	useEffect(() => {
+		if (review) confirmation.current?.focus();
+		else if (pending || (wasReviewing.current && interaction)) status.current?.focus();
+		wasReviewing.current = !!review;
+	}, [interaction, pending, review]);
 	const [clock, setClock] = useState(Date.now);
 	useEffect(() => {
 		let done = false;
@@ -66,7 +75,11 @@ export function Deployment({ selection }: { selection: string }) {
 		if (!report) return;
 		const approval = node ? { request: report.revision, node } : report.active;
 		if (!approval) return;
-		if (node && (!enabled || !fresh(report, Date.now()) || !report.offers[node])) {
+		if (
+			node &&
+			(review?.node !== node || review.request !== report.revision || !enabled || !fresh(report, Date.now()) ||
+				!report.offers[node])
+		) {
 			setInteraction(copy.expired);
 			return;
 		}
@@ -88,32 +101,57 @@ export function Deployment({ selection }: { selection: string }) {
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));
 	}, [report, stale]);
-	function repair(node: string, title: string, changes?: ReturnType<typeof branches>[number]["changes"]) {
+	function repair(node: string, title: string, rows: Row[]) {
 		if (!report?.offers[node]) return null;
+		const group = rows.length > 1;
+		const action = group ? copy.reviewAll(rows.length) : copy.review;
 		if (review?.request !== report.revision || review.node !== node) {
 			return (
 				<Button
 					variant="quiet"
-					disabled={!enabled}
+					disabled={!enabled || !!review}
+					ref={(button) => {
+						if (button && returnTo.current === node) {
+							returnTo.current = null;
+							button.focus();
+						}
+					}}
+					aria-label={copy.reviewFor(action, title)}
 					onClick={() => setInteraction({ review: { request: report.revision, node } })}
 				>
-					{copy.review}
+					{action}
 				</Button>
 			);
 		}
 		return (
-			<div className="deployment-review">
-				{changes?.map((row) => (
+			<div
+				className="deployment-review"
+				role="group"
+				aria-label={copy.reviewFor(action, title)}
+				ref={confirmation}
+				tabIndex={-1}
+			>
+				<strong>{copy.savedValues}</strong>
+				{rows.map((row) => (
 					<div key={row.key}>
-						<strong>{row.title}</strong>
-						<p>{row.detail}</p>
-						{row.messages.map((step, i) => <p key={i}>{step}</p>)}
+						{group && <strong>{row.title}</strong>}
+						<Settings row={row} />
+						{group && row.messages.map((step, i) => <p key={i}>{step}</p>)}
 					</div>
 				))}
+				{(node === "bots" || node.startsWith("bot/")) && <p>{copy.botScope}</p>}
 				<p>{copy.confirm(title)}</p>
 				<div className="actions">
 					<Button disabled={!enabled} onClick={() => void request(node)}>{copy.restore}</Button>
-					<Button variant="quiet" onClick={() => setInteraction("")}>{copy.cancel}</Button>
+					<Button
+						variant="quiet"
+						onClick={() => {
+							returnTo.current = node;
+							setInteraction("");
+						}}
+					>
+						{copy.cancel}
+					</Button>
 				</div>
 			</div>
 		);
@@ -122,7 +160,14 @@ export function Deployment({ selection }: { selection: string }) {
 		<div className="ops-pane deployment">
 			<div className="deployment-head">
 				<Link to={{ hash: "" }}>{copy.directory}</Link>
-				<strong>{copy.title}</strong>
+				<h2>{copy.title}</h2>
+				{report && (
+					<time className="entry-meta" dateTime={new Date(report.updated).toISOString()}>
+						{copy.updated} {new Date(report.updated).toLocaleString()}
+					</time>
+				)}
+			</div>
+			<section className="ops-section deployment-status" ref={status} tabIndex={-1}>
 				{report?.active && (
 					<Button
 						variant="quiet"
@@ -132,8 +177,6 @@ export function Deployment({ selection }: { selection: string }) {
 						{copy.withdraw}
 					</Button>
 				)}
-			</div>
-			<section className="ops-section">
 				{lost
 					? (
 						<Said kind="failure">
@@ -152,7 +195,7 @@ export function Deployment({ selection }: { selection: string }) {
 				{report && (
 					<>
 						<p role="status">{stale ? copy.stale : report.summary}</p>
-						<span className="entry-meta">{copy.updated} {new Date(report.updated).toLocaleString()}</span>
+
 						{report.active && (
 							<p>{copy.stopping(resource(report.active.node, report.target, report.conditions))}</p>
 						)}
@@ -164,46 +207,13 @@ export function Deployment({ selection }: { selection: string }) {
 				)}
 				{typeof interaction === "string" && interaction && <p role="status">{interaction}</p>}
 			</section>
-			{report?.target &&
-				branches(report.target, report.conditions).map((group) => {
-					const { rows } = group;
-					return (
-						<section className="ops-section" key={group.key}>
-							<SectionTitle>
-								{group.title} ({group.current}/{rows.length})
-								{rows.length > 1 && <span data-state={group.state}>{copy.states[group.state]}</span>}
-							</SectionTitle>
-							{group.changes.length > 1 && repair(group.key, group.title, group.changes)}
-							<div className="well deployment-branches">
-								{rows.map((row) => {
-									return (
-										<details key={row.key}>
-											<summary>
-												<strong>{row.title}</strong>{" "}
-												<span className="entry-meta" data-state={row.state}>
-													{copy.states[row.state]}
-												</span>
-											</summary>
-											<p>{row.detail}</p>
-											{row.messages.map((step, i) => <p key={i}>{step}</p>)}
-											{row.needs.length > 0
-												? <p>{copy.needs(row.needs)}</p>
-												: row.state === "modified" && (row.key.startsWith("stop/")
-													? <p>{copy.host}</p>
-													: repair(row.key, row.title))}
-										</details>
-									);
-								})}
-							</div>
-						</section>
-					);
-				})}
 			{report?.target && (
-				<details>
-					<summary>{copy.saved}</summary>
-					<pre>{JSON.stringify(report.target,null,2)}</pre>
-					<p className="hint">{copy.edit}</p>
-				</details>
+				<Plan
+					target={report.target}
+					conditions={report.conditions}
+					repair={repair}
+					reviewing={review?.request === report.revision ? review.node : undefined}
+				/>
 			)}
 		</div>
 	);

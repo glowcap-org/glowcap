@@ -7,16 +7,21 @@ function sessionName(cfg: Target, key: string) {
 	return bot?.state === "running" ? bot.nickname ?? key : key;
 }
 
+type Item = { key: string; title: string; detail?: string; manager?: string; facts?: Record<string, string> };
+
 function profile(name: string, bot: Extract<Target["bots"][string], { state: "running" }>) {
-	const settings = [copy.agent(bot.harness, bot.permission)];
-	if (bot.nickname && bot.nickname !== name) settings.push(copy.key + name);
-	if (bot.project) settings.push(copy.project(bot.project));
-	if (bot.model) settings.push(copy.model(bot.model));
-	if (bot.effort) settings.push(copy.effort(bot.effort));
-	return settings.join(", ");
+	const facts: Record<string, string> = {
+		[copy.agent]: bot.harness,
+		[copy.permission]: bot.permission,
+	};
+	if (bot.nickname && bot.nickname !== name) facts[copy.key] = name;
+	if (bot.project) facts[copy.project] = bot.project;
+	if (bot.model) facts[copy.model] = bot.model;
+	if (bot.effort) facts[copy.effort] = bot.effort;
+	return facts;
 }
 
-function groups(cfg: Target, conditions: Conditions) {
+function groups(cfg: Target, conditions: Conditions): { key: string; title: string; rows: Item[] }[] {
 	const label = (key: string) => sessionName(cfg, key);
 	return [
 		{
@@ -36,38 +41,34 @@ function groups(cfg: Target, conditions: Conditions) {
 				const key = "session/" + name;
 				const check = conditions[key];
 				if (!check || (check.status === "current" && !check.needs.length)) return [];
-				return [{ key, title: copy.botSession(label(name)), detail: profile(name, bot) + ". " + copy.prepare }];
+				return [{ key, title: copy.botSession(label(name)), facts: profile(name, bot), detail: copy.prepare }];
 			}),
 		},
 		{
 			key: "rooms",
 			title: copy.rooms,
-			rows: cfg.rooms.map((r) => ({
-				key: "room/" + r.name,
-				title: "#" + r.name,
-				detail: [
-					r.policy,
-					copy.managed + label(r.manager),
-					...(r.members === "all" ? [copy.all] : r.members.map(label)),
-					...(r.admit ? [copy.admission(r.admit.map(label))] : []),
-				].join(", "),
-			})),
+			rows: cfg.rooms.map((room) => {
+				const manager = label(room.manager);
+				const facts: Record<string, string> = {
+					[copy.policy]: room.policy,
+					[copy.manager]: manager,
+				};
+				if (room.members === "all") facts[copy.members] = copy.all;
+				else if (room.members.length) facts[copy.members] = room.members.map(label).join(", ");
+				if (room.admit?.length) facts[copy.admission] = room.admit.map(label).join(", ");
+				return { key: "room/" + room.name, title: "#" + room.name, manager, facts };
+			}),
 		},
 		{
 			key: "bots",
 			title: copy.bots,
 			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
 				if (bot.state === "stopped") return [];
-				const seats = conditions["bot/" + name].rooms.map((room) => "#" + room);
-				return {
-					key: "bot/" + name,
-					title: label(name),
-					detail: [
-						profile(name, bot),
-						...bot.operators.map((key) => copy.operated + label(key)),
-						...(seats.length ? seats : [copy.dm]),
-					].join(", "),
-				};
+				const key = "bot/" + name;
+				const facts = profile(name, bot);
+				if (bot.operators.length) facts[copy.operators] = bot.operators.map(label).join(", ");
+				facts[copy.rooms] = conditions[key].rooms.map((room) => "#" + room).join(", ") || copy.dm;
+				return { key, title: label(name), facts };
 			}),
 		},
 		{
@@ -112,10 +113,9 @@ export function branches(cfg: Target, conditions: Conditions) {
 				needs: check?.needs.map((key) => resource(key, cfg, conditions)) ?? [],
 			};
 		});
-		const state = Object.values(states).find((key) => rows.some((row) => row.state === key)) ?? "unchecked";
 		const changes = rows.filter((row) => row.state === "modified");
 		const current = rows.filter((row) => row.state === "reconciled").length;
-		return { ...group, rows, state, changes, current };
+		return { ...group, rows, changes, current };
 	});
 }
 export function resource(key: string, cfg: Target | null, conditions: Conditions) {
@@ -130,4 +130,34 @@ export function resource(key: string, cfg: Target | null, conditions: Conditions
 	if (key.startsWith("session/")) return copy.botSession(label(key.slice(8)));
 	if (key.startsWith("room/")) return "#" + key.slice(5);
 	return key.startsWith("bot/") ? label(key.slice(4)) : key;
+}
+
+type Branch = ReturnType<typeof branches>[number];
+export type Row = Branch["rows"][number];
+
+// Use the controller's exact keys. A room and a bot can have the same name.
+// Each dependent appears once even when several paths lead to it.
+export function dependencies(groups: Branch[], conditions: Conditions) {
+	const children = new Map<string, Row[]>();
+	for (const group of groups) {
+		for (const row of group.rows) {
+			for (const parent of conditions[row.key]?.needs ?? []) {
+				const list = children.get(parent);
+				if (list) list.push(row);
+				else children.set(parent, [row]);
+			}
+		}
+	}
+	return (root: Row) => {
+		const seen = new Set([root.key]);
+		const result: Row[] = [];
+		for (const key of seen) {
+			for (const row of children.get(key) ?? []) {
+				if (seen.has(row.key)) continue;
+				seen.add(row.key);
+				result.push(row);
+			}
+		}
+		return result;
+	};
 }
