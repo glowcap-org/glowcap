@@ -14,7 +14,7 @@ use std::{
 // Keep only the current scopes in one private file, outside those mounts.
 pub(in super::super) fn directories<'a>(
 	console: &Path,
-	scopes: impl Iterator<Item = (&'a str, &'a [String])>,
+	scopes: impl Iterator<Item = (&'a str, &'a str, &'a [String])>,
 ) -> Result<BTreeMap<String, PathBuf>> {
 	let file = console.join("admissions.json");
 	let previous: BTreeMap<String, String> = storage::read(&file, 16384)?
@@ -24,8 +24,10 @@ pub(in super::super) fn directories<'a>(
 	let epoch = storage::read(&console.join("reset-id"), 64)?;
 	let mut next = BTreeMap::new();
 	let mut paths = BTreeMap::new();
-	for (room, allowed) in scopes {
-		let key = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&(&epoch, room, allowed))?));
+	for (room, manager, allowed) in scopes {
+		let key = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&(
+			&epoch, room, manager, allowed,
+		))?));
 		let id = match previous.get(&key) {
 			Some(id) => id.clone(),
 			None => operation()?.chars().take(24).collect(),
@@ -68,11 +70,11 @@ pub(in super::super) fn prepare(root: &Path, cfg: &Baseline) -> Result<()> {
 	}
 	Ok(())
 }
-pub(in super::super) fn scopes(cfg: &Baseline) -> impl Iterator<Item = (&str, &[String])> {
+pub(in super::super) fn scopes(cfg: &Baseline) -> impl Iterator<Item = (&str, &str, &[String])> {
 	cfg.rooms
 		.iter()
 		.filter(|r| !r.admit.is_empty())
-		.map(|r| (r.name.as_str(), r.admit.as_slice()))
+		.map(|r| (r.name.as_str(), r.manager.as_str(), r.admit.as_slice()))
 }
 pub(in super::super) fn unlink_socket(endpoint: &Path) -> Result<()> {
 	match endpoint.symlink_metadata() {

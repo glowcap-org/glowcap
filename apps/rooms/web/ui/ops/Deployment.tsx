@@ -176,7 +176,7 @@ export function Deployment({ selection }: { selection: string }) {
 				{report?.active && (
 					<Button
 						variant="quiet"
-						disabled={!!pending?.withdrawing}
+						disabled={!!pending?.withdrawing && !pending.notice}
 						onClick={() => void request()}
 					>
 						{copy.withdraw}

@@ -196,7 +196,8 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     }
     var environ = try ctx.environ.clone(gpa);
     try environ.put("COMPOSE_DISABLE_ENV_FILE", "1");
-    const docker: Docker = .{ .io = ctx.io, .gpa = gpa, .environ = &environ, .workspace = absolute_dir };
+    try environ.put("COMPOSE_PROJECT_NAME", "glowcap-rooms");
+    var docker: Docker = .{ .io = ctx.io, .gpa = gpa, .environ = &environ, .workspace = absolute_dir };
 
     if (verb == .doctor) {
         try stdout(ctx.io, try gpa.print("configuration: {s}\n", .{absolute_dir}));
@@ -233,6 +234,7 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     const state: config.Config = .{ .io = ctx.io, .gpa = gpa, .dir = directory, .path = absolute_dir, .templates = templates };
     const mode = comptime verb.lock();
     var lock = try acquire(state, mode);
+    docker.inherited_lease = mode != .none and lock == null;
     defer if (lock) |*guard| guard.deinit();
     if (mode != .none and verb != .backup_plan) try state.requireWritable();
     if (comptime verb == .retire_copy) return @import("deployment/retained.zig").run(state, parsed);

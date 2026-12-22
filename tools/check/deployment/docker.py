@@ -16,6 +16,8 @@ with open(os.environ['DOCKER_LOG'], 'a') as f:
     f.write(json.dumps(a) + '\\n')
 if a[:1] == ['compose'] and a[1:2] != ['version'] and 'EXPECT_SESSION_ENV_FILE' in os.environ:
     assert os.environ.get('GLOWCAP_ROOMS_SESSION_ENV_FILE') == os.environ['EXPECT_SESSION_ENV_FILE']
+if a[:1] == ['compose'] and os.environ.get('COMPOSE_PROJECT_NAME') == 'unrelated':
+    raise AssertionError('base project overridden by the shell')
 if 'ADMIN_SCENARIO' in os.environ:
     scenario = pathlib.Path(os.environ['ADMIN_SCENARIO'])
     case = json.loads(scenario.read_text())
@@ -23,11 +25,10 @@ if 'ADMIN_SCENARIO' in os.environ:
     if 'RELEASE_SESSION' in os.environ:
         if a[:2] == ['ps','--no-trunc']:
             for cid, project, directory, service in case['containers']:
+                if service == 'bot' and case.get('agent_stopped'): continue
                 health = 'unhealthy' if service == 'bot' else 'healthy'
-                print(json.dumps([cid, 'running', health, directory, project, service]))
-            sys.exit(0)
-        if a[:2] == ['exec', 'a'*64] and a[-3:] == ['bot', 'status', '--dir=/bot-state']:
-            print(json.dumps(dict(running=True, status=dict(open_turns=int(case['current'] in case['busy']), sending=0, queued=0))))
+                state = 'restarting' if service == 'bot' and case.get('restarting') else 'running'
+                print(json.dumps([cid, state, health, directory, project, service]))
             sys.exit(0)
         if a[:2] == ['exec', 'b'*64]:
             cmd = [os.environ['RELEASE_CLI'], *a[3:]]
@@ -40,8 +41,22 @@ if 'ADMIN_SCENARIO' in os.environ:
         if case['running']['iris']:
             for row in case['containers']: print(json.dumps(row))
         sys.exit(0)
+    if 'containers' in case and a[:2] == ['container', 'inspect']:
+        assert a[-1] == case['containers'][0][0]
+        print('running')
+        sys.exit(0)
+    if 'containers' in case and a[0] == 'exec' and a[-3:] == ['bot', 'status', '--dir=/bot-state']:
+        assert a[1] == case['containers'][0][0]
+        assert not case.get('restarting')
+        busy = int(case['current'] in case['busy'])
+        print(json.dumps(dict(running=True, status=dict(open_turns=busy, sending=0, queued=0))))
+        sys.exit(0)
     if 'containers' in case and a[0] in ('stop', 'rm'):
         assert a[-1] in [row[0] for row in case['containers']]
+        if a[0] == 'stop' and 'RELEASE_SESSION' in os.environ:
+            assert a[-1] == 'a'*64
+            case['agent_stopped'] = True
+            scenario.write_text(json.dumps(case))
         if a[0] == 'rm':
             case['containers'] = [row for row in case['containers'] if row[0] != a[-1]]
             case['running']['iris'] = bool(case['containers'])

@@ -52,6 +52,10 @@ impl Workloads for Docker {
 	async fn start_agent(&self, w: &Writer<'_>, key: &str) -> Result<()> {
 		w.bots("up", &[key]).await
 	}
+	async fn stop_agent(&self, w: &Writer<'_>, agent: &AgentId) -> Result<()> {
+		w.docker(&["stop", "--time", "30", &agent.0]).await?;
+		Ok(())
+	}
 	async fn stop(&self, w: &Writer<'_>, key: &str, reviewed: &Running) -> Result<()> {
 		if reviewed.empty() || self.cached() || &self.running(w.root, key).await? != reviewed {
 			return Err("Workloads changed before stop. Review a new plan.".into());
@@ -65,26 +69,20 @@ impl Workloads for Docker {
 		.into_iter()
 		.flatten()
 		{
-			for action in ["stop", "rm"] {
-				let (ok, _) = run(
-					Command::new("docker").stdin(w.lease.try_clone()?).args([action, id]),
-					false,
-					120,
-				)
-				.await?;
-				if !ok {
-					return Err("Could not stop the reviewed member. Check its status and preview again.".into());
-				}
-			}
+			w.docker(&["stop", "--time", "30", id]).await?;
+			w.docker(&["rm", id]).await?;
 		}
 		Ok(())
 	}
 }
 
-async fn rooms(id: &str, args: &[&str]) -> Result<String> {
+fn rooms_args<'a>(id: &'a str, args: &[&'a str]) -> Vec<&'a str> {
 	let mut command = vec!["exec", id, "/runtime/bin/glowcap", "apps", "rooms"];
 	command.extend_from_slice(args);
-	docker(&command).await
+	command
+}
+async fn rooms(id: &str, args: &[&str]) -> Result<String> {
+	docker(&rooms_args(id, args)).await
 }
 impl Connections for Docker {
 	fn transport(&self) -> glowcap::RuntimeConfig {
@@ -105,8 +103,8 @@ impl Connections for Docker {
 	async fn operator_link(&self, id: &AgentId) -> Result<String> {
 		docker(&["exec", &id.0, "cat", "/bot-state/operator.link"]).await
 	}
-	async fn register(&self, _: &Writer<'_>, id: &SessionId, name: &str) -> Result<()> {
-		rooms(
+	async fn register(&self, w: &Writer<'_>, id: &SessionId, name: &str) -> Result<()> {
+		w.docker(&rooms_args(
 			&id.0,
 			&[
 				"session",
@@ -116,7 +114,7 @@ impl Connections for Docker {
 				&format!("--nick={name}"),
 				"--exact-nick",
 			],
-		)
+		))
 		.await?;
 		Ok(())
 	}
@@ -126,20 +124,21 @@ impl Connections for Docker {
 			.map_err(|_| "Cannot read the member’s access list. Check its session and installed version.")?;
 		Ok(serde_json::from_str(&text)?)
 	}
-	async fn revoke(&self, _: &Writer<'_>, id: &SessionId, grant: &Grant) -> Result<()> {
-		let text = rooms(
-			&id.0,
-			&[
-				"session",
-				"access",
-				"revoke",
-				"--dir=/session-state",
-				&format!("--id={}", grant.id),
-				&format!("--if-entry={}:{}", grant.slot, grant.generation),
-			],
-		)
-		.await
-		.map_err(|_| "Could not verify revocation. Preview --release again to see which grants remain.")?;
+	async fn revoke(&self, w: &Writer<'_>, id: &SessionId, grant: &Grant) -> Result<()> {
+		let text = w
+			.docker(&rooms_args(
+				&id.0,
+				&[
+					"session",
+					"access",
+					"revoke",
+					"--dir=/session-state",
+					&format!("--id={}", grant.id),
+					&format!("--if-entry={}:{}", grant.slot, grant.generation),
+				],
+			))
+			.await
+			.map_err(|_| "Could not verify revocation. Preview --release again to see which grants remain.")?;
 		let reply: Value = serde_json::from_str(&text)?;
 		if reply["ok"] != true || reply["state"] != "revoked" || reply["id"] != grant.id {
 			return Err("Revocation unconfirmed. Preview --release again.".into());

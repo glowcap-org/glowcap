@@ -7,6 +7,7 @@ from contextlib import contextmanager
 
 
 def configured_removal(deploy, *, release=False):
+    deploy.env["COMPOSE_PROJECT_NAME"] = "unrelated"
     deploy.call("up", "--image", "fixture:rooms")
     deploy.call("bots", "init", "iris", "wren")
     bots = deploy.workspace / "bots"
@@ -297,10 +298,16 @@ def live_release(deploy, configure):
         assert "ocapn://" not in json.dumps(preview)
         session("access", "issue", "--id=guest", "--label=guest", "--rights=observer")
         configure("--release", "iris", "--confirm", preview["confirm"], ok=False)
+        scenario = deploy.scratch / "removal.json"
+        case = json.loads(scenario.read_text())
+        assert not case.get("agent_stopped")
+        scenario.write_text(json.dumps(case | {"restarting": True}))
         current = configure("--release", "iris")
+        assert current["release"]["stopAgent"]
         assert current["release"]["rooms"] == ["orchard"]
         assert configure("--release", "iris", "--confirm", current["confirm"])["released"] == "iris"
         assert configure("--release", "iris")["released"] == "iris"
+        assert json.loads(scenario.read_text())["agent_stopped"]
         override.unlink()
         assert all(row["state"] == "revoked" for row in session("access", "list")["accesses"])
         for key in ("RELEASE_SESSION", "RELEASE_READY", "RELEASE_CLI"):

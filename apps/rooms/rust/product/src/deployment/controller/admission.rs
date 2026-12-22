@@ -16,6 +16,7 @@ use std::{
 
 pub(super) struct Grant {
 	room: String,
+	manager: String,
 	allowed: Vec<String>,
 	generation: String,
 }
@@ -56,7 +57,12 @@ fn issued(console: &Path, grants: &[Grant]) -> Result<BTreeMap<String, PathBuf>>
 	if grants.is_empty() {
 		return Ok(BTreeMap::new());
 	}
-	directories(console, grants.iter().map(|g| (g.room.as_str(), g.allowed.as_slice())))
+	directories(
+		console,
+		grants
+			.iter()
+			.map(|g| (g.room.as_str(), g.manager.as_str(), g.allowed.as_slice())),
+	)
 }
 pub(super) struct Listener {
 	directory: PathBuf,
@@ -71,7 +77,8 @@ impl Listener {
 
 pub(super) fn declarations(cfg: &Baseline, generation: &str) -> Vec<Grant> {
 	scopes(cfg)
-		.map(|(name, allowed)| Grant {
+		.map(|(name, manager, allowed)| Grant {
+			manager: manager.into(),
 			room: name.to_owned(),
 			allowed: allowed.to_owned(),
 			generation: generation.to_owned(),
@@ -167,7 +174,14 @@ mod tests {
 		drop(active);
 		assert_eq!(fresh, publish(&cfg, &mut vec![])?);
 		fs::remove_file(console.join("admissions.json"))?;
-		assert_ne!(fresh, publish(&cfg, &mut vec![])?);
+		let before = publish(&cfg, &mut vec![])?;
+		assert_ne!(fresh, before);
+		cfg.bots.insert("manager".into(), cfg.bots["desk"].clone());
+		cfg.room_mut("work")?.manager = "manager".into();
+		prepare(&root, &cfg)?;
+		let after = publish(&cfg, &mut vec![])?;
+		assert_ne!(before["work"], after["work"]);
+		assert_eq!(before["other"], after["other"]);
 		fs::remove_dir_all(root)?;
 		Ok(())
 	}
@@ -182,6 +196,7 @@ mod tests {
             },"rooms":[{"name":"work","policy":"private","admit":["desk"],"members":["writer"]},{"name":"other","policy":"private"}]}))?;
 		let grant = Grant {
 			room: "work".into(),
+			manager: baseline::SHARED.into(),
 			allowed: vec!["desk".into()],
 			generation: cfg.generation()?,
 		};

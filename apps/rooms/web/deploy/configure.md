@@ -230,7 +230,7 @@ To proceed, set `release_digest` to the value from that preview.
 glowcap apps rooms deployment configure --dir "$PWD" --release scout --confirm "$release_digest"
 ```
 
-Rooms asks each room to acknowledge Scout’s departure before revoking access. If work stops midway, preview again. If the preview shows an interrupted departure, its confirmation covers only that request. Run `--release scout` again afterwards to review any remaining rooms and grants. If the room can’t confirm it, ask its manager to check the roster before erasing Scout’s session.
+Confirmation stops the agent shown in the preview so it can’t take new work while leaving. Its session stays online to collect each room’s acknowledgment and revoke access. If work stops midway, preview again. If the preview shows an interrupted departure, its confirmation covers only that request. Run `--release scout` again afterwards to review any remaining rooms and grants. If the session no longer has the receipt or the seat, Rooms cannot prove the outcome. Ask the room manager to verify Scout is off the roster. Once they confirm, stop the controller, move `bots/scout/release.json` to a private location outside the deployment and restart the controller. Preview release again for the other rooms and grants. Keep the receipt in place while the outcome is uncertain.
 
 A grant from another issuer still belongs to that issuer. For instance, if someone gave Scout a link to their own session, they’ll need to revoke it there. People who saved Scout under **Your bots** can remove the saved link themselves.
 
@@ -381,4 +381,4 @@ If the command reports that the controller is busy, it hasn’t sent the invitat
 
 The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
 
-Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. Changing the set of candidates retires that room’s socket. Mount the new directory for anyone who should still be able to invite them. Restoring the same candidates later won’t reopen an old mount.
+Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. Changing the manager or the set of candidates retires that room’s socket. Mount the new directory for anyone who should still be able to invite them. Restoring the same candidates later won’t reopen an old mount.

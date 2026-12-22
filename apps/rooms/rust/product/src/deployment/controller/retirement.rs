@@ -30,7 +30,7 @@ pub(super) async fn run(
 		return provider.remove(&writer, name, &generation, confirm).await;
 	}
 	let target = provider.release_target(&writer, name, &generation).await?;
-	if let Some(agent) = &target.agent {
+	if let Some(crate::deployment::provider::RetiringAgent::Running(agent)) = &target.agent {
 		live::idle(provider, agent).await?;
 	}
 	live::release(name, provider, &writer, &target, confirm).await

@@ -265,6 +265,10 @@ fn probe(state: Config, docker: Docker, member: Config, name: []const u8) !Healt
     const id = try docker.query(try compose.args(&.{ "ps", "-q", "bot" }));
     if (id.len == 0) return .stopped;
     const data = try docker.privateQuery(try compose.args(&.{ "exec", "-T", "bot", "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" }));
+    return reportedHealth(state, data);
+}
+
+pub fn reportedHealth(state: Config, data: []const u8) !Health {
     const Report = struct { running: bool, status: struct { open_turns: u64, sending: u64, queued: u64 } };
     const report = try std.json.parseFromSliceLeaky(Report, state.gpa, data, .{ .ignore_unknown_fields = true });
     if (!report.running) return .unavailable;

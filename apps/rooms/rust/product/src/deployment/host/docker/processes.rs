@@ -17,6 +17,7 @@ struct Process {
 	id: String,
 	project: String,
 	healthy: bool,
+	restarting: bool,
 }
 type Services = BTreeMap<String, Option<Process>>;
 type Inventory = BTreeMap<PathBuf, Services>;
@@ -101,6 +102,7 @@ fn parse(rows: &str, root: &Path) -> Result<Inventory> {
 			id,
 			project,
 			healthy: state == "running" && health == "healthy",
+			restarting: state == "restarting",
 		};
 		inventory
 			.entry(path)
@@ -139,8 +141,15 @@ impl Project<'_> {
 	}
 	// Revoking the agent’s own access can turn readiness off halfway
 	// through release. The controller still requires a live idle report.
-	pub(super) fn retiring_agent(&self) -> Result<Option<AgentId>> {
-		Ok(self.process("bot")?.map(|p| AgentId(p.id.clone())))
+	pub(super) fn retiring_agent(&self) -> Result<Option<RetiringAgent>> {
+		Ok(self.process("bot")?.map(|p| {
+			let id = AgentId(p.id.clone());
+			if p.restarting {
+				RetiringAgent::Restarting(id)
+			} else {
+				RetiringAgent::Running(id)
+			}
+		}))
 	}
 	fn process(&self, kind: &'static str) -> Result<Option<&Process>> {
 		let Some(row) = self.services.get(kind) else {

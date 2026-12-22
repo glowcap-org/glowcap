@@ -12,6 +12,7 @@ export const deployment = {
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
 	host: "Ask the host administrator to review and apply this stop.",
 	waiting: "Waiting for the host to accept the request.",
+	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
 	withdrawing: "Waiting for the host to confirm withdrawal.",
 	unknown: "No acknowledgment. Check the next report before retrying.",
 	lost: "The directory couldn’t return a report. Any results below are from the last check.",

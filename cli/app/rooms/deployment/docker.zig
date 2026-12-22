@@ -11,6 +11,9 @@ pub const Client = struct {
     gpa: std.mem.Allocator,
     environ: *const std.process.Environ.Map,
     workspace: []const u8,
+    // A controller-owned writer passes the lease through stdin. A shell
+    // invocation must never lend its terminal or a pipe to Docker.
+    inherited_lease: bool = false,
 
     pub fn args(self: Client, operands: []const []const u8) ![]const []const u8 {
         return std.mem.concat(self.gpa, []const u8, &.{ &.{"docker"}, operands });
@@ -76,7 +79,7 @@ pub const Client = struct {
         var child = try std.process.spawn(self.io, .{
             .argv = argv,
             .environ_map = self.environ,
-            .stdin = if (input != null) .pipe else .ignore,
+            .stdin = if (input != null) .pipe else if (self.inherited_lease) .inherit else .ignore,
             .stdout = .pipe,
             .stderr = if (private) .ignore else .inherit,
         });
@@ -133,7 +136,7 @@ pub const Client = struct {
         var child = try std.process.spawn(self.io, .{
             .argv = try self.args(operands),
             .environ_map = self.environ,
-            .stdin = .ignore,
+            .stdin = if (self.inherited_lease) .inherit else .ignore,
             .stdout = .inherit,
             .stderr = .inherit,
         });

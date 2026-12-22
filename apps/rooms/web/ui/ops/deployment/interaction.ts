@@ -23,13 +23,14 @@ export function advance(current: Interaction, report: Report | null | undefined,
 // Submission and the controller report travel independently. Keep the
 // request identity even when the directory cannot return its answer.
 export function unanswered(current: Interaction, sent: Pending, notice: string): Interaction {
-	return current === sent ? { request: sent.request, node: sent.node, notice } : current;
+	return current === sent ? { ...sent, notice } : current;
 }
 
 export function receipt(pending: Pending, report: Report) {
 	const matches = (item: Approval) => item.request === pending.request && item.node === pending.node;
 	const ack = report.receipts?.find(matches);
-	if (ack) return ack.verified ? copy.verified : ack.reason || copy.unconfirmed;
+	if (ack?.verified) return pending.withdrawing ? copy.alreadyFinished : copy.verified;
+	if (ack) return ack.reason || copy.unconfirmed;
 	if (report.revision === pending.request || (report.active && matches(report.active))) return;
 	return copy.unconfirmed;
 }

@@ -119,7 +119,10 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 		receipt(withdrawal, { ...report, receipts: [{ ...ack, verified: false, reason: "Approval withdrawn" }] }),
 		"Approval withdrawn",
 	);
-	assertEquals(receipt(withdrawal, { ...report, receipts: [ack] }), "The host verified the requested changes.");
+	const finished = { ...report, receipts: [ack] };
+	const tooLate = "The host finished and verified the repair before it could be withdrawn.";
+	assertEquals(receipt(withdrawal, finished), tooLate);
+	assertEquals(advance(unanswered(withdrawal, withdrawal, "No reply"), finished, false), tooLate);
 	assertEquals(receipt(pending, { ...report, active: pending }), undefined);
 	const other = { ...pending, node: "bot/desk" };
 	assertEquals(receipt(pending, { ...report, active: other }), receipt(pending, report));

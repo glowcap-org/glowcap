@@ -50,6 +50,7 @@ pub(super) trait Workloads: Sized {
 	async fn start_session(&self, writer: &Writer<'_>, key: &str) -> Result<()>;
 	async fn start_agent(&self, writer: &Writer<'_>, key: &str) -> Result<()>;
 	async fn running(&self, root: &Path, key: &str) -> Result<Running>;
+	async fn stop_agent(&self, writer: &Writer<'_>, agent: &AgentId) -> Result<()>;
 	async fn stop(&self, writer: &Writer<'_>, key: &str, reviewed: &Running) -> Result<()>;
 }
 
@@ -89,11 +90,17 @@ pub(super) enum Reset<T> {
 	Preview(Value),
 	Rebuilt(T),
 }
+#[derive(PartialEq, Eq, serde::Serialize)]
+pub(super) enum RetiringAgent {
+	Running(AgentId),
+	Restarting(AgentId),
+}
+#[derive(PartialEq, Eq)]
 pub(super) struct Release {
 	pub session: SessionId,
 	pub project: String,
 	pub generation: String,
-	pub agent: Option<AgentId>,
+	pub agent: Option<RetiringAgent>,
 	pub journal: PathBuf,
 }
 pub(super) trait Storage {
