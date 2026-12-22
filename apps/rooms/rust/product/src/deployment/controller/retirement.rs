@@ -3,6 +3,7 @@ use super::{Baseline, Path, Result, Value, baseline, host, live, reset};
 /// Only the local controller socket accepts destructive host requests. The
 /// child rechecks storage and binds confirmation to this exact saved target.
 pub(super) async fn run(
+	provider: &impl super::Provider,
 	root: &Path,
 	maintenance: Option<&Path>,
 	name: &str,
@@ -22,26 +23,12 @@ pub(super) async fn run(
 		return Err("Mark this bot removed in the saved target before requesting deletion.".into());
 	}
 	let generation = target.generation()?;
-	let mut args = vec![name, "--generation", &generation];
-	if let Some(value) = confirm {
-		if value.len() != 64 || !value.bytes().all(|c| c.is_ascii_hexdigit()) {
-			return Err("Use the digest from the removal preview.".into());
-		}
-		if !release {
-			args.extend(["--confirm", value]);
-		}
+	if confirm.is_some_and(|value| value.len() != 64 || !value.bytes().all(|c| c.is_ascii_hexdigit())) {
+		return Err("Use the digest from this preview.".into());
 	}
-	let reply: Value = serde_json::from_slice(&writer.cli(&["retire"], &args).await?)?;
-	if !release || reply["ok"] != true {
-		return Ok(reply);
+	if !release {
+		return provider.remove(&writer, name, &generation, confirm).await;
 	}
-	let session = host::Processes::default()
-		.member(&root.join("bots").join(name), "member-session")
-		.await?
-		.ok_or("Release needs the original member session running. Check deployment bots status.")?;
-	if reply["removal"]["services"]["session"] != session {
-		return Err("The member session changed. Preview again.".into());
-	}
-	let journal = root.join("bots").join(name).join("release.json");
-	live::release(name, &session, &journal, &reply, confirm).await
+	let target = provider.release_target(&writer, name, &generation).await?;
+	live::release(name, provider, &writer, &target, confirm).await
 }

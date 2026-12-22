@@ -5,32 +5,37 @@ use futures_util::{StreamExt, stream};
 use live::{Batch, Handles};
 
 impl Run<'_> {
-	pub(super) async fn survey(
+	pub(super) async fn survey<P: Provider>(
 		&mut self,
-		deployment: &Deployment<'_>,
+		deployment: &Deployment<'_, P>,
 		steps: &[Step],
 		removals: Vec<std::sync::Arc<str>>,
 	) -> Result<()> {
 		let admission = self.admission();
 		self.checking()?;
-		let (handles, mut inventory) = tokio::join!(
-			Handles::snapshot(deployment.root),
-			host::removals(deployment.root, &removals)
+		let (snapshot, mut inventory) = tokio::join!(
+			deployment.provider.snapshot(deployment.root),
+			deployment.provider.removals(deployment.root, &removals)
 		);
-		let mut handles = handles?;
+		let provider = snapshot?;
+		let deployment = &Deployment {
+			provider: &provider,
+			..*deployment
+		};
+		let mut handles = Handles::default();
 		if let Err(error) = &inventory {
 			eprintln!("Removal inventory failed: {error}");
 		}
 		for name in removals {
 			let status = match inventory.as_mut().ok().and_then(|rows| rows.remove(name.as_ref())) {
 				Some(None) => Ok(()),
-				Some(Some(remaining)) => Err(crate::deployment::Fault::Said(remaining.reason)),
+				Some(Some(remaining)) => Err(crate::deployment::Fault::Said(remaining)),
 				None => Err("Could not verify removal".into()),
 			};
 			self.report.removal(name, status);
 		}
 		for layer in steps.chunk_by(Step::same_layer) {
-			let mut batch = Batch::default();
+			let mut batch = Batch::new();
 			let ready: Vec<_> = layer.iter().filter(|key| self.ready(key)).collect();
 			// The report is keyed by step. A slow read need not hold up
 			// other checks in this layer or delay a withdrawal check.
@@ -54,9 +59,9 @@ impl Run<'_> {
 		}
 		Ok(())
 	}
-	pub(super) async fn apply(
+	pub(super) async fn apply<P: Provider>(
 		&mut self,
-		deployment: &Deployment<'_>,
+		deployment: &Deployment<'_, P>,
 		writer: &host::Writer<'_>,
 		steps: &[Step],
 		approved: Approved,

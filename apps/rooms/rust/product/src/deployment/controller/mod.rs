@@ -6,8 +6,12 @@ mod run;
 mod transport;
 
 use super::{CommandLine, HostAction, HostRequest, Result, baseline, host, live, operation};
+use super::{
+	Infrastructure,
+	provider::{Provider, Reset},
+};
 use baseline::{Baseline, Scope, Step, schedule};
-use host::{inputs, reset};
+use host::reset;
 use live::{Change, Observation};
 use rooms_application::server::operations::operator::deployment::{Action, MAX_VIEW, Request};
 use rooms_platform::storage;
@@ -27,6 +31,7 @@ use std::{
 };
 
 struct Controller {
+	provider: Infrastructure,
 	path: PathBuf,
 	socket: UnixDatagram,
 	receipts: std::collections::VecDeque<Value>,
@@ -110,7 +115,8 @@ impl Controller {
 		let maintenance = maintenance.or(requested);
 		let caller = match &request.action {
 			HostAction::Remove { name, confirm, release } => {
-				let result = retirement::run(root, maintenance, name, confirm.as_deref(), *release).await;
+				let result =
+					retirement::run(&self.provider, root, maintenance, name, confirm.as_deref(), *release).await;
 				return Ok(result.unwrap_or_else(|error| json!({"ok":false,"summary":error.to_string()})));
 			}
 			HostAction::Reset { confirm } => Caller::Reset(confirm.as_deref()),
@@ -289,6 +295,7 @@ impl Controller {
 			path,
 			socket,
 			receipts: Default::default(),
+			provider: Infrastructure::default(),
 		}
 	}
 }

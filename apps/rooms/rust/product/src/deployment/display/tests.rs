@@ -80,7 +80,14 @@ fn current_rooms_and_bots_still_show_their_access() {
 	assert!(text.contains("#desk (private, current)"));
 	assert!(text.contains("Current bots (1)"));
 	assert!(text.contains("local/example") && text.contains("high"));
-	assert!(text.contains("scout [key desk]") && text.contains("/workspace/desk"));
+	assert!(
+		text.contains("scout [key desk]")
+			&& text
+				.split_whitespace()
+				.collect::<Vec<_>>()
+				.join(" ")
+				.contains("project desk")
+	);
 	assert!(text.contains("Member of #desk"));
 	assert!(text.contains("Current access (2)"));
 }

@@ -77,7 +77,7 @@ impl Inputs {
 		let path = member.as_path();
 		let mut updates = Vec::new();
 		let nickname = spec.nickname(name);
-		let mut files = spec.files();
+		let mut files = compose::files(spec);
 		if nickname != name || path.join("session-nick").try_exists()? {
 			files.push(("session-nick", nickname.as_bytes().to_vec()));
 		}
@@ -95,13 +95,13 @@ impl Inputs {
 			if file == "bot.env"
 				&& let Some(bytes) = &previous
 			{
-				profile::check_environment(bytes)?;
+				compose::check_environment(bytes)?;
 			}
 			if previous.as_ref() != Some(&bytes) {
 				updates.push((file, bytes));
 			}
 		}
-		let checkout = spec.workspace(root, path).await?;
+		let checkout = checkout::workspace(spec, root, path).await?;
 		if let Some(c) = &checkout
 			&& let Some(expected) = self.commits.get(&c.project)
 			&& *expected != c.commit
@@ -118,7 +118,7 @@ impl Inputs {
 		for (name, member) in &cfg.bots {
 			let Some(bot) = member.running() else { continue };
 			inputs.profiles.insert(name.clone(), fingerprint(&read(root, name)?));
-			if let Some(c) = bot.checkout(root).await?
+			if let Some(c) = checkout::checkout(bot, root).await?
 				&& let Some(previous) = inputs.commits.insert(c.project, c.commit.clone())
 				&& previous != c.commit
 			{
@@ -151,20 +151,20 @@ pub struct Changes {
 	updates: Files,
 	checkout: Option<checkout::Checkout>,
 }
-impl Changes {
-	pub fn any(&self) -> bool {
+impl Preparation for Changes {
+	fn any(&self) -> bool {
 		self.checkout.is_some() || !self.updates.is_empty()
 	}
-	pub fn fingerprint(&self) -> [u8; 32] {
+	fn fingerprint(&self) -> [u8; 32] {
 		fingerprint(&self.updates)
 	}
-	pub fn files(&self) -> Vec<&'static str> {
+	fn files(&self) -> Vec<&'static str> {
 		self.updates.iter().map(|(file, _)| *file).collect()
 	}
-	pub fn project(&self) -> Option<(String, String)> {
+	fn project(&self) -> Option<(String, String)> {
 		self.checkout.as_ref().map(|c| (c.project.clone(), c.commit.clone()))
 	}
-	pub async fn install(self, writer: &Writer<'_>, name: &str) -> Result<()> {
+	async fn install(self, writer: &Writer<'_>, name: &str) -> Result<()> {
 		let path = member_path(writer.root, name)?;
 		if let Some(checkout) = self.checkout {
 			checkout.install(&path).await?;

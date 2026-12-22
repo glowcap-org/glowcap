@@ -3,43 +3,42 @@
 use super::*;
 use profile::Bot;
 use std::fs;
-impl Bot {
-	fn source(root: &Path, project: &str) -> Result<PathBuf> {
-		let source = std::path::absolute(root.join("projects").join(project))?;
-		if !source.join(".git").is_dir() {
-			return Err(Fault::Said(format!(
-				"bind projects/{project} to a local Git repository on the deployment host"
-			)));
-		}
 
-		Ok(source)
+fn source(root: &Path, project: &str) -> Result<PathBuf> {
+	let source = std::path::absolute(root.join("projects").join(project))?;
+	if !source.join(".git").is_dir() {
+		return Err(Fault::Said(format!(
+			"bind projects/{project} to a local Git repository on the deployment host"
+		)));
 	}
-	pub async fn checkout(&self, root: &Path) -> Result<Option<Checkout>> {
-		let Some(project) = &self.project else { return Ok(None) };
-		let source = Self::source(root, project)?;
-		let commit = head(&source).await?;
-		Ok(Some(Checkout {
-			source,
-			project: project.clone(),
-			commit,
-		}))
+
+	Ok(source)
+}
+pub(super) async fn checkout(spec: &Bot, root: &Path) -> Result<Option<Checkout>> {
+	let Some(project) = &spec.project else { return Ok(None) };
+	let source = source(root, project)?;
+	let commit = head(&source).await?;
+	Ok(Some(Checkout {
+		source,
+		project: project.clone(),
+		commit,
+	}))
+}
+pub(super) async fn workspace(spec: &Bot, root: &Path, member: &Path) -> Result<Option<Checkout>> {
+	let Some(project) = &spec.project else { return Ok(None) };
+	let projects = std::path::absolute(member.join("projects"))?;
+	let path = projects.join(project);
+	if projects.is_symlink() || path.is_symlink() {
+		return Err("refusing a linked bot workspace".into());
 	}
-	pub async fn workspace(&self, root: &Path, member: &Path) -> Result<Option<Checkout>> {
-		let Some(project) = &self.project else { return Ok(None) };
-		let projects = std::path::absolute(member.join("projects"))?;
-		let path = projects.join(project);
-		if projects.is_symlink() || path.is_symlink() {
-			return Err("refusing a linked bot workspace".into());
+	if path.try_exists()? {
+		let git = path.join(".git");
+		if git.is_symlink() || !git.is_dir() {
+			return Err("inspect the existing bot workspace before retrying".into());
 		}
-		if path.try_exists()? {
-			let git = path.join(".git");
-			if git.is_symlink() || !git.is_dir() {
-				return Err("inspect the existing bot workspace before retrying".into());
-			}
-			return Ok(None);
-		}
-		self.checkout(root).await
+		return Ok(None);
 	}
+	checkout(spec, root).await
 }
 pub struct Checkout {
 	source: PathBuf,
@@ -134,7 +133,7 @@ mod tests {
 		let member = root.join("bots/scout");
 		let spec: Bot = serde_json::from_value(json!({"harness":"claude","permission":"safe","project":"repo"}))?;
 
-		assert!(spec.workspace(root, &member).await.is_err());
+		assert!(workspace(&spec, root, &member).await.is_err());
 		fs::create_dir_all(&source)?;
 		git(&source, &["init", "-q"], None).await?;
 		fs::write(source.join("note"), "original")?;
@@ -155,11 +154,11 @@ mod tests {
 			None,
 		)
 		.await?;
-		let mut stale = spec.workspace(root, &member).await?.unwrap();
+		let mut stale = workspace(&spec, root, &member).await?.unwrap();
 		stale.commit.clear();
 		assert!(stale.install(&member).await.is_err());
 		assert!(!member.join("projects/repo").exists());
-		let checkout = spec.workspace(root, &member).await?.unwrap();
+		let checkout = workspace(&spec, root, &member).await?.unwrap();
 		assert!(!member.join("projects/repo").exists());
 		checkout.install(&member).await?;
 		let copy = member.join("projects/repo");
@@ -167,7 +166,7 @@ mod tests {
 		assert!(!fs::read_to_string(copy.join(".git/config"))?.contains("origin"));
 		fs::write(copy.join("note"), "edited")?;
 		assert_eq!(fs::read_to_string(source.join("note"))?, "original");
-		assert!(spec.workspace(root, &member).await?.is_none());
+		assert!(workspace(&spec, root, &member).await?.is_none());
 		assert_eq!(fs::read_to_string(copy.join("note"))?, "edited");
 		Ok(())
 	}

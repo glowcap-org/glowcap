@@ -1,15 +1,8 @@
 //! The host can leave seats and revoke controls the member session issued.
 //! It cannot delete another holder's saved links or act as another issuer.
 use super::*;
-use serde::Serialize;
-use sha2::{Digest, Sha256};
 
-#[derive(Deserialize, Serialize)]
-struct Grant {
-	id: String,
-	slot: u32,
-	generation: u64,
-}
+use sha2::{Digest, Sha256};
 
 fn grants(reply: &Value) -> Result<Vec<Grant>> {
 	if reply["ok"] != true {
@@ -28,44 +21,25 @@ fn grants(reply: &Value) -> Result<Vec<Grant>> {
 	Ok(grants)
 }
 
-async fn access(container: &str, verb: &str, args: &[&str]) -> Result<Value> {
-	let mut cmd = vec![
-		"exec",
-		container,
-		"/runtime/bin/glowcap",
-		"apps",
-		"rooms",
-		"session",
-		"access",
-		verb,
-		"--dir=/session-state",
-	];
-	cmd.extend_from_slice(args);
-	let text = docker(&cmd).await.map_err(|_| match verb {
-		"list" => "Cannot read the member’s access list. Check its session and installed version.",
-		_ => "Could not verify revocation. Preview --release again to see which grants remain.",
-	})?;
-	Ok(serde_json::from_str(&text)?)
-}
-
-async fn inspect(w: &Space, container: &str, journal: &Path) -> Result<(Vec<seats::Seat>, Vec<Grant>)> {
+async fn inspect(w: &Space, provider: &impl Connections, target: &Release) -> Result<(Vec<seats::Seat>, Vec<Grant>)> {
+	let journal = &target.journal;
 	let mut rooms = seats::inventory(w).await?;
 	if let Some(seat) = seats::pending(journal)? {
 		rooms.retain(|s| *s != seat);
 		rooms.insert(0, seat);
 	}
-	Ok((rooms, grants(&access(container, "list", &[]).await?)?))
+	Ok((rooms, grants(&provider.grants(&target.session).await?)?))
 }
 
 pub(in crate::deployment) async fn release(
 	name: &str,
-	container: &str,
-	journal: &Path,
-	local: &Value,
+	provider: &impl Connections,
+	writer: &host::Writer<'_>,
+	target: &Release,
 	confirm: Option<&str>,
 ) -> Result<Value> {
-	let (_host, rt) = runtime().await?;
-	let result = bounded(execute(&rt, name, container, journal, local, confirm)).await;
+	let (_host, rt) = runtime(provider).await?;
+	let result = bounded(execute(&rt, name, provider, writer, target, confirm)).await;
 	rt.close(glowcap::PendingWork::Cancel).await?;
 	result
 }
@@ -73,21 +47,21 @@ pub(in crate::deployment) async fn release(
 async fn execute(
 	rt: &Runtime,
 	name: &str,
-	container: &str,
-	journal: &Path,
-	local: &Value,
+	provider: &impl Connections,
+	writer: &host::Writer<'_>,
+	target: &Release,
 	confirm: Option<&str>,
 ) -> Result<Value> {
-	let w = attach(rt, container).await?;
-	let (rooms, grants) = inspect(&w, container, journal).await?;
+	let w = attach(rt, provider, &target.session).await?;
+	let (rooms, grants) = inspect(&w, provider, target).await?;
 
-	let project = local["removal"]["project"].as_str().ok_or("Missing project.")?;
+	let project = &target.project;
 	if rooms.is_empty() && grants.is_empty() {
 		return Ok(
 			json!({"ok":true,"released":name,"summary":format!("{name} has no selected seats or locally controlled grants to release.")}),
 		);
 	}
-	let reviewed = local["confirm"].as_str().ok_or("Missing local inventory digest.")?;
+	let reviewed = &target.digest;
 	let material = ("release", name, reviewed, w.durable_name().await?, &rooms, &grants);
 	let digest = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&material)?));
 	let Some(token) = confirm else {
@@ -114,23 +88,12 @@ async fn execute(
 		return Err("The release changed. Preview --release again.".into());
 	}
 	for seat in &rooms {
-		seats::release(&w, seat, journal).await?;
+		seats::release(&w, seat, &target.journal).await?;
 	}
 	for grant in &grants {
-		let reply = access(
-			container,
-			"revoke",
-			&[
-				&format!("--id={}", grant.id),
-				&format!("--if-entry={}:{}", grant.slot, grant.generation),
-			],
-		)
-		.await?;
-		if reply["ok"] != true || reply["state"] != "revoked" || reply["id"] != grant.id {
-			return Err("Revocation unconfirmed. Preview --release again.".into());
-		}
+		provider.revoke(writer, &target.session, grant).await?;
 	}
-	let (left, active) = inspect(&w, container, journal).await?;
+	let (left, active) = inspect(&w, provider, target).await?;
 	if !left.is_empty() || !active.is_empty() {
 		return Err("The session has more seats or grants. Preview --release again.".into());
 	}

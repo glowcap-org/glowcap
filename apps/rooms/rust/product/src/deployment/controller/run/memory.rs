@@ -1,0 +1,206 @@
+//! Run a real stop plan with adversarial changes between survey, apply and
+//! verification. Operations outside this scenario fail instead of touching a host.
+use super::*;
+use crate::deployment::provider::*;
+use crate::deployment::{baseline::profile::Bot, host::Writer};
+use std::{cell::RefCell, os::unix::net::UnixDatagram, path::PathBuf, sync::Arc};
+
+#[derive(Clone, Default)]
+struct Memory {
+	running: RefCell<Running>,
+	cached: bool,
+	busy: std::cell::Cell<bool>,
+	lose_reply: bool,
+	stops: RefCell<Vec<String>>,
+}
+impl Provider for Memory {}
+impl Workloads for Memory {
+	async fn snapshot(&self, _: &Path) -> Result<Self> {
+		Ok(Self {
+			cached: true,
+			..self.clone()
+		})
+	}
+	fn cached(&self) -> bool {
+		self.cached
+	}
+	async fn running(&self, _: &Path, key: &str) -> Result<Running> {
+		assert_eq!(key, "desk");
+		Ok(self.running.borrow().clone())
+	}
+	async fn status(&self, id: &AgentId) -> Result<Value> {
+		assert_eq!(self.running.borrow().agent.as_ref(), Some(id));
+		Ok(json!({"running":true,"status":{"sending":0,"open_turns":0,"queued":u32::from(self.busy.get())}}))
+	}
+	async fn stop(&self, _: &Writer<'_>, key: &str, reviewed: &Running) -> Result<()> {
+		assert!(!self.cached && !reviewed.empty() && *self.running.borrow() == *reviewed);
+		self.stops.borrow_mut().push(key.into());
+		self.running.replace(Running::default());
+		if self.lose_reply {
+			return Err("lost stop reply".into());
+		}
+		Ok(())
+	}
+	async fn base(&self, _: &Path) -> Result<(SessionId, DirectoryId)> {
+		unreachable!()
+	}
+	async fn session(&self, _: &Path, _: &str) -> Result<Option<SessionId>> {
+		unreachable!()
+	}
+	async fn agent(&self, _: &Path, _: &str) -> Result<Option<AgentId>> {
+		unreachable!()
+	}
+	fn project(&self, _: &Path, _: &str) -> Result<Option<String>> {
+		unreachable!()
+	}
+	fn workdir(&self, _: &Bot) -> String {
+		unreachable!()
+	}
+	async fn initialize(&self, _: &Writer<'_>, _: &str) -> Result<()> {
+		unreachable!()
+	}
+	async fn start_session(&self, _: &Writer<'_>, _: &str) -> Result<()> {
+		unreachable!()
+	}
+	async fn start_agent(&self, _: &Writer<'_>, _: &str) -> Result<()> {
+		unreachable!()
+	}
+}
+impl Connections for Memory {
+	fn transport(&self) -> glowcap::RuntimeConfig {
+		glowcap::RuntimeConfig::providers([])
+	}
+	async fn workspace(&self, _: &SessionId) -> Result<String> {
+		unreachable!()
+	}
+	async fn locator(&self, _: &DirectoryId) -> Result<String> {
+		unreachable!()
+	}
+	async fn capabilities(&self, _: &DirectoryId) -> Result<String> {
+		unreachable!()
+	}
+	async fn operator_link(&self, _: &AgentId) -> Result<String> {
+		unreachable!()
+	}
+	async fn register(&self, _: &Writer<'_>, _: &SessionId, _: &str) -> Result<()> {
+		unreachable!()
+	}
+	async fn grants(&self, _: &SessionId) -> Result<Value> {
+		unreachable!()
+	}
+	async fn revoke(&self, _: &Writer<'_>, _: &SessionId, _: &Grant) -> Result<()> {
+		unreachable!()
+	}
+}
+impl Preparation for std::convert::Infallible {
+	fn any(&self) -> bool {
+		match *self {}
+	}
+	fn fingerprint(&self) -> [u8; 32] {
+		match *self {}
+	}
+	fn files(&self) -> Vec<&'static str> {
+		match *self {}
+	}
+	fn project(&self) -> Option<(String, String)> {
+		match *self {}
+	}
+	async fn install(self, _: &Writer<'_>, _: &str) -> Result<()> {
+		match self {}
+	}
+}
+impl Workspaces for Memory {
+	type Inputs = ();
+	type Changes = std::convert::Infallible;
+	async fn changes(&self, _: &(), _: &Path, _: &str, _: &Bot) -> Result<Self::Changes> {
+		unreachable!()
+	}
+}
+impl Storage for Memory {
+	async fn removals(&self, _: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>> {
+		assert!(names.is_empty());
+		Ok(BTreeMap::new())
+	}
+	async fn release_target(&self, _: &Writer<'_>, _: &str, _: &str) -> Result<Release> {
+		unreachable!()
+	}
+	async fn remove(&self, _: &Writer<'_>, _: &str, _: &str, _: Option<&str>) -> Result<Value> {
+		unreachable!()
+	}
+}
+impl Lifecycle for Memory {
+	async fn reset(&self, _: &Writer<'_>, _: &Baseline, _: &[Arc<str>], _: Option<&str>) -> Result<Reset<()>> {
+		unreachable!()
+	}
+}
+
+#[tokio::test]
+async fn stop_rechecks_the_instance_and_recovers_a_lost_reply_without_repeating_it() -> Result<()> {
+	tokio::task::LocalSet::new().run_until(scenario()).await
+}
+async fn scenario() -> Result<()> {
+	let root = std::env::temp_dir().join(operation()?);
+	std::fs::create_dir(&root)?;
+	let writer = Writer::acquire(&root)?;
+	let controller = Controller::new(PathBuf::new(), UnixDatagram::unbound()?);
+	let cfg: Baseline = serde_json::from_value(json!({"owner":"pat","bots":{"desk":{"state":"stopped"}}}))?;
+	let provider = Memory {
+		lose_reply: true,
+		..Memory::default()
+	};
+	let (_host, rt) = live::runtime(&provider).await?;
+	let deployment = Deployment {
+		provider: &provider,
+		root: &root,
+		cfg: &cfg,
+		inputs: &(),
+		rt: &rt,
+	};
+	let steps = [Step::Stop("desk".into())];
+	let plan = || -> Result<_> {
+		let mut run = Run::new(
+			&controller,
+			Caller::Host {
+				apply: true,
+				node: None,
+				detail: false,
+			},
+		)?;
+		run.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;
+		// Stops run last, after the owner and all other prerequisites were verified.
+		run.observe(&Step::Owner, Observation::new(Some("pat".into()), None));
+		Ok(run)
+	};
+	provider.running.replace(Running {
+		agent: Some(AgentId("agent".into())),
+		session: Some(SessionId("original".into())),
+	});
+	let mut first = plan()?;
+	first.survey(&deployment, &steps, vec![]).await?;
+	let approved = first.approve(&Scope::All).unwrap();
+	provider.running.borrow_mut().session = Some(SessionId("replacement".into()));
+	first.apply(&deployment, &writer, &steps, approved).await;
+	assert!(first.report.blocks_execution());
+	assert!(provider.stops.borrow().is_empty());
+	let mut queued = plan()?;
+	queued.survey(&deployment, &steps, vec![]).await?;
+	let approved = queued.approve(&Scope::All).unwrap();
+	provider.busy.set(true);
+	queued.apply(&deployment, &writer, &steps, approved).await;
+	assert!(queued.report.blocks_execution());
+	assert!(provider.stops.borrow().is_empty());
+	provider.busy.set(false);
+	let mut second = plan()?;
+	second.survey(&deployment, &steps, vec![]).await?;
+	let approved = second.approve(&Scope::All).unwrap();
+	second.apply(&deployment, &writer, &steps, approved).await;
+	assert!(second.report.blocks_execution());
+	let mut retry = plan()?;
+	retry.survey(&deployment, &steps, vec![]).await?;
+	assert!(retry.approve(&Scope::All).is_none());
+	assert!(retry.report.converged());
+	assert_eq!(provider.stops.borrow().as_slice(), ["desk"]);
+	rt.close(PendingWork::Cancel).await?;
+	std::fs::remove_dir_all(root)?;
+	Ok(())
+}

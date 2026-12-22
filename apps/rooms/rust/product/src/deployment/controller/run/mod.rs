@@ -1,9 +1,11 @@
 //! One request holds the deployment lease from target selection through
 //! verification. Only a successful survey can produce an approved plan.
 mod execute;
+#[cfg(test)]
+mod memory;
 use super::{
-	Baseline, Change, Controller, Observation, Result, Scope, Step, admission, host, inputs, live, operation, report,
-	reset, schedule,
+	Baseline, Change, Controller, Observation, Provider, Reset, Result, Scope, Step, admission, host, live, operation,
+	report, reset, schedule,
 };
 
 use glowcap::PendingWork;
@@ -212,7 +214,12 @@ impl<'a> Run<'a> {
 		}
 		Ok((report, self.offer))
 	}
-	async fn execute(&mut self, root: &Path, maintenance: Option<&Path>) -> Result<Option<Value>> {
+	async fn execute<P: Provider>(
+		&mut self,
+		provider: &P,
+		root: &Path,
+		maintenance: Option<&Path>,
+	) -> Result<Option<Value>> {
 		let _locks = host::lock(root, maintenance)?;
 		let progress = Progress::read(root)?;
 		let resetting = matches!(self.caller, Caller::Reset(_));
@@ -228,7 +235,7 @@ impl<'a> Run<'a> {
 			report["failure"] = report["summary"].clone();
 			return Ok(Some(report));
 		}
-		// All writers use the same Compose lease, including a registration
+		// All writers use the same deployment lease, including a registration
 		// made through a room grant. A watch or plain preview takes no lease.
 		let writer = match self.caller {
 			Caller::Observe | Caller::Host { apply: false, .. } => None,
@@ -248,16 +255,16 @@ impl<'a> Run<'a> {
 		self.target(&cfg, dependencies)?;
 		let inputs = if let Caller::Reset(confirm) = self.caller {
 			let lease = writer.as_ref().ok_or("reset requires the host lock")?;
-			let inventory = reset::Inventory::read(lease, &cfg, &removals).await?;
-			let Some(digest) = confirm else {
-				return Ok(Some(inventory.preview(&cfg)?));
-			};
-			inventory.rebuild(digest).await?
+			match provider.reset(lease, &cfg, &removals, confirm).await? {
+				Reset::Preview(reply) => return Ok(Some(reply)),
+				Reset::Rebuilt(inputs) => inputs,
+			}
 		} else {
-			inputs::Inputs::default()
+			P::Inputs::default()
 		};
-		let (_host, rt) = live::runtime().await?;
+		let (_host, rt) = live::runtime(provider).await?;
 		let deployment = Deployment {
+			provider,
 			root,
 			cfg: &cfg,
 			inputs: &inputs,
@@ -294,7 +301,7 @@ pub(super) async fn once(
 	caller: Caller<'_>,
 ) -> Result<(Value, Offer)> {
 	let mut run = Run::new(controller, caller)?;
-	match run.execute(root, maintenance).await {
+	match run.execute(&controller.provider, root, maintenance).await {
 		Ok(Some(reply)) => return Ok((reply, Offer::default())),
 		Ok(None) => {}
 		Err(e) => run.report.fail(

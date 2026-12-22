@@ -1,6 +1,7 @@
 //! A project directory changes location once. A retry recognizes the same
 //! directory on either side of the rename, including a home already returned.
 use super::*;
+use crate::deployment::baseline;
 use std::os::unix::fs::MetadataExt;
 
 #[derive(Deserialize, serde::Serialize, PartialEq, Eq)]
