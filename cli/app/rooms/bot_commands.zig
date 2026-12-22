@@ -87,7 +87,7 @@ pub const commands = [_]types.Command{
         dir,
         value("text", "Why the agent stopped, for bot.log, or - to read it from standard input (not logged with --kind sign-in)"),
         .{ .long = "unbegun", .help = "Also fail a turn the agent has sent no command for, as when it stopped on an error" },
-        value("kind", "How the agent failed: sign-in, usage-limit, declined, outage, or crash (crash unless set). The bot posts that kind's line, and asks once more only after a crash or an outage"),
+        value("kind", "How the agent failed: sign-in, usage-limit, declined, outage, or crash (crash unless set). After a crash or an outage the bot asks once more before it posts the failure, and it posts any other kind at once"),
     }, .run = run("fail") },
     .{ .name = "answer", .short_help = "While attending, end the turn with the bot's reply", .flags = &.{
         dir,

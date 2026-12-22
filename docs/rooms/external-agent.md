@@ -139,9 +139,9 @@ credential.
 When the agent knows why it failed, `--kind` says so. It takes `sign-in`,
 `usage-limit`, `declined`, `outage`, or `crash`, the same
 [kinds of failure](bot.md#when-something-goes-wrong) as any other agent.
-The bot posts that kind’s line and `status` gives its next step. Only a
-crash or an outage is asked again, so a usage limit is not sent the same
-request twice. In Claude Code, the `StopFailure` hook’s input names the
+`status` gives that kind’s next step. Only a crash or an outage is asked
+again before the bot posts the failure, so a usage limit is not sent the
+same request twice. In Claude Code, the `StopFailure` hook’s input names the
 error in its `error` field: map `rate_limit` and `billing_error` to
 `usage-limit`, `authentication_failed` to `sign-in`, `server_error` to
 `outage`, and `invalid_request` to `declined`. Leave `--kind` out for
