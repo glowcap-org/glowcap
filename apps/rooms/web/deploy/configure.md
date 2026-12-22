@@ -86,7 +86,7 @@ diff -u baseline.json target.json
 glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if-current "file:$digest"
 ```
 
-If the saved file changes before registration, review it again. Registration leaves running sessions alone.
+If the saved file changes before registration, review it again. The digest works for invalid settings as well as malformed JSON. Rooms refuses to read files over 1 MiB. For an oversized file, stop the controller, set the original aside privately, and register a corrected file with `--if-current absent` before restarting the controller. Registration leaves running sessions alone.
 
 ## Choose a starting model and effort
 
@@ -165,17 +165,18 @@ glowcap apps rooms deployment validate < rooms-target.json
 [Compare the file with the saved target](#register-the-target). Set `generation` to the version you compared, or `absent` on first use. This example uses `jq` to capture the new generation.
 
 ```sh
-unset registered
+unset reviewed
 reply=$(glowcap apps rooms deployment configure --dir "$PWD" --json \
   --register rooms-target.json --if-current "$generation") &&
 registered=$(printf '%s' "$reply" | jq -er '.generation') &&
-glowcap apps rooms deployment configure --dir "$PWD" --if-current "$registered" --json
+glowcap apps rooms deployment configure --dir "$PWD" --if-current "$registered" --json &&
+reviewed=$registered
 ```
 
 Check the recipients and the changes in that plan. Only the host can verify live services, working files and access. If the plan succeeded and shows the changes you want, apply that version.
 
 ```sh
-glowcap apps rooms deployment configure --dir "$PWD" --if-current "${registered:?Review the plan first}" --apply --json
+glowcap apps rooms deployment configure --dir "$PWD" --if-current "${reviewed:?Review the plan first}" --apply --json
 ```
 
 If someone admits another bot between those commands, the saved target changes and Rooms refuses the apply. Compare the new membership with your file before proceeding.
@@ -221,7 +222,7 @@ Keep Scout’s session running and let its work finish. Preview the rooms it wil
 glowcap apps rooms deployment configure --dir "$PWD" --release scout
 ```
 
-Check every room and access ID. If Scout still holds room management, arrange a handoff first. If a grant has no local control, inspect it with `deployment bots session --dir "$PWD" scout -- access list`. Only someone holding its management link can revoke it.
+Check every room and access ID. If Scout still manages a room, verify that the new manager can manage it. Then [open Scout’s session in a private window](members.md#work-privately) and choose **Discard room manager link** on the room card. Changing the configured manager leaves the old link in place. If a grant has no local control, inspect it with `deployment bots session --dir "$PWD" scout -- access list`. Only someone holding its management link can revoke it.
 
 To proceed, set `release_digest` to the value from that preview.
 
@@ -229,7 +230,7 @@ To proceed, set `release_digest` to the value from that preview.
 glowcap apps rooms deployment configure --dir "$PWD" --release scout --confirm "$release_digest"
 ```
 
-Rooms asks each room to acknowledge Scout’s departure before revoking access. If work stops midway, preview again. Scout’s session keeps the original request so a retry can check the outcome. If the room can’t confirm it, ask its manager to check the roster before erasing Scout’s session.
+Rooms asks each room to acknowledge Scout’s departure before revoking access. If work stops midway, preview again. If the preview shows an interrupted departure, its confirmation covers only that request. Run `--release scout` again afterwards to review any remaining rooms and grants. If the room can’t confirm it, ask its manager to check the roster before erasing Scout’s session.
 
 A grant from another issuer still belongs to that issuer. For instance, if someone gave Scout a link to their own session, they’ll need to revoke it there. People who saved Scout under **Your bots** can remove the saved link themselves.
 

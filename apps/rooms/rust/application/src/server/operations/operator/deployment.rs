@@ -19,9 +19,51 @@ pub struct Request {
 	pub revision: String,
 	pub work: Action,
 }
+// The operator can read the proposal as JSON. A new host-only setting must
+// not silently become part of an existing directory contract.
+fn public_target(target: &serde_json::Value) -> bool {
+	use serde_json::Value;
+	let only = |row: &Value, names: &[&str]| {
+		row.as_object()
+			.is_some_and(|fields| fields.keys().all(|key| names.contains(&key.as_str())))
+	};
+	target.is_null()
+		|| only(target, &["owner", "operations", "rooms", "bots"])
+			&& target.get("operations").is_none_or(|ops| {
+				ops.as_array()
+					.is_some_and(|rows| rows.iter().all(|op| only(op, &["session", "capability"])))
+			})
+			&& target.get("rooms").is_none_or(|rooms| {
+				rooms.as_array().is_some_and(|rows| {
+					rows.iter()
+						.all(|room| only(room, &["name", "manager", "policy", "members", "admit"]))
+				})
+			})
+			&& target.get("bots").is_none_or(|bots| {
+				bots.as_object().is_some_and(|rows| {
+					rows.values().all(|bot| {
+						only(
+							bot,
+							&[
+								"state",
+								"nickname",
+								"harness",
+								"permission",
+								"project",
+								"model",
+								"effort",
+								"operators",
+							],
+						)
+					})
+				})
+			})
+}
+
 /// New host fields stay private until the operator contract includes them.
 pub fn is_review(view: &serde_json::Value) -> bool {
 	view["format"] == REVIEW_FORMAT
+		&& public_target(&view["target"])
 		&& view.as_object().is_some_and(|fields| {
 			fields.keys().all(|key| {
 				matches!(
@@ -90,6 +132,26 @@ impl Request {
 mod tests {
 	use super::*;
 	use alloc::string::ToString;
+	#[test]
+	fn host_fields_cannot_travel_inside_a_review() {
+		use serde_json::json;
+		let mut view = json!({"format":REVIEW_FORMAT,"target":{"bots":{"desk":{"state":"running"}},"rooms":[{"name":"a"}],"operations":[{"session":"desk"}]}});
+		assert!(is_review(&view));
+		for path in [
+			"/target",
+			"/target/bots/desk",
+			"/target/rooms/0",
+			"/target/operations/0",
+		] {
+			view.pointer_mut(path).unwrap()["private"] = json!("secret");
+			assert!(!is_review(&view));
+			view.pointer_mut(path)
+				.unwrap()
+				.as_object_mut()
+				.unwrap()
+				.remove("private");
+		}
+	}
 	#[test]
 	fn requests_cannot_supply_deployment_inputs() {
 		let revision = "a".repeat(32);

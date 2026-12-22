@@ -56,7 +56,28 @@ impl Workloads for Docker {
 		if reviewed.empty() || self.cached() || &self.running(w.root, key).await? != reviewed {
 			return Err("Workloads changed before stop. Review a new plan.".into());
 		}
-		w.bots("down", &[key]).await
+		// Compose down resolves its targets again by name and can sweep
+		// up a replacement. Stop only the reviewed IDs, agent first.
+		for id in [
+			reviewed.agent.as_ref().map(|a| &a.0),
+			reviewed.session.as_ref().map(|s| &s.0),
+		]
+		.into_iter()
+		.flatten()
+		{
+			for action in ["stop", "rm"] {
+				let (ok, _) = run(
+					Command::new("docker").stdin(w.lease.try_clone()?).args([action, id]),
+					false,
+					120,
+				)
+				.await?;
+				if !ok {
+					return Err("Could not stop the reviewed member. Check its status and preview again.".into());
+				}
+			}
+		}
+		Ok(())
 	}
 }
 
@@ -142,29 +163,32 @@ impl Storage for Docker {
 			.collect())
 	}
 	async fn release_target(&self, w: &Writer<'_>, key: &str, generation: &str) -> Result<Release> {
-		let reply = self.remove(w, key, generation, None).await?;
-		if reply["ok"] != true {
-			return Err(reply["summary"]
-				.as_str()
-				.unwrap_or("Cannot verify member storage.")
-				.to_owned()
-				.into());
+		let directory = w.root.join("bots").join(key);
+		let inbox = directory.join("admin-inbox");
+		if inbox.is_symlink() || inbox.try_exists()? {
+			return Err("The management inbox cannot be retired.".into());
 		}
-		let session = self
-			.session(w.root, key)
+		// Relinquishing live authority does not require permission to
+		// erase the member’s files, checkouts or Docker volumes.
+		let (project, session, agent) = self
+			.member(w.root, key, |project| {
+				Ok(Some((
+					project.name.to_owned(),
+					project.selected("member-session")?,
+					project.selected("bot")?,
+				)))
+			})
 			.await?
-			.ok_or("Release needs the original member session running. Check deployment bots status.")?;
-		if reply["removal"]["services"]["session"] != session.0 {
-			return Err("The member session changed. Preview again.".into());
-		}
+			.ok_or("No member services found. Start the original session before releasing access.")?;
+		let session = SessionId(
+			session.ok_or("Release needs the original member session running. Check deployment bots status.")?,
+		);
 		Ok(Release {
+			generation: generation.to_owned(),
+			agent: agent.map(AgentId),
 			session,
-			project: reply["removal"]["project"].as_str().ok_or("Missing project.")?.into(),
-			digest: reply["confirm"]
-				.as_str()
-				.ok_or("Missing local inventory digest.")?
-				.into(),
-			journal: w.root.join("bots").join(key).join("release.json"),
+			project,
+			journal: directory.join("release.json"),
 		})
 	}
 	async fn remove(&self, w: &Writer<'_>, key: &str, generation: &str, confirm: Option<&str>) -> Result<Value> {

@@ -48,12 +48,12 @@ impl Registration {
 		let mut previous = None;
 		let current = match storage::read(&root.join(TARGET), MAX_TARGET)? {
 			Some(bytes) => match serde_json::from_slice::<Baseline>(&bytes) {
-				Ok(target) => {
+				Ok(target) if target.validate().is_ok() => {
 					let generation = target.generation()?;
 					previous = Some(target);
 					generation
 				}
-				Err(_) => format!("file:{}", rooms_application::fields::lower_hex(&Sha256::digest(&bytes))),
+				_ => format!("file:{}", rooms_application::fields::lower_hex(&Sha256::digest(&bytes))),
 			},
 			None => "absent".to_owned(),
 		};
@@ -77,6 +77,9 @@ impl Registration {
 			}
 			super::admissions::prepare(root, &self.target)?;
 			super::write(&root.join(TARGET), &contents)?;
+		} else {
+			// A rename can be visible after its directory sync failed.
+			std::fs::File::open(root)?.sync_all()?;
 		}
 		Ok(
 			json!({"ok":true,"generation":generation,"summary":format!("Registered {generation}. Review the plan before applying it.")}),
@@ -148,28 +151,45 @@ mod tests {
 		Ok(())
 	}
 	#[test]
-	fn unreadable_schema_requires_the_reviewed_file_digest() -> Result<()> {
-		let root = std::env::temp_dir().join(operation()?);
-		std::fs::create_dir(&root)?;
-		let previous = br#"{"owner":"pat","operations":true}"#;
-		let path = root.join(TARGET);
-		std::fs::write(&path, previous)?;
-		let mut request = Registration {
-			expected: "absent".into(),
-			target: serde_json::from_value(json!({"owner":"pat"}))?,
+	fn validation_uses_the_same_room_names_as_the_directory() {
+		let check = |name, policy| {
+			validate_target(
+				&serde_json::to_vec(&json!({
+					"owner":"pat","rooms":[{"name":"Garden","policy":"open"},{"name":name,"policy":policy}]
+				}))
+				.unwrap(),
+			)
 		};
-		assert!(request.commit(&root).is_err());
-		request.expected = format!(
-			"file:{}",
-			rooms_application::fields::lower_hex(&Sha256::digest(previous))
-		);
-		std::fs::write(&path, b"changed")?;
-		assert!(request.commit(&root).is_err());
-		assert_eq!(std::fs::read(&path)?, b"changed");
-		std::fs::write(&path, previous)?;
-		let reply = request.commit(&root)?;
-		assert_eq!(request.commit(&root)?, reply);
-		std::fs::remove_dir_all(root)?;
+		assert!(check("garden", "open").is_err());
+		assert!(check("garden", "private").is_ok());
+		assert!(check("a\u{202e}b", "private").is_err());
+	}
+
+	#[test]
+	fn unreadable_schema_requires_the_reviewed_file_digest() -> Result<()> {
+		for previous in [br#"{"owner":"pat","operations":true}"#.as_slice(), br#"{"owner":""}"#] {
+			let root = std::env::temp_dir().join(operation()?);
+			std::fs::create_dir(&root)?;
+
+			let path = root.join(TARGET);
+			std::fs::write(&path, previous)?;
+			let mut request = Registration {
+				expected: "absent".into(),
+				target: serde_json::from_value(json!({"owner":"pat"}))?,
+			};
+			assert!(request.commit(&root).is_err());
+			request.expected = format!(
+				"file:{}",
+				rooms_application::fields::lower_hex(&Sha256::digest(previous))
+			);
+			std::fs::write(&path, b"changed")?;
+			assert!(request.commit(&root).is_err());
+			assert_eq!(std::fs::read(&path)?, b"changed");
+			std::fs::write(&path, previous)?;
+			let reply = request.commit(&root)?;
+			assert_eq!(request.commit(&root)?, reply);
+			std::fs::remove_dir_all(root)?;
+		}
 		Ok(())
 	}
 	#[test]

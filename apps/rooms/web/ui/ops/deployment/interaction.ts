@@ -1,7 +1,7 @@
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import type { Approval, Report } from "./report.ts";
 
-type Pending = Approval & { withdrawing?: boolean };
+type Pending = Approval & { withdrawing?: boolean; notice?: string };
 export type Interaction = string | { review: Approval } | Pending;
 export const reportLifetime = 90_000;
 export function fresh(report: Report, now: number) {
@@ -18,6 +18,12 @@ export function advance(current: Interaction, report: Report | null | undefined,
 	}
 	if (report === undefined) return current;
 	return report === null ? copy.unconfirmed : receipt(current, report) ?? current;
+}
+
+// Submission and the controller report travel independently. Keep the
+// request identity even when the directory cannot return its answer.
+export function unanswered(current: Interaction, sent: Pending, notice: string): Interaction {
+	return current === sent ? { request: sent.request, node: sent.node, notice } : current;
 }
 
 export function receipt(pending: Pending, report: Report) {

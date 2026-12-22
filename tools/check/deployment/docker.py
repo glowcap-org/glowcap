@@ -25,6 +25,9 @@ if 'ADMIN_SCENARIO' in os.environ:
             for cid, project, directory, service in case['containers']:
                 print(json.dumps([cid, 'running', 'healthy', directory, project, service]))
             sys.exit(0)
+        if a[:2] == ['exec', 'a'*64] and a[-3:] == ['bot', 'status', '--dir=/bot-state']:
+            print(json.dumps(dict(running=True, status=dict(open_turns=int(case['current'] in case['busy']), sending=0, queued=0))))
+            sys.exit(0)
         if a[:2] == ['exec', 'b'*64]:
             cmd = [os.environ['RELEASE_CLI'], *a[3:]]
             for i, arg in enumerate(cmd):

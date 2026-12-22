@@ -282,6 +282,9 @@ def live_release(deploy, configure):
         session("join", f"--locator=127.0.0.1:{port}", "--nick=iris", "--room=orchard")
         session("access", "issue", "--id=agent", "--label=bot", "--rights=collaborator")
         deploy.env.update(RELEASE_SESSION=str(state), RELEASE_READY=str(ready), RELEASE_CLI=binary)
+        override = deploy.workspace / "bots/iris/compose.override.yml"
+        override.write_text("{}")
+        configure("--remove", "iris", ok=False)
         preview = configure("--release", "iris")
         assert preview["release"]["rooms"] == ["orchard"], preview
         assert [grant["id"] for grant in preview["release"]["grants"]] == ["agent"]
@@ -292,6 +295,7 @@ def live_release(deploy, configure):
         assert current["release"]["rooms"] == ["orchard"]
         assert configure("--release", "iris", "--confirm", current["confirm"])["released"] == "iris"
         assert configure("--release", "iris")["released"] == "iris"
+        override.unlink()
         assert all(row["state"] == "revoked" for row in session("access", "list")["accesses"])
         for key in ("RELEASE_SESSION", "RELEASE_READY", "RELEASE_CLI"):
             del deploy.env[key]

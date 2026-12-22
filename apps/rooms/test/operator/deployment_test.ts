@@ -1,5 +1,5 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { advance, fresh, receipt } from "../../web/ui/ops/deployment/interaction.ts";
+import { advance, fresh, receipt, unanswered } from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
 import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
 import { assertEquals } from "../assert.ts";
@@ -163,7 +163,12 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	assertEquals(advance(expired, report, false), expired);
 	assertEquals(advance(pending, report, true), pending);
 	const verified = { ...report, receipts: [{ ...pending, verified: true }] };
-	assertEquals(advance(pending, verified, false), "The host verified the requested changes.");
+	const uncertain = unanswered(pending, pending, "Connection lost");
+	assertEquals(advance(uncertain, report, true), uncertain);
+	const done = advance(uncertain, verified, false);
+	assertEquals(done, "The host verified the requested changes.");
+	assertEquals(unanswered(done, pending, "Late failure"), done);
+	assertEquals(advance(pending, verified, false), done);
 });
 
 Deno.test("a removal needs a host check and never becomes an operator repair", () => {

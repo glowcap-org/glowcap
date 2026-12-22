@@ -92,7 +92,8 @@ pub(super) enum Reset<T> {
 pub(super) struct Release {
 	pub session: SessionId,
 	pub project: String,
-	pub digest: String,
+	pub generation: String,
+	pub agent: Option<AgentId>,
 	pub journal: PathBuf,
 }
 pub(super) trait Storage {

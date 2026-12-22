@@ -5,7 +5,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { Plan, Settings } from "./deployment/Plan.tsx";
-import { advance, fresh, type Interaction, reportLifetime } from "./deployment/interaction.ts";
+import { advance, fresh, type Interaction, reportLifetime, unanswered } from "./deployment/interaction.ts";
 import { parseReport, type Report } from "./deployment/report.ts";
 import { resource, type Row } from "./deployment/tree.ts";
 
@@ -91,9 +91,14 @@ export function Deployment({ selection }: { selection: string }) {
 		});
 		let reason: string;
 		try {
-			reason = await session.runOperatorInventoryAction(selection, () => session.requestDeployment(input));
+			reason = await session.runOperatorInventoryAction(selection, async () => {
+				const notice = await session.requestDeployment(input);
+				if (notice) setInteraction((current) => unanswered(current, sent, notice));
+				return "";
+			});
 		} catch {
-			reason = copy.unknown;
+			setInteraction((current) => unanswered(current, sent, copy.unknown));
+			return;
 		}
 		// A receipt or a withdrawal can arrive before the original call returns.
 		if (reason) setInteraction((current) => current === sent ? reason : current);
@@ -202,7 +207,8 @@ export function Deployment({ selection }: { selection: string }) {
 						{report.conditions.deployment?.messages.map((m, i) => <Said key={i} kind="failure">{m}</Said>)}
 					</>
 				)}
-				{pending && !stale && (pending.withdrawing || !report?.active) && (
+				{pending?.notice && <Said kind="failure">{pending.notice}</Said>}
+				{pending && !pending.notice && !stale && (pending.withdrawing || !report?.active) && (
 					<p role="status">{pending.withdrawing ? copy.withdrawing : copy.waiting}</p>
 				)}
 				{typeof interaction === "string" && interaction && <p role="status">{interaction}</p>}

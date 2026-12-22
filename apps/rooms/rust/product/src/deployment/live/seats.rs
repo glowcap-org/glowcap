@@ -36,8 +36,12 @@ fn read(path: &Path) -> Result<Option<Pending>> {
 		.transpose()?)
 }
 
-pub(in crate::deployment) fn pending(path: &Path) -> Result<Option<Seat>> {
-	Ok(read(path)?.map(|item| item.seat))
+pub(super) fn pending(path: &Path, session: &str) -> Result<Option<(Seat, String, u64)>> {
+	let Some(item) = read(path)? else { return Ok(None) };
+	if item.seat.session != session {
+		return Err("The interrupted departure belongs to another session. Check the original member.".into());
+	}
+	Ok(Some((item.seat, item.id, item.base)))
 }
 
 fn clear(path: &Path) -> Result<()> {
@@ -97,11 +101,20 @@ async fn checked_revision(w: &Space, seat: &Seat) -> Result<u64> {
 	Ok(snap.revision)
 }
 
-pub(in crate::deployment) async fn release(w: &Space, seat: &Seat, journal: &Path) -> Result<()> {
+pub(in crate::deployment) async fn release(
+	w: &Space,
+	seat: &Seat,
+	journal: &Path,
+	expected: Option<(&str, u64)>,
+) -> Result<()> {
 	if w.durable_name().await? != seat.session {
 		return Err("The bot session changed. Check the original session before proceeding.".into());
 	}
-	let (item, receipt) = if let Some(item) = read(journal)? {
+	let saved = read(journal)?;
+	if saved.as_ref().map(|item| (item.id.as_str(), item.base)) != expected {
+		return Err("The departure receipt changed. Preview release again.".into());
+	}
+	let (item, receipt) = if let Some(item) = saved {
 		if item.seat != *seat {
 			return Err("Finish the previous membership retirement first.".into());
 		}
@@ -129,35 +142,21 @@ pub(in crate::deployment) async fn release(w: &Space, seat: &Seat, journal: &Pat
 	let command = w
 		.prepare_command(&item.id, item.base, "retireRoomMembership", &args)
 		.await?;
-	let mut status = if let Some(receipt) = receipt {
-		if receipt.canonical() != command.canonical() {
-			return Err("Membership receipt differs from the approved request.".into());
-		}
-		match receipt.status().await? {
-			EffectStatus::Unknown => receipt.resume().await?,
-			status => status,
-		}
-	} else {
-		command.submit().await?
-	};
-	if status == EffectStatus::Pending {
-		status = command.receive().await?;
-	}
-	match status {
+	match settle(&command, receipt).await? {
 		EffectStatus::Committed => {
 			let snap = w.snapshot().await?;
 			if selected(&snap.intent)?.iter().any(|row| row.seat == Some(seat.key)) {
 				return Err("The session still holds the retired seat.".into());
 			}
-			clear(journal)?;
-			command.release().await?;
-			Ok(())
+			// A departure returns an acknowledgment with no retained fields.
+			// Its terminal receipt is already evictable.
+			clear(journal)
 		}
 		EffectStatus::Conflict => {
 			clear(journal)?;
 			Err("The session changed. Preview removal again.".into())
 		}
-		_ => Err(format!(
+		status => Err(format!(
 			"Membership retirement {} is {}. Inspect its session receipt before removal.",
 			item.id,
 			status.wire()

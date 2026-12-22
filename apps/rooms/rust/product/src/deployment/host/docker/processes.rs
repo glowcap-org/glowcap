@@ -22,7 +22,7 @@ type Services = BTreeMap<String, Option<Process>>;
 type Inventory = BTreeMap<PathBuf, Services>;
 
 pub(super) struct Project<'a> {
-	name: &'a str,
+	pub(super) name: &'a str,
 	services: &'a Services,
 }
 

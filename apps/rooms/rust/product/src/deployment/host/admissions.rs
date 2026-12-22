@@ -60,7 +60,12 @@ fn grant_path(console: &Path, id: &str) -> Result<PathBuf> {
 // Retire old authority before replacing the target. If the save fails or
 // the process stops, a retry may require a fresh mount, never a stale grant.
 pub(in super::super) fn prepare(root: &Path, cfg: &Baseline) -> Result<()> {
-	directories(&root.join("console"), scopes(cfg))?;
+	let console = root.join("console");
+	directories(&console, scopes(cfg))?;
+	// A prior attempt may have renamed the mapping but failed to sync it.
+	if console.join("admissions.json").try_exists()? {
+		fs::File::open(console)?.sync_all()?;
+	}
 	Ok(())
 }
 pub(in super::super) fn scopes(cfg: &Baseline) -> impl Iterator<Item = (&str, &[String])> {
