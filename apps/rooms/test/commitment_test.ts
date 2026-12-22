@@ -58,6 +58,24 @@ Deno.test("a save that is refused drops the request to leave, so the form stays 
 	assertEquals(left, [false], "only the save that landed lets the form go");
 });
 
+Deno.test("a reload the reader asks for asks about a form that is otherwise left freely", () => {
+	let held: ReturnType<typeof useCommitments> | undefined;
+	const Grab = () => {
+		held = useCommitments();
+		return null;
+	};
+	const unsavedForms = new UnsavedForms();
+	renderToStaticMarkup(createElement(CommitmentProvider, { unsavedForms }, createElement(Grab)));
+	assert(held != null, "the provider gave no boundary");
+	unsavedForms.mark(Symbol("join"), true, "join-card");
+	const ran: string[] = [];
+	const losesOnReload = () => false;
+	held.request(() => void ran.push("close"));
+	held.request(() => void ran.push("carried"), { losesOnReload, except: ["join-card"] });
+	held.request(() => void ran.push("reload"), { losesOnReload });
+	assertEquals(ran, ["close", "carried"], "the reload waits for the answer");
+});
+
 Deno.test("a form drawn with no provider has nobody to register with", () => {
 	const Form = () => {
 		useChangeGroup("form", { dirty: true, discard: () => {} });

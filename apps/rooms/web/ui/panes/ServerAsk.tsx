@@ -9,8 +9,9 @@ import { sessionServerTitle } from "../../../lib/text/session.ts";
 import { reloadNow } from "../boot.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { pageBase } from "../page_base.ts";
+import { joinAddressHolds } from "../route_address.ts";
 import { ServerDialog } from "../settings/ServerDialog.tsx";
-import { SERVER_ASK_GROUP } from "../settings/change_groups.ts";
+import { JOIN_FORM, SERVER_ASK_GROUP } from "../settings/change_groups.ts";
 import { useRequestReload } from "../settings/request_reload.ts";
 import { sessionOffer } from "../session_offer.ts";
 import * as store from "../store.ts";
@@ -20,6 +21,7 @@ export function ServerAsk() {
 	const ask = useRoomsState((state) => state.serverAsk);
 	const requestReload = useRequestReload();
 	const resume = ask?.resume == null ? null : new URL(ask.resume.replace(/^\//, ""), pageBase());
+	const carriesJoin = resume != null && joinAddressHolds(resume, store.answers(projection));
 	const carriesAttach = resume != null && sessionOffer(resume) != null;
 	const saved = () => {
 		// The act's address is a route under the page base, so the reload lands
@@ -41,7 +43,11 @@ export function ServerAsk() {
 			onSaved={saved}
 			requestSave={(save) =>
 				requestReload(save, {
-					except: carriesAttach ? [SERVER_ASK_GROUP, "settings-session-attach"] : [SERVER_ASK_GROUP],
+					except: [
+						SERVER_ASK_GROUP,
+						...(carriesAttach ? ["settings-session-attach"] : []),
+						...(carriesJoin ? [JOIN_FORM] : []),
+					],
 				})}
 		/>
 	);

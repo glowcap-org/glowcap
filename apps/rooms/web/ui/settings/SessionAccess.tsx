@@ -26,9 +26,8 @@ import { Submodal } from "../Submodal.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";
-import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
@@ -273,18 +272,20 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 	const [busy, setBusy] = useState(false);
 	const [why, setWhy] = useState("");
 	const group = "settings-session-hold";
+	const settlement = useCommitSettling();
 	useChangeGroup(group, {
 		dirty: open && uri !== "",
 		discard: () => {
-			if (busy) throw new LocalRefusal("settings-access-holding");
 			setUri("");
 			setWhy("");
 		},
+		settling: settlement.current,
 	});
 	const hold = async () => {
 		// The control is reached at the address its link names, so one this
 		// browser cannot open on its own needs the Rooms server first.
 		if (linkNeedsServer(uri.trim()) && serverGate(serverNeedAddress) == null) return;
+		settlement.begin();
 		setBusy(true);
 		setWhy("");
 		try {
@@ -294,10 +295,13 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 				setWhy(failure);
 				return;
 			}
+			setUri("");
+			settlement.finish();
 			onClose();
 		} catch {
 			// tolerant: the owner reported the fault, and the card stays usable.
 		} finally {
+			settlement.finish(true);
 			setBusy(false);
 		}
 	};

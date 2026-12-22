@@ -88,6 +88,7 @@ import type { DirId, DirView } from "../directory.ts";
 import { WorkingAction } from "../WorkingAction.tsx";
 import { suggestedNickname } from "../application.ts";
 import { useUnsavedForm } from "../commitment.tsx";
+import { JOIN_FORM } from "../settings/change_groups.ts";
 import { SPENT_JOIN } from "../store/reaching.ts";
 
 type JoinError = {
@@ -154,6 +155,7 @@ export const JoinCard = memo(function JoinCard(
 	const roomPreset = answers.roomPreset.value;
 	useUnsavedForm(
 		[answers.room, answers.address, answers.nick].some(({ value, from }) => from === "edited" && value !== ""),
+		JOIN_FORM,
 	);
 	const conversations = useRoomsState((state) => state.convs);
 	const members = useRoomsState((state) => state.members);
@@ -190,11 +192,10 @@ export const JoinCard = memo(function JoinCard(
 	const { standing } = resolved;
 	const wantedRoom = room.trim();
 	const projection = useRoomsProjection();
-	const feedbackFor = (at: string, room: string) =>
-		joinRefusalKeys(
-			session.directoryId(at.trim() || directoryContext.defaultDirectory?.address || "") ?? homeDirectory ?? "",
-			room.trim(),
-		);
+	const feedbackFor = (at: string, room: string) => {
+		const target = joinNickTarget(at, room, directoryContext, (at) => session.directoryId(at));
+		return joinRefusalKeys(target?.directory ?? homeDirectory ?? "", (target?.room ?? room).trim());
+	};
 	const joinFeedback = feedbackFor(address, room);
 	const cooldown = useActionCooldown(joinFeedback);
 	// The card asks one question at a time. A directory the reader named and this

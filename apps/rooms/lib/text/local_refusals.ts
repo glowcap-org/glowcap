@@ -324,9 +324,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"settings-capability-set-saving": { summary: "Wait for the capability set to finish saving.", retry: "soon" },
 	"settings-archive-peer-changing": { summary: "Wait for the archive peer change to finish.", retry: "soon" },
-	"settings-access-holding": { summary: "Wait for this access to finish opening.", retry: "soon" },
 	"settings-session-data-busy": { summary: "Wait for the session data change to finish.", retry: "soon" },
-	"settings-attach-busy": { summary: "Wait for this browser to finish attaching.", retry: "soon" },
 	"storage-blocked": { summary: storageBlocked, retry: "after-state-change" },
 	"room-link-busy": { summary: roomCapabilityWait, retry: "soon" },
 	"capability-set-incomplete": {

@@ -49,7 +49,7 @@ export function reloadLosesWork(page: ReloadingPage): boolean {
 /** What a reload the page starts by itself would destroy: picked files, its
  * unsaved forms, and what its session says it would drop. The session is heard
  * as it is now, including one opened after the wait began. A reload the reader
- * asks for asks about the forms itself, so it reads `reloadLosesWork`. */
+ * asks for reads `reloadLosesWork`, and its request asks about the forms. */
 export function pageReloadLoss(
 	page: ReloadingPage & { readonly unsavedForms: Pick<UnsavedForms, "any" | "subscribe"> },
 ): ReloadLoss {

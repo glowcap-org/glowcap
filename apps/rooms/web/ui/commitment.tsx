@@ -51,7 +51,9 @@ export interface CommitmentSelection {
 	readonly only?: readonly string[];
 	/** A save flow excludes the draft it is about to commit. */
 	readonly except?: readonly string[];
-	/** Page-only work this action would discard when it unloads the document. */
+	/** Page-only work this action would discard when it unloads the document.
+	 * With it, any other unsaved form is asked about too, since the reload takes
+	 * that as well. */
 	readonly losesOnReload?: () => boolean;
 }
 
@@ -146,7 +148,9 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			}
 			const dirty = selected.filter(([, group]) => group.dirty());
 			const request = { proceed, selection };
-			if (dirty.length === 0 && !selection.losesOnReload?.()) {
+			const reloadLoses = selection.losesOnReload != null &&
+				(selection.losesOnReload() || unsavedForms.anyBut(selection.except ?? []));
+			if (dirty.length === 0 && !reloadLoses) {
 				void run(proceed);
 				return;
 			}
@@ -244,19 +248,20 @@ export function useCommitSettling(): {
 }
 
 /** Say whether a form holds typed text nobody has saved, so a reload the page
- * starts by itself waits for it. For a form a person may leave without being
- * asked. One that asks before it is left registers with `useChangeGroup`,
+ * starts by itself waits for it, and one the reader asks for asks first. `name`
+ * lets a reload that brings the form back leave it out. For a form a person may
+ * leave without being asked. One that asks before it is left registers with `useChangeGroup`,
  * which says this too. A form drawn outside a session, such as the setup
  * screen's, has nobody to tell. */
-export function useUnsavedForm(unsaved: boolean): void {
+export function useUnsavedForm(unsaved: boolean, name: string | null = null): void {
 	const mark = useContext(CommitmentContext)?.mark;
 	const token = useRef(Symbol("form"));
 	useLayoutEffect(() => {
 		if (!unsaved || mark == null) return;
 		const owned = token.current;
-		mark(owned, true);
+		mark(owned, true, name);
 		return () => mark(owned, false);
-	}, [mark, unsaved]);
+	}, [mark, unsaved, name]);
 }
 
 /** Register one form-owned draft. The getter stays current without replacing
@@ -270,7 +275,7 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 	const boundary = useContext(CommitmentContext);
 	const register = boundary?.register;
 	const unregister = boundary?.unregister;
-	useUnsavedForm(group.dirty);
+	useUnsavedForm(group.dirty, key);
 	const token = useRef(Symbol(key));
 	const dirty = useRef(group.dirty);
 	const discard = useRef(group.discard);

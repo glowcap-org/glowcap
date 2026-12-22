@@ -2,10 +2,11 @@
 //
 // A form says so with `useUnsavedForm`, or with `useChangeGroup` when it also
 // asks before it is left. A reload the page starts by itself reads it here,
-// outside React, so it waits instead of taking a half-typed form with it.
+// outside React, so it waits instead of taking a half-typed form with it. One
+// the reader asks for reads it too, and asks before it takes the form.
 
 export class UnsavedForms {
-	readonly #forms = new Set<symbol>();
+	readonly #forms = new Map<symbol, string | null>();
 	readonly #listeners = new Set<() => void>();
 
 	/** Whether any form holds unsaved changes. */
@@ -13,10 +14,15 @@ export class UnsavedForms {
 		return this.#forms.size > 0;
 	}
 
-	/** Say whether `form` holds unsaved changes. */
-	readonly mark = (form: symbol, unsaved: boolean): void => {
+	/** Whether any form but the named ones holds unsaved changes. */
+	anyBut(names: readonly string[]): boolean {
+		return [...this.#forms.values()].some((name) => name === null || !names.includes(name));
+	}
+
+	/** Say whether `form` holds unsaved changes, and what it is called. */
+	readonly mark = (form: symbol, unsaved: boolean, name: string | null = null): void => {
 		const before = this.any;
-		if (unsaved) this.#forms.add(form);
+		if (unsaved) this.#forms.set(form, name);
 		else this.#forms.delete(form);
 		if (this.any !== before) { for (const listener of [...this.#listeners]) listener(); }
 	};

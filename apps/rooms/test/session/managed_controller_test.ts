@@ -9,11 +9,13 @@ import { ResultRecipe } from "../../web/ui/session/managed/result_recipe.ts";
 import type { ManagedHistory } from "../../web/ui/session/managed/history.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { fixture } from "../support/managed_controller.ts";
-import { ROOM_EXISTS, RoomsError } from "../../lib/error_codes.ts";
+import { NO_SERVER, ROOM_EXISTS, RoomsError } from "../../lib/error_codes.ts";
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
 const { createManagedController } = await import("../../web/ui/session/managed/controller.ts");
 const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
 const store = await import("../../web/ui/store.ts");
+const { rememberJoinRefusal } = await import("../../web/ui/admission_feedback.ts");
+const { addressFields, joinAddressHolds } = await import("../../web/ui/route_address.ts");
 const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
 for (const line of ["introducing", "live", "closed"] as const) {
 	Deno.test(`direct rail close removes the same conversation as confirmed Close, line=${line}`, async () => {
@@ -335,6 +337,120 @@ for (const ending of ["superseded", "broken"] as const) {
 		}
 	});
 }
+for (const stage of ["registration", "listing", "snapshot"] as const) {
+	Deno.test(`a retry given up during the ${stage} keeps the refused join`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const session = f.page.managedSession!;
+		session.actions.createRoom = () =>
+			Promise.reject(new RoomsError("rate-limited", "retry-after-ms=1; scope=join; owner=directory"));
+		try {
+			await f.controller.join(
+				{ room: "plans", address: "", policy: privateRoomPolicy() },
+				{ kind: "exact", name: "ada" },
+			);
+			const [refused] = projection.get().refusedJoins.values();
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			let gaveUp = 0;
+			const giveUp = () => {
+				gaveUp += 1;
+				session.openings.dismiss();
+			};
+			session.actions.createRoom = () =>
+				Promise.reject(new Error("a room was made after the retry was given up"));
+			if (stage === "registration") {
+				// Reaching the directory waits for it first, then entering the room.
+				let waits = 0;
+				session.directoryRegistered = () => Promise.resolve(++waits === 2 ? giveUp() : undefined);
+			} else if (stage === "listing") {
+				const request = session.request;
+				session.request =
+					((call, ...rest) => (giveUp(), request.call(session, call, ...rest))) as typeof request;
+			} else {
+				session.readBeforeSending = () => (giveUp(), Promise.resolve(f.current));
+			}
+			await f.controller.retryJoin(refused);
+			await session.openings.close();
+			assert(gaveUp > 0, "the retry never reached the stage");
+			assertEquals([...projection.get().refusedJoins.values()], [refused]);
+			assertEquals(projection.get().toasts.length, 0);
+		} finally {
+			f.close();
+		}
+	});
+}
+for (const way of ["the row", "the card", "the directory"] as const) {
+	Deno.test(`leaving by ${way} forgets the join refused there before`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		store.openDir(projection, f.id, f.route);
+		const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
+		rememberJoinRefusal(projection, f.id, "plans", limited, null);
+		assertEquals(projection.get().refusedJoins.size, 1);
+		const room = store.ensureRoom(projection, f.id, "plans");
+		store.switchTo(projection, room.key);
+		try {
+			if (way === "the row") await f.controller.leaveRoom(room.key);
+			else if (way === "the card") await f.controller.endConv();
+			else await f.controller.leaveDirectory(f.id);
+			assertEquals(projection.get().refusedJoins.size, 0);
+		} finally {
+			f.close();
+		}
+	});
+}
+Deno.test("a directory that answers clears the wait it asked for once that has run out", async () => {
+	for (const [ms, left] of [[1, 0], [60000, 1]]) {
+		const f = fixture();
+		const { projection } = f.page;
+		rememberJoinRefusal(
+			projection,
+			f.id,
+			"",
+			new RoomsError("rate-limited", `retry-after-ms=${ms}; scope=join; owner=directory`),
+		);
+		assertEquals(projection.get().actionRefusals.size, 1);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		try {
+			assertEquals(await f.controller.reachDirectory("", { kind: "exact", name: "ada" }), "");
+			assertEquals(projection.get().actionRefusals.size, left);
+		} finally {
+			f.close();
+		}
+	}
+});
+Deno.test("a join that needs a Rooms server comes back with its name and access", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	f.page.managedSession!.actions.createRoom = () => Promise.reject(new RoomsError(NO_SERVER, ""));
+	projection.set({ server: null });
+	const prior = Object.getOwnPropertyDescriptor(globalThis, "location");
+	Object.defineProperty(globalThis, "location", { configurable: true, value: { search: "" } });
+	const typed = { room: "plans", nick: "ada", roomPreset: "private" as const };
+	store.editJoin(projection, typed);
+	try {
+		await f.controller.join({ room: "plans", address: "", policy: privateRoomPolicy() }, {
+			kind: "exact",
+			name: "ada",
+		});
+		const resume = new URL(projection.get().serverAsk!.resume!, "https://rooms.test");
+		assertEquals(Object.fromEntries(addressFields(resume)), { room: "plans", nick: "ada", private: "1" });
+		assert(joinAddressHolds(resume, store.answers(projection)), "the reload brings the card back whole");
+		store.editJoin(projection, { room: "other" });
+		assert(!joinAddressHolds(resume, store.answers(projection)), "but not what was typed since");
+		await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+		const made = new URL(projection.get().serverAsk!.resume!, "https://rooms.test");
+		assertEquals([made.pathname, addressFields(made).get("room"), addressFields(made).get("private")], [
+			"/join",
+			"plans",
+			"1",
+		]);
+	} finally {
+		if (prior) Object.defineProperty(globalThis, "location", prior);
+		else Reflect.deleteProperty(globalThis, "location");
+		f.close();
+	}
+});
 for (const kind of ["name", "link", "creation"] as const) {
 	Deno.test(`a late ${kind} acquisition settles without replacing a newer directory view`, async () => {
 		const f = fixture();

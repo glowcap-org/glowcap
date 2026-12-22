@@ -13,7 +13,6 @@
 // enough to need its own line, with a sentence about what attaching does to
 // what is already here, is a form and not a row.
 
-import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { useRef, useState } from "react";
 import {
 	sessionCapabilityLabel,
@@ -67,7 +66,7 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { Submodal } from "../Submodal.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { useRequestReload } from "./request_reload.ts";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
@@ -212,13 +211,14 @@ function AttachModal(
 	const [link, setLink] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [why, setWhy] = useState("");
+	const settlement = useCommitSettling();
 	useChangeGroup("settings-session-attach", {
 		dirty: link !== "",
 		discard: () => {
-			if (busy) throw new LocalRefusal("settings-attach-busy");
 			setLink("");
 			setWhy("");
 		},
+		settling: settlement.current,
 	});
 	// A ref rather than the busy flag, because two presses can reach this
 	// before React has redrawn the button that the flag disables, and attaching
@@ -226,12 +226,14 @@ function AttachModal(
 	const running = useRef(false);
 	const attach = async (candidate: string) => {
 		running.current = true;
+		settlement.begin();
 		setBusy(true);
 		setWhy("");
 		try {
 			const refusal = await actionRefusal(() => browser.attachRoomsSession(candidate));
 			setWhy(refusal);
 			if (refusal === "") setLink("");
+			settlement.finish(refusal !== "");
 		} finally {
 			running.current = false;
 			setBusy(false);

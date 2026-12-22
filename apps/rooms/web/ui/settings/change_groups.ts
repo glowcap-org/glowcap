@@ -8,3 +8,5 @@ export const SERVER_ADDRESS_GROUP = "settings-server-address";
 /** The same address in the card an act opens when it needs a server. That card
  * can open over Connection, and each keeps its own draft. */
 export const SERVER_ASK_GROUP = "server-ask-address";
+/** What the join card holds. */
+export const JOIN_FORM = "join-card";

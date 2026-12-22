@@ -333,6 +333,7 @@ function JoinRoute() {
 		// named: a room route that could not open its room lands here with that
 		// much still true. Named outranks implied when an address carries both.
 		const directory = fields.get("dir");
+		const nick = fields.get("nick");
 		// A bare /join is a reader asking for the card and naming nothing, so
 		// every field falls through to what this browser last used. Naming a
 		// room or an address is a deep link, and each part it names is named
@@ -342,6 +343,8 @@ function JoinRoute() {
 			source: "link",
 			room: room === null ? undefined : named(room),
 			address: address !== null ? named(address) : directory !== null ? implied(directory) : undefined,
+			nick: nick === null ? undefined : named(nick),
+			roomPreset: fields.get("private") === "1" ? named("private") : undefined,
 		});
 		arrival.mark();
 	}, [arrival, routed.hash]);

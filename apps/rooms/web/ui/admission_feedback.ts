@@ -145,6 +145,20 @@ export function dropRefusedJoin(projection: PageProjection, directory: string, r
 	projection.set({ refusedJoins: next });
 }
 
+/** Forget every refused join on a directory the reader left. */
+export function dropRefusedJoins(projection: PageProjection, directory: string): void {
+	const before = projection.get().refusedJoins;
+	const kept = [...before].filter(([, join]) => join.directory !== directory);
+	if (kept.length !== before.size) projection.set({ refusedJoins: new Map(kept) });
+}
+
+/** A directory answered, so a wait it asked for that has run out says nothing
+ * more. One still running stands. */
+export function waitOver(projection: PageProjection, directory: string): void {
+	const [key] = joinRefusalKeys(directory, "");
+	if (remaining(projection.get().actionRefusals.get(key)) === 0) clearRefusal(projection, key);
+}
+
 /** The reader puts a refused join away. A wait it met still stands. */
 export function dismissRefusedJoin(projection: PageProjection, { directory, room }: JoinTarget): void {
 	dropRefusedJoin(projection, directory, room);
