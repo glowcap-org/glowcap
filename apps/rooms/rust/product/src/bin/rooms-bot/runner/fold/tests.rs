@@ -32,7 +32,13 @@ fn a_step_of_the_agent_engages_a_line_the_harness_could_not_place_does_not() {
 		tool: Tool::Run { command: "ls".into() },
 	};
 	assert!(fold(vec![step(begin)]).engaged);
-	assert!(fold(vec![step(Act::Reasoning("hm".into()))]).engaged);
+	assert!(
+		fold(vec![step(Act::Reasoning {
+			message: None,
+			text: "hm".into()
+		})])
+		.engaged
+	);
 	assert!(!fold(vec![Signal::Failure(FailureKind::Crash, "x".into())]).engaged);
 }
 

@@ -286,7 +286,7 @@ Rules for a bot:
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
 - Send a `thought` as soon as you read a prompt, before any other work. It
   marks the turn as begun. Every reader sees each step's title and at
-  least the first line of your thoughts since the last step, so keep
+  least the first line of each thought, so keep
   private details out of all of them.
 - Answer before you end your own turn. A turn you leave open waits until
   the reply deadline unless your harness reports the stop. The turn-end

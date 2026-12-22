@@ -19,7 +19,10 @@ fn message_and_thought_chunks_are_prose_and_reasoning_deltas() {
 	);
 	assert_eq!(
 		read(json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "hmm"}})),
-		steps(vec![Act::Reasoning("hmm".into())])
+		steps(vec![Act::Reasoning {
+			message: None,
+			text: "hmm".into()
+		}])
 	);
 }
 

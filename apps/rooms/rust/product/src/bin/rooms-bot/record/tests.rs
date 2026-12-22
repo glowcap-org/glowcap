@@ -193,7 +193,14 @@ fn one_table_names_every_label_with_its_form() {
 fn only_the_agents_own_prose_is_outlined() {
 	let mut record = record();
 	prose(&mut record, "I will look.", 1);
-	act(&mut record, Act::Reasoning("hmm".into()), 2);
+	act(
+		&mut record,
+		Act::Reasoning {
+			message: None,
+			text: "hmm".into(),
+		},
+		2,
+	);
 	record.step(Step::of(Act::Prose("sub".into())).within(Some("toolu_a")), 3);
 	let outlined: Vec<_> = entries(&record)
 		.iter()
@@ -222,7 +229,13 @@ fn streamed_prose_grows_one_entry_and_joins_its_appends() {
 		matches!(&changes[..], [Out::Own(Change::Open(_)), Out::Own(Change::Append { text, .. })] if text == "llo, world"),
 		"{changes:?}"
 	);
-	record.step(Step::of(Act::Reasoning("x".into())), 5);
+	record.step(
+		Step::of(Act::Reasoning {
+			message: None,
+			text: "x".into(),
+		}),
+		5,
+	);
 	assert_eq!(entries(&record)[1].status, Status::Done);
 	assert_eq!(entries(&record)[1].title, "Hello, world");
 }
@@ -252,10 +265,33 @@ fn a_different_step_ends_prose_as_done_and_new_prose_opens_a_new_entry() {
 }
 
 #[test]
+fn a_thought_of_another_message_opens_its_own_entry() {
+	let mut record = record();
+	let thought = |message: &str, text: &str| Act::Reasoning {
+		message: Some(message.into()),
+		text: text.into(),
+	};
+	act(&mut record, thought("m1", "Reading the "), 1);
+	act(&mut record, thought("m1", "plan"), 2);
+	act(&mut record, thought("m2", "Checking the tests"), 3);
+	assert_eq!(words(&record), ["asked", "thought", "thought"]);
+	assert_eq!(entries(&record)[1].title, "Reading the plan");
+	assert_eq!(entries(&record)[1].status, Status::Done);
+	assert_eq!(last(&record).title, "Checking the tests");
+}
+
+#[test]
 fn prose_of_another_kind_or_agent_does_not_grow_the_entry() {
 	let mut record = record();
 	prose(&mut record, "a", 1);
-	act(&mut record, Act::Reasoning("b".into()), 2);
+	act(
+		&mut record,
+		Act::Reasoning {
+			message: None,
+			text: "b".into(),
+		},
+		2,
+	);
 	record.step(Step::of(Act::Prose("c".into())).within(Some("t")), 3);
 	record.step(Step::of(Act::Prose("d".into())).within(Some("t")), 4);
 	record.step(Step::of(Act::Prose("e".into())).within(Some("u")), 5);

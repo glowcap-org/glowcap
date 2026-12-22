@@ -242,8 +242,8 @@ impl Record {
 			return;
 		}
 		match act {
-			Act::Prose(text) => self.prose(Label::Said, within, text, at),
-			Act::Reasoning(text) => self.prose(Label::Thought, within, text, at),
+			Act::Prose(text) => self.prose(Label::Said, within, None, text, at),
+			Act::Reasoning { message, text } => self.prose(Label::Thought, within, message, text, at),
 			Act::Begin { key, tool } => self.begin(key, tool, at),
 			Act::End {
 				key,

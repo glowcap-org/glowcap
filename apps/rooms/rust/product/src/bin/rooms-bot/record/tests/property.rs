@@ -78,7 +78,10 @@ impl Rng {
 					.to_owned(),
 			),
 			0 | 1 => Act::Prose(self.text()),
-			2 => Act::Reasoning(self.text()),
+			2 => Act::Reasoning {
+				message: None,
+				text: self.text(),
+			},
 			3 => Act::Begin {
 				key: self.key(),
 				tool: self.tool(),

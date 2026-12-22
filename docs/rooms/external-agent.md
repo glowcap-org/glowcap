@@ -83,11 +83,10 @@ printf '%s' 'The log names one test, so I will start there.' \
       --id "$turn_id" --text -
 ```
 
-Thoughts sent one after another show as one entry, and a step between
-them starts the next. Everyone reading the card sees each step’s title
-and the first line of each entry of thoughts, so keep private details
-out of both. A long run of thoughts continues in another entry, which
-shows a line of its own. Start the bot with
+Each thought shows as its own entry. Everyone reading the card sees each
+step’s title and the first line of each thought, so keep private details
+out of both. A very long thought continues in another entry, which shows
+a line of its own. Start the bot with
 [`--watch-detail full`](bot.md#choosing-the-agent-and-its-permission) to show them the rest
 of the text.
 
