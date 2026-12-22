@@ -72,6 +72,16 @@ pub fn open_spent() -> Error {
 	)
 }
 
+/// A `join` the verb's budget ended before the session confirmed a seat.
+pub fn join_spent() -> Error {
+	action(
+		&Failure::uncertain(
+			"this command's time ran out before the join confirmed a seat: it may or may not have happened. Joining the same listing again reuses its conversation",
+		),
+		None,
+	)
+}
+
 /// A write the session had not settled by the bound, which may still apply.
 /// It names its base so the same operation can be sent again there.
 pub fn unsettled(sent: &attached::Sent) -> Error {

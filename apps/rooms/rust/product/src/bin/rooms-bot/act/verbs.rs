@@ -586,11 +586,15 @@ pub async fn join(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	turn.require_running()?;
 	turn.spend()?;
 	with_view(turn, |live| async move {
-		let id = turn.budget.within(Step::Call, live.view.join_listed(&turn.conversation, room)).await
-			.ok_or_else(||Error::Usage("the join did not confirm a seat before the turn deadline; repeating the same listing reuses its conversation".into()))?
+		let id = turn
+			.budget
+			.within(Step::Call, live.view.join_listed(&turn.conversation, room))
+			.await
+			.ok_or_else(failure::join_spent)?
 			.map_err(|cause| failure::call(&cause))?;
 		Ok(json!({"ok":true, "status":"joined", "conversation":id, "room":room}))
-	}).await
+	})
+	.await
 }
 
 /// Print the workspace's revision and intent, as the session holds them now.
