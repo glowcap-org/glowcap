@@ -306,7 +306,9 @@ so a peer with no listening socket can still reply and take part in a handoff.
   a change for the owner to approve in that conversation.
 - [Restore Rooms settings](../apps/rooms/web/deploy/configure.md) from a host
   file. Operators can review a repair in the browser or CLI, pause it between
-  items and resume after a controller restart.
+  items and resume after a controller restart. The host can register a new
+  target against the version it reviewed and delegate invitations for named
+  bots in one room through a local socket.
 
 ### Commands and examples
 

@@ -13,7 +13,7 @@ Suppose a bot loses its seat in a private room. You want it back in the room wit
 
 Start the [Compose deployment](README.md) first. Use a separate Docker daemon for a trial alongside an existing deployment. The containers and volumes have fixed names even with a different `--dir`. The development server from `zig build rooms-dev` runs its own processes and doesn’t read this file.
 
-In the deployment’s private directory, save a file named `baseline.json`. Here the shared session uses the name `pat`, manages two rooms and operates the bot `scout`.
+Save the following as `target.json` in the deployment’s private directory. Here the shared session uses the name `pat`, manages two rooms and operates the bot `scout`.
 
 ```json
 {
@@ -31,6 +31,25 @@ In the deployment’s private directory, save a file named `baseline.json`. Here
 ```
 
 Here `"all"` gives every bot in this file a seat in the private room, including bots you add later. Use `"members": ["scout"]` to invite only Scout. Leaving a name out of a later plan won’t revoke a seat.
+
+## Register the target
+
+From the deployment directory, ask the controller to save this first target as `baseline.json`.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if-current absent
+glowcap apps rooms deployment configure --dir "$PWD" --json
+```
+
+Registration checks the whole file and saves it without changing any running service. In the second command’s report, `target` shows the saved settings and `generation` identifies that version of them. You can read both even if Scout can’t start yet.
+
+To change the target, compare your file with the saved settings first. For instance, someone may have admitted a bot to a room since you last edited the file. Keep the changes you want, copy the generation you reviewed into the shell variable `generation`, then run the following command.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if-current "$generation"
+```
+
+If someone saved a different target in the meantime, Rooms refuses the replacement. Review the new target before trying again. If you lost the reply, repeating a request for the already saved target succeeds.
 
 [Set up the agent image and sign-in](members.md) on the host. Claude supports `safe` and `full`. Codex and Pi require `full`. The deployment manages each listed bot’s `bot.env` and uses one shared session per bot. If the existing file has extra settings, the plan stops so you can move them to a private Compose override.
 
@@ -123,3 +142,22 @@ A successful send means the request reached the socket. Read the report again an
 When the report offers `pause` or `cancel`, use `{"action":"pause"}` or `{"action":"cancel"}` for `work` with the current revision. A `resume` array lists the indexes in `steps` that need approval. Review those changes before sending `{"action":"resume"}`. An empty array offers verification alone.
 
 The execution keeps its original `id` across resumes. Use `{"action":"check"}` to refresh observations after you fix a problem on the host.
+
+
+### Let someone invite Scout to one room
+
+Suppose you want the workshop coordinator to decide when Scout joins. Start with an empty membership list for that room and name the candidates the coordinator can invite.
+
+```json
+{"name": "workshop", "policy": "private", "members": [], "admit": ["scout"]}
+```
+
+Register the revised target, then apply it on the host to prepare the room and Scout’s session. With the controller running under `--watch`, look up `admissionDirectories.workshop` in the host’s `--json` report. Mount only that directory read-only at `/run/workshop` for the coordinator. Anyone who can connect to the socket there can make the invitation. Keep the parent `console` directory private.
+
+```sh
+glowcap apps rooms deployment configure --dir /run/workshop --admit scout
+```
+
+The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. Finish any interrupted repair on the host.
+
+Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. If you change the candidates, check the directory path again before sharing it. Restoring the same candidates can reopen the same path.

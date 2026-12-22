@@ -24,9 +24,6 @@ impl Members {
 			Self::Named(names) => names.iter().any(|member| member == name),
 		}
 	}
-	pub(super) fn empty(&self) -> bool {
-		matches!(self, Self::Named(names) if names.is_empty())
-	}
 }
 
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]

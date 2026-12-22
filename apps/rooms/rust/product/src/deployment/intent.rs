@@ -25,6 +25,8 @@ pub(super) struct Room {
 	pub(super) policy: String,
 	#[serde(default)]
 	pub(super) members: profile::Members,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub(super) admit: Vec<String>,
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +82,12 @@ impl Baseline {
 			{
 				return Err("invalid room, repeated room or unknown policy".into());
 			}
+			let mut permitted = BTreeSet::new();
+			for bot in &room.admit {
+				if !self.bots.contains_key(bot) || !permitted.insert(bot) {
+					return Err("admission requires distinct registered bots".into());
+				}
+			}
 			let mut seen = BTreeSet::new();
 			if let profile::Members::Named(members) = &room.members {
 				for member in members {
@@ -96,48 +104,12 @@ pub(super) fn load(source: &Path) -> Result<Baseline> {
 	let cfg: Baseline = serde_json::from_slice(
 		&storage::read(&source.join("baseline.json"), 1024 * 1024)?.ok_or("missing baseline.json")?,
 	)?;
-	cfg.validate()?;
-	Ok(cfg)
-}
-pub(super) fn select(mut cfg: Baseline, node: Option<&str>) -> Result<Baseline> {
-	let Some(node) = node else { return Ok(cfg) };
-	cfg.retire.clear();
-	if node == "bots" {
-		cfg.rooms.retain(|r| !r.members.empty());
-	} else if let Some(bot) = node.strip_prefix("bot/") {
-		if !cfg.bots.contains_key(bot) {
-			return Err("unknown bot".into());
-		}
-		cfg.bots.retain(|n, _| n == bot);
-		cfg.rename.retain(|r| r.to == bot);
-		cfg.rooms.retain(|r| r.members.includes(bot));
-		for r in &mut cfg.rooms {
-			r.members = profile::Members::Named(vec![bot.to_owned()]);
-		}
-	} else {
-		cfg.bots.clear();
-		cfg.rename.clear();
-		if node == "owner" {
-			cfg.rooms.clear()
-		} else if node != "rooms" {
-			let name = node
-				.strip_prefix("room/")
-				.ok_or("select owner, rooms, bots, room/NAME or bot/NAME")?;
-			cfg.rooms.retain(|r| r.name == name);
-			if cfg.rooms.is_empty() {
-				return Err("unknown room".into());
-			}
-		}
-		for r in &mut cfg.rooms {
-			r.members = Default::default();
-		}
-	}
 	Ok(cfg)
 }
 pub(super) fn includes(node: &str, step: &Value) -> bool {
-	let Some(target) = step["target"].as_str() else {
-		return false;
-	};
+	step["target"].as_str().is_some_and(|key| contains(node, key))
+}
+pub(super) fn contains(node: &str, target: &str) -> bool {
 	match node {
 		"rooms" => target.starts_with("room/"),
 		"bots" => target.starts_with("bot/"),
@@ -180,29 +152,18 @@ mod tests {
 		.unwrap()
 	}
 	#[test]
-	fn branch_scopes_exclude_retirements_and_unrelated_members() {
-		let rooms = select(baseline(), Some("rooms")).unwrap();
-		assert!(rooms.retire.is_empty() && rooms.bots.is_empty() && rooms.rename.is_empty());
-		assert_eq!(rooms.rooms.len(), 2);
-		assert!(rooms.rooms.iter().all(|r| r.members.empty()));
-		let mut cfg = baseline();
-		cfg.rooms[1].members = Default::default();
-		let bots = select(cfg, Some("bots")).unwrap();
-		assert!(bots.retire.is_empty());
-		assert_eq!(bots.rooms.len(), 1);
-		assert_eq!(bots.bots.into_keys().collect::<Vec<_>>(), ["one", "two"]);
-	}
-	#[test]
-	fn selecting_a_bot_never_stops_another_member_or_writes_an_unrelated_room() {
-		let cfg = select(baseline(), Some("bot/one")).unwrap();
-		cfg.validate().unwrap();
-		assert!(cfg.retire.is_empty());
-		assert_eq!(cfg.bots.into_keys().collect::<Vec<_>>(), ["one"]);
-		assert_eq!(cfg.rooms.len(), 1);
-		assert!(cfg.rooms[0].members.includes("one"));
-		assert_eq!(cfg.rename[0].from, "prior");
+	fn scoped_registration_keeps_only_required_resources() {
+		let cfg = baseline();
+		let keys = |node| {
+			let graph = cfg.register(Some(node)).unwrap();
+			assert_eq!(graph.dependencies["bot/two"], ["owner", "room/a", "room/b"]);
+			graph.layers.into_iter().flatten().map(|r| r.key).collect::<Vec<_>>()
+		};
+		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);
+		assert_eq!(keys("bot/one"), ["owner", "room/a", "bot/one"]);
+		assert_eq!(keys("bots"), ["owner", "room/a", "room/b", "bot/one", "bot/two"]);
 		for bad in ["bot/../one", "bot/other", "room/missing", "retire/other", ""] {
-			assert!(select(baseline(), Some(bad)).is_err());
+			assert!(cfg.register(Some(bad)).is_err());
 		}
 	}
 	#[test]
