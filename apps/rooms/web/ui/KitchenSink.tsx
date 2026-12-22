@@ -63,7 +63,7 @@ export function KitchenSink() {
 	return (
 		<div id="kitchenSink" className="kitchen">
 			<p className="lead">The parts this window is made of.</p>
-			<Sample label="Colour">
+			<Sample label="Color">
 				<Row>
 					{swatches.map(([name, token]) => (
 						<span key={name} className="kitchen-swatch">

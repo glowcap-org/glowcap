@@ -23,7 +23,8 @@
 }
 .rwhere-said + .rwhere-how::before {
 	content: "·";
-	margin-inline: 5px;
+	/* The button's own gap stands before the dot. */
+	margin-inline-end: var(--gap-tight);
 	font-weight: 400;
 	opacity: .5;
 }

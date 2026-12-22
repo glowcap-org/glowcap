@@ -273,7 +273,7 @@ button.live-entry-head:focus-visible::before {
 	padding-inline-start: calc(0.65rem + 1px);
 }
 /* A step working a while shows the last few lines of what it holds, fading
-   in from above, and folds them away once it ends. The fold keeps the tail's
+   in from above where lines are cut, and folds them away once it ends. The fold keeps the tail's
    shape while it closes, so it closes from the height it stood at. Its boxes
    give up their own scroll, so the newest line stands at the foot. */
 .live-entry[data-tail="shown"] > .live-fold {
@@ -284,8 +284,11 @@ button.live-entry-head:focus-visible::before {
 	display: flex;
 	flex-direction: column;
 	justify-content: flex-end;
-	max-height: calc(4 * 1.5 * var(--type-fine) + 1.75rem);
-	mask-image: linear-gradient(to bottom, transparent, #000 1.5em);
+	--tail-most: calc(4 * 1.5 * var(--type-fine) + 1.75rem);
+	max-height: var(--tail-most);
+	/* Measured from the foot, so a tail short enough to stand whole never
+	   reaches the fade. */
+	mask-image: linear-gradient(to top, #000 calc(var(--tail-most) - 1.5em), transparent var(--tail-most));
 }
 .live-entry[data-tail] .live-fold-in :is(pre, .live-data) {
 	flex: none;

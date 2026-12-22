@@ -25,6 +25,11 @@
 	align-items: center;
 	gap: var(--gap-row);
 }
+/* A sample that carries its name stands farther from the next sample than
+   from its own name. */
+.kitchen-row:has(> :is(.kitchen-swatch, .kitchen-person)) {
+	column-gap: var(--gap-column);
+}
 @media (pointer: coarse) {
 	.kitchen-row {
 		gap: var(--gap-group);
@@ -127,6 +132,13 @@
 	border: 1px dashed var(--rule);
 	border-radius: var(--radius-card);
 }
+/* The dot's halo is drawn outside it, so the dot is held off the edge. */
+.kitchen-person > .dot {
+	margin-inline-start: 3px;
+}
+.kitchen .message-link-previews {
+	margin-top: 0;
+}
 .kitchen-log {
 	width: 100%;
 }
@@ -173,8 +185,14 @@
 	min-width: 0;
 	max-width: 24rem;
 }
-.kitchen-live-column .kitchen-note {
-	margin: 0;
+/* A state goes by the word its session sends, set as the captions beside it. */
+.kitchen-live-column > .kitchen-note::first-letter {
+	text-transform: uppercase;
+}
+/* A caption belongs to the sample under it, so it keeps clear of the last. */
+.kitchen-live-column,
+.kitchen-stack:has(> .kitchen-note:first-child) {
+	padding-top: var(--gap-tight);
 }
 .kitchen-live-column .bubble {
 	justify-self: start;

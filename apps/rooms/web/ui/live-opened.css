@@ -236,11 +236,11 @@
 	pointer-events: auto;
 }
 /* Why nothing newer is drawn stands under the title, as the detail does, at
-   the card's inset from what follows. The way to ask again keeps its own
+   the card's inset from the head and from what follows. The way to ask again keeps its own
    line clear of the words when they fill theirs. */
 .live-opened .modal-body > .live-note {
 	gap: var(--gap-tight) var(--gap-row);
-	padding: 0 var(--opened-side) var(--opened-side) var(--opened-title-start);
+	padding: var(--opened-side) var(--opened-side) var(--opened-side) var(--opened-title-start);
 	pointer-events: auto;
 }
 .modal:has(> .live-opened-compact) {

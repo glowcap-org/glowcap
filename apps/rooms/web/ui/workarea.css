@@ -480,9 +480,9 @@
 	max-width: var(--bubble-max);
 	min-width: 0;
 	padding: 6px 10px 8px;
-	/* Recedes from a bubble: no fill, and a dashed rule mixed down so the well
-	   is an edge you can find rather than a second card in the log. */
-	border: 1px dashed color-mix(in srgb, var(--rule) 72%, var(--paper));
+	/* Recedes from a bubble: no fill, and a dashed rule, so the well is an edge
+	   you can find in either appearance rather than a second card in the log. */
+	border: 1px dashed var(--rule);
 	border-radius: var(--radius-well);
 	background: color-mix(in srgb, var(--ink) 2.5%, transparent);
 }

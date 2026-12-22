@@ -64,6 +64,8 @@
 }
 .live-chip-said {
 	overflow: hidden;
+	/* Clipping sideways clips below too, so the line holds a whole descender. */
+	line-height: 1.5;
 	text-overflow: ellipsis;
 	color: var(--ink-soft);
 }
