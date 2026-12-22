@@ -387,8 +387,8 @@ fn a_harness_that_closes_its_pipes_and_outlives_eof_is_reaped_at_the_deadline() 
 	);
 }
 
-/// A client that stops reading is gone, as one that closes its input is.
-/// The adapter closes the harness's input and lets it end by itself.
+/// The adapter closes the harness's input and lets it end by itself, as it
+/// does for a client that closes its input.
 #[test]
 fn a_client_that_stops_reading_ends_the_harness_through_its_input() {
 	// Pi works on after its first lines, so the adapter still has lines to

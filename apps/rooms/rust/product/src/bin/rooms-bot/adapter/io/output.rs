@@ -1,5 +1,7 @@
 //! Ordered ACP stdout. Backpressure pauses provider updates while the bridge
-//! continues admitting client replies and writing them to the provider.
+//! continues admitting client replies and writing them to the provider. A
+//! client that stops reading is gone, and what the harness writes after
+//! that is dropped.
 use crate::bot::{Error, runner::MAX_LINE_BYTES};
 use std::{
 	io::{self, Write},
@@ -10,17 +12,13 @@ use tokio::sync::{mpsc, oneshot};
 const MAX_BATCH_BYTES: usize = 4 * MAX_LINE_BYTES;
 
 #[derive(Default)]
-pub(super) struct Pending {
+struct Pending {
 	lines: Vec<String>,
 	bytes: usize,
 }
 
 impl Pending {
-	pub(super) fn is_empty(&self) -> bool {
-		self.lines.is_empty()
-	}
-
-	pub(super) fn push(&mut self, mut lines: Vec<String>) -> Result<(), Error> {
+	fn push(&mut self, mut lines: Vec<String>) -> Result<(), Error> {
 		let bytes = lines.iter().fold(self.bytes, |total, line| {
 			total
 				.saturating_add(mem::size_of::<String>())
@@ -37,27 +35,81 @@ impl Pending {
 		Ok(())
 	}
 
-	pub(super) fn take(&mut self) -> Vec<String> {
+	fn take(&mut self) -> Vec<String> {
 		self.bytes = 0;
 		mem::take(&mut self.lines)
 	}
 }
 
-type Writer = (mpsc::Sender<Vec<String>>, oneshot::Receiver<()>);
+/// The lines owed to the client, and the thread that writes them.
+pub(super) struct Output {
+	/// The writer's queue, until the client stops reading.
+	writes: Option<mpsc::Sender<Vec<String>>>,
+	pending: Pending,
+	written: oneshot::Receiver<()>,
+}
 
-pub(super) fn writer() -> Result<Writer, Error> {
-	let (send, mut writes) = mpsc::channel::<Vec<String>>(1);
-	let (done, written) = oneshot::channel();
-	super::start_thread("starting the ACP client writer", move || {
-		let mut stdout = io::stdout().lock();
-		while let Some(lines) = writes.blocking_recv() {
-			if write_client(&mut stdout, lines).is_err() {
-				break;
+impl Output {
+	pub(super) fn start() -> Result<Self, Error> {
+		let (writes, mut queued) = mpsc::channel::<Vec<String>>(1);
+		let (done, written) = oneshot::channel();
+		super::start_thread("starting the ACP client writer", move || {
+			let mut stdout = io::stdout().lock();
+			while let Some(lines) = queued.blocking_recv() {
+				if write_client(&mut stdout, lines).is_err() {
+					break;
+				}
 			}
+			let _ = done.send(());
+		})?;
+		Ok(Self {
+			writes: Some(writes),
+			pending: Pending::default(),
+			written,
+		})
+	}
+
+	/// Whether lines wait for the writer, which pauses the harness's output.
+	pub(super) fn backed_up(&self) -> bool {
+		!self.pending.lines.is_empty()
+	}
+
+	pub(super) fn push(&mut self, lines: Vec<String>) -> Result<(), Error> {
+		match self.writes {
+			Some(_) => self.pending.push(lines),
+			None => Ok(()),
 		}
-		let _ = done.send(());
-	})?;
-	Ok((send, written))
+	}
+
+	/// Hand the writer what is pending once it has room. `false` when it
+	/// took a batch, and `true` once the client stopped reading, after
+	/// which this never resolves.
+	pub(super) async fn client_gone(&mut self) -> bool {
+		let Some(writes) = &self.writes else {
+			return std::future::pending().await;
+		};
+		if self.pending.lines.is_empty() {
+			writes.closed().await;
+		} else if let Ok(permit) = writes.reserve().await {
+			permit.send(self.pending.take());
+			return false;
+		}
+		self.writes = None;
+		self.pending.take();
+		true
+	}
+
+	/// Write what is pending and wait for the writer to finish.
+	pub(super) async fn flush(mut self) {
+		if let Some(writes) = self.writes.take()
+			&& self.backed_up()
+		{
+			// best-effort: a client that left reads nothing more.
+			let _ = writes.send(self.pending.take()).await;
+		}
+		// best-effort: a writer that ended has written all it could.
+		let _ = self.written.await;
+	}
 }
 
 fn write_client(stdout: &mut impl Write, lines: Vec<String>) -> io::Result<()> {
@@ -65,12 +117,4 @@ fn write_client(stdout: &mut impl Write, lines: Vec<String>) -> io::Result<()> {
 		stdout.write_all(line.as_bytes())?;
 	}
 	stdout.flush()
-}
-
-pub(super) async fn flush(writes: mpsc::Sender<Vec<String>>, mut pending: Pending, written: oneshot::Receiver<()>) {
-	if !pending.is_empty() {
-		let _ = writes.send(pending.take()).await;
-	}
-	drop(writes);
-	let _ = written.await;
 }
