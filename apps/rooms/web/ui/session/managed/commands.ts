@@ -7,7 +7,7 @@ import { CommandShown } from "../../commands/types.ts";
 import type { Conv } from "../../conversation.ts";
 import { withdrawLine } from "./withdraw.ts";
 import * as store from "../../store.ts";
-import { type AskedJoin, dropRefusedJoin, joinLanded } from "../../admission_feedback.ts";
+import { type AskedJoin, joinLanded } from "../../admission_feedback.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
@@ -150,7 +150,6 @@ export function managedCommandPowers(
 			const row = active();
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
 			else if (row != null) await session.actions.run("leaveConversation", [row.persistId]);
-			if (row?.type === "room") dropRefusedJoin(projection, row.dir, row.id);
 		},
 		directMessage: async (who) => {
 			if (directory() == null) return NOT_ON_A_DIRECTORY;

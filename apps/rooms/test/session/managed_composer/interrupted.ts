@@ -146,3 +146,52 @@ Deno.test("a change whose line is withdrawn keeps its words and the draft under 
 		f.close();
 	}
 });
+
+for (const kind of ["edit", "command"] as const) {
+	for (const ending of ["backed out", "sent"] as const) {
+		for (const elsewhere of ["", "half written, and more"]) {
+			const change = elsewhere === "" ? "sent" : "rewritten";
+			Deno.test(`a draft ${change} in another tab is not undone when a ${kind} here is ${ending}`, async () => {
+				const f = fixture({ unignore: () => Promise.resolve(true), say: () => {} });
+				try {
+					const line = posted(f, "said earlier", 7);
+					f.actions.setDraft("half written");
+					if (kind === "edit") {
+						store.startChange(f.page.projection, line, "said earlier");
+						f.actions.setDraft("said better");
+					} else f.actions.startCommand("/unignore ada");
+					assertEquals(f.drafts.map(([, text]) => text), ["half written"], "other tabs keep the draft");
+					f.shared.set(f.first.persistId, elsewhere);
+					if (ending === "backed out") f.actions.resumeDraft();
+					else {
+						f.actions.send();
+						f.completion.resolve();
+						await tick();
+					}
+					assertEquals(held(f), [elsewhere, 0, undefined]);
+					assertEquals([f.shared.get(f.first.persistId), f.drafts.length], [elsewhere, 1]);
+				} finally {
+					f.close();
+				}
+			});
+		}
+	}
+}
+
+Deno.test("a reload asks for words written over a draft, and not for a line only opened to change", () => {
+	const f = fixture();
+	try {
+		const { projection } = f.page;
+		const loses = () => reloadLosesWork({ projection, managedSession: null });
+		const line = posted(f, "said earlier", 7);
+		f.actions.setDraft("half written");
+		store.startChange(projection, line, "said earlier");
+		assertEquals(loses(), false);
+		f.actions.setDraft("said better");
+		assertEquals(loses(), true);
+		f.actions.resumeDraft();
+		assertEquals(loses(), false);
+	} finally {
+		f.close();
+	}
+});

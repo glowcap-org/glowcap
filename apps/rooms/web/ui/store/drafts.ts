@@ -60,6 +60,21 @@ export function draftAfter(draft: Draft): Draft {
 	};
 }
 
+/** Whether `draft` stands over the reader's own, as a change to a line or a
+ * command written over their words. The session keeps their own draft all the
+ * while and hears nothing of this one. */
+export function standsOver(draft: Draft): boolean {
+	return draft.changing != null || asideOf(draft) != null;
+}
+
+/** Whether this page alone holds something of `draft`: its files, or words
+ * the reader wrote over their own draft. */
+export function heldHereAlone(draft: Draft): boolean {
+	const aside = asideOf(draft);
+	return draft.files.length > 0 || (standsOver(draft) && !untouched.has(draft)) ||
+		(aside != null && heldHereAlone(aside));
+}
+
 /** Put a draft the page wrote in the composer, setting aside what the reader
  * had there. */
 function interrupt(projection: PageProjection, key: string, next: Draft): void {
@@ -86,7 +101,12 @@ export function resumeDraft(projection: PageProjection, key: string | null = pro
  * whether it still held the composer, which then takes up what it interrupted. */
 export function finishChange(projection: PageProjection, key: string, draft: Draft): boolean {
 	finished.add(draft);
-	return replaceDraft(projection, key, draft, draftAfter(draft));
+	if (replaceDraft(projection, key, draft, draftAfter(draft))) return true;
+	const later = draftFor(projection, key);
+	if (later.aside != null && !standsOver(later)) {
+		setDraftOn(projection, key, { ...later, aside: undefined, unkept: true });
+	}
+	return false;
 }
 
 /** `draft` once the lines `retired` names can no longer be changed. Words and
@@ -95,16 +115,21 @@ export function finishChange(projection: PageProjection, key: string, draft: Dra
 export function detachedDraft(draft: Draft, retired: (id: number) => boolean): Draft | null {
 	const held = asideOf(draft);
 	const aside = held == null ? undefined : detachedDraft(held, retired) ?? undefined;
-	if (draft.changing == null || !retired(draft.changing)) return aside === held ? draft : { ...draft, aside };
-	const nothing = (draft.text === "" && draft.files.length === 0) || (aside != null && untouched.has(draft));
-	if (nothing) return aside == null ? null : { ...aside, unkept: true };
-	return { ...draft, changing: undefined, keeping: undefined, aside, unkept: true };
+	const lost = draft.changing != null && retired(draft.changing);
+	if (!lost && aside === held) return draft;
+	if (lost && ((draft.text === "" && draft.files.length === 0) || (aside != null && untouched.has(draft)))) {
+		return aside ?? null;
+	}
+	const left = { ...draft, aside, ...(lost ? { changing: undefined, keeping: undefined } : {}) };
+	return standsOver(left) ? left : { ...left, unkept: true };
 }
 
-/** The session was given the words of the draft at `key`. */
-export function draftKept(projection: PageProjection, key: string): void {
+/** The words of the draft at `key` became the reader's own. With `under`, the
+ * session keeps other words of theirs, which these now stand over. */
+export function draftKept(projection: PageProjection, key: string, under = ""): void {
 	const draft = draftFor(projection, key);
-	if (draft.unkept) setDraftOn(projection, key, { ...draft, unkept: undefined });
+	const aside = under === "" ? draft.aside : { text: under, files: [], previews: [] };
+	setDraftOn(projection, key, { ...draft, aside, unkept: undefined });
 }
 
 /** Replace only the draft an asynchronous submission observed. A later edit,

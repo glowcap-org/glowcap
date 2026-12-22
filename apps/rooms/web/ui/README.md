@@ -370,12 +370,13 @@ its posted line, and no recovery path creates a replacement send from the bubble
 A refused join is kept as it was asked for, with its link, nickname and room access, and **Retry join** asks the
 directory that refused it for exactly that again, except that a nickname changed there since stays. A link is told apart
 by the link, never by its name. A wait keeps any join, however it was asked for, and any refusal keeps a private room
-made from the sidebar, unless the room may already have been made.
+made from the sidebar. A private room that may already have been made is not offered again, and the reader is told
+where to look for it.
 
 It is kept through any other failure, a retry given up for another conversation, and whatever else the directory
-refuses. It goes once the join lands, the reader dismisses it, or they leave that room or its directory. The sidebar
-shows the join refused last, and the one before it once that is settled. While the sidebar is hidden, or a held
-room of that name stands in its place, a notice names the room as well.
+refuses. It goes once the join lands, the reader dismisses it, or they leave that room or its directory, from this tab
+or another. The sidebar shows the join refused last, and the one before it once that is settled. While the sidebar is
+hidden, or a held room of that name stands in its place, a notice names the room as well.
 
 A command's refusal is a line in the conversation it was typed in. It never holds that conversation's messages. Closing
 or reloading the page by hand asks first while a form holds unsaved text, or while the page alone holds picked files,
@@ -383,8 +384,9 @@ an unsaved draft or a refused join.
 
 Editing a message, or pressing a control that writes a command for the reader, sets their draft aside with its files.
 The band over the field says so. Sending the edit or command brings the draft back, and so does **Escape** or the
-band's close button. The session keeps only the words in the field, so a reload asks first while a draft is set aside
-(`test/session/managed_composer/interrupted.ts`).
+band's close button. The session keeps the draft all the while and never hears the edit or command, so another tab can
+send or rewrite the draft meanwhile, and what comes back is what the session keeps by then. A reload asks first once the
+reader has typed over the draft (`test/session/managed_composer/interrupted.ts`).
 
 How each kind of change shows while it is pending:
 

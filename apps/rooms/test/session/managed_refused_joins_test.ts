@@ -5,10 +5,12 @@ import { assert, assertEquals } from "../assert.ts";
 import { deferred } from "../support/managed_viewer.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { ResultExpired } from "../../web/ui/session/managed/operation.ts";
+import { ResultExpired, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
 import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
+import { LocalRefusal } from "../../lib/text/failure.ts";
+import { roomMayExist } from "../../lib/text/admission.ts";
 const store = await import("../../web/ui/store.ts");
 const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
 	"../../web/ui/admission_feedback.ts"
@@ -204,26 +206,6 @@ Deno.test("a join given up before its refusal keeps the wait and offers no retry
 		f.close();
 	}
 });
-for (const way of ["the row", "the card", "the directory"] as const) {
-	Deno.test(`leaving by ${way} forgets the join refused there before`, async () => {
-		const f = fixture();
-		const { projection } = f.page;
-		store.openDir(projection, f.id, f.route);
-		const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
-		rememberJoinRefusal(projection, f.id, "plans", limited, null);
-		assertEquals(projection.get().refusedJoins.size, 1);
-		const room = store.ensureRoom(projection, f.id, "plans");
-		store.switchTo(projection, room.key);
-		try {
-			if (way === "the row") await f.controller.leaveRoom(room.key);
-			else if (way === "the card") await f.controller.endConv();
-			else await f.controller.leaveDirectory(f.id);
-			assertEquals(projection.get().refusedJoins.size, 0);
-		} finally {
-			f.close();
-		}
-	});
-}
 Deno.test("a directory that answers clears the wait it asked for once that has run out", async () => {
 	for (const [ms, left] of [[1, 0], [60000, 1]]) {
 		const f = fixture();
@@ -531,29 +513,6 @@ Deno.test("a retry spends only the answers that asked for it", () => {
 	store.joinSpent(projection, asked);
 	assertEquals([store.answers(projection).nick.value, store.answers(projection).roomPreset.value], ["", "open"]);
 });
-Deno.test("a refused /leave keeps the join refused there", async () => {
-	const f = fixture();
-	const { projection } = f.page;
-	const session = composing(f);
-	const room = store.ensureRoom(projection, f.id, "plans", { persistId: "plans" });
-	store.switchTo(projection, room.key);
-	rememberJoinRefusal(projection, f.id, "plans", limitedJoin(60000), null);
-	const run = session.actions.run;
-	session.actions.run = () => Promise.reject(new Error("refused"));
-	try {
-		f.controller.setDraft("/leave");
-		f.controller.send();
-		await settled();
-		assertEquals(projection.get().refusedJoins.size, 1);
-		session.actions.run = run;
-		f.controller.setDraft("/leave");
-		f.controller.send();
-		await settled();
-		assertEquals(projection.get().refusedJoins.size, 0);
-	} finally {
-		f.close();
-	}
-});
 Deno.test("a private room refused under a held room's name says so in a notice", async () => {
 	const f = fixture();
 	const { projection } = f.page;
@@ -592,20 +551,41 @@ Deno.test("a retry refused with the sidebar hidden is said in a notice", async (
 		f.close();
 	}
 });
-Deno.test("a retry that may have made its private room is not offered again", async () => {
-	const f = fixture();
-	const { projection } = f.page;
-	const { actions } = f.page.managedSession!;
-	projection.set({ mobile: false, railOpen: true });
-	actions.createRoom = () => Promise.reject(new Error("the route broke"));
-	try {
-		await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
-		const [refused] = standingRefusedJoins(projection.get());
-		actions.createRoom = () => Promise.reject(new ResultExpired());
-		assertEquals(await f.controller.retryJoin(refused), false);
-		assertEquals(projection.get().refusedJoins.size, 0);
-		assertEquals(projection.get().toasts.length, 1);
-	} finally {
-		f.close();
+const unconfirmed = {
+	"its result expired": () => new ResultExpired(),
+	"its receipt was lost": () => new LocalRefusal("receipt-lost"),
+	"it stayed unconfirmed": () => new LocalRefusal("change-unconfirmed"),
+	"nothing observed it end": () => new TerminalObservationError("observation ended"),
+};
+for (const [why, refusal] of Object.entries(unconfirmed)) {
+	for (const from of ["the sidebar", "the card"] as const) {
+		Deno.test(`a private room asked for from ${from} is not offered again when ${why}`, async () => {
+			const f = fixture();
+			const { projection } = f.page;
+			const { actions } = f.page.managedSession!;
+			projection.set({ mobile: false, railOpen: true });
+			const waits = new RoomsError("rate-limited", "retry-after-ms=1; scope=join; owner=directory");
+			actions.createRoom = () => Promise.reject(waits);
+			try {
+				if (from === "the sidebar") await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+				else {
+					const asked = { room: "plans", address: "", policy: privateRoomPolicy() };
+					await f.controller.join(asked, { kind: "exact", name: "ada" });
+				}
+				const [refused] = projection.get().refusedJoins.values();
+				assert(refused != null || from === "the sidebar", "the wait keeps the join");
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				actions.createRoom = () => Promise.reject(refusal());
+				if (refused != null) assertEquals(await f.controller.retryJoin(refused), false);
+				else await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+				assertEquals(projection.get().refusedJoins.size, 0);
+				const [said] = projection.get().toasts;
+				assert(said.text.includes("plans"), said.text);
+				if (why === "nothing observed it end") assert(said.text.includes(roomMayExist), said.text);
+			} finally {
+				await f.page.managedSession!.openings.close();
+				f.close();
+			}
+		});
 	}
-});
+}

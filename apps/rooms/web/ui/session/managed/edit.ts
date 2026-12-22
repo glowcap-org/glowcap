@@ -2,21 +2,18 @@
 // only that layer. An incoming update wins over an older local completion.
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
-import type { Committed } from "./committed.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { ResultExpired } from "./operation.ts";
 
-/** Edit line `id` of `key` to `text`, running `after` once the edit commits.
- * Says whether the edit went through, which it did without `after` running
- * when its result expired. */
+/** Edit line `id` of `key` to `text`. Says whether the edit went through,
+ * which it did when only its result expired. */
 export async function editLine(
 	page: RoomsPageContext,
 	session: ManagedRoomsSession,
 	key: string,
 	id: number,
 	text: string,
-	after: (committed: Committed) => Promise<void> = () => Promise.resolve(),
 ): Promise<boolean> {
 	const projection = page.projection;
 	const row = store.getConv(projection, key);
@@ -51,15 +48,10 @@ export async function editLine(
 		await session.press(
 			operation,
 			({ command }) => command("editLine", args, operation),
-			async (command, committed) => {
-				// Run again over the next link when a loss ends `after`, the edit is
-				// shown once and its receipt stays finished.
-				if (!command.finished) {
-					await command.result();
-					patch(true);
-					session.finish(command);
-				}
-				await after(committed);
+			async (command) => {
+				await command.result();
+				patch(true);
+				session.finish(command);
 			},
 		);
 		return true;

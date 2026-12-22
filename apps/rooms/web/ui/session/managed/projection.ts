@@ -30,6 +30,7 @@ import type { AttachedSessionFiles } from "../attached_files.ts";
 import { ActivityRosters } from "./rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
 import { applyTyping } from "../../typing.ts";
+import { dropRefusedJoin, dropRefusedJoins } from "../../admission_feedback.ts";
 import { occupancyPolicy } from "../../room_policy.ts";
 import { operationSelection, operationsHeld } from "./operations_selection.ts";
 import { changedRoomPresentation } from "./room_presentation.ts";
@@ -89,17 +90,17 @@ export class ManagedProjection {
 		this.#rosters.forget(conversation.key);
 	}
 	/** What the composer at `key` shows of the draft the session keeps as `id`:
-	 * its words, unless they change a line. Words the session has not heard of
-	 * are given to it first, over the draft it last accepted. */
+	 * its words, unless others stand over them. Words the session has not heard
+	 * of become its draft, or stand over the one it keeps. */
 	#draftText(id: string, key: string, accepted: string): string {
 		const projection = this.#page.projection;
 		const draft = store.draftFor(projection, key);
-		if (draft.changing != null) return draft.text;
-		if (draft.unkept) {
-			this.#session.drafts.stage(id, draft.text);
-			store.draftKept(projection, key);
-		}
-		return this.#session.drafts.value(id, accepted);
+		const kept = this.#session.drafts.value(id, accepted);
+		if (store.standsOver(draft)) return draft.text;
+		if (!draft.unkept) return kept;
+		if (kept === "") this.#session.drafts.stage(id, draft.text);
+		store.draftKept(projection, key, kept);
+		return draft.text;
 	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
@@ -220,12 +221,20 @@ export class ManagedProjection {
 				if (isSessionConv(row)) {
 					this.#identities.delete(row.persistId);
 					this.#session.drafts.retire(row.persistId);
+					// Left, here or in another tab, so no join refused there is offered.
+					if (row.type === "room" && !cancelled.has(row.persistId)) {
+						dropRefusedJoin(projection, row.dir, row.id);
+					}
 				}
 			} else if (isSessionConv(row)) {
 				presented.set(row.persistId, row);
 			}
 		}
-		for (const id of projection.get().dirs.keys()) if (!directories.has(id)) store.forgetDir(projection, id);
+		for (const id of projection.get().dirs.keys()) {
+			if (directories.has(id)) continue;
+			store.forgetDir(projection, id);
+			dropRefusedJoins(projection, id);
+		}
 		const homeDirectory = intent.directories.find((row) => row.home)?.id ?? null;
 		if (projection.get().homeDirectory !== homeDirectory) {
 			projection.set({ homeDirectory: homeDirectory == null ? null : dirId(homeDirectory) });

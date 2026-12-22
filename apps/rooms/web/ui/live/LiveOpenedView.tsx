@@ -30,9 +30,10 @@ function words(frame: Frame): { note: string; retry: boolean } | null {
 /** What the opened card's head says for a frame: the object's title, or a
  * held name until it reads, where the rest of a cut title is, and what a
  * reader sets beside the title. */
-export function openedHead(frame: Frame): { title: ReactNode; rest: ReactNode; settings: ReactNode } {
+export function openedHead(frame: Frame): { title: ReactNode; rest: ReactNode; settings: ReactNode; compact: boolean } {
 	const reading = frame.form === "reading" ? frame.reading : null;
 	return {
+		compact: reading == null,
 		title: frame.form === "gone"
 			? liveRecordUnavailable
 			: reading?.opened.title ?? reading?.title ?? liveOpenedFallback,

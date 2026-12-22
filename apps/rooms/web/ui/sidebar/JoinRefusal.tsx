@@ -1,7 +1,7 @@
-import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
+import { dismissJoinRefusal, retryCountdown, retryJoin } from "../../../lib/text/admission.ts";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 // A failed new selection still owns its target after the temporary row retires.
-import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
+import { useActionCooldown } from "../ActionFeedback.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { IconButton } from "../IconButton.tsx";
@@ -91,7 +91,11 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 					onClick={onDismiss}
 				/>
 			</div>
-			{cooldown > 0 ? <ActionFeedback action={waits} /> : <Said kind="warning">{join.text}</Said>}
+			{/* One reason through the wait and after it, so it is announced once. */}
+			<div className="action-feedback" data-timed>
+				<Said kind="warning">{join.text}</Said>
+				{cooldown > 0 && <i className="retry-countdown">{retryCountdown(cooldown)}</i>}
+			</div>
 			<Button
 				disabled={cooldown > 0}
 				busy={retry.busy}

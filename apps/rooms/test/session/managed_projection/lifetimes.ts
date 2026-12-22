@@ -3,6 +3,7 @@ import { assert, assertEquals } from "../../assert.ts";
 import * as store from "../../../web/ui/store.ts";
 import { dirId } from "../../../web/ui/directory.ts";
 import { direct, fixture, room } from "./fixture.ts";
+import { keepRefusedJoin } from "../../../web/ui/admission_feedback.ts";
 
 for (const target of [room, direct]) {
 	for (const saved of [false, true]) {
@@ -337,3 +338,78 @@ Deno.test("an ended room membership empties its roster and says why", () => {
 		f.close();
 	}
 });
+
+Deno.test("words left when their line goes stand over a draft another tab wrote", () => {
+	const row = room();
+	assert(row.kind === "room", "room fixture");
+	row.seat = "original-seat";
+	row.draft = "";
+	const f = fixture(row);
+	const { projection } = f.page;
+	const { key } = f.selected();
+	try {
+		store.startChange(projection, 42, "said earlier");
+		store.setDraft(projection, "said better");
+		row.draft = "from another tab";
+		delete row.seat;
+		f.apply();
+		f.apply();
+		assertEquals(store.draftFor(projection, key).text, "said better");
+		store.resumeDraft(projection, key);
+		f.apply();
+		assertEquals(store.draftFor(projection, key).text, "from another tab");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a command stays when the change under it lands with no draft below", () => {
+	const row = room();
+	row.draft = "";
+	const f = fixture(row);
+	const { projection } = f.page;
+	const { key } = f.selected();
+	try {
+		store.startChange(projection, 42, "said earlier");
+		store.setDraft(projection, "said better");
+		const change = store.draftFor(projection, key);
+		store.startCommand(projection, "/subject -", key);
+		store.finishChange(projection, key, change);
+		f.apply();
+		assertEquals(store.draftFor(projection, key).text, "/subject -");
+	} finally {
+		f.close();
+	}
+});
+
+for (const left of ["room", "directory", "cancelled room"] as const) {
+	Deno.test(`a ${left} gone from the session ${left === "cancelled room" ? "keeps" : "forgets"} its refused join`, () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const { intent } = f.current;
+		const refuse = (directory: string, name: string) =>
+			keepRefusedJoin(projection, { directory, room: name, asked: null, text: "refused" });
+		try {
+			intent.directories.push({ ...intent.directories[0], id: "elsewhere", home: false });
+			f.apply();
+			refuse("directory", "garden");
+			refuse("elsewhere", "plans");
+			refuse("unheld", "atlas");
+			if (left === "directory") intent.directories.pop();
+			else if (left === "room") intent.conversations.length = 0;
+			else f.cancelledEffects.push("conversation");
+			f.apply();
+			const rooms = [...projection.get().refusedJoins.values()].map((join) => join.room);
+			assertEquals(
+				rooms,
+				left === "room"
+					? ["plans", "atlas"]
+					: left === "directory"
+					? ["garden", "atlas"]
+					: ["garden", "plans", "atlas"],
+			);
+		} finally {
+			f.close();
+		}
+	});
+}

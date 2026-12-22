@@ -90,21 +90,23 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			throw error;
 		}
 	}
-	/** Clear `draft`, a change to a line, from `row` at `thread` once its change
-	 * went through, unless another draft took its place. Says whether it
-	 * cleared, so a clear already written is not written twice. */
-	function clearChanged(row: SessionConv, thread: string | undefined, draft: Draft): boolean {
-		const key = store.draftKey(row.key, thread);
-		if (!store.finishChange(projection, key, draft)) return false;
-		session.drafts.stage(slot(row, thread), store.draftFor(projection, key).text);
-		return true;
+	/** The change `draft` made to a line went through. Unless another draft took
+	 * its place, the composer of `row` at `thread` returns to the reader's own. */
+	function clearChanged(row: Conv, thread: string | undefined, draft: Draft): void {
+		if (draft.changing == null) return;
+		if (store.finishChange(projection, store.draftKey(row.key, thread), draft)) takeUp(row, thread);
 	}
-	/** Clear a change draft whose change went through without its own
-	 * completion running, as when its result expired, so pressing again does
-	 * not repeat it. */
-	async function settleChanged(row: Conv, thread: string | undefined, draft: Draft): Promise<void> {
-		if (draft.changing == null || !isSessionConv(row) || !clearChanged(row, thread, draft)) return;
-		await session.drafts.flush(slot(row, thread));
+	/** Show the reader's own draft of `row` at `thread` once nothing stands over
+	 * it. Another tab may have sent or rewritten it meanwhile, so its words are
+	 * the ones the session keeps. Returns what the composer then holds. */
+	function takeUp(row: Conv, thread: string | undefined): Draft {
+		const key = store.draftKey(row.key, thread);
+		const draft = store.draftFor(projection, key);
+		if (isSessionConv(row) && kept(row, thread) && !store.standsOver(draft)) {
+			const text = session.drafts.shown(slot(row, thread));
+			if (text !== draft.text) store.setDraft(projection, text, key);
+		}
+		return store.draftFor(projection, key);
 	}
 	/** Whether the draft of `row` at `thread` is kept by the session, which
 	 * keeps the conversation's own and each of a room's threads'. */
@@ -119,24 +121,27 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	}
 	function writeDraft(row: Conv, thread: string | undefined, text: string): void {
 		store.setDraft(projection, text, store.draftKey(row.key, thread));
-		keep(row, thread, text);
+		keep(row, thread);
 	}
-	/** Give the session the words the composer of `row` at `thread` now holds. */
-	function keep(row: Conv, thread: string | undefined, text: string): void {
-		if (!isSessionConv(row) || !kept(row, thread)) return;
-		session.drafts.stage(slot(row, thread), text);
+	/** Give the session the reader's own words in the composer of `row` at
+	 * `thread`. What stands over them stays on this page. */
+	function keep(row: Conv, thread: string | undefined): void {
+		const draft = store.draftFor(projection, store.draftKey(row.key, thread));
+		if (!isSessionConv(row) || !kept(row, thread) || store.standsOver(draft)) return;
+		session.drafts.stage(slot(row, thread), draft.text);
 		session.drafts.sync(slot(row, thread));
 	}
 	function submit(thread?: string, toAgent = false): Promise<void> {
 		const row = store.activeConv(projection);
+		if (row == null) return Promise.resolve();
+		const key = store.draftKey(row.key, thread);
+		const draft = store.draftFor(projection, key);
 		if (
-			row == null ||
-			(isSessionConv(row) && kept(row, thread) && session.drafts.failure(slot(row, thread))?.conflict)
+			isSessionConv(row) && kept(row, thread) && !store.standsOver(draft) &&
+			session.drafts.failure(slot(row, thread))?.conflict
 		) {
 			return Promise.resolve();
 		}
-		const key = store.draftKey(row.key, thread);
-		const draft = store.draftFor(projection, key);
 		const previous = sending.get(key);
 		if (previous?.draft === draft) return previous.task;
 		const plan = draft.changing == null ? planComposerSend(row, draft, powers, toAgent) : undefined;
@@ -173,15 +178,16 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		return task;
 	}
 	function clearSubmission(row: Conv, thread: string | undefined, draft: Draft): Draft | undefined {
-		const cleared = store.draftAfter(draft);
-		if (!store.replaceDraft(projection, store.draftKey(row.key, thread), draft, cleared)) return;
-		keep(row, thread, cleared.text);
-		return cleared;
+		const key = store.draftKey(row.key, thread);
+		if (!store.replaceDraft(projection, key, draft, store.draftAfter(draft))) return;
+		if (store.standsOver(draft)) return takeUp(row, thread);
+		keep(row, thread);
+		return store.draftFor(projection, key);
 	}
 	function restoreSubmission(row: Conv, thread: string | undefined, cleared: Draft, draft: Draft): void {
 		settleLine(row, cleared, false);
 		if (store.replaceDraft(projection, store.draftKey(row.key, thread), cleared, draft)) {
-			keep(row, thread, draft.text);
+			keep(row, thread);
 		}
 	}
 	/** Typing in `row` hears what became of the line `cleared` left as. When
@@ -251,7 +257,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		if (original != null) {
 			// The retained change went through when its completion returns.
 			await completeRetained(draft, original);
-			return await settleChanged(row, thread, draft);
+			return clearChanged(row, thread, draft);
 		}
 		if (draft.changing != null) {
 			if (!isSessionConv(row)) return;
@@ -261,22 +267,10 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			}
 			const refusal = composerLineRefusal(row, draft.text);
 			if (refusal != null) throw new LocalRefusal("message-too-long", { cause: refusal });
-			// The edit went through, so the draft's clear is a second change the
-			// press finishes over the next link. Run again, it clears once and
-			// writes once more.
-			let cleared = false;
-			const draftSlot = slot(row, thread);
-			const completeDraft = async (after: Committed) => {
-				if (!cleared) cleared = clearChanged(row, thread, draft);
-				if (cleared) await after.change(() => session.drafts.flush(draftSlot));
-			};
 			if (draft.keeping == null) {
-				if (await editLine(page, session, row.key, item.id, draft.text, completeDraft)) {
-					await settleChanged(row, thread, draft);
-				}
+				if (await editLine(page, session, row.key, item.id, draft.text)) clearChanged(row, thread, draft);
 				return;
 			}
-			await session.drafts.flush(draftSlot);
 			try {
 				await gesture(
 					draft,
@@ -295,13 +289,13 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 						),
 					async (command, after) => {
 						await session.actions.acquireLine(row.persistId, command, after);
-						await completeDraft(after);
+						clearChanged(row, thread, draft);
 					},
 				);
 			} catch (error) {
 				// A refile whose result expired went through.
 				if (!(error instanceof ResultExpired)) throw error;
-				await settleChanged(row, thread, draft);
+				clearChanged(row, thread, draft);
 			}
 			return;
 		}
@@ -578,22 +572,20 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			const row = store.activeConv(projection);
 			if (row == null) return;
 			store.startCommand(projection, text, row.key);
-			keep(row, undefined, text);
+			keep(row, undefined);
 		},
 		resumeDraft: (thread) => {
 			const row = store.activeConv(projection);
 			if (row == null) return;
-			const key = store.draftKey(row.key, thread);
-			store.resumeDraft(projection, key);
-			keep(row, thread, store.draftFor(projection, key).text);
+			store.resumeDraft(projection, store.draftKey(row.key, thread));
+			takeUp(row, thread);
 		},
 		useSessionDraft: (key) => {
 			const row = store.getConv(projection, store.draftConv(key));
 			if (row == null || !isSessionConv(row)) return;
 			const text = session.drafts.useSessionDraft(slot(row, store.draftThread(key)));
 			if (text != null) {
-				const draft = store.draftFor(projection, key);
-				store.replaceDraft(projection, key, draft, { ...store.NO_DRAFT, aside: store.asideOf(draft) });
+				store.replaceDraft(projection, key, store.draftFor(projection, key), store.NO_DRAFT);
 				store.setDraft(projection, text, key);
 			}
 		},

@@ -89,7 +89,7 @@ function OpenedView(
 		[whole, open, openBeneath, openPublication],
 	);
 	const { frame, retry } = useFollowedFrame(kind, whole, open, under);
-	const { title, rest, settings } = openedHead(frame);
+	const { title, rest, settings, compact } = openedHead(frame);
 	return (
 		<OpenedCard
 			kind={kind}
@@ -97,7 +97,7 @@ function OpenedView(
 			rest={rest}
 			settings={settings}
 			open={open}
-			compact={frame.form !== "reading"}
+			compact={compact}
 			onClose={onClose}
 		>
 			<LiveOpenedView frame={frame} onRetry={retry} />

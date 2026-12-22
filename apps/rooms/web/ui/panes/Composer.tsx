@@ -23,7 +23,7 @@ import {
 	composerTakeBack,
 } from "../../../lib/text/controls.ts";
 import { useCoarsePointer, useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
-import { asideOf, draftKey, NO_DRAFT } from "../store.ts";
+import { draftKey, NO_DRAFT, standsOver } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -119,13 +119,15 @@ export function Composer(
 		changing,
 		keeping: draftKeeping,
 	} = held;
-	const interrupts = changing !== undefined || asideOf(held) !== undefined;
+	const interrupts = standsOver(held);
 	const draftId = conv?.type === "room" || (conv?.type === "dm" && thread == null)
 		? draftKey(conv.persistId, thread)
 		: null;
 	const sendKey = `send:${conv == null ? "" : draftKey(conv.key, thread)}`;
 	const backOut = () => session.resumeDraft(thread);
-	const draftFailure = useDraftFailure(draftId);
+	// A failure to keep the reader's own draft waits until that is what shows.
+	const syncFailure = useDraftFailure(draftId);
+	const draftFailure = interrupts ? undefined : syncFailure;
 	const bar = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
 	const filePick = useRef<HTMLInputElement>(null);

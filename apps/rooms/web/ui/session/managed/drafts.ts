@@ -116,6 +116,11 @@ export class ManagedDrafts {
 	value(id: string, accepted: string): string {
 		return this.#values.get(id) ?? accepted;
 	}
+	/** The words of draft `id` now: those staged here, or those the session holds. */
+	shown(id: string): string {
+		const row = rowOf(this.#session.current, id);
+		return this.value(id, row == null ? "" : keptDraft(row, id));
+	}
 	/** Acquiring a link for a joined public room replaces its public entrance
 	 * in the workspace. The same live seat and public generation witness the
 	 * transfer. A later rejoin can then follow the newly held entrance. */

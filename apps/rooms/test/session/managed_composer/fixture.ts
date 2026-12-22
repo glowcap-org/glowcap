@@ -27,6 +27,8 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 	store.switchTo(page.projection, first.key);
 	const completion = Promise.withResolvers<void>();
 	const drafts: [string, string][] = [];
+	/** The words the session keeps, by draft. A test writes here as another tab. */
+	const shared = new Map<string, string>();
 	const commands: [string, string[]][] = [];
 	const linesLeft: string[] = [];
 	const linesSettled: [string, boolean | null][] = [];
@@ -39,7 +41,11 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 		effects: fakeHandle<ManagedRoomsSession["effects"]>({ reserve() {} }),
 		drafts: fakeHandle<ManagedDrafts>({
 			failure: () => undefined,
-			stage: (id: string, text: string) => drafts.push([id, text]),
+			stage: (id: string, text: string) => {
+				drafts.push([id, text]);
+				shared.set(id, text);
+			},
+			shown: (id: string) => shared.get(id) ?? "",
 			flush: () => Promise.resolve(),
 			sync() {},
 		}),
@@ -113,6 +119,7 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 		actions,
 		completion,
 		drafts,
+		shared,
 		commands,
 		linesLeft,
 		linesSettled,
