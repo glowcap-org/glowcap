@@ -80,7 +80,8 @@ impl Work {
 		{
 			let text = text.as_deref().unwrap_or_default();
 			self.reserve_text(words, id, |held| held + text.len())?;
-			let follows = self.began(id, words);
+			let follows = self.opens_paragraph(words, id, text);
+			self.began(id, words);
 			self.held_texts(words).entry(id.to_owned()).or_default().push_str(text);
 			let mut signals = updates::signals(params);
 			if follows
@@ -110,7 +111,8 @@ impl Work {
 		}
 		let text = lines::texts(content.as_array().into_iter().flatten());
 		self.reserve_text(words, id, |_| text.len())?;
-		let follows = self.began(id, words);
+		let follows = self.opens_paragraph(words, id, &text);
+		self.began(id, words);
 		let held = self.held_texts(words).entry(id.to_owned()).or_default();
 		let added = text.strip_prefix(held.as_str()).map(str::to_owned);
 		*held = text;
@@ -171,18 +173,20 @@ impl Work {
 		}
 	}
 
-	/// The first words of a message join the answer. Whether they follow
-	/// another message's words there, which a paragraph break sets apart.
-	fn began(&mut self, id: &str, words: Words) -> bool {
-		if !matches!(words, Words::Message) || self.messages.contains_key(id) {
-			return false;
+	/// Whether `adds` gives message `id` its first words after another
+	/// message of the turn has some, which a paragraph break sets apart.
+	fn opens_paragraph(&self, words: Words, id: &str, adds: &str) -> bool {
+		let blank = |text: &String| text.trim().is_empty();
+		matches!(words, Words::Message)
+			&& !adds.trim().is_empty()
+			&& self.messages.get(id).is_none_or(blank)
+			&& self.messages.iter().any(|(other, text)| other != id && !blank(text))
+	}
+
+	/// The first words of a message join the answer.
+	fn began(&mut self, id: &str, words: Words) {
+		if matches!(words, Words::Message) && !self.messages.contains_key(id) {
+			self.answer.push(id.to_owned());
 		}
-		let follows = self
-			.answer
-			.iter()
-			.filter_map(|id| self.messages.get(id))
-			.any(|text| !text.trim().is_empty());
-		self.answer.push(id.to_owned());
-		follows
 	}
 }

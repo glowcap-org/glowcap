@@ -119,6 +119,13 @@ fn a_fresh_run_starts_opens_prompts_and_settles_when_its_work_ends() {
 
 	let (signals, _) = run.ended("end_turn");
 	assert_eq!(signals, [], "a repeated idle is no new end");
+
+	run.state("running");
+	assert_eq!(
+		run.chunk("a3", "More."),
+		[prose("\n\nMore.")],
+		"later work of the turn stands apart from what the turn already said"
+	);
 }
 
 #[test]

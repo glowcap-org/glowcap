@@ -89,8 +89,8 @@ impl Record {
 		}
 	}
 
-	/// Say `text` whole, in as many entries as hold it. A `cut` text is part
-	/// of what was said, so its last entry shows as trimmed.
+	/// Say `text` in as many entries as hold it. A `cut` text is part of what
+	/// was said, so its last entry shows as trimmed in place of its text.
 	pub(super) fn say(&mut self, label: Label, text: &str, cut: bool, at: u64) {
 		self.end_run(at);
 		self.run = self.start(label, None, None, text, at);
