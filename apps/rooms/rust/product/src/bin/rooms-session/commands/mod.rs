@@ -149,10 +149,56 @@ async fn execute(options: &Options) -> Result<Value, Failure> {
 		_ => Err(Failure::invalid("unknown Rooms command")),
 	}
 }
+fn check_input(external: bool) -> Result<(), super::Stop> {
+	use crate::deployment::{MAX_TARGET, validate_target};
+	use std::io::Read;
+
+	#[derive(serde::Deserialize)]
+	#[serde(deny_unknown_fields)]
+	struct Query {
+		target: String,
+	}
+
+	// A query nests one JSON string. Even escaping every byte as a
+	// unicode escape must leave room for the envelope.
+	let limit = if external { MAX_TARGET * 6 + 64 } else { MAX_TARGET };
+	let mut bytes = Vec::new();
+	std::io::stdin()
+		.lock()
+		.take((limit + 1) as u64)
+		.read_to_end(&mut bytes)
+		.map_err(|e| e.to_string())?;
+	if bytes.len() > limit {
+		return Err("Rooms target input too large".to_owned().into());
+	}
+	if external {
+		let query: Query =
+			serde_json::from_slice(&bytes).map_err(|_| "Expected an external query with a target string".to_owned())?;
+		bytes = query.target.into_bytes();
+	}
+	let generation = validate_target(&bytes).map_err(|e| {
+		// A parser error can quote input. Keep it out of infrastructure logs.
+		if external {
+			e.shown()
+				.unwrap_or("Invalid Rooms target. Run deployment validate on the JSON file for details.")
+				.to_owned()
+		} else {
+			e.to_string()
+		}
+	})?;
+	emit(&json!({"generation":generation})).map_err(|e| e.to_string().into())
+}
+
 pub async fn run(body: &str) -> Result<(), super::Stop> {
+	let options = Options::read(body);
+	if let Ok(opts) = &options
+		&& opts.verb == "deployment-validate"
+	{
+		return check_input(opts.get("external").is_some());
+	}
 	let mut json_output = true;
 	let result = async {
-		let options = Options::read(body)?;
+		let options = options?;
 		if options.verb == "configure" {
 			json_output = ["json", "request", "admit"]
 				.iter()

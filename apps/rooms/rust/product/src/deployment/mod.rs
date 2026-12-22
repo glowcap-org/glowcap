@@ -15,7 +15,7 @@ mod provider;
 type Infrastructure = host::docker::Docker;
 
 pub(crate) use controller::run;
-pub(crate) use host::Registration;
+pub(crate) use host::{MAX_TARGET, Registration, validate_target};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 

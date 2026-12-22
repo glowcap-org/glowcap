@@ -41,11 +41,12 @@ from deployment.removal import configured_removal
 from deployment.volumes import selected_volumes
 
 
-def run(binary, *args, env, ok=True, detached=False, stdin=None):
+def run(binary, *args, env, ok=True, detached=False, stdin=None, payload=None):
     result = subprocess.run(
         [str(binary), *map(str, args)],
         env=env,
         stdin=stdin,
+        input=payload,
         capture_output=True,
         text=True,
         timeout=20,
@@ -166,6 +167,14 @@ class Deployment:
             env={**self.env, **(env or {})},
             **kwargs,
         )
+
+    def validate(self, target, *, external=False, ok=True):
+        """An offline validator gets stdin, with no deployment directory or Docker access."""
+        args = ["apps", "rooms", "deployment", "validate"]
+        if external:
+            args.append("--external")
+            target = json.dumps({"target": target})
+        return run(self.binary, *args, env=dict(PATH="", HOME=str(self.scratch)), payload=target, ok=ok)
 
     def select(self, revision):
         """Select the fixture image as if a product at `revision` built it."""

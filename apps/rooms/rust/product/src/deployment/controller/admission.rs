@@ -50,7 +50,6 @@ impl Grant {
 		{
 			names.push(bot.clone());
 			// The controller compiles the selected seat once after this update.
-			cfg.validate()?;
 			cfg.save(root)?;
 		}
 		Ok(Scope::One(seat.clone()))

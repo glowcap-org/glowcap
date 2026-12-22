@@ -5,7 +5,7 @@ mod registration;
 pub(super) mod reset;
 use super::{Fault, Result, baseline, operation};
 use baseline::{Baseline, profile};
-pub(crate) use registration::Registration;
+pub(crate) use registration::{MAX_TARGET, Registration, validate_target};
 use std::{fs::File, path::Path};
 
 /// A missing directory can be initialized. An existing entry must be
