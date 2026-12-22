@@ -1,9 +1,5 @@
-// The operator capabilities: what each one is, and what holding it does.
-//
-// Precision beats plainness here. A reader is matching a word against a flag
-// a server printed, and softer vocabulary would make them guess. Each entry
-// instead says what turning the capability on does, since that is the
-// decision in front of them.
+// The words of the operations panes and of the links a session has saved. The
+// capabilities and panes themselves are named in `ops_catalog.ts`.
 
 import { operatorLinksTitle, operatorNamesLead, operatorNamesTitle, operatorSessionsTitle } from "./operator.ts";
 import { operatorSearchHasWords } from "../operator_vocabulary.ts";

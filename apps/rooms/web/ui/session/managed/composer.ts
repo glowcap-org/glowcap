@@ -108,10 +108,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		}
 		return store.draftFor(projection, key);
 	}
-	/** Whether the draft of `row` at `thread` is kept by the session, which
-	 * keeps the conversation's own and each of a room's threads'. */
-	const kept = (row: Conv, thread: string | undefined) =>
-		isSessionConv(row) && (thread == null || row.type === "room");
+	const kept = (row: Conv, thread: string | undefined) => store.sessionKeeps(row, thread);
 	/** The key the session keeps the draft of `row` at `thread` under. */
 	const slot = (row: SessionConv, thread: string | undefined) => store.draftKey(row.persistId, thread);
 	function setDraft(text: string, thread?: string): void {
@@ -305,8 +302,12 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			try {
 				await session.drafts.flush(slot(row, thread));
 			} catch (error) {
-				restoreSubmission(row, thread, cleared, draft);
-				throw error;
+				// What stood over the reader's draft is no part of it, so a draft
+				// that cannot be kept holds nothing back. The composer says why.
+				if (!store.standsOver(draft)) {
+					restoreSubmission(row, thread, cleared, draft);
+					throw error;
+				}
 			}
 		}
 		const prepared = interpretComposerSend(projection, row, draft, powers, plan);

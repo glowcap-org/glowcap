@@ -11,7 +11,9 @@ export const retryJoin = "Retry join";
 export function roomRefused(room: string, why: string): string {
 	return `Rooms couldn’t open ${room}. ${why}`;
 }
-/** A private room whose making was never confirmed. */
+/** A room that was made, and did not open. */
+export const roomMade = "The room was made. Open it from the sidebar.";
+/** A room whose making was never confirmed. */
 export const roomMayExist =
 	"The room may already have been made. Look for it in the sidebar before you ask for it again.";
 /** A refused join by a link nobody named. */

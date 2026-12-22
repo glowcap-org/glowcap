@@ -1,7 +1,7 @@
 // What the session answers to a change of capabilities or an operator's act.
 //
-// These come from the session's own verbs, so they stay apart from the panes'
-// words in `ops.ts` and `operator.ts`.
+// The page needs these before it opens an operations pane, so they stay apart
+// from the panes' words in `ops.ts` and `operator.ts`.
 
 export const holdingsSetChanged = "The saved links changed. Your unsaved edits are still here.";
 export const holdingsSetSaved = "Links saved.";

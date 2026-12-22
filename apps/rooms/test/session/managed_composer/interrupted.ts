@@ -3,6 +3,7 @@
 import { assert, assertEquals } from "../../assert.ts";
 import { fixture, store, tick } from "./fixture.ts";
 import { reloadLosesWork } from "../../../web/ui/build_reload.ts";
+import { WorkspaceConflict } from "../../../web/ui/session/managed/operation.ts";
 
 type Fixture = ReturnType<typeof fixture>;
 const picked = () => new File(["x"], "plan.txt");
@@ -125,6 +126,61 @@ Deno.test("a change that lands under a later one never comes back", async () => 
 		await tick();
 		f.actions.resumeDraft();
 		assertEquals(held(f), ["half written", 0, undefined]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a reload asks for a withdrawn line's words until the session keeps them", () => {
+	const f = fixture();
+	try {
+		const { projection } = f.page;
+		const loses = () => reloadLosesWork({ projection, managedSession: null });
+		const line = posted(f, "said earlier", 7);
+		store.startChange(projection, line, "said earlier");
+		f.actions.setDraft("said better");
+		store.applyLineChange(projection, f.first.key, 7, { withdrawn: true });
+		assertEquals([held(f)[0], f.drafts, loses()], ["said better", [], true]);
+		f.actions.setDraft("said better still");
+		assertEquals([f.drafts.at(-1)?.[1], loses()], ["said better still", false]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a reload asks for a command typed where no session keeps drafts", () => {
+	const f = fixture();
+	try {
+		const { projection } = f.page;
+		const loses = () => reloadLosesWork({ projection, managedSession: null });
+		f.actions.setDraft("kept by the session");
+		assertEquals(loses(), false);
+		store.switchTo(projection, store.ensureDirectory(projection, f.directory).key);
+		f.actions.setDraft("/msg bob a long note");
+		assertEquals(loses(), true);
+		f.actions.setDraft("");
+		assertEquals(loses(), false);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a command runs over a draft another tab has rewritten", async () => {
+	const ran: string[] = [];
+	const f = fixture({
+		unignore: (name) => {
+			ran.push(name);
+			return Promise.resolve(true);
+		},
+		say: () => {},
+	});
+	try {
+		f.actions.setDraft("half written");
+		f.session.drafts.flush = () => Promise.reject(new WorkspaceConflict());
+		f.actions.startCommand("/unignore ada");
+		f.actions.send();
+		await tick();
+		assertEquals([ran, held(f)], [["ada"], ["half written", 0, undefined]]);
 	} finally {
 		f.close();
 	}

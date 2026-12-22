@@ -1,12 +1,46 @@
 // Entering a room by its name on a directory: the saved entrance, the listed
 // room, or a new one, in that order.
 import type { ConversationOpening } from "./openings.ts";
+import { mayHaveCommitted, ResultExpired } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { DirId } from "../../directory.ts";
 import type { RoomPolicy } from "../../room_policy.ts";
 import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { ROOM_EXISTS, roomsErrorIn } from "../../../../lib/error_codes.ts";
+
+/** Make the room `name` and open it. A failure says how far it got: one whose
+ * making may have gone through, and one that was made and did not open, are
+ * refusals that `roomMayBeMade` tells apart from a room never made. */
+export async function openNewRoom(
+	session: ManagedRoomsSession,
+	id: DirId,
+	name: string,
+	policy: RoomPolicy,
+	opening: ConversationOpening,
+): Promise<void> {
+	let room: string;
+	try {
+		room = await session.actions.createRoom(id, name, policy, opening);
+	} catch (error) {
+		if (error instanceof ResultExpired) throw new LocalRefusal("room-made", { cause: error });
+		if (mayHaveCommitted(error)) throw new LocalRefusal("room-unconfirmed", { cause: error });
+		throw error;
+	}
+	try {
+		await opening.select(room);
+	} catch (error) {
+		// Given up between the two, the opening leaves the room itself.
+		opening.signal.throwIfAborted();
+		throw new LocalRefusal("room-made", { cause: error });
+	}
+}
+
+/** Whether the room `error` kept from opening exists, or may. Making it again
+ * could make a second one. */
+export function roomMayBeMade(error: unknown): boolean {
+	return LocalRefusal.is(error, "room-made") || LocalRefusal.is(error, "room-unconfirmed");
+}
 
 /** Enter the room `name` on a directory, making it when nobody has. Settles only
  * once a room is selected: one given up on the way throws what aborted it, so a
@@ -70,7 +104,7 @@ export async function enterNamedRoom(
 	let found = await read();
 	if (found.listed == null) {
 		try {
-			return await selected(await session.actions.createRoom(id, name, policy, opening));
+			return await openNewRoom(session, id, name, policy, opening);
 		} catch (error) {
 			// Another member opened the name between the read and the create.
 			// Somebody else's room is one to enter, not an error, as every

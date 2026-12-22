@@ -17,7 +17,7 @@ import {
 } from "../../admission_feedback.ts";
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { enterNamedRoom } from "./named_room.ts";
+import { enterNamedRoom, openNewRoom } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
@@ -30,10 +30,10 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		});
 	}
 	function make(id: DirId, name: string, policy: RoomPolicy): Promise<void> {
-		return session.openings.run((opening) =>
-			admitted(id, name, opening, { policy }, async () => {
-				await opening.select(await session.actions.createRoom(id, name, policy, opening));
-			}), { kind: "room", directory: id, name });
+		return session.openings.run(
+			(opening) => admitted(id, name, opening, { policy }, () => openNewRoom(session, id, name, policy, opening)),
+			{ kind: "room", directory: id, name },
+		);
 	}
 	const namedRoom = (
 		id: DirId,

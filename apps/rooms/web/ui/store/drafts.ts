@@ -1,6 +1,6 @@
 // Composer drafts belong to a conversation or thread, even while the page
 // displays another one. A send may clear only the draft it observed.
-import { type AttachmentView, conversationCarries } from "../conversation.ts";
+import { type AttachmentView, type Conv, conversationCarries, isSessionConv } from "../conversation.ts";
 import { type DraftPreview, reconcileDraftPreviews } from "../link_preview.ts";
 import { draftConv, type DraftKey, getConv } from "./convs.ts";
 import { type Draft, NO_DRAFT, type PageProjection } from "./projection.ts";
@@ -67,11 +67,18 @@ export function standsOver(draft: Draft): boolean {
 	return draft.changing != null || asideOf(draft) != null;
 }
 
-/** Whether this page alone holds something of `draft`: its files, or words
- * the reader wrote over their own draft. */
+/** Whether the session keeps drafts of `conv` at `thread`: a conversation's own,
+ * and each of a room's threads'. */
+export function sessionKeeps(conv: Conv | null | undefined, thread: string | null | undefined): boolean {
+	return conv != null && isSessionConv(conv) && (thread == null || conv.type === "room");
+}
+
+/** Whether this page alone holds something of `draft`: its files, words the
+ * reader wrote over their own draft, or words that became their own and the
+ * session has yet to hear. */
 export function heldHereAlone(draft: Draft): boolean {
 	const aside = asideOf(draft);
-	return draft.files.length > 0 || (standsOver(draft) && !untouched.has(draft)) ||
+	return draft.files.length > 0 || draft.unkept === true || (standsOver(draft) && !untouched.has(draft)) ||
 		(aside != null && heldHereAlone(aside));
 }
 

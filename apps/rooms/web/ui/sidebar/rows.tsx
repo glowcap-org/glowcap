@@ -89,13 +89,11 @@ export function RowClose(
 		said: string;
 		oneWay?: boolean;
 		disabled?: boolean;
-		/** The row's own run of its leave, which it draws busy or refused. */
+		/** The row's own run of its leave. The row stays until the leave lands, so
+		 * the × draws it busy or refused and does not ask a second time. */
 		closing: ActionRun<[]>;
 	},
 ) {
-	// The row stays until its leave lands, so the × says it is working and
-	// does not ask a second time.
-
 	return (
 		<>
 			<IconButton

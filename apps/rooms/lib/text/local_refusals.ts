@@ -1,6 +1,7 @@
 // Local refusal keys own their sentence and retry advice together.
 import { MAX_ROOM_AUDIENCE } from "../application_data.ts";
 import type { RoomsFailureRetry } from "../error_codes.ts";
+import { roomMade, roomMayExist } from "./admission.ts";
 import { recoveryFinish, recoveryLetGoAsk } from "./recovery.ts";
 import {
 	historyReadAgain,
@@ -437,6 +438,8 @@ export const LOCAL_REFUSALS = {
 		summary: `This change has already started. Pick it up from ${sessionChangesName} instead of starting it again.`,
 		retry: "after-state-change",
 	},
+	"room-made": { summary: roomMade, retry: "never" },
+	"room-unconfirmed": { summary: roomMayExist, retry: "after-state-change" },
 	"change-unconfirmed": {
 		summary: `Rooms couldn't confirm this change. Check it under ${sessionChangesName} before continuing.`,
 		retry: "after-state-change",

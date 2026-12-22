@@ -370,12 +370,12 @@ its posted line, and no recovery path creates a replacement send from the bubble
 A refused join is kept as it was asked for, with its link, nickname and room access, and **Retry join** asks the
 directory that refused it for exactly that again, except that a nickname changed there since stays. A link is told apart
 by the link, never by its name. A wait keeps any join, however it was asked for, and any refusal keeps a private room
-made from the sidebar. A private room that may already have been made is not offered again, and the reader is told
+made from the sidebar. A private room that was made, or may have been, is not offered again, and the reader is told
 where to look for it.
 
 It is kept through any other failure, a retry given up for another conversation, and whatever else the directory
 refuses. It goes once the join lands, the reader dismisses it, or they leave that room or its directory, from this tab
-or another. The sidebar shows the join refused last, and the one before it once that is settled. While the sidebar is
+or another. A link names no room until it opens, so one refused stays even once the reader is in its room another way. The sidebar shows the join refused last, and the one before it once that is settled. While the sidebar is
 hidden, or a held room of that name stands in its place, a notice names the room as well.
 
 A command's refusal is a line in the conversation it was typed in. It never holds that conversation's messages. Closing

@@ -155,8 +155,8 @@ export const holdingsBotKeep = "Keep bot";
 /** Why a saved bot does not open: this page may not read the links it keeps. */
 export const holdingsBotHidden =
 	`To open a bot, attach to this session with the “${managedAccessText.shareCustody}” permission.`;
-/** The session card's acts, one per line like "Where this browser works":
- * what the line is about, then the act. */
+/** The session card's acts. What each line is about is named in
+ * `session_places.ts` where the page says it elsewhere too. */
 export const sessionChangesAct = "Review…";
 export const sessionAccessName = "Access";
 export const sessionAccessAct = "Manage…";

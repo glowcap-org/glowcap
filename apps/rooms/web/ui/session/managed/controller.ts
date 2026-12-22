@@ -48,8 +48,8 @@ import {
 	standingRefusedJoin,
 	waitOver,
 } from "../../admission_feedback.ts";
-import { mayHaveCommitted } from "./operation.ts";
-import { roomMayExist, roomRefused } from "../../../../lib/text/admission.ts";
+import { roomMayBeMade } from "./named_room.ts";
+import { roomRefused } from "../../../../lib/text/admission.ts";
 import { managedComposer } from "./composer.ts";
 import { roomEntries } from "./entering.ts";
 import { managedRoomActions } from "./rooms.ts";
@@ -231,10 +231,6 @@ export function createManagedController(
 		if (store.railShown(state) && standingRefusedJoin(state, directory, room) != null) return;
 		store.toast(projection, "failure", roomRefused(name, text));
 	};
-	// A room that may have been made is looked for, not asked for again. A
-	// refusal of this page's own already says where to look.
-	const unconfirmedRoom = (error: unknown, said: string): string =>
-		error instanceof LocalRefusal ? said : roomMayExist;
 	// Settles to whether the room opened. A room to make is kept to retry
 	// whatever refused it, unless it may have been made: asking again could make
 	// a second one.
@@ -245,10 +241,9 @@ export function createManagedController(
 	): Promise<boolean> =>
 		work.then(() => true, (error: unknown) => {
 			if (error instanceof DOMException && error.name === "AbortError") return false;
-			let text = explained(error, resume);
+			const text = explained(error, resume);
 			if (text == null) return false;
-			if (asked != null && mayHaveCommitted(error)) {
-				text = unconfirmedRoom(error, text);
+			if (roomMayBeMade(error)) {
 				dropRefusedJoin(projection, directory, room);
 			} else if (admissionRefusal(error) == null) {
 				const kept = standingRefusedJoin(projection.get(), directory, room);
@@ -430,7 +425,6 @@ export function createManagedController(
 			const asked = { destination, nick };
 			const linked = typedRoomLink(destination.address, destination.room);
 			const secret = destination.hidden === true || destination.policy?.visibility === "secret";
-			let entering = false;
 			const resume = () =>
 				joinAddress({
 					room: linked === null ? destination.room : linked.label || undefined,
@@ -451,7 +445,6 @@ export function createManagedController(
 					}
 					const id = await reach(plan.address, nick, false, signal);
 					signal.throwIfAborted();
-					entering = true;
 					await namedRoom(id, plan.room, plan.policy, opening, asked);
 					if (!signal.aborted) {
 						store.remember(projection, {
@@ -476,14 +469,13 @@ export function createManagedController(
 				const said = linked === null
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
-				const unconfirmed = secret && entering && mayHaveCommitted(error);
-				if (unconfirmed) dropRefusedJoin(projection, id, askedRoom(destination));
+				if (secret && roomMayBeMade(error)) dropRefusedJoin(projection, id, askedRoom(destination));
 				else if (said != null) rememberJoinRefusal(projection, id, askedRoom(destination), error, asked);
 				return {
 					ok: false,
 					code: roomsErrorIn(error)?.code ?? null,
 					failure: roomsErrorIn(error) ?? undefined,
-					text: said == null ? "" : unconfirmed ? unconfirmedRoom(error, said) : said,
+					text: said ?? "",
 				};
 			});
 		},

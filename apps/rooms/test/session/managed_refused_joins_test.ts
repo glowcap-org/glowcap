@@ -1,16 +1,16 @@
 // A join its directory refused: what is kept of it, what its retry asks for, and
 // what lets it go.
 /// <reference lib="dom" />
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred } from "../support/managed_viewer.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { ResultExpired, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
+import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
-import { LocalRefusal } from "../../lib/text/failure.ts";
-import { roomMayExist } from "../../lib/text/admission.ts";
 const store = await import("../../web/ui/store.ts");
 const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
 	"../../web/ui/admission_feedback.ts"
@@ -19,6 +19,10 @@ const { joinRefusalTarget, roomLinkDestination, submittedRoomDestination } = awa
 const { PageProjection } = await import("../../web/ui/store/projection.ts");
 const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/route_address.ts");
 const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
+const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
+const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
+const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
+const { JoinRefusal } = await import("../../web/ui/sidebar/JoinRefusal.tsx");
 const LINK = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
 for (const kind of ["private", "link"] as const) {
 	Deno.test(`retrying a refused ${kind} join asks for exactly that join again`, async () => {
@@ -497,6 +501,40 @@ for (const shown of [true, false]) {
 		}
 	});
 }
+Deno.test("a refused join shows why and holds its retry through the wait", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	projection.api.getInitialState = projection.api.getState;
+	const drawn = () =>
+		renderToStaticMarkup(
+			h(
+				RoomsProjectionProvider,
+				{ value: projection },
+				h(
+					RoomsBrowserProvider,
+					{ value: fakeHandle<RoomsBrowserController>({}) },
+					h(RoomsSessionProvider, { value: f.controller }, h(JoinRefusal, { onCard: null })),
+				),
+			),
+		);
+	const retry = (markup: string) => markup.match(/<button[^>]*>(?:(?!<button).)*Retry join/)?.[0] ?? "";
+	try {
+		f.page.managedSession!.actions.createRoom = () =>
+			Promise.reject(new RoomsError("rate-limited", "retry-after-ms=60; scope=join; owner=directory"));
+		await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+		const [{ text }] = projection.get().refusedJoins.values();
+		const waiting = drawn();
+		assert(text !== "" && waiting.includes(text) && waiting.includes("retry-countdown"), waiting);
+		assert(retry(waiting).includes("disabled"), "the retry waits");
+		await new Promise((resolve) => setTimeout(resolve, 80));
+		const over = drawn();
+		assert(over.includes(text) && !over.includes("retry-countdown"), "the reason stays once the wait is over");
+		assert(retry(over) !== "" && !retry(over).includes("disabled"), "and the retry can be pressed");
+	} finally {
+		await f.page.managedSession!.openings.close();
+		f.close();
+	}
+});
 Deno.test("a retry spends only the answers that asked for it", () => {
 	const { projection } = fixture().page;
 	const asked = { room: "plans", address: "" };
@@ -551,41 +589,3 @@ Deno.test("a retry refused with the sidebar hidden is said in a notice", async (
 		f.close();
 	}
 });
-const unconfirmed = {
-	"its result expired": () => new ResultExpired(),
-	"its receipt was lost": () => new LocalRefusal("receipt-lost"),
-	"it stayed unconfirmed": () => new LocalRefusal("change-unconfirmed"),
-	"nothing observed it end": () => new TerminalObservationError("observation ended"),
-};
-for (const [why, refusal] of Object.entries(unconfirmed)) {
-	for (const from of ["the sidebar", "the card"] as const) {
-		Deno.test(`a private room asked for from ${from} is not offered again when ${why}`, async () => {
-			const f = fixture();
-			const { projection } = f.page;
-			const { actions } = f.page.managedSession!;
-			projection.set({ mobile: false, railOpen: true });
-			const waits = new RoomsError("rate-limited", "retry-after-ms=1; scope=join; owner=directory");
-			actions.createRoom = () => Promise.reject(waits);
-			try {
-				if (from === "the sidebar") await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
-				else {
-					const asked = { room: "plans", address: "", policy: privateRoomPolicy() };
-					await f.controller.join(asked, { kind: "exact", name: "ada" });
-				}
-				const [refused] = projection.get().refusedJoins.values();
-				assert(refused != null || from === "the sidebar", "the wait keeps the join");
-				await new Promise((resolve) => setTimeout(resolve, 5));
-				actions.createRoom = () => Promise.reject(refusal());
-				if (refused != null) assertEquals(await f.controller.retryJoin(refused), false);
-				else await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
-				assertEquals(projection.get().refusedJoins.size, 0);
-				const [said] = projection.get().toasts;
-				assert(said.text.includes("plans"), said.text);
-				if (why === "nothing observed it end") assert(said.text.includes(roomMayExist), said.text);
-			} finally {
-				await f.page.managedSession!.openings.close();
-				f.close();
-			}
-		});
-	}
-}
