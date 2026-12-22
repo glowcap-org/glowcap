@@ -13,7 +13,6 @@ import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
-import { retryCountdown } from "../../lib/text/admission.ts";
 const store = await import("../../web/ui/store.ts");
 const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
 	"../../web/ui/admission_feedback.ts"
@@ -566,7 +565,7 @@ Deno.test("a retry refused with the sidebar hidden is said in a notice", async (
 	assertEquals(standingRefusedJoins(projection.get()).length, 2, "both are still offered");
 });
 
-Deno.test("a directory's wait is said on each room it holds, and holds that room's retry", async () => {
+Deno.test("a directory's wait is said on each room it holds", async () => {
 	await using f = fixture();
 	const { projection } = f.page;
 	const [first, second] = ["one", "two"].map((name) => {
@@ -578,8 +577,5 @@ Deno.test("a directory's wait is said on each room it holds, and holds that room
 	assertEquals(said(), "one");
 	await f.controller.pickRoom(f.id, second.id, second.key);
 	assertEquals(said(), "two", "opening it says why it is not joined");
-	const refused = await f.controller.recoverRoom(first.key);
-	assert(refused.includes(retryCountdown(60)), refused);
-	assertEquals(said(), "one");
 	assertEquals(projection.get().refusedJoins.size, 0, "a held room is no join to retry");
 });

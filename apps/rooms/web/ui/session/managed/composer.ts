@@ -244,6 +244,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			// Words typed since keep the composer, so the line says a wait too.
 			if (under != null && !store.replaceDraft(projection, key, under, draft) && draft.changing != null) {
 				store.updateItem(projection, row.key, draft.changing, { editFailure: refusalText(error) });
+				if (admissionRefusal(error)?.retryAfterMs == null) saidOnLine(error);
 			}
 			refusals.say(row, key, error);
 		}).finally(() => {

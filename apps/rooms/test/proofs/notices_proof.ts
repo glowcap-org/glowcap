@@ -8,6 +8,7 @@ import type { LateControl } from "../page/late_controls.tsx";
 import { coveredRefusals, putAwayRefusals } from "../page/covered_refusals.ts";
 import { keptForms } from "../page/kept_forms.ts";
 import { leftSaves } from "../page/left_saves.ts";
+import { noticeTiming, timePasses } from "../page/notice_timing.ts";
 import { phoneJoins } from "../page/phone_joins.ts";
 import { dismissJoinRefusal, retryCountdown, retryJoin } from "../../lib/text/admission.ts";
 import {
@@ -146,20 +147,7 @@ try {
 			Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
 			document.dispatchEvent(new Event("visibilitychange"));
 		}, hidden);
-	// Leaving starts a timer of its own once the page has drawn it, so the time
-	// passes in steps with a drawn frame between them.
-	const minutePasses = async () => {
-		for (let step = 0; step < 4; step++) {
-			await page.clock.runFor(15_000);
-			await page.evaluate(() =>
-				new Promise<void>((drawn) => {
-					const { port1, port2 } = new MessageChannel();
-					port1.onmessage = () => drawn();
-					port2.postMessage(null);
-				})
-			);
-		}
-	};
+	const minutePasses = () => timePasses(page, 60_000, 4);
 	const gone = async () => {
 		await minutePasses();
 		await page.waitForFunction(() => document.querySelector(".toast") == null);
@@ -186,6 +174,8 @@ try {
 	if ((await texts()).length !== 1) fail("a notice already up ran out once its tab was hidden");
 	await hide(false);
 	await gone();
+
+	await noticeTiming(page);
 
 	// The sidebar's own rows: each answer lands after its row has gone.
 	const answers = [

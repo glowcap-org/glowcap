@@ -11,6 +11,9 @@ import { fakeHandle } from "../support/managed_link.ts";
 import { snapshot, viewer } from "../support/managed_viewer.ts";
 import { initializeApplication } from "../support/application.ts";
 import { composerRestoreAccess, composerRetryJoining } from "../../lib/text/controls.ts";
+import { retryCountdown } from "../../lib/text/admission.ts";
+import { RoomsError } from "../../lib/error_codes.ts";
+import { rememberJoinRefusal } from "../../web/ui/admission_feedback.ts";
 import { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../lib/failure_data.ts";
 import { failureSaid } from "../../lib/text/failure.ts";
 import {
@@ -121,8 +124,9 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	const press = () => {
 		const slot: { press: ReactNode } = { press: null };
 		function Slot() {
-			slot.press = useComposerReconnect(current(), "ada", true, { current: null }).press;
-			return slot.press;
+			const join = useComposerReconnect(current(), "ada", true, { current: null });
+			slot.press = join.press;
+			return h("div", null, join.press, join.wait);
 		}
 		const markup = render(h(Slot));
 		const shown = slot.press;
@@ -175,6 +179,40 @@ Deno.test("Retry joining after an unknown join outcome retries that room's join"
 		const card = opening.render(h(RoomRecovery, { conv: opening.current(), blocked: false }));
 		assert(card.includes(failureSaid(JOIN_UNCERTAIN)), card);
 		assert(!card.includes(recoveryLinkRevoked), card);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a wait on joining counts down beside each retry, which sends nothing until it ends", async () => {
+	const opening = await opened(false);
+	const wait = (room: string, ms: number) =>
+		rememberJoinRefusal(
+			opening.page.projection,
+			opening.room.dir,
+			room,
+			new RoomsError("rate-limited", `retry-after-ms=${ms}; scope=join; owner=directory`),
+		);
+	try {
+		opening.report(uncertain);
+		const card = () => opening.render(h(RoomRecovery, { conv: opening.current(), blocked: false }));
+		// Another room of the directory ran into the wait, so it is said there.
+		wait("other", 60_000);
+		assert(!opening.press().markup.includes(retryCountdown(60)));
+		opening.press().props.onPress();
+		await opening.settled(1);
+		assertEquals(opening.retried, [], "the wait holds this room too");
+		for (const markup of [opening.press().markup, card()]) {
+			assert(markup.includes(retryCountdown(60)), markup);
+			assert(markup.includes('aria-disabled="true"'), markup);
+		}
+		opening.page.projection.set({ actionRefusals: new Map() });
+		wait("general", 1);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		assert(!opening.press().markup.includes("aria-disabled"), "the wait is over");
+		opening.press().props.onPress();
+		await opening.settled(1);
+		assertEquals(opening.retried, ["general-id"]);
 	} finally {
 		await opening.close();
 	}

@@ -1,7 +1,14 @@
 import { retryCountdown } from "../../lib/text/admission.ts";
-import { useEffect, useState } from "react";
-import { type ActionRefusal, activeRefusal, type JoinTarget, remaining } from "./admission_feedback.ts";
-import { useRoomsState } from "./hooks.ts";
+import { type ReactNode, useEffect, useState } from "react";
+import {
+	type ActionRefusal,
+	activeRefusal,
+	joinHeld,
+	joinRefusalKeys,
+	type JoinTarget,
+	remaining,
+} from "./admission_feedback.ts";
+import { useRoomsProjection, useRoomsState } from "./hooks.ts";
 import { Said } from "./Said.tsx";
 
 /** Whether a refusal is said for `target`. One wait can cover a directory and
@@ -56,4 +63,23 @@ export function ActionFeedback({ action, target }: {
 	if (refusal == null || (refusal.dismissed && seconds === 0)) return null;
 	if (!saidFor(refusal, target)) return null;
 	return <RefusalSaid text={refusal.text} seconds={seconds} timed={refusal.until != null} />;
+}
+
+/** The wait on joining a room again, for the control that offers it. `said`
+ * counts it down and `seconds` bars the press. One run into by another room of
+ * the directory is said here once the press asks `holds`. */
+export function useJoinWait(directory: string, room: string): {
+	readonly seconds: number;
+	readonly said: ReactNode;
+	readonly holds: () => boolean;
+} {
+	const projection = useRoomsProjection();
+	const target = { directory, room };
+	const waits = joinRefusalKeys(directory, room);
+	const seconds = useActionCooldown(waits, target);
+	return {
+		seconds,
+		said: seconds > 0 ? <ActionFeedback action={waits} target={target} /> : null,
+		holds: () => joinHeld(projection, directory, room) != null,
+	};
 }

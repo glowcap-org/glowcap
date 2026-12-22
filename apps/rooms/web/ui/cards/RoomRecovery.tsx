@@ -17,6 +17,7 @@ import {
 	roomRecoveryTitle,
 } from "../../../lib/text/settings.ts";
 import { composerJoinRefused } from "../../../lib/text/controls.ts";
+import { useJoinWait } from "../ActionFeedback.tsx";
 import { useFormSave } from "../form_save.ts";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -49,6 +50,9 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 		return why;
 	}, (why) => composerJoinRefused(conv.id, why));
 	const said = recover.why;
+	// A link typed here is another way in, so a wait on the room holds the rest.
+	const wait = useJoinWait(conv.dir, conv.id);
+	const again = !linked || link.trim() === "";
 	const pending = recover.busy || (conv.reconnect === "requested" && !waiting);
 	useChangeGroup(`room-recovery:${conv.key}`, {
 		// A link typed before the room was listed is on no field to look at.
@@ -67,7 +71,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 				aria-labelledby="convcardRecoveryTitle"
 				onSubmit={(event) => {
 					event.preventDefault();
-					if (!pending) void recover.run();
+					if (!pending && !(again && wait.holds())) void recover.run();
 				}}
 			>
 				<p className="hint">
@@ -106,6 +110,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 						id="convcardRecoverRoom"
 						type="submit"
 						busy={pending}
+						aria-disabled={again && wait.seconds > 0 || undefined}
 						disabled={blocked ||
 							(!uncertain && linked && (spent || conv.linkToken == null) && link.trim() === "")}
 					>
@@ -120,6 +125,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 							: recoveryRejoinByName}
 					</Button>
 				</div>
+				{again && !pending && wait.said}
 				{!linked && said !== "" && <Said kind="failure">{said}</Said>}
 			</form>
 		</>

@@ -7,6 +7,7 @@ import {
 	archiveHistoryTitle,
 	archiveShareCopy,
 	archiveShareWith,
+	historyReadRefused,
 	historyShareRefused,
 } from "../../../lib/text/controls.ts";
 import { archiveNeedsPeerAfter, archiveNeedsPeerLead, archiveNeedsPeerLink } from "../../../lib/text/settings.ts";
@@ -57,7 +58,6 @@ import { CopyField } from "../Copy.tsx";
 import { Said } from "../Said.tsx";
 import { Field } from "../Field.tsx";
 import { identifierField } from "../field.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
 import { Input } from "../Input.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { MenuLayer } from "../Menu.tsx";
@@ -132,95 +132,77 @@ function ArchiveOfferLink({ id }: { id: string }) {
 	const uri = useArchiveShareBearer(id);
 	return uri == null ? null : <CopyField id={`archiveShareLink-${id}`} text={uri} label={archiveShareCopy} />;
 }
-function IncomingShares({ shares }: { shares: readonly ArchiveShareView[] }) {
+function IncomingShares({ shares, shown }: { shares: readonly ArchiveShareView[]; shown: boolean }) {
+	if (shares.length === 0) return null;
+	return (
+		<ul className="entries">
+			{shares.map((offered) => <IncomingShare key={offered.id} offered={offered} shown={shown} />)}
+		</ul>
+	);
+}
+
+function IncomingShare({ offered, shown }: { offered: ArchiveShareView; shown: boolean }) {
 	const session = useRoomsSession();
 	// Discarding drops a capability somebody handed over, and getting it back
 	// is theirs to do rather than the reader's. Its two siblings on the room
 	// card, the manager and the moderator, both ask before letting one go.
-	const [discarding, setDiscarding] = useState<string | null>(null);
-	/** Why a read did not happen, by the share it was asked of. The store keeps
-	 * the reason a read failed, so the row draws this one only when the read
-	 * was refused before it began. */
-	const [shareWhy, setShareWhy] = useState<Readonly<Record<string, string>>>({});
-	const [reading, setReading] = useState<ReadonlySet<string>>(() => new Set());
-	if (shares.length === 0) return null;
+	const [discarding, setDiscarding] = useState(false);
+	const read = useAsyncAction(
+		() => session.readArchiveShare(offered.id),
+		useLateRefusal((why) => historyReadRefused(offered.from, why)),
+		shown,
+	);
+	const reading = read.busy || offered.status === "reading";
+	// The share keeps why a read failed. One refused before it began is only
+	// this row's to say.
+	const why = offered.error || read.why;
 	return (
-		<ul className="entries">
-			{shares.map((offered) => (
-				<li className="entry archive-share-offer" key={offered.id}>
-					<div className="entry-head">
-						<span className="entry-name">{offered.from}</span>
-						<span className="entry-meta">
-							{archiveOfferedSaid(offered.custody, offered.kind, offered.scopeConversation ?? null)}
-						</span>
+		<li className="entry archive-share-offer">
+			<div className="entry-head">
+				<span className="entry-name">{offered.from}</span>
+				<span className="entry-meta">
+					{archiveOfferedSaid(offered.custody, offered.kind, offered.scopeConversation ?? null)}
+				</span>
+			</div>
+			{offered.custody === "durable" && offered.status !== "dropping" && <ArchiveOfferLink id={offered.id} />}
+			{why && <Said kind="failure">{why}</Said>}
+			{discarding
+				? (
+					<Confirm
+						label={archiveDiscardLabel(offered.from)}
+						say={archiveDiscardSay(offered.from)}
+						keep={archiveDiscardKeep}
+						commit={archiveDiscardCommit}
+						onKeep={() => setDiscarding(false)}
+						onCommit={() => {
+							setDiscarding(false);
+							session.dropArchiveShare(offered.id);
+						}}
+					/>
+				)
+				: (
+					<div className="actions">
+						<Button
+							className="archive-share-drop"
+							variant="quiet"
+							busy={offered.status === "dropping"}
+							disabled={reading}
+							onClick={() => setDiscarding(true)}
+						>
+							{archiveDiscardAsk}
+						</Button>
+						<Button
+							className="archive-share-read"
+							busy={reading}
+							disabled={offered.status === "dropping"}
+							busyLabel={archiveReading}
+							onClick={() => void read.run()}
+						>
+							{archiveRead}
+						</Button>
 					</div>
-					{offered.custody === "durable" && offered.status !== "dropping" && (
-						<ArchiveOfferLink id={offered.id} />
-					)}
-					{(offered.error || shareWhy[offered.id]) && (
-						<Said kind="failure">{offered.error || shareWhy[offered.id]}</Said>
-					)}
-					{discarding === offered.id
-						? (
-							<Confirm
-								label={archiveDiscardLabel(offered.from)}
-								say={archiveDiscardSay(offered.from)}
-								keep={archiveDiscardKeep}
-								commit={archiveDiscardCommit}
-								onKeep={() => setDiscarding(null)}
-								onCommit={() => {
-									setDiscarding(null);
-									session.dropArchiveShare(offered.id);
-								}}
-							/>
-						)
-						: (
-							<div className="actions">
-								<Button
-									className="archive-share-drop"
-									variant="quiet"
-									busy={offered.status === "dropping"}
-									disabled={reading.has(offered.id) || offered.status === "reading"}
-									onClick={() => setDiscarding(offered.id)}
-								>
-									{archiveDiscardAsk}
-								</Button>
-								<Button
-									className="archive-share-read"
-									busy={reading.has(offered.id) || offered.status === "reading"}
-									disabled={offered.status === "dropping"}
-									busyLabel={archiveReading}
-									onClick={() => {
-										setShareWhy((prior) => ({ ...prior, [offered.id]: "" }));
-										setReading((prior) => new Set([...prior, offered.id]));
-										void session.readArchiveShare(offered.id).then((refused) => {
-											// The wait was drawn and the refusal was dropped, so a
-											// read that could not happen looked exactly like one
-											// that finished.
-											if (refused !== "") {
-												setShareWhy((prior) => ({ ...prior, [offered.id]: refused }));
-											}
-										}).catch((error) => {
-											setShareWhy((prior) => ({
-												...prior,
-												[offered.id]: refusalText(error),
-											}));
-										}).finally(() => {
-											setReading((prior) => {
-												const next = new Set(prior);
-												next.delete(offered.id);
-												return next;
-											});
-										});
-									}}
-								>
-									{archiveRead}
-								</Button>
-							</div>
-						)}
-				</li>
-			))}
-		</ul>
+				)}
+		</li>
 	);
 }
 
@@ -300,7 +282,7 @@ export function DmArchiveHistory(
 				</div>
 				{shared && <Said id="convcardArchiveSaid" kind="success">{archiveSharedWith(conv.id)}</Said>}
 				{hand.why !== "" && <Said id="convcardArchiveSaid" kind="failure">{hand.why}</Said>}
-				<IncomingShares shares={shares} />
+				<IncomingShares shares={shares} shown={open} />
 			</Submodal>
 		</>
 	);

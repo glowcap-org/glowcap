@@ -5,7 +5,6 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import * as store from "../../store.ts";
-import { failureNow, joinHeld } from "../../admission_feedback.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { coordinate, fieldKey, type RoomIntent, type WorkspaceSnapshot } from "./model.ts";
 import type { BridgeForm } from "../../../../lib/bridge/form.ts";
@@ -167,8 +166,6 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 			outcome(async () => {
 				const selected = room(key);
 				const view = store.getConv(projection, key);
-				const wait = view?.type === "room" ? joinHeld(projection, view.dir, view.id) : undefined;
-				if (wait != null) throw failureNow(wait);
 				if ((uri == null || uri === "") && view?.type === "room" && store.roomJoinUncertain(view)) {
 					// A join whose outcome is unknown waits for this press, which
 					// retries that one room's membership whatever its row holds.

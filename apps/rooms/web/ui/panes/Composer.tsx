@@ -385,6 +385,7 @@ export function Composer(
 						failure={draftFailure}
 						files={draftFiles.length > 0}
 					/>
+					{join.wait}
 					<ActionFeedback action={sendKey} />
 					<div className="composer-input">
 						<textarea

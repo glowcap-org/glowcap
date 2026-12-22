@@ -283,6 +283,24 @@ for (const refusal of [limited(), new Error("nope")]) {
 	}
 }
 
+Deno.test("a change to a message's files, put away and refused, is said on its line alone", async () => {
+	using f = fixture();
+	const { projection } = f.page;
+	const line = posted(f, "said earlier", 7);
+	store.startRefile(projection, line, "said earlier", []);
+	f.actions.setDraft("said better");
+	f.executing(async () => await f.completion.promise);
+	f.actions.send();
+	await settled();
+	f.actions.resumeDraft();
+	f.actions.setDraft("something new");
+	f.completion.reject(new Error("nope"));
+	await settled();
+	assertEquals(held(f), ["something new", 0, undefined]);
+	assertEquals(lines(f)[0].editFailure != null, true);
+	assertEquals(projection.get().toasts, [], "and not in a notice too");
+});
+
 Deno.test("a reload asks for words written over a draft, and not for a line only opened to change", () => {
 	using f = fixture();
 	const { projection } = f.page;

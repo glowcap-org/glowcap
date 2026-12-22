@@ -18,6 +18,7 @@ import {
 	composerRestoreAccess,
 	composerRetryJoining,
 } from "../../../lib/text/controls.ts";
+import { useJoinWait } from "../ActionFeedback.tsx";
 import { Button } from "../Button.tsx";
 import type { Conv } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -60,19 +61,21 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * is the composer's field, which the keyboard moves to once a join pressed
  * here has joined the room. `why` is the refusal a press here met, which the
  * composer's status line says until another try or the join. A reader who has
- * gone to another conversation by then, or put a list over this one, hears it as a notice naming the room. */
+ * gone to another conversation by then, or put a list over this one, hears it as a notice naming the room.
+ * `wait` counts down a wait that holds the join, which bars the press. */
 export function useComposerReconnect(
 	conv: Conv | null,
 	nick: string,
 	canInteract: boolean,
 	field: RefObject<HTMLElement | null>,
-): { press: ReactNode; why: string } {
+): { press: ReactNode; why: string; wait: ReactNode } {
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const [recovering, setRecovering] = useState<ReadonlySet<string>>(() => new Set());
 	const [started, setStarted] = useState<StartedJoin | null>(null);
 	const [refusal, setRefusal] = useState<{ room: string; why: string } | null>(null);
 	const room = conv?.type === "room" ? conv : null;
+	const wait = useJoinWait(room?.dir ?? "", room?.id ?? "");
 	const dirs = useRoomsState((state) => state.dirs);
 	const joiningNow = room != null && roomJoiningNow(room, dirs);
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
@@ -100,7 +103,7 @@ export function useComposerReconnect(
 		room == null || room.membership === "joined" || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
 	) {
-		return { press: null, why: "" };
+		return { press: null, why: "", wait: null };
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
 	const directoryAway = room.membership === "joining" && !joiningNow;
@@ -114,6 +117,7 @@ export function useComposerReconnect(
 			browser.aboutConversation("capabilities");
 			return;
 		}
+		if (wait.holds()) return;
 		setRecovering((was) => new Set(was).add(room.key));
 		setRefusal(null);
 		setStarted({ room: room.key, seen: false });
@@ -133,6 +137,7 @@ export function useComposerReconnect(
 			// directory that is away is not in flight, so that press is disabled.
 			busy={!directoryAway && (recovering.has(room.key) || startedHere || joiningNow)}
 			disabled={directoryAway}
+			waiting={!restore && wait.seconds > 0}
 			field={field}
 			onPress={recover}
 		>
@@ -147,15 +152,17 @@ export function useComposerReconnect(
 				: composerRetryJoining}
 		</JoinPress>
 	);
-	return { press, why: refusal?.room === room.key ? refusal.why : "" };
+	return { press, why: refusal?.room === room.key ? refusal.why : "", wait: restore ? null : wait.said };
 }
 
 /** The press itself. A busy press keeps the keyboard, so when it goes with
  * the keyboard on it, the keyboard moves on to `field`. */
 export function JoinPress(
-	{ busy, disabled, field, onPress, children }: {
+	{ busy, disabled, waiting = false, field, onPress, children }: {
 		busy: boolean;
 		disabled: boolean;
+		/** Barred through a wait. The press keeps the keyboard, and says so. */
+		waiting?: boolean;
 		field: RefObject<HTMLElement | null>;
 		onPress: () => void;
 		children: ReactNode;
@@ -169,7 +176,15 @@ export function JoinPress(
 		};
 	}, [field]);
 	return (
-		<Button ref={button} id="roomReconnect" type="button" busy={busy} disabled={disabled} onClick={onPress}>
+		<Button
+			ref={button}
+			id="roomReconnect"
+			type="button"
+			busy={busy}
+			disabled={disabled}
+			aria-disabled={waiting || undefined}
+			onClick={onPress}
+		>
 			{children}
 		</Button>
 	);

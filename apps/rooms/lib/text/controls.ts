@@ -92,6 +92,8 @@ export const invitationDeclineRefused = (room: string, why: string): string =>
 	couldnt(`decline the invitation to ${room}`, why);
 export const revokeRefused = (name: string, why: string): string => couldnt(`revoke ${name}`, why);
 export const profileRefused = (room: string, why: string): string => couldnt(`save your profile in ${room}`, why);
+export const historyReadRefused = (name: string, why: string): string =>
+	couldnt(`read the history ${name} shared`, why);
 export const historyShareRefused = (name: string, why: string): string =>
 	couldnt(`share the history with ${name}`, why);
 export const publishRefused = (room: string, why: string): string => couldnt(`publish ${room}`, why);

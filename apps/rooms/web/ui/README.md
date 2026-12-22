@@ -374,8 +374,8 @@ settled control disabled, or postpones a failure.
 session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such
 as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone, or while the
 surface around it is hidden (`SurfaceScope`), becomes a notice saying what it was about. A surface that shows its own
-refusals gives each to `useSayLate` for the same notice. A partial file send retains its posted line, and no recovery
-path creates a replacement send from the bubble's text.
+refusals gives each to `useSayLate` for the same notice. A partial file send retains its posted line, and its
+recovery never makes a replacement message from the bubble's text.
 
 A form that is typed into and saved from a card uses `useFormSave`, which joins those with the wait on closing: a
 refusal keeps the card open to say why, becomes a notice once the card has gone, and is not there when the card opens
@@ -392,8 +392,11 @@ reader is told where to look for it. One the reader gave up on can be, once the 
 The sidebar shows the join refused last. While the join card names that room, the card gives the reason instead
 (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that name stands in its place, a notice does.
 On a phone the rooms list covers the join card, so the list offers the refused join and any other refusal is a notice
-(`cards/join_late.ts`). A directory's wait holds every room it covers while it runs, and afterwards speaks only for the
-room it was said of. Opening a room still to be joined, or pressing its retry, says the wait there (`joinHeld`).
+(`cards/join_late.ts`).
+
+A directory's wait holds every room it covers while it runs, and afterwards speaks only for the room it was said of.
+Opening a room still to be joined says the wait there. So does pressing its retry, which stays barred until the wait
+runs out (`useJoinWait`). A new link pasted for the room is not held.
 
 A refused message or edit says why once (`session/managed/send_refusals.ts`): the composer counts a wait down, and
 the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for. A wait
