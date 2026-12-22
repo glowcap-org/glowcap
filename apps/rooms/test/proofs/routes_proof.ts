@@ -16,6 +16,8 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 //   2. Opening a second room writes its address, and back and forward walk
 //      between the two, the view and the address together, never one
 //      without the other.
+//      Over words typed on a card of the open room, Back asks first: keeping
+//      them stays in that room, and discarding them goes.
 //   3. Following an address never rearranges the furniture. The rail is the
 //      reader's, not the link's, so navigating with it closed leaves it
 //      closed and navigating with it open leaves it open.
@@ -40,6 +42,7 @@ import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
+import { memberProfileText } from "../../lib/text/conversation.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const FIRST = "arrivals";
@@ -158,6 +161,33 @@ try {
 		{ timeout: 30_000 },
 	).catch(() => fail("forward did not reach the second room with the rail open"));
 	if (!await railShown(tab)) fail("following an address closed the rail the reader had open");
+
+	// ── Back asks before it drops words typed on the room's card ─────────
+	const words = "Keeps the departures board";
+	const inRoom = (room: string) =>
+		tab.waitForFunction(
+			(name) => location.pathname === `/room/${name}` && document.title.includes(`#${name}`),
+			room,
+			{ timeout: 10_000 },
+		);
+	const introduction = tab.locator("#roomProfileAbout");
+	await tab.locator("#members button", { hasText: "ada" }).first().click();
+	await tab.getByRole("button", { name: memberProfileText.add, exact: true }).click();
+	await introduction.fill(words);
+	await tab.evaluate(() => history.back());
+	await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+		.catch(() => fail("back did not ask before leaving a half-written introduction"));
+	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	await inRoom(SECOND).catch(async () => fail(`keeping the words left the page at ${await addressOf(tab)}`));
+	if (await introduction.inputValue() !== words) fail("keeping the words lost them");
+	await tab.evaluate(() => history.back());
+	await tab.click("#settingsUnsavedDiscard", { timeout: 10_000 })
+		.catch(() => fail("a second back did not ask again"));
+	await inRoom(FIRST).catch(async () => fail(`discarding the words left the page at ${await addressOf(tab)}`));
+	await tab.evaluate(() => history.forward());
+	await inRoom(SECOND).catch(async () => fail(`with nothing typed, forward stayed at ${await addressOf(tab)}`));
+	await tab.keyboard.press("Escape");
+	await tab.locator("dialog[open]").waitFor({ state: "detached" });
 
 	// ── A private room's key is not in its address ───────────────────────
 	await tab.click("#newRoomBtn");

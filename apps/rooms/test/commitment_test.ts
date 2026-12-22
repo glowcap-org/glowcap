@@ -28,7 +28,12 @@ Deno.test("the last request made while a save is in flight is the one that runs"
 	const held = boundary();
 	const save = Promise.withResolvers<void>();
 	let saving: Promise<void> | null = save.promise;
-	held.register("form", Symbol("form"), { dirty: () => false, discard: () => {}, settling: () => saving });
+	held.register("form", Symbol("form"), {
+		onConversation: false,
+		dirty: () => false,
+		discard: () => {},
+		settling: () => saving,
+	});
 	const ran: string[] = [];
 	held.request(() => void ran.push("tab"));
 	held.request(() => void ran.push("close"));
@@ -44,7 +49,12 @@ Deno.test("a confirmed act waiting on a save outlasts a close, and does not run 
 		const held = boundary();
 		const save = Promise.withResolvers<void>();
 		let saving: Promise<void> | null = save.promise;
-		held.register("form", Symbol("form"), { dirty: () => false, discard: () => {}, settling: () => saving });
+		held.register("form", Symbol("form"), {
+			onConversation: false,
+			dirty: () => false,
+			discard: () => {},
+			settling: () => saving,
+		});
 		const ran: string[] = [];
 		const act = Symbol("leave");
 		held.request(() => void ran.push("tab"));
@@ -73,6 +83,7 @@ Deno.test("asked again over a long save, the reader can leave without it", async
 			let saving: Promise<boolean> | null = save.promise;
 			let dirty = true;
 			held.register("form", Symbol("form"), {
+				onConversation: false,
 				dirty: () => dirty,
 				discard: () => {
 					dirty = false;
@@ -106,6 +117,7 @@ Deno.test("a save that is refused drops the request to leave, so the form stays 
 	const held = boundary();
 	let saving: PromiseWithResolvers<boolean> | null = null;
 	held.register("form", Symbol("form"), {
+		onConversation: false,
 		dirty: () => false,
 		discard: () => {},
 		settling: () => saving?.promise ?? null,
@@ -131,6 +143,29 @@ Deno.test("a reload the reader asks for asks about a form that is otherwise left
 	held.request(() => void ran.push("carried"), { losesOnReload, except: ["join-card"] });
 	held.request(() => void ran.push("reload"), { losesOnReload });
 	assertEquals(ran, ["close", "carried"], "the reload waits for the answer");
+});
+
+Deno.test("the browser's Back is held only by a form on the open conversation", async () => {
+	const held = boundary();
+	let typed = true;
+	let saving: PromiseWithResolvers<boolean> | null = null;
+	const form = { dirty: () => typed, discard: () => void (typed = false), settling: () => saving?.promise ?? null };
+	const selection = { onConversation: true } as const;
+	held.register("settings", Symbol("settings"), { ...form, onConversation: false });
+	assertEquals(held.holds(selection), false, "Settings stays open over the move");
+	held.register("introduction", Symbol("introduction"), { ...form, onConversation: true });
+	assertEquals(held.holds(selection), true, "its words would go");
+	typed = false;
+	assertEquals(held.holds(selection), false, "an untouched form holds nothing");
+	const save = saving = Promise.withResolvers<boolean>();
+	assertEquals(held.holds(selection), true, "its save is not answered");
+	const moved: string[] = [];
+	held.request(() => void moved.push("back"), selection);
+	assertEquals(moved, []);
+	saving = null;
+	save.resolve(false);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assertEquals(moved, ["back"], "the move follows the save");
 });
 
 Deno.test("a form drawn with no provider has nobody to register with", () => {

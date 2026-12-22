@@ -142,7 +142,7 @@ export function BridgeFormView(
 		setToggles(entries.toggles);
 	};
 	const commit = useCommitSettling();
-	useChangeGroup(group, { dirty: edited, discard: () => open(held), settling: commit.current });
+	useChangeGroup(group, { onConversation: true, dirty: edited, discard: () => open(held), settling: commit.current });
 	const [why, setWhy] = useState("");
 	// A refusal answered the entries as they were.
 	const setAnswer = (id: string, value: string) => {

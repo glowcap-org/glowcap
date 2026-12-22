@@ -40,9 +40,18 @@ import { invariant } from "../../lib/invariant.ts";
 import { errorMessage } from "../../lib/error_message.ts";
 import * as store from "./store.ts";
 import { useEffect, useRef } from "react";
-import { createBrowserRouter, Outlet, RouterProvider, useLocation, useParams, useRouteError } from "react-router";
+import {
+	createBrowserRouter,
+	Outlet,
+	RouterProvider,
+	useBlocker,
+	useLocation,
+	useParams,
+	useRouteError,
+} from "react-router";
 import { App } from "./shell/App.tsx";
 import { OpsRoute } from "./ops/OpsRoute.tsx";
+import { useCommitments } from "./commitment.tsx";
 import { coveringReload, handOffNow, reloadNow } from "./boot.ts";
 import { installRouting } from "./routing_api.ts";
 import { Button } from "./Button.tsx";
@@ -428,9 +437,33 @@ function ElsewhereRoute() {
 	return null;
 }
 
+/** Asks before the browser's Back or Forward leaves the open conversation over a
+ * form that goes with it. The address stays until the reader answers, or until
+ * a save in flight lands. Every other way out is a control that asks for itself. */
+function useAskBeforeHistory(): void {
+	const commitments = useCommitments();
+	const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) =>
+		historyAction === "POP" && addressAt(currentLocation) !== addressAt(nextLocation) &&
+		commitments.holds({ onConversation: true })
+	);
+	const latest = useRef(blocker);
+	latest.current = blocker;
+	useEffect(() => {
+		if (blocker.state !== "blocked") return;
+		commitments.request(() => {
+			// The page can move elsewhere while the question is up, and the step
+			// asked about is then no longer there to take.
+			if (latest.current === blocker) blocker.proceed();
+		}, { onConversation: true });
+		// Each held step asks once. The boundary changes as it is answered.
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the held step alone
+	}, [blocker]);
+}
+
 /** The one screen, mounted once for every address. The matched child is
  * navigation logic with nothing to draw. */
 function Shell() {
+	useAskBeforeHistory();
 	return (
 		<>
 			<App />

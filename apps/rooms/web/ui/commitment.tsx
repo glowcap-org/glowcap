@@ -35,6 +35,9 @@ import { ModalCard } from "./ModalCard.tsx";
 import type { UnsavedForms } from "./unsaved_forms.ts";
 
 interface ChangeGroup {
+	/** Whether the form is drawn on the open conversation, so that moving to
+	 * another one drops it. */
+	readonly onConversation: boolean;
 	dirty(): boolean;
 	/** Drop what is typed. A save in flight runs on without the form, which
 	 * leaves a refusal of it to a notice. */
@@ -47,6 +50,7 @@ interface ChangeGroup {
 }
 
 interface ChangeGroupInput {
+	readonly onConversation?: boolean;
 	readonly dirty: boolean;
 	discard(): void | Promise<void>;
 	settling?(): Promise<unknown> | null;
@@ -55,6 +59,8 @@ interface ChangeGroupInput {
 export interface CommitmentSelection {
 	/** Guard only these groups. Omitted means every registered group. */
 	readonly only?: readonly string[];
+	/** Guard only the forms that go with the open conversation. */
+	readonly onConversation?: true;
 	/** A save flow excludes the draft it is about to commit. */
 	readonly except?: readonly string[];
 	/** Page-only work this action would discard when it unloads the document.
@@ -95,6 +101,8 @@ interface CommitmentBoundary {
 	/** Say whether the form `token` names holds unsaved changes. */
 	readonly mark: UnsavedForms["mark"];
 	request(proceed: () => void | Promise<void>, selection?: CommitmentSelection): void;
+	/** Whether a request over these forms would ask or wait before it runs. */
+	holds(selection: CommitmentSelection): boolean;
 	/** The confirmed act waiting on a save in flight, if any. */
 	readonly waitingAct: symbol | null;
 	/** Take back `act` while it still waits. */
@@ -113,6 +121,7 @@ function selectedGroups(
 	const except = new Set(selection.except ?? []);
 	const selected: Array<readonly [string, ChangeGroup]> = [];
 	for (const [key, registered] of groups) {
+		if (selection.onConversation === true && !registered.group.onConversation) continue;
 		if ((only == null || only.has(key)) && !except.has(key)) selected.push([key, registered.group]);
 	}
 	return selected;
@@ -140,6 +149,8 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		groups.current.delete(key);
 	}, []);
 
+	const savesOf = (selected: ReturnType<typeof selectedGroups>) =>
+		selected.flatMap(([, group]) => group.settling?.() ?? []).filter((save) => !leftBehind.current.has(save));
 	const run = async ({ proceed, selection }: Pick<PendingCommitment, "proceed" | "selection">): Promise<void> => {
 		// Only a reload the reader answered for leaves the page unasked.
 		allowUnload.current = selection.losesOnReload != null;
@@ -171,8 +182,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			if (held !== null && (held.waiting == null || held.waiting.asked || held.selection.act != null)) return;
 			pendingRef.current = null;
 			const selected = selectedGroups(groups.current, selection);
-			const settling = selected.flatMap(([, group]) => group.settling?.() ?? [])
-				.filter((save) => !leftBehind.current.has(save));
+			const settling = savesOf(selected);
 			if (settling.length > 0) {
 				const since = held?.waiting?.since ?? performance.now();
 				const waited = performance.now() - since;
@@ -219,6 +229,10 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			setError("");
 			setLead(edited ? unsavedLead : unsavedPageLead);
 			setPending(request);
+		},
+		holds: (selection) => {
+			const selected = selectedGroups(groups.current, selection);
+			return selected.some(([, group]) => group.dirty()) || savesOf(selected).length > 0;
 		},
 		waitingAct,
 		withdraw: (act) => {
@@ -361,6 +375,7 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 	const unregister = boundary?.unregister;
 	useUnsavedForm(group.dirty, key);
 	const token = useRef(Symbol(key ?? "form"));
+	const onConversation = group.onConversation ?? false;
 	const dirty = useRef(group.dirty);
 	const discard = useRef(group.discard);
 	const settling = useRef(group.settling);
@@ -378,12 +393,13 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 		() => {
 			if (key == null) return;
 			register?.(key, token.current, {
+				onConversation,
 				dirty: () => dirty.current,
 				discard: () => discard.current(),
 				settling: () => settling.current?.() ?? null,
 			});
 		},
-		[register, key],
+		[register, key, onConversation],
 	);
 }
 
