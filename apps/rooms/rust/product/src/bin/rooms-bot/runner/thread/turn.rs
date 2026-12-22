@@ -318,9 +318,9 @@ pub(super) async fn turn(
 			fold.note(note);
 		}
 	}
-	let heard = if fold.engaged { Heard::Engaged } else { Heard::Silent };
-	let session = fold.session.clone();
-	let notes = fold.notes.clone();
+	let mut heard = if fold.engaged { Heard::Engaged } else { Heard::Silent };
+	let mut session = fold.session.clone();
+	let mut notes = fold.notes.clone();
 	let asked = asked.as_deref();
 	let (finish, kept) = match stop {
 		Stop::SessionNotSaved(detail) => {
@@ -329,13 +329,29 @@ pub(super) async fn turn(
 		}
 		// A halt ends the turn's thinking, so the agent stops its work too
 		// and takes the turn again from the start once the access returns.
-		Stop::Shutdown => (Finish::Cancelled, cancelled(live, false).await),
-		Stop::CalledOff => (Finish::CalledOff, cancelled(live, false).await),
-		Stop::RequestsUnavailable => (Finish::RequestsUnavailable, cancelled(live, false).await),
+		Stop::Shutdown => (Finish::Cancelled, cancelled(live, false, |_| {}).await),
+		Stop::CalledOff => (Finish::CalledOff, cancelled(live, false, |_| {}).await),
+		Stop::RequestsUnavailable => (Finish::RequestsUnavailable, cancelled(live, false, |_| {}).await),
 		Stop::Deadline => {
 			// A prompt still queued behind unrelated foreground can expire
-			// without ending that provider's work.
-			let kept = cancelled(live, true).await;
+			// without ending that provider's work. What the agent wrote
+			// before it heard the cancel still counts: an answer that
+			// crossed it is the turn's answer, as one a moment earlier is.
+			let kept = cancelled(live, true, |signals| {
+				for signal in signals {
+					if let Err(error) = fold.observe(&signal, &mut session_opened) {
+						fold.note(&error.to_string());
+					} else if let Signal::Step(step) = signal
+						&& !matches!(step.act, Act::Ask { .. })
+					{
+						sink(step);
+					}
+				}
+			})
+			.await;
+			heard = if fold.engaged { Heard::Engaged } else { Heard::Silent };
+			session = fold.session.clone();
+			notes = fold.notes.clone();
 			let finish = match fold.answer {
 				Some(_) => decide(fold, None, "", asked),
 				None => Finish::TimedOut,
@@ -379,13 +395,15 @@ async fn listing_change(listing: Option<&mut watch::Receiver<OperatorListing>>) 
 
 /// Cancel the work of a turn called off or halted, and hand the thread back
 /// when the harness stopped within [`CANCEL_GRACE`] and can take the next
-/// turn. Otherwise the process ends.
-async fn cancelled(mut live: Live, only_waiting: bool) -> Option<Live> {
+/// turn. Otherwise the process ends. `late` takes what the agent signals
+/// before it stops.
+async fn cancelled(mut live: Live, only_waiting: bool, mut late: impl FnMut(Vec<Signal>)) -> Option<Live> {
 	live.send(Command::Cancel { only_waiting });
 	let stopped = timeout(CANCEL_GRACE, async {
 		loop {
 			match live.events.recv().await {
-				Some(Event::Begun { .. } | Event::Signals(_, _) | Event::SessionOpened(_, _)) => {}
+				Some(Event::Signals(signals, _)) => late(signals),
+				Some(Event::Begun { .. } | Event::SessionOpened(_, _)) => {}
 				Some(Event::Settled { ready, .. }) => return ready,
 				Some(Event::Uncancellable | Event::Ended(_)) | None => return false,
 			}

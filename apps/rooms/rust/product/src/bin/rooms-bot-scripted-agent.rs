@@ -113,6 +113,9 @@ enum Release {
 	Step(String),
 	/// Nothing: only a cancel ends it.
 	Never,
+	/// Nothing, and a cancel finds the answer already written: the text is
+	/// said and the work ends as a finished turn.
+	Crossing(String),
 	/// Play the beats left, the next once the instant passes. It needs no
 	/// `release`.
 	Tour(VecDeque<tour::Beat>, Instant),
@@ -188,8 +191,11 @@ impl Agent {
 			}
 			Some("session/cancel") => {
 				append(&self.dir.join("cancelled.log"), &self.session);
-				if self.waiting.take().is_some() || std::mem::take(&mut self.asking) {
-					self.stopped("cancelled");
+				match self.waiting.take() {
+					Some(Release::Crossing(text)) => self.answer(&text),
+					Some(_) => self.stopped("cancelled"),
+					None if std::mem::take(&mut self.asking) => self.stopped("cancelled"),
+					None => {}
 				}
 			}
 			Some("session/close") => {
@@ -246,6 +252,7 @@ impl Agent {
 				write(&self.dir.join("slow.marker"), "");
 				self.waiting = Some(Release::Never);
 			}
+			"answer-at-cancel:" => self.waiting = Some(Release::Crossing(text)),
 			"hang" => self.hang(),
 			"wait-file:" | "outage-then-wait:" => {
 				write(&self.dir.join("waiting.marker"), "");
