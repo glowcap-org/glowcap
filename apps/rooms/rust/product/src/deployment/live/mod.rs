@@ -10,9 +10,9 @@ mod seats;
 pub(super) use release::release;
 
 use super::baseline::{Baseline, Room, SHARED, profile, schedule};
+use super::provider::*;
 use super::{Fault, Result, host, operation};
 use glowcap::{CaptpVersion, ConnectOptions, Runtime};
-use host::{Processes, docker, inputs};
 pub(super) use observation::{Change, Management, Observation};
 pub(super) use resource::{Batch, Handles};
 use rooms_application::content::session::{
@@ -28,26 +28,14 @@ use std::{path::Path, time::Duration};
 
 type Space = Workspace<HostPlatform>;
 
-pub(super) async fn runtime() -> Result<(glowcap::Host, Runtime)> {
-	use glowcap::{RuntimeConfig, iroh};
-	let provider = iroh::provider(rooms_platform::serving::iroh_config(iroh::Reachability::Discovery));
+pub(super) async fn runtime(provider: &impl Connections) -> Result<(glowcap::Host, Runtime)> {
 	let host = glowcap::Host::with_options(rooms_glowcap::host_options())?;
-	let rt = Runtime::open(RuntimeConfig::providers([provider]).adopt_host(&host)).await?;
+	let rt = Runtime::open(provider.transport().adopt_host(&host)).await?;
 	Ok((host, rt))
 }
 
-async fn attach(rt: &Runtime, container: &str) -> Result<Space> {
-	let link = docker(&[
-		"exec",
-		container,
-		"/runtime/bin/glowcap",
-		"apps",
-		"rooms",
-		"session",
-		"ready",
-		"--file=/run/rooms-session/use.sturdyref",
-	])
-	.await?;
+async fn attach(rt: &Runtime, provider: &impl Connections, id: &SessionId) -> Result<Space> {
+	let link = provider.workspace(id).await?;
 	let parsed = glowcap::parse_sturdyref(&link, CaptpVersion::V1_0)?;
 	let connection = rt.connect(&parsed.locator, ConnectOptions::default()).await?;
 	let reference = connection.fetch(std::str::from_utf8(&parsed.swissnum)?).await?;
@@ -79,25 +67,26 @@ fn room<'a>(intent: &'a Intent, name: &str) -> Result<Option<&'a workspace::Room
 	}
 	Ok(first)
 }
-pub(super) struct Deployment<'a> {
+pub(super) struct Deployment<'a, P: Provider> {
+	pub provider: &'a P,
 	pub root: &'a Path,
 	pub cfg: &'a Baseline,
-	pub inputs: &'a inputs::Inputs,
+	pub inputs: &'a P::Inputs,
 	pub rt: &'a Runtime,
 }
 struct Shared {
 	member: rooms::Member,
-	directory: String,
+	directory: DirectoryId,
 	authority: String,
 	joined: bool,
 }
-impl Deployment<'_> {
-	async fn owner(&self, processes: &Processes) -> Result<(Shared, Observation)> {
+impl<P: Provider> Deployment<'_, P> {
+	async fn owner(&self) -> Result<(Shared, Observation)> {
 		let name = &self.cfg.owner;
-		let (session, dir) = processes.base(self.root).await?;
-		let w = attach(self.rt, &session).await?;
+		let (session, dir) = self.provider.base(self.root).await?;
+		let w = attach(self.rt, self.provider, &session).await?;
 		let snap = w.snapshot().await?;
-		let expected = docker(&["exec", &dir, "/runtime/bin/glowcap", "apps", "rooms", "locator"]).await?;
+		let expected = self.provider.locator(&dir).await?;
 		let current = rooms_glowcap::routes::Address::directory(&expected)?.ok_or("invalid directory locator")?;
 		let joined = !snap.intent.directories.is_empty();
 		let change = if joined {
@@ -106,10 +95,13 @@ impl Deployment<'_> {
 		} else {
 			Some(Change::Register(name.clone()))
 		};
-		let obs = Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), change);
+		let obs = Observation::new(
+			Some(serde_json::to_string(&(&session, &dir, &current.authority))?),
+			change,
+		);
 		Ok((
 			Shared {
-				member: rooms::Member::new(w, &snap.intent, joined && processes.cached())?,
+				member: rooms::Member::new(w, &snap.intent, joined && self.provider.cached())?,
 				directory: dir,
 				authority: current.authority,
 				joined,
@@ -117,30 +109,19 @@ impl Deployment<'_> {
 			obs,
 		))
 	}
-	async fn update_owner(&self, shared: &Shared, approved: &Observation) -> Result<()> {
+	async fn update_owner(&self, writer: &host::Writer<'_>, shared: &Shared, approved: &Observation) -> Result<()> {
 		let name = &self.cfg.owner;
 		let w = &shared.member.space;
-		let (session, dir) = Processes::default().base(self.root).await?;
-		if approved.identity.as_ref() != Some(&format!("{session}:{dir}:{}", shared.authority)) {
+		let (session, dir) = self.provider.base(self.root).await?;
+		if approved.identity.as_ref() != Some(&serde_json::to_string(&(&session, &dir, &shared.authority))?) {
 			return Err("deployment changed".into());
 		}
 		match approved.change() {
 			Some(Change::Register(target)) if target == name => {
-				docker(&[
-					"exec",
-					&session,
-					"/runtime/bin/glowcap",
-					"apps",
-					"rooms",
-					"session",
-					"join",
-					"--dir=/session-state",
-					"--home-locator=http://directory:8080/locator",
-					&format!("--nick={name}"),
-					"--exact-nick",
-				])
-				.await
-				.map_err(|_| registration_failure(name))?;
+				self.provider
+					.register(writer, &session, name)
+					.await
+					.map_err(|_| registration_failure(name))?;
 			}
 			Some(Change::RenameOwner { from, to }) if to == name => rename(w, &shared.authority, from, to).await?,
 			_ => return Err("unexpected shared session change".into()),

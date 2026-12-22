@@ -21,6 +21,7 @@ impl Inventory {
 	pub async fn operation(
 		&self,
 		rt: &Runtime,
+		provider: &impl Connections,
 		shared: &Shared,
 		recipient: Option<&Space>,
 		id: &str,
@@ -29,15 +30,7 @@ impl Inventory {
 		let bundle = self
 			.0
 			.get_or_try_init(|| async {
-				let text = docker(&[
-					"exec",
-					&shared.directory,
-					"/runtime/bin/glowcap",
-					"apps",
-					"rooms",
-					"capabilities",
-				])
-				.await?;
+				let text = provider.capabilities(&shared.directory).await?;
 				Draft::parse(&text, true).map_err(|_| Fault::from("invalid directory capabilities"))
 			})
 			.await?;

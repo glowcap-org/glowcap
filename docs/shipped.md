@@ -315,8 +315,11 @@ so a peer with no listening socket can still reply and take part in a handoff.
   the host can have its session leave rooms and revoke access it issued before deleting
   its private files and volumes. Retained projects and [whole backups](../apps/rooms/web/deploy/backup.md#delete-one-backup)
   each require their own confirmation.
-  A separate host-only reset
-  previews the data it will remove and rebuilds from the saved target.
+  A separate host-only reset previews the data it will remove and rebuilds from the saved target.
+
+  The [deployment controller](../apps/rooms/rust/README.md#where-the-infrastructure-fits)
+  runs with Docker Compose. It checks that both the agent and its session still
+  match the reviewed instances before stopping a bot.
 
 ### Commands and examples
 

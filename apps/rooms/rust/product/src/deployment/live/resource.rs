@@ -8,7 +8,7 @@ pub struct Handles {
 	shared: Option<Shared>,
 	rooms: BTreeMap<String, rooms::Target>,
 	sessions: BTreeMap<String, rooms::Member>,
-	processes: Processes,
+
 	inventory: capabilities::Inventory,
 	agents: BTreeMap<String, Agent>,
 	// Survey only. These agents can identify existing links but cannot issue them.
@@ -17,21 +17,22 @@ pub struct Handles {
 // Carry the identity with its live handle. A read result cannot be installed
 // on a different resource or applied with another session's preparation.
 struct Agent {
-	container: String,
+	id: AgentId,
 	link: tokio::sync::OnceCell<String>,
 }
 impl Agent {
-	fn new(container: String) -> Self {
+	fn new(id: AgentId) -> Self {
 		Self {
-			container,
+			id,
 			link: Default::default(),
 		}
 	}
-	async fn link(&self) -> Result<&str> {
+	async fn link(&self, provider: &impl Connections) -> Result<&str> {
 		Ok(self
 			.link
 			.get_or_try_init(|| async {
-				docker(&["exec", &self.container, "cat", "/bot-state/operator.link"])
+				provider
+					.operator_link(&self.id)
 					.await
 					.map_err(|_| Fault::Said("No operator link. Check the agent and its session".into()))
 			})
@@ -39,16 +40,16 @@ impl Agent {
 			.as_str())
 	}
 }
-enum Observed<'a> {
+enum Observed<'a, C> {
 	Owner(Shared),
 	Room(&'a Room, Option<rooms::Target>),
 	Session(&'a str, rooms::Member),
-	Prepare(Bot<'a>, Box<members::Session>),
+	Prepare(Bot<'a>, Box<members::Session<C>>),
 	Seat(&'a str, &'a str),
-	Agent(&'a str, Option<String>),
+	Agent(&'a str, Option<AgentId>),
 	Operation(&'a str, &'a str),
 	Control(&'a str, &'a str),
-	Stop(&'a str),
+	Stop(&'a str, Running),
 }
 impl Handles {
 	fn shared(&self) -> Result<&Shared> {
@@ -66,11 +67,11 @@ impl Handles {
 			.map(|m| &m.space)
 			.ok_or("recipient session unavailable".into())
 	}
-	pub fn install(&mut self, read: Read<'_>) -> Observation {
+	pub fn install(&mut self, read: Read<'_, impl Preparation>) -> Observation {
 		self.keep(read.output);
 		read.observation
 	}
-	fn keep(&mut self, observed: Observed<'_>) {
+	fn keep(&mut self, observed: Observed<'_, impl Preparation>) {
 		match observed {
 			Observed::Owner(w) => self.shared = Some(w),
 			Observed::Room(r, Some(target)) => {
@@ -79,8 +80,8 @@ impl Handles {
 			Observed::Session(name, w) => {
 				self.sessions.insert(name.into(), w);
 			}
-			Observed::Agent(name, Some(container)) => {
-				self.agents.insert(name.into(), Agent::new(container));
+			Observed::Agent(name, Some(id)) => {
+				self.agents.insert(name.into(), Agent::new(id));
 			}
 			Observed::Prepare(..)
 			| Observed::Room(_, None)
@@ -88,7 +89,7 @@ impl Handles {
 			| Observed::Agent(_, None)
 			| Observed::Control(..)
 			| Observed::Operation(..)
-			| Observed::Stop(_) => {}
+			| Observed::Stop(..) => {}
 		}
 	}
 }
@@ -106,26 +107,26 @@ impl Step {
 			Self::Remove(_) => "Review removal on the host.",
 		}
 	}
-	pub async fn read<'a>(
+	pub async fn read<'a, P: Provider>(
 		&'a self,
-		deployment: &'a Deployment<'_>,
+		deployment: &'a Deployment<'_, P>,
 		handles: &Handles,
 		admission: bool,
-	) -> Result<Read<'a>> {
+	) -> Result<Read<'a, P::Changes>> {
 		let (observation, output) = self.observe(deployment, handles, admission).await?;
 		Ok(Read { observation, output })
 	}
-	async fn observe<'a>(
+	async fn observe<'a, P: Provider>(
 		&'a self,
-		d: &'a Deployment<'_>,
+		d: &'a Deployment<'_, P>,
 		h: &Handles,
 		admission: bool,
-	) -> Result<(Observation, Observed<'a>)> {
+	) -> Result<(Observation, Observed<'a, P::Changes>)> {
 		let pending = |change| Observation::new(None, Some(change));
 		match self {
 			Self::Deployment | Self::Remove(_) => Err("not an executable step".into()),
 			Self::Owner => {
-				let (w, obs) = bounded(d.owner(&h.processes)).await?;
+				let (w, obs) = bounded(d.owner()).await?;
 				Ok((obs, Observed::Owner(w)))
 			}
 			Self::Room(name) => {
@@ -152,21 +153,22 @@ impl Step {
 				let Bot { name, spec } = bot;
 				let authority = &h.shared()?.authority;
 				if admission {
-					let id = h
-						.processes
-						.member(&d.root.join("bots").join(name), "member-session")
+					let id = d
+						.provider
+						.session(d.root, name)
 						.await?
 						.ok_or("start the bot session first")?;
 					let target = spec.nickname(name);
-					let (bot, previous) = members::inspect(d.rt, &id, authority, target, h.processes.cached()).await?;
+					let (bot, previous) =
+						members::inspect(d.rt, d.provider, &id, authority, target, d.provider.cached()).await?;
 					if previous.is_some() {
 						return Err(registration_failure(target));
 					}
-					return Ok((Observation::new(Some(id), None), Observed::Session(name, bot)));
+					return Ok((Observation::new(Some(id.review()), None), Observed::Session(name, bot)));
 				}
-				let mut prepared = members::observe(d, bot, authority, &h.processes).await?;
+				let mut prepared = members::observe(d, bot, authority).await?;
 				let change = prepared.change();
-				let id = prepared.identity.clone();
+				let id = prepared.identity();
 				let output = if change.is_none() {
 					Observed::Session(name, prepared.client.take().ok_or("missing session")?)
 				} else {
@@ -191,23 +193,29 @@ impl Step {
 				let agent = if h.restarting.contains_key(name) {
 					None
 				} else {
-					h.processes.member(&d.root.join("bots").join(name), "bot").await?
+					d.provider.agent(d.root, name).await?
 				};
 				if let Some(id) = &agent {
-					members::verify_agent(id, spec).await?;
+					members::verify_agent(d.provider, id, spec).await?;
 				}
 				Ok((
-					Observation::new(agent.clone(), agent.is_none().then_some(Change::Start)),
+					Observation::new(
+						agent.as_ref().map(|id| id.0.clone()),
+						agent.is_none().then_some(Change::Start),
+					),
 					Observed::Agent(name, agent),
 				))
 			}
 			Self::Operation(session, id) => {
-				let change =
-					bounded(
-						h.inventory
-							.operation(d.rt, h.shared()?, h.member(session).map(|m| &m.space), id, None),
-					)
-					.await?;
+				let change = bounded(h.inventory.operation(
+					d.rt,
+					d.provider,
+					h.shared()?,
+					h.member(session).map(|m| &m.space),
+					id,
+					None,
+				))
+				.await?;
 				Ok((Observation::new(None, change), Observed::Operation(session, id)))
 			}
 			Self::Control(bot, session) => {
@@ -216,7 +224,7 @@ impl Step {
 						bounded(capabilities::bot(
 							d.rt,
 							h.member(session).map(|m| &m.space),
-							agent.link().await?,
+							agent.link(d.provider).await?,
 							None,
 						))
 						.await?
@@ -226,38 +234,51 @@ impl Step {
 				Ok((Observation::new(None, change), Observed::Control(bot, session)))
 			}
 			Self::Stop(name) => {
-				let identity = members::running_processes(d.root, name, &h.processes).await?;
-				let change = identity.is_some().then_some(Change::Stop);
-				Ok((Observation::new(identity, change), Observed::Stop(name)))
+				let running = members::running(d.root, name, d.provider).await?;
+				let obs = if running.empty() {
+					Observation::new(None, None)
+				} else {
+					Observation::new(Some(serde_json::to_string(&running)?), Some(Change::Stop))
+				};
+				Ok((obs, Observed::Stop(name, running)))
 			}
 		}
 	}
 }
-pub struct Read<'a> {
+pub struct Read<'a, C> {
 	pub observation: Observation,
-	output: Observed<'a>,
+	output: Observed<'a, C>,
 }
-impl Read<'_> {
-	pub async fn perform(self, writer: &host::Writer<'_>, d: &Deployment<'_>, h: &Handles) -> Result<Observation> {
+impl<C: Preparation> Read<'_, C> {
+	pub async fn perform<P: Provider<Changes = C>>(
+		self,
+		writer: &host::Writer<'_>,
+		d: &Deployment<'_, P>,
+		h: &Handles,
+	) -> Result<Observation> {
 		let obs = &self.observation;
 		match self.output {
-			Observed::Owner(w) => bounded(d.update_owner(&w, obs)).await?,
+			Observed::Owner(w) => bounded(d.update_owner(writer, &w, obs)).await?,
 			Observed::Room(r, _) => bounded(rooms::perform(d.root, h.recipient(&r.manager)?, r, obs)).await?,
 			Observed::Prepare(bot, prepared) => {
-				members::prepare(writer, bot, &h.shared()?.authority, *prepared).await?
+				members::prepare(d.provider, writer, bot, &h.shared()?.authority, *prepared).await?
 			}
 			Observed::Seat(name, r) => {
 				let w = h.member(name).ok_or("session missing")?;
 				let target = h.rooms.get(r).ok_or("room missing")?;
 				bounded(rooms::join(d.rt, &w.space, r, target)).await?;
 			}
-			Observed::Agent(name, None) => writer.bots("up", &[name]).await?,
+			Observed::Agent(name, None) => d.provider.start_agent(writer, name).await?,
 			Observed::Agent(_, Some(_)) => return Err("agent already started".into()),
 			Observed::Operation(session, id) => {
-				bounded(
-					h.inventory
-						.operation(d.rt, h.shared()?, Some(h.recipient(session)?), id, obs.change()),
-				)
+				bounded(h.inventory.operation(
+					d.rt,
+					d.provider,
+					h.shared()?,
+					Some(h.recipient(session)?),
+					id,
+					obs.change(),
+				))
 				.await?;
 			}
 			Observed::Control(bot, session) => {
@@ -265,12 +286,12 @@ impl Read<'_> {
 				bounded(capabilities::bot(
 					d.rt,
 					Some(h.recipient(session)?),
-					agent.link().await?,
+					agent.link(d.provider).await?,
 					obs.change(),
 				))
 				.await?;
 			}
-			Observed::Stop(name) => writer.bots("down", &[name]).await?,
+			Observed::Stop(name, running) => d.provider.stop(writer, name, &running).await?,
 			Observed::Session(..) => return Err("session already prepared".into()),
 		}
 		Ok(self.observation)
@@ -279,20 +300,25 @@ impl Read<'_> {
 
 /// Only live handles needed by later steps survive a survey layer. Drop
 /// staged profile bytes as soon as each bot has been inspected.
-#[derive(Default)]
-pub struct Batch<'a> {
-	outputs: Vec<Observed<'a>>,
-	restarting: Vec<(&'a str, String)>,
+pub struct Batch<'a, C> {
+	outputs: Vec<Observed<'a, C>>,
+	restarting: Vec<(&'a str, AgentId)>,
 }
-impl<'a> Batch<'a> {
-	pub fn retain(&mut self, read: Read<'a>) -> Observation {
+impl<'a, C: Preparation> Batch<'a, C> {
+	pub fn new() -> Self {
+		Self {
+			outputs: Vec::new(),
+			restarting: Vec::new(),
+		}
+	}
+	pub fn retain(&mut self, read: Read<'a, C>) -> Observation {
 		match read.output {
 			Observed::Prepare(Bot { name, .. }, p) => {
 				// Restarting the process preserves its workspace and operator link.
 				if p.restart()
-					&& let Some(container) = p.agent
+					&& let Some(id) = p.agent
 				{
-					self.restarting.push((name, container));
+					self.restarting.push((name, id));
 				}
 				if let Some(client) = p.client {
 					self.outputs.push(Observed::Session(name, client));
@@ -306,19 +332,11 @@ impl<'a> Batch<'a> {
 		read.observation
 	}
 	pub fn install(self, handles: &mut Handles) {
-		for (name, container) in self.restarting {
-			handles.restarting.insert(name.into(), Agent::new(container));
+		for (name, id) in self.restarting {
+			handles.restarting.insert(name.into(), Agent::new(id));
 		}
 		for output in self.outputs {
 			handles.keep(output)
 		}
-	}
-}
-impl Handles {
-	pub async fn snapshot(root: &Path) -> Result<Self> {
-		Ok(Self {
-			processes: Processes::snapshot(root).await?,
-			..Self::default()
-		})
 	}
 }

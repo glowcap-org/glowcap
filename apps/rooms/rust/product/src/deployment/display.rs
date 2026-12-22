@@ -31,7 +31,7 @@ fn label(key: &str, target: &Value) -> String {
 			title.push_str(&format!("  effort {effort}"));
 		}
 		if let Some(project) = spec["project"].as_str() {
-			title.push_str(&format!(" in {}", super::baseline::profile::project_dir(project)));
+			title.push_str(&format!(" in project {project}"));
 		}
 		return title;
 	}

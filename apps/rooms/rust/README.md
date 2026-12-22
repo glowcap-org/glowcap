@@ -175,7 +175,29 @@ across those changes, including child CLI commands. It keeps profile contents
 and checkout credentials out of the [operator report](product/src/deployment/controller/report.rs).
 An ordinary apply leaves unrelated state alone. Only the host can confirm
 [releasing a bot’s seats and grants](product/src/deployment/controller/retirement.rs),
-deleting its local project or performing a [reset](product/src/deployment/host/reset/mod.rs).
+deleting its local project or performing a [reset](product/src/deployment/host/docker/reset/mod.rs).
+
+### Where the infrastructure fits
+
+The controller decides when Scout can start. A [provider](product/src/deployment/provider.rs)
+finds the running session, prepares the working copy and starts the agent.
+[Docker Compose](product/src/deployment/host/docker/provider.rs) is the installed
+provider. It owns container IDs, paths inside containers, service discovery,
+volume checks and the commands that reach the services.
+
+Consider a stop request. Scout’s name may still be in the target after
+someone replaces its session. The controller compares the running agent and
+session with the pair it reviewed. The provider checks both again under the
+write lock before stopping them. If the reply gets lost, the next run inspects
+what’s running. The [in-memory test](product/src/deployment/controller/run/memory.rs)
+exercises replacement, queued work and a lost reply through the same controller.
+
+To add another provider, implement the traits and select it in
+[deployment/mod.rs](product/src/deployment/mod.rs). Keep infrastructure
+identifiers stable for the lifetime of each instance. A survey may use a
+snapshot. Writes need fresh observations, and a provider that cannot prove
+ownership must refuse deletion. Room membership, capability checks and
+grant revocation policy stay in [Rooms](product/src/deployment/live/mod.rs).
 
 ## Building and checking
 

@@ -13,7 +13,7 @@ const PS: &[&str] = &[
 	FORMAT,
 ];
 
-struct Process {
+pub(super) struct Process {
 	id: String,
 	project: String,
 	healthy: bool,
@@ -21,17 +21,17 @@ struct Process {
 type Inventory = BTreeMap<PathBuf, BTreeMap<String, Option<Process>>>;
 
 #[derive(Default)]
-pub(in super::super) struct Processes(Option<Inventory>);
-impl Processes {
-	pub async fn snapshot(root: &Path) -> Result<Self> {
+pub(in crate::deployment) struct Docker(Option<Inventory>);
+impl Docker {
+	pub(super) async fn inventory(root: &Path) -> Result<Self> {
 		Ok(Self(Some(parse(&docker(PS).await?, &root.canonicalize()?)?)))
 	}
-	pub fn cached(&self) -> bool {
+	pub(super) fn is_snapshot(&self) -> bool {
 		self.0.is_some()
 	}
 	// Resolve related services from one Docker response. A writer never
 	// reuses that response across checks.
-	pub async fn base(&self, root: &Path) -> Result<(String, String)> {
+	pub(super) async fn base_ids(&self, root: &Path) -> Result<(String, String)> {
 		let root = root.canonicalize()?;
 		self.query(&root, |inventory| {
 			let session = selected(inventory, &root, "session")?.ok_or("shared session is down")?;
@@ -40,14 +40,21 @@ impl Processes {
 		})
 		.await
 	}
-	pub async fn member(&self, path: &Path, kind: &'static str) -> Result<Option<String>> {
+	pub(super) async fn member<T: Default>(
+		&self,
+		root: &Path,
+		key: &str,
+		select: impl FnOnce(&Inventory, &Path) -> Result<T>,
+	) -> Result<T> {
+		let path = root.join("bots").join(key);
+		let path = path.as_path();
 		directory(path.parent().ok_or("missing member directory")?)?;
 		directory(path)?;
 		if !path.try_exists()? {
-			return Ok(None);
+			return Ok(T::default());
 		}
 		let path = path.canonicalize()?;
-		self.query(&path, |inventory| selected(inventory, &path, kind)).await
+		self.query(&path, |inventory| select(inventory, &path)).await
 	}
 	async fn query<T>(&self, path: &Path, select: impl FnOnce(&Inventory) -> Result<T>) -> Result<T> {
 		let fresh;
@@ -105,7 +112,7 @@ pub(in super::super) fn member_project(path: &Path) -> Result<Option<String>> {
 		.ok_or("invalid member directory")?;
 	Ok(Some(format!("glowcap-member-{name}-{}", std::str::from_utf8(&key)?)))
 }
-fn selected(inventory: &Inventory, path: &Path, kind: &'static str) -> Result<Option<String>> {
+pub(super) fn selected(inventory: &Inventory, path: &Path, kind: &'static str) -> Result<Option<String>> {
 	let Some(row) = inventory.get(path).and_then(|rows| rows.get(kind)) else {
 		return Ok(None);
 	};
@@ -136,7 +143,7 @@ mod tests {
 		let row = |kind, project, health| json!(["a".repeat(64), "running", health, root, project, kind]);
 		let session = row("session", "glowcap-rooms", "healthy");
 		let pair =
-			|directory| -> Result<Processes> { Ok(Processes(Some(parse(&format!("{session}\n{directory}"), &root)?))) };
+			|directory| -> Result<Docker> { Ok(Docker(Some(parse(&format!("{session}\n{directory}"), &root)?))) };
 		let valid = row("directory", "glowcap-rooms", "healthy");
 		assert!(pair(valid)?.base(&root).await.is_ok());
 		let foreign = row("directory", "other", "healthy");

@@ -10,6 +10,9 @@ pub(crate) mod display;
 mod fault;
 mod host;
 mod live;
+mod provider;
+
+type Infrastructure = host::docker::Docker;
 
 pub(crate) use controller::run;
 pub(crate) use host::Registration;
