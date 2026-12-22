@@ -5,11 +5,19 @@ import type { ManagedRoomsSession } from "./session.ts";
 
 type Requests = Pick<ManagedRoomsSession, "request">;
 
-/** Keep `link`, a bot's operator link, under its own row. Saving reaches the
- * bot's session once, so a link nothing answers is refused unsaved, and a
- * link the workspace already keeps commits nothing. */
-export function saveBot(session: Requests, link: string): Promise<void> {
-	return commitRereading(() => session.request((workspace) => workspace.prepareSaveBot(link)));
+/** The session could not confirm a live bot at the pasted link. */
+export class BotLinkFailure extends Error {
+	constructor(readonly stopped: string) {
+		super(stopped);
+	}
+}
+
+/** Check the operator link once. A conflict changes the workspace revision,
+ * so only the acquisition needs to be prepared again. */
+export async function saveBot(session: Requests, link: string): Promise<void> {
+	const stopped = await session.request((workspace) => workspace.checkBotLink(link));
+	if (stopped !== null) throw new BotLinkFailure(stopped);
+	await commitRereading(() => session.request((workspace) => workspace.prepareSaveBot(link)));
 }
 
 /** Let go of the bot row `id` and the link it holds. */

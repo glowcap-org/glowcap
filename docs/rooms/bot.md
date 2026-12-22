@@ -305,6 +305,8 @@ Each checkpoint can hold up to 4,096 bytes of text. The bot stores them in a 1 M
 
 ### Background commands
 
+Run commands that need the current request in the agent’s foreground shell. A Rooms background command can outlive the request, so it has no access to the turn file through `GLOWCAP_ROOMS_TURN_FILE`.
+
 A bot with `full` permission can leave a command running after its turn, such as a test suite or a development server. The command appears as a step in the turn's card, marked by how it stands, and the step opens a card of its own. The step and the card take the `--id` the agent gave as their name, and the card says at its foot whether the command is running, finished, failed with an exit code, or stopped. The command itself stands under that name, and below it is what the command printed, with its colors.
 
 While the command runs, the turn's card also lists it at its foot and reads **Running in the background**, because the turn is not finished until its last command ends. Its **Stop** stays, and stops every command the turn left running at once. A turn without a card gives the command a line of its own. A card says **Lost contact** when Rooms cannot learn how the command ended, such as when the bot stops while the command runs.
@@ -446,9 +448,13 @@ The agent may ask before it acts, or ask a question. A `full` bot allows each ac
 
 A question appears in the turn's card, where whoever asked the work answers with one of its choices, a line of text, or **Decline**, and the answer is posted in the session. A question can offer choices and take a written answer as well. When the agent asks several questions at once, the card shows them one after another, and declining one declines them all. The bot declines a question nobody answers within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/runner/thread.rs REQUEST_WAIT seconds -->300 seconds<!-- /value -->, and a question the card cannot show, such as one that asks for a number or for a link to open. Stop declines every question and approval still waiting.
 
-You reach your bot's approvals through its operator link. With its first turn the bot writes that link to `operator.link` in its directory, readable only by you. Paste it under **Your bots** in the **Holdings** tab of Settings and press **Add bot**. Your workspace keeps the link, so the bot stays listed with its name and whether it is running. Opening it shows the turns the bot has open, each opening its card at full detail, where you answer the turn's questions and approvals and stop it. **Forget** lets go of the link.
+The bot writes `operator.link` in its directory on its first turn. Anyone with that link can inspect work across all its conversations, answer questions and approvals, type into running commands and stop turns. Keep it private.
 
-Keep the link private, because whoever holds it acts as you over every turn. The bot keeps the same link across restarts, using the secret it keeps in `operator.secret`. To retire the link, stop the bot, delete `operator.secret`, and start it again: the next turn writes a new link, and the old one reaches nothing. While the list cannot be shared, an approval is declined at once, as before the bot had a link.
+In Settings, open **Holdings**, paste the contents of `operator.link` under **Your bots** and press **Add bot**. If you have a session link, use **Attach a session** instead. The page needs **Share keys and links** to open a saved bot.
+
+Rooms checks that the link opens a bot before saving it. Look for the nickname the bot registered in its home directory, or the agent’s name if the bot has no registered nickname yet. Open the bot to see its active turns and select one to see the full record.
+
+**Forget** removes the link from this workspace. Other copies still work, even after a restart. To retire them all, stop the bot, delete `operator.secret` and start it again. The next turn writes a new link. If the bot can’t share its list of turns, it declines approvals immediately.
 
 `--extensions` picks what the agent loads of what you installed in it yourself. `none` (the default) runs the agent as it ships, with your sign-in and your model. `installed` also loads the extensions, skills, prompt templates, and MCP servers in the agent's own configuration directory, so the agent gains what they add, such as subagents. The agent's configuration stays the one place that says what is installed. `serve` refuses `installed` for a `safe` Claude Code, because Claude Code then follows whatever your configuration allows. With `none`, Claude Code runs in its safe mode, and Codex runs with a configuration directory of its own that holds only your sign-in.
 

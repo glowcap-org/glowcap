@@ -16,7 +16,9 @@ import {
 	holdingsBotHidden,
 	holdingsBotLink,
 	holdingsBotLinkHint,
+	holdingsBotStopped,
 	holdingsBotTitle,
+	holdingsBotUnavailable,
 } from "../../../lib/text/session_settings.ts";
 import { Button } from "../Button.tsx";
 import { loadLiveLine } from "../chunks.ts";
@@ -27,7 +29,7 @@ import { useBotBearer } from "../hooks.ts";
 import { Input } from "../Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
 import { Said } from "../Said.tsx";
-import { forgetBot, saveBot } from "../session/managed/bots.ts";
+import { BotLinkFailure, forgetBot, saveBot } from "../session/managed/bots.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 
 // A kept bot is drawn by the chunk that draws a line's live objects, which
@@ -38,13 +40,13 @@ const KeptBotLine = lazy(() => loadLiveLine().then((m) => ({ default: m.KeptBotL
 
 /** One bot this workspace keeps, on one line with the act that forgets it. */
 export function KeptBot(
-	{ id, busy, onForget }: { id: string; busy: boolean; onForget: (id: string) => void },
+	{ id, busy, onForget }: { id: string; busy: boolean; onForget?: (id: string) => void },
 ) {
 	const link = useBotBearer(id);
 	return (
 		<li className="entry">
 			<div className="entry-head kept-bot">
-				{link === null ? <p className="hint">{holdingsBotHidden}</p> : (
+				{link === null ? <p className="hint">{holdingsBotUnavailable}</p> : (
 					<div className="live-line">
 						{link === undefined ? <LiveWaitingCard /> : (
 							<ErrorBoundary part={liveLinePart}>
@@ -55,9 +57,11 @@ export function KeptBot(
 						)}
 					</div>
 				)}
-				<div className="actions">
-					<Button variant="quiet" busy={busy} onClick={() => onForget(id)}>{holdingsBotForget}</Button>
-				</div>
+				{onForget && (
+					<div className="actions">
+						<Button variant="quiet" busy={busy} onClick={() => onForget(id)}>{holdingsBotForget}</Button>
+					</div>
+				)}
 			</div>
 		</li>
 	);
@@ -65,7 +69,27 @@ export function KeptBot(
 
 export function BotOperator() {
 	const session = useManagedSession();
-	const bots = useSyncExternalStore(session.subscribe, () => session.current?.intent.bots);
+	const permission = () => {
+		if (!session.permits("shareCustody")) return "hidden";
+		return session.permits("replaceWorkspace") ? "edit" : "read";
+	};
+	const mode = useSyncExternalStore(session.subscribe, permission, permission);
+	return (
+		<>
+			<h3 className="well-title overline" id="botOperatorLegend">{holdingsBotTitle}</h3>
+			<div className="group well" role="group" aria-labelledby="botOperatorLegend">
+				{mode === "hidden"
+					? <p className="hint">{holdingsBotHidden}</p>
+					: <BotList key={mode} mayEdit={mode === "edit"} />}
+			</div>
+		</>
+	);
+}
+
+function BotList({ mayEdit }: { mayEdit: boolean }) {
+	const session = useManagedSession();
+	const rows = () => session.current?.intent.bots;
+	const bots = useSyncExternalStore(session.subscribe, rows, rows);
 	const [typed, setTyped] = useState("");
 	// The act under way: adding the pasted link, or forgetting a row.
 	const [busy, setBusy] = useState<string | null>(null);
@@ -78,7 +102,7 @@ export function BotOperator() {
 			await work();
 			done?.();
 		} catch (error) {
-			setWhy(refusalText(error));
+			setWhy(error instanceof BotLinkFailure ? holdingsBotStopped(error.stopped) : refusalText(error));
 		} finally {
 			setBusy(null);
 		}
@@ -86,22 +110,19 @@ export function BotOperator() {
 	const pasted = typed.trim();
 	return (
 		<>
-			<h3 className="well-title overline" id="botOperatorLegend">{holdingsBotTitle}</h3>
-			<div className="group well" role="group" aria-labelledby="botOperatorLegend">
-				{bots == null || bots.length === 0
-					? <p className="empty">{holdingsBotEmpty}</p>
-					: (
-						<ul className="entries">
-							{bots.map((bot) => (
-								<KeptBot
-									key={bot.id}
-									id={bot.id}
-									busy={busy === bot.id}
-									onForget={(id) => void act(id, () => forgetBot(session, id))}
-								/>
-							))}
-						</ul>
-					)}
+			{bots == null || bots.length === 0 ? <p className="empty">{holdingsBotEmpty}</p> : (
+				<ul className="entries">
+					{bots.map((bot) => (
+						<KeptBot
+							key={bot.id}
+							id={bot.id}
+							busy={busy === bot.id}
+							onForget={mayEdit ? (id) => void act(id, () => forgetBot(session, id)) : undefined}
+						/>
+					))}
+				</ul>
+			)}
+			{mayEdit && (
 				<form
 					onSubmit={(event) => {
 						event.preventDefault();
@@ -128,8 +149,8 @@ export function BotOperator() {
 						</Button>
 					</div>
 				</form>
-				{why !== "" && <Said kind="failure">{why}</Said>}
-			</div>
+			)}
+			{why !== "" && <Said kind="failure">{why}</Said>}
 		</>
 	);
 }
