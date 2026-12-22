@@ -99,13 +99,13 @@ Keep machine-specific mounts and instructions in `baseline/scout/compose.overrid
 
 Say you already keep a list of projects in OpenTofu. You want one private room per project. You can have `tofu plan` check the proposed rooms before the host even exists.
 
-Install `glowcap` on the machine that runs OpenTofu. The [external data source](https://search.opentofu.org/provider/hashicorp/external/latest/docs/data-sources/external) sends JSON to the validator on stdin. It gets back the same generation Rooms will return when you register those settings. Validation needs no Docker socket, room links or access to the host.
+Install `glowcap` on the machine that runs OpenTofu. The [external data source](https://search.opentofu.org/provider/opentofu/external/latest/docs/data-sources/external) sends JSON to the validator on stdin. It gets back the same generation Rooms will return when you register those settings. Validation needs no Docker socket, room links or access to the host.
 
 ```hcl
 terraform {
   required_providers {
     external = {
-      source  = "hashicorp/external"
+      source  = "opentofu/external"
       version = "~> 2.4"
     }
   }
