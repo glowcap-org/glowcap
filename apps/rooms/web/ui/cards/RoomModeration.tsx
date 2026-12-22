@@ -26,7 +26,9 @@ import {
 	roomUnbridgeSay,
 } from "../../../lib/text/room_authority.ts";
 import { kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
-import { useSayLate } from "../late_refusal.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
+import { useRowActs } from "../row_acts.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -34,7 +36,6 @@ import { useConversationMembers } from "../hooks.ts";
 import { Said } from "../Said.tsx";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { RoomConv, Standing } from "../conversation.ts";
-import { actionRefusal } from "../error_text.ts";
 
 function membersToModerate(members: ReadonlyMap<string, Standing>, you: string): string[] {
 	return [...members]
@@ -56,21 +57,21 @@ export function RoomModeration(
 ) {
 	const session = useRoomsSession();
 	const members = useConversationMembers(conv.key);
-	const sayLate = useSayLate();
+	const kicks = useRowActs();
 	const [asking, setAsking] = useState<string | null>(null);
-	const [working, setWorking] = useState<string | null>(null);
-	const [askWhy, setAskWhy] = useState<Readonly<Record<string, string>>>({});
 	const [confirmUnbridge, setConfirmUnbridge] = useState(false);
-	const [unbridging, setUnbridging] = useState(false);
-	const [unbridgeWhy, setUnbridgeWhy] = useState("");
+	const unbridge = useAsyncAction(
+		(_signal, { connectionId, leaseId }: AdministeredBridge) => session.removeBridgeLease(connectionId, leaseId),
+		useLateRefusal((why) => unbridgeRefused(conv.id, why)),
+	);
 	// Opening a question, or keeping what it asks about, puts away the refusal
 	// the last answer met.
 	const ask = (name: string | null) => {
-		setAskWhy({});
+		kicks.clear();
 		setAsking(name);
 	};
 	const askUnbridge = (asked: boolean) => {
-		setUnbridgeWhy("");
+		unbridge.clear();
 		setConfirmUnbridge(asked);
 	};
 	const canRemoveMembers = available && conv.grants.has("steward");
@@ -96,7 +97,7 @@ export function RoomModeration(
 												<div className="actions">
 													<Button
 														variant="quiet"
-														disabled={confirming === name || working !== null}
+														disabled={confirming === name || kicks.busy.size > 0}
 														onClick={() => ask(name)}
 													>
 														{moderationKickAsk}
@@ -108,34 +109,20 @@ export function RoomModeration(
 													label={moderationKickLabel(name)}
 													say={moderationKickSay(name)}
 													keep={roomKeepHere}
-													commit={working === name ? moderationKicking : moderationKick}
+													commit={kicks.busy.has(name) ? moderationKicking : moderationKick}
 													commitId="convcardKickConfirm"
-													busy={working === name}
+													busy={kicks.busy.has(name)}
 													onKeep={() => ask(null)}
-													onCommit={() => {
-														if (working !== null) return;
-														setWorking(name);
-														setAskWhy((prior) => ({ ...prior, [name]: "" }));
-														void actionRefusal(() =>
-															session.askRoomMemberOut(conv.key, name)
-														).then(
-															(refused) => {
-																sayLate(refused, (why) =>
-																	kickRefused(name, conv.id, why));
-																setAskWhy((prior) => ({ ...prior, [name]: refused }));
-																if (refused === "") {
-																	setAsking((open) =>
-																		open === name ? null : open
-																	);
-																}
-															},
-														).finally(() => setWorking(null));
-													}}
+													onCommit={() =>
+														kicks.run(
+															name,
+															() => session.askRoomMemberOut(conv.key, name),
+															(why) => kickRefused(name, conv.id, why),
+															() => setAsking((open) => open === name ? null : open),
+														)}
 												/>
 											)}
-											{askWhy[name] != null && askWhy[name] !== "" && (
-												<Said kind="failure">{askWhy[name]}</Said>
-											)}
+											{kicks.why(name) !== "" && <Said kind="failure">{kicks.why(name)}</Said>}
 										</li>
 									))}
 								</ul>
@@ -162,25 +149,11 @@ export function RoomModeration(
 									label={moderationUnbridgeLabel(bridgeBadge)}
 									say={roomUnbridgeSay}
 									keep={roomKeepBridge}
-									commit={unbridging ? moderationUnbridging : moderationUnbridge}
+									commit={unbridge.busy ? moderationUnbridging : moderationUnbridge}
 									commitId="convcardUnbridgeConfirm"
-									busy={unbridging}
+									busy={unbridge.busy}
 									onKeep={() => askUnbridge(false)}
-									onCommit={() => {
-										setUnbridging(true);
-										setUnbridgeWhy("");
-										void actionRefusal(() =>
-											session.removeBridgeLease(
-												administeredBridge.connectionId,
-												administeredBridge.leaseId,
-											)
-										)
-											.then((refused) => {
-												setUnbridgeWhy(refused);
-												sayLate(refused, (why) => unbridgeRefused(conv.id, why));
-											})
-											.finally(() => setUnbridging(false));
-									}}
+									onCommit={() => void unbridge.run(administeredBridge)}
 								/>
 							)
 							: (
@@ -194,7 +167,7 @@ export function RoomModeration(
 									</Button>
 								</div>
 							)}
-						{unbridgeWhy !== "" && <Said id="convcardUnbridgeWhy" kind="failure">{unbridgeWhy}</Said>}
+						{unbridge.why !== "" && <Said id="convcardUnbridgeWhy" kind="failure">{unbridge.why}</Said>}
 					</div>
 				</>
 			)}

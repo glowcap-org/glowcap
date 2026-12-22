@@ -30,21 +30,33 @@ import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { LinksCard, Rejoin, RoomCard } from "./notices_card.tsx";
 
+/** What is on the page. Each part is put on fresh, or taken off. */
+interface View {
+	/** A surface that can stay mounted but closed. */
+	surface: "shown" | "closed" | "gone";
+	/** The sidebar's rows, and whether the sidebar they are in is hidden. */
+	rows: boolean;
+	hidden: boolean;
+	/** A room card's own acts. */
+	acts: boolean;
+	/** A message that was not sent, holding what it was to send. */
+	unsent: "failed" | "unconfirmed" | null;
+	/** A room card, open on its capabilities. */
+	card: boolean;
+	/** An operations links tab. */
+	links: boolean;
+	/** The composer's way back into a room. */
+	rejoin: "shown" | "hidden" | "gone";
+}
+
 export interface NoticesPage {
-	/** Put a surface on the page, keep it mounted but closed, or take it off. */
-	surface(state: "shown" | "closed" | "gone"): void;
+	show(patch: Partial<View>): void;
 	/** Answer through `useSayLate`. */
 	answer(why: string): void;
 	/** Settle the act the surface's button started. */
 	settle(why: string): void;
-	/** Put the sidebar's rows on the page, or take them off. */
-	rows(shown: boolean): void;
-	/** Hide the sidebar the rows are in, or show it, without taking it off. */
-	hideRows(hidden: boolean): void;
 	/** Settle the leave and the invitation the rows asked for. */
 	refuseRows(why: string): void;
-	/** Put the card's own acts on the page, or take them off. */
-	acts(shown: boolean): void;
 	/** Refuse every act the card asked for. */
 	refuseActs(why: string): void;
 	/** Say why the operator page's last read was refused. */
@@ -54,14 +66,6 @@ export interface NoticesPage {
 	keepJoin(): void;
 	/** Settle the retry under way to whether its room opened. */
 	retried(opened: boolean): void;
-	/** Put a message that was not sent on the page, holding what it was to send. */
-	unsent(state: "failed" | "unconfirmed"): void;
-	/** Put a fresh room card on the page, open on its capabilities, or take it off. */
-	card(shown: boolean): void;
-	/** Put a fresh operations links tab on the page, or take it off. */
-	links(shown: boolean): void;
-	/** Put the way back into a room on the page, hide it, or take it off. */
-	rejoin(state: "shown" | "hidden" | "gone"): void;
 	/** How many times the card left its room. */
 	left: number;
 	/** What the message's own controls asked for. */
@@ -71,15 +75,8 @@ export interface NoticesPage {
 }
 
 const projection = new PageProjection();
-let surface: NoticesPage["surface"] = () => {};
+let show: NoticesPage["show"] = () => {};
 let answer: NoticesPage["answer"] = () => {};
-let rows: NoticesPage["rows"] = () => {};
-let hideRows: NoticesPage["hideRows"] = () => {};
-let unsent: NoticesPage["unsent"] = () => {};
-let card: NoticesPage["card"] = () => {};
-let rejoin: NoticesPage["rejoin"] = () => {};
-let links: NoticesPage["links"] = () => {};
-let acts: NoticesPage["acts"] = () => {};
 let asked: PromiseWithResolvers<void>[] = [];
 const ask = () => {
 	const next = Promise.withResolvers<void>();
@@ -192,37 +189,32 @@ function Unsent({ state }: { state: "failed" | "unconfirmed" }) {
 }
 
 function Page() {
-	const [carded, setCarded] = useState(false);
-	card = (shown) => flushSync(() => setCarded(shown));
-	const [rejoining, setRejoining] = useState<Parameters<NoticesPage["rejoin"]>[0]>("gone");
-	rejoin = (state) => flushSync(() => setRejoining(state));
-	const [linked, setLinked] = useState(false);
-	links = (shown) => flushSync(() => setLinked(shown));
-	const [acting, setActing] = useState(false);
-	acts = (shown) => flushSync(() => setActing(shown));
-	const [sent, setSent] = useState<Parameters<NoticesPage["unsent"]>[0] | null>(null);
-	unsent = (state) => flushSync(() => setSent(state));
-	const [listed, setListed] = useState(false);
-	rows = (shown) => flushSync(() => setListed(shown));
-	const [hidden, setHidden] = useState(false);
-	hideRows = (next) => flushSync(() => setHidden(next));
-	const [state, setState] = useState<Parameters<NoticesPage["surface"]>[0]>("shown");
-	surface = (next) => flushSync(() => setState(next));
+	const [view, setView] = useState<View>({
+		surface: "shown",
+		rows: false,
+		hidden: false,
+		acts: false,
+		unsent: null,
+		card: false,
+		links: false,
+		rejoin: "gone",
+	});
+	show = (patch) => flushSync(() => setView((held) => ({ ...held, ...patch })));
 	return (
 		<>
-			{state !== "gone" && <Surface shown={state === "shown"} />}
-			{listed && (
-				<SurfaceScope hidden={hidden} returnTo="act">
+			{view.surface !== "gone" && <Surface shown={view.surface === "shown"} />}
+			{view.rows && (
+				<SurfaceScope hidden={view.hidden} returnTo="act">
 					<Rows />
 				</SurfaceScope>
 			)}
-			{acting && <Acts />}
-			{rejoining !== "gone" && (
-				<Rejoin projection={projection} directory={directory} hidden={rejoining === "hidden"} />
+			{view.acts && <Acts />}
+			{view.rejoin !== "gone" && (
+				<Rejoin projection={projection} directory={directory} hidden={view.rejoin === "hidden"} />
 			)}
-			{linked && <LinksCard />}
-			{carded && <RoomCard projection={projection} directory={directory} />}
-			{sent != null && <Unsent state={sent} />}
+			{view.links && <LinksCard />}
+			{view.card && <RoomCard projection={projection} directory={directory} />}
+			{view.unsent != null && <Unsent state={view.unsent} />}
 			<OpsHead cap="listeners">Listeners</OpsHead>
 			<ul>
 				<JoinRefusal onCard={null} />
@@ -233,16 +225,13 @@ function Page() {
 }
 
 const page: NoticesPage = {
-	surface: (state) => surface(state),
+	show: (patch) => show(patch),
 	answer: (why) => answer(why),
 	settle: (why) => act.reject(new Error(why)),
-	rows: (shown) => rows(shown),
-	hideRows: (hidden) => hideRows(hidden),
 	refuseRows: (why) => {
 		leave.reject(new Error(why));
 		invitation.resolve(why);
 	},
-	acts: (shown) => acts(shown),
 	refuseActs: (why) => {
 		for (const act of asked) act.reject(new Error(why));
 		asked = [];
@@ -252,10 +241,6 @@ const page: NoticesPage = {
 	keepJoin: () =>
 		keepRefusedJoin(projection, { directory: "directory", room: "plans", asked: null, text: "The route broke." }),
 	retried: (opened) => retry.resolve(opened),
-	unsent: (state) => unsent(state),
-	card: (shown) => card(shown),
-	links: (shown) => links(shown),
-	rejoin: (state) => rejoin(state),
 	left: 0,
 	pressed: [],
 	shows: 0,

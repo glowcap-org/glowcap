@@ -43,9 +43,9 @@ import {
 	dropRefusedJoin,
 	keepRefusedJoin,
 	nickHeld,
+	refusedAgain,
 	type RefusedJoin,
 	rememberJoinRefusal,
-	retryRefused,
 	standingRefusedJoin,
 	waitOver,
 } from "../../admission_feedback.ts";
@@ -53,6 +53,7 @@ import { roomMayBeMade } from "./named_room.ts";
 import { roomRefused } from "../../../../lib/text/admission.ts";
 import { managedComposer } from "./composer.ts";
 import { roomEntries } from "./entering.ts";
+import { gaveUp } from "./openings.ts";
 import { managedRoomActions } from "./rooms.ts";
 import { managedWorkspaceActions } from "./workspace.ts";
 import { managedOperations } from "./operations.ts";
@@ -222,7 +223,7 @@ export function createManagedController(
 	// done.
 	const act = (work: Promise<unknown>, resume: Resume = null): Promise<boolean> =>
 		work.then(() => true, (error: unknown) => {
-			if (!(error instanceof DOMException && error.name === "AbortError")) failure(error, resume);
+			if (!gaveUp(error)) failure(error, resume);
 			return false;
 		});
 	// A refused join is said on the sidebar's row, which offers it again. A
@@ -242,15 +243,14 @@ export function createManagedController(
 		resume: Resume,
 	): Promise<boolean> =>
 		work.then(() => true, (error: unknown) => {
-			if (error instanceof DOMException && error.name === "AbortError") return false;
+			if (gaveUp(error)) return false;
 			const text = explained(error, resume);
 			if (text == null) return false;
 			if (roomMayBeMade(error)) {
 				dropRefusedJoin(projection, directory, room);
 			} else if (admissionRefusal(error) == null) {
-				const kept = standingRefusedJoin(projection.get(), directory, room);
 				if (asked != null) keepRefusedJoin(projection, { directory, room, asked, text });
-				else if (kept != null) retryRefused(projection, kept, text);
+				else refusedAgain(projection, directory, room, text);
 			}
 			saysRefused(directory, room, room, text);
 			return false;
@@ -259,7 +259,7 @@ export function createManagedController(
 	// when the work landed or the page asked for a server instead.
 	const answered = (work: Promise<unknown>, resume: Resume = null): Promise<string> =>
 		work.then(() => "", (error: unknown) => {
-			if (error instanceof DOMException && error.name === "AbortError") return "";
+			if (gaveUp(error)) return "";
 			return explained(error, resume) ?? "";
 		});
 	// A direct message needs this browser to have an address of its own.
@@ -281,7 +281,7 @@ export function createManagedController(
 			const id = await session.actions.direct(at, peer, false, undefined, opening);
 			if (id != null) await opening.select(id);
 		}, { kind: "direct", peer }).then(() => ({ opened: true, said: "" }), (error: unknown) => {
-			const left = error instanceof DOMException && error.name === "AbortError";
+			const left = gaveUp(error);
 			return { opened: false, said: left ? "" : dmExplained(peer)(error, resume) ?? "" };
 		});
 	};
@@ -456,7 +456,7 @@ export function createManagedController(
 				null,
 				signal,
 			).catch(async (error): Promise<JoinOutcome> => {
-				if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+				if (signal?.aborted || gaveUp(error)) {
 					return { ok: false, code: null, text: "" };
 				}
 				const id = linked === null
@@ -470,9 +470,7 @@ export function createManagedController(
 				const room = askedRoom(destination);
 				if (secret && roomMayBeMade(error)) dropRefusedJoin(projection, id, room);
 				else if (said != null && !rememberJoinRefusal(projection, id, room, error, asked)) {
-					// One kept from before says why it was refused last.
-					const kept = standingRefusedJoin(projection.get(), id, room);
-					if (kept != null) retryRefused(projection, kept, said);
+					refusedAgain(projection, id, room, said);
 				}
 				return {
 					ok: false,
@@ -527,7 +525,7 @@ export function createManagedController(
 				waitOver(projection, id);
 				return "";
 			} catch (error) {
-				if (error instanceof DOMException && error.name === "AbortError") return "";
+				if (gaveUp(error)) return "";
 				const said = await unreached(error, resume, address);
 				if (said == null) return "";
 				rememberJoinRefusal(projection, destinationOf(address).id ?? "", "", error);
@@ -567,9 +565,7 @@ export function createManagedController(
 				} catch (error) {
 					return explain(error, resume) ?? "";
 				}
-			}).catch((error) =>
-				error instanceof DOMException && error.name === "AbortError" ? "" : explain(error, resume) ?? ""
-			);
+			}).catch((error) => gaveUp(error) ? "" : explain(error, resume) ?? "");
 		},
 		openFile: (key, id) => files.open(key, id),
 		openViewer: (key, id) => files.openViewer(key, id),

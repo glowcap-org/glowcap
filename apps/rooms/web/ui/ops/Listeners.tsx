@@ -32,9 +32,8 @@ import { Switch } from "../Switch.tsx";
 import { identifierField } from "../field.ts";
 import type { ListenerRow } from "../../../lib/room/client.ts";
 import { OpsHead } from "./Head.tsx";
-import { actionRefusal } from "../error_text.ts";
 import { listenerDownRefused, listenerUpRefused } from "../../../lib/text/controls.ts";
-import { useSayLate } from "../late_refusal.ts";
+import { useRowActs } from "../row_acts.ts";
 import { Input } from "../Input.tsx";
 import { useUnsavedForm } from "../commitment.tsx";
 
@@ -55,12 +54,8 @@ function knobStartValue(kind: string, hint: string): string {
 
 export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null }) {
 	const session = useRoomsSession();
-	const sayLate = useSayLate();
-	/** Every transport whose verb is in flight, so each switch remains parked
-	 * until its own answer lands even when another row is asked meanwhile. */
-	const [busyOn, setBusyOn] = useState<ReadonlySet<string>>(() => new Set());
-	/** The last refusal per transport, each shown in the row that asked. */
-	const [refused, setRefused] = useState<Partial<Record<string, string>>>({});
+	/** Each listener's switch, by transport. */
+	const flips = useRowActs();
 	/** A knob whose value cannot be sent, keyed as `fields` is. */
 	const [knobRefused, setKnobRefused] = useState<Partial<Record<string, string>>>({});
 	/** Edits to the knob fields, keyed `transport/name`. An untouched field
@@ -91,24 +86,19 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 		fields[`${row.transport}/${name}`] ?? knobStartValue(kind, hint);
 
 	const flip = (row: ListenerRow) => {
-		if (busyOn.has(row.transport)) return;
-		setRefused((prior) => ({ ...prior, [row.transport]: undefined }));
+		if (flips.busy.has(row.transport)) return;
+		flips.clear(row.transport);
 		// The id the row carried when this was pressed, not whatever the row
 		// carries when the call runs. Reading `row.id` inside the
 		// callback would follow a later refresh to a different listener, or to
 		// null; a type-check refusal is how that showed up.
 		const id = row.id;
 		if (id !== null) {
-			setBusyOn((prior) => new Set(prior).add(row.transport));
-			void actionRefusal(() => session.listenerDown(id)).then((why) => {
-				sayLate(why, (said) => listenerDownRefused(row.transport, said));
-				setBusyOn((prior) => {
-					const next = new Set(prior);
-					next.delete(row.transport);
-					return next;
-				});
-				if (why !== "") setRefused((prior) => ({ ...prior, [row.transport]: why }));
-			});
+			flips.run(
+				row.transport,
+				() => session.listenerDown(id),
+				(why) => listenerDownRefused(row.transport, why),
+			);
 			return;
 		}
 		// Collect the filled knobs; a blank field is the server's own default.
@@ -136,20 +126,12 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 				fieldValue(row, knob.name, knob.kind, knob.hint),
 			]),
 		);
-		setBusyOn((prior) => new Set(prior).add(row.transport));
-		void actionRefusal(() =>
-			session.listenerUp(row.transport, Object.keys(options).length === 0 ? undefined : options)
-		)
-			.then((why) => {
-				sayLate(why, (said) => listenerUpRefused(row.transport, said));
-				setBusyOn((prior) => {
-					const next = new Set(prior);
-					next.delete(row.transport);
-					return next;
-				});
-				if (why !== "") setRefused((prior) => ({ ...prior, [row.transport]: why }));
-				else setStarted((prior) => ({ ...prior, ...sent }));
-			});
+		flips.run(
+			row.transport,
+			() => session.listenerUp(row.transport, Object.keys(options).length === 0 ? undefined : options),
+			(why) => listenerUpRefused(row.transport, why),
+			() => setStarted((prior) => ({ ...prior, ...sent })),
+		);
 	};
 
 	return (
@@ -159,7 +141,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 				{rows.map((row) => {
 					const up = row.id !== null;
 					const idle = row.unavailable !== "" && !up;
-					const why = refused[row.transport];
+					const why = flips.why(row.transport);
 					return (
 						<li
 							key={row.transport}
@@ -191,7 +173,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 									checked={up}
 									label={up ? listenerTakeDown(row.transport) : listenerBringUp(row.transport)}
 									disabled={row.serving || idle}
-									busy={busyOn.has(row.transport)}
+									busy={flips.busy.has(row.transport)}
 									title={row.serving
 										? opsListenerServingThisPage
 										: idle
@@ -238,14 +220,14 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 												: "text"}
 											enterKeyHint="go"
 											value={fieldValue(row, knob.name, knob.kind, knob.hint)}
-											busy={busyOn.has(row.transport)}
+											busy={flips.busy.has(row.transport)}
 											placeholder={knob.hint}
 											onChange={(event) => {
 												const key = `${row.transport}/${knob.name}`;
 												const typed = event.target.value;
 												setFields((prior) => ({ ...prior, [key]: typed }));
 												setKnobRefused((prior) => ({ ...prior, [key]: undefined }));
-												setRefused((prior) => ({ ...prior, [row.transport]: undefined }));
+												flips.clear(row.transport);
 											}}
 											// Enter in a knob brings the listener up, as the switch does.
 											onKeyDown={(event) => {

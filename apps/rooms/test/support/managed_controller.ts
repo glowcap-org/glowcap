@@ -114,8 +114,13 @@ export function fixture(
 		files,
 		fakeHandle<ManagedHistory>({ refresh: () => Promise.resolve() }),
 	);
+	const close = () => {
+		files.close();
+		for (const key of [...page.projection.get().convs.keys()]) store.forgetConv(page.projection, key);
+	};
 	return {
 		page,
+		session,
 		id,
 		route,
 		calls,
@@ -123,9 +128,12 @@ export function fixture(
 		workspace,
 		controller,
 		readsOutside: () => readsOutside,
-		close: () => {
-			files.close();
-			for (const key of [...page.projection.get().convs.keys()]) store.forgetConv(page.projection, key);
+		close,
+		[Symbol.dispose]: close,
+		/** For a test that leaves an opening running. */
+		[Symbol.asyncDispose]: async () => {
+			await session.openings.close();
+			close();
 		},
 	};
 }

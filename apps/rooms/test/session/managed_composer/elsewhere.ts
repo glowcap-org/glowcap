@@ -69,63 +69,46 @@ const COMMANDS: Record<string, string[][]> = {
 for (const [text, expected] of Object.entries(COMMANDS)) {
 	for (const wait of ["a send", "its draft"] as const) {
 		Deno.test(`${text} acts where it was typed when it waits for ${wait} and the reader moves on`, async () => {
-			const f = twoRooms();
-			try {
-				const written = Promise.withResolvers<void>();
-				if (wait === "a send") {
-					f.actions.setDraft("a slow line");
-					f.actions.send();
-					await tick();
-				} else f.session.drafts.flush = () => written.promise;
-				f.actions.setDraft(text);
-				f.actions.send();
+			using f = twoRooms();
+			const written = Promise.withResolvers<void>();
+			if (wait === "a send") {
+				f.submit("a slow line");
 				await tick();
-				assertEquals(f.ran, [], "it waits");
-				store.switchTo(f.page.projection, f.elsewhere.key);
-				f.completion.resolve();
-				written.resolve();
-				await tick();
-				assertEquals(f.ran, expected);
-			} finally {
-				f.close();
-			}
+			} else f.session.drafts.flush = () => written.promise;
+			f.submit(text);
+			await tick();
+			assertEquals(f.ran, [], "it waits");
+			store.switchTo(f.page.projection, f.elsewhere.key);
+			f.completion.resolve();
+			written.resolve();
+			await tick();
+			assertEquals(f.ran, expected);
 		});
 	}
 }
 
 Deno.test("leaving by command asks on the card while the conversation holds a line not sent", async () => {
-	const f = twoRooms();
-	try {
-		const { projection } = f.page;
-		store.deliver(projection, f.first.key, {
-			...store.chatItem(projection, "ada", "not sent", true, "failed"),
-			unsent: { draft: store.activeDraft(projection), submitted: { kind: "send" } as never },
-		});
-		f.actions.setDraft("/leave");
-		f.actions.send();
-		await tick();
-		assertEquals(f.ran, [["aboutConversation"]]);
-	} finally {
-		f.close();
-	}
+	using f = twoRooms();
+	const { projection } = f.page;
+	store.deliver(projection, f.first.key, {
+		...store.chatItem(projection, "ada", "not sent", true, "failed"),
+		unsent: { draft: store.activeDraft(projection), submitted: { kind: "send" } as never },
+	});
+	f.submit("/leave");
+	await tick();
+	assertEquals(f.ran, [["aboutConversation"]]);
 });
 
 Deno.test("a command refused at once says so where it was typed", async () => {
-	const f = twoRooms();
-	try {
-		const written = Promise.withResolvers<void>();
-		f.session.drafts.flush = () => written.promise;
-		f.actions.setDraft("/whois nobody");
-		f.actions.send();
-		await tick();
-		store.switchTo(f.page.projection, f.elsewhere.key);
-		written.resolve();
-		await tick();
-		const said = (key: string) =>
-			store.historyOf(f.page.projection, key).filter((item) => item.kind === "sys").length;
-		assertEquals([said(f.first.key), said(f.elsewhere.key)], [1, 0]);
-		assert(store.draftFor(f.page.projection, f.first.key).text === "/whois nobody", "its text comes back there");
-	} finally {
-		f.close();
-	}
+	using f = twoRooms();
+	const written = Promise.withResolvers<void>();
+	f.session.drafts.flush = () => written.promise;
+	f.submit("/whois nobody");
+	await tick();
+	store.switchTo(f.page.projection, f.elsewhere.key);
+	written.resolve();
+	await tick();
+	const said = (key: string) => store.historyOf(f.page.projection, key).filter((item) => item.kind === "sys").length;
+	assertEquals([said(f.first.key), said(f.elsewhere.key)], [1, 0]);
+	assert(store.draftFor(f.page.projection, f.first.key).text === "/whois nobody", "its text comes back there");
 });

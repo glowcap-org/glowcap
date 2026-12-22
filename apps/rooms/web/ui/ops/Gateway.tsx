@@ -18,9 +18,8 @@ import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { BridgeGateway, GatewayConnection, GatewayLease, GatewayStatus } from "../../../lib/bridge/gateway.ts";
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { actionRefusal } from "../error_text.ts";
 import { gatewayCloseRefused, gatewayRemoveRefused } from "../../../lib/text/controls.ts";
-import { useSayLate } from "../late_refusal.ts";
+import { useRowActs } from "../row_acts.ts";
 import {
 	gatewayClose,
 	gatewayCloseAsk,
@@ -77,21 +76,18 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	const bridged = useRoomsState((current) => current.opsDirs.irc ?? null);
 	const homeDirectory = useRoomsState((current) => current.homeDirectory);
 	const navigate = useNavigate();
-	const sayLate = useSayLate();
+	const removals = useRowActs();
+	const closings = useRowActs();
 	const [confirmingRemove, setConfirmingRemove] = useState<string | null>(null);
 	const [confirmingClose, setConfirmingClose] = useState<string | null>(null);
-	const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
-	const [closing, setClosing] = useState<ReadonlySet<string>>(() => new Set());
-	const [removeWhy, setRemoveWhy] = useState<Readonly<Record<string, string | undefined>>>({});
-	const [closeWhy, setCloseWhy] = useState<Readonly<Record<string, string | undefined>>>({});
 	// Opening a question, or keeping what it asks about, puts away the refusal
 	// the last answer met.
 	const askRemove = (key: string | null) => {
-		setRemoveWhy({});
+		removals.clear();
 		setConfirmingRemove(key);
 	};
 	const askClose = (id: string | null) => {
-		setCloseWhy({});
+		closings.clear();
 		setConfirmingClose(id);
 	};
 	const watching = state?.connections.some((row) => row.status.tone === "pending") ?? false;
@@ -142,35 +138,21 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 
 	const removeLease = (connection: GatewayConnection, lease: GatewayLease) => {
 		const key = `${connection.id}\n${lease.id}`;
-		setRemoving((prior) => new Set(prior).add(key));
-		setRemoveWhy((prior) => ({ ...prior, [key]: undefined }));
-		void actionRefusal(() => session.removeBridgeLease(connection.id, lease.id)).then((why) => {
-			sayLate(why, (said) => gatewayRemoveRefused(lease.title, connection.title, said));
-			if (why !== "") setRemoveWhy((prior) => ({ ...prior, [key]: why }));
-			else setConfirmingRemove((open) => open === key ? null : open);
-		}).finally(() => {
-			setRemoving((prior) => {
-				const next = new Set(prior);
-				next.delete(key);
-				return next;
-			});
-		});
+		removals.run(
+			key,
+			() => session.removeBridgeLease(connection.id, lease.id),
+			(why) => gatewayRemoveRefused(lease.title, connection.title, why),
+			() => setConfirmingRemove((open) => open === key ? null : open),
+		);
 	};
 
 	const close = (connection: GatewayConnection) => {
-		setClosing((prior) => new Set(prior).add(connection.id));
-		setCloseWhy((prior) => ({ ...prior, [connection.id]: undefined }));
-		void actionRefusal(() => session.closeBridgeConnection(connection.id)).then((why) => {
-			sayLate(why, (said) => gatewayCloseRefused(connection.title, said));
-			if (why !== "") setCloseWhy((prior) => ({ ...prior, [connection.id]: why }));
-			else setConfirmingClose((open) => open === connection.id ? null : open);
-		}).finally(() => {
-			setClosing((prior) => {
-				const next = new Set(prior);
-				next.delete(connection.id);
-				return next;
-			});
-		});
+		closings.run(
+			connection.id,
+			() => session.closeBridgeConnection(connection.id),
+			(why) => gatewayCloseRefused(connection.title, why),
+			() => setConfirmingClose((open) => open === connection.id ? null : open),
+		);
 	};
 
 	const openRoom = (lease: GatewayLease) => {
@@ -200,7 +182,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 					: (
 						<ul className="irc-connections">
 							{state.connections.map((connection) => {
-								const closingNow = closing.has(connection.id);
+								const closingNow = closings.busy.has(connection.id);
 								return (
 									<li
 										className="irc-connection"
@@ -247,8 +229,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 													<ul className="irc-channel-list">
 														{connection.leases.map((lease) => {
 															const rowKey = `${connection.id}\n${lease.id}`;
-															const rowProblem = removeWhy[rowKey] ??
-																(lease.problem === "" ? undefined : lease.problem);
+															const rowProblem = removals.why(rowKey) || lease.problem;
 															return (
 																<li key={rowKey}>
 																	<div className="irc-channel-name">
@@ -267,7 +248,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 																				)}
 																				keep={state.leaseRemoval.keep}
 																				commit={state.leaseRemoval.commit}
-																				busy={removing.has(rowKey)}
+																				busy={removals.busy.has(rowKey)}
 																				onKeep={() => askRemove(null)}
 																				onCommit={() =>
 																					removeLease(connection, lease)}
@@ -293,7 +274,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 																				</Button>
 																			</div>
 																		)}
-																	{rowProblem !== undefined && (
+																	{rowProblem !== "" && (
 																		<Said kind="failure">{rowProblem}</Said>
 																	)}
 																</li>
@@ -351,8 +332,8 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 													</Button>
 												</div>
 											)}
-										{closeWhy[connection.id] !== undefined && (
-											<Said kind="failure">{closeWhy[connection.id]}</Said>
+										{closings.why(connection.id) !== "" && (
+											<Said kind="failure">{closings.why(connection.id)}</Said>
 										)}
 									</li>
 								);

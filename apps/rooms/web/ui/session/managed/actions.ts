@@ -5,7 +5,7 @@ import { conversationById } from "./conversation_lookup.ts";
 import type { Committed } from "./committed.ts";
 import type { Door, ManagedRoomsSession } from "./session.ts";
 import type { ManagedOperation } from "./operation.ts";
-import type { ConversationOpening } from "./openings.ts";
+import { type ConversationOpening, gaveUp } from "./openings.ts";
 import { type OfferedDirect, roomOffer } from "./workspace_readiness.ts";
 import { acquireDirect } from "./direct.ts";
 import { createManagedRoom } from "./create_room.ts";
@@ -281,7 +281,7 @@ export class ManagedActions {
 			// A new press waits for the cancelled attempt's cleanup. Only proved
 			// non-admission or completed cleanup permits a fresh acquisition.
 			return previous.task.then(() => this.#share(kind, identity, work, signal), (error: unknown) => {
-				if (error instanceof DOMException && error.name === "AbortError") {
+				if (gaveUp(error)) {
 					return this.#share(kind, identity, work, signal);
 				}
 				throw error;

@@ -58,13 +58,13 @@ import { Said } from "../Said.tsx";
 import { Field } from "../Field.tsx";
 import { identifierField } from "../field.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { actionRefusal } from "../error_text.ts";
 import { Input } from "../Input.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { MenuLayer } from "../Menu.tsx";
 import { useSuggest } from "../Suggest.tsx";
 import { useUnsavedForm } from "../commitment.tsx";
-import { useSayLate } from "../late_refusal.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 
 /** The way in to handing an archive account over. The form behind it is a
  * name, two questions and an act, which is a card's worth of work rather than
@@ -206,30 +206,22 @@ export function DmArchiveHistory(
 	const archive = useRoomsState((state) => state.archiveTarget);
 	const [open, setOpen] = useState(false);
 	const [lasting, setLasting] = useState<"once" | "kept">("once");
-	const [working, setWorking] = useState(false);
 	const [shared, setShared] = useState(false);
-	const [why, setWhy] = useState("");
-	const sayLate = useSayLate(open);
 	// The same closed answer as a room's, for the same reason: only an archive
 	// peer can mint a link somebody else keeps.
 	const canKeep = archive.kind === "peer" && archive.status === "connected";
 	const keeping = canKeep && lasting === "kept";
-	const hand = async () => {
-		if (working) return;
-		setWorking(true);
-		setShared(false);
-		setWhy("");
-		try {
-			const refused = await actionRefusal(() =>
-				keeping ? session.offerDurableArchive(conv.key) : session.shareArchiveHistory(conv.key)
-			);
-			setWhy(refused);
-			sayLate(refused, (why) => historyShareRefused(conv.id, why));
+	const hand = useAsyncAction(
+		async () => {
+			setShared(false);
+			const refused =
+				await (keeping ? session.offerDurableArchive(conv.key) : session.shareArchiveHistory(conv.key));
 			setShared(refused === "");
-		} finally {
-			setWorking(false);
-		}
-	};
+			return refused;
+		},
+		useLateRefusal((why) => historyShareRefused(conv.id, why)),
+		open,
+	);
 	return (
 		<>
 			<ArchiveDoor waiting={shares.length} onOpen={(from) => openModalFrom(from, () => setOpen(true))} />
@@ -248,7 +240,7 @@ export function DmArchiveHistory(
 							name="convcardArchiveDmLasting"
 							value="once"
 							checked={!keeping}
-							disabled={working}
+							disabled={hand.busy}
 							onChange={() => setLasting("once")}
 						>
 							<strong>{archiveLastingOnce}</strong>
@@ -258,7 +250,7 @@ export function DmArchiveHistory(
 							name="convcardArchiveDmLasting"
 							value="kept"
 							checked={keeping}
-							disabled={working || !canKeep}
+							disabled={hand.busy || !canKeep}
 							onChange={() => setLasting("kept")}
 						>
 							<strong>{archiveLastingKept}</strong>
@@ -287,15 +279,15 @@ export function DmArchiveHistory(
 				<div className="actions">
 					<Button
 						id="convcardShareArchive"
-						busy={working}
+						busy={hand.busy}
 						busyLabel={archiveHanding}
-						onClick={() => void hand()}
+						onClick={() => void hand.run()}
 					>
 						{archiveHand}
 					</Button>
 				</div>
 				{shared && <Said id="convcardArchiveSaid" kind="success">{archiveSharedWith(conv.id)}</Said>}
-				{why !== "" && <Said id="convcardArchiveSaid" kind="failure">{why}</Said>}
+				{hand.why !== "" && <Said id="convcardArchiveSaid" kind="failure">{hand.why}</Said>}
 				<IncomingShares shares={shares} />
 			</Submodal>
 		</>
@@ -312,12 +304,9 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	const [peer, setPeer] = useState("");
 	const [records, setRecords] = useState<"line" | "standing">("line");
 	const [lasting, setLasting] = useState<"once" | "kept">("once");
-	const [working, setWorking] = useState(false);
 	const [shared, setShared] = useState("");
 	// A name the history already went to is nothing unsaved.
 	useUnsavedForm(open && peer !== "" && peer.trim() !== shared);
-	const [why, setWhy] = useState("");
-	const sayLate = useSayLate(open);
 	// The account travels over a direct message, so the names worth suggesting
 	// are the ones in this room that can receive one. Offering the whole roster
 	// suggested people the send would refuse.
@@ -328,6 +317,19 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	// mint one, so that answer is closed rather than offered and refused.
 	const canKeep = archive.kind === "peer" && archive.status === "connected";
 	const keeping = canKeep && lasting === "kept";
+	const hand = useAsyncAction(
+		async () => {
+			setShared("");
+			const refused =
+				await (keeping
+					? session.offerDurableArchive(conv.key, peer, records)
+					: session.shareArchiveHistory(conv.key, peer, records));
+			if (refused === "") setShared(peer.trim());
+			return refused;
+		},
+		useLateRefusal((why) => historyShareRefused(peer.trim(), why)),
+		open,
+	);
 	// The name is finished the way the rail finishes a member's name.
 	const peerField = useRef<HTMLInputElement>(null);
 	const peerWrap = useRef<HTMLDivElement>(null);
@@ -338,31 +340,13 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 		offers: members,
 		value: peer,
 		sigil: "@",
-		held: working,
+		held: hand.busy,
 		onTake: (name) => {
 			setPeer(name);
-			setWhy("");
+			hand.clear();
 			peerField.current?.focus();
 		},
 	});
-	const hand = async () => {
-		if (working) return;
-		setWorking(true);
-		setShared("");
-		setWhy("");
-		try {
-			const refused = await actionRefusal(() =>
-				keeping
-					? session.offerDurableArchive(conv.key, peer, records)
-					: session.shareArchiveHistory(conv.key, peer, records)
-			);
-			setWhy(refused);
-			sayLate(refused, (why) => historyShareRefused(peer.trim(), why));
-			if (refused === "") setShared(peer.trim());
-		} finally {
-			setWorking(false);
-		}
-	};
 	return (
 		<>
 			<ArchiveDoor waiting={0} onOpen={(from) => openModalFrom(from, () => setOpen(true))} />
@@ -378,14 +362,14 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 					id="convcardArchiveForm"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (peer.trim() !== "") void hand();
+						if (peer.trim() !== "") void hand.run();
 					}}
 				>
 					<Field
 						id="convcardArchivePeer"
 						label={archiveShareWith}
 						hint={members.length === 0 ? archivePeerHintNobody : archivePeerHint}
-						said={why}
+						said={hand.why}
 					>
 						{(wiring) => (
 							<div ref={peerWrap}>
@@ -398,10 +382,10 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 									{...suggest.caret}
 									placeholder={members[0] ?? "alice"}
 									value={peer}
-									busy={working}
+									busy={hand.busy}
 									onChange={(event) => {
 										setPeer(event.currentTarget.value);
-										setWhy("");
+										hand.clear();
 										suggest.typed();
 									}}
 									onKeyDown={(event) => {
@@ -426,7 +410,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 							name="convcardArchiveWhat"
 							value="line"
 							checked={records === "line"}
-							disabled={working}
+							disabled={hand.busy}
 							onChange={() => setRecords("line")}
 						>
 							<strong>{archiveWhatLine}</strong>
@@ -436,7 +420,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 							name="convcardArchiveWhat"
 							value="standing"
 							checked={records === "standing"}
-							disabled={working}
+							disabled={hand.busy}
 							onChange={() => setRecords("standing")}
 						>
 							<strong>{archiveWhatStanding}</strong>
@@ -451,7 +435,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 							name="convcardArchiveLasting"
 							value="once"
 							checked={!keeping}
-							disabled={working}
+							disabled={hand.busy}
 							onChange={() => setLasting("once")}
 						>
 							<strong>{archiveLastingOnce}</strong>
@@ -461,7 +445,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 							name="convcardArchiveLasting"
 							value="kept"
 							checked={keeping}
-							disabled={working || !canKeep}
+							disabled={hand.busy || !canKeep}
 							onChange={() => setLasting("kept")}
 						>
 							<strong>{archiveLastingKept}</strong>
@@ -492,13 +476,13 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 						id="convcardShareArchive"
 						type="submit"
 						form="convcardArchiveForm"
-						busy={working}
+						busy={hand.busy}
 						disabled={peer.trim() === ""}
 					>
 						{archiveHand}
 					</Button>
 				</div>
-				{shared !== "" && why === "" && (
+				{shared !== "" && hand.why === "" && (
 					<Said id="convcardArchiveSaid" kind="success">{archiveSharedWith(shared)}</Said>
 				)}
 			</Submodal>

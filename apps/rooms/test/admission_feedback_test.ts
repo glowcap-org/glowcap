@@ -1,7 +1,7 @@
 // Refusals preserve intent and isolate room cooldowns. Expiry schedules nothing.
 /// <reference lib="dom" />
 import "./support/match_media.ts";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "./assert.ts";
 import { RoomsError } from "../lib/error_codes.ts";
@@ -13,6 +13,7 @@ import {
 	dismissRefusedJoin,
 	joinLanded,
 	joinRefusalKeys,
+	type JoinTarget,
 	keepRefusedJoin,
 	remaining,
 	rememberJoinRefusal,
@@ -34,6 +35,37 @@ const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts")
 const { RoomsBrowserProvider } = await import("../web/ui/controller/browser.ts");
 const { refusedRoomLink } = await import("../lib/text/admission.ts");
 const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
+
+const limited = (scope = "join") =>
+	new RoomsError("rate-limited", `retry-after-ms=60000; scope=${scope}; owner=directory`);
+/** `error` as the membership worker reports it against `target`. */
+const reported = (target: { kind: "directory" | "room"; id: string }, error: RoomsError, reason = error.message) => ({
+	target,
+	reason,
+	failure: {
+		status: -12,
+		reason,
+		code: error.code,
+		detail: error.detail,
+		retryAfterMs: error.retryAfterMs,
+		scope: error.retryScope,
+		owner: "directory",
+	},
+});
+function draw(projection: InstanceType<typeof PageProjection>, drawn: ReactNode): string {
+	// Server rendering reads the fixture state as its initial snapshot.
+	projection.api.getInitialState = projection.api.getState;
+	return renderToStaticMarkup(createElement(RoomsProjectionProvider, { value: projection }, drawn));
+}
+const drawSidebar = (projection: InstanceType<typeof PageProjection>, onCard: JoinTarget | null = null) =>
+	draw(
+		projection,
+		createElement(
+			RoomsSessionProvider,
+			{ value: {} as never },
+			createElement(RoomsBrowserProvider, { value: {} as never }, createElement(JoinRefusal, { onCard })),
+		),
+	);
 
 Deno.test("membership snapshots cannot renew expired advice or clear a newer gesture", () => {
 	const descriptor = Object.getOwnPropertyDescriptor(performance, "now");
@@ -82,14 +114,14 @@ Deno.test("membership snapshots cannot renew expired advice or clear a newer ges
 });
 Deno.test("a dismissed refusal keeps its cooldown, and another try says it again", () => {
 	const projection = new PageProjection();
-	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=room-join; owner=directory");
-	rememberJoinRefusal(projection, "directory", "room", limited);
+	const wait = limited("room-join");
+	rememberJoinRefusal(projection, "directory", "room", wait);
 	const key = joinRefusalKeys("directory", "room")[1];
 	const until = projection.get().actionRefusals.get(key)!.until;
 	dismissRefusal(projection, key);
 	const dismissed = projection.get().actionRefusals.get(key)!;
 	assertEquals([dismissed.dismissed, dismissed.until], [true, until], "the row goes and the wait stays");
-	rememberJoinRefusal(projection, "directory", "room", limited);
+	rememberJoinRefusal(projection, "directory", "room", wait);
 	const again = projection.get().actionRefusals.get(key)!;
 	assertEquals([again.dismissed, again.until], [undefined, until], "the next try is answered, not extended");
 	rememberRefusal(projection, "join:other", new RoomsError("admission-busy", ""), { directory: "other", room: "a" });
@@ -98,31 +130,17 @@ Deno.test("a dismissed refusal keeps its cooldown, and another try says it again
 });
 Deno.test("a wait over a whole directory is said for the room asked for last", () => {
 	const projection = new PageProjection();
-	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
 	const standing = () => projection.get().actionRefusals.get("join:directory")!;
-	rememberJoinRefusal(projection, "directory", "a", limited);
+	rememberJoinRefusal(projection, "directory", "a", limited());
 	const first = standing();
-	rememberJoinRefusal(projection, "directory", "a", limited);
+	rememberJoinRefusal(projection, "directory", "a", limited());
 	assert(standing() === first, "the same room asked for again changes nothing");
-	rememberJoinRefusal(projection, "directory", "b", limited);
+	rememberJoinRefusal(projection, "directory", "b", limited());
 	assertEquals([standing().target?.room, standing().until], ["b", first.until], "b is answered, for the time left");
 	const asked = standing();
 	// A report about another room comes from no gesture, so it moves nothing.
-	const { detail, message: reason } = limited;
 	membershipStatus(projection, () => {})({
-		failures: [{
-			target: { kind: "directory", id: "directory" },
-			reason,
-			failure: {
-				status: -12,
-				reason,
-				code: limited.code,
-				detail,
-				retryAfterMs: limited.retryAfterMs,
-				scope: limited.retryScope,
-				owner: "directory",
-			},
-		}],
+		failures: [reported({ kind: "directory", id: "directory" }, limited())],
 	});
 	assert(standing() === asked, "a background report took the wait from the room asked for");
 });
@@ -131,41 +149,26 @@ Deno.test("a report about another room leaves a standing wait with the room it w
 	const directory = dirId("directory");
 	store.openDir(projection, directory, "directory");
 	const other = store.ensureRoom(projection, directory, "b", { persistId: "other" });
-	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
-	const { message: reason } = limited;
-	rememberJoinRefusal(projection, "directory", "a", limited);
+	rememberJoinRefusal(projection, "directory", "a", limited());
 	const asked = projection.get().actionRefusals.get("join:directory");
 	assertEquals(asked?.target?.room, "a");
 	membershipStatus(projection, () => {})({
-		failures: [{
-			target: { kind: "room", id: "other" },
-			reason,
-			failure: {
-				status: -12,
-				reason,
-				code: limited.code,
-				detail: limited.detail,
-				retryAfterMs: limited.retryAfterMs,
-				scope: limited.retryScope,
-				owner: "directory",
-			},
-		}],
+		failures: [reported({ kind: "room", id: "other" }, limited())],
 	});
 	assert(projection.get().actionRefusals.get("join:directory") === asked, "the report took the wait");
 	store.forgetConv(projection, other.key);
 });
 Deno.test("a refused join outlasts every report about its directory", () => {
 	const projection = new PageProjection();
-	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
 	const asked = { destination: { room: "a", address: "" }, nick: { kind: "exact", name: "ada" } } as const;
 	const kept = () => [...projection.get().refusedJoins.values()].map((join) => [join.room, join.asked]);
-	rememberJoinRefusal(projection, "directory", "a", limited, asked);
+	rememberJoinRefusal(projection, "directory", "a", limited(), asked);
 	// Reaching the directory again meets the same wait and names no room.
-	rememberJoinRefusal(projection, "directory", "", limited);
+	rememberJoinRefusal(projection, "directory", "", limited());
 	assertEquals(projection.get().actionRefusals.get("join:directory")?.target?.room, "a");
 	clearRefusal(projection, "join:directory");
 	// The membership worker refuses another room, then stops saying so.
-	rememberJoinRefusal(projection, "directory", "b", limited);
+	rememberJoinRefusal(projection, "directory", "b", limited());
 	clearRefusal(projection, "join:directory");
 	assertEquals(kept(), [["a", asked]]);
 	dismissRefusedJoin(projection, { directory: "directory", room: "A" });
@@ -175,38 +178,18 @@ Deno.test("the sidebar offers the last refused join until its room is held", () 
 	const page = new RoomsPage();
 	const { projection } = page;
 	const directory = dirId("directory");
-	const drawn = (onCard: { directory: string; room: string } | null = null) => {
-		projection.api.getInitialState = projection.api.getState;
-		return renderToStaticMarkup(
-			createElement(
-				RoomsProjectionProvider,
-				{ value: projection },
-				createElement(
-					RoomsSessionProvider,
-					{ value: {} as never },
-					createElement(RoomsBrowserProvider, { value: {} as never }, createElement(JoinRefusal, { onCard })),
-				),
-			),
-		);
-	};
-	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
-	rememberJoinRefusal(projection, directory, "plans", limited, null);
+	const drawn = (onCard: JoinTarget | null = null) => drawSidebar(projection, onCard);
+	rememberJoinRefusal(projection, directory, "plans", limited(), null);
 	assert(drawn().includes("retry-countdown"), "it waits with a countdown");
 	// Another room takes the wait, and then the wait goes.
-	rememberJoinRefusal(projection, directory, "other", limited);
+	rememberJoinRefusal(projection, directory, "other", limited());
 	clearRefusal(projection, "join:directory");
 	const after = drawn();
 	assert(after.includes("plans") && after.includes("Retry join"), "the join is still offered");
 	assert(after.includes("rate-limited"), "with why it was refused");
 	assertEquals(drawn({ directory, room: "Plans" }), "", "the join card names that room, so it says why");
 	const onCard = (answered: boolean) =>
-		renderToStaticMarkup(
-			createElement(
-				RoomsProjectionProvider,
-				{ value: projection },
-				createElement(JoinFeedback, { target: { directory, room: "Plans" }, answered }),
-			),
-		);
+		draw(projection, createElement(JoinFeedback, { target: { directory, room: "Plans" }, answered }));
 	assert(onCard(false).includes("rate-limited"), "the card gives the kept reason");
 	assertEquals(onCard(true), "", "and not while it tries again");
 	assert(drawn({ directory, room: "lobby" }).includes("plans"), "a card asking for another room says nothing of it");
@@ -222,15 +205,7 @@ Deno.test("a dismissed refusal says nothing once its wait is over", () => {
 	const drawn = (entry: Partial<ActionRefusal>) => {
 		const projection = new PageProjection();
 		projection.set({ actionRefusals: new Map([["join", { ...refusal, until: null, ...entry }]]) });
-		// Server rendering reads the fixture state as its initial snapshot.
-		projection.api.getInitialState = projection.api.getState;
-		return renderToStaticMarkup(
-			createElement(
-				RoomsProjectionProvider,
-				{ value: projection },
-				createElement(ActionFeedback, { action: "join" }),
-			),
-		);
+		return draw(projection, createElement(ActionFeedback, { action: "join" }));
 	};
 	const over = performance.now() - 1;
 	assert(drawn({ until: over }).includes(refusal.text), "one nobody put away still stands");
@@ -250,14 +225,7 @@ Deno.test("a wait that is over speaks on the join card only for the room it was 
 		projection.set({
 			actionRefusals: new Map([[joinRefusalKeys(directory, "b")[0], { ...wait, until: null, ...entry }]]),
 		});
-		projection.api.getInitialState = projection.api.getState;
-		return renderToStaticMarkup(
-			createElement(
-				RoomsProjectionProvider,
-				{ value: projection },
-				createElement(JoinFeedback, { target: { directory, room }, answered }),
-			),
-		);
+		return draw(projection, createElement(JoinFeedback, { target: { directory, room }, answered }));
 	};
 	const until = performance.now() + 60_000;
 	assert(drawn("never", { until }).includes(text), "a running wait holds every room");
@@ -272,17 +240,13 @@ Deno.test("a wait that is over speaks on the join card only for the room it was 
 });
 Deno.test("a directory's wait holds only the row it is said on", () => {
 	const projection = new PageProjection();
-	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join");
-	rememberJoinRefusal(projection, "directory", "b", limited);
-	projection.api.getInitialState = projection.api.getState;
+	rememberJoinRefusal(projection, "directory", "b", limited());
 	const wait = (room: string) => {
 		const Wait = () => {
 			const left = useActionCooldown(joinRefusalKeys("directory", room), { directory: "directory", room });
 			return left > 0 ? "true" : "false";
 		};
-		return renderToStaticMarkup(
-			createElement(RoomsProjectionProvider, { value: projection }, createElement(Wait)),
-		);
+		return draw(projection, createElement(Wait));
 	};
 	assertEquals([wait("b"), wait("a")], ["true", "false"], "a press on the other row brings the wait there");
 });
@@ -299,19 +263,7 @@ for (const [shape, reason] of Object.entries(REPORTED)) {
 		store.openDir(page.projection, directory, "127.0.0.1:1");
 		const room = store.ensureRoom(page.projection, directory, "admission", { persistId: "admission-id" });
 		membershipStatus(page.projection, () => {})({
-			failures: [{
-				target: { kind: "room", id: "admission-id" },
-				reason,
-				failure: {
-					status: -12,
-					reason,
-					code: ROOM_JOIN.code,
-					detail: ROOM_JOIN.detail,
-					retryAfterMs: ROOM_JOIN.retryAfterMs,
-					scope: ROOM_JOIN.retryScope,
-					owner: "directory",
-				},
-			}],
+			failures: [reported({ kind: "room", id: "admission-id" }, ROOM_JOIN, reason)],
 		});
 		const refusal = activeRefusal(page.projection.get().actionRefusals, joinRefusalKeys(room.dir, room.id));
 		assertEquals(refusal?.target, { directory: room.dir, room: room.id });
@@ -371,8 +323,7 @@ Deno.test("malformed advice cannot create a timer and capacity cannot invent a d
 
 Deno.test("a room that lands leaves a wait its whole directory asked for", () => {
 	const projection = new PageProjection();
-	const wait = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
-	rememberJoinRefusal(projection, "directory", "plans", wait);
+	rememberJoinRefusal(projection, "directory", "plans", limited());
 	joinLanded(projection, "directory", "plans");
 	const refusal = activeRefusal(projection.get().actionRefusals, joinRefusalKeys("directory", "other"));
 	assert(refusal != null && remaining(refusal) > 0, "another room there is still held to the wait");
@@ -396,28 +347,12 @@ Deno.test("a refused link is called by the name it was given", () => {
 	const page = new RoomsPage();
 	const { projection } = page;
 	const link = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
-	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
 	for (const [label, name] of [["", refusedRoomLink], ["garden", "garden"]]) {
-		rememberJoinRefusal(projection, dirId("directory"), link, limited, {
+		rememberJoinRefusal(projection, dirId("directory"), link, limited(), {
 			destination: { address: link, room: label },
 			nick: { kind: "exact", name: "ada" },
 		});
-		projection.api.getInitialState = projection.api.getState;
-		const drawn = renderToStaticMarkup(
-			createElement(
-				RoomsProjectionProvider,
-				{ value: projection },
-				createElement(
-					RoomsSessionProvider,
-					{ value: {} as never },
-					createElement(
-						RoomsBrowserProvider,
-						{ value: {} as never },
-						createElement(JoinRefusal, { onCard: null }),
-					),
-				),
-			),
-		);
+		const drawn = drawSidebar(projection);
 		assert(drawn.includes(`<span>${name}</span>`), name);
 	}
 });
@@ -425,11 +360,10 @@ Deno.test("a refused link is called by the name it was given", () => {
 Deno.test("a refused join holds a reload until it is answered, unless a name brings it back", () => {
 	const projection = new PageProjection();
 	const loses = () => reloadLosesWork({ projection, managedSession: null });
-	const wait = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
-	rememberJoinRefusal(projection, "directory", "plans", wait, null);
+	rememberJoinRefusal(projection, "directory", "plans", limited(), null);
 	assertEquals(loses(), false, "a room picked by name alone");
 	const asked = { policy: privateRoomPolicy() };
-	rememberJoinRefusal(projection, "directory", "plans", wait, asked);
+	rememberJoinRefusal(projection, "directory", "plans", limited(), asked);
 	assertEquals(loses(), true);
 	const room = { type: "room", key: "r", dir: dirId("directory"), id: "plans" };
 	projection.set({ convs: new Map([["r", room as never]]) });

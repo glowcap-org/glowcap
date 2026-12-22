@@ -15,7 +15,7 @@ for (const from of ["the sidebar", "the card"] as const) {
 	Deno.test(`a private room made from ${from} that does not open is never made again`, async () => {
 		const f = fixture();
 		const { projection } = f.page;
-		const session = f.page.managedSession!;
+		const session = f.session;
 		projection.set({ mobile: false, railOpen: true });
 		let made = 0;
 		session.actions.createRoom = () => Promise.resolve(`room-${++made}`);
@@ -39,20 +39,15 @@ for (const from of ["the sidebar", "the card"] as const) {
 	});
 }
 Deno.test("a connection lost before a private room is asked for does not say it may exist", async () => {
-	const f = fixture([], () => {
+	await using f = fixture([], () => {
 		throw new RoomsError(SESSION_UNREACHABLE, "the link ended");
 	});
 	let made = 0;
-	f.page.managedSession!.actions.createRoom = () => Promise.resolve(`room-${++made}`);
-	try {
-		const asked = { room: "plans", address: "", policy: privateRoomPolicy() };
-		const outcome = await f.controller.join(asked, { kind: "exact", name: "ada" });
-		assertEquals([outcome.ok, made], [false, 0]);
-		assert(!outcome.ok && outcome.text !== "" && !outcome.text.includes(roomMayExist), "the text names the loss");
-	} finally {
-		await f.page.managedSession!.openings.close();
-		f.close();
-	}
+	f.session.actions.createRoom = () => Promise.resolve(`room-${++made}`);
+	const asked = { room: "plans", address: "", policy: privateRoomPolicy() };
+	const outcome = await f.controller.join(asked, { kind: "exact", name: "ada" });
+	assertEquals([outcome.ok, made], [false, 0]);
+	assert(!outcome.ok && outcome.text !== "" && !outcome.text.includes(roomMayExist), "the text names the loss");
 });
 const unconfirmed = {
 	"its result expired": () => new ResultExpired(),
@@ -63,33 +58,28 @@ const unconfirmed = {
 for (const [why, refusal] of Object.entries(unconfirmed)) {
 	for (const from of ["the sidebar", "the card"] as const) {
 		Deno.test(`a private room asked for from ${from} is not offered again when ${why}`, async () => {
-			const f = fixture();
+			await using f = fixture();
 			const { projection } = f.page;
-			const { actions } = f.page.managedSession!;
+			const { actions } = f.session;
 			projection.set({ mobile: false, railOpen: true });
 			const waits = new RoomsError("rate-limited", "retry-after-ms=1; scope=join; owner=directory");
 			actions.createRoom = () => Promise.reject(waits);
-			try {
-				if (from === "the sidebar") await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
-				else {
-					const asked = { room: "plans", address: "", policy: privateRoomPolicy() };
-					await f.controller.join(asked, { kind: "exact", name: "ada" });
-				}
-				const [refused] = projection.get().refusedJoins.values();
-				assert(refused != null || from === "the sidebar", "the wait keeps the join");
-				await new Promise((resolve) => setTimeout(resolve, 5));
-				actions.createRoom = () => Promise.reject(refusal());
-				if (refused != null) assertEquals(await f.controller.retryJoin(refused), false);
-				else await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
-				assertEquals(projection.get().refusedJoins.size, 0);
-				const [said] = projection.get().toasts;
-				assert(said.text.includes("plans"), said.text);
-				const expired = why === "its result expired";
-				assert(said.text.includes(expired ? roomMade : roomMayExist), said.text);
-			} finally {
-				await f.page.managedSession!.openings.close();
-				f.close();
+			if (from === "the sidebar") await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+			else {
+				const asked = { room: "plans", address: "", policy: privateRoomPolicy() };
+				await f.controller.join(asked, { kind: "exact", name: "ada" });
 			}
+			const [refused] = projection.get().refusedJoins.values();
+			assert(refused != null || from === "the sidebar", "the wait keeps the join");
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			actions.createRoom = () => Promise.reject(refusal());
+			if (refused != null) assertEquals(await f.controller.retryJoin(refused), false);
+			else await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+			assertEquals(projection.get().refusedJoins.size, 0);
+			const [said] = projection.get().toasts;
+			assert(said.text.includes("plans"), said.text);
+			const expired = why === "its result expired";
+			assert(said.text.includes(expired ? roomMade : roomMayExist), said.text);
 		});
 	}
 }
@@ -100,7 +90,7 @@ for (const at of ["before it was sent", "as it was sent", "once it was admitted"
 	Deno.test(`a private room whose request timed out ${at} is ${sent ? "not " : ""}offered again`, async () => {
 		const f = fixture();
 		const { projection } = f.page;
-		const session = f.page.managedSession!;
+		const session = f.session;
 		projection.set({ mobile: false, railOpen: true });
 		let submits = 0;
 		const real = viewer({
@@ -134,7 +124,7 @@ for (const at of ["before it was sent", "as it was sent", "once it was admitted"
 Deno.test("a private room given up on whose making is never confirmed is not offered again", async () => {
 	const f = fixture();
 	const { projection } = f.page;
-	const session = f.page.managedSession!;
+	const session = f.session;
 	projection.set({ mobile: false, railOpen: true });
 	session.actions.createRoom = () => Promise.reject(new Error("the route broke"));
 	const making = Promise.withResolvers<string>();
@@ -161,36 +151,31 @@ Deno.test("a private room given up on whose making is never confirmed is not off
 
 for (const from of ["the sidebar", "the card"] as const) {
 	Deno.test(`a room this session already holds opens from ${from} during its directory's wait`, async () => {
-		const f = fixture();
+		await using f = fixture();
 		const { projection } = f.page;
 		const waits = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
-		f.page.managedSession!.actions.createRoom = () => Promise.reject(waits);
+		f.session.actions.createRoom = () => Promise.reject(waits);
 		const open = async (name: string) => {
 			if (from === "the sidebar") return await f.controller.pickRoom(f.id, name);
 			const asked = { room: name, address: "", policy: privateRoomPolicy() };
 			return (await f.controller.join(asked, { kind: "exact", name: "ada" })).ok;
 		};
-		try {
-			assertEquals(await open("garden"), false);
-			f.current.intent.conversations.push({
-				kind: "room",
-				id: "held",
-				directory: f.id,
-				name: "plans",
-				access: "entrance",
-				seat: "seat",
-				control: null,
-				reconnect: "manual",
-				standing: null,
-				draft: "",
-			});
-			assertEquals(await open("plans"), true);
-			assertEquals(f.calls.filter(([verb]) => verb === "select"), [["select", ["held"]]]);
-			assertEquals(await open("orchard"), false, "the wait still holds other rooms");
-			assertEquals(projection.get().actionRefusals.size > 0, true);
-		} finally {
-			await f.page.managedSession!.openings.close();
-			f.close();
-		}
+		assertEquals(await open("garden"), false);
+		f.current.intent.conversations.push({
+			kind: "room",
+			id: "held",
+			directory: f.id,
+			name: "plans",
+			access: "entrance",
+			seat: "seat",
+			control: null,
+			reconnect: "manual",
+			standing: null,
+			draft: "",
+		});
+		assertEquals(await open("plans"), true);
+		assertEquals(f.calls.filter(([verb]) => verb === "select"), [["select", ["held"]]]);
+		assertEquals(await open("orchard"), false, "the wait still holds other rooms");
+		assertEquals(projection.get().actionRefusals.size > 0, true);
 	});
 }

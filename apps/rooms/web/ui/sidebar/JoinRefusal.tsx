@@ -13,6 +13,7 @@ import {
 	joinRefusalKeys,
 	type JoinTarget,
 	type RefusedJoin,
+	refusedJoinKey,
 	standingRefusedJoins,
 } from "../admission_feedback.ts";
 import { refusedJoinName } from "../joining.ts";
@@ -31,9 +32,9 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 	// This one stays to show the retry running.
 	const [retrying, setRetrying] = useState<RefusedJoin | null>(null);
 	const latest = useMemo(() => {
-		const shown = onCard === null ? null : joinRefusalKeys(onCard.directory, onCard.room)[1];
+		const shown = onCard === null ? null : refusedJoinKey(onCard.directory, onCard.room);
 		return standingRefusedJoins({ refusedJoins: refused, convs: conversations })
-			.findLast((join) => joinRefusalKeys(join.directory, join.room)[1] !== shown);
+			.findLast((join) => refusedJoinKey(join.directory, join.room) !== shown);
 	}, [refused, conversations, onCard?.directory, onCard?.room]);
 	const entry = retrying ?? latest;
 	// The row takes its focused control with it, so the keyboard moves on to the
@@ -46,7 +47,7 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 	if (entry == null) return null;
 	return (
 		<JoinRefusalRow
-			key={joinRefusalKeys(entry.directory, entry.room)[1]}
+			key={refusedJoinKey(entry.directory, entry.room)}
 			row={row}
 			join={entry}
 			onRetry={async () => {

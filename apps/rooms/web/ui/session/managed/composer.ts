@@ -23,6 +23,7 @@ import { commandRefused } from "../../../../lib/text/conversation.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
 import { ResultAcquisitionError, ResultExpired, sendRefused, TerminalObservationError } from "./operation.ts";
 import { type CompletedLine, degradedCompletion, settleLineAcquisition } from "./completed_line.ts";
+import { gaveUp } from "./openings.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import { retainedChanges } from "./retained.ts";
 import { sendAgain, sendsAgain } from "./send_again.ts";
@@ -336,7 +337,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				// An expired result says the command went through, and one the
 				// reader left for another conversation is given up, so neither
 				// offers its text again.
-				const left = error instanceof DOMException && error.name === "AbortError";
+				const left = gaveUp(error);
 				const done = left || error instanceof ResultExpired;
 				const returned = giveBack(row, thread, done ? undefined : cleared, draft);
 				if (left || lineSays(error)) return;

@@ -8,6 +8,11 @@ import type { ManagedRoomsSession } from "./session.ts";
 import { LINK_WAIT_MS } from "./link.ts";
 import { conversationById } from "./conversation_lookup.ts";
 
+/** Whether `error` is the reader giving an act up, which is no failure to say. */
+export function gaveUp(error: unknown): boolean {
+	return error instanceof DOMException && error.name === "AbortError";
+}
+
 export type AcquisitionTarget =
 	| { readonly kind: "direct"; readonly peer: string }
 	| { readonly kind: "room"; readonly directory: string; readonly name: string };
@@ -209,7 +214,7 @@ export class ManagedOpenings {
 			attempt.signal.addEventListener("abort", abort, { once: true });
 			if (attempt.signal.aborted) abort();
 			void task.then(resolve, (error: unknown) => {
-				if (attempt.signal.aborted && !(error instanceof DOMException && error.name === "AbortError")) {
+				if (attempt.signal.aborted && !gaveUp(error)) {
 					this.report(error);
 				}
 				reject(error);

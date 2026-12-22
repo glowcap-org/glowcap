@@ -90,6 +90,8 @@ try {
 	await page.clock.install();
 	await page.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/`);
 	await page.waitForSelector("#act").catch((error) => fail(`the page did not draw: ${errors.join("; ") || error}`));
+	const show = (patch: Parameters<NoticesPage["show"]>[0]) => page.evaluate((patch) => notices.show(patch), patch);
+	const refuseActs = () => page.evaluate(() => notices.refuseActs("the route broke"));
 	const texts = () => page.locator(".toast-text").allInnerTexts();
 	const raised = (text: string) =>
 		page.locator(".toast-text", { hasText: text }).waitFor().catch(async () =>
@@ -100,11 +102,11 @@ try {
 	await page.click("#act");
 	await page.evaluate(() => notices.settle("while shown"));
 	await page.waitForFunction(() => document.querySelector("#act") != null);
-	await page.evaluate(() => notices.surface("closed"));
+	await show({ surface: "closed" });
 	await page.evaluate(() => notices.answer("once closed"));
 	await raised("Late answer: once closed");
 	await page.click("#act");
-	await page.evaluate(() => notices.surface("gone"));
+	await show({ surface: "gone" });
 	// A notice under the pointer stays, so the pointer leaves the corner.
 	await page.mouse.move(1200, 700);
 	await page.evaluate(() => {
@@ -144,11 +146,11 @@ try {
 	};
 	await gone();
 	// An act whose reason is drawn on another tab says it in a notice too.
-	await page.evaluate(() => notices.surface("closed"));
+	await show({ surface: "closed" });
 	await page.click("#act");
 	await page.evaluate(() => notices.settle("while closed"));
 	await raised("Late act:");
-	await page.evaluate(() => notices.surface("gone"));
+	await show({ surface: "gone" });
 	await gone();
 	await hide(true);
 	await page.evaluate(() => notices.raise("Raised behind another tab."));
@@ -164,10 +166,10 @@ try {
 		[rowDeclineInvitation("bo", "den", ""), invitationDeclineRefused],
 	] as const;
 	for (const [control, refused] of answers) {
-		await page.evaluate(() => notices.rows(true));
+		await show({ rows: true });
 		await page.getByRole("button", { name: rowLeave("#lobby", "", false) }).click();
 		await page.getByRole("button", { name: control }).click();
-		await page.evaluate(() => notices.rows(false));
+		await show({ rows: false });
 		await page.mouse.move(1200, 700);
 		await page.evaluate(() => notices.refuseRows("the route broke"));
 		await raised(refused("den", "the route broke"));
@@ -175,20 +177,15 @@ try {
 		await gone();
 	}
 	// A sidebar put away keeps its rows, so the notice says what they would.
-	await page.evaluate(() => notices.rows(true));
+	await show({ rows: true });
 	await page.getByRole("button", { name: rowTakeInvitation("bo", "den", "") }).click();
-	await page.evaluate(() => {
-		notices.hideRows(true);
-		notices.refuseRows("the route broke");
-	});
+	await show({ hidden: true });
+	await page.evaluate(() => notices.refuseRows("the route broke"));
 	await raised(invitationTakeRefused("den", "the route broke"));
-	await page.evaluate(() => {
-		notices.hideRows(false);
-		notices.rows(false);
-	});
+	await show({ hidden: false, rows: false });
 	await gone();
 	// A refused away reason goes once it is edited.
-	await page.evaluate(() => notices.acts(true));
+	await show({ acts: true });
 	const standing = page.locator(".standing");
 	const why = page.getByLabel(standingWhyLabel("#lobby"));
 	await page.locator(".standing-said").click();
@@ -199,18 +196,18 @@ try {
 	await page.locator(".standing-said").click();
 	await why.fill("tea");
 	await standing.getByText("too long").waitFor({ state: "detached" });
-	await page.evaluate(() => notices.acts(false));
+	await show({ acts: false });
 	// A direct message's history, answered after its card has gone.
-	await page.evaluate(() => notices.acts(true));
+	await show({ acts: true });
 	await page.locator("#direct").getByRole("button", { name: archiveDoorOpen }).click();
 	await page.click("#convcardShareArchive");
-	await page.evaluate(() => notices.acts(false));
+	await show({ acts: false });
 	await page.mouse.move(1200, 700);
-	await page.evaluate(() => notices.refuseActs("the route broke"));
+	await refuseActs();
 	await raised(historyShareRefused("cy", "the route broke"));
 	await gone();
 	// A room card's own acts, answered after the card has gone.
-	await page.evaluate(() => notices.acts(true));
+	await show({ acts: true });
 	await page.click("#access");
 	await page.locator(".standing-said").click();
 	await page.getByText(standingAway, { exact: true }).click();
@@ -218,9 +215,9 @@ try {
 	await page.getByRole("dialog", { name: archiveHistoryTitle }).waitFor();
 	await page.getByLabel(archiveShareWith).fill("bo");
 	await page.getByLabel(archiveShareWith).press("Enter");
-	await page.evaluate(() => notices.acts(false));
+	await show({ acts: false });
 	await page.mouse.move(1200, 700);
-	await page.evaluate(() => notices.refuseActs("the route broke"));
+	await refuseActs();
 	for (
 		const refused of [
 			roomAccessRefused("lobby", "the route broke"),
@@ -228,13 +225,12 @@ try {
 			historyShareRefused("bo", "the route broke"),
 		]
 	) await raised(refused);
-	await gone();
 	// The room card's tabs stay drawn while hidden. An act refused on the open
 	// one keeps the card to say why, and one refused on a hidden tab is a notice
 	// that stops neither closing nor leaving.
 	await gone();
 	for (const next of ["stay", "close", "leave"] as const) {
-		await page.evaluate(() => notices.card(true));
+		await show({ card: true });
 		await page.waitForSelector("#card").catch(() => fail(`the room card did not draw: ${errors.join("; ")}`));
 		await page.click("#convcardCreateRoomLink");
 		if (next !== "stay") await page.click("#convcardAboutTab");
@@ -242,56 +238,56 @@ try {
 			await page.click("#convcardLeaveAsk");
 			await page.click("#convcardLeave");
 		} else await page.click("#cardClose");
-		await page.evaluate(() => notices.refuseActs("the route broke"));
+		await refuseActs();
 		if (next === "stay") {
 			await page.locator("#card").getByText("the route broke").waitFor();
 			if ((await texts()).length > 0) fail("a refusal shown on the open tab was also a notice");
 		} else await raised(roomAccessRefused("atrium", "the route broke"));
 		if (next === "close") await page.waitForSelector("#cardClosed");
 		if (next === "leave") await page.waitForFunction(() => notices.left === 1);
-		await page.evaluate(() => notices.card(false));
+		await show({ card: false });
 		await gone();
 	}
 	// A confirmed leave shows that it waits. Closing the card meanwhile does not
 	// drop it, and staying does.
 	for (const next of ["close", "stay"] as const) {
-		await page.evaluate(() => notices.card(true));
+		await show({ card: true });
 		await page.click("#convcardCreateRoomLink");
 		await page.click("#convcardAboutTab");
 		await page.click("#convcardLeaveAsk");
 		await page.click("#convcardLeave");
 		await page.waitForSelector("#convcardLeave[data-busy]");
 		await page.click(next === "close" ? "#cardClose" : "#convcardLeaveStay");
-		await page.evaluate(() => notices.refuseActs("the route broke"));
+		await refuseActs();
 		await raised(roomAccessRefused("atrium", "the route broke"));
 		if (next === "close") await page.waitForFunction(() => notices.left === 2);
 		await gone();
 		if (await page.evaluate(() => notices.left) !== 2) fail(`${next} after a confirmed leave`);
-		await page.evaluate(() => notices.card(false));
+		await show({ card: false });
 	}
 	// A refused rejoin is said under the field, and in a notice as well once the
 	// rooms list covers it.
 	for (const state of ["shown", "hidden"] as const) {
-		await page.evaluate(() => notices.rejoin("shown"));
+		await show({ rejoin: "shown" });
 		await page.click("#rejoin button");
-		await page.evaluate((state) => notices.rejoin(state), state);
-		await page.evaluate(() => notices.refuseActs("the route broke"));
+		await show({ rejoin: state });
+		await refuseActs();
 		if (state === "hidden") await raised(composerJoinRefused("annex", "").trim());
 		else {
 			await page.locator("#rejoin").getByText("the route broke").waitFor();
 			if ((await texts()).length > 0) fail("a rejoin refusal on screen was also a notice");
 		}
-		await page.evaluate(() => notices.rejoin("gone"));
+		await show({ rejoin: "gone" });
 		await gone();
 	}
 	// The operations links do the same for their Settings tab.
 	for (const left of [false, true]) {
-		await page.evaluate(() => notices.links(true));
+		await show({ links: true });
 		await page.waitForSelector("#links").catch(() => fail(`the links did not draw: ${errors.join("; ")}`));
 		await page.click("#linksSave");
 		if (left) await page.click("#linksLeave");
 		await page.click("#linksClose");
-		await page.evaluate(() => notices.refuseActs("the route broke"));
+		await refuseActs();
 		if (left) {
 			await raised(operationsLinksRefused("").trim());
 			await page.waitForSelector("#linksClosed");
@@ -299,12 +295,12 @@ try {
 			await page.locator("#links").getByText("the route broke").waitFor();
 			if ((await texts()).length > 0) fail("a refusal the links show was also a notice");
 		}
-		await page.evaluate(() => notices.links(false));
+		await show({ links: false });
 		await gone();
 	}
 	// A line that holds what it was to send offers it again, or lets it go.
 	for (const [state, label] of [["failed", messageRetry], ["unconfirmed", messageSendAgain]] as const) {
-		await page.evaluate((state) => notices.unsent(state), state);
+		await show({ unsent: state });
 		const line = page.locator("#unsent");
 		await line.getByText(state === "failed" ? messageNotSent : messageMayRepeat, { exact: true }).waitFor();
 		await line.getByRole("button", { name: label }).click();

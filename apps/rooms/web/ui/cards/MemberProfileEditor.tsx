@@ -7,14 +7,14 @@ import {
 	ProfileKindSchema,
 } from "../../../lib/room/presence.ts";
 import { memberProfileLabels, memberProfileText } from "../../../lib/text/conversation.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
 import { Field } from "../Field.tsx";
 import { Input } from "../Input.tsx";
 import { Select } from "../Select.tsx";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
 import { useUnsavedForm } from "../commitment.tsx";
-import { useSayLate } from "../late_refusal.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { profileRefused } from "../../../lib/text/controls.ts";
 
 export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
@@ -30,10 +30,11 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	const [editing, setEditing] = useState(false);
 	const [kind, setKind] = useState<ProfileKind>("");
 	const [about, setAbout] = useState("");
-	const [saving, setSaving] = useState(false);
-	const [error, setError] = useState("");
 	const [refusedAbout, setRefusedAbout] = useState("");
-	const sayLate = useSayLate();
+	const save = useAsyncAction(async () => {
+		await onSave(kind, about);
+		setEditing(false);
+	}, useLateRefusal((why) => profileRefused(room, why)));
 	const writing = editing && (kind !== (profile?.kind ?? "") || about !== (profile?.about ?? ""));
 	useUnsavedForm(writing);
 	useEffect(() => onWriting(writing), [onWriting, writing]);
@@ -49,7 +50,7 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 				onClick={() => {
 					setKind(profile?.kind ?? "");
 					setAbout(profile?.about ?? "");
-					setError("");
+					save.clear();
 					setRefusedAbout("");
 					restoreFocus.current = true;
 					setEditing(true);
@@ -59,30 +60,19 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 			</Button>
 		);
 	}
-	async function save() {
+	function submit() {
 		if (!MemberProfileSchema.safeParse({ kind, about }).success) {
 			setRefusedAbout(memberProfileText.singleLine);
 			return;
 		}
-		setSaving(true);
-		setError("");
-		try {
-			await onSave(kind, about);
-			setEditing(false);
-		} catch (cause) {
-			const refused = refusalText(cause);
-			setError(refused);
-			sayLate(refused, (why) => profileRefused(room, why));
-		} finally {
-			setSaving(false);
-		}
+		void save.run();
 	}
 	return (
 		<form
 			className="member-profile-form"
 			onSubmit={(event) => {
 				event.preventDefault();
-				void save();
+				submit();
 			}}
 		>
 			<fieldset>
@@ -94,10 +84,10 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 							id={id}
 							ref={kindSelect}
 							value={kind}
-							disabled={saving}
+							disabled={save.busy}
 							onChange={(event) => {
 								setKind(ProfileKindSchema.parse(event.currentTarget.value));
-								setError("");
+								save.clear();
 							}}
 						>
 							<option value="">{memberProfileText.undeclared}</option>
@@ -113,23 +103,23 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 							id={id}
 							value={about}
 							maxLength={MAX_PROFILE_ABOUT}
-							busy={saving}
+							busy={save.busy}
 							aria-describedby={describedBy}
 							aria-invalid={invalid}
 							onChange={(event) => {
 								setAbout(event.currentTarget.value);
 								setRefusedAbout("");
-								setError("");
+								save.clear();
 							}}
 						/>
 					)}
 				</Field>
-				{error && <Said kind="failure">{error}</Said>}
+				{save.why !== "" && <Said kind="failure">{save.why}</Said>}
 				<div className="actions">
-					<Button variant="quiet" disabled={saving} onClick={() => setEditing(false)} type="button">
+					<Button variant="quiet" disabled={save.busy} onClick={() => setEditing(false)} type="button">
 						{memberProfileText.cancel}
 					</Button>
-					<Button variant="primary" type="submit" busy={saving} busyLabel={memberProfileText.saving}>
+					<Button variant="primary" type="submit" busy={save.busy} busyLabel={memberProfileText.saving}>
 						{memberProfileText.save}
 					</Button>
 				</div>

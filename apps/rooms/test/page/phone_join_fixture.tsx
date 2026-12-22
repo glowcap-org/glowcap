@@ -26,7 +26,7 @@ export interface PhonePage {
 
 const f = fixture();
 const { projection } = f.page;
-const session = f.page.managedSession!;
+const session = f.session;
 const refuse = () =>
 	Promise.reject(
 		new URLSearchParams(location.search).get("kind") === "wait"

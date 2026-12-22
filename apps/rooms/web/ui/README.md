@@ -372,59 +372,46 @@ refusals gives each to `useSayLate` for the same notice. Where
 closing waits for an act in flight (`settling`), a refusal keeps the card open to say why. A partial file send retains
 its posted line, and no recovery path creates a replacement send from the bubble's text.
 
-A refused join is kept as it was asked for, with its link, nickname and room access, and **Retry join** asks the
-directory that refused it for exactly that again, except that a nickname changed there since stays. A link is told apart
-by the link, never by its name. A wait keeps any join, however it was asked for, and any refusal keeps a private room
-made from the sidebar. The sidebar does not offer again a private room that was made, or may have been, and the reader
-is told where to look for it. A kept join always says why it was refused last.
+A refused join is kept as it was asked for, and **Retry join** asks the same directory for exactly that again, with a
+nickname changed there since. A link is told apart by the link, never by its name. Any refusal keeps a private room
+made from the sidebar, and a wait keeps every join. It goes once the join lands, the reader dismisses it, or they leave
+that room or its directory. A private room that was made, or may have been, is not offered again, and the reader is told
+where to look for it.
 
-It is kept through any other failure, a retry given up for another conversation, and whatever else the directory
-refuses. A private room given up on that may have been made is said in a notice instead. It goes once the join lands,
-the reader dismisses it, or they leave that room or its directory, from this tab or another. A directory's wait holds
-every room it covers while it runs, and afterwards speaks only for the room it was said of. A link names no room until
-it opens, so one refused stays even once the reader is in its room another way.
-
-A wait a sent line met holds that composer until it runs out, and the line queued behind it. A command sent meanwhile
-does not end the wait. What was picked beside a command keeps for the next line.
-
-Refused work goes back to the composer unless the reader has typed since. Then a command is repeated in its
-refusal and offered as the last thing sent, and a line waits on its own **Not sent** message with its files (`unsent`
-in `conversation.ts`) and the reason beside it. A line is judged by its own send. When the draft write ahead of it ends
-without a sure answer, the line is **Not sent**. Its retry sends it afresh, and **Discard message** in its menu drops
-it. A queued line, and one waiting this way, count as work a reload would lose
-(`test/session/managed_composer/unsent.ts`).
-
-Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft, set
-aside or in a thread (`store/unsent.ts`). The sidebar's own button and `/leave` open the card's question for it, and
-leave at once otherwise. A conversation closed from another tab, or replaced when its peer registers again, raises a
-notice for what this page alone held.
+The sidebar shows the join refused last. While the join card names that room, the card gives the reason instead
+(`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that name stands in its place, a notice does.
+On a phone the rooms list covers the join card, so the list offers the refused join and any other refusal is a notice
+(`cards/join_late.ts`). A directory's wait holds every room it covers while it runs, and afterwards speaks only for the
+room it was said of.
 
 A refused message or edit says why once (`session/managed/send_refusals.ts`): the composer counts a wait down, and
-the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for.
+the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for. A wait
+holds its composer, and the line queued behind the one that met it, until it runs out.
+
+Refused work goes back to the composer unless the reader has typed since. Then a command is offered as the last thing
+sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`), to send again or
+discard. A line is **Not sent** as well when the draft write ahead of it ends without a sure answer
+(`test/session/managed_composer/unsent.ts`).
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
-send may have arrived. While the session holds its receipt, the unfinished changes settle it, and the answer that
-nothing was sent makes it **Not sent**. The room matches a plain message by the name of its first send, so
-**Send again** adds no second copy. One with files, and any direct message, has no such name, and its line says that
-sending it again may post it twice. Either stays on its line with its words and files, never back in the composer.
-`/clear` and a full log leave a line this page alone holds
+send may have arrived. The session's receipt settles it. The room matches a plain message by the name of its first
+send, so **Send again** adds no second copy. One with files, and any direct message, has no such name. Its line says
+that it may post twice, and keeps its words and files rather than return them to the composer
 (`test/session/managed_composer/in_doubt.ts`).
 
-The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that
-room, the card gives the reason instead (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that
-name stands in its place, a notice names the room as well. On a phone the rooms list covers the join card, so the list
-offers the refused join and any other refusal is a notice (`cards/join_late.ts`).
-
 A command acts on the conversation it was typed in, even when it waited behind a send while the reader opened another.
-Its refusal is a line there. It never holds that conversation's messages. Closing or reloading the page by hand asks
-first while a form holds unsaved text, while files are uploading, or while the page alone holds picked files, an
-unsaved draft or a refused join.
+Its refusal is a line there, and never holds that conversation's messages. What was picked beside it keeps for the next
+line.
 
 Editing a message, or pressing a control that writes a command for the reader, sets their draft aside with its files.
-The band over the field says so. Sending the edit or command brings the draft back, and so does **Escape** or the
-band's close button. The session keeps the draft all the while and never hears the edit or command, so another tab can
-send or rewrite the draft meanwhile, and what comes back is what the session keeps by then. A reload asks first once the
-reader has typed over the draft (`test/session/managed_composer/interrupted.ts`).
+The band over the field says so. Sending, **Escape** and the band's close button bring the draft back. The session keeps
+the draft all the while and never hears the edit or command, so what comes back is what the session keeps by then
+(`test/session/managed_composer/interrupted.ts`).
+
+Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
+(`store/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
+this page alone held. Closing or reloading the page asks first over the same work (`build_reload.ts`), an upload, an
+unsaved form or a refused join.
 
 How each kind of change shows while it is pending:
 

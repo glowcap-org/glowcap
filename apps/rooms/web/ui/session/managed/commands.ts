@@ -11,7 +11,7 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
-import type { ConversationOpening } from "./openings.ts";
+import { type ConversationOpening, gaveUp } from "./openings.ts";
 import type { CommandPowers } from "../../commands.ts";
 import { type DirId, liveRoomCounts } from "../../directory.ts";
 import { directoryName, roomCalled } from "../../text.ts";
@@ -140,7 +140,7 @@ export function managedCommandPowers(
 					await enterByLink(asked, row?.home ?? false, opening);
 				});
 			} catch (error) {
-				if (error instanceof DOMException && error.name === "AbortError") throw error;
+				if (gaveUp(error)) throw error;
 				return error instanceof LocalRefusal ? refusalText(error) : thatLinkDidNotOpen(refusalText(error));
 			}
 			return null;

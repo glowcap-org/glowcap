@@ -71,6 +71,7 @@ for (const unsure of ["terminal", "receipt lost", "result unread", "result expir
 		const then = typed ? "and the reader typed on" : "with an empty composer";
 		Deno.test(`a send stopped by an unsure draft write (${unsure}) is not sent, ${then}`, async () => {
 			const { f, uploads } = posting();
+			using _ = f;
 			const { projection } = f.page;
 			const failure = {
 				"terminal": new TerminalObservationError("gone"),
@@ -78,23 +79,18 @@ for (const unsure of ["terminal", "receipt lost", "result unread", "result expir
 				"result unread": new ResultAcquisitionError(null, new Error("unread"), null),
 				"result expired": new ResultExpired(),
 			}[unsure];
-			try {
-				let writes = 0;
-				f.session.drafts.flush = () => ++writes === 1 ? Promise.resolve() : Promise.reject(failure);
-				f.actions.setDraft("first");
-				f.actions.send();
-				if (typed) f.actions.setDraft("typed since");
-				await settled();
-				assert(writes > 1, "the write ahead of the send ran");
-				assertEquals([f.commands.length, uploads.length], [0, 0], "nothing was sent");
-				const [line] = lines(f);
-				assertEquals(line.state, "failed");
-				assert(line.sendFailure?.includes("Nothing was sent") === true, "the line says why");
-				if (typed) assertEquals(line.unsent?.submitted.text, "first");
-				else assertEquals(store.activeDraft(projection).text, "first");
-			} finally {
-				f.close();
-			}
+			let writes = 0;
+			f.session.drafts.flush = () => ++writes === 1 ? Promise.resolve() : Promise.reject(failure);
+			f.submit("first");
+			if (typed) f.actions.setDraft("typed since");
+			await settled();
+			assert(writes > 1, "the write ahead of the send ran");
+			assertEquals([f.commands.length, uploads.length], [0, 0], "nothing was sent");
+			const [line] = lines(f);
+			assertEquals(line.state, "failed");
+			assert(line.sendFailure?.includes("Nothing was sent") === true, "the line says why");
+			if (typed) assertEquals(line.unsent?.submitted.text, "first");
+			else assertEquals(store.activeDraft(projection).text, "first");
 		});
 	}
 }
@@ -102,29 +98,24 @@ for (const unsure of ["terminal", "receipt lost", "result unread", "result expir
 Deno.test("a refusal met while the reader is elsewhere names the conversation, and a wait that outlives it is said", async () => {
 	for (const gone of [false, true]) {
 		const { f, answers } = posting();
+		using _ = f;
 		const { projection } = f.page;
-		try {
-			f.actions.setDraft("first");
-			store.addDraftFiles(projection, [plan()]);
-			f.actions.send();
-			await settled();
-			store.switchTo(projection, f.second.key);
-			if (gone) store.forgetConv(projection, f.first.key);
-			answers[0].reject(
-				gone
-					? new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session")
-					: new Error("the room refused it"),
-			);
-			await settled();
-			const said = projection.get().toasts.map((notice) => notice.text);
-			assertEquals(said.length, 1);
-			if (gone) assertEquals(projection.get().actionRefusals.size, 0, "no wait is filed for a room that is gone");
-			else {
-				assertEquals(said, [messageRefusedIn("#first", refusalText(new Error("the room refused it")))]);
-				assertEquals(lines(f)[0].sendFailure, refusalText(new Error("the room refused it")));
-			}
-		} finally {
-			f.close();
+		f.submit("first", plan());
+		await settled();
+		store.switchTo(projection, f.second.key);
+		if (gone) store.forgetConv(projection, f.first.key);
+		answers[0].reject(
+			gone
+				? new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session")
+				: new Error("the room refused it"),
+		);
+		await settled();
+		const said = projection.get().toasts.map((notice) => notice.text);
+		assertEquals(said.length, 1);
+		if (gone) assertEquals(projection.get().actionRefusals.size, 0, "no wait is filed for a room that is gone");
+		else {
+			assertEquals(said, [messageRefusedIn("#first", refusalText(new Error("the room refused it")))]);
+			assertEquals(lines(f)[0].sendFailure, refusalText(new Error("the room refused it")));
 		}
 	}
 });
@@ -132,109 +123,86 @@ Deno.test("a refusal met while the reader is elsewhere names the conversation, a
 for (const failed of ["the draft could not be kept", "the room refused it"] as const) {
 	Deno.test(`a message with a file waits on its own line when ${failed} and the reader typed on`, async () => {
 		const { f, uploads, answers } = posting();
+		using _ = f;
 		const { projection } = f.page;
 		const saving = Promise.withResolvers<void>();
 		if (failed === "the draft could not be kept") f.session.drafts.flush = () => saving.promise;
-		try {
-			f.actions.setDraft("first");
-			store.addDraftFiles(projection, [plan()]);
-			f.actions.send();
-			await settled();
-			f.actions.setDraft("typed since");
-			if (failed === "the draft could not be kept") saving.reject(new Error("no room to save"));
-			else answers[0].reject(new Error("refused"));
-			await settled();
-			const [line] = lines(f);
-			assertEquals([line.state, line.text, line.unsent?.submitted.files.length], ["failed", "first", 1]);
-			assertEquals(store.activeDraft(projection).text, "typed since");
-			store.forgetConv(projection, f.second.key);
-			f.actions.setDraft("");
-			assert(losesWork(f), "a reload would drop it");
+		f.submit("first", plan());
+		await settled();
+		f.actions.setDraft("typed since");
+		if (failed === "the draft could not be kept") saving.reject(new Error("no room to save"));
+		else answers[0].reject(new Error("refused"));
+		await settled();
+		const [line] = lines(f);
+		assertEquals([line.state, line.text, line.unsent?.submitted.files.length], ["failed", "first", 1]);
+		assertEquals(store.activeDraft(projection).text, "typed since");
+		store.forgetConv(projection, f.second.key);
+		f.actions.setDraft("");
+		assert(losesWork(f), "a reload would drop it");
 
-			f.session.drafts.flush = () => Promise.resolve();
-			f.actions.retry(f.first.key, line.id);
-			f.actions.retry(f.first.key, line.id);
-			await settled();
-			assertEquals(uploads.at(-1), { text: "first", files: 1, keep: [] });
-			assertEquals(uploads.length, failed === "the room refused it" ? 2 : 1, "one press sends it once");
-			assertEquals(lines(f).map((item) => item.state), ["sending"]);
-			answers.at(-1)!.resolve();
-			await settled();
-			assertEquals(lines(f).map((item) => [item.state, item.unsent]), [[undefined, undefined]]);
-			assertEquals(losesWork(f), false);
-		} finally {
-			f.close();
-		}
+		f.session.drafts.flush = () => Promise.resolve();
+		f.actions.retry(f.first.key, line.id);
+		f.actions.retry(f.first.key, line.id);
+		await settled();
+		assertEquals(uploads.at(-1), { text: "first", files: 1, keep: [] });
+		assertEquals(uploads.length, failed === "the room refused it" ? 2 : 1, "one press sends it once");
+		assertEquals(lines(f).map((item) => item.state), ["sending"]);
+		answers.at(-1)!.resolve();
+		await settled();
+		assertEquals(lines(f).map((item) => [item.state, item.unsent]), [[undefined, undefined]]);
+		assertEquals(losesWork(f), false);
 	});
 }
 
 Deno.test("a line refused twice still waits, and discarding it takes it off", async () => {
 	const { f, answers } = posting();
-	try {
-		f.actions.setDraft("first");
-		store.addDraftFiles(f.page.projection, [plan()]);
-		f.actions.send();
-		await settled();
-		f.actions.setDraft("typed since");
-		answers[0].reject(new Error("refused"));
-		await settled();
-		f.actions.retry(f.first.key, lines(f)[0].id);
-		await settled();
-		answers[1].reject(new Error("refused again"));
-		await settled();
-		assertEquals([lines(f)[0].state, lines(f)[0].unsent != null], ["failed", true]);
-		f.actions.withdraw(f.first.key, lines(f)[0].id);
-		assertEquals(lines(f), []);
-		assertEquals(store.activeDraft(f.page.projection).text, "typed since");
-	} finally {
-		f.close();
-	}
+	using _ = f;
+	f.submit("first", plan());
+	await settled();
+	f.actions.setDraft("typed since");
+	answers[0].reject(new Error("refused"));
+	await settled();
+	f.actions.retry(f.first.key, lines(f)[0].id);
+	await settled();
+	answers[1].reject(new Error("refused again"));
+	await settled();
+	assertEquals([lines(f)[0].state, lines(f)[0].unsent != null], ["failed", true]);
+	f.actions.withdraw(f.first.key, lines(f)[0].id);
+	assertEquals(lines(f), []);
+	assertEquals(store.activeDraft(f.page.projection).text, "typed since");
 });
 
 Deno.test("a line that went back to the composer is not also kept on its line", async () => {
 	const { f, answers } = posting();
-	try {
-		f.actions.setDraft("first");
-		store.addDraftFiles(f.page.projection, [plan()]);
-		f.actions.send();
-		await settled();
-		answers[0].reject(new Error("refused"));
-		await settled();
-		assertEquals([lines(f)[0].state, lines(f)[0].unsent], ["failed", undefined]);
-		assertEquals(store.activeDraft(f.page.projection).files.length, 1);
-	} finally {
-		f.close();
-	}
+	using _ = f;
+	f.submit("first", plan());
+	await settled();
+	answers[0].reject(new Error("refused"));
+	await settled();
+	assertEquals([lines(f)[0].state, lines(f)[0].unsent], ["failed", undefined]);
+	assertEquals(store.activeDraft(f.page.projection).files.length, 1);
 });
 
 Deno.test("lines held to a wait each keep their words once the reader types on", async () => {
-	const f = fixture();
-	try {
-		f.actions.setDraft("first");
-		f.actions.send();
-		await settled();
-		f.actions.setDraft("second");
-		f.actions.send();
-		f.actions.setDraft("typed since");
-		f.completion.reject(new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session"));
-		await settled();
-		assertEquals(lines(f).map((item) => [item.text, item.unsent != null]), [["first", true], ["second", true]]);
-		f.actions.retry(f.first.key, lines(f)[0].id);
-		await settled();
-		assertEquals(f.commands.length, 1, "the wait holds a retry too");
-		assertEquals([lines(f)[0].state, lines(f)[0].unsent != null], ["failed", true]);
-	} finally {
-		f.close();
-	}
+	using f = fixture();
+	f.submit("first");
+	await settled();
+	f.submit("second");
+	f.actions.setDraft("typed since");
+	f.completion.reject(new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session"));
+	await settled();
+	assertEquals(lines(f).map((item) => [item.text, item.unsent != null]), [["first", true], ["second", true]]);
+	f.actions.retry(f.first.key, lines(f)[0].id);
+	await settled();
+	assertEquals(f.commands.length, 1, "the wait holds a retry too");
+	assertEquals([lines(f)[0].state, lines(f)[0].unsent != null], ["failed", true]);
 });
 
 Deno.test("a message waiting behind a send says so when its conversation closes first", async () => {
 	const f = fixture();
-	f.actions.setDraft("first");
-	f.actions.send();
+	f.submit("first");
 	await settled();
-	f.actions.setDraft("second");
-	f.actions.send();
+	f.submit("second");
 	store.forgetConv(f.page.projection, f.first.key);
 	f.completion.resolve();
 	await settled();
@@ -243,63 +211,48 @@ Deno.test("a message waiting behind a send says so when its conversation closes 
 });
 
 Deno.test("a command refused before it starts can be recalled past words typed since", async () => {
-	const f = fixture({ unignore: () => Promise.resolve(true), say: () => {} });
+	using f = fixture({ unignore: () => Promise.resolve(true), say: () => {} });
 	const { projection } = f.page;
 	const saving = Promise.withResolvers<void>();
 	f.session.drafts.flush = () => saving.promise;
-	try {
-		f.actions.setDraft("/unignore ada");
-		f.actions.send();
-		f.actions.setDraft("typed since");
-		saving.reject(new Error("no room to save"));
-		await settled();
-		assertEquals(store.activeDraft(projection).text, "typed since");
-		assertEquals(projection.get().lastSent.get(f.first.key), "/unignore ada");
-	} finally {
-		f.close();
-	}
+	f.submit("/unignore ada");
+	f.actions.setDraft("typed since");
+	saving.reject(new Error("no room to save"));
+	await settled();
+	assertEquals(store.activeDraft(projection).text, "typed since");
+	assertEquals(projection.get().lastSent.get(f.first.key), "/unignore ada");
 });
 
 Deno.test("whatever refuses a command is said where it was typed", async () => {
-	const f = fixture({ unignore: () => Promise.reject(new RoomsError("no-such-room", "")), say: () => {} });
+	using f = fixture({ unignore: () => Promise.reject(new RoomsError("no-such-room", "")), say: () => {} });
 	const { projection } = f.page;
-	try {
-		f.actions.setDraft("/unignore ada");
-		f.actions.send();
-		await settled();
-		assertEquals(projection.get().toasts.length, 0);
-		assertEquals(store.historyOf(projection, f.first.key).filter((item) => item.kind === "sys").length, 1);
-	} finally {
-		f.close();
-	}
+	f.submit("/unignore ada");
+	await settled();
+	assertEquals(projection.get().toasts.length, 0);
+	assertEquals(store.historyOf(projection, f.first.key).filter((item) => item.kind === "sys").length, 1);
 });
 
 const attached = (id: number, name: string) => ({ id, name, mime: "text/plain", size: 1 });
 
 Deno.test("Enter twice on a file message's caption changes it once", async () => {
 	const { f, uploads, answers } = posting();
+	using _ = f;
 	const { projection } = f.page;
 	const files = [attached(1, "a.txt"), attached(2, "b.txt")];
-	try {
-		const line = store.chatItem(projection, "ada", "said earlier", true);
-		store.deliver(projection, f.first.key, { ...line, lineId: 7, held: true, attachments: files });
-		store.startRefile(projection, line.id, "said earlier", files);
-		f.actions.setDraft("said better");
-		f.actions.send();
-		f.actions.setDraft("said better");
-		f.actions.send();
-		await settled();
-		// The room's copy names the files anew before the answer arrives.
-		store.updateItem(projection, f.first.key, line.id, {
-			attachments: [attached(3, "a.txt"), attached(4, "b.txt")],
-		});
-		answers[0].resolve();
-		await settled();
-		assertEquals(uploads, [{ text: "said better", files: 0, keep: [0, 1] }]);
-		assertEquals(store.activeDraft(projection).changing, undefined);
-	} finally {
-		f.close();
-	}
+	const line = store.chatItem(projection, "ada", "said earlier", true);
+	store.deliver(projection, f.first.key, { ...line, lineId: 7, held: true, attachments: files });
+	store.startRefile(projection, line.id, "said earlier", files);
+	f.submit("said better");
+	f.submit("said better");
+	await settled();
+	// The room's copy names the files anew before the answer arrives.
+	store.updateItem(projection, f.first.key, line.id, {
+		attachments: [attached(3, "a.txt"), attached(4, "b.txt")],
+	});
+	answers[0].resolve();
+	await settled();
+	assertEquals(uploads, [{ text: "said better", files: 0, keep: [0, 1] }]);
+	assertEquals(store.activeDraft(projection).changing, undefined);
 });
 
 Deno.test("a change keeps the files the reader kept, or is refused", () => {
@@ -321,9 +274,7 @@ Deno.test("a change keeps the files the reader kept, or is refused", () => {
 async function refused(error: Error, elsewhere: boolean, retried = false) {
 	const { f, answers } = posting();
 	const { projection } = f.page;
-	f.actions.setDraft("first");
-	store.addDraftFiles(projection, [plan()]);
-	f.actions.send();
+	f.submit("first", plan());
 	await settled();
 	if (retried) {
 		f.actions.setDraft("typed since");
@@ -362,57 +313,49 @@ for (const retried of [false, true]) {
 
 for (const elsewhere of [false, true]) {
 	Deno.test(`an edit refused with the reader ${elsewhere ? "elsewhere names its conversation" : "there is explained on its line"}`, async () => {
-		const f = fixture();
+		using f = fixture();
 		const { projection } = f.page;
 		const answer = Promise.withResolvers<void>();
 		const refusal = new Error("the room refused it");
-		try {
-			const line = store.chatItem(projection, "ada", "caption", true);
-			store.deliver(projection, f.first.key, { ...line, lineId: 7, held: true });
-			store.startChange(projection, line.id, "new caption");
-			f.executing(() => answer.promise);
-			f.actions.send();
-			await settled();
-			if (elsewhere) store.switchTo(projection, f.second.key);
-			answer.reject(refusal);
-			await settled();
-			const why = refusalText(refusal);
-			const shown = lines(f)[0];
-			assertEquals(shown.editFailure, why);
-			assertEquals(
-				projection.get().toasts.map((notice) => notice.text),
-				elsewhere ? [messageRefusedIn("#first", why)] : [],
-			);
-		} finally {
-			f.close();
-		}
+		const line = store.chatItem(projection, "ada", "caption", true);
+		store.deliver(projection, f.first.key, { ...line, lineId: 7, held: true });
+		store.startChange(projection, line.id, "new caption");
+		f.executing(() => answer.promise);
+		f.actions.send();
+		await settled();
+		if (elsewhere) store.switchTo(projection, f.second.key);
+		answer.reject(refusal);
+		await settled();
+		const why = refusalText(refusal);
+		const shown = lines(f)[0];
+		assertEquals(shown.editFailure, why);
+		assertEquals(
+			projection.get().toasts.map((notice) => notice.text),
+			elsewhere ? [messageRefusedIn("#first", why)] : [],
+		);
 	});
 }
 
 Deno.test("leaving counts every draft, line and waiting message there, and a closing only what this page holds", () => {
-	const f = fixture();
+	using f = fixture();
 	const { projection } = f.page;
 	const key = f.first.key;
 	const drops = () => [store.leavingDrops(projection.get(), key), store.holdsUnsentIn(projection.get(), key)];
 	const line = store.chatItem(projection, "ada", "caption", true);
-	try {
-		assertEquals(drops(), [false, false]);
-		store.setDraft(projection, "typed", key);
-		assertEquals(drops()[0], true, "a draft the session keeps goes with the conversation");
-		store.startCommand(projection, "/topic ", key);
-		assertEquals(drops()[0], true, "so does one set aside");
-		store.resumeDraft(projection, key);
-		store.setDraft(projection, "", key);
-		store.setDraft(projection, "in a thread", store.draftKey(key, "word"));
-		assertEquals(drops()[0], true, "so does a thread's");
-		store.setDraft(projection, "", store.draftKey(key, "word"));
-		store.deliver(projection, key, { ...line, lineId: 7, held: true });
-		store.startChange(projection, line.id, "caption");
-		assertEquals(drops(), [false, false], "words the page wrote are not the reader's");
-		store.resumeDraft(projection, key);
-		store.setSendWaiting(projection, key, true);
-		assertEquals(drops(), [true, false], "a message waiting its turn is never sent");
-	} finally {
-		f.close();
-	}
+	assertEquals(drops(), [false, false]);
+	store.setDraft(projection, "typed", key);
+	assertEquals(drops()[0], true, "a draft the session keeps goes with the conversation");
+	store.startCommand(projection, "/topic ", key);
+	assertEquals(drops()[0], true, "so does one set aside");
+	store.resumeDraft(projection, key);
+	store.setDraft(projection, "", key);
+	store.setDraft(projection, "in a thread", store.draftKey(key, "word"));
+	assertEquals(drops()[0], true, "so does a thread's");
+	store.setDraft(projection, "", store.draftKey(key, "word"));
+	store.deliver(projection, key, { ...line, lineId: 7, held: true });
+	store.startChange(projection, line.id, "caption");
+	assertEquals(drops(), [false, false], "words the page wrote are not the reader's");
+	store.resumeDraft(projection, key);
+	store.setSendWaiting(projection, key, true);
+	assertEquals(drops(), [true, false], "a message waiting its turn is never sent");
 });

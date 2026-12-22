@@ -12,16 +12,20 @@ const { askBeforeLeaving, CommitmentProvider, useChangeGroup, useCommitments } =
 );
 const { UnsavedForms } = await import("../web/ui/unsaved_forms.ts");
 
-Deno.test("the last request made while a save is in flight is the one that runs", async () => {
+/** The boundary a page's provider gives the forms under it. */
+function boundary(unsavedForms = new UnsavedForms()): ReturnType<typeof useCommitments> {
 	let held: ReturnType<typeof useCommitments> | undefined;
 	const Grab = () => {
 		held = useCommitments();
 		return null;
 	};
-	renderToStaticMarkup(
-		createElement(CommitmentProvider, { unsavedForms: new UnsavedForms() }, createElement(Grab)),
-	);
+	renderToStaticMarkup(createElement(CommitmentProvider, { unsavedForms }, createElement(Grab)));
 	assert(held != null, "the provider gave no boundary");
+	return held;
+}
+
+Deno.test("the last request made while a save is in flight is the one that runs", async () => {
+	const held = boundary();
 	const save = Promise.withResolvers<void>();
 	let saving: Promise<void> | null = save.promise;
 	held.register("form", Symbol("form"), { dirty: () => false, discard: () => {}, settling: () => saving });
@@ -37,15 +41,7 @@ Deno.test("the last request made while a save is in flight is the one that runs"
 
 Deno.test("a confirmed act waiting on a save outlasts a close, and does not run once taken back", async () => {
 	for (const withdrawn of [false, true]) {
-		let held: ReturnType<typeof useCommitments> | undefined;
-		const Grab = () => {
-			held = useCommitments();
-			return null;
-		};
-		renderToStaticMarkup(
-			createElement(CommitmentProvider, { unsavedForms: new UnsavedForms() }, createElement(Grab)),
-		);
-		assert(held != null, "the provider gave no boundary");
+		const held = boundary();
 		const save = Promise.withResolvers<void>();
 		let saving: Promise<void> | null = save.promise;
 		held.register("form", Symbol("form"), { dirty: () => false, discard: () => {}, settling: () => saving });
@@ -66,15 +62,7 @@ Deno.test("a confirmed act waiting on a save outlasts a close, and does not run 
 });
 
 Deno.test("a save that is refused drops the request to leave, so the form stays to say why", async () => {
-	let held: ReturnType<typeof useCommitments> | undefined;
-	const Grab = () => {
-		held = useCommitments();
-		return null;
-	};
-	renderToStaticMarkup(
-		createElement(CommitmentProvider, { unsavedForms: new UnsavedForms() }, createElement(Grab)),
-	);
-	assert(held != null, "the provider gave no boundary");
+	const held = boundary();
 	let saving: PromiseWithResolvers<boolean> | null = null;
 	held.register("form", Symbol("form"), {
 		dirty: () => false,
@@ -93,14 +81,8 @@ Deno.test("a save that is refused drops the request to leave, so the form stays 
 });
 
 Deno.test("a reload the reader asks for asks about a form that is otherwise left freely", () => {
-	let held: ReturnType<typeof useCommitments> | undefined;
-	const Grab = () => {
-		held = useCommitments();
-		return null;
-	};
 	const unsavedForms = new UnsavedForms();
-	renderToStaticMarkup(createElement(CommitmentProvider, { unsavedForms }, createElement(Grab)));
-	assert(held != null, "the provider gave no boundary");
+	const held = boundary(unsavedForms);
 	unsavedForms.mark(Symbol("join"), true, "join-card");
 	const ran: string[] = [];
 	const losesOnReload = () => false;
@@ -136,15 +118,7 @@ Deno.test("the page asks before it unloads over work, and not once the reader ha
 
 Deno.test("only an act that reloads the page turns off the browser's own question", async () => {
 	for (const reloads of [false, true]) {
-		let held: ReturnType<typeof useCommitments> | undefined;
-		const Grab = () => {
-			held = useCommitments();
-			return null;
-		};
-		renderToStaticMarkup(
-			createElement(CommitmentProvider, { unsavedForms: new UnsavedForms() }, createElement(Grab)),
-		);
-		assert(held != null, "the provider gave no boundary");
+		const held = boundary();
 		const done = Promise.withResolvers<void>();
 		held.request(() => done.promise, reloads ? { losesOnReload: () => false } : {});
 		assertEquals(held.unloading(), reloads);

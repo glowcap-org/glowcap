@@ -110,7 +110,14 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 	const close = () => {
 		for (const row of [...page.projection.get().convs.values()]) store.forgetConv(page.projection, row.key);
 	};
+	/** Type `text` in the open conversation, with `files` picked beside it, and press Enter. */
+	const submit = (text: string, ...files: File[]) => {
+		actions.setDraft(text);
+		if (files.length > 0) store.addDraftFiles(page.projection, files);
+		actions.send();
+	};
 	return {
+		submit,
 		page,
 		directory,
 		first,
@@ -129,5 +136,6 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 		linesLanded,
 		acquisitions: () => acquisitions,
 		close,
+		[Symbol.dispose]: close,
 	};
 }
