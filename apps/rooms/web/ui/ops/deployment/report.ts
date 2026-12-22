@@ -16,7 +16,7 @@ export type Target = {
 	operations: { session: string; capability: string }[];
 	bots: Record<
 		string,
-		{ state: "stopped" } | {
+		{ state: "stopped" | "removed" } | {
 			state: "running";
 			nickname?: string;
 			model?: string;
@@ -53,7 +53,7 @@ function target(value: unknown): value is Target {
 		Object.keys(value.bots).length <= 64 &&
 		Object.values(value.bots).every((b) =>
 			object(b) &&
-			(b.state === "stopped" ||
+			(b.state === "stopped" || b.state === "removed" ||
 				b.state === "running" && (b.nickname === undefined || text(b.nickname)) && text(b.harness) &&
 					(b.model === undefined || text(b.model)) && (b.effort === undefined || text(b.effort)) &&
 					names(b.operators, 65) && text(b.permission) && (b.project === null || text(b.project)))
@@ -88,7 +88,10 @@ function complete(value: unknown): value is Report {
 		typeof value.updated !== "number" || !Number.isSafeInteger(value.updated) || value.updated < 0 ||
 		Number.isNaN(new Date(value.updated).valueOf()) || !text(value.summary) ||
 		!(value.target === null || target(value.target)) ||
-		!object(value.offers) || Array.isArray(value.offers) || !Object.values(value.offers).every((v) => v === true) ||
+		!object(value.offers) || Array.isArray(value.offers) ||
+		!Object.entries(value.offers).every(([key, offered]) =>
+			offered === true && !key.startsWith("remove/") && key !== "removed"
+		) ||
 		(value.active !== null && (!approval(value.active) || Object.keys(value.offers).length !== 0)) ||
 		!isConditions(value.conditions)
 	) return false;
@@ -114,7 +117,7 @@ function complete(value: unknown): value is Report {
 				)
 			) ||
 			!Object.entries(target.bots).every(([name, bot]) =>
-				bot.state === "stopped" ||
+				bot.state !== "running" ||
 				conditions["session/" + name] && conditions["bot/" + name] &&
 					bot.operators.every((session) => conditions[`control/${name}/${session}`]?.access)
 			)

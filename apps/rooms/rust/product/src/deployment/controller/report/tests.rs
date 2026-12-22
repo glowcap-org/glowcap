@@ -154,3 +154,40 @@ fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
 		plan.insert(key, check);
 	}
 }
+
+#[test]
+fn removal_is_visible_but_never_offered_or_applied() -> Result<()> {
+	let cfg: Baseline = serde_json::from_value(json!({
+		"owner":"pat", "bots":{"old":{"state":"removed"}}
+	}))?;
+	let mut report = Report::default();
+	let schedule = cfg.schedule(&Scope::All)?;
+	assert_eq!(schedule.steps, [Step::Owner]);
+	assert_eq!(schedule.removals.len(), 1);
+	assert!(cfg.schedule(&Scope::Bots)?.removals.is_empty());
+	assert!(Scope::parse("remove/old").is_err());
+	assert!(!Scope::All.host_allows(&Step::Remove("old".into())));
+	report.target(&cfg, schedule.dependencies)?;
+	report.observe(
+		&Step::Owner,
+		&Observation::new(None, Some(Change::Register("pat".into()))),
+	);
+	let name = schedule.removals[0].clone();
+	report.removal(name.clone(), Err("Removal is incomplete".into()));
+	let view = report.view("preview", Publication::Review);
+	assert_eq!(view["ok"], false);
+	assert_eq!(view["converged"], false);
+	assert_eq!(view["offers"], json!({"owner": true}));
+	assert_eq!(view["conditions"]["remove/old"]["status"], "failed");
+	assert!(view["failure"].as_str().unwrap().contains("configure --remove old"));
+	assert!(!report.blocks_execution());
+	report.observe(&Step::Owner, &Observation::new(None, None));
+	report.removal(name, Ok(()));
+	assert!(report.converged());
+	let view = report.view("verified", Publication::Review);
+	assert_eq!(view["conditions"]["remove/old"]["status"], "current");
+	assert_eq!(view["offers"], json!({}));
+	report.block(&Step::Owner, "owner failed".into());
+	assert!(report.blocks_execution());
+	Ok(())
+}

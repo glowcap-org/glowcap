@@ -94,6 +94,7 @@ mod preset {
 pub(super) enum Member {
 	Running(profile::Bot),
 	Stopped {},
+	Removed {},
 }
 // A map normally keeps the last value for a duplicate JSON key. Here that
 // could turn a reviewed running bot into a stop, or change its permissions.
@@ -125,7 +126,7 @@ impl Member {
 	pub fn running(&self) -> Option<&profile::Bot> {
 		match self {
 			Self::Running(spec) => Some(spec),
-			Self::Stopped {} => None,
+			Self::Stopped {} | Self::Removed {} => None,
 		}
 	}
 }
@@ -141,6 +142,9 @@ impl Baseline {
 		}
 		names.insert(nick_key(&self.owner));
 		for (key, member) in &self.bots {
+			if key == "bot-admin" && matches!(member, Member::Removed {}) {
+				return Err("bot-admin is the management inbox and cannot be removed by configuration".into());
+			}
 			let nickname = member.running().map(|spec| spec.nickname(key)).unwrap_or(key);
 			if let Some(spec) = member.running() {
 				spec.validate()?;
@@ -223,6 +227,20 @@ mod tests {
 		serde_json::from_value(json!({"owner":"pat","bots":{"other":{"state":"stopped"},"one":{"nickname":"prior","state":"running","harness":"claude","permission":"safe"},"two":{"state":"running","harness":"pi","permission":"full"}},"rooms":[
  {"name":"a","policy":"private","members":"all"},{"name":"b","policy":"open","members":["two"]}]}))
 		.unwrap()
+	}
+	#[test]
+	fn removal_excludes_the_management_inbox_and_every_assignment() {
+		let mut target = baseline();
+		target.bots.insert("bot-admin".into(), Member::Removed {});
+		assert!(target.validate().is_err());
+		target.bots.remove("bot-admin");
+		target.bots.insert("two".into(), Member::Removed {});
+		assert!(target.validate().is_err());
+		target.rooms[1].members = Members::All;
+		target.validate().unwrap();
+		let mut value = serde_json::to_value(target).unwrap();
+		value["bots"]["two"]["harness"] = json!("pi");
+		assert!(serde_json::from_value::<Baseline>(value).is_err());
 	}
 	#[test]
 	fn saved_policies_keep_their_preset_names() {

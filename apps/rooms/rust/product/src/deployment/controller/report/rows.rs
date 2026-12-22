@@ -93,10 +93,10 @@ impl Report {
 			let row = self.row(key, deps, &rows);
 			rows.insert(key, row);
 		}
-		// Stops and deployment failures are visible but never approvable.
+		// Stops, removals and deployment failures are visible but never approvable.
 		let published = if review { offers(&rows) } else { json!({}) };
 		for (key, condition) in &self.conditions {
-			if matches!(key, Step::Deployment | Step::Stop(_)) {
+			if matches!(key, Step::Deployment | Step::Stop(_) | Step::Remove(_)) {
 				let mut row = Row::default();
 				if matches!(key, Step::Stop(_)) && condition.status == State::Skipped {
 					row.messages

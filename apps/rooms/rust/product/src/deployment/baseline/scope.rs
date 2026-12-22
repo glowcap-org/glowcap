@@ -62,7 +62,7 @@ impl Scope {
 	}
 
 	pub fn host_allows(&self, step: &Step) -> bool {
-		self.includes(step)
+		!matches!(step, Step::Remove(_)) && self.includes(step)
 			|| match self {
 				Self::Rooms | Self::One(Step::Room(_)) => matches!(step, Step::Owner),
 				Self::Bots | Self::One(Step::Agent(_)) => matches!(step, Step::Owner | Step::Room(_)),
@@ -95,6 +95,7 @@ impl std::fmt::Display for Step {
 			Self::Seat(bot, room) => write!(f, "seat/{bot}/{room}"),
 			Self::Agent(bot) => write!(f, "bot/{bot}"),
 			Self::Stop(bot) => write!(f, "stop/{bot}"),
+			Self::Remove(bot) => write!(f, "remove/{bot}"),
 		}
 	}
 }

@@ -153,3 +153,21 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	const verified = { ...report, receipts: [{ ...pending, verified: true }] };
 	assertEquals(advance(pending, verified, false), "The host verified the requested changes.");
 });
+
+Deno.test("a removal needs a host check and never becomes an operator repair", () => {
+	const report = fixture();
+	report.target.bots.old = { state: "removed" };
+	const key = "remove/old";
+	const removed = () => branches(report.target, report.conditions).find((g) => g.key === "removed");
+	assertEquals(parseReport(report)?.target, report.target);
+	assertEquals(removed()?.rows[0].state, "unchecked");
+	report.conditions[key] = { ...report.conditions.owner, status: "failed", messages: ["Run configure --remove old"] };
+	assertEquals(removed()?.rows[0].messages, ["Run configure --remove old"]);
+	assertEquals(removed()?.current, 0);
+	report.conditions[key] = { ...report.conditions.owner, status: "current" };
+	assertEquals(removed()?.current, 1);
+	assertEquals(removed()?.rows[0].label, "Absent");
+	report.conditions[key].status = "pending";
+	assertEquals(removed()?.changes, []);
+	assertEquals(parseReport({ ...report, offers: { [key]: true } }), undefined);
+});

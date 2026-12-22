@@ -9,9 +9,11 @@ use super::{Fault, Result, baseline, operation};
 use baseline::{Baseline, profile};
 use serde_json::{Value, json};
 use std::{
+	collections::BTreeMap,
 	fs::File,
 	path::{Path, PathBuf},
 	process::Stdio,
+	sync::Arc,
 	time::Duration,
 };
 
@@ -109,34 +111,94 @@ impl<'a> Writer<'a> {
 		Ok(())
 	}
 	pub async fn cli(&self, command: &[&str], args: &[&str]) -> Result<Vec<u8>> {
-		let executable = std::env::current_exe()?;
-		let cli = executable
-			.parent()
-			.and_then(Path::parent)
-			.ok_or("missing installation")?
-			.join("bin/glowcap");
-		let (success, bytes) = run(
-			Command::new(cli)
-				.args(["apps", "rooms", "deployment"])
-				.args(command)
-				.arg("--dir")
-				.arg(self.root)
-				.stdin(self.lease.try_clone()?)
-				.args(args),
-			command == ["inventory"],
-			1800,
-		)
-		.await?;
-		if !success {
-			return Err(format!(
-				"Deployment {} failed. Inspect its configuration and Docker status.",
-				command.join(" ")
-			)
-			.into());
-		}
-		Ok(bytes)
+		cli(self.root, self.lease.try_clone()?.into(), command, args, 1800).await
 	}
 }
+async fn cli(root: &Path, stdin: Stdio, command: &[&str], args: &[&str], seconds: u64) -> Result<Vec<u8>> {
+	let executable = std::env::current_exe()?;
+	let cli = executable
+		.parent()
+		.and_then(Path::parent)
+		.ok_or("missing installation")?
+		.join("bin/glowcap");
+	let (success, bytes) = run(
+		Command::new(cli)
+			.args(["apps", "rooms", "deployment"])
+			.args(command)
+			.arg("--dir")
+			.arg(root)
+			.stdin(stdin)
+			.args(args),
+		command == ["inventory"] || command == ["retire"],
+		seconds,
+	)
+	.await?;
+	if !success {
+		return Err(format!(
+			"Deployment {} failed. Inspect its configuration and Docker status.",
+			command.join(" ")
+		)
+		.into());
+	}
+	Ok(bytes)
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct Remaining {
+	active: bool,
+	pub reason: String,
+}
+type Removals = BTreeMap<String, Option<Remaining>>;
+
+fn decode_removals(names: &[Arc<str>], data: &[u8]) -> Result<Removals> {
+	let rows: Removals = serde_json::from_slice(data)?;
+	if names.len() != rows.len() || names.iter().any(|name| !rows.contains_key(name.as_ref())) {
+		return Err("Removal inventory does not match the requested bots".into());
+	}
+	Ok(rows)
+}
+/// Reuse the host's project and volume checks once for the whole survey.
+/// This inventory has no writer lease and no authority to tear anything down.
+pub(super) async fn removals(root: &Path, names: &[Arc<str>]) -> Result<Removals> {
+	if names.is_empty() {
+		return Ok(Removals::new());
+	}
+	let args: Vec<_> = names.iter().flat_map(|name| ["--removed", name.as_ref()]).collect();
+	let bytes = cli(root, Stdio::null(), &["inventory"], &args, 60).await?;
+	decode_removals(names, &bytes)
+}
+/// Only the local controller socket accepts destructive host requests. The
+/// child rechecks storage and binds confirmation to this exact saved target.
+pub(super) async fn remove(
+	root: &Path,
+	maintenance: Option<&Path>,
+	name: &str,
+	confirm: Option<&str>,
+) -> Result<Value> {
+	let _locks = lock(root, maintenance)?;
+	let writer = Writer::acquire(root)?;
+	match reset::Progress::read(root)? {
+		reset::Progress::Interrupted => return Err(reset::INTERRUPTED.into()),
+		reset::Progress::Rebuilding => return Err(reset::REBUILD.into()),
+		reset::Progress::Idle => {}
+	}
+	let target = Baseline::saved(root)?.ok_or("Register a target before removing a bot.")?;
+	target.validate()?;
+	if !matches!(target.bots.get(name), Some(baseline::Member::Removed {})) {
+		return Err("Mark this bot removed in the saved target before requesting deletion.".into());
+	}
+	let generation = target.generation()?;
+	let mut args = vec![name, "--generation", &generation];
+	if let Some(value) = confirm {
+		if value.len() != 64 || !value.bytes().all(|c| c.is_ascii_hexdigit()) {
+			return Err("Use the digest from the removal preview.".into());
+		}
+		args.extend(["--confirm", value]);
+	}
+	let reply = writer.cli(&["retire"], &args).await?;
+	Ok(serde_json::from_slice(&reply)?)
+}
+
 pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 	let parent = path.parent().ok_or("no parent")?;
 	let name = path.file_name().and_then(|s| s.to_str()).ok_or("invalid name")?;

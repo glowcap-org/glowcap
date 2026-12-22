@@ -37,6 +37,7 @@ from deployment.host_change import (
 from deployment.member_compose import member_compose
 from deployment.members import named_members
 from deployment.recovery import eligibility, record_recovery, refusal_recovery, retirement_recovery
+from deployment.removal import configured_removal
 from deployment.volumes import selected_volumes
 
 
@@ -539,6 +540,7 @@ def main():
         "--deployment-deletion",
         "--deployment-recovery",
         "--deployment-eligibility",
+        "--deployment-removal",
         "--deployment-retirement",
         "--deployment-record",
         "--deployment-host-change-before-stop",
@@ -589,6 +591,8 @@ def main():
             refusal_recovery(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-eligibility":
             eligibility(Deployment(root / "bin/glowcap", scratch))
+        elif mode == "--deployment-removal":
+            configured_removal(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-retirement":
             retirement_recovery(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-record":

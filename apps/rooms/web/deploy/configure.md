@@ -4,6 +4,7 @@ description: Set the rooms, memberships and grants a deployment should keep.
 audience: human
 sources:
   - resource: /cli/app/rooms/deployment.zig
+  - resource: /cli/app/rooms/deployment/retire.zig
   - resource: /apps/rooms/rust/product/src/deployment/
 ---
 
@@ -117,6 +118,26 @@ Review the whole plan before applying it. For example, if Scout needs a seat in 
 The key `scout` identifies the bot’s files, Compose project and memberships. To change the name people see, keep that key and add `"nickname": "spotter"` to its settings. Use `scout` in room lists, admission requests and CLI selectors. An ordinary apply keeps the same session and volumes.
 
 Omitting a bot leaves it alone. To stop it, replace its settings with `"scout": {"state": "stopped"}` and remove the key from explicit membership and invitation lists. A full host apply stops the agent and its session while preserving their data. Switch back to the running profile to bring them back.
+
+### Permanently remove a bot
+
+If you want to keep Scout’s session or working copy, use `stopped`. Removal erases the bot’s identity, private volumes and entire `bots/scout/` directory, including its sign-in and any edits in `projects/`. [Back up what you need](backup.md) first. Transfer management of any rooms Scout manages and verify that the new manager can open them before you proceed.
+
+Replace Scout’s entry with `"scout": {"state": "removed"}`. Update each room’s manager and remove Scout from `members`, `admit`, directory grants and other bots’ `operators` lists. [Register the revised target](#register-the-target). A normal apply leaves the deletion for the host to confirm. Preview one bot at a time using its key, even if you renamed it. The management inbox `bot-admin` is exempt from configuration removal.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --remove scout
+```
+
+Check the project, volumes and local files. If another service mounts anything inside the bot’s directory, disconnect it first. Rooms can check Docker volume ownership, but it can’t identify every reader of a host folder. If a custom Compose override blocks removal, [inspect the member on the host](members.md#delete-a-member-on-the-host) before changing any mounts. If you recognize everything and want to erase it, put the preview’s digest in `digest` and confirm on the host.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --remove scout --confirm "$digest"
+```
+
+If the command stops partway through, repeat the preview and review what remains before confirming again. Once the deployment report lists Scout under **Confirmed absent**, you can omit the key from the next target. In **Operator → Deployment**, look under **Permanent removal**. Only the host can confirm deletion.
+
+Backups, retained copies from earlier resets, source repositories and files in `baseline/scout/` stay on the host. Other sessions keep their history and saved links. Review any grants Scout shared with others separately. Before reusing the key, disconnect old [invitation mounts](#let-someone-invite-scout-to-one-room). Restoring the same candidates can give a previous coordinator access again.
 
 ## Rebuild from the saved target
 

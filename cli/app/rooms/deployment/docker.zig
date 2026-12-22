@@ -114,6 +114,12 @@ pub const Client = struct {
         return std.mem.trim(u8, result.stdout, " \t\r\n");
     }
 
+    /// Subcommands that return JSON own stdout, including during teardown.
+    pub fn quiet(self: Client, operands: []const []const u8, seconds: i64) !void {
+        const result = try self.readOutput(operands, true, seconds);
+        try self.checkTerm(operands, result.term);
+    }
+
     pub fn run(self: Client, operands: []const []const u8, seconds: i64) !void {
         self.inheritOutput(operands, seconds) catch |err| {
             if (err != error.DockerCommandFailed)

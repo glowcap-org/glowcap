@@ -309,7 +309,9 @@ so a peer with no listening socket can still reply and take part in a handoff.
   or operates a bot. Operators can review a repair in the browser or CLI, withdraw
   approval between changes and review what remains after a restart. The host can register a new
   target against the version it reviewed and delegate invitations for named
-  bots in one room through a local socket. A separate host-only reset
+  bots in one room through a local socket. To [retire one bot](../apps/rooms/web/deploy/configure.md#permanently-remove-a-bot),
+  the host previews and confirms deletion of that bot’s private files and volumes.
+  A separate host-only reset
   previews the data it will remove and rebuilds from the saved target.
 
 ### Commands and examples

@@ -120,7 +120,7 @@ impl<'a> Run<'a> {
 		matches!(self.caller, Caller::Admission { .. })
 	}
 	fn approve(&mut self, scope: &Scope) -> Option<Approved> {
-		if self.report.failed {
+		if self.report.blocks_execution() {
 			return None;
 		}
 		let actions = &self.offer.actions;
@@ -240,11 +240,15 @@ impl<'a> Run<'a> {
 			Caller::Operator { node, .. } | Caller::Host { node: Some(node), .. } => Scope::parse(node)?,
 			Caller::Host { node: None, .. } | Caller::Observe | Caller::Reset(_) => Scope::All,
 		};
-		let schedule::Schedule { steps, dependencies } = cfg.schedule(&scope)?;
+		let schedule::Schedule {
+			steps,
+			dependencies,
+			removals,
+		} = cfg.schedule(&scope)?;
 		self.target(&cfg, dependencies)?;
 		let inputs = if let Caller::Reset(confirm) = self.caller {
 			let lease = writer.as_ref().ok_or("reset requires the host lock")?;
-			let inventory = reset::Inventory::read(lease, &cfg).await?;
+			let inventory = reset::Inventory::read(lease, &cfg, &removals).await?;
 			let Some(digest) = confirm else {
 				return Ok(Some(inventory.preview(&cfg)?));
 			};
@@ -261,7 +265,7 @@ impl<'a> Run<'a> {
 			inputs: &inputs,
 			rt: &rt,
 		};
-		let result = self.survey(&deployment, &steps).await;
+		let result = self.survey(&deployment, &steps, removals).await;
 		if result.is_ok()
 			&& let Some(lease) = &writer
 			&& let Some(approved) = self.approve(&scope)
