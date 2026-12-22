@@ -13,19 +13,27 @@ export function replacing(target: object, key: string, value: unknown): Disposab
 	};
 }
 
-/** Run `run` with those globals faked, and restore them after. */
-export async function withPageGlobals(run: (reloads: () => number) => Promise<void>): Promise<void> {
+/** What the router keeps on a history entry: how far along the page's own
+ * history it stands. */
+export const PAGE_STATE = { idx: 3 };
+
+/** Run `run` with those globals faked, and restore them after. `kept` is the
+ * history state the router left there, as the last replacement leaves it. */
+export async function withPageGlobals(
+	run: (reloads: () => number, kept: () => unknown) => Promise<void>,
+): Promise<void> {
 	let reloads = 0;
+	const history = { state: PAGE_STATE as unknown, replaceState: (state: unknown) => void (history.state = state) };
 	using _location = replacing(globalThis, "location", {
 		pathname: "/",
 		href: "https://rooms.test/",
 		reload: () => reloads++,
 	});
-	using _history = replacing(globalThis, "history", { replaceState() {} });
+	using _history = replacing(globalThis, "history", history);
 	// A page a Rooms server sent: it carries no host mark, so it reloads in place.
 	using _document = replacing(globalThis, "document", {
 		baseURI: "https://rooms.test/",
 		querySelector: () => null,
 	});
-	await run(() => reloads);
+	await run(() => reloads, () => history.state);
 }

@@ -4,6 +4,8 @@
 
 import type { Page } from "playwright";
 import { fail } from "../support/fail.ts";
+import { footAboutYou } from "../../lib/text/rail.ts";
+import { holdingsOpenRoomControls } from "../../lib/text/session_settings.ts";
 
 const PORT = "#listenerOpt-keyed-tcp-port";
 const NAME = "#gatewayConnection-name";
@@ -40,21 +42,38 @@ export async function proveOperationsKeepsTypedFields(tab: Page): Promise<void> 
 	await tab.click("#listenersOpsLink");
 	await at(tab, "/ops/admin-listeners", "opening the listeners pane");
 	await tab.fill(PORT, "4821");
-	const ways: [string, () => Promise<unknown>][] = [
+	const ways: [string, () => Promise<unknown>, string?][] = [
 		["another pane", () => tab.click("#operatorOpsLink")],
 		["Back", () => tab.evaluate(() => history.back())],
 		["the front page link", () => tab.click(".wordmark-link")],
+		["the directory on your own card", async () => {
+			await tab.click("#standingBtn");
+			await tab.getByText(footAboutYou, { exact: true }).click();
+			await tab.click("#membercardDirectory");
+		}, "#membercardClose"],
+		["the directory on a room's card", async () => {
+			await openSettings(tab);
+			await tab.click("#holdingsTab");
+			await tab.locator("#holdingsPanel").getByRole("button", { name: holdingsOpenRoomControls }).first().click();
+			await tab.click("#convcardAboutTab");
+			await tab.click("#convcardDir");
+		}, "#convcardClose"],
+		// Last, because a press anywhere else puts its panel away.
 		["a new room", async () => {
 			await tab.click("#newRoomBtn");
 			await tab.fill("#newRoomInput", "elsewhere");
 			await tab.press("#newRoomInput", "Enter");
 		}],
 	];
-	for (const [way, leave] of ways) {
+	for (const [way, leave, close] of ways) {
 		await leave();
 		await answer(tab, "Keep", way);
 		await at(tab, "/ops/admin-listeners", `staying after ${way}`);
 		if (await tab.inputValue(PORT) !== "4821") fail(`staying after ${way} lost the field`);
+		if (close != null) {
+			await tab.click(close);
+			await tab.waitForSelector(close, { state: "detached" });
+		}
 	}
 	if (await tab.inputValue("#newRoomInput") !== "elsewhere") fail("staying lost the room's name");
 	await tab.press("#newRoomInput", "Escape");

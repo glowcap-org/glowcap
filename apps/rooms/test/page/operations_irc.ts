@@ -88,8 +88,17 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await tab.waitForSelector("#settingsTitle");
 	await tab.click("#opsBtn");
 	await connection.locator('.irc-channel-list li:has-text("#nowhere")').waitFor({ timeout: 10_000 });
-	// The row's own door: Open enters the room and stands the reader in it.
-	await connection.locator('.irc-channel-list li:has-text("#nowhere") button:has-text("Open room")').click();
+	// The row's own door: Open enters the room and stands the reader in it, once
+	// it has asked about a channel half typed beside it.
+	const channel = connection.locator('.irc-channel-add input[type="text"]');
+	const door = connection.locator('.irc-channel-list li:has-text("#nowhere") button:has-text("Open room")');
+	await channel.fill("#half");
+	await door.click();
+	await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+		.catch(() => fail("Open room did not ask over a half-typed channel"));
+	if (await channel.inputValue() !== "#half") fail("staying lost the half-typed channel");
+	await channel.fill("");
+	await door.click();
 	await tab.waitForFunction(() => decodeURIComponent(location.pathname) === "/room/deadnet/#nowhere", undefined, {
 		timeout: 10_000,
 	});

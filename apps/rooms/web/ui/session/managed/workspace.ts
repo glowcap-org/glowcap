@@ -43,7 +43,8 @@ export function managedWorkspaceActions(
 				await session.actions.run("chooseConnection", [dm]);
 				const url = new URL(location.href);
 				writeDmMode(url, dm);
-				history.replaceState(null, "", url);
+				// The router counts Back and Forward from the state it keeps here.
+				history.replaceState(history.state, "", url);
 			} catch (error) {
 				uncoverReload();
 				throw error;

@@ -48,7 +48,14 @@ const ROOT = new URL("../../../../", import.meta.url).pathname;
 const FIRST = "arrivals";
 const SECOND = "departures";
 const PRIVATE = "backroom";
-const MODERATOR = "#convcardStewardTake";
+/** The fields a move of the page drops, each with the presses that reach it. */
+const REASON = ".standing-why input";
+const DROPPED = [
+	{ what: "a moderator link", field: "#convcardStewardTake", reach: ["#roomAbout", "#convcardCapabilitiesTab"] },
+	{ what: "an archive peer", field: "#convcardArchivePeer", reach: ["#roomAbout", "#convcardArchiveOpen"] },
+	{ what: "an away reason on the card", field: REASON, reach: ["#roomAbout", "#convcardStanding"] },
+	{ what: "an away reason in the header", field: REASON, reach: ["#roomStanding"] },
+];
 const NICK_CHOICE = "nick-choice";
 
 function watch(tab: Page, who: string): void {
@@ -171,11 +178,6 @@ try {
 			room,
 			{ timeout: 10_000 },
 		);
-	const typeOn = async (field: string) => {
-		await tab.click("#roomAbout");
-		await tab.click(field === MODERATOR ? "#convcardCapabilitiesTab" : "#convcardArchiveOpen");
-		await tab.fill(field, words);
-	};
 	const closeCards = async () => {
 		while (await tab.locator("dialog[open]").count() > 0) {
 			const cards = await tab.locator("dialog[open]").count();
@@ -183,14 +185,15 @@ try {
 			await tab.waitForFunction((had) => document.querySelectorAll("dialog[open]").length < had, cards);
 		}
 	};
-	for (const field of [MODERATOR, "#convcardArchivePeer"]) {
-		await typeOn(field);
+	for (const { what, field, reach } of DROPPED) {
+		for (const press of reach) await tab.click(press);
+		await tab.fill(field, words);
 		await tab.evaluate(() => history.back());
 		await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
-			.catch(() => fail(`back did not ask before dropping ${field}`));
+			.catch(() => fail(`back did not ask before dropping ${what}`));
 		await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
 		await inRoom(SECOND).catch(async () => fail(`keeping the words left the page at ${await addressOf(tab)}`));
-		if (await tab.inputValue(field) !== words) fail(`keeping the words lost ${field}`);
+		if (await tab.inputValue(field) !== words) fail(`keeping the words lost ${what}`);
 		await tab.evaluate(() => history.back());
 		await tab.click("#settingsUnsavedDiscard", { timeout: 10_000 })
 			.catch(() => fail("a second back did not ask again"));

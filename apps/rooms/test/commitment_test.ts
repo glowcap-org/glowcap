@@ -157,6 +157,7 @@ Deno.test("closing a card and moving the page each ask about the forms they drop
 			["settings", "settings", false],
 			["card", "card", true],
 			["pane", null, true],
+			["sidebar", null, false],
 		] as const
 	) {
 		held.register(Symbol(form), {
@@ -174,6 +175,7 @@ Deno.test("closing a card and moving the page each ask about the forms they drop
 	assertEquals(holding("settings"), [true, false, true], "Settings stays open over a move");
 	assertEquals(holding("card"), [true, true, true], "a room's card goes either way");
 	assertEquals(holding("pane"), [false, true, true], "closing Settings leaves the page under it");
+	assertEquals(holding("sidebar"), [false, false, false], "the sidebar stays through every move");
 });
 
 Deno.test("a move of the page waits for the save of a form it drops", async () => {

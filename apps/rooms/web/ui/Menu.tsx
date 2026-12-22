@@ -77,8 +77,14 @@ export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
 		if (!open) return;
 		const inside = (at: Node | null) =>
 			holder.current?.contains(at) === true || layer.current?.contains(at) === true;
+		// A question asked over the menu is answered in its own dialog, so a press
+		// or a key there leaves the menu as it was.
+		const over = (at: EventTarget | null) => {
+			const dialog = at instanceof Element ? at.closest("dialog[open]") : null;
+			return dialog !== null && !dialog.contains(holder.current);
+		};
 		const outside = (event: MouseEvent) => {
-			if (inside(event.target as Node)) return;
+			if (inside(event.target as Node) || over(event.target)) return;
 			setOpen(false);
 		};
 		const release = (event: PointerEvent) => {
@@ -88,6 +94,7 @@ export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
 			setOpen(false);
 		};
 		const key = (event: KeyboardEvent) => {
+			if (over(event.target)) return;
 			// The portal is at the end of the dialog. Start native Tab or
 			// Shift+Tab at the trigger so the adjacent control receives focus.
 			const leaving = tabFromTrigger && event.key === "Tab" && layer.current?.contains(event.target as Node);
@@ -171,8 +178,10 @@ export function MenuLayer(
 	},
 ) {
 	// Where it lands: the dialog on top when there is one, so an open modal's
-	// inertness does not reach it, and the end of the document otherwise.
-	const host = useTopModalLayer();
+	// inertness does not reach it, and the end of the document otherwise. It
+	// stays there when a question opens over it, with its fields and their focus.
+	const top = useTopModalLayer();
+	const [host] = useState(top);
 	const hiddenBy = useContext(HiddenMenuOwner);
 	useLayoutEffect(() => {
 		const layer = box.current;

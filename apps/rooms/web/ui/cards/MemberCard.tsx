@@ -14,7 +14,7 @@
 // about names rather than about whose card this is.
 
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
-import { useCommitments } from "../commitment.tsx";
+import { useCommitments, useLeavePage } from "../commitment.tsx";
 import { INTRODUCTION_GROUP, MemberProfileEditor } from "./MemberProfileEditor.tsx";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DirId, DirView } from "../directory.ts";
@@ -193,8 +193,9 @@ function MemberDialog(
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const commitments = useCommitments();
-	const leave = (proceed: () => void) => commitments.request(proceed, { only: [INTRODUCTION_GROUP] });
-	const requestClose = () => leave(() => browser.aboutMember(null));
+	const leaveCard = (proceed: () => void) => commitments.request(proceed, { only: [INTRODUCTION_GROUP] });
+	const leavePage = useLeavePage("everything");
+	const requestClose = () => leaveCard(() => browser.aboutMember(null));
 	useModalDialog(dialog, requestClose, close, open, onExited);
 	const presence = presenceOf(view);
 	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile.workspace[0]);
@@ -273,7 +274,9 @@ function MemberDialog(
 																	className="membercard-door"
 																	variant="link"
 																	onClick={() =>
-																		leave(() => browser.showDirectory(grant.id))}
+																		leavePage(() =>
+																			browser.showDirectory(grant.id)
+																		)}
 																>
 																	{grant.where}
 																</Button>
@@ -293,7 +296,7 @@ function MemberDialog(
 													id="membercardDirectory"
 													className="membercard-door"
 													variant="link"
-													onClick={() => browser.showDirectory(view.dir!.id)}
+													onClick={() => leavePage(() => browser.showDirectory(view.dir!.id))}
 												>
 													{view.dirName}
 												</Button>
@@ -363,7 +366,7 @@ function MemberDialog(
 									id="membercardBridge"
 									variant="quiet"
 									onClick={() =>
-										leave(() => {
+										leaveCard(() => {
 											browser.aboutMember(null);
 											browser.manageBridgeIdentity();
 										})}
@@ -376,10 +379,11 @@ function MemberDialog(
 							<div className="actions">
 								<Button
 									id="membercardMessage"
-									onClick={() => {
-										browser.aboutMember(null);
-										session.startDm(view.key);
-									}}
+									onClick={() =>
+										leavePage(() => {
+											browser.aboutMember(null);
+											session.startDm(view.key);
+										})}
 								>
 									{memberMessageDirectly(view.name)}
 								</Button>

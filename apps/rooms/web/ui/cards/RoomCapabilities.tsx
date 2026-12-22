@@ -91,7 +91,7 @@ import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useCommitments } from "../commitment.tsx";
+import { useLeavePage } from "../commitment.tsx";
 import { landsHere } from "../lands_here.ts";
 import { Said } from "../Said.tsx";
 import type { RoomConv } from "../conversation.ts";
@@ -109,7 +109,7 @@ export function RoomCapabilities(
 ) {
 	const session = useRoomsSession();
 	const browser = useRoomsBrowser();
-	const commitments = useCommitments();
+	const leavePage = useLeavePage("everything");
 	const navigate = useNavigate();
 	const {
 		running,
@@ -184,7 +184,7 @@ export function RoomCapabilities(
 									onClick={(press) => {
 										if (!landsHere(press)) return;
 										press.preventDefault();
-										commitments.request(() => {
+										leavePage(() => {
 											browser.closeAboutConversation();
 											return navigate(opsAddress(paneForCap("irc")));
 										});

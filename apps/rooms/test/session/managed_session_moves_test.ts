@@ -16,7 +16,7 @@ import { browserFailure } from "../support/browser_failure.ts";
 import { ROOMS_FAILURES } from "../../lib/failure_data.ts";
 import { SESSION_STATE_UNREADABLE, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { withPageGlobals } from "../support/page_globals.ts";
+import { PAGE_STATE, withPageGlobals } from "../support/page_globals.ts";
 import { ACTIVE_VIEW } from "../../web/ui/session/managed/model.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { OpenOrigin } from "../../web/ui/session/managed/open.ts";
@@ -218,12 +218,13 @@ Deno.test("an attach whose session cannot be reached says so beside the link", a
 });
 
 Deno.test("applied settings reload even when the session's teardown refuses", async () => {
-	await withPageGlobals(async (reloads) => {
+	await withPageGlobals(async (reloads, kept) => {
 		const page = new RoomsPage();
 		const { session, calls } = brokenAttachedSession();
 		const actions = managedWorkspaceActions(page, session, () => Promise.resolve());
 		await actions.applySettings({ dm: "webrtc" });
 		assert(calls.some((call) => call[0] === "chooseConnection"), "the setting was committed before the reload");
+		assertEquals(kept(), PAGE_STATE, "Back still knows where this page stands");
 		assertEquals(reloads(), 1);
 	});
 });

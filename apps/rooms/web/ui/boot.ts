@@ -150,7 +150,7 @@ function standAtFront(): void {
 	const url = new URL(location.href);
 	if (pagePath(url.pathname) === "/") return;
 	url.pathname = pageBase().pathname;
-	history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+	history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 /** Unload a page that is already covered. `toFront` drops the last place so the

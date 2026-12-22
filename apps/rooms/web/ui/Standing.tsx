@@ -11,9 +11,8 @@
 // answer of its own, because "here" and "here because you are" are different
 // facts and only one of them survives you stepping out.
 
-import { useUnsavedForm } from "./commitment.tsx";
-import { useAsyncAction } from "./async_action.ts";
-import { useLateRefusal } from "./late_refusal.ts";
+import { useChangeGroup } from "./commitment.tsx";
+import { useFormSave } from "./form_save.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 import { Said } from "./Said.tsx";
 import { useTextArrival } from "./text_arrival.ts";
@@ -90,12 +89,20 @@ export function StandingMenu(
 ) {
 	const { open, setOpen, holder, trigger, layer } = useMenu();
 	const [reason, setReason] = useState("");
-	const action = useAsyncAction(async (_signal, next: string | null) => {
+	const { save: action, settling } = useFormSave(async (next: string | null) => {
 		await onSay(next);
-	}, useLateRefusal((why) => standingRefused(about, why)));
+	}, (why) => standingRefused(about, why));
 	// A reason left in a closed menu is one the reader walked away from, unless
 	// it was refused and is there to send again.
-	useUnsavedForm(reason.trim() !== "" && (open || action.busy || action.why !== ""));
+	useChangeGroup(null, {
+		dirty: reason.trim() !== "" && (open || action.busy || action.why !== ""),
+		discard: () => {
+			setOpen(false);
+			setReason("");
+			action.clear();
+		},
+		settling,
+	});
 	const busy = action.busy || pending;
 	const progress = useProgress(busy);
 	const away = effective !== "";

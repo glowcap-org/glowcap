@@ -4,6 +4,7 @@
 // The header's count button reads the same roster, through `rosterOf` below, so
 // the number on the button and the list behind it cannot disagree.
 
+import { useLeavePage } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
@@ -101,6 +102,7 @@ function MemberRowView(
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const openModalFrom = useOpenModal();
+	const leavePage = useLeavePage();
 	// The line being opened to this member spins on the button that asked for
 	// it. A boolean selector repaints only the row whose answer changes.
 	const opening = useRoomsState((state) =>
@@ -193,7 +195,7 @@ function MemberRowView(
 						busy={opening}
 						onClick={(e) => {
 							e.stopPropagation();
-							session.startDm(name);
+							leavePage(() => void session.startDm(name));
 						}}
 					/>
 				)}

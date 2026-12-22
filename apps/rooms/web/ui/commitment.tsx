@@ -40,8 +40,8 @@ import type { UnsavedForms } from "./unsaved_forms.ts";
 export const GoesWithPage = createContext(false);
 
 interface ChangeGroup {
-	/** What a request names the form by. Null for one that closes with no card
-	 * and only the page's moves ask about. */
+	/** What a request names the form by. Null for one that closes with no card,
+	 * which only a move of the page it goes with asks about. */
 	readonly name: string | null;
 	/** Whether moving the page drops the form (`GoesWithPage`). */
 	readonly onPage: boolean;
@@ -129,8 +129,9 @@ function selectedGroups(
 	{ leaving, only, except }: CommitmentSelection,
 ): ChangeGroup[] {
 	return [...groups.values()].filter(({ name, onPage }) => {
-		if (leaving === "page" ? !onPage : leaving == null && name === null) return false;
-		return name === null ? only == null : only?.includes(name) !== false && except?.includes(name) !== true;
+		if (name === null) return leaving != null && onPage && only == null;
+		if (leaving === "page" && !onPage) return false;
+		return only?.includes(name) !== false && except?.includes(name) !== true;
 	});
 }
 
@@ -292,10 +293,11 @@ export function useCommitments(): CommitmentBoundary {
 
 /** Move the page, asking first about the forms that go with it. For a control
  * whose act changes what is open before the address follows, so it asks before
- * anything has moved. With no provider there is nobody to ask. */
-export function useLeavePage(): (move: () => void | Promise<void>) => void {
+ * anything has moved. One on a card or in Settings closes that as well, so it
+ * leaves "everything". With no provider there is nobody to ask. */
+export function useLeavePage(leaving: "page" | "everything" = "page"): (move: () => void | Promise<void>) => void {
 	const boundary = useContext(CommitmentContext);
-	return (move) => boundary == null ? void move() : boundary.request(move, { leaving: "page" });
+	return (move) => boundary == null ? void move() : boundary.request(move, { leaving });
 }
 
 /** An act the reader confirms before it is requested, such as leaving a room.
