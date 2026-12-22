@@ -69,6 +69,8 @@ impl Output {
 		super::start_thread("starting the ACP client writer", move || {
 			let mut stdout = io::stdout().lock();
 			while let Some(lines) = queued.blocking_recv() {
+				// A client that cannot be written to is gone, and dropping
+				// the queue tells the loop, which ends the harness.
 				if write_client(&mut stdout, lines).is_err() {
 					break;
 				}
