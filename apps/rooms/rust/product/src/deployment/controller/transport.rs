@@ -37,6 +37,9 @@ pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
 		);
 	}
 	let report = report.ok_or("No controller report yet. Run configure without --status for a fresh plan or start configure --watch for ongoing updates.")?;
+	if !is_review(&report) {
+		return Err("Unrecognized deployment review. Restart configure --watch with the installed version.".into());
+	}
 	let Some(input) = body else { return Ok(report) };
 	let request = Request::parse(input).ok_or("invalid deployment request")?;
 	if !request.allowed(&report) {
@@ -249,7 +252,10 @@ mod tests {
 		let status = root.join("console/view/status.json");
 		fs::write(&status, r#"{"converged":true}"#)?;
 		assert_eq!(control(&root, None)?["converged"], false);
-		fs::write(&status, r#"{"rebuilding":true,"conditions":{}}"#)?;
+		fs::write(
+			&status,
+			json!({"format":REVIEW_FORMAT, "rebuilding":true, "conditions":{}}).to_string(),
+		)?;
 		assert!(control(&root, None)?["conditions"].is_object());
 		reset::finish_rebuild(&root)?;
 		assert!(!reset::rebuilding(&root).exists());
@@ -266,7 +272,7 @@ mod tests {
 				node: "room/work".into(),
 			},
 		};
-		let report = json!({"revision":req.revision,"active":null,"offers":{"room/work":true}});
+		let report = json!({"format":REVIEW_FORMAT,"target":{},"revision":req.revision,"active":null,"offers":{"room/work":true}});
 		let view = root.join("console/view");
 		fs::create_dir_all(&view)?;
 		let requests = UnixDatagram::bind(view.join("request.sock"))?;
@@ -275,7 +281,7 @@ mod tests {
 		let mut input = serde_json::to_value(&req)?;
 		input["revision"] = json!(operation()?);
 		assert!(transport::control(&root, Some(&input.to_string())).is_err());
-		let mut buf = [0; 1024];
+		let mut buf = [0; MAX_REQUEST];
 		assert_eq!(
 			requests.recv(&mut buf).unwrap_err().kind(),
 			std::io::ErrorKind::WouldBlock

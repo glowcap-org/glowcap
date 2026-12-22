@@ -202,13 +202,16 @@ impl<'a> Run<'a> {
 		self.last_progress = Some(Instant::now());
 		self.controller.boundary(&self.offer.revision)
 	}
-	pub(super) fn finish(self, root: &Path) -> Result<(Value, Offer)> {
-		let publication = match self.caller {
+	fn publication(&self) -> Publication<'static> {
+		match self.caller {
 			Caller::Observe => Publication::Review,
-			Caller::Operator { .. } | Caller::Host { detail: false, .. } => Publication::Closed,
-			_ => Publication::Detail,
-		};
-		let mut report = self.report.view(&self.offer.revision, publication);
+			Caller::Operator { .. } => Publication::Closed,
+			Caller::Host { detail, .. } => Publication::Host { detail },
+			Caller::Admission { .. } | Caller::Reset(_) => Publication::Host { detail: true },
+		}
+	}
+	pub(super) fn finish(self, root: &Path) -> Result<(Value, Offer)> {
+		let mut report = self.report.view(&self.offer.revision, self.publication());
 		if let Caller::Host { node, .. } = self.caller {
 			if let Some(node) = node {
 				report["node"] = json!(node);
@@ -242,7 +245,7 @@ impl<'a> Run<'a> {
 		) {
 			// No resource was inspected. The recovery instruction is the
 			// entire refusal, including for a watcher publishing a closed plan.
-			let mut report = self.report.view(&self.offer.revision, Publication::Closed);
+			let mut report = self.report.view(&self.offer.revision, self.publication());
 			progress.describe(&mut report);
 			report["ok"] = json!(false);
 			report["failure"] = report["summary"].clone();

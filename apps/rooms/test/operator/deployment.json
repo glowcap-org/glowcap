@@ -1,4 +1,6 @@
 {
+	"format": "rooms.review.v1",
+	"generation": "076ae86bc4dee927c44a8dd1808a0cd004701ed80ffa489aaaba9e9f12d733d2",
 	"target": {
 		"owner": "pat",
 		"operations": [{ "session": "@shared", "capability": "diagnostics" }],

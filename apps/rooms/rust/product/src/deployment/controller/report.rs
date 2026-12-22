@@ -32,7 +32,7 @@ impl Condition {
 }
 pub enum Publication<'a> {
 	Review,
-	Detail,
+	Host { detail: bool },
 	Active { request: &'a str, node: &'a str },
 	Closed,
 }
@@ -116,7 +116,11 @@ impl Report {
 			_ => Value::Null,
 		};
 		let review = matches!(publication, Publication::Review) && !self.conditions.contains_key(&Step::Deployment);
-		let (conditions, offers) = if matches!(publication, Publication::Detail) {
+		let format = match publication {
+			Publication::Host { .. } => "rooms.plan.v1",
+			Publication::Review | Publication::Active { .. } | Publication::Closed => super::REVIEW_FORMAT,
+		};
+		let (conditions, offers) = if matches!(publication, Publication::Host { detail: true }) {
 			(json!(self.conditions), json!({}))
 		} else {
 			self.rows(review)
@@ -141,7 +145,7 @@ impl Report {
 			.find(|c| matches!(c.status, State::Failed | State::Unknown))
 			.and_then(|c| c.messages.first());
 		let mut view = json!({
-			"revision":revision, "generation":self.generation, "target":self.target,
+			"format":format, "revision":revision, "generation":self.generation, "target":self.target,
 			"ok":!failed, "converged":current, "summary":summary, "failure":failure,
 		});
 		view["conditions"] = conditions;

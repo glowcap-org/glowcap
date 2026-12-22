@@ -150,7 +150,13 @@ test "Rooms completion follows the installed session and team grammar" {
             "rooms" ++ child ++ "trace'",
             "rooms" ++ child ++ "deployment" ++ child ++ "trace'",
             "rooms" ++ child ++ "deployment" ++ child ++ "configure'",
-        } else [_][]const u8{ "rooms trace\"", "rooms deployment trace\"", "rooms deployment configure\"" };
+            "rooms" ++ child ++ "deployment" ++ child ++ "retire-copy'",
+        } else [_][]const u8{
+            "rooms trace\"",
+            "rooms deployment trace\"",
+            "rooms deployment configure\"",
+            "rooms deployment retire-copy\"",
+        };
         var offered: [json_scopes.len]bool = @splat(false);
         var lines = std.mem.splitScalar(u8, script, '\n');
         while (lines.next()) |line| {

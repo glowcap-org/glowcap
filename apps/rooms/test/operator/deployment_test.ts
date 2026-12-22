@@ -1,6 +1,6 @@
 // Operator reports keep names scoped and incomplete work visible.
 import { advance, fresh, receipt } from "../../web/ui/ops/deployment/interaction.ts";
-import { parseReport } from "../../web/ui/ops/deployment/report.ts";
+import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
 import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
 import { assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
@@ -8,7 +8,6 @@ import review from "./deployment.json" with { type: "json" };
 function fixture() {
 	const report = parseReport({
 		...review,
-		generation: "b".repeat(64),
 		revision: "a".repeat(32),
 		updated: 1,
 		summary: "",
@@ -16,6 +15,17 @@ function fixture() {
 	if (!report?.target) throw new Error("missing report");
 	return { ...report, target: report.target };
 }
+Deno.test("the operator accepts only the public review contract", () => {
+	const report = fixture();
+	assertEquals(report.generation, review.generation);
+	for (const format of [undefined, "rooms.plan.v1", "rooms.review.v2"]) {
+		assertEquals(parseReport({ ...report, format }), undefined);
+	}
+	assertEquals(parseReport({ ...report, admissionDirectories: {} }), undefined);
+	assertEquals(parseReport({ ...report, target: null, offers: { owner: true } }), undefined);
+	assertEquals(parseReport({ ...report, offers: { "stop/off": true } }), undefined);
+});
+
 Deno.test("the controller's review keeps rooms and bots with the same name distinct", () => {
 	const report = fixture();
 	assertEquals(parseReport({ ...report, updated: Number.MAX_SAFE_INTEGER }), undefined);
@@ -87,7 +97,8 @@ Deno.test("impact follows transitive dependencies once even with overlapping pat
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };
-	const report = {
+	const report: Report = {
+		format: REVIEW_FORMAT,
 		revision: "b".repeat(32),
 		summary: "",
 		updated: 1,
@@ -129,7 +140,8 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 Deno.test("a broken review cannot silently resume but a submitted repair can still be confirmed", () => {
 	const request = "a".repeat(32);
 	const node = "owner";
-	const report = {
+	const report: Report = {
+		format: REVIEW_FORMAT,
 		revision: request,
 		summary: "",
 		updated: 100_000,
