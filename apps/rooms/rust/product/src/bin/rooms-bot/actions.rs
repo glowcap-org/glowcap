@@ -12,7 +12,12 @@
 //! an earlier turn left running never spends a later turn's budget. Each
 //! place taken is a file named by its number, made with an exclusive create,
 //! so verbs running at once never take one place twice.
-use super::{error::Error, ledger::TurnId, rooms::ConversationId, store, words};
+use super::{
+	error::{Declined, Error},
+	ledger::TurnId,
+	rooms::ConversationId,
+	store,
+};
 use std::{
 	io::{ErrorKind, Write},
 	os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
@@ -113,7 +118,7 @@ pub fn spend(root: &Path, conversation: &ConversationId, id: TurnId) -> Result<(
 		.map(|budgets| budget(&budgets, conversation))
 		.filter(|path| std::fs::read_to_string(path.join(TURN)).is_ok_and(|held| held.trim() == id.0.to_string()));
 	let Some(path) = held else {
-		return Err(Error::Usage(words::ONLY_WHILE_TURN.into()));
+		return Err(Error::Declined(Declined::NoTurn));
 	};
 	for place in 1..=MAX_ACTIONS_PER_TURN {
 		match create(&path.join(place.to_string())) {
@@ -137,7 +142,10 @@ mod tests {
 		let dir = Scratch::create("bot-actions");
 		let conversation = ConversationId::new("c");
 		assert!(
-			matches!(spend(&dir, &conversation, TurnId(1)), Err(Error::Usage(_))),
+			matches!(
+				spend(&dir, &conversation, TurnId(1)),
+				Err(Error::Declined(Declined::NoTurn))
+			),
 			"no turn is open"
 		);
 		open(&dir, &conversation, TurnId(1)).unwrap();
@@ -155,7 +163,10 @@ mod tests {
 		);
 		open(&dir, &conversation, TurnId(2)).unwrap();
 		assert!(
-			matches!(spend(&dir, &conversation, TurnId(1)), Err(Error::Usage(_))),
+			matches!(
+				spend(&dir, &conversation, TurnId(1)),
+				Err(Error::Declined(Declined::NoTurn))
+			),
 			"an earlier turn spent the next turn's budget"
 		);
 		spend(&dir, &conversation, TurnId(2)).unwrap();

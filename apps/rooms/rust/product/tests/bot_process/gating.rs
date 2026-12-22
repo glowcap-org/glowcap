@@ -392,13 +392,8 @@ fn a_turn_acts_at_most_a_fixed_number_of_times() {
 	// The turn is over, so its budget is closed.
 	let (refused, ok) = rig.run_turn("c1", "say", json!({"text": ["late"]}), &[]);
 	assert!(!ok, "{refused}");
-	assert!(
-		refused["error"]["message"]
-			.as_str()
-			.unwrap_or_default()
-			.contains(words::ONLY_WHILE_TURN),
-		"{refused}"
-	);
+	assert_eq!(refused["error"]["class"], "closed", "{refused}");
+	assert_eq!(refused["error"]["retry"], "after-state-change", "{refused}");
 }
 
 #[test]
