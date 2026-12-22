@@ -141,6 +141,21 @@ fn a_link_shows_the_place_it_opens_unless_its_label_already_says_it() {
 }
 
 #[test]
+fn a_code_block_with_nothing_in_it_is_no_block() {
+	for empty in ["Before\n\n```diff\n```\n\nAfter", "Before\n\n```\n \n\n```\n\nAfter"] {
+		let blocks = kinds(empty);
+		assert!(
+			matches!(&blocks[..], [Node::Paragraph { .. }, Node::Paragraph { .. }]),
+			"{empty:?}: {blocks:?}"
+		);
+	}
+	assert!(matches!(
+		&kinds("```diff\n+one\n```")[..],
+		[Node::CodeBlock { language: Some(language), text }] if language == "diff" && text == "+one"
+	));
+}
+
+#[test]
 fn html_is_literal_and_images_never_gain_fetch_authority() {
 	let html_source = "<img src=x data-owner=\"@zoe\" onerror=alert(1)>";
 	let html = Document::read(html_source);
