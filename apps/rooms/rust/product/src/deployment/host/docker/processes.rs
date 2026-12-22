@@ -13,12 +13,18 @@ const PS: &[&str] = &[
 	FORMAT,
 ];
 
-pub(super) struct Process {
+struct Process {
 	id: String,
 	project: String,
 	healthy: bool,
 }
-type Inventory = BTreeMap<PathBuf, BTreeMap<String, Option<Process>>>;
+type Services = BTreeMap<String, Option<Process>>;
+type Inventory = BTreeMap<PathBuf, Services>;
+
+pub(super) struct Project<'a> {
+	name: &'a str,
+	services: &'a Services,
+}
 
 #[derive(Default)]
 pub(in crate::deployment) struct Docker(Option<Inventory>);
@@ -34,8 +40,12 @@ impl Docker {
 	pub(super) async fn base_ids(&self, root: &Path) -> Result<(String, String)> {
 		let root = root.canonicalize()?;
 		self.query(&root, |inventory| {
-			let session = selected(inventory, &root, "session")?.ok_or("shared session is down")?;
-			let directory = selected(inventory, &root, "directory")?.ok_or("directory is down")?;
+			let base = Project {
+				name: "glowcap-rooms",
+				services: inventory.get(&root).ok_or("shared session is down")?,
+			};
+			let session = base.selected("session")?.ok_or("shared session is down")?;
+			let directory = base.selected("directory")?.ok_or("directory is down")?;
 			Ok((session, directory))
 		})
 		.await
@@ -44,17 +54,23 @@ impl Docker {
 		&self,
 		root: &Path,
 		key: &str,
-		select: impl FnOnce(&Inventory, &Path) -> Result<T>,
+		select: impl FnOnce(Project<'_>) -> Result<T>,
 	) -> Result<T> {
-		let path = root.join("bots").join(key);
-		let path = path.as_path();
-		directory(path.parent().ok_or("missing member directory")?)?;
-		directory(path)?;
-		if !path.try_exists()? {
-			return Ok(T::default());
-		}
-		let path = path.canonicalize()?;
-		self.query(&path, |inventory| select(inventory, &path)).await
+		// Compose labels survive deletion of the host files. Only an empty
+		// inventory establishes absence. A surviving service needs its owner.
+		let bots = root.canonicalize()?.join("bots");
+		directory(&bots)?;
+		let path = bots.join(key);
+		directory(&path)?;
+		self.query(&path, |inventory| {
+			let Some(services) = inventory.get(&path) else {
+				return Ok(T::default());
+			};
+			let name = member_project(&path)?
+				.ok_or("Running services have no member project identity. Check the deployment directory.")?;
+			select(Project { name: &name, services })
+		})
+		.await
 	}
 	async fn query<T>(&self, path: &Path, select: impl FnOnce(&Inventory) -> Result<T>) -> Result<T> {
 		let fresh;
@@ -74,10 +90,11 @@ impl Docker {
 
 fn parse(rows: &str, root: &Path) -> Result<Inventory> {
 	let mut inventory = Inventory::new();
+	let bots = root.join("bots");
 	for line in rows.lines() {
 		let [id, state, health, directory, project, kind]: [String; 6] = serde_json::from_str(line)?;
 		let path = PathBuf::from(directory);
-		if path != root && path.parent().and_then(Path::parent) != Some(root) {
+		if path != root && path.parent() != Some(bots.as_path()) {
 			continue;
 		}
 		let process = Process {
@@ -112,26 +129,23 @@ pub(in super::super) fn member_project(path: &Path) -> Result<Option<String>> {
 		.ok_or("invalid member directory")?;
 	Ok(Some(format!("glowcap-member-{name}-{}", std::str::from_utf8(&key)?)))
 }
-pub(super) fn selected(inventory: &Inventory, path: &Path, kind: &'static str) -> Result<Option<String>> {
-	let Some(row) = inventory.get(path).and_then(|rows| rows.get(kind)) else {
-		return Ok(None);
-	};
-	let p = row.as_ref().ok_or("multiple running containers for the same service")?;
-	if p.id.len() != 64 || !p.id.bytes().all(|b| b.is_ascii_hexdigit()) {
-		return Err("invalid container identity".into());
+impl Project<'_> {
+	pub(super) fn selected(&self, kind: &'static str) -> Result<Option<String>> {
+		let Some(row) = self.services.get(kind) else {
+			return Ok(None);
+		};
+		let p = row.as_ref().ok_or("multiple running containers for the same service")?;
+		if p.id.len() != 64 || !p.id.bytes().all(|b| b.is_ascii_hexdigit()) {
+			return Err("invalid container identity".into());
+		}
+		if self.name != p.project {
+			return Err("service belongs to a different Compose project".into());
+		}
+		if !p.healthy {
+			return Err(Fault::Said(format!("The {kind} service is unhealthy. Check its logs")));
+		}
+		Ok(Some(p.id.clone()))
 	}
-	let owned = match kind {
-		"session" | "directory" => p.project == "glowcap-rooms",
-		"bot" | "member-session" => member_project(path)?.as_ref() == Some(&p.project),
-		_ => false,
-	};
-	if !owned {
-		return Err("service belongs to a different Compose project".into());
-	}
-	if !p.healthy {
-		return Err(Fault::Said(format!("The {kind} service is unhealthy. Check its logs")));
-	}
-	Ok(Some(p.id.clone()))
 }
 
 #[cfg(test)]
@@ -156,9 +170,9 @@ mod tests {
 		);
 		Ok(())
 	}
-	#[test]
-	fn service_identity_includes_project_directory_and_service() -> Result<()> {
-		let root = std::env::temp_dir().join(operation()?);
+	#[tokio::test]
+	async fn service_identity_includes_project_directory_and_service() -> Result<()> {
+		let root = std::env::temp_dir().canonicalize()?.join(operation()?);
 		let path = root.join("bots/desk");
 		std::fs::create_dir_all(&path)?;
 		let key = "a".repeat(32);
@@ -173,14 +187,31 @@ mod tests {
 			"bot"
 		])
 		.to_string();
-		let inventory = parse(&row, &root)?;
-		assert_eq!(selected(&inventory, &path, "bot")?, Some(id));
-		assert_eq!(selected(&inventory, &path, "member-session")?, None);
-		assert!(selected(&parse(&format!("{row}\n{row}"), &root)?, &path, "bot").is_err());
-		let reviewed = member_project(&path)?;
+		let session = json!([
+			"d".repeat(64),
+			"running",
+			"healthy",
+			path,
+			format!("glowcap-member-desk-{key}"),
+			"member-session"
+		]);
+		let pair = format!("{row}\n{session}");
+		let docker = Docker(Some(parse(&pair, &root)?));
+		let running = docker.running(&root, "desk").await?;
+		assert_eq!(running.agent.map(|a| a.0), Some(id));
+		assert_eq!(running.session.map(|s| s.0), Some("d".repeat(64)));
+		let partial = Docker(Some(parse(&row, &path)?));
+		assert!(partial.running(&root, "desk").await?.session.is_none());
+		let duplicate = Docker(Some(parse(&format!("{row}\n{row}"), &root)?));
+		assert!(duplicate.agent(&root, "desk").await.is_err());
 		std::fs::write(path.join("project-id"), "c".repeat(32))?;
-		assert_ne!(reviewed, member_project(&path)?);
-		assert!(selected(&inventory, &path, "bot").is_err());
+		assert!(docker.agent(&root, "desk").await.is_err());
+		std::fs::remove_dir_all(&path)?;
+		for inventory in [parse(&pair, &root)?, parse(&pair, &path)?] {
+			let orphan = Docker(Some(inventory));
+			assert!(orphan.running(&root, "desk").await.is_err());
+		}
+		assert!(Docker(Some(Inventory::new())).running(&root, "desk").await?.empty());
 		std::fs::remove_dir_all(root)?;
 		Ok(())
 	}

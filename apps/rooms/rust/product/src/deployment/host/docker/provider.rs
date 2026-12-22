@@ -1,6 +1,5 @@
 //! Translate reviewed Rooms operations into Compose service and CLI calls.
 use super::*;
-use processes::selected;
 use profile::Bot;
 impl Provider for Docker {}
 impl Workloads for Docker {
@@ -15,20 +14,20 @@ impl Workloads for Docker {
 		Ok((SessionId(s), DirectoryId(d)))
 	}
 	async fn session(&self, root: &Path, key: &str) -> Result<Option<SessionId>> {
-		self.member(root, key, |view, path| {
-			Ok(selected(view, path, "member-session")?.map(SessionId))
+		self.member(root, key, |project| {
+			Ok(project.selected("member-session")?.map(SessionId))
 		})
 		.await
 	}
 	async fn agent(&self, root: &Path, key: &str) -> Result<Option<AgentId>> {
-		self.member(root, key, |view, path| Ok(selected(view, path, "bot")?.map(AgentId)))
+		self.member(root, key, |project| Ok(project.selected("bot")?.map(AgentId)))
 			.await
 	}
 	async fn running(&self, root: &Path, key: &str) -> Result<Running> {
-		self.member(root, key, |view, path| {
+		self.member(root, key, |project| {
 			Ok(Running {
-				agent: selected(view, path, "bot")?.map(AgentId),
-				session: selected(view, path, "member-session")?.map(SessionId),
+				agent: project.selected("bot")?.map(AgentId),
+				session: project.selected("member-session")?.map(SessionId),
 			})
 		})
 		.await
