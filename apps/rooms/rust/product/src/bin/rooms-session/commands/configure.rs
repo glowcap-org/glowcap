@@ -1,6 +1,7 @@
 //! Reconcile explicitly selected deployment state through the same workspace
 //! capabilities as an attached page. Never edit a session's files.
 mod controller;
+mod profile;
 mod report;
 mod rooms;
 use report::{Phase, Report};
@@ -72,7 +73,7 @@ struct Baseline {
 	#[serde(default)]
 	rooms: Vec<Room>,
 	#[serde(default)]
-	bots: Vec<String>,
+	bots: std::collections::BTreeMap<String, profile::Bot>,
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -80,7 +81,7 @@ struct Room {
 	name: String,
 	policy: String,
 	#[serde(default)]
-	members: Vec<String>,
+	members: profile::Members,
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -101,7 +102,7 @@ impl Baseline {
 		names.insert(nick_key(&self.owner));
 		for bot in self
 			.bots
-			.iter()
+			.keys()
 			.chain(&self.retire)
 			.chain(self.rename.iter().map(|r| &r.from))
 		{
@@ -116,9 +117,12 @@ impl Baseline {
 				return Err("invalid or repeated member".into());
 			}
 		}
+		for bot in self.bots.values() {
+			bot.validate()?;
+		}
 		let mut targets = BTreeSet::new();
 		for r in &self.rename {
-			if !self.bots.contains(&r.to) || !targets.insert(&r.to) {
+			if !self.bots.contains_key(&r.to) || !targets.insert(&r.to) {
 				return Err("invalid rename".into());
 			}
 		}
@@ -134,9 +138,11 @@ impl Baseline {
 				return Err("invalid room, repeated room or unknown policy".into());
 			}
 			let mut seen = BTreeSet::new();
-			for member in &room.members {
-				if !self.bots.contains(member) || !seen.insert(member) {
-					return Err("undeclared or repeated room member".into());
+			if let profile::Members::Named(members) = &room.members {
+				for member in members {
+					if !self.bots.contains_key(member) || !seen.insert(member) {
+						return Err("undeclared or repeated room member".into());
+					}
 				}
 			}
 		}
@@ -298,7 +304,7 @@ impl Deployment<'_> {
 			None
 		};
 		for (room, target) in targets {
-			if !room.members.iter().any(|m| m == name) {
+			if !room.members.includes(name) {
 				continue;
 			}
 			if let (Some(bot), Some(target)) = (&bot, target) {
@@ -347,7 +353,7 @@ impl Deployment<'_> {
 						"shared session unavailable",
 					);
 				}
-				for m in &cfg.bots {
+				for m in cfg.bots.keys() {
 					report.event(phase, &format!("bot/{m}"), "skipped", "shared session unavailable");
 				}
 				return;
@@ -384,12 +390,12 @@ impl Deployment<'_> {
 			report.record(phase, name, changes);
 			targets.push((desired, target));
 		}
-		for member in &cfg.bots {
+		for member in cfg.bots.keys() {
 			let name = &format!("bot/{member}");
 			if cfg
 				.rooms
 				.iter()
-				.any(|r| unavailable.contains(&r.name) && r.members.contains(member))
+				.any(|r| unavailable.contains(&r.name) && r.members.includes(member))
 			{
 				report.event(phase, name, "skipped", "required room unavailable");
 				continue;
@@ -544,8 +550,8 @@ async fn once(
 mod tests {
 	use super::*;
 	fn baseline() -> Baseline {
-		serde_json::from_value(json!({"owner":"pat","bots":["one","two"],"rooms":[
- {"name":"a","policy":"private","members":["one","two"]},{"name":"b","policy":"open","members":["two"]}],
+		serde_json::from_value(json!({"owner":"pat","bots":{"one":{"harness":"claude","permission":"safe"},"two":{"harness":"pi","permission":"full"}},"rooms":[
+ {"name":"a","policy":"private","members":"all"},{"name":"b","policy":"open","members":["two"]}],
  "rename":[{"from":"prior","to":"one"}],"retire":["other"]}))
 		.unwrap()
 	}
@@ -554,22 +560,22 @@ mod tests {
 		let rooms = controller::select(baseline(), Some("rooms")).unwrap();
 		assert!(rooms.retire.is_empty() && rooms.bots.is_empty() && rooms.rename.is_empty());
 		assert_eq!(rooms.rooms.len(), 2);
-		assert!(rooms.rooms.iter().all(|r| r.members.is_empty()));
+		assert!(rooms.rooms.iter().all(|r| r.members.empty()));
 		let mut cfg = baseline();
-		cfg.rooms[1].members.clear();
+		cfg.rooms[1].members = Default::default();
 		let bots = controller::select(cfg, Some("bots")).unwrap();
 		assert!(bots.retire.is_empty());
 		assert_eq!(bots.rooms.len(), 1);
-		assert_eq!(bots.bots, ["one", "two"]);
+		assert_eq!(bots.bots.into_keys().collect::<Vec<_>>(), ["one", "two"]);
 	}
 	#[test]
 	fn selecting_a_bot_never_stops_another_member_or_writes_an_unrelated_room() {
 		let cfg = controller::select(baseline(), Some("bot/one")).unwrap();
 		cfg.validate().unwrap();
 		assert!(cfg.retire.is_empty());
-		assert_eq!(cfg.bots, ["one"]);
+		assert_eq!(cfg.bots.into_keys().collect::<Vec<_>>(), ["one"]);
 		assert_eq!(cfg.rooms.len(), 1);
-		assert_eq!(cfg.rooms[0].members, ["one"]);
+		assert!(cfg.rooms[0].members.includes("one"));
 		assert_eq!(cfg.rename[0].from, "prior");
 		for bad in ["bot/../one", "bot/other", "room/missing", "retire/other", ""] {
 			assert!(controller::select(baseline(), Some(bad)).is_err());

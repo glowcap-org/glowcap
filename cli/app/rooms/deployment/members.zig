@@ -229,7 +229,7 @@ fn agentLogHint(state: Config, docker: Docker, project: []const u8, nick: []cons
 pub fn composeFor(state: Config, member: Config, docker: Docker, project: []const u8) !Compose {
     var args: std.ArrayList([]const u8) = .empty;
     try args.appendSlice(state.gpa, &.{ "compose", "--project-name", project, "--project-directory", member.path, "-f", try std.Io.Dir.path.join(state.gpa, &.{ state.templates, "member.compose.yml" }) });
-    for ([_]Config{ state, member }, [_][]const u8{ "bots.override.yml", "compose.override.yml" }) |owner, name| {
+    for ([_]Config{ state, member, member }, [_][]const u8{ "bots.override.yml", "compose.override.yml", "workspace.compose.yml" }) |owner, name| {
         if (try owner.exists(name)) try args.appendSlice(state.gpa, &.{ "-f", try std.Io.Dir.path.join(state.gpa, &.{ owner.path, name }) });
     }
     return .{ .docker = docker, .base = args.items };

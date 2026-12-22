@@ -1,12 +1,12 @@
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 // The directory is remote. Only a complete report describes a saved target.
 export type Step = { target: string; phase: string; status: string; message: string };
-type Room = { name: string; policy: string; members: string[] };
+type Room = { name: string; policy: string; members: string[] | "all" };
 type Target = {
 	owner: string;
 	operations: boolean;
 	operate_bots: boolean;
-	bots: string[];
+	bots: Record<string, { harness: string; permission: string; project: string | null }>;
 	rooms: Room[];
 	retire: string[];
 	rename: { from: string; to: string }[];
@@ -25,11 +25,17 @@ const text = (value: unknown): value is string => typeof value === "string";
 const names = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 64 && value.every(text);
 function target(value: unknown): value is Target {
 	return object(value) && text(value.owner) && typeof value.operations === "boolean" &&
-		typeof value.operate_bots === "boolean" && names(value.bots) &&
+		typeof value.operate_bots === "boolean" && object(value.bots) && !Array.isArray(value.bots) &&
+		Object.keys(value.bots).length <= 64 &&
+		Object.values(value.bots).every((b) =>
+			object(b) && text(b.harness) && text(b.permission) && (b.project === null || text(b.project))
+		) &&
 		names(value.retire) && Array.isArray(value.rename) &&
 		value.rename.every((r) => object(r) && text(r.from) && text(r.to)) && Array.isArray(value.rooms) &&
 		value.rooms.length <= 64 &&
-		value.rooms.every((r) => object(r) && text(r.name) && text(r.policy) && names(r.members));
+		value.rooms.every((r) =>
+			object(r) && text(r.name) && text(r.policy) && (r.members === "all" || names(r.members))
+		);
 }
 export function parseReport(value: unknown): Report | null | undefined {
 	if (value === null) return null;
@@ -69,25 +75,28 @@ export function groups(cfg: Target) {
 				key: "room/" + r.name,
 				requires: ["owner"],
 				title: "#" + r.name,
-				detail: [r.policy, copy.managed + cfg.owner, ...r.members].join(", "),
+				detail: [r.policy, copy.managed + cfg.owner, ...(r.members === "all" ? [copy.all] : r.members)].join(
+					", ",
+				),
 			})),
 		},
 		{
 			key: "bots",
 			title: copy.bots,
-			rows: cfg.bots.map((name) => {
+			rows: Object.entries(cfg.bots).map(([name, bot]) => {
 				const previous = cfg.rename.find((r) => r.to === name)?.from;
-				const seats = cfg.rooms.filter((r) => r.members.includes(name));
+				const seats = cfg.rooms.filter((r) => r.members === "all" || r.members.includes(name));
 				return {
 					key: "bot/" + name,
 					requires: ["owner", ...seats.map((r) => "room/" + r.name)],
 					title: name,
 					detail: [
+						copy.agent(bot.harness, bot.permission),
+						...(bot.project ? [copy.project(bot.project)] : []),
 						...(cfg.operate_bots ? [copy.operated + cfg.owner] : []),
 						...(previous ? [copy.rename + previous] : []),
-						...seats.map((r) => "#" + r.name),
-					].join(", ") ||
-						copy.dm,
+						...(seats.length ? seats.map((r) => "#" + r.name) : [copy.dm]),
+					].join(", "),
 				};
 			}),
 		},
