@@ -138,14 +138,14 @@ async fn control(request: &Request) -> Result<(), Error> {
 			status::ready(&status::report(&request.state, false)?)
 		}
 		"attend" => adapter::external::attend::attend(request),
-		"step" | "thought" | "answer" | "fail" => adapter::external::attend::send(request),
 		"install" | "uninstall" => {
 			println!("{}", install::run(request)?);
 			Ok(())
 		}
-		other => match act::Verb::named(other) {
-			Some(verb) => act::run(verb, request).await,
-			None => Err(Error::Usage(format!("unknown bot command {other:?}"))),
+		other => match (adapter::external::Verb::named(other), act::Verb::named(other)) {
+			(Some(verb), _) => adapter::external::attend::send(verb, request),
+			(None, Some(verb)) => act::run(verb, request).await,
+			(None, None) => Err(Error::Usage(format!("unknown bot command {other:?}"))),
 		},
 	}
 }

@@ -11,12 +11,13 @@
 //!
 //! The plug owns the turn. A prompt taken while the agent is idle starts
 //! the next turn, and one taken while it works joins that turn. Each line
-//! the plug shows the agent names its turn by an id, and a step or an
-//! answer that names another turn is refused with no effect, so a late
-//! answer never lands in the next turn. A failure names no turn, because
-//! the agent that stops short may not know one, and ends the turn under
-//! way. The plug answers each one with what it did, under one of the
-//! outcome names below.
+//! the plug shows the agent names its turn by an id, and a command that
+//! names another turn is refused with no effect, so a late answer never
+//! lands in the next turn. A step or a thought begins the turn it names.
+//! A failure names no turn, because the agent that stops short may not
+//! know one, and ends the open turn only if the agent began it, so it
+//! never ends a turn whose prompt the agent has not read. The plug answers
+//! each command with what it did, under one of the outcome names below.
 
 pub mod attend;
 
@@ -38,18 +39,20 @@ pub const UNCONFINED: &str =
 /// Why the plug opens no scheduled check-in.
 pub const NO_CHECK_IN: &str =
 	"An external agent runs no scheduled check-in, because the bot cannot open a fresh session with no tools in it";
-/// The outcome of a step or an answer the plug took.
+/// The outcome of a command the plug took.
 pub const TAKEN: &str = "taken";
-/// The outcome of one that names a turn no longer under way, which had no
+/// The outcome of a command with no open turn to act on, which had no
 /// effect.
 pub const OVER: &str = "over";
-/// The outcome of one the plug cannot act on, with the reason, which had no
-/// effect.
+/// The outcome of a command the plug cannot act on, with the reason, which
+/// had no effect.
 pub const INVALID: &str = "invalid";
-/// The most bytes of title and text one step or answer carries.
+/// The most bytes of title and text one command carries.
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
-/// Why a step or an answer with more text is refused.
-const TOO_LONG: &str = "the text is longer than a step or an answer carries. Send less, or send a file with bot send";
+/// Why a command with more text is refused.
+const TOO_LONG: &str = "the text is longer than one command carries. Send less, or send a file with bot send";
+/// Why a command that must name a turn and names none is refused.
+pub(super) const NO_ID: &str = "--id names no turn. Use the id the prompt named";
 /// Why an answer that names an earlier prompt of the turn is refused, and
 /// the turn stays open: the agent has not read the follow-up it would close.
 const JOINED: &str = "a follow-up joined this turn. Read it, then answer with its id";
@@ -63,6 +66,51 @@ pub const NAME: &str = "external";
 /// The socket an agent attends the bot at, in the directory that holds the
 /// plug's sessions.
 pub const SOCKET: &str = "agent.sock";
+
+/// What an attending agent sends the plug.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verb {
+	Step,
+	Thought,
+	Answer,
+	Fail,
+}
+
+impl Verb {
+	const ALL: [Self; 4] = [Self::Step, Self::Thought, Self::Answer, Self::Fail];
+
+	/// The verb `bot <name>` runs.
+	pub fn named(name: &str) -> Option<Self> {
+		Self::ALL.into_iter().find(|verb| verb.name() == name)
+	}
+
+	pub const fn name(self) -> &'static str {
+		match self {
+			Self::Step => "step",
+			Self::Thought => "thought",
+			Self::Answer => "answer",
+			Self::Fail => "fail",
+		}
+	}
+
+	/// The flags the verb's command takes. Every verb but a failure names
+	/// its turn with `id`.
+	pub const fn flags(self) -> &'static [&'static str] {
+		match self {
+			Self::Step => &["id", "title", "text", "failed"],
+			Self::Thought | Self::Answer => &["id", "text"],
+			Self::Fail => &["text"],
+		}
+	}
+}
+
+/// The open turn.
+struct Turn {
+	/// The prompt that started it.
+	first: u64,
+	/// Whether the agent has shown a step or a thought for it.
+	begun: bool,
+}
 
 /// The session key and the prompt number a turn id names. The listener
 /// routes by the key, and the plug finds the turn by the number.
@@ -90,8 +138,7 @@ pub struct External {
 	key: Option<String>,
 	/// How many prompts the run has taken. The latest names the turn.
 	prompts: u64,
-	/// The prompt that started the turn under way.
-	turn: Option<u64>,
+	turn: Option<Turn>,
 	/// How many steps and thoughts the plug has named.
 	steps: u64,
 }
@@ -109,15 +156,16 @@ impl External {
 		}
 	}
 
-	/// The id of the latest prompt, which is the id of the turn under way.
+	/// The id of the latest prompt, which is the id of the open turn.
 	fn id(&self) -> String {
 		format!("{}.{}", self.key.as_deref().unwrap_or_default(), self.prompts)
 	}
 
-	/// Which prompt of the turn under way `id` names, if it names one.
+	/// Which prompt of the open turn `id` names, if it names one.
 	fn named(&self, id: &str) -> Option<u64> {
 		let (key, prompt) = turn_of(id)?;
-		(Some(key) == self.key.as_deref() && (self.turn?..=self.prompts).contains(&prompt)).then_some(prompt)
+		let first = self.turn.as_ref()?.first;
+		(Some(key) == self.key.as_deref() && (first..=self.prompts).contains(&prompt)).then_some(prompt)
 	}
 
 	/// A line the attending agent reads.
@@ -129,8 +177,7 @@ impl External {
 		lines::line(&message)
 	}
 
-	/// What the plug did with a step or an answer, for the command that
-	/// sent it.
+	/// What the plug did with a command, for the process that sent it.
 	fn result(request: &Value, outcome: &str, why: Value) -> String {
 		lines::line(&json!({"result": {"request": request["request"], outcome: why}}))
 	}
@@ -139,43 +186,57 @@ impl External {
 		Out::lines([Self::result(request, INVALID, json!(why))])
 	}
 
-	/// End the turn under way as failed, for an agent that stopped short
-	/// of an answer.
-	fn fail(&mut self, request: &Value) -> Out {
-		let why = str_at(request, "/text").filter(|why| !why.trim().is_empty());
-		let why = why.unwrap_or(STOPPED_SHORT);
-		if why.len() > MAX_TEXT_BYTES {
-			return Self::invalid(request, TOO_LONG);
+	fn over(request: &Value) -> Out {
+		Out::lines([Self::result(request, OVER, json!(true))])
+	}
+
+	/// Which prompt of the open turn a command names, or the refusal of a
+	/// command that names none.
+	fn open(&self, request: &Value) -> Result<u64, Out> {
+		let id = str_at(request, "/id").ok_or_else(|| Self::invalid(request, NO_ID))?;
+		self.named(id).ok_or_else(|| Self::over(request))
+	}
+
+	/// Count a step or a thought, which begins the open turn.
+	fn shown(&mut self) -> u64 {
+		if let Some(turn) = &mut self.turn {
+			turn.begun = true;
 		}
-		if self.turn.take().is_none() {
-			return Out::lines([Self::result(request, OVER, json!(true))]);
-		}
-		Out {
-			events: vec![Event::Idle(Stop::Failed(Refusal::new(rpc::INTERNAL_ERROR, why)))],
-			lines: vec![Self::result(request, TAKEN, json!(true))],
+		self.steps += 1;
+		self.steps
+	}
+
+	/// What the agent sent: a step, a thought, or an answer for the open
+	/// turn it names, or its failure of the turn it began.
+	fn command(&mut self, request: &Value) -> Out {
+		match self.taken(request) {
+			Ok(events) => Out {
+				events,
+				lines: vec![Self::result(request, TAKEN, json!(true))],
+			},
+			Err(refused) => refused,
 		}
 	}
 
-	/// The agent's step, thought, or answer, when it names the turn under
-	/// way, or its failure of that turn.
-	fn verb(&mut self, request: &Value) -> Out {
-		if str_at(request, "/verb") == Some("fail") {
-			return self.fail(request);
-		}
-		let Some(prompt) = str_at(request, "/id").and_then(|id| self.named(id)) else {
-			return Out::lines([Self::result(request, OVER, json!(true))]);
-		};
+	/// The events of a command the plug takes, or its refusal, which
+	/// changed nothing.
+	fn taken(&mut self, request: &Value) -> Result<Vec<Event>, Out> {
+		let invalid = |why| Self::invalid(request, why);
+		let verb = str_at(request, "/verb")
+			.and_then(Verb::named)
+			.ok_or_else(|| invalid("the bot takes a step, a thought, an answer, or a failure"))?;
 		let text = str_at(request, "/text").unwrap_or_default();
 		let title = str_at(request, "/title").unwrap_or_default();
 		if text.len() + title.len() > MAX_TEXT_BYTES {
-			return Self::invalid(request, TOO_LONG);
+			return Err(invalid(TOO_LONG));
 		}
-		let events = match str_at(request, "/verb") {
-			Some("step") => {
+		let wordless = text.trim().is_empty();
+		Ok(match verb {
+			Verb::Step => {
+				self.open(request)?;
 				if title.is_empty() {
-					return Self::invalid(request, "a step needs a title");
+					return Err(invalid("a step needs a title"));
 				}
-				self.steps += 1;
 				let status = if request["failed"] == json!(true) {
 					"failed"
 				} else {
@@ -183,23 +244,23 @@ impl External {
 				};
 				// A call first seen at its end begins and ends there.
 				vec![Event::Update(json!({"sessionUpdate": "tool_call_update",
-					"toolCallId": format!("s{}", self.steps), "title": title, "status": status,
+					"toolCallId": format!("s{}", self.shown()), "title": title, "status": status,
 					"content": [{"type": "content", "content": {"type": "text", "text": text}}]}))]
 			}
-			Some("thought") => {
-				if text.trim().is_empty() {
-					return Self::invalid(request, "a thought needs text");
+			Verb::Thought => {
+				self.open(request)?;
+				if wordless {
+					return Err(invalid("a thought needs text"));
 				}
-				self.steps += 1;
 				vec![Event::Update(json!({"sessionUpdate": "agent_thought_chunk",
-					"messageId": format!("t{}", self.steps), "content": {"type": "text", "text": text}}))]
+					"messageId": format!("t{}", self.shown()), "content": {"type": "text", "text": text}}))]
 			}
-			Some("answer") => {
-				if prompt != self.prompts {
-					return Self::invalid(request, JOINED);
+			Verb::Answer => {
+				if self.open(request)? != self.prompts {
+					return Err(invalid(JOINED));
 				}
-				if text.trim().is_empty() {
-					return Self::invalid(request, NO_ANSWER);
+				if wordless {
+					return Err(invalid(NO_ANSWER));
 				}
 				self.turn = None;
 				vec![
@@ -208,15 +269,17 @@ impl External {
 					Event::Idle(Stop::EndTurn),
 				]
 			}
-			_ => return Self::invalid(request, "the bot takes a step, a thought, an answer, or a failure"),
-		};
-		Out {
-			events,
-			lines: vec![Self::result(request, TAKEN, json!(true))],
-		}
+			Verb::Fail => {
+				if self.turn.take_if(|turn| turn.begun).is_none() {
+					return Err(Self::over(request));
+				}
+				let why = if wordless { STOPPED_SHORT } else { text };
+				vec![Event::Idle(Stop::Failed(Refusal::new(rpc::INTERNAL_ERROR, why)))]
+			}
+		})
 	}
 
-	/// End the turn under way as cancelled, and tell the agent to stop.
+	/// End the open turn as cancelled, and tell the agent to stop.
 	fn stop(&mut self) -> Out {
 		if self.turn.take().is_none() {
 			return Out::default();
@@ -267,11 +330,11 @@ impl Plug for External {
 				commands: None,
 			}]);
 		}
-		// Every other line is a request, and each one gets a result.
-		self.verb(&line)
+		// Every other line is a command, and each one gets a result.
+		self.command(&line)
 	}
 
-	/// [`attend`] reads no request longer than a full step or answer encodes
+	/// [`attend`] reads no request longer than a full command encodes
 	/// to, which is under the longest line the adapter reads, so the listener
 	/// writes no line this long.
 	fn skipped(&mut self, _: &Skipped) -> Option<Out> {
@@ -281,7 +344,10 @@ impl Plug for External {
 	fn prompt(&mut self, token: u64, text: &str) -> Out {
 		let joins = self.turn.is_some();
 		self.prompts += 1;
-		self.turn.get_or_insert(self.prompts);
+		self.turn.get_or_insert(Turn {
+			first: self.prompts,
+			begun: false,
+		});
 		let mut shown = json!({"text": text, "joins": joins});
 		if let Some(system) = self.system.take() {
 			shown["instructions"] = Value::String(system);

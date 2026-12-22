@@ -78,14 +78,14 @@ pub const commands = [_]types.Command{
         value("text", "The step's detail or output, or - to read it from standard input"),
         .{ .long = "failed", .help = "Show the step as failed" },
     }, .run = run("step") },
-    .{ .name = "thought", .short_help = "While attending, show a thought on the turn's card", .flags = &.{
+    .{ .name = "thought", .short_help = "While attending, show the agent's reasoning on the turn's card", .flags = &.{
         dir,
         value("id", "The id the prompt line named"),
         value("text", "The thought, or - to read it from standard input"),
     }, .run = run("thought") },
-    .{ .name = "fail", .short_help = "While attending, end the turn under way as failed, for an agent that stops without an answer. Does nothing when no turn is under way", .flags = &.{
+    .{ .name = "fail", .short_help = "While attending, report that the agent stopped without an answer. The bot asks once more, then gives up. Does nothing to a turn the agent has shown no step or thought for", .flags = &.{
         dir,
-        value("text", "Why the turn failed, or - to read it from standard input"),
+        value("text", "Why the agent stopped, for bot.log, or - to read it from standard input"),
     }, .run = run("fail") },
     .{ .name = "answer", .short_help = "While attending, end the turn with the bot's reply", .flags = &.{
         dir,

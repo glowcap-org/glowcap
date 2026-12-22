@@ -56,6 +56,25 @@ impl Drop for Attending {
 }
 
 #[test]
+fn attendance_ends_when_its_reader_goes_away() {
+	let rig = Rig::new("bot-attend-unread");
+	let body = json!({"verb": "attend", "state": rig.dir, "named": {}, "arguments": []}).to_string();
+	let mut attend = Command::new(env!("CARGO_BIN_EXE_rooms-bot"))
+		.args(["control", &body])
+		.stdout(Stdio::piped())
+		.stderr(Stdio::null())
+		.spawn()
+		.expect("starting bot attend");
+	let mut first = String::new();
+	let mut reader = BufReader::new(attend.stdout.take().unwrap());
+	reader.read_line(&mut first).unwrap();
+	assert!(first.contains("attending"), "{first}");
+	drop(reader);
+	let status = super::rig::eventually("bot attend to stop", || attend.try_wait().unwrap());
+	assert!(!status.success());
+}
+
+#[test]
 fn only_a_stale_socket_can_be_replaced() {
 	let rig = Rig::new("bot-attend-lock");
 	let directory = rig.dir.join("harness/external");
@@ -142,22 +161,30 @@ fn a_turn_fails_with_the_reason_when_the_agent_stops_attending() {
 }
 
 #[test]
-fn an_agent_that_stops_short_fails_its_turn_and_takes_the_next() {
+fn an_agent_that_stops_short_is_asked_once_more_and_takes_the_next_turn() {
 	let world = World::new("bot-external-short");
-	assert!(world.rig.run("fail", json!({})).1, "a failure with nothing attending");
+	assert!(
+		!world.rig.run("fail", json!({})).1,
+		"a failure where nothing ever attended"
+	);
 	let attending = Attending::start(&world.rig.dir);
 	attending.next("attending");
 	let bot = world.rig.serve_linked(
 		&world.fixture.peers[0].link,
 		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
 	);
-	assert!(world.rig.run("fail", json!({})).1, "a failure with no turn under way");
+	assert!(world.rig.run("fail", json!({})).1, "a failure with no turn open");
 
 	world.dm("what broke?");
 	let prompt = attending.next("prompt");
 	let id = prompt["id"].as_str().unwrap();
+	// The agent has shown nothing for this prompt, so a stop is not its.
+	assert!(world.rig.run("fail", json!({})).1);
 	let thought = json!({"id": [id], "text": ["the log names one test"]});
-	assert!(world.rig.run("thought", thought).1);
+	assert!(
+		world.rig.run("thought", thought).1,
+		"the turn a stray failure left open"
+	);
 	assert!(world.rig.run("fail", json!({})).1);
 	super::rig::eventually("the bot to log why the turn failed", || {
 		world
@@ -175,6 +202,8 @@ fn an_agent_that_stops_short_fails_its_turn_and_takes_the_next() {
 		!world.rig.run("answer", late).1,
 		"an answer for the failed run was taken"
 	);
+	let step = json!({"id": [again["id"]], "title": ["read the log"]});
+	assert!(world.rig.run("step", step).1);
 	assert!(world.rig.run("fail", json!({"text": ["the model refused"]})).1);
 	super::rig::eventually("the bot to post that it could not answer", || {
 		world
@@ -183,7 +212,14 @@ fn an_agent_that_stops_short_fails_its_turn_and_takes_the_next() {
 			.any(|line| line.kind == "direct" && line.text.starts_with(super::words::COULD_NOT_ANSWER))
 			.then_some(())
 	});
+	// The reason is the operator's. The conversation is told only that
+	// the bot could not answer.
 	assert!(world.rig.log().contains("the model refused"), "{}", world.rig.log());
+	let seen = world.seen();
+	assert!(
+		!seen.iter().any(|line| line.text.contains("the model refused")),
+		"{seen:?}"
+	);
 
 	world.dm("and now?");
 	let next = attending.next("prompt");

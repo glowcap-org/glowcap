@@ -56,8 +56,8 @@ pub enum Declined {
 	/// withheld because it may have acted there, and the new turn must not
 	/// repeat it.
 	Changed,
-	/// An external agent's step or answer got no result, so the bot may
-	/// have taken it. A repeated answer cannot post twice.
+	/// An external agent's command got no result, so the bot may have
+	/// taken it. A repeated answer cannot post twice.
 	Unheard,
 	/// The turn is live, and this client has not listed its tools, so the
 	/// call did not act.
@@ -75,7 +75,7 @@ impl Declined {
 				"The turn this call belonged to ended while it ran, so its result is withheld and it may have acted there. Do not repeat it for the new turn."
 			}
 			Self::Unheard => {
-				"No result came back, so the bot may have taken this. Send an answer again: if the turn is then closed, it is finished. A repeated step may show twice."
+				"No result came back, so the bot may have taken this. Send an answer or a failure again: if the turn is then closed, it is finished. A repeated step or thought may show twice."
 			}
 			Self::NotListed => {
 				"This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn."

@@ -184,13 +184,19 @@ fn an_answer_with_no_text_or_too_much_is_refused_and_the_turn_stays_open() {
 }
 
 #[test]
-fn a_line_that_is_neither_a_step_nor_an_answer_gets_a_result() {
+fn a_line_with_no_verb_or_no_turn_id_is_refused() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
 	let other = plug.read(r#"{"request":4,"id":"k.1"}"#);
 	assert!(other.events.is_empty());
 	assert_eq!(result(&other)["request"], 4);
-	assert!(result(&other)["invalid"].is_string());
+	assert!(result(&other)[INVALID].is_string());
+	for verb in [Verb::Step, Verb::Thought, Verb::Answer] {
+		let unnamed = plug.read(&json!({"request": 5, "verb": verb.name(), "title": "t", "text": "x"}).to_string());
+		assert_eq!(result(&unnamed), json!({"request": 5, INVALID: NO_ID}), "{verb:?}");
+	}
+	assert_eq!(Verb::named("fail"), Some(Verb::Fail));
+	assert_eq!(Verb::named("attend"), None);
 }
 
 #[test]
@@ -211,15 +217,23 @@ fn a_thought_shows_as_the_agents_thinking_and_leaves_the_turn_open() {
 }
 
 #[test]
-fn a_failure_names_no_turn_and_ends_the_one_under_way_with_its_reason() {
+fn a_failure_ends_only_a_turn_the_agent_began() {
 	let mut plug = connected();
-	let idle = plug.read(r#"{"request":1,"verb":"fail","text":""}"#);
-	assert_eq!(result(&idle), json!({"request": 1, OVER: true}));
+	let fail =
+		|plug: &mut External, text: &str| plug.read(&json!({"request": 9, "verb": "fail", "text": text}).to_string());
+	let idle = fail(&mut plug, "");
+	assert_eq!(result(&idle), json!({"request": 9, OVER: true}));
 	assert!(idle.events.is_empty());
 
+	// The agent has not read this prompt, so its stop is not this turn's.
 	plug.prompt(1, "ping");
-	let out = plug.read(r#"{"request":2,"verb":"fail","text":""}"#);
-	assert_eq!(result(&out), json!({"request": 2, TAKEN: true}));
+	let unread = fail(&mut plug, "");
+	assert_eq!(result(&unread), json!({"request": 9, OVER: true}));
+	assert!(unread.events.is_empty());
+
+	plug.read(r#"{"request":1,"verb":"thought","id":"k.1","text":"reading"}"#);
+	let out = fail(&mut plug, "");
+	assert_eq!(result(&out), json!({"request": 9, TAKEN: true}));
 	assert_eq!(
 		out.events,
 		[Event::Idle(Stop::Failed(Refusal::new(
@@ -230,8 +244,11 @@ fn a_failure_names_no_turn_and_ends_the_one_under_way_with_its_reason() {
 	let late = plug.read(r#"{"request":3,"verb":"answer","id":"k.1","text":"pong"}"#);
 	assert_eq!(result(&late), json!({"request": 3, OVER: true}));
 
-	plug.prompt(2, "again");
-	let out = plug.read(r#"{"request":4,"verb":"fail","text":"the model refused the request"}"#);
+	// The bot asks again in a turn the agent has yet to begin.
+	plug.prompt(2, "ping");
+	assert_eq!(result(&fail(&mut plug, ""))[OVER], true);
+	plug.read(r#"{"request":4,"verb":"step","id":"k.2","title":"look"}"#);
+	let out = fail(&mut plug, "the model refused the request");
 	let [Event::Idle(Stop::Failed(refusal))] = &out.events[..] else {
 		panic!("expected a failed stop, got {:?}", out.events)
 	};

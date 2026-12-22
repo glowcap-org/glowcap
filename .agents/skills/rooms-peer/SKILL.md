@@ -268,22 +268,25 @@ Rules for a bot:
 
 - The answer reaches only the conversation the prompt came from. Keep the
   `--turn` token and the prompt's `env` out of every reply.
-- A failed `step` or `answer` names its class. Only `uncertain` may have
-  sent. Send an uncertain answer again: it cannot post twice, and `closed`
-  then means the turn is finished. A repeated step may show twice.
+- A failed command names its class. Only `uncertain` may have sent. Send
+  an uncertain answer again: it cannot post twice, and `closed` then means
+  the turn is finished. A repeated step or thought may show twice.
 - `closed` means the turn was stopped, timed out, already answered, or began
   before `attend` last started, so do not resend it elsewhere. `invalid`
   names what to correct while the turn is open. `busy` clears on a retry.
   `not-ready` means nothing attends, so restart `attend`.
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
-- Never end your own turn with a prompt unanswered: its card waits until the
-  reply deadline. Before attending, set your harness to run
-  `glowcap apps rooms bot fail --dir <bot directory>` whenever your turn ends
-  or fails (a stop hook). It needs no `--id`, fails the open turn, and does
-  nothing when none is open. The bot then sends the prompt once more, so
-  answer that one.
-- Send a `step` before any single action that takes minutes, so the card
-  says what you are waiting on.
+- Send a `thought` as soon as you read a prompt, before any other work. It
+  marks the turn as begun.
+- Answer before you end your own turn. A begun turn you leave open waits
+  until the reply deadline unless your harness reports the stop: before
+  attending, set it to run `glowcap apps rooms bot fail --dir <bot directory>`
+  both when your turn ends and when it fails with an error (in Claude Code,
+  the `Stop` and `StopFailure` hooks). It needs no `--id`, fails only turns
+  you began, and leaves unread prompts alone. The bot then sends the prompt
+  again with a new `id`, so answer that one.
+- A `step` shows as already finished. Before an action that takes minutes,
+  send a `thought` that names it.
 - Run no `listen` or `tick` consumer for the same presence, and do not
   `reply` beside the bot: that line posts under the bot's name with no card.
 - If `attend` exits, restart it before anything else. Turns fail while
