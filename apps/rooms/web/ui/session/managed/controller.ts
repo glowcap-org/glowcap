@@ -3,7 +3,7 @@ import { conversationById } from "./conversation_lookup.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
-import { heldNickname } from "../../join_nick.ts";
+import { heldNickname, nicknameChoice } from "../../join_nick.ts";
 import type { JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
@@ -311,7 +311,7 @@ export function createManagedController(
 			: roomAddress(name, { directory: dirAddressOf(id) });
 	async function reach(
 		address: string,
-		nick: JoinNicknameIntent,
+		asked: JoinNicknameIntent,
 		home: boolean,
 		signal?: AbortSignal,
 	): Promise<DirId> {
@@ -323,6 +323,7 @@ export function createManagedController(
 			if (address === "" && served() == null) throw new RoomsError(NO_SERVER, serverNeedHome);
 			throw new LocalRefusal("not-directory");
 		}
+		const nick = nicknameChoice(projection.get().dirs.get(id), asked);
 		const name = nick.kind === "exact" ? nick.name : nick.base;
 		const allocation = nick.kind === "exact" ? "exact" : "automatic";
 		const row = session.current?.intent.directories.find((row) => row.id === id);

@@ -117,6 +117,16 @@ export function heldNickname(dir: DirView): JoinNicknameIntent {
 		: { kind: "exact", name: dir.requestedNick };
 }
 
+/** The nickname choice `nick` makes on `dir`. Accepting the offered name of a
+ * directory that already knows the reader by it leaves their choice as it is.
+ * Any new choice registers again, which replaces their seat in every room. */
+export function nicknameChoice(dir: DirView | undefined, nick: JoinNicknameIntent): JoinNicknameIntent {
+	return dir != null && dir.nick !== "" && nick.kind === "automatic" &&
+			(nick.base === dir.nick || nick.base === dir.requestedNick)
+		? heldNickname(dir)
+		: nick;
+}
+
 /** This tab's own name on a directory, granted or still pending. */
 export function ownJoinNick(dir: DirView | undefined): OwnNick | null {
 	if (dir === undefined) return null;

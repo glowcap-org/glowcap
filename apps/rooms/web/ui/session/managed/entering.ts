@@ -4,6 +4,7 @@
 import { type DirId } from "../../directory.ts";
 import { roomRefused } from "../../../../lib/text/admission.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
+import { nicknameChoice } from "../../join_nick.ts";
 import { askedRoom, roomLinkDestination } from "../../joining.ts";
 import {
 	activeRefusal,
@@ -117,7 +118,7 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		await admitted(plan.directory, askedRoom(asked.destination), opening, asked, async () => {
 			const room = await session.actions.roomLink(plan.directory, plan.link, plan.label, {
 				route: plan.address,
-				nick: asked.nick,
+				nick: nicknameChoice(projection.get().dirs.get(plan.directory), asked.nick),
 				home,
 			}, opening);
 			if (room != null) await opening.select(room);

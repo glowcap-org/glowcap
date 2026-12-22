@@ -313,6 +313,43 @@ Deno.test("a replacement callback waits for its own seat without discarding reta
 	}
 });
 
+for (const [caughtUp, seat] of [[true, "new-seat"], [false, "new-seat"], [true, "old-seat"]] as const) {
+	const [stays, membership] = seat === "new-seat" ? ["stays", "joined"] : ["goes", "unavailable"];
+	Deno.test(`a roster ahead of a snapshot holding the ${seat} ${stays}, caught up: ${caughtUp}`, () => {
+		const row = room();
+		assert(row.kind === "room", "room fixture");
+		row.seat = "old-seat";
+		row.inbox = "old-inbox";
+		const f = fixture(row);
+		try {
+			f.projection.activity({
+				cursor: "1",
+				event: {
+					at: 1,
+					target: { kind: "room", id: row.id },
+					notice: {
+						kind: "line",
+						from: "bo",
+						text: "",
+						metadata: { presence: { kind: "roster", names: ["bo", "cy"] } },
+					},
+				},
+			}, !caughtUp);
+			row.seat = seat;
+			row.inbox = "new-inbox";
+			f.apply();
+			f.projection.activity({ cursor: "2" }, false);
+			const joined = f.selected();
+			assert(joined.type === "room", "room remains selected");
+			assertEquals(joined.membership, membership);
+			const names = [...f.page.projection.get().members.get(joined.key)?.keys() ?? []];
+			assertEquals(names, stays === "stays" ? ["bo", "cy"] : []);
+		} finally {
+			f.close();
+		}
+	});
+}
+
 Deno.test("an ended room membership empties its roster and says why", () => {
 	const row = room();
 	assert(row.kind === "room", "room fixture");

@@ -87,8 +87,7 @@ export class ManagedProjection {
 		store.forgetConv(this.#page.projection, key);
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
-		const projection = this.#page.projection;
-		store.setRoomMembership(projection, conversation.key, "unavailable", reason);
+		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);
 		this.#rosters.forget(conversation.key);
 	}
 	#joinMembership(conversation: SessionConv): void {
@@ -306,15 +305,18 @@ export class ManagedProjection {
 				if (changed != null) store.put(projection, changed);
 				// A snapshot can skip the interval between two installed callbacks.
 				// Their line numbers still belong to different memberships.
-				if ((row.seat == null || replaced) && conversation.membership === "joined") {
-					this.#endMembership(conversation, managedText.membershipEnded);
-					this.#files.markLost(managedText.membershipEnded, conversation.dir);
-				}
 				// Callback replacement can precede seat adoption. Retained seat
 				// authority does not make that replacement membership ready.
-				if (row.seat != null && row.seat !== endedSeat) {
-					this.#joinMembership(conversation);
+				const seated = row.seat != null && row.seat !== endedSeat;
+				if ((row.seat == null || replaced) && conversation.membership === "joined") {
+					// The next seat may have sent its roster ahead of this snapshot,
+					// and it sends one roster only.
+					const keep = seated ? this.#rosters.hold(conversation.key) : undefined;
+					this.#endMembership(conversation, managedText.membershipEnded);
+					this.#files.markLost(managedText.membershipEnded, conversation.dir);
+					keep?.();
 				}
+				if (seated) this.#joinMembership(conversation);
 			}
 			if (row.kind === "direct" && conversation.type === "dm") {
 				// Committed intent can reopen this exact peer's saved presentation.

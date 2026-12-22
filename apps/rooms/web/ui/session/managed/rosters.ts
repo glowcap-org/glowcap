@@ -69,6 +69,16 @@ export class ActivityRosters {
 		this.#observedOffline = new WeakSet();
 		this.#forgottenOffline = new WeakMap();
 	}
+	/** Take the room's roster over the end of a membership another one follows
+	 * at once. Returns what puts it back. */
+	hold(key: string): () => void {
+		const held = this.#held.get(key);
+		const shown = this.#projection.get().members.get(key);
+		return () => {
+			if (held != null) this.#held.set(key, held);
+			if (shown != null) this.#publish(new Map([[key, shown]]));
+		};
+	}
 	/** The membership that heard this room's roster ended. */
 	forget(key: string): void {
 		this.#held.delete(key);
