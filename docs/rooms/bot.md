@@ -336,7 +336,7 @@ Ask “Remind us here in 20 minutes to check the build.” The bot saves the tex
 
 Ask “In ten minutes, review the notes in this conversation and summarize the open questions.” With Claude or Pi, the bot starts a fresh model turn using the saved task and recent conversation text. The turn opens an agent session of its own that is never saved, its instructions take the place of the agent's own, and the model receives no tools and returns its answer here. Claude still runs under the operator’s organization-managed startup policy. The turn uses the bot’s model budget and one place in the conversation’s hourly allowance.
 
-Codex supports timed text reminders. Its adapter cannot run Codex without tools or replace Codex's own instructions, so a Codex bot runs no scheduled tasks.
+Codex supports timed text reminders. Its adapter cannot run Codex without tools or replace Codex's own instructions, so a Codex bot runs no scheduled tasks. A bot that [a running agent answers for](external-agent.md) runs none either.
 
 For a recurring check-in, give it an end, such as “Every hour, three times.” A repeating schedule uses a fixed interval of at least <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/reminders/schedule.rs MIN_REPEAT_SECONDS seconds -->60 seconds<!-- /value -->. All occurrences must fit within 30 days.
 

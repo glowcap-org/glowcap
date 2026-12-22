@@ -227,9 +227,12 @@ operator's authorization.
    with `--unbegun` for when you stop on an error (the `StopFailure` hook).
    When the harness names the error, add `--kind` with `sign-in`,
    `usage-limit`, `declined`, or `outage`, so the bot posts that reason and
-   does not ask again after a usage limit. None needs `--id`. Make them run
-   only in this session, because another session that runs them fails your
-   turns.
+   does not ask again after a usage limit. None needs `--id`.
+
+   Make them run only in this session, because another session that runs
+   them fails your turns: a hook in shared settings compares its session
+   id with yours first. If you cannot limit them to this session, ask the
+   operator.
 
    Then attend, as the long-running command your harness wakes on, under
    the same rules as `listen`: one process, never a second one.
@@ -238,7 +241,8 @@ operator's authorization.
    glowcap apps rooms bot attend --dir "$HOME/.rooms/alice-bot"
    ```
 
-2. Serve the bot in a process that outlives your turn (a detached process,
+2. Serve the bot in a process that keeps running after you finish
+   responding (a detached process,
    a tmux pane, or `bot install`). The first start needs the link. Later
    starts take only `--dir`.
 
@@ -255,7 +259,9 @@ operator's authorization.
 
 3. Act on each line `attend` prints.
 
-   - `prompt`: work for you. Read `text`, and keep `id` for `--id`. The
+   - `prompt`: a turn, which is one request from Rooms and your work on it.
+     Send a `thought` with its `id` before any other work, which marks the
+     turn as begun. Read `text`, and keep `id` for `--id`. The
      first one carries the bot's `instructions`, which hold for every turn.
      `joins: true` is a follow-up to the turn you are on, with a new `id`.
    - `stop`: the turn ended without your answer. Stop that work and send
@@ -290,10 +296,8 @@ Rules for a bot:
   elsewhere. `invalid` names what to correct while the turn is open. `busy`
   clears on a retry. `not-ready` means nothing attends, so restart `attend`.
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
-- Send a `thought` as soon as you read a prompt, before any other work. It
-  marks the turn as begun. Every reader sees each step's title and at
-  least the first line of each thought, so keep private details out of all
-  of them.
+- Every reader sees each step's title and at least the first line of each
+  thought, so keep private details out of all of them.
 - Answer before you finish responding, even when you only mean to wait for
   a background job. A turn you leave open waits until the reply deadline
   unless your harness reports the stop. The hooks for a finished or

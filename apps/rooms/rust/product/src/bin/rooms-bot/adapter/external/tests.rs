@@ -329,3 +329,16 @@ fn an_agent_reports_each_kind_the_refusal_names() {
 	}
 	assert!(!reportable(FailureKind::Unattended) && !reportable(FailureKind::UnsupportedSessionScope));
 }
+
+#[test]
+fn the_guide_says_which_reported_kinds_the_bot_tries_again() {
+	let guide = include_str!("../../../../../../../../../docs/rooms/external-agent.md");
+	for (kind, ..) in REPORTABLE {
+		let name = kind.as_str();
+		let row = guide
+			.lines()
+			.find(|row| row.starts_with(&format!("| `{name}`")))
+			.unwrap_or_else(|| panic!("the guide has no row for `{name}`"));
+		assert_eq!(!row.contains("at once"), kind.retryable(), "{row}");
+	}
+}
