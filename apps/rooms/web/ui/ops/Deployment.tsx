@@ -7,7 +7,14 @@ import { useSayLate } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { Plan, Settings } from "./deployment/Plan.tsx";
-import { advance, fresh, type Interaction, reportLifetime, unanswered } from "./deployment/interaction.ts";
+import {
+	advance,
+	fresh,
+	type Interaction,
+	reportLifetime,
+	reviewClosed,
+	unanswered,
+} from "./deployment/interaction.ts";
 import { parseReport, type Report } from "./deployment/report.ts";
 import { resource, type Row } from "./deployment/tree.ts";
 
@@ -16,9 +23,10 @@ export function Deployment({ selection }: { selection: string }) {
 	const [report, setReport] = useState<Report | null>();
 	const [lost, setLost] = useState(false);
 	const sayLate = useSayLate();
-	const [interaction, setInteraction] = useState<Interaction>("");
-	const pending = typeof interaction !== "string" && "request" in interaction ? interaction : undefined;
-	const review = typeof interaction !== "string" && "review" in interaction ? interaction.review : undefined;
+	const [interaction, setInteraction] = useState<Interaction>(null);
+	const pending = interaction != null && "request" in interaction ? interaction : undefined;
+	const review = interaction != null && "review" in interaction ? interaction.review : undefined;
+	const ended = interaction != null && "said" in interaction ? interaction : undefined;
 	const status = useRef<HTMLElement>(null);
 	const confirmation = useRef<HTMLDivElement>(null);
 	const wasReviewing = useRef(false);
@@ -83,7 +91,7 @@ export function Deployment({ selection }: { selection: string }) {
 			(review?.node !== node || review.request !== report.revision || !enabled || !fresh(report, Date.now()) ||
 				!report.offers[node])
 		) {
-			setInteraction(copy.expired);
+			setInteraction(reviewClosed(stale));
 			return;
 		}
 		const sent = node ? approval : { ...approval, withdrawing: true };
@@ -92,21 +100,23 @@ export function Deployment({ selection }: { selection: string }) {
 			revision: report.revision,
 			work: node ? { action: "approve", node } : { action: "withdraw" },
 		});
-		let reason: string;
+		// The request was sent and the directory did not say it arrived.
+		let notice = "";
+		// The request never left, because another Operator link was chosen.
+		let moved = "";
 		try {
-			reason = await session.runOperatorInventoryAction(selection, async () => {
-				const notice = await session.requestDeployment(input);
-				if (notice) setInteraction((current) => unanswered(current, sent, notice));
+			moved = await session.runOperatorInventoryAction(selection, async () => {
+				notice = await session.requestDeployment(input);
 				return "";
 			});
 		} catch {
-			setInteraction((current) => unanswered(current, sent, copy.unknown));
-			return;
+			notice = copy.unknown;
 		}
 		// A receipt or a withdrawal can arrive before the original call returns.
-		if (reason) setInteraction((current) => current === sent ? reason : current);
+		if (notice) setInteraction((current) => unanswered(current, sent, notice));
+		else if (moved) setInteraction((current) => current === sent ? { said: moved, kind: "failure" } : current);
 		const about = resource(approval.node, report.target, report.conditions);
-		sayLate(reason, (why) => pressRefused(node ? copy.restore : copy.withdraw, why, about));
+		sayLate(notice || moved, (why) => pressRefused(node ? copy.restore : copy.withdraw, why, about));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));
@@ -157,7 +167,7 @@ export function Deployment({ selection }: { selection: string }) {
 						variant="quiet"
 						onClick={() => {
 							returnTo.current = node;
-							setInteraction("");
+							setInteraction(null);
 						}}
 					>
 						{copy.cancel}
@@ -178,19 +188,10 @@ export function Deployment({ selection }: { selection: string }) {
 				)}
 			</div>
 			<section className="ops-section deployment-status" ref={status} tabIndex={-1}>
-				{report?.active && (
-					<Button
-						variant="quiet"
-						disabled={!!pending?.withdrawing && !pending.notice}
-						onClick={() => void request()}
-					>
-						{copy.withdraw}
-					</Button>
-				)}
 				{lost
 					? (
 						<Said kind="failure">
-							{copy.lost}
+							{report === undefined ? copy.lostFirst : copy.lost}
 						</Said>
 					)
 					: report === undefined
@@ -204,10 +205,18 @@ export function Deployment({ selection }: { selection: string }) {
 					: null}
 				{report && (
 					<>
-						<p role="status">{stale ? copy.stale : report.summary}</p>
-
+						{!lost && <p role="status">{stale ? copy.stale : report.summary}</p>}
 						{report.active && (
-							<p>{copy.stopping(resource(report.active.node, report.target, report.conditions))}</p>
+							<>
+								<p>{copy.stopping(resource(report.active.node, report.target, report.conditions))}</p>
+								<Button
+									variant="quiet"
+									disabled={!!pending?.withdrawing && !pending.notice}
+									onClick={() => void request()}
+								>
+									{copy.withdraw}
+								</Button>
+							</>
 						)}
 						{report.conditions.deployment?.messages.map((m, i) => <Said key={i} kind="failure">{m}</Said>)}
 					</>
@@ -216,7 +225,8 @@ export function Deployment({ selection }: { selection: string }) {
 				{pending && !pending.notice && !stale && (pending.withdrawing || !report?.active) && (
 					<p role="status">{pending.withdrawing ? copy.withdrawing : copy.waiting}</p>
 				)}
-				{typeof interaction === "string" && interaction && <p role="status">{interaction}</p>}
+				{ended &&
+					(ended.kind ? <Said kind={ended.kind}>{ended.said}</Said> : <p role="status">{ended.said}</p>)}
 			</section>
 			{report?.target && (
 				<Plan

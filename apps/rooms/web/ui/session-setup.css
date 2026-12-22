@@ -139,7 +139,7 @@
 /* The card's foot: the two acts that take saved state away, folded under one
    word until asked for. */
 .session-setup-advanced {
-	--disclosure-gap: var(--gap-group);
+	--fold-gap: var(--gap-group);
 	justify-self: center;
 	width: min(100%, 460px);
 	max-width: 100%;

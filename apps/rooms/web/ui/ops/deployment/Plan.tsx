@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
+import { classNames } from "../../classes.ts";
 import { SectionTitle } from "../Section.tsx";
 import { branches, dependencies, type Row } from "./tree.ts";
 import type { Conditions, Target } from "./report.ts";
@@ -38,11 +39,15 @@ function Reason({ row }: { row: Row }) {
 function Disclosure(
 	{ className, summary, children }: { className?: string; summary: ReactNode; children: () => ReactNode },
 ) {
-	const [open, setOpen] = useState(false);
+	// Drawn at the first opening and kept, so closing has something to fold.
+	const [opened, setOpened] = useState(false);
 	return (
-		<details className={className} onToggle={(event) => setOpen(event.currentTarget.open)}>
+		<details
+			className={classNames("fold", className)}
+			onToggle={(event) => event.currentTarget.open && setOpened(true)}
+		>
 			<summary>{summary}</summary>
-			{open && children()}
+			{opened && children()}
 		</details>
 	);
 }

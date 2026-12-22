@@ -271,7 +271,7 @@ export function SessionRecoveryModal(
 										   folded, because few readers need it. */
 										}
 										{diagnostics.has(item.id) && (
-											<details className="disclosure">
+											<details className="disclosure fold">
 												<summary>{recoveryOperationDetails}</summary>
 												<pre className="error-body">{JSON.stringify(diagnostics.get(item.id), null, 2)}</pre>
 											</details>

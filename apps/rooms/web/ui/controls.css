@@ -513,6 +513,11 @@ summary:focus-visible,
 	}
 }
 
+/* `.fold` is how any details element opens and closes. The sheet that draws
+   its summary says what stands between the parts, in --fold-gap. */
+.disclosure {
+	--fold-gap: var(--gap-row);
+}
 /* A fold: one word that opens choices most readers never need, with the
    system's chevron rather than the platform's triangle, turned down while it
    is open. A softer aside after the word says what is inside. */
@@ -579,20 +584,20 @@ summary:focus-visible,
 }
 .disclosure[open] {
 	display: grid;
-	gap: var(--disclosure-gap, var(--gap-row));
+	gap: var(--fold-gap);
 }
 @media (prefers-reduced-motion: no-preference) {
-	.disclosure[open] > :not(summary) {
+	.fold[open] > :not(summary) {
 		animation: rise-in var(--motion-arrive) ease-out;
 	}
 	@supports (interpolate-size: allow-keywords) and (interactivity: inert) and selector(details::details-content) {
-		.disclosure {
+		.fold {
 			interpolate-size: allow-keywords;
 		}
-		.disclosure[open] {
+		.fold[open] {
 			display: block;
 		}
-		.disclosure::details-content {
+		.fold::details-content {
 			display: flow-root;
 			block-size: 0;
 			overflow: clip;
@@ -603,7 +608,7 @@ summary:focus-visible,
 				opacity var(--motion-press) ease-in,
 				content-visibility var(--motion-travel) allow-discrete;
 		}
-		.disclosure[open]::details-content {
+		.fold[open]::details-content {
 			block-size: auto;
 			opacity: 1;
 			interactivity: auto;
@@ -611,10 +616,10 @@ summary:focus-visible,
 			transition-timing-function: var(--ease-travel), ease-out, linear;
 			transition-duration: var(--motion-travel), var(--motion-arrive), 0s;
 		}
-		.disclosure > :not(summary) {
-			margin-block-start: var(--disclosure-gap, var(--gap-row));
+		.fold > :not(summary) {
+			margin-block-start: var(--fold-gap);
 		}
-		.disclosure[open] > :not(summary) {
+		.fold[open] > :not(summary) {
 			animation: none;
 		}
 	}

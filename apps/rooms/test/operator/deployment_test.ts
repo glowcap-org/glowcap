@@ -1,5 +1,5 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { advance, fresh, receipt, unanswered } from "../../web/ui/ops/deployment/interaction.ts";
+import { advance, fresh, receipt, reviewClosed, unanswered } from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
 import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
 import { assertEquals } from "../assert.ts";
@@ -97,6 +97,7 @@ Deno.test("impact follows transitive dependencies once even with overlapping pat
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };
+	const verified = { said: "The host verified the requested changes.", kind: "success" as const };
 	const report: Report = {
 		format: REVIEW_FORMAT,
 		revision: "b".repeat(32),
@@ -110,17 +111,17 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 	const ack = { request: pending.request, node: pending.node, verified: true };
 	assertEquals(
 		receipt(pending, { ...report, active: pending, receipts: [{ ...ack, request: "c".repeat(32) }, ack] }),
-		"The host verified the requested changes.",
+		verified,
 	);
 	assertEquals(parseReport({ ...report, receipts: [{ ...ack, verified: "yes" }] }), undefined);
 	const withdrawal = { ...pending, withdrawing: true };
 	assertEquals(receipt(withdrawal, { ...report, active: pending }), undefined);
 	assertEquals(
 		receipt(withdrawal, { ...report, receipts: [{ ...ack, verified: false, reason: "Approval withdrawn" }] }),
-		"Approval withdrawn",
+		{ said: "Approval withdrawn" },
 	);
 	const finished = { ...report, receipts: [ack] };
-	const tooLate = "The host finished and verified the repair before it could be withdrawn.";
+	const tooLate = { said: "The host finished and verified the repair before it could be withdrawn." };
 	assertEquals(receipt(withdrawal, finished), tooLate);
 	assertEquals(advance(unanswered(withdrawal, withdrawal, "No reply"), finished, false), tooLate);
 	assertEquals(receipt(pending, { ...report, active: pending }), undefined);
@@ -128,13 +129,13 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 	assertEquals(receipt(pending, { ...report, active: other }), receipt(pending, report));
 	assertEquals(parseReport({ ...report, active: other, offers: { "bot/desk": true } }), undefined);
 	assertEquals(parseReport({ ...report, active: other })?.active, other);
-	assertEquals(receipt(pending, { ...report, receipts: [ack] }), "The host verified the requested changes.");
+	assertEquals(receipt(pending, { ...report, receipts: [ack] }), verified);
 	assertEquals(
 		receipt(pending, { ...report, receipts: [{ ...ack, verified: false, reason: "Room changed" }] }),
-		"Room changed",
+		{ said: "Room changed", kind: "failure" as const },
 	);
 	assertEquals(
-		receipt(pending, { ...report, receipts: [{ ...ack, node: "bot/desk" }] })?.includes("did not confirm"),
+		receipt(pending, { ...report, receipts: [{ ...ack, node: "bot/desk" }] })?.said.includes("did not confirm"),
 		true,
 	);
 	assertEquals(parseReport({ ...report, conditions: { owner: { status: "invalid", messages: [] } } }), undefined);
@@ -159,8 +160,10 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	assertEquals(fresh(report, 190_000), false);
 	assertEquals(fresh(report, 10_000), false);
 	assertEquals(advance(review, report, false), review);
-	const expired = advance(review, report, true);
-	assertEquals(typeof expired, "string");
+	const expired = reviewClosed(false);
+	// A report that stopped is not a newer check, and the review says which.
+	assertEquals(advance(review, report, true), reviewClosed(true));
+	assertEquals(reviewClosed(true).said === expired.said, false);
 	assertEquals(advance(review, { ...report, offers: {} }, false), expired);
 	assertEquals(advance(review, { ...report, revision: "b".repeat(32) }, false), expired);
 	assertEquals(advance(expired, report, false), expired);
@@ -169,7 +172,7 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	const uncertain = unanswered(pending, pending, "Connection lost");
 	assertEquals(advance(uncertain, report, true), uncertain);
 	const done = advance(uncertain, verified, false);
-	assertEquals(done, "The host verified the requested changes.");
+	assertEquals(done, { said: "The host verified the requested changes.", kind: "success" });
 	assertEquals(unanswered(done, pending, "Late failure"), done);
 	assertEquals(advance(pending, verified, false), done);
 });

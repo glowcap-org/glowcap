@@ -8,10 +8,12 @@ import { DirectoryCard } from "../../web/ui/cards/DirectoryCard.tsx";
 import { MemberProfileEditor } from "../../web/ui/cards/MemberProfileEditor.tsx";
 import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
+import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import type { DmConv } from "../../web/ui/conversation.ts";
 import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRemoveAsk } from "../../lib/text/operator.ts";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
+import { Deployment } from "../../web/ui/ops/Deployment.tsx";
 import { PeeringPane } from "../../web/ui/ops/Peering.tsx";
 import type { ManagedAccess } from "../../web/ui/session/managed/access.ts";
 import { type GrantView, type ManagementView, NO_MANAGEMENT } from "../../web/ui/session/managed/access_powers.ts";
@@ -26,6 +28,7 @@ import { ShareControl } from "../../web/ui/settings/ShareControl.tsx";
 import { DirectMessages } from "../../web/ui/sidebar/dms.tsx";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
+import deploymentReview from "../operator/deployment.json" with { type: "json" };
 import { fakeHandle } from "../support/managed_link.ts";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
@@ -43,7 +46,8 @@ export type LateControl =
 	| "history"
 	| "archive"
 	| "sessionData"
-	| "operator";
+	| "operator"
+	| "deployment";
 
 type Browser = ComponentProps<typeof RoomsBrowserProvider>["value"];
 
@@ -128,6 +132,38 @@ function OperatorRow({ request }: { request: () => Promise<string> }) {
 	);
 }
 
+/** The deployment page over one bot the host offers to restore. A press on its
+ * way back to the operator page leaves the request running. */
+function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
+	const [open, setOpen] = useState(true);
+	const [session] = useState(() => {
+		const ready = Object.fromEntries(
+			Object.entries(deploymentReview.conditions).map((
+				[key, row],
+			) => [key, { ...row, status: "current", messages: [], needs: [] }]),
+		);
+		return fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
+			deploymentSnapshot: () =>
+				Promise.resolve({
+					...deploymentReview,
+					conditions: { ...ready, "bot/desk": { ...ready["bot/desk"], status: "pending" } },
+					offers: { "bot/desk": true },
+					revision: "a".repeat(32),
+					updated: Date.now(),
+					summary: "1 item needs attention.",
+				}),
+			runOperatorInventoryAction: (_selection, request) => request(),
+			requestDeployment: () => ask().then(() => "", (error: Error) => error.message),
+		});
+	});
+	return (
+		<RoomsSessionProvider value={session}>
+			{open && <Deployment selection="first" />}
+			<button type="button" id="deploymentLeave" onClick={() => setOpen(false)}>Leave</button>
+		</RoomsSessionProvider>
+	);
+}
+
 export function LateControls({ shown, projection, direct, ask }: {
 	shown: LateControl;
 	projection: PageProjection;
@@ -206,6 +242,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 				<OperatorRow request={() => ask().then(() => "")} />
 			</OperatorActivityProvider>
 		),
+		deployment: () => <DeploymentPane ask={ask} />,
 	};
 	return (
 		<MemoryRouter>

@@ -91,12 +91,15 @@
 .deployment-index > details + details {
 	border-block-start: 1px solid var(--rule);
 }
+.deployment .fold {
+	--fold-gap: 0px;
+}
 .deployment summary {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr) auto;
 	align-items: center;
 	gap: var(--gap-row);
-	min-block-size: 44px;
+	min-block-size: var(--field-h);
 	list-style: none;
 	cursor: pointer;
 }
@@ -105,14 +108,19 @@
 }
 .deployment summary::before {
 	content: "";
-	inline-size: 0.45rem;
-	block-size: 0.45rem;
+	inline-size: 7px;
+	block-size: 7px;
 	border-inline-end: 2px solid currentColor;
 	border-block-end: 2px solid currentColor;
+	border-radius: 1px;
 	transform: rotate(-45deg);
 	color: var(--ink-soft);
+	transition:
+		transform var(--motion-travel) var(--ease-travel),
+		translate var(--motion-travel) var(--ease-travel);
 }
 .deployment details[open] > summary::before {
+	translate: 0 -2px;
 	transform: rotate(45deg);
 }
 .deployment-impact summary,
@@ -125,11 +133,12 @@
 	padding-inline-start: 1.25em;
 }
 .deployment-source pre {
+	margin: 0;
+	font-family: var(--font-mono);
+	font-size: var(--type-caption);
+	line-height: 1.5;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-}
-.deployment .button {
-	min-block-size: 44px;
 }
 @container (max-width: 440px) {
 	.deployment-head time {

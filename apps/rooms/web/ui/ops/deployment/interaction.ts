@@ -2,22 +2,31 @@ import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import type { Approval, Report } from "./report.ts";
 
 type Pending = Approval & { withdrawing?: boolean; notice?: string };
-export type Interaction = string | { review: Approval } | Pending;
+/** How a review or a request ended. One with no `kind` is neither the
+ * operator's success nor a refusal, such as a withdrawal that was taken. */
+type Ended = { said: string; kind?: "success" | "warning" | "failure" };
+export type Interaction = null | Ended | { review: Approval } | Pending;
 export const reportLifetime = 90_000;
 export function fresh(report: Report, now: number) {
 	return Math.abs(now - report.updated) < reportLifetime;
 }
 
+/** Why a review closed by itself: the report stopped, or a newer check
+ * replaced what it showed. */
+export function reviewClosed(stale: boolean): Ended {
+	return { said: stale ? copy.interrupted : copy.expired, kind: "warning" };
+}
+
 /** A review belongs to a single uninterrupted offer. A submitted request
  * survives a disconnect until the controller reports its outcome. */
 export function advance(current: Interaction, report: Report | null | undefined, stale: boolean): Interaction {
-	if (typeof current === "string") return current;
+	if (current == null || "said" in current) return current;
 	if ("review" in current) {
 		const { request, node } = current.review;
-		return !stale && report?.revision === request && report.offers[node] ? current : copy.expired;
+		return !stale && report?.revision === request && report.offers[node] ? current : reviewClosed(stale);
 	}
 	if (report === undefined) return current;
-	return report === null ? copy.unconfirmed : receipt(current, report) ?? current;
+	return report === null ? unconfirmed : receipt(current, report) ?? current;
 }
 
 // Submission and the controller report travel independently. Keep the
@@ -26,11 +35,16 @@ export function unanswered(current: Interaction, sent: Pending, notice: string):
 	return current === sent ? { ...sent, notice } : current;
 }
 
-export function receipt(pending: Pending, report: Report) {
+const unconfirmed: Ended = { said: copy.unconfirmed, kind: "warning" };
+
+export function receipt(pending: Pending, report: Report): Ended | undefined {
 	const matches = (item: Approval) => item.request === pending.request && item.node === pending.node;
 	const ack = report.receipts?.find(matches);
-	if (ack?.verified) return pending.withdrawing ? copy.alreadyFinished : copy.verified;
-	if (ack) return ack.reason || copy.unconfirmed;
+	if (ack?.verified) {
+		return pending.withdrawing ? { said: copy.alreadyFinished } : { said: copy.verified, kind: "success" };
+	}
+	if (ack?.reason) return pending.withdrawing ? { said: ack.reason } : { said: ack.reason, kind: "failure" };
+	if (ack) return unconfirmed;
 	if (report.revision === pending.request || (report.active && matches(report.active))) return;
-	return copy.unconfirmed;
+	return unconfirmed;
 }

@@ -368,7 +368,7 @@ export function SetupAdvanced(
 	},
 ) {
 	return (
-		<details className="disclosure session-setup-advanced" data-align="center">
+		<details className="disclosure fold session-setup-advanced" data-align="center">
 			<summary>{sessionAdvanced}</summary>
 			{asking
 				? (
