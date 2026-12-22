@@ -206,23 +206,29 @@ Review the whole plan before applying it. For example, if Scout needs a seat in 
 
 The key `scout` identifies the bot’s files, Compose project and memberships. To change the name people see, keep that key and add `"nickname": "spotter"` to its settings. Use `scout` in room lists, admission requests and CLI selectors. An ordinary apply keeps the same session and volumes.
 
-Omitting a bot leaves it alone. To stop it, replace its settings with `"scout": {"state": "stopped"}` and remove the key from explicit membership and invitation lists. A full host apply stops the agent and its session while preserving their data. Switch back to the running profile to bring them back.
+Before you omit, stop or remove Scout, reassign any rooms it manages. Take the new manager out of the room’s explicit `members` and `admit` lists. Remove Scout from those lists, from `operations` and from other bots’ `operators` lists. You can leave `"members": "all"` as it is.
+
+If you omit Scout, Rooms leaves its current state alone. To stop it, replace its settings with `"scout": {"state": "stopped"}`. A full host apply stops the agent and its session while preserving their data. Restore the running profile and its assignments to bring them back.
 
 ### Permanently remove a bot
 
-If you want to keep Scout’s session or working copy, use `stopped`. Removal erases the bot’s identity, private volumes and entire `bots/scout/` directory, including its sign-in and any edits in `projects/`. [Back up what you need](backup.md) first. Transfer management of any rooms Scout manages and verify that the new manager can open them before you proceed.
+Removal erases the bot’s identity, private volumes and entire `bots/scout/` directory, including its sign-in and any edits in `projects/`. [Back up what you need](backup.md) first. If you want to keep the session or working copy, use `stopped`.
 
-Replace Scout’s entry with `"scout": {"state": "removed"}`. Update each room’s manager and remove Scout from `members`, `admit`, directory grants and other bots’ `operators` lists. [Register the revised target](#register-the-target). A normal apply leaves the deletion for the host to confirm. Preview one bot at a time using its key, even if you renamed it. The management inbox `bot-admin` is exempt from configuration removal.
+[Update Scout’s assignments](#change-a-nickname-or-stop-a-bot), replace its entry with `"scout": {"state": "removed"}` and [register the revised target](#register-the-target). A normal apply leaves the deletion for the host to confirm. Preview one bot at a time using its key, even if you renamed it. You can’t remove the management inbox `bot-admin` this way.
 
 #### Leave rooms and end access
 
-Keep Scout’s session running and let its work finish. Preview the rooms it will leave and the access it issued. Revoking an access ends it for everyone who has a copy of that link, including the bot itself.
+Keep Scout’s session running and let its work finish. If Scout managed a room, verify that its successor can manage it before giving up Scout’s link. Changing the target leaves that link in place. [Open Scout’s session in a private window](members.md#work-privately) and choose **Discard room manager link** on each transferred room. A manager link blocks the release preview.
+
+Preview the rooms Scout will leave and the access it issued.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --release scout
 ```
 
-Check every room and access ID. If Scout still manages a room, verify that the new manager can manage it. Then [open Scout’s session in a private window](members.md#work-privately) and choose **Discard room manager link** on the room card. Changing the configured manager leaves the old link in place. If a grant has no local control, inspect it with `deployment bots session --dir "$PWD" scout -- access list`. Only someone holding its management link can revoke it.
+If the preview stops because a grant has no verified local control, inspect it with `glowcap apps rooms deployment bots session --dir "$PWD" scout -- access list`. Only someone holding its management link can revoke it. Resolve the grant and repeat the preview.
+
+Check every room and access ID. Revoking an access ends it for everyone who has a copy of that link, including the bot itself.
 
 To proceed, set `release_digest` to the value from that preview.
 
