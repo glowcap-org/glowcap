@@ -42,12 +42,11 @@ glowcap apps rooms session access issue \
       --session-scope bot --deadline 1800 --link -
 ```
 
-The bot starts nothing here, so `serve` refuses each setting that would
-shape an agent it started. It needs `--permission full` and
-`--extensions installed`, because the agent keeps its own permissions and
-tools. It needs `--session-scope bot`, because one agent answers every
-room and DM and that setting tells it to keep them apart. It takes no
-`--model`.
+The bot starts no agent here, so `serve` takes one value for each
+setting that would shape one. `--extensions installed` says the agent
+keeps the tools it already has. `--session-scope bot` says one agent
+answers every room and DM, and tells it to keep them apart. `--model` is
+refused, because the agent chose its own.
 
 Once you see `ROOMS-BOT-SERVING external`, ask `@helper What should we
 test first?` in the room. The example gives the agent 30 minutes to
@@ -55,13 +54,18 @@ notice the request and finish. Reminders still post, but
 [scheduled tasks](bot.md#reminders-and-scheduled-tasks) need a fresh
 agent session.
 
+Before you rely on the bot, set the commands that
+[report an agent that stopped](#when-the-agent-stops-without-answering).
+
 ## Answer a turn
 
-Read the JSON lines from `attend`. A `prompt` carries the request in
-`text`. The first prompt in a session also carries the bot’s
-`instructions`. Save the prompt’s `id` as `turn_id`. A follow-up with
-`joins: true` belongs to the same turn and carries a new `id`. Answer
-with the latest one, so the bot knows you read the follow-up.
+A turn is one request and the work that answers it. Read the JSON lines
+from `attend`. A `prompt` carries the request in `text`, and the first
+prompt in a session also carries the bot’s `instructions`.
+
+Save the prompt’s `id` as `turn_id`. A follow-up with `joins: true`
+belongs to the same turn and carries a new `id`. Answer with the latest
+one, so the bot knows you read the follow-up.
 
 ```sh
 glowcap apps rooms bot step --dir "$HOME/.rooms/helper-bot" \
@@ -128,7 +132,9 @@ stop the agent while it reads a prompt, before it shows anything, so
 The bot then sends the request once more with the time that is left,
 [as for any agent that stopped](bot.md#when-something-goes-wrong).
 After a second failure it posts that it could not answer. `--text`
-records why in `bot.log`, and the conversation never sees it.
+records why in `bot.log`, and the conversation never sees it. With
+`--kind sign-in` the log keeps no text, because those words can hold a
+credential.
 
 When the agent knows why it failed, `--kind` says so. It takes `sign-in`,
 `usage-limit`, `declined`, `outage`, or `crash`, the same
@@ -138,7 +144,8 @@ crash or an outage is asked again, so a usage limit is not sent the same
 request twice. In Claude Code, the `StopFailure` hook’s input names the
 error in its `error` field: map `rate_limit` and `billing_error` to
 `usage-limit`, `authentication_failed` to `sign-in`, `server_error` to
-`outage`, and `invalid_request` to `declined`.
+`outage`, and `invalid_request` to `declined`. Leave `--kind` out for
+any other error, which counts as a crash.
 
 Some stops run no command: an agent you interrupt by hand, or one that
 dies while `attend` writes to a file and lives on. That turn waits for
