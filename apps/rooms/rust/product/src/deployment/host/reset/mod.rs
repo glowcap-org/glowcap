@@ -57,7 +57,7 @@ pub fn pending(root: &Path) -> PathBuf {
 pub fn rebuilding(root: &Path) -> PathBuf {
 	root.join("console/reset-rebuild.json")
 }
-pub const INTERRUPTED: &str = "A reset was interrupted. Review a fresh --reset preview before continuing.";
+pub const INTERRUPTED: &str = "Reset is incomplete. Some data may already be gone. If the reset stopped, run configure --reset, review what remains and confirm the new preview.";
 pub const REBUILD: &str = "Rooms data was reset. If the base is down, run deployment up. Finish with configure --apply. Do not repeat the reset.";
 /// The on-disk transition is authoritative even if teardown failed between
 /// the rename and the directory sync, or the host never received its reply.

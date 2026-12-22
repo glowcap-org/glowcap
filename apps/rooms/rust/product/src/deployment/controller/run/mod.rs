@@ -215,11 +215,18 @@ impl<'a> Run<'a> {
 	async fn execute(&mut self, root: &Path, maintenance: Option<&Path>) -> Result<Option<Value>> {
 		let _locks = host::lock(root, maintenance)?;
 		let progress = Progress::read(root)?;
-		match (progress, &self.caller) {
-			(Progress::Rebuilding, Caller::Reset(_)) => return Err(reset::REBUILD.into()),
-			(Progress::Interrupted, Caller::Reset(_)) => {}
-			(Progress::Interrupted, _) => return Err(reset::INTERRUPTED.into()),
-			_ => {}
+		let resetting = matches!(self.caller, Caller::Reset(_));
+		if matches!(
+			(progress, resetting),
+			(Progress::Rebuilding, true) | (Progress::Interrupted, false)
+		) {
+			// No resource was inspected. The recovery instruction is the
+			// entire refusal, including for a watcher publishing a closed plan.
+			let mut report = self.report.view(&self.offer.revision, Publication::Closed);
+			progress.describe(&mut report);
+			report["ok"] = json!(false);
+			report["failure"] = report["summary"].clone();
+			return Ok(Some(report));
 		}
 		// All writers use the same Compose lease, including a registration
 		// made through a room grant. A watch or plain preview takes no lease.
@@ -286,7 +293,7 @@ pub(super) async fn once(
 ) -> Result<(Value, Offer)> {
 	let mut run = Run::new(controller, caller)?;
 	match run.execute(root, maintenance).await {
-		Ok(Some(preview)) => return Ok((preview, Offer::default())),
+		Ok(Some(reply)) => return Ok((reply, Offer::default())),
 		Ok(None) => {}
 		Err(e) => run.report.fail(
 			false,

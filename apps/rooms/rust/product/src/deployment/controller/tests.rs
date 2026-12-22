@@ -2,6 +2,39 @@ use super::*;
 use crate::deployment::Fault;
 use rooms_application::room::policy::RoomPolicy;
 
+#[tokio::test]
+async fn reset_recovery_refuses_incompatible_work_before_opening_a_runtime() -> Result<()> {
+	let root = std::env::temp_dir().join(operation()?);
+	fs::create_dir_all(root.join("console"))?;
+	let controller = Controller::new(root.join("console/view/status.json"), UnixDatagram::unbound()?);
+	fs::write(reset::pending(&root), "{}")?;
+	for (caller, message) in [
+		(Caller::Observe, reset::INTERRUPTED),
+		(
+			Caller::Host {
+				apply: true,
+				node: None,
+				detail: false,
+			},
+			reset::INTERRUPTED,
+		),
+		(Caller::Reset(None), reset::REBUILD),
+	] {
+		if matches!(caller, Caller::Reset(_)) {
+			fs::rename(reset::pending(&root), reset::rebuilding(&root))?;
+		}
+		let (reply, _) = once(None, &root, &controller, caller).await?;
+		assert_eq!(reply["ok"], false);
+		assert_eq!(reply["converged"], false);
+		assert_eq!(reply["summary"], message);
+		assert_eq!(reply["failure"], message);
+		assert_eq!(reply["conditions"], json!({}));
+		assert_eq!(reply["offers"], json!({}));
+	}
+	fs::remove_dir_all(root)?;
+	Ok(())
+}
+
 #[test]
 fn reset_failure_and_status_agree_on_the_next_host_action() -> Result<()> {
 	let root = std::env::temp_dir().join(operation()?);

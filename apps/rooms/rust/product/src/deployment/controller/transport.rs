@@ -36,7 +36,7 @@ pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
 			json!({"ok":true,"reset":true,"rebuilding":false,"summary":"The last reset finished. Run configure to check the current deployment."}),
 		);
 	}
-	let report = report.ok_or("no controller report")?;
+	let report = report.ok_or("No controller report yet. Run configure without --status for a fresh plan or start configure --watch for ongoing updates.")?;
 	let Some(input) = body else { return Ok(report) };
 	let request = Request::parse(input).ok_or("invalid deployment request")?;
 	if !request.allowed(&report) {
