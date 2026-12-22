@@ -34,10 +34,17 @@ import { useManagedSession } from "./session/managed/context.tsx";
 import { ModalCard } from "./ModalCard.tsx";
 import type { UnsavedForms } from "./unsaved_forms.ts";
 
+/** Whether what is drawn here goes when the page moves to another address: the
+ * content area, and the card about the open conversation. A change group under
+ * it is asked about before that move. */
+export const GoesWithPage = createContext(false);
+
 interface ChangeGroup {
-	/** Whether the form is drawn on the open conversation, so that moving to
-	 * another one drops it. */
-	readonly onConversation: boolean;
+	/** What a request names the form by. Null for one that closes with no card
+	 * and only the page's moves ask about. */
+	readonly name: string | null;
+	/** Whether moving the page drops the form (`GoesWithPage`). */
+	readonly onPage: boolean;
 	dirty(): boolean;
 	/** Drop what is typed. A save in flight runs on without the form, which
 	 * leaves a refusal of it to a notice. */
@@ -50,17 +57,18 @@ interface ChangeGroup {
 }
 
 interface ChangeGroupInput {
-	readonly onConversation?: boolean;
 	readonly dirty: boolean;
 	discard(): void | Promise<void>;
 	settling?(): Promise<unknown> | null;
 }
 
 export interface CommitmentSelection {
-	/** Guard only these groups. Omitted means every registered group. */
+	/** Guard only these groups. Omitted means every one the act drops. */
 	readonly only?: readonly string[];
-	/** Guard only the forms that go with the open conversation. */
-	readonly onConversation?: true;
+	/** The act moves the page, which drops the forms that go with it. With
+	 * "everything" it closes the open card or Settings as well. Omitted, the
+	 * page stays, and so do the forms on it that belong to no card. */
+	readonly leaving?: "page" | "everything";
 	/** A save flow excludes the draft it is about to commit. */
 	readonly except?: readonly string[];
 	/** Page-only work this action would discard when it unloads the document.
@@ -96,11 +104,14 @@ interface CommitmentBoundary {
 	readonly unsaved: () => boolean;
 	/** Whether the page is unloading for an action already answered for. */
 	readonly unloading: () => boolean;
-	register(key: string, token: symbol, group: ChangeGroup): void;
-	unregister(key: string, token: symbol): void;
+	register(token: symbol, group: ChangeGroup): void;
+	unregister(token: symbol): void;
 	/** Say whether the form `token` names holds unsaved changes. */
 	readonly mark: UnsavedForms["mark"];
 	request(proceed: () => void | Promise<void>, selection?: CommitmentSelection): void;
+	/** Take back the request to do `proceed`, with its question, once there is
+	 * nothing left for it to do. An answer already being acted on goes on. */
+	recall(proceed: () => void | Promise<void>): void;
 	/** Whether a request over these forms would ask or wait before it runs. */
 	holds(selection: CommitmentSelection): boolean;
 	/** The confirmed act waiting on a save in flight, if any. */
@@ -114,21 +125,17 @@ interface CommitmentBoundary {
 const CommitmentContext = createContext<CommitmentBoundary | null>(null);
 
 function selectedGroups(
-	groups: ReadonlyMap<string, { token: symbol; group: ChangeGroup }>,
-	selection: CommitmentSelection,
-): Array<readonly [string, ChangeGroup]> {
-	const only = selection.only == null ? null : new Set(selection.only);
-	const except = new Set(selection.except ?? []);
-	const selected: Array<readonly [string, ChangeGroup]> = [];
-	for (const [key, registered] of groups) {
-		if (selection.onConversation === true && !registered.group.onConversation) continue;
-		if ((only == null || only.has(key)) && !except.has(key)) selected.push([key, registered.group]);
-	}
-	return selected;
+	groups: ReadonlyMap<symbol, ChangeGroup>,
+	{ leaving, only, except }: CommitmentSelection,
+): ChangeGroup[] {
+	return [...groups.values()].filter(({ name, onPage }) => {
+		if (leaving === "page" ? !onPage : leaving == null && name === null) return false;
+		return name === null ? only == null : only?.includes(name) !== false && except?.includes(name) !== true;
+	});
 }
 
 export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: UnsavedForms; children?: ReactNode }) {
-	const groups = useRef(new Map<string, { token: symbol; group: ChangeGroup }>());
+	const groups = useRef(new Map<symbol, ChangeGroup>());
 	const pendingRef = useRef<PendingCommitment | null>(null);
 	/** Saves and acts left to run on without their form. None holds a later
 	 * request. */
@@ -139,18 +146,11 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [lead, setLead] = useState(unsavedLead);
-	const register = useCallback((key: string, token: symbol, group: ChangeGroup) => {
-		const held = groups.current.get(key);
-		if (held?.token === token) return;
-		groups.current.set(key, { token, group });
-	}, []);
-	const unregister = useCallback((key: string, token: symbol) => {
-		if (groups.current.get(key)?.token !== token) return;
-		groups.current.delete(key);
-	}, []);
+	const register = useCallback((token: symbol, group: ChangeGroup) => void groups.current.set(token, group), []);
+	const unregister = useCallback((token: symbol) => void groups.current.delete(token), []);
 
 	const savesOf = (selected: ReturnType<typeof selectedGroups>) =>
-		selected.flatMap(([, group]) => group.settling?.() ?? []).filter((save) => !leftBehind.current.has(save));
+		selected.flatMap((group) => group.settling?.() ?? []).filter((save) => !leftBehind.current.has(save));
 	const run = async ({ proceed, selection }: Pick<PendingCommitment, "proceed" | "selection">): Promise<void> => {
 		// Only a reload the reader answered for leaves the page unasked.
 		allowUnload.current = selection.losesOnReload != null;
@@ -186,7 +186,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			if (settling.length > 0) {
 				const since = held?.waiting?.since ?? performance.now();
 				const waited = performance.now() - since;
-				const typed = selected.some(([, group]) => group.dirty());
+				const typed = selected.some((group) => group.dirty());
 				const asked = selection.act == null && waited >= QUIET_WAIT_MS && typed;
 				const waiting = { proceed, selection, waiting: { since, asked } };
 				pendingRef.current = waiting;
@@ -217,7 +217,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 				});
 				return;
 			}
-			const dirty = selected.filter(([, group]) => group.dirty());
+			const dirty = selected.filter((group) => group.dirty());
 			const request = { proceed, selection };
 			const edited = dirty.length > 0 ||
 				(selection.losesOnReload != null && unsavedForms.anyBut(selection.except ?? []));
@@ -232,13 +232,19 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		},
 		holds: (selection) => {
 			const selected = selectedGroups(groups.current, selection);
-			return selected.some(([, group]) => group.dirty()) || savesOf(selected).length > 0;
+			return selected.some((group) => group.dirty()) || savesOf(selected).length > 0;
 		},
 		waitingAct,
 		withdraw: (act) => {
 			if (!pendingRef.current?.waiting || pendingRef.current.selection.act !== act) return;
 			pendingRef.current = null;
 			setWaitingAct(null);
+		},
+		recall: (proceed) => {
+			if (busy || pendingRef.current?.proceed !== proceed) return;
+			pendingRef.current = null;
+			setWaitingAct(null);
+			setPending(null);
 		},
 		keep: () => {
 			if (busy) return;
@@ -255,7 +261,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			setBusy(true);
 			setError("");
 			try {
-				for (const [, group] of selectedGroups(groups.current, request.selection)) {
+				for (const group of selectedGroups(groups.current, request.selection)) {
 					if (!group.dirty()) continue;
 					const save = group.settling?.();
 					await group.discard();
@@ -282,6 +288,14 @@ export function useCommitments(): CommitmentBoundary {
 	const boundary = useContext(CommitmentContext);
 	invariant(boundary != null, "a change commitment was requested outside its provider");
 	return boundary;
+}
+
+/** Move the page, asking first about the forms that go with it. For a control
+ * whose act changes what is open before the address follows, so it asks before
+ * anything has moved. With no provider there is nobody to ask. */
+export function useLeavePage(): (move: () => void | Promise<void>) => void {
+	const boundary = useContext(CommitmentContext);
+	return (move) => boundary == null ? void move() : boundary.request(move, { leaving: "page" });
 }
 
 /** An act the reader confirms before it is requested, such as leaving a room.
@@ -363,8 +377,8 @@ export function useUnsavedForm(unsaved: boolean, name: string | null = null): vo
 /** Register one form-owned draft. The getter stays current without replacing
  * the provider registry or coupling sibling forms to one combined state. The
  * setup screen draws some of these forms with no provider and nothing to ask.
- * With no `key` the form stands on no card that could ask, and only holds a
- * reload (`useUnsavedForm`). */
+ * With no `key` the form stands on no card that asks as it closes. It still
+ * holds a reload, and a move of the page it goes with. */
 export function useChangeGroup(key: string | null, group: ChangeGroupInput): void {
 	// The two verbs, not the registry they came from. These effects depend on
 	// being able to call them and on nothing else about the boundary, and taking
@@ -375,7 +389,7 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 	const unregister = boundary?.unregister;
 	useUnsavedForm(group.dirty, key);
 	const token = useRef(Symbol(key ?? "form"));
-	const onConversation = group.onConversation ?? false;
+	const onPage = useContext(GoesWithPage);
 	const dirty = useRef(group.dirty);
 	const discard = useRef(group.discard);
 	const settling = useRef(group.settling);
@@ -386,20 +400,20 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 	}, [group.discard, group.settling]);
 	useLayoutEffect(() => {
 		const owned = token.current;
-		return () => key == null ? undefined : unregister?.(key, owned);
-	}, [unregister, key]);
+		return () => unregister?.(owned);
+	}, [unregister]);
 
 	useLayoutEffect(
 		() => {
-			if (key == null) return;
-			register?.(key, token.current, {
-				onConversation,
+			register?.(token.current, {
+				name: key,
+				onPage,
 				dirty: () => dirty.current,
 				discard: () => discard.current(),
 				settling: () => settling.current?.() ?? null,
 			});
 		},
-		[register, key, onConversation],
+		[register, key, onPage],
 	);
 }
 

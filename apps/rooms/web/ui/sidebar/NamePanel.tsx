@@ -20,7 +20,7 @@ import { JoinPrefix } from "../cards/JoinField.tsx";
 import { nextRoomPreset, type RoomPreset } from "../room_policy.ts";
 import { joinAccessLabel, roomAccessFixedLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
 import { railChange, railChangeDirectory, railIn } from "../../../lib/text/rail.ts";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useLeavePage, useUnsavedForm } from "../commitment.tsx";
 
 /** One "+" and the field under it, wherever it is being held.
  *
@@ -187,6 +187,7 @@ export function NamePanel(
 		(link?.onRoomPreset ?? setLocalRoomPreset)(next);
 	};
 	const showing = open && canAdd;
+	const leavePage = useLeavePage();
 	// Linked, the join card answers for the text the two share.
 	useUnsavedForm(showing && link == null && localValue !== "");
 	// The panel's list of names has its own layer: it and the directory menu are
@@ -251,7 +252,8 @@ export function NamePanel(
 	// it, which takes it off the path a press travels; it names this panel, and
 	// this panel names it back.
 	const mine = `#${id}, ${control}, [data-menu-in="${id}"]`;
-	const region = link == null ? mine : `${mine}, ${link.form}`;
+	// The question a submit may put is about this name too, and staying keeps it.
+	const region = link == null ? `${mine}, dialog` : `${mine}, ${link.form}`;
 	useDismissOnClickOutside(showing, region, () => onOpen(false));
 
 	// Closing takes the field out of the tab order, so focus goes back to the
@@ -345,7 +347,7 @@ export function NamePanel(
 					// name. A press outside closes the panel on its own.
 					const to = e.relatedTarget;
 					if (!(to instanceof Node) || panel.current?.contains(to) === true) return;
-					if (to instanceof Element && to.matches(control)) return;
+					if (to instanceof Element && (to.matches(control) || to.closest("dialog") !== null)) return;
 					onOpen(false);
 				}}
 				onKeyDown={(e) => {
@@ -386,8 +388,10 @@ export function NamePanel(
 						setRefused(why);
 						return;
 					}
-					close();
-					onSubmit(named, roomPreset);
+					leavePage(() => {
+						close();
+						onSubmit(named, roomPreset);
+					});
 				}}
 			/>
 			{

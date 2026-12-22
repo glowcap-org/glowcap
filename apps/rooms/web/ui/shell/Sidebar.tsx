@@ -24,6 +24,7 @@ import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCommitments, useLeavePage } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -134,6 +135,10 @@ function SidebarPane(
 	const browser = useRoomsBrowser();
 	const rooms = useRoomsSession();
 	const projection = useRoomsProjection();
+	const commitments = useCommitments();
+	const leavePage = useLeavePage();
+	/** Open a conversation from this rail, asking first what the page would drop. */
+	const show = (open: () => Promise<boolean | void>) => leavePage(() => void browser.showActiveConversation(open()));
 	// How much of the rail this reader is looking at. It is a view and it is
 	// theirs, so it is held here rather than in the store: nothing outside the
 	// rail reads it, and no other tab is looking through this reader's eyes.
@@ -183,8 +188,10 @@ function SidebarPane(
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
 		if (!leavingDrops(projection.get(), key)) return await go();
-		await browser.showActiveConversation(rooms.showConv(key));
-		if (projection.get().activeKey === key) browser.aboutConversation("about", true);
+		leavePage(async () => {
+			await browser.showActiveConversation(rooms.showConv(key));
+			if (projection.get().activeKey === key) browser.aboutConversation("about", true);
+		});
 	};
 	// A card behind the phone's list says nothing, so the list speaks for it.
 	const onCard = linked && !(mobile && railShown)
@@ -319,15 +326,17 @@ function SidebarPane(
 		// of a card with the caret nowhere asks them to find the field the press
 		// was about.
 		onElsewhere: linked ? undefined : (name: string) =>
-			typeAnotherAddress(() =>
-				// The address, not the identity: an act's address is something to
-				// dial, and an identity is what is left after the routing hints have
-				// been taken off it.
-				browser.reachFor({
-					source: "press",
-					room: named(name),
-					address: implied(rooms.dirAddress(here)),
-				})
+			leavePage(() =>
+				typeAnotherAddress(() =>
+					// The address, not the identity: an act's address is something to
+					// dial, and an identity is what is left after the routing hints have
+					// been taken off it.
+					browser.reachFor({
+						source: "press",
+						room: named(name),
+						address: implied(rooms.dirAddress(here)),
+					})
+				)
 			),
 		// Stated whether or not this tab holds more than one directory. A room row
 		// stays quiet about its directory while there is only one, because there
@@ -359,7 +368,10 @@ function SidebarPane(
 						to="/"
 						aria-label={frontPage}
 						onClick={(press) => {
-							if (landsHere(press)) browser.showJoinCard();
+							if (!landsHere(press)) return;
+							// Asked about, the link waits for the answer too.
+							if (commitments.holds({ leaving: "page" })) press.preventDefault();
+							leavePage(browser.showJoinCard);
 						}}
 					>
 						<Wordmark />
@@ -411,21 +423,25 @@ function SidebarPane(
 									!(projection.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
 										false)
 								) {
-									browser.reachFor({
-										source: "press",
-										room: named(conv.id),
-										address: named(rooms.dirAddress(conv.dir)),
-									});
+									leavePage(() =>
+										browser.reachFor({
+											source: "press",
+											room: named(conv.id),
+											address: named(rooms.dirAddress(conv.dir)),
+										})
+									);
 									return;
 								}
-								void browser.showActiveConversation(rooms.pickRoom(conv.dir, conv.id, conv.key));
+								show(() => rooms.pickRoom(conv.dir, conv.id, conv.key));
 							}}
 							onLeave={(key) => leave(key, () => rooms.leaveRoom(key))}
-							onAbout={browser.showDirectory}
+							onAbout={(dir) => leavePage(() => browser.showDirectory(dir))}
 							// The address, not the identity: what a row hands over has to be
 							// dialable, and the hints are part of what makes it so.
 							onJoinOn={(dir) =>
-								browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })}
+								leavePage(() =>
+									browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })
+								)}
 							onLeaveDir={(dir) =>
 								leavingDropsOn(projection.get(), dir)
 									? browser.aboutDirectory(dir, true)
@@ -449,10 +465,10 @@ function SidebarPane(
 							void browser.showActiveConversation(rooms.startDm(name));
 						}}
 						onSelect={(key) => {
-							void browser.showActiveConversation(rooms.showConv(key));
+							show(() => rooms.showConv(key));
 						}}
 						onClose={(conv) => leave(conv.key, () => rooms.closeDm(conv))}
-						onAbout={browser.showDirectory}
+						onAbout={(dir) => leavePage(() => browser.showDirectory(dir))}
 					/>
 				</div>
 				<Foot

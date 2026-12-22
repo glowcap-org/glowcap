@@ -41,7 +41,6 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	}, (why) => profileRefused(room, why));
 	const writing = editing && (kind !== opened.kind || about !== opened.about);
 	useChangeGroup(INTRODUCTION_GROUP, {
-		onConversation: true,
 		dirty: writing,
 		discard: () => setEditing(false),
 		settling,

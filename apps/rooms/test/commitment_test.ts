@@ -28,8 +28,9 @@ Deno.test("the last request made while a save is in flight is the one that runs"
 	const held = boundary();
 	const save = Promise.withResolvers<void>();
 	let saving: Promise<void> | null = save.promise;
-	held.register("form", Symbol("form"), {
-		onConversation: false,
+	held.register(Symbol("form"), {
+		name: "form",
+		onPage: false,
 		dirty: () => false,
 		discard: () => {},
 		settling: () => saving,
@@ -49,8 +50,9 @@ Deno.test("a confirmed act waiting on a save outlasts a close, and does not run 
 		const held = boundary();
 		const save = Promise.withResolvers<void>();
 		let saving: Promise<void> | null = save.promise;
-		held.register("form", Symbol("form"), {
-			onConversation: false,
+		held.register(Symbol("form"), {
+			name: "form",
+			onPage: false,
 			dirty: () => false,
 			discard: () => {},
 			settling: () => saving,
@@ -82,8 +84,9 @@ Deno.test("asked again over a long save, the reader can leave without it", async
 			const discarded = Promise.withResolvers<void>();
 			let saving: Promise<boolean> | null = save.promise;
 			let dirty = true;
-			held.register("form", Symbol("form"), {
-				onConversation: false,
+			held.register(Symbol("form"), {
+				name: "form",
+				onPage: false,
 				dirty: () => dirty,
 				discard: () => {
 					dirty = false;
@@ -116,8 +119,9 @@ Deno.test("asked again over a long save, the reader can leave without it", async
 Deno.test("a save that is refused drops the request to leave, so the form stays to say why", async () => {
 	const held = boundary();
 	let saving: PromiseWithResolvers<boolean> | null = null;
-	held.register("form", Symbol("form"), {
-		onConversation: false,
+	held.register(Symbol("form"), {
+		name: "form",
+		onPage: false,
 		dirty: () => false,
 		discard: () => {},
 		settling: () => saving?.promise ?? null,
@@ -145,15 +149,45 @@ Deno.test("a reload the reader asks for asks about a form that is otherwise left
 	assertEquals(ran, ["close", "carried"], "the reload waits for the answer");
 });
 
-Deno.test("the browser's Back is held only by a form on the open conversation", async () => {
+Deno.test("closing a card and moving the page each ask about the forms they drop", () => {
+	const held = boundary();
+	const typed = new Set<string>();
+	for (
+		const [form, name, onPage] of [
+			["settings", "settings", false],
+			["card", "card", true],
+			["pane", null, true],
+		] as const
+	) {
+		held.register(Symbol(form), {
+			name,
+			onPage,
+			dirty: () => typed.has(form),
+			discard: () => void typed.delete(form),
+		});
+	}
+	const holding = (form: string) => {
+		typed.clear();
+		typed.add(form);
+		return [undefined, "page", "everything"].map((leaving) => held.holds({ leaving } as { leaving?: "page" }));
+	};
+	assertEquals(holding("settings"), [true, false, true], "Settings stays open over a move");
+	assertEquals(holding("card"), [true, true, true], "a room's card goes either way");
+	assertEquals(holding("pane"), [false, true, true], "closing Settings leaves the page under it");
+});
+
+Deno.test("a move of the page waits for the save of a form it drops", async () => {
 	const held = boundary();
 	let typed = true;
 	let saving: PromiseWithResolvers<boolean> | null = null;
-	const form = { dirty: () => typed, discard: () => void (typed = false), settling: () => saving?.promise ?? null };
-	const selection = { onConversation: true } as const;
-	held.register("settings", Symbol("settings"), { ...form, onConversation: false });
-	assertEquals(held.holds(selection), false, "Settings stays open over the move");
-	held.register("introduction", Symbol("introduction"), { ...form, onConversation: true });
+	const selection = { leaving: "page" } as const;
+	held.register(Symbol("listener"), {
+		name: null,
+		onPage: true,
+		dirty: () => typed,
+		discard: () => void (typed = false),
+		settling: () => saving?.promise ?? null,
+	});
 	assertEquals(held.holds(selection), true, "its words would go");
 	typed = false;
 	assertEquals(held.holds(selection), false, "an untouched form holds nothing");
@@ -201,4 +235,36 @@ Deno.test("only an act that reloads the page turns off the browser's own questio
 		done.resolve();
 		await done.promise;
 	}
+});
+
+Deno.test("a move the page no longer has to make takes its question with it", async () => {
+	const held = boundary();
+	let saving: Promise<void> | null = null;
+	const save = Promise.withResolvers<void>();
+	held.register(Symbol("listener"), {
+		name: null,
+		onPage: true,
+		dirty: () => true,
+		discard: () => {},
+		settling: () => saving,
+	});
+	const ran: string[] = [];
+	const step = () => void ran.push("step");
+	const other = () => void ran.push("other");
+	held.request(step, { leaving: "page" });
+	held.recall(other);
+	held.request(other, { leaving: "page" });
+	await held.discard();
+	assertEquals(ran, ["step"], "another request does not take the question down, or replace it");
+	held.request(step, { leaving: "page" });
+	held.recall(step);
+	await held.discard();
+	assertEquals(ran, ["step"], "nothing is left to answer");
+	saving = save.promise;
+	held.request(step, { leaving: "page" });
+	held.recall(step);
+	saving = null;
+	save.resolve();
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assertEquals(ran, ["step"], "nor to run once a save lands");
 });

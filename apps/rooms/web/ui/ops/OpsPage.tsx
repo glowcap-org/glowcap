@@ -25,7 +25,9 @@ import {
 } from "../../../lib/text/ops.ts";
 import { Link, useNavigate } from "react-router";
 import { useShallow } from "zustand/react/shallow";
+import { useCommitments } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { landsHere } from "../lands_here.ts";
 import { useRoomsState } from "../hooks.ts";
 import { Button } from "../Button.tsx";
 import type { OpsHeld } from "./capabilities.ts";
@@ -140,6 +142,8 @@ function OpsNav(
 		held: OpsHeld;
 	},
 ) {
+	const commitments = useCommitments();
+	const navigate = useNavigate();
 	const prefetchPane = (pane: OpsPaneFace) => {
 		prefetch(() => loadOpsPane(pane.id));
 		for (const cap of paneCapsHeld(pane, held)) prefetch(() => loadOpsPane(cap));
@@ -159,6 +163,11 @@ function OpsNav(
 					className={pane === selected ? "ops-nav-item here" : "ops-nav-item"}
 					to={opsAddress(pane)}
 					aria-current={pane !== selected ? undefined : below ? "true" : "page"}
+					onClick={(press) => {
+						if ((pane === selected && !below) || !landsHere(press) || !commitments.holds({ leaving: "page" })) return;
+						press.preventDefault();
+						commitments.request(() => navigate(opsAddress(pane)), { leaving: "page" });
+					}}
 					onPointerEnter={() => prefetchPane(pane)}
 					onFocus={() => prefetchPane(pane)}
 				>

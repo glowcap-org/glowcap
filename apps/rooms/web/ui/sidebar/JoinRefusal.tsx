@@ -3,6 +3,7 @@ import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "reac
 // A failed new selection still owns its target after the temporary row retires.
 import { RefusalSaid, useActionCooldown } from "../ActionFeedback.tsx";
 import { useAsyncAction } from "../async_action.ts";
+import { useLeavePage } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
@@ -74,6 +75,7 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 	onDismiss: () => void;
 }) {
 	const retry = useAsyncAction(onRetry);
+	const leavePage = useLeavePage();
 	const waits = joinRefusalKeys(join.directory, join.room);
 	const cooldown = useActionCooldown(waits);
 	const name = refusedJoinName(join);
@@ -104,7 +106,7 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 				aria-disabled={cooldown > 0 || undefined}
 				busy={retry.busy}
 				onClick={() => {
-					if (cooldown === 0) void retry.run();
+					if (cooldown === 0) leavePage(() => void retry.run());
 				}}
 			>
 				{retryJoin}

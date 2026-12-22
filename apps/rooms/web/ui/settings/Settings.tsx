@@ -274,7 +274,8 @@ function SettingsDialog(
 								// Operations is its own page, so the control
 								// navigates rather than layering: never pressed.
 								open: false,
-								onOpen: () => commitments.request(() => browser.openOperations()),
+								onOpen: () =>
+									commitments.request(() => browser.openOperations(), { leaving: "everything" }),
 							}
 							: undefined}
 						closeId={open ? "settingsClose" : undefined}
@@ -385,7 +386,9 @@ function SettingsDialog(
 														id="settingsAboutDir"
 														act={reachAboutDirectory}
 														onClick={() =>
-															commitments.request(() => browser.showDirectory(dir.id))}
+															commitments.request(() => browser.showDirectory(dir.id), {
+																leaving: "everything",
+															})}
 													/>
 												)}
 											</EntryActs>

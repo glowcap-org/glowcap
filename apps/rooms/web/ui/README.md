@@ -207,8 +207,11 @@ about a pasted bot link and a typed server address, because each field leaves wi
 it closes over a typed server address, a member's introduction, a bridge identity or an answer to an agent, whichever
 way it is left. An untouched form is never asked about.
 
-The browser's Back and Forward ask the same question, over the forms that go with the open conversation. Such a form says
-so with `onConversation`. Settings and a directory's card stay open over the move, so nothing asks about them.
+Leaving the page asks the same question over the forms that go with it. The surface says so once with `GoesWithPage`: the
+content area, where the conversation and the Operations panes are drawn, and the open conversation's card. Every
+`useChangeGroup` under it is covered. Settings, a directory's card and a member's card stay open over the move, so nothing
+asks about them. The router holds Back and Forward. Any other control that moves the page asks through `useLeavePage`
+before it changes what is open.
 
 A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
 as a lost connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.

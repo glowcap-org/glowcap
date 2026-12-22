@@ -30,9 +30,9 @@ import {
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
-import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
-import { useAsyncAction } from "../async_action.ts";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useAskedAction } from "../late_refusal.ts";
+import { useFormSave } from "../form_save.ts";
+import { useChangeGroup } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Field } from "../Field.tsx";
@@ -68,8 +68,8 @@ export function PeeringPane(
 	const [published, setPublished] = useState("");
 	/** The name last asked for, which a refusal said later is about. */
 	const asked = useRef("");
-	const publish = useAsyncAction(
-		async (_signal, chosen: PeeringSource, as: string) => {
+	const { save: publish, settling } = useFormSave(
+		async (chosen: PeeringSource, as: string) => {
 			asked.current = as;
 			setPublished("");
 			const why = await session.publishPeeredRoom(chosen.key, as);
@@ -77,14 +77,21 @@ export function PeeringPane(
 			setPublished(peeringListedAs(as));
 			setNamed(null);
 		},
-		useLateRefusal((why) => publishRefused(asked.current, why)),
+		(why) => publishRefused(asked.current, why),
 		state !== null,
 	);
 
 	// A room the reader picked or named stays the one published. If its directory
 	// goes, they pick again rather than publish another room under that name.
 	const source = picked === "" ? sources[0] ?? null : sources.find((row) => row.key === picked) ?? null;
-	useUnsavedForm(state !== null && named !== null && named !== source?.room);
+	useChangeGroup(null, {
+		dirty: state !== null && named !== null && named !== source?.room,
+		discard: () => {
+			setNamed(null);
+			publish.clear();
+		},
+		settling,
+	});
 
 	// The modal draws one pane per held capability; see the listeners pane.
 	if (state === null) return null;

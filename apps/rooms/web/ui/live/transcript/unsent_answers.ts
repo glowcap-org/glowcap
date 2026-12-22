@@ -35,7 +35,7 @@ export function useAnswerCard(open: boolean, onClose: () => void): { readonly an
 		if (open) clear();
 	}, [open, clear]);
 	const dirty = open && [...written.values()].some((answer) => answer.standing === "unsent");
-	useChangeGroup(group, { onConversation: true, dirty, discard() {} });
+	useChangeGroup(group, { dirty, discard() {} });
 	return { answers, close: useCloseForm(group, onClose) };
 }
 

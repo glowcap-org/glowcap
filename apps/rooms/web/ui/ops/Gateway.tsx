@@ -11,6 +11,7 @@ import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
 import { BridgeFormView } from "../cards/BridgeFormView.tsx";
+import { useLeavePage } from "../commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
 import { roomAddress } from "../route_address.ts";
@@ -285,6 +286,7 @@ function Lease(
 ) {
 	const session = useRoomsSession();
 	const navigate = useNavigate();
+	const leavePage = useLeavePage();
 	// The gateway's rooms live on the directory the gateway was minted on.
 	const bridged = useRoomsState((current) => current.opsDirs.irc ?? null);
 	const homeDirectory = useRoomsState((current) => current.homeDirectory);
@@ -293,12 +295,15 @@ function Lease(
 		(why) => gatewayRemoveRefused(lease.title, connection.title, why),
 	);
 	const openRoom = () => {
-		if (bridged === null || lease.roomName === null) return;
-		session.pickRoom(bridged, lease.roomName);
-		// The router's own rule: an address names its directory unless it is home.
-		navigate(
-			roomAddress(lease.roomName, bridged === homeDirectory ? {} : { directory: session.dirAddress(bridged) }),
-		);
+		const { roomName } = lease;
+		if (bridged === null || roomName === null) return;
+		leavePage(() => {
+			session.pickRoom(bridged, roomName);
+			// The router's own rule: an address names its directory unless it is home.
+			return navigate(
+				roomAddress(roomName, bridged === homeDirectory ? {} : { directory: session.dirAddress(bridged) }),
+			);
+		});
 	};
 	const problem = remove.why || lease.problem;
 	return (

@@ -39,7 +39,7 @@
 import { invariant } from "../../lib/invariant.ts";
 import { errorMessage } from "../../lib/error_message.ts";
 import * as store from "./store.ts";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
 	createBrowserRouter,
 	Outlet,
@@ -437,24 +437,27 @@ function ElsewhereRoute() {
 	return null;
 }
 
-/** Asks before the browser's Back or Forward leaves the open conversation over a
- * form that goes with it. The address stays until the reader answers, or until
- * a save in flight lands. Every other way out is a control that asks for itself. */
+/** Asks before the browser's Back or Forward leaves the page over a form that
+ * goes with it. The address stays until the reader answers, or until a save in
+ * flight lands. Every other way out is a control that asks for itself
+ * (`useLeavePage`). */
 function useAskBeforeHistory(): void {
 	const commitments = useCommitments();
 	const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) =>
 		historyAction === "POP" && addressAt(currentLocation) !== addressAt(nextLocation) &&
-		commitments.holds({ onConversation: true })
+		commitments.holds({ leaving: "page" })
 	);
 	const latest = useRef(blocker);
 	latest.current = blocker;
+	// Pressed again under the question, the later step is the one held.
+	const step = useCallback(() => {
+		if (latest.current.state === "blocked") latest.current.proceed();
+	}, []);
 	useEffect(() => {
-		if (blocker.state !== "blocked") return;
-		commitments.request(() => {
-			// The page can move elsewhere while the question is up, and the step
-			// asked about is then no longer there to take.
-			if (latest.current === blocker) blocker.proceed();
-		}, { onConversation: true });
+		// The page can move by itself while the question is up, which leaves no
+		// step to take and nothing to ask.
+		if (blocker.state !== "blocked") commitments.recall(step);
+		else commitments.request(step, { leaving: "page" });
 		// Each held step asks once. The boundary changes as it is answered.
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the held step alone
 	}, [blocker]);

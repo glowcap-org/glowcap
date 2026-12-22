@@ -62,8 +62,9 @@ import { Input } from "../Input.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { MenuLayer } from "../Menu.tsx";
 import { useSuggest } from "../Suggest.tsx";
-import { useCommitments, useUnsavedForm } from "../commitment.tsx";
+import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
+import { useFormSave } from "../form_save.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 
 /** The way in to handing an archive account over. The form behind it is a
@@ -320,8 +321,6 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	const [records, setRecords] = useState<"line" | "standing">("line");
 	const [lasting, setLasting] = useState<"once" | "kept">("once");
 	const [shared, setShared] = useState("");
-	// A name the history already went to is nothing unsaved.
-	useUnsavedForm(open && peer !== "" && peer.trim() !== shared);
 	// The account travels over a direct message, so the names worth suggesting
 	// are the ones in this room that can receive one. Offering the whole roster
 	// suggested people the send would refuse.
@@ -332,7 +331,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	// mint one, so that answer is closed rather than offered and refused.
 	const canKeep = archive.kind === "peer" && archive.status === "connected";
 	const keeping = canKeep && lasting === "kept";
-	const hand = useAsyncAction(
+	const { save: hand, settling } = useFormSave(
 		async () => {
 			setShared("");
 			const refused =
@@ -342,13 +341,18 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 			if (refused === "") setShared(peer.trim());
 			return refused;
 		},
-		useLateRefusal((why) => historyShareRefused(peer.trim(), why)),
+		(why) => historyShareRefused(peer.trim(), why),
 		open,
 	);
-	const reopen = () => {
-		hand.clear();
-		setOpen(true);
-	};
+	useChangeGroup(null, {
+		// A name the history already went to is nothing unsaved.
+		dirty: open && peer !== "" && peer.trim() !== shared,
+		discard: () => {
+			setPeer("");
+			hand.clear();
+		},
+		settling,
+	});
 	// The name is finished the way the rail finishes a member's name.
 	const peerField = useRef<HTMLInputElement>(null);
 	const peerWrap = useRef<HTMLDivElement>(null);
@@ -368,7 +372,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	});
 	return (
 		<>
-			<ArchiveDoor waiting={0} onOpen={(from) => openModalFrom(from, reopen)} />
+			<ArchiveDoor waiting={0} onOpen={(from) => openModalFrom(from, () => setOpen(true))} />
 			<Submodal
 				title={archiveHistoryTitle}
 				titleId="convcardRoomArchiveCardTitle"

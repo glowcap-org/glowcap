@@ -48,6 +48,7 @@ const ROOT = new URL("../../../../", import.meta.url).pathname;
 const FIRST = "arrivals";
 const SECOND = "departures";
 const PRIVATE = "backroom";
+const MODERATOR = "#convcardStewardTake";
 const NICK_CHOICE = "nick-choice";
 
 function watch(tab: Page, who: string): void {
@@ -170,24 +171,46 @@ try {
 			room,
 			{ timeout: 10_000 },
 		);
+	const typeOn = async (field: string) => {
+		await tab.click("#roomAbout");
+		await tab.click(field === MODERATOR ? "#convcardCapabilitiesTab" : "#convcardArchiveOpen");
+		await tab.fill(field, words);
+	};
+	const closeCards = async () => {
+		while (await tab.locator("dialog[open]").count() > 0) {
+			const cards = await tab.locator("dialog[open]").count();
+			await tab.keyboard.press("Escape");
+			await tab.waitForFunction((had) => document.querySelectorAll("dialog[open]").length < had, cards);
+		}
+	};
+	for (const field of [MODERATOR, "#convcardArchivePeer"]) {
+		await typeOn(field);
+		await tab.evaluate(() => history.back());
+		await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+			.catch(() => fail(`back did not ask before dropping ${field}`));
+		await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+		await inRoom(SECOND).catch(async () => fail(`keeping the words left the page at ${await addressOf(tab)}`));
+		if (await tab.inputValue(field) !== words) fail(`keeping the words lost ${field}`);
+		await tab.evaluate(() => history.back());
+		await tab.click("#settingsUnsavedDiscard", { timeout: 10_000 })
+			.catch(() => fail("a second back did not ask again"));
+		await inRoom(FIRST).catch(async () => fail(`discarding the words left the page at ${await addressOf(tab)}`));
+		await closeCards();
+		await tab.evaluate(() => history.forward());
+		await inRoom(SECOND).catch(async () => fail(`with nothing typed, forward stayed at ${await addressOf(tab)}`));
+	}
+	// A member's card stays open over the move with its words, so nothing asks.
 	const introduction = tab.locator("#roomProfileAbout");
 	await tab.locator("#members button", { hasText: "ada" }).first().click();
 	await tab.getByRole("button", { name: memberProfileText.add, exact: true }).click();
 	await introduction.fill(words);
 	await tab.evaluate(() => history.back());
-	await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
-		.catch(() => fail("back did not ask before leaving a half-written introduction"));
-	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
-	await inRoom(SECOND).catch(async () => fail(`keeping the words left the page at ${await addressOf(tab)}`));
-	if (await introduction.inputValue() !== words) fail("keeping the words lost them");
-	await tab.evaluate(() => history.back());
-	await tab.click("#settingsUnsavedDiscard", { timeout: 10_000 })
-		.catch(() => fail("a second back did not ask again"));
-	await inRoom(FIRST).catch(async () => fail(`discarding the words left the page at ${await addressOf(tab)}`));
+	await inRoom(FIRST).catch(() => fail("back was held over an introduction it does not drop"));
+	if (await introduction.inputValue() !== words) fail("back dropped a half-written introduction");
+	await introduction.fill("");
+	await closeCards();
 	await tab.evaluate(() => history.forward());
-	await inRoom(SECOND).catch(async () => fail(`with nothing typed, forward stayed at ${await addressOf(tab)}`));
-	await tab.keyboard.press("Escape");
-	await tab.locator("dialog[open]").waitFor({ state: "detached" });
+	await inRoom(SECOND);
 
 	// ── A private room's key is not in its address ───────────────────────
 	await tab.click("#newRoomBtn");

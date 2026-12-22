@@ -8,6 +8,7 @@ import { saveCapabilitySet, savedCapabilityNames } from "./capability_set.ts";
 import { fail } from "../support/fail.ts";
 import { deployment } from "../../lib/text/deployment.ts";
 import { opsPageDeployment } from "../../lib/text/ops_catalog.ts";
+import { proveOperationsKeepsTypedFields } from "./operations_unsaved.ts";
 
 interface OperationSecrets {
 	listeners: string;
@@ -130,6 +131,8 @@ export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationS
 		fail(`the phone operations navigation does not reflow cleanly: ${JSON.stringify(phone)}`);
 	}
 	await tab.setViewportSize({ width: 760, height: 800 });
+
+	await proveOperationsKeepsTypedFields(tab);
 
 	await tab.click("#operatorOpsLink");
 	await tab.waitForFunction(() => location.pathname === "/ops/operator");

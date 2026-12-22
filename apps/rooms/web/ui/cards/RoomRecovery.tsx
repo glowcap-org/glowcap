@@ -55,7 +55,6 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	const again = !linked || link.trim() === "";
 	const pending = recover.busy || (conv.reconnect === "requested" && !waiting);
 	useChangeGroup(`room-recovery:${conv.key}`, {
-		onConversation: true,
 		// A link typed before the room was listed is on no field to look at.
 		dirty: linked && link !== "",
 		discard: () => {

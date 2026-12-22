@@ -93,7 +93,6 @@ export function useRoomCapabilityActs(
 	const managerTakeShown = conv.managerToken == null && authoritySource !== "bridge";
 	const stewardTakeShown = !held;
 	useChangeGroup(`room-capabilities:${conv.key}`, {
-		onConversation: true,
 		dirty: (managerTakeShown && managerPasted !== "") || (stewardTakeShown && pasted !== ""),
 		discard: () => {
 			setManagerPasted("");
