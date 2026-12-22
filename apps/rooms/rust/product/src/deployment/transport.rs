@@ -11,15 +11,10 @@ pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
 	let view = root.join("console/view");
 	if let Some(body) = body {
 		Request::parse(body).ok_or("invalid deployment request")?;
-		#[cfg(unix)]
-		{
-			let socket = std::os::unix::net::UnixDatagram::unbound()?;
-			socket.set_nonblocking(true)?;
-			socket.send_to(body.as_bytes(), view.join("request.sock"))?;
-			return Ok(json!({"ok":true,"summary":"Request sent. Check --status for the outcome."}));
-		}
-		#[cfg(not(unix))]
-		return Err("deployment requests require a Unix host".into());
+		let socket = UnixDatagram::unbound()?;
+		socket.set_nonblocking(true)?;
+		socket.send_to(body.as_bytes(), view.join("request.sock"))?;
+		return Ok(json!({"ok":true,"summary":"Request sent. Check --status for the outcome."}));
 	}
 	let bytes = rooms_platform::storage::read(
 		&view.join("status.json"),
@@ -123,7 +118,7 @@ pub(super) enum Wake {
 }
 pub(super) fn wait(
 	root: &Path,
-	socket: &std::os::unix::net::UnixDatagram,
+	socket: &UnixDatagram,
 	listener: &UnixListener,
 	grants: &[admission::Listener],
 	deadline: std::time::Instant,

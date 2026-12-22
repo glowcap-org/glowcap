@@ -380,6 +380,8 @@ The shared session's use link and management link are independent
 
 ## Data and reset
 
+To rebuild the whole deployment, including the bots, [preview a full reset from the saved target](configure.md#rebuild-from-the-saved-target). The unit commands below affect only the directory and shared session.
+
 With the state volumes retained, the directory locator and the shared session's use and management links
 stay the same across restarts and container recreation. Saved grants, drafts, conversations, and session history
 recover from those volumes. Browsers reload to establish fresh connections using their saved capabilities.

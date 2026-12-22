@@ -1,13 +1,12 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
 use super::*;
-use rooms_platform::storage;
+use std::collections::BTreeMap;
+
+const MAX_BOTS: usize = 64;
+const MAX_ROOMS: usize = 64;
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Baseline {
-	#[serde(default)]
-	pub(super) retire: Vec<String>,
-	#[serde(default)]
-	pub(super) rename: Vec<Rename>,
 	pub(super) owner: String,
 	#[serde(default)]
 	pub(super) operations: bool,
@@ -15,8 +14,8 @@ pub(super) struct Baseline {
 	pub(super) operate_bots: bool,
 	#[serde(default)]
 	pub(super) rooms: Vec<Room>,
-	#[serde(default)]
-	pub(super) bots: std::collections::BTreeMap<String, profile::Bot>,
+	#[serde(default, deserialize_with = "decode_bots")]
+	pub(super) bots: BTreeMap<String, Member>,
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -29,48 +28,75 @@ pub(super) struct Room {
 	pub(super) admit: Vec<String>,
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Rename {
-	pub(super) from: String,
-	pub(super) to: String,
+#[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum Member {
+	Running(profile::Bot),
+	Stopped {},
+}
+// A map normally keeps the last value for a duplicate JSON key. Here that
+// could turn a reviewed running bot into a stop, or change its permissions.
+fn decode_bots<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<BTreeMap<String, Member>, D::Error> {
+	use serde::de::{Error, MapAccess, Visitor};
+	struct Bots;
+	impl<'de> Visitor<'de> for Bots {
+		type Value = BTreeMap<String, Member>;
+		fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+			f.write_str("unique bot keys")
+		}
+		fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<Self::Value, A::Error> {
+			let mut bots = BTreeMap::new();
+			while let Some(key) = map.next_key::<String>()? {
+				if bots.len() == MAX_BOTS {
+					return Err(A::Error::custom("too many bots"));
+				}
+				let std::collections::btree_map::Entry::Vacant(slot) = bots.entry(key) else {
+					return Err(A::Error::custom("repeated bot key"));
+				};
+				slot.insert(map.next_value()?);
+			}
+			Ok(bots)
+		}
+	}
+	input.deserialize_map(Bots)
+}
+impl Member {
+	pub fn running(&self) -> Option<&profile::Bot> {
+		match self {
+			Self::Running(spec) => Some(spec),
+			Self::Stopped {} => None,
+		}
+	}
 }
 impl Baseline {
 	pub(super) fn validate(&self) -> Result<()> {
 		use rooms_application::room::inbox::{nick_key, valid_nick};
-		if self.rooms.len() > 64 || self.bots.len() + self.retire.len() > 64 {
-			return Err("at most 64 rooms and 64 members per baseline".into());
+		if self.rooms.len() > MAX_ROOMS || self.bots.len() > MAX_BOTS {
+			return Err(format!("at most {MAX_ROOMS} rooms and {MAX_BOTS} members per baseline").into());
 		}
 		let mut names = BTreeSet::new();
 		if !valid_nick(&self.owner) {
 			return Err("invalid owner nickname".into());
 		}
 		names.insert(nick_key(&self.owner));
-		for bot in self
-			.bots
-			.keys()
-			.chain(&self.retire)
-			.chain(self.rename.iter().map(|r| &r.from))
-		{
-			if bot.len() > 32
-				|| bot.starts_with('-')
-				|| !valid_nick(bot)
-				|| !bot
-					.bytes()
-					.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-				|| !names.insert(nick_key(bot))
-			{
-				return Err("invalid or repeated member".into());
+		for (key, member) in &self.bots {
+			let nickname = member.running().map(|spec| spec.nickname(key)).unwrap_or(key);
+			if let Some(spec) = member.running() {
+				spec.validate()?;
+			}
+			for bot in std::iter::once(key.as_str()).chain((nickname != key).then_some(nickname)) {
+				if bot.len() > 32
+					|| bot.starts_with('-')
+					|| !valid_nick(bot)
+					|| !bot
+						.bytes()
+						.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+					|| !names.insert(nick_key(bot))
+				{
+					return Err("invalid or repeated member".into());
+				}
 			}
 		}
-		for bot in self.bots.values() {
-			bot.validate()?;
-		}
-		let mut targets = BTreeSet::new();
-		for r in &self.rename {
-			if !self.bots.contains_key(&r.to) || !targets.insert(&r.to) {
-				return Err("invalid rename".into());
-			}
-		}
+		let active = |key: &str| self.bots.get(key).and_then(Member::running).is_some();
 		let mut rooms = BTreeSet::new();
 		for room in &self.rooms {
 			if room.name.trim() != room.name
@@ -84,14 +110,14 @@ impl Baseline {
 			}
 			let mut permitted = BTreeSet::new();
 			for bot in &room.admit {
-				if !self.bots.contains_key(bot) || !permitted.insert(bot) {
+				if !active(bot) || !permitted.insert(bot) {
 					return Err("admission requires distinct registered bots".into());
 				}
 			}
 			let mut seen = BTreeSet::new();
 			if let profile::Members::Named(members) = &room.members {
 				for member in members {
-					if !self.bots.contains_key(member) || !seen.insert(member) {
+					if !active(member) || !seen.insert(member) {
 						return Err("undeclared or repeated room member".into());
 					}
 				}
@@ -99,12 +125,6 @@ impl Baseline {
 		}
 		Ok(())
 	}
-}
-pub(super) fn load(source: &Path) -> Result<Baseline> {
-	let cfg: Baseline = serde_json::from_slice(
-		&storage::read(&source.join("baseline.json"), 1024 * 1024)?.ok_or("missing baseline.json")?,
-	)?;
-	Ok(cfg)
 }
 pub(super) fn contains(node: &str, target: &str) -> bool {
 	match node {
@@ -118,9 +138,8 @@ pub(super) fn contains(node: &str, target: &str) -> bool {
 mod tests {
 	use super::*;
 	fn baseline() -> Baseline {
-		serde_json::from_value(json!({"owner":"pat","bots":{"one":{"harness":"claude","permission":"safe"},"two":{"harness":"pi","permission":"full"}},"rooms":[
- {"name":"a","policy":"private","members":"all"},{"name":"b","policy":"open","members":["two"]}],
- "rename":[{"from":"prior","to":"one"}],"retire":["other"]}))
+		serde_json::from_value(json!({"owner":"pat","bots":{"other":{"state":"stopped"},"one":{"nickname":"prior","state":"running","harness":"claude","permission":"safe"},"two":{"state":"running","harness":"pi","permission":"full"}},"rooms":[
+ {"name":"a","policy":"private","members":"all"},{"name":"b","policy":"open","members":["two"]}]}))
 		.unwrap()
 	}
 	#[test]
@@ -151,17 +170,19 @@ mod tests {
 				"bot/two"
 			]
 		);
-		for bad in ["bot/../one", "bot/other", "room/missing", "retire/other", ""] {
+		for bad in ["bot/../one", "bot/other", "room/missing", "stop/other", ""] {
 			assert!(cfg.register(Some(bad)).is_err());
 		}
 	}
 	#[test]
 	fn reject_overlapping_or_ambiguous_targets_before_writes() {
+		let repeated = r#"{"owner":"pat","bots":{"desk":{"state":"running","harness":"pi","permission":"full"},"desk":{"state":"stopped"}}}"#;
+		assert!(serde_json::from_str::<Baseline>(repeated).is_err());
 		let cfg = baseline();
 		cfg.validate().unwrap();
-		for name in ["../one", "two", "prior", "pat"] {
+		for name in ["../one", "prior", "pat"] {
 			let mut invalid = cfg.clone();
-			invalid.retire.push(name.into());
+			invalid.bots.insert(name.into(), Member::Stopped {});
 			assert!(invalid.validate().is_err());
 		}
 		let mut cfg = cfg;

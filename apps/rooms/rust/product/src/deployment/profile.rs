@@ -29,6 +29,8 @@ impl Members {
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Bot {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	nickname: Option<String>,
 	harness: String,
 	permission: String,
 	project: Option<String>,
@@ -55,6 +57,9 @@ pub(super) fn check_environment(bytes: &[u8]) -> Result<()> {
 }
 
 impl Bot {
+	pub fn nickname<'a>(&'a self, key: &'a str) -> &'a str {
+		self.nickname.as_deref().unwrap_or(key)
+	}
 	pub(super) fn validate(&self) -> Result<()> {
 		match (self.harness.as_str(), self.permission.as_str()) {
 			("claude", "safe") | ("claude" | "codex" | "pi", "full") => {}
@@ -90,6 +95,20 @@ impl Bot {
 		]
 	}
 
+	fn source(&self, root: &Path, project: &str) -> Result<PathBuf> {
+		let source = std::path::absolute(root.join("projects").join(project))?;
+		if !source.join(".git").is_dir() {
+			return Err(format!("bind projects/{project} to a local Git repository on the deployment host").into());
+		}
+
+		Ok(source)
+	}
+	pub fn check_source(&self, root: &Path) -> Result<()> {
+		if let Some(project) = &self.project {
+			self.source(root, project)?;
+		}
+		Ok(())
+	}
 	pub(super) fn workspace(&self, root: &Path, member: &Path) -> Result<Option<Checkout>> {
 		let Some(project) = &self.project else { return Ok(None) };
 		let projects = std::path::absolute(member.join("projects"))?;
@@ -104,11 +123,7 @@ impl Bot {
 			}
 			return Ok(None);
 		}
-		let source = std::path::absolute(root.join("projects").join(project))?;
-		if !source.join(".git").is_dir() {
-			return Err(format!("bind projects/{project} to a local Git repository on the deployment host").into());
-		}
-
+		let source = self.source(root, project)?;
 		Ok(Some(Checkout {
 			source,
 			project: project.clone(),
@@ -176,6 +191,7 @@ mod tests {
 
 	fn bot(project: &str) -> Bot {
 		Bot {
+			nickname: None,
 			harness: "claude".into(),
 			permission: "safe".into(),
 			project: Some(project.into()),

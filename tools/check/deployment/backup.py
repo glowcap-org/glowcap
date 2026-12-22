@@ -66,7 +66,8 @@ elif a[:1] == ['inspect'] and a[-1] == 'member-container':
     mounts = [dict(Type='volume', Destination='/session-state', Name=session, Source='/volume'),
               dict(Type='bind', Destination='/policy', Source=str(root.parent/('other-policy' if os.environ.get('STALE_FILE') else 'policy'))),
               dict(Type='bind', Destination='/run/secrets/grant', Source=str(root.parent/'grant'))]
-    print('member-container\\tmember-session\\t' + json.dumps(mounts))
+    labels = ['member-session', 'scout', str(root)]
+    print('member-container\\t' + json.dumps(labels) + '\\t' + json.dumps(mounts))
 else:
     real = os.environ['OTHER_DOCKER']
     os.execv(real,[real,*a])

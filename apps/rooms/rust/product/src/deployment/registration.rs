@@ -4,6 +4,7 @@
 use super::*;
 use rooms_platform::storage;
 use sha2::{Digest, Sha256};
+const TARGET: &str = "baseline.json";
 const MAX_TARGET: usize = 1024 * 1024;
 
 #[derive(serde::Serialize, Deserialize)]
@@ -14,18 +15,16 @@ pub(crate) struct Registration {
 }
 impl Registration {
 	pub(crate) fn read(path: &Path, expected: &str) -> Result<Self> {
-		let bytes = storage::read(path, MAX_TARGET)?.ok_or("missing registration file")?;
 		Ok(Self {
 			expected: expected.to_owned(),
-			target: serde_json::from_slice(&bytes)?,
+			target: Baseline::read(path)?.ok_or("missing registration file")?,
 		})
 	}
 	pub(super) fn commit(&self, root: &Path) -> Result<Value> {
-		let path = root.join("baseline.json");
 		let graph = self.target.register(None)?;
 		let generation = self.target.generation()?;
-		let current = match storage::read(&path, MAX_TARGET)? {
-			Some(bytes) => serde_json::from_slice::<Baseline>(&bytes)?.generation()?,
+		let current = match Baseline::saved(root)? {
+			Some(target) => target.generation()?,
 			None => "absent".to_owned(),
 		};
 		if current != generation {
@@ -42,6 +41,15 @@ impl Registration {
 	}
 }
 impl Baseline {
+	fn read(path: &Path) -> Result<Option<Self>> {
+		Ok(storage::read(path, MAX_TARGET)?
+			.as_deref()
+			.map(serde_json::from_slice)
+			.transpose()?)
+	}
+	pub(super) fn saved(root: &Path) -> Result<Option<Self>> {
+		Self::read(&root.join(TARGET))
+	}
 	pub(super) fn generation(&self) -> Result<String> {
 		Ok(rooms_application::fields::lower_hex(&Sha256::digest(
 			serde_json::to_vec(self)?,
@@ -53,7 +61,7 @@ impl Baseline {
 		if bytes.len() > MAX_TARGET {
 			return Err("registered baseline exceeds 1 MiB".into());
 		}
-		host::write(&root.join("baseline.json"), &bytes)
+		host::write(&root.join(TARGET), &bytes)
 	}
 }
 
@@ -73,12 +81,12 @@ mod tests {
 		submission.target.owner = "lee".into();
 		assert!(submission.commit(&root).is_err());
 		submission.expected = first["generation"].as_str().unwrap().into();
-		submission.target.retire.push("lee".into());
+		submission.target.bots.insert("lee".into(), intent::Member::Stopped {});
 		assert!(submission.commit(&root).is_err());
-		assert_eq!(intent::load(&root)?.owner, "pat");
-		submission.target.retire.clear();
+		assert_eq!(Baseline::saved(&root)?.unwrap().owner, "pat");
+		submission.target.bots.clear();
 		assert_ne!(submission.commit(&root)?, first);
-		assert_eq!(intent::load(&root)?.owner, "lee");
+		assert_eq!(Baseline::saved(&root)?.unwrap().owner, "lee");
 		std::fs::remove_dir_all(&root)?;
 		Ok(())
 	}

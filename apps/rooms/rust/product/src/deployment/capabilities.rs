@@ -84,11 +84,7 @@ pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, approved: Opt
 			replacement.operators.try_push(operator).map_err(|_| "operators full")?;
 			Coordinate::new(Role::Operator, operator)
 		};
-		imports.push(
-			import(rt, coordinate, link)
-				.await
-				.map_err(|e| format!("{id} import: {e}"))?,
-		);
+		imports.push(import(rt, coordinate, link).await.map_err(|e| e.during(id))?);
 	}
 	if !imports.is_empty() {
 		w.prepare_operations(imports, original, replacement)

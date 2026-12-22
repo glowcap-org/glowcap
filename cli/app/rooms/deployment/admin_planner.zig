@@ -69,7 +69,7 @@ const Offer = struct {
         var archived: std.ArrayList([]const u8) = .empty;
         var deletable: std.ArrayList([]const u8) = .empty;
         var projects: std.StringHashMapUnmanaged([]const u8) = .empty;
-        for (try members.inventory(state, false)) |name| {
+        for (try members.inventory(state, .active)) |name| {
             const item = try operations.target(state, name) orelse continue;
             if (item.staged) continue;
             try projects.put(state.gpa, name, item.project);

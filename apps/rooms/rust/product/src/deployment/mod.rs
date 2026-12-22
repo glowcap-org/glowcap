@@ -5,7 +5,7 @@ mod admission;
 mod capabilities;
 mod controller;
 mod creation;
-use actions::{Change, Observation};
+mod fault;
 mod host;
 mod inputs;
 mod intent;
@@ -13,10 +13,13 @@ mod members;
 mod pass;
 mod profile;
 pub(crate) mod registration;
+mod registry;
 mod report;
+mod reset;
 mod resources;
 mod rooms;
 mod transport;
+use actions::{Change, Observation};
 use glowcap::{CaptpVersion, ConnectOptions, PendingWork, Runtime, RuntimeConfig, iroh};
 use host::{attach, docker, find};
 use intent::{Baseline, Room};
@@ -37,7 +40,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use fault::Fault;
+type Result<T> = std::result::Result<T, Fault>;
 type Space = Workspace<HostPlatform>;
 
 fn operation() -> Result<String> {
@@ -68,13 +72,17 @@ fn room<'a>(intent: &'a Intent, name: &str) -> Result<Option<&'a workspace::Room
 }
 struct Deployment<'a> {
 	root: &'a Path,
-	source: &'a Path,
 	cfg: &'a Baseline,
 	inputs: &'a inputs::Inputs,
 	rt: &'a Runtime,
 }
+struct Shared {
+	space: Space,
+	authority: String,
+	joined: bool,
+}
 impl Deployment<'_> {
-	async fn owner(&self) -> Result<(Space, Observation)> {
+	async fn owner(&self) -> Result<(Shared, Observation)> {
 		let name = &self.cfg.owner;
 		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
 		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
@@ -83,35 +91,31 @@ impl Deployment<'_> {
 		let expected = docker(&["exec", &dir, "/runtime/bin/glowcap", "apps", "rooms", "locator"]).await?;
 		let current = rooms_glowcap::routes::Address::directory(&expected)?.ok_or("invalid directory locator")?;
 		let mut changes = vec![];
-		if snap.intent.directories.is_empty() {
+		let joined = !snap.intent.directories.is_empty();
+		if !joined {
 			changes.push(Change::Register(name.clone()));
-		} else {
-			if directory(&w).await? != current.authority {
-				return Err("shared session belongs to a different directory".into());
-			}
-			if home(&snap.intent)?.nick.text().as_str() != Some(name) {
-				changes.push(Change::RenameOwner(name.clone()));
-			} else {
-				registered(&w, name).await?
-			}
+		} else if let Some(from) = nickname_change(&snap.intent, &current.authority, name)? {
+			changes.push(Change::RenameOwner { from, to: name.clone() });
 		}
 		if self.cfg.operations {
 			changes.extend(capabilities::operations(self.rt, &w, &dir, None).await?)
 		}
+		let obs = Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), changes);
 		Ok((
-			w,
-			Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), changes),
+			Shared {
+				space: w,
+				authority: current.authority,
+				joined,
+			},
+			obs,
 		))
 	}
-	async fn update_owner(&self, w: &Space, approved: &Observation) -> Result<()> {
+	async fn update_owner(&self, shared: &Shared, approved: &Observation) -> Result<()> {
 		let name = &self.cfg.owner;
+		let w = &shared.space;
 		let session = find(self.root, "session").await?.ok_or("shared session is down")?;
 		let dir = find(self.root, "directory").await?.ok_or("directory is down")?;
-		if !approved
-			.identity
-			.as_ref()
-			.is_some_and(|id| id.starts_with(&format!("{session}:{dir}:")))
-		{
+		if approved.identity.as_ref() != Some(&format!("{session}:{dir}:{}", shared.authority)) {
 			return Err("deployment changed".into());
 		}
 		if approved.changes.contains(&Change::Register(name.clone())) {
@@ -130,61 +134,60 @@ impl Deployment<'_> {
 			])
 			.await
 			.map_err(|_| registration_failure(name))?;
-		} else if approved.changes.contains(&Change::RenameOwner(name.clone())) {
-			let snap = w.snapshot().await?;
-			rooms::send(
-				w,
-				snap.revision,
-				"chooseDirectoryNickname",
-				&[
-					home(&snap.intent)?.id.text().as_str().ok_or("home")?.into(),
-					name.clone(),
-					"exact".into(),
-				],
-			)
-			.await?
-			.release()
-			.await?;
+		} else if let Some(Change::RenameOwner { from, to }) = approved
+			.changes
+			.iter()
+			.find(|c| matches!(c, Change::RenameOwner { .. }))
+		{
+			rename(w, &shared.authority, from, to).await?;
 		}
-		registered(w, name).await?;
+		if nickname_change(&w.snapshot().await?.intent, &shared.authority, name)?.is_some() {
+			return Err(registration_failure(name).into());
+		}
 		if self.cfg.operations {
 			capabilities::operations(self.rt, w, &dir, Some(&approved.changes)).await?;
 		}
 		Ok(())
 	}
-	async fn member_session(&self, name: &str, id: &str, owner: &Space) -> Result<Space> {
-		let bot = bounded(attach(self.rt, id)).await?;
-		registered(&bot, name).await?;
-		if directory(&bot).await? != directory(owner).await? {
-			return Err("member belongs to a different home directory".into());
-		}
-		Ok(bot)
-	}
 }
-async fn directory(w: &Space) -> Result<String> {
-	Ok(home(&w.snapshot().await?.intent)?
-		.id
-		.text()
-		.as_str()
-		.ok_or("missing directory identity")?
-		.into())
+fn checked_home<'a>(intent: &'a Intent, authority: &str) -> Result<&'a workspace::Directory> {
+	let current = home(intent)?;
+	if current.id.text().as_str() != Some(authority) {
+		return Err("session belongs to a different home directory".into());
+	}
+	Ok(current)
+}
+fn nickname_change(intent: &Intent, authority: &str, target: &str) -> Result<Option<String>> {
+	let current = checked_home(intent, authority)?;
+	let nick = current.nick.text().as_str().ok_or("missing nickname")?;
+	if nick != target {
+		return Ok(Some(nick.to_owned()));
+	}
+	if current.assigned_nick.as_ref().and_then(|n| n.text().as_str()) != Some(target) {
+		return Err(registration_failure(target).into());
+	}
+	Ok(None)
+}
+async fn rename(w: &Space, authority: &str, from: &str, to: &str) -> Result<()> {
+	let snap = w.snapshot().await?;
+	if checked_home(&snap.intent, authority)?.nick.text().as_str() != Some(from) {
+		return Err("session nickname changed".into());
+	}
+	rooms::send(
+		w,
+		snap.revision,
+		"chooseDirectoryNickname",
+		&[authority.into(), to.into(), "exact".into()],
+	)
+	.await?
+	.release()
+	.await?;
+	Ok(())
 }
 fn registration_failure(name: &str) -> String {
 	format!("Registration of {name} is unconfirmed. Check the connection and Operator → Nicknames for a prior holder")
 }
 
-async fn registered(w: &Space, name: &str) -> Result<()> {
-	let snap = w.snapshot().await?;
-	if home(&snap.intent)?
-		.assigned_nick
-		.as_ref()
-		.and_then(|n| n.text().as_str())
-		!= Some(name)
-	{
-		return Err(registration_failure(name).into());
-	}
-	Ok(())
-}
 async fn bounded<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
 	tokio::time::timeout(Duration::from_secs(90), work)
 		.await
@@ -192,20 +195,16 @@ async fn bounded<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
 }
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Plan {
-	pub apply: bool,
+pub(crate) struct HostRequest {
 	pub maintenance: Option<PathBuf>,
-	pub source: Option<PathBuf>,
-	pub node: Option<String>,
+	pub action: HostAction,
 }
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) enum HostRequest {
-	Plan(Plan),
-	Register {
-		registration: Box<registration::Registration>,
-		maintenance: Option<PathBuf>,
-	},
+pub(crate) enum HostAction {
+	Plan { apply: bool, node: Option<String> },
+	Reset { confirm: Option<String> },
+	Register(Box<registration::Registration>),
 }
 pub(crate) enum CommandLine<'a> {
 	Watch { maintenance: Option<&'a Path> },
@@ -239,61 +238,77 @@ pub(crate) async fn run(root: &Path, command: CommandLine<'_>) -> Result<Value> 
 async fn once(
 	maintenance: Option<&Path>,
 	root: &Path,
-	plan: &Plan,
 	controller: &controller::Controller,
 	caller: controller::Caller<'_>,
 ) -> Result<(Value, controller::Offer)> {
-	let source = plan.source.as_deref().unwrap_or(root);
-	let node = plan.node.as_deref();
-	let apply = plan.apply;
 	let mut report = Run::new(controller, caller)?;
-	let result: Result<()> = async {
-		let _locks = lock(root, maintenance, plan.maintenance.as_deref())?;
-		let mut cfg = intent::load(source)?;
-		if let controller::Caller::Admission(grant) = report.caller {
-			grant.register(root, &mut cfg, node.ok_or("missing membership")?)?;
+	let mut rebuilt = false;
+	let result: Result<Option<Value>> = async {
+		let _locks = lock(root, maintenance)?;
+		if !matches!(report.caller, controller::Caller::Reset(_)) && reset::pending(root).try_exists()? {
+			return Err("A reset was interrupted. Review a fresh --reset preview before continuing.".into());
 		}
-
+		let mut cfg = Baseline::saved(root)?.ok_or("missing baseline.json")?;
+		use controller::Caller;
+		let node = match report.caller {
+			Caller::Admission { grant, seat } => {
+				grant.register(root, &mut cfg, seat)?;
+				Some(seat)
+			}
+			Caller::Operator { node, .. } => Some(node),
+			Caller::Host { node, .. } => node,
+			Caller::Observe | Caller::Reset(_) => None,
+		};
 		let graph = cfg.register(node)?;
-		let inputs = report.target(source, &cfg, &graph)?;
+		let inputs = report.target(root, &cfg, &graph)?;
+		if let controller::Caller::Reset(confirm) = report.caller {
+			let inventory = reset::Inventory::read(root, &cfg, &inputs).await?;
+			if let Some(digest) = confirm {
+				inventory.replace(root, digest).await?;
+				rebuilt = true;
+			} else {
+				return Ok(Some(inventory.preview(&cfg)?));
+			}
+		}
 		let provider = iroh::provider(rooms_platform::serving::iroh_config(iroh::Reachability::Discovery));
 		let host = glowcap::Host::with_options(rooms_glowcap::host_options())?;
 		let rt = Runtime::open(RuntimeConfig::providers([provider]).adopt_host(&host)).await?;
 		let deployment = Deployment {
 			root,
-			source,
 			cfg: &cfg,
 			inputs: &inputs,
 			rt: &rt,
 		};
-		deployment.reconcile(&graph, &mut report, node, apply).await;
+		deployment.reconcile(&graph, &mut report).await;
 		rt.close(PendingWork::Cancel).await?;
-		Ok(())
+		Ok(None)
 	}
 	.await;
+	if let Ok(Some(preview)) = result {
+		return Ok((preview, controller::Offer::default()));
+	}
 	if let Err(e) = result {
 		report.fail(
 			false,
 			"deployment",
-			e.as_ref(),
+			&e,
 			"Check the configuration and deployment directory.",
 		);
 	}
-	report.finish(root)
+	let (mut result, offer) = report.finish(root)?;
+	if rebuilt {
+		result["reset"] = json!(true);
+		result["summary"] = json!(if result["converged"] == true {
+			"Rooms data was reset and the configuration verified."
+		} else {
+			"Rooms data was reset. Resolve the reported issues and run configure --apply. Do not repeat the reset."
+		});
+	}
+	Ok((result, offer))
 }
 
-fn lock(
-	root: &Path,
-	maintenance: Option<&Path>,
-	requested: Option<&Path>,
-) -> Result<(Option<std::fs::File>, std::fs::File)> {
-	if let (Some(requested), Some(held)) = (requested, maintenance)
-		&& requested != held
-	{
-		return Err("maintenance lock differs from the running controller".into());
-	}
+fn lock(root: &Path, maintenance: Option<&Path>) -> Result<(Option<std::fs::File>, std::fs::File)> {
 	let guard = maintenance
-		.or(requested)
 		.map(|p| -> Result<_> {
 			let file = std::fs::File::open(p)?;
 			file.try_lock().map_err(|_| "Host maintenance in progress")?;
@@ -303,4 +318,17 @@ fn lock(
 	let lock = std::fs::File::open(root)?;
 	lock.try_lock().map_err(|_| "another configuration is in progress")?;
 	Ok((guard, lock))
+}
+
+#[test]
+fn a_rename_requires_the_expected_directory_even_when_the_nickname_differs() -> Result<()> {
+	let mut intent = Intent::empty();
+	let row = serde_json::from_value(json!({
+		"id":"here","access":operation()?,"home":true,"nick":"old","nickAllocation":"exact"
+	}))?;
+	intent.directories.try_push(row).map_err(|_| "directory full")?;
+	assert!(nickname_change(&intent, "elsewhere", "new").is_err());
+	assert_eq!(nickname_change(&intent, "here", "new")?.as_deref(), Some("old"));
+	assert!(nickname_change(&intent, "here", "old").is_err());
+	Ok(())
 }

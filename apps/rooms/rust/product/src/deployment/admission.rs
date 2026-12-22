@@ -17,28 +17,23 @@ pub(super) struct Grant {
 	generation: String,
 }
 impl Grant {
-	fn directory(&self) -> Result<String> {
-		let digest = Sha256::digest(serde_json::to_vec(&(&self.room, &self.allowed))?);
+	fn directory(&self, console: &Path) -> Result<String> {
+		let epoch = rooms_platform::storage::read(&console.join("reset-id"), 64)?;
+		let digest = Sha256::digest(serde_json::to_vec(&(&epoch, &self.room, &self.allowed))?);
 		Ok(format!("grant-{}", rooms_application::fields::lower_hex(&digest[..12])))
 	}
 	fn key(&self, bot: &str) -> String {
 		format!("seat/{bot}/{}", self.room)
 	}
-	pub fn plan(&self, bot: &str) -> Result<Plan> {
+	pub fn seat(&self, bot: &str) -> Result<String> {
 		if !self.allowed.iter().any(|b| b == bot) {
 			return Err("not a candidate".into());
 		}
-		Ok(Plan {
-			source: None,
-			maintenance: None,
-			apply: true,
-			node: Some(self.key(bot)),
-		})
+		Ok(self.key(bot))
 	}
 	pub fn register(&self, root: &Path, cfg: &mut Baseline, node: &str) -> Result<()> {
 		// The socket can outlive a plan. Check the current declaration again
 		// inside the deployment lock, including the principal and exact room.
-		cfg.validate()?;
 		if cfg.generation()? != self.generation {
 			return Err("admission grant changed".into());
 		}
@@ -56,7 +51,8 @@ impl Grant {
 			&& let profile::Members::Named(names) = &mut room.members
 		{
 			names.push(bot.clone());
-			cfg.register(None)?;
+			// The controller compiles the selected seat once after this update.
+			cfg.validate()?;
 			cfg.save(root)?;
 		}
 		Ok(())
@@ -103,7 +99,7 @@ pub(super) fn refresh(console: &Path, active: &mut Vec<Listener>, grants: Vec<Gr
 	}
 }
 fn bind(console: &Path, grant: &Grant) -> Result<UnixListener> {
-	let dir = console.join(grant.directory()?);
+	let dir = console.join(grant.directory(console)?);
 	if dir.is_symlink() {
 		return Err("linked grant directory".into());
 	}
@@ -123,7 +119,10 @@ fn bind(console: &Path, grant: &Grant) -> Result<UnixListener> {
 pub(super) fn paths(root: &Path, grants: &[Grant]) -> Result<Value> {
 	let mut paths = serde_json::Map::new();
 	for grant in grants {
-		paths.insert(grant.room.clone(), json!(root.join("console").join(grant.directory()?)));
+		paths.insert(
+			grant.room.clone(),
+			json!(root.join("console").join(grant.directory(&root.join("console"))?)),
+		);
 	}
 	Ok(Value::Object(paths))
 }
@@ -143,19 +142,19 @@ mod tests {
 		let root = std::env::temp_dir().join(operation()?);
 		fs::create_dir(&root)?;
 		let mut cfg: Baseline = serde_json::from_value(
-			json!({"owner":"pat","bots":{"desk":{"harness":"claude","permission":"safe"}},"rooms":[{"name":"work","policy":"private","admit":["desk"]},{"name":"other","policy":"private"}]}),
+			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}},"rooms":[{"name":"work","policy":"private","admit":["desk"]},{"name":"other","policy":"private"}]}),
 		)?;
 		let grant = Grant {
 			room: "work".into(),
 			allowed: vec!["desk".into()],
 			generation: cfg.generation()?,
 		};
-		assert!(grant.plan("another").is_err());
+		assert!(grant.seat("another").is_err());
 		assert!(grant.register(&root, &mut cfg, "seat/desk/other").is_err());
 		assert!(grant.register(&root, &mut cfg, "bot/desk").is_err());
 		let key = grant.key("desk");
 		grant.register(&root, &mut cfg, &key)?;
-		let saved = intent::load(&root)?;
+		let saved = Baseline::saved(&root)?.unwrap();
 		assert!(!saved.rooms[1].members.includes("desk"));
 		let graph = saved.register(Some(&key))?;
 		assert_eq!(

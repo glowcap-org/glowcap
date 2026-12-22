@@ -21,7 +21,7 @@ Save the following as `target.json` in the deployment’s private directory. Her
   "operations": true,
   "operate_bots": true,
   "bots": {
-    "scout": {"harness": "claude", "permission": "safe", "project": "notes"}
+    "scout": {"state": "running", "harness": "claude", "permission": "safe", "project": "notes"}
   },
   "rooms": [
     {"name": "general", "policy": "open"},
@@ -30,7 +30,7 @@ Save the following as `target.json` in the deployment’s private directory. Her
 }
 ```
 
-Here `"all"` gives every bot in this file a seat in the private room, including bots you add later. Use `"members": ["scout"]` to invite only Scout. Leaving a name out of a later plan won’t revoke a seat.
+Here `"all"` gives every running bot in this file a seat in the private room, including bots you add later. Use `"members": ["scout"]` to invite only Scout. Leaving a name out of a later plan won’t revoke a seat.
 
 ## Register the target
 
@@ -77,11 +77,39 @@ Read the grants in the first report. With `operations`, the shared session recei
 
 A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the current condition of each resource. The host keeps the credentials.
 
-Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Neither selection retires bots. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
+Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Only a full host apply stops bots marked `stopped`. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 
 Review the whole plan before applying it. For example, if Scout needs a seat in a missing room, the host command for Scout can create the room and register the shared session too.
 
-Removing a name from the file leaves its data and current grants alone. To stop a member explicitly, remove it from the target and add `"retire": ["scout"]`. To rename one, list its new name everywhere and add `"rename": [{"from":"scout","to":"spotter"}]`. Its Compose project and volumes keep their identity. A rename stops if both names have local data.
+### Change a nickname or stop a bot
+
+The key `scout` identifies the bot’s files, Compose project and memberships. To change the name people see, keep that key and add `"nickname": "spotter"` to its settings. Use `scout` in room lists, admission requests and CLI selectors. An ordinary apply keeps the same session and volumes.
+
+Omitting a bot leaves it alone. To stop it, replace its settings with `"scout": {"state": "stopped"}` and remove the key from explicit membership and invitation lists. A full host apply stops the agent and its session while preserving their data. Switch back to the running profile to bring them back.
+
+## Rebuild from the saved target
+
+Use a full reset when you want a new deployment on this host. Everyone loses their existing Rooms sessions and grants. Messages and room history on this deployment are lost. Copies held by peers or in backups are outside its control. [Back up the deployment](backup.md) first if you might need that data.
+
+Only the host can request a reset. Preview it while both the directory and the shared session are running. Rooms checks each data volume against the service that uses it. After an interrupted reset, the controller can also verify a detached volume against the record it saved before stopping the services.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --reset
+```
+
+Check the list of members and volumes, including bots that aren’t in the file. The controller checks the Compose mounts and refuses external or shared state volumes. A changed inventory or target invalidates the confirmation. To proceed, copy the digest from the preview into the command below.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --reset --confirm "$digest"
+```
+
+Rooms removes the selected containers, their Rooms data volumes, saved bot links and room recovery records. It starts a new directory and shared session, then applies the saved configuration. Only the configured running bots return. Issue new access links and reconnect any room grant mounts.
+
+The host keeps its configuration, source repositories and credentials. Each previous member’s local files, including edited working copies, move to `retained/<compose-project>/`. A returning bot reuses its agent home and gets a new checkout. Keep the retained directory private.
+
+If the reset stops partway through, run `configure --reset` again. Review what remains and check the bot keys listed for agent home reuse before confirming. Rooms can finish moving a bot’s files even if the host stopped between moving its project and returning its sign-in directory. If it finds two copies of a home or a different directory at the same path, it stops. Keep both copies private and inspect them before retrying.
+
+Ordinary repairs stay blocked until teardown finishes. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish. Repeating a completed reset would erase the new deployment.
 
 ## When the run stops
 
@@ -110,7 +138,7 @@ glowcap apps rooms deployment configure --dir "$PWD" --watch
 
 Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review changes** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
 
-Every holder of the directory operator capability can approve changes from the published plan. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. The host controls the target, retirements and all destructive resets. Stopping the controller leaves the last report visible with its timestamp.
+Every holder of the directory operator capability can approve changes from the published plan. The controller checks the selected target again before acting. If Scout needs a missing room, restore the room first. The page won’t include that change in a repair you approved for Scout. Only the host can change the target, stop a bot or reset the deployment. Stopping the controller leaves the last report visible with its timestamp.
 
 ### When a repair stops
 

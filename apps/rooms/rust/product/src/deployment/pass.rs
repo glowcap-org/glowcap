@@ -8,20 +8,28 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Handles {
-	shared: Option<Space>,
+	shared: Option<Shared>,
 	rooms: BTreeMap<String, rooms::Target>,
 	sessions: BTreeMap<String, Space>,
 	restarting: BTreeSet<String>,
 }
 enum Output {
-	Owner(Space),
+	Owner(Shared),
 	Room(Option<rooms::Target>),
-	Session(Option<Space>, Option<members::Session>),
+	Session(Space),
+	Prepare(Box<members::Session>),
 	None,
 }
 impl Handles {
-	fn owner(&self) -> Result<&Space> {
+	fn shared(&self) -> Result<&Shared> {
 		self.shared.as_ref().ok_or("shared session unavailable".into())
+	}
+	fn joined(&self) -> Option<&Space> {
+		self.shared.as_ref().filter(|s| s.joined).map(|s| &s.space)
+	}
+	fn owner(&self) -> Result<&Space> {
+		self.joined()
+			.ok_or("shared session has not joined its directory".into())
 	}
 	fn install(&mut self, resource: &Resource<'_>, output: Output) {
 		match (resource, output) {
@@ -29,13 +37,11 @@ impl Handles {
 			(Resource::ManagedRoom(r), Output::Room(Some(target))) => {
 				self.rooms.insert(r.name.clone(), target);
 			}
-			(Resource::Session(name), Output::Session(w, prepared)) => {
-				if let Some(w) = w {
-					self.sessions.insert((*name).into(), w);
-				}
-				if prepared.is_some_and(|p| p.change().is_some()) {
-					self.restarting.insert((*name).into());
-				}
+			(Resource::Session(name), Output::Session(w)) => {
+				self.sessions.insert((*name).into(), w);
+			}
+			(Resource::Session(name), Output::Prepare(p)) if p.restart() => {
+				self.restarting.insert((*name).into());
 			}
 			_ => {}
 		}
@@ -48,7 +54,7 @@ impl Resource<'_> {
 			Self::ManagedRoom(_) => "Check the room identity and manager seat.",
 			Self::Seat(..) => "Check the bot session and room manager.",
 			Self::Session(_) | Self::Agent(_) => "Check the member session and active turns.",
-			Self::Retire(_) => "Inspect active work before stopping this bot.",
+			Self::Stop(_) => "Inspect active work before stopping this bot.",
 		}
 	}
 	async fn observe(&self, d: &Deployment<'_>, h: &Handles, admission: bool) -> Result<(Observation, Output)> {
@@ -59,7 +65,7 @@ impl Resource<'_> {
 				Ok((obs, Output::Owner(w)))
 			}
 			Self::ManagedRoom(r) => {
-				let Some(w) = &h.shared else {
+				let Some(w) = h.joined() else {
 					return Ok((
 						pending(Change::Manage {
 							policy: r.policy.clone(),
@@ -72,30 +78,27 @@ impl Resource<'_> {
 				Ok((obs, Output::Room(target)))
 			}
 			Self::Session(name) => {
-				let path = d.root.join("bots").join(name);
-				let prepared = if admission {
-					None
+				let authority = &h.shared()?.authority;
+				if admission {
+					let id = find(&d.root.join("bots").join(name), "member-session")
+						.await?
+						.ok_or("start the bot session first")?;
+					let target = d.cfg.bots[*name].running().ok_or("inactive member")?.nickname(name);
+					let (bot, previous) = members::inspect(d.rt, &id, authority, target).await?;
+					if previous.is_some() {
+						return Err(registration_failure(target).into());
+					}
+					return Ok((Observation::new(Some(id), vec![]), Output::Session(bot)));
+				}
+				let mut prepared = members::observe(d, name, authority).await?;
+				let changes = prepared.change().into_iter().collect::<Vec<_>>();
+				let id = prepared.running.clone();
+				let output = if changes.is_empty() {
+					Output::Session(prepared.client.take().ok_or("missing session")?)
 				} else {
-					Some(members::observe(d, name).await?)
+					Output::Prepare(Box::new(prepared))
 				};
-				let id = match &prepared {
-					Some(p) => p.running.clone(),
-					None => Some(
-						find(&path, "member-session")
-							.await?
-							.ok_or("start the bot session first")?,
-					),
-				};
-				let changes = prepared
-					.as_ref()
-					.and_then(members::Session::change)
-					.into_iter()
-					.collect::<Vec<_>>();
-				let bot = match (&id, &h.shared) {
-					(Some(id), Some(w)) if changes.is_empty() => Some(bounded(d.member_session(name, id, w)).await?),
-					_ => None,
-				};
-				Ok((Observation::new(id, changes), Output::Session(bot, prepared)))
+				Ok((Observation::new(id, changes), output))
 			}
 			Self::Seat(name, r) => {
 				let missing = match (h.sessions.get(*name), h.rooms.get(&r.name)) {
@@ -118,15 +121,15 @@ impl Resource<'_> {
 					changes.push(Change::Start)
 				}
 				if d.cfg.operate_bots {
-					match (&h.shared, &agent) {
+					match (h.joined(), &agent) {
 						(Some(w), Some(id)) => changes.extend(bounded(capabilities::bot(d.rt, w, id, None)).await?),
 						_ => changes.push(Change::Control(None)),
 					}
 				}
 				Ok((Observation::new(agent, changes), Output::None))
 			}
-			Self::Retire(name) => {
-				let identity = members::retirement(d.root, name).await?;
+			Self::Stop(name) => {
+				let identity = members::running_processes(d.root, name).await?;
 				let changes = if identity.is_some() { vec![Change::Stop] } else { vec![] };
 				Ok((Observation::new(identity, changes), Output::None))
 			}
@@ -136,8 +139,8 @@ impl Resource<'_> {
 		match (self, output) {
 			(Self::Shared, Output::Owner(w)) => bounded(d.update_owner(&w, obs)).await?,
 			(Self::ManagedRoom(r), _) => bounded(rooms::perform(d.root, h.owner()?, r, obs)).await?,
-			(Self::Session(name), Output::Session(_, Some(prepared))) => {
-				members::prepare(d.root, name, prepared).await?
+			(Self::Session(name), Output::Prepare(prepared)) => {
+				members::prepare(d, name, &h.shared()?.authority, *prepared).await?
 			}
 			(Self::Seat(name, r), _) => {
 				let w = h.sessions.get(*name).ok_or("session missing")?;
@@ -146,7 +149,7 @@ impl Resource<'_> {
 			}
 			(Self::Agent(name), _) => {
 				if obs.changes.contains(&Change::Start) {
-					members::start(d.root, name).await?;
+					host::bots(d.root, "up", &[name]).await?;
 				}
 				if let Some(change) = obs.changes.iter().find(|c| matches!(c, Change::Control(_))) {
 					let id = find(&d.root.join("bots").join(name), "bot")
@@ -158,15 +161,15 @@ impl Resource<'_> {
 					bounded(capabilities::bot(d.rt, h.owner()?, &id, Some(change))).await?;
 				}
 			}
-			(Self::Retire(name), _) => host::bots(d.root, "down", &[name]).await?,
+			(Self::Stop(name), _) => host::bots(d.root, "down", &[name]).await?,
 			_ => return Err("no authorized resource handler".into()),
 		}
 		Ok(())
 	}
 }
 impl Deployment<'_> {
-	pub async fn reconcile(&self, graph: &Graph<'_>, report: &mut Run<'_>, node: Option<&str>, apply: bool) {
-		let admission = matches!(report.caller, Caller::Admission(_));
+	pub async fn reconcile(&self, graph: &Graph<'_>, report: &mut Run<'_>) {
+		let admission = matches!(report.caller, Caller::Admission { .. });
 		let mut handles = Handles::default();
 		let mut unavailable = BTreeSet::new();
 		for layer in &graph.layers {
@@ -189,14 +192,11 @@ impl Deployment<'_> {
 			while let Some((entry, result)) = reads.next().await {
 				match result {
 					Ok((obs, output)) => {
-						let registering = obs.changes.iter().any(|c| matches!(c, Change::Register(_)));
 						report.observe(&entry.key, obs);
-						if !registering {
-							outputs.push((&entry.resource, output))
-						}
+						outputs.push((&entry.resource, output))
 					}
 					Err(e) => {
-						report.fail(false, &entry.key, e.as_ref(), entry.resource.remedy());
+						report.fail(false, &entry.key, &e, entry.resource.remedy());
 						unavailable.insert(entry.key.clone());
 					}
 				}
@@ -206,17 +206,17 @@ impl Deployment<'_> {
 				handles.install(resource, output)
 			}
 		}
-		if !apply || report.failed {
+		if report.failed {
 			return;
 		}
 		let actions = &report.offer.actions;
 		let authorized = match report.caller {
-			Caller::Host => true,
-			Caller::Observe => false,
-			Caller::Admission(_) => actions
+			Caller::Host { apply: true, .. } | Caller::Reset(Some(_)) => true,
+			Caller::Host { apply: false, .. } | Caller::Reset(None) | Caller::Observe => return,
+			Caller::Admission { seat, .. } => actions
 				.iter()
-				.all(|(k, v)| v.changes.is_empty() || Some(k.as_str()) == node && v.changes == [Change::Seat]),
-			Caller::Operator(previous) => node.is_some_and(|n| actions::approved(&previous.actions, actions, n)),
+				.all(|(k, v)| v.changes.is_empty() || k == seat && v.changes == [Change::Seat]),
+			Caller::Operator { before, node } => actions::approved(&before.actions, actions, node),
 		};
 		if !authorized {
 			report.block(
@@ -235,7 +235,7 @@ impl Deployment<'_> {
 			let (obs, output) = match resource.observe(self, &live, admission).await {
 				Ok(pair) => pair,
 				Err(e) => {
-					report.fail(false, key, e.as_ref(), resource.remedy());
+					report.fail(false, key, &e, resource.remedy());
 					return;
 				}
 			};
@@ -250,11 +250,11 @@ impl Deployment<'_> {
 				continue;
 			}
 			if let Err(e) = report.before(key) {
-				report.block(key, e.to_string());
+				report.fail(false, key, &e, "Review the latest plan.");
 				return;
 			}
 			if let Err(e) = resource.perform(self, &live, &obs, output).await {
-				report.fail(true, key, e.as_ref(), resource.remedy());
+				report.fail(true, key, &e, resource.remedy());
 				return;
 			}
 			match resource.observe(self, &live, admission).await {
@@ -270,7 +270,7 @@ impl Deployment<'_> {
 					return;
 				}
 				Err(e) => {
-					report.fail(true, key, e.as_ref(), resource.remedy());
+					report.fail(true, key, &e, resource.remedy());
 					return;
 				}
 			}

@@ -6,10 +6,11 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 		owner: "owner",
 		operations: true,
 		operate_bots: true,
-		bots: { desk: { harness: "pi", permission: "full", project: "desk" } },
+		bots: {
+			off: { state: "stopped" as const },
+			desk: { nickname: "scout", state: "running" as const, harness: "pi", permission: "full", project: "desk" },
+		},
 		rooms: [{ name: "desk", policy: "private", members: "all" }],
-		rename: [],
-		retire: [],
 	};
 	const dependencies = { owner: [], "room/desk": ["owner"], "bot/desk": ["owner", "room/desk"] };
 	const report = parseReport({
@@ -27,12 +28,14 @@ Deno.test("a room and a member with the same name stay distinct", () => {
 	if (!report?.target) throw new Error("missing report");
 	assertEquals(parseReport({ ...report, dependencies: { owner: [] } }), undefined);
 	const bot = groups(report.target, dependencies).flatMap((g) => g.rows).find((row) => row.key === "bot/desk");
+	assertEquals(bot?.title, "scout");
 	assertEquals(bot?.requires, ["owner", "room/desk"]);
 	assertEquals(bot?.detail.includes("Private working copy of desk"), true);
 	assertEquals(groups(report.target, dependencies).flatMap((g) => g.rows.map((r) => r.key)), [
 		"owner",
 		"room/desk",
 		"bot/desk",
+		"stop/off",
 	]);
 });
 Deno.test("an unchecked or uncertain resource cannot appear current", () => {
@@ -72,10 +75,8 @@ Deno.test("branch review lists only its own changes and requires complete checks
 		owner: "pat",
 		operations: true,
 		operate_bots: false,
-		bots: { one: { harness: "claude", permission: "safe", project: null } },
+		bots: { one: { state: "running" as const, harness: "claude", permission: "safe", project: null } },
 		rooms: ["one", "two"].map((name) => ({ name, policy: "private", members: [] })),
-		rename: [],
-		retire: [],
 	};
 	const conditions: Record<string, Condition> = {
 		owner: { status: "current", messages: [] },

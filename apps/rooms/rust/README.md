@@ -151,7 +151,7 @@ answer. `zig build rooms-rust-test` runs them in a process, while `zig build
 rooms-rust-browser-test` runs them in Wasm. The
 [fixtures guide](proofs/fixtures/README.md) says what each file holds.
 
-The [resource registry](product/src/reconcile/registry.rs) checks dependencies
+The [resource registry](product/src/deployment/registry.rs) checks dependencies
 and orders work. [Rooms](product/src/deployment/resources.rs) defines the
 resources that the controller can operate on. A bot depends on its session
 and each required seat. A room grant can

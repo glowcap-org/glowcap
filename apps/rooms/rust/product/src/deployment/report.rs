@@ -3,6 +3,8 @@
 use super::*;
 use controller::{Caller, Controller, Offer};
 use std::collections::BTreeMap;
+/// The longest cause a condition shows.
+const MAX_SHOWN: usize = 320;
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 enum State {
@@ -43,19 +45,20 @@ impl<'a> Run<'a> {
 			failed: false,
 		})
 	}
-	pub fn target(&mut self, source: &Path, cfg: &Baseline, graph: &resources::Graph<'_>) -> Result<inputs::Inputs> {
-		let generation = cfg.generation()?;
-		self.offer.grants = admission::declarations(cfg, &generation);
-		self.generation = Some(generation);
+	pub fn target(&mut self, root: &Path, cfg: &Baseline, graph: &resources::Graph<'_>) -> Result<inputs::Inputs> {
+		let generation = self.generation.insert(cfg.generation()?);
 		self.target = serde_json::to_value(cfg)?;
 		self.dependencies = serde_json::to_value(&graph.dependencies)?;
-		let inputs = inputs::Inputs::capture(source, cfg, &self.controller.binary)?;
-		if let Caller::Operator(before) = self.caller
+		let inputs = inputs::Inputs::capture(root, cfg, generation, &self.controller.binary)?;
+		if let Caller::Operator { before, .. } = self.caller
 			&& before.version != inputs.version
 		{
 			return Err("deployment inputs changed since review".into());
 		}
-		self.offer.version = inputs.version.clone();
+		if matches!(self.caller, Caller::Observe | Caller::Host { .. }) {
+			self.offer.grants = admission::declarations(cfg, generation);
+		}
+		self.offer.version = inputs.version;
 		Ok(inputs)
 	}
 	pub fn observe(&mut self, key: &str, obs: Observation) {
@@ -83,18 +86,15 @@ impl<'a> Run<'a> {
 			},
 		);
 	}
-	pub fn fail(&mut self, uncertain: bool, key: &str, error: &dyn std::error::Error, action: &str) {
+	/// Record why `key` stopped. The page shows a sentence this module wrote.
+	/// Any other cause goes to the controller's output, which the page names.
+	pub fn fail(&mut self, uncertain: bool, key: &str, error: &Fault, action: &str) {
 		self.failed = true;
-		let detail = error.to_string();
-		let safe = if detail.contains("ocapn:")
-			|| detail.contains('~')
-			|| detail.len() > 320
-			|| detail.chars().any(char::is_control)
-		{
-			"Request refused. Inspect private service diagnostics."
-		} else {
-			&detail
-		};
+		let fits = |sentence: &&str| sentence.len() <= MAX_SHOWN && !sentence.chars().any(char::is_control);
+		let safe = error.shown().filter(fits).unwrap_or_else(|| {
+			eprintln!("{key}: {error}");
+			"Request refused. The deployment controller's output has the cause"
+		});
 		self.conditions.insert(
 			key.into(),
 			Condition {
@@ -104,7 +104,7 @@ impl<'a> Run<'a> {
 		);
 	}
 	pub fn before(&mut self, key: &str) -> Result<()> {
-		if let Caller::Operator(_) = self.caller {
+		if let Caller::Operator { .. } = self.caller {
 			self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 			let mut view = self.view(false);
 			self.controller.publish(&mut view)?;
@@ -141,7 +141,7 @@ impl<'a> Run<'a> {
 	}
 	pub fn finish(self, root: &Path) -> Result<(Value, Offer)> {
 		let mut report = self.view(true);
-		if matches!(self.caller, Caller::Host) {
+		if matches!(self.caller, Caller::Host { .. }) {
 			report["admissionDirectories"] = admission::paths(root, &self.offer.grants)?
 		}
 		Ok((report, self.offer))

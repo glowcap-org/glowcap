@@ -45,21 +45,24 @@ fn fingerprint(files: &Files) -> [u8; 32] {
 }
 
 pub(super) struct Inputs {
-	pub version: String,
+	pub version: [u8; 32],
 	profiles: BTreeMap<String, [u8; 32]>,
 }
 impl Inputs {
-	pub fn capture(root: &Path, cfg: &Baseline, binary: &[u8; 32]) -> Result<Self> {
+	pub fn capture(root: &Path, cfg: &Baseline, generation: &str, binary: &[u8; 32]) -> Result<Self> {
 		let mut hash = Sha256::new();
 		hash.update(binary);
-		hash.update(Sha256::digest(serde_json::to_vec(cfg)?));
+		hash.update(generation.as_bytes());
 		let mut profiles = BTreeMap::new();
-		for name in cfg.bots.keys() {
+		for (name, member) in &cfg.bots {
+			if member.running().is_none() {
+				continue;
+			}
 			let digest = fingerprint(&read(root, name)?);
 			hash.update(digest);
 			profiles.insert(name.clone(), digest);
 		}
-		let version = rooms_application::fields::lower_hex(&hash.finalize());
+		let version = hash.finalize().into();
 		Ok(Self { version, profiles })
 	}
 	pub fn files(&self, root: &Path, name: &str) -> Result<Files> {
