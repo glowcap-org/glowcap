@@ -137,8 +137,9 @@ impl Options {
 		if self.get("confirm").is_some() && !matches!(mode, Some(("reset" | "release" | "remove", _))) {
 			return Err(Failure::invalid("--confirm requires --reset, --release or --remove"));
 		}
-		if self.get("if-current").is_some() && !matches!(mode, Some(("register", _))) {
-			return Err(Failure::invalid("--if-current requires --register"));
+		let expected = self.get("if-current");
+		if expected.is_some() && !matches!(mode, None | Some(("register", _))) {
+			return Err(Failure::invalid("--if-current requires --register, a plan or --apply"));
 		}
 		let action = match mode {
 			Some(("watch", _)) if json => return Err(Failure::invalid("--watch publishes its own reports")),
@@ -155,15 +156,15 @@ impl Options {
 				confirm: self.get("confirm").map(str::to_owned),
 			},
 			Some(("register", path)) => {
-				let expected = self
-					.get("if-current")
-					.ok_or_else(|| Failure::invalid("--register requires --if-current GENERATION"))?;
+				let expected =
+					expected.ok_or_else(|| Failure::invalid("--register requires --if-current GENERATION"))?;
 				HostAction::Register(Box::new(
 					Registration::read(std::path::Path::new(path), expected)
 						.map_err(|e| Failure::invalid(e.to_string()))?,
 				))
 			}
 			None => HostAction::Plan {
+				expected: expected.map(str::to_owned),
 				detail: json,
 				apply: self.get("apply") == Some("true"),
 				node: self.get("node").map(str::to_owned),

@@ -30,6 +30,7 @@ fn approved(review: &Plan, current: &Plan, scope: &Scope) -> bool {
 pub(super) enum Caller<'a> {
 	Reset(Option<&'a str>),
 	Host {
+		expected: Option<&'a str>,
 		detail: bool,
 		apply: bool,
 		node: Option<&'a str>,
@@ -44,6 +45,16 @@ pub(super) enum Caller<'a> {
 		seat: &'a Step,
 	},
 }
+impl Caller<'_> {
+	fn expected_generation(&self) -> Option<&str> {
+		match self {
+			Self::Host { expected, .. } => *expected,
+			Self::Operator { before, .. } => Some(&before.generation),
+			Self::Reset(_) | Self::Observe | Self::Admission { .. } => None,
+		}
+	}
+}
+
 #[derive(Default)]
 pub(super) struct Offer {
 	revision: String,
@@ -94,10 +105,12 @@ impl<'a> Run<'a> {
 	pub(super) fn target(&mut self, cfg: &Baseline, dependencies: schedule::Dependencies) -> Result<()> {
 		let generation = self.report.target(cfg, dependencies)?;
 
-		if let Caller::Operator { before, .. } = self.caller
-			&& before.generation != generation
+		if self
+			.caller
+			.expected_generation()
+			.is_some_and(|value| value != generation)
 		{
-			return Err("deployment inputs changed since review".into());
+			return Err("Saved target changed.".into());
 		}
 		if matches!(self.caller, Caller::Observe | Caller::Host { .. }) {
 			self.offer.grants = admission::declarations(cfg, generation);
@@ -308,7 +321,7 @@ pub(super) async fn once(
 			false,
 			&Step::Deployment,
 			&e,
-			if matches!(run.caller, Caller::Operator { .. }) {
+			if run.caller.expected_generation().is_some() {
 				"Review the latest plan."
 			} else {
 				"Check the configuration and deployment directory."
@@ -354,6 +367,7 @@ mod tests {
 					apply: true,
 					node: Some(node),
 					detail: false,
+					expected: None,
 				},
 			)?;
 			run.observe(&Step::Agent("desk".into()), Observation::new(None, Some(Change::Start)));

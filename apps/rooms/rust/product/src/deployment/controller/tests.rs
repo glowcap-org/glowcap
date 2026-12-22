@@ -15,6 +15,7 @@ async fn reset_recovery_refuses_incompatible_work_before_opening_a_runtime() -> 
 				apply: true,
 				node: None,
 				detail: false,
+				expected: None,
 			},
 			reset::INTERRUPTED,
 		),
@@ -240,11 +241,13 @@ fn host_verification_names_the_scope_it_checked() -> Result<()> {
 	let cfg: Baseline = serde_json::from_value(json!({
 		"owner":"pat", "rooms":[{"name":"work","policy":"private"}]
 	}))?;
+	let generation = cfg.generation()?;
 	for detail in [false, true] {
 		let mut run = Run::new(
 			&controller,
 			Caller::Host {
 				detail,
+				expected: Some(&generation),
 				apply: false,
 				node: Some("owner"),
 			},
@@ -256,5 +259,45 @@ fn host_verification_names_the_scope_it_checked() -> Result<()> {
 		assert_eq!(report["converged"], true);
 		assert_eq!(report["summary"], "Verified owner and its prerequisites.");
 	}
+	Ok(())
+}
+
+#[tokio::test]
+async fn host_refuses_a_replaced_target_before_inventory() -> Result<()> {
+	let root = std::env::temp_dir().join(operation()?);
+	fs::create_dir_all(root.join("console"))?;
+	let controller = Controller::new(root.join("console/view/status.json"), UnixDatagram::unbound()?);
+	let mut cfg: Baseline = serde_json::from_value(json!({
+		"owner":"pat", "rooms":[{"name":"work","policy":"private"}]
+	}))?;
+	let reviewed = cfg.generation()?;
+	cfg.owner = "lee".into();
+	cfg.save(&root)?;
+	for apply in [false, true] {
+		let reply = controller
+			.host(
+				&root,
+				None,
+				HostRequest {
+					maintenance: None,
+					action: HostAction::Plan {
+						expected: Some(reviewed.clone()),
+						apply,
+						node: Some("owner".into()),
+						detail: true,
+					},
+				},
+			)
+			.await?;
+		assert_eq!(reply["ok"], false);
+		assert_eq!(reply["converged"], false);
+		assert_eq!(reply["generation"], cfg.generation()?);
+		assert!(
+			reply["failure"].as_str().unwrap().contains("Saved target changed"),
+			"{reply}"
+		);
+		assert_eq!(reply["offers"], json!({}));
+	}
+	fs::remove_dir_all(root)?;
 	Ok(())
 }

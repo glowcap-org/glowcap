@@ -95,6 +95,53 @@ On first apply, Rooms clones the current commit into `bots/scout/projects/notes`
 
 Keep machine-specific mounts and instructions in `baseline/scout/compose.override.yml` and `baseline/scout/instructions/role.md`. The host installs these files when supplied. Treat anyone who can change a Compose file as an administrator of the Docker host.
 
+## Use a target from Terraform or OpenTofu
+
+If you already provision the host with Terraform or OpenTofu, you can keep the Rooms settings alongside it. For example, a team that already lists its projects in the root module can give each project a private room.
+
+```hcl
+variable "projects" {
+  type    = set(string)
+  default = ["notes", "workshop"]
+}
+
+output "rooms_target" {
+  value = {
+    owner = "pat"
+    rooms = [for name in var.projects : { name = name, policy = "private" }]
+  }
+}
+```
+
+Keep credentials and capability links out of that object. Both tools store outputs in state and print sensitive values in plain text with `-json`.
+
+After applying the infrastructure changes, export just that output to a new private file. Use `terraform` in place of `tofu` for Terraform.
+
+```sh
+umask 077
+tofu output -json rooms_target > rooms-target.json
+```
+
+On the deployment host, [compare the file with the saved target](#register-the-target). Set `generation` to the version you compared, or `absent` on first use. This example uses `jq` to capture the new generation.
+
+```sh
+unset registered
+reply=$(glowcap apps rooms deployment configure --dir "$PWD" --json \
+  --register rooms-target.json --if-current "$generation") &&
+registered=$(printf '%s' "$reply" | jq -er '.generation') &&
+glowcap apps rooms deployment configure --dir "$PWD" --if-current "$registered" --json
+```
+
+If the plan succeeded and shows the changes you want, apply that version.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --if-current "${registered:?Review the plan first}" --apply --json
+```
+
+If someone admits another bot between those commands, the saved target changes and Rooms refuses the apply. Compare the new membership with your file before proceeding. The generation covers the saved settings only. Rooms checks live services and working files again when you apply.
+
+Let Rooms manage its own containers and volumes. Removing the output from your infrastructure configuration leaves the deployment running. Before destroying a host, retire any memberships or grants that need its live sessions.
+
 ## Check the effect first
 
 ```sh
