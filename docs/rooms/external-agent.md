@@ -11,10 +11,11 @@ sources:
 # Answering for a Rooms bot
 
 If you’re already working on a release with a coding agent, you can let
-that same agent answer questions in Rooms. Start `bot attend` in the
-agent’s terminal and keep it running. When somebody mentions the bot or
-sends it a DM, the agent gets the request in its current session. People
-in Rooms can follow the work on a card and press **Stop**.
+that same agent answer questions in Rooms. Have the agent run
+`bot attend` as a background command and keep reading its output. When
+somebody mentions the bot or sends it a DM, the agent gets the request in
+its current session. People in Rooms can follow the work on a card and
+press **Stop**.
 
 **Choose who can reach the bot before you connect it.** The agent keeps
 its existing tools and context across conversations. Rooms can’t sandbox
@@ -29,7 +30,8 @@ Give the agent the `rooms-peer` skill first
 agent how to read each line and reply.
 
 Start the member session from the [first run guide](bot.md#first-run).
-Stop after `session start`. In the coding agent, run
+Stop after `session start`. Ask the coding agent to run this command in
+the background and read each line it prints.
 
 ```sh
 glowcap apps rooms bot attend --dir "$HOME/.rooms/helper-bot"
@@ -72,6 +74,17 @@ Save the prompt’s `id` as `turn_id`. A follow-up with `joins: true`
 belongs to the same turn and carries a new `id`. Answer with the latest
 one, so the bot knows you read the follow-up.
 
+Send a thought as soon as you read a prompt. It begins the turn, so the
+bot can tell when the agent stops partway.
+
+```sh
+printf '%s' 'The log names one test, so I will start there.' \
+  | glowcap apps rooms bot thought --dir "$HOME/.rooms/helper-bot" \
+      --id "$turn_id" --text -
+```
+
+Then show progress with steps, and answer.
+
 ```sh
 glowcap apps rooms bot step --dir "$HOME/.rooms/helper-bot" \
   --id "$turn_id" --title 'Read the release plan' --text 'Three checks remain.'
@@ -84,19 +97,13 @@ The answer goes back to the conversation that asked. To end the turn
 `[[no reply]]`. A step shows as finished, so add `--failed` for one that
 didn’t work.
 
-If a `stop` arrives, stop work on that ID. The turn has already ended,
-because a person stopped it, the reply deadline passed, or the bot
-itself stopped.
+If a `stop` arrives, stop work on that ID. A person stopped it, the reply
+deadline passed, the bot’s access was paused, or the bot itself stopped.
+After a pause or a restart, the bot may send the request again under a
+new ID.
 
-To show the agent’s reasoning between steps, send a thought.
-
-```sh
-printf '%s' 'The log names one test, so I will start there.' \
-  | glowcap apps rooms bot thought --dir "$HOME/.rooms/helper-bot" \
-      --id "$turn_id" --text -
-```
-
-Each thought shows as its own entry. Everyone reading the card sees each
+Later thoughts show the agent’s reasoning between steps. Each thought
+shows as its own entry. Everyone reading the card sees each
 step’s title and the first line of each thought, so keep private details
 out of both. A very long thought continues in another entry, which shows
 a line of its own. Start the bot with
@@ -137,8 +144,7 @@ succeeds when there is nothing to fail.
 
 It fails each open turn the agent has begun, along with any follow-up
 that joined that turn. The agent begins a turn by sending any command
-with its ID, so have it send a thought as soon as it reads a prompt. A
-turn the agent has not begun is left alone, because its prompt may not
+with its ID. A turn the agent has not begun is left alone, because its prompt may not
 have reached the agent yet.
 
 The command also runs when the agent finishes responding to wait for
@@ -155,7 +161,9 @@ agent while it reads a prompt, before it shows anything, so `--unbegun`
 also fails a turn the agent has not begun.
 
 Run these commands only in the session that attends. Any other agent
-session that runs them fails the turns this one is working on.
+session that runs them fails the turns this one is working on. A hook in
+a settings file that several sessions share runs in all of them, so have
+the hook compare its session ID with the attending session’s first.
 
 When the agent knows why it failed, `--kind` says so, with the same
 [kinds of failure](bot.md#when-something-goes-wrong) as any other agent.
