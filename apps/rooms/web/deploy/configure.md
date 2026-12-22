@@ -102,7 +102,7 @@ glowcap apps rooms deployment configure --dir "$PWD" --apply
 
 Check each recipient in the first report. To inspect one assignment, pass its key to `--node`. For example, `operation/@shared/diagnostics` selects Pat’s diagnostics link, `control/scout/@shared` selects Pat’s control of Scout and `seat/scout/workshop` selects Scout’s membership. Use `--node memberships` to check seats or `--node access` for directory and bot operator links. A link repair waits for its prerequisites. It cannot start a bot on its own.
 
-A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the current condition of each resource. The host keeps the credentials.
+A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. With `--node`, the report names the selection in `node` and `converged` covers just that selection and its prerequisites. Omit `--node` to check the whole deployment.
 
 If Scout manages the workshop, you can prepare its session before the room exists. Preview `--node session/scout` and add `--apply` to proceed. Updating files can stop Scout. Session preparation never starts the agent.
 
@@ -200,7 +200,9 @@ glowcap apps rooms deployment configure --dir "$PWD" \
   --request '{"revision":"0123456789abcdef0123456789abcdef","work":{"action":"approve","node":"bot/scout"}}'
 ```
 
-A successful send means the request reached the socket. In `receipts`, look for an entry whose `request` matches the revision you approved and whose `node` matches your selection. Only `verified: true` confirms the repair. The controller keeps the last eight results in memory until it restarts or resets the deployment. If yours is missing, check the current plan before sending another request.
+A successful send means the request reached the socket. In `receipts`, look for an entry whose `request` matches the revision you approved and whose `node` matches your selection. Only `verified: true` confirms the repair. A repair can be verified while `converged` is still false. The controller checks the rest of the deployment before reporting that everything is current.
+
+The controller keeps the last eight results in memory until it restarts or resets the deployment. If yours is missing, check the current plan before sending another request.
 
 While a repair runs, `active.request` identifies the original review and `active.node` names the selected item or section. Check both before withdrawing. Two operators may have selected different items from the same review. To withdraw, use the running report’s `revision` with `{"action":"withdraw"}` as the work.
 

@@ -205,7 +205,13 @@ impl<'a> Run<'a> {
 			_ => Publication::Detail,
 		};
 		let mut report = self.report.view(&self.offer.revision, publication);
-		if matches!(self.caller, Caller::Host { .. }) {
+		if let Caller::Host { node, .. } = self.caller {
+			if let Some(node) = node {
+				report["node"] = json!(node);
+				if self.report.converged() {
+					report["summary"] = json!(format!("Verified {node} and its prerequisites."));
+				}
+			}
 			report["admissionDirectories"] = admission::paths(root, &self.offer.grants)?
 		}
 		if matches!(self.caller, Caller::Reset(Some(_))) && self.report.converged() {

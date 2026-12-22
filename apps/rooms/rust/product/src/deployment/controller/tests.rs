@@ -146,11 +146,13 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 			node: "room/work",
 		},
 	)?;
+	applying.target(&cfg, cfg.schedule(Scope::Row("room/work"))?.dependencies)?;
 	applying.checking()?;
 	let checking: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
 	assert!(!req.allowed(&checking));
 	assert!(checking["summary"].as_str().unwrap().starts_with("Checking"));
 	let key = Step::Room("work".into());
+	applying.observe(&Step::Owner, Observation::new(Some("session".into()), vec![]));
 	applying.observe(&key, policy.clone());
 	assert!(applying.proceed(&key, &policy));
 	let mut active: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
@@ -167,18 +169,58 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 	assert!(withdraw.allowed(&active));
 	assert_eq!(active["active"], json!({"request":req.revision,"node":"room/work"}));
 
+	applying.observe(&key, Observation::new(Some("room".into()), vec![]));
+	let (result, _) = applying.finish(&root)?;
+	controller.publish_repair(&req.revision, "room/work", result)?;
+	let repaired: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
+	assert_eq!(repaired["receipts"][0]["request"], req.revision);
+	assert_eq!(repaired["receipts"][0]["verified"], true);
+	assert_eq!(repaired["conditions"]["room/work"]["status"], "current");
+	assert_eq!(repaired["conditions"]["bot/desk"]["status"], "unchecked");
+	assert_eq!(repaired["converged"], false);
+	assert!(repaired["summary"].as_str().unwrap().contains("Checking the rest"));
 	for i in 0..10 {
-		controller.remember(&i.to_string(), "room/work", &json!({"converged":true}));
+		controller.publish_repair(&i.to_string(), "room/work", json!({"ok":true,"converged":true}))?;
 	}
-	let mut pause = json!({"target":null,"active":null});
-	controller.publish(&mut pause)?;
+	controller.pause(false)?;
+	let pause: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
+	assert_eq!(pause["ok"], true);
+	assert_eq!(pause["converged"], false);
 	assert_eq!(pause["receipts"][0]["request"], "9");
 	report["summary"] = json!("x".repeat(MAX_VIEW));
 	controller.publish(&mut report)?;
 	assert!(!req.allowed(&report));
+	assert_eq!(report["ok"], true);
+	assert_eq!(report["converged"], false);
 	assert_eq!(report["receipts"].as_array().unwrap().len(), 8);
 	assert_eq!(report["receipts"][7]["request"], "2");
 	assert!(fs::metadata(&controller.path)?.len() < MAX_VIEW as u64);
 	fs::remove_dir_all(root)?;
+	Ok(())
+}
+
+#[test]
+fn host_verification_names_the_scope_it_checked() -> Result<()> {
+	let root = std::env::temp_dir().join(operation()?);
+	let controller = Controller::new(root.join("status.json"), UnixDatagram::unbound()?);
+	let cfg: Baseline = serde_json::from_value(json!({
+		"owner":"pat", "rooms":[{"name":"work","policy":"private"}]
+	}))?;
+	for detail in [false, true] {
+		let mut run = Run::new(
+			&controller,
+			Caller::Host {
+				detail,
+				apply: false,
+				node: Some("owner"),
+			},
+		)?;
+		run.target(&cfg, cfg.schedule(Scope::Row("owner"))?.dependencies)?;
+		run.observe(&Step::Owner, Observation::new(None, vec![]));
+		let (report, _) = run.finish(&root)?;
+		assert_eq!(report["node"], "owner");
+		assert_eq!(report["converged"], true);
+		assert_eq!(report["summary"], "Verified owner and its prerequisites.");
+	}
 	Ok(())
 }
