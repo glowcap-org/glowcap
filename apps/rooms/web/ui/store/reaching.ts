@@ -65,6 +65,13 @@ export function editJoin(projection: PageProjection, patch: {
  * pressed, the next name typed would make a private room nobody asked for. */
 export const SPENT_JOIN = { room: undefined, address: undefined, nick: "", roomPreset: "open" } as const;
 
+/** Watch the card's answers as they stand now. The check says whether they are
+ * still the ones a join was asked with. */
+export function joinAnswersStanding(projection: PageProjection): () => boolean {
+	const { edits, reaching } = projection.get();
+	return () => projection.get().edits === edits && projection.get().reaching === reaching;
+}
+
 /** A join for `room` worked away from the card. Its answers there are spent,
  * unless the reader has since typed another room. */
 export function joinSpent(projection: PageProjection, room: string): void {

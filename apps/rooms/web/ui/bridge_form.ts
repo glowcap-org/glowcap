@@ -6,8 +6,6 @@ export function bridgeFormFields(form: BridgeForm): BridgeField[] {
 	return form.fields.flatMap((field) => field.kind === "toggle" ? [field, ...field.reveals] : [field]);
 }
 
-/** Refresh untouched defaults while preserving edits to surviving fields.
- * Removed fields and changed field kinds relinquish their local values. */
 /** What a bridge form's fields hold. */
 export interface BridgeEntries {
 	readonly values: BridgeAnswers;
@@ -32,6 +30,8 @@ export function sameBridgeEntries(a: BridgeEntries, b: BridgeEntries): boolean {
 		[...ids].every((id) => (a.values[id] ?? "") === (b.values[id] ?? ""));
 }
 
+/** Refresh untouched defaults while preserving edits to surviving fields.
+ * Removed fields and changed field kinds relinquish their local values. */
 export function refreshBridgeAnswers(
 	previous: BridgeForm,
 	form: BridgeForm,

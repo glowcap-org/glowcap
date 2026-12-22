@@ -33,12 +33,12 @@ import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
 import {
 	activeRefusal,
 	admissionRefusal,
-	type AskedJoin,
 	clearRefusal,
 	dropRefusedJoin,
 	dropRefusedJoins,
 	joinLanded,
 	joinRefusalKeys,
+	type RefusedJoin,
 	remaining,
 	rememberJoinRefusal,
 	retryRefused,
@@ -279,12 +279,34 @@ export function createManagedController(
 			name,
 		});
 	}
-	async function namedRoom(
+	function make(id: DirId, name: string, policy: RoomPolicy): Promise<void> {
+		return session.openings.run((opening) =>
+			admitted(id, name, opening, { policy }, async () => {
+				await opening.select(await session.actions.createRoom(id, name, policy, opening));
+			}), { kind: "room", directory: id, name });
+	}
+	// A room address opens only a private room already held, so the one still to
+	// be made picks up at the join card.
+	const madeAt = (id: DirId, name: string, policy: RoomPolicy) => () =>
+		policy.visibility === "secret"
+			? joinAddress({ room: name, directory: dirAddressOf(id), private: true })
+			: roomAddress(name, { directory: dirAddressOf(id) });
+	const namedRoom = (
 		id: DirId,
 		name: string,
 		policy: RoomPolicy,
 		opening: ConversationOpening,
-		asked: AskedJoin | null,
+		asked: RefusedJoin["asked"],
+	): Promise<void> => admitted(id, name, opening, asked, () => enterNamedRoom(session, id, name, policy, opening));
+	/** Enter a room as its directory admits it: a wait it asked for is kept, and
+	 * a refusal files the join that met it. One the reader gave up on leaves the
+	 * wait and no join to retry. */
+	async function admitted(
+		id: DirId,
+		name: string,
+		opening: ConversationOpening,
+		asked: RefusedJoin["asked"],
+		enter: () => Promise<void>,
 	): Promise<void> {
 		const keys = joinRefusalKeys(id, name);
 		const refusal = activeRefusal(projection.get().actionRefusals, keys);
@@ -294,10 +316,10 @@ export function createManagedController(
 		}
 		for (const key of keys) clearRefusal(projection, key);
 		try {
-			await enterNamedRoom(session, id, name, policy, opening);
+			await enter();
 			joinLanded(projection, id, name);
 		} catch (error) {
-			rememberJoinRefusal(projection, id, name, error, asked);
+			rememberJoinRefusal(projection, id, name, error, opening.signal.aborted ? undefined : asked);
 			throw error;
 		}
 	}
@@ -364,29 +386,8 @@ export function createManagedController(
 			});
 		},
 		openManagedRoom: (id, name, policy) =>
-			act(
-				session.openings.run(async (opening) => {
-					const room = await session.actions.createRoom(id, name, policy, opening);
-					await opening.select(room);
-					joinLanded(projection, id, name);
-				}, { kind: "room", directory: id, name }),
-				{
-					// A room address opens only a private room already held, so the
-					// one still to be made picks up at the join card.
-					resume: () =>
-						policy.visibility === "secret"
-							? joinAddress({ room: name, directory: dirAddressOf(id), private: true })
-							: roomAddress(name, { directory: dirAddressOf(id) }),
-				},
-			),
-		acceptInvite: (id) => {
-			const invite = projection.get().invites.find((invite) => invite.id === id);
-			return answered(
-				session.actions.acceptInvitation(id).then(() => {
-					if (invite != null) joinLanded(projection, invite.dir, invite.label);
-				}),
-			);
-		},
+			act(make(id, name, policy), { resume: madeAt(id, name, policy), inlineJoin: true }),
+		acceptInvite: (id) => answered(session.actions.acceptInvitation(id)),
 		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
 			const row = store.getConv(projection, key);
@@ -496,13 +497,26 @@ export function createManagedController(
 		retryJoin: async (join) => {
 			const { room, asked } = join;
 			const at = dirId(join.directory);
-			const outcome = asked == null ? null : await controller.join(asked.destination, asked.nick);
-			if (outcome?.ok) store.joinSpent(projection, room);
-			const why = outcome == null
-				? await answered(pick(at, room), () => roomAddress(room, { directory: dirAddressOf(at) }))
-				: outcome.ok
-				? ""
-				: outcome.text;
+			const again = async (): Promise<string> => {
+				if (asked == null) {
+					return await answered(pick(at, room), () => roomAddress(room, { directory: dirAddressOf(at) }));
+				}
+				if ("policy" in asked) {
+					return await answered(make(at, room, asked.policy), madeAt(at, room, asked.policy));
+				}
+				// A blank address meant home when it was asked. The retry goes to the
+				// directory that refused it, whichever is home now.
+				const { destination, nick } = asked;
+				const moved = destination.address === "" && destinationOf("").id !== at;
+				const outcome = await controller.join(
+					moved ? { ...destination, address: dirAddressOf(at) } : destination,
+					nick,
+				);
+				if (!outcome.ok) return outcome.text;
+				store.joinSpent(projection, room);
+				return "";
+			};
+			const why = await again();
 			if (why !== "") retryRefused(projection, join, why);
 		},
 		reachDirectory: async (address, nick, { home = false, signal } = {}) => {

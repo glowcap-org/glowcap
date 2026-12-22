@@ -33,6 +33,9 @@ Deno.test("typed text stands and says the kept set moved under it", () => {
 	const typing = after(loaded, { kind: "mode", mode: "text" }, { kind: "text", text: "half a li" });
 	const heard = after(typing, { kind: "bundle", bundle: moved });
 	assertEquals([heard.text, heard.notice, heard.savedBundle], ["half a li", holdingsSetChanged, moved]);
+	const typed = after(heard, { kind: "text", text: "half a link" }, { kind: "error", message: "" });
+	assertEquals(typed.notice, holdingsSetChanged, "the next keystroke leaves the warning up");
+	assertEquals(after(typed, { kind: "commitStarted" }).notice, "", "saving over it answers it");
 	const same = after(typing, { kind: "bundle", bundle: first });
 	assertEquals([same.text, same.notice], ["half a li", ""], "a read of the same set is no news");
 });

@@ -6,7 +6,7 @@
 // discarding a receipt or selecting a late answer.
 
 import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
-import { activeRefusal, joinRefusalKeys } from "../admission_feedback.ts";
+import { activeRefusal, admissionRefusal, joinRefusalKeys } from "../admission_feedback.ts";
 import { memo, useActionState, useEffect, useRef } from "react";
 import { avatarLabel } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
@@ -89,7 +89,7 @@ import { WorkingAction } from "../WorkingAction.tsx";
 import { suggestedNickname } from "../application.ts";
 import { useUnsavedForm } from "../commitment.tsx";
 import { JOIN_FORM } from "../settings/change_groups.ts";
-import { SPENT_JOIN } from "../store/reaching.ts";
+import { joinAnswersStanding, SPENT_JOIN } from "../store/reaching.ts";
 
 type JoinError = {
 	field: "address" | "room" | "nick" | "form";
@@ -121,9 +121,6 @@ function stillAsked(error: NonNullable<JoinError>, now: Asked): boolean {
 function nickTargetKey(target: ReturnType<typeof joinNickTarget>): string | null {
 	return target === null ? null : JSON.stringify([target.directory, target.link, target.room.toLowerCase()]);
 }
-
-/** Refusals answered elsewhere, not under the form: a wait, or the server ask. */
-const ANSWERED_ELSEWHERE: ReadonlySet<string | null> = new Set(["rate-limited", "admission-busy", NO_SERVER]);
 
 export const JoinCard = memo(function JoinCard(
 	{ answers, resolved, dirs, directoryContext, canInteract }: {
@@ -339,11 +336,18 @@ export const JoinCard = memo(function JoinCard(
 					suggestion: availability.suggestion,
 				};
 			}
+			const standing = joinAnswersStanding(projection);
 			const outcome = await session.join(
 				roomDestination,
 				typedNick === "" ? { kind: "automatic", base: nick } : { kind: "exact", name: typedNick },
 				run.signal,
 			);
+			// The room it opens takes this card away, which gives the run up after
+			// it landed. Its answers are spent all the same, unless the reader is
+			// already typing others.
+			if (outcome.ok && (!run.signal.aborted || standing())) {
+				browser.editJoin(SPENT_JOIN);
+			}
 			if (run.signal.aborted) return null;
 			if (!outcome.ok) {
 				if (outcome.code === NICK_TAKEN) {
@@ -357,10 +361,13 @@ export const JoinCard = memo(function JoinCard(
 						suggestion: after.kind === "taken" ? after.suggestion : suggestedNickname(nick),
 					};
 				}
-				if (outcome.text === "" || ANSWERED_ELSEWHERE.has(outcome.code)) return null;
+				// A refusal the directory filed is said over the button, and a page
+				// with no server asks for one.
+				if (outcome.text === "" || outcome.code === NO_SERVER || admissionRefusal(outcome.failure) != null) {
+					return null;
+				}
 				return { field: "form", text: outcome.text };
 			}
-			browser.editJoin(SPENT_JOIN);
 			return null;
 		} catch (err) {
 			if (run.signal.aborted) return null;

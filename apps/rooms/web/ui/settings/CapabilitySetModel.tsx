@@ -148,6 +148,12 @@ function textFaceFollowing(state: CapabilitySetState, draft: OpsBundleDraft, kep
 	return state.mode === "controls" ? formatOpsBundle(draft) : kept ?? state.text;
 }
 
+/** What an edit leaves of the notice: that the saved links changed elsewhere
+ * stands until the reader saves over them or lets the draft go. */
+function noticeKept({ notice }: CapabilitySetState): string {
+	return notice === holdingsSetChanged ? notice : "";
+}
+
 export function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAction): CapabilitySetState {
 	switch (action.kind) {
 		case "bundle": {
@@ -185,16 +191,16 @@ export function capabilitySetReducer(state: CapabilitySetState, action: Capabili
 				text: textFaceFollowing(state, action.draft),
 				retryPending: false,
 				errors: [],
-				notice: "",
+				notice: noticeKept(state),
 			};
 		case "error":
 			return {
 				...state,
 				errors: action.message === "" ? [] : [action.message],
-				notice: action.message === "" ? "" : state.notice,
+				notice: action.message === "" ? noticeKept(state) : state.notice,
 			};
 		case "edit":
-			return { ...state, errors: [], notice: "", editing: action.capability };
+			return { ...state, errors: [], notice: noticeKept(state), editing: action.capability };
 		case "stopEditing":
 			return { ...state, editing: null };
 		case "saveValue": {
@@ -207,7 +213,7 @@ export function capabilitySetReducer(state: CapabilitySetState, action: Capabili
 				retryPending: false,
 				editing: null,
 				errors: [],
-				notice: "",
+				notice: noticeKept(state),
 			};
 		}
 		case "discard":

@@ -10,7 +10,7 @@ import {
 	capabilitySetSave,
 	capabilitySetTitle,
 } from "../../../lib/text/settings.ts";
-import { holdingsEditAsControls, holdingsEditAsText } from "../../../lib/text/ops.ts";
+import { holdingsEditAsControls, holdingsEditAsText, holdingsSetChanged } from "../../../lib/text/ops.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { IconButton } from "../IconButton.tsx";
@@ -193,7 +193,9 @@ export function CapabilitySetForm() {
 						</div>
 					</div>
 				)}
-				{model.notice !== "" && <Said id="opsCapabilitySetSaved" kind="success">{model.notice}</Said>}
+				{model.notice === holdingsSetChanged
+					? <Said kind="warning">{model.notice}</Said>
+					: model.notice !== "" && <Said id="opsCapabilitySetSaved" kind="success">{model.notice}</Said>}
 				{model.errors.length > 0 && (
 					<div className="capability-set-errors">
 						{model.errors.map((error) => <Said key={error} kind="failure">{error}</Said>)}

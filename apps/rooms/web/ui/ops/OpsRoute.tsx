@@ -59,7 +59,7 @@ export function OpsRoute() {
 		if (paneCaps.length === 0) return;
 		browser.setOpsPane(paneCaps[0]);
 		for (const cap of paneCaps) {
-			// The pane says a refused read beside its Refresh.
+			// tolerant: the pane says a refused read beside its Refresh.
 			void session.refreshOpsCap(cap).catch(() => {});
 		}
 		// paneKey stands in for the array it derives from.

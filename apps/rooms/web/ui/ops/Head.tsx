@@ -39,7 +39,7 @@ export function OpsHead({ cap, held = false, children }: {
 					busy={asking}
 					onClick={() => {
 						setAsking(true);
-						// The read records its own refusal, drawn above.
+						// tolerant: the read records its own refusal, drawn above.
 						void session.refreshOpsCap(cap).catch(() => {}).finally(() => setAsking(false));
 					}}
 				/>

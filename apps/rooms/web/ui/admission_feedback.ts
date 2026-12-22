@@ -4,6 +4,7 @@ import { RoomsError, roomsErrorIn } from "../../lib/error_codes.ts";
 import { refusalBesideCountdown, refusalText } from "../../lib/text/failure.ts";
 import type { PageProjection } from "./store/projection.ts";
 import type { RoomDestination } from "./joining.ts";
+import type { RoomPolicy } from "./room_policy.ts";
 import type { JoinNicknameIntent } from "./controller/session.ts";
 
 /** Refusals one page keeps, oldest dropped first. */
@@ -16,6 +17,11 @@ export interface AskedJoin {
 	readonly nick: JoinNicknameIntent;
 }
 
+/** A room to make under the access chosen for it, from the sidebar's field. */
+export interface AskedRoom {
+	readonly policy: RoomPolicy;
+}
+
 export interface JoinTarget {
 	readonly directory: string;
 	readonly room: string;
@@ -26,7 +32,7 @@ export interface JoinTarget {
  * it, asking for that room again, dismissing it or leaving the room moves it. */
 export interface RefusedJoin extends JoinTarget {
 	/** The join that asked, or null for a room picked by its name alone. */
-	readonly asked: AskedJoin | null;
+	readonly asked: AskedJoin | AskedRoom | null;
 	/** Why it was refused last. */
 	readonly text: string;
 }
@@ -130,10 +136,12 @@ export function retryRefused(projection: PageProjection, join: RefusedJoin, text
 	fileRefusedJoin(projection, { ...join, text });
 }
 
-/** A join landed, so nothing it was refused with stands. */
+/** A join landed, so nothing said of that room stands. A wait the whole
+ * directory shares stands until it runs out. */
 export function joinLanded(projection: PageProjection, directory: string, room: string): void {
 	dropRefusedJoin(projection, directory, room);
-	for (const key of joinRefusalKeys(directory, room)) clearRefusal(projection, key);
+	clearRefusal(projection, joinRefusalKeys(directory, room)[1]);
+	waitOver(projection, directory);
 }
 
 /** Forget a refused join the reader is done with. */
@@ -172,7 +180,7 @@ export function rememberJoinRefusal(
 	directory: string,
 	room: string,
 	error: unknown,
-	asked?: AskedJoin | null,
+	asked?: RefusedJoin["asked"],
 ): boolean {
 	const typed = roomsErrorIn(error);
 	const keys = joinRefusalKeys(directory, room);

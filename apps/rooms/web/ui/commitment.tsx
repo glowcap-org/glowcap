@@ -248,7 +248,8 @@ export function useCommitSettling(): {
 }
 
 /** Say whether a form holds typed text nobody has saved, so a reload the page
- * starts by itself waits for it, and one the reader asks for asks first. `name`
+ * starts by itself waits for it, and an act on the page that reloads it asks
+ * first. `name`
  * lets a reload that brings the form back leave it out. For a form a person may
  * leave without being asked. One that asks before it is left registers with `useChangeGroup`,
  * which says this too. A form drawn outside a session, such as the setup

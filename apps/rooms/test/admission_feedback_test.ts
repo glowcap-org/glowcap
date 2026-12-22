@@ -11,6 +11,7 @@ import {
 	clearRefusal,
 	dismissRefusal,
 	dismissRefusedJoin,
+	joinLanded,
 	joinRefusalKeys,
 	remaining,
 	rememberJoinRefusal,
@@ -285,4 +286,27 @@ Deno.test("malformed advice cannot create a timer and capacity cannot invent a d
 			null,
 		);
 	}
+});
+
+Deno.test("a room that lands leaves a wait its whole directory asked for", () => {
+	const projection = new PageProjection();
+	const wait = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
+	rememberJoinRefusal(projection, "directory", "plans", wait);
+	joinLanded(projection, "directory", "plans");
+	const refusal = activeRefusal(projection.get().actionRefusals, joinRefusalKeys("directory", "other"));
+	assert(refusal != null && remaining(refusal) > 0, "another room there is still held to the wait");
+	assertEquals(projection.get().refusedJoins.size, 0);
+});
+
+Deno.test("a join's answers stand until the reader types others or arrives another way", () => {
+	const projection = new PageProjection();
+	store.editJoin(projection, { room: "plans", roomPreset: "private" });
+	const asked = store.joinAnswersStanding(projection);
+	projection.set({ toasts: [] });
+	assertEquals(asked(), true);
+	store.editJoin(projection, { room: "other" });
+	assertEquals(asked(), false);
+	const again = store.joinAnswersStanding(projection);
+	projection.set({ reaching: { source: "restore", seq: 9 } });
+	assertEquals(again(), false);
 });

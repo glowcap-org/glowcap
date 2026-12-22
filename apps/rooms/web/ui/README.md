@@ -367,10 +367,10 @@ naming what it was about. A surface that shows its own refusals gives each to `u
 closing waits for an act in flight (`settling`), a refusal keeps the card open to say why. A partial file send retains
 its posted line, and no recovery path creates a replacement send from the bubble's text.
 
-A refused join in the sidebar keeps the join as it was asked for, with its link, nickname and room access, and
-**Retry join** asks for exactly that again. The row stays through any other failure, a retry given up for another
-conversation, and whatever else the directory refuses. It goes once the join
-lands, the reader dismisses it, or they leave that room or its directory.
+A refused join is kept as it was asked for, with its link, nickname and room access, and **Retry join** asks the
+directory that refused it for exactly that again. It is kept through any other failure, a retry given up for another
+conversation, and whatever else the directory refuses. It goes once the join lands, the reader dismisses it, or they
+leave that room or its directory. The sidebar shows the join refused last, and the one before it once that is settled.
 
 How each kind of change shows while it is pending:
 
