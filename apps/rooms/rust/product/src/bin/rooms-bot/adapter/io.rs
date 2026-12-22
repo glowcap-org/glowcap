@@ -492,6 +492,8 @@ fn forward(
 				}
 				continue;
 			}
+			// A socket whose peer left with lines unread ends as a closed one does.
+			Err(error) if error.kind() == io::ErrorKind::ConnectionReset => closed,
 			Err(error) => Input::Failed(Error::io(context)(error)),
 		};
 		// best-effort: a loop that stopped listening needs no further input.

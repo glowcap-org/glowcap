@@ -143,7 +143,7 @@ async fn control(request: &Request) -> Result<(), Error> {
 			Ok(())
 		}
 		other => match (adapter::external::Verb::named(other), act::Verb::named(other)) {
-			(Some(verb), _) => adapter::external::attend::send(verb, request),
+			(Some(verb), _) => adapter::external::command::send(verb, request),
 			(None, Some(verb)) => act::run(verb, request).await,
 			(None, None) => Err(Error::Usage(format!("unknown bot command {other:?}"))),
 		},

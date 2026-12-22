@@ -69,13 +69,13 @@ pub enum Declined {
 impl Declined {
 	pub fn words(self) -> &'static str {
 		match self {
-			Self::NoTurn => "No Rooms turn is running, so this tool did not act.",
+			Self::NoTurn => "The Rooms turn this belongs to is not running, so it did not act.",
 			Self::CalledOff => "The reader stopped this turn, so it can act no further.",
 			Self::Changed => {
 				"The turn this call belonged to ended while it ran, so its result is withheld and it may have acted there. Do not repeat it for the new turn."
 			}
 			Self::Unheard => {
-				"No result came back, so the bot may have taken this. Send an answer or a failure again: if the turn is then closed, it is finished. A repeated step or thought may show twice."
+				"No result came back, so the bot may have taken this. Send an answer again: it cannot post twice, and closed then means the turn is finished. A repeated step or thought may show twice."
 			}
 			Self::NotListed => {
 				"This client has not listed the Rooms tools for the current turn, so this call did not act. Use the Rooms action commands for this turn."

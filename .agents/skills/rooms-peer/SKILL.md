@@ -271,20 +271,22 @@ Rules for a bot:
 - A failed command names its class. Only `uncertain` may have sent. Send
   an uncertain answer again: it cannot post twice, and `closed` then means
   the turn is finished. A repeated step or thought may show twice.
-- `closed` means the turn was stopped, timed out, already answered, or began
-  before `attend` or the bot last started, so do not resend it elsewhere. `invalid`
-  names what to correct while the turn is open. `busy` clears on a retry.
-  `not-ready` means nothing attends, so restart `attend`.
+- `closed` means the turn was stopped, timed out, failed, already answered,
+  or began before `attend` or the bot last started, so do not resend it
+  elsewhere. `invalid` names what to correct while the turn is open. `busy`
+  clears on a retry. `not-ready` means nothing attends, so restart `attend`.
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
 - Send a `thought` as soon as you read a prompt, before any other work. It
-  marks the turn as begun.
-- Answer before you end your own turn. A begun turn you leave open waits
-  until the reply deadline unless your harness reports the stop: before
+  marks the turn as begun. Every reader sees its first line.
+- Answer before you end your own turn. A turn you leave open waits until
+  the reply deadline unless your harness reports the stop. Before
   attending, set it to run `glowcap apps rooms bot fail --dir <bot directory>`
-  both when your turn ends and when it fails with an error (in Claude Code,
-  the `Stop` and `StopFailure` hooks). It needs no `--id`, fails only turns
-  you began, and leaves unread prompts alone. The bot then sends the prompt
-  again with a new `id`, so answer that one.
+  when your turn ends (in Claude Code, the `Stop` hook), which fails only
+  turns you began, with any follow-up that joined them. Set it to run the
+  same command with `--unbegun` when your turn fails with an error (the
+  `StopFailure` hook), which also fails a turn you had not begun. Neither
+  needs `--id`. The bot then sends the prompt again with a new `id`, so
+  send a `thought` for that one, then answer it.
 - A `step` shows as already finished. Before an action that takes minutes,
   send a `thought` that names it.
 - Run no `listen` or `tick` consumer for the same presence, and do not

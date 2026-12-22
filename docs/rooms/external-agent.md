@@ -76,9 +76,10 @@ printf '%s' 'The log names one test, so I will start there.' \
       --id "$turn_id" --text -
 ```
 
-Everyone reading the card sees each step’s title. Start the bot with
-[`--watch-detail full`](bot.md#choosing-the-agent-and-its-permission) to show them the text of
-steps and thoughts as well.
+Everyone reading the card sees each step’s title and the first line of
+each thought, so keep private details out of both. Start the bot with
+[`--watch-detail full`](bot.md#choosing-the-agent-and-its-permission) to show them the rest
+of the text.
 
 For other actions such as `bot send`, pass the prompt’s `env` entries
 as environment variables to that process. Use the turn token in the
@@ -96,19 +97,35 @@ glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot"
 ```
 
 Set it as the command your coding agent runs whenever its own turn
-ends, and whenever one fails with an error. Many agents call these
-hooks. The command needs no ID. It fails each open turn the agent has
-begun, which means the agent sent a step or a thought for it. A request
-the agent has not read yet is left alone, and so is an answered one.
-So have the agent send a thought as soon as it reads a prompt.
+ends. In Claude Code, that is the `Stop` hook. The command needs no ID,
+and it succeeds when there is nothing to fail. It fails each open turn
+the agent has begun, which means the agent sent a step or a thought for
+it, along with any follow-up that joined that turn. A turn the agent has
+not begun is left alone, because its prompt may not have reached the
+agent yet. So have the agent send a thought as soon as it reads a prompt.
+
+```sh
+glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot" --unbegun
+```
+
+Set this form as the command that runs when the agent’s turn fails with
+an error. In Claude Code, that is the `StopFailure` hook. An error can
+stop the agent while it reads a prompt, before it shows anything, so
+`--unbegun` also fails a turn the agent has not begun.
 
 The bot then sends the request once more with the time that is left,
 [as for any agent that stopped](bot.md#when-something-goes-wrong).
 After a second failure it posts that it could not answer. `--text`
 records why in `bot.log`, and the conversation never sees it.
 
-A turn the agent never began still waits for the reply deadline, so
-keep `--deadline` no longer than a person should wait.
+Some stops run no command: an agent you interrupt by hand, or one that
+dies while `attend` writes to a file and lives on. That turn waits for
+the reply deadline, so keep `--deadline` no longer than a person should
+wait.
+
+When the bot gives up on a turn at the deadline, or the bot itself
+stops, `attend` writes a `stop` line for that turn, as it does when a
+person stops it. Drop the work for that ID.
 
 ## When a command fails
 
@@ -116,11 +133,11 @@ Each failure names its class.
 
 | Class | What happened | What to do |
 | --- | --- | --- |
-| `closed` | The turn was stopped, timed out, already answered, or began before `attend` or the bot last started. Nothing was sent. | Drop the work for that ID. |
+| `closed` | The turn was stopped, timed out, failed, or already answered, or it began before `attend` or the bot last started. Nothing was sent. | Drop the work for that ID. |
 | `invalid` | The command can’t be taken as written. Nothing was sent. | Correct it while the turn is open. |
 | `busy` | `attend` had no room for the connection. Nothing was sent. | Run the command again. |
-| `not-ready` | Nothing attends this bot directory. Nothing was sent. `bot fail` reports this only where nothing ever attended. | Restart `attend`, or correct `--dir`. |
-| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer or a failure again. An answer can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. |
+| `not-ready` | Nothing attends this bot directory. Nothing was sent. `bot fail` succeeds instead if an agent attended here before. | Restart `attend`, or correct `--dir`. |
+| `uncertain` | No result came back, so the bot may have taken the command. | Send an answer again. It can’t post twice, and `closed` then means the turn is finished. A repeated step or thought may show twice. Leave a failure to the next time the agent stops. |
 
 Any other class is a failure on this machine, and its message names the cause.
 
