@@ -82,14 +82,7 @@ struct Shared {
 impl Deployment<'_> {
 	async fn owner(&self, processes: &Processes) -> Result<(Shared, Observation)> {
 		let name = &self.cfg.owner;
-		let session = processes
-			.find(self.root, "session")
-			.await?
-			.ok_or("shared session is down")?;
-		let dir = processes
-			.find(self.root, "directory")
-			.await?
-			.ok_or("directory is down")?;
+		let (session, dir) = processes.base(self.root).await?;
 		let w = attach(self.rt, &session).await?;
 		let snap = w.snapshot().await?;
 		let expected = docker(&["exec", &dir, "/runtime/bin/glowcap", "apps", "rooms", "locator"]).await?;
@@ -115,15 +108,7 @@ impl Deployment<'_> {
 	async fn update_owner(&self, shared: &Shared, approved: &Observation) -> Result<()> {
 		let name = &self.cfg.owner;
 		let w = &shared.member.space;
-		let processes = Processes::default();
-		let session = processes
-			.find(self.root, "session")
-			.await?
-			.ok_or("shared session is down")?;
-		let dir = processes
-			.find(self.root, "directory")
-			.await?
-			.ok_or("directory is down")?;
+		let (session, dir) = Processes::default().base(self.root).await?;
 		if approved.identity.as_ref() != Some(&format!("{session}:{dir}:{}", shared.authority)) {
 			return Err("deployment changed".into());
 		}

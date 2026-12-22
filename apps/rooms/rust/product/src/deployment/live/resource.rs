@@ -153,7 +153,7 @@ impl Step {
 				if admission {
 					let id = h
 						.processes
-						.find(&d.root.join("bots").join(name), "member-session")
+						.member(&d.root.join("bots").join(name), "member-session")
 						.await?
 						.ok_or("start the bot session first")?;
 					let target = spec.nickname(name);
@@ -190,7 +190,7 @@ impl Step {
 				let agent = if h.restarting.contains_key(name) {
 					None
 				} else {
-					h.processes.find(&d.root.join("bots").join(name), "bot").await?
+					h.processes.member(&d.root.join("bots").join(name), "bot").await?
 				};
 				if let Some(id) = &agent {
 					members::verify_agent(id, spec).await?;

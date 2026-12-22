@@ -81,7 +81,7 @@ pub(super) async fn observe(
 	let path = root.join("bots").join(name);
 	let changes = inputs.changes(root, name, spec).await?;
 	let nickname = spec.nickname(name);
-	let running = processes.find(&path, "member-session").await?;
+	let running = processes.member(&path, "member-session").await?;
 	let (old, client) = if let Some(id) = &running {
 		let (w, previous) = inspect(deployment_state.rt, id, authority, nickname, processes.cached()).await?;
 		(previous, Some(w))
@@ -100,7 +100,7 @@ pub(super) async fn observe(
 	};
 	// A current session leaves agent discovery to the agent resource.
 	if session.needs_prepare() {
-		session.agent = processes.find(&path, "bot").await?;
+		session.agent = processes.member(&path, "bot").await?;
 		if let Some(id) = &session.agent {
 			if session.client.is_none() {
 				return Err("stop the running agent before restoring its missing session".into());
@@ -146,7 +146,7 @@ pub(super) async fn prepare(
 		writer.bots("init", &[name]).await?;
 	}
 	changes.install(writer, name).await?;
-	if Processes::default().find(&path, "member-session").await?.is_none() {
+	if Processes::default().member(&path, "member-session").await?.is_none() {
 		writer
 			.bots("init", &["--locator", "http://directory:8080/locator", name])
 			.await?;
@@ -155,8 +155,8 @@ pub(super) async fn prepare(
 }
 pub(super) async fn running_processes(root: &Path, name: &str, processes: &Processes) -> Result<Option<String>> {
 	let path = root.join("bots").join(name);
-	let agent = processes.find(&path, "bot").await?;
-	let session = processes.find(&path, "member-session").await?;
+	let agent = processes.member(&path, "bot").await?;
+	let session = processes.member(&path, "member-session").await?;
 	if let Some(id) = &agent {
 		idle(id).await?;
 	}
