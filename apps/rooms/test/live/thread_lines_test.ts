@@ -11,6 +11,9 @@ import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_samp
 import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
 import type { Item } from "../../web/ui/conversation.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
+import { rememberRefusal } from "../../web/ui/admission_feedback.ts";
+import { setDraft } from "../../web/ui/store/drafts.ts";
+import { RoomsError } from "../../lib/error_codes.ts";
 import { Stream } from "../../web/ui/panes/Stream.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import type { DirectoryDestinationContext, JoinAnswers, JoinResolution } from "../../web/ui/joining.ts";
@@ -32,6 +35,8 @@ import {
 	threadLines,
 	wholeSample,
 } from "../support/thread_page.ts";
+
+const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session");
 
 Deno.test("a session opens retained turns missing from the reader's conversation history", () => {
 	const state = THREAD_OPEN_WATCHES;
@@ -159,6 +164,31 @@ function divEnd(html: string, at: number): number {
 	return -1;
 }
 
+const composer = h(Composer, {
+	canInteract: true,
+	conv: room,
+	nick: "bo",
+	liveRooms: new Map(),
+	reachable: new Set<string>(),
+	mobile: false,
+	enabled: true,
+	phase: "connected",
+	availability: "",
+});
+
+Deno.test("Send runs a command through a wait that holds messages", () => {
+	const held = (text: string, waits: boolean) => {
+		const page = onPage(composer, at("bo"), HISTORY, {}, true, (projection) => {
+			setDraft(projection, text, room.key);
+			if (waits) rememberRefusal(projection, `send:${room.key}`, limited);
+		});
+		const send = page.match(/<button[^>]*id="sendBtn"[^>]*>/)?.[0];
+		assert(send != null, "the composer has its send");
+		return send.includes("disabled");
+	};
+	assertEquals([held("hello", false), held("hello", true), held("/topic hello", true)], [false, true, false]);
+});
+
 Deno.test("each composer's band follows the region its conversation scrolls in, outside it", () => {
 	const frame = frameOf(
 		kindOf(THREAD_KIND),
@@ -175,17 +205,6 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 		"the session's band is the next sibling of the region its lines scroll in, not inside it",
 	);
 	assert(view.includes(`${compose}</div></div>`), "and its composer ends the band and the record");
-	const composer = h(Composer, {
-		canInteract: true,
-		conv: room,
-		nick: "bo",
-		liveRooms: new Map(),
-		reachable: new Set<string>(),
-		mobile: false,
-		enabled: true,
-		phase: "connected",
-		availability: "",
-	});
 	const page = onPage(
 		h(Stream, {
 			...settings,

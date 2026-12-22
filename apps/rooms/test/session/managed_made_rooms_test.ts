@@ -9,7 +9,7 @@ import { ResultExpired, TerminalObservationError } from "../../web/ui/session/ma
 import { RoomsError, SESSION_REQUEST_TIMED_OUT, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { roomMade, roomMayExist } from "../../lib/text/admission.ts";
-const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
+const { policyForRoomPreset, privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
 
 for (const from of ["the sidebar", "the card"] as const) {
 	Deno.test(`a private room made from ${from} that does not open is never made again`, async () => {
@@ -82,6 +82,30 @@ for (const [why, refusal] of Object.entries(unconfirmed)) {
 			assert(said.text.includes(expired ? roomMade : roomMayExist), said.text);
 		});
 	}
+}
+for (const from of ["the sidebar", "a kept policy", "the card"] as const) {
+	Deno.test(`a public room asked for from ${from} is offered again when its answer was lost`, async () => {
+		await using f = fixture();
+		const { projection } = f.page;
+		const { actions } = f.session;
+		projection.set({ mobile: false, railOpen: true });
+		const policy = policyForRoomPreset("open");
+		const ask = () =>
+			from === "the sidebar"
+				? f.controller.pickRoom(f.id, "garden")
+				: from === "a kept policy"
+				? f.controller.openManagedRoom(f.id, "garden", policy)
+				: f.controller.join({ room: "garden", address: "", policy }, { kind: "exact", name: "ada" });
+		actions.createRoom = () =>
+			Promise.reject(new RoomsError("rate-limited", "retry-after-ms=1; scope=join; owner=directory"));
+		await ask();
+		const [refused] = projection.get().refusedJoins.values();
+		assert(refused != null, "the wait keeps the join");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		actions.createRoom = () => Promise.reject(new LocalRefusal("receipt-lost"));
+		assertEquals(await f.controller.retryJoin(refused), false);
+		assertEquals(projection.get().refusedJoins.size, 1);
+	});
 }
 // The real creation over a workspace that misses its deadline while the link stands.
 const missed = () => browserFailure(null, "no answer in time", SESSION_REQUEST_TIMED_OUT);

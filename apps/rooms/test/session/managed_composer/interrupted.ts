@@ -1,7 +1,7 @@
 // Changing a line, or a command the page writes for the reader, takes the
 // composer from what they had there and gives it back.
 import { assert, assertEquals } from "../../assert.ts";
-import { fixture, store, tick } from "./fixture.ts";
+import { fixture, limited, lines, settled, store, tick } from "./fixture.ts";
 import { reloadLosesWork } from "../../../web/ui/build_reload.ts";
 import { WorkspaceConflict } from "../../../web/ui/session/managed/operation.ts";
 
@@ -218,6 +218,31 @@ for (const kind of ["edit", "command"] as const) {
 				assertEquals([f.shared.get(f.first.persistId), f.drafts.length], [elsewhere, 1]);
 			});
 		}
+	}
+}
+
+for (const refusal of [limited(), new Error("nope")]) {
+	const kind = refusal.message === "nope" ? "refused" : "met with a wait";
+	for (const typed of [false, true]) {
+		Deno.test(`a change put away while it is sent, then ${kind}, ${typed ? "is said on its line" : "comes back"}`, async () => {
+			using f = fixture();
+			const line = posted(f, "said earlier", 7);
+			f.actions.setDraft("half written");
+			store.startChange(f.page.projection, line, "said earlier");
+			f.submit("said better");
+			await settled();
+			f.actions.resumeDraft();
+			if (typed) f.actions.setDraft("half written, and more");
+			f.completion.reject(refusal);
+			await settled();
+			assertEquals(held(f), typed ? ["half written, and more", 0, undefined] : ["said better", 0, line]);
+			const [posting] = lines(f);
+			assertEquals(posting.text, "said earlier");
+			assertEquals(posting.editFailure != null, typed || kind === "refused");
+			if (typed) return;
+			f.actions.resumeDraft();
+			assertEquals(held(f), ["half written", 0, undefined], "their own draft is still under it");
+		});
 	}
 }
 

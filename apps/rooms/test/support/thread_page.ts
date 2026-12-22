@@ -124,13 +124,14 @@ export function kindOf(word: string): LiveKind {
 export const settles: LiveCall = () => Promise.resolve("");
 
 /** `node` drawn on a page whose conversation holds `history`, at `place`,
- * with `session` posting what the page posts. */
+ * with `session` posting what the page posts and `prepare` setting the rest. */
 export function onPage(
 	node: ReactNode,
 	place: LivePlace | null,
 	history: readonly Item[] = HISTORY,
 	session: Partial<RoomsSessionController> = {},
 	canPost = true,
+	prepare: (projection: PageProjection) => void = () => {},
 ): string {
 	const projection = new PageProjection();
 	projection.set({
@@ -141,6 +142,7 @@ export function onPage(
 			effective: { permissions: canPost ? ["observeWorkspace", "interactWorkspace"] : ["observeWorkspace"] },
 		},
 	});
+	prepare(projection);
 	projection.api.getInitialState = projection.api.getState;
 	try {
 		return renderToStaticMarkup(

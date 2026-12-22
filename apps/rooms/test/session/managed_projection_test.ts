@@ -6,7 +6,7 @@ import type { ActivityPage } from "../../web/ui/session/managed/model.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import type { Presence } from "../../lib/room/presence.ts";
 import { initializeApplication } from "../support/application.ts";
-import { unsentGone } from "../../lib/text/conversation.ts";
+import { unsentGone, unsentGoneWithAccess } from "../../lib/text/conversation.ts";
 import { ROOM_SENDER } from "../../lib/protocol_data.ts";
 
 const store = await import("../../web/ui/store.ts");
@@ -37,6 +37,26 @@ Deno.test("a conversation closed elsewhere says what went with it, and one left 
 			f.apply();
 			assertEquals(projection.get().convs.has(row.key), false);
 			assertEquals(projection.get().toasts.map((notice) => notice.text), here ? [] : [unsentGone("#garden")]);
+		} finally {
+			f.close();
+		}
+	}
+});
+
+Deno.test("access that stops says what went with it once, and a session this page closes does not", () => {
+	for (const closing of [false, true]) {
+		const f = fixture();
+		try {
+			const row = f.selected();
+			const { projection } = f.page;
+			store.deliver(projection, row.key, {
+				...store.chatItem(projection, "ada", "not sent", true, "failed"),
+				unsent: { draft: store.activeDraft(projection), submitted: { kind: "send" } as never },
+			});
+			f.withdraw(closing ? "closed" : "current");
+			f.apply();
+			assertEquals(projection.get().convs.size, 0);
+			assertEquals(projection.get().toasts.map((notice) => notice.text), closing ? [] : [unsentGoneWithAccess]);
 		} finally {
 			f.close();
 		}

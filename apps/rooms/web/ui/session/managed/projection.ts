@@ -30,7 +30,7 @@ import { type PresentedFile, presentFile } from "./files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import { ActivityRosters } from "./rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
-import { unsentGone } from "../../../../lib/text/conversation.ts";
+import { unsentGone, unsentGoneWithAccess } from "../../../../lib/text/conversation.ts";
 import { convCalled } from "../../text.ts";
 import { applyTyping } from "../../typing.ts";
 import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../../admission_feedback.ts";
@@ -176,7 +176,13 @@ export class ManagedProjection {
 			projection.set({ sessionEffects: effects });
 		}
 		if (current == null) {
-			for (const row of [...projection.get().convs.values()]) this.#forgetConversation(row.key);
+			// Access paused or withdrawn. A session this page closes says nothing.
+			const { convs } = projection.get();
+			if (
+				this.#session.freshness !== "closed" &&
+				[...convs.keys()].some((key) => store.holdsUnsentIn(projection.get(), key))
+			) store.toast(projection, "failure", unsentGoneWithAccess);
+			for (const row of [...convs.values()]) this.#forgetConversation(row.key);
 			for (const id of [...projection.get().dirs.keys()]) store.forgetDir(projection, id);
 			this.#revision = null;
 			this.#active = undefined;

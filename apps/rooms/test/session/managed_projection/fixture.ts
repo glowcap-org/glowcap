@@ -83,7 +83,8 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 	const endings: EndingListener[] = [];
 	const leaves = new Set<string>();
 	const session = {
-		current,
+		current: current as WorkspaceSnapshot | null,
+		freshness: "current",
 		subscribe: () => () => {},
 		onActivity: () => () => {},
 		access: { status: "active" },
@@ -113,9 +114,15 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 				staged = undefined;
 			},
 		},
-	} as unknown as ManagedRoomsSession;
+	};
 	const files = presentationFiles(page.projection, () => null);
-	const projection = new ManagedProjection(page, session, files, () => {}, () => {});
+	const projection = new ManagedProjection(
+		page,
+		session as unknown as ManagedRoomsSession,
+		files,
+		() => {},
+		() => {},
+	);
 	const apply = () => {
 		current.revision = String(Number(current.revision) + 1);
 		projection.apply();
@@ -143,6 +150,11 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		current,
 		projection,
 		apply,
+		/** The session lets this page read nothing more, or closed. */
+		withdraw: (freshness: ManagedRoomsSession["freshness"]) => {
+			Object.assign(session, { current: null, freshness });
+			projection.apply();
+		},
 		/** The session's verdict on `id`, whose receipt it no longer holds. */
 		end: (id: string, verdict: ReceiptVerdict) => {
 			for (const listener of endings) listener(id, verdict, verdictRefusal(verdict));

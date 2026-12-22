@@ -390,8 +390,9 @@ holds its composer, and the line queued behind the one that met it, until it run
 
 Refused work goes back to the composer unless the reader has typed since. Then a command is offered as the last thing
 sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`), to send again or
-discard. A line whose words went back can be discarded too. A line is **Not sent** as well when the draft write ahead of
-it ends without a sure answer (`test/session/managed_composer/unsent.ts`).
+discard. A line whose words went back can be discarded too. A change put away while it is sent comes back the same way,
+or its line says why. A line is **Not sent** as well when the draft write ahead of it ends without a sure answer
+(`test/session/managed_composer/unsent.ts`).
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. The session's receipt settles it. The room matches a plain message by the name of its first
@@ -410,8 +411,8 @@ the draft all the while and never hears the edit or command, so what comes back 
 
 Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
 (`store/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
-this page alone held. Closing or reloading the page asks first over the same work (`build_reload.ts`), an upload, an
-unsaved form or a refused join.
+this page alone held. So does access to a shared session that is paused or withdrawn. Closing or reloading the page asks
+first over the same work (`build_reload.ts`), an upload, an unsaved form or a refused join.
 
 How each kind of change shows while it is pending:
 

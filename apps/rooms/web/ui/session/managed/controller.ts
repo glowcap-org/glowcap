@@ -50,7 +50,7 @@ import {
 	standingRefusedJoin,
 	waitOver,
 } from "../../admission_feedback.ts";
-import { roomMayBeMade } from "./named_room.ts";
+import { secondCouldBeMade } from "./named_room.ts";
 import { roomRefused } from "../../../../lib/text/admission.ts";
 import { managedComposer } from "./composer.ts";
 import { roomEntries } from "./entering.ts";
@@ -236,8 +236,8 @@ export function createManagedController(
 		store.toast(projection, "failure", roomRefused(name, text));
 	};
 	// Settles to whether the room opened. A room to make is kept to retry
-	// whatever refused it, unless it may have been made: asking again could make
-	// a second one.
+	// whatever refused it, unless it is private and may have been made: asking
+	// again could make a second one.
 	const enterRoom = (
 		work: Promise<unknown>,
 		{ directory, room, asked }: Pick<RefusedJoin, "directory" | "room"> & { asked: AskedRoom | null },
@@ -247,7 +247,7 @@ export function createManagedController(
 			if (gaveUp(error)) return false;
 			const text = explained(error, resume);
 			if (text == null) return false;
-			if (roomMayBeMade(error)) {
+			if (secondCouldBeMade(asked?.policy.visibility === "secret", error)) {
 				dropRefusedJoin(projection, directory, room);
 			} else if (admissionRefusal(error) == null) {
 				if (asked != null) keepRefusedJoin(projection, { directory, room, asked, text });
@@ -455,7 +455,7 @@ export function createManagedController(
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
 				const room = askedRoom(destination);
-				if (secret && roomMayBeMade(error)) dropRefusedJoin(projection, id, room);
+				if (secondCouldBeMade(secret, error)) dropRefusedJoin(projection, id, room);
 				else if (said != null && !rememberJoinRefusal(projection, id, room, error, asked)) {
 					refusedAgain(projection, id, room, said);
 				}

@@ -295,6 +295,9 @@ export function Composer(
 	// reason that disappears behind their own draft is a field that has gone
 	// quiet on them. The accessible name below carries it either way.
 	const sendCooldown = useActionCooldown(sendKey);
+	// A wait holds messages. A command goes through it, and Enter already
+	// sends one where a finger has only this button.
+	const sendWaits = sendCooldown > 0 && !(changing == null && agentCommands == null && draft.startsWith("/"));
 	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
 	const placeholder = enabled ? addressee : "";
 	useComposerFit({ field, band: bar, draft, enabled, placeholder });
@@ -570,7 +573,7 @@ export function Composer(
 										tone={emptiesLine ? "danger" : canSend ? "accent" : "neutral"}
 										shape="circle"
 										type="submit"
-										disabled={!enabled || !canSend || sendCooldown > 0 || draftFailure?.conflict}
+										disabled={!enabled || !canSend || sendWaits || draftFailure?.conflict}
 										onPointerDown={(e) => e.preventDefault()}
 									/>
 								}

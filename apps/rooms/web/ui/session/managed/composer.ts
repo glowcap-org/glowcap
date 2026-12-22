@@ -58,6 +58,9 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	const { retained, completeRetained, gesture } = retainedChanges(session);
 	/** Cleared drafts whose lines typing waits for. */
 	const linesOut = new WeakSet<Draft>();
+	/** Changes to a line put away while they were being sent, and what the
+	 * composer held then. */
+	const putAway = new WeakMap<Draft, Draft>();
 	/** The change `draft` made to a line went through. Unless another draft took
 	 * its place, the composer of `row` at `thread` returns to the reader's own. */
 	function clearChanged(row: Conv, thread: string | undefined, draft: Draft): void {
@@ -230,6 +233,12 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		if (refusals.waitOf(key) === 0) refusals.clear(key);
 		const task = perform(row, thread, place, draft, plan, cleared).catch((error: unknown) => {
 			if (plan?.kind === "command") throw error;
+			const under = putAway.get(draft);
+			// A change put away before its answer comes back with the refusal.
+			// Words typed since keep the composer, so the line says a wait too.
+			if (under != null && !store.replaceDraft(projection, key, under, draft) && draft.changing != null) {
+				store.updateItem(projection, row.key, draft.changing, { editFailure: refusalText(error) });
+			}
 			refusals.say(row, key, error);
 		}).finally(() => {
 			sending.delete(key);
@@ -546,8 +555,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		resumeDraft: (thread) => {
 			const row = store.activeConv(projection);
 			if (row == null) return;
-			store.resumeDraft(projection, store.draftKey(row.key, thread));
-			takeUp(row, thread);
+			const key = store.draftKey(row.key, thread);
+			const left = store.draftFor(projection, key);
+			store.resumeDraft(projection, key);
+			const under = takeUp(row, thread);
+			if (left.changing != null && sending.get(key)?.draft === left) putAway.set(left, under);
 		},
 		useSessionDraft: (key) => {
 			const row = store.getConv(projection, store.draftConv(key));
