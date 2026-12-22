@@ -5,7 +5,7 @@
 // reload lands where it says, and the browser's back and forward walk the
 // same history every other site's do. Two one-way flows keep that from
 // becoming two authorities: a route element translates the address into the
-// store's own idempotent intents (`showRoom`, `showDirectory`, `startDm`,
+// store's own idempotent intents (`showRoom`, `selectDirectory`, `startDm`,
 // `store.showConv`. Each already "show it, getting there if needed"), and one
 // store subscription writes the active conversation back onto the address when
 // they disagree.
@@ -373,7 +373,7 @@ function DirectoryRoute() {
 		if (dirParam !== "") {
 			const known = net.directoryId(dirParam);
 			if (known !== null && routing().projection.get().dirs.has(known)) {
-				net.showDirectory(routing(), known);
+				net.selectDirectory(routing(), known);
 			} else replaceWith(joinAddress({ address: dirParam }));
 			arrival.mark();
 			return;
@@ -388,7 +388,7 @@ function DirectoryRoute() {
 			}
 			return;
 		}
-		net.showDirectory(routing(), home);
+		net.selectDirectory(routing(), home);
 		arrival.mark();
 		// As the routes above. `routed` is compared against where this already
 		// sent the reader, so depending on it would re-enter the check that

@@ -12,6 +12,8 @@ import { roomJoiningOn } from "../store/rooms.ts";
 import { useConversationMembers } from "../hooks.ts";
 import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
+import { useLeavePage } from "../commitment.tsx";
+import { onOperations } from "../ops/address.ts";
 import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, phaseWord, roomCalled } from "../text.ts";
 import { Icon } from "../icons.tsx";
 import { roomMarkGlyph } from "../room_mark.tsx";
@@ -307,6 +309,9 @@ export function InviteRow(
 		take.clear();
 		return onDrop(invite.id);
 	}, useLateRefusal((why) => invitationDeclineRefused(invite.label, why)));
+	// The room opens once it answers, so what that drops is asked about first.
+	const leavePage = useLeavePage();
+	const accept = () => onOperations() ? void take.run() : leavePage(() => void take.run());
 	const taking = take.busy;
 	const progress = useProgress(taking);
 	const onDir = where.name === null ? "" : " on " + where.name;
@@ -319,7 +324,7 @@ export function InviteRow(
 					? rowTakingInvitation(invite.from, invite.label, onDir)
 					: rowTakeInvitation(invite.from, invite.label, onDir)}
 				data-busy={progress || undefined}
-				{...busyPress(taking, !canInteract || drop.busy, () => void take.run())}
+				{...busyPress(taking, !canInteract || drop.busy, accept)}
 			>
 				<span className="hash" aria-hidden="true">
 					<Icon name="lock" size={13} />

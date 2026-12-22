@@ -41,14 +41,23 @@ export function aboutDirectory(page: RoomsPageContext, dir: DirId | null, asking
 	store.showAboutDir(page.projection, dir, askingLeave);
 }
 
-export function showDirectory(page: RoomsPageContext, dir: DirId): void {
+/** Put a directory on the page, as an address does. Settings and the cards that
+ * are not the open conversation's stay open over it. */
+export function selectDirectory(page: RoomsPageContext, dir: DirId): void {
 	const projection = page.projection;
 	if (!projection.get().dirs.has(dir)) return;
 	page.managedSession?.openings.dismiss();
 	const conv = store.ensureDirectory(projection, dir);
 	store.switchTo(projection, conv.key);
-	store.showAboutDir(projection, null);
 	store.closeAboutConv(projection);
+}
+
+/** Go to a directory from a control, which may sit on one of those. */
+export function showDirectory(page: RoomsPageContext, dir: DirId): void {
+	const projection = page.projection;
+	if (!projection.get().dirs.has(dir)) return;
+	selectDirectory(page, dir);
+	store.showAboutDir(projection, null);
 	store.showAboutMember(projection, null);
 	store.closeSettings(projection);
 }

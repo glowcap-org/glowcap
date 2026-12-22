@@ -12,8 +12,14 @@ export function opsAddressOf(
 	return { on: true, segment: word(at[1]), page: word(at[2]) };
 }
 
+/** Whether an Operations page is what is drawn. It stays there while another
+ * conversation is selected behind it, so that drops none of its fields. */
+export function onOperations(): boolean {
+	return opsAddressOf(pagePath()).on;
+}
+
 /** Whether `key` is the conversation on the page now. Under an Operations
  * address one can be chosen with none on the page. */
 export function standsIn(key: string, active: string | null): boolean {
-	return key === active && !opsAddressOf(pagePath()).on;
+	return key === active && !onOperations();
 }

@@ -302,6 +302,26 @@ try {
 	await closeCards();
 	await tab.evaluate(() => history.forward());
 	await inRoom(SECOND);
+	// A directory's page is a move like any other.
+	await tab.click("#roomAbout");
+	await tab.click("#convcardAboutTab");
+	await tab.click("#convcardDir");
+	await tab.waitForFunction(() => location.pathname === "/directory");
+	await tab.locator("#roomList").getByText(SECOND, { exact: true }).click();
+	await inRoom(SECOND);
+	await tab.locator("#members button", { hasText: "ada" }).first().click();
+	await tab.getByRole("button", { name: memberProfileText.add, exact: true }).click();
+	await introduction.fill(words);
+	await tab.evaluate(() => history.back());
+	await tab.waitForFunction(() => location.pathname === "/directory")
+		.catch(() => fail("back to a directory was held over an introduction it does not drop"));
+	if (await introduction.count() === 0 || await introduction.inputValue() !== words) {
+		fail("back to a directory dropped a half-written introduction");
+	}
+	await introduction.fill("");
+	await closeCards();
+	await tab.evaluate(() => history.forward());
+	await inRoom(SECOND);
 
 	// ── A private room's key is not in its address ───────────────────────
 	await tab.click("#newRoomBtn");
