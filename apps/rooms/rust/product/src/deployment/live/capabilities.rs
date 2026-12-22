@@ -33,11 +33,11 @@ pub(super) async fn operations(
 		}
 		let id = cap.id;
 		if let Some(c) = original.selected(cap.kind) {
-			if !w
+			let saved = w
 				.custody_recipe(c)
 				.await?
-				.is_some_and(|saved| same_authority(&saved, link))
-			{
+				.ok_or_else(|| Fault::Said(format!("Cannot verify the saved {id} link")))?;
+			if !rooms_glowcap::routes::same_publication(&saved, link)? {
 				return Err(Fault::Said(format!("different {id} authority already held")));
 			}
 			continue;
@@ -101,35 +101,4 @@ pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, approved: Opti
 		.submit()
 		.await?;
 	Ok(Some(change))
-}
-
-// A durable directory key and its swiss number survive a change of route.
-// Never discard routing data on a transport without that identity.
-fn same_authority(saved: &str, current: &str) -> bool {
-	if saved == current {
-		return true;
-	}
-	let parse = |s: &str| glowcap::parse_sturdyref(s, CaptpVersion::V1_0);
-	let (Ok(a), Ok(b)) = (parse(saved), parse(current)) else {
-		return false;
-	};
-	a.locator.transport == "id"
-		&& b.locator.transport == "id"
-		&& a.locator.designator == b.locator.designator
-		&& a.swissnum == b.swissnum
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-	#[test]
-	fn only_route_hints_may_change_when_the_directory_restarts() {
-		let id = "a".repeat(64);
-		let link = format!("ocapn://{id}.id/s/YQ?via=ocapn%3A%2F%2Fone.tcp");
-		let moved = link.replace("one.tcp", "two.tcp");
-		assert!(same_authority(&link, &moved));
-		assert!(!same_authority(&link, &moved.replace("YQ", "Yg")));
-		assert!(!same_authority(&link, &moved.replace(&id, &"b".repeat(64))));
-		assert!(!same_authority(&link, &moved.replace(".id/", ".tcp/")));
-	}
 }
