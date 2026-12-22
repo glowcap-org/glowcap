@@ -50,6 +50,8 @@ glowcap apps rooms deployment configure --dir "$PWD" --json
 
 Registration checks the whole file and saves it without changing any running service. In the second command’s report, `target` shows the saved settings and `generation` identifies that version of them. You can read both even if Scout can’t start yet.
 
+Rooms identifies each room by name and each bot by key. Reordering rooms, members, admission candidates, operators or directory assignments leaves the generation unchanged. Repeated entries are errors. Naming every current member explicitly is different from choosing `"all"`, which also includes future bots.
+
 To change the target, compare your file with the saved settings first. For instance, someone may have admitted a bot to a room since you last edited the file. Keep the changes you want, copy the generation you reviewed into the shell variable `generation`, then run the following command.
 
 ```sh

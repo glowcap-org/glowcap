@@ -35,20 +35,16 @@ impl Grant {
 		if room_name.as_ref() != self.room || cfg.generation()? != self.generation {
 			return Err("admission grant changed".into());
 		}
-		let room = cfg
-			.rooms
-			.iter_mut()
-			.find(|r| r.name == self.room)
-			.ok_or("room unavailable")?;
+		let room = cfg.room_mut(&self.room)?;
 		let bot = room
 			.admit
 			.iter()
 			.find(|name| name.as_str() == candidate.as_ref() && self.allowed.contains(name))
 			.ok_or("admission revoked")?;
-		if !room.members.includes(bot)
-			&& let baseline::Members::Named(names) = &mut room.members
+		if let baseline::Members::Named(names) = &mut room.members
+			&& let Err(index) = names.binary_search(bot)
 		{
-			names.push(bot.clone());
+			names.insert(index, bot.clone());
 			// The controller compiles the selected seat once after this update.
 			cfg.save(root)?;
 		}
@@ -159,10 +155,10 @@ mod tests {
 		prepare(&root, &cfg)?;
 		assert_eq!(first, publish(&cfg, &mut active)?);
 		// Two registrations with no intervening survey or restart.
-		cfg.rooms[0].admit.clear();
+		cfg.room_mut("work")?.admit.clear();
 		prepare(&root, &cfg)?;
 		assert!(!old.exists());
-		cfg.rooms[0].admit.push("desk".into());
+		cfg.room_mut("work")?.admit.push("desk".into());
 		prepare(&root, &cfg)?;
 		let fresh = publish(&cfg, &mut active)?;
 		assert_ne!(fresh["work"], first["work"]);
@@ -180,9 +176,10 @@ mod tests {
 	fn grant_selects_one_existing_session_and_one_room() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);
 		fs::create_dir(&root)?;
-		let mut cfg: Baseline = serde_json::from_value(
-			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}},"rooms":[{"name":"work","policy":"private","admit":["desk"]},{"name":"other","policy":"private"}]}),
-		)?;
+		let mut cfg: Baseline = serde_json::from_value(json!({"owner":"pat","bots":{
+                "desk":{"state":"running","harness":"claude","permission":"safe"},
+                "writer":{"state":"running","harness":"claude","permission":"safe"}
+            },"rooms":[{"name":"work","policy":"private","admit":["desk"],"members":["writer"]},{"name":"other","policy":"private"}]}))?;
 		let grant = Grant {
 			room: "work".into(),
 			allowed: vec!["desk".into()],
@@ -198,13 +195,18 @@ mod tests {
 		let key = grant.seat("desk")?;
 		let selected = grant.register(&root, &mut cfg, &key)?;
 		let saved = Baseline::saved(&root)?.unwrap();
-		assert!(!saved.rooms[1].members.includes("desk"));
+		assert!(!saved.room("other")?.members.includes("desk"));
+		assert_eq!(saved.generation()?, cfg.generation()?);
+		assert_eq!(
+			serde_json::to_value(&saved.room("work")?.members)?,
+			json!(["desk", "writer"])
+		);
 		let schedule = saved.schedule(&selected)?;
 		assert_eq!(
 			schedule.steps.iter().map(|e| e.to_string()).collect::<Vec<_>>(),
 			["owner", "session/desk", "room/work", "seat/desk/work"]
 		);
-		cfg.rooms[0].admit.clear();
+		cfg.room_mut("work")?.admit.clear();
 		assert!(grant.register(&root, &mut cfg, &key).is_err());
 		fs::remove_dir_all(root)?;
 		Ok(())

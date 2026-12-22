@@ -15,7 +15,7 @@ pub struct Bot {
 	pub(in crate::deployment) model: Option<String>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub(in crate::deployment) effort: Option<String>,
-	#[serde(default)]
+	#[serde(default, deserialize_with = "ordered")]
 	pub operators: Vec<String>,
 }
 

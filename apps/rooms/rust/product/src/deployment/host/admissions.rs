@@ -25,10 +25,7 @@ pub(in super::super) fn directories<'a>(
 	let mut next = BTreeMap::new();
 	let mut paths = BTreeMap::new();
 	for (room, allowed) in scopes {
-		let mut candidates: Vec<_> = allowed.iter().collect();
-		candidates.sort_unstable();
-		let key =
-			rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&(&epoch, room, candidates))?));
+		let key = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&(&epoch, room, allowed))?));
 		let id = match previous.get(&key) {
 			Some(id) => id.clone(),
 			None => operation()?.chars().take(24).collect(),
