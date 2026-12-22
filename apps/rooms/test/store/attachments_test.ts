@@ -110,7 +110,7 @@ Deno.test("a draft changing a line keeps hold of which line while it is emptied"
 	// and the next Enter would post them as a new message instead.
 	store.setDraft(projection, "");
 	assert(store.activeDraft(projection).changing === mine.id, "emptying the box forgot which line was being changed");
-	store.cancelChange(projection);
+	store.resumeDraft(projection);
 	assert(store.activeDraft(projection).changing === undefined, "cancelling left the line attached to the draft");
 	assert(store.activeDraft(projection).text === "", "cancelling left words in the composer");
 });

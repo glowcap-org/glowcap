@@ -8,6 +8,7 @@ import {
 	activeRefusal,
 	type AskedJoin,
 	clearRefusal,
+	failureNow,
 	joinLanded,
 	joinRefusalKeys,
 	type RefusedJoin,
@@ -55,7 +56,7 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		const refusal = activeRefusal(projection.get().actionRefusals, keys);
 		if (refusal != null && remaining(refusal) > 0) {
 			rememberJoinRefusal(projection, id, name, refusal.failure, asked);
-			throw refusal.failure;
+			throw failureNow(refusal);
 		}
 		for (const key of keys) clearRefusal(projection, key);
 		try {

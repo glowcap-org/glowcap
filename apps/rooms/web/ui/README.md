@@ -381,6 +381,11 @@ A command's refusal is a line in the conversation it was typed in. It never hold
 or reloading the page by hand asks first while a form holds unsaved text, or while the page alone holds picked files,
 an unsaved draft or a refused join.
 
+Editing a message, or pressing a control that writes a command for the reader, sets their draft aside with its files.
+The band over the field says so. Sending the edit or command brings the draft back, and so does **Escape** or the
+band's close button. The session keeps only the words in the field, so a reload asks first while a draft is set aside
+(`test/session/managed_composer/interrupted.ts`).
+
 How each kind of change shows while it is pending:
 
 - Withdrawing a line hides only that line's pending change, and its place and any refusal stay visible.

@@ -95,6 +95,12 @@ export interface RoomsConversationController {
 	 * `send` with `toAgent` sends a line to an agent in its session, as
 	 * written, so a leading slash is the agent's command and not the room's. */
 	setDraft(text: string, thread?: string): void;
+	/** Write a command into the draft on screen for the reader to finish and
+	 * send, setting aside what they had there. */
+	startCommand(text: string): void;
+	/** Put down the change or command the composer holds, and take up what it
+	 * interrupted. */
+	resumeDraft(thread?: string): void;
 	useSessionDraft(key: string): void;
 	recallLastSent(thread?: string): string | null;
 	send(thread?: string, toAgent?: boolean): void;

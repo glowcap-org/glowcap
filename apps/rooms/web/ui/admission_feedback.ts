@@ -55,6 +55,15 @@ export function remaining(refusal: ActionRefusal | undefined, now = performance.
 	return refusal?.until == null ? 0 : Math.max(0, Math.ceil((refusal.until - now) / 1000));
 }
 
+/** The failure `refusal` keeps, naming the time its wait has left. */
+export function failureNow(refusal: ActionRefusal): RoomsError {
+	const { code, detail, advice } = refusal.failure;
+	const left = remaining(refusal);
+	return advice == null || left === 0
+		? refusal.failure
+		: new RoomsError(code, detail, { ...advice, retryAfterMs: left * 1000 });
+}
+
 export function admissionRefusal(error: unknown): RoomsError | null {
 	const typed = roomsErrorIn(error);
 	return typed != null && ["rate-limited", "admission-busy", "request-too-large"].includes(typed.code) ? typed : null;

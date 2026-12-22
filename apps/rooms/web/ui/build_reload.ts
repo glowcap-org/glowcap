@@ -7,11 +7,12 @@
 // includes the wait for a first connection. Checks may overlap.
 //
 // A reload waits while it would destroy work the page alone holds: picked
-// files, a form nobody has saved, or what the session it shows says a reload
+// files, a draft another one interrupted, a form nobody has saved, or what the session it shows says a reload
 // drops (`ReloadLoss`).
 
 import { standingRefusedJoins } from "./admission_feedback.ts";
 import type { PageProjection } from "./store/projection.ts";
+import { asideOf } from "./store/drafts.ts";
 import { watchConnections } from "./connection_watch.ts";
 import type { PageBuild } from "./served_build.ts";
 import type { UnsavedForms } from "./unsaved_forms.ts";
@@ -46,7 +47,7 @@ interface ReloadingPage {
 export function reloadLosesWork(page: ReloadingPage): boolean {
 	const state = page.projection.get();
 	return page.managedSession?.reloadLoses === true ||
-		[...state.drafts.values()].some((draft) => draft.files.length > 0) ||
+		[...state.drafts.values()].some((draft) => draft.files.length > 0 || asideOf(draft) != null) ||
 		// One picked by its name alone is as easily picked again.
 		standingRefusedJoins(state).some((join) => join.asked !== null);
 }

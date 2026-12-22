@@ -59,7 +59,9 @@ for (const retirement of ["notice", "snapshot", "replacement"] as const) {
 			const key = f.selected().key;
 			const original = store.historyOf(f.page.projection, key).find((item) => item.kind === "chat")!;
 			store.updateItem(f.page.projection, key, original.id, { held: true });
-			store.startChange(f.page.projection, original.id, "unfinished edit");
+			store.setDraft(f.page.projection, "half written");
+			store.startChange(f.page.projection, original.id, "old generation");
+			store.setDraft(f.page.projection, "unfinished edit");
 			if (retirement === "notice") {
 				f.projection.activity({
 					cursor: "ended",
@@ -75,6 +77,9 @@ for (const retirement of ["notice", "snapshot", "replacement"] as const) {
 			f.apply();
 			assertEquals(store.draftFor(f.page.projection, key).changing, undefined);
 			assertEquals(store.draftFor(f.page.projection, key).text, "unfinished edit");
+			f.apply();
+			assertEquals(store.draftFor(f.page.projection, key).text, "unfinished edit", "a later snapshot keeps it");
+			assertEquals(store.draftAfter(store.draftFor(f.page.projection, key)).text, "half written");
 			const retired = store.historyOf(f.page.projection, key).find((item) => item.id === original.id);
 			assertEquals(retired?.kind === "chat" && retired.held, false);
 			line("new generation");

@@ -3,7 +3,7 @@
 /// <reference lib="dom" />
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
-import { holdingsSetChanged } from "../lib/text/ops.ts";
+import { holdingsSetChanged, holdingsSetSaved } from "../lib/text/ops.ts";
 const { capabilitySetReducer, initialCapabilitySetState } = await import(
 	"../web/ui/settings/CapabilitySetModel.tsx"
 );
@@ -35,7 +35,12 @@ Deno.test("typed text stands and says the kept set moved under it", () => {
 	assertEquals([heard.text, heard.notice, heard.savedBundle], ["half a li", holdingsSetChanged, moved]);
 	const typed = after(heard, { kind: "text", text: "half a link" }, { kind: "error", message: "" });
 	assertEquals(typed.notice, holdingsSetChanged, "the next keystroke leaves the warning up");
-	assertEquals(after(typed, { kind: "commitStarted" }).notice, "", "saving over it answers it");
+	const saving = after(typed, { kind: "commitStarted" });
+	const refused = after(saving, { kind: "commitFailed", message: "no answer" });
+	assertEquals([saving.notice, refused.notice], [holdingsSetChanged, holdingsSetChanged], "a refused save keeps it");
+	const wanted = parseOpsBundleDraft(first);
+	const saved = after(saving, { kind: "commitSaved", wanted, result: { bundle: first, failures: [] } });
+	assertEquals(saved.notice, holdingsSetSaved, "saving over it answers it");
 	const same = after(typing, { kind: "bundle", bundle: first });
 	assertEquals([same.text, same.notice], ["half a li", ""], "a read of the same set is no news");
 });

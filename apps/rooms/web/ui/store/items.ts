@@ -19,6 +19,7 @@ import {
 } from "../conversation.ts";
 import type { Draft, PageProjection, State } from "./projection.ts";
 import { draftConv, getConv } from "./convs.ts";
+import { detachedDraft } from "./drafts.ts";
 import { lineCarried } from "../commands.ts";
 import type { LineLink } from "../../../lib/archive/protocol.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
@@ -502,18 +503,20 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
 	}
 }
 
-/** Reconcile a draft aimed at authority the room has withdrawn. Empty input was
- * the withdrawal intent and is complete. New words or files belong to the
+/** Reconcile the drafts aimed at authority the room has withdrawn, those set
+ * aside among them. Empty input was the withdrawal intent and is complete. New words or files belong to the
  * reader, so preserve them while removing the stale edit target. Their next
  * submission becomes a new line instead of retrying an impossible mutation. */
 function detachDraftsFromLines(projection: PageProjection, key: string, retired: (id: number) => boolean): boolean {
 	const draftsState = projection.get().drafts;
 	let drafts: Map<string, Draft> | null = null;
 	for (const [slot, draft] of draftsState) {
-		if (draft.changing == null || draftConv(slot) !== key || !retired(draft.changing)) continue;
+		if (draftConv(slot) !== key) continue;
+		const left = detachedDraft(draft, retired);
+		if (left === draft) continue;
 		drafts ??= new Map(draftsState);
-		if (draft.text === "" && draft.files.length === 0) drafts.delete(slot);
-		else drafts.set(slot, { ...draft, changing: undefined, keeping: undefined });
+		if (left == null) drafts.delete(slot);
+		else drafts.set(slot, left);
 	}
 	if (drafts == null) return false;
 	projection.set({ drafts });

@@ -15,7 +15,7 @@
 
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
 import { MemberProfileEditor } from "./MemberProfileEditor.tsx";
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DirId, DirView } from "../directory.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { Standing } from "../conversation.ts";
@@ -189,7 +189,15 @@ function MemberDialog(
 	useModalDialog(dialog, () => browser.aboutMember(null), close, open, onExited);
 	const presence = presenceOf(view);
 	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile.workspace[0]);
-	const editorRoom = view.profileEditorRoom;
+	// A form being written stays up while the room is out of reach, and a save
+	// tried then says why it could not.
+	const [writing, setWriting] = useState(false);
+	const offered = useRef({ member: view.key, room: view.profileEditorRoom });
+	if (view.profileEditorRoom !== null) offered.current = { member: view.key, room: view.profileEditorRoom };
+	const writingRoom = writing && offered.current.member === view.key && offered.current.room?.name === view.room
+		? offered.current.room
+		: null;
+	const editorRoom = writingRoom ?? (canEditProfile ? view.profileEditorRoom : null);
 	const profile = view.room === null ? undefined : view.standing.profile;
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="membercardTitle">
@@ -329,11 +337,12 @@ function MemberDialog(
 									    line the roster's own button offers, said in words here because
 									    a card has room for the sentence a glyph cannot carry. */
 					}
-					{canEditProfile && editorRoom !== null && (
+					{editorRoom !== null && (
 						<MemberProfileEditor
 							key={editorRoom.key}
 							room={editorRoom.name}
 							profile={profile}
+							onWriting={setWriting}
 							onSave={(kind, about) => session.setRoomProfile(editorRoom.key, kind, about)}
 						/>
 					)}

@@ -5,7 +5,10 @@ import "./support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "./assert.ts";
-const { CommitmentProvider, useChangeGroup, useCommitments } = await import("../web/ui/commitment.tsx");
+import { fakeHandle } from "./support/managed_link.ts";
+const { askBeforeLeaving, CommitmentProvider, useChangeGroup, useCommitments } = await import(
+	"../web/ui/commitment.tsx"
+);
 const { UnsavedForms } = await import("../web/ui/unsaved_forms.ts");
 
 Deno.test("the last request made while a save is in flight is the one that runs", async () => {
@@ -82,4 +85,20 @@ Deno.test("a form drawn with no provider has nobody to register with", () => {
 		return "drawn";
 	};
 	assertEquals(renderToStaticMarkup(createElement(Form)), "drawn");
+});
+
+Deno.test("the page asks before it unloads over work, and not once the reader has answered", () => {
+	const asked = (unsaved: boolean, loses: boolean, unloading: boolean) => {
+		let held = false;
+		askBeforeLeaving({ unsaved: () => unsaved, unloading: () => unloading }, () => loses)(
+			fakeHandle<BeforeUnloadEvent>({ preventDefault: () => void (held = true), returnValue: "" }),
+		);
+		return held;
+	};
+	assertEquals([asked(false, false, false), asked(true, false, false), asked(false, true, false)], [
+		false,
+		true,
+		true,
+	]);
+	assertEquals(asked(true, true, true), false);
 });

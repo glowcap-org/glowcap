@@ -227,7 +227,7 @@ export function capabilitySetReducer(state: CapabilitySetState, action: Capabili
 				retryPending: false,
 			};
 		case "commitStarted":
-			return { ...state, busy: true, errors: [], notice: "", retryPending: false };
+			return { ...state, busy: true, errors: [], notice: noticeKept(state), retryPending: false };
 		case "commitSaved": {
 			// A refused atomic replacement keeps the requested draft for repair.
 			// Only its returned committed bundle becomes baseline.
@@ -236,7 +236,7 @@ export function capabilitySetReducer(state: CapabilitySetState, action: Capabili
 			const draft = action.result.failures.length === 0
 				? parseOpsBundleDraft(action.result.bundle)
 				: action.wanted;
-			const notice = clean ? holdingsSetSaved : state.notice;
+			const notice = clean ? holdingsSetSaved : action.result.failures.length > 0 ? state.notice : "";
 			return {
 				...state,
 				draft,

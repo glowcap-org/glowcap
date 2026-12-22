@@ -85,15 +85,21 @@ export class ManagedProjection {
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
 		const projection = this.#page.projection;
-		const before = store.draftFor(projection, conversation.key);
 		store.setRoomMembership(projection, conversation.key, "unavailable", reason);
 		this.#rosters.forget(conversation.key);
-		const after = store.draftFor(projection, conversation.key);
-		if (before.changing != null && after.changing == null) {
-			// The edit becomes an ordinary draft. Keep it over the last accepted
-			// draft, including when the reader had not typed after choosing Edit.
-			this.#session.drafts.stage(conversation.persistId, after.text);
+	}
+	/** What the composer at `key` shows of the draft the session keeps as `id`:
+	 * its words, unless they change a line. Words the session has not heard of
+	 * are given to it first, over the draft it last accepted. */
+	#draftText(id: string, key: string, accepted: string): string {
+		const projection = this.#page.projection;
+		const draft = store.draftFor(projection, key);
+		if (draft.changing != null) return draft.text;
+		if (draft.unkept) {
+			this.#session.drafts.stage(id, draft.text);
+			store.draftKept(projection, key);
 		}
+		return this.#session.drafts.value(id, accepted);
 	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
@@ -309,9 +315,10 @@ export class ManagedProjection {
 				const line = row.closed ? "closed" : row.access != null && row.inbox != null ? "live" : "introducing";
 				if (conversation.line !== line) store.put(projection, { ...conversation, line });
 			}
-			const draft = store.draftFor(projection, conversation.key);
-			const text = draft.changing == null ? this.#session.drafts.value(row.id, row.draft) : draft.text;
-			if (draft.text !== text) store.setDraft(projection, text, conversation.key);
+			const text = this.#draftText(row.id, conversation.key, row.draft);
+			if (store.draftFor(projection, conversation.key).text !== text) {
+				store.setDraft(projection, text, conversation.key);
+			}
 			if (row.kind !== "room") continue;
 			// Each thread draft the session keeps reaches its composer, and one
 			// it let go, because another tab sent it, empties there.
@@ -322,11 +329,9 @@ export class ManagedProjection {
 			}
 			for (const word of new Set(words)) {
 				const kept = store.draftKey(row.id, word);
-				const text = this.#session.drafts.value(kept, keptDraft(row, kept));
-				const shown = store.draftFor(projection, store.draftKey(conversation.key, word));
-				if (shown.changing == null && shown.text !== text) {
-					store.setDraft(projection, text, store.draftKey(conversation.key, word));
-				}
+				const key = store.draftKey(conversation.key, word);
+				const text = this.#draftText(kept, key, keptDraft(row, kept));
+				if (store.draftFor(projection, key).text !== text) store.setDraft(projection, text, key);
 			}
 		}
 		const state = projection.get();

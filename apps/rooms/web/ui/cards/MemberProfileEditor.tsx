@@ -17,9 +17,11 @@ import { useUnsavedForm } from "../commitment.tsx";
 import { useSayLate } from "../late_refusal.ts";
 import { profileRefused } from "../../../lib/text/controls.ts";
 
-export function MemberProfileEditor({ room, profile, onSave }: {
+export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	room: string;
 	profile: MemberProfile | undefined;
+	/** Hears whether the form holds words not yet saved. */
+	onWriting: (writing: boolean) => void;
 	onSave: (kind: ProfileKind, about: string) => Promise<void>;
 }) {
 	const editButton = useRef<HTMLButtonElement>(null);
@@ -32,7 +34,9 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 	const [error, setError] = useState("");
 	const [refusedAbout, setRefusedAbout] = useState("");
 	const sayLate = useSayLate();
-	useUnsavedForm(editing && (kind !== (profile?.kind ?? "") || about !== (profile?.about ?? "")));
+	const writing = editing && (kind !== (profile?.kind ?? "") || about !== (profile?.about ?? ""));
+	useUnsavedForm(writing);
+	useEffect(() => onWriting(writing), [onWriting, writing]);
 	useEffect(() => {
 		if (editing) kindSelect.current?.focus();
 		else if (restoreFocus.current) editButton.current?.focus();

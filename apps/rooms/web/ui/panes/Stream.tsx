@@ -359,7 +359,7 @@ export function Stream(
 										label={subjectChange}
 										size="small"
 										variant="ghost"
-										onClick={() => session.setDraft(subjectDraft)}
+										onClick={() => session.startCommand(subjectDraft)}
 									/>
 								)}
 								<IconButton
@@ -367,7 +367,7 @@ export function Stream(
 									label={subjectClear}
 									size="small"
 									variant="ghost"
-									onClick={() => session.setDraft("/subject -")}
+									onClick={() => session.startCommand("/subject -")}
 								/>
 							</>
 						)}

@@ -394,6 +394,9 @@ for (const command of ["/join plans", `/join ${LINK}`]) {
 		const f = fixture();
 		const { projection } = f.page;
 		const session = composing(f);
+		const clock = Object.getOwnPropertyDescriptor(performance, "now");
+		let now = performance.now();
+		Object.defineProperty(performance, "now", { configurable: true, value: () => now });
 		let asked = 0;
 		const refuse = () => {
 			asked++;
@@ -407,14 +410,20 @@ for (const command of ["/join plans", `/join ${LINK}`]) {
 				f.controller.setDraft(command);
 				f.controller.send();
 				await settled();
+				now += 40000;
 			}
 			assertEquals(asked, 1, "the wait is kept, not asked through");
 			assertEquals([...projection.get().actionRefusals.keys()].filter((key) => key.startsWith("send:")), []);
-			assertEquals(store.historyOf(projection, here.key).filter((row) => row.kind === "sys").length, 2);
+			const said = store.historyOf(projection, here.key).filter((row) => row.kind === "sys").map((row) =>
+				row.text
+			);
+			assertEquals(said.map((text) => /in (\d+)s/.exec(text)?.[1]), ["60", "20"], "each says the time left");
 			assertEquals(store.activeDraft(projection).text, command, "and the command is offered again");
 			assertEquals(standingRefusedJoins(projection.get()).length, 1);
 			assertEquals(projection.get().toasts.length, 0);
 		} finally {
+			if (clock == null) Reflect.deleteProperty(performance, "now");
+			else Object.defineProperty(performance, "now", clock);
 			f.close();
 		}
 	});

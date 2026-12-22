@@ -94,6 +94,13 @@ export interface Draft {
 	 * that line's files, with the new ones in `files` added after them. A × on a
 	 * chip drops it from here. Sending refiles the line to exactly this set. */
 	keeping?: readonly AttachmentView[];
+	/** What the composer held when changing a line or a command written for the
+	 * reader took its place. Sending this draft, or backing out of it, brings
+	 * it back. */
+	aside?: Draft;
+	/** Words that stopped being a change to a line without the session hearing
+	 * of them. The session's own draft must not be drawn over them. */
+	unkept?: true;
 }
 
 /** The draft for a conversation, or an empty one. A conversation with nothing

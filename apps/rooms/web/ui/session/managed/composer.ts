@@ -23,7 +23,7 @@ import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
 import type { RoomsBrowserSource } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
-import { CompletedLine, isLineResult } from "./completed_line.ts";
+import { type CompletedLine, degradedCompletion, type LineSettlement } from "./completed_line.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import { sendAgain } from "./send_again.ts";
 
@@ -34,26 +34,18 @@ interface Send {
 	queued?: { draft: Draft; task: Promise<void> };
 }
 
-/** How a submitted command's line result settled. `acquired` carries the
- * exact receipt; `degraded` means delivery is known but its result
- * acquisition failed, so the receipt is partial and the original operation
- * retains recovery; `expired` means the line's returned authority expired
- * with an earlier session and it stands as sent, unchangeable. */
-type LineSettlement =
-	| { kind: "acquired"; completed: CompletedLine }
-	| { kind: "degraded"; completed: CompletedLine; failure: ResultAcquisitionError }
-	| { kind: "expired" };
-
-/** The partial result a failed acquisition carried, read as the line result
- * the committed send produced. An unprovable shape claims no receipt. */
-function degradedCompletion(error: ResultAcquisitionError): CompletedLine {
-	const result: unknown = error.result;
-	return new CompletedLine(isLineResult(result) ? result : null);
-}
-
 type Composer = Pick<
 	RoomsConversationController,
-	"setDraft" | "useSessionDraft" | "send" | "mention" | "recallLastSent" | "retry" | "withdraw" | "act"
+	| "setDraft"
+	| "startCommand"
+	| "resumeDraft"
+	| "useSessionDraft"
+	| "send"
+	| "mention"
+	| "recallLastSent"
+	| "retry"
+	| "withdraw"
+	| "act"
 >;
 export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSession, powers: CommandPowers): Composer {
 	const projection = page.projection;
@@ -103,9 +95,8 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	 * cleared, so a clear already written is not written twice. */
 	function clearChanged(row: SessionConv, thread: string | undefined, draft: Draft): boolean {
 		const key = store.draftKey(row.key, thread);
-		if (store.draftFor(projection, key) !== draft) return false;
-		store.cancelChange(projection, key);
-		session.drafts.stage(slot(row, thread), "");
+		if (!store.finishChange(projection, key, draft)) return false;
+		session.drafts.stage(slot(row, thread), store.draftFor(projection, key).text);
 		return true;
 	}
 	/** Clear a change draft whose change went through without its own
@@ -128,10 +119,13 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	}
 	function writeDraft(row: Conv, thread: string | undefined, text: string): void {
 		store.setDraft(projection, text, store.draftKey(row.key, thread));
-		if (isSessionConv(row) && kept(row, thread)) {
-			session.drafts.stage(slot(row, thread), text);
-			session.drafts.sync(slot(row, thread));
-		}
+		keep(row, thread, text);
+	}
+	/** Give the session the words the composer of `row` at `thread` now holds. */
+	function keep(row: Conv, thread: string | undefined, text: string): void {
+		if (!isSessionConv(row) || !kept(row, thread)) return;
+		session.drafts.stage(slot(row, thread), text);
+		session.drafts.sync(slot(row, thread));
 	}
 	function submit(thread?: string, toAgent = false): Promise<void> {
 		const row = store.activeConv(projection);
@@ -179,22 +173,15 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		return task;
 	}
 	function clearSubmission(row: Conv, thread: string | undefined, draft: Draft): Draft | undefined {
-		const cleared: Draft = { ...draft, text: "", files: [], previews: [] };
+		const cleared = store.draftAfter(draft);
 		if (!store.replaceDraft(projection, store.draftKey(row.key, thread), draft, cleared)) return;
-		if (isSessionConv(row) && kept(row, thread)) {
-			session.drafts.stage(slot(row, thread), "");
-			session.drafts.sync(slot(row, thread));
-		}
+		keep(row, thread, cleared.text);
 		return cleared;
 	}
 	function restoreSubmission(row: Conv, thread: string | undefined, cleared: Draft, draft: Draft): void {
 		settleLine(row, cleared, false);
-		if (
-			store.replaceDraft(projection, store.draftKey(row.key, thread), cleared, draft) && isSessionConv(row) &&
-			kept(row, thread)
-		) {
-			session.drafts.stage(slot(row, thread), draft.text);
-			session.drafts.sync(slot(row, thread));
+		if (store.replaceDraft(projection, store.draftKey(row.key, thread), cleared, draft)) {
+			keep(row, thread, draft.text);
 		}
 	}
 	/** Typing in `row` hears what became of the line `cleared` left as. When
@@ -587,12 +574,26 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	}
 	return {
 		setDraft,
+		startCommand: (text) => {
+			const row = store.activeConv(projection);
+			if (row == null) return;
+			store.startCommand(projection, text, row.key);
+			keep(row, undefined, text);
+		},
+		resumeDraft: (thread) => {
+			const row = store.activeConv(projection);
+			if (row == null) return;
+			const key = store.draftKey(row.key, thread);
+			store.resumeDraft(projection, key);
+			keep(row, thread, store.draftFor(projection, key).text);
+		},
 		useSessionDraft: (key) => {
 			const row = store.getConv(projection, store.draftConv(key));
 			if (row == null || !isSessionConv(row)) return;
 			const text = session.drafts.useSessionDraft(slot(row, store.draftThread(key)));
 			if (text != null) {
-				store.replaceDraft(projection, key, store.draftFor(projection, key), store.NO_DRAFT);
+				const draft = store.draftFor(projection, key);
+				store.replaceDraft(projection, key, draft, { ...store.NO_DRAFT, aside: store.asideOf(draft) });
 				store.setDraft(projection, text, key);
 			}
 		},

@@ -30,6 +30,83 @@ function setDraftOn(projection: PageProjection, key: string, next: Draft): void 
 	projection.set({ drafts });
 }
 
+/** Drafts the page wrote for the reader, as it wrote them. An edit makes a new
+ * draft, so one still here holds no words of theirs. */
+const untouched = new WeakSet<Draft>();
+/** Drafts whose change landed while another draft stood over them. */
+const finished = new WeakSet<Draft>();
+
+/** What `draft` interrupted and gives way to. */
+export function asideOf(draft: Draft): Draft | undefined {
+	let aside = draft.aside;
+	while (aside != null && finished.has(aside)) aside = aside.aside;
+	return aside;
+}
+
+/** The draft that takes the composer once `draft` leaves it: what it
+ * interrupted, or a new empty one. A preview whose request ended when it was
+ * set aside is offered again. */
+export function draftAfter(draft: Draft): Draft {
+	const aside = asideOf(draft);
+	if (aside == null) return { text: "", files: [], previews: [] };
+	if (!aside.previews.some((preview) => preview.state === "fetching")) return aside;
+	return {
+		...aside,
+		previews: aside.previews.map((preview) =>
+			preview.state === "fetching"
+				? { id: preview.id, url: preview.url, state: "offered", attempt: preview.attempt + 1 }
+				: preview
+		),
+	};
+}
+
+/** Put a draft the page wrote in the composer, setting aside what the reader
+ * had there. */
+function interrupt(projection: PageProjection, key: string, next: Draft): void {
+	const current = draftFor(projection, key);
+	const theirs = !untouched.has(current) &&
+		(current.changing != null || current.files.length > 0 || current.text.trim() !== "");
+	const draft = { ...next, aside: theirs ? current : asideOf(current) };
+	untouched.add(draft);
+	setDraftOn(projection, key, draft);
+}
+
+/** Write a command for the reader to finish and send. */
+export function startCommand(projection: PageProjection, text: string, key: string): void {
+	interrupt(projection, key, { text, files: [], previews: [] });
+}
+
+/** Put down what the composer holds and take up what it interrupted. A line
+ * being changed stays as it was posted. */
+export function resumeDraft(projection: PageProjection, key: string | null = projection.get().activeKey): void {
+	if (key != null) setDraftOn(projection, key, draftAfter(draftFor(projection, key)));
+}
+
+/** The change `draft` made has landed, so it is never taken up again. Says
+ * whether it still held the composer, which then takes up what it interrupted. */
+export function finishChange(projection: PageProjection, key: string, draft: Draft): boolean {
+	finished.add(draft);
+	return replaceDraft(projection, key, draft, draftAfter(draft));
+}
+
+/** `draft` once the lines `retired` names can no longer be changed. Words and
+ * files of the reader's stay, to be sent as a new line. Null when nothing is
+ * left of it. */
+export function detachedDraft(draft: Draft, retired: (id: number) => boolean): Draft | null {
+	const held = asideOf(draft);
+	const aside = held == null ? undefined : detachedDraft(held, retired) ?? undefined;
+	if (draft.changing == null || !retired(draft.changing)) return aside === held ? draft : { ...draft, aside };
+	const nothing = (draft.text === "" && draft.files.length === 0) || (aside != null && untouched.has(draft));
+	if (nothing) return aside == null ? null : { ...aside, unkept: true };
+	return { ...draft, changing: undefined, keeping: undefined, aside, unkept: true };
+}
+
+/** The session was given the words of the draft at `key`. */
+export function draftKept(projection: PageProjection, key: string): void {
+	const draft = draftFor(projection, key);
+	if (draft.unkept) setDraftOn(projection, key, { ...draft, unkept: undefined });
+}
+
 /** Replace only the draft an asynchronous submission observed. A later edit,
  * file selection, or retired conversation keeps ownership of its own state. */
 export function replaceDraft(
@@ -59,6 +136,7 @@ export function setDraft(
 	setDraftOn(projection, key, {
 		...draft,
 		text,
+		unkept: undefined,
 		previews: draft.changing == null && projection.get().server != null &&
 				conversationCarries(getConv(projection, draftConv(key)), "previews")
 			? reconcileDraftPreviews(draft.previews, text, () => projection.allocItemId())
@@ -132,22 +210,16 @@ export function retryDraftPreview(projection: PageProjection, key: DraftKey, id:
 }
 
 /** Begin changing a line already posted: its words go into the composer, and
- * the composer remembers which line they belong to. */
+ * the composer remembers which line they belong to. Pressed again on the line
+ * already being changed, it leaves the words as they stand. */
 export function startChange(
 	projection: PageProjection,
 	id: number,
 	text: string,
 	key = projection.get().activeKey,
 ): void {
-	if (key == null) return;
-	setDraftOn(projection, key, {
-		...draftFor(projection, key),
-		text,
-		previews: [],
-		changing: id,
-		keeping: undefined,
-		files: [],
-	});
+	if (key == null || draftFor(projection, key).changing === id) return;
+	interrupt(projection, key, { text, previews: [], changing: id, files: [] });
 }
 
 /** Begin changing a file line's files: its caption goes into the composer and
@@ -159,15 +231,8 @@ export function startRefile(
 	keeping: readonly AttachmentView[],
 	key = projection.get().activeKey,
 ): void {
-	if (key == null) return;
-	setDraftOn(projection, key, {
-		...draftFor(projection, key),
-		text: caption,
-		previews: [],
-		changing: id,
-		keeping,
-		files: [],
-	});
+	if (key == null || draftFor(projection, key).changing === id) return;
+	interrupt(projection, key, { text: caption, previews: [], changing: id, keeping, files: [] });
 }
 
 /** Drop one of the kept files from a file-line change, by its position among
@@ -177,22 +242,6 @@ export function dropKeptFile(projection: PageProjection, index: number, key = pr
 	const draft = draftFor(projection, key);
 	if (draft.keeping === undefined) return;
 	setDraftOn(projection, key, { ...draft, keeping: draft.keeping.filter((_, at) => at !== index) });
-}
-
-/** Stop changing, leaving the line as it was posted and the composer empty. */
-export function cancelChange(
-	projection: PageProjection,
-	key: string | null = projection.get().activeKey,
-): void {
-	if (key == null) return;
-	setDraftOn(projection, key, {
-		...draftFor(projection, key),
-		text: "",
-		previews: [],
-		changing: undefined,
-		keeping: undefined,
-		files: [],
-	});
 }
 
 /** Add files to the draft at `key`, or remove the one at `index`. */

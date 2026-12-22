@@ -9,6 +9,7 @@ import "./managed_composer/recovery.ts";
 import "./managed_composer/ended.ts";
 import "./managed_composer/again.ts";
 import "./managed_composer/previews.ts";
+import "./managed_composer/interrupted.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";
 

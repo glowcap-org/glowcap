@@ -23,7 +23,7 @@ import {
 	composerTakeBack,
 } from "../../../lib/text/controls.ts";
 import { useCoarsePointer, useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
-import { draftKey, NO_DRAFT } from "../store.ts";
+import { asideOf, draftKey, NO_DRAFT } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -111,21 +111,20 @@ export function Composer(
 	const draftSlot = conv == null ? null : draftKey(conv.key, thread);
 	// The draft changes on every keystroke, so this band reads it and the
 	// conversation column around it does not.
+	const held = useRoomsState((state) => draftSlot == null ? NO_DRAFT : state.drafts.get(draftSlot) ?? NO_DRAFT);
 	const {
 		text: draft,
 		files: draftFiles,
 		previews: draftPreviews,
 		changing,
 		keeping: draftKeeping,
-	} = useRoomsState((state) => draftSlot == null ? NO_DRAFT : state.drafts.get(draftSlot) ?? NO_DRAFT);
+	} = held;
+	const interrupts = changing !== undefined || asideOf(held) !== undefined;
 	const draftId = conv?.type === "room" || (conv?.type === "dm" && thread == null)
 		? draftKey(conv.persistId, thread)
 		: null;
 	const sendKey = `send:${conv == null ? "" : draftKey(conv.key, thread)}`;
-	const cancelEdit = () => {
-		setDraft("");
-		browser.cancelChange(draftSlot);
-	};
+	const backOut = () => session.resumeDraft(thread);
 	const draftFailure = useDraftFailure(draftId);
 	const bar = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
@@ -308,13 +307,14 @@ export function Composer(
 						dispatch({ kind: "tray", open: false });
 					}}
 				/>
-				{changing !== undefined && (
+				{interrupts && (
 					<ComposerEditContext
 						id={id("changing")}
 						empty={emptiesLine}
 						files={draftKeeping !== undefined}
+						changes={changing !== undefined}
 						dismiss={() => {
-							cancelEdit();
+							backOut();
 							field.current?.focus();
 						}}
 					/>
@@ -472,11 +472,12 @@ export function Composer(
 									dispatch({ kind: "tray", open: false });
 									return;
 								}
-								// Escape backs out of rewriting a line, which is the one way
-								// out that does not need the mouse. The line stays as posted.
-								if (e.key === "Escape" && changing !== undefined) {
+								// Escape backs out of rewriting a line, or of a command that
+								// interrupted a draft, which is the one way out that does not
+								// need the mouse. The line stays as posted.
+								if (e.key === "Escape" && interrupts) {
 									e.preventDefault();
-									cancelEdit();
+									backOut();
 									return;
 								}
 								// An empty field's Up is otherwise a no-op. Fill it with the last

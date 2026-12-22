@@ -2,6 +2,7 @@
 // the exact field acquired from that receipt remains in the same membership.
 import { conversationById } from "./conversation_lookup.ts";
 import * as z from "zod/mini";
+import type { ResultAcquisitionError } from "./operation.ts";
 import { conversationIdentity, HistoryCoordinateSchema, type WorkspaceSnapshot } from "./model.ts";
 
 /** The schema is the one definition of a command's line receipt: the type
@@ -36,4 +37,21 @@ export class CompletedLine {
 			row.lines?.some((line) => line.id === this.result?.id && line.handle === this.adoption!.handle) === true;
 		return { id: live ? this.result?.id ?? undefined : undefined, history: this.result?.history, held: live };
 	}
+}
+
+/** How a submitted command's line result settled. `acquired` carries the
+ * exact receipt; `degraded` means delivery is known but its result
+ * acquisition failed, so the receipt is partial and the original operation
+ * retains recovery; `expired` means the line's returned authority expired
+ * with an earlier session and it stands as sent, unchangeable. */
+export type LineSettlement =
+	| { kind: "acquired"; completed: CompletedLine }
+	| { kind: "degraded"; completed: CompletedLine; failure: ResultAcquisitionError }
+	| { kind: "expired" };
+
+/** The partial result a failed acquisition carried, read as the line result
+ * the committed send produced. An unprovable shape claims no receipt. */
+export function degradedCompletion(error: ResultAcquisitionError): CompletedLine {
+	const result: unknown = error.result;
+	return new CompletedLine(isLineResult(result) ? result : null);
 }

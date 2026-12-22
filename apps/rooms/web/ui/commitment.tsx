@@ -311,6 +311,18 @@ export function useCloseForm(key: string, close: () => void): () => void {
 	return () => boundary == null ? close() : boundary.request(close, { only: [key] });
 }
 
+/** The answer to the browser asking whether the page may unload. */
+export function askBeforeLeaving(
+	{ unsaved, unloading }: Pick<CommitmentBoundary, "unsaved" | "unloading">,
+	loses: () => boolean,
+): (event: BeforeUnloadEvent) => void {
+	return (event) => {
+		if (unloading() || (!unsaved() && !loses())) return;
+		event.preventDefault();
+		event.returnValue = "";
+	};
+}
+
 /** Asks before the reader closes or reloads the page over work it alone holds:
  * an unsaved form, or what a reload it started itself would wait for. */
 export function LeavePrompt() {
@@ -318,12 +330,7 @@ export function LeavePrompt() {
 	const projection = useRoomsProjection();
 	const managedSession = useManagedSession();
 	useEffect(() => {
-		const beforeUnload = (event: BeforeUnloadEvent) => {
-			if (commitments.unloading()) return;
-			if (!commitments.unsaved() && !reloadLosesWork({ projection, managedSession })) return;
-			event.preventDefault();
-			event.returnValue = "";
-		};
+		const beforeUnload = askBeforeLeaving(commitments, () => reloadLosesWork({ projection, managedSession }));
 		addEventListener("beforeunload", beforeUnload);
 		return () => removeEventListener("beforeunload", beforeUnload);
 	}, [commitments, projection, managedSession]);
