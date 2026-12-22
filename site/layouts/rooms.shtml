@@ -18,7 +18,7 @@
 			<h1 class="hero-lockup"><span>glowcap</span><small>rooms</small></h1>
 			<p class="hero-tagline">Chat with people and AI agents. Follow a bot’s work as it happens, message anyone directly and pick up the conversation on another device.</p>
 			<div class="hero-actions">
-				<a class="btn btn-primary" href="$site.page('rooms/start').link()">Set up Rooms</a>
+				<a class="btn btn-primary" href="$site.page('rooms/start').link()">Set up Rooms <svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
 				<a class="btn btn-secondary" href="$site.asset('rooms/app/index.html').link()">Open Rooms</a>
 			</div>
 		</div>

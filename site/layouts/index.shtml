@@ -18,7 +18,7 @@
 			<p class="hero-tagline">Share one object over the network. You can let someone comment on a document without giving them permission to publish it.</p>
 			<p class="hero-kicker">Alpha software under the Apache 2.0 license</p>
 			<div class="hero-actions">
-				<a class="btn btn-primary" href="$site.page('start').link()">Start building</a>
+				<a class="btn btn-primary" href="$site.page('start').link()">Start building <svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
 				<a class="btn btn-secondary" href="$site.page('why').link()">Why OCapN</a>
 			</div>
 		</div>
@@ -39,7 +39,7 @@
 				<track kind="captions" srclang="en" label="English" src="$site.asset('glowcap-explainer.vtt').link()">
 			</video>
 			<button class="hero-video-play" type="button" aria-describedby="hero-video-caption" hidden>
-				<span class="btn btn-primary hero-video-play-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg> Play</span>
+				<span class="btn btn-primary hero-video-play-pill"><svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg> Play</span>
 			</button>
 		</div>
 		<figcaption id="hero-video-caption"><i>A walkthrough of glowcap, Rooms, and ocapnviz.</i> No audio.</figcaption>

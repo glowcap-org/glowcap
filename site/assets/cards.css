@@ -119,6 +119,16 @@
   filter: brightness(1.05);
 }
 
+.hero-video-play:is(:hover, :focus-visible) .btn-arrow {
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-video-play:is(:hover, :focus-visible) .btn-arrow {
+    transform: none;
+  }
+}
+
 /* Focus rings the pill, the thing that acts, instead of the whole poster. */
 .hero-video-play:focus-visible {
   outline: none;
@@ -223,15 +233,14 @@
   padding: 0.5rem 1.05rem;
   border-radius: var(--radius-control);
   font: inherit;
-  font-weight: 600;
-  font-size: 1rem;
+  font-weight: 700;
+  font-size: 0.95rem;
   cursor: pointer;
   appearance: none;
   border: 1px solid transparent;
   transition:
     transform var(--motion-press) var(--ease-travel),
     background-color var(--motion-state) ease-out,
-    border-color var(--motion-state) ease-out,
     filter var(--motion-state) ease-out;
 }
 
@@ -246,8 +255,9 @@
 /* The filled amber is the whole statement; a shadow under a commitment was a
    second signal for one fact. */
 .btn-primary {
+  font-weight: 800;
   color: var(--on-accent);
-  background: var(--accent-fill);
+  background: linear-gradient(135deg, var(--accent-fill), var(--accent-fill-deep));
 }
 
 .btn-primary:hover {
@@ -255,22 +265,37 @@
 }
 
 .btn-secondary {
-  border-color: color-mix(in srgb, var(--ink-soft) 45%, var(--rule));
-  color: var(--ink);
+  background: color-mix(in srgb, var(--teal) 7%, transparent);
+  color: var(--teal-ink);
 }
 
 .btn-secondary:hover {
-  border-color: var(--ink-soft);
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: color-mix(in srgb, var(--teal) 16%, transparent);
+}
+
+/* The arrow rides along on hover. It is a small thing, but it makes the button
+   feel like a door rather than a label. */
+.btn .btn-arrow {
+  flex: none;
+  transition: transform var(--motion-travel) var(--ease-travel);
+}
+
+.btn:hover .btn-arrow {
+  transform: translateX(3px);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .btn,
+  .btn .btn-arrow,
   .card {
     transition: none;
   }
 
   .btn:active {
+    transform: none;
+  }
+
+  .btn:hover .btn-arrow {
     transform: none;
   }
 }
