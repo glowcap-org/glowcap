@@ -16,7 +16,7 @@ import {
 	proveSessionActsLieAsEntries,
 } from "./settings_tabs.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
-import { helpAboutCredit } from "../../lib/text/help.ts";
+import { helpAboutCredit } from "../../lib/text/help_panels.ts";
 import { busyToggleKeepsKeyboard } from "./busy_keyboard.ts";
 import * as linked from "./linked.ts";
 import { proveLockupSurvivesHandoff, proveOpeningWithoutGpu, withoutOpeningGpu } from "./opening_mark.ts";
@@ -383,6 +383,7 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 	// the page, so it opens beside the room rather than over it.
 	const creditHrefs = helpAboutCredit.flatMap((part) => typeof part === "string" ? [] : [part.href]);
 	if (creditHrefs.length === 0) fail("the Help credit names no links");
+	await tab.waitForSelector("#helpAboutPanel a").catch(() => fail("Help never showed its About tab"));
 	const creditLinks = await tab.evaluate(() =>
 		[...document.querySelectorAll<HTMLAnchorElement>("#helpAboutPanel a")]
 			.map((link) => ({ href: link.getAttribute("href"), target: link.target }))

@@ -40,6 +40,7 @@ const NAMED_CHUNKS = [
 	"Holdings-",
 	"Session-",
 	"ConvBody-",
+	"HelpPanel-",
 ] as const;
 
 /** Payload ceilings protect the two waits visible on an ordinary visit: boot
@@ -184,6 +185,9 @@ for (const compiler of ["configured", "deno"] as const) {
 			const returning = new Set([...boot, ...closure(established, graph)]);
 			if ([...returning].some((name) => name.startsWith("Holdings-") || name.startsWith("Session-"))) {
 				throw new Error("the returning session graph includes a deferred Settings panel");
+			}
+			if ([...returning].some((name) => name.startsWith("HelpPanel-"))) {
+				throw new Error("the returning session graph includes Help's text before Help opens");
 			}
 			if ([...returning].some((name) => name.startsWith("ConvBody-"))) {
 				throw new Error(
