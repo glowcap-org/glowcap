@@ -38,7 +38,7 @@ pub(super) use writer::through_a_late_reader;
 use writer::{Batch, write_provider, writer};
 
 mod output;
-use output::Output;
+use output::{Output, Progress};
 mod writer;
 
 /// How long the harness has to exit once the client closes its input or
@@ -95,8 +95,7 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 	let mut harness: Option<Harness> = None;
 	let mut output = Output::start()?;
 	// Once the client is gone, the harness has until this deadline to
-	// finish and exit. A client that stopped reading has gone as surely as
-	// one that closed its input.
+	// finish and exit.
 	let mut ending: Option<Instant> = None;
 	let result = loop {
 		if ending.is_some_and(|deadline| Instant::now() >= deadline) {
@@ -105,12 +104,10 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 		let backed_up = output.backed_up();
 		let input = tokio::select! {
 			() = shutdown_at(ending) => None,
-			gone = output.client_gone() => {
-				if !gone {
-					continue;
-				}
-				Some(Input::ClientClosed)
-			}
+			progress = output.advance() => match progress {
+				Progress::Handed => continue,
+				Progress::ClientGone => Some(Input::ClientClosed),
+			},
 			request = requests.recv(), if ending.is_none() => Some(request.unwrap_or(Input::ClientClosed)),
 			event = provider.recv(), if !backed_up => event,
 		};

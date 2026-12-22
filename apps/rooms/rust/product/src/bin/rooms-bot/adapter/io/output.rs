@@ -43,10 +43,23 @@ impl Pending {
 
 /// The lines owed to the client, and the thread that writes them.
 pub(super) struct Output {
-	/// The writer's queue, until the client stops reading.
-	writes: Option<mpsc::Sender<Vec<String>>>,
-	pending: Pending,
+	/// The client, until it stops reading.
+	client: Option<Client>,
 	written: oneshot::Receiver<()>,
+}
+
+struct Client {
+	/// The writer's queue.
+	writes: mpsc::Sender<Vec<String>>,
+	pending: Pending,
+}
+
+/// What [`Output::advance`] did.
+pub(super) enum Progress {
+	/// The writer took what was pending.
+	Handed,
+	/// The client stopped reading, and what was pending is dropped.
+	ClientGone,
 }
 
 impl Output {
@@ -62,50 +75,50 @@ impl Output {
 			}
 			let _ = done.send(());
 		})?;
+		let pending = Pending::default();
 		Ok(Self {
-			writes: Some(writes),
-			pending: Pending::default(),
+			client: Some(Client { writes, pending }),
 			written,
 		})
 	}
 
 	/// Whether lines wait for the writer, which pauses the harness's output.
 	pub(super) fn backed_up(&self) -> bool {
-		!self.pending.lines.is_empty()
+		self.client
+			.as_ref()
+			.is_some_and(|client| !client.pending.lines.is_empty())
 	}
 
 	pub(super) fn push(&mut self, lines: Vec<String>) -> Result<(), Error> {
-		match self.writes {
-			Some(_) => self.pending.push(lines),
+		match &mut self.client {
+			Some(client) => client.pending.push(lines),
 			None => Ok(()),
 		}
 	}
 
-	/// Hand the writer what is pending once it has room. `false` when it
-	/// took a batch, and `true` once the client stopped reading, after
-	/// which this never resolves.
-	pub(super) async fn client_gone(&mut self) -> bool {
-		let Some(writes) = &self.writes else {
+	/// Hand the writer what is pending once it has room, or learn that the
+	/// client stopped reading. After that this never resolves.
+	pub(super) async fn advance(&mut self) -> Progress {
+		let Some(client) = &mut self.client else {
 			return std::future::pending().await;
 		};
-		if self.pending.lines.is_empty() {
-			writes.closed().await;
-		} else if let Ok(permit) = writes.reserve().await {
-			permit.send(self.pending.take());
-			return false;
+		if client.pending.lines.is_empty() {
+			client.writes.closed().await;
+		} else if let Ok(permit) = client.writes.reserve().await {
+			permit.send(client.pending.take());
+			return Progress::Handed;
 		}
-		self.writes = None;
-		self.pending.take();
-		true
+		self.client = None;
+		Progress::ClientGone
 	}
 
 	/// Write what is pending and wait for the writer to finish.
-	pub(super) async fn flush(mut self) {
-		if let Some(writes) = self.writes.take()
-			&& self.backed_up()
+	pub(super) async fn flush(self) {
+		if let Some(mut client) = self.client
+			&& !client.pending.lines.is_empty()
 		{
 			// best-effort: a client that left reads nothing more.
-			let _ = writes.send(self.pending.take()).await;
+			let _ = client.writes.send(client.pending.take()).await;
 		}
 		// best-effort: a writer that ended has written all it could.
 		let _ = self.written.await;

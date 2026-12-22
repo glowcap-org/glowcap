@@ -391,11 +391,15 @@ fn a_harness_that_closes_its_pipes_and_outlives_eof_is_reaped_at_the_deadline() 
 /// does for a client that closes its input.
 #[test]
 fn a_client_that_stops_reading_ends_the_harness_through_its_input() {
-	// Pi works on after its first lines, so the adapter still has lines to
-	// write once nothing reads them.
-	let slow = "\t\tsleep 1\n\t\techo '{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"pong\"}}'\n\t\tsleep 1\n\t\techo '{\"type\":\"message_end\"";
-	let script = PI.replace("\t\techo '{\"type\":\"message_end\"", slow);
-	assert_ne!(script, PI);
+	// Pi keeps writing through its turn, so the adapter still has lines to
+	// write once nothing reads them, until its input ends.
+	let delta = "\t\techo '{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"pong\"}}'\n";
+	let ending = "\t\techo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}'\n\t\techo '{\"type\":\"agent_end\",\"willRetry\":false,\"messages\":[{\"role\":\"assistant\",\"stopReason\":\"stop\"}]}'\n\t\techo '{\"type\":\"agent_settled\"}' ;;\n";
+	let writing = format!("\t\t( while :; do\n{delta}\t\tsleep 0.05; done ) &\n\t\t;;\n");
+	let script = PI
+		.replace(&format!("{delta}{ending}"), &writing)
+		.replace("echo 'pi read its last line'", "kill $!\necho 'pi read its last line'");
+	assert!(script.contains("kill $!") && !script.contains("message_end"));
 	let mut adapter = Adapter::with_program("bot-adapter-client-stops-reading", false, &script);
 	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
 	// The reader ends at the next line it cannot hand on, which closes the

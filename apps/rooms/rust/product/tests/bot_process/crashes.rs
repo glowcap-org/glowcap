@@ -369,9 +369,9 @@ fn a_hung_harness_is_killed_with_everything_it_started() {
 }
 
 /// When a bot is killed, its adapter closes the agent's input and waits
-/// for the agent, whether the adapter was reading or writing at the time. An agent that runs on past its input keeps
-/// the adapter's group alive, so the restart ends that group and answers
-/// the turn.
+/// for the agent, whether it was reading or writing. An agent that runs on
+/// past its input keeps the adapter's group alive, so the restart ends
+/// that group and answers the turn.
 #[test]
 fn a_bot_killed_while_the_harness_runs_finishes_the_turn_after_restart() {
 	let rig = Rig::new("bot-killed-running");
