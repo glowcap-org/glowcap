@@ -102,8 +102,12 @@ fn a_fresh_run_starts_opens_prompts_and_settles_when_its_work_ends() {
 	assert!(!run.client.settled(), "an inserted prompt's work has not ended");
 	run.state("running");
 	assert_eq!(run.chunk("a1", "Hi "), [prose("Hi ")]);
-	run.chunk("a1", "there. ");
-	run.chunk("a2", "Bye.");
+	assert_eq!(run.chunk("a1", "there. "), [prose("there. ")]);
+	assert_eq!(
+		run.chunk("a2", "Bye."),
+		[prose("\n\nBye.")],
+		"a message's first words stand a paragraph apart, as the answer sets them"
+	);
 	let (signals, lines) = run.ended("end_turn");
 	assert_eq!(
 		signals,

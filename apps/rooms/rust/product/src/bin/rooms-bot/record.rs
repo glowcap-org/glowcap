@@ -224,11 +224,19 @@ impl Record {
 		Ok(record)
 	}
 
+	/// Whether the record closed, which counts what it then leaves out.
+	fn refuses_closed(&mut self) -> bool {
+		let closed = self.source.state().closed();
+		if closed {
+			self.unplaced.after_close = self.unplaced.after_close.saturating_add(1);
+		}
+		closed
+	}
+
 	/// Take one step. A step is refused whole while the queue is full, and
 	/// after the record closed.
 	pub fn step(&mut self, step: Step, at: u64) {
-		if self.source.state().closed() {
-			self.unplaced.after_close = self.unplaced.after_close.saturating_add(1);
+		if self.refuses_closed() {
 			return;
 		}
 		if self.pending.full() {
@@ -313,8 +321,7 @@ impl Record {
 
 	/// An entry that is whole when it opens, unless the record closed.
 	fn told(&mut self, label: Label, text: &str, said: Option<LineRef>, at: u64) {
-		if self.source.state().closed() {
-			self.unplaced.after_close = self.unplaced.after_close.saturating_add(1);
+		if self.refuses_closed() {
 			return;
 		}
 		self.mark_skipped(at);
@@ -339,11 +346,10 @@ impl Record {
 	}
 
 	/// Say that the turn left the command its agent named `name` running as
-	/// the terminal opened under `terminal`, in an entry that opens it. Whether the transcript took the
-	/// entry: a closed record takes nothing.
+	/// the terminal opened under `terminal`, in an entry that opens it.
+	/// Whether the transcript took the entry: a closed record takes nothing.
 	pub fn command(&mut self, name: &str, terminal: Held, at: u64) -> bool {
-		if self.source.state().closed() {
-			self.unplaced.after_close = self.unplaced.after_close.saturating_add(1);
+		if self.refuses_closed() {
 			return false;
 		}
 		self.mark_skipped(at);
@@ -360,8 +366,7 @@ impl Record {
 	/// Name the thread the turn runs on, which the transcript links at
 	/// `number`. Whether the transcript took it: a closed record takes nothing.
 	pub fn thread(&mut self, number: Held) -> bool {
-		if self.source.state().closed() {
-			self.unplaced.after_close = self.unplaced.after_close.saturating_add(1);
+		if self.refuses_closed() {
 			return false;
 		}
 		let Some(kind) = Word::new(thread::KIND) else {

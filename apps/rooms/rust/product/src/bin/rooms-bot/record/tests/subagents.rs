@@ -168,6 +168,17 @@ fn a_turn_that_closes_closes_each_subagent_still_running_by_how_the_turn_ended()
 }
 
 #[test]
+fn an_answer_longer_than_one_entry_is_said_whole_in_the_subagents_transcript() {
+	let mut record = record();
+	act(&mut record, begin("a", task(Some("scout"))), 1);
+	let answer = format!("{}{}", "a".repeat(MAX_BODY_BYTES), "b".repeat(100));
+	act(&mut record, end("a", false, &answer), 2);
+	let under = replayed_under(&record.take());
+	let said: String = under[&(STOP.0 + 1)].entries()[1..].iter().map(text).collect();
+	assert_eq!(said, answer);
+}
+
+#[test]
 fn past_the_most_running_at_once_a_task_reads_as_the_task_and_its_answer_beside_the_agents_own_steps() {
 	let mut record = record();
 	for key in 0..MAX_RUNNING {

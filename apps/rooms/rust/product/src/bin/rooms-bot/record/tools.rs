@@ -123,8 +123,6 @@ impl Record {
 		}
 	}
 
-	/// Hold `key` for its end. The table keeps the newest keys of the most
-	/// entries a transcript holds.
 	/// Settle every tool use still open as failed and close every subagent
 	/// as lost, because the run that began them ended. A key of that run
 	/// pairs nothing after.
@@ -143,6 +141,8 @@ impl Record {
 		}
 	}
 
+	/// Hold `key` for its end. The table keeps the newest keys of the most
+	/// entries a transcript holds.
 	fn keep(&mut self, key: String, slot: Slot) {
 		if key.len() > MAX_KEY_BYTES {
 			self.unplaced.long_key = self.unplaced.long_key.saturating_add(1);

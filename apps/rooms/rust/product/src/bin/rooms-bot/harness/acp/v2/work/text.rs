@@ -13,6 +13,10 @@ use std::collections::HashMap;
 /// of output. The provider can replace or extend a message within this budget.
 pub(in crate::bot::harness::acp::v2) const MAX_CURRENT_TEXT_BYTES: usize = MAX_BODY_BYTES * MAX_ENTRIES;
 
+/// What sets one of the agent's messages apart from the one before it, in
+/// the answer and in the steps that show it being written.
+const PARAGRAPH: &str = "\n\n";
+
 #[derive(Default)]
 pub(super) struct TextBudget {
 	bytes: usize,
@@ -59,10 +63,11 @@ impl Work {
 			.map(|text| text.trim())
 			.filter(|text| !text.is_empty())
 			.collect();
-		texts.join("\n\n")
+		texts.join(PARAGRAPH)
 	}
 
-	/// Words added to a message. A chunk's text is the step itself.
+	/// Words added to a message. A chunk's text is the step itself, after a
+	/// paragraph break when it starts a message that follows another.
 	pub(super) fn chunk(&mut self, update: &Value, words: Words, params: &Value) -> Result<Vec<Signal>, AudienceLimit> {
 		let id = str_at(update, "/messageId");
 		if (self.separate_audiences && id.is_none_or(str::is_empty)) || id.is_some_and(|id| self.prior_words(words, id))
@@ -75,8 +80,19 @@ impl Work {
 		{
 			let text = text.as_deref().unwrap_or_default();
 			self.reserve_text(words, id, |held| held + text.len())?;
-			self.began(id, words);
+			let follows = self.began(id, words);
 			self.held_texts(words).entry(id.to_owned()).or_default().push_str(text);
+			let mut signals = updates::signals(params);
+			if follows
+				&& let [
+					Signal::Step(Step {
+						act: Act::Prose(text), ..
+					}),
+				] = signals.as_mut_slice()
+			{
+				text.insert_str(0, PARAGRAPH);
+			}
+			return Ok(signals);
 		}
 		Ok(updates::signals(params))
 	}
@@ -94,12 +110,13 @@ impl Work {
 		}
 		let text = lines::texts(content.as_array().into_iter().flatten());
 		self.reserve_text(words, id, |_| text.len())?;
-		self.began(id, words);
+		let follows = self.began(id, words);
 		let held = self.held_texts(words).entry(id.to_owned()).or_default();
 		let added = text.strip_prefix(held.as_str()).map(str::to_owned);
 		*held = text;
 		Ok(match added {
 			Some(added) if added.is_empty() => Vec::new(),
+			Some(added) if follows => vec![Signal::Step(Step::of(words.act(id, PARAGRAPH.to_owned() + &added)))],
 			Some(added) => vec![Signal::Step(Step::of(words.act(id, added)))],
 			None => vec![Signal::Step(Step::of(Act::Raw {
 				name: str_at(update, "/sessionUpdate").unwrap_or_default().to_owned(),
@@ -154,10 +171,18 @@ impl Work {
 		}
 	}
 
-	/// The first words of a message join the answer.
-	fn began(&mut self, id: &str, words: Words) {
-		if matches!(words, Words::Message) && !self.messages.contains_key(id) {
-			self.answer.push(id.to_owned());
+	/// The first words of a message join the answer. Whether they follow
+	/// another message's words there, which a paragraph break sets apart.
+	fn began(&mut self, id: &str, words: Words) -> bool {
+		if !matches!(words, Words::Message) || self.messages.contains_key(id) {
+			return false;
 		}
+		let follows = self
+			.answer
+			.iter()
+			.filter_map(|id| self.messages.get(id))
+			.any(|text| !text.trim().is_empty());
+		self.answer.push(id.to_owned());
+		follows
 	}
 }

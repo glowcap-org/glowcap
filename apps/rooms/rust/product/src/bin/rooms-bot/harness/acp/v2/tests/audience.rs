@@ -222,7 +222,7 @@ fn a_shared_steer_shows_its_output_and_dialog_once_its_echo_joins_it() {
 	run.inserted(3, "u2");
 	assert_eq!(
 		run.update(message("steer", "After the steer.", "u2")).0,
-		[prose("After the steer.")],
+		[prose("\n\nAfter the steer.")],
 	);
 	let (signals, lines) = run.read(question("steer-question", Some("u2"), None));
 	assert!(lines.is_empty());
@@ -267,7 +267,7 @@ fn a_shared_turn_steers_again_while_a_prompt_awaits_its_answer() {
 	run.inserted(4, "u3");
 	assert_eq!(
 		run.update(said("third", "For the third.", "u3")).0,
-		[prose("For the third.")]
+		[prose("\n\nFor the third.")]
 	);
 	assert_eq!(
 		run.ended("end_turn").0,

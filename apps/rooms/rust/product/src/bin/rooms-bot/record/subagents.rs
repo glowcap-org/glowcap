@@ -8,14 +8,11 @@
 //! Past [`MAX_RUNNING`] at once, a task reads as a tool use and its steps
 //! stand beside the agent's own, so a turn holds a bounded number of
 //! transcripts.
-use super::{
-	Label, Out, Record, Unplaced, opening, text,
-	tools::{MAX_KEY_BYTES, Slot},
-};
+use super::{Label, Out, Record, Unplaced, opening, tools::MAX_KEY_BYTES};
 use crate::bot::harness::{Act, Step};
 use rooms_application::live::{
 	Held, Linked,
-	transcript::{Body, Change, Ending, EntryId, Status},
+	transcript::{Body, Ending, EntryId, Status},
 };
 
 /// The most subagents a record follows in transcripts of their own at once.
@@ -42,6 +39,8 @@ pub struct Subagent {
 	/// The key of the tool use that began it, which its steps name.
 	key: String,
 	number: Held,
+	/// The entry that links its transcript.
+	entry: EntryId,
 	record: Record,
 }
 
@@ -90,6 +89,7 @@ impl Record {
 			running.push(Subagent {
 				key: key.to_owned(),
 				number,
+				entry: id,
 				record,
 			});
 		}
@@ -131,20 +131,7 @@ impl Record {
 			.iter()
 			.any(|entry| entry.label == said);
 		if !spoke && !result.is_empty() {
-			let record = &mut subagent.record;
-			record.end_run(at);
-			let title = text::title(result).text;
-			let said = record.open(
-				Label::Said,
-				title,
-				Body::Text(result.to_owned()),
-				Status::Done,
-				true,
-				at,
-			);
-			if let Some(id) = said.filter(|id| cut && record.body(*id).is_some()) {
-				record.apply(Change::Trim { id });
-			}
+			subagent.record.say(Label::Said, result, cut, at);
 		}
 		subagent
 			.record
@@ -162,13 +149,7 @@ impl Record {
 		};
 		for mut subagent in self.role.running().map(std::mem::take).unwrap_or_default() {
 			subagent.record.close(ending, at);
-			let row = self.keys.iter().find_map(|(key, slot)| match slot {
-				Slot::Agent { id, .. } if *key == subagent.key => Some(*id),
-				_ => None,
-			});
-			if let Some(id) = row {
-				self.settle(id, super::settled(ending), at);
-			}
+			self.settle(subagent.entry, super::settled(ending), at);
 			self.retire(subagent);
 		}
 	}
