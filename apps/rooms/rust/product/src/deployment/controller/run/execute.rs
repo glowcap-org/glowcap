@@ -12,12 +12,14 @@ impl Run<'_> {
 		for layer in steps.chunk_by(Step::same_layer) {
 			let mut batch = Batch::default();
 			let ready: Vec<_> = layer.iter().filter(|key| self.ready(key)).collect();
+			// The report is keyed by step. A slow read need not hold up
+			// other checks in this layer or delay a withdrawal check.
 			let mut reads = stream::iter(ready)
 				.map(|e| {
 					let h = &handles;
 					async move { (e, e.read(deployment, h, admission).await) }
 				})
-				.buffered(4);
+				.buffer_unordered(4);
 			while let Some((entry, result)) = reads.next().await {
 				self.checking()?;
 				match result {
