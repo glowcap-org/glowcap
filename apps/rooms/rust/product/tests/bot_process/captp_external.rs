@@ -1,6 +1,6 @@
 //! A bot whose agent is already running. The agent attends the bot, takes a
 //! turn's prompt, shows a step, and answers, and an answer for a turn that
-//! is over changes nothing.
+//! is over changes nothing. An agent that stops short fails its turn.
 use super::captp::World;
 use super::rig::{Rig, WAIT};
 use serde_json::{Value, json};
@@ -138,6 +138,65 @@ fn a_turn_fails_with_the_reason_when_the_agent_stops_attending() {
 	});
 	let second = Attending::start(&world.rig.dir);
 	second.next("attending");
+	world.stopped(bot);
+}
+
+#[test]
+fn an_agent_that_stops_short_fails_its_turn_and_takes_the_next() {
+	let world = World::new("bot-external-short");
+	assert!(world.rig.run("fail", json!({})).1, "a failure with nothing attending");
+	let attending = Attending::start(&world.rig.dir);
+	attending.next("attending");
+	let bot = world.rig.serve_linked(
+		&world.fixture.peers[0].link,
+		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+	);
+	assert!(world.rig.run("fail", json!({})).1, "a failure with no turn under way");
+
+	world.dm("what broke?");
+	let prompt = attending.next("prompt");
+	let id = prompt["id"].as_str().unwrap();
+	let thought = json!({"id": [id], "text": ["the log names one test"]});
+	assert!(world.rig.run("thought", thought).1);
+	assert!(world.rig.run("fail", json!({})).1);
+	super::rig::eventually("the bot to log why the turn failed", || {
+		world
+			.rig
+			.log()
+			.contains("the agent stopped before it answered")
+			.then_some(())
+	});
+	// The bot asks once more, as it does of any agent that stopped.
+	let again = attending.next("prompt");
+	assert!(again["text"].as_str().unwrap().contains("what broke?"), "{again}");
+	assert_ne!(again["id"], id);
+	let late = json!({"id": [id], "text": ["too late"]});
+	assert!(
+		!world.rig.run("answer", late).1,
+		"an answer for the failed run was taken"
+	);
+	assert!(world.rig.run("fail", json!({"text": ["the model refused"]})).1);
+	super::rig::eventually("the bot to post that it could not answer", || {
+		world
+			.seen()
+			.iter()
+			.any(|line| line.kind == "direct" && line.text.starts_with(super::words::COULD_NOT_ANSWER))
+			.then_some(())
+	});
+	assert!(world.rig.log().contains("the model refused"), "{}", world.rig.log());
+
+	world.dm("and now?");
+	let next = attending.next("prompt");
+	assert!(next["text"].as_str().unwrap().contains("and now?"), "{next}");
+	assert!(
+		world
+			.rig
+			.run("answer", json!({"id":[next["id"]],"text":["back again"]}))
+			.1
+	);
+	world.await_line("direct", "back again");
+	assert_eq!(world.count("direct", "too late"), 0);
+	drop(attending);
 	world.stopped(bot);
 }
 

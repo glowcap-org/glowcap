@@ -44,7 +44,8 @@ glowcap apps rooms session access issue \
 
 Once you see `ROOMS-BOT-SERVING external`, ask `@helper What should we
 test first?` in the room. The example gives the agent 30 minutes to
-notice the request and finish. Reminders still post, but
+notice the request and finish, and a card waits that long for an agent
+that [stops without answering](#when-the-agent-stops-without-answering). Reminders still post, but
 [scheduled tasks](bot.md#reminders-and-scheduled-tasks) need a fresh
 agent session.
 
@@ -67,6 +68,35 @@ The answer goes back to the conversation that asked. To end the turn
 [without posting](bot.md#when-the-agent-has-nothing-to-add), answer
 `[[no reply]]`. If a `stop` arrives, stop work on that ID. The turn
 has already ended.
+
+People watching the card see each step. To show the agent’s reasoning
+between steps, send a thought.
+
+```sh
+printf '%s' 'The log names one test, so I will start there.' \
+  | glowcap apps rooms bot thought --dir "$HOME/.rooms/helper-bot" \
+      --id "$turn_id" --text -
+```
+
+## When the agent stops without answering
+
+The bot can’t see inside a running agent. An agent that hits an error,
+or ends its own turn without an answer, leaves the card waiting until
+the reply deadline. `bot fail` ends that wait.
+
+```sh
+glowcap apps rooms bot fail --dir "$HOME/.rooms/helper-bot"
+```
+
+It fails the turn that is open, and does nothing when none is. It needs
+no ID, so the agent can run it every time it stops. Most coding agents
+can run a command when a turn ends or fails, and that is the place for
+it. Add `--text` to say why.
+
+The bot then sends the request once more, as it does for any agent that
+stopped. A second failure ends the turn, and the bot tells the
+conversation it could not answer. Keep `--deadline` short enough that a
+person is not left waiting if the agent never runs `bot fail`.
 
 For other actions such as `bot send`, pass the prompt’s `env` entries
 as environment variables to that process. Use the turn token in the

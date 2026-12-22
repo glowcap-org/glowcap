@@ -138,7 +138,7 @@ async fn control(request: &Request) -> Result<(), Error> {
 			status::ready(&status::report(&request.state, false)?)
 		}
 		"attend" => adapter::external::attend::attend(request),
-		"step" | "answer" => adapter::external::attend::send(request),
+		"step" | "thought" | "answer" | "fail" => adapter::external::attend::send(request),
 		"install" | "uninstall" => {
 			println!("{}", install::run(request)?);
 			Ok(())

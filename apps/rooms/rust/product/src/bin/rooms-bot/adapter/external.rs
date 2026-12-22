@@ -1,7 +1,8 @@
 //! The external plug: an agent the bot does not start. A coding agent that
 //! is already running attends the bot with `bot attend`, and each turn's
-//! prompt goes to it there. It reports its steps with `bot step` and ends
-//! the turn with `bot answer`.
+//! prompt goes to it there. It shows its work with `bot step` and
+//! `bot thought`, and ends the turn with `bot answer`, or with `bot fail`
+//! when it stops without an answer.
 //!
 //! The adapter connects to the attending agent over a Unix socket. The
 //! session opens when the agent assigns it a key. The bot cannot confine
@@ -12,8 +13,10 @@
 //! the next turn, and one taken while it works joins that turn. Each line
 //! the plug shows the agent names its turn by an id, and a step or an
 //! answer that names another turn is refused with no effect, so a late
-//! answer never lands in the next turn. The plug answers each one with
-//! what it did, under one of the outcome names below.
+//! answer never lands in the next turn. A failure names no turn, because
+//! the agent that stops short may not know one, and ends the turn under
+//! way. The plug answers each one with what it did, under one of the
+//! outcome names below.
 
 pub mod attend;
 
@@ -50,6 +53,8 @@ const TOO_LONG: &str = "the text is longer than a step or an answer carries. Sen
 /// Why an answer that names an earlier prompt of the turn is refused, and
 /// the turn stays open: the agent has not read the follow-up it would close.
 const JOINED: &str = "a follow-up joined this turn. Read it, then answer with its id";
+/// Why a turn ended that its agent failed without a reason of its own.
+const STOPPED_SHORT: &str = "the agent stopped before it answered";
 /// Why an answer with no text is refused, and the turn stays open.
 const NO_ANSWER: &str = "an answer needs text. To end the turn and post nothing, answer with [[no reply]]";
 
@@ -87,7 +92,7 @@ pub struct External {
 	prompts: u64,
 	/// The prompt that started the turn under way.
 	turn: Option<u64>,
-	/// How many steps the plug has named.
+	/// How many steps and thoughts the plug has named.
 	steps: u64,
 }
 
@@ -134,8 +139,29 @@ impl External {
 		Out::lines([Self::result(request, INVALID, json!(why))])
 	}
 
-	/// The agent's step or answer, when it names the turn under way.
+	/// End the turn under way as failed, for an agent that stopped short
+	/// of an answer.
+	fn fail(&mut self, request: &Value) -> Out {
+		let why = str_at(request, "/text").filter(|why| !why.trim().is_empty());
+		let why = why.unwrap_or(STOPPED_SHORT);
+		if why.len() > MAX_TEXT_BYTES {
+			return Self::invalid(request, TOO_LONG);
+		}
+		if self.turn.take().is_none() {
+			return Out::lines([Self::result(request, OVER, json!(true))]);
+		}
+		Out {
+			events: vec![Event::Idle(Stop::Failed(Refusal::new(rpc::INTERNAL_ERROR, why)))],
+			lines: vec![Self::result(request, TAKEN, json!(true))],
+		}
+	}
+
+	/// The agent's step, thought, or answer, when it names the turn under
+	/// way, or its failure of that turn.
 	fn verb(&mut self, request: &Value) -> Out {
+		if str_at(request, "/verb") == Some("fail") {
+			return self.fail(request);
+		}
 		let Some(prompt) = str_at(request, "/id").and_then(|id| self.named(id)) else {
 			return Out::lines([Self::result(request, OVER, json!(true))]);
 		};
@@ -160,6 +186,14 @@ impl External {
 					"toolCallId": format!("s{}", self.steps), "title": title, "status": status,
 					"content": [{"type": "content", "content": {"type": "text", "text": text}}]}))]
 			}
+			Some("thought") => {
+				if text.trim().is_empty() {
+					return Self::invalid(request, "a thought needs text");
+				}
+				self.steps += 1;
+				vec![Event::Update(json!({"sessionUpdate": "agent_thought_chunk",
+					"messageId": format!("t{}", self.steps), "content": {"type": "text", "text": text}}))]
+			}
 			Some("answer") => {
 				if prompt != self.prompts {
 					return Self::invalid(request, JOINED);
@@ -174,7 +208,7 @@ impl External {
 					Event::Idle(Stop::EndTurn),
 				]
 			}
-			_ => return Self::invalid(request, "the bot takes a step or an answer"),
+			_ => return Self::invalid(request, "the bot takes a step, a thought, an answer, or a failure"),
 		};
 		Out {
 			events,

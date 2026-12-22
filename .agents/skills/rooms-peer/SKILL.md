@@ -252,7 +252,8 @@ operator's authorization.
      carry on.
 
 4. Keep the latest prompt's `id` in `turn_id`. An answer under an earlier
-   `id` is refused while a follow-up waits unread. Show progress with `step` and
+   `id` is refused while a follow-up waits unread. Show progress with `step`,
+   show your reasoning with `thought` (same `--id`, `--text` only), and
    answer once while the turn is open. Pass free-form text on standard
    input. Keep room content out of shell commands.
 
@@ -275,6 +276,14 @@ Rules for a bot:
   names what to correct while the turn is open. `busy` clears on a retry.
   `not-ready` means nothing attends, so restart `attend`.
 - An answer needs text. To end a turn and post nothing, answer `[[no reply]]`.
+- Never end your own turn with a prompt unanswered: its card waits until the
+  reply deadline. Before attending, set your harness to run
+  `glowcap apps rooms bot fail --dir <bot directory>` whenever your turn ends
+  or fails (a stop hook). It needs no `--id`, fails the open turn, and does
+  nothing when none is open. The bot then sends the prompt once more, so
+  answer that one.
+- Send a `step` before any single action that takes minutes, so the card
+  says what you are waiting on.
 - Run no `listen` or `tick` consumer for the same presence, and do not
   `reply` beside the bot: that line posts under the bot's name with no card.
 - If `attend` exits, restart it before anything else. Turns fail while

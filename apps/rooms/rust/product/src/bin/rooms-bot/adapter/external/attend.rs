@@ -1,6 +1,7 @@
 //! One socket per bot. Adapters keep a connection for the life of a session.
-//! Each step or answer uses a short connection and waits for its own session
-//! to acknowledge the request. Only the adapter decides whether a turn is live.
+//! Each step, thought, or answer uses a short connection and waits for its
+//! own session to acknowledge the request. A failure names no turn and goes
+//! to every session. Only the adapter decides whether a turn is live.
 //!
 //! Whoever can reach the socket can prompt the agent and answer as the bot.
 //! Its directory is the owner's alone, and that is the whole of who may.
@@ -208,10 +209,41 @@ fn session_lines(reader: &mut impl BufRead, shared: &Shared, key: &str, environm
 /// Hand one request to the session its turn names and wait for the plug's
 /// result. With no result, the answer names no outcome, and the command
 /// reads that as unknown.
-fn requested(shared: &Shared, mut request: Value) -> Value {
+fn requested(shared: &Shared, request: Value) -> Value {
+	if request["verb"] == "fail" {
+		return failed(shared, &request);
+	}
 	let Some((key, _)) = request["id"].as_str().and_then(turn_of) else {
 		return json!({INVALID: NO_ID});
 	};
+	let key = key.to_owned();
+	routed(shared, &key, request)
+}
+
+/// Hand a failure to every session, since it names no turn. It is taken
+/// when any session had a turn under way, and over when none had. Any other
+/// result is the first one read.
+fn failed(shared: &Shared, request: &Value) -> Value {
+	let keys: Vec<String> = locked(shared).keys().cloned().collect();
+	let mut other = None;
+	let mut taken = false;
+	for key in keys {
+		let result = routed(shared, &key, request.clone());
+		if result[TAKEN] == json!(true) {
+			taken = true;
+		} else if result[OVER] != json!(true) {
+			other.get_or_insert(result);
+		}
+	}
+	match other {
+		_ if taken => json!({TAKEN: true}),
+		Some(other) => other,
+		None => json!({OVER: true}),
+	}
+}
+
+/// Hand one request to the session `key` names and wait for its result.
+fn routed(shared: &Shared, key: &str, mut request: Value) -> Value {
 	let (result, sent) = mpsc::channel();
 	let (number, writer) = {
 		let mut routes = locked(shared);
@@ -223,7 +255,6 @@ fn requested(shared: &Shared, mut request: Value) -> Value {
 		session.waiting.insert(number, result);
 		(number, session.writer.clone())
 	};
-	let key = key.to_owned();
 	request["request"] = json!(number);
 	let written = {
 		let writer = locked(&writer);
@@ -238,19 +269,33 @@ fn requested(shared: &Shared, mut request: Value) -> Value {
 	if written && let Ok(answer) = sent.recv_timeout(RESULT_WAIT) {
 		return answer;
 	}
-	if let Some(session) = locked(shared).get_mut(&key) {
+	if let Some(session) = locked(shared).get_mut(key) {
 		session.waiting.remove(&number);
 	}
 	json!({})
 }
 
-/// `bot step` or `bot answer`: send it for the turn `--id` names and
-/// report what the plug did.
+/// `bot step`, `bot thought`, or `bot answer`: send it for the turn `--id`
+/// names and report what the plug did. `bot fail` names no turn, and
+/// succeeds when no turn is under way, so an agent can run it whenever it
+/// stops.
 pub fn send(request: &Request) -> Result<(), Error> {
-	request.only(&["id", "title", "text", "failed"])?;
-	let id = request
-		.single("id")?
-		.ok_or_else(|| Error::Usage(format!("{} needs --id, the id the prompt named", request.verb)))?;
+	let fails = request.verb == "fail";
+	request.only(if fails {
+		&["text"]
+	} else {
+		&["id", "title", "text", "failed"]
+	})?;
+	let id = match request.single("id")? {
+		Some(id) => Some(id),
+		None if fails => None,
+		None => {
+			return Err(Error::Usage(format!(
+				"{} needs --id, the id the prompt named",
+				request.verb
+			)));
+		}
+	};
 	let text = match request.single("text")? {
 		Some("-") => {
 			// One byte past the limit shows a longer text without reading it all.
@@ -272,7 +317,10 @@ pub fn send(request: &Request) -> Result<(), Error> {
 	if text.len() + title.map_or(0, str::len) > MAX_TEXT_BYTES {
 		return Err(Error::Usage(super::TOO_LONG.into()));
 	}
-	let mut line = json!({"verb": request.verb, "id": id});
+	let mut line = json!({"verb": request.verb});
+	if let Some(id) = id {
+		line["id"] = json!(id);
+	}
 	line["text"] = Value::String(text);
 	if let Some(title) = title {
 		line["title"] = json!(title);
@@ -281,12 +329,14 @@ pub fn send(request: &Request) -> Result<(), Error> {
 		line["failed"] = json!(true);
 	}
 	let socket = socket_of(&store::directory(&request.state)?);
-	let stream = UnixStream::connect(&socket).map_err(|error| match error.kind() {
-		ErrorKind::NotFound | ErrorKind::ConnectionRefused => Error::NotReady(
-			"no bot attend holds this bot directory, so no turn is under way. Start bot attend first".into(),
-		),
-		_ => Error::io("connecting to the bot's agent socket")(error),
-	})?;
+	let stream = match UnixStream::connect(&socket) {
+		Ok(stream) => stream,
+		// With nothing attending, there is no turn left to fail.
+		Err(error) if fails && matches!(error.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+			return Ok(());
+		}
+		Err(error) => return Err(connect_error(error)),
+	};
 	let unknown = |_| Error::Declined(Declined::Unheard);
 	stream
 		.set_write_timeout(Some(RESULT_WAIT))
@@ -299,6 +349,9 @@ pub fn send(request: &Request) -> Result<(), Error> {
 	if answer[TAKEN] == json!(true) {
 		Ok(())
 	} else if answer[OVER] == json!(true) {
+		if fails {
+			return Ok(());
+		}
 		Err(Error::Declined(Declined::NoTurn))
 	} else if let Some(why) = answer[INVALID].as_str() {
 		Err(Error::Usage(why.to_owned()))
@@ -307,6 +360,15 @@ pub fn send(request: &Request) -> Result<(), Error> {
 	} else {
 		// The plug's result never came, so it may have taken this.
 		Err(Error::Declined(Declined::Unheard))
+	}
+}
+
+fn connect_error(error: std::io::Error) -> Error {
+	match error.kind() {
+		ErrorKind::NotFound | ErrorKind::ConnectionRefused => Error::NotReady(
+			"no bot attend holds this bot directory, so no turn is under way. Start bot attend first".into(),
+		),
+		_ => Error::io("connecting to the bot's agent socket")(error),
 	}
 }
 
@@ -388,6 +450,48 @@ mod tests {
 		assert_eq!(requested(&shared, json!({"id": "gone.one"})), json!({INVALID: NO_ID}));
 		assert_eq!(requested(&shared, json!({"id": "gone.1"})), json!({OVER: true}));
 		assert!(locked(&shared).is_empty());
+	}
+
+	/// A session that answers each request it reads with `outcome`.
+	fn answering(shared: &Shared, key: &str, outcome: &'static str) -> std::thread::JoinHandle<Value> {
+		let (ours, theirs) = UnixStream::pair().unwrap();
+		locked(shared).insert(
+			key.into(),
+			Session {
+				writer: Arc::new(Mutex::new(ours)),
+				waiting: BTreeMap::new(),
+				requests: 0,
+			},
+		);
+		let (shared, key) = (shared.clone(), key.to_owned());
+		std::thread::spawn(move || {
+			let request = frame(&mut BufReader::new(&theirs), MAX_REQUEST_BYTES).unwrap().unwrap();
+			let bytes = format!(
+				"{}\n",
+				json!({"result": {"request": request["request"], outcome: true}})
+			);
+			session_lines(&mut bytes.as_bytes(), &shared, &key, &Value::Null).unwrap();
+			request
+		})
+	}
+
+	#[test]
+	fn a_failure_reaches_every_session_and_is_taken_when_one_had_a_turn() {
+		let shared = Shared::default();
+		assert_eq!(requested(&shared, json!({"verb": "fail"})), json!({OVER: true}));
+		let idle = answering(&shared, "idle", OVER);
+		let working = answering(&shared, "working", TAKEN);
+		assert_eq!(
+			requested(&shared, json!({"verb": "fail", "text": "why"})),
+			json!({TAKEN: true})
+		);
+		assert_eq!(idle.join().unwrap()["text"], "why");
+		assert_eq!(working.join().unwrap()["verb"], "fail");
+		let idle = answering(&shared, "idle", OVER);
+		let also_idle = answering(&shared, "working", OVER);
+		assert_eq!(requested(&shared, json!({"verb": "fail"})), json!({OVER: true}));
+		idle.join().unwrap();
+		also_idle.join().unwrap();
 	}
 
 	#[test]

@@ -192,3 +192,48 @@ fn a_line_that_is_neither_a_step_nor_an_answer_gets_a_result() {
 	assert_eq!(result(&other)["request"], 4);
 	assert!(result(&other)["invalid"].is_string());
 }
+
+#[test]
+fn a_thought_shows_as_the_agents_thinking_and_leaves_the_turn_open() {
+	let mut plug = connected();
+	plug.prompt(1, "why is the gate red?");
+	let out = plug.read(r#"{"request":1,"verb":"thought","id":"k.1","text":"The log names one test."}"#);
+	assert_eq!(result(&out), json!({"request": 1, TAKEN: true}));
+	let [Event::Update(update)] = &out.events[..] else {
+		panic!("expected one update, got {:?}", out.events)
+	};
+	assert_eq!(update["sessionUpdate"], "agent_thought_chunk");
+	assert_eq!(update["content"]["text"], "The log names one test.");
+	let empty = plug.read(r#"{"request":2,"verb":"thought","id":"k.1","text":" "}"#);
+	assert_eq!(result(&empty)[INVALID], "a thought needs text");
+	let answered = plug.read(r#"{"request":3,"verb":"answer","id":"k.1","text":"one test"}"#);
+	assert_eq!(result(&answered)[TAKEN], true);
+}
+
+#[test]
+fn a_failure_names_no_turn_and_ends_the_one_under_way_with_its_reason() {
+	let mut plug = connected();
+	let idle = plug.read(r#"{"request":1,"verb":"fail","text":""}"#);
+	assert_eq!(result(&idle), json!({"request": 1, OVER: true}));
+	assert!(idle.events.is_empty());
+
+	plug.prompt(1, "ping");
+	let out = plug.read(r#"{"request":2,"verb":"fail","text":""}"#);
+	assert_eq!(result(&out), json!({"request": 2, TAKEN: true}));
+	assert_eq!(
+		out.events,
+		[Event::Idle(Stop::Failed(Refusal::new(
+			rpc::INTERNAL_ERROR,
+			STOPPED_SHORT
+		)))]
+	);
+	let late = plug.read(r#"{"request":3,"verb":"answer","id":"k.1","text":"pong"}"#);
+	assert_eq!(result(&late), json!({"request": 3, OVER: true}));
+
+	plug.prompt(2, "again");
+	let out = plug.read(r#"{"request":4,"verb":"fail","text":"the model refused the request"}"#);
+	let [Event::Idle(Stop::Failed(refusal))] = &out.events[..] else {
+		panic!("expected a failed stop, got {:?}", out.events)
+	};
+	assert_eq!(refusal.message, "the model refused the request");
+}
