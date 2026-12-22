@@ -1,5 +1,6 @@
-//! The bot and the deployment controller enforce the same transition on restart.
+//! Settings checked by both deployment review and the bot at runtime.
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// What a harness may touch. `Safe` lets it read and write inside its working
 /// directory and its home, and run the bot's own glowcap actions, and an adapter that cannot
@@ -32,4 +33,15 @@ impl Permission {
 			_ => None,
 		}
 	}
+}
+
+/// The most bytes the operator's instructions file may hold.
+pub const MAX_INSTRUCTIONS_BYTES: usize = 16_384;
+
+pub fn instructions(path: &Path) -> Result<Option<String>, String> {
+	rooms_platform::storage::read(path, MAX_INSTRUCTIONS_BYTES)
+		.map_err(|error| format!("cannot be read: {error}"))?
+		.map(String::from_utf8)
+		.transpose()
+		.map_err(|_| "is not UTF-8 text".into())
 }

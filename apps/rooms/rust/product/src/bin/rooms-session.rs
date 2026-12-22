@@ -7,10 +7,10 @@
 //! command requests the link explicitly when an operator reads it.
 #[path = "../announce.rs"]
 mod announce;
+#[path = "../bot_settings.rs"]
+mod bot_settings;
 #[path = "../deployment/mod.rs"]
 mod deployment;
-#[path = "../permission.rs"]
-mod permission;
 use rooms_application::failure::FailureCode;
 use rooms_services::session::{self, Config, Notice};
 use std::rc::Rc;

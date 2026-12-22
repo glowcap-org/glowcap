@@ -29,7 +29,7 @@ pub use step::{Act, Ask, Asking, Edit, QuestionStatus, Step, Tool};
 
 use crate::bot::adapter::PlugName;
 
-pub use crate::permission::Permission;
+pub use crate::bot_settings::Permission;
 
 /// What a harness loads of what its operator installed in it, whatever the
 /// agent calls those: extensions, skills, plugins, hooks, MCP servers. `None`

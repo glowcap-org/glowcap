@@ -22,6 +22,22 @@ pub(super) fn implementation() -> Result<[u8; 32]> {
 }
 
 type Files = Vec<(&'static str, Vec<u8>)>;
+const ROLE: &str = "instructions/role.md";
+const COMPOSE: &str = "compose.override.yml";
+
+fn instructions(dir: &Path) -> Result<Option<String>> {
+	let path = dir.join(ROLE);
+	if path.is_symlink() {
+		return Err("refusing linked bot instructions".into());
+	}
+	crate::bot_settings::instructions(&path).map_err(|_| {
+		Fault::Said(format!(
+			"Check {ROLE}. The bot needs a readable UTF-8 file of at most {} bytes.",
+			crate::bot_settings::MAX_INSTRUCTIONS_BYTES
+		))
+	})
+}
+
 fn read(root: &Path, name: &str) -> Result<Files> {
 	let base = root.join("baseline");
 	directory(&base)?;
@@ -29,14 +45,15 @@ fn read(root: &Path, name: &str) -> Result<Files> {
 	directory(&profile)?;
 	directory(&profile.join("instructions"))?;
 	let mut files = vec![];
-	for file in ["compose.override.yml", "instructions/role.md"] {
-		let source = profile.join(file);
-		if source.is_symlink() {
-			return Err("member profile must be a regular file".into());
-		}
-		if let Some(bytes) = rooms_platform::storage::read(&source, 1024 * 1024)? {
-			files.push((file, bytes));
-		}
+	let compose = profile.join(COMPOSE);
+	if compose.is_symlink() {
+		return Err("member profile must be a regular file".into());
+	}
+	if let Some(bytes) = storage::read(&compose, 1024 * 1024)? {
+		files.push((COMPOSE, bytes));
+	}
+	if let Some(text) = instructions(&profile)? {
+		files.push((ROLE, text.into_bytes()));
 	}
 	Ok(files)
 }
@@ -65,6 +82,10 @@ impl Inputs {
 			files.push(("session-nick", nickname.as_bytes().to_vec()));
 		}
 		files.extend(self.files(root, name)?);
+		if !files.iter().any(|(file, _)| *file == ROLE) {
+			// A restart keeps local instructions when the profile omits them.
+			instructions(path)?;
+		}
 		for (file, bytes) in files {
 			let dest = path.join(file);
 			if dest.is_symlink() {
@@ -162,6 +183,35 @@ mod tests {
 		let file = "compose.override.yml";
 		assert_ne!(fingerprint(&vec![(file, vec![1])]), fingerprint(&vec![(file, vec![2])]));
 		assert_ne!(fingerprint(&vec![]), fingerprint(&vec![(file, vec![])]));
+	}
+
+	#[tokio::test]
+	async fn check_the_role_that_will_survive_the_restart() -> Result<()> {
+		use crate::bot_settings::MAX_INSTRUCTIONS_BYTES;
+		let cfg: Baseline = serde_json::from_value(
+			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}}),
+		)?;
+		let spec = cfg.bots["desk"].running().unwrap();
+		let root = std::env::temp_dir().join(operation()?);
+		let local = root.join("bots/desk").join(ROLE);
+		let source = root.join("baseline/desk").join(ROLE);
+		for file in [&local, &source] {
+			std::fs::create_dir_all(file.parent().unwrap())?;
+		}
+		let inputs = Inputs::default();
+		std::fs::write(&local, [0xff])?;
+		assert!(inputs.changes(&root, "desk", spec).await.is_err());
+		Inputs::for_reset(&root, &cfg).await?;
+		for bytes in [vec![0xff], vec![b'a'; MAX_INSTRUCTIONS_BYTES + 1]] {
+			std::fs::write(&source, bytes)?;
+			assert!(inputs.changes(&root, "desk", spec).await.is_err());
+			assert!(Inputs::for_reset(&root, &cfg).await.is_err());
+		}
+		std::fs::write(&source, vec![b'a'; MAX_INSTRUCTIONS_BYTES])?;
+		assert!(inputs.changes(&root, "desk", spec).await?.files().contains(&ROLE));
+		Inputs::for_reset(&root, &cfg).await?;
+		std::fs::remove_dir_all(root)?;
+		Ok(())
 	}
 
 	#[tokio::test]

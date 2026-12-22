@@ -1,7 +1,7 @@
 //! Import only the deployment's boot authorities. The timeline listener
 //! binds the directory's loopback device, outside the session's network.
 use super::*;
-use rooms_application::{server::operations::bundle::Draft, session::operations::mutation::Kind};
+use rooms_application::server::operations::{Kind, bundle::Draft};
 use rooms_glowcap::client::workspace::OperationsSelection;
 use sha2::{Digest, Sha256};
 
@@ -27,33 +27,12 @@ pub(super) async fn operations(
 
 	let mut missing = vec![];
 	let mut imports = vec![];
-	for (id, link) in bundle.entries() {
-		let kind = match id {
-			"operator" => None,
-			"irc" => Some(Kind::IrcGateway),
-			"peering" => Some(Kind::Peering),
-			"listeners" => Some(Kind::Listeners),
-			"diagnostics" => Some(Kind::Diagnostics),
-			"trace" if link.starts_with("ocapn://127.0.0.1%3A") => {
-				continue;
-			}
-			"trace" => Some(Kind::Trace),
-			_ => return Err("unknown operations capability".into()),
-		};
-		let existing = match kind {
-			None => original
-				.operators
-				.as_slice()
-				.first()
-				.map(|k| Coordinate::new(Role::Operator, *k)),
-			Some(kind) => original
-				.operations
-				.as_slice()
-				.iter()
-				.find(|row| row.kind == kind)
-				.map(|row| row.handle),
-		};
-		if let Some(c) = existing {
+	for (cap, link) in bundle.entries() {
+		if cap.kind == Kind::Trace && link.starts_with("ocapn://127.0.0.1%3A") {
+			continue;
+		}
+		let id = cap.id;
+		if let Some(c) = original.selected(cap.kind) {
 			if !w
 				.custody_recipe(c)
 				.await?
@@ -71,25 +50,7 @@ pub(super) async fn operations(
 		if approved.is_none() {
 			continue;
 		}
-		let coordinate = if let Some(kind) = kind {
-			let handle = Coordinate {
-				role: Role::Operations,
-				key: key()?,
-			};
-			replacement
-				.operations
-				.try_push(workspace::Operations {
-					kind,
-					handle,
-					connection: None,
-				})
-				.map_err(|_| "operations full")?;
-			handle
-		} else {
-			let operator = key()?;
-			replacement.operators.try_push(operator).map_err(|_| "operators full")?;
-			Coordinate::new(Role::Operator, operator)
-		};
+		let coordinate = replacement.select(cap.kind, key()?)?;
 		imports.push(import(rt, coordinate, link).await.map_err(|e| e.during(id))?);
 	}
 	if !imports.is_empty() {

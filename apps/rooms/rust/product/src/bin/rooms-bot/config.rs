@@ -23,8 +23,6 @@ const MAX_DEADLINE_SECS: u64 = 24 * 60 * 60;
 pub const DEFAULT_CONVERSATION_LIMIT: u32 = 60;
 /// The most messages an hour `--conversation-limit` can allow in one conversation.
 const MAX_LIMIT: u32 = 100_000;
-/// The most bytes the operator's instructions file may hold.
-pub const MAX_INSTRUCTIONS_BYTES: usize = 16_384;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -98,13 +96,12 @@ pub fn variable_flags() -> Vec<&'static str> {
 	FLAGS.iter().copied().chain([super::link::FLAG]).collect()
 }
 
-/// The operator's instructions at `path`, bounded by [`MAX_INSTRUCTIONS_BYTES`].
+/// The operator's instructions at `path`, checked on each read.
 pub fn instructions(path: &Path) -> Result<String, Error> {
 	let unreadable = |reason: String| Error::Config(format!("the instructions file {} {reason}", path.display()));
-	let bytes = rooms_platform::storage::read(path, MAX_INSTRUCTIONS_BYTES)
-		.map_err(|error| unreadable(format!("cannot be read: {error}")))?
-		.ok_or_else(|| unreadable("does not exist".into()))?;
-	String::from_utf8(bytes).map_err(|_| unreadable("is not UTF-8 text".into()))
+	crate::bot_settings::instructions(path)
+		.map_err(&unreadable)?
+		.ok_or_else(|| unreadable("does not exist".into()))
 }
 
 /// `<prefix>/bin/glowcap`, found from this executable in `<prefix>/libexec`.

@@ -15,7 +15,7 @@ fn text(raw: js_sys::JsString) -> Result<String, JsValue> {
 }
 fn project(draft: Draft) -> String {
 	serde_json::json!({
-		"entries": draft.entries().collect::<Vec<_>>(),
+		"entries": draft.entries().map(|(cap, uri)| (cap.id, uri)).collect::<Vec<_>>(),
 		"ready": draft.ready(),
 		"formatted": draft.format(),
 	})

@@ -1,9 +1,8 @@
 //! Editable and pasted boot-capability bundles. The boot inventory owns labels.
 //! Parsing never turns a capability for another host into a local swiss number.
-use super::{BOOT_CAPABILITIES, boot_capability};
+use super::{BOOT_CAPABILITIES, BootCapability, boot_capability};
 use crate::text::js_whitespace;
 use alloc::{
-	format,
 	string::{String, ToString},
 	vec::Vec,
 };
@@ -62,7 +61,7 @@ impl From<Invalid> for String {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Draft(Vec<(&'static str, String)>);
+pub struct Draft(Vec<(&'static BootCapability, String)>);
 impl Draft {
 	pub fn parse(raw: &str, pasted: bool) -> Result<Self, Invalid> {
 		if raw.len() > MAX_BUNDLE_BYTES {
@@ -91,7 +90,7 @@ impl Draft {
 					exactly: pasted,
 				});
 			}
-			draft.insert(definition.id, uri.unwrap_or(""))?;
+			draft.add(definition, uri.unwrap_or(""))?;
 		}
 		if pasted && draft.0.is_empty() {
 			return Err(Invalid::NothingPasted);
@@ -99,8 +98,10 @@ impl Draft {
 		Ok(draft)
 	}
 	pub fn insert(&mut self, capability: &str, swiss: &str) -> Result<(), Invalid> {
-		let definition = boot_capability(capability).ok_or(Invalid::UnknownCapability)?;
-		if self.0.iter().any(|(id, _)| *id == capability) {
+		self.add(boot_capability(capability).ok_or(Invalid::UnknownCapability)?, swiss)
+	}
+	fn add(&mut self, definition: &'static BootCapability, swiss: &str) -> Result<(), Invalid> {
+		if self.0.iter().any(|(cap, _)| cap.kind == definition.kind) {
 			return Err(Invalid::Repeated {
 				token: definition.token,
 			});
@@ -114,11 +115,11 @@ impl Draft {
 		if self.0.iter().map(|(_, value)| value.len()).sum::<usize>() + swiss.len() > MAX_BUNDLE_BYTES {
 			return Err(Invalid::BundleLimit);
 		}
-		self.0.push((definition.id, swiss.into()));
+		self.0.push((definition, swiss.into()));
 		Ok(())
 	}
-	pub fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
-		self.0.iter().map(|(id, swiss)| (*id, swiss.as_str()))
+	pub fn entries(&self) -> impl ExactSizeIterator<Item = (&'static BootCapability, &str)> {
+		self.0.iter().map(|(cap, swiss)| (*cap, swiss.as_str()))
 	}
 	pub fn ready(&self) -> bool {
 		!self.0.is_empty() && self.0.iter().all(|(_, uri)| recipe(uri))
@@ -127,19 +128,21 @@ impl Draft {
 		self.0.is_empty()
 	}
 	pub fn format(&self) -> String {
-		BOOT_CAPABILITIES
-			.iter()
-			.filter_map(|cap| {
-				self.0.iter().find(|(id, _)| *id == cap.id).map(|(_, swiss)| {
-					if swiss.is_empty() {
-						cap.token.into()
-					} else {
-						format!("{} {swiss}", cap.token)
-					}
-				})
-			})
-			.collect::<Vec<String>>()
-			.join("\n")
+		let mut text = String::with_capacity(self.entries().map(|(cap, uri)| cap.token.len() + uri.len() + 2).sum());
+		for cap in BOOT_CAPABILITIES {
+			let Some((_, uri)) = self.entries().find(|(entry, _)| entry.kind == cap.kind) else {
+				continue;
+			};
+			if !text.is_empty() {
+				text.push('\n');
+			}
+			text.push_str(cap.token);
+			if !uri.is_empty() {
+				text.push(' ');
+				text.push_str(uri);
+			}
+		}
+		text
 	}
 }
 // Form readiness checks URI shape. The runtime acquisition owner validates the
@@ -151,6 +154,13 @@ fn recipe(uri: &str) -> bool {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn display_order_does_not_reassign_custody_slots() {
+		let draft = Draft::parse("ROOMS-OPERATOR ocapn://host/s/key\nROOMS-DIAGNOSTICS", false).unwrap();
+		assert_eq!(draft.format(), "ROOMS-DIAGNOSTICS\nROOMS-OPERATOR ocapn://host/s/key");
+		assert_eq!(draft.entries().next().unwrap().0.id, "operator");
+	}
 
 	#[test]
 	fn every_invalid_variant_displays_its_operator_line() {

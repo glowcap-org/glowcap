@@ -1,7 +1,8 @@
 //! Operations replacement fences its original bundle, preserving other intent.
 use super::*;
 use rooms_application::fields::List;
-use rooms_application::server::operations::BOOT_CAPABILITIES;
+use rooms_application::server::operations::{BOOT_CAPABILITIES, Kind as BootKind};
+use rooms_application::session::operations::mutation::Kind;
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 
@@ -12,27 +13,75 @@ pub struct OperationsSelection {
 	pub operators: List<custody::FieldKey<custody::Operator>, 64>,
 	pub operations: List<workspace::Operations, 64>,
 }
+// Operator custody has its own inventory. IRC connections have no boot grant.
+fn interface(cap: BootKind) -> Option<Kind> {
+	Some(match cap {
+		BootKind::Operator => return None,
+		BootKind::Listeners => Kind::Listeners,
+		BootKind::Diagnostics => Kind::Diagnostics,
+		BootKind::Trace => Kind::Trace,
+		BootKind::Peering => Kind::Peering,
+		BootKind::Irc => Kind::IrcGateway,
+	})
+}
+
 impl OperationsSelection {
-	/// Diagnose an import by its selected interface and exact field identity.
-	pub fn capability_at(&self, coordinate: custody::Coordinate) -> Option<&'static str> {
-		use rooms_application::session::operations::mutation::Kind;
-		if coordinate.role == custody::Role::Operator {
-			return self
+	pub fn selected(&self, cap: BootKind) -> Option<custody::Coordinate> {
+		match interface(cap) {
+			None => self
 				.operators
 				.as_slice()
+				.first()
+				.map(|k| custody::Coordinate::new(custody::Role::Operator, *k)),
+			Some(kind) => self
+				.operations
+				.as_slice()
 				.iter()
-				.any(|key| key.slot() == coordinate.key.slot() && key.generation() == coordinate.key.generation())
-				.then_some("operator");
+				.find(|row| row.kind == kind)
+				.map(|row| row.handle),
 		}
-		let row = self.operations.as_slice().iter().find(|row| row.handle == coordinate)?;
-		Some(match row.kind {
-			Kind::Listeners => "listeners",
-			Kind::Diagnostics => "diagnostics",
-			Kind::Trace => "trace",
-			Kind::Peering => "peering",
-			Kind::IrcGateway => "irc",
-			Kind::IrcConnection => return None,
-		})
+	}
+
+	pub fn select(&mut self, cap: BootKind, key: custody::FieldKey<()>) -> glowcap::Result<custody::Coordinate> {
+		if let Some(kind) = interface(cap) {
+			let handle = custody::Coordinate::new(custody::Role::Operations, key);
+			self.operations
+				.try_push(workspace::Operations {
+					kind,
+					handle,
+					connection: None,
+				})
+				.map_err(|_| loam::refusal("too many operations selections"))?;
+			Ok(handle)
+		} else {
+			self.operators
+				.try_push(key.retag())
+				.map_err(|_| loam::refusal("too many operator selections"))?;
+			Ok(custody::Coordinate::new(custody::Role::Operator, key))
+		}
+	}
+
+	/// Diagnose an import by its selected interface and exact field identity.
+	pub fn capability_at(&self, coordinate: custody::Coordinate) -> Option<&'static str> {
+		let kind = if coordinate.role == custody::Role::Operator {
+			self.operators
+				.as_slice()
+				.iter()
+				.find(|key| key.retag::<()>() == coordinate.key)?;
+			None
+		} else {
+			Some(
+				self.operations
+					.as_slice()
+					.iter()
+					.find(|row| row.handle == coordinate)?
+					.kind,
+			)
+		};
+		BOOT_CAPABILITIES
+			.iter()
+			.find(|cap| interface(cap.kind) == kind)
+			.map(|cap| cap.id)
 	}
 	/// Each of the workspace's two 64-row inventories fits within 256 JSON
 	/// bytes per scalar row, plus the object envelope. Connection rows are absent.
@@ -191,7 +240,6 @@ impl<D: Deadline + Clone> OperationsAcquisition<D> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use rooms_application::session::operations::mutation::Kind;
 	use std::num::NonZeroU64;
 
 	#[test]
@@ -219,6 +267,12 @@ mod tests {
 				.unwrap(),
 			};
 			assert_eq!(selection.capability_at(coordinate), capability);
+			for cap in BOOT_CAPABILITIES {
+				assert_eq!(
+					selection.selected(cap.kind),
+					(capability == Some(cap.id)).then_some(coordinate)
+				);
+			}
 			let stale = custody::Coordinate {
 				key: custody::FieldKey::new(key.slot(), NonZeroU64::new(3).unwrap()),
 				..coordinate
@@ -232,6 +286,7 @@ mod tests {
 		assert_eq!(selection.capability_at(coordinate), None);
 		coordinate.role = custody::Role::Operator;
 		assert_eq!(selection.capability_at(coordinate), Some("operator"));
+		assert_eq!(selection.selected(BootKind::Operator), Some(coordinate));
 		coordinate.key = custody::FieldKey::new(key.slot(), NonZeroU64::new(3).unwrap());
 		assert_eq!(selection.capability_at(coordinate), None);
 	}

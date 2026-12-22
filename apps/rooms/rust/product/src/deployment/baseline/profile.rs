@@ -1,7 +1,7 @@
 //! A bot profile renders the same settings that the controller verifies
 //! against the running agent. Host-only file contents stay out of reports.
 use super::*;
-use crate::permission::Permission;
+use crate::bot_settings::Permission;
 use serde_json::{Value, json};
 
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
