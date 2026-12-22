@@ -392,13 +392,27 @@ fn a_shared_bot_publishes_operator_access_before_its_first_message() {
 	let link = world.rig.dir.join("operator.link");
 	// The second attachment starts with an up-to-date activity cursor.
 	// Force it to publish again without help from a new room event.
-	for _ in 0..2 {
+	let secret = world.rig.dir.join("operator.secret");
+	for start in 0..2 {
+		if start == 0 {
+			std::fs::create_dir_all(&secret).unwrap();
+		}
 		if link.exists() {
 			std::fs::remove_file(&link).unwrap();
 		}
 		let bot = world
 			.rig
 			.serve_linked(&world.fixture.peers[0].link, json!({"session-scope":["bot"]}));
+		if start == 0 {
+			eventually("the temporary failure to read the operator secret", || {
+				world
+					.rig
+					.log()
+					.contains("operator link unavailable on attachment")
+					.then_some(())
+			});
+			std::fs::remove_dir(&secret).unwrap();
+		}
 		eventually("the idle bot's operator link", || {
 			std::fs::read_to_string(&link)
 				.ok()

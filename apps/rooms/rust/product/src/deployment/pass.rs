@@ -10,13 +10,14 @@ use std::collections::BTreeMap;
 struct Handles {
 	shared: Option<Shared>,
 	rooms: BTreeMap<String, rooms::Target>,
-	sessions: BTreeMap<String, Space>,
+	sessions: BTreeMap<String, rooms::Member>,
+	survey: bool,
 	restarting: BTreeSet<String>,
 }
 enum Output {
 	Owner(Shared),
 	Room(Option<rooms::Target>),
-	Session(Space),
+	Session(rooms::Member),
 	Prepare(Box<members::Session>),
 	None,
 }
@@ -84,13 +85,13 @@ impl Resource<'_> {
 						.await?
 						.ok_or("start the bot session first")?;
 					let target = d.cfg.bots[*name].running().ok_or("inactive member")?.nickname(name);
-					let (bot, previous) = members::inspect(d.rt, &id, authority, target).await?;
+					let (bot, previous) = members::inspect(d.rt, &id, authority, target, h.survey).await?;
 					if previous.is_some() {
 						return Err(registration_failure(target));
 					}
 					return Ok((Observation::new(Some(id), vec![]), Output::Session(bot)));
 				}
-				let mut prepared = members::observe(d, name, authority).await?;
+				let mut prepared = members::observe(d, name, authority, h.survey).await?;
 				let changes = prepared.change().into_iter().collect::<Vec<_>>();
 				let id = prepared.running.clone();
 				let output = if changes.is_empty() {
@@ -102,7 +103,7 @@ impl Resource<'_> {
 			}
 			Self::Seat(name, r) => {
 				let missing = match (h.sessions.get(*name), h.rooms.get(&r.name)) {
-					(Some(w), Some(target)) => bounded(rooms::missing(w, &r.name, target)).await?,
+					(Some(w), Some(target)) => bounded(w.missing(&r.name, target)).await?,
 					_ => true,
 				};
 				Ok((
@@ -147,7 +148,7 @@ impl Resource<'_> {
 			(Self::Seat(name, r), _) => {
 				let w = h.sessions.get(*name).ok_or("session missing")?;
 				let target = h.rooms.get(&r.name).ok_or("room missing")?;
-				bounded(rooms::join(d.rt, w, &r.name, target)).await?;
+				bounded(rooms::join(d.rt, &w.space, &r.name, target)).await?;
 			}
 			(Self::Agent(name), _) => {
 				if obs.changes.contains(&Change::Start) {
@@ -175,7 +176,10 @@ impl Resource<'_> {
 impl Deployment<'_> {
 	pub async fn reconcile(&self, layers: &[Layer<'_>], report: &mut Run<'_>) {
 		let admission = matches!(report.caller, Caller::Admission { .. });
-		let mut handles = Handles::default();
+		let mut handles = Handles {
+			survey: true,
+			..Handles::default()
+		};
 		let mut unavailable = BTreeSet::new();
 		for layer in layers {
 			let mut outputs = vec![];
@@ -233,6 +237,7 @@ impl Deployment<'_> {
 		if actions.values().all(|o| o.changes.is_empty()) {
 			return;
 		}
+		drop(handles);
 		let mut live = Handles::default();
 		for entry in layers.iter().flatten() {
 			let key = &entry.key;

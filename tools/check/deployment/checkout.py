@@ -106,6 +106,13 @@ os.execve({str(binary)!r}, [{str(binary)!r}, *sys.argv[1:]], env)
         failed = call("up", ok=False)
         assert failed.returncode == 37 and log.read_text() == logged, failed
         assert all((state / name).read_bytes() == content for name, content in previous.items())
+        console = state / "console"
+        console.mkdir(exist_ok=True)
+        marker = console / "reset-rebuild.json"
+        marker.write_text("{}")
+        assert "Keeping the selected image" in call("up").stderr
+        assert not any(a[0] == "build" for a in calls_since(len(logged)))
+        marker.unlink()
         del env["FAIL_PREPARATION"]
         run(binary, "apps", "rooms", "deployment", "up", f"--dir={state}", env=env)
         requests = [json.loads(line) for line in preparation_log.read_text().splitlines()]

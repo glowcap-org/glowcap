@@ -88,15 +88,29 @@ pub(super) fn send(path: &Path, plan: &impl serde::Serialize) -> Result<Value> {
 	receive(&stream, MAX_REPLY, None)
 		.map_err(|_| "controller reply interrupted. Inspect --status before retrying".into())
 }
-pub(super) fn accept(listener: &UnixListener) -> Result<(UnixStream, HostRequest)> {
-	receive_request(listener, MAX_PLAN, Duration::from_secs(5))
+pub(super) enum Scan<T> {
+	Complete(T),
+	Host(UnixStream),
+}
+/// Only the private host socket may preempt an observation. Never race
+/// a writer or let a delegated caller starve the controller's own scan.
+pub(super) async fn scan<T>(host: &UnixListener, read: impl Future<Output = Result<T>>) -> Result<Scan<T>> {
+	let incoming = tokio::net::UnixListener::from_std(host.try_clone()?)?;
+	tokio::select! {
+		biased;
+		incoming = incoming.accept() => Ok(Scan::Host(incoming?.0.into_std()?)),
+		result = read => result.map(Scan::Complete),
+	}
+}
+pub(super) fn accept(stream: UnixStream) -> Result<(UnixStream, HostRequest)> {
+	receive_request(stream, MAX_PLAN, Duration::from_secs(5))
 }
 pub(super) fn receive_request<T: serde::de::DeserializeOwned>(
-	listener: &UnixListener,
+	mut stream: UnixStream,
 	limit: u64,
 	timeout: Duration,
 ) -> Result<(UnixStream, T)> {
-	let (mut stream, _) = listener.accept()?;
+	stream.set_nonblocking(false)?;
 	stream.set_write_timeout(Some(timeout))?;
 	stream.write_all(&[1])?;
 	let plan = receive(&stream, limit, Some(timeout))?;
@@ -121,6 +135,7 @@ pub(super) fn bind(console: &Path) -> Result<(UnixListener, UnixDatagram)> {
 		}
 	}
 	let listener = UnixListener::bind(host)?;
+	listener.set_nonblocking(true)?;
 	let socket = UnixDatagram::bind(&public)?;
 	socket.set_nonblocking(true)?;
 	std::fs::set_permissions(public, std::fs::Permissions::from_mode(0o622))?;
@@ -194,6 +209,26 @@ pub(super) fn wait(
 mod tests {
 	use super::*;
 	use std::fs;
+	#[tokio::test]
+	async fn host_request_interrupts_a_stalled_read_before_sending_instructions() -> Result<()> {
+		let dir = std::env::temp_dir().join(operation()?);
+		fs::create_dir_all(dir.join("view"))?;
+		let (listener, _) = bind(&dir)?;
+		assert!(matches!(scan(&listener, async { Ok(7) }).await?, Scan::Complete(7)));
+		let path = dir.join("host.sock");
+		let client = std::thread::spawn(move || send(&path, &"register").unwrap());
+		let scan = scan::<()>(&listener, std::future::pending());
+		let Scan::Host(stream) = tokio::time::timeout(Duration::from_secs(2), scan).await?? else {
+			panic!("stalled observation completed")
+		};
+		let (stream, request) = receive_request::<String>(stream, 128, Duration::from_secs(1))?;
+		assert_eq!(request, "register");
+		reply(stream, &json!({"ok":true}));
+		assert_eq!(client.join().unwrap()["ok"], true);
+		fs::remove_dir_all(dir)?;
+		Ok(())
+	}
+
 	#[test]
 	fn teardown_progress_survives_a_lost_reply() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);

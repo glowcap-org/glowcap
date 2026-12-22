@@ -123,18 +123,27 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 	// A first start has already read to the head before this task begins.
 	env.operator.connected(env.rooms.operator_connection());
 	let mut opened = None;
+	let mut retry = None;
+	let mut attempted = None;
+	let mut delay = 1u64;
 	loop {
 		tokio::select! {
 			biased;
 			() = &mut ended => return,
+			() = tokio::time::sleep_until(retry.unwrap_or_else(tokio::time::Instant::now)), if retry.is_some() => retry=None,
 			() = env.operator.news.notified() => {}
 		}
-		// Publish once on the first confirmed home read, even before a turn.
-		// A failed or withdrawn root still follows the ordinary turn recovery rules.
-		if let Some(connection) = env.operator.connected.get()
+		// A new attachment never waits out a previous connection's backoff.
+		let current = env.operator.connected.get();
+		if current != attempted {
+			attempted = current;
+			retry = None;
+			delay = 1;
+		}
+		if let Some(connection) = current
 			&& opened != Some(connection)
+			&& retry.is_none()
 		{
-			opened = Some(connection);
 			let mut root = env.operator.root.lock().await;
 			if root.shown.as_ref().is_none_or(|one| one.handle.connection < connection) && root.can_open(connection) {
 				lose_listings(env, &mut root.shown, false);
@@ -143,8 +152,26 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 						root.shown = Some(shown);
 						root.pending = None;
 					}
-					Err(_) => env.store.log("operator link unavailable on attachment"),
+					Err(_) => {
+						if delay == 1 {
+							env.store.log("operator link unavailable on attachment");
+						}
+						// An uncertain open still owns its slot. Wait for withdrawal
+						// confirmation or a new connection before opening another.
+						if !matches!(root.pending, Some(PendingRoot::Unconfirmed(_))) {
+							retry = Some(tokio::time::Instant::now() + std::time::Duration::from_secs(delay));
+							delay = (delay * 2).min(30);
+						}
+					}
 				}
+			}
+			if root
+				.shown
+				.as_ref()
+				.is_some_and(|one| one.handle.connection == connection)
+			{
+				opened = Some(connection);
+				delay = 1;
 			}
 		}
 		// A single notification covers any number of feed changes.

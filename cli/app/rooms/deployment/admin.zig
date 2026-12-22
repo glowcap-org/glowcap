@@ -54,6 +54,7 @@ pub fn child(state: Config, name: []const u8) !Config {
 fn setup(state: Config, docker: Docker, rooms: []const []const u8) !void {
     var guard = try locks.tryAcquire(state.io, state.path);
     defer guard.deinit();
+    try state.requireWritable();
     if (!try state.exists("bots/" ++ admin)) {
         try members.agentDockerfile(state);
         try operations.enroll(state, admin, null, "");
@@ -313,6 +314,7 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
     }
     var guard = try locks.tryAcquire(state.io, state.path);
     defer guard.deinit();
+    try state.requireWritable();
     if (eql(u8, cmd.name, admin)) {
         if (cmd.action != .stop and cmd.action != .remove) {
             try inbox.reply(req.dm, "The host runs this inbox. Use stop bot-admin to end management.");

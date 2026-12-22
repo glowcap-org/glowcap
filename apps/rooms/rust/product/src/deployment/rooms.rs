@@ -1,7 +1,9 @@
 //! A room is selected under the home directory. An existing membership is
 //! authoritative only after the seat answers for that exact room.
 use super::{actions::Management, *};
+use rooms_application::content::session::custody::{RoomInbox, RoomSeat};
 use rooms_glowcap::client::{Error, workspace::Snapshot};
+use std::collections::BTreeMap;
 pub(super) async fn send(w: &Space, base: u64, name: &str, args: &[String]) -> Result<Command<HostPlatform>> {
 	let op = operation()?;
 	let cmd = w.prepare_command(&op, base, name, args).await?;
@@ -385,20 +387,71 @@ pub(super) async fn perform(root: &Path, w: &Space, desired: &Room, observation:
 	}
 	Ok(())
 }
-pub(super) async fn missing(w: &Space, name: &str, target: &Target) -> Result<bool> {
-	let snap = w.snapshot().await?;
-	if room(&snap.intent, name)?.is_none() {
-		return Ok(true);
+/// During planning, keep only the home room coordinates from the
+/// nickname check. The writer always selects a fresh row before a change
+/// and on readback, even if another seat in this session was just added.
+pub(super) struct Member {
+	pub space: Space,
+	seats: Option<BTreeMap<String, Seat>>,
+}
+enum Seat {
+	Pending,
+	Ambiguous,
+	Held(FieldKey<RoomInbox>, FieldKey<RoomSeat>),
+}
+fn seat_index(intent: &Intent) -> Result<BTreeMap<String, Seat>> {
+	let mut index = BTreeMap::new();
+	for row in home_rooms(intent)? {
+		let Some(name) = row.name.text().as_str() else { continue };
+		index
+			.entry(name.to_owned())
+			.and_modify(|s| *s = Seat::Ambiguous)
+			.or_insert_with(|| match (row.inbox, row.seat) {
+				(Some(inbox), Some(seat)) => Seat::Held(inbox, seat),
+				_ => Seat::Pending,
+			});
 	}
-	let snap = seated(w, name, snap).await?;
-	let row = room(&snap.intent, name)?.ok_or("room disappeared")?;
-	if w.room_management_identity(Coordinate::new(Role::RoomSeat, row.seat.ok_or("missing seat")?))
-		.await?
-		!= target.identity
-	{
-		return Err(Fault::Said(format!("different room already named {name}")));
+	Ok(index)
+}
+
+impl Member {
+	pub fn new(space: Space, intent: &Intent, survey: bool) -> Result<Self> {
+		let seats = survey.then(|| seat_index(intent)).transpose()?;
+		Ok(Self { space, seats })
 	}
-	Ok(false)
+	pub async fn missing(&self, name: &str, target: &Target) -> Result<bool> {
+		let w = &self.space;
+		let confirmed = match &self.seats {
+			Some(index) => match index.get(name) {
+				None => return Ok(true),
+				Some(Seat::Ambiguous) => return Err("ambiguous room on home directory".into()),
+				Some(Seat::Held(inbox, seat)) if w.room_membership_ready(*inbox, *seat).await? => Some(*seat),
+				_ => None,
+			},
+			None => None,
+		};
+		let seat = if let Some(seat) = confirmed {
+			seat
+		} else {
+			// Pending observations and all writer checks take the settling path.
+			let snap = w.snapshot().await?;
+			if room(&snap.intent, name)?.is_none() {
+				if self.seats.is_some() {
+					return Err("room changed while awaiting membership".into());
+				}
+				return Ok(true);
+			}
+			let snap = seated(w, name, snap).await?;
+			room(&snap.intent, name)?.and_then(|r| r.seat).ok_or("missing seat")?
+		};
+		if w.room_management_identity(Coordinate::new(Role::RoomSeat, seat))
+			.await?
+			!= target.identity
+		{
+			return Err(Fault::Said(format!("different room already named {name}")));
+		}
+		Ok(false)
+	}
 }
 pub(super) async fn join(rt: &Runtime, w: &Space, name: &str, target: &Target) -> Result<()> {
 	let mut snap = w.snapshot().await?;
@@ -433,4 +486,28 @@ fn d_operator(intent: &Intent) -> Option<Coordinate> {
 		.as_slice()
 		.first()
 		.map(|k| Coordinate::new(Role::Operator, *k))
+}
+
+#[test]
+fn planning_keeps_only_home_seats_and_preserves_ambiguity() -> Result<()> {
+	let mut intent = Intent::empty();
+	let directory: workspace::Directory = serde_json::from_value(
+		json!({"id":"here","access":operation()?,"home":true,"nick":"bot","nickAllocation":"exact"}),
+	)?;
+	intent.directories.try_push(directory).unwrap();
+	for name in ["one", "one", "two", "elsewhere"] {
+		let mut row = invited(&operation()?, home(&intent)?, name)?;
+		if name == "elsewhere" {
+			row.directory = serde_json::from_value(json!("away"))?;
+		}
+		intent
+			.conversations
+			.try_push(Conversation::Room(Box::new(row)))
+			.unwrap();
+	}
+	let index = seat_index(&intent)?;
+	assert_eq!(index.len(), 2);
+	assert!(matches!(index["one"], Seat::Ambiguous));
+	assert!(matches!(index["two"], Seat::Pending));
+	Ok(())
 }

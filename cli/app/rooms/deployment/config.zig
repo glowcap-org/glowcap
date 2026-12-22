@@ -6,12 +6,24 @@ const log = @import("../../../operability/log.zig");
 const path_io = @import("../../../operability/path_io.zig");
 const Io = std.Io;
 
+pub const pending = "console/reset-pending.json";
+pub const rebuilding = "console/reset-rebuild.json";
+
 pub const Config = struct {
     io: Io,
     gpa: std.mem.Allocator,
     dir: Io.Dir,
     path: []const u8,
     templates: []const u8,
+
+    /// Check under the base lease. A crashed teardown leaves its receipt
+    /// behind until all selected storage has been retired.
+    pub fn requireWritable(self: Config) !void {
+        if (try self.exists(pending)) {
+            log.err(self.io, "finish the interrupted reset first. Review deployment configure --reset", .{});
+            return error.ResetInProgress;
+        }
+    }
 
     pub fn exists(self: Config, name: []const u8) !bool {
         _ = self.dir.statFile(self.io, name, .{}) catch |err| switch (err) {

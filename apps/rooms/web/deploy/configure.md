@@ -53,6 +53,8 @@ If someone saved a different target in the meantime, Rooms refuses the replaceme
 
 [Set up the agent image and sign-in](members.md) on the host. Claude supports `safe` and `full`. Codex and Pi require `full`. The deployment manages each listed bot’s `bot.env` and uses one shared session per bot. If the existing file has extra settings, the plan stops so you can move them to a private Compose override.
 
+Setting `operations` or `operate_bots` to `false` stops Rooms from adding the corresponding links to the shared session. Anyone who already holds a link keeps that access. To retire a bot’s operator link, follow the [bot operator instructions](../../../../docs/rooms/bot.md). Removing one saved copy leaves other copies usable.
+
 ## Give a bot a working copy
 
 The optional `project` field names a local Git repository under `projects/` beside `baseline.json`. To use an existing repository, link it on the host. For example, from the deployment directory, run the following commands.
@@ -109,7 +111,7 @@ The host keeps its configuration, source repositories and credentials. Each prev
 
 If you lose the reply, check `configure --status` before doing anything else. If it reports an interrupted teardown, run `configure --reset` again. Review what remains and check the bot keys listed for agent home reuse before confirming. Rooms can finish moving a bot’s files even if the host stopped between moving its project and returning its sign-in directory. If it finds two copies of a home or a different directory at the same path, it stops. Keep both copies private and inspect them before retrying.
 
-Ordinary repairs stay blocked until teardown finishes. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish. Rooms refuses another reset until a full `configure --apply` verifies the replacement.
+Ordinary repairs stay blocked until teardown finishes. If the base fails to start after teardown, correct the host problem, run `deployment up` and use `configure --apply` to finish. During recovery, `deployment up` uses the image selected for the reset. Rooms refuses a different image or another reset until a full `configure --apply` verifies the replacement.
 
 ## When the run stops
 
@@ -163,7 +165,7 @@ glowcap apps rooms deployment configure --dir "$PWD" \
   --request '{"revision":"0123456789abcdef0123456789abcdef","work":{"action":"approve","node":"bot/scout"}}'
 ```
 
-A successful send means the request reached the socket. Read the next report and match both `receipt.request` and `receipt.node` to your request. Only `receipt.verified` confirms the repair. If a report offers `withdraw`, use that report’s revision with `{"action":"withdraw"}` as the work.
+A successful send means the request reached the socket. In `receipts`, look for an entry whose `request` matches the revision you approved and whose `node` matches your selection. Only `verified: true` confirms the repair. The controller keeps the last eight results in memory until it restarts or resets the deployment. If yours is missing, check the current plan before sending another request. If a report offers `withdraw`, use that report’s revision with `{"action":"withdraw"}` as the work.
 
 ### Let someone invite Scout to one room
 
@@ -178,6 +180,8 @@ Register the revised target, then apply it on the host to prepare the room and S
 ```sh
 glowcap apps rooms deployment configure --dir /run/workshop --admit scout
 ```
+
+If the command reports that the controller is busy, it hasn’t sent the invitation. Try again after the current check or repair finishes. If the reply was interrupted, check the host plan first. Scout may already be on the list.
 
 The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
 

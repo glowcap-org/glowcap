@@ -58,21 +58,26 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 		offers: {},
 	};
 	const ack = { request: pending.revision, node: pending.node, verified: true };
+	assertEquals(
+		receipt(pending, { ...report, withdraw: true, receipts: [{ ...ack, request: "c".repeat(32) }, ack] }),
+		"The host verified the requested changes.",
+	);
+	assertEquals(parseReport({ ...report, receipts: [{ ...ack, verified: "yes" }] }), undefined);
 	const withdrawal = { ...pending, withdrawing: true };
 	assertEquals(receipt(withdrawal, { ...report, withdraw: true }), undefined);
 	assertEquals(
-		receipt(withdrawal, { ...report, receipt: { ...ack, verified: false, reason: "Approval withdrawn" } }),
+		receipt(withdrawal, { ...report, receipts: [{ ...ack, verified: false, reason: "Approval withdrawn" }] }),
 		"Approval withdrawn",
 	);
-	assertEquals(receipt(withdrawal, { ...report, receipt: ack }), "The host verified the requested changes.");
+	assertEquals(receipt(withdrawal, { ...report, receipts: [ack] }), "The host verified the requested changes.");
 	assertEquals(receipt(pending, { ...report, withdraw: true }), undefined);
-	assertEquals(receipt(pending, { ...report, receipt: ack }), "The host verified the requested changes.");
+	assertEquals(receipt(pending, { ...report, receipts: [ack] }), "The host verified the requested changes.");
 	assertEquals(
-		receipt(pending, { ...report, receipt: { ...ack, verified: false, reason: "Room changed" } }),
+		receipt(pending, { ...report, receipts: [{ ...ack, verified: false, reason: "Room changed" }] }),
 		"Room changed",
 	);
 	assertEquals(
-		receipt(pending, { ...report, receipt: { ...ack, node: "bot/desk" } })?.includes("did not confirm"),
+		receipt(pending, { ...report, receipts: [{ ...ack, node: "bot/desk" }] })?.includes("did not confirm"),
 		true,
 	);
 	assertEquals(parseReport({ ...report, conditions: { owner: { status: "invalid", messages: [] } } }), undefined);

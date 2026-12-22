@@ -29,15 +29,27 @@ pub(super) struct Controller {
 	path: PathBuf,
 	socket: UnixDatagram,
 	pub binary: [u8; 32],
+	receipts: std::collections::VecDeque<Value>,
 }
 impl Controller {
+	fn remember(&mut self, revision: &str, node: &str, result: &Value) {
+		const CAPACITY: usize = 8;
+		self.receipts.truncate(CAPACITY - 1);
+		self.receipts.push_front(
+			json!({"request":revision,"node":node,"verified":result["converged"]==true,"reason":result["failure"]}),
+		);
+	}
 	pub fn publish(&self, report: &mut Value) -> Result<()> {
+		report["receipts"] = json!(self.receipts);
+		self.write_view(report)
+	}
+	fn write_view(&self, report: &mut Value) -> Result<()> {
 		report["updated"] = json!(u64::try_from(
 			SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_millis()
 		)?);
 		let mut bytes = serde_json::to_vec(report)?;
 		if bytes.len() > MAX_VIEW {
-			*report = json!({"revision":report["revision"],"updated":report["updated"],"target":null,"conditions":{},"offers":{},"accepting":false,"withdraw":report["withdraw"],"summary":"This plan is too large for the operator page. Review and apply it on the host."});
+			*report = json!({"receipts":report["receipts"],"revision":report["revision"],"updated":report["updated"],"target":null,"conditions":{},"offers":{},"accepting":false,"withdraw":report["withdraw"],"summary":"This plan is too large for the operator page. Review and apply it on the host."});
 			bytes = serde_json::to_vec(report)?;
 		}
 		// The view is a disposable projection. Publish an entire snapshot
@@ -96,42 +108,58 @@ impl Controller {
 		};
 		Ok(once(maintenance, root, self, caller).await?.0)
 	}
+	async fn serve_host(
+		&mut self,
+		root: &Path,
+		maintenance: Option<&Path>,
+		stream: std::os::unix::net::UnixStream,
+		grants: &mut Vec<admission::Listener>,
+	) -> Result<()> {
+		let Ok((stream, request)) = transport::accept(stream) else {
+			return Ok(());
+		};
+		let resetting = matches!(&request.action, HostAction::Reset { confirm: Some(_) });
+		if resetting || matches!(&request.action, HostAction::Plan { apply: true, .. }) {
+			let mut notice = json!({
+				"revision":operation()?, "target":null, "conditions":{}, "offers":{},
+				"accepting":false, "withdraw":false,
+				"summary":"The host is updating this deployment. Repairs are paused until the next check."
+			});
+			// A replacement directory must not inherit the previous epoch's receipts.
+			if resetting {
+				self.write_view(&mut notice)?;
+			} else {
+				self.publish(&mut notice)?;
+			}
+		}
+		let response = self.host(root, maintenance, request).await?;
+		if resetting && (response["reset"] == true || reset::pending(root).try_exists()?) {
+			// A refused confirmation leaves the current epoch intact.
+			grants.clear();
+			self.receipts.clear();
+		}
+		transport::reply(stream, &response);
+		Ok(())
+	}
 	async fn cycle(
-		&self,
+		&mut self,
 		root: &Path,
 		maintenance: Option<&Path>,
 		listener: &UnixListener,
 		grants: &mut Vec<admission::Listener>,
-		last: &mut Option<Value>,
 	) -> Result<()> {
-		let (mut report, mut offer) = once(maintenance, root, self, Caller::Observe).await?;
-		report["receipt"] = json!(last);
+		let (mut report, mut offer) =
+			match transport::scan(listener, once(maintenance, root, self, Caller::Observe)).await? {
+				transport::Scan::Complete(plan) => plan,
+				transport::Scan::Host(stream) => return self.serve_host(root, maintenance, stream, grants).await,
+			};
 		self.publish(&mut report)?;
 		admission::refresh(&root.join("console"), grants, std::mem::take(&mut offer.grants));
 		let deadline = std::time::Instant::now() + Duration::from_secs(60);
 		loop {
 			match transport::wait(root, &self.socket, listener, grants, deadline)? {
 				transport::Wake::Refresh => return Ok(()),
-				transport::Wake::Host => {
-					let Ok((stream, request)) = transport::accept(listener) else {
-						continue;
-					};
-					let resetting = matches!(&request.action, HostAction::Reset { confirm: Some(_) });
-					if resetting || matches!(&request.action, HostAction::Plan { apply: true, .. }) {
-						self.publish(&mut json!({
-							"revision":operation()?, "target":null, "conditions":{}, "offers":{},
-							"accepting":false, "withdraw":false,
-							"summary":"The host is updating this deployment. Repairs are paused until the next check."
-						}))?;
-					}
-					let response = self.host(root, maintenance, request).await?;
-					if resetting && (response["reset"] == true || reset::pending(root).try_exists()?) {
-						// A refused confirmation leaves the current epoch intact.
-						grants.clear();
-						*last = None;
-					}
-					transport::reply(stream, &response);
-				}
+				transport::Wake::Host => return self.serve_host(root, maintenance, listener.accept()?.0, grants).await,
 				transport::Wake::Admission(index) => {
 					let listener = &grants[index];
 					let Ok((stream, bot)) = listener.accept() else { continue };
@@ -170,11 +198,8 @@ impl Controller {
 						},
 					)
 					.await?;
-					*last = Some(
-						json!({"request":req.revision,"node":node,"verified":result["converged"]==true,"reason":result["failure"]}),
-					);
+					self.remember(&req.revision, &node, &result);
 					// A full refresh may wait on unrelated resources.
-					result["receipt"] = json!(last);
 					self.publish(&mut result)?;
 				}
 			}
@@ -203,23 +228,20 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<H
 	fs::set_permissions(&view, fs::Permissions::from_mode(0o711))?;
 	let (listener, socket) = transport::bind(&console)?;
 
-	let controller = Controller {
+	let mut controller = Controller {
 		path: view.join("status.json"),
 		socket,
 		binary: inputs::implementation()?,
+		receipts: Default::default(),
 	};
 	if let Some(request) = local {
 		return controller.host(root, maintenance, request).await;
 	}
 	let mut grants = vec![];
-	let mut last = None;
 	eprintln!("Watching baseline.json. Operators may approve changes to saved targets.");
 	let mut delay = 1;
 	loop {
-		match controller
-			.cycle(root, maintenance, &listener, &mut grants, &mut last)
-			.await
-		{
+		match controller.cycle(root, maintenance, &listener, &mut grants).await {
 			Ok(()) => delay = 1,
 			Err(error) => {
 				grants.clear();
@@ -243,6 +265,7 @@ mod tests {
 			path: PathBuf::new(),
 			socket,
 			binary: [0; 32],
+			receipts: Default::default(),
 		};
 		let revision = operation()?;
 		let withdraw = |id: &str| {
@@ -263,10 +286,11 @@ mod tests {
 	fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);
 		fs::create_dir(&root)?;
-		let controller = Controller {
+		let mut controller = Controller {
 			path: root.join("status.json"),
 			socket: UnixDatagram::unbound()?,
 			binary: [0; 32],
+			receipts: Default::default(),
 		};
 		let cfg: Baseline = serde_json::from_value(
 			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}}}),
@@ -325,9 +349,17 @@ mod tests {
 		};
 		assert!(req.allowed(&report));
 
+		for i in 0..10 {
+			controller.remember(&i.to_string(), "room/work", &json!({"converged":true}));
+		}
+		let mut pause = json!({"target":null,"accepting":false,"withdraw":false});
+		controller.publish(&mut pause)?;
+		assert_eq!(pause["receipts"][0]["request"], "9");
 		report["summary"] = json!("x".repeat(MAX_VIEW));
 		controller.publish(&mut report)?;
 		assert!(!req.allowed(&report));
+		assert_eq!(report["receipts"].as_array().unwrap().len(), 8);
+		assert_eq!(report["receipts"][7]["request"], "2");
 		assert!(fs::metadata(&controller.path)?.len() < MAX_VIEW as u64);
 		fs::remove_dir_all(root)?;
 		Ok(())

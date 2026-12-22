@@ -44,7 +44,7 @@ pub(super) struct Session {
 	updates: Vec<(&'static str, Vec<u8>)>,
 	checkout: Option<profile::Checkout>,
 	pub running: Option<String>,
-	pub client: Option<Space>,
+	pub client: Option<rooms::Member>,
 	pub agent: Option<String>,
 }
 impl Session {
@@ -70,15 +70,22 @@ pub(super) async fn inspect(
 	id: &str,
 	authority: &str,
 	nickname: &str,
-) -> Result<(Space, Option<String>)> {
+	survey: bool,
+) -> Result<(rooms::Member, Option<String>)> {
 	bounded(async {
 		let w = attach(rt, id).await?;
-		let previous = nickname_change(&w.snapshot().await?.intent, authority, nickname)?;
-		Ok((w, previous))
+		let snap = w.snapshot().await?;
+		let previous = nickname_change(&snap.intent, authority, nickname)?;
+		Ok((rooms::Member::new(w, &snap.intent, survey)?, previous))
 	})
 	.await
 }
-pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, authority: &str) -> Result<Session> {
+pub(super) async fn observe(
+	deployment_state: &Deployment<'_>,
+	name: &str,
+	authority: &str,
+	survey: bool,
+) -> Result<Session> {
 	let Deployment { root, cfg, inputs, .. } = *deployment_state;
 	let bots = root.join("bots");
 	check_directory(&bots)?;
@@ -119,7 +126,7 @@ pub(super) async fn observe(deployment_state: &Deployment<'_>, name: &str, autho
 	}
 	let running = find(&path, "member-session").await?;
 	let (old, client) = if let Some(id) = &running {
-		let (w, previous) = inspect(deployment_state.rt, id, authority, nickname).await?;
+		let (w, previous) = inspect(deployment_state.rt, id, authority, nickname, survey).await?;
 		(previous, Some(w))
 	} else {
 		(None, None)
@@ -156,12 +163,20 @@ pub(super) async fn prepare(d: &Deployment<'_>, name: &str, authority: &str, obs
 	} = observed;
 	let path = root.join("bots").join(name);
 	let new_workspace = checkout.is_some();
+	let old_nickname_changed = old.is_some();
 	if let Some(old) = old {
 		let w = client.ok_or("session disappeared")?;
 		let nickname = d.cfg.bots[name].running().ok_or("inactive member")?.nickname(name);
-		rename(&w, authority, &old, nickname).await?;
+		rename(&w.space, authority, &old, nickname).await?;
 	}
-	if agent.is_some() && (!updates.is_empty() || new_workspace) {
+	if let Some(id) = agent
+		&& (!updates.is_empty() || new_workspace)
+	{
+		// A nickname change can wait for the directory. Do not rely on
+		// an idle sample taken before that round trip.
+		if old_nickname_changed {
+			idle(&id).await?;
+		}
 		host::bots(root, "down", &[name]).await?;
 	}
 	if !path.join("project-id").exists() {

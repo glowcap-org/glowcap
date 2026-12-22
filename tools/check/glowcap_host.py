@@ -359,6 +359,23 @@ def reset(deploy):
     assert not any("up" in a for a in new_calls), "partial reset silently restarted"
     del env["FAIL_VOLUME"]
     selected_volumes(call, env, log)
+    console = workspace / "console"
+    console.mkdir(exist_ok=True)
+    pending = console / "reset-pending.json"
+    pending.write_text("{}")
+    before = len(log.read_text())
+    for args in (("up",), ("restart",), ("reset", "all", "--yes"), ("bots", "init", "scout")):
+        refused = call(*args, ok=False)
+        assert "ResetInProgress" in refused.stderr, refused.stderr
+    calls = [json.loads(line) for line in log.read_text()[before:].splitlines()]
+    assert not (workspace / "bots/scout").exists()
+    assert not any(set(a) & {"up", "down", "restart", "rm"} for a in calls)
+    rebuilding = console / "reset-rebuild.json"
+    pending.rename(rebuilding)
+    refused = call("up", "--image", "other/rooms:latest", ok=False)
+    assert "ResetInProgress" in refused.stderr
+    assert "Keeping the selected image" in call("up").stderr
+    rebuilding.unlink()
 
 
 def child_output(binary, scratch):

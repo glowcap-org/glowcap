@@ -65,7 +65,7 @@ pub(super) struct Listener {
 }
 impl Listener {
 	pub fn accept(&self) -> Result<(UnixStream, String)> {
-		transport::receive_request(&self.socket, 256, Duration::from_millis(250))
+		transport::receive_request(self.socket.accept()?.0, 256, Duration::from_millis(250))
 	}
 }
 

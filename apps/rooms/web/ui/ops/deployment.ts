@@ -26,7 +26,7 @@ export type Report = {
 	conditions: Conditions;
 	offers: Record<string, true>;
 	withdraw: boolean;
-	receipt?: { request: string; node: string; verified: boolean; reason?: string | null } | null;
+	receipts?: { request: string; node: string; verified: boolean; reason?: string | null }[];
 	revision: string;
 	updated: number;
 	accepting: boolean;
@@ -70,11 +70,13 @@ function complete(value: unknown): value is Report {
 			names(c.messages)
 		)
 	) return false;
-	const ack = value.receipt;
 	if (
-		ack != null &&
-		(!object(ack) || !text(ack.request) || !text(ack.node) || typeof ack.verified !== "boolean" ||
-			(ack.reason != null && !text(ack.reason)))
+		value.receipts !== undefined &&
+		(!Array.isArray(value.receipts) ||
+			!value.receipts.every((ack) =>
+				object(ack) && text(ack.request) && text(ack.node) && typeof ack.verified === "boolean" &&
+				(ack.reason == null || text(ack.reason))
+			))
 	) return false;
 	if (value.target !== null) {
 		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation) || !object(value.dependencies)) {
@@ -143,7 +145,7 @@ export function groups(cfg: Target, dependencies: Dependencies) {
 					detail: [
 						copy.agent(bot.harness, bot.permission),
 						...(bot.project ? [copy.project(bot.project)] : []),
-						...(cfg.operate_bots ? [copy.operated + cfg.owner] : []),
+						cfg.operate_bots ? copy.operated + cfg.owner : copy.unmanagedControl,
 						...(bot.nickname ? [copy.key + name] : []),
 						...(seats.length ? seats : [copy.dm]),
 					].join(", "),
@@ -248,9 +250,8 @@ export function resource(key: string) {
 }
 export type Pending = { revision: string; node?: string; withdrawing?: boolean };
 export function receipt(pending: Pending, report: Report) {
+	const ack = report.receipts?.find((item) => item.request === pending.revision && item.node === pending.node);
+	if (ack) return ack.verified ? copy.verified : ack.reason || copy.unconfirmed;
 	if (report.revision === pending.revision || report.withdraw) return;
-	if (!pending.node) return copy.unconfirmed;
-	const ack = report.receipt;
-	if (ack?.request !== pending.revision || ack.node !== pending.node) return copy.unconfirmed;
-	return ack.verified ? copy.verified : ack.reason || copy.unconfirmed;
+	return copy.unconfirmed;
 }

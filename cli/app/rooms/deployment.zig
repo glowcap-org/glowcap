@@ -77,7 +77,7 @@ const Verb = union(enum) {
         return switch (verb) {
             .up, .down, .restart, .reset => .exclusive,
             .backup_plan => .shared,
-            .bots => |member| if (member.mutating()) .shared else .none,
+            .bots => |member| if (member.mutating() or member == .drive or member == .session) .shared else .none,
             else => .none,
         };
     }
@@ -140,12 +140,23 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     if (build.len != 0) _ = try config.linuxPlatform(ctx.io, gpa, absolute_build);
     const starts = comptime verb.starts();
     const source_checkout = if (starts and image.len == 0 and build.len == 0 and @import("builtin").target.os.tag == .linux) checkout else null;
-    // Source selection and validation belong here. The checkout launcher owns
-    // its toolchain and refreshes the executable before any Docker effect.
-    if (source_checkout) |root| try prepareCheckout(ctx, parsed, gpa, root);
     const prefix = try installation.prefix(ctx);
     defer ctx.gpa.free(prefix);
     const templates = try std.Io.Dir.path.join(gpa, &.{ prefix, "share/glowcap/deployment" });
+    // An interrupted reset uses the installed image even from a checkout.
+    // This first look only decides whether to launch the builder. The
+    // authoritative phase check runs under the Compose lease below.
+    if (source_checkout) |root| {
+        const recovering = if (Io.Dir.cwd().openDir(ctx.io, absolute_dir, .{})) |directory| blk: {
+            defer directory.close(ctx.io);
+            const state: config.Config = .{ .io = ctx.io, .gpa = gpa, .dir = directory, .path = absolute_dir, .templates = templates };
+            break :blk try state.exists(config.pending) or try state.exists(config.rebuilding);
+        } else |err| switch (err) {
+            error.FileNotFound => false,
+            else => return err,
+        };
+        if (!recovering) try prepareCheckout(ctx, parsed, gpa, root);
+    }
     var environ = try ctx.environ.clone(gpa);
     try environ.put("COMPOSE_DISABLE_ENV_FILE", "1");
     const docker: Docker = .{ .io = ctx.io, .gpa = gpa, .environ = &environ, .workspace = absolute_dir };
@@ -191,11 +202,19 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
         .exclusive => try state_lock.tryAcquire(ctx.io, absolute_dir),
     };
     defer if (lock) |*guard| guard.deinit();
-    if (verb == .reset and (try state.exists("console/reset-pending.json") or try state.exists("console/reset-rebuild.json"))) {
-        log.err(ctx.io, "finish the deployment reset first. Check deployment configure --status", .{});
-        return error.ResetInProgress;
-    }
-    if (starts) {
+    if (mode != .none and verb != .backup_plan) try state.requireWritable();
+    const rebuilding = starts and try state.exists(config.rebuilding);
+    if (rebuilding) {
+        // The controller hands the lease to up after teardown. Another
+        // writer may resume the same image, never replace the selection.
+        const pinned = try state.image() orelse return error.InvalidImageSelection;
+        if (verb == .reset or build.len != 0 or (image.len != 0 and !std.mem.eql(u8, image, pinned))) {
+            log.err(ctx.io, "finish the reset with deployment up and configure --apply before changing images", .{});
+            return error.ResetInProgress;
+        }
+        try state.prepare();
+        try operations.announceKept(state, docker);
+    } else if (starts) {
         try state.prepare();
         // Up and reset choose an image by one rule, before any service stops:
         // an explicit --image or --build, else a Linux checkout's prepared

@@ -13,10 +13,16 @@ pub(super) async fn import(rt: &Runtime, coordinate: Coordinate, link: &str) -> 
 		uri: Some(link.to_owned()),
 	})
 }
-pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, approved: Option<&[Change]>) -> Result<Vec<Change>> {
+pub(super) async fn operations(
+	rt: &Runtime,
+	w: &Space,
+	intent: &Intent,
+	dir: &str,
+	approved: Option<&[Change]>,
+) -> Result<Vec<Change>> {
 	let text = docker(&["exec", dir, "/runtime/bin/glowcap", "apps", "rooms", "capabilities"]).await?;
 	let bundle = Draft::parse(&text, true).map_err(|_| "invalid directory capabilities")?;
-	let original = OperationsSelection::from_intent(&w.snapshot().await?.intent)?;
+	let original = OperationsSelection::from_intent(intent)?;
 	let mut replacement = original.clone();
 
 	let mut missing = vec![];
@@ -103,23 +109,29 @@ pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, approved: Opti
 		.map_err(|_| "No operator link. Check that this bot runs a shared agent and has attached to its session")?;
 	let id = workspace::Bot::id_for(&link)?;
 	let mut snap = w.snapshot().await?;
-	if let Some(row) = snap.intent.bots.as_slice().iter().find(|row| row.id == id) {
-		if w.custody_recipe(row.coordinate()).await?.as_deref() != Some(&link) {
-			return Err("saved operator link differs".into());
-		}
-		return Ok(None);
+	let saved = snap.intent.bots.as_slice().iter().find(|row| row.id == id);
+	if let Some(row) = saved
+		&& w.custody_recipe(row.coordinate()).await?.as_deref() != Some(&link)
+	{
+		return Err("saved operator link differs".into());
 	}
 	let change = Change::Control(Some(Sha256::digest(link.as_bytes()).into()));
-	let Some(allowed) = approved else {
-		return Ok(Some(change));
-	};
-	if allowed != &change && *allowed != Change::Control(None) {
-		return Err("bot authority changed".into());
+	if saved.is_none() {
+		let Some(allowed) = approved else {
+			return Ok(Some(change));
+		};
+		if allowed != &change && *allowed != Change::Control(None) {
+			return Err("bot authority changed".into());
+		}
 	}
+	// A saved link can outlive the object that answered it.
 	let wanted = Wanted::new(bot::KIND, &link, "brief").map_err(|_| "invalid operator link")?;
 	let hold = w.live_following(&wanted).await?;
 	if hold.probe().await?.is_some() {
 		return Err("the operator link is not answering".into());
+	}
+	if saved.is_some() {
+		return Ok(None);
 	}
 	let row = workspace::Bot { id, link: key()? };
 	let authority = import(rt, row.coordinate(), &link).await?;

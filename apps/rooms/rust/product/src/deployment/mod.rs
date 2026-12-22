@@ -58,12 +58,15 @@ fn home(intent: &Intent) -> Result<&workspace::Directory> {
 fn key<T>() -> Result<FieldKey<T>> {
 	Ok(serde_json::from_value(json!(operation()?))?)
 }
-fn room<'a>(intent: &'a Intent, name: &str) -> Result<Option<&'a workspace::Room>> {
+fn home_rooms(intent: &Intent) -> Result<impl Iterator<Item = &workspace::Room>> {
 	let directory = &home(intent)?.id;
-	let mut rows = intent.conversations.as_slice().iter().filter_map(|c| match c {
-		Conversation::Room(r) if &r.directory == directory && r.name.text().as_str() == Some(name) => Some(r.as_ref()),
+	Ok(intent.conversations.as_slice().iter().filter_map(move |c| match c {
+		Conversation::Room(r) if &r.directory == directory => Some(r.as_ref()),
 		_ => None,
-	});
+	}))
+}
+fn room<'a>(intent: &'a Intent, name: &str) -> Result<Option<&'a workspace::Room>> {
+	let mut rows = home_rooms(intent)?.filter(|r| r.name.text().as_str() == Some(name));
 	let first = rows.next();
 	if rows.next().is_some() {
 		return Err("ambiguous room on home directory".into());
@@ -98,7 +101,7 @@ impl Deployment<'_> {
 			changes.push(Change::RenameOwner { from, to: name.clone() });
 		}
 		if self.cfg.operations {
-			changes.extend(capabilities::operations(self.rt, &w, &dir, None).await?)
+			changes.extend(capabilities::operations(self.rt, &w, &snap.intent, &dir, None).await?)
 		}
 		let obs = Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), changes);
 		Ok((
@@ -141,11 +144,12 @@ impl Deployment<'_> {
 		{
 			rename(w, &shared.authority, from, to).await?;
 		}
-		if nickname_change(&w.snapshot().await?.intent, &shared.authority, name)?.is_some() {
+		let current = w.snapshot().await?;
+		if nickname_change(&current.intent, &shared.authority, name)?.is_some() {
 			return Err(registration_failure(name));
 		}
 		if self.cfg.operations {
-			capabilities::operations(self.rt, w, &dir, Some(&approved.changes)).await?;
+			capabilities::operations(self.rt, w, &current.intent, &dir, Some(&approved.changes)).await?;
 		}
 		Ok(())
 	}
