@@ -22,6 +22,7 @@ export function OpsRoute() {
 	const s = useRoomsState(useShallow((state) => ({
 		opsHeld: state.opsHeld,
 		opsPane: state.opsPane,
+		opsSelections: state.opsSelections,
 	})));
 	const navigate = useNavigate();
 	const { pane: segment } = useParams();
@@ -36,7 +37,7 @@ export function OpsRoute() {
 	const heldCaps = OPERATIONS_CAPABILITIES.filter((c) => held[c]);
 	const heldKey = heldCaps.join(",");
 	const paneCaps = pane === null ? [] : paneCapsHeld(pane, held);
-	const paneKey = paneCaps.join(",");
+	const paneKey = paneCaps.map((cap) => `${cap}:${s.opsSelections[cap] ?? ""}`).join(",");
 
 	useEffect(() => {
 		if (segment !== undefined) return;

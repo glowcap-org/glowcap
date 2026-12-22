@@ -6,6 +6,7 @@ import { RoomsError } from "../lib/error_codes.ts";
 import {
 	activeRefusal,
 	clearRefusal,
+	dismissRefusal,
 	joinRefusalKeys,
 	remaining,
 	rememberJoinRefusal,
@@ -63,6 +64,22 @@ Deno.test("membership snapshots cannot renew expired advice or clear a newer ges
 		if (descriptor == null) Reflect.deleteProperty(performance, "now");
 		else Object.defineProperty(performance, "now", descriptor);
 	}
+});
+Deno.test("a dismissed refusal keeps its cooldown, and another try says it again", () => {
+	const projection = new PageProjection();
+	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=room-join; owner=directory");
+	rememberJoinRefusal(projection, "directory", "room", limited);
+	const key = joinRefusalKeys("directory", "room")[1];
+	const until = projection.get().actionRefusals.get(key)!.until;
+	dismissRefusal(projection, key);
+	const dismissed = projection.get().actionRefusals.get(key)!;
+	assertEquals([dismissed.target, dismissed.until], [undefined, until], "the row goes and the wait stays");
+	rememberJoinRefusal(projection, "directory", "room", limited);
+	const again = projection.get().actionRefusals.get(key)!;
+	assertEquals([again.target?.room, again.until], ["room", until], "the next try is answered, not extended");
+	rememberRefusal(projection, "join:other", new RoomsError("admission-busy", ""), { directory: "other", room: "a" });
+	dismissRefusal(projection, "join:other");
+	assertEquals(projection.get().actionRefusals.has("join:other"), false, "one with no wait is gone");
 });
 // The membership worker reports a refused re-entry against the room's own
 // row, and the row's feedback reads that row's keys and target (`RoomRow`).

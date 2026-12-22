@@ -18,7 +18,7 @@ import type {
 	TracePublishState,
 } from "../ops/capabilities.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import type { ToastKind } from "../toast.ts";
+import type { ToastKind, ToastNotice } from "../toast.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { presentedKind } from "../media.ts";
@@ -33,11 +33,17 @@ import { markRead } from "./items.ts";
 const MAX_TOASTS = 5;
 
 /** Put a notice on the stack. Several may be up. A new one takes the top and
- * the others move down. One that repeats takes the place of its standing copy. */
+ * the others move down. One that repeats stays where it stands, so a reader on
+ * it keeps their place, and is raised again: it is read out and its time
+ * starts over. */
 export function toast(projection: PageProjection, kind: ToastKind, text: string): void {
-	const notice = { id: projection.allocToastId(), kind, text };
-	const others = projection.get().toasts.filter((one) => one.kind !== kind || one.text !== text);
-	const toasts = [notice, ...others];
+	const standing = projection.get().toasts;
+	const repeats = (one: ToastNotice) => one.kind === kind && one.text === text;
+	if (standing.some(repeats)) {
+		projection.set({ toasts: standing.map((one) => repeats(one) ? { ...one, raised: one.raised + 1 } : one) });
+		return;
+	}
+	const toasts = [{ id: projection.allocToastId(), kind, text, raised: 1 }, ...standing];
 	projection.set({ toasts: toasts.length > MAX_TOASTS ? toasts.slice(0, MAX_TOASTS) : toasts });
 }
 

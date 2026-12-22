@@ -402,11 +402,12 @@ export function unread(name: string): () => never {
  * `workspace`, no lost connection is one the link tells, and no new link comes. */
 export function oneLinkDoor(
 	workspace: Partial<RoomsManagedWorkspace> = {},
-): Pick<ManagedRoomsSession, "request" | "requestNow" | "linkTells" | "onRelink"> {
+): Pick<ManagedRoomsSession, "request" | "requestNow" | "linkEnded" | "linkTells" | "onRelink"> {
 	const handle = fakeHandle<RoomsManagedWorkspace>(workspace);
 	return {
 		request: (call) => call(handle),
 		requestNow: (call) => call(handle),
+		linkEnded: () => false,
 		linkTells: () => false,
 		onRelink: () => () => {},
 	};

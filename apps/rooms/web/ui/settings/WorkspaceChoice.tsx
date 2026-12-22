@@ -38,6 +38,9 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 	// A deletion the browser holds up can end after this dialog closes.
 	const showing = useRef(open);
 	showing.current = open;
+	useEffect(() => () => {
+		showing.current = false;
+	}, []);
 	const commitments = useCommitments();
 	const settlement = useCommitSettling();
 	const group = "settings-workspace-deletion";

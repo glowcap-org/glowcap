@@ -46,15 +46,16 @@ Deno.test("a looping failure cannot bury the page in notices", () => {
 	clearToasts();
 });
 
-Deno.test("a repeated notice takes the place of its standing copy", () => {
+Deno.test("a repeated notice is raised again where it stands", () => {
 	clearToasts();
 	store.toast(projection, "failure", "Would not copy");
 	const first = projection.get().toasts[0].id;
 	store.toast(projection, "success", "Room created");
 	store.toast(projection, "failure", "Would not copy");
 	const standing = projection.get().toasts;
-	assertEquals(standing.map((notice) => notice.text), ["Would not copy", "Room created"]);
-	assertEquals(standing[0].id === first, false, "the repeat is a new notice with its own time");
+	assertEquals(standing.map((notice) => notice.text), ["Room created", "Would not copy"]);
+	assertEquals(standing[1].id, first, "a reader on it keeps their place");
+	assertEquals(standing.map((notice) => notice.raised), [1, 2], "and it is read out and timed again");
 	clearToasts();
 });
 

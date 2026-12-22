@@ -62,6 +62,7 @@ export type OperationsSession =
 		| "committed"
 		| "press"
 		| "completeOperation"
+		| "linkEnded"
 		| "linkTells"
 		| "onRelink"
 		| "readBeforeSending"
@@ -181,6 +182,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		query = "",
 		kind: OperatorReferenceKind | null = null,
 		reach: Reach = (call) => session.request(call),
+		answered = false,
 	): Promise<void> {
 		const row = selected(cap);
 		const selection = operationSelection(session.current?.intent, cap);
@@ -191,8 +193,11 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			await readInventory(cap, row, selection, current, query, kind, reach);
 			if (current()) store.setOpsRefused(projection, cap, "");
 		} catch (error) {
-			// A lost link has its own notice, and the next link reads the pane again.
-			if (current() && !session.linkTells(error)) store.setOpsRefused(projection, cap, refusalText(error));
+			// The link has its own notice, and the next link reads the pane again.
+			// A caller that answers for itself says the refusal where it was asked.
+			if (current() && !answered && !session.linkEnded(error)) {
+				store.setOpsRefused(projection, cap, refusalText(error));
+			}
 			throw error;
 		}
 	}
@@ -244,14 +249,15 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		query?: string,
 		kind?: OperatorReferenceKind | null,
 		reach?: Reach,
+		answered?: boolean,
 	): Promise<void> {
-		if (cap !== "operator") return refreshInventory(cap, query, kind, reach);
+		if (cap !== "operator") return refreshInventory(cap, query, kind, reach, answered);
 		if (staleOperatorInventory()) store.setRoomsOperator(projection, null);
 		if (operatorActivity.snapshot().sweeping) {
 			deferredOperatorRefresh = true;
 			return;
 		}
-		await operatorActivity.readInventory(() => refreshInventory(cap, query, kind, reach));
+		await operatorActivity.readInventory(() => refreshInventory(cap, query, kind, reach, answered));
 	}
 	function refreshShownInventory(cap: OperationsCapability): Promise<void> {
 		const operator = cap === "operator" ? visibleOperatorFilter() : null;
@@ -490,7 +496,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			const current = operationSelection(session.current?.intent, "operator");
 			return current != null && current !== selection
 				? Promise.resolve(operatorInventorySelectionChanged)
-				: outcome(() => refresh("operator", query, kind));
+				: outcome(() => refresh("operator", query, kind, undefined, true));
 		},
 		runOperatorInventoryAction: (selection, request) =>
 			operationSelection(session.current?.intent, "operator") === selection

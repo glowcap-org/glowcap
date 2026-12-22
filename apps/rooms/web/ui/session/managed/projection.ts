@@ -155,7 +155,10 @@ export class ManagedProjection {
 			const selection = operationSelection(current?.intent, cap);
 			if (this.#operationSelections.get(cap) !== selection) {
 				this.#operationSelections.set(cap, selection);
-				projection.set({ [cap]: null });
+				projection.set({
+					[cap]: null,
+					opsSelections: { ...projection.get().opsSelections, [cap]: selection },
+				});
 				store.setOpsRefused(projection, cap, "");
 			}
 		}

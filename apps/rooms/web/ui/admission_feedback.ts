@@ -33,7 +33,14 @@ export function rememberRefusal(
 	if (typed == null) return false;
 	const before = projection.get().actionRefusals;
 	// Repeated clicks cannot extend a cooldown that already belongs to this act.
-	if (remaining(before.get(action)) !== 0) return true;
+	const standing = before.get(action);
+	if (standing != null && remaining(standing) !== 0) {
+		// A dismissed refusal met again is said again, for the time it has left.
+		if (standing.target == null && target != null) {
+			projection.set({ actionRefusals: new Map(before).set(action, { ...standing, target }) });
+		}
+		return true;
+	}
 	const delay = typed.retryAfterMs;
 	const next = new Map(before);
 	if (!next.has(action) && next.size >= MAX_ACTION_REFUSALS) next.delete(next.keys().next().value!);
@@ -52,6 +59,17 @@ export function clearRefusal(projection: PageProjection, action: string): void {
 	const next = new Map(projection.get().actionRefusals);
 	next.delete(action);
 	projection.set({ actionRefusals: next });
+}
+
+/** Put a refusal away. One still cooling down keeps its time, so another try
+ * is held to it, and only its place on the page goes. */
+export function dismissRefusal(projection: PageProjection, action: string): void {
+	const standing = projection.get().actionRefusals.get(action);
+	if (standing == null) return;
+	if (remaining(standing) === 0) return clearRefusal(projection, action);
+	projection.set({
+		actionRefusals: new Map(projection.get().actionRefusals).set(action, { ...standing, target: undefined }),
+	});
 }
 
 export function joinRefusalKeys(directory: string, room: string): readonly string[] {

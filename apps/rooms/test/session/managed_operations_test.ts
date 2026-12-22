@@ -133,9 +133,13 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		apply();
 		assertEquals(page.projection.get().listeners, []);
 		current.intent.operations[0].handle.key = "replacement";
+		const read = page.projection.get().opsSelections.listeners;
+		store.setOpsRefused(page.projection, "listeners", "the old link was refused");
 		apply();
 		assertEquals(page.projection.get().listeners, null);
 		assertEquals(page.projection.get().opsHeld.listeners, true);
+		assertEquals(page.projection.get().opsRefused.listeners, undefined, "the old link's refusal goes with it");
+		assert(page.projection.get().opsSelections.listeners !== read, "the open pane reads through the new link");
 		current.intent.operations = [];
 		apply();
 		assertEquals(page.projection.get().opsHeld.listeners, false);
@@ -144,8 +148,11 @@ Deno.test("operations possession follows custody and replacement clears the old 
 	}
 });
 
-for (const change of ["replace", "drop", "newer"] as const) {
-	Deno.test(`managed inventory drops an answer after ${change}`, async () => {
+const LATE = (["replace", "drop", "newer"] as const).flatMap((change) =>
+	[false, true].map((refused) => ({ change, refused }))
+);
+for (const { change, refused } of LATE) {
+	Deno.test(`managed inventory drops ${refused ? "a refusal" : "an answer"} after ${change}`, async () => {
 		const current = snapshot();
 		current.intent.operations = [{ kind: "listeners", handle: { role: "operations", key: "original" } }];
 		const first = deferred<unknown[]>();
@@ -178,9 +185,11 @@ for (const change of ["replace", "drop", "newer"] as const) {
 			second.resolve([]);
 			await latest;
 		}
-		first.resolve([{ id: 1 }]);
-		await old;
+		if (refused) first.reject(new Error("unknown swissnum"));
+		else first.resolve([{ id: 1 }]);
+		await Promise.allSettled([old]);
 		assertEquals(page.projection.get().listeners, change === "newer" ? [] : null);
+		assertEquals(page.projection.get().opsRefused.listeners, undefined, "an old refusal is not the pane's news");
 		assertEquals(freed, change === "newer" ? 2 : 1);
 	});
 }
@@ -202,7 +211,7 @@ Deno.test("a pane keeps why its newest read was refused until one lands", async 
 		current,
 		candidateBeforeSending: unread("candidateBeforeSending"),
 		...ownerEntry({ current }),
-		linkTells: (error: unknown) => error === lost,
+		linkEnded: (error: unknown) => error === lost,
 		completeOperation: unread("completeOperation"),
 		readBeforeSending: unread("readBeforeSending"),
 		subscribe: unread("subscribe"),
@@ -215,7 +224,7 @@ Deno.test("a pane keeps why its newest read was refused until one lands", async 
 	const why = said();
 	assert(why !== "", "a refused first read says why instead of loading forever");
 	await Promise.allSettled([operations.refreshOpsCap("listeners")]);
-	assertEquals(said(), why, "a lost link has its own notice and adds nothing here");
+	assertEquals(said(), why, "a read the link ended has the link's notice and adds nothing here");
 	await operations.refreshOpsCap("listeners");
 	assertEquals(said(), "", "an answer takes the refusal down");
 	assertEquals(page.projection.get().listeners, [{ id: 1 }]);

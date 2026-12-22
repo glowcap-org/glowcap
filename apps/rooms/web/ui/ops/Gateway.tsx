@@ -89,13 +89,16 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 		let wait = WATCH_MS;
 		let timer: ReturnType<typeof setTimeout>;
 		const refresh = async () => {
-			try {
-				if (!document.hidden) await session.refreshOpsCap("irc");
-				wait = WATCH_MS;
-			} catch {
-				// The pane's head says the refusal. A gateway that keeps refusing is
-				// asked less often.
-				wait = Math.min(wait * 2, WATCH_MOST_MS);
+			// A hidden page asks nothing, so it learns nothing about how often to ask.
+			if (!document.hidden) {
+				try {
+					await session.refreshOpsCap("irc");
+					wait = WATCH_MS;
+				} catch {
+					// The pane's head says the refusal. A gateway that keeps refusing is
+					// asked less often.
+					wait = Math.min(wait * 2, WATCH_MOST_MS);
+				}
 			}
 			if (!stopped) timer = setTimeout(refresh, wait);
 		};

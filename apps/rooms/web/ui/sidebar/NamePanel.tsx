@@ -336,11 +336,14 @@ export function NamePanel(
 					// because the list was already wrong once: the menu's rows are
 					// this panel's too, and naming each new control here is how the
 					// next one gets forgotten.
+					//
+					// A caret that goes nowhere is not leaving: the reader pressed
+					// the refusal to copy it, or went to another window for the
+					// name. A press outside closes the panel on its own.
 					const to = e.relatedTarget;
+					if (!(to instanceof Node) || panel.current?.contains(to) === true) return;
 					if (to instanceof Element && to.matches(control)) return;
-					if (!(to instanceof Node && panel.current?.contains(to) === true)) {
-						onOpen(false);
-					}
+					onOpen(false);
 				}}
 				onKeyDown={(e) => {
 					// The list first: while a row is picked, the arrows, Enter and

@@ -66,6 +66,7 @@ export const opsRefreshing = "Refreshing";
 export function opsUnread(what: string): string {
 	return `Rooms couldn't load ${what}.`;
 }
+export const opsWorkBudgetsKept = "These work budgets are from the last time Rooms could read them.";
 export const tracePublishing = "Publishing";
 export const traceOn = "on";
 export const traceRefused = "refused";

@@ -33,6 +33,7 @@ import {
 	opsOperatorInventoryWaiting,
 	opsOperatorPane,
 	opsOperatorStateLoading,
+	opsWorkBudgetsKept,
 } from "../../../lib/text/ops.ts";
 
 const OperatorBody = lazy(() => loadOperatorBody());
@@ -76,9 +77,9 @@ export function OperatorPane(
 						? (operator === null ? <OperatorInventoryPending /> : (
 							<>
 								<OperatorBody state={operator} />
-								{!deployment && inspectHeld && unread && (
-									<OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
-								)}
+								{!deployment && inspectHeld && unread && (rows == null
+									? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+									: <OpsHead cap="diagnostics">{opsWorkBudgetsKept}</OpsHead>)}
 								{!deployment && inspectHeld && rows != null && (
 									<InspectSection
 										id="operatorWorkBudgets"

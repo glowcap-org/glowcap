@@ -6,6 +6,8 @@ export interface ToastNotice {
 	id: number;
 	kind: ToastKind;
 	text: string;
+	/** How many times this notice has been raised while it stood. */
+	raised: number;
 }
 
 /** The least time each kind stands. A success confirms what the reader just

@@ -9,10 +9,11 @@
 // stays where they pressed it until the join has run, and when it ends with
 // the room joined, the keyboard moves on to the field the send slot serves,
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	composerJoin,
 	composerJoining,
+	composerJoinRefused,
 	composerRestoreAccess,
 	composerRetryJoining,
 } from "../../../lib/text/controls.ts";
@@ -58,7 +59,8 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
 /** The press that stands in the send's place, or null for the send. `field`
  * is the composer's field, which the keyboard moves to once a join pressed
  * here has joined the room. `why` is the refusal a press here met, which the
- * composer's status line says until another try, another room, or the join. */
+ * composer's status line says until another try or the join. A reader who has
+ * gone to another conversation by then hears it as a notice naming the room. */
 export function useComposerReconnect(
 	conv: Conv | null,
 	nick: string,
@@ -67,7 +69,7 @@ export function useComposerReconnect(
 ): { press: ReactNode; why: string } {
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
-	const [recovering, setRecovering] = useState(false);
+	const [recovering, setRecovering] = useState<ReadonlySet<string>>(() => new Set());
 	const [started, setStarted] = useState<StartedJoin | null>(null);
 	const [refusal, setRefusal] = useState<{ room: string; why: string } | null>(null);
 	const room = conv?.type === "room" ? conv : null;
@@ -76,6 +78,17 @@ export function useComposerReconnect(
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
 	const startedHere = started != null && started.room === room?.key;
 	const joined = room?.membership === "joined";
+	const shown = useRef<string | null>(null);
+	useLayoutEffect(() => {
+		shown.current = room?.key ?? null;
+		return () => {
+			shown.current = null;
+		};
+	}, [room?.key]);
+	// A join under way answers the refusal before it, whoever started it.
+	useEffect(() => {
+		if (joiningNow) setRefusal(null);
+	}, [joiningNow, room?.key]);
 	useLayoutEffect(() => {
 		const next = followStartedJoin(started, room?.key ?? null, joiningNow, joined);
 		if (next !== started) setStarted(next);
@@ -94,20 +107,20 @@ export function useComposerReconnect(
 	const uncertain = roomJoinUncertain(room);
 	const restore = !uncertain && room.held && room.linkToken == null;
 	const recover = () => {
-		if (recovering) return;
+		if (recovering.has(room.key)) return;
 		if (restore) {
 			browser.aboutConversation("capabilities");
 			return;
 		}
-		setRecovering(true);
+		setRecovering((was) => new Set(was).add(room.key));
 		setRefusal(null);
 		setStarted({ room: room.key, seen: false });
 		void actionRefusal(() => session.recoverRoom(room.key)).then((refused) => {
-			if (refused !== "") {
-				setRefusal({ room: room.key, why: refused });
-				setStarted(null);
-			}
-			setRecovering(false);
+			setRecovering((was) => new Set([...was].filter((key) => key !== room.key)));
+			if (refused === "") return;
+			setStarted((was) => was?.room === room.key ? null : was);
+			if (shown.current === room.key) setRefusal({ room: room.key, why: refused });
+			else browser.toast("failure", composerJoinRefused(room.id, refused));
 		});
 	};
 	const press = (
@@ -115,7 +128,7 @@ export function useComposerReconnect(
 			// The request is taken before the room's membership changes, so a
 			// join pressed here stays busy until the room joins. Waiting on a
 			// directory that is away is not in flight, so that press is disabled.
-			busy={!directoryAway && (recovering || startedHere || joiningNow)}
+			busy={!directoryAway && (recovering.has(room.key) || startedHere || joiningNow)}
 			disabled={directoryAway}
 			field={field}
 			onPress={recover}

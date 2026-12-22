@@ -25,7 +25,8 @@ export function OpsHead({ cap, held = false, children }: {
 		<div className="ops-head">
 			<div className="ops-head-copy">
 				<p className="lead">{children}</p>
-				<Said kind="failure">{why}</Said>
+				{/* Gone while the pane is asked again, so the same answer is seen to be new. */}
+				<Said kind="failure">{asking ? "" : why}</Said>
 			</div>
 			{!held && (
 				<IconButton

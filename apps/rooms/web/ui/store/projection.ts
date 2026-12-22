@@ -273,6 +273,9 @@ export interface State {
 	/** Why each capability's pane could not be read, while its newest read
 	 * stands refused. The pane says it beside its Refresh. */
 	opsRefused: Readonly<Partial<Record<OperationsCapability, string>>>;
+	/** Which held link each capability's pane reads through. A pane reads again
+	 * when this moves, because replacing the link clears its rows. */
+	opsSelections: Readonly<Partial<Record<OperationsCapability, string | null>>>;
 	/** Durable session operations awaiting explicit recovery. Bearer results stay in the session owner. */
 	sessionEffects: readonly string[];
 	managedAccess: UseView;
@@ -404,6 +407,7 @@ export function initialState(): State {
 		operatorForgetReceipt: null,
 		opsDirs: {},
 		opsRefused: {},
+		opsSelections: {},
 		sessionEffects: [],
 		managedAccess: { status: "outOfScope" },
 		trouble: [],

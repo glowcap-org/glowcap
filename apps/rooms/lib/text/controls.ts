@@ -70,6 +70,9 @@ export const composerJoining = "Joining…";
 export const composerRestoreAccess = "Restore access…";
 export const composerJoin = "Join";
 export const composerRetryJoining = "Retry joining";
+export function composerJoinRefused(room: string, why: string): string {
+	return `Rooms couldn’t rejoin ${room}. ${why}`;
+}
 export const composerTakeBack = "Take this message back";
 export const composerSend = "Send";
 export const composerReadDraft = "Read draft aloud";

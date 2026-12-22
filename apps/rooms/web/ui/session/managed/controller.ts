@@ -343,7 +343,10 @@ export function createManagedController(
 	async function namedRoom(id: DirId, name: string, policy: RoomPolicy, opening: ConversationOpening): Promise<void> {
 		const keys = joinRefusalKeys(id, name);
 		const refusal = activeRefusal(projection.get().actionRefusals, keys);
-		if (refusal != null && remaining(refusal) > 0) throw refusal.failure;
+		if (refusal != null && remaining(refusal) > 0) {
+			rememberJoinRefusal(projection, id, name, refusal.failure);
+			throw refusal.failure;
+		}
 		for (const key of keys) clearRefusal(projection, key);
 		try {
 			await enterNamedRoom(id, name, policy, opening);

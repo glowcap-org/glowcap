@@ -41,9 +41,11 @@ const kindIcon: Record<ToastKind, IconName> = {
 /** The notice itself, without the stack or the timer. The catalog draws this
  * in place. The live stack wraps it with a slot that can leave. */
 export function ToastCard(
-	{ kind, text, onDismiss, onExpand }: {
+	{ kind, text, raised, onDismiss, onExpand }: {
 		kind: ToastKind;
 		text: string;
+		/** Counts repeats. Each draws the words anew, so they are read out again. */
+		raised?: number;
 		onDismiss?: () => void;
 		/** Take this notice off before the error card opens, so the stack is not
 		 * portaled into the card that just took its words. */
@@ -70,11 +72,11 @@ export function ToastCard(
 								browser.showError({ title: errorDetailTitle(kind), text });
 							})}
 					>
-						<span className="clamp said-clamp">{text}</span>
+						<span key={raised} className="clamp said-clamp">{text}</span>
 						<span className="clamp-show">{toastShow}</span>
 					</button>
 				)
-				: <p className="toast-text">{text}</p>}
+				: <p key={raised} className="toast-text">{text}</p>}
 			{onDismiss !== undefined && (
 				<IconButton
 					className="toast-dismiss"
@@ -116,38 +118,24 @@ function moveInto(parent: Element, host: HTMLElement): void {
 export const Toasts = memo(function Toasts({ toasts }: { toasts: readonly ToastNotice[] }) {
 	const projection = useRoomsProjection();
 	const modal = useTopModalLayer();
-	const [leaving, setLeaving] = useState<ReadonlySet<number>>(() => new Set());
+	// The raise each leaving notice is leaving from. One raised again on its way
+	// out has something to say, so it comes back.
+	const [leaving, setLeaving] = useState<ReadonlyMap<number, number>>(() => new Map());
 
 	useEffect(() => {
 		setLeaving((was) => {
-			const live = new Set(toasts.map((notice) => notice.id));
-			let changed = false;
-			const next = new Set<number>();
-			for (const id of was) {
-				if (live.has(id)) next.add(id);
-				else changed = true;
-			}
-			return changed ? next : was;
+			const next = new Map(toasts.flatMap(({ id, raised }) => was.get(id) === raised ? [[id, raised]] : []));
+			return next.size === was.size ? was : next;
 		});
 	}, [toasts]);
 
-	const dismiss = useCallback((id: number) => {
-		setLeaving((was) => {
-			if (was.has(id)) return was;
-			const next = new Set(was);
-			next.add(id);
-			return next;
-		});
+	const dismiss = useCallback((id: number, raised: number) => {
+		setLeaving((was) => was.get(id) === raised ? was : new Map(was).set(id, raised));
 	}, []);
 
-	const gone = useCallback((id: number) => {
-		store.dismissToast(projection, id);
-		setLeaving((was) => {
-			if (!was.has(id)) return was;
-			const next = new Set(was);
-			next.delete(id);
-			return next;
-		});
+	const gone = useCallback((id: number, raised: number) => {
+		const standing = projection.get().toasts.find((notice) => notice.id === id);
+		if (standing?.raised === raised) store.dismissToast(projection, id);
 	}, [projection]);
 
 	const [host] = useState(() => typeof document === "undefined" ? null : stackHost());
@@ -167,7 +155,7 @@ export const Toasts = memo(function Toasts({ toasts }: { toasts: readonly ToastN
 				<ToastSlot
 					key={notice.id}
 					notice={notice}
-					leaving={leaving.has(notice.id)}
+					leaving={leaving.get(notice.id) === notice.raised}
 					onDismiss={dismiss}
 					onGone={gone}
 				/>
@@ -189,16 +177,12 @@ function ToastSlot(
 	{ notice, leaving, onDismiss, onGone }: {
 		notice: ToastNotice;
 		leaving: boolean;
-		onDismiss: (id: number) => void;
-		onGone: (id: number) => void;
+		onDismiss: (id: number, raised: number) => void;
+		onGone: (id: number, raised: number) => void;
 	},
 ) {
 	const projection = useRoomsProjection();
 	const slot = useRef<HTMLDivElement>(null);
-	const remaining = useRef(toastTime(notice.kind, notice.text));
-	const deadline = useRef(0);
-	const armed = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-	const holds = useRef(new Set<string>());
 	const focusOrigin = useRef<HTMLElement | null>(null);
 	const [entered, setEntered] = useState(false);
 
@@ -210,33 +194,35 @@ function ToastSlot(
 	}, []);
 
 	useEffect(() => {
-		if (leaving) {
-			clearTimeout(armed.current);
-			return;
-		}
+		if (leaving) return;
+		const node = slot.current;
+		// Each raise gets the whole time.
+		let left = toastTime(notice.kind, notice.text);
+		let deadline = 0;
+		let armed: ReturnType<typeof setTimeout> | undefined;
+		const holds = new Set<string>();
 		const arm = () => {
-			clearTimeout(armed.current);
-			deadline.current = Date.now() + remaining.current;
-			armed.current = setTimeout(() => onDismiss(notice.id), remaining.current);
+			deadline = Date.now() + left;
+			armed = setTimeout(() => onDismiss(notice.id, notice.raised), left);
 		};
-		arm();
 		const hold = (reason: string) => {
-			if (holds.current.has(reason)) return;
-			holds.current.add(reason);
-			if (holds.current.size === 1) {
-				clearTimeout(armed.current);
-				remaining.current = Math.max(0, deadline.current - Date.now());
+			if (holds.size === 0) {
+				clearTimeout(armed);
+				left = Math.max(0, deadline - Date.now());
 			}
+			holds.add(reason);
 		};
 		const resume = (reason: string) => {
-			if (!holds.current.delete(reason)) return;
-			if (holds.current.size === 0) arm();
+			if (holds.delete(reason) && holds.size === 0) arm();
 		};
-		// A notice raised behind another tab keeps its time for the return.
+		// A notice raised behind another tab keeps its time for the return, and
+		// one raised again under the pointer or the keyboard is still held.
+		if (document.hidden) holds.add("hidden");
+		if (node?.matches(":hover")) holds.add("pointer");
+		if (node?.contains(document.activeElement)) holds.add("focus");
+		if (holds.size === 0) arm();
 		const visibility = () => document.hidden ? hold("hidden") : resume("hidden");
-		visibility();
 		document.addEventListener("visibilitychange", visibility);
-		const node = slot.current;
 		const pointerIn = () => hold("pointer");
 		const pointerOut = () => resume("pointer");
 		const focusIn = (event: FocusEvent) => {
@@ -255,20 +241,20 @@ function ToastSlot(
 		node?.addEventListener("focusin", focusIn);
 		node?.addEventListener("focusout", focusOut);
 		return () => {
-			clearTimeout(armed.current);
+			clearTimeout(armed);
 			document.removeEventListener("visibilitychange", visibility);
 			node?.removeEventListener("pointerenter", pointerIn);
 			node?.removeEventListener("pointerleave", pointerOut);
 			node?.removeEventListener("focusin", focusIn);
 			node?.removeEventListener("focusout", focusOut);
 		};
-	}, [leaving, notice.id, onDismiss]);
+	}, [leaving, notice.id, notice.kind, notice.text, notice.raised, onDismiss]);
 
 	useEffect(() => {
 		if (!leaving) return;
-		const fallback = setTimeout(() => onGone(notice.id), TOAST_EXIT_FALLBACK_MS);
+		const fallback = setTimeout(() => onGone(notice.id, notice.raised), TOAST_EXIT_FALLBACK_MS);
 		return () => clearTimeout(fallback);
-	}, [leaving, notice.id, onGone]);
+	}, [leaving, notice.id, notice.raised, onGone]);
 
 	return (
 		<div
@@ -278,13 +264,14 @@ function ToastSlot(
 			onTransitionEnd={(event) => {
 				if (event.target !== slot.current) return;
 				if (event.propertyName !== "grid-template-rows") return;
-				if (leaving) onGone(notice.id);
+				if (leaving) onGone(notice.id, notice.raised);
 			}}
 		>
 			<div className="toast-clip">
 				<ToastCard
 					kind={notice.kind}
 					text={notice.text}
+					raised={notice.raised}
 					onDismiss={() => {
 						const origin = focusOrigin.current;
 						if (
@@ -295,7 +282,7 @@ function ToastSlot(
 						) {
 							origin.focus({ preventScroll: true });
 						}
-						onDismiss(notice.id);
+						onDismiss(notice.id, notice.raised);
 					}}
 					onExpand={() => store.dismissToast(projection, notice.id)}
 				/>
