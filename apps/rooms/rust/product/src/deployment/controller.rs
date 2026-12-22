@@ -6,6 +6,11 @@ use execution::{Execution, Scope};
 use rooms_application::server::operations::operator::deployment::{Action, MAX_VIEW, Request};
 use rooms_platform::storage;
 use std::{fs, path::PathBuf};
+enum Caller<'a> {
+	Host,
+	Operator,
+	Admission(&'a admission::Grant),
+}
 pub(super) struct Controller {
 	path: PathBuf,
 	pub revision: String,
@@ -15,6 +20,7 @@ pub(super) struct Controller {
 	binary: [u8; 32],
 	version: String,
 	private: bool,
+	pub(super) grants: Vec<admission::Grant>,
 }
 impl Controller {
 	pub(super) fn inputs(&mut self, root: &Path, cfg: &Baseline) -> Result<inputs::Inputs> {
@@ -80,9 +86,23 @@ impl Controller {
 		report["revision"] = json!(self.revision);
 		report["accepting"] = json!(accepting);
 		report["updated"] = json!(execution::now()?);
-		let bytes = serde_json::to_vec(report)?;
+		let mut bytes = serde_json::to_vec(report)?;
 		if bytes.len() > MAX_VIEW {
-			return Err("deployment view exceeds limit".into());
+			// A large plan must not take down the host controller. Never offer
+			// approval of work that the operator cannot see in full.
+			report["target"] = Value::Null;
+			report["dependencies"] = Value::Null;
+			report["steps"] = json!([]);
+			report["history"] = json!([]);
+			if let Some(view) = report.as_object_mut() {
+				view.remove("resume");
+			}
+			report["repair"] = json!(false);
+			report["summary"] = json!("This plan is too large for the operator page. Review and apply it on the host.");
+			bytes = serde_json::to_vec(report)?;
+			if bytes.len() > MAX_VIEW {
+				return Err("deployment status exceeds limit".into());
+			}
 		}
 		// The view is a disposable projection. Publish an entire snapshot
 		// under the private console parent before a reader can open it.
@@ -145,13 +165,38 @@ impl Controller {
 		})?;
 		self.host_status("The host is applying a repair.", false)
 	}
-	async fn execute(&mut self, root: &Path, maintenance: Option<&Path>, plan: Plan, private: bool) -> Result<Value> {
+	async fn host(&mut self, root: &Path, maintenance: Option<&Path>, request: HostRequest) -> Result<Value> {
+		match request {
+			HostRequest::Plan(plan) => self.execute(root, maintenance, plan, Caller::Host).await,
+			HostRequest::Register {
+				registration,
+				maintenance: requested,
+			} => {
+				let result = lock(root, maintenance, requested.as_deref()).and_then(|_locks| registration.commit(root));
+				Ok(result.unwrap_or_else(|error| json!({"ok":false,"summary":error.to_string()})))
+			}
+		}
+	}
+	async fn execute(
+		&mut self,
+		root: &Path,
+		maintenance: Option<&Path>,
+		plan: Plan,
+		caller: Caller<'_>,
+	) -> Result<Value> {
+		let private = !matches!(caller, Caller::Operator);
+		let grant = if let Caller::Admission(grant) = caller {
+			Some(grant)
+		} else {
+			None
+		};
+		self.grants.clear();
 		self.private = private;
 		self.revision = operation()?;
 		if private && plan.apply {
 			self.host_status("The host is checking the deployment.", false)?;
 		}
-		let mut result = once(maintenance, root, &plan, self).await?;
+		let mut result = once(maintenance, root, &plan, self, grant).await?;
 		self.reviewed = None;
 		if plan.apply {
 			if self.execution.running() {
@@ -188,6 +233,9 @@ impl Controller {
 			}
 			result["execution"] = json!(self.execution.journal.current);
 			result["history"] = json!(self.execution.journal.history);
+			if plan.source.is_none() {
+				result["admissionDirectories"] = admission::paths(root, &self.grants)?;
+			}
 		}
 		Ok(result)
 	}
@@ -230,7 +278,7 @@ impl Controller {
 		Ok(true)
 	}
 }
-pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<Plan>) -> Result<Value> {
+pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<HostRequest>) -> Result<Value> {
 	use std::os::unix::fs::PermissionsExt;
 	let console = root.join("console");
 	let view = console.join("view");
@@ -260,10 +308,12 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<P
 		binary: inputs::implementation()?,
 		version: String::new(),
 		private: false,
+		grants: vec![],
 	};
-	if let Some(plan) = local {
-		return controller.execute(root, maintenance, plan, true).await;
+	if let Some(request) = local {
+		return controller.host(root, maintenance, request).await;
 	}
+	let mut grants = Vec::new();
 	eprintln!("Watching baseline.json. Operators may request checks and repairs of saved targets.");
 	loop {
 		let node = controller
@@ -287,21 +337,52 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<P
 					apply: applying,
 					node,
 				},
-				false,
+				Caller::Operator,
 			)
 			.await?;
 		if applying {
 			continue;
 		}
+		let declared = if result["accepting"] == true {
+			std::mem::take(&mut controller.grants)
+		} else {
+			vec![]
+		};
+		admission::refresh(&console, &mut grants, declared);
 		let deadline = std::time::Instant::now() + Duration::from_secs(60);
 		loop {
-			match transport::wait(root, &controller.execution.socket, &listener, deadline)? {
+			match transport::wait(root, &controller.execution.socket, &listener, &grants, deadline)? {
 				transport::Wake::Refresh => break,
+				transport::Wake::Admission(index) => {
+					let listener = &grants[index];
+					let Ok((stream, bot)) = listener.accept() else { continue };
+					let plan = listener.grant.plan(&bot);
+					if let Ok(plan) = plan
+						&& !controller
+							.execution
+							.journal
+							.current
+							.as_ref()
+							.is_some_and(|run| run.state.waiting())
+					{
+						let response = controller
+							.execute(root, maintenance, plan, Caller::Admission(&listener.grant))
+							.await?;
+						transport::reply(stream, &admission::receipt(&response));
+					} else {
+						transport::reply(
+							stream,
+							&json!({"ok":false,"summary":"Admission unavailable. Check the grant and active repair."}),
+						);
+						continue;
+					}
+					break;
+				}
 				transport::Wake::Host => {
-					let Ok((stream, plan)) = transport::accept(&listener) else {
+					let Ok((stream, request)) = transport::accept(&listener) else {
 						continue;
 					};
-					let response = controller.execute(root, maintenance, plan, true).await?;
+					let response = controller.host(root, maintenance, request).await?;
 					transport::reply(stream, &response);
 					break;
 				}
@@ -335,7 +416,24 @@ mod tests {
 			binary: [0; 32],
 			version: "test".into(),
 			private: true,
+			grants: vec![],
 		}
+	}
+	#[test]
+	fn oversized_plan_is_never_offered_for_approval() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		fs::create_dir(&root)?;
+		let mut controller = fixture(&root);
+		controller.private = false;
+		let mut view = json!({"steps":[{"message":"a".repeat(MAX_VIEW)}],"resume":[0]});
+		controller.publish(&mut view, true)?;
+		assert!(view.get("resume").is_none());
+		assert_eq!(view["repair"], false);
+		assert!(view["target"].is_null());
+		assert_eq!(view["accepting"], true);
+		assert!(fs::metadata(&controller.path)?.len() < MAX_VIEW as u64);
+		fs::remove_dir_all(root)?;
+		Ok(())
 	}
 	#[test]
 	fn uncertainty_survives_a_later_success_and_never_prints_a_link() {

@@ -151,6 +151,13 @@ answer. `zig build rooms-rust-test` runs them in a process, while `zig build
 rooms-rust-browser-test` runs them in Wasm. The
 [fixtures guide](proofs/fixtures/README.md) says what each file holds.
 
+The [resource registry](product/src/reconcile/registry.rs) checks dependencies
+and orders work. [Rooms](product/src/deployment/resources.rs) defines the
+resources that the controller can operate on. Keep session preparation,
+membership and startup together for a bot so it cannot start between those
+steps. A room grant can request membership for an existing session alone.
+The CLI and the operator page use the controller’s plan and repair history.
+
 ## Building and checking
 
 - `zig build rooms-rust-test` runs the application contracts and is part of

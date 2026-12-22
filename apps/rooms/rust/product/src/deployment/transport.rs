@@ -29,19 +29,38 @@ pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
 	Ok(serde_json::from_slice(&bytes)?)
 }
 
-const MAX_PLAN: u64 = 16 * 1024;
+const MAX_PLAN: u64 = 2 * 1024 * 1024;
 const MAX_REPLY: u64 = 4 * 1024 * 1024;
-fn receive<T: serde::de::DeserializeOwned>(stream: &UnixStream, limit: u64) -> Result<T> {
+fn receive<T: serde::de::DeserializeOwned>(
+	mut stream: &UnixStream,
+	limit: u64,
+	timeout: Option<Duration>,
+) -> Result<T> {
+	// A slow sender cannot extend the controller's deadline byte by byte.
+	let deadline = timeout.map(|d| std::time::Instant::now() + d);
 	let mut bytes = Vec::new();
-	stream.take(limit + 1).read_to_end(&mut bytes)?;
-	if bytes.len() as u64 > limit {
-		return Err("controller message too large".into());
+	let mut buf = [0; 4096];
+	loop {
+		if let Some(end) = deadline {
+			stream.set_read_timeout(Some(end.saturating_duration_since(std::time::Instant::now())))?;
+		}
+		let count = stream.read(&mut buf)?;
+		if count == 0 {
+			break;
+		}
+		if (bytes.len() + count) as u64 > limit {
+			return Err("controller message too large".into());
+		}
+		bytes.extend_from_slice(&buf[..count]);
 	}
 	Ok(serde_json::from_slice(&bytes)?)
 }
-pub(super) fn submit(console: &Path, plan: &Plan) -> Result<Value> {
-	let mut stream =
-		UnixStream::connect(console.join("host.sock")).map_err(|_| "deployment controller busy or unavailable")?;
+
+pub(super) fn submit(console: &Path, request: &HostRequest) -> Result<Value> {
+	send(&console.join("host.sock"), request)
+}
+pub(super) fn send(path: &Path, plan: &impl serde::Serialize) -> Result<Value> {
+	let mut stream = UnixStream::connect(path).map_err(|_| "deployment controller busy or unavailable")?;
 	// A busy controller must never run a request after the client gave up
 	// waiting for admission. Send no instruction until the controller is ready.
 	stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -55,19 +74,26 @@ pub(super) fn submit(console: &Path, plan: &Plan) -> Result<Value> {
 	stream.set_read_timeout(None)?;
 	stream.write_all(&serde_json::to_vec(plan)?)?;
 	stream.shutdown(std::net::Shutdown::Write)?;
-	receive(&stream, MAX_REPLY).map_err(|_| "controller reply interrupted. Inspect --status before retrying".into())
+	receive(&stream, MAX_REPLY, None)
+		.map_err(|_| "controller reply interrupted. Inspect --status before retrying".into())
 }
-pub(super) fn accept(listener: &UnixListener) -> Result<(UnixStream, Plan)> {
+pub(super) fn accept(listener: &UnixListener) -> Result<(UnixStream, HostRequest)> {
+	receive_request(listener, MAX_PLAN, Duration::from_secs(5))
+}
+pub(super) fn receive_request<T: serde::de::DeserializeOwned>(
+	listener: &UnixListener,
+	limit: u64,
+	timeout: Duration,
+) -> Result<(UnixStream, T)> {
 	let (mut stream, _) = listener.accept()?;
-	let timeout = Some(Duration::from_secs(5));
-	stream.set_read_timeout(timeout)?;
-	stream.set_write_timeout(timeout)?;
+	stream.set_write_timeout(Some(timeout))?;
 	stream.write_all(&[1])?;
-	let plan = receive(&stream, MAX_PLAN)?;
+	let plan = receive(&stream, limit, Some(timeout))?;
 	Ok((stream, plan))
 }
 pub(super) fn reply(stream: UnixStream, result: &Value) {
-	if serde_json::to_writer(&stream, result).is_err() {
+	let mut output = std::io::BufWriter::new(stream);
+	if serde_json::to_writer(&mut output, result).is_err() || output.flush().is_err() {
 		eprintln!("Host client disconnected. The controller retained the repair outcome.");
 	}
 }
@@ -90,6 +116,7 @@ pub(super) fn bind(console: &Path) -> Result<(UnixListener, UnixDatagram)> {
 	Ok((listener, socket))
 }
 pub(super) enum Wake {
+	Admission(usize),
 	Host,
 	Operator,
 	Refresh,
@@ -98,6 +125,7 @@ pub(super) fn wait(
 	root: &Path,
 	socket: &std::os::unix::net::UnixDatagram,
 	listener: &UnixListener,
+	grants: &[admission::Listener],
 	deadline: std::time::Instant,
 ) -> Result<Wake> {
 	use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
@@ -116,17 +144,14 @@ pub(super) fn wait(
 	};
 	let host_fd = PollFd::new(listener.as_fd(), PollFlags::POLLIN);
 	let socket_fd = PollFd::new(socket.as_fd(), PollFlags::POLLIN);
-	#[cfg(not(target_os = "linux"))]
-	let mut fds = {
-		let _ = root;
-		[socket_fd, host_fd]
-	};
-	#[cfg(target_os = "linux")]
 	let mut fds = vec![socket_fd, host_fd];
+	fds.extend(grants.iter().map(|g| PollFd::new(g.socket.as_fd(), PollFlags::POLLIN)));
 	#[cfg(target_os = "linux")]
 	if let Some(watch) = &events {
 		fds.push(PollFd::new(watch.as_fd(), PollFlags::POLLIN));
 	}
+	#[cfg(not(target_os = "linux"))]
+	let _ = root;
 	loop {
 		let left = deadline.saturating_duration_since(std::time::Instant::now());
 		if left.is_zero() || poll(&mut fds, PollTimeout::try_from(left)?)? == 0 {
@@ -134,7 +159,7 @@ pub(super) fn wait(
 		}
 		#[cfg(target_os = "linux")]
 		if let Some(watch) = &events
-			&& fds[2].any() == Some(true)
+			&& fds[2 + grants.len()].any() == Some(true)
 			&& watch
 				.read_events()?
 				.iter()
@@ -147,6 +172,9 @@ pub(super) fn wait(
 		}
 		if fds[0].any() == Some(true) {
 			return Ok(Wake::Operator);
+		}
+		if let Some(index) = fds[2..2 + grants.len()].iter().position(|fd| fd.any() == Some(true)) {
+			return Ok(Wake::Admission(index));
 		}
 	}
 }

@@ -237,47 +237,48 @@ export function Deployment({ selection }: { selection: string }) {
 				{pending && !stale && <p role="status">{copy.waiting}</p>}
 				{notice && <p role="status">{notice}</p>}
 			</section>
-			{report?.target && branches(report.target, report.steps).map((group) => {
-				const { rows } = group;
-				return (
-					<section className="ops-section" key={group.key}>
-						<SectionTitle>
-							{group.title}{" "}
-							({rows.filter((r) => r.state === copy.states.reconciled).length}/{rows.length})
-							{rows.length > 1 && <span data-state={group.state}>{group.state}</span>}
-						</SectionTitle>
-						{group.repair && repair(group.key, group.title, group.changes)}
-						<div className="well deployment-branches">
-							{rows.map((row) => {
-								return (
-									<details key={row.key}>
-										<summary>
-											<strong>{row.title}</strong>{" "}
-											<span className="entry-meta" data-state={row.state}>{row.state}</span>
-										</summary>
-										<p>{row.detail}</p>
-										{row.messages.map((step, i) => <p key={i}>{step.message}</p>)}
-										{row.state === copy.states.modified && (row.key.startsWith("retire/")
-											? <p>{copy.host}</p>
-											: row.needs.length
-											? <p>{copy.needs(row.needs)}</p>
-											: repair(row.key, row.title))}
-										{row.state === copy.states.blocked && (
-											<Button
-												variant="quiet"
-												disabled={!enabled}
-												onClick={() => void request()}
-											>
-												{copy.check}
-											</Button>
-										)}
-									</details>
-								);
-							})}
-						</div>
-					</section>
-				);
-			})}
+			{report?.target && report.dependencies &&
+				branches(report.target, report.steps, report.dependencies).map((group) => {
+					const { rows } = group;
+					return (
+						<section className="ops-section" key={group.key}>
+							<SectionTitle>
+								{group.title}{" "}
+								({rows.filter((r) => r.state === copy.states.reconciled).length}/{rows.length})
+								{rows.length > 1 && <span data-state={group.state}>{group.state}</span>}
+							</SectionTitle>
+							{group.repair && repair(group.key, group.title, group.changes)}
+							<div className="well deployment-branches">
+								{rows.map((row) => {
+									return (
+										<details key={row.key}>
+											<summary>
+												<strong>{row.title}</strong>{" "}
+												<span className="entry-meta" data-state={row.state}>{row.state}</span>
+											</summary>
+											<p>{row.detail}</p>
+											{row.messages.map((step, i) => <p key={i}>{step.message}</p>)}
+											{row.state === copy.states.modified && (row.key.startsWith("retire/")
+												? <p>{copy.host}</p>
+												: row.needs.length
+												? <p>{copy.needs(row.needs)}</p>
+												: repair(row.key, row.title))}
+											{row.state === copy.states.blocked && (
+												<Button
+													variant="quiet"
+													disabled={!enabled}
+													onClick={() => void request()}
+												>
+													{copy.check}
+												</Button>
+											)}
+										</details>
+									);
+								})}
+							</div>
+						</section>
+					);
+				})}
 			{report?.target && (
 				<details>
 					<summary>{copy.saved}</summary>

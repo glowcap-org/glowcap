@@ -1,6 +1,7 @@
 //! A single writer owns each reconciliation key. Persist transitions before
 //! dispatching work. A checkpoint identifies what to observe after failure,
 //! never permission to repeat it. Effect receipts belong to the resource.
+pub mod registry;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

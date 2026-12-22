@@ -9,7 +9,7 @@
 mod announce;
 #[path = "../deployment/mod.rs"]
 mod deployment;
-#[path = "../reconcile.rs"]
+#[path = "../reconcile/mod.rs"]
 mod reconcile;
 use rooms_application::failure::FailureCode;
 use rooms_services::session::{self, Config, Notice};
