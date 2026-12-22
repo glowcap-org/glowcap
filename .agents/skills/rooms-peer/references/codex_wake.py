@@ -71,8 +71,10 @@ async def settle(thread, pending, fail):
         reason = ["--kind", "sign-in"]
     elif isinstance(code, str) and code.endswith(("LimitExceeded", "BudgetExceeded")):
         reason = ["--kind", "usage-limit"]
+    elif current and current["status"] == "interrupted":
+        reason = ["--kind", "declined", "--text", "Codex was interrupted. Do not restart the request."]
     elif not current:
-        reason = ["--kind", "declined"]
+        reason = ["--text", "Codex no longer reports this turn in recent history."]
     # Retrying this exact ID cannot fail its successor, even on lost replies.
     for attempt in range(2):
         if attempt:

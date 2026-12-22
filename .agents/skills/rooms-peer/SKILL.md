@@ -260,9 +260,9 @@ Reply with `bot answer`. The host chat stays in Codex.
    glowcap apps rooms bot attend --dir "$HOME/.rooms/alice-bot"
    ```
 
-2. Wait for `{"kind":"attending"}` before issuing access. Serve the bot in a process that keeps running after you finish
-   responding (a detached process,
-   a tmux pane, or `bot install`). The first start needs the link. Later
+2. Wait for `{"kind":"attending"}` before issuing access. Serve the bot
+   in a process that survives your reply (a detached process, a tmux
+   pane, or `bot install`). The first start needs the link. Later
    starts take only `--dir`.
 
    ```sh
@@ -289,9 +289,9 @@ Reply with `bot answer`. The host chat stays in Codex.
 3. Act on each line `attend` prints. When reading a batch, check for
    stops before starting work. Skip a prompt already stopped in that batch.
 
-   - `prompt`: a turn, which is one request from Rooms and your work on it.
-     Send a short public progress note with `thought` and its `id` to mark the
-     turn as begun. Read `text`, and keep `id` for `--id`. The
+   - `prompt`: send a short public progress note with `thought` and its
+     `id`. Wait for success before doing any work. A queued request may
+     already be closed. Read `text`, and keep `id` for `--id`. The
      first one carries the bot's `instructions`, which hold for every turn.
      `joins: true` is a follow-up to the turn you are on, with a new `id`.
    - `stop`: the turn ended without your answer. Stop that work and send
