@@ -46,6 +46,7 @@ import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.t
 import { ensureRoom } from "../../web/ui/store/convs.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { initializeApplication } from "../support/application.ts";
+import { pageMarkup } from "../support/page_markup.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { registrationId } from "../support/registration.ts";
 import { assert, assertEquals } from "../assert.ts";
@@ -149,7 +150,7 @@ function opened(state: string, stopped?: StopWord) {
 }
 
 function settingsMarkup(state: string, calls: boolean) {
-	return renderToStaticMarkup(openedHead(threadFrame(state, calls)).settings);
+	return pageMarkup(openedHead(threadFrame(state, calls)).settings);
 }
 
 Deno.test("shared sessions disclose memory scope even without editable controls", () => {

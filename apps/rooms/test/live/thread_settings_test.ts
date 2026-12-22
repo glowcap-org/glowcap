@@ -2,7 +2,7 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { pageMarkup } from "../support/page_markup.ts";
 import { parseThread } from "../../lib/live/thread.ts";
 import {
 	THREAD_CLOSED,
@@ -43,7 +43,7 @@ function settingsOf(state: string, calls: boolean, readOnly = false): string {
 		readOnly,
 	);
 	if (frame.form !== "reading") throw new Error("the thread reads");
-	return renderToStaticMarkup(openedHead(frame).settings);
+	return pageMarkup(openedHead(frame).settings);
 }
 
 Deno.test("a change names the setting and the value it takes, as the thread's verb reads it", () => {
@@ -112,7 +112,7 @@ Deno.test("a setting whose change is pending refuses a press and keeps the keybo
 	const press = new ActionRun<[body: string]>(() => () => new Promise(() => {}), noop);
 	void press.run(setBody("model", "sonnet"));
 	assert(press.busy, "the change is pending");
-	const drawn = settings.map((setting) => renderToStaticMarkup(createElement(Setting, { setting, press })));
+	const drawn = settings.map((setting) => pageMarkup(createElement(Setting, { setting, press })));
 	assert(drawn.length === 2, "the sample holds a choice and a toggle");
 	for (const html of drawn) {
 		// A disabled control would drop the focus of the reader who pressed it.
@@ -123,7 +123,7 @@ Deno.test("a setting whose change is pending refuses a press and keeps the keybo
 Deno.test("an open session keeps the model trigger and thinking switch while its control is temporarily absent", () => {
 	const settings = parseThread(THREAD_OPEN_OPERATES)?.settings ?? [];
 	const drawn = settings.map((setting) =>
-		renderToStaticMarkup(createElement(Setting, { setting, press: null, keepControl: true }))
+		pageMarkup(createElement(Setting, { setting, press: null, keepControl: true }))
 	);
 	assert(drawn.length === 2, "the sample holds a choice and a toggle");
 	assert(drawn[0].includes('aria-haspopup="menu"') && drawn[0].includes("Opus"), drawn[0]);

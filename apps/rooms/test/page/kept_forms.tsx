@@ -1,21 +1,25 @@
 // Two forms for the notices proof whose words must outlast what happens around
-// them: an introduction on the reader's own card, and an answer to an agent
-// whose connection breaks.
+// them: an introduction on the reader's own card, a link on a room's card that
+// asked about leaving, and an answer to an agent whose connection breaks.
 import { useEffect, useState } from "react";
+import { MemoryRouter } from "react-router";
 import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import type { TranscriptEntry } from "../../lib/live/transcript.ts";
+import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
 import { MemberCard } from "../../web/ui/cards/MemberCard.tsx";
 import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
 import type { DirId } from "../../web/ui/directory.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
 import { Request, RequestCall } from "../../web/ui/live/transcript/Request.tsx";
 import { LiveOpened } from "../../web/ui/live/LiveOpened.tsx";
+import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import type { Followed } from "../../web/ui/session/managed/following.ts";
 import * as store from "../../web/ui/store.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
+import { fakeHandle } from "../support/managed_link.ts";
 
 /** The reader's own card, opened from a room that carries introductions. */
 export function OwnCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
@@ -53,6 +57,55 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 	);
 }
 
+/** A room's card, opened by the mark in the title that asks about leaving. */
+export function LeaveCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
+	const [forms] = useState(() => new UnsavedForms());
+	const [session] = useState(() =>
+		fakeHandle<ManagedRoomsSession>({ permits: () => true, current: null, subscribe: () => () => {} })
+	);
+	const state = useRoomsState((held) => held);
+	const conv = store.activeConv(projection);
+	useEffect(() => {
+		const { activeKey } = projection.get();
+		const { key } = store.ensureRoom(projection, directory, "attic", {
+			persistId: "attic",
+			policy: OPEN_ROOM_POLICY,
+		});
+		store.setRoomMembership(projection, key, "joined", "", "attic");
+		projection.set({ activeKey: key });
+		store.showAboutConv(projection, "about", true);
+		return () => {
+			store.closeAboutConv(projection);
+			projection.set({ activeKey });
+		};
+	}, []);
+	return (
+		<MemoryRouter>
+			<ManagedSessionProvider value={session}>
+				<CommitmentProvider unsavedForms={forms}>
+					<ConvCard
+						canInteract
+						conv={state.aboutConv && conv?.type === "room" ? conv : null}
+						archiveShares={[]}
+						initialPane={state.aboutConvPane}
+						request={state.aboutConvRequest}
+						administeredBridge={null}
+						dir={state.dirs.get(directory) ?? null}
+						homeDirectory={null}
+						mark={undefined}
+						standing=""
+						follows="you"
+						online
+						open={state.aboutConv}
+						askingLeave={state.aboutConvLeave}
+						onLayer={() => {}}
+					/>
+				</CommitmentProvider>
+			</ManagedSessionProvider>
+		</MemoryRouter>
+	);
+}
+
 const asking = {
 	id: 1,
 	label: "question",
@@ -87,20 +140,22 @@ const turn: Followed = {
 		}),
 	},
 };
-const following = {
-	read: () => turn,
-	want: () => () => {},
-	subscribe: () => () => {},
-	call: () => Promise.resolve(""),
-	retry() {},
-};
 const asked = { kind: TRANSCRIPT_KIND, link: "turn", depth: "whole", under: [] } as const;
 
 /** An agent's turn in its own view, which waits for an answer in writing. */
-export function OpenedTurn() {
+export function OpenedTurn({ ask }: { ask: () => Promise<void> }) {
 	const [forms] = useState(() => new UnsavedForms());
 	const [open, setOpen] = useState(true);
-	const session = { following } as unknown as Parameters<typeof ManagedSessionProvider>[0]["value"];
+	const [session] = useState(() => {
+		const following = {
+			read: () => turn,
+			want: () => () => {},
+			subscribe: () => () => {},
+			call: () => ask().then(() => ""),
+			retry() {},
+		};
+		return { following } as unknown as ManagedRoomsSession;
+	});
 	return (
 		<ManagedSessionProvider value={session}>
 			<CommitmentProvider unsavedForms={forms}>

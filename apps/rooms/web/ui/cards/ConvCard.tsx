@@ -212,10 +212,9 @@ function ConvDialog(
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [asking, setAsking] = useState(askingLeave);
-	useEffect(() => {
-		if (askingLeave) setAsking(true);
-		else if (open) setAsking(false);
-	}, [askingLeave, open]);
+	// Each request to open the card says whether it asks. Staying answers it, so
+	// a card that comes back from behind another does not ask again.
+	useEffect(() => setAsking(askingLeave), [request]);
 	const requestClose = () => commitments.request(() => browser.closeAboutConversation());
 	useModalDialog(dialog, requestClose, close, open, onExited, retain);
 	const directory = dir === null ? homeDirectoryName : directoryName(dir.id, homeDirectory);
@@ -249,7 +248,6 @@ function ConvDialog(
 						follows={follows}
 						asking={asking}
 						setAsking={setAsking}
-						askingLeave={askingLeave}
 						initialPane={initialPane}
 						request={request}
 						administeredBridge={administeredBridge}

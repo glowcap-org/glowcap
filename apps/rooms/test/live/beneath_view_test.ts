@@ -4,7 +4,7 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { createElement, isValidElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { pageMarkup } from "../support/page_markup.ts";
 import { TERMINAL_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { TERMINAL_EXITED_BRIEF, TERMINAL_RUNNING_BRIEF } from "../../lib/live/terminal_sample.ts";
 import { BRIEF_OUTLINE_SAMPLE } from "../../lib/live/transcript_sample.ts";
@@ -49,7 +49,7 @@ function beneath(state: string | null, opens: Opened[] = [], kind = terminal): L
 
 function opened(under: LiveUnder | null): string {
 	const frame = frameOf(transcript, following(wholeSample, "1", false), settles, under);
-	return renderToStaticMarkup(createElement(LiveOpenedView, { frame, onRetry: noop }));
+	return pageMarkup(createElement(LiveOpenedView, { frame, onRetry: noop }));
 }
 
 function count(html: string, part: string): number {
@@ -63,7 +63,7 @@ if (running == null) throw new Error("the running sample reads");
 Deno.test("a linked kind the reader cannot open leaves the producer's name visible", () => {
 	const value = { ...wholeSample, head: { ...wholeSample.head, within: { kind: "unregistered", reference: 1 } } };
 	const under = { ...beneath(null), draws: () => false };
-	const html = renderToStaticMarkup(createElement(TranscriptWhere, { value, under, call: null }));
+	const html = pageMarkup(createElement(TranscriptWhere, { value, under, call: null }));
 	assert(html.includes(value.head.producer), html);
 });
 

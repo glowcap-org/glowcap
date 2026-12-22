@@ -112,6 +112,11 @@ export const listenerDownRefused = (transport: string, why: string): string =>
 export const operationsLinksRefused = (why: string): string => couldnt("save your operations links", why);
 export const botAddRefused = (why: string): string => couldnt("add the bot", why);
 export const botForgetRefused = (why: string): string => couldnt("forget one of your bots", why);
+export const liveAnswerRefused = (why: string): string => couldnt("send your answer to the bot", why);
+export const liveDeclineRefused = (why: string): string => couldnt("decline the bot’s question", why);
+export const liveStopRefused = (why: string): string => couldnt("stop the bot’s turn", why);
+export const liveSettingRefused = (why: string): string => couldnt("change the bot’s setting", why);
+export const terminalStopRefused = (why: string): string => couldnt("stop the command", why);
 export const composerTakeBack = "Take this message back";
 export const composerSend = "Send";
 export const composerReadDraft = "Read draft aloud";

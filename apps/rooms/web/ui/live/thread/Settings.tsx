@@ -12,6 +12,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
+import { liveSettingRefused } from "../../../../lib/text/controls.ts";
 import {
 	liveSessionPrepare,
 	liveSessionPrepareNotice,
@@ -61,7 +62,7 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 	const place = useLivePlace();
 	// The operator's copy holds the session's own control. Every other member
 	// in the conversation changes a setting by a set act the thread reads.
-	const control = useControl(readOnly ? null : call, value.control, THREAD_SET_VERB);
+	const control = useControl(readOnly ? null : call, value.control, THREAD_SET_VERB, liveSettingRefused);
 	const act = useAct(
 		"set",
 		!readOnly && value.status === "open" && control == null,

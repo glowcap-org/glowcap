@@ -9,7 +9,7 @@ import { placed } from "../../../../lib/room/thread_line.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import { type DirId, dirId, type DirView } from "../../directory.ts";
-import { isSessionConv, type Item, type SessionConv } from "../../conversation.ts";
+import { type Conv, isSessionConv, type Item, type SessionConv } from "../../conversation.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../application_data.ts";
 import type { ArchiveShareView } from "../../archive_model.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -88,10 +88,11 @@ export class ManagedProjection {
 	}
 	/** Say that what this page alone held for `row` goes with it. */
 	#sayUnsentGone(row: SessionConv): void {
-		const { projection } = this.#page;
-		if (store.holdsUnsentIn(projection.get(), row.key) || this.#session.drafts.holdsAlone(row.persistId)) {
-			store.toast(projection, "failure", unsentGone(convCalled(row)));
-		}
+		if (this.#holdsAlone(row)) store.toast(this.#page.projection, "failure", unsentGone(convCalled(row)));
+	}
+	#holdsAlone(row: Conv): boolean {
+		return store.holdsUnsentIn(this.#page.projection.get(), row.key) ||
+			(isSessionConv(row) && this.#session.drafts.holdsAlone(row.persistId));
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
 		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);
@@ -180,7 +181,7 @@ export class ManagedProjection {
 			const { convs } = projection.get();
 			if (
 				this.#session.freshness !== "closed" &&
-				[...convs.keys()].some((key) => store.holdsUnsentIn(projection.get(), key))
+				[...convs.values()].some((row) => this.#holdsAlone(row))
 			) store.toast(projection, "failure", unsentGoneWithAccess);
 			for (const row of [...convs.values()]) this.#forgetConversation(row.key);
 			for (const id of [...projection.get().dirs.keys()]) store.forgetDir(projection, id);

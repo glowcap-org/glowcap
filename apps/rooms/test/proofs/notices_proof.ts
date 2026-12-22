@@ -350,6 +350,7 @@ try {
 	await show({ seated: false });
 	await gone();
 	await keptForms(page, show);
+	await gone();
 	// A refused rejoin is said under the field, and in a notice as well once the
 	// rooms list covers it.
 	for (const state of ["shown", "hidden"] as const) {

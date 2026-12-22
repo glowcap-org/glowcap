@@ -40,6 +40,23 @@ Deno.test("a command sent during a wait does not end it", async () => {
 	assertEquals(store.activeDraft(f.page.projection).text, "again");
 });
 
+Deno.test("a wait holds a line a command words, and a command nobody knows says so", async () => {
+	using f = fixture();
+	const { projection } = f.page;
+	f.submit("first");
+	f.completion.reject(limited());
+	await settled();
+	const said = () => store.historyOf(projection, f.first.key).filter((item) => item.kind === "sys").length;
+	const before = said();
+	f.submit("/me waves");
+	await settled();
+	assertEquals([store.activeDraft(projection).text, said()], ["/me waves", before]);
+	f.submit("/nosuch");
+	await settled();
+	assertEquals([store.activeDraft(projection).text, said()], ["/nosuch", before + 1]);
+	assertEquals(f.commands.length, 1, "nothing was asked during the wait");
+});
+
 for (const when of ["at once", "behind a send"] as const) {
 	Deno.test(`a file picked beside a command sent ${when} stays for the next line`, async () => {
 		using f = fixture({ unignore: () => Promise.resolve(true), say: () => {} });

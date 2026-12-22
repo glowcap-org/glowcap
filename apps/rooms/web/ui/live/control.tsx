@@ -3,6 +3,7 @@
 // to press otherwise. A press settles once: a second press while it is out
 // is the same press, and a refused one says why under what it belongs to.
 import { type ActionRun, useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { Said } from "../Said.tsx";
 import type { LiveCall } from "./kind.ts";
 
@@ -10,15 +11,19 @@ import type { LiveCall } from "./kind.ts";
 export type ControlPress = ActionRun<[body: string]>;
 
 /** The press of `control` with `verb`, or null when there is nothing to
- * press: the copy names no such control, or this view calls none. */
+ * press: the copy names no such control, or this view calls none. `late` words
+ * a refusal that lands once the view has closed. Without it the press ends
+ * with its view. */
 export function useControl(
 	call: LiveCall | null,
 	control: { readonly reference: number } | null,
 	verb: string,
+	late?: (why: string) => string,
 ): ControlPress | null {
+	const say = useLateRefusal(late ?? String);
 	const press = useAsyncAction(async (_signal: AbortSignal, body: string) => {
 		if (call != null && control != null) await call(control.reference, verb, body);
-	});
+	}, late == null ? undefined : say);
 	return call == null || control == null ? null : press;
 }
 

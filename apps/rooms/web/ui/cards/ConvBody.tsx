@@ -10,7 +10,6 @@ import type { RoomConv, SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
 import { leavingDrops } from "../store.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
 import { closeDmRefused, leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -100,7 +99,6 @@ function RoomCardBody(
 		follows,
 		asking,
 		setAsking,
-		askingLeave,
 		initialPane,
 		administeredBridge,
 		canInteract,
@@ -113,7 +111,6 @@ function RoomCardBody(
 		follows: string;
 		asking: boolean;
 		setAsking: (asking: boolean) => void;
-		askingLeave: boolean;
 		initialPane: "about" | "bridge" | "capabilities";
 		administeredBridge: AdministeredBridge | null;
 		canInteract: boolean;
@@ -201,7 +198,6 @@ function RoomCardBody(
 							conv={conv}
 							asking={asking}
 							setAsking={setAsking}
-							askingLeave={askingLeave}
 						/>
 					)}
 				</SurfaceScope>
@@ -257,14 +253,12 @@ function RoomCardBody(
 }
 
 function LeaveControls(
-	{ conv, asking, setAsking, askingLeave }: {
+	{ conv, asking, setAsking }: {
 		conv: SessionConv;
 		asking: boolean;
 		setAsking: (asking: boolean) => void;
-		askingLeave: boolean;
 	},
 ) {
-	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
@@ -292,7 +286,6 @@ function LeaveControls(
 						confirmed.withdraw();
 						leaving.clear();
 						setAsking(false);
-						if (askingLeave) browser.aboutConversation();
 					}}
 					onCommit={() => commitments.request(() => leaving.run(), { act: confirmed.act })}
 				/>
@@ -319,7 +312,6 @@ export function ConvBody(
 		follows,
 		asking,
 		setAsking,
-		askingLeave,
 		initialPane,
 		request,
 		administeredBridge,
@@ -334,7 +326,6 @@ export function ConvBody(
 		follows: string;
 		asking: boolean;
 		setAsking: (asking: boolean) => void;
-		askingLeave: boolean;
 		initialPane: "about" | "bridge" | "capabilities";
 		request: number;
 		administeredBridge: AdministeredBridge | null;
@@ -353,7 +344,6 @@ export function ConvBody(
 				follows={follows}
 				asking={asking}
 				setAsking={setAsking}
-				askingLeave={askingLeave}
 				initialPane={initialPane}
 				administeredBridge={administeredBridge}
 				canInteract={canInteract}
@@ -365,7 +355,7 @@ export function ConvBody(
 				{canInteract && (
 					<Fragment key={conv.key}>
 						{conv.type === "dm" && <DmArchiveHistory conv={conv} shares={archiveShares} />}
-						<LeaveControls conv={conv} asking={asking} setAsking={setAsking} askingLeave={askingLeave} />
+						<LeaveControls conv={conv} asking={asking} setAsking={setAsking} />
 					</Fragment>
 				)}
 			</>

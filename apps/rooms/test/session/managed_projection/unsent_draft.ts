@@ -1,7 +1,7 @@
 // A draft the session never took is this page's alone, so a conversation closed
-// from another tab says that the words went with it.
+// from another tab, or access that stops, says that the words went with it.
 import { assertEquals } from "../../assert.ts";
-import { unsentGone } from "../../../lib/text/conversation.ts";
+import { unsentGone, unsentGoneWithAccess } from "../../../lib/text/conversation.ts";
 import { snapshot, viewer } from "../../support/managed_viewer.ts";
 import { room } from "./fixture.ts";
 
@@ -16,44 +16,55 @@ for (
 		["emptied before the session refused it", " ", "refused"],
 	] as const
 ) {
-	Deno.test(`a room closed elsewhere over a draft ${draft}`, async () => {
-		let current = snapshot();
-		const row = room();
-		current.intent.directories = [
-			{ id: row.directory, access: "a", home: true, nick: "ada", nickAllocation: "exact", standing: null },
-		];
-		current.intent.conversations = [row];
-		current.intent.active = row.id;
-		const session = viewer({
-			snapshot: () => Promise.resolve(current),
-			prepareCommand: () =>
-				Promise.resolve({
-					submit: () =>
-						Promise.resolve(status === "refused" ? { status, reason: "storage is full" } : { status }),
-					status: () => Promise.resolve("committed"),
-					result: () => Promise.resolve(null),
-					free() {},
-				}),
-		});
-		await session.readNow();
-		const page = new RoomsPage();
-		const files = presentationFiles(page.projection, () => null);
-		const projection = new ManagedProjection(page, session, files, () => {}, () => {});
-		try {
-			projection.apply();
-			session.drafts.stage(row.id, words);
-			const [written] = await Promise.allSettled([session.drafts.flush(row.id)]);
-			assertEquals(written.status, status === "refused" ? "rejected" : "fulfilled");
-			current = { ...current, revision: "99", intent: { ...current.intent, conversations: [], active: null } };
+	for (const how of ["a room closed elsewhere", "access that stopped"] as const) {
+		Deno.test(`${how} over a draft ${draft}`, async () => {
+			let current = snapshot();
+			const row = room();
+			current.intent.directories = [
+				{ id: row.directory, access: "a", home: true, nick: "ada", nickAllocation: "exact", standing: null },
+			];
+			current.intent.conversations = [row];
+			current.intent.active = row.id;
+			const session = viewer({
+				snapshot: () => Promise.resolve(current),
+				prepareCommand: () =>
+					Promise.resolve({
+						submit: () =>
+							Promise.resolve(status === "refused" ? { status, reason: "storage is full" } : { status }),
+						status: () => Promise.resolve("committed"),
+						result: () => Promise.resolve(null),
+						free() {},
+					}),
+			});
 			await session.readNow();
-			projection.apply();
-			const { convs, toasts } = page.projection.get();
-			assertEquals(convs.size, 0);
-			const lost = status === "refused" && words.trim() !== "";
-			assertEquals(toasts.map((notice) => notice.text), lost ? [unsentGone("#garden")] : []);
-		} finally {
-			files.close();
-			await session.close();
-		}
-	});
+			const page = new RoomsPage();
+			const files = presentationFiles(page.projection, () => null);
+			const projection = new ManagedProjection(page, session, files, () => {}, () => {});
+			try {
+				projection.apply();
+				session.drafts.stage(row.id, words);
+				const [written] = await Promise.allSettled([session.drafts.flush(row.id)]);
+				assertEquals(written.status, status === "refused" ? "rejected" : "fulfilled");
+				if (how === "access that stopped") {
+					Object.defineProperties(session, { current: { value: null }, freshness: { value: "paused" } });
+				} else {
+					current = {
+						...current,
+						revision: "99",
+						intent: { ...current.intent, conversations: [], active: null },
+					};
+					await session.readNow();
+				}
+				projection.apply();
+				const { convs, toasts } = page.projection.get();
+				assertEquals(convs.size, 0);
+				const gone = how === "access that stopped" ? unsentGoneWithAccess : unsentGone("#garden");
+				const lost = status === "refused" && words.trim() !== "";
+				assertEquals(toasts.map((notice) => notice.text), lost ? [gone] : []);
+			} finally {
+				files.close();
+				await session.close();
+			}
+		});
+	}
 }

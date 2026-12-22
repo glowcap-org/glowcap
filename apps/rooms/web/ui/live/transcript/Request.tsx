@@ -3,11 +3,11 @@
 // choice, by what they write when it takes free text, or by declining. The
 // bot settles it, and the settled copy says the answer.
 //
-// A pressed choice holds every act of the request until the followed copy
-// shows the request's control changed, or the call is refused. A control
-// call confirms the agent response was sent. A pressed choice keeps the keyboard
-// while it is held, and when the request settles and its choices go, the
-// keyboard stays in the record.
+// A pressed choice, or an answer sent in writing, holds every act of the
+// request until the followed copy shows the request's control changed, or the
+// call is refused. A control call confirms the agent response was sent. What
+// was pressed keeps the keyboard while it is held, and when the request
+// settles and its choices go, the keyboard stays in the record.
 import {
 	createContext,
 	type FormEvent,
@@ -19,6 +19,7 @@ import {
 	useState,
 } from "react";
 import { TRANSCRIPT_ANSWER_VERB, TRANSCRIPT_DECLINE_VERB } from "../../../../lib/application_data.ts";
+import { liveAnswerRefused, liveDeclineRefused } from "../../../../lib/text/controls.ts";
 import { liveStatusWords } from "../../../../lib/text/live.ts";
 import {
 	liveAnswerField,
@@ -62,30 +63,32 @@ export function answerAct(entry: number, answer: string): string {
 	return JSON.stringify({ entry, answer: JSON.parse(answer) });
 }
 
-/** A choice a reader pressed: the step whose request it answers, the
- * reference of the control the copy showed then, and which choice it was. */
-export type HeldChoice = { readonly entry: number; readonly control: number | null; readonly at: number };
+/** Which choice a reader gave as an answer, or that they wrote one. */
+type Given = number | "written";
+/** An answer a reader gave: the step whose request it answers, and the
+ * reference of the control the copy showed then. */
+export type HeldAnswer = { readonly entry: number; readonly control: number | null; readonly at: Given };
 
-/** Which choice is still held: one pressed for the step `entry` under the
+/** Which answer is still held: one given for the step `entry` under the
  * control `control` the copy still shows, whose call was not refused. */
-export function heldChoice(
-	held: HeldChoice | null,
+export function heldAnswer(
+	held: HeldAnswer | null,
 	entry: number,
 	control: number | null,
 	refused: boolean,
-): number | null {
+): Given | null {
 	if (held == null || refused || held.entry !== entry || held.control !== control) return null;
 	return held.at;
 }
 
 export function Request({ request, entry }: { request: TranscriptRequest; entry: TranscriptEntry }) {
-	const [held, setHeld] = useState<HeldChoice | null>(null);
+	const [held, setHeld] = useState<HeldAnswer | null>(null);
 	const promptId = useId();
 	const call = useContext(RequestCall);
 	const requestOpen = openRequest(entry);
 	const waiting = requestOpen?.control ?? null;
-	const control = useControl(call, waiting, TRANSCRIPT_ANSWER_VERB);
-	const decline = useControl(call, waiting, TRANSCRIPT_DECLINE_VERB);
+	const control = useControl(call, waiting, TRANSCRIPT_ANSWER_VERB, liveAnswerRefused);
+	const decline = useControl(call, waiting, TRANSCRIPT_DECLINE_VERB, liveDeclineRefused);
 	// An asker whose copy holds no call of the request answers by an act on
 	// its step. Declining is the control's alone.
 	const asker = useContext(RequestAsker);
@@ -99,17 +102,16 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	// field, which sends them once the request can be answered again.
 	const [text, setText] = useState("");
 	const written = text !== "" && request.free_text && requestOpen != null;
-	useUnsavedForm(written);
-	// One being sent has left the field, so closing over it drops nothing.
-	useAnswerOnCard(written && control?.busy !== true && act?.busy !== true);
-	if (answer == null && !written) return <Settled request={request} entry={entry} />;
 	const reference = waiting?.reference ?? null;
 	const refused = answer != null && answer.why !== "";
-	const pressed = heldChoice(held, entry.id, reference, refused || (control == null && answer?.busy !== true));
-	const busy = answer?.busy === true || decline?.busy === true || pressed != null;
-	// The answer's call runs for a pressed choice or for what was written, and
-	// a held choice names which one it was.
-	const writing = answer?.busy === true && pressed == null;
+	const given = heldAnswer(held, entry.id, reference, refused || (control == null && answer?.busy !== true));
+	const sending = given === "written";
+	useUnsavedForm(written && !(sending && answer?.busy !== true));
+	// One being sent holds no view open. Refused after that, a notice says so.
+	useAnswerOnCard(written && !sending);
+	if (answer == null && !written) return <Settled request={request} entry={entry} />;
+	const pressed = sending ? null : given;
+	const busy = answer?.busy === true || decline?.busy === true || given != null;
 	const declining = decline != null && (
 		<Button
 			variant="link"
@@ -145,10 +147,10 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 					text={text}
 					onText={setText}
 					onSend={answer == null ? null : () => {
-						setHeld(null);
+						setHeld({ entry: entry.id, control: reference, at: "written" });
 						void answer.run(answered(null, text));
 					}}
-					sending={writing}
+					sending={sending}
 					busy={busy}
 				/>
 			)}

@@ -2,7 +2,7 @@
 // frame with no session, the way the page draws it.
 /// <reference lib="dom" />
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { pageMarkup } from "./page_markup.ts";
 import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import type { Transcript, TranscriptEntry } from "../../lib/live/transcript.ts";
 import { type Frame, frameOf } from "../../web/ui/live/frame.ts";
@@ -33,7 +33,7 @@ export function frame(followed: Followed | null): Frame {
 
 /** The opened view of what the store follows, as markup. */
 export function opened(followed: Followed | null): string {
-	return renderToStaticMarkup(createElement(LiveOpenedView, { frame: frame(followed), onRetry: noop }));
+	return pageMarkup(createElement(LiveOpenedView, { frame: frame(followed), onRetry: noop }));
 }
 
 /** How many times `part` appears in `html`. */

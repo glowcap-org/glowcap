@@ -118,7 +118,9 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			? { kind: DIRECT_SESSION_PLACE }
 			: undefined;
 		if (plan?.kind === "nothing") return Promise.resolve();
-		if (plan?.kind !== "command" && refusals.waitOf(key) > 0) {
+		// A wait holds what would be sent. A command goes through it, and a line
+		// nothing would send says why.
+		if (plan?.kind !== "command" && plan?.kind !== "refused" && refusals.waitOf(key) > 0) {
 			return Promise.resolve();
 		}
 		if (previous == null) return start(row, thread, place, draft, plan);

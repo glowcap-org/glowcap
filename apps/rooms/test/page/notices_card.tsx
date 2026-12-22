@@ -103,7 +103,6 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 							follows="you"
 							asking={false}
 							setAsking={() => {}}
-							askingLeave={false}
 							initialPane="bridge"
 							request={0}
 							administeredBridge={null}
@@ -147,7 +146,6 @@ export function DirectCard({ projection, directory, peers }: {
 						follows="you"
 						asking={false}
 						setAsking={() => {}}
-						askingLeave={false}
 						initialPane="about"
 						request={0}
 						administeredBridge={null}
@@ -238,7 +236,6 @@ function Card({ projection, directory }: { projection: PageProjection; directory
 				follows="you"
 				asking={asking}
 				setAsking={setAsking}
-				askingLeave={false}
 				initialPane="capabilities"
 				request={0}
 				administeredBridge={null}

@@ -4,6 +4,8 @@
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import { memberProfileText } from "../../lib/text/conversation.ts";
+import { liveAnswerRefused } from "../../lib/text/controls.ts";
+import { refusalText } from "../../lib/text/failure.ts";
 import { liveAnswerField, liveAnswerSend } from "../../lib/text/live_opened.ts";
 import { fail } from "../support/fail.ts";
 
@@ -67,6 +69,19 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await unasked("a bridge form being sent");
 	await show({ seated: false });
 
+	// Staying in the room answers the question the card opened with, and no more.
+	await show({ leaveCard: true });
+	await page.locator("#convcardLeaveStay").waitFor().catch(waiting("the leave mark opened a card that did not ask"));
+	await page.locator("#convcardCapabilitiesTab").click();
+	const link = page.locator("#convcardManagerTake");
+	await link.fill("pasted-link");
+	await page.locator("#convcardAboutTab").click();
+	await page.locator("#convcardLeaveStay").click();
+	await page.locator("#convcardLeaveAsk").waitFor().catch(waiting("staying left the question up"));
+	if (await link.inputValue() !== "pasted-link") fail("staying in the room lost a pasted link");
+	if (await page.locator("#convcardLeaveStay").count() > 0) fail("the card asked about leaving again after staying");
+	await show({ leaveCard: false });
+
 	const answer = page.getByLabel(liveAnswerField);
 	const send = page.locator("#question").getByRole("button", { name: liveAnswerSend });
 	await show({ question: "reached" });
@@ -99,5 +114,29 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await page.keyboard.press("Escape");
 	await discard.click();
 	await view.waitFor({ state: "detached" }).catch(waiting("discarding an answer left its view"));
+	await show({ question: null });
+
+	// One the agent took stays in its field until the turn says so. It is not
+	// sent twice, and closing over it drops nothing.
+	const sendInView = view.getByRole("button", { name: liveAnswerSend });
+	await show({ question: "in its view" });
+	await answer.fill("the usual");
+	await sendInView.click();
+	await page.evaluate(() => notices.landActs());
+	await page.waitForTimeout(50);
+	if (await sendInView.isEnabled()) fail("an answer the agent took could be sent again");
+	await page.keyboard.press("Escape");
+	await view.waitFor({ state: "detached" }).catch(waiting("an answer the agent took held its view"));
+	await unasked("an answer the agent took");
+	await show({ question: null });
+	// One still being sent lets the view close, and a refusal after that is said.
+	await show({ question: "in its view" });
+	await answer.fill("the usual");
+	await sendInView.click();
+	await page.keyboard.press("Escape");
+	await view.waitFor({ state: "detached" }).catch(waiting("an answer being sent held its view"));
+	await page.evaluate(() => notices.refuseActs("The agent went away."));
+	await page.getByText(liveAnswerRefused(refusalText(new Error("The agent went away.")))).waitFor()
+		.catch(waiting("an answer refused after its view closed was not said"));
 	await show({ question: null });
 }

@@ -18,7 +18,7 @@ import {
 } from "../../lib/text/live_opened.ts";
 import type { Transcript, TranscriptEntry } from "../../lib/live/transcript.ts";
 import { liveStepNow, stepNow } from "../../web/ui/live/transcript/TranscriptLine.tsx";
-import { heldChoice, Written } from "../../web/ui/live/transcript/Request.tsx";
+import { heldAnswer, Written } from "../../web/ui/live/transcript/Request.tsx";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { attributesWith, pressStateOf } from "../support/markup.ts";
@@ -230,12 +230,12 @@ Deno.test("a request's choices are named by its question, and a pressed one hold
 		"a step that names its question keeps the label",
 	);
 	const held = { entry: asked.id, control: 1, at: 0 };
-	assertEquals(heldChoice(held, asked.id, 1, false), 0, "a call that returned without a refusal still holds");
-	assertEquals(heldChoice(held, asked.id, 2, false), null, "the copy's control changed");
-	assertEquals(heldChoice(held, asked.id, null, false), null, "the copy holds the control no more");
-	assertEquals(heldChoice(held, asked.id, 1, true), null, "a refusal frees the choices");
-	assertEquals(heldChoice(held, asked.id + 1, 1, false), null, "a new request starts free");
-	assertEquals(heldChoice(null, asked.id, 1, false), null);
+	assertEquals(heldAnswer(held, asked.id, 1, false), 0, "a call that returned without a refusal still holds");
+	assertEquals(heldAnswer(held, asked.id, 2, false), null, "the copy's control changed");
+	assertEquals(heldAnswer(held, asked.id, null, false), null, "the copy holds the control no more");
+	assertEquals(heldAnswer(held, asked.id, 1, true), null, "a refusal frees the choices");
+	assertEquals(heldAnswer(held, asked.id + 1, 1, false), null, "a new request starts free");
+	assertEquals(heldAnswer(null, asked.id, 1, false), null);
 });
 
 Deno.test("a written answer being sent keeps the keyboard in its field, and another act takes the field away", () => {

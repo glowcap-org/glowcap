@@ -7,7 +7,8 @@ import { createElement as h } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
 import { actBody, actText, type LineAct, readPrepare } from "../../lib/room/thread_line.ts";
-import { LocalRefusal } from "../../lib/text/failure.ts";
+import { liveSettingRefused } from "../../lib/text/controls.ts";
+import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { liveStopName, liveWaitingOnYou } from "../../lib/text/live.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import { type RoomsSessionController } from "../../web/ui/controller/session.ts";
@@ -23,6 +24,7 @@ import { answerAct } from "../../web/ui/live/transcript/Request.tsx";
 import { liveKind } from "../../web/ui/live/kinds.ts";
 import { postAct } from "../../web/ui/session/managed/act.ts";
 import type { ManagedRoomsSession, Sending } from "../../web/ui/session/managed/session.ts";
+import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { useAct } from "../../web/ui/live/act.ts";
 import type { ControlPress } from "../../web/ui/live/control.tsx";
@@ -304,6 +306,33 @@ Deno.test("a setting press keeps one posted act and settles on the observed valu
 		await unconfirmed;
 	}
 	assertEquals(acts, [[room.key, act("set", requested), WORD], [room.key, act("set", other), WORD]]);
+});
+
+Deno.test("an act refused after its view closed is said in a notice, unless the copy already shows it", async () => {
+	for (const shown of [false, true]) {
+		const posting = Promise.withResolvers<void>();
+		const held: { press: ControlPress | null; page: PageProjection | null } = { press: null, page: null };
+		let shows = false;
+		const Probe = () => {
+			held.press = useAct("set", true, undefined, () => shows);
+			return null;
+		};
+		onPage(h(Probe), at("ann"), HISTORY, { act: () => posting.promise }, true, (page) => {
+			held.page = page;
+		});
+		const { press, page } = held;
+		assert(press != null && page != null, "the reader can change a setting");
+		const changing = press.run(setBody("model", "sonnet"));
+		shows = shown;
+		press.cancel();
+		const why = new Error("the bot went away");
+		posting.reject(why);
+		await changing;
+		assertEquals(
+			page.get().toasts.map((notice) => notice.text),
+			shown ? [] : [liveSettingRefused(refusalText(why))],
+		);
+	}
 });
 
 Deno.test("an act whose result expired was posted, and one that was refused says so", async () => {

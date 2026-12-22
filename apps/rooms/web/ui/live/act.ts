@@ -7,10 +7,13 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import { distinctNames } from "../../../lib/limits.ts";
 import type { Transcript } from "../../../lib/live/transcript.ts";
 import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../../lib/text/live_opened.ts";
+import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/controls.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { RoomsSessionContext } from "../controller/session.ts";
 import { useConversationPosting } from "../hooks.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useThreadWord } from "./session_thread.ts";
 import type { ControlPress } from "./control.tsx";
 import { type LivePlace, useLivePlace } from "./place.ts";
@@ -23,6 +26,12 @@ const unconfirmed: Record<LineAct["verb"], string> = {
 	answer: liveAnswerUnconfirmed,
 	stop: liveStopUnconfirmed,
 	set: liveSettingUnconfirmed,
+};
+
+const refused: Record<LineAct["verb"], (why: string) => string> = {
+	answer: liveAnswerRefused,
+	stop: liveStopRefused,
+	set: liveSettingRefused,
 };
 
 /** The post confirms delivery of a line. Only a later copy of the turn can
@@ -98,6 +107,7 @@ export function useAct(
 	const ready = active && session != null && conv != null && line != null && (place?.room == null || word != null);
 	const target = useRef<string | null>(null);
 	const current = useRef(confirms);
+	const late = useLateRefusal(refused[verb]);
 	const press = useAsyncAction(async (signal, taken: string) => {
 		if (!ready || current.current?.(taken)) return;
 		if (current.current != null) target.current = taken;
@@ -105,6 +115,9 @@ export function useAct(
 			await session.act(conv, { on: line, verb, body: actBody(body(taken)) }, word);
 		} catch (error) {
 			target.current = null;
+			// Its control or its view went while the line was posting, so nothing
+			// draws the refusal.
+			if (signal.aborted && !current.current?.(taken)) late(refusalText(error));
 			throw error;
 		}
 		if (current.current?.(taken)) {

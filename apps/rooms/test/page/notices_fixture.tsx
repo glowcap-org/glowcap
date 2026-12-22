@@ -37,7 +37,7 @@ import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
-import { AskedInWriting, OpenedTurn, OwnCard } from "./kept_forms.tsx";
+import { AskedInWriting, LeaveCard, OpenedTurn, OwnCard } from "./kept_forms.tsx";
 import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
 /** What is on the page. Each part is put on fresh, or taken off. */
@@ -67,6 +67,8 @@ interface View {
 	joinCard: boolean;
 	/** The reader's own member card. */
 	ownCard: boolean;
+	/** A room's card, open and asking whether to leave. */
+	leaveCard: boolean;
 	/** An agent's question answered in writing, while its connection holds or not. */
 	question: "in its view" | "reached" | "cut off" | "settled" | null;
 	/** One control whose card or row goes before its answer. */
@@ -283,6 +285,7 @@ function Page() {
 		directs: false,
 		joinCard: false,
 		ownCard: false,
+		leaveCard: false,
 		question: null,
 		late: null,
 	});
@@ -313,7 +316,8 @@ function Page() {
 				</div>
 			)}
 			{view.ownCard && <OwnCard projection={projection} directory={directory} />}
-			{view.question === "in its view" && <OpenedTurn />}
+			{view.leaveCard && <LeaveCard projection={projection} directory={directory} />}
+			{view.question === "in its view" && <OpenedTurn ask={ask} />}
 			{view.question != null && view.question !== "in its view" && (
 				<AskedInWriting at={view.question} sent={page.pressed} />
 			)}
