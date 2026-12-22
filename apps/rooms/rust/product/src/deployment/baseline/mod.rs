@@ -9,12 +9,27 @@ pub(super) use scope::Scope;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+// These JSON arrays describe sets. Normalize once on input, keeping
+// duplicates visible until validation. All consumers see the same order.
+fn ordered<'de, T: Deserialize<'de> + Ord, D: serde::Deserializer<'de>>(
+	input: D,
+) -> std::result::Result<Vec<T>, D::Error> {
+	let mut values = Vec::<T>::deserialize(input)?;
+	values.sort_unstable();
+	Ok(values)
+}
+fn rooms_by_name<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Vec<Room>, D::Error> {
+	let mut rooms = Vec::<Room>::deserialize(input)?;
+	rooms.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+	Ok(rooms)
+}
+
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Members {
 	All,
 	#[serde(untagged)]
-	Named(Vec<String>),
+	Named(#[serde(deserialize_with = "ordered")] Vec<String>),
 }
 impl Default for Members {
 	fn default() -> Self {
@@ -25,7 +40,7 @@ impl Members {
 	pub(super) fn includes(&self, name: &str) -> bool {
 		match self {
 			Self::All => true,
-			Self::Named(names) => names.iter().any(|member| member == name),
+			Self::Named(names) => names.binary_search_by(|member| member.as_str().cmp(name)).is_ok(),
 		}
 	}
 }
@@ -36,14 +51,14 @@ const MAX_ROOMS: usize = 64;
 #[serde(deny_unknown_fields)]
 pub(super) struct Baseline {
 	pub(super) owner: String,
-	#[serde(default)]
+	#[serde(default, deserialize_with = "ordered")]
 	pub(super) operations: Vec<Operation>,
-	#[serde(default)]
+	#[serde(default, deserialize_with = "rooms_by_name")]
 	pub(super) rooms: Vec<Room>,
 	#[serde(default, deserialize_with = "decode_bots")]
 	pub(super) bots: BTreeMap<String, Member>,
 }
-#[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
+#[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Operation {
 	pub(super) session: String,
@@ -75,7 +90,7 @@ pub(super) struct Room {
 	pub(super) policy: RoomPolicy,
 	#[serde(default)]
 	pub(super) members: Members,
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[serde(default, deserialize_with = "ordered", skip_serializing_if = "Vec::is_empty")]
 	pub(super) admit: Vec<String>,
 }
 // Baselines use the preset name. The Rooms wire format uses three modes.
@@ -131,6 +146,18 @@ impl Member {
 	}
 }
 impl Baseline {
+	pub(super) fn room(&self, name: &str) -> Result<&Room> {
+		Ok(&self.rooms[self.room_index(name)?])
+	}
+	pub(super) fn room_mut(&mut self, name: &str) -> Result<&mut Room> {
+		let index = self.room_index(name)?;
+		Ok(&mut self.rooms[index])
+	}
+	fn room_index(&self, name: &str) -> Result<usize> {
+		self.rooms
+			.binary_search_by(|r| r.name.as_str().cmp(name))
+			.map_err(|_| "missing room".into())
+	}
 	pub(super) fn validate(&self) -> Result<()> {
 		use rooms_application::room::inbox::{nick_key, valid_nick};
 		if self.rooms.len() > MAX_ROOMS || self.bots.len() > MAX_BOTS {
@@ -164,21 +191,23 @@ impl Baseline {
 		}
 		let active = |key: &str| self.bots.get(key).and_then(Member::running).is_some();
 		let session = |key: &str| key == SHARED || active(key);
-		let mut assignments = BTreeSet::new();
+		if !self.operations.is_sorted_by(|a, b| a < b) {
+			return Err("duplicate directory assignment".into());
+		}
 		for op in &self.operations {
-			if !session(&op.session)
-				|| rooms_application::server::operations::boot_capability(&op.capability).is_none()
-				|| !assignments.insert((&op.session, &op.capability))
+			if !session(&op.session) || rooms_application::server::operations::boot_capability(&op.capability).is_none()
 			{
-				return Err("unknown session, unknown directory capability or duplicate assignment".into());
+				return Err("unknown session or directory capability".into());
 			}
 		}
-		let mut count = assignments.len();
+		let mut count = self.operations.len();
 		for (key, member) in &self.bots {
 			let Some(spec) = member.running() else { continue };
-			let mut seen = BTreeSet::new();
+			if !spec.operators.is_sorted_by(|a, b| a < b) {
+				return Err("duplicate bot operator".into());
+			}
 			for recipient in &spec.operators {
-				if !session(recipient) || recipient == key || !seen.insert(recipient) {
+				if !session(recipient) || recipient == key {
 					return Err("a bot operator must be a distinct session other than the bot itself".into());
 				}
 				count += 1;
@@ -188,30 +217,35 @@ impl Baseline {
 		if count > 256 {
 			return Err("at most 256 operation and bot operator links per deployment".into());
 		}
-		let mut rooms = BTreeSet::new();
+		if !self.rooms.is_sorted_by(|a, b| a.name < b.name) {
+			return Err("repeated room".into());
+		}
 		for room in &self.rooms {
 			if room.name.trim() != room.name
 				|| room.name.is_empty()
 				|| room.name.encode_utf16().count() > 32
 				|| room.name.chars().any(char::is_control)
-				|| !rooms.insert(&room.name)
 			{
-				return Err("invalid or repeated room".into());
+				return Err("invalid room name".into());
 			}
 			if !session(&room.manager) {
 				return Err("a room manager must be a configured session".into());
 			}
-			let mut permitted = BTreeSet::new();
+			if !room.admit.is_sorted_by(|a, b| a < b) {
+				return Err("duplicate admission candidate".into());
+			}
 			for bot in &room.admit {
-				if bot == &room.manager || !active(bot) || !permitted.insert(bot) {
+				if bot == &room.manager || !active(bot) {
 					return Err("admission requires distinct registered bots".into());
 				}
 			}
-			let mut seen = BTreeSet::new();
 			if let Members::Named(members) = &room.members {
+				if !members.is_sorted_by(|a, b| a < b) {
+					return Err("duplicate room member".into());
+				}
 				for member in members {
-					if member == &room.manager || !session(member) || !seen.insert(member) {
-						return Err("undeclared or repeated room member".into());
+					if member == &room.manager || !session(member) {
+						return Err("undeclared room member or redundant manager".into());
 					}
 				}
 			}

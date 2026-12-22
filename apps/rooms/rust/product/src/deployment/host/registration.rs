@@ -112,6 +112,38 @@ impl Baseline {
 mod tests {
 	use super::*;
 	#[test]
+	fn target_identity_tracks_assignments_independently_of_array_order() -> Result<()> {
+		let mut input = json!({
+			"owner":"pat",
+			"operations":[{"session":"desk","capability":"diagnostics"},{"session":"@shared","capability":"operator"}],
+			"bots":{
+				"desk":{"state":"running","harness":"claude","permission":"safe","operators":["writer","@shared"]},
+				"writer":{"state":"running","harness":"pi","permission":"full"}
+			},
+			"rooms":[{"name":"work","policy":"private","members":["writer","desk"],"admit":["writer","desk"]},
+					 {"name":"general","policy":"open"}]
+		});
+		let check = |value: &Value| validate_target(&serde_json::to_vec(value)?);
+		let original = check(&input)?;
+		for path in [
+			"/operations",
+			"/bots/desk/operators",
+			"/rooms/0/members",
+			"/rooms/0/admit",
+			"/rooms",
+		] {
+			let mut repeated = input.clone();
+			let rows = repeated.pointer_mut(path).unwrap().as_array_mut().unwrap();
+			rows.push(rows[0].clone());
+			assert!(check(&repeated).is_err(), "{path}");
+			input.pointer_mut(path).unwrap().as_array_mut().unwrap().reverse();
+			assert_eq!(check(&input)?, original, "{path}");
+		}
+		input["bots"]["desk"]["permission"] = json!("full");
+		assert_ne!(check(&input)?, original);
+		Ok(())
+	}
+	#[test]
 	fn unreadable_schema_requires_the_reviewed_file_digest() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);
 		std::fs::create_dir(&root)?;

@@ -130,12 +130,7 @@ impl Step {
 				Ok((obs, Observed::Owner(w)))
 			}
 			Self::Room(name) => {
-				let r = d
-					.cfg
-					.rooms
-					.iter()
-					.find(|row| row.name == name.as_ref())
-					.ok_or("missing room")?;
+				let r = d.cfg.room(name)?;
 				let Some(manager) = h.member(&r.manager) else {
 					return Ok((
 						pending(Change::Manage {
