@@ -102,3 +102,15 @@
     cursor: zoom-in;
   }
 }
+
+/* The smallest phones show the mark alone, so the links beside it keep their
+   spacing. The name stays in the page for a screen reader. */
+@media (max-width: 22rem) {
+  .brand .wordmark {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

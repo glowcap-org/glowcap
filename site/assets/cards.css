@@ -165,6 +165,12 @@
   line-height: 1;
 }
 
+/* The lockup is one line about seven ems wide, so a phone sizes it by the
+   screen. */
+.hero .hero-lockup {
+  font-size: min(12.4vw, clamp(3.25rem, 7vw, 5.25rem));
+}
+
 .hero-lockup small {
   font-weight: 600;
   font-size: 0.765em;
