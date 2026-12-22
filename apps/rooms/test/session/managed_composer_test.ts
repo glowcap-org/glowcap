@@ -1,6 +1,6 @@
 // Composer gestures keep the originating draft through delayed admission and completion.
 /// <reference lib="dom" />
-import { snapshot as managedSnapshot } from "../support/managed_viewer.ts";
+import { heldRoom, snapshot as managedSnapshot } from "../support/managed_viewer.ts";
 import { assert, assertEquals } from "../assert.ts";
 import type { RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { type ManagedOperation, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
@@ -353,18 +353,7 @@ for (const refused of [false, true]) {
 		const file = new File(["queued bytes"], "queued.txt", { type: "text/plain" });
 		let upload: unknown;
 		const current = managedSnapshot();
-		current.intent.conversations.push({
-			kind: "room",
-			id: "first",
-			directory: "directory",
-			name: "first",
-			access: null,
-			seat: "seat",
-			control: null,
-			reconnect: "manual",
-			standing: null,
-			draft: "",
-		});
+		current.intent.conversations.push(heldRoom({ seat: "seat" }));
 		const reserved: unknown[] = [];
 		Object.defineProperty(f.session, "current", { value: current });
 		Object.defineProperty(f.session, "effects", {
@@ -421,18 +410,7 @@ Deno.test("a file attached in the session's composer posts on a thread line and 
 	const file = new File(["thread bytes"], "thread.txt", { type: "text/plain" });
 	let place: unknown = null;
 	const current = managedSnapshot();
-	current.intent.conversations.push({
-		kind: "room",
-		id: "first",
-		directory: "directory",
-		name: "first",
-		access: null,
-		seat: "seat",
-		control: null,
-		reconnect: "manual",
-		standing: null,
-		draft: "",
-	});
+	current.intent.conversations.push(heldRoom({ seat: "seat" }));
 	Object.defineProperty(f.session, "current", { value: current });
 	Object.defineProperty(f.session, "effects", { value: { reserve: () => {} } });
 	f.session.readNow = () => Promise.resolve(current);

@@ -42,7 +42,7 @@ import type { ArchiveTargetView } from "../archive_model.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { actionRefusal } from "../error_text.ts";
+import { actionRefusal } from "../async_action.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";

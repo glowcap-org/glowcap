@@ -1,6 +1,6 @@
 // Why a message was refused, said once and where the reader will meet it: the
 // wait its composer counts down, the reason on its line, or a notice.
-import { clearRefusal, failureNow, remaining, rememberRefusal } from "../../admission_feedback.ts";
+import { admissionRefusal, clearRefusal, failureNow, remaining, rememberRefusal } from "../../admission_feedback.ts";
 import { messageRefusedIn } from "../../../../lib/text/conversation.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 import { roomCalled } from "../../text.ts";
@@ -37,9 +37,13 @@ export function sendRefusals(projection: PageProjection) {
 		/** Say why a message sent or changed from `key` was refused. */
 		say(row: Conv, key: string, error: unknown): void {
 			const open = store.getConv(projection, row.key) != null;
-			const waits = open && rememberRefusal(projection, act(key), error);
 			// A thread can close over its line, so its reason is a notice too.
-			const said = waits || (store.draftThread(key) == null && lineSays(error));
+			const onItsLine = store.draftThread(key) == null && lineSays(error);
+			// Its line gives a reason with no time to count down, so the composer
+			// does not repeat it.
+			const waits = open && !(onItsLine && admissionRefusal(error)?.retryAfterMs == null) &&
+				rememberRefusal(projection, act(key), error);
+			const said = waits || onItsLine;
 			if (projection.get().activeKey !== row.key || !said) notice(row, error);
 		},
 		/** Seconds the composer still waits before it may send. */

@@ -12,6 +12,7 @@ import {
 	historyShareRefused,
 	invitationDeclineRefused,
 	invitationTakeRefused,
+	kickRefused,
 	leaveRefused,
 	messageRetry,
 	messageSendAgain,
@@ -30,6 +31,7 @@ import {
 	rowTakeInvitation,
 	standingWhyLabel,
 } from "../../lib/text/conversation.ts";
+import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 
@@ -278,6 +280,30 @@ try {
 			if ((await texts()).length > 0) fail("a rejoin refusal on screen was also a notice");
 		}
 		await show({ rejoin: "gone" });
+		await gone();
+	}
+	// A member's own row says why they were not removed. Once the row goes, a
+	// notice does, and a member who comes back brings no old refusal.
+	for (const left of ["nothing", "row", "list"] as const) {
+		await show({ moderation: "listed" });
+		const cy = page.locator("#moderation .entry", { hasText: "cy" });
+		await cy.getByRole("button", { name: moderationKickAsk }).click();
+		await cy.getByRole("button", { name: moderationKick, exact: true }).click();
+		if (left !== "nothing") {
+			await show({ moderation: left === "row" ? "gone" : null });
+			await cy.waitFor({ state: "detached" });
+		}
+		await refuseActs();
+		if (left === "nothing") {
+			await cy.getByText("the route broke").waitFor();
+			if ((await texts()).length > 0) fail("a refusal on a member's row was also a notice");
+		} else await raised(kickRefused("cy", "lobby", "the route broke"));
+		await show({ moderation: "listed" });
+		await cy.waitFor();
+		if (left !== "nothing" && await cy.getByText("the route broke").count() > 0) {
+			fail("a member who came back still shows the old refusal");
+		}
+		await show({ moderation: null });
 		await gone();
 	}
 	// The operations links do the same for their Settings tab.

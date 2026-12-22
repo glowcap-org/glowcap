@@ -1,12 +1,12 @@
 // A command can wait behind a send while the reader opens another conversation.
 // It acts, and answers, in the one it was typed in.
 import { assert, assertEquals } from "../../assert.ts";
-import { fixture, store, tick } from "./fixture.ts";
+import { fixture, settled, store, tick } from "./fixture.ts";
 import { managedCommandPowers } from "../../../web/ui/session/managed/commands.ts";
 import { managedRoomActions } from "../../../web/ui/session/managed/rooms.ts";
-import type { RoomIntent } from "../../../web/ui/session/managed/model.ts";
+import { leaveKeepsUnsent } from "../../../lib/text/commands.ts";
 import { dirId } from "../../../web/ui/directory.ts";
-import { snapshot } from "../../support/managed_viewer.ts";
+import { heldRoom, snapshot } from "../../support/managed_viewer.ts";
 
 /** Two joined rooms on their own directories, and what commands did there. */
 function twoRooms() {
@@ -18,19 +18,11 @@ function twoRooms() {
 	const elsewhere = store.ensureRoom(projection, other, "elsewhere", { persistId: "elsewhere" });
 	store.setRoomMembership(projection, elsewhere.key, "joined", "");
 	const current = snapshot();
-	const held = (id: string, directory: string): RoomIntent => ({
-		kind: "room",
-		id,
-		directory,
-		name: id,
-		access: null,
-		control: null,
-		reconnect: "manual",
-		standing: null,
-		draft: "",
-		subject: "subject",
-	});
-	current.intent.conversations.push(held("first", "directory"), held("elsewhere", "other"));
+	const subject = { subject: "subject" };
+	current.intent.conversations.push(
+		heldRoom(subject),
+		heldRoom({ ...subject, id: "elsewhere", name: "elsewhere", directory: "other" }),
+	);
 	Object.assign(f.session, { current });
 	Object.assign(f.session.actions, {
 		run: (verb: string, args: string[]) => Promise.resolve(void ran.push([verb, ...args])),
@@ -43,6 +35,7 @@ function twoRooms() {
 				setTheme() {},
 				showRoster: () => ran.push(["showRoster"]),
 				aboutConversation: () => ran.push(["aboutConversation"]),
+				aboutDirectory: (dir) => ran.push(["aboutDirectory", String(dir)]),
 			},
 			f.session,
 			managedRoomActions(f.page, f.session),
@@ -60,6 +53,7 @@ function twoRooms() {
 
 const COMMANDS: Record<string, string[][]> = {
 	"/leave": [["leaveConversation", "first"]],
+	"/quit": [["leaveDirectory", "directory"]],
 	"/subject new words": [["setRoomSubject", "first", "new words"]],
 	"/away lunch": [["setEffectiveStanding", "first", "lunch"]],
 	"/join garden": [["join", "directory", "garden"]],
@@ -87,17 +81,38 @@ for (const [text, expected] of Object.entries(COMMANDS)) {
 	}
 }
 
-Deno.test("leaving by command asks on the card while the conversation holds a line not sent", async () => {
-	using f = twoRooms();
-	const { projection } = f.page;
-	store.deliver(projection, f.first.key, {
-		...store.chatItem(projection, "ada", "not sent", true, "failed"),
-		unsent: { draft: store.activeDraft(projection), submitted: { kind: "send" } as never },
+for (
+	const [text, asks, what] of [["/leave", ["aboutConversation"], "#first"], [
+		"/quit",
+		["aboutDirectory", "directory"],
+		"directory",
+	]] as const
+) {
+	Deno.test(`${text} asks on the card before it drops a line not sent`, async () => {
+		using f = twoRooms();
+		f.submit("not sent");
+		f.actions.setDraft("typed since");
+		f.completion.reject(new Error("refused"));
+		await settled();
+		f.submit(text);
+		await settled();
+		assertEquals(f.ran, [[...asks]]);
 	});
-	f.submit("/leave");
-	await tick();
-	assertEquals(f.ran, [["aboutConversation"]]);
-});
+	Deno.test(`${text} leaves nothing when the send it waited for is refused and the reader has moved on`, async () => {
+		using f = twoRooms();
+		const { projection } = f.page;
+		f.submit("not sent");
+		await tick();
+		f.submit(text);
+		await tick();
+		store.switchTo(projection, f.elsewhere.key);
+		f.completion.reject(new Error("refused"));
+		await settled();
+		assertEquals(f.ran, []);
+		const said = store.historyOf(projection, f.first.key).flatMap((item) => item.kind === "sys" ? [item.text] : []);
+		assert(said.length === 1 && said[0].includes(leaveKeepsUnsent(what)), `it says ${JSON.stringify(said)}`);
+	});
+}
 
 Deno.test("a command refused at once says so where it was typed", async () => {
 	using f = twoRooms();

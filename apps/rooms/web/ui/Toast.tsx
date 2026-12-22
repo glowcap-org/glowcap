@@ -26,7 +26,7 @@ import { NoticeStay, type ToastKind, type ToastNotice, toastTime } from "./toast
 import { useRoomsBrowser } from "./controller/browser.ts";
 import { useRoomsProjection } from "./hooks.ts";
 import { useOpenModal, useTopModalLayer } from "./modal.ts";
-import { errorDetailTitle, needsErrorDetail } from "./error_text.ts";
+import { errorDetailTitle, needsErrorDetail } from "../../lib/text/failure.ts";
 import { noticesLabel, toastDismiss, toastShow } from "../../lib/text/controls.ts";
 
 // Covers the exit fade and stack collapse when their transition event is lost.

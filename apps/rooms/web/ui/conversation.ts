@@ -373,3 +373,8 @@ export function conversationTakesFiles(conv: Conv | null): boolean {
 	if (conv.type === "dm") return true;
 	return conv.grants.has("files");
 }
+
+/** Whether a log holds a line not sent, the only copy of what it says. */
+export function holdsUnsentLine(lines: readonly Item[]): boolean {
+	return lines.some((line) => line.kind === "chat" && line.unsent != null);
+}

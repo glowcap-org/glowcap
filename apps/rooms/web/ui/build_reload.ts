@@ -13,6 +13,7 @@
 import { standingRefusedJoins } from "./admission_feedback.ts";
 import type { PageProjection } from "./store/projection.ts";
 import { heldHereAlone, sessionKeeps } from "./store/drafts.ts";
+import { holdsUnsentLine } from "./conversation.ts";
 import { draftConv, draftThread, getConv } from "./store/convs.ts";
 import { watchConnections } from "./connection_watch.ts";
 import type { PageBuild } from "./served_build.ts";
@@ -48,9 +49,7 @@ interface ReloadingPage {
 export function reloadLosesWork(page: ReloadingPage): boolean {
 	const state = page.projection.get();
 	return page.managedSession?.reloadLoses === true || state.waitingSends.size > 0 ||
-		[...state.histories.values()].some((lines) =>
-			lines.some((line) => line.kind === "chat" && line.unsent != null)
-		) ||
+		[...state.histories.values()].some(holdsUnsentLine) ||
 		[...state.drafts].some(([key, draft]) =>
 			heldHereAlone(draft) ||
 			(draft.text.trim() !== "" && !sessionKeeps(getConv(page.projection, draftConv(key)), draftThread(key)))

@@ -585,7 +585,7 @@ for (const replaced of [false, true]) {
 		f.page.projection.set({ server: { base: "https://rooms.test/", chosen: false, directory: f.route } });
 		const controller = createManagedController(
 			f.page,
-			{ setTheme() {}, showRoster() {}, aboutConversation() {} },
+			{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} },
 			session,
 			files,
 			{ refresh: () => Promise.resolve() } as unknown as ManagedHistory,

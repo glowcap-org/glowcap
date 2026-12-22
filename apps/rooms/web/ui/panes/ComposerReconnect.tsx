@@ -10,7 +10,7 @@
 // the room joined, the keyboard moves on to the field the send slot serves,
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
 import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SurfaceShown } from "../async_action.ts";
+import { actionRefusal, SurfaceShown } from "../async_action.ts";
 import {
 	composerJoin,
 	composerJoining,
@@ -22,7 +22,6 @@ import { Button } from "../Button.tsx";
 import type { Conv } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { actionRefusal } from "../error_text.ts";
 import { useRoomsState } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { roomJoiningNow, roomJoinUncertain } from "../store/rooms.ts";

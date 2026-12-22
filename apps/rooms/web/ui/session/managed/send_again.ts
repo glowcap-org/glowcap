@@ -6,7 +6,7 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { SessionConv } from "../../conversation.ts";
 import { ResultAcquisitionError, ResultExpired } from "./operation.ts";
-import { CompletedLine, isLineResult } from "./completed_line.ts";
+import { type CompletedLine, degradedCompletion } from "./completed_line.ts";
 
 /** The words a room message was sent with and the name its first send gave
  * the room. A line keeps them for as long as it can be sent again. */
@@ -60,8 +60,7 @@ export async function sendAgain(
 		);
 	} catch (error) {
 		if (error instanceof ResultAcquisitionError) {
-			const result: unknown = error.result;
-			confirm(new CompletedLine(isLineResult(result) ? result : null));
+			confirm(degradedCompletion(error));
 		} else if (error instanceof ResultExpired) {
 			confirm();
 		} else {

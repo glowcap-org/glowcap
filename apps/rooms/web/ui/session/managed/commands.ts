@@ -38,7 +38,7 @@ import { roomBearer } from "../bearer.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
 import { askedRoom, JOIN_DEFAULT_NICK, roomLinkDestination } from "../../joining.ts";
 import { alreadyInRoom } from "../../../../lib/text/attached.ts";
-import { thatLinkDidNotOpen } from "../../../../lib/text/commands.ts";
+import { leaveKeepsUnsent, thatLinkDidNotOpen } from "../../../../lib/text/commands.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 
@@ -61,7 +61,7 @@ async function unlessUnregistered(who: string, work: () => Promise<void>): Promi
 export function managedCommandPowers(
 	conv: Conv,
 	page: RoomsPageContext,
-	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation">,
+	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
 	session: ManagedRoomsSession,
 	rooms: RoomsRoomController,
 	pick: (id: DirId, name: string) => Promise<void>,
@@ -73,6 +73,15 @@ export function managedCommandPowers(
 	const active = () => store.getConv(projection, conv.key);
 	const onScreen = () => projection.get().activeKey === conv.key;
 	const directory = () => active()?.dir;
+	/** Leave, unless that `drops` something not sent. The card asks about it
+	 * while the reader is here. Once they are elsewhere nothing is left, and the
+	 * answer says so where the command was typed. */
+	const leaving = async (drops: boolean, what: string, ask: () => void, leave: () => Promise<unknown>) => {
+		if (!drops) await leave();
+		else if (onScreen()) ask();
+		else return leaveKeepsUnsent(what);
+		return null;
+	};
 	const selected = () => {
 		const row = active();
 		return row == null || row.type === "directory" ? null : conversationById(session.current, row.persistId);
@@ -147,10 +156,17 @@ export function managedCommandPowers(
 		},
 		leaveHere: async () => {
 			const row = active();
-			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
-			else if (row != null && onScreen() && store.leavingDrops(projection.get(), row.key)) {
-				browser.aboutConversation("about", true);
-			} else if (row != null) await session.actions.run("leaveConversation", [row.persistId]);
+			if (row == null) return null;
+			if (row.type === "directory") {
+				store.dismissDirectoryView(projection, row.key);
+				return null;
+			}
+			return await leaving(
+				store.leavingDrops(projection.get(), row.key),
+				row.type === "room" ? roomCalled(row.id, row.held) : row.id,
+				() => browser.aboutConversation("about", true),
+				() => session.actions.run("leaveConversation", [row.persistId]),
+			);
 		},
 		directMessage: async (who) => {
 			const id = directory();
@@ -294,8 +310,12 @@ export function managedCommandPowers(
 		quitDirectory: async () => {
 			const id = directory();
 			if (id == null) return NO_DIRECTORY_TO_GIVE_BACK;
-			await session.actions.run("leaveDirectory", [id]);
-			return null;
+			return await leaving(
+				store.leavingDropsOn(projection.get(), id),
+				directoryName(id, projection.get().homeDirectory),
+				() => browser.aboutDirectory(id, true),
+				() => session.actions.run("leaveDirectory", [id]),
+			);
 		},
 	};
 	return powers;

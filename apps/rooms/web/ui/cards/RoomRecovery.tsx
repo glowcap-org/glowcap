@@ -20,7 +20,7 @@ import { composerJoinRefused } from "../../../lib/text/controls.ts";
 import { useSayLate } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { actionRefusal } from "../error_text.ts";
+import { actionRefusal } from "../async_action.ts";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import type { RoomConv } from "../conversation.ts";

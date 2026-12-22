@@ -19,7 +19,8 @@ import type { BridgeGateway, GatewayConnection, GatewayLease, GatewayStatus } fr
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { gatewayCloseRefused, gatewayRemoveRefused } from "../../../lib/text/controls.ts";
-import { useRowActs } from "../row_acts.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import {
 	gatewayClose,
 	gatewayCloseAsk,
@@ -72,24 +73,6 @@ function primaryOnly(form: BridgeForm, action: string, send: () => Promise<strin
 
 export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	const session = useRoomsSession();
-	// The gateway's rooms live on the directory the gateway was minted on.
-	const bridged = useRoomsState((current) => current.opsDirs.irc ?? null);
-	const homeDirectory = useRoomsState((current) => current.homeDirectory);
-	const navigate = useNavigate();
-	const removals = useRowActs();
-	const closings = useRowActs();
-	const [confirmingRemove, setConfirmingRemove] = useState<string | null>(null);
-	const [confirmingClose, setConfirmingClose] = useState<string | null>(null);
-	// Opening a question, or keeping what it asks about, puts away the refusal
-	// the last answer met.
-	const askRemove = (key: string | null) => {
-		removals.clear();
-		setConfirmingRemove(key);
-	};
-	const askClose = (id: string | null) => {
-		closings.clear();
-		setConfirmingClose(id);
-	};
 	const watching = state?.connections.some((row) => row.status.tone === "pending") ?? false;
 
 	// Every answer the gateway gives, this watch's or the reader's own Refresh,
@@ -136,34 +119,6 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 
 	if (state === null) return null;
 
-	const removeLease = (connection: GatewayConnection, lease: GatewayLease) => {
-		const key = `${connection.id}\n${lease.id}`;
-		removals.run(
-			key,
-			() => session.removeBridgeLease(connection.id, lease.id),
-			(why) => gatewayRemoveRefused(lease.title, connection.title, why),
-			() => setConfirmingRemove((open) => open === key ? null : open),
-		);
-	};
-
-	const close = (connection: GatewayConnection) => {
-		closings.run(
-			connection.id,
-			() => session.closeBridgeConnection(connection.id),
-			(why) => gatewayCloseRefused(connection.title, why),
-			() => setConfirmingClose((open) => open === connection.id ? null : open),
-		);
-	};
-
-	const openRoom = (lease: GatewayLease) => {
-		if (bridged === null || lease.roomName === null) return;
-		session.pickRoom(bridged, lease.roomName);
-		// The router's own rule: an address names its directory unless it is home.
-		navigate(
-			roomAddress(lease.roomName, bridged === homeDirectory ? {} : { directory: session.dirAddress(bridged) }),
-		);
-	};
-
 	return (
 		<div className="ops-pane irc-operations">
 			<OpsHead cap="irc">{state.description}</OpsHead>
@@ -181,163 +136,9 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 					)
 					: (
 						<ul className="irc-connections">
-							{state.connections.map((connection) => {
-								const closingNow = closings.busy.has(connection.id);
-								return (
-									<li
-										className="irc-connection"
-										key={connection.id}
-										data-network={connection.title}
-									>
-										<header className="irc-connection-head">
-											<div>
-												<h4>{connection.title}</h4>
-												<p className="irc-connection-meta">
-													{connection.facts.map((fact, index) => (
-														<Fragment key={fact.label}>
-															{index > 0 && (
-																<span
-																	className="irc-connection-meta-sep"
-																	aria-hidden="true"
-																>
-																	·
-																</span>
-															)}
-															<span>{fact.value}</span>
-														</Fragment>
-													))}
-												</p>
-											</div>
-											<span className={`irc-connection-status ${toneClass(connection.status)}`}>
-												{connection.status.label}
-											</span>
-										</header>
-										{connection.problem !== "" && <Said kind="failure">{connection.problem}</Said>}
-
-										<div className="irc-channels">
-											<div className="irc-channels-head">
-												<h5>{capitalize(state.leaseNounPlural)}</h5>
-												<span>{connection.leases.length}</span>
-											</div>
-											{connection.leases.length === 0
-												? (
-													<p className="irc-no-channels">
-														{gatewayNoLeases(state.leaseNounPlural, state.connectionNoun)}
-													</p>
-												)
-												: (
-													<ul className="irc-channel-list">
-														{connection.leases.map((lease) => {
-															const rowKey = `${connection.id}\n${lease.id}`;
-															const rowProblem = removals.why(rowKey) || lease.problem;
-															return (
-																<li key={rowKey}>
-																	<div className="irc-channel-name">
-																		<strong>{lease.title}</strong>
-																		<span>{lease.status.label}</span>
-																	</div>
-																	{confirmingRemove === rowKey
-																		? (
-																			<Confirm
-																				label={`${state.leaseRemoval.label} ${lease.title}`}
-																				say={gatewayRemoveLeaseSay(
-																					state.leaseRemoval.label,
-																					lease.title,
-																					connection.title,
-																					state.leaseRemoval.say,
-																				)}
-																				keep={state.leaseRemoval.keep}
-																				commit={state.leaseRemoval.commit}
-																				busy={removals.busy.has(rowKey)}
-																				onKeep={() => askRemove(null)}
-																				onCommit={() =>
-																					removeLease(connection, lease)}
-																			/>
-																		)
-																		: (
-																			<div className="actions">
-																				{bridged !== null &&
-																					lease.roomName !== null && (
-																					<Button
-																						variant="quiet"
-																						onClick={() => openRoom(lease)}
-																					>
-																						{gatewayOpenRoom}
-																					</Button>
-																				)}
-																				<Button
-																					variant="quiet"
-																					disabled={closingNow}
-																					onClick={() => askRemove(rowKey)}
-																				>
-																					{`${state.leaseRemoval.label}…`}
-																				</Button>
-																			</div>
-																		)}
-																	{rowProblem !== "" && (
-																		<Said kind="failure">{rowProblem}</Said>
-																	)}
-																</li>
-															);
-														})}
-													</ul>
-												)}
-											<div className="irc-channel-add">
-												<label id={`gatewayLease-${connection.id}-label`}>
-													Add {state.leaseNoun}
-												</label>
-												<BridgeFormView
-													form={state.leaseForm}
-													idPrefix={`gatewayLease-${connection.id}`}
-													connected={!closingNow}
-													resetOnDone
-													layout="row"
-													onAct={(action, answers, secrets) =>
-														primaryOnly(state.leaseForm, action, () =>
-															session.addBridgeLease(connection.id, {
-																...answers,
-																...secrets,
-															}))}
-												/>
-											</div>
-										</div>
-
-										{confirmingClose === connection.id
-											? (
-												<Confirm
-													label={gatewayCloseLabel(connection.title)}
-													say={connection.leases.length === 0
-														? gatewayDeleteSavedSay(connection.title, state.connectionNoun)
-														: gatewayDeleteWithLeasesSay(
-															state.connectionNoun,
-															connection.leases.length,
-															connection.leases.length === 1
-																? state.leaseNoun
-																: state.leaseNounPlural,
-														)}
-													keep={gatewayKeep(state.connectionNoun)}
-													commit={gatewayClose(state.connectionNoun)}
-													busy={closingNow}
-													onKeep={() => askClose(null)}
-													onCommit={() => close(connection)}
-												/>
-											)
-											: (
-												<div className="irc-connection-actions">
-													<Button
-														variant="quiet"
-														onClick={() => askClose(connection.id)}
-													>
-														{gatewayCloseAsk(state.connectionNoun)}
-													</Button>
-												</div>
-											)}
-										{closings.why(connection.id) !== "" && (
-											<Said kind="failure">{closings.why(connection.id)}</Said>
-										)}
-									</li>
-								);
-							})}
+							{state.connections.map((connection) => (
+								<Connection key={connection.id} gateway={state} connection={connection} />
+							))}
 						</ul>
 					)}
 			</section>
@@ -358,5 +159,208 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 				</div>
 			</section>
 		</div>
+	);
+}
+
+/** One connection, its leases, and the acts that end either. */
+function Connection({ gateway, connection }: { gateway: BridgeGateway; connection: GatewayConnection }) {
+	const session = useRoomsSession();
+	const [asking, setAsking] = useState(false);
+	const close = useAsyncAction(async () => {
+		const why = await session.closeBridgeConnection(connection.id);
+		if (why === "") setAsking(false);
+		return why;
+	}, useLateRefusal((why) => gatewayCloseRefused(connection.title, why)));
+	// Opening the question, or keeping what it asks about, puts away the
+	// refusal the last answer met.
+	const ask = (asked: boolean) => {
+		close.clear();
+		setAsking(asked);
+	};
+	return (
+		<li
+			className="irc-connection"
+			data-network={connection.title}
+		>
+			<header className="irc-connection-head">
+				<div>
+					<h4>{connection.title}</h4>
+					<p className="irc-connection-meta">
+						{connection.facts.map((fact, index) => (
+							<Fragment key={fact.label}>
+								{index > 0 && (
+									<span
+										className="irc-connection-meta-sep"
+										aria-hidden="true"
+									>
+										·
+									</span>
+								)}
+								<span>{fact.value}</span>
+							</Fragment>
+						))}
+					</p>
+				</div>
+				<span className={`irc-connection-status ${toneClass(connection.status)}`}>
+					{connection.status.label}
+				</span>
+			</header>
+			{connection.problem !== "" && <Said kind="failure">{connection.problem}</Said>}
+
+			<div className="irc-channels">
+				<div className="irc-channels-head">
+					<h5>{capitalize(gateway.leaseNounPlural)}</h5>
+					<span>{connection.leases.length}</span>
+				</div>
+				{connection.leases.length === 0
+					? (
+						<p className="irc-no-channels">
+							{gatewayNoLeases(gateway.leaseNounPlural, gateway.connectionNoun)}
+						</p>
+					)
+					: (
+						<ul className="irc-channel-list">
+							{connection.leases.map((lease) => (
+								<Lease
+									key={lease.id}
+									gateway={gateway}
+									connection={connection}
+									lease={lease}
+									closing={close.busy}
+								/>
+							))}
+						</ul>
+					)}
+				<div className="irc-channel-add">
+					<label id={`gatewayLease-${connection.id}-label`}>
+						Add {gateway.leaseNoun}
+					</label>
+					<BridgeFormView
+						form={gateway.leaseForm}
+						idPrefix={`gatewayLease-${connection.id}`}
+						connected={!close.busy}
+						resetOnDone
+						layout="row"
+						onAct={(action, answers, secrets) =>
+							primaryOnly(gateway.leaseForm, action, () =>
+								session.addBridgeLease(connection.id, {
+									...answers,
+									...secrets,
+								}))}
+					/>
+				</div>
+			</div>
+
+			{asking
+				? (
+					<Confirm
+						label={gatewayCloseLabel(connection.title)}
+						say={connection.leases.length === 0
+							? gatewayDeleteSavedSay(connection.title, gateway.connectionNoun)
+							: gatewayDeleteWithLeasesSay(
+								gateway.connectionNoun,
+								connection.leases.length,
+								connection.leases.length === 1 ? gateway.leaseNoun : gateway.leaseNounPlural,
+							)}
+						keep={gatewayKeep(gateway.connectionNoun)}
+						commit={gatewayClose(gateway.connectionNoun)}
+						busy={close.busy}
+						onKeep={() => ask(false)}
+						onCommit={() => void close.run()}
+					/>
+				)
+				: (
+					<div className="irc-connection-actions">
+						<Button
+							variant="quiet"
+							onClick={() => ask(true)}
+						>
+							{gatewayCloseAsk(gateway.connectionNoun)}
+						</Button>
+					</div>
+				)}
+			{close.why !== "" && <Said kind="failure">{close.why}</Said>}
+		</li>
+	);
+}
+
+function Lease(
+	{ gateway, connection, lease, closing }: {
+		gateway: BridgeGateway;
+		connection: GatewayConnection;
+		lease: GatewayLease;
+		/** The connection it rides on is closing. */
+		closing: boolean;
+	},
+) {
+	const session = useRoomsSession();
+	const navigate = useNavigate();
+	// The gateway's rooms live on the directory the gateway was minted on.
+	const bridged = useRoomsState((current) => current.opsDirs.irc ?? null);
+	const homeDirectory = useRoomsState((current) => current.homeDirectory);
+	const [asking, setAsking] = useState(false);
+	const remove = useAsyncAction(async () => {
+		const why = await session.removeBridgeLease(connection.id, lease.id);
+		if (why === "") setAsking(false);
+		return why;
+	}, useLateRefusal((why) => gatewayRemoveRefused(lease.title, connection.title, why)));
+	const ask = (asked: boolean) => {
+		remove.clear();
+		setAsking(asked);
+	};
+	const openRoom = () => {
+		if (bridged === null || lease.roomName === null) return;
+		session.pickRoom(bridged, lease.roomName);
+		// The router's own rule: an address names its directory unless it is home.
+		navigate(
+			roomAddress(lease.roomName, bridged === homeDirectory ? {} : { directory: session.dirAddress(bridged) }),
+		);
+	};
+	const problem = remove.why || lease.problem;
+	return (
+		<li>
+			<div className="irc-channel-name">
+				<strong>{lease.title}</strong>
+				<span>{lease.status.label}</span>
+			</div>
+			{asking
+				? (
+					<Confirm
+						label={`${gateway.leaseRemoval.label} ${lease.title}`}
+						say={gatewayRemoveLeaseSay(
+							gateway.leaseRemoval.label,
+							lease.title,
+							connection.title,
+							gateway.leaseRemoval.say,
+						)}
+						keep={gateway.leaseRemoval.keep}
+						commit={gateway.leaseRemoval.commit}
+						busy={remove.busy}
+						onKeep={() => ask(false)}
+						onCommit={() => void remove.run()}
+					/>
+				)
+				: (
+					<div className="actions">
+						{bridged !== null &&
+							lease.roomName !== null && (
+							<Button
+								variant="quiet"
+								onClick={openRoom}
+							>
+								{gatewayOpenRoom}
+							</Button>
+						)}
+						<Button
+							variant="quiet"
+							disabled={closing}
+							onClick={() => ask(true)}
+						>
+							{`${gateway.leaseRemoval.label}…`}
+						</Button>
+					</div>
+				)}
+			{problem !== "" && <Said kind="failure">{problem}</Said>}
+		</li>
 	);
 }

@@ -321,7 +321,7 @@ Logging to the console a failure the reader should see hides it.
 Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A press's
 work returns that string, and `useAsyncAction` holds it as the press's `why`, because the controller renders the failure
 and the screen never sees the error. A screen that awaits a verb outside a press settles it with `actionRefusal` in
-`error_text.ts`. `zig build rooms-web-page` proves a change to the attach path.
+`async_action.ts`. `zig build rooms-web-page` proves a change to the attach path.
 
 A success is also shown where the action happened:
 
@@ -376,7 +376,7 @@ A refused join is kept as it was asked for, and **Retry join** asks the same dir
 nickname changed there since. A link is told apart by the link, never by its name. Any refusal keeps a private room
 made from the sidebar, and a wait keeps every join. It goes once the join lands, the reader dismisses it, or they leave
 that room or its directory. A private room that was made, or may have been, is not offered again, and the reader is told
-where to look for it.
+where to look for it. One the reader gave up on can be, once the page has left the room it made.
 
 The sidebar shows the join refused last. While the join card names that room, the card gives the reason instead
 (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that name stands in its place, a notice does.

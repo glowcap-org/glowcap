@@ -1,5 +1,6 @@
 // What the reader has not sent in a conversation, as leaving it or losing it
 // would drop.
+import { holdsUnsentLine } from "../conversation.ts";
 import type { DirId } from "../directory.ts";
 import type { Draft } from "./projection.ts";
 import type { State } from "./projection.ts";
@@ -9,7 +10,7 @@ import { heldHereAlone, holdsWork } from "./drafts.ts";
 type Unsent = Pick<State, "histories" | "drafts">;
 
 function holds(state: Unsent, key: string, counts: (draft: Draft) => boolean): boolean {
-	return (state.histories.get(key) ?? []).some((line) => line.kind === "chat" && line.unsent != null) ||
+	return holdsUnsentLine(state.histories.get(key) ?? []) ||
 		[...state.drafts].some(([held, draft]) => draftConv(held) === key && counts(draft));
 }
 

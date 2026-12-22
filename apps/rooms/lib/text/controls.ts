@@ -72,81 +72,44 @@ export const composerJoining = "Joining…";
 export const composerRestoreAccess = "Restore access…";
 export const composerJoin = "Join";
 export const composerRetryJoining = "Retry joining";
-export function composerJoinRefused(room: string, why: string): string {
-	return `Rooms couldn’t rejoin ${room}. ${why}`;
-}
-export function standingRefused(about: string, why: string): string {
-	return `Rooms couldn’t change your standing${about === "you" ? "" : ` in ${about}`}. ${why}`;
-}
-export function sessionMoveRefused(why: string): string {
-	return `Rooms couldn’t move this browser’s session. ${why}`;
-}
-export function savedMentionsRefused(room: string, why: string): string {
-	return `Rooms couldn’t stop the saved mentions in ${room}. ${why}`;
-}
-export function accessChangeRefused(name: string, why: string): string {
-	return `Rooms couldn’t finish your change to ${name}. ${why}`;
-}
-export function homeDirectoryRefused(why: string): string {
-	return `Rooms couldn’t change your home directory. ${why}`;
-}
-export function leaveRefused(name: string, why: string): string {
-	return `Rooms couldn’t leave ${name}. ${why}`;
-}
-export function closeDmRefused(name: string, why: string): string {
-	return `Rooms couldn’t close your messages with ${name}. ${why}`;
-}
-export function invitationTakeRefused(room: string, why: string): string {
-	return `Rooms couldn’t accept the invitation to ${room}. ${why}`;
-}
-export function invitationDeclineRefused(room: string, why: string): string {
-	return `Rooms couldn’t decline the invitation to ${room}. ${why}`;
-}
-export function revokeRefused(name: string, why: string): string {
-	return `Rooms couldn’t revoke ${name}. ${why}`;
-}
-export function profileRefused(room: string, why: string): string {
-	return `Rooms couldn’t save your profile in ${room}. ${why}`;
-}
-export function historyShareRefused(name: string, why: string): string {
-	return `Rooms couldn’t share the history with ${name}. ${why}`;
-}
-export function publishRefused(room: string, why: string): string {
-	return `Rooms couldn’t publish ${room}. ${why}`;
-}
-export function roomAccessRefused(room: string, why: string): string {
-	return `Rooms couldn’t change access to ${room}. ${why}`;
-}
-export function kickRefused(name: string, room: string, why: string): string {
-	return `Rooms couldn’t remove ${name} from ${room}. ${why}`;
-}
-export function unbridgeRefused(room: string, why: string): string {
-	return `Rooms couldn’t unbridge ${room}. ${why}`;
-}
+/** What did not happen, and why. */
+const couldnt = (act: string, why: string) => `Rooms couldn’t ${act}. ${why}`;
+export const composerJoinRefused = (room: string, why: string): string => couldnt(`rejoin ${room}`, why);
+export const standingRefused = (about: string, why: string): string =>
+	couldnt(`change your standing${about === "you" ? "" : ` in ${about}`}`, why);
+export const sessionMoveRefused = (why: string): string => couldnt("move this browser’s session", why);
+export const savedMentionsRefused = (room: string, why: string): string =>
+	couldnt(`stop the saved mentions in ${room}`, why);
+export const accessChangeRefused = (name: string, why: string): string => couldnt(`finish your change to ${name}`, why);
+export const homeDirectoryRefused = (why: string): string => couldnt("change your home directory", why);
+export const leaveRefused = (name: string, why: string): string => couldnt(`leave ${name}`, why);
+export const closeDmRefused = (name: string, why: string): string => couldnt(`close your messages with ${name}`, why);
+export const invitationTakeRefused = (room: string, why: string): string =>
+	couldnt(`accept the invitation to ${room}`, why);
+export const invitationDeclineRefused = (room: string, why: string): string =>
+	couldnt(`decline the invitation to ${room}`, why);
+export const revokeRefused = (name: string, why: string): string => couldnt(`revoke ${name}`, why);
+export const profileRefused = (room: string, why: string): string => couldnt(`save your profile in ${room}`, why);
+export const historyShareRefused = (name: string, why: string): string =>
+	couldnt(`share the history with ${name}`, why);
+export const publishRefused = (room: string, why: string): string => couldnt(`publish ${room}`, why);
+export const roomAccessRefused = (room: string, why: string): string => couldnt(`change access to ${room}`, why);
+export const kickRefused = (name: string, room: string, why: string): string =>
+	couldnt(`remove ${name} from ${room}`, why);
+export const unbridgeRefused = (room: string, why: string): string => couldnt(`unbridge ${room}`, why);
 export function bridgeActRefused(action: string, why: string): string {
 	return `“${action}” didn’t go through. ${why}`;
 }
-export function gatewayRemoveRefused(channel: string, connection: string, why: string): string {
-	return `Rooms couldn’t remove ${channel} from ${connection}. ${why}`;
-}
-export function gatewayCloseRefused(connection: string, why: string): string {
-	return `Rooms couldn’t close ${connection}. ${why}`;
-}
-export function listenerUpRefused(transport: string, why: string): string {
-	return `Rooms couldn’t bring up the ${transport} listener. ${why}`;
-}
-export function listenerDownRefused(transport: string, why: string): string {
-	return `Rooms couldn’t take down the ${transport} listener. ${why}`;
-}
-export function operationsLinksRefused(why: string): string {
-	return `Rooms couldn’t save your operations links. ${why}`;
-}
-export function botAddRefused(why: string): string {
-	return `Rooms couldn’t add the bot. ${why}`;
-}
-export function botForgetRefused(why: string): string {
-	return `Rooms couldn’t forget one of your bots. ${why}`;
-}
+export const gatewayRemoveRefused = (channel: string, connection: string, why: string): string =>
+	couldnt(`remove ${channel} from ${connection}`, why);
+export const gatewayCloseRefused = (connection: string, why: string): string => couldnt(`close ${connection}`, why);
+export const listenerUpRefused = (transport: string, why: string): string =>
+	couldnt(`bring up the ${transport} listener`, why);
+export const listenerDownRefused = (transport: string, why: string): string =>
+	couldnt(`take down the ${transport} listener`, why);
+export const operationsLinksRefused = (why: string): string => couldnt("save your operations links", why);
+export const botAddRefused = (why: string): string => couldnt("add the bot", why);
+export const botForgetRefused = (why: string): string => couldnt("forget one of your bots", why);
 export const composerTakeBack = "Take this message back";
 export const composerSend = "Send";
 export const composerReadDraft = "Read draft aloud";

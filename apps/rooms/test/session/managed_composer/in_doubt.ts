@@ -9,10 +9,8 @@ import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { TerminalObservationError } from "../../../web/ui/session/managed/operation.ts";
 import { rememberRefusal } from "../../../web/ui/admission_feedback.ts";
 import { hear } from "./ended.ts";
-import { fixture, store } from "./fixture.ts";
-import { type Fixture, lines, losesWork, plan, posting, settled } from "./unsent.ts";
+import { type Fixture, fixture, limited, lines, losesWork, plan, posting, settled, store } from "./fixture.ts";
 
-const wait = () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session");
 const holding = (f: Fixture, ids: string[]) =>
 	Object.defineProperty(f.session, "pending", { configurable: true, value: ids });
 
@@ -69,7 +67,7 @@ for (const refused of ["by a wait already running", "by the room"] as const) {
 		const [line] = lines(f);
 		assertEquals([line.state, line.correlation], ["unconfirmed", first]);
 		if (refused === "by a wait already running") {
-			rememberRefusal(projection, `send:${f.first.key}`, wait());
+			rememberRefusal(projection, `send:${f.first.key}`, limited());
 		}
 		f.actions.retry(f.first.key, line.id);
 		await settled();
@@ -161,7 +159,7 @@ Deno.test("a plain line sent again keeps to its composer's wait, and one it meet
 	let sends = 0;
 	f.executing(() => {
 		sends++;
-		return Promise.reject(wait());
+		return Promise.reject(limited());
 	});
 	for (let press = 0; press < 3; press++) {
 		f.actions.retry(f.first.key, lines(f)[0].id);
@@ -226,6 +224,11 @@ for (const typed of [false, true]) {
 		assertEquals(
 			store.historyOf(f.page.projection, f.first.key).map((item) => item.text),
 			[typed ? commandRefused("/unignore ada", why) : why],
+		);
+		const { lastSent, toasts } = f.page.projection.get();
+		assertEquals(
+			[store.activeDraft(f.page.projection).text, lastSent.get(f.first.key), toasts.length],
+			typed ? ["typed since", "/unignore ada", 0] : ["/unignore ada", undefined, 0],
 		);
 	});
 }

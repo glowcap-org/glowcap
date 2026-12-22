@@ -28,7 +28,6 @@ import {
 import { kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
-import { useRowActs } from "../row_acts.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -55,30 +54,10 @@ export function RoomModeration(
 		administeredBridge: AdministeredBridge | null;
 	},
 ) {
-	const session = useRoomsSession();
 	const members = useConversationMembers(conv.key);
-	const kicks = useRowActs();
-	const [asking, setAsking] = useState<string | null>(null);
-	const [confirmUnbridge, setConfirmUnbridge] = useState(false);
-	const unbridge = useAsyncAction(
-		(_signal, { connectionId, leaseId }: AdministeredBridge) => session.removeBridgeLease(connectionId, leaseId),
-		useLateRefusal((why) => unbridgeRefused(conv.id, why)),
-	);
-	// Opening a question, or keeping what it asks about, puts away the refusal
-	// the last answer met.
-	const ask = (name: string | null) => {
-		kicks.clear();
-		setAsking(name);
-	};
-	const askUnbridge = (asked: boolean) => {
-		unbridge.clear();
-		setConfirmUnbridge(asked);
-	};
 	const canRemoveMembers = available && conv.grants.has("steward");
 	if (!canRemoveMembers && administeredBridge === null) return null;
-	const bridgeBadge = conv.bridge?.badge ?? roomBridgeDefault;
 	const targets = membersToModerate(members, you);
-	const confirming = asking !== null && targets.includes(asking) ? asking : null;
 	return (
 		<div className="group" role="group" aria-label={roomModerationTitle}>
 			{canRemoveMembers && (
@@ -90,87 +69,108 @@ export function RoomModeration(
 							? <p className="empty">{moderationNobodyElse}</p>
 							: (
 								<ul className="entries">
-									{targets.map((name) => (
-										<li className="entry" key={name}>
-											<div className="entry-head">
-												<span className="entry-name">{name}</span>
-												<div className="actions">
-													<Button
-														variant="quiet"
-														disabled={confirming === name || kicks.busy.size > 0}
-														onClick={() => ask(name)}
-													>
-														{moderationKickAsk}
-													</Button>
-												</div>
-											</div>
-											{confirming === name && (
-												<Confirm
-													label={moderationKickLabel(name)}
-													say={moderationKickSay(name)}
-													keep={roomKeepHere}
-													commit={kicks.busy.has(name) ? moderationKicking : moderationKick}
-													commitId="convcardKickConfirm"
-													busy={kicks.busy.has(name)}
-													onKeep={() => ask(null)}
-													onCommit={() =>
-														kicks.run(
-															name,
-															() => session.askRoomMemberOut(conv.key, name),
-															(why) => kickRefused(name, conv.id, why),
-															() => setAsking((open) => open === name ? null : open),
-														)}
-												/>
-											)}
-											{kicks.why(name) !== "" && <Said kind="failure">{kicks.why(name)}</Said>}
-										</li>
-									))}
+									{targets.map((name) => <Member key={name} conv={conv} name={name} />)}
 								</ul>
 							)}
 					</div>
 				</>
 			)}
-			{administeredBridge !== null && (
-				<>
-					<h3 className="well-title overline" id="convcardBridgeModerationTitle">
-						{moderationBridgeTitle(bridgeBadge)}
-					</h3>
-					<div className="group well" role="group" aria-labelledby="convcardBridgeModerationTitle">
-						<dl className="dirfacts">
-							<dt>{moderationBridgeLink}</dt>
-							<dd>{administeredBridge.connectionId}/{administeredBridge.leaseId}</dd>
-							<dt>{moderationBridgeAuthority}</dt>
-							<dd>{moderationBridgeAuthorityHeld(bridgeBadge)}</dd>
-						</dl>
-						<p className="hint" id="convcardUnbridgeHint">{moderationUnbridgeHint(bridgeBadge)}</p>
-						{confirmUnbridge
-							? (
-								<Confirm
-									label={moderationUnbridgeLabel(bridgeBadge)}
-									say={roomUnbridgeSay}
-									keep={roomKeepBridge}
-									commit={unbridge.busy ? moderationUnbridging : moderationUnbridge}
-									commitId="convcardUnbridgeConfirm"
-									busy={unbridge.busy}
-									onKeep={() => askUnbridge(false)}
-									onCommit={() => void unbridge.run(administeredBridge)}
-								/>
-							)
-							: (
-								<div className="actions">
-									<Button
-										id="convcardUnbridgeAsk"
-										variant="quiet"
-										onClick={() => askUnbridge(true)}
-									>
-										{moderationUnbridgeFrom(bridgeBadge)}
-									</Button>
-								</div>
-							)}
-						{unbridge.why !== "" && <Said id="convcardUnbridgeWhy" kind="failure">{unbridge.why}</Said>}
-					</div>
-				</>
-			)}
+			{administeredBridge !== null && <Bridge conv={conv} bridge={administeredBridge} />}
 		</div>
+	);
+}
+
+/** One member online here, with the act that asks them to leave. */
+function Member({ conv, name }: { conv: RoomConv; name: string }) {
+	const session = useRoomsSession();
+	const [asking, setAsking] = useState(false);
+	const kick = useAsyncAction(async () => {
+		const why = await session.askRoomMemberOut(conv.key, name);
+		if (why === "") setAsking(false);
+		return why;
+	}, useLateRefusal((why) => kickRefused(name, conv.id, why)));
+	// Opening the question, or keeping the member, puts away the last refusal.
+	const ask = (asked: boolean) => {
+		kick.clear();
+		setAsking(asked);
+	};
+	return (
+		<li className="entry">
+			<div className="entry-head">
+				<span className="entry-name">{name}</span>
+				<div className="actions">
+					<Button variant="quiet" disabled={asking} onClick={() => ask(true)}>{moderationKickAsk}</Button>
+				</div>
+			</div>
+			{asking && (
+				<Confirm
+					label={moderationKickLabel(name)}
+					say={moderationKickSay(name)}
+					keep={roomKeepHere}
+					commit={kick.busy ? moderationKicking : moderationKick}
+					commitId={`convcardKickConfirm-${name}`}
+					busy={kick.busy}
+					onKeep={() => ask(false)}
+					onCommit={() => void kick.run()}
+				/>
+			)}
+			{kick.why !== "" && <Said kind="failure">{kick.why}</Said>}
+		</li>
+	);
+}
+
+/** The room's bridge, with the act that takes it down. */
+function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }) {
+	const session = useRoomsSession();
+	const [confirmUnbridge, setConfirmUnbridge] = useState(false);
+	const unbridge = useAsyncAction(
+		() => session.removeBridgeLease(bridge.connectionId, bridge.leaseId),
+		useLateRefusal((why) => unbridgeRefused(conv.id, why)),
+	);
+	const askUnbridge = (asked: boolean) => {
+		unbridge.clear();
+		setConfirmUnbridge(asked);
+	};
+	const badge = conv.bridge?.badge ?? roomBridgeDefault;
+	return (
+		<>
+			<h3 className="well-title overline" id="convcardBridgeModerationTitle">
+				{moderationBridgeTitle(badge)}
+			</h3>
+			<div className="group well" role="group" aria-labelledby="convcardBridgeModerationTitle">
+				<dl className="dirfacts">
+					<dt>{moderationBridgeLink}</dt>
+					<dd>{bridge.connectionId}/{bridge.leaseId}</dd>
+					<dt>{moderationBridgeAuthority}</dt>
+					<dd>{moderationBridgeAuthorityHeld(badge)}</dd>
+				</dl>
+				<p className="hint" id="convcardUnbridgeHint">{moderationUnbridgeHint(badge)}</p>
+				{confirmUnbridge
+					? (
+						<Confirm
+							label={moderationUnbridgeLabel(badge)}
+							say={roomUnbridgeSay}
+							keep={roomKeepBridge}
+							commit={unbridge.busy ? moderationUnbridging : moderationUnbridge}
+							commitId="convcardUnbridgeConfirm"
+							busy={unbridge.busy}
+							onKeep={() => askUnbridge(false)}
+							onCommit={() => void unbridge.run()}
+						/>
+					)
+					: (
+						<div className="actions">
+							<Button
+								id="convcardUnbridgeAsk"
+								variant="quiet"
+								onClick={() => askUnbridge(true)}
+							>
+								{moderationUnbridgeFrom(badge)}
+							</Button>
+						</div>
+					)}
+				{unbridge.why !== "" && <Said id="convcardUnbridgeWhy" kind="failure">{unbridge.why}</Said>}
+			</div>
+		</>
 	);
 }

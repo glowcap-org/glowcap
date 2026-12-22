@@ -2,69 +2,16 @@
 // composer holds their newer words, so what was refused stays where it can be
 // sent again, files and all.
 import { assert, assertEquals } from "../../assert.ts";
-import { reloadLosesWork } from "../../../web/ui/build_reload.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
-import { fakeHandle } from "../../support/managed_link.ts";
-import { snapshot } from "../../support/managed_viewer.ts";
 import { messageRefusedIn } from "../../../lib/text/conversation.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import {
-	type ManagedOperation,
 	ResultAcquisitionError,
 	ResultExpired,
 	TerminalObservationError,
 } from "../../../web/ui/session/managed/operation.ts";
-import type { RoomsManagedWorkspace } from "../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { keptFiles } from "../../../web/ui/session/managed/upload.ts";
-import { fixture, store, tick } from "./fixture.ts";
-
-export const settled = async () => {
-	for (let i = 0; i < 5; i++) await tick();
-};
-export const plan = () => new File(["x"], "plan.txt", { type: "text/plain" });
-export type Fixture = ReturnType<typeof fixture>;
-
-/** A composer whose room takes files, and the uploads it asked for. */
-export function posting() {
-	const f = fixture();
-	const room = store.getConv(f.page.projection, f.first.key);
-	assert(room?.type === "room", "the fixture's room");
-	store.put(f.page.projection, { ...room, grants: new Set(["files"]) });
-	const current = snapshot();
-	current.intent.conversations.push({
-		kind: "room",
-		id: "first",
-		directory: "directory",
-		name: "first",
-		access: null,
-		seat: "seat",
-		control: null,
-		reconnect: "manual",
-		standing: null,
-		draft: "",
-	});
-	Object.defineProperty(f.session, "current", { value: current });
-	f.session.readNow = () => Promise.resolve(current);
-	const uploads: { text: string; files: number; keep: number[] }[] = [];
-	const answers: PromiseWithResolvers<void>[] = [];
-	const workspace: Pick<RoomsManagedWorkspace, "prepareUpload"> = {
-		prepareUpload: (_id, _revision, _conversation, text, _previews, sources, _line, keep) => {
-			uploads.push({ text, files: sources.length, keep: [...keep] });
-			for (const source of sources) source.free();
-			const answer = Promise.withResolvers<void>();
-			answers.push(answer);
-			return Promise.resolve({ result: () => answer.promise });
-		},
-	};
-	f.session.perform = async (_id, prepare) => {
-		const prepared = await prepare(() => fakeHandle<RoomsManagedWorkspace>(workspace));
-		return fakeHandle<ManagedOperation>({ result: () => prepared.result() });
-	};
-	return { f, uploads, answers };
-}
-export const lines = (f: Fixture) =>
-	store.historyOf(f.page.projection, f.first.key).flatMap((item) => item.kind === "chat" ? [item] : []);
-export const losesWork = (f: Fixture) => reloadLosesWork({ projection: f.page.projection, managedSession: null });
+import { fixture, limited, lines, losesWork, plan, posting, settled, store } from "./fixture.ts";
 
 for (const unsure of ["terminal", "receipt lost", "result unread", "result expired"] as const) {
 	for (const typed of [true, false]) {
@@ -105,9 +52,7 @@ Deno.test("a refusal met while the reader is elsewhere names the conversation, a
 		store.switchTo(projection, f.second.key);
 		if (gone) store.forgetConv(projection, f.first.key);
 		answers[0].reject(
-			gone
-				? new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session")
-				: new Error("the room refused it"),
+			gone ? limited() : new Error("the room refused it"),
 		);
 		await settled();
 		const said = projection.get().toasts.map((notice) => notice.text);
@@ -189,7 +134,7 @@ Deno.test("lines held to a wait each keep their words once the reader types on",
 	await settled();
 	f.submit("second");
 	f.actions.setDraft("typed since");
-	f.completion.reject(new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session"));
+	f.completion.reject(limited());
 	await settled();
 	assertEquals(lines(f).map((item) => [item.text, item.unsent != null]), [["first", true], ["second", true]]);
 	f.actions.retry(f.first.key, lines(f)[0].id);
@@ -221,15 +166,6 @@ Deno.test("a command refused before it starts can be recalled past words typed s
 	await settled();
 	assertEquals(store.activeDraft(projection).text, "typed since");
 	assertEquals(projection.get().lastSent.get(f.first.key), "/unignore ada");
-});
-
-Deno.test("whatever refuses a command is said where it was typed", async () => {
-	using f = fixture({ unignore: () => Promise.reject(new RoomsError("no-such-room", "")), say: () => {} });
-	const { projection } = f.page;
-	f.submit("/unignore ada");
-	await settled();
-	assertEquals(projection.get().toasts.length, 0);
-	assertEquals(store.historyOf(projection, f.first.key).filter((item) => item.kind === "sys").length, 1);
 });
 
 const attached = (id: number, name: string) => ({ id, name, mime: "text/plain", size: 1 });
@@ -295,12 +231,12 @@ async function refused(error: Error, elsewhere: boolean, retried = false) {
 /** A fresh refusal each time, because what a line says of one is kept by it. */
 const refusals = {
 	plain: () => new Error("the room refused it"),
-	timed: () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session"),
+	timed: limited,
 	large: () => new RoomsError("request-too-large", ""),
 };
 for (const retried of [false, true]) {
 	const press = retried ? "a retry" : "a send";
-	for (const [kind, onLine, waits] of [["plain", true, 0], ["timed", false, 1], ["large", true, 1]] as const) {
+	for (const [kind, onLine, waits] of [["plain", true, 0], ["timed", false, 1], ["large", true, 0]] as const) {
 		Deno.test(`${press} refused (${kind}) is explained where the reader is`, async () => {
 			const why = refusalText(refusals[kind]());
 			const here = await refused(refusals[kind](), false, retried);

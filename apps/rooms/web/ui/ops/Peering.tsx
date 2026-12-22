@@ -31,7 +31,7 @@ import {
 import { useRoomsSession } from "../controller/session.ts";
 import { publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal, useSayLate } from "../late_refusal.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { actionRefusal, useAsyncAction } from "../async_action.ts";
 import { useUnsavedForm } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -41,7 +41,6 @@ import { identifierField } from "../field.ts";
 import type { PeeringSource, PeeringState } from "./capabilities.ts";
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { actionRefusal } from "../error_text.ts";
 import {
 	peeringAsPlaceholder,
 	peeringFrom,

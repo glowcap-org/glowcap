@@ -103,7 +103,7 @@ async function registeredAfter(
 
 export function createManagedController(
 	page: RoomsPageContext,
-	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation">,
+	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
 	session: ManagedRoomsSession,
 	files: AttachedSessionFiles<PresentedFile>,
 	history: ManagedHistory,

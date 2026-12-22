@@ -61,7 +61,7 @@ export interface CommandPowers {
 	 * tab does not hold what it needs. */
 	joinLink(link: string, label: string): CommandResult<string | null>;
 	/** Leave the conversation the command was typed in. */
-	leaveHere(): CommandResult<void>;
+	leaveHere(): CommandResult<string | null>;
 	/** Open a direct line to a member. `null` when the line was opened. A
 	 * sentence when this tab does not hold an introduction to them. */
 	directMessage(who: string): CommandResult<string | null>;

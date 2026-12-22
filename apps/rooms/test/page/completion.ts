@@ -180,11 +180,11 @@ export async function run(tab: Page, second: Page): Promise<void> {
 			fail("the held steward did not reveal a room-scoped moderation operation")
 		);
 		await moderate.click();
-		await tab.waitForSelector("#convcardKickConfirm").catch(() =>
+		await tab.waitForSelector('[id^="convcardKickConfirm-"]').catch(() =>
 			fail("the moderation operation would remove a member without asking first")
 		);
 		await tab.locator('.confirm button:has-text("Keep here")').click();
-		if (await tab.locator("#convcardKickConfirm").count() !== 0) {
+		if (await tab.locator('[id^="convcardKickConfirm-"]').count() !== 0) {
 			fail("cancelling the moderation operation left its confirmation armed");
 		}
 		await tab.keyboard.press("Escape");

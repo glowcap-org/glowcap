@@ -2,7 +2,7 @@
 import "../support/match_media.ts";
 import { ManagedReads } from "../../web/ui/session/managed/reads.ts";
 import { assert, assertEquals } from "../assert.ts";
-import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
+import { deferred, heldRoom, snapshot, viewer } from "../support/managed_viewer.ts";
 import { actionSession, fakeHandle, oneLink, oneLinkDoor, ownerEntry, unread } from "../support/managed_link.ts";
 import type { OperationsSession } from "../../web/ui/session/managed/operations.ts";
 import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
@@ -152,6 +152,26 @@ Deno.test("operations possession follows custody and replacement clears the old 
 const LATE = (["replace", "drop", "newer"] as const).flatMap((change) =>
 	[false, true].map((refused) => ({ change, refused }))
 );
+/** A session that only reads its operations, through `door`. */
+function readingOperations(
+	current: ReturnType<typeof snapshot>,
+	door: Parameters<typeof oneLinkDoor>[0],
+	overrides: Partial<OperationsSession> = {},
+): OperationsSession {
+	return {
+		...oneLinkDoor(door),
+		reads: new ManagedReads(),
+		current,
+		candidateBeforeSending: unread("candidateBeforeSending"),
+		...ownerEntry({ current }),
+		completeOperation: unread("completeOperation"),
+		readBeforeSending: unread("readBeforeSending"),
+		subscribe: unread("subscribe"),
+		actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
+		...overrides,
+	};
+}
+
 for (const { change, refused } of LATE) {
 	Deno.test(`managed inventory drops ${refused ? "a refusal" : "an answer"} after ${change}`, async () => {
 		const current = snapshot();
@@ -160,22 +180,12 @@ for (const { change, refused } of LATE) {
 		const second = deferred<unknown[]>();
 		let reads = 0;
 		let freed = 0;
-		const session: OperationsSession = {
-			...oneLinkDoor({
-				operationsReader: () => {
-					const answer = reads++ === 0 ? first : second;
-					return Promise.resolve({ snapshot: () => answer.promise, free: () => freed++ });
-				},
-			}),
-			reads: new ManagedReads(),
-			current,
-			candidateBeforeSending: unread("candidateBeforeSending"),
-			...ownerEntry({ current }),
-			completeOperation: unread("completeOperation"),
-			readBeforeSending: unread("readBeforeSending"),
-			subscribe: unread("subscribe"),
-			actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
-		};
+		const session = readingOperations(current, {
+			operationsReader: () => {
+				const answer = reads++ === 0 ? first : second;
+				return Promise.resolve({ snapshot: () => answer.promise, free: () => freed++ });
+			},
+		});
 		const page = new RoomsPage();
 		const operations = managedOperations(page, session);
 		const old = operations.refreshOpsCap("listeners");
@@ -204,20 +214,9 @@ Deno.test("a pane keeps why its newest read was refused until one lands", async 
 		() => Promise.reject(lost),
 		() => Promise.resolve([{ id: 1 }]),
 	];
-	const session: OperationsSession = {
-		...oneLinkDoor({
-			operationsReader: () => Promise.resolve({ snapshot: () => answers.shift()!(), free() {} }),
-		}),
-		reads: new ManagedReads(),
-		current,
-		candidateBeforeSending: unread("candidateBeforeSending"),
-		...ownerEntry({ current }),
-		linkEnded: (error: unknown) => error === lost,
-		completeOperation: unread("completeOperation"),
-		readBeforeSending: unread("readBeforeSending"),
-		subscribe: unread("subscribe"),
-		actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
-	};
+	const session = readingOperations(current, {
+		operationsReader: () => Promise.resolve({ snapshot: () => answers.shift()!(), free() {} }),
+	}, { linkEnded: (error: unknown) => error === lost });
 	const page = new RoomsPage();
 	const operations = managedOperations(page, session);
 	const said = () => page.projection.get().opsRefused.listeners ?? "";
@@ -234,18 +233,9 @@ Deno.test("a pane keeps why its newest read was refused until one lands", async 
 Deno.test("a refused operator search answers its own field and leaves the pane unmarked", async () => {
 	const current = snapshot();
 	current.intent.operators = ["held"];
-	const session: OperationsSession = {
-		...oneLinkDoor({ operationsReader: () => Promise.reject(new Error("unknown swissnum")) }),
-		reads: new ManagedReads(),
-		current,
-		candidateBeforeSending: unread("candidateBeforeSending"),
-		...ownerEntry({ current }),
-		linkEnded: () => false,
-		completeOperation: unread("completeOperation"),
-		readBeforeSending: unread("readBeforeSending"),
-		subscribe: unread("subscribe"),
-		actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
-	};
+	const session = readingOperations(current, {
+		operationsReader: () => Promise.reject(new Error("unknown swissnum")),
+	}, { linkEnded: () => false });
 	const page = new RoomsPage();
 	const operations = managedOperations(page, session);
 	const selection = operationSelection(current.intent, "operator");
@@ -265,18 +255,16 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 		nickAllocation: "exact",
 		standing: null,
 	});
-	current.intent.conversations.push({
-		kind: "room",
-		id: "source-room",
-		directory: "foreign",
-		name: "annex",
-		source: "source",
-		access: "room-access",
-		control: null,
-		reconnect: "requested",
-		standing: null,
-		draft: "",
-	});
+	current.intent.conversations.push(
+		heldRoom({
+			id: "source-room",
+			directory: "foreign",
+			name: "annex",
+			source: "source",
+			access: "room-access",
+			reconnect: "requested",
+		}),
+	);
 	current.intent.operations = [{ kind: "peering", handle: { role: "operations", key: "publisher" } }];
 	const page = new RoomsPage();
 	const sent: [string, string[]][] = [];

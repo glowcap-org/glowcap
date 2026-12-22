@@ -50,7 +50,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.tsx";
-import { actionRefusal } from "../error_text.ts";
+import { actionRefusal } from "../async_action.ts";
 
 const STATE_FILE = "glowcap-rooms-state.json";
 

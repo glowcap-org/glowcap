@@ -1,7 +1,7 @@
 // The page `notices_proof.ts` drives: the shipped notices, a refused join, the
 // sidebar's rows, an operator page's head, and a surface that can close or
 // leave before its answer arrives.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { keepRefusedJoin } from "../../web/ui/admission_feedback.ts";
@@ -17,6 +17,7 @@ import { JoinRefusal } from "../../web/ui/sidebar/JoinRefusal.tsx";
 import { InviteRow, RoomRow } from "../../web/ui/sidebar/rows.tsx";
 import { StandingMenu } from "../../web/ui/Standing.tsx";
 import { DmArchiveHistory, RoomArchiveHistory } from "../../web/ui/cards/ArchiveHistory.tsx";
+import { RoomModeration } from "../../web/ui/cards/RoomModeration.tsx";
 import { useRoomCapabilityActs } from "../../web/ui/room_capability_acts.ts";
 import { sendControlsFor } from "../../web/ui/send_controls.ts";
 import { MessageGroup } from "../../web/ui/panes/Message.tsx";
@@ -43,6 +44,8 @@ interface View {
 	unsent: "failed" | "unconfirmed" | null;
 	/** A room card, open on its capabilities. */
 	card: boolean;
+	/** A moderator's list, and whether the member it offers to remove is there. */
+	moderation: "listed" | "gone" | null;
 	/** An operations links tab. */
 	links: boolean;
 	/** The composer's way back into a room. */
@@ -94,6 +97,7 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	recoverRoom: () => answered(ask()),
 	dirAddress: () => "directory",
 	createRoomLink: () => answered(ask()),
+	askRoomMemberOut: () => answered(ask()),
 	shareArchiveHistory: () => answered(ask()),
 	readOpsBundle: () => Promise.resolve(""),
 	watchOpsBundle: () => () => {},
@@ -188,6 +192,21 @@ function Unsent({ state }: { state: "failed" | "unconfirmed" }) {
 	);
 }
 
+/** The members a moderator can remove. Bo stays, and Cy can go offline. */
+function Moderation({ listed }: { listed: boolean }) {
+	const moderated = { ...room, grants: new Set(["steward"] as const) };
+	useEffect(() => {
+		const standing = (online: boolean) => ({ online, away: "" });
+		const here = new Map([["bo", standing(true)], ["cy", standing(listed)]]);
+		projection.set({ members: new Map(projection.get().members).set(room.key, here) });
+	}, [listed]);
+	return (
+		<div id="moderation">
+			<RoomModeration conv={moderated} you="ada" available administeredBridge={null} />
+		</div>
+	);
+}
+
 function Page() {
 	const [view, setView] = useState<View>({
 		surface: "shown",
@@ -196,6 +215,7 @@ function Page() {
 		acts: false,
 		unsent: null,
 		card: false,
+		moderation: null,
 		links: false,
 		rejoin: "gone",
 	});
@@ -213,6 +233,7 @@ function Page() {
 				<Rejoin projection={projection} directory={directory} hidden={view.rejoin === "hidden"} />
 			)}
 			{view.links && <LinksCard />}
+			{view.moderation != null && <Moderation listed={view.moderation === "listed"} />}
 			{view.card && <RoomCard projection={projection} directory={directory} />}
 			{view.unsent != null && <Unsent state={view.unsent} />}
 			<OpsHead cap="listeners">Listeners</OpsHead>

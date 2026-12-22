@@ -11,6 +11,19 @@
 import { createContext, useContext, useEffect, useMemo, useReducer } from "react";
 import { refusalText } from "../../lib/text/failure.ts";
 
+/** Settle one UI action into the controller convention: an empty string is
+ * success and any other string is a refusal. Expected failures already arrive
+ * that way. Adapter/runtime failures can still reject, and a gesture boundary
+ * must turn those into something the control can draw instead of leaving an
+ * unhandled promise and an ambiguous outcome. */
+export async function actionRefusal(action: () => Promise<string>): Promise<string> {
+	try {
+		return await action();
+	} catch (error) {
+		return refusalText(error);
+	}
+}
+
 /** Whether the surface around a control is on screen. One that stays mounted
  * while hidden, such as the sidebar on a phone, provides `false`. */
 export const SurfaceShown = createContext(true);

@@ -1,7 +1,12 @@
 // One controlled composer viewer: submitted work and editable input have
 // separate owners, so tests can settle either side in any order.
 import "../../support/match_media.ts";
+import { assert } from "../../assert.ts";
+import { RoomsError } from "../../../lib/error_codes.ts";
 import { fakeHandle, ownerEntry, unread } from "../../support/managed_link.ts";
+import { heldRoom, snapshot } from "../../support/managed_viewer.ts";
+import { reloadLosesWork } from "../../../web/ui/build_reload.ts";
+import type { RoomsManagedWorkspace } from "../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { ManagedDrafts } from "../../../web/ui/session/managed/drafts.ts";
 import type { ManagedTyping } from "../../../web/ui/session/managed/typing.ts";
 import type { ManagedActions } from "../../../web/ui/session/managed/actions.ts";
@@ -139,3 +144,45 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 		[Symbol.dispose]: close,
 	};
 }
+
+/** A wait the session asks of messages. */
+export const limited = () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session");
+export const settled = async () => {
+	for (let i = 0; i < 5; i++) await tick();
+};
+export const plan = () => new File(["x"], "plan.txt", { type: "text/plain" });
+export type Fixture = ReturnType<typeof fixture>;
+
+/** A composer whose room takes files, the uploads it asked for, and the line
+ * each one changes. */
+export function posting() {
+	const f = fixture();
+	const room = store.getConv(f.page.projection, f.first.key);
+	assert(room?.type === "room", "the fixture's room");
+	store.put(f.page.projection, { ...room, grants: new Set(["files"]) });
+	const current = snapshot();
+	current.intent.conversations.push(heldRoom({ seat: "seat" }));
+	Object.defineProperty(f.session, "current", { value: current });
+	f.session.readNow = () => Promise.resolve(current);
+	const uploads: { text: string; files: number; keep: number[] }[] = [];
+	const onto: (string | null | undefined)[] = [];
+	const answers: PromiseWithResolvers<void>[] = [];
+	const workspace: Pick<RoomsManagedWorkspace, "prepareUpload"> = {
+		prepareUpload: (_id, _revision, _conversation, text, _previews, sources, line, keep) => {
+			uploads.push({ text, files: sources.length, keep: [...keep] });
+			onto.push(line);
+			for (const source of sources) source.free();
+			const answer = Promise.withResolvers<void>();
+			answers.push(answer);
+			return Promise.resolve({ result: () => answer.promise });
+		},
+	};
+	f.session.perform = async (_id, prepare) => {
+		const prepared = await prepare(() => fakeHandle<RoomsManagedWorkspace>(workspace));
+		return fakeHandle<ManagedOperation>({ result: () => prepared.result() });
+	};
+	return { f, uploads, onto, answers };
+}
+export const lines = (f: Fixture) =>
+	store.historyOf(f.page.projection, f.first.key).flatMap((item) => item.kind === "chat" ? [item] : []);
+export const losesWork = (f: Fixture) => reloadLosesWork({ projection: f.page.projection, managedSession: null });

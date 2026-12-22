@@ -2,7 +2,7 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { assert, assertEquals } from "@std/assert";
-import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
+import { deferred, heldRoom, snapshot, viewer } from "../support/managed_viewer.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { failureView, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { managedWorkspaceActions } from "../../web/ui/session/managed/workspace.ts";
@@ -147,17 +147,7 @@ Deno.test("Settings history retry delegates to the history owner and reports clo
 Deno.test("publishing a held room without peering access selects its own refusal", async () => {
 	const page = new RoomsPage();
 	const current = snapshot();
-	current.intent.conversations.push({
-		kind: "room",
-		id: "held",
-		directory: "directory",
-		name: "room",
-		access: "access",
-		control: null,
-		reconnect: "manual",
-		standing: null,
-		draft: "",
-	});
+	current.intent.conversations.push(heldRoom({ id: "held", name: "room", access: "access" }));
 	const session = viewer({ snapshot: () => Promise.resolve(current) });
 	await session.readNow();
 	const room = store.ensureRoom(page.projection, dirId("directory"), "room", { persistId: "held" });
@@ -182,7 +172,7 @@ Deno.test("the join-link command returns the catalog refusal without a second se
 	const powers = managedCommandPowers(
 		room,
 		page,
-		{ setTheme() {}, showRoster() {}, aboutConversation() {} },
+		{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} },
 		session,
 		managedRoomActions(page, session),
 		() => Promise.resolve(),
@@ -206,17 +196,7 @@ Deno.test("a room change whose fresh read no longer holds the room is refused as
 	for (const [name, change] of changes) {
 		const page = new RoomsPage();
 		const held = snapshot();
-		held.intent.conversations.push({
-			kind: "room",
-			id: "held",
-			directory: "directory",
-			name: "room",
-			access: "access",
-			control: "token",
-			reconnect: "manual",
-			standing: null,
-			draft: "",
-		});
+		held.intent.conversations.push(heldRoom({ id: "held", name: "room", access: "access", control: "token" }));
 		// The page holds the room, and the read a change makes finds it gone.
 		const gone = { ...snapshot(), revision: "2" };
 		let reads = 0;

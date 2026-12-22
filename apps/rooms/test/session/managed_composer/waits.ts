@@ -1,17 +1,8 @@
 // What a wait holds, and what leaves the composer beside a command or an edit.
 import { assert, assertEquals } from "../../assert.ts";
-import { fakeHandle } from "../../support/managed_link.ts";
-import { snapshot } from "../../support/managed_viewer.ts";
 import { reloadLosesWork } from "../../../web/ui/build_reload.ts";
-import { RoomsError } from "../../../lib/error_codes.ts";
-import type { ManagedOperation } from "../../../web/ui/session/managed/operation.ts";
-import type { RoomsManagedWorkspace } from "../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { fixture, store, tick } from "./fixture.ts";
+import { fixture, limited, plan, posting, settled, store } from "./fixture.ts";
 
-const limited = () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=message; owner=session");
-const settled = async () => {
-	for (let i = 0; i < 5; i++) await tick();
-};
 const said = (f: ReturnType<typeof fixture>) => f.commands.map(([verb]) => verb);
 
 for (const queued of ["line", "edit"] as const) {
@@ -68,59 +59,20 @@ for (const when of ["at once", "behind a send"] as const) {
 	});
 }
 
-Deno.test("a refused command the reader has typed past is offered again as the last thing sent", async () => {
-	const asked = Promise.withResolvers<boolean>();
-	using f = fixture({ unignore: () => asked.promise, say: () => {} });
-	const { projection } = f.page;
-	f.submit("/unignore ada");
-	await settled();
-	f.actions.setDraft("typed since");
-	asked.reject(new Error("refused"));
-	await settled();
-	assertEquals(store.activeDraft(projection).text, "typed since");
-	assertEquals(projection.get().lastSent.get(f.first.key), "/unignore ada");
-});
-
 const attached = { id: 1, name: "earlier.txt", mime: "text/plain", size: 1, width: 0, height: 0 };
 for (const files of [[], [attached]]) {
 	Deno.test(`a file added while changing a message holding ${files.length} is sent with the change`, async () => {
-		using f = fixture();
+		const { f, uploads, onto, answers } = posting();
+		using _ = f;
 		const { projection } = f.page;
-		const current = snapshot();
-		current.intent.conversations.push({
-			kind: "room",
-			id: "first",
-			directory: "directory",
-			name: "first",
-			access: null,
-			seat: "seat",
-			control: null,
-			reconnect: "manual",
-			standing: null,
-			draft: "",
-		});
-		let sent: unknown = null;
-		const workspace: Pick<RoomsManagedWorkspace, "prepareUpload"> = {
-			prepareUpload: (_id, _revision, _conversation, caption, _previews, sources, line, keep) => {
-				sent = [caption, sources.length, line, [...keep]];
-				for (const source of sources) source.free();
-				return Promise.resolve({ result: () => Promise.resolve() });
-			},
-		};
-		Object.defineProperty(f.session, "current", { value: current });
-		f.session.readNow = () => Promise.resolve(current);
-		f.session.perform = async (_id, prepare) => {
-			const prepared = await prepare(() => fakeHandle<RoomsManagedWorkspace>(workspace));
-			return fakeHandle<ManagedOperation>({ result: () => prepared.result() });
-		};
 		const line = store.chatItem(projection, "ada", "said earlier", true);
 		store.deliver(projection, f.first.key, { ...line, lineId: 7, held: true, attachments: files });
 		store.startChange(projection, line.id, "said earlier");
-		f.actions.setDraft("said better");
-		store.addDraftFiles(projection, [new File(["x"], "plan.txt")]);
-		f.actions.send();
+		f.submit("said better", plan());
 		await settled();
-		assertEquals(sent, ["said better", 1, "7", files.map((_, i) => i)]);
+		assertEquals([uploads, onto], [[{ text: "said better", files: 1, keep: files.map((_, i) => i) }], ["7"]]);
 		assertEquals(said(f), [], "it went as one change");
+		answers[0].resolve();
+		await settled();
 	});
 }

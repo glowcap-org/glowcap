@@ -21,7 +21,7 @@ import { useRoomsProjection } from "../hooks.ts";
 import { put } from "../store/convs.ts";
 import type { Conv } from "../conversation.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { actionRefusal } from "../error_text.ts";
+import { actionRefusal } from "../async_action.ts";
 
 /** One conversation's reconnect: whether it is under way, why the last one was
  * refused (empty when it was not), and the press. */
