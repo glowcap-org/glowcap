@@ -268,16 +268,37 @@ pub fn locator(value: &str) -> Option<Locator> {
 fn authority(locator: &Locator) -> Option<String> {
 	peer_uri(locator).ok()
 }
+
+/// Compare a saved grant with a fresh advertisement without changing custody.
+/// Only key-proving routes can change. Keep the complete designator so an
+/// unsealed key cannot stand in for a pinned sealed identity.
+pub fn same_publication(saved: &str, current: &str) -> Result<bool> {
+	if saved == current {
+		return Ok(true);
+	}
+	let (Some(a), Some(b)) = (capability_link(saved)?, capability_link(current)?) else {
+		return Ok(false);
+	};
+	let (Some(left), Some(right)) = (identity_key(&a.locator), identity_key(&b.locator)) else {
+		return Ok(false);
+	};
+	Ok(left == right && a.locator.designator == b.locator.designator && a.swissnum == b.swissnum)
+}
+
+fn identity_key(locator: &Locator) -> Option<&str> {
+	if locator.transport == TRANSPORT_ID || ROUTE_ORDER.contains(&locator.transport.as_str()) {
+		host_key(locator)
+	} else {
+		None
+	}
+}
+
 /// Every transport that proves the Host key names the same peer, so its
 /// authority is the key's identity route. A weak fallback keeps its own, and
 /// so does a sealed route whose designator is not a sealed name, because it
 /// proves no Host key.
 fn peer_uri(locator: &Locator) -> Result<String> {
-	let proved = ROUTE_ORDER
-		.contains(&locator.transport.as_str())
-		.then(|| host_key(locator))
-		.flatten();
-	let (transport, designator) = match proved {
+	let (transport, designator) = match identity_key(locator) {
 		Some(key) => (TRANSPORT_ID, key),
 		None => (locator.transport.as_str(), locator.designator.as_str()),
 	};
@@ -298,6 +319,27 @@ impl rooms_application::session::checkpoint::Routes for CheckpointRoutes {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn a_saved_operation_survives_a_change_of_route_only_for_the_same_publication() {
+		let key = "a".repeat(64);
+		let id = format!("ocapn://{key}.id/s/YQ?via=ocapn%3A%2F%2Fone.tcp");
+		let saved = format!("ocapn://{key}.iroh/s/YQ");
+		let same = |a: &str, b: &str| super::same_publication(a, b).unwrap();
+		assert!(same(&saved, &id));
+		assert!(same(&id, &id.replace("one.tcp", "two.tcp")));
+		assert!(!same(&saved, &id.replace("YQ", "Yg")));
+		assert!(!same(&saved, &id.replace(&key, &"b".repeat(64))));
+		for weak in ["tcp", "keyed-tcp", "keyed-relay"] {
+			let link = saved.replace("iroh", weak);
+			assert!(same(&link, &link));
+			assert!(!same(&link, &id));
+			assert!(!same(&link, &format!("{link}?via=other")));
+		}
+		let sealed = format!("ocapn://{key}{}.noise-relay/s/YQ", "f".repeat(64));
+		assert!(!same(&sealed, &id));
+		assert!(!same(&sealed, &sealed.replace("ff", "ee")));
+	}
+
 	#[test]
 	fn the_browser_prefers_the_announced_sealed_door_of_the_same_directory() {
 		let key = "ab".repeat(32);
