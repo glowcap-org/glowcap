@@ -134,6 +134,7 @@ async function card(f: Awaited<ReturnType<typeof fixture>>, kind: "issue" | "edi
 	const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
 	const { ModalProvider } = await import("../../web/ui/modal.ts");
 	const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
+	const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
 	const { RoomsPage } = await import("../../web/ui/page.ts");
 	const controller = createRoomsBrowserController(
 		new RoomsPage(),
@@ -150,7 +151,7 @@ async function card(f: Awaited<ReturnType<typeof fixture>>, kind: "issue" | "edi
 				null,
 				h(
 					CommitmentProvider,
-					null,
+					{ unsavedForms: new UnsavedForms() },
 					h(
 						ManagedSessionProvider,
 						{ value: f.session },

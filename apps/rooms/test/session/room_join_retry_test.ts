@@ -32,6 +32,7 @@ import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { followStartedJoin, type StartedJoin, useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import { RoomRecovery } from "../../web/ui/cards/RoomRecovery.tsx";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { managedRoomActions } from "../../web/ui/session/managed/rooms.ts";
 import { membershipStatus } from "../../web/ui/session/managed/membership_status.ts";
 import { RoomsPage } from "../../web/ui/page.ts";
@@ -108,7 +109,11 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 				h(
 					RoomsBrowserProvider,
 					{ value: fakeHandle<RoomsBrowserController>({ toast() {} }) },
-					h(RoomsSessionProvider, { value: controller }, h(CommitmentProvider, null, node)),
+					h(
+						RoomsSessionProvider,
+						{ value: controller },
+						h(CommitmentProvider, { unsavedForms: new UnsavedForms() }, node),
+					),
 				),
 			),
 		);

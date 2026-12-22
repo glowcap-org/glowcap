@@ -81,6 +81,16 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	const [closing, setClosing] = useState<ReadonlySet<string>>(() => new Set());
 	const [removeWhy, setRemoveWhy] = useState<Readonly<Record<string, string | undefined>>>({});
 	const [closeWhy, setCloseWhy] = useState<Readonly<Record<string, string | undefined>>>({});
+	// Opening a question, or keeping what it asks about, puts away the refusal
+	// the last answer met.
+	const askRemove = (key: string | null) => {
+		setRemoveWhy({});
+		setConfirmingRemove(key);
+	};
+	const askClose = (id: string | null) => {
+		setCloseWhy({});
+		setConfirmingClose(id);
+	};
 	const watching = state?.connections.some((row) => row.status.tone === "pending") ?? false;
 
 	useEffect(() => {
@@ -237,7 +247,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 																				keep={state.leaseRemoval.keep}
 																				commit={state.leaseRemoval.commit}
 																				busy={removing.has(rowKey)}
-																				onKeep={() => setConfirmingRemove(null)}
+																				onKeep={() => askRemove(null)}
 																				onCommit={() =>
 																					removeLease(connection, lease)}
 																			/>
@@ -256,8 +266,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 																				<Button
 																					variant="quiet"
 																					disabled={closingNow}
-																					onClick={() =>
-																						setConfirmingRemove(rowKey)}
+																					onClick={() => askRemove(rowKey)}
 																				>
 																					{`${state.leaseRemoval.label}…`}
 																				</Button>
@@ -307,7 +316,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 													keep={gatewayKeep(state.connectionNoun)}
 													commit={gatewayClose(state.connectionNoun)}
 													busy={closingNow}
-													onKeep={() => setConfirmingClose(null)}
+													onKeep={() => askClose(null)}
 													onCommit={() => close(connection)}
 												/>
 											)
@@ -315,7 +324,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 												<div className="irc-connection-actions">
 													<Button
 														variant="quiet"
-														onClick={() => setConfirmingClose(connection.id)}
+														onClick={() => askClose(connection.id)}
 													>
 														{gatewayCloseAsk(state.connectionNoun)}
 													</Button>

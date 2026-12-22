@@ -87,14 +87,13 @@ export function RowClose(
 		said: string;
 		oneWay?: boolean;
 		disabled?: boolean;
-		onClose: () => void | Promise<void>;
+		/** Settles to the refusal when it has one to give. */
+		onClose: () => void | Promise<void | string>;
 	},
 ) {
 	// The row stays until its leave lands, so the × says it is working and
 	// does not ask a second time.
-	const closing = useAsyncAction(async () => {
-		await onClose();
-	});
+	const closing = useAsyncAction(async () => await onClose());
 	return (
 		<>
 			<IconButton
@@ -287,13 +286,11 @@ export function InviteRow(
 		invite: Invitation;
 		where: DirWhere;
 		canInteract: boolean;
-		onTake: (id: string) => Promise<void>;
-		onDrop: (id: string) => void | Promise<void>;
+		onTake: (id: string) => Promise<string>;
+		onDrop: (id: string) => Promise<string>;
 	},
 ) {
-	const take = useAsyncAction(async () => {
-		await onTake(invite.id);
-	});
+	const take = useAsyncAction(() => onTake(invite.id));
 	const taking = take.busy;
 	const progress = useProgress(taking);
 	const onDir = where.name === null ? "" : " on " + where.name;
@@ -319,9 +316,13 @@ export function InviteRow(
 					title={rowDeclineTitle(invite.label)}
 					said={rowDeclineInvitation(invite.from, invite.label, onDir)}
 					disabled={taking}
-					onClose={() => onDrop(invite.id)}
+					onClose={() => {
+						take.clear();
+						return onDrop(invite.id);
+					}}
 				/>
 			)}
+			{take.why !== "" && <Said kind="failure" className="row-failure">{take.why}</Said>}
 		</li>
 	);
 }

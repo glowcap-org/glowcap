@@ -50,6 +50,7 @@ export function Foot(
 	const browser = useRoomsBrowser();
 	const rooms = useRoomsSession();
 	const [releasing, setReleasing] = useState<ReadonlySet<DirId>>(new Set());
+	const [releaseWhy, setReleaseWhy] = useState("");
 	// Every directory that has granted a name, in the order this tab opened
 	// them; the page's own directory answers first while it has granted one.
 	const grants = [...dirs.values()].filter((held) => held.nick !== "");
@@ -90,8 +91,9 @@ export function Foot(
 				onPick: () => {
 					if (releasing.has(grant.id)) return;
 					setReleasing((prior) => new Set(prior).add(grant.id));
+					setReleaseWhy("");
 					void rooms.releaseNick(grant.id).then((why) => {
-						if (why !== "") browser.toast("failure", why);
+						if (why !== "") setReleaseWhy(why);
 						else browser.toast("success", footReleasedName(grant.nick, where));
 					}).finally(() =>
 						setReleasing((prior) => {
@@ -121,7 +123,11 @@ export function Foot(
 				up
 				faceClass="foot-lockup"
 				label={primary === "" ? undefined : footStandingLabel(whoSaid, foot.said)}
-				onSay={(said) => rooms.setStanding(said ?? "")}
+				onSay={(said) => {
+					setReleaseWhy("");
+					return rooms.setStanding(said ?? "");
+				}}
+				refused={releaseWhy}
 				actions={[aboutAction, ...releaseActions]}
 				disabled={!canInteract}
 				face={

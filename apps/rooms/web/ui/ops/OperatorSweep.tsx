@@ -147,7 +147,10 @@ export function OperatorSweep(
 						keep={opsSweepKeep}
 						commit={action}
 						commitId={`operatorSweepGo-${category}`}
-						onKeep={() => setPlan(null)}
+						onKeep={() => {
+							setWhy("");
+							setPlan(null);
+						}}
 						onCommit={() => void sweep(plan)}
 					/>
 				)
@@ -180,6 +183,8 @@ export function OperatorSweep(
 									variant="quiet"
 									onClick={() => {
 										const next = session.prepareOperatorSweep(category, inventory);
+										setWhy("");
+										setSaid("");
 										if (typeof next === "string") setWhy(next);
 										else setPlan(next);
 									}}

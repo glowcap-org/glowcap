@@ -28,6 +28,7 @@ import { useHeldModal, useModalDialog } from "./modal.ts";
 import { Said } from "./Said.tsx";
 import { coveringReload } from "./boot.ts";
 import { ModalCard } from "./ModalCard.tsx";
+import type { UnsavedForms } from "./unsaved_forms.ts";
 
 interface ChangeGroup {
 	dirty(): boolean;
@@ -63,6 +64,8 @@ interface CommitmentBoundary {
 	readonly error: string;
 	register(key: string, token: symbol, group: ChangeGroup): void;
 	unregister(key: string, token: symbol): void;
+	/** Say whether the form `token` names holds unsaved changes. */
+	readonly mark: UnsavedForms["mark"];
 	request(proceed: () => void | Promise<void>, selection?: CommitmentSelection): void;
 	keep(): void;
 	discard(): Promise<void>;
@@ -83,7 +86,7 @@ function selectedGroups(
 	return selected;
 }
 
-export function CommitmentProvider({ children }: { children: ReactNode }) {
+export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: UnsavedForms; children?: ReactNode }) {
 	const groups = useRef(new Map<string, { token: symbol; group: ChangeGroup }>());
 	const pendingRef = useRef<PendingCommitment | null>(null);
 	const allowUnload = useRef(false);
@@ -119,6 +122,7 @@ export function CommitmentProvider({ children }: { children: ReactNode }) {
 		error,
 		register,
 		unregister,
+		mark: unsavedForms.mark,
 		request: (proceed, selection = {}) => {
 			if (pendingRef.current !== null) return;
 			const selected = selectedGroups(groups.current, selection);
@@ -167,7 +171,7 @@ export function CommitmentProvider({ children }: { children: ReactNode }) {
 				setBusy(false);
 			}
 		},
-	}), [busy, error, pending, register, unregister]);
+	}), [busy, error, pending, register, unregister, unsavedForms]);
 
 	useEffect(() => {
 		const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -236,7 +240,7 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 	// being able to call them and on nothing else about the boundary, and taking
 	// them out here says so in the dependency lists below instead of leaving
 	// `boundary.register` there as a path a reader has to trust is stable.
-	const { register, unregister } = useCommitments();
+	const { register, unregister, mark } = useCommitments();
 	const token = useRef(Symbol(key));
 	const dirty = useRef(group.dirty);
 	const discard = useRef(group.discard);
@@ -250,6 +254,11 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 		const owned = token.current;
 		return () => unregister(key, owned);
 	}, [unregister, key]);
+	useLayoutEffect(() => {
+		const owned = token.current;
+		mark(owned, group.dirty);
+		return () => mark(owned, false);
+	}, [mark, group.dirty]);
 	useLayoutEffect(
 		() => {
 			register(key, token.current, {

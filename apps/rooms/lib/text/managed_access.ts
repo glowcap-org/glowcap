@@ -102,6 +102,7 @@ export const managedAccessText = {
 	"issueActiveSaid": "Works as soon as it is created. Turn it off to create it paused.",
 	"issuePausedSaid": "Created paused. Turn it on from its card when you're ready.",
 	"depth": "Onward sharing",
+	"depthRefused": "Onward sharing needs a whole number. Enter 0 to keep the access with its holder.",
 	"depthSaid": "How many times its holder can pass it on. 0 keeps it with them.",
 	"powers": "Advanced",
 	"powersShare": "They can",

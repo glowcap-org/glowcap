@@ -26,6 +26,7 @@ import { OPS_CATALOG } from "../ops/catalog.ts";
 import { formatOpsBundle, type OpsBundleDraft, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
 import { type RoomsSessionController, useRoomsSession } from "../controller/session.ts";
 import type { OperationsCapability } from "../application_data.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { Input } from "../Input.tsx";
 import { ModalForm } from "../ModalCard.tsx";
@@ -47,6 +48,12 @@ interface CapabilitySetModel {
 	readonly errors: readonly string[];
 	readonly notice: string;
 	readonly retryPending: boolean;
+	/** Why the kept set could not be read, or empty. What stands is the last
+	 * set read, and until there is one the editor takes no change. */
+	readonly unread: string;
+	readonly rereading: boolean;
+	/** Read the kept set again. */
+	reread(): void;
 	/** The capability whose URI is being entered, held here so the
 	 * value card survives a tab change; `CapabilityValueEditor` draws it. */
 	readonly editing: OperationsCapability | null;
@@ -72,13 +79,14 @@ export function useCapabilitySetModel(): CapabilitySetModel {
 /** The editor's whole state. Every field moves only through `capabilitySetReducer`,
  * so a save cannot be busy with stale errors and the text face cannot show a
  * bundle the switches have left behind. */
-type CapabilitySetState = {
+export type CapabilitySetState = {
 	draft: OpsBundleDraft;
 	savedBundle: string;
 	loaded: boolean;
 	busy: boolean;
 	errors: readonly string[];
 	notice: string;
+	unread: string;
 	retryPending: boolean;
 	editing: OperationsCapability | null;
 	mode: "controls" | "text";
@@ -88,7 +96,7 @@ type CapabilitySetState = {
 /** One transition of the editor. The reader's actions are verbs. The load
  * effect and the commit pipeline deliver outcomes. */
 type CapabilitySetAction =
-	| { kind: "bundle"; bundle: string; refresh: boolean }
+	| { kind: "bundle"; bundle: string }
 	| { kind: "loadFailed"; message: string }
 	| { kind: "mode"; mode: "controls" | "text" }
 	| { kind: "text"; text: string }
@@ -107,63 +115,65 @@ type CapabilitySetAction =
 	| { kind: "commitFailed"; message: string }
 	| { kind: "commitSettled" };
 
-const initialCapabilitySetState: CapabilitySetState = {
+export const initialCapabilitySetState: CapabilitySetState = {
 	draft: new Map(),
 	savedBundle: "",
 	loaded: false,
 	busy: false,
 	errors: [],
 	notice: "",
+	unread: "",
 	retryPending: false,
 	editing: null,
 	mode: "controls",
 	text: "",
 };
 
-/** How the text face follows the rest. While the switches are showing, the
- * text face mirrors them. While the text face is showing, it takes the kept
- * set whenever one is announced over it: a save gone through, or a held set
- * that moved while the reader had unsaved work. */
-function textFaceFollowing(
-	state: CapabilitySetState,
-	draft: OpsBundleDraft,
-	notice: string,
-	savedBundle: string,
-): string {
-	if (state.mode === "controls") return formatOpsBundle(draft);
-	return notice !== "" ? savedBundle : state.text;
+/** The set as it stands on the face that is showing. */
+function bundleShown(state: CapabilitySetState): string {
+	if (state.mode === "controls") return formatOpsBundle(state.draft);
+	try {
+		return formatOpsBundle(parseOpsBundleDraft(state.text));
+	} catch {
+		// tolerant: text that is not a set yet is still the reader's change.
+		return state.text;
+	}
 }
 
-function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAction): CapabilitySetState {
+/** How the text face follows the rest. While the switches are showing, it
+ * mirrors them. While it is showing itself, it keeps what the reader typed
+ * unless `kept`, a set just read or saved, takes its place. */
+function textFaceFollowing(state: CapabilitySetState, draft: OpsBundleDraft, kept: string | null = null): string {
+	return state.mode === "controls" ? formatOpsBundle(draft) : kept ?? state.text;
+}
+
+export function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAction): CapabilitySetState {
 	switch (action.kind) {
 		case "bundle": {
 			// A delivered bundle becomes baseline. A background delivery keeps the
 			// reader's unsaved draft and says the held set moved instead.
-			const dirty = formatOpsBundle(state.draft) !== state.savedBundle;
-			const adopt = !action.refresh || !dirty;
+			const dirty = state.loaded && bundleShown(state) !== state.savedBundle;
+			const adopt = !dirty;
 			const draft = adopt ? parseOpsBundleDraft(action.bundle) : state.draft;
-			const notice = action.refresh && dirty ? holdingsSetChanged : state.notice;
+			const notice = dirty && action.bundle !== state.savedBundle ? holdingsSetChanged : state.notice;
 			return {
 				...state,
 				draft,
 				savedBundle: action.bundle,
 				errors: adopt ? [] : state.errors,
 				notice,
-				text: textFaceFollowing(state, draft, notice, action.bundle),
+				text: textFaceFollowing(state, draft, adopt ? action.bundle : null),
+				unread: "",
 				loaded: true,
 			};
 		}
 		case "loadFailed":
-			return { ...state, errors: [action.message], loaded: true };
+			return { ...state, unread: action.message };
 		case "mode":
 			return {
 				...state,
 				mode: action.mode,
-				text: action.mode === "controls"
-					? formatOpsBundle(state.draft)
-					: state.notice !== ""
-					? state.savedBundle
-					: state.text,
+				text: action.mode === "controls" ? formatOpsBundle(state.draft) : state.text,
 			};
 		case "text":
 			return { ...state, text: action.text, retryPending: false };
@@ -171,7 +181,7 @@ function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAc
 			return {
 				...state,
 				draft: action.draft,
-				text: textFaceFollowing(state, action.draft, "", state.savedBundle),
+				text: textFaceFollowing(state, action.draft),
 				retryPending: false,
 				errors: [],
 				notice: "",
@@ -192,7 +202,7 @@ function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAc
 			return {
 				...state,
 				draft,
-				text: textFaceFollowing(state, draft, "", state.savedBundle),
+				text: textFaceFollowing(state, draft),
 				retryPending: false,
 				editing: null,
 				errors: [],
@@ -229,7 +239,12 @@ function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAc
 				),
 				retryPending: action.result.failures.length > 0,
 				notice,
-				text: textFaceFollowing(state, draft, notice, action.result.bundle),
+				text: textFaceFollowing(
+					state,
+					draft,
+					action.result.failures.length === 0 ? action.result.bundle : null,
+				),
+				unread: "",
 			};
 		}
 		case "commitFailed":
@@ -247,24 +262,27 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const commitWork = useRef<Promise<void> | null>(null);
 	const commitBarrier = useRef<PromiseWithResolvers<void> | null>(null);
 	const commitFinished = useRef(false);
+	const read = useRef<() => Promise<void>>(() => Promise.resolve());
+	const rereading = useAsyncAction(() => read.current());
 
 	useEffect(() => {
 		let current = true;
-		const load = (refresh: boolean) => {
+		const load = () => {
 			const generation = ++loadGeneration.current;
 			return session.readOpsBundle().then((bundle) => {
 				if (!current || generation !== loadGeneration.current) return;
-				dispatch({ kind: "bundle", bundle, refresh });
+				dispatch({ kind: "bundle", bundle });
 			}, (cause) => {
 				if (!current || generation !== loadGeneration.current) return;
 				dispatch({ kind: "loadFailed", message: refusalText(cause) });
 			});
 		};
-		void load(false);
+		read.current = load;
+		void load();
 		// The explicit commit below owns its returned snapshot. Its own change
 		// notification can arrive before that outcome and must not publish a
 		// competing "saved bundle changed" notice over a partial refusal.
-		const stop = session.watchOpsBundle(() => committing.current ? undefined : load(true));
+		const stop = session.watchOpsBundle(() => committing.current ? undefined : load());
 		return () => {
 			current = false;
 			loadGeneration.current += 1;
@@ -272,14 +290,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		};
 	}, [session]);
 
-	let currentBundle = formatOpsBundle(state.draft);
-	if (state.mode === "text") {
-		try {
-			currentBundle = formatOpsBundle(parseOpsBundleDraft(state.text));
-		} catch {
-			currentBundle = state.text;
-		}
-	}
+	const currentBundle = bundleShown(state);
 	const dirty = state.loaded && currentBundle !== state.savedBundle;
 	const discard = () => {
 		if (committing.current) throw new LocalRefusal("settings-capability-set-saving");
@@ -340,6 +351,9 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		errors: state.errors,
 		notice: state.notice,
 		retryPending: state.retryPending,
+		unread: state.unread,
+		rereading: rereading.busy,
+		reread: () => void rereading.run(),
 		editing: state.editing,
 		setDraft: (next) => dispatch({ kind: "draft", draft: next }),
 		setError: (message) => dispatch({ kind: "error", message }),

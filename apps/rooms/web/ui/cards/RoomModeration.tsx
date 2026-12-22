@@ -60,6 +60,16 @@ export function RoomModeration(
 	const [confirmUnbridge, setConfirmUnbridge] = useState(false);
 	const [unbridging, setUnbridging] = useState(false);
 	const [unbridgeWhy, setUnbridgeWhy] = useState("");
+	// Opening a question, or keeping what it asks about, puts away the refusal
+	// the last answer met.
+	const ask = (name: string | null) => {
+		setAskWhy({});
+		setAsking(name);
+	};
+	const askUnbridge = (asked: boolean) => {
+		setUnbridgeWhy("");
+		setConfirmUnbridge(asked);
+	};
 	const canRemoveMembers = available && conv.grants.has("steward");
 	if (!canRemoveMembers && administeredBridge === null) return null;
 	const bridgeBadge = conv.bridge?.badge ?? roomBridgeDefault;
@@ -84,7 +94,7 @@ export function RoomModeration(
 													<Button
 														variant="quiet"
 														disabled={confirming === name || working !== null}
-														onClick={() => setAsking(name)}
+														onClick={() => ask(name)}
 													>
 														{moderationKickAsk}
 													</Button>
@@ -98,7 +108,7 @@ export function RoomModeration(
 													commit={working === name ? moderationKicking : moderationKick}
 													commitId="convcardKickConfirm"
 													busy={working === name}
-													onKeep={() => setAsking(null)}
+													onKeep={() => ask(null)}
 													onCommit={() => {
 														if (working !== null) return;
 														setWorking(name);
@@ -148,7 +158,7 @@ export function RoomModeration(
 									commit={unbridging ? moderationUnbridging : moderationUnbridge}
 									commitId="convcardUnbridgeConfirm"
 									busy={unbridging}
-									onKeep={() => setConfirmUnbridge(false)}
+									onKeep={() => askUnbridge(false)}
 									onCommit={() => {
 										setUnbridging(true);
 										setUnbridgeWhy("");
@@ -168,7 +178,7 @@ export function RoomModeration(
 									<Button
 										id="convcardUnbridgeAsk"
 										variant="quiet"
-										onClick={() => setConfirmUnbridge(true)}
+										onClick={() => askUnbridge(true)}
 									>
 										{moderationUnbridgeFrom(bridgeBadge)}
 									</Button>

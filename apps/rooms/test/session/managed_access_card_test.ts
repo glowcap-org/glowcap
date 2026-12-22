@@ -16,6 +16,7 @@ const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.t
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
 const { ModalProvider } = await import("../../web/ui/modal.ts");
 const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 
 /** The markup of the Manage card a door opened on the access held as `id`. */
@@ -35,7 +36,7 @@ function manageCard(f: Page, id: string): string {
 				null,
 				h(
 					CommitmentProvider,
-					null,
+					{ unsavedForms: new UnsavedForms() },
 					h(
 						ManagedSessionProvider,
 						{ value: f.session },

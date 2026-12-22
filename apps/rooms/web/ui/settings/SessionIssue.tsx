@@ -146,6 +146,7 @@ export function SessionIssueModal(
 		}
 		: shownTerms(issue.terms);
 	const delegable = shown.delegable;
+	const depthRefused = !Number.isInteger(shown.depth) || shown.depth < 0;
 	// Closing lets go of a share as `closeFinishes` says, and the card closes
 	// once that press succeeds or stays to say its answer. Otherwise closing
 	// takes effect at once.
@@ -219,6 +220,8 @@ export function SessionIssueModal(
 												busy={busy}
 												disabled={locked}
 												placeholder={text.labelPlaceholder}
+												aria-describedby={wiring.describedBy}
+												aria-invalid={wiring.invalid}
 												onChange={(event) => setLabel(event.currentTarget.value)}
 											/>
 										)}
@@ -274,10 +277,13 @@ export function SessionIssueModal(
 												inputMode="numeric"
 												min={0}
 												max={65535}
-												value={shown.depth}
+												value={Number.isNaN(shown.depth) ? "" : shown.depth}
 												busy={busy}
 												disabled={locked}
-												aria-describedby="sessionDelegationDepthHint"
+												aria-describedby={depthRefused
+													? "sessionDelegationDepthSaid sessionDelegationDepthHint"
+													: "sessionDelegationDepthHint"}
+												aria-invalid={depthRefused || undefined}
 												onChange={(event) => setDepth(event.currentTarget.valueAsNumber)}
 											/>
 										</div>
@@ -315,6 +321,9 @@ export function SessionIssueModal(
 			{issue == null && (delegable
 				? <TextLine guidance reveal>{text.issuancePolicy}</TextLine>
 				: <Said kind="warning">{text.noDelegation}</Said>)}
+			{issue == null && depthRefused && (
+				<Said kind="failure" id="sessionDelegationDepthSaid">{text.depthRefused}</Said>
+			)}
 			{waiting && (
 				<Said kind="warning" id={WAITING}>
 					{canTryNow(source) ? text.issueSourceUnreached : text.issueSourceGone}
@@ -371,7 +380,7 @@ export function SessionIssueModal(
 							size="large"
 							busy={busy}
 							disabled={waiting || permissionRefusal(shown.permissions) !== "" ||
-								!accessLabelFits(shown.label) || !Number.isInteger(shown.depth) || shown.depth < 0}
+								!accessLabelFits(shown.label) || depthRefused}
 							aria-describedby={waiting ? WAITING : undefined}
 						>
 							{text.create}

@@ -89,6 +89,11 @@ export function SessionMoves(
 		if (why === "") setAsking(null);
 		return why;
 	});
+	/** Open one question, or none. The last one's refusal goes with it. */
+	const ask = (next: typeof asking) => {
+		move.clear();
+		setAsking(next);
+	};
 	const sharedSession = sessionKind === "attached" || sessionKind === "hosted";
 	const hosting = sessionKind === "hosted";
 	return (
@@ -104,7 +109,7 @@ export function SessionMoves(
 							keep={sessionKeepLocal}
 							commit={sessionShareLabel}
 							busy={move.busy}
-							onKeep={() => setAsking(null)}
+							onKeep={() => ask(null)}
 							onCommit={() => commitments.request(() => move.run(() => browser.shareRoomsSession()))}
 						/>
 					)
@@ -117,7 +122,7 @@ export function SessionMoves(
 							keep={sessionStayAttached}
 							commit={sessionContinueLocally}
 							busy={move.busy}
-							onKeep={() => setAsking(null)}
+							onKeep={() => ask(null)}
 							onCommit={() => requestReload(() => move.run(() => browser.useLocalRoomsSession()))}
 						/>
 					)
@@ -137,7 +142,7 @@ export function SessionMoves(
 								? sessionDetachBrowser
 								: sessionLeaveWorkspace}
 							busy={move.busy}
-							onKeep={() => setAsking(null)}
+							onKeep={() => ask(null)}
 							onCommit={() => requestReload(() => move.run(() => browser.leaveRoomsSession()))}
 						/>
 					)
@@ -159,7 +164,7 @@ export function SessionMoves(
 										// The link sharing makes leads to this browser, which people
 										// reach through its Rooms server, so the server comes first.
 										onClick={() => {
-											if (serverGate(serverNeedLink) != null) setAsking("share");
+											if (serverGate(serverNeedLink) != null) ask("share");
 										}}
 									/>
 								)}
@@ -168,14 +173,14 @@ export function SessionMoves(
 										name={sessionMoveThisBrowser}
 										id="sessionLocalCopyAsk"
 										act={sessionContinueLocallyAsk}
-										onClick={() => setAsking("local-copy")}
+										onClick={() => ask("local-copy")}
 									/>
 								)}
 								<EntryAct
 									name={sessionStartOver}
 									id="sessionLeaveAsk"
 									act={sessionReturnToSetupAsk}
-									onClick={() => setAsking("leave")}
+									onClick={() => ask("leave")}
 								/>
 							</EntryActs>
 						</>

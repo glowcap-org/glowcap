@@ -260,6 +260,7 @@ function DirectoryDialog(
 								commitId="dircardLeave"
 								busy={leaving.busy}
 								onKeep={() => {
+									leaving.clear();
 									setAsking(false);
 									if (askingLeave) browser.aboutDirectory(dir.id);
 								}}
@@ -284,13 +285,18 @@ function DirectoryDialog(
 									id="dircardLeaveAsk"
 									variant="quiet"
 									disabled={retry.busy}
-									onClick={() => setAsking(true)}
+									onClick={() => {
+										retry.clear();
+										setAsking(true);
+									}}
 								>
 									{directoryLeaveDoor}
 								</Button>
 							</div>
 						))}
-					{retry.why !== "" && <Said kind="failure">{retry.why}</Said>}
+					{asking
+						? leaving.why !== "" && <Said id="dircardLeaveWhy" kind="failure">{leaving.why}</Said>
+						: retry.why !== "" && <Said kind="failure">{retry.why}</Said>}
 				</div>
 			</ModalCard>
 		</dialog>

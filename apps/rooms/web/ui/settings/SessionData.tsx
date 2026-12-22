@@ -287,9 +287,13 @@ export function SessionDataModal(
 									keep={sessionConfirmKeep}
 									commit={sharedSession ? sessionDataClearSharedCommit : sessionDataClearLocalCommit}
 									busy={busy === "clear"}
+									commitDisabled={busy !== null && busy !== "clear"}
 									keepId="stateClearKeep"
 									commitId="stateClear"
-									onKeep={() => setConfirming(false)}
+									onKeep={() => {
+										setClearError("");
+										setConfirming(false);
+									}}
 									onCommit={() => commitments.request(clear)}
 								/>
 							)
@@ -302,6 +306,7 @@ export function SessionDataModal(
 										disabled={busy !== null}
 										onClick={() => {
 											setCleared("");
+											setClearError("");
 											setConfirming(true);
 										}}
 									>

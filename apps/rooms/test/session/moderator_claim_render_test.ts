@@ -20,6 +20,7 @@ const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomCapabilities } = await import("../../web/ui/cards/RoomCapabilities.tsx");
 
@@ -69,7 +70,7 @@ function claimButton(
 					{ value: {} as RoomsBrowserController },
 					createElement(
 						CommitmentProvider,
-						null,
+						{ unsavedForms: new UnsavedForms() },
 						createElement(
 							ManagedSessionProvider,
 							{ value: managed },

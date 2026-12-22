@@ -13,15 +13,22 @@ import {
 	holdingsBotAdd,
 	holdingsBotEmpty,
 	holdingsBotForget,
+	holdingsBotForgetAsk,
+	holdingsBotForgetLabel,
+	holdingsBotForgetSay,
 	holdingsBotHidden,
+	holdingsBotKeep,
 	holdingsBotLink,
 	holdingsBotLinkHint,
 	holdingsBotStopped,
 	holdingsBotTitle,
 	holdingsBotUnavailable,
 } from "../../../lib/text/session_settings.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { loadLiveLine } from "../chunks.ts";
+import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
+import { Confirm } from "../Confirm.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
@@ -40,9 +47,11 @@ const KeptBotLine = lazy(() => loadLiveLine().then((m) => ({ default: m.KeptBotL
 
 /** One bot this workspace keeps, on one line with the act that forgets it. */
 export function KeptBot(
-	{ id, busy, onForget }: { id: string; busy: boolean; onForget?: (id: string) => void },
+	{ id, onForget }: { id: string; onForget?: (id: string) => Promise<void> },
 ) {
 	const link = useBotBearer(id);
+	const [asking, setAsking] = useState(false);
+	const forget = useAsyncAction(async () => await onForget?.(id));
 	return (
 		<li className="entry">
 			<div className="entry-head kept-bot">
@@ -57,12 +66,31 @@ export function KeptBot(
 						)}
 					</div>
 				)}
-				{onForget && (
+				{onForget && !asking && (
 					<div className="actions">
-						<Button variant="quiet" busy={busy} onClick={() => onForget(id)}>{holdingsBotForget}</Button>
+						<Button id={`botForgetAsk-${id}`} variant="quiet" onClick={() => setAsking(true)}>
+							{holdingsBotForgetAsk}
+						</Button>
 					</div>
 				)}
 			</div>
+			{onForget && asking && (
+				<>
+					<Confirm
+						label={holdingsBotForgetLabel}
+						say={holdingsBotForgetSay}
+						keep={holdingsBotKeep}
+						commit={holdingsBotForget}
+						busy={forget.busy}
+						onKeep={() => {
+							forget.clear();
+							setAsking(false);
+						}}
+						onCommit={() => void forget.run()}
+					/>
+					{forget.why !== "" && <Said kind="failure">{forget.why}</Said>}
+				</>
+			)}
 		</li>
 	);
 }
@@ -91,22 +119,26 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 	const rows = () => session.current?.intent.bots;
 	const bots = useSyncExternalStore(session.subscribe, rows, rows);
 	const [typed, setTyped] = useState("");
-	// The act under way: adding the pasted link, or forgetting a row.
-	const [busy, setBusy] = useState<string | null>(null);
-	const [why, setWhy] = useState("");
-	const act = async (what: string, work: () => Promise<void>, done?: () => void) => {
-		if (busy != null) return;
-		setBusy(what);
-		setWhy("");
+	const settling = useCommitSettling();
+	const add = useAsyncAction(async (_signal, link: string) => {
+		settling.begin();
 		try {
-			await work();
-			done?.();
+			await saveBot(session, link);
+			setTyped("");
 		} catch (error) {
-			setWhy(error instanceof BotLinkFailure ? holdingsBotStopped(error.stopped) : refusalText(error));
+			return error instanceof BotLinkFailure ? holdingsBotStopped(error.stopped) : refusalText(error);
 		} finally {
-			setBusy(null);
+			settling.finish();
 		}
-	};
+	});
+	useChangeGroup("settings-bot-link", {
+		dirty: typed !== "",
+		discard: () => {
+			setTyped("");
+			add.clear();
+		},
+		settling: settling.current,
+	});
 	const pasted = typed.trim();
 	return (
 		<>
@@ -116,8 +148,7 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 						<KeptBot
 							key={bot.id}
 							id={bot.id}
-							busy={busy === bot.id}
-							onForget={mayEdit ? (id) => void act(id, () => forgetBot(session, id)) : undefined}
+							onForget={mayEdit ? (id) => forgetBot(session, id) : undefined}
 						/>
 					))}
 				</ul>
@@ -126,11 +157,10 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 				<form
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (pasted === "") return;
-						void act("", () => saveBot(session, pasted), () => setTyped(""));
+						if (pasted !== "") void add.run(pasted);
 					}}
 				>
-					<Field id="botOperatorLink" label={holdingsBotLink} hint={holdingsBotLinkHint}>
+					<Field id="botOperatorLink" label={holdingsBotLink} hint={holdingsBotLinkHint} said={add.why}>
 						{(wiring) => (
 							<Input
 								id={wiring.id}
@@ -138,19 +168,22 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 								value={typed}
 								placeholder={sturdyrefPlaceholder}
 								aria-describedby={wiring.describedBy}
-								busy={busy === ""}
-								onChange={(event) => setTyped(event.currentTarget.value)}
+								aria-invalid={wiring.invalid}
+								busy={add.busy}
+								onChange={(event) => {
+									setTyped(event.currentTarget.value);
+									add.clear();
+								}}
 							/>
 						)}
 					</Field>
 					<div className="actions">
-						<Button type="submit" busy={busy === ""} disabled={pasted === "" || busy != null}>
+						<Button type="submit" busy={add.busy} disabled={pasted === ""}>
 							{holdingsBotAdd}
 						</Button>
 					</div>
 				</form>
 			)}
-			{why !== "" && <Said kind="failure">{why}</Said>}
 		</>
 	);
 }

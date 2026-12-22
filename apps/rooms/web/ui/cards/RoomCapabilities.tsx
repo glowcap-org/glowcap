@@ -117,6 +117,7 @@ export function RoomCapabilities(
 		takingManager,
 		managerSaid,
 		setManagerSaid,
+		recoverSaid,
 		pasted,
 		setPasted,
 		taking,
@@ -126,7 +127,7 @@ export function RoomCapabilities(
 		linking,
 		linkSaid,
 		confirming,
-		setConfirming,
+		ask,
 		authorityBusy,
 		authoritySaid,
 		policyBusy,
@@ -250,6 +251,9 @@ export function RoomCapabilities(
 												{roomManagerRecover}
 											</Button>
 										</div>
+										{recoverSaid !== "" && (
+											<Said id="convcardManagerRecoverSaid" kind="failure">{recoverSaid}</Said>
+										)}
 									</>
 								)}
 								{directoryOperatorPossessed && !directoryOperatorCanManage && (
@@ -275,7 +279,7 @@ export function RoomCapabilities(
 												keep={roomKeepManagement}
 												commit={roomDiscardCapability}
 												busy={authorityBusy === "drop-manager"}
-												onKeep={() => setConfirming(null)}
+												onKeep={() => ask(null)}
 												onCommit={() =>
 													changeAuthority(
 														confirming,
@@ -292,7 +296,7 @@ export function RoomCapabilities(
 												keep={roomKeepRegistration}
 												commit={roomReleaseName}
 												busy={authorityBusy === "unregister-room"}
-												onKeep={() => setConfirming(null)}
+												onKeep={() => ask(null)}
 												onCommit={() =>
 													changeAuthority(
 														confirming,
@@ -307,8 +311,7 @@ export function RoomCapabilities(
 													id="convcardManagerDropAsk"
 													variant="quiet"
 													disabled={authorityWorking}
-													onClick={() =>
-														setConfirming({ act: "drop-manager", token: managerToken })}
+													onClick={() => ask({ act: "drop-manager", token: managerToken })}
 												>
 													{roomManagerDiscardAsk}
 												</Button>
@@ -318,7 +321,7 @@ export function RoomCapabilities(
 														variant="quiet"
 														disabled={authorityWorking}
 														onClick={() =>
-															setConfirming({
+															ask({
 																act: "unregister-room",
 																token: managerToken,
 															})}
@@ -399,7 +402,7 @@ export function RoomCapabilities(
 												keep={roomKeepLink}
 												commit={roomRevokeAuthority}
 												busy={authorityBusy === "revoke-room"}
-												onKeep={() => setConfirming(null)}
+												onKeep={() => ask(null)}
 												onCommit={() =>
 													changeAuthority(
 														confirming,
@@ -414,8 +417,7 @@ export function RoomCapabilities(
 													id="convcardRoomLinkRevokeAsk"
 													variant="quiet"
 													disabled={authorityWorking}
-													onClick={() =>
-														setConfirming({ act: "revoke-room", token: roomToken })}
+													onClick={() => ask({ act: "revoke-room", token: roomToken })}
 												>
 													{roomLinkRevokeAsk}
 												</Button>
@@ -525,7 +527,7 @@ export function RoomCapabilities(
 											keep={roomKeepCapability}
 											commit={roomDiscardCapability}
 											busy={authorityBusy === "drop-steward"}
-											onKeep={() => setConfirming(null)}
+											onKeep={() => ask(null)}
 											onCommit={() =>
 												changeAuthority(
 													confirming,
@@ -542,7 +544,7 @@ export function RoomCapabilities(
 											keep={roomKeepCapability}
 											commit={roomRevokeModerator}
 											busy={authorityBusy === "revoke-steward"}
-											onKeep={() => setConfirming(null)}
+											onKeep={() => ask(null)}
 											onCommit={() =>
 												changeAuthority(
 													confirming,
@@ -557,8 +559,7 @@ export function RoomCapabilities(
 												id="convcardStewardDropAsk"
 												variant="quiet"
 												disabled={authorityWorking}
-												onClick={() =>
-													setConfirming({ act: "drop-steward", token: stewardToken })}
+												onClick={() => ask({ act: "drop-steward", token: stewardToken })}
 											>
 												{roomModeratorDiscardAsk}
 											</Button>
@@ -567,8 +568,7 @@ export function RoomCapabilities(
 													id="convcardStewardRevokeAsk"
 													variant="quiet"
 													disabled={authorityWorking}
-													onClick={() =>
-														setConfirming({ act: "revoke-steward", token: stewardToken })}
+													onClick={() => ask({ act: "revoke-steward", token: stewardToken })}
 												>
 													{roomModeratorRevokeAllAsk}
 												</Button>

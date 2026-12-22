@@ -45,13 +45,16 @@ export interface RoomsDirectoryController {
 	// failure has already been told. A control awaits one to show it busy.
 	pickRoom(dir: DirId, name: string, key?: string): Promise<void>;
 	openManagedRoom(dir: DirId, label: string, policy: RoomPolicy): Promise<void>;
-	acceptInvite(id: string): Promise<void>;
-	declineInvite(id: string): Promise<void>;
+	/** Take up an invitation. Answers the refusal, or the empty string. */
+	acceptInvite(id: string): Promise<string>;
+	/** Put an invitation away. Answers the refusal, or the empty string. */
+	declineInvite(id: string): Promise<string>;
 	leaveRoom(key: string): Promise<void>;
 	leaveDirectory(dir: DirId): Promise<void>;
 	openConv(key: string): Promise<void>;
 	closeDm(conv: DmConv): Promise<void>;
-	endConv(): Promise<void>;
+	/** Leave the open conversation. Answers the refusal, or the empty string. */
+	endConv(): Promise<string>;
 	releaseNick(dir: DirId): Promise<string>;
 	/** Mark one held directory as this session's home directory, or none.
 	 * Answers the refusal, or the empty string. */

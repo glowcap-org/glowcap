@@ -192,6 +192,13 @@ export const notifyBlocked =
 export const archiveSharesTitle = "Issued archive shares";
 export const archiveSharesLead = "Revoking one stops it working. A link handed over once isn't affected.";
 export const archiveSharesEmpty = "This archive has shared nothing yet.";
+export const archiveSharesReading = "Reading what this archive has shared…";
+export const archiveShareRevokeAsk = "Revoke…";
+export const archiveShareRevoke = "Revoke";
+export const archiveShareRevokeLabel = (share: string) => `Revoke ${share}`;
+export const archiveShareRevokeSay =
+	"The link stops working for everyone who has it, and the same link can’t be brought back.";
+export const archiveShareKeep = "Keep sharing";
 
 /** The operations capability set. */
 export const capabilitySetTitle = "Operations links";

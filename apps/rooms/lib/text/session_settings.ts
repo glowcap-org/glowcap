@@ -154,6 +154,11 @@ export const holdingsBotAdd = "Add bot";
 export const holdingsBotEmpty = "No bot yet.";
 export const holdingsBotUnavailable = "Rooms couldn’t read the saved operator link.";
 export const holdingsBotForget = "Forget";
+export const holdingsBotForgetAsk = "Forget…";
+export const holdingsBotForgetLabel = "Forget this bot";
+export const holdingsBotForgetSay =
+	"This session drops the bot and its operator link. The bot keeps running. To list it again, paste operator.link again.";
+export const holdingsBotKeep = "Keep bot";
 /** Why a saved bot does not open: this page may not read the links it keeps. */
 export const holdingsBotHidden =
 	`To open a bot, attach to this session with the “${managedAccessText.shareCustody}” permission.`;

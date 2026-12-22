@@ -5,6 +5,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { actionSession, fakeHandle, oneLink, oneLinkDoor, ownerEntry, unread } from "../support/managed_link.ts";
 import type { OperationsSession } from "../../web/ui/session/managed/operations.ts";
+import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
 import type { ManagedEffects } from "../../web/ui/session/managed/effects.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
 import type { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
@@ -228,6 +229,30 @@ Deno.test("a pane keeps why its newest read was refused until one lands", async 
 	await operations.refreshOpsCap("listeners");
 	assertEquals(said(), "", "an answer takes the refusal down");
 	assertEquals(page.projection.get().listeners, [{ id: 1 }]);
+});
+
+Deno.test("a refused operator search answers its own field and leaves the pane unmarked", async () => {
+	const current = snapshot();
+	current.intent.operators = ["held"];
+	const session: OperationsSession = {
+		...oneLinkDoor({ operationsReader: () => Promise.reject(new Error("unknown swissnum")) }),
+		reads: new ManagedReads(),
+		current,
+		candidateBeforeSending: unread("candidateBeforeSending"),
+		...ownerEntry({ current }),
+		linkEnded: () => false,
+		completeOperation: unread("completeOperation"),
+		readBeforeSending: unread("readBeforeSending"),
+		subscribe: unread("subscribe"),
+		actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
+	};
+	const page = new RoomsPage();
+	const operations = managedOperations(page, session);
+	const selection = operationSelection(current.intent, "operator");
+	assert(selection != null, "the operator link is held");
+	const why = await operations.searchOperator(selection, "bob");
+	assert(why !== "", "the search field gets the refusal");
+	assertEquals(page.projection.get().opsRefused, {}, "the pane keeps what it showed, unmarked");
 });
 
 Deno.test("peering publication and revoke update the pane from its held leases", async () => {

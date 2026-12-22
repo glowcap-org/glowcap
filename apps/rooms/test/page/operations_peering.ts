@@ -127,6 +127,7 @@ export async function runPeeringScene(
 
 	// The row's own explicit act removes discovery immediately.
 	await tab.click("#peeringList li button");
+	await tab.click("#peeringRevokeGo");
 	await tab.waitForSelector("#peeringList", { state: "detached", timeout: 15_000 })
 		.catch(() => fail("revoking the publication did not retire its row"));
 	await dropCapability(tab);

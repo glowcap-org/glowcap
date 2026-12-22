@@ -414,7 +414,10 @@ function SettingsDialog(
 															value={choice.value}
 															checked={dm === choice.value}
 															busy={dmBusy}
-															onChange={() => setDm(choice.value)}
+															onChange={() => {
+																setDm(choice.value);
+																setDmError("");
+															}}
 														>
 															<strong>
 																{choice.label}

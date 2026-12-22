@@ -15,6 +15,7 @@ import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { ModalProvider } from "../../web/ui/modal.ts";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import {
 	historyKeptBy,
@@ -87,7 +88,7 @@ Deno.test("an attached reader can retry saved history without changing recording
 								null,
 								h(
 									CommitmentProvider,
-									null,
+									{ unsavedForms: new UnsavedForms() },
 									h(SessionSettings, {
 										keepHistory: false,
 										archiveTarget: { kind: "owned", status: "unavailable", error: "offline" },

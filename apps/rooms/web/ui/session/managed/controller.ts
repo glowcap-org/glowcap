@@ -211,6 +211,13 @@ export function createManagedController(
 			if (inlineJoin && admissionRefusal(error) != null) return;
 			failure(error, resume);
 		});
+	// A verb whose control says its own refusal settles to it, or to nothing
+	// when the work landed or the page asked for a server instead.
+	const answered = (work: Promise<unknown>): Promise<string> =>
+		work.then(() => "", (error: unknown) => {
+			if (error instanceof DOMException && error.name === "AbortError") return "";
+			return explained(error, null) ?? "";
+		});
 	// A direct message needs this browser to have an address of its own.
 	// Browser to browser, it has one with or without a Rooms server. Through
 	// the Rooms server, the server is the address, so a page with none asks
@@ -428,8 +435,8 @@ export function createManagedController(
 						roomAddress(name, { directory: dirAddressOf(id), private: policy.visibility === "secret" }),
 				},
 			),
-		acceptInvite: (id) => act(session.actions.acceptInvitation(id)),
-		declineInvite: (id) => act(run("dismissInvitation", id)),
+		acceptInvite: (id) => answered(session.actions.acceptInvitation(id)),
+		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
 			const row = store.getConv(projection, key);
 			return row?.type === "room"
@@ -447,8 +454,8 @@ export function createManagedController(
 			const row = current();
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
 			return row != null && row.type !== "directory"
-				? act(run("leaveConversation", row.persistId))
-				: Promise.resolve();
+				? answered(run("leaveConversation", row.persistId))
+				: Promise.resolve("");
 		},
 		releaseNick: async (id) => {
 			try {

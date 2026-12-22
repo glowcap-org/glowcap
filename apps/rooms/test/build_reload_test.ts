@@ -10,6 +10,7 @@ const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { openDir, setDirSession } = await import("../web/ui/store/dirs.ts");
 const { bindReloadToBuild, pageReloadLoss } = await import("../web/ui/build_reload.ts");
 const { mayReloadFor, servedBuild } = await import("../web/ui/served_build.ts");
+const { UnsavedForms } = await import("../web/ui/unsaved_forms.ts");
 
 /** What the page reads from a `ui-version` answer labeled `type`. */
 function buildNamed(type: string | null, body: string, status = 200): Promise<string | null> {
@@ -360,11 +361,25 @@ Deno.test("a page that stops while a reload waits on lost work stops listening f
 Deno.test("a page's reload loss hears the session it shows now, including one opened after the wait began", () => {
 	const projection = new PageProjection();
 	type Shown = { reloadLoses: boolean; subscribe(listener: () => void): () => void };
-	const page: { projection: typeof projection; managedSession: Shown | null } = { projection, managedSession: null };
+	const unsavedForms = new UnsavedForms();
+	const page: { projection: typeof projection; managedSession: Shown | null; unsavedForms: typeof unsavedForms } = {
+		projection,
+		managedSession: null,
+		unsavedForms,
+	};
 	const loss = pageReloadLoss(page);
 	let heard = 0;
 	const stop = loss.subscribe(() => heard++);
 	assertEquals(loss.loses(), false, "a page with no session and no picked files loses nothing");
+	const form = Symbol("form");
+	const other = Symbol("other");
+	unsavedForms.mark(form, true);
+	assertEquals([loss.loses(), heard], [true, 1], "a form with unsaved changes holds the reload");
+	unsavedForms.mark(other, true);
+	unsavedForms.mark(form, false);
+	assertEquals([loss.loses(), heard], [true, 1], "and so does another one after it is saved");
+	unsavedForms.mark(other, false);
+	assertEquals([loss.loses(), heard], [false, 2], "the last one saved lets the wait go");
 	const listeners = new Set<() => void>();
 	page.managedSession = {
 		reloadLoses: true,

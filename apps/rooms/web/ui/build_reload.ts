@@ -7,16 +7,18 @@
 // includes the wait for a first connection. Checks may overlap.
 //
 // A reload waits while it would destroy work the page alone holds: picked
-// files, or what the session it shows says a reload drops (`ReloadLoss`).
+// files, a form nobody has saved, or what the session it shows says a reload
+// drops (`ReloadLoss`).
 
 import type { PageProjection } from "./store/projection.ts";
 import { watchConnections } from "./connection_watch.ts";
 import type { PageBuild } from "./served_build.ts";
+import type { UnsavedForms } from "./unsaved_forms.ts";
 
 const RECHECK_MS = 5_000;
 
 /** What a reload would destroy: an edit the session holds no write of, picked
- * files, a change still being prepared. Work the session holds a record of is
+ * files, an unsaved form, a change still being prepared. Work the session holds a record of is
  * not on it, because the reloaded page adopts that work again. */
 export interface ReloadLoss {
 	/** Whether a reload now would destroy something. */
@@ -44,15 +46,19 @@ export function reloadLosesWork(page: ReloadingPage): boolean {
 		[...page.projection.get().drafts.values()].some((draft) => draft.files.length > 0);
 }
 
-/** What a reload of `page` would destroy: picked files, and what its session
- * says it would drop. The session is heard as it is now, including one opened
- * after the wait began. */
-export function pageReloadLoss(page: ReloadingPage): ReloadLoss {
+/** What a reload the page starts by itself would destroy: picked files, its
+ * unsaved forms, and what its session says it would drop. The session is heard
+ * as it is now, including one opened after the wait began. A reload the reader
+ * asks for asks about the forms itself, so it reads `reloadLosesWork`. */
+export function pageReloadLoss(
+	page: ReloadingPage & { readonly unsavedForms: Pick<UnsavedForms, "any" | "subscribe"> },
+): ReloadLoss {
 	return {
-		loses: () => reloadLosesWork(page),
+		loses: () => page.unsavedForms.any || reloadLosesWork(page),
 		subscribe: (listener) => {
 			let session = page.managedSession;
 			let stopSession = session?.subscribe(listener) ?? null;
+			const stopForms = page.unsavedForms.subscribe(listener);
 			const stopProjection = page.projection.subscribe(() => {
 				if (page.managedSession !== session) {
 					stopSession?.();
@@ -63,6 +69,7 @@ export function pageReloadLoss(page: ReloadingPage): ReloadLoss {
 			});
 			return () => {
 				stopProjection();
+				stopForms();
 				stopSession?.();
 			};
 		},

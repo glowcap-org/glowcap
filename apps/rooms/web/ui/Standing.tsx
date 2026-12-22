@@ -44,6 +44,7 @@ export function StandingMenu(
 		actions = [],
 		disabled = false,
 		pending = false,
+		refused = "",
 		up,
 		id,
 		face,
@@ -70,6 +71,9 @@ export function StandingMenu(
 		/** A change to this standing is still in flight where it is kept, so
 		 * the trigger is busy as it is while its own press runs. */
 		pending?: boolean;
+		/** The refusal one of `actions` met. The menu closed on the press, so the
+		 * trigger that opened it says so. */
+		refused?: string;
 		/** Whether the menu opens upward, for a control near the foot of the
 		 * page. */
 		up?: boolean;
@@ -97,7 +101,11 @@ export function StandingMenu(
 	const word = useTextArrival<HTMLSpanElement>(face === undefined ? said : undefined, true);
 	const pick = (next: string | null) => {
 		setOpen(false);
-		void action.run(next);
+		// What was typed stays until a standing is taken, so a refused one is
+		// still there to send again.
+		void action.run(next).then(() => {
+			if (action.why === "") setReason("");
+		});
 	};
 	return (
 		<div className="standing" ref={holder}>
@@ -121,6 +129,7 @@ export function StandingMenu(
 			</button>
 			<ControlProgress active={progress} label={label ?? standingLabel(about, said.toLowerCase())} />
 			{action.why !== "" && <Said kind="failure">{action.why}</Said>}
+			{refused !== "" && <Said kind="failure">{refused}</Said>}
 			{open && !disabled && !busy && (
 				<MenuLayer holder={holder} layer={layer} className={face !== undefined ? "at-foot" : undefined}>
 					<MenuList className={up ? "line-menu standing-menu above" : "line-menu standing-menu"}>
@@ -158,10 +167,9 @@ export function StandingMenu(
 						}
 						<form
 							className="standing-why"
-							action={() => {
-								const why = reason;
-								setReason("");
-								pick(why);
+							onSubmit={(event) => {
+								event.preventDefault();
+								pick(reason);
 							}}
 						>
 							<input

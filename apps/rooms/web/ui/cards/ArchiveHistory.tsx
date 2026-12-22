@@ -329,6 +329,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 		held: working,
 		onTake: (name) => {
 			setPeer(name);
+			setWhy("");
 			peerField.current?.focus();
 		},
 	});
@@ -360,40 +361,51 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 				onClose={() => setOpen(false)}
 			>
 				<p className="lead">{archiveRoomLead}</p>
-				<Field
-					id="convcardArchivePeer"
-					label={archiveShareWith}
-					hint={members.length === 0 ? archivePeerHintNobody : archivePeerHint}
+				<form
+					id="convcardArchiveForm"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (peer.trim() !== "") void hand();
+					}}
 				>
-					{(wiring) => (
-						<div ref={peerWrap}>
-							<Input
-								ref={peerField}
-								id={wiring.id}
-								{...identifierField}
-								{...suggest.aria}
-								{...suggest.caret}
-								placeholder={members[0] ?? "alice"}
-								value={peer}
-								busy={working}
-								onChange={(event) => {
-									setPeer(event.currentTarget.value);
-									suggest.typed();
-								}}
-								onKeyDown={(event) => {
-									suggest.keyDown(event);
-								}}
-								aria-describedby={wiring.describedBy}
-								aria-invalid={wiring.invalid}
-							/>
-							{suggest.list !== null && (
-								<MenuLayer holder={peerWrap} layer={peerOffered} className="field-offers">
-									{suggest.list}
-								</MenuLayer>
-							)}
-						</div>
-					)}
-				</Field>
+					<Field
+						id="convcardArchivePeer"
+						label={archiveShareWith}
+						hint={members.length === 0 ? archivePeerHintNobody : archivePeerHint}
+						said={why}
+					>
+						{(wiring) => (
+							<div ref={peerWrap}>
+								<Input
+									ref={peerField}
+									id={wiring.id}
+									enterKeyHint="go"
+									{...identifierField}
+									{...suggest.aria}
+									{...suggest.caret}
+									placeholder={members[0] ?? "alice"}
+									value={peer}
+									busy={working}
+									onChange={(event) => {
+										setPeer(event.currentTarget.value);
+										setWhy("");
+										suggest.typed();
+									}}
+									onKeyDown={(event) => {
+										suggest.keyDown(event);
+									}}
+									aria-describedby={wiring.describedBy}
+									aria-invalid={wiring.invalid}
+								/>
+								{suggest.list !== null && (
+									<MenuLayer holder={peerWrap} layer={peerOffered} className="field-offers">
+										{suggest.list}
+									</MenuLayer>
+								)}
+							</div>
+						)}
+					</Field>
+				</form>
 				<div className="question">
 					<p className="group-label" id="convcardArchiveWhat">{archiveWhatTitle}</p>
 					<Choices labelledBy="convcardArchiveWhat">
@@ -465,9 +477,10 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 				<div className="actions">
 					<Button
 						id="convcardShareArchive"
+						type="submit"
+						form="convcardArchiveForm"
 						busy={working}
 						disabled={peer.trim() === ""}
-						onClick={() => void hand()}
 					>
 						{archiveHand}
 					</Button>
@@ -475,7 +488,6 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 				{shared !== "" && why === "" && (
 					<Said id="convcardArchiveSaid" kind="success">{archiveSharedWith(shared)}</Said>
 				)}
-				{why !== "" && <Said id="convcardArchiveSaid" kind="failure">{why}</Said>}
 			</Submodal>
 		</>
 	);

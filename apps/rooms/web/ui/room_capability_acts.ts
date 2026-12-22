@@ -38,6 +38,7 @@ export function useRoomCapabilityActs(
 	const [managerPasted, setManagerPasted] = useState("");
 	const [takingManager, setTakingManager] = useState<"take" | "recover" | null>(null);
 	const [managerSaid, setManagerSaid] = useState("");
+	const [recoverSaid, setRecoverSaid] = useState("");
 	const [pasted, setPasted] = useState("");
 	const [taking, setTaking] = useState<"claim" | "form" | null>(null);
 	const [claimSaid, setClaimSaid] = useState("");
@@ -47,6 +48,11 @@ export function useRoomCapabilityActs(
 	const [confirming, setConfirming] = useState<AuthorityConfirmation | null>(null);
 	const [authorityBusy, setAuthorityBusy] = useState<AuthorityAct | null>(null);
 	const [authoritySaid, setAuthoritySaid] = useState<Readonly<Partial<Record<AuthorityAct, string>>>>({});
+	/** Open one question, or none. The last one's refusal goes with it. */
+	const ask = (next: AuthorityConfirmation | null) => {
+		setAuthoritySaid({});
+		setConfirming(next);
+	};
 	const [policyBusy, setPolicyBusy] = useState(false);
 	const [policySaid, setPolicySaid] = useState("");
 	const commit = useCommitSettling();
@@ -106,6 +112,7 @@ export function useRoomCapabilityActs(
 		commit.begin();
 		setTakingManager("take");
 		setManagerSaid("");
+		setRecoverSaid("");
 		void actionRefusal(() => session.managerRoom(conv.key, managerPasted)).then((refused) => {
 			setManagerSaid(refused);
 			if (refused === "") setManagerPasted("");
@@ -117,8 +124,8 @@ export function useRoomCapabilityActs(
 	const recoverManager = () => {
 		commit.begin();
 		setTakingManager("recover");
-		setManagerSaid("");
-		void actionRefusal(() => session.recoverRoomManager(conv.key)).then(setManagerSaid).finally(() => {
+		setRecoverSaid("");
+		void actionRefusal(() => session.recoverRoomManager(conv.key)).then(setRecoverSaid).finally(() => {
 			setTakingManager(null);
 			commit.finish();
 		});
@@ -166,6 +173,7 @@ export function useRoomCapabilityActs(
 		takingManager,
 		managerSaid,
 		setManagerSaid,
+		recoverSaid,
 		pasted,
 		setPasted,
 		taking,
@@ -175,7 +183,7 @@ export function useRoomCapabilityActs(
 		linking,
 		linkSaid,
 		confirming,
-		setConfirming,
+		ask,
 		authorityBusy,
 		authoritySaid,
 		policyBusy,

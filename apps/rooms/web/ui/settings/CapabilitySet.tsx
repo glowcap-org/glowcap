@@ -11,6 +11,7 @@ import {
 	capabilitySetTitle,
 } from "../../../lib/text/settings.ts";
 import { holdingsEditAsControls, holdingsEditAsText } from "../../../lib/text/ops.ts";
+import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { IconButton } from "../IconButton.tsx";
 import { OPS_CATALOG } from "../ops/catalog.ts";
@@ -169,11 +170,28 @@ export function CapabilitySetForm() {
 						id="opsCapabilitySetSave"
 						type="submit"
 						busy={model.busy}
-						disabled={!actionable}
+						disabled={!actionable || !model.loaded}
 					>
 						{model.retryPending ? capabilitySetRetry : capabilitySetSave}
 					</Button>
 				</div>
+				{model.unread !== "" && (
+					<div className="capability-set-errors">
+						<Said id="opsCapabilitySetUnread" kind="failure">{model.unread}</Said>
+						<div className="actions">
+							<Button
+								id="opsCapabilitySetReread"
+								type="button"
+								variant="quiet"
+								busy={model.rereading}
+								disabled={model.busy}
+								onClick={model.reread}
+							>
+								{partTryAgain}
+							</Button>
+						</div>
+					</div>
+				)}
 				{model.notice !== "" && <Said id="opsCapabilitySetSaved" kind="success">{model.notice}</Said>}
 				{model.errors.length > 0 && (
 					<div className="capability-set-errors">

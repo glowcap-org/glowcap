@@ -316,6 +316,10 @@
 	flex-direction: column;
 	gap: var(--gap-tight);
 }
+/* Under the lockup rather than beside it, so it starts where the lockup does. */
+.sidebar-foot .standing > .said {
+	margin-inline-start: 0;
+}
 /* The lockup is a button, and says so the way a rail row does: a quiet wash
    under the pointer, the page's focus ring on the keyboard. Its padding is
    clawed back by margin so the chip and rows keep the rail's alignment

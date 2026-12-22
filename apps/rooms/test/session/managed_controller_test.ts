@@ -600,3 +600,28 @@ for (const replaced of [false, true]) {
 		}
 	});
 }
+
+Deno.test("an invitation and a close answer with their refusal, and with nothing once they land", async () => {
+	const f = fixture();
+	store.openDir(f.page.projection, f.id, f.route);
+	const dm = store.restoreDm(f.page.projection, f.id, "bob", "registration", "saved", true)!;
+	store.switchTo(f.page.projection, dm.key);
+	const session = f.page.managedSession!;
+	let fail: Error | null = new RoomsError(ROOM_EXISTS, "refused");
+	const land = () => fail === null ? Promise.resolve() : Promise.reject(fail);
+	session.actions.run = land as typeof session.actions.run;
+	session.actions.acceptInvitation = land as unknown as typeof session.actions.acceptInvitation;
+	const press = () =>
+		Promise.all([f.controller.acceptInvite("one"), f.controller.declineInvite("one"), f.controller.endConv()]);
+	try {
+		const refused = await press();
+		assert(refused.every((why) => why !== ""), JSON.stringify(refused));
+		assertEquals(f.page.projection.get().toasts, [], "the row that asked says it, not a toast");
+		fail = new DOMException("superseded", "AbortError");
+		assertEquals(await press(), ["", "", ""], "a stopped press has nothing to say");
+		fail = null;
+		assertEquals(await press(), ["", "", ""]);
+	} finally {
+		f.close();
+	}
+});

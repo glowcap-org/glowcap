@@ -5,6 +5,7 @@ import { PageBootstrap } from "./page_bootstrap.ts";
 import { PageTyping } from "./typing.ts";
 import { ControllerSelection } from "./controller/selection.ts";
 import { PageProjection } from "./store/projection.ts";
+import { UnsavedForms } from "./unsaved_forms.ts";
 
 export interface RoomsPageContext {
 	readonly bootstrap: PageBootstrap;
@@ -18,5 +19,6 @@ export class RoomsPage implements RoomsPageContext {
 	readonly typing = new PageTyping();
 	readonly controllerSelection = new ControllerSelection();
 	readonly projection = new PageProjection();
+	readonly unsavedForms = new UnsavedForms();
 	managedSession: ManagedRoomsSession | null = null;
 }

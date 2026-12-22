@@ -46,6 +46,7 @@ const { ManagedSessionProvider } = await import("../../web/ui/session/managed/co
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 const { ModalProvider } = await import("../../web/ui/modal.ts");
 const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
 
 /** A saved control `id` reached through `handle`, whose last description said
  * `powers`, for an access with no binding behind it. */
@@ -121,7 +122,7 @@ for (const kind of intentKinds) {
 					null,
 					createElement(
 						CommitmentProvider,
-						null,
+						{ unsavedForms: new UnsavedForms() },
 						createElement(
 							ManagedSessionProvider,
 							{
@@ -435,7 +436,7 @@ function rendered(management: ManagedAccess, card: ReturnType<typeof createEleme
 				null,
 				createElement(
 					CommitmentProvider,
-					null,
+					{ unsavedForms: new UnsavedForms() },
 					createElement(
 						ManagedSessionProvider,
 						{ value: fakeHandle<ManagedRoomsSession>({ management }) },

@@ -57,6 +57,8 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 	const [busyOn, setBusyOn] = useState<ReadonlySet<string>>(() => new Set());
 	/** The last refusal per transport, each shown in the row that asked. */
 	const [refused, setRefused] = useState<Partial<Record<string, string>>>({});
+	/** A knob whose value cannot be sent, keyed as `fields` is. */
+	const [knobRefused, setKnobRefused] = useState<Partial<Record<string, string>>>({});
 	/** Edits to the knob fields, keyed `transport/name`. An untouched field
 	 * shows its start value. */
 	const [fields, setFields] = useState<Partial<Record<string, string>>>({});
@@ -70,6 +72,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 		fields[`${row.transport}/${name}`] ?? knobStartValue(kind, hint);
 
 	const flip = (row: ListenerRow) => {
+		if (busyOn.has(row.transport)) return;
 		setRefused((prior) => ({ ...prior, [row.transport]: undefined }));
 		// The id the row carried when this was pressed, not whatever the row
 		// carries when the call runs. Reading `row.id` inside the
@@ -96,9 +99,9 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 			if (knob.kind === "port") {
 				const port = Number(value);
 				if (!Number.isInteger(port) || port < 0 || port > 65535) {
-					setRefused((prior) => ({
+					setKnobRefused((prior) => ({
 						...prior,
-						[row.transport]: `${knob.name} is a whole number between 0 and 65535`,
+						[`${row.transport}/${knob.name}`]: `${knob.name} is a whole number between 0 and 65535`,
 					}));
 					return;
 				}
@@ -194,6 +197,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 									label={knob.name}
 									layout="inline"
 									width={knob.kind === "port" ? "short" : "medium"}
+									said={knobRefused[`${row.transport}/${knob.name}`]}
 								>
 									{(wiring) => (
 										<Input
@@ -204,15 +208,25 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 												: knob.kind === "url"
 												? "url"
 												: "text"}
-											enterKeyHint="done"
+											enterKeyHint="go"
 											value={fieldValue(row, knob.name, knob.kind, knob.hint)}
 											disabled={busyOn.has(row.transport)}
 											placeholder={knob.hint}
-											onChange={(event) =>
-												setFields((prior) => ({
-													...prior,
-													[`${row.transport}/${knob.name}`]: event.target.value,
-												}))}
+											onChange={(event) => {
+												const key = `${row.transport}/${knob.name}`;
+												const typed = event.target.value;
+												setFields((prior) => ({ ...prior, [key]: typed }));
+												setKnobRefused((prior) => ({ ...prior, [key]: undefined }));
+												setRefused((prior) => ({ ...prior, [row.transport]: undefined }));
+											}}
+											// Enter in a knob brings the listener up, as the switch does.
+											onKeyDown={(event) => {
+												if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+												event.preventDefault();
+												flip(row);
+											}}
+											aria-describedby={wiring.describedBy}
+											aria-invalid={wiring.invalid}
 											{...identifierField}
 											aria-label={`${knob.name} for the ${row.transport} listener`}
 										/>

@@ -18,6 +18,7 @@ import { RoomCapabilities } from "./RoomCapabilities.tsx";
 import { RoomModeration } from "./RoomModeration.tsx";
 import { BridgeIdentityForm } from "./BridgeIdentityForm.tsx";
 import { roomCalled } from "../text.ts";
+import { Said } from "../Said.tsx";
 import { type TabFace, Tabs } from "../Tabs.tsx";
 import type { ArchiveShareView } from "../archive_model.ts";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
@@ -236,21 +237,25 @@ function LeaveControls(
 	const leaving = useAsyncAction(() => session.endConv());
 	return asking
 		? (
-			<Confirm
-				id="convcardLeaveSaid"
-				label={leaveAsk(conv)}
-				say={leaveSaid(conv)}
-				keep={directoryLeaveKeep}
-				commit={leaveCommit(conv)}
-				keepId="convcardLeaveStay"
-				commitId="convcardLeave"
-				busy={leaving.busy}
-				onKeep={() => {
-					setAsking(false);
-					if (askingLeave) browser.aboutConversation();
-				}}
-				onCommit={() => commitments.request(() => leaving.run())}
-			/>
+			<>
+				<Confirm
+					id="convcardLeaveSaid"
+					label={leaveAsk(conv)}
+					say={leaveSaid(conv)}
+					keep={directoryLeaveKeep}
+					commit={leaveCommit(conv)}
+					keepId="convcardLeaveStay"
+					commitId="convcardLeave"
+					busy={leaving.busy}
+					onKeep={() => {
+						leaving.clear();
+						setAsking(false);
+						if (askingLeave) browser.aboutConversation();
+					}}
+					onCommit={() => commitments.request(() => leaving.run())}
+				/>
+				{leaving.why !== "" && <Said id="convcardLeaveWhy" kind="failure">{leaving.why}</Said>}
+			</>
 		)
 		: (
 			<div className="actions">

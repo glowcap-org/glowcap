@@ -392,6 +392,9 @@
 	display: inline-flex;
 	flex: none;
 }
+.standing > .said {
+	margin-inline-start: var(--gap-row);
+}
 .standing-said {
 	all: unset;
 	box-sizing: border-box;

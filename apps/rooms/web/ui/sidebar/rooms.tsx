@@ -57,8 +57,8 @@ export function YourRooms(
 		activeKey: string | null;
 		/** Rooms handed to this tab and not answered yet. */
 		invites: readonly Invitation[];
-		onTake: (id: string) => Promise<void>;
-		onDrop: (id: string) => void | Promise<void>;
+		onTake: (id: string) => Promise<string>;
+		onDrop: (id: string) => Promise<string>;
 		/** Directories held with nothing open on them, listed under the rooms so a
 		 * connection nobody can see is not a connection nobody can end. */
 		empty: DirView[];
