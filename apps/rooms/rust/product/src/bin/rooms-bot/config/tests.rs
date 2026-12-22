@@ -287,6 +287,10 @@ fn an_external_agent_is_refused_the_settings_the_bot_cannot_hold() {
 		};
 		assert!(reason.contains(word), "{reason}");
 	}
+	// A bot that ran another agent with a model moves here without it,
+	// because that model was the other agent's.
+	let moved = Config::resolve(Some(stored(&path)), &asked(held)).unwrap();
+	assert_eq!((moved.harness.as_str(), moved.model), ("external", None));
 }
 
 #[test]

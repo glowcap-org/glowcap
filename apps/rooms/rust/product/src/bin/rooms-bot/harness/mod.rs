@@ -46,7 +46,7 @@ pub enum Extensions {
 /// The settings `serve` was asked for that an agent kind may be unable to
 /// hold.
 #[derive(Clone, Copy, Debug)]
-pub struct Asked<'a> {
+pub struct Requested<'a> {
 	pub permission: Permission,
 	pub extensions: Extensions,
 	/// Whether one agent session serves every conversation.
@@ -236,6 +236,17 @@ pub enum FailureKind {
 }
 
 impl FailureKind {
+	/// Every kind, which `every_kind_is_listed` holds.
+	pub const ALL: [Self; 7] = [
+		Self::SignIn,
+		Self::UsageLimit,
+		Self::Declined,
+		Self::UnsupportedSessionScope,
+		Self::Outage,
+		Self::Unattended,
+		Self::Crash,
+	];
+
 	/// Words for the line the bot posts when a turn fails this way.
 	pub fn label(self) -> &'static str {
 		match self {
@@ -251,17 +262,7 @@ impl FailureKind {
 	/// The kind whose [`FailureKind::label`] is `note`, which the ledger keeps
 	/// as the note of a run that failed that way.
 	pub fn of_label(note: &str) -> Option<Self> {
-		[
-			Self::SignIn,
-			Self::UsageLimit,
-			Self::Declined,
-			Self::UnsupportedSessionScope,
-			Self::Outage,
-			Self::Unattended,
-			Self::Crash,
-		]
-		.into_iter()
-		.find(|kind| kind.label() == note)
+		Self::ALL.into_iter().find(|kind| kind.label() == note)
 	}
 	/// The words `bot.log` keeps for a failed run: its label and the harness's
 	/// own `detail`. A sign-in failure's own words may hold a credential, so
@@ -276,9 +277,9 @@ impl FailureKind {
 	/// What the operator does about it. The room is not told.
 	pub fn next_step(self) -> &'static str {
 		match self {
-			Self::SignIn => "Sign the agent in again as the user that runs serve",
+			Self::SignIn => "Sign the agent in again, as the user that runs it",
 			Self::UsageLimit => "Wait for the usage limit to reset, or give the agent another plan or model",
-			Self::Declined => "Read the refusal in bot.log, then check --model and the agent's own settings",
+			Self::Declined => "Read the refusal in bot.log, then check the agent's model and its own settings",
 			Self::UnsupportedSessionScope => {
 				"Restart with --session-scope conversation or choose a shared-compatible agent"
 			}
@@ -416,7 +417,12 @@ mod tests {
 		all
 	}
 
-	/// A kind's stored name reads back as the kind, so the turn that resumes
+	#[test]
+	fn every_kind_is_listed() {
+		assert_eq!(every_kind(), FailureKind::ALL);
+	}
+
+	/// A kind's label reads back as the kind, so the turn that resumes
 	/// after a restart names the failure it last had.
 	#[test]
 	fn a_kind_is_found_again_from_its_label() {
