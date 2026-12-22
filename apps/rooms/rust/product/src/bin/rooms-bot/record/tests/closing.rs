@@ -6,14 +6,7 @@ fn closing_settles_every_open_entry_then_closes_and_a_later_step_is_counted() {
 	let mut record = record();
 	prose(&mut record, "working", 1);
 	act(&mut record, begin("a", run("sleep")), 2);
-	act(
-		&mut record,
-		Act::Plan {
-			key: Some("p".into()),
-			items: vec![item("x", ItemState::Active)],
-		},
-		3,
-	);
+	act(&mut record, Act::Plan(vec![item("x", ItemState::Active)]), 3);
 	record.close(Ending::Failed, 9);
 	let states: Vec<_> = entries(&record).iter().map(|e| (e.status, e.ended)).collect();
 	assert_eq!(

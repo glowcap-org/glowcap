@@ -435,7 +435,7 @@ fn shared_plans_and_notices_need_a_confirmed_origin() {
 		update["_meta"] = json!({"rooms.glowcap.dev:userMessageId": "u2"});
 	}
 	let (signals, _) = run.update(plan);
-	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Plan { .. })));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Plan(_))));
 	let (signals, _) = run.update(notice);
 	assert!(
 		matches!(&signals[..], [Signal::Step(step)] if matches!(&step.act, Act::Raw { name, .. } if name == "notice"))

@@ -32,7 +32,7 @@ pub fn signals(params: &Value) -> Vec<Signal> {
 		Some("plan_update") if str_at(update, "/plan/type") == Some("items") => update
 			.pointer("/plan/entries")
 			.and_then(checklist)
-			.map_or_else(raw, |items| step(Act::Plan { key: None, items })),
+			.map_or_else(raw, |items| step(Act::Plan(items))),
 		Some("notice") => str_at(update, "/title").map_or_else(raw, |title| {
 			step(Act::Raw {
 				name: "notice".into(),

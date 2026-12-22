@@ -23,8 +23,6 @@ pub enum Slot {
 	},
 	/// Ended once. A second end is counted.
 	Ended,
-	/// The agent's checklist, whose end holds nothing a reader needs.
-	Plan,
 }
 
 impl Record {
@@ -56,11 +54,6 @@ impl Record {
 		let slot = std::mem::replace(&mut self.keys[place].1, Slot::Ended);
 		match slot {
 			Slot::Ended => self.unplaced.repeated_end = self.unplaced.repeated_end.saturating_add(1),
-			Slot::Plan => {
-				if failed {
-					self.notice(&text::checklist_failed(&result), at);
-				}
-			}
 			Slot::Agent { id, number } => {
 				self.finish(number, failed, &result, cut, at);
 				self.settle(id, status, at);
@@ -98,7 +91,7 @@ impl Record {
 	/// Show the checklist. The agent's own keeps one entry that each writing
 	/// replaces, and when the transcript no longer holds it the checklist
 	/// opens again. A subagent's opens an entry each time.
-	pub(super) fn checklist(&mut self, key: Option<String>, items: Vec<Item>, own: bool, at: u64) {
+	pub(super) fn checklist(&mut self, items: Vec<Item>, own: bool, at: u64) {
 		self.end_run(at);
 		let total = items.len();
 		let items: Vec<Item> = items
@@ -116,9 +109,6 @@ impl Record {
 		let done = items.iter().filter(|item| item.state == ItemState::Done).count();
 		let title = text::checked(done, items.len());
 		let body = Body::List(items);
-		if let Some(key) = key {
-			self.keep(key, Slot::Plan);
-		}
 		let held = self.plan.filter(|_| own).and_then(|id| self.source.state().entry(id));
 		let Some((id, same)) = held.map(|entry| (entry.id, entry.title == title)) else {
 			let status = if own { Status::Active } else { Status::Done };

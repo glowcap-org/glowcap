@@ -251,7 +251,7 @@ impl Record {
 				result,
 				cut,
 			} => self.end(&key, failed, result, cut, at),
-			Act::Plan { key, items } => self.checklist(key, items, within.is_none(), at),
+			Act::Plan(items) => self.checklist(items, within.is_none(), at),
 			Act::Raw { name, line } => {
 				let title = if name.is_empty() { line.clone() } else { name };
 				self.whole(Label::Raw, &title, Body::Data(line), at);
