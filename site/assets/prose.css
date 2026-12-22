@@ -100,7 +100,7 @@ p, li {
   text-wrap: pretty;
 }
 
-/* Lists: a quiet marker and a little room to breathe, so a bulleted or
+/* Lists: an accent marker and a little room to breathe, so a bulleted or
    numbered run reads as a tidy list rather than crowded paragraphs. */
 .prose ul,
 .prose ol {
@@ -113,7 +113,7 @@ p, li {
 }
 
 .prose li::marker {
-  color: var(--ink-soft);
+  color: var(--accent);
 }
 
 /* Diagrams. SuperMD renders a captioned image as a figure, and these are the
@@ -253,8 +253,10 @@ p, li {
    stays the page's and the catalog keeps its own rhythm. */
 .prose .objects-tier {
   margin: 1.1rem 0 0.5rem;
-  font-size: 0.9rem;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--ink-soft);
 }
 
@@ -300,6 +302,14 @@ p, li {
   font-size: 1.02rem;
   font-weight: 700;
   color: var(--ink);
+}
+
+.prose .object[data-tone="cool"] .object-name {
+  color: var(--teal-ink);
+}
+
+.prose .object[data-tone="warm"] .object-name {
+  color: var(--accent-ink);
 }
 
 .prose .object-from {
@@ -362,8 +372,8 @@ pre {
 .diagram-open,
 .diagram-viewer-close {
   font: inherit;
-  font-size: 0.8rem;
-  font-weight: 500;
+  font-size: 0.75rem;
+  font-weight: 700;
   line-height: 1;
   color: var(--ink-soft);
   background: color-mix(in srgb, var(--paper-raised) 85%, transparent);
@@ -495,8 +505,8 @@ pre {
 }
 
 .copy-btn:hover {
-  color: var(--ink);
-  border-color: var(--ink-soft);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 
 .copy-btn.is-done {

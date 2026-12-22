@@ -135,7 +135,7 @@
 }
 
 .hero-video-play:focus-visible .hero-video-play-pill {
-  outline: 2px solid var(--accent-ink);
+  outline: 2px solid var(--teal-ink);
   outline-offset: 3px;
 }
 

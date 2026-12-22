@@ -85,9 +85,10 @@
 
 .footer-cols h2 {
   margin: 0 0 0.25rem;
-  font-size: 0.9rem;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 700;
   letter-spacing: 0;
+  text-transform: uppercase;
   color: var(--ink);
 }
 
@@ -97,7 +98,7 @@
 }
 
 .footer-cols a:hover {
-  color: var(--ink);
+  color: var(--accent-ink);
 }
 
 .footer-legal {
