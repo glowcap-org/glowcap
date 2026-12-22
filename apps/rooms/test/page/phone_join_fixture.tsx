@@ -35,6 +35,8 @@ const session = f.session;
 const kind = new URLSearchParams(location.search).get("kind");
 /** On a desktop, where the room asked for opens and takes the card away. */
 const lands = kind === "lands";
+/** Where the server named is too busy to answer. */
+const busy = kind === "busy";
 const limited = () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
 const opening = Promise.withResolvers<string>();
 const answer = () => {
@@ -43,6 +45,7 @@ const answer = () => {
 };
 session.actions.publicRoom = answer;
 session.actions.createRoom = answer;
+if (busy) session.actions.directory = () => Promise.reject(new RoomsError("admission-busy", ""));
 if (lands) {
 	session.navigation.selectAfterCommit = () => {
 		const conv = store.ensureRoom(projection, f.id, "plans", { persistId: "plans" });
@@ -61,7 +64,7 @@ store.deliver(projection, held.key, {
 		submitted: { kind: "send", original: "not sent", text: "not sent", files: [], previewUrls: [] },
 	},
 });
-projection.set({ mobile: !lands, listScreen: !lands, homeDirectory: f.id, activeKey: null });
+projection.set({ mobile: !lands && !busy, listScreen: !lands && !busy, homeDirectory: f.id, activeKey: null });
 const phone: PhonePage = {
 	asked: [],
 	joins: 0,

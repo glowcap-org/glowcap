@@ -42,7 +42,8 @@ import type { ArchiveTargetView } from "../archive_model.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { actionRefusal } from "../async_action.ts";
+import { actionRefusal, useAsyncAction } from "../async_action.ts";
+import { useLateRefusal, useSayLate } from "../late_refusal.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
@@ -52,8 +53,8 @@ import { Switch } from "../Switch.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Submodal } from "../Submodal.tsx";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
-import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
+import { pressRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 
 /** Where history is written now, said once. What the switch would change is
@@ -99,6 +100,7 @@ export function HistorySettings(
 	const session = useRoomsSession();
 	const [busy, setBusy] = useState(false);
 	const [reply, setReply] = useState<PressReply>({ text: "", under: null });
+	const sayLate = useSayLate();
 	const failure = standingReply(reply, archiveTarget.status) || archiveTarget.error;
 	const toggle = async () => {
 		setBusy(true);
@@ -106,7 +108,9 @@ export function HistorySettings(
 		try {
 			await session.setKeepHistory(!keepHistory);
 		} catch (error) {
-			setReply({ text: refusalText(error), under: null });
+			const text = refusalText(error);
+			setReply({ text, under: null });
+			sayLate(text, (why) => pressRefused(historyKeepLabel, why));
 		} finally {
 			setBusy(false);
 		}
@@ -163,22 +167,12 @@ export function HistorySettings(
 export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTargetView }) {
 	const openModalFrom = useOpenModal();
 	const session = useRoomsSession();
-	const [busy, setBusy] = useState(false);
-	const [why, setWhy] = useState("");
 	const [peerOpen, setPeerOpen] = useState(false);
 	const onPeer = archiveTarget.kind === "peer";
-	const useOwn = async () => {
-		if (busy) return;
-		setBusy(true);
-		setWhy("");
-		try {
-			await session.useOwnedArchive();
-		} catch (error) {
-			setWhy(refusalText(error));
-		} finally {
-			setBusy(false);
-		}
-	};
+	const own = useAsyncAction(
+		() => session.useOwnedArchive(),
+		useLateRefusal((why) => pressRefused(historyUseSessionArchive, why)),
+	);
 	return (
 		<>
 			<h3 className="well-title overline" id="archiveHoldingLegend">{historyArchiveTitle}</h3>
@@ -203,8 +197,8 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 						<Button
 							type="button"
 							variant="quiet"
-							busy={busy}
-							onClick={() => void useOwn()}
+							busy={own.busy}
+							onClick={() => void own.run()}
 						>
 							{historyUseSessionArchive}
 						</Button>
@@ -213,13 +207,13 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 						id="archivePeerOpen"
 						type="button"
 						variant="quiet"
-						disabled={busy}
+						disabled={own.busy}
 						onClick={(event) => openModalFrom(event.currentTarget, () => setPeerOpen(true))}
 					>
 						{onPeer ? historyChangePeerAsk : historyUsePeerAsk}
 					</Button>
 				</div>
-				{why !== "" && <Said kind="failure">{why}</Said>}
+				{own.why !== "" && <Said kind="failure">{own.why}</Said>}
 			</div>
 			<ArchivePeerModal
 				open={peerOpen}
@@ -243,7 +237,6 @@ function ArchivePeerModal(
 	useChangeGroup("settings-archive-peer", {
 		dirty: link !== "",
 		discard: () => {
-			if (busy) throw new LocalRefusal("settings-archive-peer-changing");
 			setLink("");
 			setWhy("");
 			setTaken("");

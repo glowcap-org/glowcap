@@ -62,7 +62,7 @@ import { Input } from "../Input.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { MenuLayer } from "../Menu.tsx";
 import { useSuggest } from "../Suggest.tsx";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useCommitments, useUnsavedForm } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 
@@ -98,6 +98,32 @@ function ArchiveDoor(
 					</Button>
 				</div>
 			</div>
+		</>
+	);
+}
+
+/** What keeping an account lasting takes, with the way to set it up. */
+function ArchiveNeedsPeer() {
+	const browser = useRoomsBrowser();
+	const commitments = useCommitments();
+	return (
+		<>
+			{archiveNeedsPeerLead} {
+				/* Settings will not open over this card (`settingsBlocked` in App says
+			    why), so the card goes first, once it has asked about a draft. */
+			}
+			<Button
+				variant="link"
+				onClick={() =>
+					commitments.request(() => {
+						browser.closeAboutConversation();
+						browser.setSettingsTab("session");
+						browser.openSettings();
+					})}
+			>
+				{archiveNeedsPeerLink}
+			</Button>
+			{archiveNeedsPeerAfter}
 		</>
 	);
 }
@@ -201,7 +227,6 @@ export function DmArchiveHistory(
 	{ conv, shares }: { conv: Conv & { type: "dm" }; shares: readonly ArchiveShareView[] },
 ) {
 	const session = useRoomsSession();
-	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
 	const archive = useRoomsState((state) => state.archiveTarget);
 	const [open, setOpen] = useState(false);
@@ -254,25 +279,7 @@ export function DmArchiveHistory(
 							onChange={() => setLasting("kept")}
 						>
 							<strong>{archiveLastingKept}</strong>
-							{canKeep ? archiveLastingKeptSaid : (
-								<>
-									{archiveNeedsPeerLead} {
-										/* Settings will not open over this card (`settingsBlocked`
-										    in App says why), so the card goes first. */
-									}
-									<Button
-										variant="link"
-										onClick={() => {
-											browser.closeAboutConversation();
-											browser.setSettingsTab("session");
-											browser.openSettings();
-										}}
-									>
-										{archiveNeedsPeerLink}
-									</Button>
-									{archiveNeedsPeerAfter}
-								</>
-							)}
+							{canKeep ? archiveLastingKeptSaid : <ArchiveNeedsPeer />}
 						</Choice>
 					</Choices>
 				</div>
@@ -296,7 +303,6 @@ export function DmArchiveHistory(
 
 export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string }) {
 	const session = useRoomsSession();
-	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
 	const roster = useConversationMembers(conv.key);
 	const archive = useRoomsState((state) => state.archiveTarget);
@@ -449,25 +455,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 							onChange={() => setLasting("kept")}
 						>
 							<strong>{archiveLastingKept}</strong>
-							{canKeep ? archiveLastingKeptSaid : (
-								<>
-									{archiveNeedsPeerLead} {
-										/* Settings will not open over this card (`settingsBlocked`
-										    in App says why), so the card goes first. */
-									}
-									<Button
-										variant="link"
-										onClick={() => {
-											browser.closeAboutConversation();
-											browser.setSettingsTab("session");
-											browser.openSettings();
-										}}
-									>
-										{archiveNeedsPeerLink}
-									</Button>
-									{archiveNeedsPeerAfter}
-								</>
-							)}
+							{canKeep ? archiveLastingKeptSaid : <ArchiveNeedsPeer />}
 						</Choice>
 					</Choices>
 				</div>

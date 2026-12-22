@@ -182,8 +182,10 @@ export function useModalDialog(
 	const fallbackRef = useRef<readonly HTMLElement[]>([]);
 	// A layer that leaves the tree while open, as a loading card does when the
 	// card it stood for arrives, hands its opener on. One that closed first
-	// already gave focus back and holds none.
+	// already gave focus back and holds none. Notices drawn in the layer return
+	// to the page once it is no longer the top one.
 	useLayoutEffect(() => () => {
+		if (dialog.current != null) coordinator.drop(dialog.current);
 		const opener = openerRef.current;
 		if (opener != null) coordinator.handOn(opener);
 	}, [coordinator]);

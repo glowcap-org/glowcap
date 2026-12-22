@@ -21,7 +21,7 @@ export type ChangeEnd = { readonly committed: true } | {
  * may not have is cleared with the refusal. */
 export function endChange(projection: PageProjection, operation: string, end: ChangeEnd): void {
 	if (end.committed) confirmSentOperations(projection, new Set([operation]));
-	else releaseSentLine(projection, operation, end.notSent);
+	else releaseSentLine(projection, operation, end.notSent ? end.refusal : undefined);
 	const refusal = end.committed ? undefined : end.refusal;
 	for (const [key, history] of projection.get().histories) {
 		for (const item of history) {

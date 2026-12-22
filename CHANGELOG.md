@@ -394,7 +394,7 @@ Releases before 0.1.7 are in the
 - A Rooms session chip, and its row in the sessions menu, dims and stops its ring when the newest turn's host stops answering, as that turn's card does, instead of showing it still at work.
 - In the Rooms menu of agent sessions, a session whose bot lost contact reads **Lost contact** instead of looking like one Rooms has not followed yet, and opens its record.
 - A Rooms message whose only content was a bot card for something that is gone says **This is no longer available.** instead of standing as an empty bubble.
-- A Rooms notice no longer starts over when a dialog opens or closes while it is up: it keeps its remaining time.
+- A Rooms notice no longer starts over when a dialog opens or closes while it is up: it keeps its remaining time. It also stays when the card you were on goes away with a dialog still open.
 - Pressing **Join** or **Retry joining** in a Rooms composer keeps the button in place, showing **Joining…**, until the room is joined. Typing then continues in the message field, where the button used to vanish and drop keyboard focus to the page.
 - Closing a Host that is driven by steps with two or more sessions open no longer reads memory it has freed.
 - Pressing a Rooms button from the keyboard, or Enter in a field, checkbox, or radio that sends its form, keeps focus there while the work runs, where focus used to drop to the page.

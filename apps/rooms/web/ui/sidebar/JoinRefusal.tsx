@@ -90,8 +90,12 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 					onClick={onDismiss}
 				/>
 			</div>
-			{/* One reason through the wait and after it, so it is announced once. */}
-			<RefusalSaid text={join.text} seconds={cooldown} timed />
+			{
+				/* One reason through the wait and after it, so it is announced once.
+			    Gone while the room is asked for again, so the same answer is seen
+			    to be new. */
+			}
+			<RefusalSaid text={retry.busy ? "" : join.text} seconds={cooldown} timed />
 			{
 				/* Barred through a wait without `disabled`, which would drop the
 			    keyboard of a reader whose retry met it. */

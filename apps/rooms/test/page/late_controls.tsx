@@ -6,7 +6,7 @@ import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
 import { DirectoryCard } from "../../web/ui/cards/DirectoryCard.tsx";
 import { MemberProfileEditor } from "../../web/ui/cards/MemberProfileEditor.tsx";
-import { CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
 import type { DmConv } from "../../web/ui/conversation.ts";
 import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRemoveAsk } from "../../lib/text/operator.ts";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
@@ -18,6 +18,8 @@ import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx
 import type { DescribedControl } from "../../web/ui/session/managed/held_control.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
+import { ArchiveHolding, HistorySettings } from "../../web/ui/settings/History.tsx";
+import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { ShareControl } from "../../web/ui/settings/ShareControl.tsx";
 import { DirectMessages } from "../../web/ui/sidebar/dms.tsx";
@@ -36,6 +38,9 @@ export type LateControl =
 	| "accessCard"
 	| "accessName"
 	| "share"
+	| "history"
+	| "archive"
+	| "sessionData"
 	| "operator";
 
 const form: BridgeForm = {
@@ -72,6 +77,14 @@ function NamedAccess() {
 			/>
 		</>
 	);
+}
+
+const peer = { kind: "peer", label: "shelf", status: "connected", error: "" } as const;
+
+/** The session's data card, which its own Close puts away. */
+function SessionData() {
+	const [open, setOpen] = useState(true);
+	return <SessionDataModal open={open} onClose={() => setOpen(false)} sharedSession={false} canAdminister />;
 }
 
 /** One operator row, which asks before it acts. */
@@ -165,6 +178,9 @@ export function LateControls({ shown, projection, direct, ask }: {
 		accessCard: () => <SessionGrantEditModal control={revoked} open onClose={nothing} />,
 		accessName: () => <NamedAccess />,
 		share: () => <ShareControl control={reachable} />,
+		history: () => <HistorySettings canConfigure canRead keepHistory archiveTarget={peer} />,
+		archive: () => <ArchiveHolding archiveTarget={peer} />,
+		sessionData: () => <SessionData />,
 		operator: () => (
 			<OperatorActivityProvider>
 				<OperatorRow request={() => ask().then(() => "")} />
@@ -176,6 +192,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 			<ManagedSessionProvider value={session}>
 				<CommitmentProvider unsavedForms={forms}>
 					<div id="late">{controls[shown]()}</div>
+					<CommitmentPrompt />
 				</CommitmentProvider>
 			</ManagedSessionProvider>
 		</MemoryRouter>

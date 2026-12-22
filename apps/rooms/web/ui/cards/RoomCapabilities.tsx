@@ -7,7 +7,7 @@
 // one exact bridge it administers. The tab shows only the powers this session
 // actually holds, without treating the broader gateway as room stewardship.
 
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useRoomBearer } from "../hooks.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { opsAddress, paneForCap } from "../ops/panes.ts";
@@ -91,6 +91,8 @@ import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { useCommitments } from "../commitment.tsx";
+import { landsHere } from "../lands_here.ts";
 import { Said } from "../Said.tsx";
 import type { RoomConv } from "../conversation.ts";
 import { RoomRecovery } from "./RoomRecovery.tsx";
@@ -107,6 +109,8 @@ export function RoomCapabilities(
 ) {
 	const session = useRoomsSession();
 	const browser = useRoomsBrowser();
+	const commitments = useCommitments();
+	const navigate = useNavigate();
 	const {
 		running,
 		said,
@@ -172,12 +176,19 @@ export function RoomCapabilities(
 									/* The card is a layer over the page, and a route change under it
 								    leaves it standing: the address would move to IRC operations
 								    while the reader was still looking at the room. Put it away as
-								    the link is taken, the way Operations closes Settings before
-								    it navigates. */
+								    the link is taken, once it has asked about a draft it holds,
+								    the way Operations closes Settings before it navigates. */
 								}
 								<Link
 									to={opsAddress(paneForCap("irc"))}
-									onClick={() => browser.closeAboutConversation()}
+									onClick={(press) => {
+										if (!landsHere(press)) return;
+										press.preventDefault();
+										commitments.request(() => {
+											browser.closeAboutConversation();
+											return navigate(opsAddress(paneForCap("irc")));
+										});
+									}}
 								>
 									{bridgeHasNoManagerLink}
 								</Link>

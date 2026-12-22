@@ -324,8 +324,6 @@ export const LOCAL_REFUSALS = {
 		retry: "after-state-change",
 	},
 	"settings-capability-set-saving": { summary: "Wait for the capability set to finish saving.", retry: "soon" },
-	"settings-archive-peer-changing": { summary: "Wait for the archive peer change to finish.", retry: "soon" },
-	"settings-session-data-busy": { summary: "Wait for the session data change to finish.", retry: "soon" },
 	"storage-blocked": { summary: storageBlocked, retry: "after-state-change" },
 	"room-link-busy": { summary: roomCapabilityWait, retry: "soon" },
 	"capability-set-incomplete": {

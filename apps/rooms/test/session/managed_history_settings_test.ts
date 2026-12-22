@@ -34,14 +34,18 @@ for (
 		const f = fixture();
 		try {
 			const html = renderToStaticMarkup(h(
-				RoomsSessionProvider,
-				{ value: f.controller },
-				h(HistorySettings, {
-					canConfigure: false,
-					canRead: true,
-					keepHistory: false,
-					archiveTarget: { kind: "owned", status, error: "" },
-				}),
+				RoomsProjectionProvider,
+				{ value: f.page.projection },
+				h(
+					RoomsSessionProvider,
+					{ value: f.controller },
+					h(HistorySettings, {
+						canConfigure: false,
+						canRead: true,
+						keepHistory: false,
+						archiveTarget: { kind: "owned", status, error: "" },
+					}),
+				),
 			));
 			assertEquals(html.includes("historyReadAgain"), status === "unavailable");
 			assert(!html.includes("keepHistoryToggle"));
@@ -117,19 +121,12 @@ Deno.test("history refusals name the available action and its Settings location"
 	}
 });
 
-Deno.test("an archive this access may not read shows its reason and offers no retry", async () => {
+Deno.test("an archive this access may not read shows its reason and offers no retry", () => {
 	const f = fixture();
-	const session = viewer({});
-	const browser = createRoomsBrowserController(
-		f.page,
-		() => {},
-		() => "/",
-		() => Promise.resolve({ session, local: false }),
-	);
 	try {
 		const html = renderToStaticMarkup(h(
-			RoomsBrowserProvider,
-			{ value: browser },
+			RoomsProjectionProvider,
+			{ value: f.page.projection },
 			h(
 				RoomsSessionProvider,
 				{ value: f.controller },
@@ -157,7 +154,6 @@ Deno.test("an archive this access may not read shows its reason and offers no re
 		assert(!html.includes("historyReadAgain"), "a retry cannot change what this access permits");
 	} finally {
 		f.close();
-		await session.close();
 	}
 });
 

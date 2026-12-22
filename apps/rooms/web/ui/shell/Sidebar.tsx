@@ -23,7 +23,7 @@ import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
-import { memo, type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -65,13 +65,8 @@ import { Foot } from "../sidebar/Foot.tsx";
 import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { landsHere } from "../lands_here.ts";
 import { emptyDirs, leavingDrops, leavingDropsOn } from "../store.ts";
-
-/** Whether following this link stays in this tab. */
-function landsHere(press: MouseEvent<HTMLElement>): boolean {
-	if (press.defaultPrevented || press.button !== 0) return false;
-	return !press.metaKey && !press.ctrlKey && !press.shiftKey && !press.altKey;
-}
 
 function SidebarPane(
 	{

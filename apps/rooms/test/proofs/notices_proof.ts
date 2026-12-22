@@ -1,6 +1,7 @@
 // The shipped notice components in a real browser, where their effects and
 // timers run. A refusal whose control has gone is raised as a notice, one still
 // on screen is not, and a notice keeps its time while its tab is hidden.
+import { Buffer } from "node:buffer";
 import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import type { PhonePage } from "../page/phone_join_fixture.tsx";
@@ -27,7 +28,11 @@ import {
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
+import { refusalText } from "../../lib/text/failure.ts";
+import { archiveNeedsPeerLink, historyKeepLabel } from "../../lib/text/settings.ts";
+import { historyUseSessionArchive, sessionDataClearLocalCommit } from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
+import { RoomsError } from "../../lib/error_codes.ts";
 import { operatorLinkRemove, operatorRemoveAsk } from "../../lib/text/operator.ts";
 import { peeringPublish } from "../../lib/text/ops.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
@@ -294,6 +299,23 @@ try {
 		if (await page.evaluate(() => notices.left) !== 2) fail(`${next} after a confirmed leave`);
 		await show({ card: false });
 	}
+	// The way to Settings inside the card waits for the card's own act too.
+	await show({ card: true });
+	await page.click("#convcardCreateRoomLink");
+	await page.click("#convcardAboutTab");
+	await page.locator("#card").getByRole("button", { name: archiveDoorOpen }).click();
+	await page.getByRole("button", { name: archiveNeedsPeerLink }).click();
+	if (await page.evaluate(() => notices.closed) !== 0) fail("the way to Settings closed a card still at work");
+	await refuseActs();
+	await page.waitForFunction(() => notices.closed === 1);
+	// The card goes with a dialog still open on it, and its notice stays.
+	await show({ card: false });
+	const stayed = await texts();
+	if (stayed.join() !== roomAccessRefused("atrium", "the route broke")) {
+		fail(`a card that went with its dialog left the notices ${JSON.stringify(stayed)}`);
+	}
+	await page.mouse.move(1200, 700);
+	await gone();
 	// An operator's card that closes over its act leaves the refusal to a notice.
 	await show({ late: "operator" });
 	await page.click(`#late button:text-is("${operatorRemoveAsk}")`);
@@ -390,6 +412,9 @@ try {
 			[`#late button:text-is("${operatorRemoveAsk}")`, `#late button:text-is("${operatorLinkRemove}")`],
 			pressRefused(operatorLinkRemove, "", "plans"),
 		],
+		history: [["#keepHistoryToggle"], pressRefused(historyKeepLabel, "")],
+		archive: [[`text="${historyUseSessionArchive}"`], pressRefused(historyUseSessionArchive, "")],
+		sessionData: [["#stateClearAsk", "#stateClear"], pressRefused(sessionDataClearLocalCommit, "")],
 		directory: [["#dircardLeaveAsk", "#dircardLeave"], leaveRefused("directory", "")],
 		direct: [[".dms .room-leave"], closeDmRefused("cy", "")],
 		profile: [
@@ -415,6 +440,32 @@ try {
 		await page.locator("#rename").dispatchEvent("click");
 		const now = await name.inputValue();
 		if (now !== (typed ?? "desk")) fail(`an access renamed elsewhere shows ${JSON.stringify(now)}`);
+		await show({ late: null });
+	}
+	// Closing the card on an import under way waits for it. One that went
+	// through closes the card, and one refused keeps it to say why.
+	for (const lands of [true, false]) {
+		await show({ late: "sessionData" });
+		await page.setInputFiles("#stateImport", {
+			name: "state.json",
+			mimeType: "application/json",
+			buffer: Buffer.from("{}"),
+		});
+		await page.click("#stateImportGo");
+		await page.locator("#stateImportGo[data-busy]").waitFor();
+		await page.keyboard.press("Escape");
+		if (lands) {
+			await page.evaluate(() => notices.landActs());
+			await page.locator("#stateImport").waitFor({ state: "detached" })
+				.catch(() => fail("an import that went through left its card asking"));
+		} else {
+			await refuseActs();
+			await page.locator("dialog").getByText("the route broke").waitFor();
+			if (await page.locator("#settingsUnsavedKeep").count() > 0) {
+				fail("a refused import asked to discard its file over the reason");
+			}
+			if ((await texts()).length > 0) fail("an import refused on its card was also a notice");
+		}
 		await show({ late: null });
 	}
 	for (const [control, [presses, refused]] of Object.entries(late)) {
@@ -472,10 +523,18 @@ try {
 	for (const [opened, shows] of [[false, 0], [true, 1]] as const) {
 		await row.getByRole("button", { name: retryJoin }).click();
 		await page.evaluate((opened) => notices.retried(opened), opened);
-		await page.waitForFunction(() => document.querySelector(".join-refusal-row [aria-busy=true]") == null);
+		await page.waitForFunction(() => document.querySelector(".join-refusal-row [data-busy]") == null);
 		const seen = await page.evaluate(() => notices.shows);
 		if (seen !== shows) fail(`a retry that ${opened ? "opened" : "failed"} left Operations ${seen} times`);
 	}
+	// The same answer again is read out again, so its words go while it is asked.
+	const reason = row.locator("[role=alert]");
+	await reason.getByText("The route broke.").waitFor();
+	await row.getByRole("button", { name: retryJoin }).click();
+	await row.locator("[data-busy]").waitFor();
+	if (await reason.innerText() !== "") fail("a refused join kept its old reason while it was asked for again");
+	await page.evaluate(() => notices.refuseRetry());
+	await reason.getByText("The route broke.").waitFor();
 	// A wait bars the retry and leaves the keyboard on it. The browser drops the
 	// keyboard from a disabled button only at its next frame, so ask for both.
 	const again = row.getByRole("button", { name: retryJoin });
@@ -525,6 +584,18 @@ try {
 		if (asked !== "about true") fail(`leaving a room with a line not sent asked for ${asked}`);
 		await small.close();
 	}
+	// A server too busy to say when says so on the address, since there is no
+	// wait to count down.
+	const busy = await browser.newPage();
+	busy.setDefaultTimeout(10_000);
+	busy.on("pageerror", (error) => errors.push(String(error)));
+	await busy.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/phone?kind=busy`);
+	await busy.locator("#joinAddressField").fill("127.0.0.1:9999")
+		.catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
+	await busy.click("#joinBtn");
+	await busy.locator("#joinForm [role=alert]", { hasText: refusalText(new RoomsError("admission-busy", "")) })
+		.waitFor().catch(async () => fail(`a busy server said nothing: ${await busy.locator("body").innerText()}`));
+	await busy.close();
 	// A room that opens says nothing of the wait another room met meanwhile.
 	const desk = await browser.newPage();
 	desk.setDefaultTimeout(10_000);

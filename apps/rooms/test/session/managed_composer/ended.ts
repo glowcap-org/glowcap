@@ -5,7 +5,7 @@
 import { assert, assertEquals } from "../../assert.ts";
 import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { fixture, store, tick } from "./fixture.ts";
+import { fixture, lines, settled, store, tick } from "./fixture.ts";
 import {
 	ResultAcquisitionError,
 	ResultExpired,
@@ -130,6 +130,22 @@ for (
 		}
 	});
 }
+
+Deno.test("a send that never left says that, and not what an earlier try met", async () => {
+	using f = fixture();
+	let id = "";
+	f.executing((operation) => {
+		id = operation;
+		Object.defineProperty(f.session, "pending", { configurable: true, value: [operation] });
+		return Promise.reject(new Error("the connection broke"));
+	});
+	f.submit("hello");
+	await settled();
+	const shown = () => lines(f).map((line) => [line.state, line.sendFailure]);
+	assertEquals(shown(), [["unconfirmed", refusalText(new Error("the connection broke"))]]);
+	hear(f, id, "not-sent");
+	assertEquals(shown(), [["failed", refusalText(new LocalRefusal("not-sent"))]]);
+});
 
 Deno.test("a command that shows its own failure gets its text back and says nothing more", async () => {
 	const shown = new Error("refused");

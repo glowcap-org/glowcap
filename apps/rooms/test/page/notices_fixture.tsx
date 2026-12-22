@@ -25,6 +25,8 @@ import { sendControlsFor } from "../../web/ui/send_controls.ts";
 import { MessageGroup } from "../../web/ui/panes/Message.tsx";
 import { OpsHead } from "../../web/ui/ops/Head.tsx";
 import { dirId } from "../../web/ui/directory.ts";
+import { CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import * as store from "../../web/ui/store.ts";
 import { toast } from "../../web/ui/store/chrome.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
@@ -77,6 +79,10 @@ export interface NoticesPage {
 	refuseRows(why: string): void;
 	/** Refuse every act the card asked for. */
 	refuseActs(why: string): void;
+	/** Let every act the card asked for go through. */
+	landActs(): void;
+	/** Ask for the join kept again and refuse it as before. */
+	refuseRetry(): void;
 	/** Say why the operator page's last read was refused. */
 	refuseOps(why: string): void;
 	/** Raise a notice as any part of the page does. */
@@ -90,6 +96,8 @@ export interface NoticesPage {
 	retried(opened: boolean): void;
 	/** How many times the card left its room. */
 	left: number;
+	/** How many times the card was put away for another page. */
+	closed: number;
 	/** What the message's own controls asked for. */
 	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
@@ -126,6 +134,10 @@ let act = Promise.withResolvers<void>();
 let retry = Promise.withResolvers<boolean>();
 const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
+	setKeepHistory: ask,
+	useOwnedArchive: ask,
+	clearRoomsState: () => answered(ask()),
+	importRoomsState: () => answered(ask()),
 	leaveDirectory: ask,
 	bridgeForm: () => Promise.resolve(structuredClone(identity)),
 	submitBridgeForm: () => answered(ask()),
@@ -150,6 +162,9 @@ const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>(
 	toast: (kind, text) => toast(projection, kind, text),
 	showError: (detail) => store.showErrorDetail(projection, detail),
 	closeError: () => store.closeErrorDetail(projection),
+	closeAboutConversation: () => void page.closed++,
+	setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
+	openSettings: () => store.openSettings(projection),
 	showActiveConversation: async (selection) => {
 		if (await selection !== false) page.shows++;
 	},
@@ -264,6 +279,7 @@ function Page() {
 		joinCard: false,
 		late: null,
 	});
+	const [forms] = useState(() => new UnsavedForms());
 	const detail = useRoomsState((held) => held.errorDetail);
 	show = (patch) => flushSync(() => setView((held) => ({ ...held, ...patch })));
 	return (
@@ -274,7 +290,11 @@ function Page() {
 					<Rows />
 				</SurfaceScope>
 			)}
-			{view.acts && <Acts />}
+			{view.acts && (
+				<CommitmentProvider unsavedForms={forms}>
+					<Acts />
+				</CommitmentProvider>
+			)}
 			{view.rejoin !== "gone" && (
 				<Rejoin projection={projection} directory={directory} hidden={view.rejoin === "hidden"} />
 			)}
@@ -315,6 +335,14 @@ const page: NoticesPage = {
 		for (const act of asked) act.reject(new Error(why));
 		asked = [];
 	},
+	landActs: () => {
+		for (const act of asked) act.resolve();
+		asked = [];
+	},
+	refuseRetry: () => {
+		page.keepJoin();
+		retry.resolve(false);
+	},
 	refuseOps: (why) => store.setOpsRefused(projection, "listeners", why),
 	raise: (text) => toast(projection, "failure", text),
 	wait: (seconds) =>
@@ -334,6 +362,7 @@ const page: NoticesPage = {
 		),
 	retried: (opened) => retry.resolve(opened),
 	left: 0,
+	closed: 0,
 	pressed: [],
 	shows: 0,
 };

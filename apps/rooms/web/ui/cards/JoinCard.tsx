@@ -6,7 +6,7 @@
 // discarding a receipt or selecting a late answer.
 
 import { useActionCooldown } from "../ActionFeedback.tsx";
-import { activeRefusal, admissionRefusal, joinRefusalKeys } from "../admission_feedback.ts";
+import { activeRefusal, admissionRefusal, joinRefusalKeys, remaining } from "../admission_feedback.ts";
 import { useSayJoinLate } from "./join_late.ts";
 import { memo, useActionState, useEffect, useRef } from "react";
 import { avatarLabel } from "../../../lib/text/controls.ts";
@@ -275,9 +275,10 @@ export const JoinCard = memo(function JoinCard(
 					{ home: form.get(MAKE_HOME_FIELD) === "on", signal: run.signal },
 				);
 				if (run.signal.aborted) return null;
-				// A wait is said over the button with its countdown, once.
+				// A wait is said over the button with its countdown, once. A refusal
+				// that names no time is said on the address.
 				const waiting = activeRefusal(projection.get().actionRefusals, waits);
-				if (waiting != null && waiting !== waited) return { keeps: null };
+				if (waiting !== waited && remaining(waiting) > 0) return { keeps: null };
 				if (why !== "") return { field: "address", text: why };
 				// Acquisition saves the choice before registration settles. Keep
 				// explicit intent through the room question and clear it after join.

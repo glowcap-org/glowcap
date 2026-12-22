@@ -221,6 +221,12 @@ function ToastSlot(
 		document.addEventListener("visibilitychange", visibility);
 		const pointerIn = () => stay.hold("pointer");
 		const pointerOut = () => stay.resume("pointer");
+		// A dialog removed under the pointer takes the notice drawn in it out from
+		// there without a leave, so what the pointer meets next says it left.
+		const pointerElsewhere = (event: PointerEvent) => {
+			if (!node?.contains(event.target as Node | null)) stay.resume("pointer");
+		};
+		document.addEventListener("pointerover", pointerElsewhere);
 		const focusIn = (event: FocusEvent) => {
 			const previous = event.relatedTarget;
 			if (!node?.contains(previous as Node | null)) {
@@ -239,6 +245,7 @@ function ToastSlot(
 		return () => {
 			stay.stop();
 			document.removeEventListener("visibilitychange", visibility);
+			document.removeEventListener("pointerover", pointerElsewhere);
 			node?.removeEventListener("pointerenter", pointerIn);
 			node?.removeEventListener("pointerleave", pointerOut);
 			node?.removeEventListener("focusin", focusIn);

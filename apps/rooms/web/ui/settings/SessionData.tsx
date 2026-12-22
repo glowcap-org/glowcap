@@ -8,7 +8,8 @@
 
 import { useRef, useState } from "react";
 import { sessionStateFile, sessionStateSaved } from "../../../lib/text/settings.ts";
-import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
 	sessionDataClearLocalAsk,
@@ -49,8 +50,9 @@ import { FilePick } from "../FilePick.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
-import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { useChangeGroup, useCommitments, useCommitSettling, useConfirmedAct } from "../commitment.tsx";
 import { actionRefusal } from "../async_action.ts";
+import { useSayLate } from "../late_refusal.ts";
 
 const STATE_FILE = "glowcap-rooms-state.json";
 
@@ -79,16 +81,18 @@ export function SessionDataModal(
 	// One data operation at a time: an export taken during an import or a
 	// clear would save a state that is in the middle of changing.
 	const operation = useRef<"export" | "import" | "clear" | null>(null);
+	const importing = useCommitSettling();
+	const sayLate = useSayLate(open);
 	const dataLabel = sharedSession ? sessionDataSharedTitle : sessionDataLocalTitle;
 	useChangeGroup("settings-session-data", {
 		dirty: file !== null,
 		discard: () => {
-			if (operation.current !== null) throw new LocalRefusal("settings-session-data-busy");
 			selection.current += 1;
 			setFile(null);
 			setImportError("");
 			setConfirming(false);
 		},
+		settling: importing.current,
 	});
 	const close = () => {
 		selection.current += 1;
@@ -113,7 +117,9 @@ export function SessionDataModal(
 			URL.revokeObjectURL(url);
 			setExported(sessionStateSaved(STATE_FILE));
 		} catch (cause) {
-			setExportError(refusalText(cause));
+			const refused = refusalText(cause);
+			setExportError(refused);
+			sayLate(refused, (why) => pressRefused(sessionDataExport, why));
 		} finally {
 			operation.current = null;
 			setBusy(null);
@@ -141,22 +147,26 @@ export function SessionDataModal(
 	const load = async () => {
 		if (file === null || operation.current !== null) return;
 		operation.current = "import";
+		importing.begin();
 		setBusy("import");
 		setImportError("");
 		setImported("");
 		try {
 			const refusal = await actionRefusal(() => session.importRoomsState(file.text));
 			setImportError(refusal);
+			sayLate(refusal, (why) => pressRefused(sessionDataImport, why));
 			if (refusal === "") {
 				selection.current += 1;
 				setFile(null);
 				setImported(sessionDataImported(file.name));
-			}
+			} else importing.finish(true);
 		} finally {
 			operation.current = null;
 			setBusy(null);
+			importing.finish();
 		}
 	};
+	const clearCommit = sharedSession ? sessionDataClearSharedCommit : sessionDataClearLocalCommit;
 	const clear = async () => {
 		if (operation.current !== null) return;
 		operation.current = "clear";
@@ -166,6 +176,7 @@ export function SessionDataModal(
 		try {
 			const why = await actionRefusal(() => session.clearRoomsState());
 			setClearError(why);
+			sayLate(why, (said) => pressRefused(clearCommit, said));
 			// The browser stays on the emptied session, so the pane says it went
 			// through and folds the question, or the row reads as still waiting.
 			if (why === "") {
@@ -286,7 +297,7 @@ export function SessionDataModal(
 									label={sharedSession ? sessionDataClearSharedLabel : sessionDataClearLocalLabel}
 									say={sharedSession ? sessionDataClearSharedSay : sessionDataClearLocalSay}
 									keep={sessionConfirmKeep}
-									commit={sharedSession ? sessionDataClearSharedCommit : sessionDataClearLocalCommit}
+									commit={clearCommit}
 									busy={busy === "clear"}
 									commitDisabled={busy !== null && busy !== "clear"}
 									keepId="stateClearKeep"
