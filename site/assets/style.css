@@ -170,11 +170,22 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.7rem var(--header-inset);
+  padding: calc(0.7rem + var(--accent-line)) var(--header-inset) 0.7rem;
   background: color-mix(in srgb, var(--paper) 86%, transparent);
   backdrop-filter: blur(var(--frost));
   -webkit-backdrop-filter: blur(var(--frost));
   border-bottom: 1px solid var(--rule);
+}
+
+/* The brand hairline rides with the sticky header, the way rooms' topbar
+   carries it. A stripe on the body would scroll away. Same 3px, same oklch
+   blend of accent into teal. */
+.site-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--accent-line);
+  background: linear-gradient(90deg in oklch, var(--accent) 0%, var(--teal) 100%);
 }
 
 .brand {

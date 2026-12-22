@@ -274,6 +274,8 @@
 	   other does not announce a different room. The mark is the only light on
 	   the page, and a ground with a glow of its own competes with it. */
 	--page-bg: var(--paper);
+	/* The brand hairline across sticky chrome, one thickness everywhere. */
+	--accent-line: 3px;
 	--radius-chip: 7px;
 	--radius-control: 9px;
 	/* The corner a well turns: the recessed box a set of choices stands in, in
