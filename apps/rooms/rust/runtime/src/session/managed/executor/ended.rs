@@ -65,6 +65,67 @@ pub(in crate::session::managed) fn retire_ended<P: Tasks + Deadline + Clone + 's
 		})
 		.collect();
 	for (id, committed) in settled {
-		super::retire(owner, &id, committed);
+		retire(owner, &id, committed);
+	}
+}
+/// Retire the paused job `id`, as a session restart does: the job leaves the
+/// table and its worker's state is dropped, so nothing observes, settles, or
+/// dispatches it again. The receipt stays as the caller leaves it. A running
+/// job, a seat not yet started, and an id with no job stay, and the answer is
+/// whether a paused job was retired. With `settled`, the receipt's settlement
+/// committed, so the line activity the job captured is published first, as the
+/// worker publishes it once its settlement answers, and a retirement whose
+/// receipt did not commit publishes nothing. A membership whose admission the job
+/// owned learns the job's end the way the worker reports it: absent before
+/// dispatch and unknown after, unless the worker already reported more. A
+/// paused upload's staged files are not discarded here: the room's file store
+/// expires each one `UPLOAD_IDLE_MS` (the Rooms application's `files.rs`)
+/// after its last write, and a paused job writes nothing.
+pub(in crate::session::managed) fn retire<P: Tasks + Deadline + Clone + 'static>(
+	owner: &State<P>,
+	id: &str,
+	settled: bool,
+) -> bool {
+	let (retired, work) = {
+		let mut jobs = owner.jobs.borrow_mut();
+		let Some(job) = jobs.get(id).filter(|job| job.is_paused()) else {
+			return false;
+		};
+		// A paused job has no worker, so nothing holds its work's lock. A job
+		// whose lock is held has a worker after all, so it stays as a running
+		// job does, and that worker reports its own end.
+		let Ok(mut held) = job.work.try_lock() else {
+			return false;
+		};
+		let work = held.take();
+		drop(held);
+		(jobs.remove(id), work)
+	};
+	if let Some(job) = retired {
+		if let Some(mut work) = work {
+			if settled && let Some(capture) = &mut work.outgoing {
+				capture.publish();
+			}
+			if let Some(retirement) = &work.retirement {
+				retirement.forfeit(work.phase.dispatched().then(|| job.failure.clone()).flatten());
+			}
+		}
+		drop(job);
+		owner.changes.execution_changed();
+		owner.changed.notify_waiters();
+	}
+	true
+}
+/// Retire every paused job, as [`retire`] does for one.
+pub(in crate::session::managed) fn retire_paused<P: Tasks + Deadline + Clone + 'static>(owner: &State<P>) {
+	let paused: Vec<_> = owner
+		.jobs
+		.borrow()
+		.iter()
+		.filter(|(_, job)| job.is_paused())
+		.map(|(id, _)| id.clone())
+		.collect();
+	for id in paused {
+		retire(owner, &id, false);
 	}
 }

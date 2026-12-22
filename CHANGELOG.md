@@ -86,6 +86,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A file that a bot or a command sends in a direct conversation stays readable after the command exits. The session it sent through now keeps a copy in memory, and drops the oldest copies once they total 64 MiB. Before, the file failed to open with `UnknownCapability`.
 - Rooms shows nothing for a code block with no text in it. Before, a message with an empty fence showed an empty box.
 - Rooms shows a bot’s registered nickname in **Your bots** instead of its storage directory. **Add bot** checks that the operator link opens a live bot before saving it. If you saved a session link there, use **Forget** and open it under **Attach a session**.
 - Rooms deployment commands now report a member session's `captp` failure and suggest checking connectivity and saved routes. The command keeps the session's private diagnostics out of the deployment log.

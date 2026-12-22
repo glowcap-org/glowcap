@@ -87,6 +87,12 @@ the password is stored.
   may keep the same message's bytes and serve them after a restart through its
   own scoped capability. The session stores neither copy, and it never records that an
   archive kept one.
+- A file sent in a direct conversation through a shared session, as a bot or a
+  command sends it, is copied into that session's memory and served from
+  there. The session keeps up to
+  <!-- value rust/application/src/files/sources.rs MAX_BYTES bytes -->64 MiB<!-- /value -->
+  of these files and drops the oldest to make room, so an old file can stop
+  opening while its session still runs.
 - Room-link invitations are saved with the session. A browser session and a
   shared session both keep the link until the reader accepts or dismisses it.
 - Received archive shares last only while the session runs. A live share ends

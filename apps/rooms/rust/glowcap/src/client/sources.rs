@@ -84,6 +84,11 @@ impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
 	pub fn lend_local(&self, host: &glowcap::Host, sources: Vec<Source>) -> Result<LentSources<D>, Error> {
 		self.lend_through(Caller::hosted(host.clone(), self.platform.clone()), sources, false)
 	}
+	/// Hold sources on the application's own Host for repeated reads by anyone
+	/// their capabilities reach. Dropping the lease expires them.
+	pub fn hold_local(&self, host: &glowcap::Host, sources: Vec<Source>) -> Result<LentSources<D>, Error> {
+		self.lend_through(Caller::hosted(host.clone(), self.platform.clone()), sources, true)
+	}
 	/// Keep managed upload backing readable through independent archive reads
 	/// and subsequent line changes. Existing hosted leases own retention. No
 	/// second source table or full-file materialization is introduced. The
@@ -236,6 +241,10 @@ impl<D> LentSources<D> {
 			.capacity()
 			.saturating_mul(size_of::<policy::Lease<Source>>())
 			.saturating_add(self.roots.capacity().saturating_mul(size_of::<Ref>()))
+	}
+	/// One read-only capability per source, in the order the sources were lent.
+	pub fn roots(&self) -> &[Ref] {
+		&self.roots
 	}
 	pub fn append_to(&self, arguments: &mut Vec<Argument>) {
 		for (blob, root) in self.blobs.iter().zip(&self.roots) {

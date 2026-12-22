@@ -103,6 +103,8 @@ struct State<P: Tasks + Deadline + Clone + 'static> {
 	recovery: recovery_reader::Owner<P>,
 	next_line: Cell<u64>,
 	activity: Rc<Activity<P>>,
+	/// Direct files copied from clients that sent them through an access.
+	held: Rc<uploads::Held<P>>,
 	effect_reader: RefCell<Option<Ref>>,
 	live: RefCell<Option<Rc<live::Owner<P>>>>,
 	/// What the session follows for its views, from the first view on.
@@ -176,6 +178,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			state: Rc::new(State {
 				admission: RefCell::new(admission::Admission::default()),
 				activity: Rc::new(Activity::new(host, platform.clone())),
+				held: Rc::new(uploads::Held::new(platform.clone())),
 				effect_reader: RefCell::new(None),
 				live: RefCell::new(None),
 				following: RefCell::new(None),

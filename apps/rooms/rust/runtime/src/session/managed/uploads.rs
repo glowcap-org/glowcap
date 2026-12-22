@@ -1,6 +1,8 @@
 //! Composite file ingress borrows exact source custody beside scalar intent.
 mod admission;
 mod direct;
+mod held;
+pub(super) use held::Held;
 mod transfer;
 use super::content::refuse;
 use super::executor::Ending;
@@ -15,11 +17,39 @@ use rooms_application::{
 	content::session::{custody, workspace},
 	room::{attachment, line::MAX_MESSAGE_FILES},
 };
-/// Where an upload's line goes. A direct line is sent under its author's number.
+/// Where an upload's line goes. A direct line is sent under its author's
+/// number, and the session copies the files that `elsewhere` names.
 #[derive(Clone, Copy)]
 pub(super) enum Route {
 	Room,
-	Direct(Option<rooms_application::room::message::LineId>),
+	Direct {
+		number: Option<rooms_application::room::message::LineId>,
+		elsewhere: Elsewhere,
+	},
+}
+/// Which of a message's files another process serves, by position. That
+/// process may leave once its send settles.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Elsewhere(u8);
+const _: () = assert!(MAX_MESSAGE_FILES <= u8::BITS as usize);
+impl Elsewhere {
+	/// Ask the Host of each source as the request delivered it, before any
+	/// scope is laid over it.
+	pub fn read(host: &glowcap::Host, sources: &[Ref]) -> Result<Self> {
+		let mut files = 0;
+		for (index, source) in sources.iter().enumerate() {
+			if host.reference_session(source)?.is_some() {
+				files |= 1 << index;
+			}
+		}
+		Ok(Self(files))
+	}
+	pub fn is_empty(self) -> bool {
+		self.0 == 0
+	}
+	pub fn serves(self, index: usize) -> bool {
+		self.0 & (1 << index) != 0
+	}
 }
 pub(super) enum Pipeline {
 	Room(transfer::Pipeline),
@@ -34,8 +64,15 @@ impl Pipeline {
 		reply_bytes: usize,
 		route: Route,
 	) -> Self {
-		if let Route::Direct(number) = route {
-			Self::Direct(direct::Pipeline::new(continuation, intent, reply_bytes, number))
+		if let Route::Direct { number, elsewhere } = route {
+			Self::Direct(direct::Pipeline::new(
+				host,
+				continuation,
+				intent,
+				reply_bytes,
+				number,
+				elsewhere,
+			))
 		} else {
 			Self::Room(transfer::Pipeline::new(
 				host,
@@ -46,17 +83,26 @@ impl Pipeline {
 			))
 		}
 	}
+	/// Reserve the session's hold for a direct message's files, once. See
+	/// `direct::Pipeline::reserve`.
+	pub fn reserve<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
+		&mut self,
+		held: &Held<P>,
+	) -> Vec<(usize, Ref)> {
+		match self {
+			Self::Room(_) => Vec::new(),
+			Self::Direct(pipeline) => pipeline.reserve(held),
+		}
+	}
 	/// Run the upload to its ending. `Ok(None)` means it had already ended.
-	pub async fn advance<P: rooms_glowcap::client::Deadline + Clone + 'static>(
+	pub async fn advance<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
 		&mut self,
 		platform: &P,
+		held: &Held<P>,
 	) -> Result<Option<Ending>> {
 		match self {
 			Self::Room(pipeline) => pipeline.advance(platform).await,
-			Self::Direct(pipeline) => platform
-				.within(OBSERVATION_MS, pipeline.advance())
-				.await
-				.ok_or_else(|| super::executor::paused("upload observation deadline expired"))?,
+			Self::Direct(pipeline) => pipeline.advance(platform, held).await,
 		}
 	}
 }
