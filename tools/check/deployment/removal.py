@@ -35,7 +35,12 @@ def configured_removal(deploy, *, release=False):
 
     target = deploy.scratch / "target.json"
     target.write_text(json.dumps(dict(owner="pat", bots={"iris": {"state": "removed"}})))
+    proposed = json.loads(deploy.validate(target.read_text()).stdout)
+    assert json.loads(deploy.validate(target.read_text(), external=True).stdout) == proposed
+    invalid = deploy.validate('{"owner":"pat","unexpected-private-field":1}', external=True, ok=False)
+    assert not invalid.stdout and "unexpected-private-field" not in invalid.stderr
     saved = configure("--register", target, "--if-current", "absent")
+    assert proposed == {"generation": saved["generation"]}
     configure("--remove", "wren", ok=False)
     configure("--release", "wren", ok=False)
     deploy.call("configure", "--release", "iris", "--remove", "iris", ok=False)

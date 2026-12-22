@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 const TARGET: &str = "baseline.json";
-const MAX_TARGET: usize = 1024 * 1024;
+pub(crate) const MAX_TARGET: usize = 1024 * 1024;
 
 #[derive(serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +18,17 @@ pub(crate) struct Registration {
 	expected: String,
 	target: Baseline,
 }
+
+/// Check exactly what registration can persist, before acquiring host authority.
+pub(crate) fn validate_target(bytes: &[u8]) -> Result<String> {
+	if bytes.len() > MAX_TARGET {
+		return Err("Rooms target exceeds 1 MiB".into());
+	}
+	let target: Baseline = serde_json::from_slice(bytes)?;
+	target.checked_contents()?;
+	target.generation()
+}
+
 impl Registration {
 	pub(crate) fn read(path: &Path, expected: &str) -> Result<Self> {
 		Ok(Self {
@@ -26,7 +37,7 @@ impl Registration {
 		})
 	}
 	pub fn commit(&self, root: &Path) -> Result<Value> {
-		self.target.validate()?;
+		let contents = self.target.checked_contents()?;
 		let generation = self.target.generation()?;
 		// An older or damaged file must never be treated as absent. An
 		// operator can still replace the exact bytes they inspected.
@@ -61,7 +72,7 @@ impl Registration {
 				return Err("Finish the reset before marking another bot for removal.".into());
 			}
 			super::admissions::prepare(root, &self.target)?;
-			self.target.save(root)?;
+			super::write(&root.join(TARGET), &contents)?;
 		}
 		Ok(
 			json!({"ok":true,"generation":generation,"summary":format!("Registered {generation}. Review the plan before applying it.")}),
@@ -84,12 +95,16 @@ impl Baseline {
 		)))
 	}
 	pub fn save(&self, root: &Path) -> Result<()> {
+		super::write(&root.join(TARGET), &self.checked_contents()?)
+	}
+	fn checked_contents(&self) -> Result<Vec<u8>> {
+		self.validate()?;
 		let mut bytes = serde_json::to_vec_pretty(self)?;
 		bytes.push(b'\n');
 		if bytes.len() > MAX_TARGET {
 			return Err("registered baseline exceeds 1 MiB".into());
 		}
-		super::write(&root.join(TARGET), &bytes)
+		Ok(bytes)
 	}
 }
 

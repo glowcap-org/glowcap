@@ -320,6 +320,8 @@ so a peer with no listening socket can still reply and take part in a handoff.
   The [deployment controller](../apps/rooms/rust/README.md#where-the-infrastructure-fits)
   runs with Docker Compose. It checks that both the agent and its session still
   match the reviewed instances before stopping a bot.
+  [OpenTofu can validate the target](../apps/rooms/web/deploy/configure.md#check-a-target-with-opentofu)
+  before the host exists. The host can pin a plan or apply to the registered generation.
 
 ### Commands and examples
 

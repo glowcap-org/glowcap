@@ -43,6 +43,9 @@ impl Options {
 			return Err(Failure::exhausted("Rooms command exceeds 1 MiB"));
 		}
 		let mut options: Self = serde_json::from_str(body)?;
+		if options.verb == "deployment-validate" {
+			return Ok(options);
+		}
 		if options.state.as_os_str().is_empty() {
 			return Err(Failure::invalid("--dir is required"));
 		}
