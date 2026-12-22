@@ -329,7 +329,11 @@ mod tests {
 		assert!(same(&id, &id.replace("one.tcp", "two.tcp")));
 		assert!(!same(&saved, &id.replace("YQ", "Yg")));
 		assert!(!same(&saved, &id.replace(&key, &"b".repeat(64))));
-		for weak in ["tcp", "keyed-tcp", "keyed-relay"] {
+		for weak in [
+			super::TRANSPORT_TCP,
+			super::TRANSPORT_KEYED_TCP,
+			super::TRANSPORT_KEYED_RELAY,
+		] {
 			let link = saved.replace("iroh", weak);
 			assert!(same(&link, &link));
 			assert!(!same(&link, &id));
