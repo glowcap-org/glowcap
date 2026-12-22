@@ -194,7 +194,8 @@ under the list it adds to, so it stays on Holdings. A label ending in an
 ellipsis opens a card rather than committing, and the commit button is at the foot of that card.
 
 Closing Settings with an unsaved form asks first, in a dialog over it (`CommitmentPrompt`). Changing tabs asks the same
-about a pasted bot link, because its field leaves with the Holdings tab.
+about a pasted bot link and a typed server address, because each field leaves with its tab. A link already being added
+is not asked about: adding goes on, and a refusal then arrives as a notice.
 
 A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
 first. The page then waits before it reloads itself onto a new build.
@@ -306,7 +307,8 @@ preference:
 3. **The surface that owns the claim**, for a condition that stays true. For example, the directory card says so while
    nobody can reach you for direct messages.
 4. **A toast**, for a failure whose home is already gone. It stands for as long as its kind and length need, holds its
-   time under a pointer, with the focus or behind another tab, and a repeat replaces its standing copy.
+   time under a pointer, with the focus or behind another tab. A repeat raises the one already standing: it is read out
+   and timed again.
 5. **A modal**, only when nothing can continue until the reader answers. That means the join card and taking a capability.
 
 Logging to the console a failure the reader should see hides it.
@@ -358,7 +360,9 @@ result to show clears its progress at once. Neither the minimum nor a delayed sp
 settled control disabled, or postpones a failure.
 
 `useAsyncAction` owns a control's refusal and cancellation signal. Closing a card drops its presentation, while the
-session keeps admitted work and its original receipt. A partial file send retains its posted line, and no recovery path
+session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such
+as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone becomes a notice
+naming what it was about. A partial file send retains its posted line, and no recovery path
 creates a replacement send from the bubble's text.
 
 How each kind of change shows while it is pending:

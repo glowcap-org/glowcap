@@ -23,7 +23,15 @@ import type {
 	BridgeTextField,
 	BridgeToggleField,
 } from "../../../lib/bridge/form.ts";
-import { bridgeFormFields, bridgeFormSubmission, refreshBridgeAnswers, refreshBridgeToggles } from "../bridge_form.ts";
+import {
+	type BridgeEntries,
+	bridgeFormFields,
+	bridgeFormSubmission,
+	declaredBridgeEntries,
+	refreshBridgeAnswers,
+	refreshBridgeToggles,
+	sameBridgeEntries,
+} from "../bridge_form.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { secretPromise } from "../../../lib/text/page.ts";
 import { Input } from "../Input.tsx";
@@ -109,34 +117,25 @@ export function BridgeFormView(
 		onAct: (action: string, answers: Record<string, string>, secrets: Record<string, string>) => Promise<string>;
 	},
 ) {
-	const [values, setValues] = useState<Record<string, string>>(() => {
-		const initial: Record<string, string> = {};
-		for (const field of bridgeFormFields(form)) {
-			if (field.kind === "text" && field.value != null) initial[field.id] = field.value;
-		}
-		return initial;
-	});
-	const [toggles, setToggles] = useState<ReadonlySet<string>>(() => {
-		const on = new Set<string>();
-		for (const field of form.fields) if (field.kind === "toggle" && field.on) on.add(field.id);
-		return on;
-	});
-	/** Whether the reader changed a field since the form last landed. */
-	const [edited, setEdited] = useState(false);
+	/** The entries the bridge already has: what it declared, or what it last took. */
+	const [held, setHeld] = useState(() => declaredBridgeEntries(form));
+	const [values, setValues] = useState<Record<string, string>>(held.values);
+	const [toggles, setToggles] = useState(held.toggles);
+	const edited = !sameBridgeEntries({ values, toggles }, held);
 	useUnsavedForm(edited);
-	const setAnswer = (id: string, value: string) => {
-		setEdited(true);
-		setValues((current) => ({ ...current, [id]: value }));
+	const open = (entries: BridgeEntries) => {
+		setHeld(entries);
+		setValues(entries.values);
+		setToggles(entries.toggles);
 	};
-	const setToggle = (id: string, on: boolean) => {
-		setEdited(true);
+	const setAnswer = (id: string, value: string) => setValues((current) => ({ ...current, [id]: value }));
+	const setToggle = (id: string, on: boolean) =>
 		setToggles((current) => {
 			const next = new Set(current);
 			if (on) next.add(id);
 			else next.delete(id);
 			return next;
 		});
-	};
 	const [working, setWorking] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const [why, setWhy] = useState("");
@@ -150,16 +149,19 @@ export function BridgeFormView(
 	// mid-typing stays theirs. Owners re-fetch a form when its state moves (a
 	// seat change, a snapshot refresh), so sameness is judged by content: a
 	// fresh object carrying the same declaration is the same form, and the
-	// comparison runs only when the object changes, never per keystroke.
+	// comparison runs only when the object changes, never per keystroke. An act
+	// in flight still answers here, since its own effect is often what moved the
+	// form.
 	const seeded = useRef(form);
 	useEffect(() => {
 		const previous = seeded.current;
 		if (previous === form || JSON.stringify(previous) === JSON.stringify(form)) return;
 		seeded.current = form;
-		request.current += 1;
-		setWorking(null);
 		setConfirming(null);
-		setWhy("");
+		if (working === null) setWhy("");
+		const declared = declaredBridgeEntries(form);
+		if (!edited) return open(declared);
+		setHeld(declared);
 		setValues((current) => refreshBridgeAnswers(previous, form, current));
 		setToggles((current) => refreshBridgeToggles(previous, form, current));
 	}, [form]);
@@ -174,37 +176,27 @@ export function BridgeFormView(
 		return (values[field.id] ?? "") === "";
 	});
 
-	const clearSecrets = () =>
-		setValues((current) => {
-			const next = { ...current };
-			for (const field of bridgeFormFields(form)) if (field.kind === "secret") delete next[field.id];
-			return next;
-		});
-
 	const act = (action: BridgeAction) => {
 		const own = ++request.current;
 		setConfirming(null);
 		const submission = bridgeFormSubmission(form, action, values, toggles);
-		clearSecrets();
+		const sent = { ...values };
+		for (const field of bridgeFormFields(form)) if (field.kind === "secret") delete sent[field.id];
+		setValues(sent);
 		if ("why" in submission) {
 			setWhy(submission.why);
 			return;
 		}
+		const asked = seeded.current;
 		setWorking(action.id);
 		setWhy("");
 		void Promise.resolve().then(() => onAct(action.id, submission.answers, submission.secrets))
 			.then((refused) => {
 				if (request.current !== own) return;
 				setWhy(refused);
-				if (refused === "") setEdited(false);
-				if (refused === "" && resetOnDone) {
-					setValues({});
-					setToggles(() => {
-						const on = new Set<string>();
-						for (const field of form.fields) if (field.kind === "toggle" && field.on) on.add(field.id);
-						return on;
-					});
-				}
+				if (refused !== "") return;
+				if (resetOnDone || seeded.current !== asked) open(declaredBridgeEntries(seeded.current));
+				else setHeld({ values: sent, toggles });
 			})
 			.catch((error) => {
 				if (request.current === own) setWhy(refusalText(error));

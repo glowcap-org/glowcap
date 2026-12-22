@@ -73,6 +73,27 @@ export const composerRetryJoining = "Retry joining";
 export function composerJoinRefused(room: string, why: string): string {
 	return `Rooms couldn’t rejoin ${room}. ${why}`;
 }
+export function leaveRefused(name: string, why: string): string {
+	return `Rooms couldn’t leave ${name}. ${why}`;
+}
+export function closeDmRefused(name: string, why: string): string {
+	return `Rooms couldn’t close your messages with ${name}. ${why}`;
+}
+export function invitationTakeRefused(room: string, why: string): string {
+	return `Rooms couldn’t accept the invitation to ${room}. ${why}`;
+}
+export function invitationDeclineRefused(room: string, why: string): string {
+	return `Rooms couldn’t decline the invitation to ${room}. ${why}`;
+}
+export function revokeRefused(name: string, why: string): string {
+	return `Rooms couldn’t revoke ${name}. ${why}`;
+}
+export function botAddRefused(why: string): string {
+	return `Rooms couldn’t add the bot. ${why}`;
+}
+export function botForgetRefused(why: string): string {
+	return `Rooms couldn’t forget the bot. ${why}`;
+}
 export const composerTakeBack = "Take this message back";
 export const composerSend = "Send";
 export const composerReadDraft = "Read draft aloud";

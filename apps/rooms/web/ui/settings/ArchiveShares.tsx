@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ArchiveDurableShareView } from "../../../lib/archive/facet.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
+import { revokeRefused } from "../../../lib/text/controls.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -110,7 +112,7 @@ function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onR
 		const refused = await session.revokeIssuedArchiveShare(share.id);
 		if (refused === "") onRevoked();
 		return refused;
-	});
+	}, useLateRefusal((why) => revokeRefused(share.label, why)));
 	return (
 		<li className="entry">
 			<div className="entry-head">

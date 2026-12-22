@@ -6,7 +6,7 @@
 // for its name and whether it runs, and opens its list of open turns over
 // Settings in the view a line's card opens.
 import { lazy, Suspense, useState, useSyncExternalStore } from "react";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { botAddRefused, botForgetRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
 import {
@@ -27,12 +27,13 @@ import {
 import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { loadLiveLine } from "../chunks.ts";
-import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
+import { useChangeGroup, useUnsavedForm } from "../commitment.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { useBotBearer } from "../hooks.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
 import { Said } from "../Said.tsx";
@@ -52,7 +53,7 @@ export function KeptBot(
 ) {
 	const link = useBotBearer(id);
 	const [asking, setAsking] = useState(false);
-	const forget = useAsyncAction(async () => await onForget?.(id));
+	const forget = useAsyncAction(async () => await onForget?.(id), useLateRefusal(botForgetRefused));
 	return (
 		<li className="entry">
 			<div className="entry-head kept-bot">
@@ -120,25 +121,23 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 	const rows = () => session.current?.intent.bots;
 	const bots = useSyncExternalStore(session.subscribe, rows, rows);
 	const [typed, setTyped] = useState("");
-	const settling = useCommitSettling();
 	const add = useAsyncAction(async (_signal, link: string) => {
-		settling.begin();
 		try {
 			await saveBot(session, link);
 			setTyped("");
 		} catch (error) {
 			return error instanceof BotLinkFailure ? holdingsBotStopped(error.stopped) : refusalText(error);
-		} finally {
-			settling.finish();
 		}
-	});
+	}, useLateRefusal(botAddRefused));
+	// Adding runs on when its field is left, so only a link nobody has sent is
+	// asked about. A reload would still stop it.
+	useUnsavedForm(typed !== "");
 	useChangeGroup(BOT_LINK_GROUP, {
-		dirty: typed !== "",
+		dirty: typed !== "" && !add.busy,
 		discard: () => {
 			setTyped("");
 			add.clear();
 		},
-		settling: settling.current,
 	});
 	const pasted = typed.trim();
 	return (

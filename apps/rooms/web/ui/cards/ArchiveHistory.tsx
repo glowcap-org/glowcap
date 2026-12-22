@@ -347,7 +347,11 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 					: session.shareArchiveHistory(conv.key, peer, records)
 			);
 			setWhy(refused);
-			setShared(refused === "" ? peer.trim() : "");
+			if (refused === "") {
+				setShared(peer.trim());
+				// The share is made, so the field is ready for another name.
+				setPeer("");
+			}
 		} finally {
 			setWorking(false);
 		}

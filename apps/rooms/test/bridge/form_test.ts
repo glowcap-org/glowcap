@@ -127,3 +127,21 @@ Deno.test("bridge refresh updates untouched defaults without revoking edits or r
 	assertEquals([...refreshBridgeToggles(previous, next, new Set(["account"]))], []);
 	assertEquals([...refreshBridgeToggles(next, previous, new Set(["account"]))], ["account"]);
 });
+
+Deno.test("a bridge form holds something unsaved only while its entries differ", async () => {
+	const { declaredBridgeEntries, sameBridgeEntries } = await import("../../web/ui/bridge_form.ts");
+	const declared = declaredBridgeEntries(
+		form({
+			fields: [
+				{ kind: "text", id: "nick", label: "Nick", required: true, value: "bot" },
+				{ kind: "secret", id: "password", label: "Password", required: false },
+				{ kind: "toggle", id: "tls", label: "TLS", on: true, reveals: [] },
+			],
+		}) as BridgeForm,
+	);
+	assertEquals(declared.values, { nick: "bot" });
+	const alike = (values: Record<string, string>, toggles = declared.toggles) =>
+		sameBridgeEntries({ values, toggles }, declared);
+	assertEquals(alike({ nick: "bot", password: "" }), true, "typed and taken back is nothing unsaved");
+	assertEquals([alike({ nick: "bots" }), alike({ nick: "bot" }, new Set())], [false, false]);
+});

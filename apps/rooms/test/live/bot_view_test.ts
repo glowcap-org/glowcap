@@ -145,7 +145,11 @@ Deno.test("Your bots only accepts links on a page that can read and update them"
 				createElement(
 					CommitmentProvider,
 					{ unsavedForms: new UnsavedForms() },
-					createElement(ManagedSessionProvider, { value: f.session }, createElement(BotOperator)),
+					createElement(
+						RoomsProjectionProvider,
+						{ value: new RoomsPage().projection },
+						createElement(ManagedSessionProvider, { value: f.session }, createElement(BotOperator)),
+					),
 				),
 			);
 		};

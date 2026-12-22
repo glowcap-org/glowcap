@@ -26,6 +26,7 @@ import { OPS_CATALOG } from "../ops/catalog.ts";
 import { formatOpsBundle, type OpsBundleDraft, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
 import { type RoomsSessionController, useRoomsSession } from "../controller/session.ts";
 import type { OperationsCapability } from "../application_data.ts";
+import { useSessionPaused } from "../hooks.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { Input } from "../Input.tsx";
@@ -289,6 +290,14 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 			stop();
 		};
 	}, [session]);
+
+	// A read that failed while the session was away is made again on its return.
+	const paused = useSessionPaused();
+	const unread = useRef(false);
+	unread.current = state.unread !== "";
+	useEffect(() => {
+		if (!paused && unread.current) void read.current();
+	}, [paused]);
 
 	const currentBundle = bundleShown(state);
 	const dirty = state.loaded && currentBundle !== state.savedBundle;

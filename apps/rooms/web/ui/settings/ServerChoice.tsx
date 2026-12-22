@@ -30,7 +30,8 @@ import { probeOutcome, type Tested, testShown } from "../server_probe.ts";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { pageBase, servedByRooms } from "../page_base.ts";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useChangeGroup } from "../commitment.tsx";
+import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 
 export type RequestServerSave = (save: () => void) => void;
 
@@ -48,7 +49,13 @@ export function ServerChoice(
 ) {
 	const [saved] = useState(chosenServer);
 	const [typed, setTyped] = useState(saved ?? "");
-	useUnsavedForm(typed !== (saved ?? ""));
+	useChangeGroup(SERVER_ADDRESS_GROUP, {
+		dirty: typed !== (saved ?? ""),
+		discard: () => {
+			setTyped(saved ?? "");
+			setWhy("");
+		},
+	});
 	const [why, setWhy] = useState("");
 	const [served] = useState(servedByRooms);
 	const [tested, setTested] = useState<Tested | null>(null);

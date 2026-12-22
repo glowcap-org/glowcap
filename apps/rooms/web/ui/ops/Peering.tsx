@@ -29,6 +29,8 @@ import {
 	peeringRevokeSay,
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
+import { revokeRefused } from "../../../lib/text/controls.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useUnsavedForm } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
@@ -195,7 +197,10 @@ export function PeeringPane(
 function Publication({ row }: { row: PeeringState["publications"][number] }) {
 	const session = useRoomsSession();
 	const [asking, setAsking] = useState(false);
-	const revoke = useAsyncAction(() => session.revokePeeredPublication(row.id));
+	const revoke = useAsyncAction(
+		() => session.revokePeeredPublication(row.id),
+		useLateRefusal((why) => revokeRefused(row.name, why)),
+	);
 	const revoking = revoke.busy || row.phase === "revoking";
 	return (
 		<li className="entry" data-phase={row.phase}>

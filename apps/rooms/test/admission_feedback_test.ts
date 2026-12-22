@@ -22,7 +22,7 @@ const { membershipStatus } = await import("../web/ui/session/managed/membership_
 const store = await import("../web/ui/store.ts");
 const { RoomsPage } = await import("../web/ui/page.ts");
 const { dirId } = await import("../web/ui/directory.ts");
-const { ActionFeedback } = await import("../web/ui/ActionFeedback.tsx");
+const { ActionFeedback, useActionCooldown } = await import("../web/ui/ActionFeedback.tsx");
 const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
 
 Deno.test("membership snapshots cannot renew expired advice or clear a newer gesture", () => {
@@ -142,6 +142,20 @@ Deno.test("a dismissed refusal says nothing once its wait is over", () => {
 		drawn({ until: performance.now() + 60_000, dismissed: true }).includes(refusal.text),
 		"the card says why its button waits",
 	);
+});
+Deno.test("a directory's wait holds only the row it is said on", () => {
+	const projection = new PageProjection();
+	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join");
+	rememberJoinRefusal(projection, "directory", "b", limited);
+	projection.api.getInitialState = projection.api.getState;
+	const wait = (room: string) => {
+		const Wait = () =>
+			String(useActionCooldown(joinRefusalKeys("directory", room), { directory: "directory", room }) > 0);
+		return renderToStaticMarkup(
+			createElement(RoomsProjectionProvider, { value: projection }, createElement(Wait)),
+		);
+	};
+	assertEquals([wait("b"), wait("a")], ["true", "false"], "a press on the other row brings the wait there");
 });
 // The membership worker reports a refused re-entry against the room's own
 // row, and the row's feedback reads that row's keys and target (`RoomRow`).

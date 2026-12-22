@@ -143,7 +143,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 		setRemoveWhy((prior) => ({ ...prior, [key]: undefined }));
 		void actionRefusal(() => session.removeBridgeLease(connection.id, lease.id)).then((why) => {
 			if (why !== "") setRemoveWhy((prior) => ({ ...prior, [key]: why }));
-			else setConfirmingRemove(null);
+			else setConfirmingRemove((open) => open === key ? null : open);
 		}).finally(() => {
 			setRemoving((prior) => {
 				const next = new Set(prior);
@@ -158,7 +158,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 		setCloseWhy((prior) => ({ ...prior, [connection.id]: undefined }));
 		void actionRefusal(() => session.closeBridgeConnection(connection.id)).then((why) => {
 			if (why !== "") setCloseWhy((prior) => ({ ...prior, [connection.id]: why }));
-			else setConfirmingClose(null);
+			else setConfirmingClose((open) => open === connection.id ? null : open);
 		}).finally(() => {
 			setClosing((prior) => {
 				const next = new Set(prior);

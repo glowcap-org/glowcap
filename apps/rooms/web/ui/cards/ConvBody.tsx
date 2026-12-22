@@ -9,6 +9,8 @@ import type { RoomConv, SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { closeDmRefused, leaveRefused } from "../../../lib/text/controls.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { Confirm } from "../Confirm.tsx";
 import { Button } from "../Button.tsx";
@@ -234,7 +236,12 @@ function LeaveControls(
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const commitments = useCommitments();
-	const leaving = useAsyncAction(() => session.endConv());
+	const leaving = useAsyncAction(
+		() => session.endConv(),
+		useLateRefusal((why) =>
+			conv.type === "dm" ? closeDmRefused(conv.id, why) : leaveRefused(roomCalled(conv.id, conv.held), why)
+		),
+	);
 	return asking
 		? (
 			<>

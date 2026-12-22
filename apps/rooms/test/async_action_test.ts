@@ -112,6 +112,33 @@ Deno.test("a closed control drops the refusal its work returns and repaints noth
 	assertEquals([run.why, changes()], ["", before]);
 });
 
+Deno.test("a closed control with somewhere to say it lets its act finish and says its refusal there", async () => {
+	const answers = [deferred<string>(), deferred<string>()];
+	const late: string[] = [];
+	const signals: AbortSignal[] = [];
+	let press = 0;
+	let changes = 0;
+	const run = new ActionRun(
+		() => (signal: AbortSignal) => {
+			signals.push(signal);
+			return answers[press++].promise;
+		},
+		() => changes++,
+		() => (why) => late.push(why),
+	);
+	const shown = run.run();
+	answers[0].resolve("said in place");
+	await shown;
+	assertEquals([run.why, late], ["said in place", []]);
+	const left = run.run();
+	const before = changes;
+	run.close();
+	assertEquals(signals[1].aborted, false, "leaving the card is not taking the act back");
+	answers[1].resolve("the directory refused");
+	await left;
+	assertEquals([late, changes], [["the directory refused"], before]);
+});
+
 Deno.test("stop and remount retain the worker until it drains", async () => {
 	const done = deferred<void>();
 	let started = 0;

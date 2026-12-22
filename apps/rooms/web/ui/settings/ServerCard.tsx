@@ -56,6 +56,7 @@ import { useRoomsState } from "../hooks.ts";
 import { servedByRooms } from "../page_base.ts";
 import { Confirm } from "../Confirm.tsx";
 import { relayAway, type RelayReach } from "../store/projection.ts";
+import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
 import { ServerChoice } from "./ServerChoice.tsx";
 import { ServerDialog } from "./ServerDialog.tsx";
@@ -76,6 +77,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	const server = useRoomsState((state) => state.server);
 	const directory = server?.directory ?? null;
 	const requestReload = useRequestReload();
+	const requestSave = (save: () => void) => requestReload(save, { except: [SERVER_ADDRESS_GROUP] });
 	const [changing, setChanging] = useState(false);
 	// Null until removal is asked. Then what the browser refused, empty until it does.
 	const [removeRefused, setRemoveRefused] = useState<string | null>(null);
@@ -169,7 +171,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 							: settingsRelayAway(serverName(server.base))}
 					</Said>
 				)}
-				{server == null ? <ServerChoice requestSave={requestReload} /> : (
+				{server == null ? <ServerChoice requestSave={requestSave} /> : (
 					<EntryActs>
 						<EntryAct
 							name={serverChangeName}
@@ -220,7 +222,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 					saveLabel={saveAndReload}
 					open={changing}
 					onClose={() => setChanging(false)}
-					requestSave={requestReload}
+					requestSave={requestSave}
 				/>
 			)}
 		</>

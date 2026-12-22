@@ -8,6 +8,30 @@ export function bridgeFormFields(form: BridgeForm): BridgeField[] {
 
 /** Refresh untouched defaults while preserving edits to surviving fields.
  * Removed fields and changed field kinds relinquish their local values. */
+/** What a bridge form's fields hold. */
+export interface BridgeEntries {
+	readonly values: BridgeAnswers;
+	readonly toggles: ReadonlySet<string>;
+}
+
+/** The entries a form opens with: what the bridge already knows. */
+export function declaredBridgeEntries(form: BridgeForm): BridgeEntries {
+	const values: BridgeAnswers = {};
+	for (const field of bridgeFormFields(form)) {
+		if (field.kind === "text" && field.value != null) values[field.id] = field.value;
+	}
+	const toggles = new Set<string>();
+	for (const field of form.fields) if (field.kind === "toggle" && field.on) toggles.add(field.id);
+	return { values, toggles };
+}
+
+/** Whether two sets of entries answer a form alike. A field nobody filled is blank. */
+export function sameBridgeEntries(a: BridgeEntries, b: BridgeEntries): boolean {
+	const ids = new Set([...Object.keys(a.values), ...Object.keys(b.values)]);
+	return a.toggles.size === b.toggles.size && [...a.toggles].every((id) => b.toggles.has(id)) &&
+		[...ids].every((id) => (a.values[id] ?? "") === (b.values[id] ?? ""));
+}
+
 export function refreshBridgeAnswers(
 	previous: BridgeForm,
 	form: BridgeForm,

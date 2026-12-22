@@ -56,6 +56,8 @@ export interface CommitmentSelection {
 interface PendingCommitment {
 	readonly proceed: () => void | Promise<void>;
 	readonly selection: CommitmentSelection;
+	/** Waiting on a save in flight, with no question shown yet. */
+	readonly waiting?: boolean;
 }
 
 interface CommitmentBoundary {
@@ -124,11 +126,13 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		unregister,
 		mark: unsavedForms.mark,
 		request: (proceed, selection = {}) => {
-			if (pendingRef.current !== null) return;
+			// A request still waiting on a save gives way to the one asked for last.
+			if (pendingRef.current !== null && !pendingRef.current.waiting) return;
+			pendingRef.current = null;
 			const selected = selectedGroups(groups.current, selection);
 			const settling = selected.flatMap(([, group]) => group.settling?.() ?? []);
 			if (settling.length > 0) {
-				const waiting = { proceed, selection };
+				const waiting = { proceed, selection, waiting: true };
 				pendingRef.current = waiting;
 				void Promise.allSettled(settling).then(() => {
 					if (pendingRef.current !== waiting) return;
@@ -250,13 +254,16 @@ export function useUnsavedForm(unsaved: boolean): void {
 }
 
 /** Register one form-owned draft. The getter stays current without replacing
- * the provider registry or coupling sibling forms to one combined state. */
+ * the provider registry or coupling sibling forms to one combined state. The
+ * setup screen draws some of these forms with no provider and nothing to ask. */
 export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 	// The two verbs, not the registry they came from. These effects depend on
 	// being able to call them and on nothing else about the boundary, and taking
 	// them out here says so in the dependency lists below instead of leaving
 	// `boundary.register` there as a path a reader has to trust is stable.
-	const { register, unregister } = useCommitments();
+	const boundary = useContext(CommitmentContext);
+	const register = boundary?.register;
+	const unregister = boundary?.unregister;
 	useUnsavedForm(group.dirty);
 	const token = useRef(Symbol(key));
 	const dirty = useRef(group.dirty);
@@ -269,12 +276,12 @@ export function useChangeGroup(key: string, group: ChangeGroupInput): void {
 	}, [group.discard, group.settling]);
 	useLayoutEffect(() => {
 		const owned = token.current;
-		return () => unregister(key, owned);
+		return () => unregister?.(key, owned);
 	}, [unregister, key]);
 
 	useLayoutEffect(
 		() => {
-			register(key, token.current, {
+			register?.(key, token.current, {
 				dirty: () => dirty.current,
 				discard: () => discard.current(),
 				settling: () => settling.current?.() ?? null,

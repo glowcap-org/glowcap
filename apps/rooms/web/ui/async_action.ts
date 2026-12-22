@@ -4,8 +4,9 @@
 // A press starts the work once. A second press while it runs is the same
 // press, not another request. The work receives an `AbortSignal` so a stop can
 // reach it, and a stopped run reports nothing, because stopping is the
-// reader's own answer rather than a failure. A control that goes away aborts
-// its run and drops the answer, so a closed card never repaints.
+// reader's own answer rather than a failure. A control that goes away never
+// repaints. It aborts its run and drops the answer, unless it named somewhere
+// to say a late refusal: then the act runs on and its refusal goes there.
 
 import { useEffect, useMemo, useReducer } from "react";
 import { refusalText } from "../../lib/text/failure.ts";
@@ -14,6 +15,9 @@ import { refusalText } from "../../lib/text/failure.ts";
  * with an outcome to give does not return it. */
 type ActionWork<A extends unknown[]> = (signal: AbortSignal, ...args: A) => Promise<string | void>;
 
+/** Says a refusal that landed after its control went away. */
+type LateRefusal = (why: string) => void;
+
 export class ActionRun<A extends unknown[]> {
 	#running: AbortController | null = null;
 	#pending: Promise<void> | null = null;
@@ -21,10 +25,16 @@ export class ActionRun<A extends unknown[]> {
 	#open = true;
 	readonly #work: () => ActionWork<A>;
 	readonly #changed: () => void;
+	readonly #late: () => LateRefusal | undefined;
 
-	constructor(work: () => ActionWork<A>, changed: () => void) {
+	constructor(
+		work: () => ActionWork<A>,
+		changed: () => void,
+		late: () => LateRefusal | undefined = () => undefined,
+	) {
 		this.#work = work;
 		this.#changed = changed;
+		this.#late = late;
 	}
 
 	/** The work is running. Wire it onto the control's `busy`. */
@@ -64,6 +74,7 @@ export class ActionRun<A extends unknown[]> {
 			this.#running = null;
 			this.#pending = null;
 			if (this.#open) this.#changed();
+			else if (this.#why !== "") this.#late()?.(this.#why);
 		});
 		this.#changed();
 		try {
@@ -84,10 +95,11 @@ export class ActionRun<A extends unknown[]> {
 		this.#changed();
 	};
 
-	/** The control went away: stop the run and repaint nothing after it. */
+	/** The control went away: repaint nothing after it, and stop the run unless
+	 * its refusal still has somewhere to be said. */
 	close(): void {
 		this.#open = false;
-		this.#running?.abort();
+		if (this.#late() == null) this.#running?.abort();
 	}
 
 	reopen(): void {
@@ -95,11 +107,14 @@ export class ActionRun<A extends unknown[]> {
 	}
 }
 
-export function useAsyncAction<A extends unknown[]>(work: ActionWork<A>): ActionRun<A> {
+/** `late` hears a refusal that lands after the control is gone. An act that
+ * changes something kept elsewhere passes one (`useLateRefusal`). */
+export function useAsyncAction<A extends unknown[]>(work: ActionWork<A>, late?: LateRefusal): ActionRun<A> {
 	const [, redraw] = useReducer((turn: number) => turn + 1, 0);
-	const latest = useMemo(() => ({ work }), []);
+	const latest = useMemo(() => ({ work, late }), []);
 	latest.work = work;
-	const action = useMemo(() => new ActionRun(() => latest.work, redraw), []);
+	latest.late = late;
+	const action = useMemo(() => new ActionRun(() => latest.work, redraw, () => latest.late), []);
 	useEffect(() => {
 		action.reopen();
 		return () => action.close();

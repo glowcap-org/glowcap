@@ -86,7 +86,10 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 							ref={kindSelect}
 							value={kind}
 							disabled={saving}
-							onChange={(event) => setKind(ProfileKindSchema.parse(event.currentTarget.value))}
+							onChange={(event) => {
+								setKind(ProfileKindSchema.parse(event.currentTarget.value));
+								setError("");
+							}}
 						>
 							<option value="">{memberProfileText.undeclared}</option>
 							{(["person", "bot", "assisted"] as const).map((value) => (

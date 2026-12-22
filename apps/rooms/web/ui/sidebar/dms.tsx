@@ -8,7 +8,7 @@
 
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { useShallow } from "zustand/react/shallow";
-import { dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
+import { closeDmRefused, dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
 import {
 	dmJoinARoomFirst,
 	dmJoinFirstAction,
@@ -24,6 +24,7 @@ import {
 	railIn,
 } from "../../../lib/text/rail.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { MAX_NICK } from "../limits.ts";
 import { Avatar, PresenceAvatar, presenceState } from "../Avatar.tsx";
@@ -96,7 +97,10 @@ function DmRow(
 			</span>
 		)
 		: null;
-	const closing = useAsyncAction(async () => await onClose(conv));
+	const closing = useAsyncAction(
+		async () => await onClose(conv),
+		useLateRefusal((why) => closeDmRefused(conv.id, why)),
+	);
 	return (
 		<li
 			className={(here ? "here" : "") + (online ? "" : " off") +

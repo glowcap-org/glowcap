@@ -11,6 +11,7 @@
 // answer of its own, because "here" and "here because you are" are different
 // facts and only one of them survives you stepping out.
 
+import { useUnsavedForm } from "./commitment.tsx";
 import { useAsyncAction } from "./async_action.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 import { Said } from "./Said.tsx";
@@ -44,7 +45,6 @@ export function StandingMenu(
 		actions = [],
 		disabled = false,
 		pending = false,
-		refused = "",
 		up,
 		id,
 		face,
@@ -71,9 +71,6 @@ export function StandingMenu(
 		/** A change to this standing is still in flight where it is kept, so
 		 * the trigger is busy as it is while its own press runs. */
 		pending?: boolean;
-		/** The refusal one of `actions` met. The menu closed on the press, so the
-		 * trigger that opened it says so. */
-		refused?: string;
 		/** Whether the menu opens upward, for a control near the foot of the
 		 * page. */
 		up?: boolean;
@@ -94,6 +91,9 @@ export function StandingMenu(
 	const action = useAsyncAction(async (_signal, next: string | null) => {
 		await onSay(next);
 	});
+	// A reason left in a closed menu is one the reader walked away from, unless
+	// it was refused and is there to send again.
+	useUnsavedForm(reason.trim() !== "" && (open || action.busy || action.why !== ""));
 	const busy = action.busy || pending;
 	const progress = useProgress(busy);
 	const away = effective !== "";
@@ -129,7 +129,6 @@ export function StandingMenu(
 			</button>
 			<ControlProgress active={progress} label={label ?? standingLabel(about, said.toLowerCase())} />
 			{action.why !== "" && <Said kind="failure">{action.why}</Said>}
-			{refused !== "" && <Said kind="failure">{refused}</Said>}
 			{open && !disabled && !busy && (
 				<MenuLayer holder={holder} layer={layer} className={face !== undefined ? "at-foot" : undefined}>
 					<MenuList className={up ? "line-menu standing-menu above" : "line-menu standing-menu"}>

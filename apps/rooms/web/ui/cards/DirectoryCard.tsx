@@ -13,6 +13,8 @@ import { useShallow } from "zustand/react/shallow";
 import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { leaveRefused } from "../../../lib/text/controls.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { directoryName } from "../text.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
@@ -165,7 +167,6 @@ function DirectoryDialog(
 	// card's own Leave control still own the local answer. Closing must not
 	// rewrite that answer, or the exit transition would drop the question.
 	const [asking, setAsking] = useState(askingLeave);
-	const leaving = useAsyncAction(() => session.leaveDirectory(dir.id));
 	// Reaching a directory can wait on the network, so the reader can stop it.
 	const retry = useAsyncAction((signal) => session.reachDirectory(dir.address, heldNickname(dir), { signal }));
 	useEffect(() => {
@@ -173,6 +174,10 @@ function DirectoryDialog(
 		else if (open) setAsking(false);
 	}, [askingLeave, open]);
 	const name = directoryName(dir.id, homeDirectory);
+	const leaving = useAsyncAction(
+		() => session.leaveDirectory(dir.id),
+		useLateRefusal((why) => leaveRefused(name, why)),
+	);
 	return (
 		// `modal` is the layer; its ::backdrop uses the same `--cover` paint as
 		// the phone's `#cover`. `modal-card` is the panel that rises in it. Naming

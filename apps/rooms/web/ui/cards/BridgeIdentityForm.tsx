@@ -24,14 +24,13 @@ export function BridgeIdentityForm(
 		{
 			session: typeof session;
 			key: string;
-			stateKey: string;
 			form: BridgeForm | null;
 		} | null
 	>(null);
-	const form = loaded?.session === session && loaded.key === conv.key && loaded.stateKey === stateKey
-		? loaded.form
-		: null;
+	const form = loaded?.session === session && loaded.key === conv.key ? loaded.form : null;
 	const [fetchWhy, setFetchWhy] = useState("");
+	// A seat change asks for the form again and keeps the one on screen until the
+	// answer, so what is half-typed in it stays.
 	// A superseded promise no longer owns this form: a seat change refetching
 	// the declaration must not install a stale one over the newer state.
 	const fetchRequest = useRef(0);
@@ -41,7 +40,7 @@ export function BridgeIdentityForm(
 		void Promise.resolve().then(() => session.bridgeForm(conv.key)).then((declared) => {
 			if (fetchRequest.current !== own) return;
 			setFetchWhy("");
-			setLoaded({ session, key: conv.key, stateKey, form: declared });
+			setLoaded({ session, key: conv.key, form: declared });
 		}).catch((error) => {
 			if (fetchRequest.current === own) setFetchWhy(refusalText(error));
 		});

@@ -64,12 +64,17 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 	 * shows its start value. */
 	const [fields, setFields] = useState<Partial<Record<string, string>>>({});
 
+	/** The edits each listener last started with, keyed as `fields` is. They
+	 * stay in their fields for the next start and are nothing unsaved. */
+	const [started, setStarted] = useState<Partial<Record<string, string>>>({});
+
 	// A knob counts while its listener is down, where its field is drawn.
 	useUnsavedForm(
 		rows?.some((row) =>
 			row.id === null && row.takes.some((knob) => {
-				const typed = fields[`${row.transport}/${knob.name}`];
-				return typed !== undefined && typed !== knobStartValue(knob.kind, knob.hint);
+				const key = `${row.transport}/${knob.name}`;
+				const typed = fields[key];
+				return typed !== undefined && typed !== (started[key] ?? knobStartValue(knob.kind, knob.hint));
 			})
 		) === true,
 	);
@@ -121,6 +126,12 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 				options[knob.name] = value;
 			}
 		}
+		const sent = Object.fromEntries(
+			row.takes.map((knob) => [
+				`${row.transport}/${knob.name}`,
+				fieldValue(row, knob.name, knob.kind, knob.hint),
+			]),
+		);
 		setBusyOn((prior) => new Set(prior).add(row.transport));
 		void actionRefusal(() =>
 			session.listenerUp(row.transport, Object.keys(options).length === 0 ? undefined : options)
@@ -132,6 +143,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 					return next;
 				});
 				if (why !== "") setRefused((prior) => ({ ...prior, [row.transport]: why }));
+				else setStarted((prior) => ({ ...prior, ...sent }));
 			});
 	};
 

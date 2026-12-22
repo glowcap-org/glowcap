@@ -10,6 +10,7 @@ import { reloadNow } from "../boot.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { pageBase } from "../page_base.ts";
 import { ServerDialog } from "../settings/ServerDialog.tsx";
+import { SERVER_ADDRESS_GROUP } from "../settings/change_groups.ts";
 import { useRequestReload } from "../settings/request_reload.ts";
 import { sessionOffer } from "../session_offer.ts";
 import * as store from "../store.ts";
@@ -38,7 +39,9 @@ export function ServerAsk() {
 			onClose={() => store.dismissServerAsk(projection)}
 			onSaved={saved}
 			requestSave={(save) =>
-				requestReload(save, carriesAttach ? { except: ["settings-session-attach"] } : undefined)}
+				requestReload(save, {
+					except: carriesAttach ? [SERVER_ADDRESS_GROUP, "settings-session-attach"] : [SERVER_ADDRESS_GROUP],
+				})}
 		/>
 	);
 }
