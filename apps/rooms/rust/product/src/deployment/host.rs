@@ -34,23 +34,6 @@ pub(super) async fn docker(args: &[&str]) -> Result<String> {
 	output.truncate(output.trim_end().len());
 	Ok(output)
 }
-pub(super) async fn attach(rt: &Runtime, container: &str) -> Result<Space> {
-	let link = docker(&[
-		"exec",
-		container,
-		"/runtime/bin/glowcap",
-		"apps",
-		"rooms",
-		"session",
-		"ready",
-		"--file=/run/rooms-session/use.sturdyref",
-	])
-	.await?;
-	let parsed = glowcap::parse_sturdyref(&link, CaptpVersion::V1_0)?;
-	let connection = rt.connect(&parsed.locator, ConnectOptions::default()).await?;
-	let reference = connection.fetch(std::str::from_utf8(&parsed.swissnum)?).await?;
-	Ok(Workspace::new(Client::new(connection, HostPlatform), reference))
-}
 pub(super) async fn find(path: &Path, kind: &str) -> Result<Option<String>> {
 	if !path.try_exists()? {
 		return Ok(None);

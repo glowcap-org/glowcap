@@ -1,7 +1,7 @@
 //! One condition per resource, replaced on observation. A pending action
 //! has a private identity. Only its human description enters a report.
-use super::*;
-use controller::{Caller, Controller, Offer};
+use super::{Baseline, Change, Fault, Observation, Result, actions, resources};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 /// The longest cause a condition shows.
 const MAX_SHOWN: usize = 320;
@@ -19,60 +19,21 @@ struct Condition {
 	status: State,
 	messages: Vec<String>,
 }
-pub(super) struct Run<'a> {
-	pub caller: Caller<'a>,
-	controller: &'a Controller,
-	pub offer: Offer,
+#[derive(Default)]
+pub(super) struct Report {
 	target: Value,
 	dependencies: resources::Dependencies,
 	generation: Option<String>,
 	conditions: BTreeMap<String, Condition>,
 	pub failed: bool,
 }
-impl<'a> Run<'a> {
-	pub fn new(controller: &'a Controller, caller: Caller<'a>) -> Result<Self> {
-		Ok(Self {
-			caller,
-			controller,
-			offer: Offer {
-				revision: operation()?,
-				..Offer::default()
-			},
-			target: Value::Null,
-			dependencies: BTreeMap::new(),
-			generation: None,
-			conditions: BTreeMap::new(),
-			failed: false,
-		})
-	}
-	pub fn target(
-		&mut self,
-		root: &Path,
-		cfg: &Baseline,
-		dependencies: resources::Dependencies,
-	) -> Result<inputs::Inputs> {
-		let generation = self.generation.insert(cfg.generation()?);
+impl Report {
+	pub fn target(&mut self, cfg: &Baseline, dependencies: resources::Dependencies) -> Result<&str> {
 		self.target = serde_json::to_value(cfg)?;
 		self.dependencies = dependencies;
-		let inputs = inputs::Inputs::capture(
-			root,
-			cfg,
-			generation,
-			&self.controller.binary,
-			matches!(self.caller, Caller::Reset(_)),
-		)?;
-		if let Caller::Operator { before, .. } = self.caller
-			&& before.version != inputs.version
-		{
-			return Err("deployment inputs changed since review".into());
-		}
-		if matches!(self.caller, Caller::Observe | Caller::Host { .. }) {
-			self.offer.grants = admission::declarations(cfg, generation);
-		}
-		self.offer.version = inputs.version;
-		Ok(inputs)
+		Ok(self.generation.insert(cfg.generation()?))
 	}
-	pub fn observe(&mut self, key: &str, obs: Observation) {
+	pub fn observe(&mut self, key: &str, obs: &Observation) {
 		let status = if obs.changes.is_empty() {
 			State::Current
 		} else {
@@ -85,7 +46,6 @@ impl<'a> Run<'a> {
 				messages: obs.changes.iter().map(Change::message).collect(),
 			},
 		);
-		self.offer.actions.insert(key.into(), obs);
 	}
 	pub fn block(&mut self, key: &str, reason: String) {
 		self.failed = true;
@@ -114,24 +74,16 @@ impl<'a> Run<'a> {
 			},
 		);
 	}
-	pub fn before(&mut self, key: &str) -> Result<()> {
-		if let Caller::Operator { .. } = self.caller {
-			self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
-			let mut view = self.view(false);
-			self.controller.publish(&mut view)?;
-			self.controller.boundary(&self.offer.revision)?;
-		}
+	pub fn working(&mut self, key: &str) -> Result<()> {
+		self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 		Ok(())
 	}
 	pub fn converged(&self) -> bool {
 		!self.failed && self.conditions.values().all(|c| c.status == State::Current)
 	}
-	fn view(&self, done: bool) -> Value {
+	pub fn view(&self, revision: &str, done: bool, plan: Option<&actions::Plan>) -> Value {
 		let current = done && self.converged();
-		let accepting = done
-			&& matches!(self.caller, Caller::Observe)
-			&& !self.target.is_null()
-			&& !self.conditions.contains_key("deployment");
+		let accepting = done && plan.is_some() && !self.target.is_null() && !self.conditions.contains_key("deployment");
 		let summary = if !done {
 			"Applying approved changes."
 		} else if self.failed {
@@ -141,8 +93,8 @@ impl<'a> Run<'a> {
 		} else {
 			"Review pending changes before applying."
 		};
-		let offers = if accepting {
-			actions::offers(&self.offer.actions, &self.dependencies)
+		let offers = if let Some(plan) = plan.filter(|_| accepting) {
+			actions::offers(plan, &self.dependencies)
 		} else {
 			json!({})
 		};
@@ -151,14 +103,7 @@ impl<'a> Run<'a> {
 			.values()
 			.find(|c| matches!(c.status, State::Failed | State::Unknown))
 			.and_then(|c| c.messages.first());
-		json!({"revision":self.offer.revision,"target":self.target,"generation":self.generation,"dependencies":self.dependencies,"conditions":self.conditions,"ok":!self.failed,"converged":current,"summary":summary,"failure":failure,"offers":offers,"accepting":accepting,"withdraw":!done})
-	}
-	pub fn finish(self, root: &Path) -> Result<(Value, Offer)> {
-		let mut report = self.view(true);
-		if matches!(self.caller, Caller::Host { .. }) {
-			report["admissionDirectories"] = admission::paths(root, &self.offer.grants)?
-		}
-		Ok((report, self.offer))
+		json!({"revision":revision,"target":self.target,"generation":self.generation,"dependencies":self.dependencies,"conditions":self.conditions,"ok":!self.failed,"converged":current,"summary":summary,"failure":failure,"offers":offers,"accepting":accepting,"withdraw":!done})
 	}
 }
 pub(super) fn print(report: &Value) {

@@ -1,6 +1,5 @@
 //! A session must exist before a seat can be granted. Every required seat
 //! must be verified before the agent can start. Selection walks upstream only.
-use super::registry::{Entry, Registry};
 use super::*;
 use std::collections::BTreeMap;
 pub(super) enum Resource<'a> {
@@ -12,7 +11,12 @@ pub(super) enum Resource<'a> {
 	Stop(&'a str),
 }
 pub(super) type Dependencies = BTreeMap<String, Vec<String>>;
-pub(super) type Layer<'a> = Vec<Entry<Resource<'a>>>;
+pub(super) struct Entry<'a> {
+	pub key: String,
+	pub needs: Vec<String>,
+	pub resource: Resource<'a>,
+}
+pub(super) type Layer<'a> = Vec<Entry<'a>>;
 pub(super) struct Graph<'a> {
 	pub layers: Vec<Layer<'a>>,
 	pub dependencies: Dependencies,
@@ -23,58 +27,100 @@ pub fn group(key: &str) -> String {
 	}
 	key.to_owned()
 }
+impl<'a> Entry<'a> {
+	fn new(key: String, needs: Vec<String>, resource: Resource<'a>) -> Self {
+		Self { key, needs, resource }
+	}
+}
+
 impl Baseline {
 	pub(super) fn register(&self, node: Option<&str>) -> Result<Graph<'_>> {
 		self.validate()?;
-		let mut registry = Registry::new();
-		let mut dependencies = BTreeMap::new();
-		registry.register("owner".into(), vec![], Resource::Shared)?;
-		dependencies.insert("owner".into(), vec![]);
-		for r in &self.rooms {
-			let key = format!("room/{}", r.name);
-			let needs = vec!["owner".to_owned()];
-			registry.register(key.clone(), needs.clone(), Resource::ManagedRoom(r))?;
-			dependencies.insert(key, needs);
+		let selected = |key: &str| node.is_none_or(|scope| intent::contains(scope, key));
+		let seat = node
+			.and_then(|key| key.strip_prefix("seat/"))
+			.and_then(|pair| pair.split_once('/'));
+		let rooms: BTreeMap<_, _> = self.rooms.iter().map(|r| (format!("room/{}", r.name), r)).collect();
+		let mut required = BTreeSet::new();
+		let mut dependencies = Dependencies::from([("owner".into(), vec![])]);
+		for key in rooms.keys() {
+			dependencies.insert(key.clone(), vec!["owner".into()]);
+			if selected(key) {
+				required.insert(key);
+			}
 		}
+
+		// The view describes the entire target. Expand only selected rows
+		// into executable steps, using the same room edges for both.
+		let mut sessions = vec![];
+		let mut seats = vec![];
+		let mut agents = vec![];
 		for (name, member) in &self.bots {
 			if member.running().is_none() {
 				continue;
 			}
-			let session = format!("session/{name}");
-			registry.register(session.clone(), vec!["owner".into()], Resource::Session(name))?;
-			let mut seats = vec![session.clone()];
-			let mut needs = vec!["owner".to_owned()];
-			for r in self.rooms.iter().filter(|r| r.members.includes(name)) {
-				let seat = format!("seat/{name}/{}", r.name);
-				let room = format!("room/{}", r.name);
-				registry.register(
-					seat.clone(),
-					vec![session.clone(), room.clone()],
-					Resource::Seat(name, r),
-				)?;
-				seats.push(seat);
-				needs.push(room);
+			let bot = format!("bot/{name}");
+			let start = selected(&bot);
+			let mut edges = vec!["owner".into()];
+			let mut needs = vec![];
+			for (key, room) in &rooms {
+				if !room.members.includes(name) {
+					continue;
+				}
+				edges.push(key.clone());
+				if start || seat == Some((name.as_str(), room.name.as_str())) {
+					required.insert(key);
+					let id = format!("seat/{name}/{}", room.name);
+					needs.push(id.clone());
+					seats.push(Entry::new(
+						id,
+						vec![format!("session/{name}"), key.clone()],
+						Resource::Seat(name, room),
+					));
+				}
 			}
-			let key = format!("bot/{name}");
-			registry.register(key.clone(), seats, Resource::Agent(name))?;
-			dependencies.insert(key, needs);
-		}
-		// A stop runs last, after all live resources have been verified.
-		for (name, member) in &self.bots {
-			if member.running().is_some() {
-				continue;
+			if start || !needs.is_empty() {
+				let session = format!("session/{name}");
+				sessions.push(Entry::new(
+					session.clone(),
+					vec!["owner".into()],
+					Resource::Session(name),
+				));
+				if start {
+					needs.push(session);
+					agents.push(Entry::new(bot.clone(), needs, Resource::Agent(name)));
+				}
 			}
-			registry.register(
-				format!("stop/{name}"),
-				dependencies.keys().cloned().collect(),
-				Resource::Stop(name),
-			)?;
+			dependencies.insert(bot, edges);
 		}
-		let layers = registry
-			.compile(|key| node.is_none_or(|n| intent::contains(n, key) || n.starts_with("seat/") && n == key))?;
-		if layers.is_empty() && !matches!(node, Some("rooms" | "bots")) {
+		let mut workspaces: Layer<'_> = required
+			.into_iter()
+			.map(|key| Entry::new(key.clone(), vec!["owner".into()], Resource::ManagedRoom(rooms[key])))
+			.collect();
+		workspaces.extend(sessions);
+		let mut owner = vec![];
+		if selected("owner") || !workspaces.is_empty() {
+			owner.push(Entry::new("owner".into(), vec![], Resource::Shared));
+		} else if !matches!(node, Some("rooms" | "bots")) {
 			return Err("unknown deployment resource".into());
 		}
-		Ok(Graph { layers, dependencies })
+
+		// Only a full host apply can stop a bot, after live rows verify.
+		let mut stops = vec![];
+		if node.is_none() {
+			for (name, member) in &self.bots {
+				if member.running().is_none() {
+					stops.push(Entry::new(
+						format!("stop/{name}"),
+						dependencies.keys().cloned().collect(),
+						Resource::Stop(name),
+					));
+				}
+			}
+		}
+		Ok(Graph {
+			layers: vec![owner, workspaces, seats, agents, stops],
+			dependencies,
+		})
 	}
 }

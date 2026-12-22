@@ -151,15 +151,25 @@ answer. `zig build rooms-rust-test` runs them in a process, while `zig build
 rooms-rust-browser-test` runs them in Wasm. The
 [fixtures guide](proofs/fixtures/README.md) says what each file holds.
 
-The [resource registry](product/src/deployment/registry.rs) checks dependencies
-and orders work. [Rooms](product/src/deployment/resources.rs) defines the
-resources that the controller can operate on. A bot depends on its session
-and each required seat. A room grant can
-request one seat for an existing session.
+## Restoring a deployment
 
-The CLI and the operator page
-read the same conditions. Approvals expire after a pass. Keep any receipt
-needed to resolve an uncertain effect with the resource that owns it.
+Suppose an operator wants to start a bot that has lost its seat in a private
+room. The [saved target](product/src/deployment/intent.rs) says which rooms
+the bot belongs to. The [plan](product/src/deployment/resources.rs) groups the
+session and seats under the bot. Starting it requires verifying every seat.
+If the room itself needs repair, the operator reviews that change separately.
+
+The [controller](product/src/deployment/controller.rs) serializes requests from
+the host, operator page and room grants. Each [run](product/src/deployment/run.rs)
+reads the live deployment and checks what the caller can change. The
+[writer](product/src/deployment/live/pass.rs) checks each resource again
+against the approved plan before acting, then verifies the result. The
+[report](product/src/deployment/report.rs) shows progress. The identities
+and input fingerprints behind an approval stay in the controller.
+
+A room grant can add one named bot to the saved membership list and restore
+that seat. It can’t start the bot. An ordinary apply leaves unrelated state
+alone. Only the host can confirm a [reset](product/src/deployment/reset.rs).
 
 ## Building and checking
 

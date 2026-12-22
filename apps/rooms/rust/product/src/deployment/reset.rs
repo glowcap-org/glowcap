@@ -1,6 +1,7 @@
 //! Host-only rebuild. The preview and confirmation both take the Compose
 //! writer lease. No global prune, prefix matching or recursive host deletion.
 mod archive;
+use super::host::docker;
 use super::*;
 use rooms_platform::storage;
 use sha2::{Digest, Sha256};

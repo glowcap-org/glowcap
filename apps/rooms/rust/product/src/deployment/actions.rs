@@ -1,6 +1,7 @@
 //! Private action identities never cross the view boundary. A revision and
 //! scope select an immutable set. Display text is not an authorization input.
 use super::*;
+use rooms_application::content::session::workspace;
 use std::collections::BTreeMap;
 
 /// A workspace conversation and a directory publication have distinct

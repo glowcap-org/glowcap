@@ -1,5 +1,6 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
 use super::*;
+use rooms_application::room::policy::RoomPolicy;
 use std::collections::BTreeMap;
 
 const MAX_BOTS: usize = 64;
@@ -143,6 +144,27 @@ mod tests {
 		.unwrap()
 	}
 	#[test]
+	fn every_prerequisite_is_in_an_earlier_stage() {
+		let cfg = baseline();
+		for scope in [None, Some("rooms"), Some("bots"), Some("seat/two/b")] {
+			let graph = cfg.register(scope).unwrap();
+			let mut ready = BTreeSet::new();
+			for layer in &graph.layers {
+				for entry in layer {
+					assert!(entry.needs.iter().all(|key| ready.contains(key)), "{}", entry.key);
+					if matches!(entry.resource, resources::Resource::Stop(_)) {
+						assert!(scope.is_none());
+						assert!(graph.dependencies.keys().eq(entry.needs.iter()));
+					}
+				}
+				for entry in layer {
+					assert!(ready.insert(entry.key.clone()));
+				}
+			}
+			assert_eq!(ready.contains("stop/other"), scope.is_none());
+		}
+	}
+	#[test]
 	fn scoped_registration_keeps_only_required_resources() {
 		let cfg = baseline();
 		let keys = |node| {
@@ -150,6 +172,7 @@ mod tests {
 			assert_eq!(graph.dependencies["bot/two"], ["owner", "room/a", "room/b"]);
 			graph.layers.into_iter().flatten().map(|r| r.key).collect::<Vec<_>>()
 		};
+		assert_eq!(keys("seat/two/b"), ["owner", "room/b", "session/two", "seat/two/b"]);
 		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);
 		assert_eq!(
 			keys("bot/one"),

@@ -1,4 +1,7 @@
 //! One writer. Each call borrows authority for that observation only.
+#[cfg(test)]
+use super::run::Run;
+use super::run::{Caller, once};
 use super::*;
 use rooms_application::server::operations::operator::deployment::{Action, MAX_VIEW, Request};
 use rooms_platform::storage;
@@ -11,20 +14,6 @@ use std::{
 	time::SystemTime,
 };
 
-pub(super) enum Caller<'a> {
-	Reset(Option<&'a str>),
-	Host { apply: bool, node: Option<&'a str> },
-	Observe,
-	Operator { before: &'a Offer, node: &'a str },
-	Admission { grant: &'a admission::Grant, seat: &'a str },
-}
-#[derive(Default)]
-pub(super) struct Offer {
-	pub revision: String,
-	pub version: [u8; 32],
-	pub actions: actions::Plan,
-	pub grants: Vec<admission::Grant>,
-}
 pub(super) struct Controller {
 	path: PathBuf,
 	socket: UnixDatagram,
@@ -254,6 +243,18 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<H
 }
 
 #[cfg(test)]
+impl Controller {
+	pub(super) fn fixture(path: PathBuf, socket: UnixDatagram) -> Self {
+		Self {
+			path,
+			socket,
+			binary: [0; 32],
+			receipts: Default::default(),
+		}
+	}
+}
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 
@@ -261,12 +262,7 @@ mod tests {
 	fn withdrawal_is_scoped_to_the_current_approval() -> Result<()> {
 		let (socket, sender) = UnixDatagram::pair()?;
 		socket.set_nonblocking(true)?;
-		let controller = Controller {
-			path: PathBuf::new(),
-			socket,
-			binary: [0; 32],
-			receipts: Default::default(),
-		};
+		let controller = Controller::fixture(PathBuf::new(), socket);
 		let revision = operation()?;
 		let withdraw = |id: &str| {
 			sender.send(
@@ -286,12 +282,7 @@ mod tests {
 	fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);
 		fs::create_dir(&root)?;
-		let mut controller = Controller {
-			path: root.join("status.json"),
-			socket: UnixDatagram::unbound()?,
-			binary: [0; 32],
-			receipts: Default::default(),
-		};
+		let mut controller = Controller::fixture(root.join("status.json"), UnixDatagram::unbound()?);
 		let cfg: Baseline = serde_json::from_value(
 			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}}}),
 		)?;
@@ -303,19 +294,19 @@ mod tests {
 				seat: "seat/desk/work",
 			},
 		)?;
-		admission.fail(
+		admission.report.fail(
 			true,
 			"seat/desk/work",
 			&Fault::from(std::io::Error::other("/host/path refused")),
 			"Check the seat.",
 		);
-		admission.fail(
+		admission.report.fail(
 			false,
 			"room/work",
 			&Fault::from("no confirmed seat in work"),
 			"Check the room.",
 		);
-		admission.fail(
+		admission.report.fail(
 			false,
 			"bot/desk",
 			&Fault::from(format!("expected a private directory at {}", root.display())),
