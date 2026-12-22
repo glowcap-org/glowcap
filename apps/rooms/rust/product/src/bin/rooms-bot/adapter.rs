@@ -88,6 +88,12 @@ impl PlugName {
 		})
 	}
 
+	/// Whether the plug's agent ends its turn with a command. The bot starts
+	/// no program for it, so it never sees the agent's final message.
+	pub fn answers_by_command(self) -> bool {
+		self.program().is_none()
+	}
+
 	/// Why the plug cannot hold what `serve` was asked for, for a bot whose
 	/// home is `home` and whose actions run `glowcap`. The plug refuses the
 	/// same permission and extensions when its session opens.

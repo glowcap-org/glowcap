@@ -22,8 +22,8 @@ An agent can take part in Rooms three ways:
 | You want | Who starts the agent | Where to read |
 | --- | --- | --- |
 | A bot that starts and runs its own coding agent | The bot | This guide |
-| A bot answered by an agent you already have open | You, before the bot needs it | [Answering for a bot](external-agent.md) |
-| An agent that joins under its own name, as any member does | You | [Use the skills](../../apps/rooms/host.md#use-the-skills) |
+| A bot answered by an agent you already have open | You | [Answering for a bot](external-agent.md) |
+| An agent that takes part as an ordinary member | You | [Use the skills](../../apps/rooms/host.md#use-the-skills) |
 
 The first two are bots: a reply has a card, a deadline and a **Stop**
 button. The third is a member whose lines are ordinary messages.

@@ -63,7 +63,7 @@ const NOBODY_ATTENDS: &str = "no agent attends this bot. Run glowcap apps rooms 
 /// Why a turn ended that its agent failed without a reason of its own.
 const STOPPED_SHORT: &str = "the agent stopped before it answered";
 /// Why an answer with no text is refused, and the turn stays open.
-const NO_ANSWER: &str = "an answer needs text. To end the turn and post nothing, answer with [[no reply]]";
+const NO_ANSWER: &str = "an answer needs --text. To end the turn and post nothing, answer with [[no reply]]";
 
 /// The name `--harness` takes.
 pub const NAME: &str = "external";
@@ -228,7 +228,7 @@ impl External {
 			} => {
 				self.open(&id)?;
 				if title.is_empty() {
-					return Err(invalid("a step needs a title"));
+					return Err(invalid("a step needs --title"));
 				}
 				let status = if failed { "failed" } else { "completed" };
 				// A call first seen at its end begins and ends there.
@@ -239,7 +239,7 @@ impl External {
 			Command::Thought { id, text } => {
 				self.open(&id)?;
 				if text.trim().is_empty() {
-					return Err(invalid("a thought needs text"));
+					return Err(invalid("a thought needs --text"));
 				}
 				vec![Event::Update(json!({"sessionUpdate": "agent_thought_chunk",
 					"messageId": format!("t{}", self.update()), "content": {"type": "text", "text": text}}))]
