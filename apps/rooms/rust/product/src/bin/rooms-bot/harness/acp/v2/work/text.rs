@@ -78,22 +78,14 @@ impl Work {
 		if let Some(id) = id
 			&& (text.is_some() || self.separate_audiences)
 		{
-			let text = text.as_deref().unwrap_or_default();
-			self.reserve_text(words, id, |held| held + text.len())?;
-			let follows = self.opens_paragraph(words, id, text);
+			let adds = text.as_deref().unwrap_or_default();
+			self.reserve_text(words, id, |held| held + adds.len())?;
+			let apart = self.apart(words, id, adds);
 			self.began(id, words);
-			self.held_texts(words).entry(id.to_owned()).or_default().push_str(text);
-			let mut signals = updates::signals(params);
-			if follows
-				&& let [
-					Signal::Step(Step {
-						act: Act::Prose(text), ..
-					}),
-				] = signals.as_mut_slice()
-			{
-				text.insert_str(0, PARAGRAPH);
+			self.held_texts(words).entry(id.to_owned()).or_default().push_str(adds);
+			if text.is_some() {
+				return Ok(vec![Signal::Step(Step::of(words.act(id, apart.to_owned() + adds)))]);
 			}
-			return Ok(signals);
 		}
 		Ok(updates::signals(params))
 	}
@@ -111,15 +103,14 @@ impl Work {
 		}
 		let text = lines::texts(content.as_array().into_iter().flatten());
 		self.reserve_text(words, id, |_| text.len())?;
-		let follows = self.opens_paragraph(words, id, &text);
+		let apart = self.apart(words, id, &text);
 		self.began(id, words);
 		let held = self.held_texts(words).entry(id.to_owned()).or_default();
 		let added = text.strip_prefix(held.as_str()).map(str::to_owned);
 		*held = text;
 		Ok(match added {
 			Some(added) if added.is_empty() => Vec::new(),
-			Some(added) if follows => vec![Signal::Step(Step::of(words.act(id, PARAGRAPH.to_owned() + &added)))],
-			Some(added) => vec![Signal::Step(Step::of(words.act(id, added)))],
+			Some(added) => vec![Signal::Step(Step::of(words.act(id, apart.to_owned() + &added)))],
 			None => vec![Signal::Step(Step::of(Act::Raw {
 				name: str_at(update, "/sessionUpdate").unwrap_or_default().to_owned(),
 				line: update.to_string(),
@@ -173,14 +164,16 @@ impl Work {
 		}
 	}
 
-	/// Whether `adds` gives message `id` its first words after another
-	/// message of the turn has some, which a paragraph break sets apart.
-	fn opens_paragraph(&self, words: Words, id: &str, adds: &str) -> bool {
+	/// What a step shows before `adds`: a paragraph break when `adds` gives
+	/// message `id` its first words after another message of the turn has
+	/// some, and nothing otherwise.
+	fn apart(&self, words: Words, id: &str, adds: &str) -> &'static str {
 		let blank = |text: &String| text.trim().is_empty();
-		matches!(words, Words::Message)
+		let opens = matches!(words, Words::Message)
 			&& !adds.trim().is_empty()
 			&& self.messages.get(id).is_none_or(blank)
-			&& self.messages.iter().any(|(other, text)| other != id && !blank(text))
+			&& self.messages.iter().any(|(other, text)| other != id && !blank(text));
+		if opens { PARAGRAPH } else { "" }
 	}
 
 	/// The first words of a message join the answer.

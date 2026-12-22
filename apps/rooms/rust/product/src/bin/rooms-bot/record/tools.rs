@@ -16,11 +16,8 @@ pub const MAX_KEY_BYTES: usize = 128;
 /// Where a tool use stands.
 pub enum Slot {
 	Open(EntryId),
-	/// A task handed to the subagent whose transcript runs at `number`.
-	Agent {
-		id: EntryId,
-		number: Held,
-	},
+	/// A task handed to the subagent whose transcript runs at this number.
+	Agent(Held),
 	/// Ended once. A second end is counted.
 	Ended,
 }
@@ -34,9 +31,9 @@ impl Record {
 		};
 		let (label, title, body) = self.tool(tool);
 		if let Some((name, task)) = apart
-			&& let Some((id, number)) = self.hand(&key, name.as_deref(), &title, &task, at)
+			&& let Some(number) = self.hand(&key, name.as_deref(), &title, &task, at)
 		{
-			self.keep(key, Slot::Agent { id, number });
+			self.keep(key, Slot::Agent(number));
 			return;
 		}
 		if let Some(id) = self.open(label, title, body, Status::Active, false, at) {
@@ -54,10 +51,7 @@ impl Record {
 		let slot = std::mem::replace(&mut self.keys[place].1, Slot::Ended);
 		match slot {
 			Slot::Ended => self.unplaced.repeated_end = self.unplaced.repeated_end.saturating_add(1),
-			Slot::Agent { id, number } => {
-				self.finish(number, failed, &result, cut, at);
-				self.settle(id, status, at);
-			}
+			Slot::Agent(number) => self.finish(number, status, &result, cut, at),
 			Slot::Open(id) => {
 				let diff = matches!(self.body(id), Some(Body::Diff { .. }));
 				let text = match self.body(id) {
@@ -123,13 +117,13 @@ impl Record {
 		}
 	}
 
-	/// Settle every tool use still open as failed and close every subagent
-	/// as lost, because the run that began them ended. A key of that run
+	/// Close every subagent as lost and settle every tool use still open as
+	/// failed, because the run that began them ended. A key of that run
 	/// pairs nothing after.
 	pub(super) fn abandon(&mut self, at: u64) {
 		self.close_subagents(Ending::Lost, at);
 		for (_, slot) in std::mem::take(&mut self.keys) {
-			if let Slot::Open(id) | Slot::Agent { id, .. } = slot
+			if let Slot::Open(id) = slot
 				&& self
 					.source
 					.state()
@@ -157,10 +151,7 @@ impl Record {
 		}
 		// A running subagent's key stays, so its end still closes it.
 		if self.keys.len() >= MAX_ENTRIES
-			&& let Some(oldest) = self
-				.keys
-				.iter()
-				.position(|(_, slot)| !matches!(slot, Slot::Agent { .. }))
+			&& let Some(oldest) = self.keys.iter().position(|(_, slot)| !matches!(slot, Slot::Agent(_)))
 		{
 			self.keys.remove(oldest);
 		}

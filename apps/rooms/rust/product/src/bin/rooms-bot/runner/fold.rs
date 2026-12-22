@@ -91,9 +91,9 @@ impl Fold {
 
 	/// What a run reports beside how it finished: whether the agent was
 	/// heard, its session, and the notes.
-	pub(super) fn heard(&self) -> (Heard, Option<String>, Vec<String>) {
+	pub(super) fn heard(self) -> (Heard, Option<String>, Vec<String>) {
 		let heard = if self.engaged { Heard::Engaged } else { Heard::Silent };
-		(heard, self.session.clone(), self.notes.clone())
+		(heard, self.session, self.notes)
 	}
 
 	/// The run ended with something said to the harness unanswered, so what
@@ -192,8 +192,9 @@ pub(super) fn session_mismatch(asked: Option<&str>, reported: Option<&str>) -> O
 	}
 }
 
-/// How a run that read its last line ended, from what it said and how it exited.
-pub(super) fn decide(fold: Fold, code: Option<i32>, tail: &str, asked: Option<&str>) -> Finish {
+/// How a run that read its last line ended, from what it said and how it
+/// exited. The finish takes the answer or the failure out of `fold`.
+pub(super) fn decide(fold: &mut Fold, code: Option<i32>, tail: &str, asked: Option<&str>) -> Finish {
 	if let Some(detail) = session_mismatch(asked, fold.session.as_deref()) {
 		return Finish::LostSession(detail);
 	}
@@ -203,17 +204,17 @@ pub(super) fn decide(fold: Fold, code: Option<i32>, tail: &str, asked: Option<&s
 	{
 		return Finish::ResumeMissing(format!("the provider could not find session {asked}"));
 	}
-	if let Some(answer) = fold.answer {
+	if let Some(answer) = fold.answer.take() {
 		return Finish::Answered(answer);
 	}
-	if let Some((kind, detail)) = fold.failure {
+	if let Some((kind, detail)) = fold.failure.take() {
 		return Finish::Failed(kind, detail);
 	}
 	if let Some((kind, detail)) = adapter_exit(code, tail) {
 		return Finish::Failed(kind, detail);
 	}
 	if code == Some(0) && !fold.text.trim().is_empty() {
-		return Finish::Answered(fold.text);
+		return Finish::Answered(std::mem::take(&mut fold.text));
 	}
 	let detail = match code {
 		Some(0) => "the harness ended without an answer".to_owned(),

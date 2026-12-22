@@ -27,16 +27,16 @@ fn crossing(answer: &'static str, settles: bool) -> Live {
 	let (ending, ended) = watch::channel(());
 	let task = tokio::spawn(async move {
 		let _ending = ending;
-		let mut said = 0;
+		let mut taken = 0;
 		while let Some(command) = commanded.recv().await {
 			match command {
-				Command::Say(_) => said += 1,
+				Command::Say(_) => taken += 1,
 				Command::Cancel { only_waiting: true } => {
 					let step = Signal::Step(Step::of(Act::Prose("late".into())));
 					told.tell(Event::Signals(vec![step, Signal::Final(answer.into())], None))
 						.await;
 					told.tell(if settles {
-						Event::Settled { ready: true, said }
+						Event::Settled { ready: true, taken }
 					} else {
 						Event::Uncancellable
 					})

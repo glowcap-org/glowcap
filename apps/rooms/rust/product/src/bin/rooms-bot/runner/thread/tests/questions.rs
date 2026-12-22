@@ -45,7 +45,7 @@ async fn a_late_operator_listing_takes_answers_during_the_active_prompt() {
 			.await
 			.unwrap();
 		assert!(matches!(commanded.recv().await, Some(Command::Answer((key, None), Some(_))) if key == "after"));
-		output.tell(Event::Settled { ready: true, said: 0 }).await;
+		output.tell(Event::Settled { ready: true, taken: 0 }).await;
 	};
 	let ((_, kept), ()) = tokio::join!(turn::turn(live, Fold::new(), None, hearing), async {
 		tokio::time::timeout(Duration::from_secs(1), exercise).await.unwrap()
@@ -119,7 +119,7 @@ async fn losing_the_restored_operator_declines_only_the_approval() {
 			.await
 			.unwrap();
 		assert!(matches!(commanded.recv().await, Some(Command::Answer((key, None), Some(_))) if key == "question"));
-		output.tell(Event::Settled { ready: true, said: 0 }).await;
+		output.tell(Event::Settled { ready: true, taken: 0 }).await;
 	};
 	let ((_, kept), _) = tokio::join!(turn::turn(live, Fold::new(), None, hearing), async {
 		tokio::time::timeout(Duration::from_secs(1), exercise).await.unwrap()
@@ -188,7 +188,7 @@ async fn a_dead_answer_route_ends_only_a_turn_with_an_inaccessible_request() {
 				commanded.recv().await,
 				Some(Command::Cancel { only_waiting: false })
 			));
-			output.tell(Event::Settled { ready: true, said: 0 }).await;
+			output.tell(Event::Settled { ready: true, taken: 0 }).await;
 		};
 		let ((ran, kept), ()) = tokio::join!(turn::turn(live, Fold::new(), None, hearing), async {
 			tokio::time::timeout(Duration::from_secs(1), exercise).await.unwrap()
@@ -262,7 +262,7 @@ async fn a_healthy_feed_that_cannot_place_the_question_releases_the_agent() {
 			commanded.recv().await,
 			Some(Command::Cancel { only_waiting: false })
 		));
-		output.tell(Event::Settled { ready: true, said: 0 }).await;
+		output.tell(Event::Settled { ready: true, taken: 0 }).await;
 	};
 	let ((ran, kept), ()) = tokio::join!(turn::turn(live, Fold::new(), None, hearing), async {
 		tokio::time::timeout(Duration::from_secs(1), exercise).await.unwrap()
@@ -345,7 +345,7 @@ async fn a_stop_cannot_acknowledge_an_answer_the_turn_did_not_record() {
 		.ok()
 		.unwrap();
 	drop(writing);
-	output.tell(Event::Settled { ready: true, said: 0 }).await;
+	output.tell(Event::Settled { ready: true, taken: 0 }).await;
 	let (_stop, called_off) = watch::channel(true);
 	let (_keep, mut shutdown) = watch::channel(false);
 	let mut sink = |_| panic!("a stopped turn must not record a later answer");
@@ -457,7 +457,7 @@ async fn a_missed_return_cannot_expire_a_question_and_a_later_absence_declines_o
 		.unwrap();
 	assert_eq!(while_running!(result).unwrap(), AnswerDelivery::Settled);
 	assert!(matches!(commanded.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
-	output.tell(Event::Settled { ready: true, said: 0 }).await;
+	output.tell(Event::Settled { ready: true, taken: 0 }).await;
 	let (_, kept) = running.await;
 	assert!(kept.is_some());
 }

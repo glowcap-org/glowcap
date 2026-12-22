@@ -47,17 +47,10 @@ pub struct Subagent {
 impl Record {
 	/// Hand `task` to a subagent named `name` in a transcript of its own,
 	/// opened under this one at a new number and linked from an entry titled
-	/// `title`. The entry and the number, or none when this record hands
-	/// nothing on, already follows as many as it may, cannot pair the key, or
-	/// has no number left.
-	pub(super) fn hand(
-		&mut self,
-		key: &str,
-		name: Option<&str>,
-		title: &str,
-		task: &str,
-		at: u64,
-	) -> Option<(EntryId, Held)> {
+	/// `title`. The number, or none when this record hands nothing on,
+	/// already follows as many as it may, cannot pair the key, or has no
+	/// number left.
+	pub(super) fn hand(&mut self, key: &str, name: Option<&str>, title: &str, task: &str, at: u64) -> Option<Held> {
 		let Role::Turn(running) = &self.role else {
 			return None;
 		};
@@ -93,7 +86,7 @@ impl Record {
 				record,
 			});
 		}
-		Some((id, number))
+		Some(number)
 	}
 
 	/// Where the subagent the tool use `key` began runs, while it runs. A key
@@ -115,9 +108,10 @@ impl Record {
 	}
 
 	/// Close the transcript of the subagent at `number`, whose tool use ended
-	/// with `result`. A `cut` result is part of an answer, so an answer said
-	/// from it shows as trimmed.
-	pub(super) fn finish(&mut self, number: Held, failed: bool, result: &str, cut: bool, at: u64) {
+	/// as `status` with `result`, and settle the entry that links it. A `cut`
+	/// result is part of an answer, so an answer said from it shows as
+	/// trimmed.
+	pub(super) fn finish(&mut self, number: Held, status: Status, result: &str, cut: bool, at: u64) {
 		let Some(running) = self.role.running() else { return };
 		let Some(place) = running.iter().position(|subagent| subagent.number == number) else {
 			return;
@@ -131,12 +125,16 @@ impl Record {
 			.iter()
 			.any(|entry| entry.label == said);
 		if !spoke && !result.is_empty() {
-			subagent.record.say(Label::Said, result, cut, at);
+			subagent.record.say(result, cut, at);
 		}
-		subagent
-			.record
-			.close(if failed { Ending::Failed } else { Ending::Done }, at);
+		let ending = match status {
+			Status::Failed => Ending::Failed,
+			_ => Ending::Done,
+		};
+		subagent.record.close(ending, at);
+		let entry = subagent.entry;
 		self.retire(subagent);
+		self.settle(entry, status, at);
 	}
 
 	/// Close every subagent still running as the turn closes with `ending`,

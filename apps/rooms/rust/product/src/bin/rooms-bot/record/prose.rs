@@ -5,34 +5,44 @@ use super::{Label, Record, subagents::Role, text};
 use crate::bot::reply::NO_REPLY;
 use rooms_application::live::transcript::{Body, Change, EntryId, MAX_BODY_BYTES, Refusal, Status};
 
+/// The text one entry grows with: pieces of one label, from one place, in
+/// one message.
+#[derive(PartialEq)]
+pub struct Stream {
+	pub label: Label,
+	/// The step the text was written within, when it names one.
+	pub within: Option<String>,
+	/// The message the text belongs to, when its harness named one.
+	pub message: Option<String>,
+}
+
+impl Stream {
+	/// What the agent says for itself, in no message its harness named.
+	const SAID: Self = Self {
+		label: Label::Said,
+		within: None,
+		message: None,
+	};
+}
+
 /// The entry streamed prose is growing.
 pub struct Run {
 	id: EntryId,
-	label: Label,
-	within: Option<String>,
-	/// The message the entry's text belongs to, when its harness named one.
-	message: Option<String>,
+	stream: Stream,
 	/// Whether the entry's title still follows its text.
 	following: bool,
 }
 
 impl Record {
 	/// Take a piece of prose or reasoning.
-	pub(super) fn prose(
-		&mut self,
-		label: Label,
-		within: Option<String>,
-		message: Option<String>,
-		text: String,
-		at: u64,
-	) {
+	pub(super) fn prose(&mut self, stream: Stream, text: String, at: u64) {
 		if text.is_empty() {
 			return;
 		}
-		if label == Label::Said && within.is_none() && !matches!(self.role, Role::Subagent) {
+		if stream == Stream::SAID && !matches!(self.role, Role::Subagent) {
 			self.said(text, at);
 		} else {
-			self.grow(label, within, message, text, at);
+			self.grow(stream, text, at);
 		}
 	}
 
@@ -48,7 +58,7 @@ impl Record {
 		};
 		let (before, end) = whole.split_at(mark_start(&whole));
 		if !before.is_empty() {
-			self.grow(Label::Said, None, None, before.to_owned(), at);
+			self.grow(Stream::SAID, before.to_owned(), at);
 		}
 		if !end.is_empty() {
 			self.held = Some(end.to_owned());
@@ -63,27 +73,23 @@ impl Record {
 		if held.trim() == NO_REPLY {
 			self.declined(at);
 		} else if !held.trim().is_empty() {
-			self.grow(Label::Said, None, None, held, at);
+			self.grow(Stream::SAID, held, at);
 		}
 	}
 
 	/// Grow the running entry with `text`, or open the next.
-	fn grow(&mut self, label: Label, within: Option<String>, message: Option<String>, text: String, at: u64) {
-		let growing = self
-			.run
-			.as_ref()
-			.filter(|run| run.label == label && run.within == within && run.message == message)
-			.map(|run| run.id);
+	fn grow(&mut self, stream: Stream, text: String, at: u64) {
+		let growing = self.run.as_ref().filter(|run| run.stream == stream).map(|run| run.id);
 		let Some(id) = growing else {
 			self.end_run(at);
-			self.run = opening(&text).and_then(|text| self.start(label, within, message, text, at));
+			self.run = opening(&text).and_then(|text| self.start(stream, text, at));
 			return;
 		};
 		match self.send(Change::Append { id, text: text.clone() }) {
 			Ok(()) => self.retitle(id, true),
 			Err(Refusal::Size) => {
 				self.end_run(at);
-				self.run = self.start(label, within, message, &text, at);
+				self.run = self.start(stream, &text, at);
 			}
 			Err(refusal) => self.unplaced.refuse(refusal),
 		}
@@ -91,9 +97,9 @@ impl Record {
 
 	/// Say `text` in as many entries as hold it. A `cut` text is part of what
 	/// was said, so its last entry shows as trimmed in place of its text.
-	pub(super) fn say(&mut self, label: Label, text: &str, cut: bool, at: u64) {
+	pub(super) fn say(&mut self, text: &str, cut: bool, at: u64) {
 		self.end_run(at);
-		self.run = self.start(label, None, None, text, at);
+		self.run = self.start(Stream::SAID, text, at);
 		let last = self.run.as_ref().map(|run| run.id);
 		self.end_run(at);
 		if let Some(id) = last.filter(|_| cut) {
@@ -114,15 +120,9 @@ impl Record {
 
 	/// Open entries for `text` in pieces one body holds, every byte of it.
 	/// Each opens done, but the last opens active, and it is the run.
-	fn start(
-		&mut self,
-		label: Label,
-		within: Option<String>,
-		message: Option<String>,
-		text: &str,
-		at: u64,
-	) -> Option<Run> {
-		let outlined = label.outlined() && within.is_none();
+	fn start(&mut self, stream: Stream, text: &str, at: u64) -> Option<Run> {
+		let label = stream.label;
+		let outlined = label.outlined() && stream.within.is_none();
 		let mut rest = text;
 		if rest.is_empty() {
 			return None;
@@ -140,9 +140,7 @@ impl Record {
 			if last {
 				return Some(Run {
 					id,
-					label,
-					within,
-					message,
+					stream,
 					following: !title.settled,
 				});
 			}

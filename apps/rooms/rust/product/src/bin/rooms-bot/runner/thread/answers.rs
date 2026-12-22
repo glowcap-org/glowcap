@@ -265,7 +265,7 @@ mod tests {
 		for _ in 0..ANSWER_BACKLOG {
 			publisher.tell(Event::Uncancellable).await;
 		}
-		let mut later = std::pin::pin!(publisher.tell(Event::Settled { ready: true, said: 0 }));
+		let mut later = std::pin::pin!(publisher.tell(Event::Settled { ready: true, taken: 0 }));
 		assert!(later.as_mut().now_or_never().is_none());
 		assert!(events.recv().now_or_never().is_none());
 
