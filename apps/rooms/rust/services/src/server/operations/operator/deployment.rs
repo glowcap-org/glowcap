@@ -46,7 +46,7 @@ impl Console {
 		let current = self.snapshot()?;
 		let view: serde_json::Value =
 			serde_json::from_str(current.as_str().ok_or("missing report")?).map_err(|_| "invalid deployment report")?;
-		if view["revision"] != request.revision || view["accepting"] != true {
+		if !request.allowed(&view) {
 			return Err("refresh the deployment plan first".into());
 		}
 		#[cfg(unix)]

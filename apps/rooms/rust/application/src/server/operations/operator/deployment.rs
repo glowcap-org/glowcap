@@ -8,6 +8,9 @@ pub const MAX_VIEW: usize = 256 * 1024;
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
 	Check,
+	Pause,
+	Resume,
+	Cancel,
 	Repair { node: String },
 }
 #[derive(Serialize, Deserialize, Debug)]
@@ -17,6 +20,17 @@ pub struct Request {
 	pub work: Action,
 }
 impl Request {
+	/// The directory and the host both check the same published offer.
+	pub fn allowed(&self, view: &serde_json::Value) -> bool {
+		view["revision"] == self.revision
+			&& match self.work {
+				Action::Pause => view["pause"] == true,
+				Action::Cancel => view["cancel"] == true,
+				Action::Resume => view["resume"].is_array(),
+				Action::Repair { .. } => view["repair"] == true,
+				Action::Check => view["accepting"] == true,
+			}
+	}
 	pub fn parse(input: &str) -> Option<Self> {
 		if input.len() > 1024 {
 			return None;

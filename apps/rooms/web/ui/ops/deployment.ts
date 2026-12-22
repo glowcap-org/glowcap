@@ -11,8 +11,23 @@ type Target = {
 	retire: string[];
 	rename: { from: string; to: string }[];
 };
+type Execution = {
+	id: string;
+	request: string;
+	node: string;
+	state: keyof typeof copy.runs;
+	updated: number;
+	completed: string[];
+	pending: string | null;
+};
 export type Report = {
-	last?: { request: string; node: string; updated: number; ok: boolean; message: string };
+	execution?: Execution | null;
+	history?: Execution[];
+	resume?: number[];
+	pause?: boolean;
+	cancel?: boolean;
+	repair?: boolean;
+	failure?: string;
 	revision: string;
 	updated: number;
 	accepting: boolean;
@@ -37,22 +52,37 @@ function target(value: unknown): value is Target {
 			object(r) && text(r.name) && text(r.policy) && (r.members === "all" || names(r.members))
 		);
 }
+function execution(run: unknown): run is Execution {
+	return object(run) && text(run.id) && text(run.request) && text(run.node) && text(run.state) &&
+		Object.hasOwn(copy.runs, run.state) && Number.isSafeInteger(run.updated) &&
+		(run.pending === null || text(run.pending)) && names(run.completed);
+}
+export function waiting(report?: Report | null) {
+	return ["blocked", "interrupted", "paused"].includes(report?.execution?.state ?? "");
+}
 export function parseReport(value: unknown): Report | null | undefined {
 	if (value === null) return null;
-	if (object(value) && value.last !== undefined) {
-		const { last } = value;
-		if (
-			!object(last) || !text(last.request) || !text(last.node) || !Number.isSafeInteger(last.updated) ||
-			typeof last.ok !== "boolean" ||
-			!text(last.message)
-		) return undefined;
-	}
+	if (
+		object(value) &&
+		((value.execution != null && !execution(value.execution)) ||
+			(value.history !== undefined &&
+				(!Array.isArray(value.history) || value.history.length > 8 || !value.history.every(execution))) ||
+			[value.pause, value.cancel, value.repair].some((v) => v !== undefined && typeof v !== "boolean"))
+	) return undefined;
+	if (object(value) && value.failure !== undefined && !text(value.failure)) return undefined;
 	if (
 		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
 		!Number.isSafeInteger(value.updated) || typeof value.accepting !== "boolean" || !text(value.summary) ||
 		!(value.target === null || target(value.target)) || !Array.isArray(value.steps) ||
 		!value.steps.every((s) => object(s) && [s.target, s.phase, s.status, s.message].every(text))
 	) return undefined;
+	if (value.resume !== undefined) {
+		const steps = value.steps;
+		if (
+			!Array.isArray(value.resume) || value.resume.length > steps.length ||
+			!value.resume.every((i) => Number.isSafeInteger(i) && steps[i]?.status === "planned")
+		) return undefined;
+	}
 	return value as Report;
 }
 
@@ -169,9 +199,28 @@ export function branches(cfg: Target, steps: Step[]) {
 		return { ...group, rows, state, changes, repair };
 	});
 }
-export type Pending = { revision: string; node?: string };
+export function resource(key: string) {
+	if (key === "deployment") return copy.title;
+	if (key === "owner") return copy.shared;
+	if (key === "rooms") return copy.rooms;
+	if (key === "bots") return copy.bots;
+	if (key.startsWith("room/")) return "#" + key.slice(5);
+	return key.replace(/^bot\//, "");
+}
+export function remaining(report: Report) {
+	return report.resume?.map((i) => report.steps[i]) ?? [];
+}
+export type Pending = { revision: string; node?: string; action?: "pause" | "resume" | "cancel" };
 export function receipt(pending: Pending, report: Report) {
-	if (report.revision === pending.revision || !report.accepting) return;
+	if (report.revision === pending.revision) return;
+	if (pending.action === "pause" || pending.action === "cancel") {
+		return report.execution?.state === (pending.action === "pause" ? "paused" : "cancelled")
+			? ""
+			: copy.unconfirmed;
+	}
+	if (!report.accepting && report.execution?.state === "running") return;
 	if (!pending.node) return "";
-	return report.last?.request === pending.revision && report.last.node === pending.node ? "" : copy.unconfirmed;
+	return report.execution?.request === pending.revision && report.execution.node === pending.node
+		? ""
+		: copy.unconfirmed;
 }

@@ -1,5 +1,14 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { branches, describe, groups, parseReport, receipt, type Step } from "../../web/ui/ops/deployment.ts";
+import {
+	branches,
+	describe,
+	groups,
+	parseReport,
+	receipt,
+	remaining,
+	resource,
+	type Step,
+} from "../../web/ui/ops/deployment.ts";
 import { assertEquals } from "../assert.ts";
 Deno.test("a room and a member with the same name stay distinct", () => {
 	const target = {
@@ -41,9 +50,17 @@ Deno.test("an unchecked dependency is never shown as reconciled", () => {
 });
 Deno.test("only a completed report with a matching receipt confirms a repair", () => {
 	const pending = { revision: "a".repeat(32), node: "rooms" };
-	const last = { request: pending.revision, node: "rooms", message: "Verified", ok: true, updated: 1 };
+	const execution = {
+		id: pending.revision,
+		request: pending.revision,
+		node: "rooms",
+		state: "verified" as const,
+		updated: 1,
+		pending: null,
+		completed: ["room/one"],
+	};
 	const report = {
-		last,
+		execution,
 		revision: "b".repeat(32),
 		target: null,
 		updated: 2,
@@ -51,10 +68,37 @@ Deno.test("only a completed report with a matching receipt confirms a repair", (
 		steps: [],
 		accepting: true,
 	};
-	assertEquals(receipt(pending, { ...report, accepting: false }), undefined);
-	assertEquals(receipt(pending, report), "");
 	assertEquals(
-		receipt(pending, { ...report, last: { ...last, request: "c".repeat(32) } })?.includes("did not confirm"),
+		receipt(pending, { ...report, accepting: false, execution: { ...execution, state: "running" } }),
+		undefined,
+	);
+	assertEquals(receipt(pending, report), "");
+	assertEquals(parseReport({ ...report, resume: [5] }), undefined);
+	const steps = ["room/desk", "bot/desk", "room/other", "owner"].map((target) => ({
+		target,
+		status: "planned",
+		phase: "plan",
+		message: "restore",
+	}));
+	assertEquals(remaining({ ...report, steps, resume: [0, 2] }).map((s) => resource(s.target)), ["#desk", "#other"]);
+	assertEquals(
+		remaining({ ...report, steps, resume: [1], execution: { ...execution, node: "bot/desk" } }).map((s) =>
+			s.target
+		),
+		[
+			"bot/desk",
+		],
+	);
+	assertEquals(parseReport({ ...report, execution: { ...execution, state: "bad" } }), undefined);
+	assertEquals(
+		receipt({ ...pending, action: "pause" }, { ...report, execution: { ...execution, state: "paused" } }),
+		"",
+	);
+	assertEquals(receipt({ ...pending, action: "cancel" }, report)?.includes("did not confirm"), true);
+	assertEquals(
+		receipt(pending, { ...report, execution: { ...execution, request: "c".repeat(32) } })?.includes(
+			"did not confirm",
+		),
 		true,
 	);
 });
