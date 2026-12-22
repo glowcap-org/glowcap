@@ -25,6 +25,8 @@ export const LEFT_LINK = `ocapn://${
 	"cd".repeat(64)
 }.noise-relay/s/ZXhhY3Qtcm9vbQ?rendezvous-relay=ws://relay.example/relay`;
 const WHY = "the route broke";
+/** The refusal that stands for a change sent with no answer back. */
+export const UNANSWERED = "no answer came back";
 
 /** How a form is opened, the field it is typed into, the button that closes its
  * card, and the notice a late refusal raises. */
@@ -153,6 +155,19 @@ export async function leftSaves(
 	const since = await page.locator(field).inputValue({ timeout: 1000 })
 		.catch(() => fail("a save left behind closed the next card when it landed"));
 	if (since !== "typed since") fail(`a save left behind changed the next card to ${JSON.stringify(since)}`);
+	await show({ left: null });
+	// A change to an access that got no answer keeps the card a Close was
+	// waiting on, since only the card says so and can ask again.
+	const access = LEFT.access;
+	await show({ left: "access" });
+	await page.click(access.open);
+	await page.fill(access.field, "desk");
+	await page.press(access.field, "Enter");
+	await page.click(access.close);
+	await page.evaluate((why) => notices.refuseActs(why), UNANSWERED);
+	await page.waitForTimeout(500);
+	if (await question.count() > 0) fail("a change nobody answered let the waiting Close go on");
+	if (!await page.locator(access.field).isVisible()) fail("an access card closed over a change nobody answered");
 	await show({ left: null });
 	// A press with nothing typed lets its card go, and its refusal is said as
 	// well. One that holds the card does so for a second at most.

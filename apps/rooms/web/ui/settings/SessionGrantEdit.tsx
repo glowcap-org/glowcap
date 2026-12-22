@@ -192,6 +192,8 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 			try {
 				const result = await gestures.press(intent, offers.base);
 				endedLate(result);
+				// Nobody has said how it ended, and only the card can ask again.
+				if (result.phase === "uncertain") return commit.finish(true);
 				if (result.phase !== "ended") return;
 				if (result.outcome !== "committed") return commit.finish(true);
 				setRevoke(false);

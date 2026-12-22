@@ -20,7 +20,7 @@ import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.ts
 import { SessionMoves } from "../../web/ui/settings/SessionMoves.tsx";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { LEFT_LINK } from "./left_saves.ts";
+import { LEFT_LINK, UNANSWERED } from "./left_saves.ts";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 export type LeftSave = "manager" | "recovery" | "links" | "peer" | "hold" | "attach" | "access";
@@ -123,12 +123,21 @@ export function LeftSaves({ shown, room, ask }: {
 							outcome: "committed",
 							reason: "",
 						}),
-						(error: Error) => ({
-							phase: "ended",
-							intent: { kind: "label", label: "" },
-							outcome: "refused",
-							reason: error.message,
-						}),
+						(error: Error) =>
+							error.message === UNANSWERED
+								? {
+									phase: "uncertain",
+									intent: { kind: "label", label: "" },
+									base: "1",
+									request: fakeHandle({}),
+									reason: error.message,
+								}
+								: {
+									phase: "ended",
+									intent: { kind: "label", label: "" },
+									outcome: "refused",
+									reason: error.message,
+								},
 					),
 			}),
 		})
