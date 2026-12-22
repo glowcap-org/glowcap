@@ -5,16 +5,9 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { SectionTitle } from "./Section.tsx";
-import {
-	advance,
-	branches,
-	fresh,
-	type Interaction,
-	parseReport,
-	type Report,
-	reportLifetime,
-	resource,
-} from "./deployment.ts";
+import { advance, fresh, type Interaction, reportLifetime } from "./deployment/interaction.ts";
+import { parseReport, type Report } from "./deployment/report.ts";
+import { branches, resource } from "./deployment/tree.ts";
 
 export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
@@ -113,6 +106,7 @@ export function Deployment({ selection }: { selection: string }) {
 				{changes?.map((row) => (
 					<div key={row.key}>
 						<strong>{row.title}</strong>
+						<p>{row.detail}</p>
 						{row.messages.map((step, i) => <p key={i}>{step}</p>)}
 					</div>
 				))}
@@ -159,7 +153,9 @@ export function Deployment({ selection }: { selection: string }) {
 					<>
 						<p role="status">{stale ? copy.stale : report.summary}</p>
 						<span className="entry-meta">{copy.updated} {new Date(report.updated).toLocaleString()}</span>
-						{report.active && <p>{copy.stopping(resource(report.active.node))}</p>}
+						{report.active && (
+							<p>{copy.stopping(resource(report.active.node, report.target, report.conditions))}</p>
+						)}
 						{report.conditions.deployment?.messages.map((m, i) => <Said key={i} kind="failure">{m}</Said>)}
 					</>
 				)}
@@ -174,7 +170,7 @@ export function Deployment({ selection }: { selection: string }) {
 					return (
 						<section className="ops-section" key={group.key}>
 							<SectionTitle>
-								{group.title} ({rows.filter((r) => r.state === "reconciled").length}/{rows.length})
+								{group.title} ({group.current}/{rows.length})
 								{rows.length > 1 && <span data-state={group.state}>{copy.states[group.state]}</span>}
 							</SectionTitle>
 							{group.changes.length > 1 && repair(group.key, group.title, group.changes)}

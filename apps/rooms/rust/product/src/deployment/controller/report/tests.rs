@@ -1,0 +1,150 @@
+use super::super::{Change, Scope, live::Management, run::Plan};
+use super::*;
+#[test]
+fn the_page_reads_the_controller_projection() -> Result<()> {
+	let expected: Value = serde_json::from_str(include_str!("../../../../../../test/operator/deployment.json"))?;
+	let cfg: Baseline = serde_json::from_value(expected["target"].clone())?;
+	let mut report = Report::default();
+	report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
+	for key in [
+		&Step::Owner,
+		&Step::Session("desk".into()),
+		&Step::Agent("desk".into()),
+		&Step::Operation(SHARED.into(), "diagnostics".into()),
+	] {
+		report.observe(key, &Observation::new(None, vec![]));
+	}
+	report.observe(
+		&Step::Control("desk".into(), SHARED.into()),
+		&Observation::new(None, vec![Change::Control(Some([1; 32]))]),
+	);
+	report.fail(
+		true,
+		&Step::Room("desk".into()),
+		&Fault::from("Room creation unconfirmed"),
+		"Check the room.",
+	);
+	report.observe(
+		&Step::Seat("desk".into(), "desk".into()),
+		&Observation::new(None, vec![Change::Seat]),
+	);
+	let view = report.view("review", Publication::Review);
+	for (key, value) in expected.as_object().unwrap() {
+		assert_eq!(view[key], *value, "{key}");
+	}
+	Ok(())
+}
+
+#[test]
+fn a_new_manager_can_prepare_its_session_before_the_room_or_agent() -> Result<()> {
+	let cfg: Baseline = serde_json::from_value(json!({
+		"owner":"pat", "rooms":[{"name":"work","manager":"desk","policy":"private"}],
+		"bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}
+	}))?;
+	let mut report = Report::default();
+	report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
+	report.observe(&Step::Owner, &Observation::new(None, vec![]));
+	let session = Step::Session("desk".into());
+	let room = Step::Room("work".into());
+	let pending = |change| Observation::new(None, vec![change]);
+	report.observe(
+		&session,
+		&pending(Change::Prepare {
+			previous: None,
+			files: vec!["bot.env"],
+			contents: [0; 32],
+			project: None,
+			agent: None,
+		}),
+	);
+	report.observe(
+		&room,
+		&pending(Change::Manage {
+			policy: "private".into(),
+			source: Management::Create,
+		}),
+	);
+	report.observe(&Step::Agent("desk".into()), &pending(Change::Start));
+	let (rows, offers) = report.rows(true);
+	assert_eq!(rows["room/work"]["needs"], json!(["session/desk"]));
+	assert_eq!(offers, json!({"session/desk":true}));
+	let current = Observation::new(None, vec![]);
+	report.observe(&session, &current);
+	assert_eq!(report.rows(true).1, json!({"room/work":true,"rooms":true}));
+	report.observe(&room, &current);
+	assert_eq!(report.rows(true).1, json!({"bot/desk":true,"bots":true}));
+
+	// If a whole chain is skipped, the operator can still follow it
+	// back to the first failure without an empty blocked row.
+	report.block(&Step::Owner, "Shared session unavailable.".into());
+	report.skip(&session, &Step::Owner);
+	report.skip(&room, &session);
+	report.skip(&Step::Agent("desk".into()), &session);
+	let (rows, offers) = report.rows(true);
+	assert_eq!(rows["room/work"]["needs"], json!(["session/desk"]));
+	assert_eq!(rows["session/desk"]["needs"], json!(["owner"]));
+	assert_eq!(offers, json!({}));
+	Ok(())
+}
+
+#[test]
+fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
+	let cfg: Baseline = serde_json::from_value(json!({
+		"owner": "pat",
+		"rooms": [{"name":"work","policy":"private","members":["desk"]}],
+		"bots": {
+			"desk": {"state":"running","harness":"pi","permission":"full"},
+			"other": {"state":"running","harness":"pi","permission":"full"}
+		}
+	}))
+	.unwrap();
+	let schedule = cfg.schedule(Scope::All).unwrap();
+	let mut plan: Plan = schedule
+		.layers
+		.iter()
+		.flatten()
+		.map(|entry| (entry.clone(), Observation::new(None, vec![])))
+		.collect();
+	let project = |plan: &Plan| {
+		let mut report = Report::default();
+		report.target(&cfg, schedule.dependencies.clone()).unwrap();
+		for (key, obs) in plan {
+			report.observe(key, obs);
+		}
+		report.rows(true)
+	};
+	let change = |c| Observation::new(None, vec![c]);
+	plan.insert(
+		Step::Room("work".into()),
+		change(Change::Manage {
+			policy: "private".into(),
+			source: Management::Create,
+		}),
+	);
+	plan.insert(Step::Seat("desk".into(), "work".into()), change(Change::Seat));
+	plan.insert(Step::Agent("other".into()), change(Change::Start));
+	assert_eq!(
+		project(&plan).1,
+		json!({"rooms":true,"room/work":true,"bot/other":true})
+	);
+	let (rows, _) = project(&plan);
+	assert_eq!(rows["bot/desk"]["needs"], json!(["room/work"]));
+	assert_eq!(rows["bot/desk"]["messages"], json!(["#work: Grant membership"]));
+	plan.remove(&Step::Room("work".into()));
+	let (partial, _) = project(&plan);
+	assert_eq!(partial["bot/desk"]["status"], "unchecked");
+	assert_eq!(partial["bot/desk"]["needs"], json!([]));
+	assert_eq!(project(&plan).1, json!({"bot/other":true}));
+	plan.insert(Step::Room("work".into()), Observation::new(None, vec![]));
+	assert_eq!(
+		project(&plan).1,
+		json!({"bots":true,"bot/desk":true,"bot/other":true,"memberships":true,"seat/desk/work":true})
+	);
+	for key in [Step::Session("desk".into()), Step::Seat("desk".into(), "work".into())] {
+		let check = plan.remove(&key).unwrap();
+		let (rows, offers) = project(&plan);
+		assert_eq!(rows["bot/desk"]["status"], "unchecked");
+		assert_eq!(offers, json!({"bot/other":true}));
+		plan.insert(key, check);
+	}
+}

@@ -1,5 +1,7 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { advance, branches, fresh, parseReport, receipt } from "../../web/ui/ops/deployment.ts";
+import { advance, fresh, receipt } from "../../web/ui/ops/deployment/interaction.ts";
+import { parseReport } from "../../web/ui/ops/deployment/report.ts";
+import { branches, resource } from "../../web/ui/ops/deployment/tree.ts";
 import { assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
 
@@ -15,6 +17,9 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	assertEquals(parseReport({ ...report, conditions: { owner: review.conditions.owner } }), undefined);
 	const tree = branches(report.target, report.conditions);
 	const bot = tree[2].rows[0];
+	assertEquals(resource("control/desk/@shared", report.target, report.conditions), "pat operates scout");
+	assertEquals(resource("bot/desk", report.target, report.conditions), "scout");
+	assertEquals(tree[3].current, 1);
 	assertEquals(tree[3].rows.map((r) => r.title), ["pat receives directory diagnostics", "pat operates scout"]);
 	for (const key of ["control/desk/@shared", "seat/desk/desk", "session/desk"]) {
 		const missing = { ...report.conditions };
@@ -27,7 +32,10 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 		"seat/desk/desk": { ...report.conditions["seat/desk/desk"], needs: ["session/desk"] },
 	});
 	const rows = preparing.flatMap((group) => group.rows);
-	assertEquals(rows.find((row) => row.key === "session/desk")?.title, "Session for scout");
+	const session = rows.find((row) => row.key === "session/desk");
+	assertEquals(session?.title, "Session for scout");
+	assertEquals(session?.detail.includes("full permissions"), true);
+	assertEquals(session?.detail.includes("Default model local/example"), true);
 	assertEquals(rows.find((row) => row.key === "seat/desk/desk")?.needs, ["Session for scout"]);
 	assertEquals(bot.title, "scout");
 	assertEquals(bot.detail.includes("Default model local/example"), true);
