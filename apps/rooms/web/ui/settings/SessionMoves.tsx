@@ -68,7 +68,8 @@ import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { useRequestReload } from "./request_reload.ts";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { useLateRefusal } from "../late_refusal.ts";
+import { sessionMoveRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 
 export function SessionMoves(
@@ -87,7 +88,7 @@ export function SessionMoves(
 		const why = await act();
 		if (why === "") setAsking(null);
 		return why;
-	});
+	}, useLateRefusal(sessionMoveRefused));
 	/** Open one question, or none. The last one's refusal goes with it. */
 	const ask = (next: typeof asking) => {
 		move.clear();

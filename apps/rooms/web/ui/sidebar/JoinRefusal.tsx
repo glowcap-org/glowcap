@@ -14,7 +14,7 @@ import {
 	type RefusedJoin,
 	standingRefusedJoins,
 } from "../admission_feedback.ts";
-import { looksLikeRoomLink } from "../joining.ts";
+import { typedRoomLink } from "../joining.ts";
 import { Said } from "../Said.tsx";
 /** The refused join the sidebar offers again. `onCard` is the join the card on
  * screen asks for, whose refusal is said there. */
@@ -63,6 +63,13 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 	);
 }
 
+/** What a refused join is called: the name its link was given, if any. */
+function refusedName({ room, asked }: RefusedJoin): string {
+	if (asked === null || !("destination" in asked)) return room;
+	const linked = typedRoomLink(asked.destination.address, asked.destination.room);
+	return linked === null ? room : linked.label.trim() || refusedRoomLink;
+}
+
 /** One refused join. It holds its own retry, so another room's refusal taking
  * its place is not drawn as already trying. */
 function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
@@ -74,7 +81,7 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 	const retry = useAsyncAction(onRetry);
 	const waits = joinRefusalKeys(join.directory, join.room);
 	const cooldown = useActionCooldown(waits);
-	const name = looksLikeRoomLink(join.room) ? refusedRoomLink : join.room;
+	const name = refusedName(join);
 	return (
 		<li className="join-refusal-row" ref={row}>
 			<div className="join-refusal-head">

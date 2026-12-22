@@ -425,6 +425,11 @@ export function showRail(projection: PageProjection, shown: boolean): void {
 	);
 }
 
+/** Whether the rooms list is on screen, on the layout in force. */
+export function railShown(state: Pick<State, "mobile" | "listScreen" | "railOpen">): boolean {
+	return state.mobile ? state.listScreen : state.railOpen;
+}
+
 /** Show or hide the roster, the same way. */
 export function showRoster(projection: PageProjection, shown: boolean): void {
 	projection.set(projection.get().mobile ? { rosterSheet: shown } : { rosterOpen: shown });

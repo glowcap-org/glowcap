@@ -76,6 +76,9 @@ export function composerJoinRefused(room: string, why: string): string {
 export function standingRefused(about: string, why: string): string {
 	return `Rooms couldn’t change your standing${about === "you" ? "" : ` in ${about}`}. ${why}`;
 }
+export function sessionMoveRefused(why: string): string {
+	return `Rooms couldn’t move this browser’s session. ${why}`;
+}
 export function homeDirectoryRefused(why: string): string {
 	return `Rooms couldn’t change your home directory. ${why}`;
 }

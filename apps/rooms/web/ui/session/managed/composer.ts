@@ -1,7 +1,7 @@
 // Submission stays with the initiating draft and conversation through command
 // admission, effect completion and exact result acquisition.
 import { conversationById } from "./conversation_lookup.ts";
-import { clearRefusal, remaining, rememberRefusal } from "../../admission_feedback.ts";
+import { admissionRefusal, clearRefusal, remaining, rememberRefusal } from "../../admission_feedback.ts";
 import { conversationIdentity } from "./model.ts";
 import { editLine } from "./edit.ts";
 import { withdrawLine } from "./withdraw.ts";
@@ -341,16 +341,22 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			try {
 				await prepared.completion;
 			} catch (error) {
-				// An expired result says the command went through, so its text is
-				// not offered again.
-				const done = error instanceof ResultExpired;
+				// An expired result says the command went through, and one the
+				// reader left for another conversation is given up, so neither
+				// offers its text again.
+				const left = error instanceof DOMException && error.name === "AbortError";
+				const done = left || error instanceof ResultExpired;
 				if (cleared != null && !done) restoreSubmission(row, thread, cleared, draft);
 				if (done) store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
-				if (error instanceof CommandShown) return;
-				if (error instanceof CommandRefused) {
-					store.deliver(projection, row.key, store.sysItem(projection, error.message));
-					return;
-				}
+				if (left || error instanceof CommandShown) return;
+				// A wait the command met is its own. Filed under this conversation
+				// it would hold ordinary lines to it.
+				const why = error instanceof CommandRefused
+					? error.message
+					: admissionRefusal(error) != null
+					? refusalText(error)
+					: null;
+				if (why !== null) return store.deliver(projection, row.key, store.sysItem(projection, why));
 				throw error;
 			}
 			store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);

@@ -187,15 +187,14 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	useEffect(() => {
 		const beforeUnload = (event: BeforeUnloadEvent) => {
 			if (
-				allowUnload.current || coveringReload() ||
-				![...groups.current.values()].some(({ group }) => group.dirty())
+				allowUnload.current || coveringReload() || !unsavedForms.any
 			) return;
 			event.preventDefault();
 			event.returnValue = "";
 		};
 		addEventListener("beforeunload", beforeUnload);
 		return () => removeEventListener("beforeunload", beforeUnload);
-	}, []);
+	}, [unsavedForms]);
 
 	return <CommitmentContext.Provider value={boundary}>{children}</CommitmentContext.Provider>;
 }

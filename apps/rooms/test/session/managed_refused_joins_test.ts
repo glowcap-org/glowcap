@@ -4,13 +4,19 @@
 import { assert, assertEquals } from "../assert.ts";
 import { deferred } from "../support/managed_viewer.ts";
 import { fixture } from "../support/managed_controller.ts";
+import { fakeHandle } from "../support/managed_link.ts";
+import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
+import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
 const store = await import("../../web/ui/store.ts");
-const { activeRefusal, joinRefusalKeys, rememberJoinRefusal } = await import("../../web/ui/admission_feedback.ts");
+const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
+	"../../web/ui/admission_feedback.ts"
+);
 const { joinRefusalTarget, roomLinkDestination, submittedRoomDestination } = await import("../../web/ui/joining.ts");
 const { PageProjection } = await import("../../web/ui/store/projection.ts");
 const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/route_address.ts");
 const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
+const LINK = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
 for (const kind of ["private", "link"] as const) {
 	Deno.test(`retrying a refused ${kind} join asks for exactly that join again`, async () => {
 		const f = fixture();
@@ -32,7 +38,7 @@ for (const kind of ["private", "link"] as const) {
 			);
 			assertEquals(joined.ok, false);
 			const [refused, ...others] = f.page.projection.get().refusedJoins.values();
-			assertEquals([refused.room, others.length], ["plans", 0]);
+			assertEquals([refused.room, others.length], [kind === "private" ? "plans" : LINK, 0]);
 			await new Promise((resolve) => setTimeout(resolve, 5));
 			await f.controller.retryJoin(refused);
 			assertEquals(asked.length, 2);
@@ -325,9 +331,11 @@ Deno.test("a retry keeps a nickname changed since the refusal", async () => {
 		nickAt("ada");
 		await f.controller.join({ room: "plans", address: link }, { kind: "exact", name: "bee" });
 		const [first] = projection.get().refusedJoins.values();
+		await settled();
 		await f.controller.retryJoin(first);
 		nickAt("grace");
 		const [second] = projection.get().refusedJoins.values();
+		await settled();
 		await f.controller.retryJoin(second);
 		assertEquals(names, ["bee", "bee", "grace"].map((name) => ({ kind: "exact", name })));
 	} finally {
@@ -361,5 +369,178 @@ Deno.test("a link typed in the room's field comes back in the address's", () => 
 	} finally {
 		if (prior) Object.defineProperty(globalThis, "location", prior);
 		else Reflect.deleteProperty(globalThis, "location");
+	}
+});
+
+const limitedJoin = (ms: number) => new RoomsError("rate-limited", `retry-after-ms=${ms}; scope=join; owner=directory`);
+/** The controller's session, able to send what the composer holds. */
+function composing(f: ReturnType<typeof fixture>): ManagedRoomsSession {
+	const session = f.page.managedSession!;
+	session.actions.roomEnteredBy = () => Promise.resolve(null);
+	return Object.assign(session, {
+		pending: [],
+		drafts: fakeHandle<ManagedDrafts>({
+			failure: () => undefined,
+			stage() {},
+			sync() {},
+			flush: () => Promise.resolve(),
+		}),
+	});
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+for (const command of ["/join plans", `/join ${LINK}`]) {
+	Deno.test(`a wait ${command.slice(0, 11)} met holds no line of the room it was typed in, and is kept to retry`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const session = composing(f);
+		let asked = 0;
+		const refuse = () => {
+			asked++;
+			return Promise.reject(limitedJoin(60000));
+		};
+		Object.assign(session.actions, { publicRoom: refuse, createRoom: refuse, roomLink: refuse });
+		const here = store.ensureRoom(projection, f.id, "here", { persistId: "here" });
+		store.switchTo(projection, here.key);
+		try {
+			for (let press = 0; press < 2; press++) {
+				f.controller.setDraft(command);
+				f.controller.send();
+				await settled();
+			}
+			assertEquals(asked, 1, "the wait is kept, not asked through");
+			assertEquals([...projection.get().actionRefusals.keys()].filter((key) => key.startsWith("send:")), []);
+			assertEquals(store.historyOf(projection, here.key).filter((row) => row.kind === "sys").length, 2);
+			assertEquals(store.activeDraft(projection).text, command, "and the command is offered again");
+			assertEquals(standingRefusedJoins(projection.get()).length, 1);
+			assertEquals(projection.get().toasts.length, 0);
+		} finally {
+			f.close();
+		}
+	});
+	Deno.test(`a ${command.slice(0, 11)} given up for another conversation says nothing`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const session = composing(f);
+		const leave = () => {
+			session.openings.dismiss();
+			return Promise.reject(new DOMException("given up", "AbortError"));
+		};
+		Object.assign(session.actions, { publicRoom: leave, createRoom: leave, roomLink: leave });
+		const here = store.ensureRoom(projection, f.id, "here", { persistId: "here" });
+		store.switchTo(projection, here.key);
+		try {
+			f.controller.setDraft(command);
+			f.controller.send();
+			await settled();
+			assertEquals(store.historyOf(projection, here.key).filter((row) => row.kind === "sys").length, 0);
+			assertEquals([projection.get().toasts.length, projection.get().refusedJoins.size], [0, 0]);
+		} finally {
+			f.close();
+		}
+	});
+}
+Deno.test("a refused link is answered by the same link, whatever name or door it is given", async () => {
+	for (const way of ["card", "command"]) {
+		const f = fixture();
+		const { projection } = f.page;
+		const session = composing(f);
+		const roomLink = session.actions.roomLink;
+		session.actions.roomLink = () => Promise.reject(limitedJoin(1));
+		const here = store.ensureRoom(projection, f.id, "here", { persistId: "here" });
+		store.switchTo(projection, here.key);
+		try {
+			await f.controller.join({ room: "", address: LINK }, { kind: "exact", name: "ada" });
+			assertEquals(projection.get().refusedJoins.size, 1);
+			await settled();
+			session.actions.roomLink = roomLink;
+			if (way === "card") {
+				await f.controller.join({ room: "garden", address: LINK }, { kind: "exact", name: "ada" });
+			} else {
+				f.controller.setDraft(`/join ${LINK}`);
+				f.controller.send();
+				await settled();
+			}
+			assertEquals(projection.get().refusedJoins.size, 0, way);
+		} finally {
+			f.close();
+		}
+	}
+});
+Deno.test("a refused link is not taken for a room of the same name", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	const session = f.page.managedSession!;
+	store.ensureRoom(projection, f.id, "lobby");
+	session.actions.roomLink = () => Promise.reject(limitedJoin(1));
+	try {
+		await f.controller.join({ room: "lobby", address: LINK }, { kind: "exact", name: "ada" });
+		assertEquals(standingRefusedJoins(projection.get()).length, 1, "a held room of that name does not answer it");
+		await settled();
+		await f.controller.join({ room: "lobby", address: "" }, { kind: "exact", name: "ada" });
+		assertEquals(standingRefusedJoins(projection.get()).length, 1, "nor does joining one");
+	} finally {
+		f.close();
+	}
+});
+for (const shown of [true, false]) {
+	Deno.test(`a private room that could not be made is kept to retry, sidebar ${shown ? "shown" : "hidden"}`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const session = f.page.managedSession!;
+		projection.set({ mobile: false, railOpen: shown });
+		const createRoom = session.actions.createRoom;
+		session.actions.createRoom = () => Promise.reject(new Error("the route broke"));
+		const policy = privateRoomPolicy();
+		try {
+			await f.controller.openManagedRoom(f.id, "plans", policy);
+			const [refused] = standingRefusedJoins(projection.get());
+			assertEquals([refused.room, refused.asked], ["plans", { policy }]);
+			assert(refused.text !== "", "with why");
+			assertEquals(projection.get().toasts.map((toast) => toast.text.includes("plans")), shown ? [] : [true]);
+			session.actions.createRoom = createRoom;
+			await f.controller.retryJoin(refused);
+			assertEquals(projection.get().refusedJoins.size, 0);
+		} finally {
+			f.close();
+		}
+	});
+}
+Deno.test("a retry spends only the answers that asked for it", () => {
+	const { projection } = fixture().page;
+	const asked = { room: "plans", address: "" };
+	const elsewhere = { room: "plans", address: "ocapn://elsewhere.iroh", nick: "bee", roomPreset: "private" as const };
+	store.editJoin(projection, elsewhere);
+	store.joinSpent(projection, asked);
+	const kept = store.answers(projection);
+	assertEquals([kept.address.value, kept.nick.value, kept.roomPreset.value], [
+		elsewhere.address,
+		elsewhere.nick,
+		"private",
+	]);
+	store.editJoin(projection, { address: "" });
+	store.joinSpent(projection, asked);
+	assertEquals([store.answers(projection).nick.value, store.answers(projection).roomPreset.value], ["", "open"]);
+});
+Deno.test("a refused /leave keeps the join refused there", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	const session = composing(f);
+	const room = store.ensureRoom(projection, f.id, "plans", { persistId: "plans" });
+	store.switchTo(projection, room.key);
+	rememberJoinRefusal(projection, f.id, "plans", limitedJoin(60000), null);
+	const run = session.actions.run;
+	session.actions.run = () => Promise.reject(new Error("refused"));
+	try {
+		f.controller.setDraft("/leave");
+		f.controller.send();
+		await settled();
+		assertEquals(projection.get().refusedJoins.size, 1);
+		session.actions.run = run;
+		f.controller.setDraft("/leave");
+		f.controller.send();
+		await settled();
+		assertEquals(projection.get().refusedJoins.size, 0);
+	} finally {
+		f.close();
 	}
 });

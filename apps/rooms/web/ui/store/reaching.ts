@@ -12,6 +12,7 @@ import { current, type Reach } from "../intent.ts";
 import type { RoomPreset } from "../room_policy.ts";
 import {
 	type DirectoryDestinationContext,
+	JOIN_DEFAULT_ROOM,
 	type JoinAnswers,
 	joinAnswers,
 	type RoomDestination,
@@ -81,10 +82,12 @@ export function joinAnswersStanding(projection: PageProjection): () => boolean {
 /** A join worked away from the card. Its answers there are spent, unless the
  * reader has since typed another. */
 export function joinSpent(projection: PageProjection, asked: Pick<RoomDestination, "address" | "room">): void {
-	const { edits, reaching } = projection.get();
-	const { address = "", room = "" } = current(edits, reaching);
-	const linked = typedRoomLink(address, room);
-	const same = linked === null ? asked.room !== "" && room === asked.room : linked.link === asked.address;
+	const { room, address } = answers(projection);
+	const linked = typedRoomLink(address.value, room.value);
+	const same = linked === null
+		? (room.value.trim() || JOIN_DEFAULT_ROOM) === (asked.room.trim() || JOIN_DEFAULT_ROOM) &&
+			address.value.trim() === asked.address.trim()
+		: linked.link === asked.address;
 	if (same) editJoin(projection, SPENT_JOIN);
 }
 

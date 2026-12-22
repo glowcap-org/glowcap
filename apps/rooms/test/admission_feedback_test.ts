@@ -29,6 +29,7 @@ const { reloadLosesWork } = await import("../web/ui/build_reload.ts");
 const { privateRoomPolicy } = await import("../web/ui/room_policy.ts");
 const { JoinRefusal } = await import("../web/ui/sidebar/JoinRefusal.tsx");
 const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");
+const { refusedRoomLink } = await import("../lib/text/admission.ts");
 const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
 
 Deno.test("membership snapshots cannot renew expired advice or clear a newer gesture", () => {
@@ -312,6 +313,32 @@ Deno.test("a join's answers stand until the reader types others or arrives anoth
 	const again = store.joinAnswersStanding(projection);
 	projection.set({ reaching: { source: "restore", seq: 9 } });
 	assertEquals(again(), false);
+});
+
+Deno.test("a refused link is called by the name it was given", () => {
+	const page = new RoomsPage();
+	const { projection } = page;
+	const link = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
+	const limited = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
+	for (const [label, name] of [["", refusedRoomLink], ["garden", "garden"]]) {
+		rememberJoinRefusal(projection, dirId("directory"), link, limited, {
+			destination: { address: link, room: label },
+			nick: { kind: "exact", name: "ada" },
+		});
+		projection.api.getInitialState = projection.api.getState;
+		const drawn = renderToStaticMarkup(
+			createElement(
+				RoomsProjectionProvider,
+				{ value: projection },
+				createElement(
+					RoomsSessionProvider,
+					{ value: {} as never },
+					createElement(JoinRefusal, { onCard: null }),
+				),
+			),
+		);
+		assert(drawn.includes(`<span>${name}</span>`), name);
+	}
 });
 
 Deno.test("a refused join holds a reload until it is answered, unless a name brings it back", () => {

@@ -148,7 +148,7 @@ export function App() {
 	// page: switching rooms leaves it behind and coming back finds it again.
 	// Each layout reads its own field, so neither has to be told what the other
 	// did and crossing between them needs no repair.
-	const railShown = mobile ? state.listScreen : state.railOpen;
+	const railShown = store.railShown(state);
 	const room = conv?.type === "room" ? conv : null;
 	const rosterSheet = mobile && !ops.on && room !== null && state.rosterSheet;
 	const rosterShown = mobile ? rosterSheet : state.rosterOpen;

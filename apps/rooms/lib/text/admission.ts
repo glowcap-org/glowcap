@@ -7,6 +7,10 @@ export function retryLimit(advice: RetryAdvice): string {
 	return `${scope}${owner}.`;
 }
 export const retryJoin = "Retry join";
+/** A room that did not open, once nothing on screen says so. */
+export function roomRefused(room: string, why: string): string {
+	return `Rooms couldn’t open ${room}. ${why}`;
+}
 /** A refused join by a link nobody named. */
 export const refusedRoomLink = "Room link";
 export function dismissJoinRefusal(room: string): string {

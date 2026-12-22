@@ -184,6 +184,7 @@ Deno.test("the join-link command returns the catalog refusal without a second se
 		() => Promise.resolve(),
 		() => Promise.resolve(),
 		() => Promise.resolve(""),
+		() => Promise.reject(new Error("no link is entered")),
 	);
 	try {
 		assertEquals(await powers.joinLink("not a room link", "room"), refusalText(new LocalRefusal("not-room-entry")));

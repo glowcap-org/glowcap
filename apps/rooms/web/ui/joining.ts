@@ -386,11 +386,11 @@ export function joinNickTarget(
 	return directory === null ? null : { directory, link: null, room: room || JOIN_DEFAULT_ROOM };
 }
 
-/** The room a join asks for, as its refusals are filed. A room link nobody
- * named is told apart by the link itself. */
+/** The room a join asks for, as its refusals are filed. A room link is told
+ * apart by the link itself, because another room may hold the name it gives. */
 export function askedRoom({ address, room }: Pick<RoomDestination, "address" | "room">): string {
 	const linked = typedRoomLink(address, room);
-	return linked === null ? room.trim() : linked.label.trim() || linked.link;
+	return linked === null ? room.trim() : linked.link;
 }
 
 /** Where a submitted join's refusals are filed. */

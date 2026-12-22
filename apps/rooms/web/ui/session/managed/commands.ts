@@ -7,11 +7,12 @@ import { CommandShown } from "../../commands/types.ts";
 import type { Conv } from "../../conversation.ts";
 import { withdrawLine } from "./withdraw.ts";
 import * as store from "../../store.ts";
-import { dropRefusedJoin } from "../../admission_feedback.ts";
+import { type AskedJoin, dropRefusedJoin, joinLanded } from "../../admission_feedback.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
+import type { ConversationOpening } from "./openings.ts";
 import type { CommandPowers } from "../../commands.ts";
 import { type DirId, liveRoomCounts } from "../../directory.ts";
 import { directoryName, roomCalled } from "../../text.ts";
@@ -36,7 +37,7 @@ import {
 } from "../../commands/targets.ts";
 import { roomBearer } from "../bearer.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_authority.ts";
-import { JOIN_DEFAULT_NICK, roomLinkDestination } from "../../joining.ts";
+import { askedRoom, JOIN_DEFAULT_NICK, roomLinkDestination } from "../../joining.ts";
 import { alreadyInRoom } from "../../../../lib/text/attached.ts";
 import { thatLinkDidNotOpen } from "../../../../lib/text/commands.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
@@ -63,6 +64,7 @@ export function managedCommandPowers(
 	pick: (id: DirId, name: string) => Promise<void>,
 	select: (id: string) => Promise<void>,
 	openDm: (peer: string) => Promise<string>,
+	enterByLink: (asked: AskedJoin, home: boolean, opening: ConversationOpening) => Promise<DirId>,
 ): CommandPowers {
 	const projection = page.projection;
 	const active = () => store.activeConv(projection);
@@ -119,6 +121,7 @@ export function managedCommandPowers(
 				if (destination == null) throw new LocalRefusal("not-room-entry");
 				const held = await enteredBy(link);
 				if (held != null) {
+					joinLanded(projection, destination.directory, askedRoom({ address: link, room: name }));
 					await select(held);
 					const key = store.convByPersistId(projection, held)?.key;
 					if (key != null) store.deliver(projection, key, store.sysItem(projection, alreadyInRoom));
@@ -128,26 +131,26 @@ export function managedCommandPowers(
 				const row = rows.find((row) => row.id === destination.directory);
 				const current = rows.find((row) => row.id === directory());
 				const nick = row?.nick ?? current?.nick ?? JOIN_DEFAULT_NICK;
+				const asked: AskedJoin = {
+					destination: { address: link, room: name },
+					nick: row?.nickAllocation === "exact"
+						? { kind: "exact", name: nick }
+						: { kind: "automatic", base: nick },
+				};
 				await session.openings.run(async (opening) => {
-					const room = await session.actions.roomLink(destination.directory, link, name, {
-						route: destination.address,
-						nick: row?.nickAllocation === "exact"
-							? { kind: "exact", name: nick }
-							: { kind: "automatic", base: nick },
-						home: row?.home ?? false,
-					}, opening);
-					if (room != null) await opening.select(room);
+					await enterByLink(asked, row?.home ?? false, opening);
 				});
 			} catch (error) {
+				if (error instanceof DOMException && error.name === "AbortError") throw error;
 				return error instanceof LocalRefusal ? refusalText(error) : thatLinkDidNotOpen(refusalText(error));
 			}
 			return null;
 		},
 		leaveHere: async () => {
 			const row = active();
-			if (row?.type === "room") dropRefusedJoin(projection, row.dir, row.id);
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
 			else if (row != null) await session.actions.run("leaveConversation", [row.persistId]);
+			if (row?.type === "room") dropRefusedJoin(projection, row.dir, row.id);
 		},
 		directMessage: async (who) => {
 			if (directory() == null) return NOT_ON_A_DIRECTORY;

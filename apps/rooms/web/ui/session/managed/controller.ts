@@ -4,7 +4,6 @@ import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
-import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
@@ -37,22 +36,20 @@ import { localNetworkBlock } from "../../local_network.ts";
 import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
 import {
-	activeRefusal,
 	admissionRefusal,
-	clearRefusal,
 	dropRefusedJoin,
 	dropRefusedJoins,
-	joinLanded,
-	joinRefusalKeys,
+	keepRefusedJoin,
 	nickHeld,
 	type RefusedJoin,
-	remaining,
 	rememberJoinRefusal,
 	retryRefused,
 	waitOver,
 } from "../../admission_feedback.ts";
+import { ResultExpired, standsAfterCommit } from "./operation.ts";
+import { roomRefused } from "../../../../lib/text/admission.ts";
 import { managedComposer } from "./composer.ts";
-import { enterNamedRoom } from "./named_room.ts";
+import { roomEntries } from "./entering.ts";
 import { managedRoomActions } from "./rooms.ts";
 import { managedWorkspaceActions } from "./workspace.ts";
 import { managedOperations } from "./operations.ts";
@@ -70,7 +67,7 @@ import {
 	serverNeedDm,
 	serverNeedHome,
 } from "../../../../lib/text/session.ts";
-import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
+import type { RoomPolicy } from "../../room_policy.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 
 /** Where an act picks up after the reload a newly chosen Rooms server takes:
@@ -219,14 +216,28 @@ export function createManagedController(
 	};
 	// A verb settles when its work does and never rejects: the toast is where
 	// its failure is told, so a control awaiting it only learns it is done.
-	const act = (
+	const act = (work: Promise<unknown>, resume: Resume = null): Promise<void> =>
+		work.then(() => undefined, (error: unknown) => {
+			if (error instanceof DOMException && error.name === "AbortError") return;
+			failure(error, resume);
+		});
+	// A room asked for by name is refused on the sidebar's row, which offers it
+	// again. A room to make is kept there whatever refused it, unless it may have
+	// been made. A notice says the rest, and what the sidebar cannot while hidden.
+	const enterRoom = (
 		work: Promise<unknown>,
-		{ resume = null, inlineJoin = false }: { resume?: Resume; inlineJoin?: boolean } = {},
+		{ directory, room, asked }: Pick<RefusedJoin, "directory" | "room" | "asked">,
+		resume: Resume,
 	): Promise<void> =>
 		work.then(() => undefined, (error: unknown) => {
 			if (error instanceof DOMException && error.name === "AbortError") return;
-			if (inlineJoin && admissionRefusal(error) != null) return;
-			failure(error, resume);
+			const text = explained(error, resume);
+			if (text == null) return;
+			const waits = admissionRefusal(error) != null;
+			const keeps = asked != null && !standsAfterCommit(error) && !(error instanceof ResultExpired);
+			if (!waits && keeps) keepRefusedJoin(projection, { directory, room, asked, text });
+			if ((waits || keeps) && store.railShown(projection.get())) return;
+			store.toast(projection, "failure", roomRefused(room, text));
 		});
 	// A verb whose control says its own refusal settles to it, or to nothing
 	// when the work landed or the page asked for a server instead.
@@ -263,14 +274,16 @@ export function createManagedController(
 	const run = (name: string, ...args: string[]) => session.actions.run(name, args);
 	const directory = () => current()?.dir ?? dirId(homeRow()?.id ?? "");
 	const roomActions = managedRoomActions(page, session);
+	const { pick, make, namedRoom, enterByLink } = roomEntries(projection, session);
 	const powers = managedCommandPowers(
 		page,
 		browser,
 		session,
 		roomActions,
-		(id, name) => pick(id, name),
+		pick,
 		select,
 		(peer) => openDm(peer),
+		enterByLink,
 	);
 	const composer = managedComposer(page, session, powers);
 	async function select(id: string): Promise<void> {
@@ -279,57 +292,12 @@ export function createManagedController(
 		if (row != null) store.switchTo(projection, row.key);
 		if (session.permits("interactWorkspace")) await session.navigation.select(id);
 	}
-	async function pick(id: DirId, name: string): Promise<void> {
-		await session.openings.run((opening) => namedRoom(id, name, policyForRoomPreset("open"), opening, null), {
-			kind: "room",
-			directory: id,
-			name,
-		});
-	}
-	function make(id: DirId, name: string, policy: RoomPolicy): Promise<void> {
-		return session.openings.run((opening) =>
-			admitted(id, name, opening, { policy }, async () => {
-				await opening.select(await session.actions.createRoom(id, name, policy, opening));
-			}), { kind: "room", directory: id, name });
-	}
 	// A room address opens only a private room already held, so the one still to
 	// be made picks up at the join card.
 	const madeAt = (id: DirId, name: string, policy: RoomPolicy) => () =>
 		policy.visibility === "secret"
 			? joinAddress({ room: name, directory: dirAddressOf(id), private: true })
 			: roomAddress(name, { directory: dirAddressOf(id) });
-	const namedRoom = (
-		id: DirId,
-		name: string,
-		policy: RoomPolicy,
-		opening: ConversationOpening,
-		asked: RefusedJoin["asked"],
-	): Promise<void> => admitted(id, name, opening, asked, () => enterNamedRoom(session, id, name, policy, opening));
-	/** Enter a room as its directory admits it: a wait it asked for is kept, and
-	 * a refusal files the join that met it. One the reader gave up on leaves the
-	 * wait and no join to retry. */
-	async function admitted(
-		id: DirId,
-		name: string,
-		opening: ConversationOpening,
-		asked: RefusedJoin["asked"],
-		enter: () => Promise<void>,
-	): Promise<void> {
-		const keys = joinRefusalKeys(id, name);
-		const refusal = activeRefusal(projection.get().actionRefusals, keys);
-		if (refusal != null && remaining(refusal) > 0) {
-			rememberJoinRefusal(projection, id, name, refusal.failure, asked);
-			throw refusal.failure;
-		}
-		for (const key of keys) clearRefusal(projection, key);
-		try {
-			await enter();
-			joinLanded(projection, id, name);
-		} catch (error) {
-			rememberJoinRefusal(projection, id, name, error, opening.signal.aborted ? undefined : asked);
-			throw error;
-		}
-	}
 	async function reach(
 		address: string,
 		nick: JoinNicknameIntent,
@@ -387,13 +355,17 @@ export function createManagedController(
 		directoryReady: Promise.resolve(),
 		pickRoom: (id, name, key) => {
 			const row = key == null ? null : store.getConv(projection, key);
-			return act(row != null && row.type !== "directory" ? select(row.persistId) : pick(id, name), {
-				resume: () => roomAddress(name, { directory: dirAddressOf(id) }),
-				inlineJoin: row == null,
-			});
+			const resume = () => roomAddress(name, { directory: dirAddressOf(id) });
+			return row != null && row.type !== "directory"
+				? act(select(row.persistId), resume)
+				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume);
 		},
 		openManagedRoom: (id, name, policy) =>
-			act(make(id, name, policy), { resume: madeAt(id, name, policy), inlineJoin: true }),
+			enterRoom(
+				make(id, name, policy),
+				{ directory: id, room: name, asked: { policy } },
+				madeAt(id, name, policy),
+			),
 		acceptInvite: (id) => answered(session.actions.acceptInvitation(id)),
 		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
@@ -454,22 +426,14 @@ export function createManagedController(
 					const signal = opening.signal;
 					signal.throwIfAborted();
 					const plan = planJoinDestination(destination);
-					const id = plan.kind === "room-link"
-						? plan.directory
-						: await reach(plan.address, nick, false, signal);
-					signal.throwIfAborted();
 					if (plan.kind === "room-link") {
-						const room = await session.actions.roomLink(id, plan.link, plan.label, {
-							route: plan.address,
-							nick,
-							home: takesHome(plan.address, false),
-						}, opening);
-						if (room != null) await opening.select(room);
-						signal.throwIfAborted();
-						joinLanded(projection, id, askedRoom(destination));
+						const by = { destination: { ...destination, address: plan.link, room: plan.label }, nick };
+						const id = await enterByLink(by, takesHome(plan.address, false), opening);
 						store.openDir(projection, id, plan.address);
 						return { ok: true };
 					}
+					const id = await reach(plan.address, nick, false, signal);
+					signal.throwIfAborted();
 					await namedRoom(id, plan.room, plan.policy, opening, asked);
 					if (!signal.aborted) {
 						store.remember(projection, {

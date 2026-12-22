@@ -133,6 +133,15 @@ function fileRefusedJoin(projection: PageProjection, join: RefusedJoin): void {
 	projection.set({ refusedJoins: next.set(key, join) });
 }
 
+/** Keep a join that failed for another reason than its directory's admission,
+ * so it can be asked for again. */
+export function keepRefusedJoin(
+	projection: PageProjection,
+	{ directory, room, asked, text }: Omit<RefusedJoin, "heldNick">,
+): void {
+	fileRefusedJoin(projection, { directory, room, asked, text, heldNick: nickHeld(projection, directory) });
+}
+
 /** The nickname a directory holds for this page now, or "" for none. */
 export function nickHeld(projection: PageProjection, directory: string): string {
 	return projection.get().dirs.get(dirId(directory))?.nick ?? "";
@@ -207,13 +216,8 @@ export function rememberJoinRefusal(
 	const key = typed?.retryScope === "room-join" ? keys[1] : keys[0];
 	if (!rememberRefusal(projection, key, error, { directory, room })) return false;
 	if (asked !== undefined && room !== "") {
-		fileRefusedJoin(projection, {
-			directory,
-			room,
-			asked,
-			text: projection.get().actionRefusals.get(key)!.text,
-			heldNick: nickHeld(projection, directory),
-		});
+		const { text } = projection.get().actionRefusals.get(key)!;
+		keepRefusedJoin(projection, { directory, room, asked, text });
 	}
 	return true;
 }

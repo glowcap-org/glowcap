@@ -3,7 +3,8 @@
 // A form says so with `useUnsavedForm`, or with `useChangeGroup` when it also
 // asks before it is left. A reload the page starts by itself reads it here,
 // outside React, so it waits instead of taking a half-typed form with it. One
-// the reader asks for reads it too, and asks before it takes the form.
+// the reader asks for reads it too, as does leaving the page, and each asks
+// before it takes the form.
 
 export class UnsavedForms {
 	readonly #forms = new Map<symbol, string | null>();
