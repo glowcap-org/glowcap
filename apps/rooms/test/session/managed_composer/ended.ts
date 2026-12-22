@@ -4,9 +4,13 @@
 // longer holds.
 import { assert, assertEquals } from "../../assert.ts";
 import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { fixture, store, tick } from "./fixture.ts";
-import { ResultExpired } from "../../../web/ui/session/managed/operation.ts";
+import {
+	ResultAcquisitionError,
+	ResultExpired,
+	TerminalObservationError,
+} from "../../../web/ui/session/managed/operation.ts";
 import { saidOnLine } from "../../../web/ui/session/managed/send_refusals.ts";
 
 /** End `id` on the page as the projection does when the session hears the
@@ -94,19 +98,38 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 	}
 }
 
-Deno.test("a command whose result expired went through, so its text is not offered again", async () => {
-	const f = fixture({ unignore: () => Promise.reject(new ResultExpired()), say: () => {} });
-	try {
-		f.actions.setDraft("/unignore ada");
-		f.actions.send();
-		await tick();
-		assertEquals(store.activeDraft(f.page.projection).text, "");
-		const said = store.historyOf(f.page.projection, f.first.key).map((item) => item.text);
-		assertEquals([said, f.page.projection.get().toasts.length], [[refusalText(new ResultExpired())], 0]);
-	} finally {
-		f.close();
-	}
-});
+for (
+	const [name, ended, back, says] of [
+		["whose result expired went through, so its text is not offered again", new ResultExpired(), "", null],
+		[
+			"whose result failed went through, so its text is not offered again",
+			new ResultAcquisitionError(null, new Error("cut off"), "effect-result"),
+			"",
+			null,
+		],
+		[
+			"whose outcome is unknown keeps its text and says to look first",
+			new TerminalObservationError("cut off"),
+			"/unignore ada",
+			"receipt-lost",
+		],
+	] as const
+) {
+	Deno.test(`a command ${name}`, async () => {
+		const f = fixture({ unignore: () => Promise.reject(ended), say: () => {} });
+		try {
+			f.actions.setDraft("/unignore ada");
+			f.actions.send();
+			await tick();
+			assertEquals(store.activeDraft(f.page.projection).text, back);
+			const said = store.historyOf(f.page.projection, f.first.key).map((item) => item.text);
+			const why = refusalText(says == null ? ended : new LocalRefusal(says, { cause: ended }));
+			assertEquals([said, f.page.projection.get().toasts.length], [[why], 0]);
+		} finally {
+			f.close();
+		}
+	});
+}
 
 Deno.test("a command that shows its own failure gets its text back and says nothing more", async () => {
 	const shown = new Error("refused");

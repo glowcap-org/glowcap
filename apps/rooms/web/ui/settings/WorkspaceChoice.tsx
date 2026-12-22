@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../Button.tsx";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useSayLate } from "../late_refusal.ts";
 import { Submodal } from "../Submodal.tsx";
 import { Said } from "../Said.tsx";
 import { workspaceDeleteRefused } from "../../../lib/text/controls.ts";
@@ -25,7 +25,6 @@ import { useWorkspaceInventory } from "../saved_workspaces.ts";
 import { useRequestReload } from "./request_reload.ts";
 
 export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose(): void }) {
-	const browser = useRoomsBrowser();
 	const requestReload = useRequestReload();
 	const { inventory: choices, settled } = useWorkspaceInventory(open);
 	const here = pinnedWorkspace();
@@ -37,11 +36,7 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 	const [refused, setRefused] = useState("");
 	const waited = useRef(false);
 	// A deletion the browser holds up can end after this dialog closes.
-	const showing = useRef(open);
-	showing.current = open;
-	useEffect(() => () => {
-		showing.current = false;
-	}, []);
+	const sayLate = useSayLate(open);
 	const commitments = useCommitments();
 	const settlement = useCommitSettling();
 	const group = "settings-workspace-deletion";
@@ -92,8 +87,8 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 						settled(id, deleted);
 						if (deleted) setChosen((prior) => prior === id ? null : prior);
 						else if (waited.current) {
-							if (showing.current) setRefused(refusal);
-							else browser.toast("failure", workspaceDeleteRefused(refusal));
+							setRefused(refusal);
+							sayLate(refusal, workspaceDeleteRefused);
 						}
 						setDeleting(false);
 						setBlocked(false);

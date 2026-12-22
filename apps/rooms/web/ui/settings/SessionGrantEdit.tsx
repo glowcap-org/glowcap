@@ -23,7 +23,6 @@ import {
 } from "../session/managed/access_card.ts";
 import type { PressRefusal } from "../session/managed/press_answer.ts";
 import type { ManagedAccess } from "../session/managed/access.ts";
-import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
@@ -101,10 +100,10 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	const offers = cardOffers(management, control, opened);
 	const gestures = cardGestures(management, control);
 	const draft = offers.edit?.intent;
-	const [permissions, setPermissions] = useState<RoomsPermission[]>(
-		draft?.kind === "policy" ? draft.permissions : [...knownPermissions(control)],
-	);
-	const [label, setLabel] = useState(draft?.kind === "label" ? draft.label : knownLabel(control));
+	// What the reader changed here, or null for what the access has now, which
+	// another device can change while the card is open.
+	const [chosen, setPermissions] = useState(draft?.kind === "policy" ? draft.permissions : null);
+	const [typed, setLabel] = useState(draft?.kind === "label" ? draft.label : null);
 	const [running, setRunning] = useState<Running | null>(null);
 	const busy = running != null;
 	// The last refused press, which the card shows by the rule `pressRefused`
@@ -125,8 +124,18 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	// Measured against what this viewer knows the access to have, which a
 	// committed edit updates even when the control cannot inspect.
 	const known = knownPermissions(control);
+	const permissions = chosen ?? known;
 	const permissionsChanged = permissions.length !== known.length ||
 		permissions.some((value) => !known.includes(value));
+	const label = typed ?? knownLabel(control);
+	const labelChanged = label !== knownLabel(control);
+	// An edit the access now has is an edit no longer.
+	if (chosen != null && !permissionsChanged) setPermissions(null);
+	if (typed != null && !labelChanged) setLabel(null);
+	const forgetEdits = () => {
+		setPermissions(null);
+		setLabel(null);
+	};
 	const { page, listing, read } = useListing(management, control, listingAsk(control, offers), open);
 	// The card's subject leaves with the row, so a draft has nothing left to
 	// save. A refusal is the card's one refused press.
@@ -148,12 +157,11 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		// A draft counts only while the card takes it. A sent edit waits on the
 		// session, so closing the card leaves it to end on its own.
 		dirty: open && !removed &&
-			(offers.discard || (offers.inputs && (label !== knownLabel(control) || permissionsChanged))),
+			(offers.discard || (offers.inputs && (labelChanged || permissionsChanged))),
 		discard: async () => {
 			if (busy) throw new LocalRefusal("access-edit-submitting");
 			await gestures.close(offers);
-			setPermissions([...knownPermissions(control)]);
-			setLabel(knownLabel(control));
+			forgetEdits();
 		},
 		settling: commit.current,
 	});
@@ -197,8 +205,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		discard: () =>
 			void run("discard", async () => {
 				await gestures.discard();
-				setPermissions([...knownPermissions(control)]);
-				setLabel(knownLabel(control));
+				forgetEdits();
 			}),
 		reapply: () => void run("reapply", () => gestures.reapply()),
 		checkAgain: () => void run("recover", () => gestures.checkAgain()),
@@ -294,7 +301,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 					className="session-grant-permissions"
 					onSubmit={(event) => {
 						event.preventDefault();
-						press({ kind: "policy", permissions });
+						press({ kind: "policy", permissions: [...permissions] });
 					}}
 				>
 					<h3 className="well-title overline" id="sessionGrantPermissionsTitle">{text.permissionsTitle}</h3>

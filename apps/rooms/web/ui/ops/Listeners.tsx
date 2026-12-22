@@ -15,7 +15,7 @@
 // already knows cannot come up says why and disables the same way. A refusal
 // lands in the row that asked, as the server's own sentence.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
 	listenerAbout,
 	listenerBringUp,
@@ -79,9 +79,11 @@ function Listener({ row }: { row: ListenerRow }) {
 	/** The values the listener last started with. They stay in their fields for
 	 * the next start and are nothing unsaved. */
 	const [started, setStarted] = useState<Partial<Record<string, string>>>({});
+	/** The words for a refusal of the act last pressed. */
+	const refused = useRef(listenerUpRefused);
 	const flip = useAsyncAction(
 		(_signal, act: () => Promise<string>) => act(),
-		useLateRefusal((why) => (row.id === null ? listenerUpRefused : listenerDownRefused)(row.transport, why)),
+		useLateRefusal((why) => refused.current(row.transport, why)),
 	);
 	const up = row.id !== null;
 	const idle = row.unavailable !== "" && !up;
@@ -103,6 +105,7 @@ function Listener({ row }: { row: ListenerRow }) {
 		// The id the row carried when this was pressed, not whatever a later
 		// refresh puts there.
 		const id = row.id;
+		refused.current = id === null ? listenerUpRefused : listenerDownRefused;
 		if (id !== null) return void flip.run(() => session.listenerDown(id));
 		// Collect the filled knobs; a blank field is the server's own default.
 		const options: Record<string, string | number> = {};
@@ -110,7 +113,7 @@ function Listener({ row }: { row: ListenerRow }) {
 			const value = fieldValue(knob);
 			if (value === "") continue;
 			if (knob.kind === "port") {
-				const port = Number(value);
+				const port = value.trim() === "" ? NaN : Number(value);
 				if (!Number.isInteger(port) || port < 0 || port > 65535) {
 					setKnobRefused((prior) => ({
 						...prior,

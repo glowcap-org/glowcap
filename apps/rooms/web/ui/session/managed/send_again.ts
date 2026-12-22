@@ -7,7 +7,7 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { SessionConv } from "../../conversation.ts";
 import type { PageProjection } from "../../store/projection.ts";
 import { ResultAcquisitionError, ResultExpired } from "./operation.ts";
-import { type CompletedLine, degradedCompletion } from "./completed_line.ts";
+import { type CompletedLine, confirmLine, degradedCompletion } from "./completed_line.ts";
 
 /** The words a room message was sent with and the name its first send gave
  * the room. A line keeps them for as long as it can be sent again. */
@@ -80,9 +80,7 @@ export async function sendAgain(
 		await session.execute(
 			operation,
 			() => session.command("say", sayAgain(again), operation),
-			async (command, after) => {
-				confirm(await session.actions.acquireLine(row.persistId, command, after));
-			},
+			(command, after) => confirmLine(session, row.persistId, command, after, confirm),
 		);
 	} catch (error) {
 		// A receipt the session still holds settles the line.

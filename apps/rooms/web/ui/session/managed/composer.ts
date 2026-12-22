@@ -21,8 +21,8 @@ import { type ChatItem, type Conv, holdsUnsent, isSessionConv, type SessionConv 
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { commandRefused } from "../../../../lib/text/conversation.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
-import { ResultExpired, sendRefused, TerminalObservationError } from "./operation.ts";
-import { type CompletedLine, settleLineAcquisition } from "./completed_line.ts";
+import { ResultAcquisitionError, ResultExpired, sendRefused, TerminalObservationError } from "./operation.ts";
+import { type CompletedLine, confirmLine } from "./completed_line.ts";
 import { gaveUp } from "./openings.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import { retainedChanges } from "./retained.ts";
@@ -334,16 +334,18 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			try {
 				await prepared.completion;
 			} catch (error) {
-				// An expired result says the command went through, and one the
-				// reader left for another conversation is given up, so neither
-				// offers its text again.
+				// A result that failed or expired says the command went through,
+				// and one the reader left for another conversation is given up, so
+				// none of them offers its text again.
 				const left = gaveUp(error);
-				const done = left || error instanceof ResultExpired;
+				const done = left || error instanceof ResultExpired || error instanceof ResultAcquisitionError;
 				const returned = giveBack(row, thread, done ? undefined : cleared, draft);
 				if (left || lineSays(error)) return;
 				// A wait the command met is its own. Filed under this
 				// conversation it would hold ordinary lines to it.
-				return sayCommandRefused(row, prepared.original, returned || done, error);
+				const unsure = error instanceof TerminalObservationError;
+				const said = unsure ? new LocalRefusal("receipt-lost", { cause: error }) : error;
+				return sayCommandRefused(row, prepared.original, returned || done, said);
 			}
 			store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
 			return;
@@ -475,14 +477,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 							JSON.stringify(submitted.previewUrls),
 							...(encodedPlace === "" ? [] : ["", "", encodedPlace]),
 						], operation),
-				async (command, after) => {
-					const settlement = await settleLineAcquisition(session, row.persistId, command, after);
-					confirm(settlement.kind === "expired" ? undefined : settlement.completed);
-					// Delivery stays confirmed while the original operation
-					// retains recovery of its result. A new send is never a
-					// recovery action.
-					if (settlement.kind === "degraded") throw settlement.failure;
-				},
+				(command, after) => confirmLine(session, row.persistId, command, after, confirm),
 				(operation) => {
 					sent = operation;
 					const args = [

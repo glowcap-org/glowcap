@@ -4,7 +4,7 @@
 // once and a slow or failed load is explained within it.
 
 import { SurfaceScope } from "../Menu.tsx";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { RoomConv, SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
@@ -362,15 +362,11 @@ export function ConvBody(
 		: (
 			<>
 				<ConvFacts conv={conv} dir={dir} directory={directory} />
-				{canInteract && conv.type === "dm" && <DmArchiveHistory conv={conv} shares={archiveShares} />}
 				{canInteract && (
-					<LeaveControls
-						key={conv.key}
-						conv={conv}
-						asking={asking}
-						setAsking={setAsking}
-						askingLeave={askingLeave}
-					/>
+					<Fragment key={conv.key}>
+						{conv.type === "dm" && <DmArchiveHistory conv={conv} shares={archiveShares} />}
+						<LeaveControls conv={conv} asking={asking} setAsking={setAsking} askingLeave={askingLeave} />
+					</Fragment>
 				)}
 			</>
 		);

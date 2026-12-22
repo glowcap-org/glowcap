@@ -14,6 +14,7 @@ import { RoomsProjectionProvider, useRoomsState } from "../../web/ui/hooks.ts";
 import { useLateRefusal, useSayLate } from "../../web/ui/late_refusal.ts";
 import { SurfaceScope } from "../../web/ui/Menu.tsx";
 import { ModalProvider } from "../../web/ui/modal.ts";
+import { JoinFeedback } from "../../web/ui/cards/JoinFeedback.tsx";
 import { JoinRefusal } from "../../web/ui/sidebar/JoinRefusal.tsx";
 import { InviteRow, RoomRow } from "../../web/ui/sidebar/rows.tsx";
 import { StandingMenu } from "../../web/ui/Standing.tsx";
@@ -35,7 +36,7 @@ import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
-import { LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
+import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
 /** What is on the page. Each part is put on fresh, or taken off. */
 interface View {
@@ -58,6 +59,10 @@ interface View {
 	links: boolean;
 	/** The composer's way back into a room. */
 	rejoin: "shown" | "hidden" | "gone";
+	/** A direct message's card that can move to another. */
+	directs: boolean;
+	/** The join card's own account of the join the sidebar kept. */
+	joinCard: boolean;
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
 }
@@ -165,6 +170,7 @@ const directory = dirId("directory");
 store.openDir(projection, directory, "directory");
 const room = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
 const direct = store.restoreDm(projection, directory, "cy", "registration", "cy", false)!;
+const other = store.restoreDm(projection, directory, "bo", "other", "bo", false)!;
 const where = { name: null, mark: undefined };
 const invite = { id: "den", dir: directory, way: "handed", label: "den", from: "bo", link: "" } as const;
 
@@ -254,6 +260,8 @@ function Page() {
 		moderation: null,
 		links: false,
 		rejoin: "gone",
+		directs: false,
+		joinCard: false,
 		late: null,
 	});
 	const detail = useRoomsState((held) => held.errorDetail);
@@ -271,6 +279,12 @@ function Page() {
 				<Rejoin projection={projection} directory={directory} hidden={view.rejoin === "hidden"} />
 			)}
 			{view.links && <LinksCard />}
+			{view.directs && <DirectCard projection={projection} directory={directory} peers={[direct, other]} />}
+			{view.joinCard && (
+				<div id="joinCard">
+					<JoinFeedback target={{ directory: "directory", room: "plans" }} answered={false} />
+				</div>
+			)}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}
 			<div id="wait">
 				<ActionFeedback action="probe" />

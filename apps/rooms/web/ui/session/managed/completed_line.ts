@@ -41,16 +41,6 @@ export class CompletedLine {
 	}
 }
 
-/** How a submitted command's line result settled. `acquired` carries the
- * exact receipt; `degraded` means delivery is known but its result
- * acquisition failed, so the receipt is partial and the original operation
- * retains recovery; `expired` means the line's returned authority expired
- * with an earlier session and it stands as sent, unchangeable. */
-type LineSettlement =
-	| { kind: "acquired"; completed: CompletedLine }
-	| { kind: "degraded"; completed: CompletedLine; failure: ResultAcquisitionError }
-	| { kind: "expired" };
-
 /** The partial result a failed acquisition carried, read as the line result
  * the committed send produced. An unprovable shape claims no receipt. */
 export function degradedCompletion(error: ResultAcquisitionError): CompletedLine {
@@ -58,22 +48,24 @@ export function degradedCompletion(error: ResultAcquisitionError): CompletedLine
 	return new CompletedLine(isLineResult(result) ? result : null);
 }
 
-/** Acquire the line a committed `command` made in `conversation`. Delivery is
- * known by then, so a failed or expired acquisition is a settlement too. */
-export async function settleLineAcquisition(
+/** Acquire the line a committed `command` made in `conversation` and `confirm`
+ * it. Delivery is known by then, so the line is confirmed whatever its result
+ * meets. A result that failed keeps its operation for recovery and is thrown.
+ * One that expired with an earlier session has nothing left to recover. */
+export async function confirmLine(
 	session: ManagedRoomsSession,
 	conversation: string,
 	command: ManagedOperation,
 	after: Committed,
-): Promise<LineSettlement> {
+	confirm: (completed?: CompletedLine) => void,
+): Promise<void> {
+	let completed: CompletedLine | undefined;
 	try {
-		return { kind: "acquired", completed: await session.actions.acquireLine(conversation, command, after) };
+		completed = await session.actions.acquireLine(conversation, command, after);
 	} catch (error) {
-		if (error instanceof ResultAcquisitionError) {
-			return { kind: "degraded", completed: degradedCompletion(error), failure: error };
-		}
+		if (error instanceof ResultAcquisitionError) confirm(degradedCompletion(error));
 		if (!(error instanceof ResultExpired)) throw error;
 		session.finish(command);
-		return { kind: "expired" };
 	}
+	confirm(completed);
 }

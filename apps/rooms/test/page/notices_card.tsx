@@ -6,7 +6,7 @@ import { ConvBody } from "../../web/ui/cards/ConvBody.tsx";
 import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/commitment.tsx";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
 import { CapabilitySetProvider, useCapabilitySetModel } from "../../web/ui/settings/CapabilitySetModel.tsx";
-import type { Conv, RoomConv } from "../../web/ui/conversation.ts";
+import type { Conv, DmConv, RoomConv } from "../../web/ui/conversation.ts";
 import type { DirId } from "../../web/ui/directory.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
@@ -110,6 +110,42 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 				</CommitmentProvider>
 			</ManagedSessionProvider>
 		</MemoryRouter>
+	);
+}
+
+/** A direct message's card that moves to another while it stays open, as the
+ * browser's Back does. */
+export function DirectCard({ projection, directory, peers }: {
+	projection: PageProjection;
+	directory: DirId;
+	peers: readonly [DmConv, DmConv];
+}) {
+	const [forms] = useState(() => new UnsavedForms());
+	const [at, setAt] = useState<0 | 1>(0);
+	return (
+		<ManagedSessionProvider value={managed}>
+			<CommitmentProvider unsavedForms={forms}>
+				<div id="directCard">
+					<button type="button" id="directNext" onClick={() => setAt(1)}>Next</button>
+					<ConvBody
+						conv={peers[at]}
+						archiveShares={[]}
+						dir={projection.get().dirs.get(directory) ?? null}
+						directory="directory"
+						named={peers[at].id}
+						standing=""
+						follows="you"
+						asking={false}
+						setAsking={() => {}}
+						askingLeave={false}
+						initialPane="about"
+						request={0}
+						administeredBridge={null}
+						canInteract
+					/>
+				</div>
+			</CommitmentProvider>
+		</ManagedSessionProvider>
 	);
 }
 

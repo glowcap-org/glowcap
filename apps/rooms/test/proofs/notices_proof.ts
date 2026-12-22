@@ -171,6 +171,13 @@ try {
 	if ((await texts()).length !== 1) fail("a notice ran out while its tab was hidden");
 	await hide(false);
 	await gone();
+	await page.evaluate(() => notices.raise("Raised before its tab was hidden."));
+	await raised("Raised before its tab was hidden.");
+	await hide(true);
+	await minutePasses();
+	if ((await texts()).length !== 1) fail("a notice already up ran out once its tab was hidden");
+	await hide(false);
+	await gone();
 
 	// The sidebar's own rows: each answer lands after its row has gone.
 	const answers = [
@@ -217,6 +224,16 @@ try {
 	await page.mouse.move(1200, 700);
 	await refuseActs();
 	await raised(historyShareRefused("cy", "the route broke"));
+	await gone();
+	// The card moved to another direct message first, which was not asked.
+	await show({ directs: true });
+	await page.locator("#directCard").getByRole("button", { name: archiveDoorOpen }).click();
+	await page.click("#convcardShareArchive");
+	await page.locator("#directNext").dispatchEvent("click");
+	await page.getByRole("dialog", { name: archiveHistoryTitle }).waitFor({ state: "detached" });
+	await refuseActs();
+	await raised(historyShareRefused("cy", "the route broke"));
+	await show({ directs: false });
 	await gone();
 	// A room card's own acts, answered after the card has gone.
 	await show({ acts: true });
@@ -368,7 +385,7 @@ try {
 	}
 	// Each of these is pressed, taken away, and refused.
 	const access = accessChangeRefused(managedAccessText.revokedName, "");
-	const late: Record<LateControl, readonly [presses: readonly string[], said: string]> = {
+	const late: Record<Exclude<LateControl, "accessName">, readonly [presses: readonly string[], said: string]> = {
 		operator: [
 			[`#late button:text-is("${operatorRemoveAsk}")`, `#late button:text-is("${operatorLinkRemove}")`],
 			pressRefused(operatorLinkRemove, "", "plans"),
@@ -388,6 +405,18 @@ try {
 			accessChangeRefused(managedAccessText.held, ""),
 		],
 	};
+	// An access renamed on another device shows its new name, and a name being
+	// typed stays.
+	for (const typed of [null, "mine"]) {
+		await show({ late: "accessName" });
+		const name = page.locator("#sessionGrantLabel");
+		await name.waitFor().catch((error) => fail(`${errors.join("; ") || error}`));
+		if (typed != null) await name.fill(typed);
+		await page.locator("#rename").dispatchEvent("click");
+		const now = await name.inputValue();
+		if (now !== (typed ?? "desk")) fail(`an access renamed elsewhere shows ${JSON.stringify(now)}`);
+		await show({ late: null });
+	}
 	for (const [control, [presses, refused]] of Object.entries(late)) {
 		await show({ late: control as LateControl });
 		for (const press of presses) {
@@ -457,6 +486,18 @@ try {
 		document.activeElement === button && !button.disabled
 	);
 	if (!kept) fail("a wait took the keyboard off the retry");
+	// The join card's words stay in place as the wait ends, so a screen reader
+	// hears them once.
+	await show({ joinCard: true });
+	const joinSaid = page.locator("#joinCard [role=alert]");
+	const node = await joinSaid.elementHandle();
+	if (await page.locator("#joinCard .retry-countdown").count() !== 1) fail("the join card counts no wait down");
+	await minutePasses();
+	await page.locator("#joinCard .retry-countdown").waitFor({ state: "detached" });
+	if (!await joinSaid.evaluate((now, before) => now === before, node)) {
+		fail("the join card said its refusal afresh when the wait ended");
+	}
+	await show({ joinCard: false });
 	await row.getByRole("button", { name: dismissJoinRefusal("plans") }).click();
 	await row.waitFor({ state: "detached" });
 	// On a phone the list covers the card that asks, so the list or a notice

@@ -13,7 +13,7 @@ import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { PeeringPane } from "../../web/ui/ops/Peering.tsx";
 import type { ManagedAccess } from "../../web/ui/session/managed/access.ts";
-import { type ManagementView, NO_MANAGEMENT } from "../../web/ui/session/managed/access_powers.ts";
+import { type GrantView, type ManagementView, NO_MANAGEMENT } from "../../web/ui/session/managed/access_powers.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import type { DescribedControl } from "../../web/ui/session/managed/held_control.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
@@ -24,6 +24,7 @@ import { DirectMessages } from "../../web/ui/sidebar/dms.tsx";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { fakeHandle } from "../support/managed_link.ts";
+import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 export type LateControl =
 	| "directory"
@@ -33,6 +34,7 @@ export type LateControl =
 	| "peering"
 	| "accessRow"
 	| "accessCard"
+	| "accessName"
 	| "share"
 	| "operator";
 
@@ -50,8 +52,27 @@ const held = (powers: ManagementView): DescribedControl => ({
 	state: { kind: "reached", handle: fakeHandle({}), grant: null, powers },
 	storage: { kind: "saved" },
 });
+const handle = fakeHandle<RoomsManagedControl>({});
 const revoked = held({ available: false });
 const reachable = held({ available: true });
+
+/** An access another device can rename while its card is open. */
+function NamedAccess() {
+	const [name, setName] = useState("laptop");
+	const configured = { permissions: [] };
+	const grant = { label: name, status: "active", effectiveStatus: "active", configured } as unknown as GrantView;
+	const powers = { available: true, status: "active", editCeiling: { permissions: [] } } as unknown as ManagementView;
+	return (
+		<>
+			<button type="button" id="rename" onClick={() => setName("desk")}>Rename</button>
+			<SessionGrantEditModal
+				control={{ id: "held", state: { kind: "reached", handle, grant, powers }, storage: { kind: "saved" } }}
+				open
+				onClose={() => {}}
+			/>
+		</>
+	);
+}
 
 /** One operator row, which asks before it acts. */
 function OperatorRow({ request }: { request: () => Promise<string> }) {
@@ -142,6 +163,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 		),
 		accessRow: () => <SessionAccessModal open onClose={nothing} />,
 		accessCard: () => <SessionGrantEditModal control={revoked} open onClose={nothing} />,
+		accessName: () => <NamedAccess />,
 		share: () => <ShareControl control={reachable} />,
 		operator: () => (
 			<OperatorActivityProvider>
