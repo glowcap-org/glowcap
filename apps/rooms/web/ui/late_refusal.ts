@@ -12,16 +12,17 @@ export function useLateRefusal(say: (why: string) => string): (why: string) => v
 }
 
 /** The same for a surface that shows its own refusals. Call it with each
- * answer: it raises a refusal only once the surface has gone. */
-export function useSayLate(): (why: string, say: (why: string) => string) => void {
+ * answer: it raises a refusal only once the surface has gone, or while
+ * `shown` is false for one drawn on a card that closes around it. */
+export function useSayLate(shown = true): (why: string, say: (why: string) => string) => void {
 	const projection = useRoomsProjection();
 	const drawn = useRef(true);
 	useEffect(() => {
-		drawn.current = true;
+		drawn.current = shown;
 		return () => {
 			drawn.current = false;
 		};
-	}, []);
+	}, [shown]);
 	return (why, say) => {
 		if (why !== "" && !drawn.current) toast(projection, "failure", say(why));
 	};

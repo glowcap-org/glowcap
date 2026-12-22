@@ -34,10 +34,13 @@ import {
 	activeRefusal,
 	admissionRefusal,
 	type AskedJoin,
-	clearJoinRefusals,
+	clearRefusal,
+	dropRefusedJoin,
+	joinLanded,
 	joinRefusalKeys,
 	remaining,
 	rememberJoinRefusal,
+	retryRefused,
 } from "../../admission_feedback.ts";
 import { managedComposer } from "./composer.ts";
 import { managedRoomActions } from "./rooms.ts";
@@ -214,10 +217,10 @@ export function createManagedController(
 		});
 	// A verb whose control says its own refusal settles to it, or to nothing
 	// when the work landed or the page asked for a server instead.
-	const answered = (work: Promise<unknown>): Promise<string> =>
+	const answered = (work: Promise<unknown>, resume: Resume = null): Promise<string> =>
 		work.then(() => "", (error: unknown) => {
 			if (error instanceof DOMException && error.name === "AbortError") return "";
-			return explained(error, null) ?? "";
+			return explained(error, resume) ?? "";
 		});
 	// A direct message needs this browser to have an address of its own.
 	// Browser to browser, it has one with or without a Rooms server. Through
@@ -361,9 +364,10 @@ export function createManagedController(
 			rememberJoinRefusal(projection, id, name, refusal.failure, asked);
 			throw refusal.failure;
 		}
-		clearJoinRefusals(projection, id, name);
+		for (const key of keys) clearRefusal(projection, key);
 		try {
 			await enterNamedRoom(id, name, policy, opening);
+			joinLanded(projection, id, name);
 		} catch (error) {
 			rememberJoinRefusal(projection, id, name, error, asked);
 			throw error;
@@ -446,9 +450,9 @@ export function createManagedController(
 		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
 			const row = store.getConv(projection, key);
-			return row?.type === "room"
-				? run("leaveConversation", row.persistId).then(() => undefined)
-				: Promise.resolve();
+			if (row?.type !== "room") return Promise.resolve();
+			dropRefusedJoin(projection, row.dir, row.id);
+			return run("leaveConversation", row.persistId).then(() => undefined);
 		},
 		leaveDirectory: (id) => run("leaveDirectory", id).then(() => undefined),
 		openConv: (key) => {
@@ -494,33 +498,32 @@ export function createManagedController(
 			return session.openings.run(
 				async (opening): Promise<JoinOutcome> => {
 					const signal = opening.signal;
-					if (signal?.aborted) return { ok: true };
+					signal.throwIfAborted();
 					const plan = planJoinDestination(destination);
 					const id = plan.kind === "room-link"
 						? plan.directory
 						: await reach(plan.address, nick, false, signal);
-					if (!signal?.aborted) {
-						if (plan.kind === "room-link") {
-							const room = await session.actions.roomLink(id, plan.link, plan.label, {
-								route: plan.address,
-								nick,
-								home: takesHome(plan.address, false),
-							}, opening);
-							clearJoinRefusals(projection, id, destination.room);
-							if (room != null) await opening.select(room);
-							if (signal.aborted) return { ok: true };
-							store.openDir(projection, id, plan.address);
-						} else {
-							await namedRoom(id, plan.room, plan.policy, opening, asked);
-							if (signal?.aborted) return { ok: true };
+					signal.throwIfAborted();
+					if (plan.kind === "room-link") {
+						const room = await session.actions.roomLink(id, plan.link, plan.label, {
+							route: plan.address,
+							nick,
+							home: takesHome(plan.address, false),
+						}, opening);
+						if (room != null) {
+							await opening.select(room);
+							joinLanded(projection, id, destination.room);
 						}
-						if (plan.kind !== "room-link") {
-							store.remember(projection, {
-								room: plan.room,
-								address: plan.address,
-								nick: nick.kind === "exact" ? nick.name : nick.base,
-							});
-						}
+						if (!signal.aborted) store.openDir(projection, id, plan.address);
+						return { ok: true };
+					}
+					await namedRoom(id, plan.room, plan.policy, opening, asked);
+					if (!signal.aborted) {
+						store.remember(projection, {
+							room: plan.room,
+							address: plan.address,
+							nick: nick.kind === "exact" ? nick.name : nick.base,
+						});
 					}
 					return { ok: true };
 				},
@@ -528,7 +531,7 @@ export function createManagedController(
 				signal,
 			).catch(async (error): Promise<JoinOutcome> => {
 				if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
-					return { ok: true };
+					return { ok: false, code: null, text: "" };
 				}
 				const id = linked === null
 					? destinationOf(destination.address).id ?? ""
@@ -547,13 +550,17 @@ export function createManagedController(
 				};
 			});
 		},
-		retryJoin: async ({ directory, room, asked }) => {
-			if (asked == null) return await controller.pickRoom(dirId(directory), room);
-			const outcome = await controller.join(asked.destination, asked.nick);
-			if (outcome.ok) store.joinSpent(projection, asked.destination.room);
-			else if (outcome.text !== "" && admissionRefusal(outcome.failure) == null) {
-				store.toast(projection, "failure", outcome.text);
-			}
+		retryJoin: async (join) => {
+			const { room, asked } = join;
+			const at = dirId(join.directory);
+			const outcome = asked == null ? null : await controller.join(asked.destination, asked.nick);
+			if (outcome?.ok) store.joinSpent(projection, room);
+			const why = outcome == null
+				? await answered(pick(at, room), () => roomAddress(room, { directory: dirAddressOf(at) }))
+				: outcome.ok
+				? ""
+				: outcome.text;
+			if (why !== "") retryRefused(projection, join, why);
 		},
 		reachDirectory: async (address, nick, { home = false, signal } = {}) => {
 			if (signal?.aborted) return "";

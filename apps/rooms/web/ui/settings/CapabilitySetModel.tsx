@@ -261,7 +261,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const loadGeneration = useRef(0);
 	const committing = useRef(false);
 	const commitWork = useRef<Promise<void> | null>(null);
-	const commitBarrier = useRef<PromiseWithResolvers<void> | null>(null);
+	const commitBarrier = useRef<PromiseWithResolvers<boolean> | null>(null);
 	const commitFinished = useRef(false);
 	const read = useRef<() => Promise<void>>(() => Promise.resolve());
 	const rereading = useAsyncAction(() => read.current());
@@ -312,9 +312,9 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		if (state.busy || !commitFinished.current || commitBarrier.current == null) return;
 		commitFinished.current = false;
 		commitWork.current = null;
-		commitBarrier.current.resolve();
+		commitBarrier.current.resolve(state.errors.length > 0);
 		commitBarrier.current = null;
-	}, [state.busy]);
+	}, [state.busy, state.errors]);
 	useChangeGroup("settings-capability-set", {
 		dirty,
 		discard,
@@ -325,7 +325,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		if (commitWork.current != null) return await commitWork.current;
 		committing.current = true;
 		commitFinished.current = false;
-		commitBarrier.current = Promise.withResolvers<void>();
+		commitBarrier.current = Promise.withResolvers<boolean>();
 		loadGeneration.current += 1;
 		dispatch({ kind: "commitStarted" });
 		const work = (async () => {

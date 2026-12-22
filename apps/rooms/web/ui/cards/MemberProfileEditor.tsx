@@ -14,6 +14,8 @@ import { Select } from "../Select.tsx";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
 import { useUnsavedForm } from "../commitment.tsx";
+import { useSayLate } from "../late_refusal.ts";
+import { profileRefused } from "../../../lib/text/controls.ts";
 
 export function MemberProfileEditor({ room, profile, onSave }: {
 	room: string;
@@ -29,6 +31,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const [refusedAbout, setRefusedAbout] = useState("");
+	const sayLate = useSayLate();
 	useUnsavedForm(editing && (kind !== (profile?.kind ?? "") || about !== (profile?.about ?? "")));
 	useEffect(() => {
 		if (editing) kindSelect.current?.focus();
@@ -63,7 +66,9 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 			await onSave(kind, about);
 			setEditing(false);
 		} catch (cause) {
-			setError(refusalText(cause));
+			const refused = refusalText(cause);
+			setError(refused);
+			sayLate(refused, (why) => profileRefused(room, why));
 		} finally {
 			setSaving(false);
 		}

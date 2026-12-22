@@ -88,6 +88,12 @@ export function invitationDeclineRefused(room: string, why: string): string {
 export function revokeRefused(name: string, why: string): string {
 	return `Rooms couldn’t revoke ${name}. ${why}`;
 }
+export function profileRefused(room: string, why: string): string {
+	return `Rooms couldn’t save your profile in ${room}. ${why}`;
+}
+export function historyShareRefused(name: string, why: string): string {
+	return `Rooms couldn’t share the history with ${name}. ${why}`;
+}
 export function publishRefused(room: string, why: string): string {
 	return `Rooms couldn’t publish ${room}. ${why}`;
 }

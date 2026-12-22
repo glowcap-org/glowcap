@@ -356,7 +356,7 @@ export const JoinCard = memo(function JoinCard(
 						suggestion: after.kind === "taken" ? after.suggestion : suggestedNickname(nick),
 					};
 				}
-				if (ANSWERED_ELSEWHERE.has(outcome.code)) return null;
+				if (outcome.text === "" || ANSWERED_ELSEWHERE.has(outcome.code)) return null;
 				return { field: "form", text: outcome.text };
 			}
 			browser.editJoin(SPENT_JOIN);

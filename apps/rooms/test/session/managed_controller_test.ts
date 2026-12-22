@@ -280,13 +280,55 @@ for (const kind of ["private", "link"] as const) {
 				{ kind: "exact", name: "ada" },
 			);
 			assertEquals(joined.ok, false);
-			const refusal = [...f.page.projection.get().actionRefusals.values()][0];
-			assertEquals(refusal.target?.room, "plans");
+			const [refused, ...others] = f.page.projection.get().refusedJoins.values();
+			assertEquals([refused.room, others.length], ["plans", 0]);
 			await new Promise((resolve) => setTimeout(resolve, 5));
-			await f.controller.retryJoin(refusal.target!);
+			await f.controller.retryJoin(refused);
 			assertEquals(asked.length, 2);
 			assertEquals(asked[1].slice(0, 3), asked[0].slice(0, 3));
 			assertEquals(f.page.projection.get().actionRefusals.size, 0);
+			assertEquals(f.page.projection.get().refusedJoins.size, 0);
+		} finally {
+			await f.page.managedSession!.openings.close();
+			f.close();
+		}
+	});
+}
+for (const ending of ["superseded", "broken"] as const) {
+	Deno.test(`a ${ending} retry keeps the refused join and what the card holds`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const entered = deferred<void>();
+		let tries = 0;
+		f.page.managedSession!.actions.createRoom = (...args: unknown[]) => {
+			tries += 1;
+			if (tries === 1) {
+				return Promise.reject(new RoomsError("rate-limited", "retry-after-ms=1; scope=join; owner=directory"));
+			}
+			entered.resolve();
+			if (ending === "broken") return Promise.reject(new Error("the route broke"));
+			const { signal } = args[3] as { signal: AbortSignal };
+			return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+		};
+		const answers = { room: "plans", nick: "ada", roomPreset: "private" as const };
+		const kept = () => [...projection.get().refusedJoins.values()][0];
+		try {
+			store.editJoin(projection, answers);
+			await f.controller.join(
+				{ room: "plans", address: "", policy: privateRoomPolicy() },
+				{ kind: "exact", name: "ada" },
+			);
+			const refused = kept();
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			const retry = f.controller.retryJoin(refused);
+			await entered.promise;
+			if (ending === "superseded") f.page.managedSession!.openings.dismiss();
+			await retry;
+			assertEquals(kept().asked, refused.asked, "it can be asked for again");
+			assertEquals(kept().text === refused.text, ending === "superseded", "and says what broke it last");
+			const { room, nick, roomPreset } = store.answers(projection);
+			assertEquals([room.value, nick.value, roomPreset.value], ["plans", "ada", "private"]);
+			assertEquals(projection.get().toasts.length, 0);
 		} finally {
 			await f.page.managedSession!.openings.close();
 			f.close();
@@ -324,7 +366,7 @@ for (const kind of ["name", "link", "creation"] as const) {
 			const { showDirectory } = await import("../../web/ui/page_navigation.ts");
 			showDirectory(f.page, f.id);
 			completed.resolve("room");
-			if (work != null) assertEquals(await work, { ok: true });
+			if (work != null) assertEquals(await work, { ok: false, code: null, text: "" });
 			else await new Promise((resolve) => setTimeout(resolve, 0));
 			await f.page.managedSession!.openings.close();
 			assertEquals(f.page.projection.get().activeKey, directory.key);
@@ -482,7 +524,7 @@ Deno.test("managed name join canceled during its read releases the reader withou
 			{ kind: "exact", name: "ada" },
 			cancellation.signal,
 		);
-		assertEquals(result, { ok: true });
+		assertEquals(result, { ok: false, code: null, text: "" }, "nothing was joined");
 		assertEquals(f.calls, [["directoryReader", f.id], ["freeReader"]]);
 	} finally {
 		f.close();

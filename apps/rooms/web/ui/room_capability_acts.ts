@@ -75,13 +75,17 @@ export function useRoomCapabilityActs(
 	const canRevoke = managerHeld || directoryOperatorCanManage;
 	const changePolicy = (next: RoomPreset) => {
 		if (authorityWorking) return;
+		commit.begin();
 		setPolicyBusy(true);
 		setPolicySaid("");
 		void actionRefusal(() => session.setManagedRoomPolicy(conv.key, policyForRoomPreset(next))).then((refused) => {
 			setPolicySaid(refused);
 			settled(refused);
 			if (refused === "") browser.toast("success", roomAccessNow(next));
-		}).finally(() => setPolicyBusy(false));
+		}).finally(() => {
+			setPolicyBusy(false);
+			commit.finish();
+		});
 	};
 	// Whether each paste field is on screen. One authority for it, because the
 	// same answer decides two things that must agree: whether the field renders,

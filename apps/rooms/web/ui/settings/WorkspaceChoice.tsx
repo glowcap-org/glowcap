@@ -96,7 +96,7 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 						}
 						setDeleting(false);
 						setBlocked(false);
-						settlement.finish();
+						settlement.finish(!deleted);
 					}}
 					beginDelete={() => {
 						if (settlement.current() != null || deleting) return false;

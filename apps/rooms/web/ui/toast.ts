@@ -6,7 +6,7 @@ export interface ToastNotice {
 	id: number;
 	kind: ToastKind;
 	text: string;
-	/** How many times this notice has been raised while it stood. */
+	/** When it was raised last, in the order notices were raised. */
 	raised: number;
 }
 
@@ -20,6 +20,38 @@ const CHARACTER_MS = 60;
 /** The stack folds a longer text behind its own control, so more time buys
  * nothing. */
 const MOST_MS = 12_000;
+
+/** The time one notice has left. It runs only while nothing holds it. */
+export class NoticeStay {
+	readonly #holds = new Set<string>();
+	#deadline = 0;
+	#armed: ReturnType<typeof setTimeout> | undefined;
+	#left: number;
+	readonly #leave: () => void;
+	constructor(left: number, leave: () => void, holds: readonly string[] = []) {
+		this.#left = left;
+		this.#leave = leave;
+		for (const reason of holds) this.#holds.add(reason);
+		if (this.#holds.size === 0) this.#arm();
+	}
+	#arm(): void {
+		this.#deadline = Date.now() + this.#left;
+		this.#armed = setTimeout(this.#leave, this.#left);
+	}
+	hold(reason: string): void {
+		if (this.#holds.size === 0) {
+			clearTimeout(this.#armed);
+			this.#left = Math.max(0, this.#deadline - Date.now());
+		}
+		this.#holds.add(reason);
+	}
+	resume(reason: string): void {
+		if (this.#holds.delete(reason) && this.#holds.size === 0) this.#arm();
+	}
+	stop(): void {
+		clearTimeout(this.#armed);
+	}
+}
 
 /** How long a notice stands before it leaves on its own. */
 export function toastTime(kind: ToastKind, text: string): number {

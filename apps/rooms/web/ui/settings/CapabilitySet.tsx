@@ -124,6 +124,7 @@ export function CapabilitySetForm() {
 															label={capabilitySetEditUri(face.short)}
 															size="small"
 															variant="ghost"
+															disabled={model.busy}
 															onClick={() => model.edit(capability)}
 														/>
 													)}

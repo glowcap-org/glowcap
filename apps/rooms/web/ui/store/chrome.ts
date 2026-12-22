@@ -35,16 +35,18 @@ const MAX_TOASTS = 5;
 /** Put a notice on the stack. Several may be up. A new one takes the top and
  * the others move down. One that repeats stays where it stands, so a reader on
  * it keeps their place, and is raised again: it is read out and its time
- * starts over. */
+ * starts over. A full stack drops the one raised longest ago. */
 export function toast(projection: PageProjection, kind: ToastKind, text: string): void {
 	const standing = projection.get().toasts;
+	const raised = projection.allocToastId();
 	const repeats = (one: ToastNotice) => one.kind === kind && one.text === text;
 	if (standing.some(repeats)) {
-		projection.set({ toasts: standing.map((one) => repeats(one) ? { ...one, raised: one.raised + 1 } : one) });
+		projection.set({ toasts: standing.map((one) => repeats(one) ? { ...one, raised } : one) });
 		return;
 	}
-	const toasts = [{ id: projection.allocToastId(), kind, text, raised: 1 }, ...standing];
-	projection.set({ toasts: toasts.length > MAX_TOASTS ? toasts.slice(0, MAX_TOASTS) : toasts });
+	const oldest = Math.min(...standing.map((one) => one.raised));
+	const kept = standing.length < MAX_TOASTS ? standing : standing.filter((one) => one.raised !== oldest);
+	projection.set({ toasts: [{ id: raised, kind, text, raised }, ...kept] });
 }
 
 /** Ask for a Rooms server on behalf of an act that needs one, with the page

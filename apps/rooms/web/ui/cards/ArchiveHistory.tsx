@@ -3,7 +3,12 @@
 
 import { TextLine } from "../TextLine.tsx";
 import { useRef, useState } from "react";
-import { archiveHistoryTitle, archiveShareCopy, archiveShareWith } from "../../../lib/text/controls.ts";
+import {
+	archiveHistoryTitle,
+	archiveShareCopy,
+	archiveShareWith,
+	historyShareRefused,
+} from "../../../lib/text/controls.ts";
 import { archiveNeedsPeerAfter, archiveNeedsPeerLead, archiveNeedsPeerLink } from "../../../lib/text/settings.ts";
 import {
 	archiveDiscardAsk,
@@ -59,6 +64,7 @@ import { Choice, Choices } from "../Choices.tsx";
 import { MenuLayer } from "../Menu.tsx";
 import { useSuggest } from "../Suggest.tsx";
 import { useUnsavedForm } from "../commitment.tsx";
+import { useSayLate } from "../late_refusal.ts";
 
 /** The way in to handing an archive account over. The form behind it is a
  * name, two questions and an act, which is a card's worth of work rather than
@@ -309,6 +315,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	// A name the history already went to is nothing unsaved.
 	useUnsavedForm(open && peer !== "" && peer.trim() !== shared);
 	const [why, setWhy] = useState("");
+	const sayLate = useSayLate(open);
 	// The account travels over a direct message, so the names worth suggesting
 	// are the ones in this room that can receive one. Offering the whole roster
 	// suggested people the send would refuse.
@@ -348,9 +355,8 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 					: session.shareArchiveHistory(conv.key, peer, records)
 			);
 			setWhy(refused);
-			if (refused === "") {
-				setShared(peer.trim());
-			}
+			sayLate(refused, (why) => historyShareRefused(peer.trim(), why));
+			if (refused === "") setShared(peer.trim());
 		} finally {
 			setWorking(false);
 		}

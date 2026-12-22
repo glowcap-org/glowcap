@@ -22,7 +22,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons.tsx";
 import { IconButton } from "./IconButton.tsx";
-import { type ToastKind, type ToastNotice, toastTime } from "./toast.ts";
+import { NoticeStay, type ToastKind, type ToastNotice, toastTime } from "./toast.ts";
 import { useRoomsBrowser } from "./controller/browser.ts";
 import { useRoomsProjection } from "./hooks.ts";
 import { useOpenModal, useTopModalLayer } from "./modal.ts";
@@ -44,7 +44,8 @@ export function ToastCard(
 	{ kind, text, raised, onDismiss, onExpand }: {
 		kind: ToastKind;
 		text: string;
-		/** Counts repeats. Each draws the words anew, so they are read out again. */
+		/** Changes with each repeat, which draws the words anew, so they are read
+		 * out again. */
 		raised?: number;
 		onDismiss?: () => void;
 		/** Take this notice off before the error card opens, so the stack is not
@@ -199,54 +200,41 @@ function ToastSlot(
 	useEffect(() => {
 		if (leaving) return;
 		const node = slot.current;
-		// Each raise gets the whole time.
-		let left = toastTime(notice.kind, notice.text);
-		let deadline = 0;
-		let armed: ReturnType<typeof setTimeout> | undefined;
-		const holds = new Set<string>();
-		const arm = () => {
-			deadline = Date.now() + left;
-			armed = setTimeout(() => onDismiss(notice.id, notice.raised), left);
-		};
-		const hold = (reason: string) => {
-			if (holds.size === 0) {
-				clearTimeout(armed);
-				left = Math.max(0, deadline - Date.now());
-			}
-			holds.add(reason);
-		};
-		const resume = (reason: string) => {
-			if (holds.delete(reason) && holds.size === 0) arm();
-		};
 		// A notice raised behind another tab keeps its time for the return, and
 		// one raised again under the pointer or the keyboard is still held.
-		if (document.hidden) holds.add("hidden");
+		const holds: string[] = [];
+		if (document.hidden) holds.push("hidden");
 		// A touch screen leaves the last thing tapped hovered, with no pointer
 		// left to move off it.
-		if (node?.matches(":hover") && matchMedia("(hover: hover)").matches) holds.add("pointer");
-		if (node?.contains(document.activeElement)) holds.add("focus");
-		if (holds.size === 0) arm();
-		const visibility = () => document.hidden ? hold("hidden") : resume("hidden");
+		if (node?.matches(":hover") && matchMedia("(hover: hover)").matches) holds.push("pointer");
+		if (node?.contains(document.activeElement)) holds.push("focus");
+		// Each raise gets the whole time.
+		const stay = new NoticeStay(
+			toastTime(notice.kind, notice.text),
+			() => onDismiss(notice.id, notice.raised),
+			holds,
+		);
+		const visibility = () => document.hidden ? stay.hold("hidden") : stay.resume("hidden");
 		document.addEventListener("visibilitychange", visibility);
-		const pointerIn = () => hold("pointer");
-		const pointerOut = () => resume("pointer");
+		const pointerIn = () => stay.hold("pointer");
+		const pointerOut = () => stay.resume("pointer");
 		const focusIn = (event: FocusEvent) => {
 			const previous = event.relatedTarget;
 			if (!node?.contains(previous as Node | null)) {
 				focusOrigin.current = previous instanceof HTMLElement ? previous : null;
 			}
-			hold("focus");
+			stay.hold("focus");
 		};
 		const focusOut = (event: FocusEvent) => {
 			if (node?.contains(event.relatedTarget as Node | null)) return;
-			resume("focus");
+			stay.resume("focus");
 		};
 		node?.addEventListener("pointerenter", pointerIn);
 		node?.addEventListener("pointerleave", pointerOut);
 		node?.addEventListener("focusin", focusIn);
 		node?.addEventListener("focusout", focusOut);
 		return () => {
-			clearTimeout(armed);
+			stay.stop();
 			document.removeEventListener("visibilitychange", visibility);
 			node?.removeEventListener("pointerenter", pointerIn);
 			node?.removeEventListener("pointerleave", pointerOut);

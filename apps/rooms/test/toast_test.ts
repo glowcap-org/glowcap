@@ -7,10 +7,11 @@
 /// <reference lib="dom" />
 
 import "./support/match_media.ts";
+import { assert, assertEquals } from "./assert.ts";
+import { fail } from "./support/fail.ts";
 const store = await import("../web/ui/store.ts");
 const projection = new store.PageProjection();
-const { assertEquals } = await import("./assert.ts");
-const { toastTime } = await import("../web/ui/toast.ts");
+const { NoticeStay, toastTime } = await import("../web/ui/toast.ts");
 const { serverAskFor, serverNeedAddress } = await import("../lib/text/session.ts");
 
 function clearToasts(): void {
@@ -55,7 +56,13 @@ Deno.test("a repeated notice is raised again where it stands", () => {
 	const standing = projection.get().toasts;
 	assertEquals(standing.map((notice) => notice.text), ["Room created", "Would not copy"]);
 	assertEquals(standing[1].id, first, "a reader on it keeps their place");
-	assertEquals(standing.map((notice) => notice.raised), [1, 2], "and it is read out and timed again");
+	assert(standing[1].raised > standing[0].raised, "and it is read out and timed again");
+	for (let n = 0; n < 4; n++) store.toast(projection, "failure", "again " + n);
+	assertEquals(
+		projection.get().toasts.map((notice) => notice.text),
+		["again 3", "again 2", "again 1", "again 0", "Would not copy"],
+		"a full stack drops the one raised longest ago, not the one just repeated",
+	);
 	clearToasts();
 });
 
@@ -64,6 +71,25 @@ Deno.test("a notice stands long enough for its kind and its length", () => {
 	assertEquals(toastTime("failure", "Would not copy"), 7000, "news outlasts a confirmation");
 	assertEquals(toastTime("success", "x".repeat(100)), 7500, "a longer text gets its reading time");
 	assertEquals(toastTime("failure", "x".repeat(5000)), 12_000, "a folded text does not stand forever");
+});
+
+Deno.test("a held notice stays until the last hold on it ends", async () => {
+	const left = Promise.withResolvers<void>();
+	let gone = false;
+	const stay = new NoticeStay(5, () => {
+		gone = true;
+		left.resolve();
+	}, ["hidden"]);
+	const past = () => new Promise((resolve) => setTimeout(resolve, 20));
+	await past();
+	stay.hold("focus");
+	stay.resume("hidden");
+	await past();
+	assertEquals(gone, false, "raised behind another tab, then held by the keyboard");
+	stay.resume("focus");
+	await left.promise;
+	new NoticeStay(5, () => fail("a stopped notice left")).stop();
+	await past();
 });
 
 Deno.test("dismissing a notice that is already gone is nothing", () => {

@@ -19,9 +19,16 @@ export interface AskedJoin {
 export interface JoinTarget {
 	readonly directory: string;
 	readonly room: string;
-	/** The join that asked, or null for a room picked by its name alone. A
-	 * report that does not know leaves it out, and what was known stands. */
-	readonly asked?: AskedJoin | null;
+}
+
+/** A join the reader asked for that was refused. Kept apart from the wait it
+ * met, which a whole directory shares and any report can renew: only landing
+ * it, asking for that room again, dismissing it or leaving the room moves it. */
+export interface RefusedJoin extends JoinTarget {
+	/** The join that asked, or null for a room picked by its name alone. */
+	readonly asked: AskedJoin | null;
+	/** Why it was refused last. */
+	readonly text: string;
 }
 
 export interface ActionRefusal {
@@ -58,14 +65,14 @@ export function rememberRefusal(
 	if (standing != null && remaining(standing) !== 0) {
 		// One wait can cover every room of a directory. It is said for the room
 		// asked for last, and again after it was dismissed, for the time it has left.
-		const moved = target != null &&
-			(standing.target?.directory !== target.directory || standing.target.room !== target.room ||
-				(target.asked !== undefined && target.asked !== standing.target.asked));
+		// A refusal that names no room takes it from none.
+		const moved = target != null && target.room !== "" &&
+			(standing.target?.directory !== target.directory || standing.target.room !== target.room);
 		if (standing.dismissed || moved) {
 			const next = new Map(before);
 			next.delete(action);
-			const said = { ...standing, target: moved ? target : standing.target, dismissed: undefined };
-			projection.set({ actionRefusals: next.set(action, said) });
+			const said = moved ? target : standing.target;
+			projection.set({ actionRefusals: next.set(action, { ...standing, target: said, dismissed: undefined }) });
 		}
 		return true;
 	}
@@ -103,24 +110,64 @@ export function dismissRefusal(projection: PageProjection, action: string): void
 export function joinRefusalKeys(directory: string, room: string): readonly string[] {
 	return ["join:" + directory, "join:" + JSON.stringify([directory, room.toLowerCase()])];
 }
-/** A join that starts over or lands leaves none of its refusals standing. */
-export function clearJoinRefusals(projection: PageProjection, directory: string, room: string): void {
+
+function refusedJoinKey(directory: string, room: string): string {
+	return joinRefusalKeys(directory, room)[1];
+}
+
+/** File a refused join as the latest. */
+function fileRefusedJoin(projection: PageProjection, join: RefusedJoin): void {
+	const next = new Map(projection.get().refusedJoins);
+	const key = refusedJoinKey(join.directory, join.room);
+	next.delete(key);
+	if (next.size >= MAX_ACTION_REFUSALS) next.delete(next.keys().next().value!);
+	projection.set({ refusedJoins: next.set(key, join) });
+}
+
+/** What a retry of `join` was told, unless the retry filed its own answer. */
+export function retryRefused(projection: PageProjection, join: RefusedJoin, text: string): void {
+	if (projection.get().refusedJoins.get(refusedJoinKey(join.directory, join.room)) !== join) return;
+	fileRefusedJoin(projection, { ...join, text });
+}
+
+/** A join landed, so nothing it was refused with stands. */
+export function joinLanded(projection: PageProjection, directory: string, room: string): void {
+	dropRefusedJoin(projection, directory, room);
 	for (const key of joinRefusalKeys(directory, room)) clearRefusal(projection, key);
 }
+
+/** Forget a refused join the reader is done with. */
+export function dropRefusedJoin(projection: PageProjection, directory: string, room: string): void {
+	const key = refusedJoinKey(directory, room);
+	if (!projection.get().refusedJoins.has(key)) return;
+	const next = new Map(projection.get().refusedJoins);
+	next.delete(key);
+	projection.set({ refusedJoins: next });
+}
+
+/** The reader puts a refused join away. A wait it met still stands. */
+export function dismissRefusedJoin(projection: PageProjection, { directory, room }: JoinTarget): void {
+	dropRefusedJoin(projection, directory, room);
+	for (const key of joinRefusalKeys(directory, room)) dismissRefusal(projection, key);
+}
+
+/** Remember the wait a join met, and with `asked` the join itself, so it can
+ * be asked for again. A background report has no join to remember. */
 export function rememberJoinRefusal(
 	projection: PageProjection,
 	directory: string,
 	room: string,
 	error: unknown,
-	asked?: JoinTarget["asked"],
+	asked?: AskedJoin | null,
 ): boolean {
 	const typed = roomsErrorIn(error);
 	const keys = joinRefusalKeys(directory, room);
-	return rememberRefusal(projection, typed?.retryScope === "room-join" ? keys[1] : keys[0], error, {
-		directory,
-		room,
-		asked,
-	});
+	const key = typed?.retryScope === "room-join" ? keys[1] : keys[0];
+	if (!rememberRefusal(projection, key, error, { directory, room })) return false;
+	if (asked !== undefined && room !== "") {
+		fileRefusedJoin(projection, { directory, room, asked, text: projection.get().actionRefusals.get(key)!.text });
+	}
+	return true;
 }
 export function activeRefusal(
 	refusals: ReadonlyMap<string, ActionRefusal>,

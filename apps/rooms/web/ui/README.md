@@ -368,7 +368,8 @@ closing waits for an act in flight (`settling`), a refusal keeps the card open t
 its posted line, and no recovery path creates a replacement send from the bubble's text.
 
 A refused join in the sidebar keeps the join as it was asked for, with its link, nickname and room access, and
-**Retry join** asks for exactly that again.
+**Retry join** asks for exactly that again. The row stays through any other failure, a retry given up for another
+conversation, and whatever else the directory refuses. It goes once the join lands or the reader dismisses it.
 
 How each kind of change shows while it is pending:
 

@@ -17,7 +17,7 @@ import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { DmMode } from "../dm_transport.ts";
 import type { RoomDestination } from "../joining.ts";
-import type { JoinTarget } from "../admission_feedback.ts";
+import type { RefusedJoin } from "../admission_feedback.ts";
 import type { RoomsError, RoomsErrorCode } from "../../../lib/error_codes.ts";
 
 /** How a directory is reached. */
@@ -27,6 +27,8 @@ export interface ReachOptions {
 	signal?: AbortSignal;
 }
 
+/** How a join ended. One with no `text` has nothing to say: it gave way to
+ * something opened since, or the page asked for a server. */
 export type JoinOutcome =
 	| { readonly ok: true }
 	| {
@@ -70,7 +72,7 @@ export interface RoomsDirectoryController {
 	 * the act picks up after the reload a chosen server takes. */
 	join(destination: RoomDestination, nick: JoinNicknameIntent, signal?: AbortSignal): Promise<JoinOutcome>;
 	/** Ask again for a refused join, exactly as it was asked. */
-	retryJoin(target: JoinTarget): Promise<void>;
+	retryJoin(join: RefusedJoin): Promise<void>;
 	/** Reach a directory without entering a room in it, so a card can offer its
 	 * listing before asking which room. An empty address names this page's own.
 	 * Answers the refusal, or the empty string when the directory is reached
