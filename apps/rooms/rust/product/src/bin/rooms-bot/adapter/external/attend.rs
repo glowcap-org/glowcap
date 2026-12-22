@@ -129,8 +129,8 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 	let directory = directory_of(&store::directory(&request.state)?);
 	let socket = directory.join(SOCKET);
 	let lock = private_directory(&directory).map_err(Error::io("keeping the external agent's directory private"))?;
-	match lock.try_lock() {
-		Ok(()) => {}
+	let _guard = match rooms_platform::storage::LocalLock::try_acquire(lock) {
+		Ok(guard) => guard,
 		Err(TryLockError::WouldBlock) => {
 			return Err(Error::Usage(
 				"another bot attend already holds this bot directory, and one agent answers for a bot. Stop it before you \
@@ -139,7 +139,7 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 			));
 		}
 		Err(TryLockError::Error(error)) => return Err(Error::io("locking the bot attend lock")(error)),
-	}
+	};
 	// The lock is held, so a socket still here is one an earlier attend left.
 	if std::fs::symlink_metadata(&socket).is_ok_and(|meta| meta.file_type().is_socket()) {
 		std::fs::remove_file(&socket).map_err(Error::io("removing the socket an earlier bot attend left"))?;

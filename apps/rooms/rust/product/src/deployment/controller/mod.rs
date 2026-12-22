@@ -259,14 +259,13 @@ async fn serve(root: &Path, maintenance: Option<&Path>, local: Option<HostReques
 		}
 		storage::create_directory(dir)?;
 	}
-	let lock = fs::File::open(&console)?;
-	match lock.try_lock() {
-		Ok(()) => {}
+	let _guard = match storage::LocalLock::try_acquire(fs::File::open(&console)?) {
+		Ok(guard) => guard,
 		Err(std::fs::TryLockError::WouldBlock) => {
 			return transport::submit(&console, &local.ok_or("deployment controller already running")?);
 		}
 		Err(e) => return Err(e.into()),
-	}
+	};
 	fs::set_permissions(&console, fs::Permissions::from_mode(0o700))?;
 	fs::set_permissions(&view, fs::Permissions::from_mode(0o711))?;
 	let (listener, socket) = transport::bind(&console)?;

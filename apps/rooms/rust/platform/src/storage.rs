@@ -64,10 +64,37 @@ impl fmt::Display for StorageError {
 }
 impl std::error::Error for StorageError {}
 
+/// A lock held only by this process. A concurrent fork can share the
+/// open file description until exec, so closing our descriptor alone
+/// can leave the next request locked out. Use a plain File for a lease
+/// that a child deliberately inherits and must retain after we exit.
+#[derive(Debug)]
+#[must_use]
+pub struct LocalLock(File);
+
+impl LocalLock {
+	pub fn try_acquire(file: File) -> Result<Self, fs::TryLockError> {
+		file.try_lock()?;
+		Ok(Self(file))
+	}
+}
+impl AsRef<File> for LocalLock {
+	fn as_ref(&self) -> &File {
+		&self.0
+	}
+}
+impl Drop for LocalLock {
+	fn drop(&mut self) {
+		if let Err(error) = self.0.unlock() {
+			eprintln!("rooms: releasing local lock: {error}");
+		}
+	}
+}
+
 pub struct Directory {
 	pub(crate) path: PathBuf,
 	// Every worker retains this lease, even if the application owner is dropped.
-	_lock: File,
+	_lock: LocalLock,
 	pub(crate) directory: File,
 }
 
@@ -75,7 +102,7 @@ pub struct Directory {
 /// holder, never against another reader, and it keeps an exclusive taker
 /// waiting only while the reader reads. Dropping it releases the hold.
 pub struct Reading {
-	_lock: Option<File>,
+	_lock: Option<LocalLock>,
 }
 
 impl Reading {
@@ -91,7 +118,9 @@ impl Reading {
 			Err(e) => return Err(e.into()),
 		};
 		match file.try_lock_shared() {
-			Ok(()) => Ok(Some(Self { _lock: Some(file) })),
+			Ok(()) => Ok(Some(Self {
+				_lock: Some(LocalLock(file)),
+			})),
 			Err(fs::TryLockError::WouldBlock) => Ok(None),
 			Err(fs::TryLockError::Error(e)) => Err(e.into()),
 		}
@@ -176,7 +205,7 @@ impl Directory {
 		let owner = Self {
 			path,
 			directory,
-			_lock: lock,
+			_lock: LocalLock(lock),
 		};
 		// The lease is held, so a staging file still here belongs to an
 		// incarnation that died mid-replacement; its document was never renamed
@@ -197,17 +226,6 @@ impl Directory {
 
 	pub fn sync(&self) -> io::Result<()> {
 		sync(&self.directory)
-	}
-}
-
-impl Drop for Directory {
-	fn drop(&mut self) {
-		// A child can inherit this open-file description until exec closes it.
-		// Release the lease when its last worker finishes, rather than waiting
-		// for every inherited descriptor to close. File drop remains the fallback.
-		if let Err(error) = self._lock.unlock() {
-			eprintln!("rooms: releasing state directory {}: {error}", self.path.display());
-		}
 	}
 }
 

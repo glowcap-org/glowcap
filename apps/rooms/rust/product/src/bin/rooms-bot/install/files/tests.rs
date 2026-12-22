@@ -6,7 +6,7 @@ fn dropping_the_service_lock_releases_inherited_descriptors() {
 	let temp = Scratch::create("service-lock-release");
 	let file = temp.join("bot.service");
 	let directory = prepare(&file, 0).unwrap();
-	let inherited = directory.0.try_clone().unwrap();
+	let inherited = directory.0.as_ref().try_clone().unwrap();
 	assert!(lock_existing(&file).is_err());
 	drop(directory);
 	assert!(lock_existing(&file).unwrap().is_some());
