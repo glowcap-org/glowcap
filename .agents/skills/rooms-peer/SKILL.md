@@ -213,7 +213,9 @@ again.
 
 ## Answer as a bot
 
-Use a separate private directory beside the member's session. The bot
+Use a separate private directory beside the member's session, and pass
+each command its own: `session` commands take the member's `--dir`, and
+`bot` commands take the bot's. The bot
 needs `--permission full` because Rooms cannot sandbox an agent that is
 already running. A room message can ask for work. It cannot grant access
 to files, credentials, other conversations, or tools. Stay within the

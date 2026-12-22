@@ -208,6 +208,10 @@ never change with the harness. Each harness's knowledge lives in one plug:
   offers it, and as a plain prompt otherwise. Each plug holds what its
   harness alone needs: how it starts, how it holds `safe`, how its question
   forms read, and how its failures are classed.
+- **The external plug** starts no harness. It connects to an agent that is
+  already running and waits on the bot's socket, hands it each prompt as a
+  line, and takes its steps, thoughts and answer as commands. It offers no
+  settings and cannot confine that agent, so it runs only as `full`.
 - **The scripted plug** stands in for a harness in the bot's tests.
 
 A harness runs through one plug. A published adapter that lacks what the
@@ -230,9 +234,9 @@ Four layers separate the harness from the transcript. The adapter and the
 runner do the I/O.
 
 - **The plug.** It holds one harness's knowledge, as above.
-- **The adapter.** It owns the harness process, or the published adapter's
-  process for the Claude Code and Codex plugs, with its pipes and the ACP
-  session. It names each message and reports the work's state as the
+- **The adapter.** It owns the harness process, the published adapter's
+  process for the Claude Code and Codex plugs, or the socket for the
+  external plug, with its pipes and the ACP session. It names each message and reports the work's state as the
   profile says.
 - **The bot's client.** It reads the profile into events and reads what the
   thread can do from what the adapter advertises: its commands, its
