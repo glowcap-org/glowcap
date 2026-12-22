@@ -200,17 +200,28 @@ fn an_answer_with_no_text_or_too_much_is_refused_and_the_turn_stays_open() {
 }
 
 #[test]
-fn a_line_that_is_no_numbered_command_changes_nothing() {
+fn a_numbered_command_the_plug_cannot_read_is_refused_and_changes_nothing() {
 	let mut plug = connected();
 	plug.prompt(1, "go");
-	for line in [
-		r#"{"request":4,"id":"k.1"}"#,
-		r#"{"request":5,"command":{"verb":"answer","text":"x"}}"#,
-		"not json",
-	] {
+	let out = plug.read(r#"{"request":5,"command":{"verb":"answer","text":"x"}}"#);
+	assert!(out.events.is_empty());
+	assert_eq!(result(&out), json!({"request": 5, "outcome": {"invalid": NO_COMMAND}}));
+	for line in [r#"{"request":4,"id":"k.1"}"#, "not json"] {
 		let out = plug.read(line);
 		assert!(out.events.is_empty() && out.lines.is_empty(), "{line}");
 	}
+}
+
+#[test]
+fn a_first_line_that_is_no_greeting_fails_the_opening_and_says_to_restart_attend() {
+	let mut plug = External::new(full());
+	plug.start(&open(None)).unwrap();
+	let out = plug.read(r#"{"connected":"k"}"#);
+	assert!(
+		matches!(&out.events[..], [Event::NotOpened(refusal)] if refusal.message.contains("Restart bot attend")),
+		"{:?}",
+		out.events
+	);
 }
 
 #[test]
