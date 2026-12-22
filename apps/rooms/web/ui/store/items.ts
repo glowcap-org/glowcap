@@ -10,6 +10,7 @@ import {
 	CAUGHT_UP,
 	type ChatItem,
 	type HistoryCoordinate,
+	isUnsent,
 	type Item,
 	NO_HISTORY,
 	type SendState,
@@ -596,6 +597,17 @@ export function foldLine(projection: PageProjection, key: string, into: Item, me
 	);
 	writeHistory(projection, key, combined, repairUnreadAfterDrop(unreadOf(projection, key), combined, [gone]));
 	projection.letLinesGo(key, [into]);
+}
+
+/** Drop a line that was never sent and holds the only copy of what it was to
+ * send. Says whether line `id` was one. */
+export function discardUnsent(projection: PageProjection, key: string, id: number): boolean {
+	const gone = historyOf(projection, key).find((item) => item.id === id);
+	if (gone?.kind !== "chat" || gone.unsent == null || !isUnsent(gone.state)) return false;
+	const left = historyOf(projection, key).filter((item) => item !== gone);
+	writeHistory(projection, key, left, repairUnreadAfterDrop(unreadOf(projection, key), left, [gone]));
+	projection.letLinesGo(key, [gone]);
+	return true;
 }
 
 /** Retire live names and edit authority together, preserving text and drafts. */

@@ -10,12 +10,15 @@ import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { RoomsProjectionProvider, useRoomsState } from "../../web/ui/hooks.ts";
 import { useLateRefusal, useSayLate } from "../../web/ui/late_refusal.ts";
+import { SurfaceScope } from "../../web/ui/Menu.tsx";
 import { ModalProvider } from "../../web/ui/modal.ts";
 import { JoinRefusal } from "../../web/ui/sidebar/JoinRefusal.tsx";
 import { InviteRow, RoomRow } from "../../web/ui/sidebar/rows.tsx";
 import { StandingMenu } from "../../web/ui/Standing.tsx";
-import { RoomArchiveHistory } from "../../web/ui/cards/ArchiveHistory.tsx";
+import { DmArchiveHistory, RoomArchiveHistory } from "../../web/ui/cards/ArchiveHistory.tsx";
 import { useRoomCapabilityActs } from "../../web/ui/room_capability_acts.ts";
+import { sendControlsFor } from "../../web/ui/send_controls.ts";
+import { MessageGroup } from "../../web/ui/panes/Message.tsx";
 import { OpsHead } from "../../web/ui/ops/Head.tsx";
 import { dirId } from "../../web/ui/directory.ts";
 import * as store from "../../web/ui/store.ts";
@@ -34,6 +37,8 @@ export interface NoticesPage {
 	settle(why: string): void;
 	/** Put the sidebar's rows on the page, or take them off. */
 	rows(shown: boolean): void;
+	/** Hide the sidebar the rows are in, or show it, without taking it off. */
+	hideRows(hidden: boolean): void;
 	/** Settle the leave and the invitation the rows asked for. */
 	refuseRows(why: string): void;
 	/** Put the card's own acts on the page, or take them off. */
@@ -47,6 +52,10 @@ export interface NoticesPage {
 	keepJoin(): void;
 	/** Settle the retry under way to whether its room opened. */
 	retried(opened: boolean): void;
+	/** Put a message that was not sent on the page, holding what it was to send. */
+	unsent(state: "failed" | "unconfirmed"): void;
+	/** What the message's own controls asked for. */
+	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
 	shows: number;
 }
@@ -55,6 +64,8 @@ const projection = new PageProjection();
 let surface: NoticesPage["surface"] = () => {};
 let answer: NoticesPage["answer"] = () => {};
 let rows: NoticesPage["rows"] = () => {};
+let hideRows: NoticesPage["hideRows"] = () => {};
+let unsent: NoticesPage["unsent"] = () => {};
 let acts: NoticesPage["acts"] = () => {};
 let asked: PromiseWithResolvers<void>[] = [];
 const ask = () => {
@@ -86,6 +97,7 @@ function Surface({ shown }: { shown: boolean }) {
 	const run = useAsyncAction(
 		() => (act = Promise.withResolvers<void>()).promise,
 		useLateRefusal((why) => `Late act: ${why}`),
+		shown,
 	);
 	return <button type="button" id="act" onClick={() => void run.run()}>Act</button>;
 }
@@ -93,6 +105,7 @@ function Surface({ shown }: { shown: boolean }) {
 const directory = dirId("directory");
 store.openDir(projection, directory, "directory");
 const room = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
+const direct = store.restoreDm(projection, directory, "cy", "registration", "cy", false)!;
 const where = { name: null, mark: undefined };
 const invite = { id: "den", dir: directory, way: "handed", label: "den", from: "bo", link: "" } as const;
 
@@ -126,22 +139,56 @@ function Acts() {
 			<button type="button" id="access" onClick={access.createLink}>Access</button>
 			<StandingMenu own={null} effective="" follows="you" about="#lobby" onSay={ask} />
 			<RoomArchiveHistory conv={room} you="ada" />
+			<div id="direct">
+				<DmArchiveHistory conv={direct} shares={[]} />
+			</div>
 		</>
+	);
+}
+
+/** A refused line the reader typed past, as the log draws it. */
+function Unsent({ state }: { state: "failed" | "unconfirmed" }) {
+	const draft = { text: "first", files: [], previews: [] };
+	const submitted = { kind: "send", original: "first", text: "first", files: [], previewUrls: [] } as const;
+	const line = { ...store.chatItem(projection, "ada", "first", true, state), retryable: false };
+	const item = { ...line, unsent: { draft, submitted } };
+	return (
+		<div id="unsent">
+			<MessageGroup
+				group={{ from: "ada", mine: true, showTime: false, items: [item] }}
+				nick="ada"
+				convKey={room.key}
+				onRetry={() => page.pressed.push("retry")}
+				onWithdraw={() => page.pressed.push("discard")}
+				changing={undefined}
+				bridge={undefined}
+				sendControls={sendControlsFor("attached")}
+			/>
+		</div>
 	);
 }
 
 function Page() {
 	const [acting, setActing] = useState(false);
 	acts = (shown) => flushSync(() => setActing(shown));
+	const [sent, setSent] = useState<Parameters<NoticesPage["unsent"]>[0] | null>(null);
+	unsent = (state) => flushSync(() => setSent(state));
 	const [listed, setListed] = useState(false);
 	rows = (shown) => flushSync(() => setListed(shown));
+	const [hidden, setHidden] = useState(false);
+	hideRows = (next) => flushSync(() => setHidden(next));
 	const [state, setState] = useState<Parameters<NoticesPage["surface"]>[0]>("shown");
 	surface = (next) => flushSync(() => setState(next));
 	return (
 		<>
 			{state !== "gone" && <Surface shown={state === "shown"} />}
-			{listed && <Rows />}
+			{listed && (
+				<SurfaceScope hidden={hidden} returnTo="act">
+					<Rows />
+				</SurfaceScope>
+			)}
 			{acting && <Acts />}
+			{sent != null && <Unsent state={sent} />}
 			<OpsHead cap="listeners">Listeners</OpsHead>
 			<ul>
 				<JoinRefusal onCard={null} />
@@ -156,6 +203,7 @@ const page: NoticesPage = {
 	answer: (why) => answer(why),
 	settle: (why) => act.reject(new Error(why)),
 	rows: (shown) => rows(shown),
+	hideRows: (hidden) => hideRows(hidden),
 	refuseRows: (why) => {
 		leave.reject(new Error(why));
 		invitation.resolve(why);
@@ -170,6 +218,8 @@ const page: NoticesPage = {
 	keepJoin: () =>
 		keepRefusedJoin(projection, { directory: "directory", room: "plans", asked: null, text: "The route broke." }),
 	retried: (opened) => retry.resolve(opened),
+	unsent: (state) => unsent(state),
+	pressed: [],
 	shows: 0,
 };
 Object.assign(globalThis, { notices: page });

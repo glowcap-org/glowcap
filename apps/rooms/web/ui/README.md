@@ -362,8 +362,8 @@ settled control disabled, or postpones a failure.
 
 `useAsyncAction` owns a control's refusal and cancellation signal. Closing a card drops its presentation, while the
 session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such
-as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone becomes a notice
-naming what it was about. A surface that shows its own refusals gives each to `useSayLate` for the same notice. Where
+as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone, or while the
+surface around it is hidden (`SurfaceScope`), becomes a notice saying what it was about. A surface that shows its own refusals gives each to `useSayLate` for the same notice. Where
 closing waits for an act in flight (`settling`), a refusal keeps the card open to say why. A partial file send retains
 its posted line, and no recovery path creates a replacement send from the bubble's text.
 
@@ -379,10 +379,13 @@ the reader dismisses it, or they leave that room or its directory, from this tab
 every room it covers while it runs, and afterwards speaks only for the room it was said of. A link names no room until
 it opens, so one refused stays even once the reader is in its room another way.
 
-A wait a sent line met holds that composer until it runs out. A line already queued behind it comes back to the
-composer, and a command sent meanwhile does not end the wait. A line still queued counts as work a reload would lose.
-What was picked or typed beside a command stays: its files keep for the next line, and a refused command the reader has
-typed past is offered again as the last thing sent.
+A wait a sent line met holds that composer until it runs out, and the line queued behind it. A command sent meanwhile
+does not end the wait. What was picked beside a command keeps for the next line.
+
+Refused work goes back to the composer unless the reader has typed since. Then a command is offered again as the last
+thing sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`). Its retry
+sends it afresh, and **Discard message** in its menu drops it. A queued line, and one waiting this way, count as work a
+reload would lose (`test/session/managed_composer/unsent.ts`).
 
 The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that
 room, the card gives the reason instead (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that

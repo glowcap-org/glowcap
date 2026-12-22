@@ -6,8 +6,36 @@ import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import type { RoomsBrowserSource } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { conversationById } from "./conversation_lookup.ts";
 import { conversationIdentity } from "./model.ts";
+import type { AttachmentView } from "../../conversation.ts";
 import type { ManagedOperation } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
+
+/** Where the files a change keeps stand among those its line holds now: every
+ * one, unless the reader chose. A room that changed the files names them anew,
+ * so they are then found by what they are. Null when a file the line holds is
+ * neither kept nor among those being added, because the reader never saw it,
+ * or when one they kept is gone. */
+export function keptFiles(
+	change: { readonly keeping?: readonly AttachmentView[]; readonly files: readonly File[] },
+	held: readonly AttachmentView[],
+): number[] | null {
+	const { keeping } = change;
+	if (keeping == null) return held.map((_, at) => at);
+	const named = held.flatMap((file, at) => keeping.some((kept) => kept.id === file.id) ? [at] : []);
+	if (named.length === keeping.length) return named;
+	const wanted = [...keeping];
+	const at: number[] = [];
+	for (const [index, file] of held.entries()) {
+		const found = wanted.findIndex((kept) =>
+			kept.name === file.name && kept.mime === file.mime && kept.size === file.size
+		);
+		if (found >= 0) {
+			wanted.splice(found, 1);
+			at.push(index);
+		} else if (!change.files.some((added) => added.name === file.name && added.size === file.size)) return null;
+	}
+	return wanted.length === 0 ? at : null;
+}
 
 export async function uploadLine(
 	session: ManagedRoomsSession,

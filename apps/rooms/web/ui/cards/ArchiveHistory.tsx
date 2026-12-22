@@ -209,6 +209,7 @@ export function DmArchiveHistory(
 	const [working, setWorking] = useState(false);
 	const [shared, setShared] = useState(false);
 	const [why, setWhy] = useState("");
+	const sayLate = useSayLate(open);
 	// The same closed answer as a room's, for the same reason: only an archive
 	// peer can mint a link somebody else keeps.
 	const canKeep = archive.kind === "peer" && archive.status === "connected";
@@ -223,6 +224,7 @@ export function DmArchiveHistory(
 				keeping ? session.offerDurableArchive(conv.key) : session.shareArchiveHistory(conv.key)
 			);
 			setWhy(refused);
+			sayLate(refused, (why) => historyShareRefused(conv.id, why));
 			setShared(refused === "");
 		} finally {
 			setWorking(false);

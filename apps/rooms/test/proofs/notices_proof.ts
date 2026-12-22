@@ -11,12 +11,20 @@ import {
 	invitationDeclineRefused,
 	invitationTakeRefused,
 	leaveRefused,
+	messageRetry,
+	messageSendAgain,
 	roomAccessRefused,
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
-import { rowDeclineInvitation, rowLeave, rowTakeInvitation } from "../../lib/text/conversation.ts";
+import {
+	messageDiscard,
+	rowDeclineInvitation,
+	rowLeave,
+	rowTakeInvitation,
+	standingWhyLabel,
+} from "../../lib/text/conversation.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 
@@ -110,6 +118,13 @@ try {
 		await page.waitForFunction(() => document.querySelector(".toast") == null);
 	};
 	await gone();
+	// An act whose reason is drawn on another tab says it in a notice too.
+	await page.evaluate(() => notices.surface("closed"));
+	await page.click("#act");
+	await page.evaluate(() => notices.settle("while closed"));
+	await raised("Late act:");
+	await page.evaluate(() => notices.surface("gone"));
+	await gone();
 	await hide(true);
 	await page.evaluate(() => notices.raise("Raised behind another tab."));
 	await raised("Raised behind another tab.");
@@ -134,12 +149,47 @@ try {
 		await raised(leaveRefused("#lobby", "").trim());
 		await gone();
 	}
+	// A sidebar put away keeps its rows, so the notice says what they would.
+	await page.evaluate(() => notices.rows(true));
+	await page.getByRole("button", { name: rowTakeInvitation("bo", "den", "") }).click();
+	await page.evaluate(() => {
+		notices.hideRows(true);
+		notices.refuseRows("the route broke");
+	});
+	await raised(invitationTakeRefused("den", "the route broke"));
+	await page.evaluate(() => {
+		notices.hideRows(false);
+		notices.rows(false);
+	});
+	await gone();
+	// A refused away reason goes once it is edited.
+	await page.evaluate(() => notices.acts(true));
+	const standing = page.locator(".standing");
+	const why = page.getByLabel(standingWhyLabel("#lobby"));
+	await page.locator(".standing-said").click();
+	await why.fill("lunch");
+	await why.press("Enter");
+	await page.evaluate(() => notices.refuseActs("too long"));
+	await standing.getByText("too long").waitFor();
+	await page.locator(".standing-said").click();
+	await why.fill("tea");
+	await standing.getByText("too long").waitFor({ state: "detached" });
+	await page.evaluate(() => notices.acts(false));
+	// A direct message's history, answered after its card has gone.
+	await page.evaluate(() => notices.acts(true));
+	await page.locator("#direct").getByRole("button", { name: archiveDoorOpen }).click();
+	await page.click("#convcardShareArchive");
+	await page.evaluate(() => notices.acts(false));
+	await page.mouse.move(1200, 700);
+	await page.evaluate(() => notices.refuseActs("the route broke"));
+	await raised(historyShareRefused("cy", "the route broke"));
+	await gone();
 	// A room card's own acts, answered after the card has gone.
 	await page.evaluate(() => notices.acts(true));
 	await page.click("#access");
 	await page.locator(".standing-said").click();
 	await page.getByText(standingAway, { exact: true }).click();
-	await page.getByRole("button", { name: archiveDoorOpen }).click();
+	await page.getByRole("button", { name: archiveDoorOpen }).first().click();
 	await page.getByRole("dialog", { name: archiveHistoryTitle }).waitFor();
 	await page.getByLabel(archiveShareWith).fill("bo");
 	await page.getByLabel(archiveShareWith).press("Enter");
@@ -154,6 +204,16 @@ try {
 		]
 	) await raised(refused);
 	await gone();
+	// A line that holds what it was to send offers it again, or lets it go.
+	for (const [state, label] of [["failed", messageRetry], ["unconfirmed", messageSendAgain]] as const) {
+		await page.evaluate((state) => notices.unsent(state), state);
+		const line = page.locator("#unsent");
+		await line.getByRole("button", { name: label }).click();
+		await line.locator(".line-acts button").click();
+		await page.getByText(messageDiscard, { exact: true }).click();
+	}
+	const pressed = await page.evaluate(() => notices.pressed.join());
+	if (pressed !== "retry,discard,retry,discard") fail(`an unsent line asked for ${pressed}`);
 	await page.evaluate(() => notices.refuseOps("the old link was refused"));
 	await page.locator(".ops-head", { hasText: "the old link was refused" }).waitFor();
 

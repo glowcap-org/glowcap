@@ -12,6 +12,7 @@ import { messageRetry, messageSendAgain } from "../../../lib/text/controls.ts";
 import { sendsAgain } from "../session/managed/send_again.ts";
 import {
 	messageCopyText,
+	messageDiscard,
 	messageEdited,
 	messageMention,
 	messageMore,
@@ -70,7 +71,9 @@ function LineMenu(
 	// Changing and taking back are the reference this tab holds, not authorship.
 	const held = item.held === true && !item.withdrawn && item.withdrawal == null && item.pendingEdit == null;
 
-	if (!words && !held && item.mine) return null;
+	const unsent = item.unsent != null && isUnsent(item.state);
+
+	if (!words && !held && !unsent && item.mine) return null;
 	// The exact minute this line landed rides the same reveal as the mark: the
 	// group's stamp under the stack says when the last of them arrived, and a
 	// reader who wants one line's own time can focus or point at its actions.
@@ -162,6 +165,19 @@ function LineMenu(
 								    other word a moment later in "Message withdrawn". */
 								}
 								Withdraw
+							</MenuRow>
+						)}
+						{unsent && (
+							<MenuRow
+								icon="close"
+								className="line-menu-row danger"
+								first={!words}
+								onPick={() => {
+									setOpen(false);
+									onWithdraw(item.id);
+								}}
+							>
+								{messageDiscard}
 							</MenuRow>
 						)}
 					</MenuList>
@@ -319,10 +335,15 @@ function Bubble(
 							onClick={() => onRetry(item.id)}
 						/>
 					)}
-					{sendControls.retry && item.retryable !== false && canRetry(item.state) && (
+					{
+						/* This page holds an unsent line itself, so it can send it
+						    whichever controller owns the session. */
+					}
+					{(item.unsent != null ||
+						(sendControls.retry && item.retryable !== false && canRetry(item.state))) && (
 						<IconButton
 							icon="retry"
-							label={messageRetry}
+							label={canRetry(item.state) ? messageRetry : messageSendAgain}
 							size="small"
 							variant="ghost"
 							tone="on-accent"

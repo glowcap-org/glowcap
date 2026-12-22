@@ -16,7 +16,7 @@ const { RoomsPage } = await import("../../../web/ui/page.ts");
 const { dirId } = await import("../../../web/ui/directory.ts");
 const { managedComposer } = await import("../../../web/ui/session/managed/composer.ts");
 export const tick = async () => {
-	for (let i = 0; i < 12; i++) await Promise.resolve();
+	for (let i = 0; i < 24; i++) await Promise.resolve();
 };
 export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 	const page = new RoomsPage();

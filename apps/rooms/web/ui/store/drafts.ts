@@ -176,6 +176,9 @@ export function setDraft(
 ): void {
 	if (key == null) return;
 	const draft = draftFor(projection, key);
+	// The same words are the same change to a line, so a second Enter joins the
+	// one being sent rather than asking for another.
+	if (draft.changing != null && draft.text === text) return;
 	// Previews are discovered only where the room keeps them. A room that
 	// does not would drop the selection on send, and a chip a reader watched
 	// load and then lost is worse than no chip at all.

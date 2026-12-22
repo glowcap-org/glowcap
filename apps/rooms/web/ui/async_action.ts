@@ -8,8 +8,12 @@
 // repaints. It aborts its run and drops the answer, unless it named somewhere
 // to say a late refusal: then the act runs on and its refusal goes there.
 
-import { useEffect, useMemo, useReducer } from "react";
+import { createContext, useContext, useEffect, useMemo, useReducer } from "react";
 import { refusalText } from "../../lib/text/failure.ts";
+
+/** Whether the surface around a control is on screen. One that stays mounted
+ * while hidden, such as the sidebar on a phone, provides `false`. */
+export const SurfaceShown = createContext(true);
 
 /** A press's work. A non-empty string it returns is its refusal, so a work
  * with an outcome to give does not return it. */
@@ -26,15 +30,18 @@ export class ActionRun<A extends unknown[]> {
 	readonly #work: () => ActionWork<A>;
 	readonly #changed: () => void;
 	readonly #late: () => LateRefusal | undefined;
+	readonly #shown: () => boolean;
 
 	constructor(
 		work: () => ActionWork<A>,
 		changed: () => void,
 		late: () => LateRefusal | undefined = () => undefined,
+		shown: () => boolean = () => true,
 	) {
 		this.#work = work;
 		this.#changed = changed;
 		this.#late = late;
+		this.#shown = shown;
 	}
 
 	/** The work is running. Wire it onto the control's `busy`. */
@@ -74,7 +81,8 @@ export class ActionRun<A extends unknown[]> {
 			this.#running = null;
 			this.#pending = null;
 			if (this.#open) this.#changed();
-			else if (this.#why !== "") this.#late()?.(this.#why);
+			// A hidden control keeps its refusal for when it is shown again.
+			if (this.#why !== "" && !(this.#open && this.#shown())) this.#late()?.(this.#why);
 		});
 		this.#changed();
 		try {
@@ -107,14 +115,21 @@ export class ActionRun<A extends unknown[]> {
 	}
 }
 
-/** `late` hears a refusal that lands after the control is gone. An act that
- * changes something kept elsewhere passes one (`useLateRefusal`). */
-export function useAsyncAction<A extends unknown[]>(work: ActionWork<A>, late?: LateRefusal): ActionRun<A> {
+/** `late` hears a refusal that lands while the control is gone or hidden. An
+ * act that changes something kept elsewhere passes one (`useLateRefusal`).
+ * `shown` is false while its owner draws the refusal nowhere. */
+export function useAsyncAction<A extends unknown[]>(
+	work: ActionWork<A>,
+	late?: LateRefusal,
+	shown = true,
+): ActionRun<A> {
+	const surface = useContext(SurfaceShown);
 	const [, redraw] = useReducer((turn: number) => turn + 1, 0);
-	const latest = useMemo(() => ({ work, late }), []);
+	const latest = useMemo(() => ({ work, late, shown: true }), []);
 	latest.work = work;
 	latest.late = late;
-	const action = useMemo(() => new ActionRun(() => latest.work, redraw, () => latest.late), []);
+	latest.shown = surface && shown;
+	const action = useMemo(() => new ActionRun(() => latest.work, redraw, () => latest.late, () => latest.shown), []);
 	useEffect(() => {
 		action.reopen();
 		return () => action.close();

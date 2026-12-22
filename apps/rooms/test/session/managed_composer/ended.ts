@@ -101,7 +101,8 @@ Deno.test("a command whose result expired went through, so its text is not offer
 		f.actions.send();
 		await tick();
 		assertEquals(store.activeDraft(f.page.projection).text, "");
-		assertEquals(f.page.projection.get().toasts.map((toast) => toast.text), [refusalText(new ResultExpired())]);
+		const said = store.historyOf(f.page.projection, f.first.key).map((item) => item.text);
+		assertEquals([said, f.page.projection.get().toasts.length], [[refusalText(new ResultExpired())], 0]);
 	} finally {
 		f.close();
 	}

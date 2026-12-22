@@ -142,7 +142,7 @@ export function botAddRefused(why: string): string {
 	return `Rooms couldn’t add the bot. ${why}`;
 }
 export function botForgetRefused(why: string): string {
-	return `Rooms couldn’t forget the bot. ${why}`;
+	return `Rooms couldn’t forget one of your bots. ${why}`;
 }
 export const composerTakeBack = "Take this message back";
 export const composerSend = "Send";

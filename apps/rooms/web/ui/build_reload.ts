@@ -48,6 +48,9 @@ interface ReloadingPage {
 export function reloadLosesWork(page: ReloadingPage): boolean {
 	const state = page.projection.get();
 	return page.managedSession?.reloadLoses === true || state.waitingSends.size > 0 ||
+		[...state.histories.values()].some((lines) =>
+			lines.some((line) => line.kind === "chat" && line.unsent != null)
+		) ||
 		[...state.drafts].some(([key, draft]) =>
 			heldHereAlone(draft) ||
 			(draft.text.trim() !== "" && !sessionKeeps(getConv(page.projection, draftConv(key)), draftThread(key)))

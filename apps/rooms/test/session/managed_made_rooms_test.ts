@@ -158,3 +158,39 @@ Deno.test("a private room given up on whose making is never confirmed is not off
 		f.close();
 	}
 });
+
+for (const from of ["the sidebar", "the card"] as const) {
+	Deno.test(`a room this session already holds opens from ${from} during its directory's wait`, async () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const waits = new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
+		f.page.managedSession!.actions.createRoom = () => Promise.reject(waits);
+		const open = async (name: string) => {
+			if (from === "the sidebar") return await f.controller.pickRoom(f.id, name);
+			const asked = { room: name, address: "", policy: privateRoomPolicy() };
+			return (await f.controller.join(asked, { kind: "exact", name: "ada" })).ok;
+		};
+		try {
+			assertEquals(await open("garden"), false);
+			f.current.intent.conversations.push({
+				kind: "room",
+				id: "held",
+				directory: f.id,
+				name: "plans",
+				access: "entrance",
+				seat: "seat",
+				control: null,
+				reconnect: "manual",
+				standing: null,
+				draft: "",
+			});
+			assertEquals(await open("plans"), true);
+			assertEquals(f.calls.filter(([verb]) => verb === "select"), [["select", ["held"]]]);
+			assertEquals(await open("orchard"), false, "the wait still holds other rooms");
+			assertEquals(projection.get().actionRefusals.size > 0, true);
+		} finally {
+			await f.page.managedSession!.openings.close();
+			f.close();
+		}
+	});
+}

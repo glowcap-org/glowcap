@@ -23,6 +23,7 @@ export function confirmSentOperations(projection: PageProjection, operations: Re
 				correlation: item.correlation ?? item.operation,
 				operation: undefined,
 				retryable: undefined,
+				unsent: undefined,
 			});
 		}
 	}
@@ -61,6 +62,7 @@ export function confirmSentLine(
 		operation: undefined,
 		correlation: liveId != null || receipt.history != null ? undefined : original.correlation ?? original.operation,
 		retryable: undefined,
+		unsent: undefined,
 		// An archive match may already have a live name from the current
 		// membership. An older receipt cannot take that identity away.
 		lineId: liveId ?? echo?.lineId,

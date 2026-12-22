@@ -187,6 +187,8 @@ function SettingsDialog(
 			return session.chooseHomeDirectory(id);
 		},
 		useLateRefusal(homeDirectoryRefused),
+		// Its reason is drawn on the connection tab alone.
+		pane === "connection",
 	);
 	const homeBusy = home.busy ? homeFrom : null;
 	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) =>

@@ -83,6 +83,13 @@ export type Item =
 		/** What sends this line again while its outcome is not confirmed.
 		 * Only a room message with no files has one. */
 		again?: import("./session/managed/send_again.ts").SendAgain;
+		/** What this line was to send, files and all, while the line is the only
+		 * place that holds it: it was not sent, and words typed since hold the
+		 * composer. The line sends it afresh, or the reader discards it. */
+		unsent?: {
+			readonly draft: import("./store/projection.ts").Draft;
+			readonly submitted: import("./composer/commit.ts").SubmittedLine;
+		};
 		/** The action or notice this line's text carries, stamped by the store
 		 * when the line is made or its text changes. */
 		carried?: LineCarried;

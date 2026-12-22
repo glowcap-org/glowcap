@@ -15,6 +15,9 @@ import {
 
 type CommittedComposerSend = Extract<PreparedComposerSend, { kind: "handled" | "send" }>;
 
+/** A line as it was submitted, ready to send. */
+export type SubmittedLine = Extract<PreparedComposerSend, { kind: "send" }>;
+
 /** Interpret a submission and display immediate refusals. `null` means no effect. */
 export function interpretComposerSend(
 	projection: PageProjection,

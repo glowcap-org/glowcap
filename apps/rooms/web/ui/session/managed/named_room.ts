@@ -42,7 +42,21 @@ export function roomMayBeMade(error: unknown): boolean {
 	return LocalRefusal.is(error, "room-made") || LocalRefusal.is(error, "room-unconfirmed");
 }
 
-/** Enter the room `name` on a directory, making it when nobody has. Settles only
+/** The conversation this session holds its own entrance to under `name`, or
+ * null. A created or imported entrance names exact held authority, so opening
+ * it asks its directory nothing, and public discovery cannot replace it.
+ * Public memberships match their exact publication instead, rather than
+ * following a reused display name. */
+export function savedRoom(session: ManagedRoomsSession, id: DirId, name: string): string | null {
+	const saved = (session.current?.intent.conversations ?? []).filter((row) =>
+		row.kind === "room" && row.directory === id && row.name === name &&
+		row.publication == null && row.access != null
+	);
+	if (saved.length > 1) throw new LocalRefusal("several-saved");
+	return saved[0]?.id ?? null;
+}
+
+/** Enter the room `name` its directory lists, making it when nobody has. Settles only
  * once a room is selected: one given up on the way throws what aborted it, so a
  * caller never takes it for a join that landed. */
 export async function enterNamedRoom(
@@ -54,22 +68,6 @@ export async function enterNamedRoom(
 ): Promise<void> {
 	const signal = opening.signal;
 	const selected = (id: string) => opening.select(id);
-	// A created or imported entrance already names exact held authority. Open
-	// that saved conversation; public discovery cannot replace its entrance
-	// or require another admission. Public memberships still match their
-	// exact publication below, rather than following a reused display name.
-	let saved: string | null = null;
-	for (const row of session.current?.intent.conversations ?? []) {
-		if (
-			row.kind !== "room" || row.directory !== id || row.name !== name ||
-			row.publication != null || row.access == null
-		) continue;
-		if (saved != null) {
-			throw new LocalRefusal("several-saved");
-		}
-		saved = row.id;
-	}
-	if (saved != null) return await selected(saved);
 	// New public selections read through held directory authority. A delayed
 	// discovery projection cannot establish absence or select a publication.
 	const original = session.current?.intent.directories.find((row) => row.id === id);

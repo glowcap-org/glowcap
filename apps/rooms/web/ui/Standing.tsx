@@ -181,8 +181,10 @@ export function StandingMenu(
 								enterKeyHint="done"
 								autoCapitalize="sentences"
 								aria-label={standingWhyLabel(about)}
-								onChange={(event) =>
-									setReason(event.target.value)}
+								onChange={(event) => {
+									action.clear();
+									setReason(event.target.value);
+								}}
 							/>
 							<button type="submit" className="standing-say">{standingSay}</button>
 						</form>

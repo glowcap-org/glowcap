@@ -25,7 +25,7 @@ import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from ".
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { MenuScope } from "../Menu.tsx";
+import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { implied, named } from "../intent.ts";
 import {
@@ -337,7 +337,7 @@ function SidebarPane(
 	useRailSelectionMotion(railBody, activeKey);
 
 	return (
-		<MenuScope hidden={!railShown} returnTo="roomsRailToggle">
+		<SurfaceScope hidden={!railShown} returnTo="roomsRailToggle">
 			<nav
 				id="roomsRail"
 				className="sidebar"
@@ -456,7 +456,7 @@ function SidebarPane(
 					standing={standing}
 				/>
 			</nav>
-		</MenuScope>
+		</SurfaceScope>
 	);
 }
 

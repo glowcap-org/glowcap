@@ -28,7 +28,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { useVisualViewport } from "./viewport.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { RailToggle } from "./RailToggle.tsx";
-import { MenuScope } from "../Menu.tsx";
+import { SurfaceScope } from "../Menu.tsx";
 import { Topbar } from "./Topbar.tsx";
 import { SessionEffectNotice } from "../panes/SessionEffectNotice.tsx";
 import { ServerAsk } from "../panes/ServerAsk.tsx";
@@ -450,7 +450,7 @@ export function App() {
 				   address this tab does not hold. Saying so rather than saying
 				   nothing is what lets the bar keep its stripe on the way in. */
 			}
-			<MenuScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
+			<SurfaceScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
 				<div
 					className="workarea"
 					data-dir={ops.on || conv === null
@@ -548,7 +548,7 @@ export function App() {
 							)}
 					</div>
 				</div>
-			</MenuScope>
+			</SurfaceScope>
 			<div
 				id="cover"
 				aria-hidden="true"

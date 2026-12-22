@@ -22,7 +22,7 @@ import {
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
 import { toast } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { enterNamedRoom, openNewRoom, roomMayBeMade } from "./named_room.ts";
+import { enterNamedRoom, openNewRoom, roomMayBeMade, savedRoom } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
@@ -56,20 +56,27 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		}
 		throw error;
 	};
-	const namedRoom = (
+	async function namedRoom(
 		id: DirId,
 		name: string,
 		policy: RoomPolicy,
 		opening: ConversationOpening,
 		asked: RefusedJoin["asked"],
-	): Promise<void> =>
-		admitted(
+	): Promise<void> {
+		// A room this session already holds needs no admission, so no wait holds it.
+		const saved = savedRoom(session, id, name);
+		if (saved != null) {
+			await opening.select(saved);
+			return joinLanded(projection, id, name);
+		}
+		await admitted(
 			id,
 			name,
 			opening,
 			asked,
 			() => enterNamedRoom(session, id, name, policy, opening).catch(givenUp(id, name, policy, opening)),
 		);
+	}
 	/** Enter a room as its directory admits it: a wait it asked for is kept, and
 	 * a refusal files the join that met it. One the reader gave up on leaves the
 	 * wait and no join to retry. */

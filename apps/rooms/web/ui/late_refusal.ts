@@ -1,7 +1,9 @@
-// A refusal whose control has gone: the card closed or the row left while its
-// act was still running. Nothing on the page can say it any more, so it is
+// A refusal whose control has gone or is hidden: the card closed, the row left,
+// or the sidebar was put away while its act was still running. The reader
+// cannot see it where it was pressed, so it is
 // raised as a notice that names what it was about.
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
+import { SurfaceShown } from "./async_action.ts";
 import { useRoomsProjection } from "./hooks.ts";
 import { toast } from "./store/chrome.ts";
 
@@ -16,13 +18,15 @@ export function useLateRefusal(say: (why: string) => string): (why: string) => v
  * `shown` is false for one drawn on a card that closes around it. */
 export function useSayLate(shown = true): (why: string, say: (why: string) => string) => void {
 	const projection = useRoomsProjection();
+	const surface = useContext(SurfaceShown);
+	const visible = surface && shown;
 	const drawn = useRef(true);
 	useEffect(() => {
-		drawn.current = shown;
+		drawn.current = visible;
 		return () => {
 			drawn.current = false;
 		};
-	}, [shown]);
+	}, [visible]);
 	return (why, say) => {
 		if (why !== "" && !drawn.current) toast(projection, "failure", say(why));
 	};

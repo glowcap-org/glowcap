@@ -344,6 +344,7 @@ export function messageMoreFrom(from: string): string {
 	return `More for this message from ${from}`;
 }
 export const messageCopyText = "Copy text";
+export const messageDiscard = "Discard message";
 export const messageWithdrawn = "Message withdrawn";
 export const messageNotSent = "Not sent";
 export const messageNotConfirmed = "Not confirmed";
