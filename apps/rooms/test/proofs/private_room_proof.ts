@@ -57,7 +57,7 @@ import {
 	notRegisteredForDirect,
 	roomLinkLine,
 } from "../../lib/text/commands.ts";
-import { roomLinkNoneHint } from "../../lib/text/room_authority.ts";
+import { roomLinkNoneHint } from "../../lib/text/room_link_answers.ts";
 import { type Browser, chromium } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned, spawnOwned } from "../support/children.ts";

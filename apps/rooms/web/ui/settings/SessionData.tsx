@@ -32,7 +32,6 @@ import {
 	sessionDataImportLocalHint,
 	sessionDataImportSharedHint,
 	sessionDataImportTitle,
-	sessionDataIncludeCapabilities,
 	sessionDataIncludeCapabilitiesSaid,
 	sessionDataLocalLead,
 	sessionDataLocalTitle,
@@ -41,6 +40,7 @@ import {
 	sessionDataSharedLead,
 	sessionDataSharedTitle,
 } from "../../../lib/text/session_settings.ts";
+import { sessionDataIncludeCapabilities } from "../../../lib/text/session_places.ts";
 import { Button } from "../Button.tsx";
 import { Checkbox } from "../Checkbox.tsx";
 import { Confirm } from "../Confirm.tsx";

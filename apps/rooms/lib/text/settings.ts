@@ -4,7 +4,7 @@
 // reading, not the machinery.
 
 import { browserBlocks } from "./failure.ts";
-import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./session_settings.ts";
+import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./session_places.ts";
 import { serverModel, serverNeedDm } from "./session.ts";
 
 /** Session message retention and the archive capability it selects. */

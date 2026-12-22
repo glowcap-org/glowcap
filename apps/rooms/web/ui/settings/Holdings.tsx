@@ -27,10 +27,10 @@ import {
 	holdingsManager,
 	holdingsModerator,
 	holdingsOpenRoomControls,
-	holdingsOpsTitle,
 	holdingsSavedEmpty,
 	holdingsSavedTitle,
 } from "../../../lib/text/session_settings.ts";
+import { holdingsOpsTitle } from "../../../lib/text/session_places.ts";
 import { holdingsLocalLead, holdingsSharedLead } from "../../../lib/text/ops.ts";
 import { sessionAccessTitle } from "../../../lib/text/settings.ts";
 import { refusalText } from "../../../lib/text/failure.ts";

@@ -30,7 +30,7 @@ import {
 	settingsHomeServerName,
 	settingsHomeUseServer,
 } from "../../../lib/text/settings.ts";
-import { settingsHoldingsTab } from "../../../lib/text/session_settings.ts";
+import { settingsHoldingsTab } from "../../../lib/text/session_places.ts";
 import { homeDirectoryRefused, saveAndReload } from "../../../lib/text/controls.ts";
 import { serverNeedDm } from "../../../lib/text/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -62,7 +62,7 @@ import { useSessionPermission } from "../hooks.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { settingsTitle } from "../../../lib/text/settings.ts";
 import { settingsConnectionTab } from "../../../lib/text/settings.ts";
-import { settingsSessionTab } from "../../../lib/text/session_settings.ts";
+import { settingsSessionTab } from "../../../lib/text/session_places.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { useAsyncAction } from "../async_action.ts";

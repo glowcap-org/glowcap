@@ -72,7 +72,6 @@ export const sessionDataSharedLead =
 export const sessionDataLocalLead = "The rooms, settings, and view preferences this browser keeps.";
 export const sessionDataMessagesApart = "Messages are kept separately, under Message history.";
 export const sessionDataExportTitle = "Export a copy";
-export const sessionDataIncludeCapabilities = "Include saved links";
 export function sessionDataIncludeCapabilitiesSaid(shared: boolean): string {
 	return `The file will also hold the selected links that grant access to rooms, operations, moderation, your bots, and any archive${
 		shared ? " in the shared session" : ""
@@ -112,10 +111,6 @@ export const historyKeptByOff = "Turning this off stops new messages from being 
 export function historyPeerUnavailableSaid(label: string): string {
 	return `The selected ${label} is unavailable. New messages aren't silently copied into this browser.`;
 }
-export const historyTitle = "Message history";
-export const settingsSessionTab = "Session";
-export const sessionSettingsLocation = `Settings, under ${settingsSessionTab}`;
-export const historyReadAgain = "Read saved messages again";
 export const historyArchiveTitle = "Archive link";
 export const historyOwnedSession = "Keeps this session's message history.";
 export const historyUseSessionArchive = "Use session archive";
@@ -140,8 +135,6 @@ export const holdingsEntryLink = "Entry link";
 export const holdingsModerator = "Moderator";
 export const holdingsManager = "Manager";
 export const holdingsOpenRoomControls = "Open room controls";
-export const settingsHoldingsTab = "Holdings";
-export const holdingsOpsTitle = "Operations links";
 export const holdingsBotTitle = "Your bots";
 export const holdingsBotLink = "Operator link";
 export const holdingsBotLinkHint =
@@ -164,7 +157,6 @@ export const holdingsBotHidden =
 	`To open a bot, attach to this session with the “${managedAccessText.shareCustody}” permission.`;
 /** The session card's acts, one per line like "Where this browser works":
  * what the line is about, then the act. */
-export const sessionChangesName = "Unfinished changes";
 export const sessionChangesAct = "Review…";
 export const sessionAccessName = "Access";
 export const sessionAccessAct = "Manage…";

@@ -33,10 +33,9 @@ import {
 	operatorInventorySelectionChanged,
 	operatorSweepFilterRequired,
 	operatorSweepSelectionChanged,
-	sweepConfirmation,
-	sweepRefused,
-} from "../../lib/text/ops.ts";
-import { operatorForgetReceiptInvalid } from "../../lib/text/operator.ts";
+} from "../../lib/text/operation_answers.ts";
+import { sweepConfirmation, sweepRefused } from "../../lib/text/ops.ts";
+import { operatorForgetReceiptInvalid } from "../../lib/text/operation_answers.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
 import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
 

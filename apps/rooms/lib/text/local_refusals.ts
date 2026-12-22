@@ -10,11 +10,11 @@ import {
 	sessionDataIncludeCapabilities,
 	sessionSettingsLocation,
 	settingsHoldingsTab,
-} from "./session_settings.ts";
+} from "./session_places.ts";
 import { notARoomEntryLink } from "./commands.ts";
 import { managedSessionText } from "./managed_session.ts";
 import { storageBlocked } from "./page.ts";
-import { recoverManagerJoinFirst, roomCapabilityWait } from "./room_authority.ts";
+import { recoverManagerJoinFirst, roomCapabilityWait } from "./room_link_answers.ts";
 import { managedAccessText } from "./managed_access.ts";
 import { conversationNoLongerOpen } from "./attached.ts";
 import { cannotSendRegistrationEnded } from "./conversation.ts";

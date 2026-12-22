@@ -27,7 +27,7 @@ import { addCapability, removeCapability, savedCapabilityNames, takeCapability }
 import { runPeeringScene } from "./operations_peering.ts";
 import { takeAndInspectDiagnostics } from "./operations_diagnostics.ts";
 import * as archiveOffline from "./archive_offline.ts";
-import { opsDiagnosticsLabel, opsListenersLabel } from "../../lib/text/ops.ts";
+import { opsDiagnosticsLabel, opsListenersLabel } from "../../lib/text/ops_catalog.ts";
 import { namedDirectRow, namedRoomRow } from "../support/conversation_row.ts";
 import { roomsLocator } from "../../lib/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";

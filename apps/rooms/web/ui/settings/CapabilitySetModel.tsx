@@ -15,7 +15,7 @@ import {
 	capabilitySetUriRefused,
 	capabilityUriLabel,
 } from "../../../lib/text/settings.ts";
-import { holdingsSetChanged, holdingsSetSaved } from "../../../lib/text/ops.ts";
+import { holdingsSetChanged, holdingsSetSaved } from "../../../lib/text/operation_answers.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";

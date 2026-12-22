@@ -1,5 +1,5 @@
 // Copy for managed workspace operation, recovery and access notices.
-import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./session_settings.ts";
+import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./session_places.ts";
 
 export const managedSessionText = {
 	browserPreferences: "Browser preferences",

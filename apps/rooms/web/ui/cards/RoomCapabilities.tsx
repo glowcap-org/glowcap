@@ -16,7 +16,6 @@ import {
 	bridgeHasNoManagerAfter,
 	bridgeHasNoManagerLead,
 	bridgeHasNoManagerLink,
-	linksNotShownHere,
 	roomAuthorityModerate,
 	roomAuthorityModerateHeld,
 	roomAuthorityModerateNotHeld,
@@ -36,9 +35,7 @@ import {
 	roomLinkCreate,
 	roomLinkCreateHint,
 	roomLinkCreating,
-	roomLinkHandedHint,
 	roomLinkHeldHint,
-	roomLinkNoneHint,
 	roomLinkRevoke,
 	roomLinkRevokeAsk,
 	roomLinkRevoked,
@@ -85,6 +82,7 @@ import {
 	roomRevokeAuthority,
 	roomRevokeModerator,
 } from "../../../lib/text/room_authority.ts";
+import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../lib/text/room_link_answers.ts";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";

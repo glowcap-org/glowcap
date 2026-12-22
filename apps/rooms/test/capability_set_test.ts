@@ -3,7 +3,7 @@
 /// <reference lib="dom" />
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
-import { holdingsSetChanged, holdingsSetSaved } from "../lib/text/ops.ts";
+import { holdingsSetChanged, holdingsSetSaved } from "../lib/text/operation_answers.ts";
 const { capabilitySetReducer, initialCapabilitySetState } = await import(
 	"../web/ui/settings/CapabilitySetModel.tsx"
 );

@@ -49,9 +49,9 @@ import {
 	sessionAccessAct,
 	sessionAccessName,
 	sessionChangesAct,
-	sessionChangesName,
 	sessionDataName,
 } from "../../../lib/text/session_settings.ts";
+import { sessionChangesName } from "../../../lib/text/session_places.ts";
 
 import { browseWorkspaces, savedWorkspaceTitle } from "../../../lib/text/session.ts";
 

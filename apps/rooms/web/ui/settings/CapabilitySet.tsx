@@ -10,7 +10,8 @@ import {
 	capabilitySetSave,
 	capabilitySetTitle,
 } from "../../../lib/text/settings.ts";
-import { holdingsEditAsControls, holdingsEditAsText, holdingsSetChanged } from "../../../lib/text/ops.ts";
+import { holdingsEditAsControls, holdingsEditAsText } from "../../../lib/text/ops.ts";
+import { holdingsSetChanged } from "../../../lib/text/operation_answers.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { IconButton } from "../IconButton.tsx";

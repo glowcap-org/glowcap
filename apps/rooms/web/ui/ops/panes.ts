@@ -17,7 +17,7 @@ import {
 	opsPaneOperator,
 	opsPanePeering,
 	opsPaneVisualizer,
-} from "../../../lib/text/ops.ts";
+} from "../../../lib/text/ops_catalog.ts";
 
 export interface OpsPaneFace {
 	/** The pane's own word: its DOM ids, and the capability the store

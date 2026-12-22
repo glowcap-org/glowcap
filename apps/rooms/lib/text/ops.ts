@@ -8,45 +8,10 @@
 import { operatorLinksTitle, operatorNamesLead, operatorNamesTitle, operatorSessionsTitle } from "./operator.ts";
 import { operatorSearchHasWords } from "../operator_vocabulary.ts";
 
-export const opsListenersLabel = "Administer listeners";
-export const opsListenersShort = "Listeners";
-export const opsListenersLead = "Lists this server's live listeners and lets you bring them up or down.";
-
-export const opsDiagnosticsLabel = "Inspect this server";
-export const opsDiagnosticsShort = "Inspect";
-export const opsDiagnosticsLead = "Lists what this server is holding.";
-
-export const opsIrcLabel = "IRC gateway";
-export const opsIrcShort = "IRC";
-export const opsIrcLead = "Bridges IRC channels into this server as ordinary rooms.";
-
-export const opsOperatorLabel = "Operator";
-export const opsOperatorShort = "Operator";
-export const opsOperatorLead = "Lists and changes the links, names and live connections this server has issued.";
-
-export const opsPeeringLabel = "Directory peering";
-export const opsPeeringShort = "Peering";
-export const opsPeeringLead = "Lists a durable room from another server here, for this connection.";
-
-/** The toggle with a privacy consequence, so the sentence read before
- * flipping it says so.
- *
- * What a browser publishes is the field list in
- * `rust/runtime/src/trace/publish.rs`: who the session talked to, over what,
- * which operations ran and how big they were. Message bytes are not in that
- * list, which is why "not the text" is true. If the list gains a payload
- * field, this sentence must change with it. */
-export const opsTraceLabel = "Live trace";
-export const opsTraceShort = "Trace";
-export const opsTraceLead =
-	"Publishes which peers this session talks to and what it does with them, direct messages included. Not the text of your messages.";
-
 /** Holdings, where the toggles live. The lead separates holding something now
  * from having saved it for next time. */
 export const holdingsSharedLead = "Links this shared session has saved so it can use them again.";
 export const holdingsLocalLead = "Links this session has saved so it can use them again.";
-export const holdingsSetChanged = "The saved links changed. Your unsaved edits are still here.";
-export const holdingsSetSaved = "Links saved.";
 export const holdingsEditAsText = "Edit links as text";
 export const holdingsEditAsControls = "Edit links as controls";
 
@@ -80,13 +45,6 @@ export const opsOperatorInventoryUnavailable = "The operator inventory is unavai
 export const opsDirectoryHoldingsLoading = "what this server holds";
 export const opsOperatorPane = "operator page";
 export const opsInspectPane = "inspect page";
-
-/** Destinations in the operations navigation. */
-export const opsPaneListeners = "Listeners";
-export const opsPaneOperator = "Operator";
-export const opsPaneIrc = "IRC";
-export const opsPanePeering = "Peering";
-export const opsPaneVisualizer = "Visualizer";
 
 /** The Inspect page: each list it reads, what it is, and what an empty one
  * says. Inspect sees that a thing exists, never the thing. */
@@ -180,10 +138,6 @@ export function operatorCountsMatching(search: string): string {
 export function sweepAction(act: string, subject: string): string {
 	return `${act} matching ${subject}`;
 }
-export const operatorSweepSelectionChanged =
-	"The operator selection changed. Review the inventory before starting another sweep.";
-export const operatorInventorySelectionChanged = "The operator selection changed. Refresh the inventory.";
-export const operatorSweepFilterRequired = "Choose a search or a reference kind before sweeping.";
 
 export function sweepConfirmation(
 	search: string,

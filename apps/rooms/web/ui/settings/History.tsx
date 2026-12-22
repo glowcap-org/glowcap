@@ -34,11 +34,10 @@ import {
 	historyPeerSessionRetains,
 	historyPeerTaken,
 	historyPeerUnavailableSaid,
-	historyReadAgain,
-	historyTitle,
 	historyUsePeerAsk,
 	historyUseSessionArchive,
 } from "../../../lib/text/session_settings.ts";
+import { historyReadAgain, historyTitle } from "../../../lib/text/session_places.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";

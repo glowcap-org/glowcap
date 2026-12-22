@@ -16,7 +16,7 @@ import {
 	operatorInventorySelectionChanged,
 	operatorSweepFilterRequired,
 	operatorSweepSelectionChanged,
-} from "../../../../lib/text/ops.ts";
+} from "../../../../lib/text/operation_answers.ts";
 import { operatorSearchHasWords } from "../../../../lib/operator_vocabulary.ts";
 import { parseOperatorSnapshotJson } from "../../../../lib/operator_snapshot.ts";
 import { appendOperatorPage, operatorStateOf } from "../../ops/operator_projection.ts";
@@ -35,7 +35,7 @@ import { type DirId, dirId } from "../../directory.ts";
 import { createOperatorActivity } from "../operator_activity.ts";
 import * as z from "zod/mini";
 import { nonnegativeSafeInteger } from "../../../../lib/schema.ts";
-import { operatorForgetReceiptInvalid } from "../../../../lib/text/operator.ts";
+import { operatorForgetReceiptInvalid } from "../../../../lib/text/operation_answers.ts";
 
 const ForgetReceipt = z.object({
 	retired: nonnegativeSafeInteger,

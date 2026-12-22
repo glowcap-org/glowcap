@@ -206,7 +206,6 @@ export const operatorPreviewForgetRooms = "Review rooms to forget…";
 export const operatorForgetMatchingEmpty = "No matching rooms can be forgotten here.";
 export const operatorForgetMatchingEffect =
 	"This removes members, revokes links, and permanently erases the subjects and messages kept for these rooms.";
-export const operatorForgetReceiptInvalid = "The directory returned an invalid room erasure receipt.";
 export const operatorForgettingMatching = "Forgetting rooms…";
 export const operatorForgetMatchingKeep = "Keep rooms";
 export function operatorForgetMatching(count: number): string {

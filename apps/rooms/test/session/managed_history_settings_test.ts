@@ -17,13 +17,8 @@ import { ModalProvider } from "../../web/ui/modal.ts";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
-import {
-	historyKeptBy,
-	historyKeptByOff,
-	historyReadAgain,
-	historyTitle,
-	sessionSettingsLocation,
-} from "../../lib/text/session_settings.ts";
+import { historyKeptBy, historyKeptByOff } from "../../lib/text/session_settings.ts";
+import { historyReadAgain, historyTitle, sessionSettingsLocation } from "../../lib/text/session_places.ts";
 import { historyPeerUnavailable } from "../../lib/text/settings.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 
