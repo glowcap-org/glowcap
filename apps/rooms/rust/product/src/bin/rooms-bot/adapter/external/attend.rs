@@ -268,10 +268,9 @@ fn weight(heard: Option<&Outcome>) -> u8 {
 }
 
 /// Hand one command to the session its turn names, or to every session
-/// with an open turn when it names none, and wait for each plug's result.
-/// Several sessions are written to at once and share one wait. The answer
-/// is the result that most needs attention, and none when a session it
-/// was written to gave none.
+/// with an open turn when it names none, and wait for each plug's result
+/// under one deadline. The answer is the result that most needs
+/// attention, and none when a session it was written to gave none.
 fn requested(shared: &Shared, command: &Command) -> Option<Outcome> {
 	let keys = match command.turn() {
 		None => {
@@ -285,20 +284,7 @@ fn requested(shared: &Shared, command: &Command) -> Option<Outcome> {
 		},
 	};
 	let until = Instant::now() + RESULT_WAIT;
-	let sent: Vec<_> = match &keys[..] {
-		[key] => vec![sent(shared, key, command)],
-		keys => std::thread::scope(|scope| {
-			let writes: Vec<_> = keys
-				.iter()
-				.map(|key| std::thread::Builder::new().spawn_scoped(scope, || sent(shared, key, command)))
-				.collect();
-			writes
-				.into_iter()
-				// A write that could not start or finish leaves its result unknown.
-				.map(|write| write.ok().and_then(|write| write.join().ok()).unwrap_or(Sent::Unheard))
-				.collect()
-		}),
-	};
+	let sent: Vec<_> = keys.iter().map(|key| sent(shared, key, command)).collect();
 	let mut answer = Some(Outcome::Over);
 	for (sent, key) in sent.into_iter().zip(&keys) {
 		let heard = match sent {
