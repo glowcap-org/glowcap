@@ -44,6 +44,7 @@ Releases before 0.1.7 are in the
 - `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
 
 - The documentation site has larger section headings with more space above them, keeps its header on one row on a phone, and lines up the module diagram in columns.
+- In Rooms, dialogs close faster than they open, the arrows on folded steps turn smoothly, and loading rows shimmer without a jump.
 - In Rooms, a live record that loses its session sets the message clear of the title, short step output no longer fades at the top, and status words show their whole letters.
 - Zig callers using `session.SettlingMovePlan` should pass the plan directly to `commitPromiseSettlingMove`. The session now owns follower storage throughout the move. The plan no longer exposes `primary` or `followers`.
 - Zig users who registered dials with `driver.core.CrossedHellos` must remove those calls. The Host resolves simultaneous connections through its dial directory. To inspect the pending attempt, call `target.oldestOpening(&host)` on a `driver.core.DialTarget`.

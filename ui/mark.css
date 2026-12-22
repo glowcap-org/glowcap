@@ -43,7 +43,7 @@
 		drop-shadow(0 0 46px color-mix(in srgb, var(--mark-light) 17%, transparent))
 		drop-shadow(0 -14px 40px color-mix(in srgb, var(--mark-light) 14%, transparent));
 	filter: var(--mark-bloom-off);
-	transition: filter 260ms ease;
+	transition: filter var(--motion-open) ease;
 }
 
 /* Every piece is the same box in the same place, so the four masks register.

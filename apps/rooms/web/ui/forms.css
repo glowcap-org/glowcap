@@ -400,7 +400,7 @@
 @keyframes confirm-settle {
 	from {
 		opacity: 0;
-		transform: translateY(-4px);
+		transform: translateY(calc(-1 * var(--motion-rise)));
 	}
 }
 .confirm[data-tone="primary"] {

@@ -196,7 +196,8 @@
 	position: absolute;
 	z-index: 6;
 	inset-inline-start: calc(var(--rail-pad) + var(--row-pad));
-	inset-block-start: calc(var(--rail-toggle-inset) + (var(--header-h) - var(--rail-toggle-size) + var(--accent-line) - 1px) / 2);
+	inset-block-start: calc(var(--rail-toggle-inset) + (var(--header-h) - var(--rail-toggle-size) + var(--accent-line) -
+		1px) / 2);
 }
 #roomsRailToggle.has-unread::after {
 	content: "";
@@ -514,7 +515,7 @@
 	   is what distinguishes this from connecting, so a reader who has asked for
 	   less motion loses the spin and keeps the fact. */
 	border-top-color: transparent;
-	animation: turn 900ms linear infinite;
+	animation: turn .75s linear infinite;
 }
 .dot.disconnected {
 	background: var(--danger);

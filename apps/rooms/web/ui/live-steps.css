@@ -181,7 +181,7 @@ button.live-entry-head:focus-visible::before {
 	border-width: 1.5px;
 }
 .live-entry[data-open] .live-cue > .clamp-chevron {
-	margin-top: 3px;
+	translate: 0 3px;
 	transform: rotate(225deg);
 }
 /* A row that opens an object of its own cues toward the side, where that
@@ -189,6 +189,7 @@ button.live-entry-head:focus-visible::before {
 .live-entry[data-form="opens"] .live-cue > .clamp-chevron,
 .live-under-row .live-cue > .clamp-chevron {
 	margin: 0 3px 0 0;
+	translate: 0 0;
 	transform: rotate(-45deg);
 }
 

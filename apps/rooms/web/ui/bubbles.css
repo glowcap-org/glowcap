@@ -393,7 +393,7 @@
    over the log rather than in its flow: it is a menu, not part of the
    conversation. */
 .line-menu {
-	animation: acts-in var(--motion-arrive) ease-out;
+	animation: rise-in var(--motion-arrive) ease-out;
 	position: absolute;
 	top: calc(100% + 6px);
 	right: 0;
@@ -466,14 +466,6 @@
 .line-menu-row.danger:hover,
 .line-menu-row.danger:focus-visible {
 	background: color-mix(in srgb, var(--danger) 12%, var(--paper));
-}
-/* Named for the bar that is gone. The menu that replaced it rises the same
-   way. */
-@keyframes acts-in {
-	from {
-		opacity: 0;
-		transform: translateY(3px);
-	}
 }
 /* The roster control's badge lives in IconButton. It reserves two tabular
    digits there, so ordinary joins and leaves do not walk the toolbar sideways. */

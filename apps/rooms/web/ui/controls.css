@@ -545,11 +545,15 @@ summary:focus-visible,
 	border-bottom: 2px solid currentColor;
 	border-radius: 1px;
 	transform: rotate(45deg);
-	transition: transform var(--motion-travel) var(--ease-travel);
+	/* The turned mark stands lower to look centered. It travels there as it
+	   turns, so the two read as one move. */
+	transition:
+		transform var(--motion-travel) var(--ease-travel),
+		translate var(--motion-travel) var(--ease-travel);
 }
 .disclosure[open] > summary::after,
 .clamp-more[aria-expanded="true"] > .clamp-chevron {
-	margin-top: 3px;
+	translate: 0 3px;
 	transform: rotate(225deg);
 }
 /* The clamp's cue is the fold's chevron and turns the same way: down while
@@ -561,7 +565,7 @@ summary:focus-visible,
 }
 .clamp-more[aria-expanded="true"] > .clamp-chevron {
 	align-self: start;
-	margin-top: calc(.5lh - 2px);
+	margin-top: calc(.5lh - 5px);
 }
 .disclosure-said {
 	font-weight: 400;

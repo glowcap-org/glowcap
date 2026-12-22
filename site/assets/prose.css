@@ -381,7 +381,7 @@ pre {
   border-radius: var(--radius-chip);
   padding: 0.32rem 0.6rem;
   cursor: pointer;
-  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: opacity var(--motion-state) ease, color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 
 /* A diagram's enlarge button, shown only where narrow.css shows it. */
@@ -483,7 +483,7 @@ pre {
 
 @media (prefers-reduced-motion: no-preference) {
   .code-block .copy-btn {
-    transition: opacity var(--motion-arrive) ease-out;
+    transition: opacity var(--motion-arrive) ease-out, color var(--motion-state) ease, border-color var(--motion-state) ease;
   }
   .code-block .copy-btn:focus-visible {
     transition: none;
@@ -549,7 +549,7 @@ pre code {
   border-radius: var(--radius-control);
   font-weight: 500;
   text-decoration: none;
-  transition: border-color 0.12s ease;
+  transition: border-color var(--motion-state) ease;
 }
 
 .prose .link-grid a:hover {
