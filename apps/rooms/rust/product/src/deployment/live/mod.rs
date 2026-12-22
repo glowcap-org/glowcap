@@ -23,7 +23,7 @@ use rooms_glowcap::client::{Client, workspace::Workspace};
 use rooms_platform::HostPlatform;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 type Space = Workspace<HostPlatform>;
 

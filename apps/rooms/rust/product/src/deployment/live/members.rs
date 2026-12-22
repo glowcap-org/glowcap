@@ -37,7 +37,7 @@ pub(super) struct Session {
 	changes: inputs::Changes,
 	pub identity: Option<String>,
 	pub client: Option<rooms::Member>,
-	agent: Option<String>,
+	pub agent: Option<String>,
 }
 impl Session {
 	pub fn restart(&self) -> bool {

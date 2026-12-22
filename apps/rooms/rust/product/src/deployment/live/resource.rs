@@ -11,7 +11,8 @@ pub struct Handles {
 	processes: Processes,
 	inventory: capabilities::Inventory,
 	agents: BTreeMap<String, Agent>,
-	restarting: BTreeSet<String>,
+	// Survey only. These agents can identify existing links but cannot issue them.
+	restarting: BTreeMap<String, Agent>,
 }
 // Carry the identity with its live handle. A read result cannot be installed
 // on a different resource or applied with another session's preparation.
@@ -20,6 +21,12 @@ struct Agent {
 	link: tokio::sync::OnceCell<String>,
 }
 impl Agent {
+	fn new(container: String) -> Self {
+		Self {
+			container,
+			link: Default::default(),
+		}
+	}
 	async fn link(&self) -> Result<&str> {
 		Ok(self
 			.link
@@ -73,13 +80,7 @@ impl Handles {
 				self.sessions.insert(name.into(), w);
 			}
 			Observed::Agent(name, Some(container)) => {
-				self.agents.insert(
-					name.into(),
-					Agent {
-						container,
-						link: Default::default(),
-					},
-				);
+				self.agents.insert(name.into(), Agent::new(container));
 			}
 			Observed::Prepare(..)
 			| Observed::Room(_, None)
@@ -186,7 +187,7 @@ impl Step {
 				let bot = d.cfg.bot(bot)?;
 				let Bot { name, spec } = bot;
 				let mut changes = vec![];
-				let agent = if h.restarting.contains(name) {
+				let agent = if h.restarting.contains_key(name) {
 					None
 				} else {
 					h.processes.find(&d.root.join("bots").join(name), "bot").await?
@@ -211,7 +212,7 @@ impl Step {
 				))
 			}
 			Self::Control(bot, session) => {
-				let change = match h.agents.get(bot.as_ref()) {
+				let change = match h.agents.get(bot.as_ref()).or_else(|| h.restarting.get(bot.as_ref())) {
 					Some(agent) => {
 						bounded(capabilities::bot(
 							d.rt,
@@ -285,15 +286,19 @@ impl Read<'_> {
 #[derive(Default)]
 pub struct Batch<'a> {
 	outputs: Vec<Observed<'a>>,
-	restarting: Vec<&'a str>,
+	restarting: Vec<(&'a str, String)>,
 }
 impl<'a> Batch<'a> {
 	pub fn retain(&mut self, read: Read<'a>) -> Observation {
 		match read.output {
 			Observed::Prepare(Bot { name, .. }, p) => {
-				if p.restart() {
-					self.restarting.push(name);
-				} else if let Some(client) = p.client {
+				// Restarting the process preserves its workspace and operator link.
+				if p.restart()
+					&& let Some(container) = p.agent
+				{
+					self.restarting.push((name, container));
+				}
+				if let Some(client) = p.client {
 					self.outputs.push(Observed::Session(name, client));
 				}
 			}
@@ -305,9 +310,9 @@ impl<'a> Batch<'a> {
 		read.observation
 	}
 	pub fn install(self, handles: &mut Handles) {
-		handles
-			.restarting
-			.extend(self.restarting.into_iter().map(str::to_owned));
+		for (name, container) in self.restarting {
+			handles.restarting.insert(name.into(), Agent::new(container));
+		}
 		for output in self.outputs {
 			handles.keep(output)
 		}

@@ -383,6 +383,23 @@ mod tests {
 	}
 
 	#[test]
+	fn starting_an_agent_cannot_replace_a_reviewed_operator_link() {
+		let key = Step::Control("desk".into(), "@shared".into());
+		let link = |digest| Observation::new(None, vec![Change::Control(digest)]);
+		let plan = |digest| {
+			Approved(Plan::from([
+				(Step::Agent("desk".into()), Observation::new(None, vec![Change::Start])),
+				(key.clone(), link(digest)),
+			]))
+		};
+		let restart = plan(Some([1; 32]));
+		assert!(restart.covers(&key, &link(Some([1; 32]))));
+		assert!(!restart.covers(&key, &link(Some([2; 32]))));
+		assert!(!restart.covers(&key, &link(None)));
+		assert!(plan(None).covers(&key, &link(Some([2; 32]))));
+	}
+
+	#[test]
 	fn a_room_grant_can_only_approve_its_own_seat() -> Result<()> {
 		let controller = Controller::new(Default::default(), UnixDatagram::unbound()?);
 		let cfg: Baseline = serde_json::from_value(
