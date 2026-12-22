@@ -8,7 +8,6 @@ import argparse
 import asyncio
 import json
 import os
-import sys
 from pathlib import Path
 
 
@@ -76,13 +75,13 @@ async def settle(thread, pending, fail):
     elif not current:
         reason = ["--text", "Codex no longer reports this turn in recent history."]
     # Retrying this exact ID cannot fail its successor, even on lost replies.
-    for attempt in range(2):
-        if attempt:
-            await asyncio.sleep(0.25)
-        process = await asyncio.create_subprocess_exec(*fail, "--id", prompt, *reason)
-        if not await process.wait():
-            return None
-    print("Could not settle a Rooms prompt. Check the card and bot status.", file=sys.stderr, flush=True)
+    process = await asyncio.create_subprocess_exec(*fail, "--id", prompt, *reason, stdout=asyncio.subprocess.PIPE)
+    output, _ = await process.communicate()
+    if process.returncode:
+        if output and json.loads(output)["error"]["class"] in ("busy", "uncertain"):
+            return pending
+        raise RuntimeError("Unable to settle the Rooms prompt. Check bot fail diagnostics.")
+    return None
 
 
 async def forward(thread, fail, reader):

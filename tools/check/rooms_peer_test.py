@@ -85,17 +85,23 @@ class WakeTest(unittest.IsolatedAsyncioTestCase):
     async def test_finish_retries_only_the_latest_prompt_and_uses_its_own_error(self):
         events = [json.dumps(dict(kind="prompt", id=key)).encode() for key in ["first", "joined", "next"]]
         reader = AsyncMock()
-        reader.readline.side_effect = [*events[:2], TimeoutError, events[2], b""]
+        reader.readline.side_effect = [*events[:2], TimeoutError, TimeoutError, TimeoutError, events[2], b""]
         history = [dict(id="later"), dict(id="run", status="failed", error={"codexErrorInfo": "usageLimitExceeded"})]
-        finish = AsyncMock()
-        finish.wait.side_effect = [1, 0]
+
+        def result(error):
+            output = json.dumps({"error": {"class": error}}).encode() if error else b""
+            return AsyncMock(returncode=int(bool(error)), communicate=AsyncMock(return_value=(output, None)))
+
+        attempts = [result("busy"), result("uncertain"), result(None)]
         with (
-            patch.object(self.wake, "codex", AsyncMock(side_effect=["run", "run", history, "next"])) as codex,
-            patch.object(asyncio, "create_subprocess_exec", AsyncMock(return_value=finish)) as fail,
+            patch.object(
+                self.wake, "codex", AsyncMock(side_effect=["run", "run", history, history, history, "next"])
+            ) as codex,
+            patch.object(asyncio, "create_subprocess_exec", AsyncMock(side_effect=attempts)) as fail,
             self.assertRaisesRegex(RuntimeError, "attend stopped"),
         ):
             await self.wake.forward("owner", ["bot", "fail"], reader)
-        self.assertEqual(fail.await_count, 2)
+        self.assertEqual(fail.await_count, 3)
         for args in fail.await_args_list:
             self.assertEqual(args.args, ("bot", "fail", "--id", "joined", "--kind", "usage-limit"))
         codex.assert_awaited_with("owner", events[2].decode())
