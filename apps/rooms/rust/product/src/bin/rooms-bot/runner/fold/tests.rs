@@ -82,7 +82,7 @@ fn a_session_id_the_bot_keeps_is_short_and_printable_and_no_flag() {
 #[test]
 fn a_run_ends_by_its_session_then_its_answer_then_its_exit() {
 	let decided =
-		|signals: Vec<Signal>, code: Option<i32>, asked: Option<&str>| decide(fold(signals), code, "boom", asked);
+		|signals: Vec<Signal>, code: Option<i32>, asked: Option<&str>| decide(&mut fold(signals), code, "boom", asked);
 	let session = |id: &str| Signal::Session(id.into());
 	let answered = || Signal::Final("done".into());
 	assert_eq!(

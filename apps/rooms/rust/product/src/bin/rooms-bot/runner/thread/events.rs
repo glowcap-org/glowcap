@@ -28,7 +28,7 @@ pub(super) enum Event {
 	Settled {
 		ready: bool,
 		/// How many lines said to the thread it took since its turn began.
-		said: u64,
+		taken: u64,
 	},
 	/// The thread has no session to cancel in.
 	Uncancellable,
@@ -201,7 +201,7 @@ mod tests {
 		use futures_util::FutureExt;
 		let (output, mut events) = Publisher::channel();
 		let (settle, writing) = output.answer().await.unwrap();
-		output.tell(Event::Settled { ready: true, said: 0 }).await;
+		output.tell(Event::Settled { ready: true, taken: 0 }).await;
 		assert!(
 			events.recv().now_or_never().is_none(),
 			"terminal event overtook the answer"

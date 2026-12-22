@@ -26,7 +26,7 @@
 //! every change in the order the steps made them.
 use super::harness::{Act, Step};
 use pending::Pending;
-use prose::Run;
+use prose::{Run, Stream};
 use rooms_application::{
 	agents::thread,
 	live::{
@@ -250,8 +250,22 @@ impl Record {
 			return;
 		}
 		match act {
-			Act::Prose(text) => self.prose(Label::Said, within, None, text, at),
-			Act::Reasoning { message, text } => self.prose(Label::Thought, within, message, text, at),
+			Act::Prose(text) => {
+				let said = Stream {
+					label: Label::Said,
+					within,
+					message: None,
+				};
+				self.prose(said, text, at);
+			}
+			Act::Reasoning { message, text } => {
+				let thought = Stream {
+					label: Label::Thought,
+					within,
+					message,
+				};
+				self.prose(thought, text, at);
+			}
 			Act::Begin { key, tool } => self.begin(key, tool, at),
 			Act::End {
 				key,

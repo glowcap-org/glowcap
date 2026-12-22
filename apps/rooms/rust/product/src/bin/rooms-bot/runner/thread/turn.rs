@@ -283,7 +283,7 @@ pub(super) async fn turn(
 						let _ = receipt.send(delivery);
 					}
 				}
-				Some(Event::Settled { ready, said: took }) => {
+				Some(Event::Settled { ready, taken: took }) => {
 					taken = took;
 					// The thread starts its next turn with what it was told late,
 					// and that turn answers it.
@@ -318,7 +318,6 @@ pub(super) async fn turn(
 			fold.note(note);
 		}
 	}
-	let (mut heard, mut session, mut notes) = fold.heard();
 	let asked = asked.as_deref();
 	let (finish, kept) = match stop {
 		Stop::SessionNotSaved(detail) => {
@@ -327,9 +326,9 @@ pub(super) async fn turn(
 		}
 		// A halt ends the turn's thinking, so the agent stops its work too
 		// and takes the turn again from the start once the access returns.
-		Stop::Shutdown => (Finish::Cancelled, cancelled(live, false, |_| {}).await.0),
-		Stop::CalledOff => (Finish::CalledOff, cancelled(live, false, |_| {}).await.0),
-		Stop::RequestsUnavailable => (Finish::RequestsUnavailable, cancelled(live, false, |_| {}).await.0),
+		Stop::Shutdown => (Finish::Cancelled, halted(live).await),
+		Stop::CalledOff => (Finish::CalledOff, halted(live).await),
+		Stop::RequestsUnavailable => (Finish::RequestsUnavailable, halted(live).await),
 		Stop::Deadline => {
 			// A prompt still queued behind unrelated foreground can expire
 			// without ending that provider's work. What the thread's holder
@@ -353,9 +352,8 @@ pub(super) async fn turn(
 			if unsent || took.unwrap_or(taken) < sent {
 				fold.cut_short();
 			}
-			(heard, session, notes) = fold.heard();
 			let finish = match fold.answer {
-				Some(_) => decide(fold, None, "", asked),
+				Some(_) => decide(&mut fold, None, "", asked),
 				None => Finish::TimedOut,
 			};
 			(finish, kept)
@@ -363,7 +361,7 @@ pub(super) async fn turn(
 		Stop::Settled { ready } => {
 			// A settled turn said everything in its signals, so it reads as an
 			// exit with nothing more to say.
-			let finish = decide(fold, Some(0), "", asked);
+			let finish = decide(&mut fold, Some(0), "", asked);
 			if ready {
 				(finish, Some(live))
 			} else {
@@ -373,9 +371,10 @@ pub(super) async fn turn(
 		}
 		Stop::Ended(ended) => {
 			live.close().await;
-			(decide(fold, ended.code, &ended.tail, asked), None)
+			(decide(&mut fold, ended.code, &ended.tail, asked), None)
 		}
 	};
+	let (heard, session, notes) = fold.heard();
 	let ran = Ran {
 		finish,
 		heard,
@@ -396,10 +395,16 @@ async fn listing_change(listing: Option<&mut watch::Receiver<OperatorListing>>) 
 }
 
 /// Cancel the work of a turn called off or halted, and hand the thread back
-/// when the harness stopped within [`CANCEL_GRACE`] and can take the next
-/// turn. Otherwise the process ends. `late` takes what the agent signals
-/// before it stops. Beside the thread, how many lines said to it the thread
-/// had taken when it settled, or none when it did not settle.
+/// when it can take the next turn.
+async fn halted(live: Live) -> Option<Live> {
+	cancelled(live, false, |_| {}).await.0
+}
+
+/// Cancel a turn's work, and hand the thread back when the harness stopped
+/// within [`CANCEL_GRACE`] and can take the next turn. Otherwise the process
+/// ends. `late` takes what the agent signals before it stops. Beside the
+/// thread, how many lines said to it the thread had taken when it settled,
+/// or none when it did not settle.
 async fn cancelled(
 	mut live: Live,
 	only_waiting: bool,
@@ -411,14 +416,14 @@ async fn cancelled(
 			match live.events.recv().await {
 				Some(Event::Signals(signals, _)) => late(signals),
 				Some(Event::Begun { .. } | Event::SessionOpened(_, _)) => {}
-				Some(Event::Settled { ready, said }) => return Some((ready, said)),
+				Some(Event::Settled { ready, taken }) => return Some((ready, taken)),
 				Some(Event::Uncancellable | Event::Ended(_)) | None => return None,
 			}
 		}
 	})
 	.await
 	.unwrap_or(None);
-	let took = settled.map(|(_, said)| said);
+	let took = settled.map(|(_, taken)| taken);
 	if settled.is_some_and(|(ready, _)| ready) {
 		return (Some(live), took);
 	}

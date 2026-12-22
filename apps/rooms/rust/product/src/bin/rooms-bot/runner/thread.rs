@@ -242,7 +242,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	let answers = Answers::new(receipts, ended.subscribe());
 	let mut retiring = events.retirement();
 	let mut phase = Phase::Turn;
-	let mut said: u64 = 0;
+	let mut taken: u64 = 0;
 	let mut notes = Vec::new();
 	let mut exit = Exit::Watching;
 	let mut commands_open = true;
@@ -301,7 +301,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 						if let Some(lines) = lines {
 							write(input.as_ref(), lines);
 							phase = Phase::Turn;
-							said = 0;
+							taken = 0;
 							if thread.waiting_for_agent() {
 								tell(Event::Signals(vec![agent_availability(true)], None)).await;
 							}
@@ -309,7 +309,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					}
 					Some(Command::Say(text)) if matches!(phase, Phase::Turn) => {
 						write(input.as_ref(), thread.say(&ids.mint(), &text));
-						said += 1;
+						taken += 1;
 					}
 					// A line said as the last turn settled starts the turn that
 					// answers it.
@@ -317,7 +317,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 						Some(lines) => {
 							write(input.as_ref(), lines);
 							phase = Phase::Turn;
-							said += 1;
+							taken += 1;
 						}
 						None => phase = closing(&mut *thread, &mut input),
 					},
@@ -347,7 +347,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 								}
 								None => tell(Event::Uncancellable).await,
 							}
-							if let Some((done, next)) = settle(&mut *thread, &mut input, idle, said) {
+							if let Some((done, next)) = settle(&mut *thread, &mut input, idle, taken) {
 								tell(done).await;
 								phase = next;
 							}
@@ -391,7 +391,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 							if !signals.is_empty() {
 								tell(Event::Signals(signals, None)).await;
 							}
-							if let Some((done, next)) = settle(&mut *thread, &mut input, idle, said) {
+							if let Some((done, next)) = settle(&mut *thread, &mut input, idle, taken) {
 								tell(done).await;
 								phase = next;
 							}
@@ -464,16 +464,16 @@ fn agent_availability(waiting: bool) -> Signal {
 	Signal::Step(Step::of(Act::AgentAvailability { waiting }))
 }
 
-/// The phase after a turn that settled, which the turn hears with the `said`
-/// lines the thread took, or none while it works. A thread ready for its next
+/// The phase after a turn that settled, which the turn hears with how many
+/// lines the thread has `taken`, or none while it works. A thread ready for its next
 /// turn waits for it at most `idle`.
-fn settle(thread: &mut dyn Thread, input: &mut Option<Writer>, idle: Duration, said: u64) -> Option<(Event, Phase)> {
+fn settle(thread: &mut dyn Thread, input: &mut Option<Writer>, idle: Duration, taken: u64) -> Option<(Event, Phase)> {
 	if !thread.settled() {
 		return None;
 	}
 	let ready = thread.ready();
 	Some((
-		Event::Settled { ready, said },
+		Event::Settled { ready, taken },
 		if ready {
 			Phase::Between {
 				until: Instant::now() + idle,
