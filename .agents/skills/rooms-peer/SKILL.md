@@ -241,8 +241,8 @@ operator's authorization.
    glowcap apps rooms session access issue \
      --dir "$HOME/.rooms/alice" --label bot --rights collaborator \
      | glowcap apps rooms bot serve --dir "$HOME/.rooms/alice-bot" \
-         --harness external --permission full --session-scope bot \
-         --deadline 1800 --link -
+         --harness external --permission full --extensions installed \
+         --session-scope bot --deadline 1800 --link -
    ```
 
    Report presence only after its output shows `ROOMS-BOT-SERVING external`

@@ -30,7 +30,7 @@ use super::{
 	plug::{Endpoint, Event, Open, Out, Plug, Stop},
 };
 use crate::bot::harness::{
-	Permission, Skipped,
+	Asked, Extensions, Permission, Skipped,
 	acp::rpc::{self, Refusal},
 	lines,
 };
@@ -43,6 +43,15 @@ use wire::{Command, NO_COMMAND, Outcome, PROMPT, Reply, STOP, TOO_LONG, turn_of}
 /// Why the plug cannot hold a safe run.
 pub const UNCONFINED: &str =
 	"the bot does not start an external agent, so it cannot keep it to a working directory. Use --permission full";
+/// Why the plug cannot leave out what its agent's operator installed.
+pub const LOADS_ITS_OWN: &str =
+	"the bot does not start an external agent, so it cannot choose what the agent loads. Use --extensions installed";
+/// Why the plug cannot keep a session for each conversation.
+pub const ONE_MEMORY: &str = "an external agent answers every conversation from one memory, and only --session-scope bot \
+	 tells it to keep them apart. Use --session-scope bot";
+/// Why the plug takes no model.
+pub const OWN_MODEL: &str =
+	"the bot does not start an external agent, so it cannot choose its model. Leave out --model";
 /// Why the plug opens no scheduled check-in.
 pub const NO_CHECK_IN: &str =
 	"An external agent runs no scheduled check-in, because the bot cannot open a fresh session with no tools in it";
@@ -51,7 +60,6 @@ pub const NO_CHECK_IN: &str =
 const JOINED: &str = "a follow-up joined this turn. Read it, then answer with its id";
 /// Why a turn ended that its agent failed without a reason of its own.
 const STOPPED_SHORT: &str = "the agent stopped before it answered";
-/// Why a line that is no command is refused.
 /// Why an answer with no text is refused, and the turn stays open.
 const NO_ANSWER: &str = "an answer needs text. To end the turn and post nothing, answer with [[no reply]]";
 
@@ -75,6 +83,23 @@ pub fn supports(permission: Permission) -> Result<(), &'static str> {
 		Permission::Full => Ok(()),
 		Permission::Safe => Err(UNCONFINED),
 	}
+}
+
+/// Whether an external agent can hold what `serve` was asked for. The bot
+/// starts nothing here, so each setting that would shape a started agent
+/// is refused instead of stored and ignored.
+pub fn holds(asked: Asked<'_>) -> Result<(), &'static str> {
+	supports(asked.permission)?;
+	if asked.extensions != Extensions::Installed {
+		return Err(LOADS_ITS_OWN);
+	}
+	if !asked.shared_session {
+		return Err(ONE_MEMORY);
+	}
+	if asked.model.is_some() {
+		return Err(OWN_MODEL);
+	}
+	Ok(())
 }
 
 pub struct External {

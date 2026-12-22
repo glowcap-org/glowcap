@@ -99,7 +99,7 @@ fn an_attending_agent_takes_a_turn_shows_a_step_and_answers_once() {
 	attending.next("attending");
 	let bot = world.rig.serve_linked(
 		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
 	);
 	assert_eq!(world.rig.status()["agent"]["harness"], "external");
 
@@ -144,7 +144,7 @@ fn a_turn_fails_with_the_reason_when_the_agent_stops_attending() {
 	attending.next("attending");
 	let bot = world.rig.serve_linked(
 		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
 	);
 	world.dm("still there?");
 	attending.next("prompt");
@@ -172,7 +172,7 @@ fn an_agent_that_stops_short_is_asked_once_more_and_takes_the_next_turn() {
 	attending.next("attending");
 	let bot = world.rig.serve_linked(
 		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
 	);
 	assert!(world.rig.run("fail", json!({})).1, "a failure with no turn open");
 
@@ -249,7 +249,7 @@ fn an_agent_is_told_to_stop_when_its_bot_dies_with_the_turn_open() {
 	attending.next("attending");
 	let mut bot = world.rig.serve_linked(
 		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
 	);
 	world.dm("are you there?");
 	let prompt = attending.next("prompt");
@@ -263,7 +263,7 @@ fn a_turn_fails_with_the_reason_when_no_agent_attends() {
 	let world = World::new("bot-external-alone");
 	let bot = world.rig.serve_linked(
 		&world.fixture.peers[0].link,
-		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+		json!({"harness": ["external"], "permission": ["full"], "extensions": ["installed"], "session-scope": ["bot"]}),
 	);
 	world.dm("anyone there?");
 	super::rig::eventually("the bot to log why the turn failed", || {

@@ -2,7 +2,7 @@
 //! bot directory stored, so a later `serve` with no flags reuses them.
 use super::{
 	error::Error,
-	harness::{self, Extensions, Permission},
+	harness::{self, Asked, Extensions, Permission},
 	home,
 	link::Link,
 	request::Request,
@@ -33,6 +33,14 @@ pub enum SessionScope {
 }
 
 impl SessionScope {
+	/// The name `--session-scope` takes.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Conversation => "conversation",
+			Self::Bot => "bot",
+		}
+	}
+
 	fn is_conversation(&self) -> bool {
 		*self == Self::Conversation
 	}
@@ -226,15 +234,6 @@ impl Config {
 		let glowcap = Self::glowcap(stored.as_ref(), request)?;
 		executable(&glowcap)?;
 		let adapter = harness::lookup(&harness, &glowcap).map_err(|error| Error::Config(error.to_string()))?;
-		adapter
-			.supports(permission, extensions, &home::path(&store::directory(&request.state)?))
-			.map_err(|reason| {
-				Error::Config(format!(
-					"--harness {harness} cannot run with --permission {} and --extensions {}: {reason}",
-					permission.as_str(),
-					extensions.as_str()
-				))
-			})?;
 		let instructions_path = Self::instructions_path(stored.as_ref(), request)?;
 		if let Some(path) = &instructions_path {
 			instructions(path)?;
@@ -247,12 +246,30 @@ impl Config {
 			Some("bot") => SessionScope::Bot,
 			Some(_) => return Err(Error::Usage("--session-scope must be conversation or bot".into())),
 		};
+		let model = request
+			.single("model")?
+			.map(str::to_owned)
+			.or_else(|| stored.as_ref().and_then(|stored| stored.model.clone()));
+		let asked = Asked {
+			permission,
+			extensions,
+			shared_session: session_scope == SessionScope::Bot,
+			model: model.as_deref(),
+		};
+		adapter
+			.supports(asked, &home::path(&store::directory(&request.state)?))
+			.map_err(|reason| {
+				Error::Config(format!(
+					"--harness {harness} cannot run with --permission {}, --extensions {} and --session-scope {}: \
+					 {reason}",
+					permission.as_str(),
+					extensions.as_str(),
+					session_scope.as_str()
+				))
+			})?;
 		Ok(Self {
 			harness,
-			model: request
-				.single("model")?
-				.map(str::to_owned)
-				.or_else(|| stored.as_ref().and_then(|stored| stored.model.clone())),
+			model,
 			permission,
 			extensions,
 			watch_detail,

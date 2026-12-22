@@ -43,6 +43,17 @@ pub enum Extensions {
 	Installed,
 }
 
+/// The settings `serve` was asked for that an agent kind may be unable to
+/// hold.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+	pub permission: Permission,
+	pub extensions: Extensions,
+	/// Whether one agent session serves every conversation.
+	pub shared_session: bool,
+	pub model: Option<&'a str>,
+}
+
 impl Extensions {
 	/// The name `--extensions` takes and `status` shows.
 	pub fn as_str(self) -> &'static str {

@@ -176,13 +176,11 @@ fn the_commands_the_prompt_names_are_the_verbs_the_bot_has() {
 	assert!(safe.contains("Cancel a reminder or task here.\n\nIf a command printed nothing"));
 }
 
-/// Every bot's agent is told that its final message ends the turn, and to
-/// leave later work to the Rooms commands rather than its harness's own.
+/// An agent the bot starts is told that its final message ends the turn, and
+/// to leave later work to the Rooms commands rather than its harness's own.
 #[test]
 fn the_agent_is_told_its_final_message_ends_the_turn() {
-	let told = "Your final message ends the turn, and nothing you write after it reaches anyone. For work that \
-		outlives the turn or starts later, use the Rooms commands below instead of your harness's own background \
-		tasks and timers.\n";
+	let told = "Your final message ends the turn, and nothing you write after it reaches anyone.\nReaders may see";
 	let conversation = ConversationId::new("c-9");
 	for permission in [Permission::Full, Permission::Safe] {
 		let text = system(&Facts {
@@ -197,7 +195,36 @@ fn the_agent_is_told_its_final_message_ends_the_turn() {
 			instructions: None,
 		});
 		assert!(text.contains(told), "{permission:?}: {text}");
+		assert!(
+			text.contains("\nFor work that outlives the turn or starts later, use the Rooms commands below"),
+			"{permission:?}: {text}"
+		);
 	}
+}
+
+/// An agent the bot does not start is told to answer with a command, because
+/// the bot never sees its final message.
+#[test]
+fn an_external_agent_is_told_to_answer_with_a_command() {
+	let conversation = ConversationId::new("c-9");
+	let text = system(&Facts {
+		config: &Config {
+			harness: "external".into(),
+			permission: Permission::Full,
+			..config("/g")
+		},
+		home: Path::new("/b/home"),
+		conversation: &conversation,
+		kind: Kind::Room,
+		scheduled_check_ins: false,
+		instructions: None,
+	});
+	assert!(
+		text.contains("Send your reply with /g apps rooms bot answer. Rooms posts it here."),
+		"{text}"
+	);
+	assert!(text.contains("answer with [[no reply]] alone"), "{text}");
+	assert!(!text.contains("final message"), "{text}");
 }
 
 #[test]

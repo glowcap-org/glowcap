@@ -258,9 +258,35 @@ fn an_agent_loads_what_its_operator_installed_only_where_its_adapter_can() {
 		panic!("claude was let load what a safe run cannot hold");
 	};
 	assert!(
-		reason.starts_with("--harness claude cannot run with --permission safe and --extensions installed"),
+		reason.starts_with(
+			"--harness claude cannot run with --permission safe, --extensions installed and --session-scope conversation"
+		),
 		"{reason}"
 	);
+}
+
+/// The bot starts no external agent, so `serve` refuses each setting that
+/// would shape a started one instead of storing a choice nothing holds.
+#[test]
+fn an_external_agent_is_refused_the_settings_the_bot_cannot_hold() {
+	let (_dir, path) = glowcap();
+	let asked = |extra: &str| {
+		request(&format!(
+			r#"{{"harness":["external"],"permission":["full"],"glowcap":["{path}"]{extra}}}"#
+		))
+	};
+	let held = r#","extensions":["installed"],"session-scope":["bot"]"#;
+	assert!(Config::resolve(None, &asked(held)).is_ok());
+	for (extra, word) in [
+		(r#","session-scope":["bot"]"#, "--extensions installed"),
+		(r#","extensions":["installed"]"#, "--session-scope bot"),
+		(&format!(r#"{held},"model":["m"]"#) as &str, "--model"),
+	] {
+		let Err(Error::Config(reason)) = Config::resolve(None, &asked(extra)) else {
+			panic!("an external agent was let run with {extra}");
+		};
+		assert!(reason.contains(word), "{reason}");
+	}
 }
 
 #[test]

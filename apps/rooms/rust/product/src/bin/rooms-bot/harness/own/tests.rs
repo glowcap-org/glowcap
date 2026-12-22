@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::harness::{lines::words, lookup};
+use crate::bot::harness::{Extensions, Permission, lines::words, lookup};
 
 const SESSION: &str = "01a1fcd4-8519-7681-b1e9-f3bdca4296f6";
 
@@ -85,7 +85,17 @@ fn a_check_in_runs_through_the_plugs_that_can_hold_one() {
 fn a_run_a_plug_cannot_hold_is_refused_before_any_turn() {
 	let glowcap = Path::new("/opt/glowcap");
 	let home = Path::new("/w/bot/home");
-	let supports = |name, permission, extensions| lookup(name, glowcap).unwrap().supports(permission, extensions, home);
+	let asked = |permission, extensions| Asked {
+		permission,
+		extensions,
+		shared_session: false,
+		model: None,
+	};
+	let supports = |name, permission, extensions| {
+		lookup(name, glowcap)
+			.unwrap()
+			.supports(asked(permission, extensions), home)
+	};
 	for name in ["claude", "codex", "pi"] {
 		assert!(
 			supports(name, Permission::Full, Extensions::Installed).is_ok(),
@@ -110,7 +120,7 @@ fn a_run_a_plug_cannot_hold_is_refused_before_any_turn() {
 		let harness = lookup(plug.name(), glowcap).unwrap();
 		assert!(
 			harness
-				.supports(Permission::Full, Extensions::Installed, binary)
+				.supports(asked(Permission::Full, Extensions::Installed), binary)
 				.is_err()
 		);
 	}
