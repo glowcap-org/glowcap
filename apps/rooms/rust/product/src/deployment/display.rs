@@ -1,6 +1,6 @@
 //! Terminal view of the same resource rows the operator sees. Keep private
 //! admission paths, revisions and request payloads out of the terminal.
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::{
 	io::{self, Write},
 	time::{SystemTime, UNIX_EPOCH},
@@ -16,6 +16,9 @@ fn label(key: &str, target: &Value) -> String {
 		let mut title = nickname.map_or_else(|| name.to_owned(), |nick| format!("{nick} [key {name}]"));
 		if let (Some(harness), Some(permission)) = (spec["harness"].as_str(), spec["permission"].as_str()) {
 			title.push_str(&format!(" ({harness}, {permission} mode)"));
+		}
+		if let Some(project) = spec["project"].as_str() {
+			title.push_str(&format!(" in {}", super::baseline::profile::project_dir(project)));
 		}
 		return title;
 	}
@@ -54,6 +57,39 @@ fn line(out: &mut impl Write, width: usize, indent: usize, text: &str) -> io::Re
 
 fn messages(row: &Value) -> &[Value] {
 	row["messages"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+// Room status covers the shared session. Bot memberships are verified by
+// each bot's row, so keep them separate even when the room is current.
+fn access(out: &mut impl Write, width: usize, target: &Value, rows: &Map<String, Value>) -> io::Result<()> {
+	let Some(owner) = target["owner"].as_str() else {
+		return Ok(());
+	};
+	let status = |key: &str| rows.get(key).and_then(|r| r["status"].as_str()).unwrap_or("unchecked");
+	writeln!(out, "\nSaved configuration")?;
+	line(out, width, 2, &format!("Shared session {owner} ({})", status("owner")))?;
+	if target["operations"] == true {
+		line(out, width, 4, "Directory operations links")?;
+	}
+	if target["operate_bots"] == true {
+		line(
+			out,
+			width,
+			2,
+			&format!("Give {owner} an operator link for each running bot"),
+		)?;
+	}
+	let Some(rooms) = target["rooms"].as_array().filter(|rooms| !rooms.is_empty()) else {
+		return Ok(());
+	};
+	line(out, width, 2, &format!("{owner} joins and manages"))?;
+	for room in rooms {
+		if let (Some(name), Some(policy)) = (room["name"].as_str(), room["policy"].as_str()) {
+			let state = status(&format!("room/{name}"));
+			line(out, width, 4, &format!("#{name} ({policy}, {state})"))?;
+		}
+	}
+	Ok(())
 }
 
 fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
@@ -103,7 +139,11 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 		let group = match row["status"].as_str() {
 			Some("current") => {
 				current += 1;
-				continue;
+				if key.starts_with("bot/") {
+					(6, "Current bots")
+				} else {
+					continue;
+				}
 			}
 			Some("unchecked") if cached.is_none() => continue,
 			Some("unknown") => (0, "Outcome unknown"),
@@ -112,7 +152,7 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 			Some("pending") if key.starts_with("stop/") => (3, "Bots to stop"),
 			Some("pending") if key.starts_with("bot/") => (5, "Bots to update"),
 			Some("pending") => (4, "Session and rooms"),
-			_ => (6, "Not checked"),
+			_ => (7, "Not checked"),
 		};
 		groups.entry(group).or_default().push((key, row));
 	}
@@ -123,6 +163,7 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 	if let Some(node) = report["active"]["node"].as_str() {
 		line(&mut out, width, 0, &format!("Checking {}", label(node, target)))?;
 	}
+	access(&mut out, width, target, rows)?;
 	for ((_, title), items) in groups {
 		writeln!(out, "\n{title} ({})", items.len())?;
 		let pending = items[0].1["status"] == "pending";
@@ -150,6 +191,10 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 				line(&mut out, width, 2, &label(key, target))?;
 			}
 			let row = batch[0].1;
+			if let Some(rooms) = row["rooms"].as_array().filter(|rooms| !rooms.is_empty()) {
+				let names = rooms.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", #");
+				line(&mut out, width, 4, &format!("Membership in #{names}"))?;
+			}
 			if cached.is_none() || !pending {
 				let steps = messages(row);
 				for text in steps[..steps.len() - common.len()].iter().filter_map(Value::as_str) {
@@ -217,9 +262,34 @@ mod tests {
 		report["updated"] = json!(0);
 		let text = render(&report);
 		assert!(text.contains("Last controller report"));
+		assert!(text.contains("Shared session pat (current)"));
+		assert!(text.contains("Directory operations links"));
+		assert!(text.contains("Give pat an operator link"));
+		assert!(text.contains("pat joins and manages"));
+		assert!(text.contains("#desk (private, unknown)"));
+		assert!(text.contains("Membership in #desk"));
 		assert!(text.contains("Room creation unconfirmed."));
 		assert!(!text.contains("Grant membership"));
 		assert!(text.contains("Requires #desk"));
+	}
+
+	#[test]
+	fn current_rooms_and_bots_still_show_their_access() {
+		let mut report: Value =
+			serde_json::from_str(include_str!("../../../../test/operator/deployment.json")).unwrap();
+		report["target"]["operations"] = json!(false);
+		report["target"]["operate_bots"] = json!(false);
+		for row in report["conditions"].as_object_mut().unwrap().values_mut() {
+			row["status"] = json!("current");
+			row["messages"] = json!([]);
+			row["needs"] = json!([]);
+		}
+		let text = render(&report);
+		assert!(text.contains("#desk (private, current)"));
+		assert!(text.contains("Current bots (1)"));
+		assert!(text.contains("scout [key desk]") && text.contains("/workspace/desk"));
+		assert!(text.contains("Membership in #desk"));
+		assert!(!text.contains("operations links") && !text.contains("operator link"));
 	}
 
 	#[test]
