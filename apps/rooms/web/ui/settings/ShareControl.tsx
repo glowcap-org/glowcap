@@ -55,6 +55,9 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 	const pending = management.narrowerPending(control);
 	const picks = pending == null ? chosen : picksOf(pending);
 	// A fault the owner reported ends the run, which leaves the press usable.
+	const sayLate = useSayLate();
+	const sayRefused = (refused: PressRefusal | null) =>
+		sayLate(refused?.said ?? "", (why) => accessChangeRefused(controlName(control, text), why));
 	const share = useAsyncAction(async (signal) => {
 		setRefusal(null);
 		const refused = await management.answer(control, async () => {
@@ -73,14 +76,14 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 			if (!signal.aborted) setLink(published);
 		});
 		if (!signal.aborted) setRefusal(refused);
+		sayRefused(refused);
 	});
 	const said = pressRefused(refusal, management, control);
-	const sayLate = useSayLate();
 	const giveUp = useAsyncAction(async (signal) => {
 		setRefusal(null);
 		const refused = await management.answer(control, () => management.giveUpNarrower(control));
 		if (!signal.aborted) setRefusal(refused);
-		sayLate(refused?.said ?? "", (why) => accessChangeRefused(controlName(control, text), why));
+		sayRefused(refused);
 	});
 	const locked = share.busy || giveUp.busy || link !== "" || pending != null;
 	const check = (key: keyof typeof picks, allowed: boolean, children: ReactNode) => (

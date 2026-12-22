@@ -104,6 +104,15 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	if (await link.inputValue() !== "pasted-link") fail("staying in the room lost a pasted link");
 	if (await page.locator("#convcardLeaveStay").count() > 0) fail("the card asked about leaving again after staying");
 	await show({ leaveCard: false });
+	// The browser's Back can put another room on the card, which was not asked.
+	await show({ leaveCard: true });
+	await page.locator("#convcardLeaveStay").waitFor();
+	await page.evaluate(() => notices.showOtherRoom());
+	await page.locator("#convcardTitle", { hasText: "cellar" }).waitFor();
+	await page.locator("#convcardLeaveAsk").waitFor().catch(
+		waiting("the question about leaving moved to another room"),
+	);
+	await show({ leaveCard: false });
 
 	const answer = page.getByLabel(liveAnswerField);
 	const send = page.locator("#question").getByRole("button", { name: liveAnswerSend });

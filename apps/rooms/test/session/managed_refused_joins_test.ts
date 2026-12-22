@@ -412,6 +412,19 @@ Deno.test("a retry asks for the room as it was asked for last", async () => {
 		assertEquals(created, [OPEN_ROOM_POLICY.visibility, ...asked], `${first}, then refused by the ${second}`);
 	}
 });
+Deno.test("a name typed with a space around it is one refused join, answered when it lands", async () => {
+	using f = fixture();
+	const { projection } = f.page;
+	const createRoom = f.session.actions.createRoom;
+	f.session.actions.createRoom = () => Promise.reject(limited(1));
+	const asked = { room: "plans ", address: "", policy: privateRoomPolicy() };
+	await f.controller.join(asked, ADA);
+	assertEquals(standingRefusedJoins(projection.get()).map((join) => join.room), ["plans "]);
+	await settled();
+	f.session.actions.createRoom = createRoom;
+	await f.controller.join(asked, ADA);
+	assertEquals(projection.get().refusedJoins.size, 0);
+});
 Deno.test("a room asked for as private and then as open is retried as open", async () => {
 	using f = fixture();
 	const { projection } = f.page;

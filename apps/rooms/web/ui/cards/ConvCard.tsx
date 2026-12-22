@@ -211,7 +211,10 @@ function ConvDialog(
 	const commitments = useCommitments();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const [asking, setAsking] = useState(askingLeave);
+	// The conversation asked about leaving, because the browser's Back can put
+	// another one on the card.
+	const [askedOf, setAskedOf] = useState(askingLeave ? conv.key : null);
+	const setAsking = (asked: boolean) => setAskedOf(asked ? conv.key : null);
 	// Each request to open the card says whether it asks. Staying answers it, so
 	// a card that comes back from behind another does not ask again.
 	useEffect(() => setAsking(askingLeave), [request]);
@@ -246,7 +249,7 @@ function ConvDialog(
 						named={named}
 						standing={standing}
 						follows={follows}
-						asking={asking}
+						asking={askedOf === conv.key}
 						setAsking={setAsking}
 						initialPane={initialPane}
 						request={request}

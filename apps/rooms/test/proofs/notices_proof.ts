@@ -440,6 +440,10 @@ try {
 			[`text="${managedAccessText.giveUpControl}"`],
 			accessChangeRefused(managedAccessText.held, ""),
 		],
+		shareLink: [
+			[`text="${managedAccessText.prepareControl}"`],
+			accessChangeRefused(managedAccessText.held, ""),
+		],
 	};
 	// An access renamed on another device shows its new name, and a name being
 	// typed stays.

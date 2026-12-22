@@ -38,6 +38,7 @@ export type LateControl =
 	| "accessCard"
 	| "accessName"
 	| "share"
+	| "shareLink"
 	| "history"
 	| "archive"
 	| "sessionData"
@@ -84,7 +85,12 @@ const peer = { kind: "peer", label: "shelf", status: "connected", error: "" } as
 /** The session's data card, which its own Close puts away. */
 function SessionData() {
 	const [open, setOpen] = useState(true);
-	return <SessionDataModal open={open} onClose={() => setOpen(false)} sharedSession={false} canAdminister />;
+	return (
+		<>
+			<button type="button" id="dataOpen" onClick={() => setOpen(true)}>Session data</button>
+			<SessionDataModal open={open} onClose={() => setOpen(false)} sharedSession={false} canAdminister />
+		</>
+	);
 }
 
 /** One operator row, which asks before it acts. */
@@ -121,6 +127,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 				narrowerPending: () => NO_MANAGEMENT,
 				forget: ask,
 				giveUpNarrower: ask,
+				share: () => ask().then(() => ""),
 				answer: (_control, press) =>
 					press().then(() => null, (error: Error) => ({ said: error.message, error, moves: 0 })),
 			}),
@@ -178,6 +185,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 		accessCard: () => <SessionGrantEditModal control={revoked} open onClose={nothing} />,
 		accessName: () => <NamedAccess />,
 		share: () => <ShareControl control={reachable} />,
+		shareLink: () => <ShareControl control={reachable} />,
 		history: () => <HistorySettings canConfigure canRead keepHistory archiveTarget={peer} />,
 		archive: () => <ArchiveHolding archiveTarget={peer} />,
 		sessionData: () => <SessionData />,

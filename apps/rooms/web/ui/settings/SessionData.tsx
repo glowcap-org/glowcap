@@ -6,7 +6,7 @@
 // separately, under Message history on the tab this card opens from, and the
 // lead says so once so nobody exports a file expecting their history in it.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sessionStateFile, sessionStateSaved } from "../../../lib/text/settings.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
@@ -83,6 +83,12 @@ export function SessionDataModal(
 	const operation = useRef<"export" | "import" | "clear" | null>(null);
 	const importing = useCommitSettling();
 	const sayLate = useSayLate(open);
+	// The card stays mounted closed, and opens without what it refused before.
+	useEffect(() => {
+		if (!open) return;
+		setExportError("");
+		setClearError("");
+	}, [open]);
 	const dataLabel = sharedSession ? sessionDataSharedTitle : sessionDataLocalTitle;
 	useChangeGroup("settings-session-data", {
 		dirty: file !== null,

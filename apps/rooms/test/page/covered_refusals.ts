@@ -67,6 +67,21 @@ export async function putAwayRefusals(
 	await commit.waitFor({ state: "detached" });
 	if (await row.getByText(WHY).count() > 0) fail("a refusal outlived the operator question it answered");
 	await show({ late: null });
+	// Nor does the session's data card open again on what it refused while closed.
+	await show({ late: "sessionData" });
+	await page.click("#stateClearAsk");
+	await page.click("#stateClear");
+	await page.keyboard.press("Escape");
+	await page.locator("dialog[open]").waitFor({ state: "detached" });
+	await page.evaluate((why) => notices.refuseActs(why), WHY);
+	await page.locator(".toast-text", { hasText: WHY }).waitFor();
+	await gone();
+	await page.click("#dataOpen");
+	await page.locator("#stateImport").waitFor();
+	if (await page.locator("dialog").getByText(WHY).count() > 0) {
+		fail("the session's data card opened with an old refusal");
+	}
+	await show({ late: null });
 	// A history hand-over refused behind its closed card is not on the next one.
 	for (const place of ["room", "direct"]) {
 		await show({ acts: true });

@@ -6,6 +6,7 @@
 import "../support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { assert } from "../assert.ts";
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
@@ -74,7 +75,11 @@ function claimButton(
 						createElement(
 							ManagedSessionProvider,
 							{ value: managed },
-							createElement(RoomCapabilities, { conv, available, authoritySource: "local" }),
+							createElement(
+								MemoryRouter,
+								null,
+								createElement(RoomCapabilities, { conv, available, authoritySource: "local" }),
+							),
 						),
 					),
 				),

@@ -90,6 +90,8 @@ export interface NoticesPage {
 	refuseActs(why: string): void;
 	/** Let every act the card asked for go through. */
 	landActs(): void;
+	/** Put another room under the card, as the browser's Back does. */
+	showOtherRoom(): void;
 	/** Ask for the join kept again and refuse it as before. */
 	refuseRetry(): void;
 	/** Say why the operator page's last read was refused. */
@@ -362,6 +364,13 @@ const page: NoticesPage = {
 	refuseActs: (why) => {
 		for (const act of asked) act.reject(new Error(why));
 		asked = [];
+	},
+	showOtherRoom: () => {
+		const { key } = store.ensureRoom(projection, directory, "cellar", {
+			persistId: "cellar",
+			policy: OPEN_ROOM_POLICY,
+		});
+		store.showConv(projection, key);
 	},
 	landActs: () => {
 		for (const act of asked) act.resolve();
